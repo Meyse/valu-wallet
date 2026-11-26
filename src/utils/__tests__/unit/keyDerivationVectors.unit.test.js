@@ -6,12 +6,39 @@
 // - Trezor BIP39 vectors (../fixtures/bip39TrezorEnglishVectors.json)
 //
 // Jest resolves `pbkdf2` to its Node entry (index.js, Node crypto).
-// Metro reads the `browser` field and ships `pbkdf2/browser` (pure JS) in the
-// app. The tests run both entries, and run `bip39` against both.
+// Metro reads the `browser` field of pbkdf2/package.json and ships the pure JS
+// build: `./index.js` -> `./browser.js` and `./lib/sync.js` ->
+// `./lib/sync-browser.js`. Jest ignores that field, so loadMetroPbkdf2()
+// applies the same two mappings. The tests run both builds, and run `bip39`
+// against both.
 
 const trezor = require('../fixtures/bip39TrezorEnglishVectors.json');
 
 const hex = s => s.replace(/\s+/g, '');
+
+// Must run inside jest.isolateModules. Returns the pbkdf2 module as Metro
+// builds it, and throws if `pbkdf2Sync` is not lib/sync-browser.js.
+const mockMetroPbkdf2 = () => {
+  let syncBrowser;
+  jest.doMock(require.resolve('pbkdf2/lib/sync'), () => {
+    syncBrowser = jest.requireActual('pbkdf2/lib/sync-browser');
+    return syncBrowser;
+  });
+  const impl = require('pbkdf2/browser');
+  if (syncBrowser == null || impl.pbkdf2Sync !== syncBrowser) {
+    throw new Error('pbkdf2/browser did not load lib/sync-browser.js');
+  }
+  return impl;
+};
+
+const loadMetroPbkdf2 = () => {
+  let impl;
+  jest.isolateModules(() => {
+    impl = mockMetroPbkdf2();
+  });
+  jest.dontMock(require.resolve('pbkdf2/lib/sync'));
+  return impl;
+};
 
 // RFC 6070 section 2. The c = 16777216 vector is left out: it takes minutes.
 const RFC6070_SHA1 = [
@@ -49,7 +76,7 @@ const PBKDF2_CASES = [
 
 const PBKDF2_ENTRIES = [
   ['pbkdf2 (Node entry, as Jest loads it)', () => jest.requireActual('pbkdf2')],
-  ['pbkdf2/browser (JS entry, as Metro ships it)', () => jest.requireActual('pbkdf2/browser')],
+  ['pbkdf2 JS build (as Metro ships it)', loadMetroPbkdf2],
 ];
 
 const pbkdf2Async = (impl, password, salt, c, dkLen, digest) =>
@@ -116,21 +143,22 @@ describe('pbkdf2/lib/sync (JS fallback) known answers', () => {
 });
 
 // The app imports `bip39` (VerusCoin fork). Under Jest it loads the Node
-// pbkdf2 entry. The second run swaps in the JS entry that Metro ships.
+// pbkdf2 entry. The second run gives it the JS build that Metro ships.
 const BIP39_ENTRIES = [
   ['bip39 with pbkdf2 Node entry', () => jest.requireActual('bip39')],
-  ['bip39 with pbkdf2/browser entry', () => {
+  ['bip39 with pbkdf2 JS build (as Metro ships it)', () => {
     let bip39;
     let swapped = false;
     jest.isolateModules(() => {
       jest.doMock('pbkdf2', () => {
         swapped = true;
-        return jest.requireActual('pbkdf2/browser');
+        return mockMetroPbkdf2();
       });
       bip39 = require('bip39');
     });
     jest.dontMock('pbkdf2');
-    if (!swapped) throw new Error('bip39 did not load the pbkdf2/browser entry');
+    jest.dontMock(require.resolve('pbkdf2/lib/sync'));
+    if (!swapped) throw new Error('bip39 did not load the pbkdf2 JS build');
     return bip39;
   }],
 ];
