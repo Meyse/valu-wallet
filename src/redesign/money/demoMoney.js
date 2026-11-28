@@ -40,7 +40,7 @@ export const PREVIEW_LABELS = {
   live: 'Off: the wallet as it is',
   prices: 'Sample prices for test coins',
   pending: 'Sample prices, pending payment in activity',
-  empty: 'No activity',
+  empty: 'Empty wallet: zero balance, no activity',
   one: 'Sample prices, first asset only',
   long: 'Sample prices, long asset list',
 };

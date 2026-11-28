@@ -14,7 +14,7 @@ import {extractLedgerData} from '../../utils/ledger/extractLedgerData';
 import {rateFor, summarizeBalances} from '../logic/balances';
 import {DEMO_LONG_ASSETS, DEMO_PRICES} from './demoMoney';
 
-const SAMPLE_PRICES = new Set(['prices', 'pending', 'one', 'long']);
+const SAMPLE_PRICES = new Set(['prices', 'pending', 'empty', 'one', 'long']);
 
 export function useMoneyData(preview = 'live') {
   const dispatch = useDispatch();
@@ -42,6 +42,12 @@ export function useMoneyData(preview = 'live') {
     let {assets, total} = summarizeBalances({coins, subWallets, balances, rate});
     const rows = assets.map(a => ({...a, key: a.coin.id, name: a.coin.display_ticker ?? a.coin.id, price: rate(a.coin.id)}));
     let shown = rows;
+    // Paper O01: a new wallet. Only the first asset, with a zero balance.
+    if (preview === 'empty') {
+      const zero = new BigNumber(0);
+      shown = rows.slice(0, 1).map(r => ({...r, crypto: zero, known: true, fiat: r.price != null ? zero : null}));
+      total = zero;
+    }
     if (preview === 'one') {
       shown = rows.slice(0, 1);
       total = shown.length && shown[0].known && shown[0].fiat != null ? shown[0].fiat : shown.length ? null : new BigNumber(0);

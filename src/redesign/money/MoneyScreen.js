@@ -225,7 +225,9 @@ export default function MoneyScreen({navigation}) {
         </ScrollView>
         {width ? <ScrollFade width={width} /> : null}
 
-        <BuySellSheet visible={buySell} onClose={() => setBuySell(false)} onComplete={onBuySellComplete} />
+        {/* Mounted only while open, as the old Home (Home.render.js): the sheet returns early
+            before a hook, so a hidden mount crashes when it opens. */}
+        {buySell ? <BuySellSheet visible onClose={() => setBuySell(false)} onComplete={onBuySellComplete} /> : null}
         <ComingSheet topic={coming} onClose={() => setComing(null)} testID="money-coming-sheet" />
       </View>
     </BackdropSourceContext.Provider>

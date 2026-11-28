@@ -34,7 +34,8 @@ const TOAST_MS = 2000;
 function TitleBar({onClose, toast}) {
   return (
     <View style={styles.titleBar}>
-      <Text style={styles.title} accessibilityRole="header">
+      {/* Paper F05 / X01: the toast takes the place of the title; the toast is not opaque. */}
+      <Text style={[styles.title, toast && styles.hidden]} accessibilityRole="header">
         Receive
       </Text>
       <Pressable onPress={onClose} style={styles.close} accessibilityRole="button" accessibilityLabel="Close" hitSlop={4} testID="receive-close">
@@ -244,7 +245,13 @@ export default function ReceiveScreen({navigation}) {
                 </View>
               ) : (
                 <Pressable onPress={() => copy(address)} disabled={!address} style={styles.addressWrap} accessibilityRole="button" accessibilityLabel="Copy address">
-                  <Text style={styles.address} selectable testID="receive-address">
+                  {/* R- and 0x addresses stay on one line (no lone last character); long
+                      private addresses wrap. */}
+                  <Text
+                    style={styles.address}
+                    selectable
+                    testID="receive-address"
+                    {...(address && address.length <= 48 ? {numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: 0.75} : null)}>
                     {address ?? ' '}
                   </Text>
                 </Pressable>
@@ -294,6 +301,7 @@ const styles = StyleSheet.create({
   titleBar: {height: 44, marginHorizontal: 16, alignItems: 'center', justifyContent: 'center'},
   title: {fontFamily: fonts.semibold, fontSize: 17, lineHeight: 22, color: colors.titleBar, ...noPad},
   close: {position: 'absolute', left: 0, top: 0, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.fillIconButton},
+  hidden: {opacity: 0},
   toast: {
     position: 'absolute',
     top: 0,
