@@ -38,36 +38,46 @@ describe('summarizeBalances', () => {
     expect(formatCrypto(assets[0].crypto)).toBe('3.75');
   });
 
-  it('gives no total while a balance has not loaded, so a funded wallet never shows 0.00', () => {
+  it('leaves an asset whose balance has not loaded out of the total', () => {
     const {assets, total} = summarizeBalances({
       coins: [VRSC, ETH],
       subWallets: {VRSC: [{id: 'main'}], ETH: [{id: 'main'}]},
       balances: {VRSC: {main: {total: '0'}}},
       rate: () => 2,
     });
-    expect(total).toBeNull();
+    expect(formatFiat(total)).toBe('0.00');
     expect(assets.find(a => a.coin.id === 'ETH').known).toBe(false);
   });
 
-  it('gives no total for a coin with no sub-wallet to read, so a failed init never shows 0.00', () => {
+  it('marks a coin with no sub-wallet as unknown and leaves it out of the total', () => {
     const {assets, total} = summarizeBalances({
       coins: [VRSC, ETH],
       subWallets: {VRSC: [{id: 'main'}]},
-      balances: {VRSC: {main: {total: '0'}}},
+      balances: {VRSC: {main: {total: '1'}}},
       rate: () => 2,
     });
-    expect(total).toBeNull();
+    expect(formatFiat(total)).toBe('2.00');
     expect(assets.find(a => a.coin.id === 'ETH').known).toBe(false);
   });
 
-  it('gives no total when a funded coin has no rate', () => {
+  it('sums only the assets that have a price (Max, 2026-11-29: the total never shows a dash)', () => {
+    const {total} = summarizeBalances({
+      coins: [VRSC, ETH],
+      subWallets: {VRSC: [{id: 'a'}], ETH: [{id: 'main'}]},
+      balances: {VRSC: {a: {total: '5'}}, ETH: {main: {total: '0.5'}}},
+      rate: id => (id === 'ETH' ? 3000 : null),
+    });
+    expect(formatFiat(total)).toBe('1,500.00');
+  });
+
+  it('gives a zero total when no asset has a price', () => {
     const {total} = summarizeBalances({
       coins: [VRSC],
       subWallets: {VRSC: [{id: 'a'}]},
       balances: {VRSC: {a: {total: '5'}}},
       rate: () => null,
     });
-    expect(total).toBeNull();
+    expect(formatFiat(total)).toBe('0.00');
   });
 });
 

@@ -55,7 +55,7 @@ export function useMoneyData(preview = 'live') {
     }
     if (preview === 'one') {
       shown = rows.slice(0, 1);
-      total = shown.length && shown[0].known && shown[0].fiat != null ? shown[0].fiat : shown.length ? null : new BigNumber(0);
+      total = shown[0]?.fiat ?? new BigNumber(0);
     }
     if (preview === 'long') {
       const extra = DEMO_LONG_ASSETS.map(d => {
@@ -66,7 +66,7 @@ export function useMoneyData(preview = 'live') {
         return {key: d.id, ...look, crypto, known: true, price: d.price, fiat: crypto.multipliedBy(d.price)};
       });
       shown = [...rows, ...extra];
-      if (total != null) total = extra.reduce((sum, d) => sum.plus(d.fiat), total);
+      total = extra.reduce((sum, d) => sum.plus(d.fiat), total);
     }
     // Hidden balances: the configured coin order, so the order does not tell which assets hold funds.
     if (!showBalance) shown = [...shown].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity));

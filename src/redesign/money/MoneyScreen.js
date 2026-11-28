@@ -128,7 +128,7 @@ export default function MoneyScreen({navigation}) {
   const [width, setWidth] = useState(0);
 
   const hidden = !showBalance;
-  const isZero = total != null && total.isZero();
+  const empty = assets.every(a => a.known && a.crypto.isZero());
   const fiat = formatFiat(total);
   const activity = !DEMO_MONEY && preview === 'live' ? null : preview === 'empty' ? [] : preview === 'pending' ? DEMO_ACTIVITY_PENDING : DEMO_ACTIVITY;
 
@@ -159,8 +159,9 @@ export default function MoneyScreen({navigation}) {
           <View style={styles.balance} testID="money-balance">
             <View style={styles.balanceHeader}>
               <Text style={[type.labelSmall, styles.text]}>Total Balance</Text>
-              {/* Paper O01: an empty wallet has no hide button. */}
-              {isZero && !hidden ? null : (
+              {/* Paper O01: an empty wallet has no hide button. Empty means no funds, not a zero
+                  total: a funded wallet with no prices also totals zero. */}
+              {empty && !hidden ? null : (
                 <Pressable
                   onPress={() => dispatch({type: 'SET_BALANCE_SHOW'})}
                   accessibilityRole="button"
@@ -175,12 +176,10 @@ export default function MoneyScreen({navigation}) {
             <Text style={[type.display, styles.text]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5} testID="money-total">
               {hidden ? (
                 HIDDEN_TOTAL
-              ) : fiat == null ? (
-                '—'
               ) : (
                 <>
                   {symbol}
-                  <Text style={{color: isZero ? colors.textTotalZero : colors.text}}>{fiat}</Text>
+                  <Text style={{color: empty ? colors.textTotalZero : colors.text}}>{fiat}</Text>
                 </>
               )}
             </Text>

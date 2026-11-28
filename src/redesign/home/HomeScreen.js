@@ -160,7 +160,7 @@ export default function HomeScreen({navigation}) {
   );
   const [, , symbol] = formatCurrency({amount: '0.00', code: currency});
   const fiat = formatFiat(total);
-  const isZero = total != null && total.isZero();
+  const isZero = total.isZero();
 
   // Any reported funds count, also when another sub-wallet of the coin has not loaded.
   const hasFunds = assets.some(a => a.crypto.isGreaterThan(0));
@@ -275,8 +275,6 @@ export default function HomeScreen({navigation}) {
             <Text style={[type.display, styles.text]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5}>
               {!showBalance ? (
                 '***'
-              ) : fiat == null ? (
-                '—'
               ) : (
                 <>
                   {symbol || currency}

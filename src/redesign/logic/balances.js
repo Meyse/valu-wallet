@@ -15,8 +15,9 @@ export function rateFor(rates, coinId, currency, channels = [WYRE_SERVICE, GENER
 // coins: activeCoinsForUser; subWallets: {coinId: [{id}]}, all sub-wallets, also the ones that failed
 // to start; balances: {coinId: {walletId: {total}}}.
 // Returns assets with balance first, then the total in the display currency.
-// total is null while a balance has not loaded (known: false) or when a coin with funds has no
-// rate: the sum would be wrong, and a funded wallet must never show 0.00.
+// total is the sum of the assets that have a fiat value: an asset with no price or no loaded
+// balance adds nothing. It is never null, so the total never shows a dash (Max, 2026-11-29); with
+// no price at all it is zero. The rows still show a dash for an unknown value.
 export function summarizeBalances({coins = [], subWallets = {}, balances = {}, rate = () => null}) {
   const assets = coins.map((coin, order) => {
     let crypto = new BigNumber(0);
@@ -43,12 +44,7 @@ export function summarizeBalances({coins = [], subWallets = {}, balances = {}, r
     return a.order - b.order;
   });
 
-  if (assets.some(a => !a.known)) return {assets, total: null};
-  let total = new BigNumber(0);
-  for (const a of assets) {
-    if (a.fiat != null) total = total.plus(a.fiat);
-    else if (a.crypto.isGreaterThan(0)) return {assets, total: null};
-  }
+  const total = assets.reduce((sum, a) => (a.fiat != null ? sum.plus(a.fiat) : sum), new BigNumber(0));
   return {assets, total};
 }
 
