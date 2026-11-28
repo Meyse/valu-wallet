@@ -60,6 +60,8 @@ export function useMoneyData(preview = 'live') {
       shown = [...rows, ...extra];
       if (total != null) total = extra.reduce((sum, d) => sum.plus(d.fiat), total);
     }
+    // Hidden balances: the configured coin order, so the order does not tell which assets hold funds.
+    if (!showBalance) shown = [...shown].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity));
     const [, , symbol] = formatCurrency({amount: '0.00', code: currency});
     return {assets: shown, total, currency, symbol: symbol || currency, showBalance, hasCoins: (coins ?? []).length > 0};
   }, [coins, subWallets, balances, rates, currency, showBalance, preview]);

@@ -57,7 +57,8 @@ export default function YourIdScreen({navigation}) {
   const insets = useSafeAreaInsets();
   const root = useRef(null);
   const account = useSelector(state => state.authentication.activeAccount);
-  const [backup, setBackup] = useState(null);
+  // undefined while it loads; null = no record (an imported wallet: its source is the backup).
+  const [backup, setBackup] = useState(undefined);
   const [biometry, setBiometry] = useState(null);
   const [coming, setComing] = useState(null);
 
@@ -106,7 +107,7 @@ export default function YourIdScreen({navigation}) {
             <Group>
               <Row
                 title="Recovery"
-                value={backup?.backedUpAt ? 'Backed up' : 'Setup now'}
+                value={backup === undefined ? null : backup?.needsBackup ? 'Setup now' : 'Backed up'}
                 onPress={() => navigation.navigate('RedesignBackup')}
                 testID="your-id-recovery"
               />

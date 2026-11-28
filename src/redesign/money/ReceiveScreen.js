@@ -2,7 +2,8 @@
 // The address is the wallet's own, from the same keys as the old Receive screen (logic/money.js,
 // src/selectors/address.js). When the wallet has no address for a type, the screen says so and
 // shows no QR: never a sample address. The QR holds the plain address (as the old screen).
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {useFocusEffect} from '@react-navigation/native';
 import {BackHandler, Clipboard, Platform, Pressable, ScrollView, Share, StatusBar, StyleSheet, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import QRCode from 'react-native-qrcode-svg';
@@ -148,20 +149,35 @@ export default function ReceiveScreen({navigation}) {
     () => (coinId ? receiveOptions({keys, coinId, subWallets: allSubWallets[coinId] ?? []}) : []),
     [keys, coinId, allSubWallets],
   );
-  const option = options.find(o => o.kind === kind) ?? options[0] ?? null;
+  // The first type shown is kept. If it goes away (a sub-wallet stops), no address shows until
+  // the user chooses again: a payer must never scan another type than the one the user chose.
+  const option = kind ? options.find(o => o.kind === kind) ?? null : options[0] ?? null;
+  const typeGone = kind != null && option == null;
   const address = option?.address ?? null;
+
+  useEffect(() => {
+    if (coinId && kind == null && options.length) setKind(options[0].kind);
+  }, [coinId, kind, options]);
 
   useEffect(() => () => clearTimeout(toastTimer.current), []);
 
-  // Android Back: from an asset to the asset list, then out.
+  // A "Copied" toast belongs to the address it copied: clear it when the shown address changes.
   useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!coinId) return false;
-      setCoinId(null);
-      return true;
-    });
-    return () => sub.remove();
-  }, [coinId]);
+    clearTimeout(toastTimer.current);
+    setToast(null);
+  }, [address]);
+
+  // Android Back: from an asset to the asset list, then out. Only while this screen has focus.
+  useFocusEffect(
+    useCallback(() => {
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (!coinId) return false;
+        setCoinId(null);
+        return true;
+      });
+      return () => sub.remove();
+    }, [coinId]),
+  );
 
   const showToast = next => {
     clearTimeout(toastTimer.current);
@@ -214,7 +230,7 @@ export default function ReceiveScreen({navigation}) {
 
               {/* The control shows only when the asset has more than one address type (Paper note:
                   other chains have one address only). */}
-              {options.length > 1 ? <TypeControl options={options} kind={option.kind} onChange={setKind} /> : null}
+              {options.length > 1 || (typeGone && options.length) ? <TypeControl options={options} kind={kind} onChange={setKind} /> : null}
               {option ? <Text style={[styles.hint, options.length > 1 ? null : styles.hintAlone]}>{KIND_HINT[option.kind]}</Text> : null}
 
               {address ? (
@@ -232,7 +248,7 @@ export default function ReceiveScreen({navigation}) {
                 <View style={styles.noAddress} testID="receive-no-address">
                   <Text style={[type.label, styles.text, styles.center]}>No address available</Text>
                   <Text style={[styles.hint, {marginTop: 0}]}>
-                    {options.length > 1 ? 'Choose another address type.' : 'This wallet has no receive address for this asset.'}
+                    {options.length > 1 || (typeGone && options.length) ? 'Choose another address type.' : 'This wallet has no receive address for this asset.'}
                   </Text>
                 </View>
               )}

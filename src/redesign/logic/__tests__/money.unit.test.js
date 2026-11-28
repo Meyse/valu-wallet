@@ -50,6 +50,16 @@ describe('receiveOptions', () => {
     expect(options.map(o => o.address)).toEqual(['RMain']);
   });
 
+  it('skips a VerusID with no address when a second one has an address', () => {
+    const bob = {id: 'ID_2', name: 'bob@', api_channels: {get_addresses: 'vrpc.iBob'}};
+    const options = receiveOptions({
+      keys: {VRSCTEST: {'vrpc.iAlice': {addresses: []}, 'vrpc.iBob': {addresses: ['iBob']}}},
+      coinId: 'VRSCTEST',
+      subWallets: [id, bob],
+    });
+    expect(options).toEqual([{kind: 'verusid', subWallet: bob, address: 'iBob', name: 'bob@'}]);
+  });
+
   it('gives no address, not a made-up one, when the keys hold none', () => {
     const options = receiveOptions({keys: {VRSCTEST: {vrpc: {addresses: []}}}, coinId: 'VRSCTEST', subWallets: [main]});
     expect(options).toEqual([{kind: 'transparent', subWallet: main, address: null, name: null}]);

@@ -1,8 +1,9 @@
 // New Home shell: five tabs plus Settings, Receive, and the old Transfer and Buy / Sell screens.
 // iOS: the system tab bar (react-native-screens), which is Liquid Glass on iOS 26.
 // Android: the Brand floating pill (A02), drawn in JS over the content.
-import React, {useMemo} from 'react';
+import React, {useEffect, useMemo} from 'react';
 import {Platform, StatusBar} from 'react-native';
+import {useSelector} from 'react-redux';
 import {TransitionPresets, createStackNavigator} from '@react-navigation/stack';
 import {DefaultTheme, ThemeProvider, useTheme} from '@react-navigation/native';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
@@ -13,7 +14,11 @@ import BackupNavigator from '../backup/BackupNavigator';
 import BrandTabBar from './BrandTabBar';
 import SendWizardNavigator from '../../containers/SendWizard/SendWizardNavigator';
 import Service from '../../containers/Services/Service/Service';
+import AddressBook from '../../containers/AddressBook/AddressBook';
+import {closeOffRamp} from '../../actions/actions/channels/valu/dispatchers/ValuWalletReduxManager';
+import {VALU_SERVICE_ID} from '../../utils/constants/services';
 import {defaultHeaderOptions} from '../../utils/navigation/header';
+import {navigateByPath} from '../../utils/navigation/navigateByPath';
 import YourIdScreen from '../id/YourIdScreen';
 import MoneyScreen from '../money/MoneyScreen';
 import ReceiveScreen from '../money/ReceiveScreen';
@@ -51,7 +56,23 @@ function legacy(Screen) {
 }
 const LegacySendWizard = legacy(SendWizardNavigator);
 const LegacyService = legacy(Service);
+const LegacyAddressBook = legacy(AddressBook);
 const legacyCard = {cardStyle: {backgroundColor: DefaultTheme.colors.background}};
+
+// After a Sell payment the old send result sets openOffRamp. The old signed-in shell
+// (SignedInStackScreens.js) then opens the off-ramp review; this does the same for the new shell.
+function useOffRampReview(navigation) {
+  const offRampRequest = useSelector(state => state.channelStore_valu_service.offRampRequest);
+  const openOffRamp = useSelector(state => state.channelStore_valu_service.openOffRamp);
+  useEffect(() => {
+    if (!offRampRequest || !openOffRamp) return;
+    // closeOffRamp() changes openOffRamp, so the timer has no cleanup (as the old shell).
+    closeOffRamp();
+    setTimeout(() => {
+      navigateByPath(navigation, ['SignedInStack', 'Service'], {service: VALU_SERVICE_ID, subScreen: 'ValuOffRampReview'});
+    }, 3000);
+  }, [offRampRequest, openOffRamp, navigation]);
+}
 
 function Tabs() {
   return (
@@ -76,6 +97,7 @@ function Tabs() {
 
 export default function HomeShell({navigation}) {
   useDeeplinkForward(navigation);
+  useOffRampReview(navigation);
   const theme = useTheme();
   // Dark navigator theme for the new Home (the app theme is light).
   const darkTheme = useMemo(
@@ -101,6 +123,12 @@ export default function HomeShell({navigation}) {
         />
         <Stack.Screen name="SendWizard" component={LegacySendWizard} options={legacyCard} />
         <Stack.Screen name="Service" component={LegacyService} options={props => ({...defaultHeaderOptions(props), ...legacyCard})} />
+        {/* Transfer > "Manage addresses" (SendWizardRecipient) opens this route by name. */}
+        <Stack.Screen
+          name="AddressBook"
+          component={LegacyAddressBook}
+          options={props => ({...defaultHeaderOptions(props), ...legacyCard, headerShown: true, title: 'Address book', headerRight: () => null})}
+        />
       </Stack.Navigator>
     </ThemeProvider>
   );

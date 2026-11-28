@@ -42,21 +42,19 @@ export function addressOf(keys, coinId, subWallet) {
 
 // One entry per address type the coin has: {kind, subWallet, address, name}. subWallets is the
 // list of the old Receive screen (extractDisplaySubWallets: sub-wallets that started). The first
-// sub-wallet of a kind wins; for Transparent the main wallet wins. address is null when the keys
-// hold none: the screen then shows "No address available", never a made-up one.
+// sub-wallet of a kind that has an address wins; for Transparent the main wallet wins. address is
+// null when the keys hold none: the screen then shows "No address available", never a made-up one.
 export function receiveOptions({keys, coinId, subWallets = []}) {
   const byKind = {};
   for (const subWallet of subWallets) {
     const kind = kindOf(subWallet);
     const current = byKind[kind];
-    if (!current || (kind === 'transparent' && subWallet.id === 'MAIN_WALLET' && current.subWallet.id !== 'MAIN_WALLET')) {
-      byKind[kind] = {
-        kind,
-        subWallet,
-        address: addressOf(keys, coinId, subWallet),
-        name: kind === 'verusid' ? subWallet.name : null,
-      };
-    }
+    const address = addressOf(keys, coinId, subWallet);
+    const better =
+      !current ||
+      (current.address == null && address != null) ||
+      (kind === 'transparent' && subWallet.id === 'MAIN_WALLET' && current.subWallet.id !== 'MAIN_WALLET' && address != null);
+    if (better) byKind[kind] = {kind, subWallet, address, name: kind === 'verusid' ? subWallet.name : null};
   }
   return RECEIVE_KINDS.filter(kind => byKind[kind]).map(kind => byKind[kind]);
 }
