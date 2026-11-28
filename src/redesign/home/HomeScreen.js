@@ -21,6 +21,8 @@ import Icon from '../components/Icon';
 import ValuButton from '../components/ValuButton';
 import Sheet, {BackdropSourceContext} from '../components/Sheet';
 import {formatCrypto, formatFiat, rateFor, summarizeBalances} from '../logic/balances';
+import {assetPresentation} from '../logic/assetPresentation';
+import {CoinAvatar} from '../money/parts';
 import {dismissWelcome, readWelcome, timeAgo} from '../state/welcomeState';
 import {backupPrompt, markFundsSheetShown, readBackup} from '../state/backupState';
 import {
@@ -60,19 +62,6 @@ function ActivityAvatar() {
         </Circle>
       </Canvas>
       <Icon name="valuMark" />
-    </View>
-  );
-}
-
-function CoinTile({coin}) {
-  const verus = coin.proto === 'vrsc' && /^VRSC/.test(coin.id);
-  return (
-    <View style={[styles.coinTile, {backgroundColor: verus ? colors.assetVrsc : colors.surfaceRaised}]}>
-      {verus ? (
-        <Icon name="verusCoin" />
-      ) : (
-        <Text style={[type.labelSmall, {color: colors.text}]}>{(coin.display_ticker ?? coin.id).slice(0, 1).toUpperCase()}</Text>
-      )}
     </View>
   );
 }
@@ -298,13 +287,13 @@ export default function HomeScreen({navigation}) {
             <View style={styles.assets}>
               {assets.map(({coin, crypto, known}) => (
                 <View key={coin.id} style={styles.assetRow}>
-                  <CoinTile coin={coin} />
+                  <CoinAvatar coin={coin} size={32} />
                   <View style={styles.assetText}>
-                    <Text style={[type.label, styles.text]} numberOfLines={1}>
-                      {coin.display_name ?? coin.id}
+                    <Text style={[type.label, styles.text, styles.assetName]} numberOfLines={1}>
+                      {assetPresentation(coin).name}
                     </Text>
-                    <Text style={[type.caption, {color: colors.textSecondary, opacity: crypto.isZero() ? 0.4 : 1}]}>
-                      {showBalance ? `${known ? formatCrypto(crypto) : '—'} ${coin.display_ticker ?? coin.id}` : '***'}
+                    <Text style={[type.caption, {color: colors.textSecondary, opacity: crypto.isZero() ? 0.4 : 1}]} numberOfLines={1}>
+                      {showBalance ? `${known ? formatCrypto(crypto) : '—'} ${assetPresentation(coin).ticker}` : '***'}
                     </Text>
                   </View>
                 </View>
@@ -444,7 +433,7 @@ const styles = StyleSheet.create({
   assets: {marginTop: 20, gap: 16},
   assetRow: {flexDirection: 'row', alignItems: 'center', gap: 12},
   assetText: {flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12},
-  coinTile: {width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', overflow: 'hidden'},
+  assetName: {flex: 1},
   section: {paddingHorizontal: 16, gap: 8},
   sectionHeader: {flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4},
   // Paper round 9: an outlined card with no fill.

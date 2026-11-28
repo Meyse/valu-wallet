@@ -12,6 +12,8 @@ import {API_GET_BALANCES, API_GET_FIATPRICE, API_GET_INFO} from '../../utils/con
 import {USD} from '../../utils/constants/currencies';
 import {extractLedgerData} from '../../utils/ledger/extractLedgerData';
 import {rateFor, summarizeBalances} from '../logic/balances';
+import {assetPresentation} from '../logic/assetPresentation';
+import {coinsList} from '../../utils/CoinData/CoinsList';
 import {DEMO_LONG_ASSETS, DEMO_PRICES} from './demoMoney';
 
 const SAMPLE_PRICES = new Set(['prices', 'pending', 'empty', 'one', 'long']);
@@ -40,7 +42,10 @@ export function useMoneyData(preview = 'live') {
     const sample = SAMPLE_PRICES.has(preview);
     const rate = id => rateFor(rates, id, currency) ?? (sample ? DEMO_PRICES[id] ?? null : null);
     let {assets, total} = summarizeBalances({coins, subWallets, balances, rate});
-    const rows = assets.map(a => ({...a, key: a.coin.id, name: a.coin.display_ticker ?? a.coin.id, price: rate(a.coin.id)}));
+    const rows = assets.map(a => {
+      const {name, ticker} = assetPresentation(a.coin);
+      return {...a, key: a.coin.id, name, ticker, price: rate(a.coin.id)};
+    });
     let shown = rows;
     // Paper O01: a new wallet. Only the first asset, with a zero balance.
     if (preview === 'empty') {
@@ -55,7 +60,10 @@ export function useMoneyData(preview = 'live') {
     if (preview === 'long') {
       const extra = DEMO_LONG_ASSETS.map(d => {
         const crypto = new BigNumber(d.amount);
-        return {key: d.id, demo: d, name: d.name, crypto, known: true, price: d.price, fiat: crypto.multipliedBy(d.price)};
+        // The catalogue coin gives the row its real logo and name, as a live row would have.
+        const coin = Object.values(coinsList).find(c => c.display_ticker === d.catalogue);
+        const look = coin ? {coin, ...assetPresentation(coin)} : {demo: d, name: d.name, ticker: d.name};
+        return {key: d.id, ...look, crypto, known: true, price: d.price, fiat: crypto.multipliedBy(d.price)};
       });
       shown = [...rows, ...extra];
       if (total != null) total = extra.reduce((sum, d) => sum.plus(d.fiat), total);

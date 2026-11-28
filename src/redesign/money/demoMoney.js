@@ -22,13 +22,14 @@ export const DEMO_ACTIVITY = [SENT, RECEIVED];
 export const DEMO_ACTIVITY_PENDING = [PENDING, SENT];
 
 // Paper O04: the assets after vETH in the long list, with their letter tiles.
+// catalogue: the display ticker of the CoinsList entry whose logo and name the row borrows.
 export const DEMO_LONG_ASSETS = [
-  {id: 'demo-vdai', name: 'vDAI.vETH', letter: 'D', color: '#F5AC37', price: '1', amount: '120.5'},
-  {id: 'demo-tbtc', name: 'tBTC.vETH', letter: 'T', color: '#F7931A', price: '97000', amount: '0.0005'},
-  {id: 'demo-eurc', name: 'EURC.vETH', letter: '€', color: '#2B6CD9', price: '1.09', amount: '50'},
-  {id: 'demo-varrr', name: 'vARRR', letter: 'A', color: '#C98A1B', price: '0.11', amount: '300'},
-  {id: 'demo-bridge', name: 'Bridge.vETH', letter: 'B', color: '#7A5AF8', price: '5.9', amount: '4'},
-  {id: 'demo-mkr', name: 'MKR.vETH', letter: 'M', color: '#1AAB9B', price: '1500', amount: '0.01'},
+  {id: 'demo-vdai', name: 'vDAI.vETH', catalogue: 'DAI.vETH', letter: 'D', color: '#F5AC37', price: '1', amount: '120.5'},
+  {id: 'demo-tbtc', name: 'tBTC.vETH', catalogue: 'tBTC.vETH', letter: 'T', color: '#F7931A', price: '97000', amount: '0.0005'},
+  {id: 'demo-eurc', name: 'EURC.vETH', catalogue: 'EURC.vETH', letter: '€', color: '#2B6CD9', price: '1.09', amount: '50'},
+  {id: 'demo-varrr', name: 'vARRR', catalogue: 'vARRR', letter: 'A', color: '#C98A1B', price: '0.11', amount: '300'},
+  {id: 'demo-bridge', name: 'Bridge.vETH', catalogue: 'Bridge.vETH', letter: 'B', color: '#7A5AF8', price: '5.9', amount: '4'},
+  {id: 'demo-mkr', name: 'MKR.vETH', catalogue: 'MKR.vETH', letter: 'M', color: '#1AAB9B', price: '1500', amount: '0.01'},
 ];
 
 // Paper sample unit prices, for test coins that have no price (testnet coins have none). Preview only.

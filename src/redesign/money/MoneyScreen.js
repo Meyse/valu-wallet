@@ -75,7 +75,7 @@ function AssetRow({asset, symbol, hidden}) {
           {hidden ? HIDDEN : !asset.known || fiat == null ? '—' : `${symbol}${fiat}`}
         </Text>
         <Text style={[styles.sub, {color: hidden ? colors.textTertiary : amountColor}]} numberOfLines={1}>
-          {hidden ? HIDDEN : asset.known ? `${formatAmount(asset.crypto)} ${asset.name}` : '—'}
+          {hidden ? HIDDEN : asset.known ? `${formatAmount(asset.crypto)} ${asset.ticker}` : '—'}
         </Text>
       </View>
     </View>

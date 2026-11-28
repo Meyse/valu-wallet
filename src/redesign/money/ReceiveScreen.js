@@ -75,14 +75,14 @@ function ChooseAsset({assets, symbol, hidden, onPick}) {
                 accessibilityLabel={`Receive ${asset.name}`}
                 testID={`receive-asset-${asset.coin.id}`}
                 style={({pressed}) => [styles.pickRow, pressed && styles.pressed]}>
-                <CoinAvatar coin={asset.coin} size={32} />
+                <CoinAvatar coin={asset.coin} size={32} ringColor={colors.surfaceSheet} />
                 <Text style={[type.label, styles.text, {flex: 1}]} numberOfLines={1}>
                   {asset.name}
                 </Text>
                 <View style={styles.pickEnd}>
-                  <Text style={[type.label, styles.text]}>{hidden ? '••••' : !asset.known || fiat == null ? '—' : `${symbol}${fiat}`}</Text>
-                  <Text style={[type.caption, {color: colors.textSecondary}]}>
-                    {hidden ? '••••' : asset.known ? `${formatAmount(asset.crypto)} ${asset.name}` : '—'}
+                  <Text style={[type.label, styles.text]} numberOfLines={1}>{hidden ? '••••' : !asset.known || fiat == null ? '—' : `${symbol}${fiat}`}</Text>
+                  <Text style={[type.caption, {color: colors.textSecondary}]} numberOfLines={1}>
+                    {hidden ? '••••' : asset.known ? `${formatAmount(asset.crypto)} ${asset.ticker}` : '—'}
                   </Text>
                 </View>
                 <Icon name="chevronRight" />
@@ -223,8 +223,10 @@ export default function ReceiveScreen({navigation}) {
                 accessibilityRole="button"
                 accessibilityLabel={`${asset.name}. Choose another asset`}
                 testID="receive-chip">
-                <CoinAvatar coin={asset.coin} size={24} />
-                <Text style={[type.bodyStrong, styles.text]}>{asset.name}</Text>
+                <CoinAvatar coin={asset.coin} size={24} ringColor={colors.surfaceSheet} />
+                <Text style={[type.bodyStrong, styles.text, styles.chipName]} numberOfLines={1}>
+                  {asset.name}
+                </Text>
                 <Icon name="chevronDownSmall" />
               </Pressable>
 
@@ -373,7 +375,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.fillSubtle,
   },
   detail: {paddingTop: 16, alignItems: 'center'},
-  chip: {height: 36, borderRadius: 18, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 6, paddingRight: 14, backgroundColor: colors.fillIconButton},
+  chip: {height: 36, borderRadius: 18, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 6, paddingRight: 14, maxWidth: '100%', backgroundColor: colors.fillIconButton},
+  chipName: {flexShrink: 1},
   segment: {
     alignSelf: 'stretch',
     marginTop: 18,
