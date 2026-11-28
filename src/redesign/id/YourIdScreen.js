@@ -12,7 +12,7 @@ import {getSupportedBiometryType} from '../../utils/keychain/keychain';
 import Icon from '../components/Icon';
 import {BackdropSourceContext} from '../components/Sheet';
 import {biometryName} from '../logic/biometry';
-import {readBackup} from '../state/backupState';
+import {readBackupStrict} from '../state/backupState';
 import {colors, type} from '../theme/tokens';
 import {TAB_BAR_CLEARANCE} from '../home/tabBarMetrics';
 import {ComingSheet} from '../money/parts';
@@ -65,7 +65,12 @@ export default function YourIdScreen({navigation}) {
   useFocusEffect(
     useCallback(() => {
       let alive = true;
-      if (account?.accountHash) readBackup(account.accountHash).then(r => alive && setBackup(r));
+      // Strict read: a storage error shows no value, never "Backed up" for a wallet that needs a backup.
+      if (account?.accountHash) {
+        readBackupStrict(account.accountHash)
+          .then(r => alive && setBackup(r))
+          .catch(() => alive && setBackup(undefined));
+      }
       return () => {
         alive = false;
       };
