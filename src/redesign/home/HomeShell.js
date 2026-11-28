@@ -1,31 +1,57 @@
-// New Home shell: four tabs plus Settings.
+// New Home shell: five tabs plus Settings, Receive, and the old Transfer and Buy / Sell screens.
 // iOS: the system tab bar (react-native-screens), which is Liquid Glass on iOS 26.
 // Android: the Brand floating pill (A02), drawn in JS over the content.
 import React, {useMemo} from 'react';
 import {Platform, StatusBar} from 'react-native';
-import {createStackNavigator} from '@react-navigation/stack';
-import {ThemeProvider, useTheme} from '@react-navigation/native';
+import {TransitionPresets, createStackNavigator} from '@react-navigation/stack';
+import {DefaultTheme, ThemeProvider, useTheme} from '@react-navigation/native';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 import {createNativeBottomTabNavigator} from '@react-navigation/bottom-tabs/unstable';
 import {useDeeplinkForward} from '../state/useDeeplinkForward';
 import {colors} from '../theme/tokens';
 import BackupNavigator from '../backup/BackupNavigator';
 import BrandTabBar from './BrandTabBar';
+import SendWizardNavigator from '../../containers/SendWizard/SendWizardNavigator';
+import Service from '../../containers/Services/Service/Service';
+import {defaultHeaderOptions} from '../../utils/navigation/header';
+import YourIdScreen from '../id/YourIdScreen';
+import MoneyScreen from '../money/MoneyScreen';
+import ReceiveScreen from '../money/ReceiveScreen';
 import HomeScreen from './HomeScreen';
 import PlaceholderScreen from './PlaceholderScreen';
 import SettingsScreen from './SettingsScreen';
-import {TAB_ICONS} from './tabs';
+import {TAB_ICONS, TAB_NAMES, TAB_TITLES} from './tabs';
 
 const IS_IOS = Platform.OS === 'ios';
 const Tab = IS_IOS ? createNativeBottomTabNavigator() : createBottomTabNavigator();
 const Stack = createStackNavigator();
 
-const TAB_NAMES = ['Home', 'Credentials', 'Money', 'Agents'];
+const SCREENS = {Home: HomeScreen, Money: MoneyScreen, YourId: YourIdScreen};
+const titleOf = name => TAB_TITLES[name] ?? name;
 
 const iosOptions = name => ({
-  title: name,
-  tabBarIcon: () => ({type: 'image', source: TAB_ICONS[name].image}),
+  title: titleOf(name),
+  tabBarIcon: () =>
+    TAB_ICONS[name].sfSymbol
+      ? {type: 'sfSymbol', name: TAB_ICONS[name].sfSymbol}
+      : {type: 'image', source: TAB_ICONS[name].image},
 });
+
+// The old screens that Money opens (Transfer, Buy and Sell; Max, 2026-11-28: unchanged). They keep
+// the light theme and status bar of the old UI; only the route into them is new.
+function legacy(Screen) {
+  return function LegacyScreen(props) {
+    return (
+      <ThemeProvider value={DefaultTheme}>
+        <StatusBar barStyle="dark-content" />
+        <Screen {...props} />
+      </ThemeProvider>
+    );
+  };
+}
+const LegacySendWizard = legacy(SendWizardNavigator);
+const LegacyService = legacy(Service);
+const legacyCard = {cardStyle: {backgroundColor: DefaultTheme.colors.background}};
 
 function Tabs() {
   return (
@@ -40,8 +66,8 @@ function Tabs() {
         <Tab.Screen
           key={name}
           name={name}
-          component={name === 'Home' ? HomeScreen : PlaceholderScreen}
-          options={IS_IOS ? iosOptions(name) : {title: name}}
+          component={SCREENS[name] ?? PlaceholderScreen}
+          options={IS_IOS ? iosOptions(name) : {title: titleOf(name)}}
         />
       ))}
     </Tab.Navigator>
@@ -64,9 +90,17 @@ export default function HomeShell({navigation}) {
     <ThemeProvider value={darkTheme}>
       <StatusBar barStyle="light-content" />
       <Stack.Navigator screenOptions={{headerShown: false, cardStyle: {backgroundColor: colors.surface}}}>
-        <Stack.Screen name="RedesignTabs" component={Tabs} />
+        {/* "Home": the old Send success screen resets its parent stack to a route of this name. */}
+        <Stack.Screen name="Home" component={Tabs} />
         <Stack.Screen name="RedesignSettings" component={SettingsScreen} />
         <Stack.Screen name="RedesignBackup" component={BackupNavigator} />
+        <Stack.Screen
+          name="RedesignReceive"
+          component={ReceiveScreen}
+          options={{...TransitionPresets.ModalSlideFromBottomIOS, cardStyle: {backgroundColor: colors.surfaceSheet}}}
+        />
+        <Stack.Screen name="SendWizard" component={LegacySendWizard} options={legacyCard} />
+        <Stack.Screen name="Service" component={LegacyService} options={props => ({...defaultHeaderOptions(props), ...legacyCard})} />
       </Stack.Navigator>
     </ThemeProvider>
   );

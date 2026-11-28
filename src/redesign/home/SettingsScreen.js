@@ -15,6 +15,7 @@ import {
   setDebugCloudStore,
 } from '../../utils/cloudBackup/debugCloudStore';
 import {readDebugWeakPrompt, setDebugWeakPrompt} from '../state/weakPasswordPrompt';
+import {MONEY_PREVIEWS, PREVIEW_LABELS, readMoneyPreview, setMoneyPreview} from '../money/demoMoney';
 
 const DEV = typeof __DEV__ !== 'undefined' && __DEV__;
 
@@ -23,10 +24,17 @@ const DEV = typeof __DEV__ !== 'undefined' && __DEV__;
 function DebugRows({navigation}) {
   const [store, setStore] = useState(null);
   const [weak, setWeak] = useState(false);
+  const [money, setMoney] = useState('live');
   useEffect(() => {
     readDebugCloudStore().then(setStore);
     readDebugWeakPrompt().then(setWeak);
+    readMoneyPreview().then(setMoney);
   }, []);
+  const nextMoney = async () => {
+    const next = MONEY_PREVIEWS[(MONEY_PREVIEWS.indexOf(money) + 1) % MONEY_PREVIEWS.length];
+    await setMoneyPreview(next);
+    setMoney(next);
+  };
   const nextStore = async () => {
     const next = DEBUG_STORE_MODES[(DEBUG_STORE_MODES.indexOf(store) + 1) % DEBUG_STORE_MODES.length];
     await setDebugCloudStore(next);
@@ -52,6 +60,7 @@ function DebugRows({navigation}) {
         onPress={toggleWeak}
         testID="settings-debug-weak-prompt"
       />
+      <Row title="Money preview" body={PREVIEW_LABELS[money]} onPress={nextMoney} testID="settings-debug-money-preview" />
     </View>
   );
 }

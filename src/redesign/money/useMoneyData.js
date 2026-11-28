@@ -1,0 +1,60 @@
+// Balances, prices and assets of the Money tab. Same redux data and refresh calls as the new Home
+// (HomeScreen.js) and the old Home: no new wallet logic. The debug preview (demoMoney.js) can add
+// sample prices and sample rows on top; 'live' leaves the data as it is.
+import {useCallback, useMemo} from 'react';
+import {useFocusEffect} from '@react-navigation/native';
+import {useDispatch, useSelector, useStore} from 'react-redux';
+import BigNumber from 'bignumber.js';
+import {formatCurrency} from 'react-native-format-currency';
+import {useObjectSelector} from '../../hooks/useObjectSelector';
+import {conditionallyUpdateWallets} from '../../actions/actionDispatchers';
+import {API_GET_BALANCES, API_GET_FIATPRICE, API_GET_INFO} from '../../utils/constants/intervalConstants';
+import {USD} from '../../utils/constants/currencies';
+import {extractLedgerData} from '../../utils/ledger/extractLedgerData';
+import {rateFor, summarizeBalances} from '../logic/balances';
+import {DEMO_LONG_ASSETS, DEMO_PRICES} from './demoMoney';
+
+const SAMPLE_PRICES = new Set(['prices', 'pending', 'one', 'long']);
+
+export function useMoneyData(preview = 'live') {
+  const dispatch = useDispatch();
+  const store = useStore();
+  const coins = useObjectSelector(state => state.coins.activeCoinsForUser);
+  const balances = useObjectSelector(state => extractLedgerData(state, 'balances', API_GET_BALANCES));
+  const subWallets = useObjectSelector(state => state.coinMenus.allSubWallets);
+  const rates = useObjectSelector(state => state.ledger.rates);
+  const currency = useSelector(state => state.settings.generalWalletSettings.displayCurrency || USD);
+  const showBalance = useSelector(state => state.coins.showBalance);
+
+  // Refresh on focus, as Home: fiat price, balances and chain info for each coin.
+  useFocusEffect(
+    useCallback(() => {
+      const list = [API_GET_FIATPRICE, API_GET_BALANCES, API_GET_INFO].flatMap(updateId =>
+        (coins ?? []).map(coin => ({chainTicker: coin.id, updateId})),
+      );
+      conditionallyUpdateWallets(store.getState(), dispatch, list).catch(() => {});
+    }, [coins, dispatch, store]),
+  );
+
+  return useMemo(() => {
+    const sample = SAMPLE_PRICES.has(preview);
+    const rate = id => rateFor(rates, id, currency) ?? (sample ? DEMO_PRICES[id] ?? null : null);
+    let {assets, total} = summarizeBalances({coins, subWallets, balances, rate});
+    const rows = assets.map(a => ({...a, key: a.coin.id, name: a.coin.display_ticker ?? a.coin.id, price: rate(a.coin.id)}));
+    let shown = rows;
+    if (preview === 'one') {
+      shown = rows.slice(0, 1);
+      total = shown.length && shown[0].known && shown[0].fiat != null ? shown[0].fiat : shown.length ? null : new BigNumber(0);
+    }
+    if (preview === 'long') {
+      const extra = DEMO_LONG_ASSETS.map(d => {
+        const crypto = new BigNumber(d.amount);
+        return {key: d.id, demo: d, name: d.name, crypto, known: true, price: d.price, fiat: crypto.multipliedBy(d.price)};
+      });
+      shown = [...rows, ...extra];
+      if (total != null) total = extra.reduce((sum, d) => sum.plus(d.fiat), total);
+    }
+    const [, , symbol] = formatCurrency({amount: '0.00', code: currency});
+    return {assets: shown, total, currency, symbol: symbol || currency, showBalance, hasCoins: (coins ?? []).length > 0};
+  }, [coins, subWallets, balances, rates, currency, showBalance, preview]);
+}

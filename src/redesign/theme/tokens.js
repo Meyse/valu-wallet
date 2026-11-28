@@ -34,6 +34,24 @@ export const colors = {
   assetVrsc: '#3165D4',
   // Android Brand take (Paper p-3-0, A02-A09)
   androidActive: '#6DB4FF',
+  // Money (Paper p-8-0) and Your ID (team Figma 2046:11413)
+  surfaceSheet: '#1C1C1E',
+  textTertiary: '#B3B3B3',
+  textZero: '#8C8C8C',
+  textTotalZero: '#808080',
+  titleBar: '#F5F5F5',
+  pending: '#F7C54B',
+  toast: '#3C3C3CE6',
+  toastError: '#3C3C3CF2',
+  toastErrorBorder: '#FF6B6B66',
+  borderDashed: '#FFFFFF4D',
+  fillEmptyBox: '#242426',
+  segmentOn: '#FFFFFF66',
+  danger: '#FF2651',
+  userTagRing: '#B1FFCAE6',
+  userTag: '#3D3D3DE6',
+  assetUsdc: '#2775CA',
+  assetEth: '#627EEA',
 };
 
 export const fonts = {
