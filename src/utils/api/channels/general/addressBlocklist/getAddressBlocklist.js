@@ -1,4 +1,4 @@
-import { DEFAULT_ADDRESS_BLOCKLIST_WEBSERVER } from '../../../../constants/constants';
+import { ADDRESS_BLOCKLIST_FETCH_TIMEOUT_MS, DEFAULT_ADDRESS_BLOCKLIST_WEBSERVER } from '../../../../constants/constants';
 import { isJson } from '../../../../objectManip'
 import axios from 'axios'
 
@@ -6,7 +6,7 @@ export const getAddressBlocklistFromServer = async (source) => {
   //const server = source == null || source.length === 0 ? DEFAULT_ADDRESS_BLOCKLIST_WEBSERVER : source;
   const server = DEFAULT_ADDRESS_BLOCKLIST_WEBSERVER;
 
-  const res = await axios.get(server);
+  const res = await axios.get(server, { timeout: ADDRESS_BLOCKLIST_FETCH_TIMEOUT_MS });
 
   if (!isJson(res.data)) {
     throw new Error(
