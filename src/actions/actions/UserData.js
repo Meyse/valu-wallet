@@ -23,6 +23,8 @@ import {
 } from '../../utils/asyncStore/asyncStore';
 import {passwordFailsRule} from '../../utils/auth/passwordRule';
 import {convertLegacyAttestationRecords} from '../../utils/vault/attestationVaultMigration';
+// TEMPORARY (claude/unlock-stall): step timing, no secrets.
+import {logUnlockStep} from '../../utils/debug/unlockStepLog';
 import {deriveKeyPair} from '../../utils/keys';
 import {vaultDecrypt, vaultEncrypt} from '../../utils/seedCrypt';
 import {RECORD_AREA} from '../../utils/crypto/envelope';
@@ -614,8 +616,10 @@ export const validateLogin = async (
     const unlocked = await unlockUserVault(password, account.id, alertOnFail, true);
     let user = unlocked.user;
     let dek = unlocked.dek;
+    logUnlockStep('validate:password accepted');
 
     const migrated = await migrateAfterUnlock(user, password);
+    logUnlockStep(`validate:migration ${migrated != null ? 'ran' : 'none'}`);
     if (migrated != null) {
       user = migrated.user;
       dek = migrated.dek;
@@ -623,6 +627,7 @@ export const validateLogin = async (
 
     if (dek != null) {
       await convertLegacyAttestationRecords(user.accountHash, password, dek);
+      logUnlockStep('validate:attestation conversion done');
     }
     if (__DEV__) console.log(`VAULT_UNLOCK ${dek != null ? 'v2' : 'legacy'}`);
 

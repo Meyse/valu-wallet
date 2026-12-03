@@ -45,6 +45,8 @@ let sessionCredentialQueue = Promise.resolve();
 const pendingTimedOutTeardownOperations = new Set();
 
 export const ACCOUNT_TEARDOWN_TIMEOUT_MS = 30000;
+// TEMPORARY (claude/unlock-stall): step timing, no secrets.
+import {logUnlockStep} from '../../../../utils/debug/unlockStepLog';
 
 const beginAccountInitialization = () => ++accountInitializationSequence;
 
@@ -329,6 +331,7 @@ export const initializeAccountData = async (
     }
   };
 
+  logUnlockStep('init:start', true);
   setInitStep(VALIDATING_ACCOUNT);
   // `true`: validation must not write the process-wide credential. This
   // load writes it below, serialized and only while it is still current.
@@ -340,6 +343,7 @@ export const initializeAccountData = async (
   );
 
   if (accountAuthenticator) {
+    logUnlockStep('init:validateLogin done');
     setInitStep(LOADING_ACCOUNT);
     const initialServiceStoredData = await loadServiceStoredDataForUser(
       account.accountHash,
@@ -353,7 +357,9 @@ export const initializeAccountData = async (
       assertInitializationActive();
     }
 
+    logUnlockStep('init:serviceStoredData done');
     const coinList = await fetchActiveCoins();
+    logUnlockStep('init:fetchActiveCoins done');
     assertInitializationActive();
     const setUserCoinsAction = setUserCoins(
       coinList.activeCoinList,
@@ -364,11 +370,14 @@ export const initializeAccountData = async (
     const settingsAction = await initSettings()
     assertInitializationActive();
     store.dispatch(settingsAction);
+    logUnlockStep('init:initSettings done');
 
     try {
       const { addressBlocklist } = store.getState().settings.generalWalletSettings;
 
+      logUnlockStep('init:blocklist fetch start');
       const fetchedBlocklist = await getAddressBlocklistFromServer();
+      logUnlockStep('init:blocklist fetch done');
       assertInitializationActive();
       const currentBlocklist = [];
 
@@ -387,18 +396,22 @@ export const initializeAccountData = async (
       assertInitializationActive();
       store.dispatch(saveGeneralSettingsAction);
     } catch(e) {
+      logUnlockStep('init:blocklist fetch failed');
       console.warn("Failed to fetch address blocklist");
       console.warn(e);
     }
 
     // Do not install B's process-wide credential while any captured A
     // teardown (or timed-out native continuation) can still mutate globals.
+    logUnlockStep('init:blocklist step done');
     await awaitPendingAccountTeardowns();
+    logUnlockStep('init:pending teardowns done');
     assertInitializationActive();
     const sessionKey = await initializeSessionCredential(
       password,
       assertInitializationActive,
     );
+    logUnlockStep('init:session credential done');
     assertInitializationActive();
     // The vault key goes to the in-memory session cache, bound to this
     // session key. It is never part of a Redux action.
@@ -434,6 +447,7 @@ export const initializeAccountData = async (
     });
     const releaseResourceInitialization =
       await acquireAccountResourceInitialization();
+    logUnlockStep('init:resource lock acquired');
 
     try {
       // A teardown can be queued while this login waits for an older account's
@@ -464,6 +478,7 @@ export const initializeAccountData = async (
 
     for (let i = 0; i < coinsToActivate.length; i++) {
       const coinObj = coinsToActivate[i];
+      logUnlockStep(`init:channels start ${coinObj.id}`);
 
         const initializerResults = await Promise.allSettled(
           coinObj.compatible_channels.map(channel => {
@@ -481,6 +496,7 @@ export const initializeAccountData = async (
           }),
         );
 
+        logUnlockStep(`init:channels done ${coinObj.id}`);
         if (sessionScopeIsCurrent(store.getState(), sessionScope)) {
           rollbackContext.dlightSockets = {
             ...(store.getState().channelStore_dlight_private?.dlightSockets || {}),
@@ -512,12 +528,18 @@ export const initializeAccountData = async (
       rollbackContext.lifecycleTimers = captureLifecycleTimers(
         store.getState(),
       );
+      logUnlockStep('init:personal start');
       await initPersonalDataForUser(account.accountHash);
+      logUnlockStep('init:attestation start');
     await initAttestationDataForUser(account.accountHash);
+      logUnlockStep('init:addressBook start');
     await initAddressBookForUser(account.accountHash);
+      logUnlockStep('init:addressBook done');
       assertSessionCurrent();
       dispatchForAccount(signIntoAuthenticatedAccount());
+      logUnlockStep('init:signed in');
     } catch (initializationError) {
+      logUnlockStep(`init:failed ${initializationError?.code || initializationError?.name || 'error'}`);
       try {
         await clearActiveAccountLifecycles(rollbackContext);
       } catch (rollbackError) {
