@@ -224,6 +224,9 @@ export const I_ADDRESS_VERSION = 102;
 
 // Address blocklist
 export const DEFAULT_ADDRESS_BLOCKLIST_WEBSERVER = 'https://eth.verusbridge.io/exclude.json'
+// The unlock waits for this fetch. Android networking has no timeout of its
+// own, so a server that never answers would hold the unlock forever.
+export const ADDRESS_BLOCKLIST_FETCH_TIMEOUT_MS = 10000
 
 // Password Strength
 export const MIN_PASS_LENGTH = 7
