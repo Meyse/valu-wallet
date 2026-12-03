@@ -44,11 +44,10 @@ test('a blocklist server that never answers ends the fetch with an error', async
   } = require('../../api/channels/general/addressBlocklist/getAddressBlocklist');
 
   let waitTimer;
-  const started = Date.now();
   const outcome = await Promise.race([
     getAddressBlocklistFromServer().then(
       () => 'resolved',
-      () => 'rejected',
+      error => `rejected: ${error && error.code}`,
     ),
     new Promise(resolve => {
       waitTimer = setTimeout(() => resolve('still waiting'), 3000);
@@ -57,6 +56,6 @@ test('a blocklist server that never answers ends the fetch with an error', async
   clearTimeout(waitTimer);
 
   expect(sockets.length).toBe(1);
-  expect(outcome).toBe('rejected');
-  expect(Date.now() - started).toBeLessThan(3000);
+  // axios reports its own timeout with this code.
+  expect(outcome).toBe('rejected: ECONNABORTED');
 });
