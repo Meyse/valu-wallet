@@ -12,7 +12,8 @@ import {METER_ROOM, Meter, PasswordField} from '../../components/PasswordFields'
 import StepIcon from '../../components/StepIcons';
 import useSecureScreen from '../../components/useSecureScreen';
 import {CLOUD_BACKUP_MIN_SCORE, getPasswordGate, warmPasswordScorer} from '../../logic/password';
-import {DLIGHT_PRIVATE, ELECTRUM} from '../../../utils/constants/intervalConstants';
+import {ELECTRUM} from '../../../utils/constants/intervalConstants';
+import {backupLosesPrivateKey} from '../../../utils/cloudBackup/cloudBackup';
 import {colors, type} from '../../theme/tokens';
 import {BACKUP_ROUTES, useBackup} from '../BackupContext';
 import {useWalletAuth} from '../useWalletAuth';
@@ -47,10 +48,8 @@ export default function CloudPassword({navigation}) {
       const result = await auth.ask();
       const seed = result?.seeds?.[ELECTRUM];
       if (!seed) return;
-      // The file holds one seed. A wallet with its own key for private (shielded) funds, added in the
-      // old wallet UI, cannot be restored from it: do not save a backup that loses those funds.
-      const privateSeed = result.seeds[DLIGHT_PRIVATE];
-      if (privateSeed && privateSeed !== seed) {
+      // A restore would give back this wallet without its private (shielded) key: do not save.
+      if (backupLosesPrivateKey(result.seeds)) {
         setSecondKey(true);
         return;
       }

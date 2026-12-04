@@ -6,6 +6,7 @@ import { CRYPTO_ERROR } from '../../crypto/cryptoErrors';
 import { createFakeStore } from '../../cloudBackup/stores/fakeStore';
 import {
   backupDateText,
+  backupLosesPrivateKey,
   backupFileName,
   backupIdFromName,
   findLatestCloudBackup,
@@ -429,5 +430,21 @@ describe('names and dates', () => {
   it('writes the date as Paper does', () => {
     expect(backupDateText('2026-11-26T12:00:00Z')).toBe('26 November 2026');
     expect(backupDateText('nonsense')).toBeNull();
+  });
+});
+
+describe('private (shielded) key and the one-seed file', () => {
+  // BIP39 test vectors (24 and 12 words), not wallets.
+  const WORDS24 = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art';
+  const WORDS12 = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+
+  it('allows a wallet without a private key, or with the same 24-word phrase', () => {
+    expect(backupLosesPrivateKey({ electrum: WORDS12, dlight_private: null })).toBe(false);
+    expect(backupLosesPrivateKey({ electrum: WORDS24, dlight_private: WORDS24 })).toBe(false);
+  });
+
+  it('refuses a private key from another seed, or the same seed that is not 24 words', () => {
+    expect(backupLosesPrivateKey({ electrum: WORDS24, dlight_private: WORDS12 })).toBe(true);
+    expect(backupLosesPrivateKey({ electrum: WORDS12, dlight_private: WORDS12 })).toBe(true);
   });
 });

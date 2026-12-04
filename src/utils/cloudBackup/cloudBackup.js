@@ -16,6 +16,8 @@ import {
 import {randomBytes} from '../crypto/randomBytes';
 import {isCryptoError, CryptoError, CRYPTO_ERROR} from '../crypto/cryptoErrors';
 import {CloudError, CLOUD_ERROR, isCloudError} from './cloudErrors';
+import {DLIGHT_PRIVATE, ELECTRUM} from '../constants/intervalConstants';
+import {isValid24WordBip39Mnemonic} from '../walletBackup/walletBackup';
 
 const FILE_PREFIX = 'valu-backup-';
 const FILE_SUFFIX = '.json';
@@ -73,6 +75,16 @@ const readPayload = plaintext => {
 };
 
 const storeError = (error, fallback) => (error instanceof CloudError ? error : new CloudError(fallback));
+
+// The file holds only the main (electrum) seed. A restore adds the private (shielded) key only when
+// that seed is a 24-word BIP39 phrase (ImportCloud: chipSeedHasZ). True when the wallet has a
+// private key that such a restore would not give back: another seed, or the same seed that is not
+// 24 words. The cloud save refuses these wallets.
+export const backupLosesPrivateKey = seeds => {
+  const privateSeed = seeds?.[DLIGHT_PRIVATE];
+  if (!privateSeed) return false;
+  return privateSeed !== seeds[ELECTRUM] || !isValid24WordBip39Mnemonic(seeds[ELECTRUM]);
+};
 
 // Seals the seed, writes the file, then reads it back from the store and opens it with the same
 // password. It resolves only when the file in the store gives back the same seed: the caller marks
