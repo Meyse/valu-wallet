@@ -1,0 +1,15 @@
+{
+  "note": "Fixed test inputs; see scripts/make-backup-golden.js. Not a real wallet.",
+  "password": "golden test password",
+  "backupPlaintext": "{\"seed\":\"abandon ability able about above absent absorb abstract absurd abuse access accident\",\"channel\":\"electrum\"}",
+  "backup": {
+    "format": "valu-wallet-backup",
+    "header": "eyJ2IjoxLCJjcmVhdGVkQXQiOiIyMDI2LTExLTI2VDEyOjAwOjAwWiIsImJhY2t1cElkIjoiMDAxMTIyMzM0NDU1NjY3Nzg4OTlhYWJiY2NkZGVlZmYiLCJrZGYiOnsiaWQiOiJwYmtkZjItc2hhMjU2IiwiaXRlciI6NjAwMDAwLCJzYWx0IjoiVlZWVlZWVlZWVlZWVlZWVlZWVlZWUT09In0sImNpcGhlciI6eyJpZCI6ImFlcy0yNTYtZ2NtIiwibm9uY2UiOiJabVptWm1abVptWm1abVptIn19",
+    "ct": "me0tUtKVSbYgwNvD9OYxBGT7NyozJN0U9rkySKWvXTt5fZdvIdQ52qJwGa0r7rm0fq1ybSpeKnBTvLh/b/XEhhIGb8IIGgOvDW3JYTbxaig+JsikjloNqMAetXkI+/nAGrPVAq55GGiyj6YzVbUrCa32Oy7w9Vxjwj0aG3XJSZ7Tz27g"
+  },
+  "backupArgon2id": {
+    "format": "valu-wallet-backup",
+    "header": "eyJ2IjoxLCJjcmVhdGVkQXQiOiIyMDI2LTEyLTA0VDEyOjAwOjAwWiIsImJhY2t1cElkIjoiZmZlZWRkY2NiYmFhOTk4ODc3NjY1NTQ0MzMyMjExMDAiLCJrZGYiOnsiaWQiOiJhcmdvbjJpZCIsInZlciI6MTksIm0iOjY1NTM2LCJ0IjozLCJwIjoxLCJzYWx0IjoiRVJFUkVSRVJFUkVSRVJFUkVSRVJFUT09In0sImNpcGhlciI6eyJpZCI6ImFlcy0yNTYtZ2NtIiwibm9uY2UiOiJJaUlpSWlJaUlpSWlJaUlpIn19",
+    "ct": "lezWgBRnMR9rAhQ5HU3h5CklOa0KTA7IOK9RA5YPBAmZvfuYpb1HZ/EJNygtUs2siE0sQe/xIFyBdpGopDcV0BXAjHndL7fNeVXdKsYDoDwEMqSxGwupXUDf6kvOEeV3emOik6I7KDMOVIN/LSf5J4hEx4bews38BquQBK0AmaD0MzAs"
+  }
+}
