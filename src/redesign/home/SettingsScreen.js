@@ -14,27 +14,20 @@ import {
   readDebugCloudStore,
   setDebugCloudStore,
 } from '../../utils/cloudBackup/debugCloudStore';
-import {readDebugWeakPrompt, setDebugWeakPrompt} from '../state/weakPasswordPrompt';
 
 const DEV = typeof __DEV__ !== 'undefined' && __DEV__;
 
-// Debug builds only (QA): the cloud store, the weak password prompt, and the backup flow without
-// funds (Home shows the backup card only with funds).
+// Debug builds only (QA): the cloud store and the backup flow without funds (Home shows the backup
+// card only with funds).
 function DebugRows({navigation}) {
   const [store, setStore] = useState(null);
-  const [weak, setWeak] = useState(false);
   useEffect(() => {
     readDebugCloudStore().then(setStore);
-    readDebugWeakPrompt().then(setWeak);
   }, []);
   const nextStore = async () => {
     const next = DEBUG_STORE_MODES[(DEBUG_STORE_MODES.indexOf(store) + 1) % DEBUG_STORE_MODES.length];
     await setDebugCloudStore(next);
     setStore(next);
-  };
-  const toggleWeak = async () => {
-    await setDebugWeakPrompt(!weak);
-    setWeak(!weak);
   };
   return (
     <View style={{gap: 8}}>
@@ -46,12 +39,6 @@ function DebugRows({navigation}) {
         testID="settings-debug-backup"
       />
       <Row title="Cloud store" body={debugStoreLabel(store)} onPress={nextStore} testID="settings-debug-cloud-store" />
-      <Row
-        title="Weak password prompt"
-        body={weak ? 'On: Home shows it on each visit. Not shown to users yet.' : 'Off'}
-        onPress={toggleWeak}
-        testID="settings-debug-weak-prompt"
-      />
     </View>
   );
 }
