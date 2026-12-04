@@ -9,6 +9,11 @@ module.exports = {
       callback(new Error('Only argon2id is mocked'));
       return;
     }
+    // Node and noble compute Argon2 v1.3 only: refuse any other requested version.
+    if (p.version !== 0x13) {
+      callback(new Error('Only Argon2 version 0x13 is mocked'));
+      return;
+    }
     backend
       .argon2id({
         password: Buffer.from(p.message),

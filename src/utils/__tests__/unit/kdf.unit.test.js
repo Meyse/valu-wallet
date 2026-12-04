@@ -49,7 +49,8 @@ describe('KDF registry', () => {
   let calls;
   const spyBackend = {
     argon2id: jest.fn(async args => {
-      calls.push(['argon2id', args]);
+      // A copy: deriveKey wipes its own password buffer after the call.
+      calls.push(['argon2id', { ...args, passwordAtCall: Buffer.from(args.password) }]);
       return Buffer.alloc(32, 1);
     }),
     pbkdf2Sha256: jest.fn(async args => {
@@ -85,6 +86,9 @@ describe('KDF registry', () => {
     expect(args.parallelism).toBe(1);
     expect(args.outputBytes).toBe(32);
     expect(args.salt.equals(Buffer.alloc(16, 0x5a))).toBe(true);
+    // "pässwörd 1" in UTF-8 (U+00E4 = C3 A4, U+00F6 = C3 B6), no normalization.
+    expect(args.passwordAtCall.toString('hex')).toBe('70c3a4737377c3b672642031');
+    expect(args.password.every(b => b === 0)).toBe(true);
 
     await deriveKey('pw', { id: 'pbkdf2-sha256', iter: 100000, salt: SALT16_B64 });
     expect(calls[1][0]).toBe('pbkdf2Sha256');

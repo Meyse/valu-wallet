@@ -12,11 +12,10 @@ export async function recordNeedsBackup(accountHash) {
   await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify({needsBackup: true, fundsSheetShown: false}));
 }
 
-// An imported wallet already has a backup (the words, key, QR code or chip it came from).
+// An imported wallet already has a backup (the words, key, QR code or chip it came from). Written
+// BEFORE the wallet is made; it throws on a failed delete, so creation stops.
 export async function clearBackupRecord(accountHash) {
-  try {
-    await AsyncStorage.removeItem(keyFor(accountHash));
-  } catch (e) {}
+  await AsyncStorage.removeItem(keyFor(accountHash));
 }
 
 export async function readBackup(accountHash) {

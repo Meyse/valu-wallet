@@ -25,6 +25,9 @@ const SEED_MAX_LENGTH = 4096;
 // v1 compares the dates of all backup files (names carry no date). A store with more files than
 // this is not one this app made: restore stops instead of picking from a part of it.
 const MAX_FILES_READ = 100;
+// The largest file text the envelope can accept: header (5,462 base64url characters) + ciphertext
+// (87,384 base64 characters) + the JSON frame. Longer text is damaged and is never parsed.
+const FILE_TEXT_MAX_CHARS = 96 * 1024;
 
 export const backupFileName = backupId => `${FILE_PREFIX}${backupId}${FILE_SUFFIX}`;
 
@@ -39,6 +42,15 @@ export const backupIdFromName = name => {
 export const newBackupId = async () => (await randomBytes(16)).toString('hex');
 
 const damaged = () => new CryptoError(CRYPTO_ERROR.FORMAT, 'Invalid backup content');
+
+const parseFileText = text => {
+  if (typeof text !== 'string' || text.length > FILE_TEXT_MAX_CHARS) throw damaged();
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    throw damaged();
+  }
+};
 
 const readPayload = plaintext => {
   let payload;
@@ -91,7 +103,7 @@ export async function saveCloudBackup({store, seed, password, backupId, now = ()
     throw storeError(e, CLOUD_ERROR.UNREACHABLE);
   }
   try {
-    const opened = await openBackupFile(JSON.parse(text), password);
+    const opened = await openBackupFile(parseFileText(text), password);
     if (opened.header.backupId !== backupId || opened.header.createdAt !== createdAt || readPayload(opened.plaintext) !== seed) {
       throw new Error('mismatch');
     }
@@ -144,12 +156,7 @@ export async function findLatestCloudBackup(store) {
       continue;
     }
     try {
-      let file;
-      try {
-        file = JSON.parse(text);
-      } catch (e) {
-        throw damaged();
-      }
+      const file = parseFileText(text);
       const {header} = parseBackupFile(file);
       if (!ID_RE.test(header.backupId ?? '')) throw damaged();
       if (!best || createdTime(header) > createdTime(best.header)) best = {file, header};

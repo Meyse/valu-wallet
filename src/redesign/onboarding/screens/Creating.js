@@ -88,6 +88,9 @@ export default function Creating({navigation}) {
       // Cloud restore: the id of the backup file first, so a later cloud backup replaces that file
       // (a failed write stops here, before any wallet exists).
       if (ob.path === 'import' && ob.cloudBackupId) await recordRestoredCloudBackup(accountHash, ob.cloudBackupId);
+      // Other imports: no record, also no cloud file id left by an earlier attempt with this profile
+      // name (a later cloud save must not replace another wallet's file). A failed delete stops here.
+      if (ob.path === 'import' && !ob.cloudBackupId) await clearBackupRecord(accountHash);
       const seed = ob.path === 'create' ? await getKey(256) : ob.secret;
       const state = store.getState();
       await createProfileFromSeed({
@@ -106,9 +109,8 @@ export default function Creating({navigation}) {
         useBiometrics: ob.useBiometrics,
       });
       await recordWalletMade(accountHash, ob.path === 'import' ? 'imported' : 'created');
-      // An imported wallet already has a backup (the words, key, QR code or chip): no reminder.
-      // A wallet from the cloud keeps its record (written above).
-      if (ob.path === 'import' && !ob.cloudBackupId) await clearBackupRecord(accountHash);
+      // An imported wallet already has a backup (the words, key, QR code, chip or cloud file): no
+      // reminder. Its record was written or deleted above, before the wallet was made.
       // The phrase and the password are encrypted and stored now: drop the plain copies.
       dropSecrets();
       // After an import, the phrase or key screen is removed by dropSecrets: open the sheet after it.
@@ -146,6 +148,8 @@ export default function Creating({navigation}) {
 
   const backToStart = () => {
     leaving.current = true;
+    // The wallet was not made: drop the phrase or key and the password of this attempt.
+    ob.reset();
     ob.sheetReturn.current = false;
     setHoldOnboarding(false);
     navigation.popToTop();

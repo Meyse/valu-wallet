@@ -146,6 +146,11 @@ describe('save and restore', () => {
     expect(raw).not.toContain('legal');
     expect(raw).not.toContain('horse');
     expect(Object.keys(JSON.parse(raw)).sort()).toEqual(['ct', 'format', 'header']);
+    // The header is base64url: decode it before looking for secrets.
+    const headerText = Buffer.from(JSON.parse(raw).header, 'base64url').toString('utf8');
+    expect(Object.keys(JSON.parse(headerText)).sort()).toEqual(['backupId', 'cipher', 'createdAt', 'kdf', 'v']);
+    expect(headerText).not.toContain('legal');
+    expect(headerText).not.toContain('horse');
 
     const found = await findLatestCloudBackup(store);
     expect(found.backupId).toBe(ID_A);
@@ -268,6 +273,21 @@ describe('restore error mapping', () => {
 
     fs.files.set(path, JSON.stringify({ ...file, header: enc({ ...header, v: 99 }) }));
     expect(cloudErrorKind(await findLatestCloudBackup(store).catch(e => e))).toBe('update-app');
+  });
+
+  it('a file too large for a backup is damaged and is not parsed, also when the save reads it back', async () => {
+    const huge = 'x'.repeat(200 * 1024);
+    const parse = jest.spyOn(JSON, 'parse');
+    const { store } = newStore();
+    await store.write(backupFileName(ID_B), huge);
+    expect(cloudErrorKind(await findLatestCloudBackup(store).catch(e => e))).toBe('damaged');
+    expect(parse.mock.calls.some(([text]) => text === huge)).toBe(false);
+
+    const bigReadBack = { ...store, read: async () => huge };
+    await expect(saveCloudBackup({ store: bigReadBack, seed: SEED, password: PASSWORD, backupId: ID_A }))
+      .rejects.toMatchObject({ code: CLOUD_ERROR.VERIFY });
+    expect(parse.mock.calls.some(([text]) => text === huge)).toBe(false);
+    parse.mockRestore();
   });
 
   it('a valid file next to a damaged one is still found', async () => {

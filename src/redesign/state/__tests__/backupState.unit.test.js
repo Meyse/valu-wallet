@@ -3,6 +3,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   backupPrompt,
+  clearBackupRecord,
   markBackedUp,
   markFundsSheetShown,
   readBackup,
@@ -85,5 +86,22 @@ describe('cloud backup record', () => {
     const record = await readBackup('cloud4');
     expect(record).toEqual({needsBackup: false, fundsSheetShown: true, cloudBackupId: ID});
     expect(backupPrompt(record, true)).toBe('none');
+  });
+});
+
+describe('clearBackupRecord (an import, before the wallet is made)', () => {
+  const ID = '0123456789abcdef0123456789abcdef';
+
+  it('drops a cloud file id left by an earlier attempt', async () => {
+    await recordRestoredCloudBackup('stale', ID);
+    await clearBackupRecord('stale');
+    expect(await readBackupStrict('stale')).toBeNull();
+  });
+
+  it('throws on a failed delete, so the creation stops', async () => {
+    await recordRestoredCloudBackup('stale2', ID);
+    AsyncStorage.removeItem.mockRejectedValueOnce(new Error('delete failed'));
+    await expect(clearBackupRecord('stale2')).rejects.toThrow('delete failed');
+    expect((await readBackupStrict('stale2')).cloudBackupId).toBe(ID);
   });
 });

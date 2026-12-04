@@ -12,7 +12,7 @@ import {METER_ROOM, Meter, PasswordField} from '../../components/PasswordFields'
 import StepIcon from '../../components/StepIcons';
 import useSecureScreen from '../../components/useSecureScreen';
 import {CLOUD_BACKUP_MIN_SCORE, getPasswordGate, warmPasswordScorer} from '../../logic/password';
-import {ELECTRUM} from '../../../utils/constants/intervalConstants';
+import {DLIGHT_PRIVATE, ELECTRUM} from '../../../utils/constants/intervalConstants';
 import {colors, type} from '../../theme/tokens';
 import {BACKUP_ROUTES, useBackup} from '../BackupContext';
 import {useWalletAuth} from '../useWalletAuth';
@@ -23,6 +23,7 @@ export default function CloudPassword({navigation}) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
+  const [secondKey, setSecondKey] = useState(false);
   const first = useRef(null);
   const second = useRef(null);
   const gate = getPasswordGate(password, confirm, CLOUD_BACKUP_MIN_SCORE);
@@ -46,6 +47,13 @@ export default function CloudPassword({navigation}) {
       const result = await auth.ask();
       const seed = result?.seeds?.[ELECTRUM];
       if (!seed) return;
+      // The file holds one seed. A wallet with its own key for private (shielded) funds, added in the
+      // old wallet UI, cannot be restored from it: do not save a backup that loses those funds.
+      const privateSeed = result.seeds[DLIGHT_PRIVATE];
+      if (privateSeed && privateSeed !== seed) {
+        setSecondKey(true);
+        return;
+      }
       cloudJob.current = {seed, password};
       // The fields do not keep the password behind the Saving screen. A cancelled Google consent
       // comes back here with empty fields.
@@ -103,6 +111,11 @@ export default function CloudPassword({navigation}) {
             </View>
           </View>
           <Text style={[type.body, styles.footnote]}>{copy.passwordHelper}</Text>
+          <ErrorText>
+            {secondKey
+              ? 'This wallet has a second key for private funds. A cloud backup cannot hold it, so nothing was saved.'
+              : null}
+          </ErrorText>
         </View>
       </StepList>
       {auth.element}
