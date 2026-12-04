@@ -4,14 +4,13 @@ import {
   loadServiceStoredDataForUser,
   storeServiceStoredDataForUser,
 } from "../../../../utils/asyncStore/serviceStoredDataStorage";
-import { requestServiceStoredData, requestVaultKey } from "../../../../utils/auth/authBox";
+import { requestPassword, requestServiceStoredData } from "../../../../utils/auth/authBox";
 import {
   CONNECTED_SERVICES,
   WYRE_SERVICE_ID,
   VALU_SERVICE_ID,
 } from "../../../../utils/constants/services";
-import { vaultDecrypt, vaultEncrypt } from "../../../../utils/seedCrypt";
-import { RECORD_AREA } from "../../../../utils/crypto/envelope";
+import { decryptkey, encryptkey } from "../../../../utils/seedCrypt";
 import WyreProvider from "../../../../utils/services/WyreProvider";
 import ValuProvider from "../../../../utils/services/ValuProvider";
 import { setServiceStored } from "../creators/services";
@@ -40,14 +39,10 @@ const assertOriginatingSessionCurrent = (sessionScope, requestContext) => {
   }
 };
 
-const decryptServiceData = (encryptedData, vaultKey, service, accountHash) => {
+const decryptServiceData = (encryptedData, password, service) => {
   if (encryptedData == null) return {};
 
-  const decrypted = vaultDecrypt(vaultKey, encryptedData, {
-    accountHash,
-    area: RECORD_AREA.SERVICE,
-    field: service,
-  });
+  const decrypted = decryptkey(password, encryptedData);
 
   if (decrypted === false) {
     throw new Error("Unable to decrypt service stored data for " + service);
@@ -113,22 +108,20 @@ export const modifyServiceStoredDataForUser = async (
       ...(await loadServiceStoredDataForUser(accountHash)),
     };
     assertOriginatingSessionCurrent(sessionScope, scopedRequestContext);
-    const vaultKey = await requestVaultKey(scopedRequestContext);
+    const password = await requestPassword();
     assertOriginatingSessionCurrent(sessionScope, scopedRequestContext);
     const currentData = decryptServiceData(
       serviceStoredData[service],
-      vaultKey,
+      password,
       service,
-      accountHash,
     );
     const nextData =
       typeof data === "function" ? await data(currentData) : data;
     assertOriginatingSessionCurrent(sessionScope, scopedRequestContext);
 
-    serviceStoredData[service] = await vaultEncrypt(
-      vaultKey,
-      JSON.stringify(nextData),
-      {accountHash, area: RECORD_AREA.SERVICE, field: service},
+    serviceStoredData[service] = await encryptkey(
+      password,
+      JSON.stringify(nextData)
     );
     assertOriginatingSessionCurrent(sessionScope, scopedRequestContext);
     await saveEncryptedServiceStoredDataForUser(
@@ -158,11 +151,7 @@ export const resetServicesStoredEncryptionForUser = async (
       };
 
       const data = await requestServiceStoredData(key, oldPwd);
-      serviceStoredData[key] = await vaultEncrypt(
-        await requestVaultKey(),
-        JSON.stringify(data),
-        {accountHash, area: RECORD_AREA.SERVICE, field: key},
-      )
+      serviceStoredData[key] = await encryptkey(await requestPassword(), JSON.stringify(data))
     }
 
     await saveEncryptedServiceStoredDataForUser(

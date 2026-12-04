@@ -7,6 +7,7 @@ import {
 import {
   storeUser,
   getActiveCoinList,
+  checkPinForUser,
   resetUserPwd,
   addEncryptedKeyToUser,
   deleteUser,
@@ -16,16 +17,9 @@ import {
   setUserTestnetOverrides,
   setUserHideSeedWarnings,
   updateUsers,
-  unlockUserVault,
-  migrateUserVault,
-  recoverPasswordMigration,
-  getUsers,
 } from '../../utils/asyncStore/asyncStore';
-import {passwordFailsRule} from '../../utils/auth/passwordRule';
-import {convertLegacyAttestationRecords} from '../../utils/vault/attestationVaultMigration';
 import {deriveKeyPair} from '../../utils/keys';
-import {vaultDecrypt, vaultEncrypt} from '../../utils/seedCrypt';
-import {RECORD_AREA} from '../../utils/crypto/envelope';
+import {decryptkey, encryptkey} from '../../utils/seedCrypt';
 import {hashAccountId} from '../../utils/crypto/hash';
 import {
   CHANNELS,
@@ -51,8 +45,8 @@ import {
 import {removeExistingCoin} from './coins/Coins';
 import {
   initSession,
+  requestPassword,
   requestSeeds,
-  requestVaultKey,
 } from '../../utils/auth/authBox';
 import {
   captureAccountTeardownContext,
@@ -404,30 +398,14 @@ export const fetchUsers = async () => {
   return setAccounts(users);
 };
 
-// `dek` is the unlocked vault key of a v2 account (null for legacy). The
-// resolved action carries it as `vaultKey`; initializeAccountData moves it into
-// the in-memory session cache and never dispatches it to Redux.
 export const authenticateAccount = async (
   account,
   password,
   deferSessionInitialization = false,
-  dek = null,
 ) => {
   let _keys = {};
 
   let seeds = account.encryptedKeys;
-  if (account.vault != null && dek == null) {
-    throw new Error('The vault key is required for this account');
-  }
-  const vaultKey = {password, dek};
-  const accountHash = account.accountHash
-    ? account.accountHash
-    : hashAccountId(account.id);
-  const keyBinding = (coinId, channel, kind) => ({
-    accountHash,
-    area: RECORD_AREA.KEY,
-    field: `${coinId}/${channel}/${kind}`,
-  });
 
   return new Promise((resolve, reject) => {
     getActiveCoinList()
@@ -457,11 +435,7 @@ export const authenticateAccount = async (
 
                   if (seeds[seedChannel] == null) throw new Error('No seed for channel ' + seedChannel);
 
-                  const decryptedSeed = vaultDecrypt(vaultKey, seeds[seedChannel], {
-                    accountHash,
-                    area: RECORD_AREA.SEED,
-                    field: seedChannel,
-                  });
+                  const decryptedSeed = decryptkey(password, seeds[seedChannel]);
 
                   if (!decryptedSeed) throw new Error('Failed to decrypt seed for channel ' + seedChannel);
 
@@ -476,19 +450,14 @@ export const authenticateAccount = async (
 
                   _keys[activeCoins[i].id][channel] = {
                     pubKey: keyObj.pubKey,
-                    encryptedPrivKey: await vaultEncrypt(
-                      vaultKey,
+                    encryptedPrivKey: await encryptkey(
+                      password,
                       keyObj.privKey,
-                      keyBinding(activeCoins[i].id, channel, 'privKey'),
                     ),
                     encryptedViewingKey:
                       keyObj.viewingKey == null
                         ? null
-                        : await vaultEncrypt(
-                          vaultKey,
-                          keyObj.viewingKey,
-                          keyBinding(activeCoins[i].id, channel, 'viewingKey'),
-                        ),
+                        : await encryptkey(password, keyObj.viewingKey),
                     addresses: keyObj.addresses,
                   };
                 } catch (e) {
@@ -504,7 +473,9 @@ export const authenticateAccount = async (
 
         const activeAccount = {
               id: account.id,
-              accountHash,
+              accountHash: account.accountHash
+                ? account.accountHash
+                : hashAccountId(account.id),
               seeds,
               keys: _keys,
               paymentMethods: {},
@@ -524,9 +495,6 @@ export const authenticateAccount = async (
                 account.testnetOverrides == null
                   ? {}
                   : account.testnetOverrides,
-              // Not secret: tells authBox that this account needs its DEK.
-              vaultVersion: account.vault != null ? account.vault.v : null,
-              passwordFailsRule: passwordFailsRule(password),
             };
 
         let sessionKey = null;
@@ -538,7 +506,7 @@ export const authenticateAccount = async (
             sessionKey = await initSession(password);
           }
 
-          resolve({...authenticateUser(activeAccount, sessionKey), vaultKey: dek});
+          resolve(authenticateUser(activeAccount, sessionKey));
         } catch (sessionError) {
           if (sessionCredentialMutationStarted) {
             try {
@@ -556,86 +524,29 @@ export const authenticateAccount = async (
   });
 };
 
-// Moves a legacy account to vault v2 after a successful unlock. A failed
-// migration does not block the unlock when storage is settled: no journal is
-// left and the stored account reads with the password. A pending journal, or
-// an account that no longer reads, ends the unlock with an error, because a
-// session on stale data could write records that the next start rolls back.
-// Only the error code is logged.
-const migrateAfterUnlock = async (user, password) => {
-  if (user.vault != null) return null;
-  if (user.accountHash == null) {
-    console.warn('Vault migration skipped: VAULT_MIGRATION_NO_ACCOUNT_HASH');
-    return null;
-  }
-
-  let result;
-  try {
-    result = await migrateUserVault(user.accountHash, password);
-  } catch (error) {
-    console.warn(`Vault migration failed: ${error?.code || error?.name || 'unknown'}`);
-    return readSettledAccount(user, password);
-  }
-
-  // Debug builds: device checks read this line from the log.
-  if (__DEV__) console.log(`VAULT_MIGRATION ${result.status}`);
-  if (result.status === 'already') {
-    // Another unlock migrated this user after our read. Read it again so the
-    // session uses the stored v2 records and the vault key. A read error ends
-    // the unlock: the legacy copy in hand is stale.
-    const again = await unlockUserVault(password, user.id, false, false);
-    store.dispatch(setAccounts(result.users));
-    return {user: again.user, dek: again.dek};
-  }
-  if (result.status !== 'migrated') return null;
-  store.dispatch(setAccounts(result.users));
-  return result;
-};
-
-// After a failed migration: finish any pending recovery (it throws when the
-// journal stays), then read the stored account again with the password.
-const readSettledAccount = async (user, password) => {
-  await recoverPasswordMigration();
-  const again = await unlockUserVault(password, user.id, false, false);
-  if (again.user.vault != null) {
-    // Another unlock committed the migration meanwhile.
-    store.dispatch(setAccounts(await getUsers()));
-  }
-  return {user: again.user, dek: again.dek};
-};
-
-export const validateLogin = async (
+export const validateLogin = (
   account,
   password,
   deferSessionInitialization = false,
   alertOnFail = true,
 ) => {
-  try {
-    const unlocked = await unlockUserVault(password, account.id, alertOnFail, true);
-    let user = unlocked.user;
-    let dek = unlocked.dek;
-
-    const migrated = await migrateAfterUnlock(user, password);
-    if (migrated != null) {
-      user = migrated.user;
-      dek = migrated.dek;
-    }
-
-    if (dek != null) {
-      await convertLegacyAttestationRecords(user.accountHash, password, dek);
-    }
-    if (__DEV__) console.log(`VAULT_UNLOCK ${dek != null ? 'v2' : 'legacy'}`);
-
-    return await authenticateAccount(
-      {...account, ...user},
-      password,
-      deferSessionInitialization,
-      dek,
-    );
-  } catch (err) {
-    console.warn(err);
-    throw err;
-  }
+  return new Promise((resolve, reject) => {
+    checkPinForUser(password, account.id, alertOnFail, true)
+      .then(() => {
+        return authenticateAccount(
+          account,
+          password,
+          deferSessionInitialization,
+        );
+      })
+      .then(loginData => {
+        resolve(loginData);
+      })
+      .catch(err => {
+        reject(err);
+        console.warn(err);
+      });
+  });
 };
 
 export const addKeypairs = async (
@@ -650,7 +561,7 @@ export const addKeypairs = async (
   assertCurrent();
   let keypairs = {};
   const coinID = coinObj.id;
-  const vaultKey = await requestVaultKey(sessionScope);
+  const accountPass = await requestPassword();
   assertCurrent();
   const accountSeeds = await requestSeeds();
   assertCurrent();
@@ -682,19 +593,11 @@ export const addKeypairs = async (
 
       keypairs[seedType] = {
         pubKey: keyObj.pubKey,
-        encryptedPrivKey: await vaultEncrypt(vaultKey, keyObj.privKey, {
-          accountHash: sessionScope.accountHash,
-          area: RECORD_AREA.KEY,
-          field: `${coinID}/${seedType}/privKey`,
-        }),
+        encryptedPrivKey: await encryptkey(accountPass, keyObj.privKey),
         encryptedViewingKey:
           keyObj.viewingKey == null
             ? null
-            : await vaultEncrypt(vaultKey, keyObj.viewingKey, {
-              accountHash: sessionScope.accountHash,
-              area: RECORD_AREA.KEY,
-              field: `${coinID}/${seedType}/viewingKey`,
-            }),
+            : await encryptkey(accountPass, keyObj.viewingKey),
         addresses: keyObj.addresses,
       };
       assertCurrent();
