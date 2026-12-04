@@ -394,9 +394,10 @@ function useAndroidKeyboardOpen() {
   return open;
 }
 
-// Android: the window does not pan for the keyboard while a dense screen is mounted (native
-// VerusSecureWindow.setAdjustNothing). The manifest keeps adjustPan for the old UI. A count, not a
-// flag: the next dense screen mounts before the last one is removed.
+// Android: the window does not pan for the keyboard while a dense screen has navigation focus
+// (native VerusSecureWindow.setAdjustNothing, API 30 and later). The manifest keeps adjustPan for
+// the old UI, also for an old screen that opens over a dense screen that stays mounted (a deep
+// link). A count, not a flag: the next dense screen can gain focus before the last one loses it.
 const windowModule = IS_ANDROID ? NativeModules.VerusSecureWindow : null;
 let noPanHolders = 0;
 const setAdjustNothing = on => {
@@ -407,14 +408,32 @@ const setAdjustNothing = on => {
   }
 };
 function useNoWindowPan() {
+  const navigation = useContext(NavigationContext);
   useEffect(() => {
-    noPanHolders += 1;
-    if (noPanHolders === 1) setAdjustNothing(true);
-    return () => {
+    let held = false;
+    const hold = () => {
+      if (held) return;
+      held = true;
+      noPanHolders += 1;
+      if (noPanHolders === 1) setAdjustNothing(true);
+    };
+    const release = () => {
+      if (!held) return;
+      held = false;
       noPanHolders = Math.max(0, noPanHolders - 1);
       if (noPanHolders === 0) setAdjustNothing(false);
     };
-  }, []);
+    if (!navigation) {
+      hold();
+      return release;
+    }
+    if (navigation.isFocused()) hold();
+    const subs = [navigation.addListener('focus', hold), navigation.addListener('blur', release)];
+    return () => {
+      subs.forEach(unsubscribe => unsubscribe());
+      release();
+    };
+  }, [navigation]);
 }
 
 function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
