@@ -71,7 +71,7 @@ export const runKdfSelfTest = async (backend = require('./kdfNative').default) =
     try {
       await openBackupFile(file, 'self-test passworD');
     } catch (error) {
-      wrongRejected = error?.code === 'VAULT_WRONG_PASSWORD';
+      wrongRejected = error?.code === 'CRYPTO_WRONG_PASSWORD';
     }
     return back.plaintext === 'self-test content' && wrongRejected;
   }));

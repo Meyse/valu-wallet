@@ -9,7 +9,7 @@
 // and the call to the native backend. Changing the choice for new data is one value
 // (DEFAULT_KDF_ID); old data keeps working because it names its own adapter.
 import { Buffer } from 'buffer';
-import { VaultError, VAULT_ERROR } from './vaultErrors';
+import { CryptoError, CRYPTO_ERROR } from './cryptoErrors';
 
 export const KDF_OUTPUT_BYTES = 32;
 export const KDF_SALT_BYTES = 16;
@@ -22,7 +22,7 @@ const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=
 // Strict base64 decode: Buffer.from silently skips bad characters.
 export const decodeBase64Strict = (value, what) => {
   if (typeof value !== 'string' || !BASE64_RE.test(value)) {
-    throw new VaultError(VAULT_ERROR.FORMAT, `Invalid ${what}`);
+    throw new CryptoError(CRYPTO_ERROR.FORMAT, `Invalid ${what}`);
   }
   return Buffer.from(value, 'base64');
 };
@@ -32,7 +32,7 @@ const isIntInRange = (value, min, max) =>
 
 const requireInt = (value, min, max, what) => {
   if (!isIntInRange(value, min, max)) {
-    throw new VaultError(VAULT_ERROR.PARAMS, `${what} is out of range`);
+    throw new CryptoError(CRYPTO_ERROR.PARAMS, `${what} is out of range`);
   }
 };
 
@@ -43,14 +43,14 @@ const requireExactKeys = (kdf, keys) => {
     actual.length !== expected.length ||
     actual.some((key, index) => key !== expected[index])
   ) {
-    throw new VaultError(VAULT_ERROR.FORMAT, 'Unexpected KDF fields');
+    throw new CryptoError(CRYPTO_ERROR.FORMAT, 'Unexpected KDF fields');
   }
 };
 
 const decodeSalt = kdf => {
   const salt = decodeBase64Strict(kdf.salt, 'KDF salt');
   if (salt.length < SALT_MIN_BYTES || salt.length > SALT_MAX_BYTES) {
-    throw new VaultError(VAULT_ERROR.PARAMS, 'KDF salt length is out of range');
+    throw new CryptoError(CRYPTO_ERROR.PARAMS, 'KDF salt length is out of range');
   }
   return salt;
 };
@@ -61,7 +61,7 @@ const argon2id = {
   validate(kdf) {
     requireExactKeys(kdf, ['id', 'ver', 'm', 't', 'p', 'salt']);
     if (kdf.ver !== ARGON2_VERSION_13) {
-      throw new VaultError(VAULT_ERROR.UNSUPPORTED, 'Unsupported Argon2 version');
+      throw new CryptoError(CRYPTO_ERROR.UNSUPPORTED, 'Unsupported Argon2 version');
     }
     requireInt(kdf.m, 8 * 1024, 256 * 1024, 'Argon2 memory');
     requireInt(kdf.t, 1, 10, 'Argon2 passes');
@@ -125,18 +125,18 @@ export const setKdfBackend = backend => {
 
 const getAdapter = kdf => {
   if (kdf == null || typeof kdf !== 'object' || Array.isArray(kdf)) {
-    throw new VaultError(VAULT_ERROR.FORMAT, 'Missing KDF block');
+    throw new CryptoError(CRYPTO_ERROR.FORMAT, 'Missing KDF block');
   }
   if (typeof kdf.id !== 'string' || !Object.prototype.hasOwnProperty.call(ADAPTERS, kdf.id)) {
-    throw new VaultError(
-      VAULT_ERROR.UNSUPPORTED,
+    throw new CryptoError(
+      CRYPTO_ERROR.UNSUPPORTED,
       'This data uses a key derivation that this app version does not know. Update the app.',
     );
   }
   return ADAPTERS[kdf.id];
 };
 
-// Throws a VaultError when the block is unknown, malformed or out of bounds.
+// Throws a CryptoError when the block is unknown, malformed or out of bounds.
 export const validateKdfParams = kdf => {
   getAdapter(kdf).validate(kdf);
 };
@@ -145,7 +145,7 @@ export const validateKdfParams = kdf => {
 export const createKdfParams = (salt, id = DEFAULT_KDF_ID) => {
   const adapter = getAdapter({ id });
   if (!Buffer.isBuffer(salt) || salt.length !== KDF_SALT_BYTES) {
-    throw new VaultError(VAULT_ERROR.FORMAT, 'A new KDF salt must be 16 bytes');
+    throw new CryptoError(CRYPTO_ERROR.FORMAT, 'A new KDF salt must be 16 bytes');
   }
   const kdf = { id, ...adapter.defaults(), salt: salt.toString('base64') };
   adapter.validate(kdf);
@@ -154,7 +154,7 @@ export const createKdfParams = (salt, id = DEFAULT_KDF_ID) => {
 
 const toPasswordBuffer = password => {
   if (typeof password !== 'string' || password.length === 0) {
-    throw new VaultError(VAULT_ERROR.FORMAT, 'A password is required');
+    throw new CryptoError(CRYPTO_ERROR.FORMAT, 'A password is required');
   }
   // The UTF-8 bytes of the password; no normalization is applied.
   return Buffer.from(password, 'utf8');

@@ -1,6 +1,6 @@
 // Error codes of the cloud stores and the backup service. Messages are fixed text: they never
 // hold a path, a password, file contents or a seed, so an error can be shown or reported as is.
-import {isVaultError, VAULT_ERROR} from '../crypto/vaultErrors';
+import {isCryptoError, CRYPTO_ERROR} from '../crypto/cryptoErrors';
 
 export const CLOUD_ERROR = Object.freeze({
   OFF: 'CLOUD_OFF', // iCloud Drive off or signed out; no Google account access.
@@ -33,9 +33,9 @@ export const isCloudError = (error, code) =>
 // 'cancelled'       the user closed the Google consent screen: back to the sheet, no message
 // 'unreachable'     Backup 06 state - Not saved (or the read failed on restore)
 export const cloudErrorKind = error => {
-  if (isVaultError(error, VAULT_ERROR.WRONG_PASSWORD)) return 'wrong-password';
-  if (isVaultError(error, VAULT_ERROR.UNSUPPORTED)) return 'update-app';
-  if (isVaultError(error)) return 'damaged';
+  if (isCryptoError(error, CRYPTO_ERROR.WRONG_PASSWORD)) return 'wrong-password';
+  if (isCryptoError(error, CRYPTO_ERROR.UNSUPPORTED)) return 'update-app';
+  if (isCryptoError(error)) return 'damaged';
   if (isCloudError(error, CLOUD_ERROR.DAMAGED)) return 'damaged';
   if (isCloudError(error, CLOUD_ERROR.NO_BACKUP) || isCloudError(error, CLOUD_ERROR.NOT_FOUND)) return 'no-backup';
   if (isCloudError(error, CLOUD_ERROR.OFF) || isCloudError(error, CLOUD_ERROR.UNSUPPORTED)) return 'off';

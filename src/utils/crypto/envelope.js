@@ -14,7 +14,7 @@ import {
   KDF_SALT_BYTES,
   validateKdfParams,
 } from './kdf';
-import { VaultError, VAULT_ERROR } from './vaultErrors';
+import { CryptoError, CRYPTO_ERROR } from './cryptoErrors';
 
 const CIPHER_ID = 'aes-256-gcm';
 const NONCE_BYTES = 12;
@@ -25,7 +25,7 @@ const TAG_BYTES = 16;
 
 const assertKey = key => {
   if (!Buffer.isBuffer(key) || key.length !== 32) {
-    throw new VaultError(VAULT_ERROR.FORMAT, 'An AES-256 key must be 32 bytes');
+    throw new CryptoError(CRYPTO_ERROR.FORMAT, 'An AES-256 key must be 32 bytes');
   }
 };
 
@@ -67,7 +67,7 @@ const toBase64Url = buf =>
 
 const fromBase64Url = (value, what) => {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_-]*$/.test(value) || value.length % 4 === 1) {
-    throw new VaultError(VAULT_ERROR.FORMAT, `Invalid ${what}`);
+    throw new CryptoError(CRYPTO_ERROR.FORMAT, `Invalid ${what}`);
   }
   const b64 = value.replace(/-/g, '+').replace(/_/g, '/');
   return decodeBase64Strict(b64 + '='.repeat((4 - (b64.length % 4)) % 4), what);
@@ -75,7 +75,7 @@ const fromBase64Url = (value, what) => {
 
 export const sealBackupFile = async ({ password, plaintext, backupId, createdAt, kdfId }) => {
   if (typeof backupId !== 'string' || !/^[0-9a-f]{32}$/.test(backupId)) {
-    throw new VaultError(VAULT_ERROR.FORMAT, 'backupId must be 16 bytes as hex');
+    throw new CryptoError(CRYPTO_ERROR.FORMAT, 'backupId must be 16 bytes as hex');
   }
   const kdf = createKdfParams(await randomBytes(KDF_SALT_BYTES), kdfId);
   const nonce = await randomBytes(NONCE_BYTES);
@@ -92,7 +92,7 @@ export const sealBackupFile = async ({ password, plaintext, backupId, createdAt,
   const plaintextBytes = Buffer.from(plaintext, 'utf8');
   // Never write a file that parseBackupFile would reject.
   if (headerBytes.length > HEADER_MAX_BYTES || plaintextBytes.length + TAG_BYTES > BACKUP_CT_MAX_BYTES) {
-    throw new VaultError(VAULT_ERROR.FORMAT, 'Backup content is too large');
+    throw new CryptoError(CRYPTO_ERROR.FORMAT, 'Backup content is too large');
   }
   const key = await deriveKey(password, kdf);
   try {
@@ -107,7 +107,7 @@ export const sealBackupFile = async ({ password, plaintext, backupId, createdAt,
 // the raw parts that openBackupFile needs.
 export const parseBackupFile = file => {
   if (file == null || typeof file !== 'object' || file.format !== BACKUP_FORMAT) {
-    throw new VaultError(VAULT_ERROR.FORMAT, 'Not a Valu Wallet backup file');
+    throw new CryptoError(CRYPTO_ERROR.FORMAT, 'Not a Valu Wallet backup file');
   }
   // Check the encoded lengths before decoding, so a large file is never
   // decoded into memory.
@@ -115,32 +115,32 @@ export const parseBackupFile = file => {
     typeof file.header !== 'string' || file.header.length > Math.ceil(HEADER_MAX_BYTES * 4 / 3) ||
     typeof file.ct !== 'string' || file.ct.length > Math.ceil(BACKUP_CT_MAX_BYTES / 3) * 4
   ) {
-    throw new VaultError(VAULT_ERROR.FORMAT, 'Invalid backup file size');
+    throw new CryptoError(CRYPTO_ERROR.FORMAT, 'Invalid backup file size');
   }
   const headerBytes = fromBase64Url(file.header, 'backup header');
   if (headerBytes.length === 0 || headerBytes.length > HEADER_MAX_BYTES) {
-    throw new VaultError(VAULT_ERROR.FORMAT, 'Invalid backup header length');
+    throw new CryptoError(CRYPTO_ERROR.FORMAT, 'Invalid backup header length');
   }
   let header;
   try {
     header = JSON.parse(headerBytes.toString('utf8'));
   } catch (_) {
-    throw new VaultError(VAULT_ERROR.FORMAT, 'Invalid backup header');
+    throw new CryptoError(CRYPTO_ERROR.FORMAT, 'Invalid backup header');
   }
   if (header == null || typeof header !== 'object' || header.v !== BACKUP_VERSION) {
-    throw new VaultError(VAULT_ERROR.UNSUPPORTED, 'Unknown backup version. Update the app.');
+    throw new CryptoError(CRYPTO_ERROR.UNSUPPORTED, 'Unknown backup version. Update the app.');
   }
   validateKdfParams(header.kdf);
   if (header.cipher == null || header.cipher.id !== CIPHER_ID) {
-    throw new VaultError(VAULT_ERROR.UNSUPPORTED, 'Unsupported backup cipher');
+    throw new CryptoError(CRYPTO_ERROR.UNSUPPORTED, 'Unsupported backup cipher');
   }
   const nonce = decodeBase64Strict(header.cipher.nonce, 'backup nonce');
   if (nonce.length !== NONCE_BYTES) {
-    throw new VaultError(VAULT_ERROR.FORMAT, 'Invalid backup nonce length');
+    throw new CryptoError(CRYPTO_ERROR.FORMAT, 'Invalid backup nonce length');
   }
   const ct = decodeBase64Strict(file.ct, 'backup ciphertext');
   if (ct.length < TAG_BYTES || ct.length > BACKUP_CT_MAX_BYTES) {
-    throw new VaultError(VAULT_ERROR.FORMAT, 'Invalid backup ciphertext length');
+    throw new CryptoError(CRYPTO_ERROR.FORMAT, 'Invalid backup ciphertext length');
   }
   return { header, headerBytes, nonce, ct };
 };
@@ -153,7 +153,7 @@ export const openBackupFile = async (file, password) => {
   try {
     const pt = gcmDecrypt(key, nonce, ct, headerBytes);
     if (pt == null) {
-      throw new VaultError(VAULT_ERROR.WRONG_PASSWORD, 'Incorrect backup password');
+      throw new CryptoError(CRYPTO_ERROR.WRONG_PASSWORD, 'Incorrect backup password');
     }
     return { header, plaintext: pt.toString('utf8') };
   } finally {

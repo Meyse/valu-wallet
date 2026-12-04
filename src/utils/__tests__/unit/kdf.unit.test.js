@@ -8,7 +8,7 @@ import {
   validateKdfParams,
   DEFAULT_KDF_ID,
 } from '../../crypto/kdf';
-import { VAULT_ERROR } from '../../crypto/vaultErrors';
+import { CRYPTO_ERROR } from '../../crypto/cryptoErrors';
 
 const nodeBackend = require('../../../tests/helpers/nodeKdfBackend');
 
@@ -98,9 +98,9 @@ describe('KDF registry', () => {
   };
 
   it('rejects an unknown KDF id with an "update the app" error before any work', async () => {
-    await rejectsBeforeKdf({ id: 'scrypt', N: 1 << 20, salt: SALT16_B64 }, VAULT_ERROR.UNSUPPORTED);
-    await rejectsBeforeKdf({ id: '__proto__', salt: SALT16_B64 }, VAULT_ERROR.UNSUPPORTED);
-    await rejectsBeforeKdf({ id: 'argon2id', ver: 16, m: 65536, t: 3, p: 1, salt: SALT16_B64 }, VAULT_ERROR.UNSUPPORTED);
+    await rejectsBeforeKdf({ id: 'scrypt', N: 1 << 20, salt: SALT16_B64 }, CRYPTO_ERROR.UNSUPPORTED);
+    await rejectsBeforeKdf({ id: '__proto__', salt: SALT16_B64 }, CRYPTO_ERROR.UNSUPPORTED);
+    await rejectsBeforeKdf({ id: 'argon2id', ver: 16, m: 65536, t: 3, p: 1, salt: SALT16_B64 }, CRYPTO_ERROR.UNSUPPORTED);
   });
 
   it.each([
@@ -117,7 +117,7 @@ describe('KDF registry', () => {
     ['salt of 65 bytes', { salt: Buffer.alloc(65).toString('base64') }],
   ])('rejects Argon2id with %s before any work', async (_label, change) => {
     const kdf = { id: 'argon2id', ver: 19, m: 65536, t: 3, p: 1, salt: SALT16_B64, ...change };
-    await rejectsBeforeKdf(kdf, VAULT_ERROR.PARAMS);
+    await rejectsBeforeKdf(kdf, CRYPTO_ERROR.PARAMS);
   });
 
   it('accepts the bound values themselves', () => {
@@ -129,18 +129,18 @@ describe('KDF registry', () => {
   });
 
   it.each([[99999], [2000001], [1]])('rejects PBKDF2 with %d iterations before any work', async iter => {
-    await rejectsBeforeKdf({ id: 'pbkdf2-sha256', iter, salt: SALT16_B64 }, VAULT_ERROR.PARAMS);
+    await rejectsBeforeKdf({ id: 'pbkdf2-sha256', iter, salt: SALT16_B64 }, CRYPTO_ERROR.PARAMS);
   });
 
   it('rejects extra or missing fields and a malformed salt before any work', async () => {
-    await rejectsBeforeKdf({ id: 'argon2id', ver: 19, m: 65536, t: 3, p: 1, salt: SALT16_B64, extra: 1 }, VAULT_ERROR.FORMAT);
-    await rejectsBeforeKdf({ id: 'argon2id', ver: 19, m: 65536, t: 3, salt: SALT16_B64 }, VAULT_ERROR.FORMAT);
-    await rejectsBeforeKdf({ id: 'argon2id', ver: 19, m: 65536, t: 3, p: 1, salt: 'not base64!' }, VAULT_ERROR.FORMAT);
+    await rejectsBeforeKdf({ id: 'argon2id', ver: 19, m: 65536, t: 3, p: 1, salt: SALT16_B64, extra: 1 }, CRYPTO_ERROR.FORMAT);
+    await rejectsBeforeKdf({ id: 'argon2id', ver: 19, m: 65536, t: 3, salt: SALT16_B64 }, CRYPTO_ERROR.FORMAT);
+    await rejectsBeforeKdf({ id: 'argon2id', ver: 19, m: 65536, t: 3, p: 1, salt: 'not base64!' }, CRYPTO_ERROR.FORMAT);
   });
 
   it('rejects an empty password', async () => {
     await expect(deriveKey('', { id: 'pbkdf2-sha256', iter: 100000, salt: SALT16_B64 }))
-      .rejects.toMatchObject({ code: VAULT_ERROR.FORMAT });
+      .rejects.toMatchObject({ code: CRYPTO_ERROR.FORMAT });
   });
 });
 

@@ -14,7 +14,7 @@ import {
   sealBackupFile,
 } from '../crypto/envelope';
 import {randomBytes} from '../crypto/randomBytes';
-import {isVaultError, VaultError, VAULT_ERROR} from '../crypto/vaultErrors';
+import {isCryptoError, CryptoError, CRYPTO_ERROR} from '../crypto/cryptoErrors';
 import {CloudError, CLOUD_ERROR, isCloudError} from './cloudErrors';
 
 const FILE_PREFIX = 'valu-backup-';
@@ -38,7 +38,7 @@ export const backupIdFromName = name => {
 // oracle for a weak legacy text seed).
 export const newBackupId = async () => (await randomBytes(16)).toString('hex');
 
-const damaged = () => new VaultError(VAULT_ERROR.FORMAT, 'Invalid backup content');
+const damaged = () => new CryptoError(CRYPTO_ERROR.FORMAT, 'Invalid backup content');
 
 const readPayload = plaintext => {
   let payload;
@@ -154,7 +154,7 @@ export async function findLatestCloudBackup(store) {
       if (!ID_RE.test(header.backupId ?? '')) throw damaged();
       if (!best || createdTime(header) > createdTime(best.header)) best = {file, header};
     } catch (e) {
-      if (isVaultError(e, VAULT_ERROR.UNSUPPORTED)) newerFormat = e;
+      if (isCryptoError(e, CRYPTO_ERROR.UNSUPPORTED)) newerFormat = e;
       parseError = e;
     }
   }
@@ -171,7 +171,7 @@ export async function findLatestCloudBackup(store) {
 }
 
 // Opens the backup with the backup password. Wrong password = the GCM tag check failed
-// (VAULT_WRONG_PASSWORD). Any other failure is "damaged" or "update the app".
+// (CRYPTO_WRONG_PASSWORD). Any other failure is "damaged" or "update the app".
 export async function openCloudBackup(found, password) {
   const {header, plaintext} = await openBackupFile(found.file, password);
   return {seed: readPayload(plaintext), backupId: header.backupId, createdAt: header.createdAt};

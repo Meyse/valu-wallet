@@ -2,7 +2,7 @@
 // and the restore error mapping (plan C2 "Cloud").
 import { Buffer } from 'buffer';
 import { setKdfBackend } from '../../crypto/kdf';
-import { VAULT_ERROR } from '../../crypto/vaultErrors';
+import { CRYPTO_ERROR } from '../../crypto/cryptoErrors';
 import { createFakeStore } from '../../cloudBackup/stores/fakeStore';
 import {
   backupDateText,
@@ -241,7 +241,7 @@ describe('restore error mapping', () => {
     const { store } = await saved();
     const found = await findLatestCloudBackup(store);
     const error = await openCloudBackup(found, 'correct horse battery stapl').catch(e => e);
-    expect(error.code).toBe(VAULT_ERROR.WRONG_PASSWORD);
+    expect(error.code).toBe(CRYPTO_ERROR.WRONG_PASSWORD);
     expect(cloudErrorKind(error)).toBe('wrong-password');
     expect(`${error.message} ${error.stack}`).not.toContain('legal');
   });

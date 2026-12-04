@@ -8,7 +8,7 @@ import {
 } from '../../crypto/envelope';
 import { setKdfBackend } from '../../crypto/kdf';
 import { KDF_KNOWN_ANSWERS } from '../../crypto/kdfKnownAnswers';
-import { VAULT_ERROR } from '../../crypto/vaultErrors';
+import { CRYPTO_ERROR } from '../../crypto/cryptoErrors';
 
 // Real randomness: the global Jest setup returns zero bytes.
 jest.mock('react-native-randombytes', () => ({
@@ -78,7 +78,7 @@ describe('backup golden files', () => {
 
   it('rejects the wrong password', async () => {
     await expect(openBackupFile(golden.backupArgon2id, 'golden test passworD'))
-      .rejects.toMatchObject({ code: VAULT_ERROR.WRONG_PASSWORD });
+      .rejects.toMatchObject({ code: CRYPTO_ERROR.WRONG_PASSWORD });
   }, 30000);
 
   // The header is the associated data and the KDF input: one changed byte anywhere fails the tag.
@@ -90,7 +90,7 @@ describe('backup golden files', () => {
     ['passes value', f => ({ ...f, header: editHeader(f.header, h => ({ ...h, kdf: { ...h.kdf, t: 2 } })) })],
   ])('fails when one %s changes', async (_label, tamper) => {
     await expect(openBackupFile(tamper(golden.backupArgon2id), golden.password))
-      .rejects.toMatchObject({ code: VAULT_ERROR.WRONG_PASSWORD });
+      .rejects.toMatchObject({ code: CRYPTO_ERROR.WRONG_PASSWORD });
   }, 30000);
 });
 
@@ -105,14 +105,14 @@ describe('cloud backup file', () => {
     const { header } = parseBackupFile(file);
     expect(Object.keys(header).sort()).toEqual(['backupId', 'cipher', 'createdAt', 'kdf', 'v']);
     expect((await openBackupFile(file, 'backup pass')).plaintext).toBe('{"seed":"s","channel":"electrum"}');
-    await expect(openBackupFile(file, 'backup pasS')).rejects.toMatchObject({ code: VAULT_ERROR.WRONG_PASSWORD });
+    await expect(openBackupFile(file, 'backup pasS')).rejects.toMatchObject({ code: CRYPTO_ERROR.WRONG_PASSWORD });
   }, 30000);
 
   it('refuses to write a file that the reader would reject', async () => {
     await expect(sealBackupFile({
       password: 'backup pass', plaintext: 'x'.repeat(64 * 1024),
       backupId: 'ffeeddccbbaa99887766554433221100', createdAt: '2026-11-26T12:00:00Z',
-    })).rejects.toMatchObject({ code: VAULT_ERROR.FORMAT });
+    })).rejects.toMatchObject({ code: CRYPTO_ERROR.FORMAT });
     expect(kdfCalls).toBe(0);
   });
 
@@ -122,7 +122,7 @@ describe('cloud backup file', () => {
     const edited = headerJson.replace('2026-11-26', '2026-11-27');
     const header = Buffer.from(edited).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     await expect(openBackupFile({ ...file, header }, 'backup pass'))
-      .rejects.toMatchObject({ code: VAULT_ERROR.WRONG_PASSWORD });
+      .rejects.toMatchObject({ code: CRYPTO_ERROR.WRONG_PASSWORD });
   }, 30000);
 
   it('rejects damaged files and out-of-bound parameters before the KDF runs', async () => {
@@ -131,14 +131,14 @@ describe('cloud backup file', () => {
     const headerOf = obj => Buffer.from(JSON.stringify(obj)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     const { header } = parseBackupFile(file);
     const cases = [
-      [{ ...file, format: 'other' }, VAULT_ERROR.FORMAT],
-      [{ ...file, header: 'not*base64url' }, VAULT_ERROR.FORMAT],
-      [{ ...file, header: headerOf({ ...header, v: 2 }) }, VAULT_ERROR.UNSUPPORTED],
-      [{ ...file, header: headerOf({ ...header, kdf: { ...header.kdf, m: 1 << 30 } }) }, VAULT_ERROR.PARAMS],
-      [{ ...file, header: headerOf({ ...header, kdf: { id: 'pbkdf2-sha256', iter: 10, salt: header.kdf.salt } }) }, VAULT_ERROR.PARAMS],
-      [{ ...file, ct: 'AAAA' }, VAULT_ERROR.FORMAT],
-      [{ ...file, ct: 'A'.repeat(100000) }, VAULT_ERROR.FORMAT],
-      [{ ...file, header: 'A'.repeat(6000) }, VAULT_ERROR.FORMAT],
+      [{ ...file, format: 'other' }, CRYPTO_ERROR.FORMAT],
+      [{ ...file, header: 'not*base64url' }, CRYPTO_ERROR.FORMAT],
+      [{ ...file, header: headerOf({ ...header, v: 2 }) }, CRYPTO_ERROR.UNSUPPORTED],
+      [{ ...file, header: headerOf({ ...header, kdf: { ...header.kdf, m: 1 << 30 } }) }, CRYPTO_ERROR.PARAMS],
+      [{ ...file, header: headerOf({ ...header, kdf: { id: 'pbkdf2-sha256', iter: 10, salt: header.kdf.salt } }) }, CRYPTO_ERROR.PARAMS],
+      [{ ...file, ct: 'AAAA' }, CRYPTO_ERROR.FORMAT],
+      [{ ...file, ct: 'A'.repeat(100000) }, CRYPTO_ERROR.FORMAT],
+      [{ ...file, header: 'A'.repeat(6000) }, CRYPTO_ERROR.FORMAT],
     ];
     for (const [bad, code] of cases) {
       await expect(openBackupFile(bad, 'backup pass')).rejects.toMatchObject({ code });
