@@ -1,6 +1,7 @@
 package com.valumobile;
 
 import android.app.Activity;
+import android.view.Window;
 import android.view.WindowManager;
 import com.facebook.react.bridge.ReactApplicationContext;
 import com.facebook.react.bridge.ReactContextBaseJavaModule;
@@ -30,6 +31,35 @@ public class VerusSecureWindowModule extends ReactContextBaseJavaModule {
             activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
           } else {
             activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+          }
+        });
+  }
+
+  // The keyboard mode the manifest set (adjustPan, for the old UI), kept while a redesign screen
+  // uses adjustNothing; -1 when nothing is kept.
+  private int keptAdjust = -1;
+
+  // Redesign dense screens lift the button and the fields above the keyboard themselves
+  // (KeyboardAvoidingView padding and a scroll to the focused field). With adjustPan the window
+  // also pans, so the top bar left the screen and the button covered the next field (Android 16).
+  // on = adjustNothing while such a screen is mounted; off = back to the kept mode.
+  @ReactMethod
+  public void setAdjustNothing(boolean on) {
+    final Activity activity = getCurrentActivity();
+    if (activity == null) return;
+
+    UiThreadUtil.runOnUiThread(
+        () -> {
+          Window window = activity.getWindow();
+          int mode = window.getAttributes().softInputMode;
+          int state = mode & WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE;
+          int adjust = mode & WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST;
+          if (on) {
+            if (adjust != WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING) keptAdjust = adjust;
+            window.setSoftInputMode(state | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+          } else if (keptAdjust >= 0) {
+            window.setSoftInputMode(state | keptAdjust);
+            keptAdjust = -1;
           }
         });
   }

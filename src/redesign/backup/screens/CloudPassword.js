@@ -23,7 +23,10 @@ export default function CloudPassword({navigation}) {
   const copy = cloud.copy;
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [busy, setBusy] = useState(false);
+  // Blocks a second tap while the wallet check runs. A ref, not a spinner on the button: the check
+  // waits for the user on a sheet or the system prompt, and on Android a spinner state cleared
+  // after Back on that sheet stayed on screen until the next touch.
+  const busy = useRef(false);
   const [secondKey, setSecondKey] = useState(false);
   const first = useRef(null);
   const second = useRef(null);
@@ -42,8 +45,8 @@ export default function CloudPassword({navigation}) {
   }, []);
 
   const save = async () => {
-    if (!gate.canContinue || busy) return;
-    setBusy(true);
+    if (!gate.canContinue || busy.current) return;
+    busy.current = true;
     try {
       const result = await auth.ask();
       const seed = result?.seeds?.[ELECTRUM];
@@ -60,7 +63,7 @@ export default function CloudPassword({navigation}) {
       setConfirm('');
       navigation.navigate(BACKUP_ROUTES.cloudSaving);
     } finally {
-      setBusy(false);
+      busy.current = false;
     }
   };
 
@@ -71,7 +74,6 @@ export default function CloudPassword({navigation}) {
         <ValuButton
           label={copy.saveButton}
           onPress={save}
-          loading={busy}
           disabled={!gate.canContinue}
           testID="cloud-password-save"
         />

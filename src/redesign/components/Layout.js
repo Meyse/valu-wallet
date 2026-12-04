@@ -6,6 +6,7 @@ import {
   Animated,
   Keyboard,
   KeyboardAvoidingView,
+  NativeModules,
   Platform,
   Pressable,
   ScrollView,
@@ -393,7 +394,31 @@ function useAndroidKeyboardOpen() {
   return open;
 }
 
+// Android: the window does not pan for the keyboard while a dense screen is mounted (native
+// VerusSecureWindow.setAdjustNothing). The manifest keeps adjustPan for the old UI. A count, not a
+// flag: the next dense screen mounts before the last one is removed.
+const windowModule = IS_ANDROID ? NativeModules.VerusSecureWindow : null;
+let noPanHolders = 0;
+const setAdjustNothing = on => {
+  try {
+    windowModule?.setAdjustNothing?.(on);
+  } catch (e) {
+    // A stale native build without the method: the window pans as before.
+  }
+};
+function useNoWindowPan() {
+  useEffect(() => {
+    noPanHolders += 1;
+    if (noPanHolders === 1) setAdjustNothing(true);
+    return () => {
+      noPanHolders = Math.max(0, noPanHolders - 1);
+      if (noPanHolders === 0) setAdjustNothing(false);
+    };
+  }, []);
+}
+
 function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
+  useNoWindowPan();
   const top = useTopBarTop();
   const column = useColumnWidth();
   const keyboardOpen = useAndroidKeyboardOpen();
@@ -426,8 +451,8 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
   }, []);
   return (
     <View style={styles.flex}>
-      {/* Android keeps adjustPan for the old UI; the padding lifts the fields and the button above
-          the keyboard, and the pan then has nothing left to move. */}
+      {/* The padding lifts the fields and the button above the keyboard. The window does not pan
+          (useNoWindowPan): a pan moved the top bar off the screen and hid the next field. */}
       <FadeView style={styles.flex}>
         <KeyboardAvoidingView style={styles.flex} behavior="padding">
           {/* The scroll area starts under the top bar, so scrolled content never runs into it. */}
