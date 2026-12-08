@@ -370,6 +370,12 @@ export const updateUsers = updater => queueUserStorageWrite(async () => {
 export const setUsers = users => updateUsers(() => users);
 
 const PASSWORD_MIGRATION_VERSION = 1;
+// A journal that also holds a copy of the attestation file (password changes). The previous app
+// version accepts version 1 only: it refuses this journal (it stops) instead of restoring the three
+// roots without the attestation file. This version recovers both.
+const PASSWORD_MIGRATION_VERSION_ATTESTATIONS = 2;
+const journalVersion = attestations =>
+  attestations ? PASSWORD_MIGRATION_VERSION_ATTESTATIONS : PASSWORD_MIGRATION_VERSION;
 const PASSWORD_MIGRATION_KEYS = [
   USER_DATA_STORAGE_INTERNAL_KEY,
   PERSONAL_DATA_STORAGE_INTERNAL_KEY,
@@ -379,7 +385,10 @@ const PASSWORD_MIGRATION_KEYS = [
 const validatePasswordMigrationJournal = journal => {
   if (
     journal == null ||
-    journal.version !== PASSWORD_MIGRATION_VERSION ||
+    ![PASSWORD_MIGRATION_VERSION, PASSWORD_MIGRATION_VERSION_ATTESTATIONS].includes(journal.version) ||
+    (journal.version === PASSWORD_MIGRATION_VERSION_ATTESTATIONS &&
+      journal.phase === "prepared" &&
+      typeof journal.attestationsBefore !== 'string') ||
     !["prepared", "committed"].includes(journal.phase)
   ) {
     throw new Error("Invalid password migration recovery journal");
@@ -668,7 +677,7 @@ const prepareAttestationMigration = async (accountHashes, oldPwd, newPwd) => {
 // prepared journal, and recoverPasswordMigration rolls back on the next start.
 const commitJournaledRootsUnlocked = async (journalAccountHash, before, after, attestations = null) => {
   const journal = {
-    version: PASSWORD_MIGRATION_VERSION,
+    version: journalVersion(attestations),
     accountHash: journalAccountHash,
     phase: "prepared",
     before,
@@ -876,7 +885,7 @@ const resetUserPwdTransaction = async (
     : null;
 
   const journal = {
-    version: PASSWORD_MIGRATION_VERSION,
+    version: journalVersion(attestations),
     accountHash,
     phase: "prepared",
     before,

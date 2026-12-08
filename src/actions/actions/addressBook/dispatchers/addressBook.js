@@ -21,6 +21,14 @@ import {
   clearAddressBook,
 } from '../creators/addressBook';
 import { detectAddressType } from '../../../../utils/constants/addressBook';
+import { captureSessionScope, sessionScopeIsCurrent } from '../../updates/sessionRequests';
+
+// A change reaches the store only while the session it started in is still open: a save that ends
+// after a switch or a lock never shows a closed account's contacts.
+const scopeOf = accountHash => captureSessionScope(store.getState(), accountHash);
+const dispatchIfCurrent = (scope, action) => {
+  if (sessionScopeIsCurrent(store.getState(), scope)) store.dispatch(action);
+};
 
 /**
  * Initialize address book data for a user (called on login)
@@ -66,11 +74,12 @@ export const saveAddressToBook = async (addressData, accountHash) => {
     lastUsed: null,
   };
   
+  const scope = scopeOf(accountHash);
   const updatedData = await addAddressForUser(entry, accountHash);
   
   // Get the newly added entry (last in array)
   const newEntry = updatedData.addresses[updatedData.addresses.length - 1];
-  store.dispatch(addAddressBookEntry(newEntry));
+  dispatchIfCurrent(scope, addAddressBookEntry(newEntry));
   
   return newEntry;
 };
@@ -83,8 +92,9 @@ export const saveAddressToBook = async (addressData, accountHash) => {
  * @returns {Promise<Object>} Updated data
  */
 export const updateAddressInBook = async (addressId, updates, accountHash) => {
+  const scope = scopeOf(accountHash);
   await updateAddressForUser(addressId, updates, accountHash);
-  store.dispatch(updateAddressBookEntry(addressId, updates));
+  dispatchIfCurrent(scope, updateAddressBookEntry(addressId, updates));
   return updates;
 };
 
@@ -95,8 +105,9 @@ export const updateAddressInBook = async (addressId, updates, accountHash) => {
  * @returns {Promise<void>}
  */
 export const deleteAddressFromBook = async (addressId, accountHash) => {
+  const scope = scopeOf(accountHash);
   await deleteAddressFromUser(addressId, accountHash);
-  store.dispatch(deleteAddressBookEntry(addressId));
+  dispatchIfCurrent(scope, deleteAddressBookEntry(addressId));
 };
 
 /**
@@ -107,8 +118,9 @@ export const deleteAddressFromBook = async (addressId, accountHash) => {
  */
 export const markAddressAsUsed = async (addressId, accountHash) => {
   const updates = { lastUsed: Date.now() };
+  const scope = scopeOf(accountHash);
   await updateAddressForUser(addressId, updates, accountHash);
-  store.dispatch(updateAddressBookEntry(addressId, updates));
+  dispatchIfCurrent(scope, updateAddressBookEntry(addressId, updates));
 };
 
 /**

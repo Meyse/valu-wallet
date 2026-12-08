@@ -21,12 +21,18 @@ const processWriteQueue = async () => {
     await RNFS.writeFile(tempFilePath, jsonString, 'utf8');
     
     // Atomic move operation - this prevents corruption from incomplete writes
+    // From the removal of the live file to the end of the move, the complete new file exists only
+    // under the temporary name: loadAttestationData reads it then (also after an app stop).
+    // liveRemoved: no live file now (removed here, or there was none).
+    let liveRemoved = false;
     try {
       // On iOS, we need to remove the target file first if it exists
       try {
         await RNFS.unlink(finalFilePath);
+        liveRemoved = true;
       } catch (unlinkError) {
         // File might not exist, that's okay - only warn on actual errors
+        if (unlinkError?.code === 'ENOENT') liveRemoved = true;
         if (unlinkError.code && unlinkError.code !== 'ENOENT') {
           console.warn('Warning: Could not remove existing file:', unlinkError.message);
         }
@@ -34,11 +40,13 @@ const processWriteQueue = async () => {
       
       await RNFS.moveFile(tempFilePath, finalFilePath);
     } catch (moveError) {
-      // If move fails, clean up temp file
-      try {
-        await RNFS.unlink(tempFilePath);
-      } catch (cleanupError) {
-        console.warn('Failed to clean up temp file:', cleanupError);
+      // If move fails, clean up temp file, unless it is the only copy now (the live file is gone).
+      if (!liveRemoved) {
+        try {
+          await RNFS.unlink(tempFilePath);
+        } catch (cleanupError) {
+          console.warn('Failed to clean up temp file:', cleanupError?.message);
+        }
       }
       throw moveError;
     }
@@ -76,10 +84,32 @@ export const storeAttestationData = (data) => {
   });
 };
 
+const attestationFilePath = extension =>
+  RNFS.DocumentDirectoryPath + `/${ATTESTATION_DATA_STORAGE_INTERNAL_KEY}.${extension}`;
+
+// No live file: a write that stopped (app stop, failed move) after it removed the live file leaves
+// the complete new file under the temporary name. Read it, so that no save starts from an empty
+// file and writes over it; the next save moves it into place. A temporary file that is not a JSON
+// object is the rest of a first write that stopped: no file then.
+const readTemporaryAttestationFile = async () => {
+  let res;
+  try {
+    res = await RNFS.readFile(attestationFilePath('tmp'), 'utf8');
+  } catch (err) {
+    if (err?.code === 'ENOENT') return {};
+    throw err;
+  }
+  try {
+    const parsed = typeof res === 'string' && res.trim() !== '' ? JSON.parse(res.trim()) : null;
+    if (parsed != null && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+  } catch (parseError) {}
+  return {};
+};
+
 export const loadAttestationData = () => {
   return new Promise((resolve, reject) => {
     Promise.resolve()
-      .then(() => RNFS.readFile(RNFS.DocumentDirectoryPath + `/${ATTESTATION_DATA_STORAGE_INTERNAL_KEY}.txt`, "utf8"))
+      .then(() => RNFS.readFile(attestationFilePath('txt'), "utf8"))
       .then(res => {
         if (!res || res.trim() === '') {
           resolve({});
@@ -110,7 +140,7 @@ export const loadAttestationData = () => {
       })
       .catch(err => {
         if (err.code === 'ENOENT') {
-          resolve({});
+          readTemporaryAttestationFile().then(resolve, reject);
         } else {
           reject(err);
         }
@@ -120,7 +150,12 @@ export const loadAttestationData = () => {
 
 export const clearAllAttestationData = () => {
   return new Promise((resolve, reject) => {
-    RNFS.unlink(RNFS.DocumentDirectoryPath + `/${ATTESTATION_DATA_STORAGE_INTERNAL_KEY}.txt`)
+    // The temporary copy first: it must not come back as the file after the live file is gone.
+    RNFS.unlink(attestationFilePath('tmp'))
+      .catch(err => {
+        if (err?.code !== 'ENOENT') throw err;
+      })
+      .then(() => RNFS.unlink(attestationFilePath('txt')))
       .then(() => {
         resolve();
       })
@@ -132,6 +167,19 @@ export const storeAttestationDataForUser = (data, accountHash) =>
   withAttestationLock(async () => {
     let allAttestationData = { ...(await loadAttestationData()) }
     allAttestationData[accountHash] = data
+    return (await storeAttestationData(allAttestationData))[accountHash]
+  })
+
+// Reads, changes and writes the entry of one account under the file lock. update(entry) returns
+// the new entry (entry: the stored one, or the default). A file that cannot be read stops it, and
+// nothing is written. Returns the stored entry.
+export const updateAttestationDataForUser = (accountHash, update) =>
+  withAttestationLock(async () => {
+    const allAttestationData = { ...(await loadAttestationData()) }
+    const current = allAttestationData[accountHash] == null
+      ? { attestations_provisioned: null }
+      : allAttestationData[accountHash]
+    allAttestationData[accountHash] = await update(current)
     return (await storeAttestationData(allAttestationData))[accountHash]
   })
 

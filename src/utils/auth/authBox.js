@@ -268,9 +268,9 @@ export const requestAttestationData = async (dataType) => {
       try {
         return JSON.parse(data)
       } catch(e) {
-        console.error('Failed to parse decrypted attestation data:', e.message);
-        console.error('Decrypted data preview:', data.substring(0, 500) + '...');
-        throw new Error(`Unable to parse attestation data: ${e.message}`)
+        // No decrypted text and no parser message (it can quote the text) in the log or the error.
+        console.error('Failed to parse decrypted attestation data.');
+        throw new Error('Unable to parse attestation data')
       }
     } else {
       throw new Error("Unable to decrypt attestation data - incorrect password or corrupted data");
