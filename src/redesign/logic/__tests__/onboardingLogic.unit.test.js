@@ -8,6 +8,7 @@ import {
   parsePastedPhrase,
 } from '../importValidation';
 import {nextRoute, ROUTES, stepListFor} from '../steps';
+import {checkProfileName, PROFILE_NAME_MAX} from '../profileName';
 
 // Public BIP39 test vectors (trezor/python-mnemonic vectors.json). Not wallets of anyone.
 const VECTOR_12 =
@@ -154,21 +155,22 @@ describe('phrase and key checks', () => {
   });
 });
 
-describe('step order', () => {
-  it('create: password, Face ID, creating, with no recovery phrase step (round 5)', () => {
+describe('step order (Valu login draft 2026-12-08: name before password)', () => {
+  it('create: name, password, Face ID, creating, with no recovery phrase step (round 5)', () => {
     const order = [ROUTES.welcome];
     let r = ROUTES.welcome;
     while ((r = nextRoute('create', r))) order.push(r);
-    expect(order).toEqual(['Welcome', 'CreatePassword', 'UseFaceId', 'Creating']);
+    expect(order).toEqual(['Welcome', 'NameProfile', 'CreatePassword', 'UseFaceId', 'Creating']);
   });
 
-  it('import: each lane (phrase, key, QR, NFC chip password) joins at the password', () => {
+  it('recover: each lane (phrase, key, QR, NFC chip password, cloud) joins at the name, then the password', () => {
     expect(nextRoute('import', ROUTES.welcome)).toBe('ImportPhrase');
-    expect(nextRoute('import', ROUTES.importPhrase)).toBe('CreatePassword');
-    expect(nextRoute('import', ROUTES.importKey)).toBe('CreatePassword');
-    expect(nextRoute('import', ROUTES.scanQr)).toBe('CreatePassword');
-    expect(nextRoute('import', ROUTES.importNfcPassword)).toBe('CreatePassword');
-    expect(nextRoute('import', ROUTES.importCloud)).toBe('CreatePassword');
+    expect(nextRoute('import', ROUTES.importPhrase)).toBe('NameProfile');
+    expect(nextRoute('import', ROUTES.importKey)).toBe('NameProfile');
+    expect(nextRoute('import', ROUTES.scanQr)).toBe('NameProfile');
+    expect(nextRoute('import', ROUTES.importNfcPassword)).toBe('NameProfile');
+    expect(nextRoute('import', ROUTES.importCloud)).toBe('NameProfile');
+    expect(nextRoute('import', ROUTES.name)).toBe('CreatePassword');
     expect(nextRoute('import', ROUTES.password)).toBe('UseFaceId');
     expect(nextRoute('import', ROUTES.faceId)).toBe('Creating');
   });
@@ -177,46 +179,93 @@ describe('step order', () => {
     expect(nextRoute('create', ROUTES.password, {biometry: false})).toBe('Creating');
     expect(nextRoute('import', ROUTES.password, {biometry: false})).toBe('Creating');
   });
-
 });
 
-describe('step list (round 8)', () => {
-  it('create: Create password, then Use Face ID', () => {
-    expect(stepListFor('create', ROUTES.password)).toEqual({
+describe('step list (round 8, with the name step)', () => {
+  it('create: Name your profile, Create password, then Use Face ID', () => {
+    expect(stepListFor('create', ROUTES.name)).toEqual({
       done: [],
+      current: 'Name your profile',
+      next: ['Create password', 'Use Face ID'],
+    });
+    // V12: one done step "Name your profile" above Create password.
+    expect(stepListFor('create', ROUTES.password)).toEqual({
+      done: ['Name your profile'],
       current: 'Create password',
       next: ['Use Face ID'],
     });
-    expect(stepListFor('create', ROUTES.faceId)).toEqual({
-      done: ['Create password'],
-      current: 'Use Face ID',
-      next: [],
-    });
+    expect(stepListFor('create', ROUTES.faceId).done).toEqual(['Name your profile', 'Create password']);
   });
 
-  it('import: Import wallet, Create password, Use Face ID; every lane is the Import wallet step', () => {
+  it('recover: Import wallet, Name your profile, Create password, Use Face ID; every lane is Import wallet', () => {
     [ROUTES.importPhrase, ROUTES.importKey, ROUTES.importNfcPassword, ROUTES.importCloud].forEach(lane => {
       expect(stepListFor('import', lane)).toEqual({
         done: [],
         current: 'Import wallet',
-        next: ['Create password', 'Use Face ID'],
+        next: ['Name your profile', 'Create password', 'Use Face ID'],
       });
     });
-    expect(stepListFor('import', ROUTES.password)).toEqual({
+    expect(stepListFor('import', ROUTES.name)).toEqual({
       done: ['Import wallet'],
+      current: 'Name your profile',
+      next: ['Create password', 'Use Face ID'],
+    });
+    expect(stepListFor('import', ROUTES.password)).toEqual({
+      done: ['Import wallet', 'Name your profile'],
       current: 'Create password',
       next: ['Use Face ID'],
     });
-    expect(stepListFor('import', ROUTES.faceId).done).toEqual(['Import wallet', 'Create password']);
   });
 
   it('leaves out the Face ID step when the phone has no biometry', () => {
     expect(stepListFor('create', ROUTES.password, {biometry: false}).next).toEqual([]);
-    expect(stepListFor('import', ROUTES.importKey, {biometry: false}).next).toEqual(['Create password']);
+    expect(stepListFor('import', ROUTES.importKey, {biometry: false}).next).toEqual([
+      'Name your profile',
+      'Create password',
+    ]);
   });
 
   it('names the step after the phone biometry', () => {
     expect(stepListFor('create', ROUTES.password, {bioName: 'Touch ID'}).next).toEqual(['Use Touch ID']);
+  });
+});
+
+describe('profile name rule (V11)', () => {
+  const phone = [{id: 'Main wallet'}, {id: 'Savings'}];
+
+  it('cuts spaces at both ends and keeps the inner spaces', () => {
+    expect(checkProfileName('  Main  savings  ', [])).toEqual({name: 'Main  savings', status: 'valid'});
+  });
+
+  it('keeps Continue off for an empty name or a name of only spaces', () => {
+    expect(checkProfileName('', []).status).toBe('empty');
+    expect(checkProfileName('    ', []).status).toBe('empty');
+  });
+
+  it('takes 1 and 50 characters, and refuses 51', () => {
+    expect(checkProfileName('a', []).status).toBe('valid');
+    expect(checkProfileName('a'.repeat(50), []).status).toBe('valid');
+    expect(checkProfileName('a'.repeat(51), []).status).toBe('tooLong');
+    // The spaces at the ends do not count.
+    expect(checkProfileName(` ${'a'.repeat(50)} `, []).status).toBe('valid');
+  });
+
+  it('the field stops at 50 characters', () => {
+    expect(PROFILE_NAME_MAX).toBe(50);
+  });
+
+  it('has no character rule', () => {
+    expect(checkProfileName('Ünïcødé ☕ #1 / test', []).status).toBe('valid');
+  });
+
+  it('finds an exact duplicate, also with spaces at the ends', () => {
+    expect(checkProfileName('Main wallet', phone).status).toBe('duplicate');
+    expect(checkProfileName('  Savings ', phone).status).toBe('duplicate');
+  });
+
+  it('does not count the same letters in another case as a duplicate', () => {
+    expect(checkProfileName('main wallet', phone).status).toBe('valid');
+    expect(checkProfileName('SAVINGS', phone).status).toBe('valid');
   });
 });
 

@@ -1,7 +1,8 @@
-// Step order of the redesigned onboarding (flow note, rounds 5 to 7).
-// Create: password, Face ID. No recovery phrase in onboarding: the backup comes later, inside the
-// wallet. Import: a way from the sheet on Welcome (phrase or key, QR, NFC chip, cloud backup), then password and
-// Face ID. The first screen of each lane counts as the import step.
+// Step order of the redesigned onboarding (flow note, rounds 5 to 7; Valu login draft 2026-12-08).
+// Create: name, password, Face ID. No recovery phrase in onboarding: the backup comes later, inside
+// the wallet. Import: a way from the sheet on Welcome (phrase or key, QR, NFC chip, cloud backup),
+// then name, password and Face ID. The first screen of each lane counts as the import step. The name
+// comes after the import step, so a wrong phrase, key or chip fails before the user types a name.
 export const ROUTES = {
   welcome: 'Welcome',
   importPhrase: 'ImportPhrase',
@@ -9,12 +10,13 @@ export const ROUTES = {
   importKey: 'ImportKey',
   importNfcPassword: 'ImportNfcPassword',
   importCloud: 'ImportCloud',
+  name: 'NameProfile',
   password: 'CreatePassword',
   faceId: 'UseFaceId',
   creating: 'Creating',
 };
 
-export const CREATE_PATH = [ROUTES.welcome, ROUTES.password, ROUTES.faceId, ROUTES.creating];
+export const CREATE_PATH = [ROUTES.welcome, ROUTES.name, ROUTES.password, ROUTES.faceId, ROUTES.creating];
 
 const IMPORT_LANES = [
   ROUTES.importPhrase,
@@ -27,6 +29,7 @@ const IMPORT_LANES = [
 export const IMPORT_PATH = [
   ROUTES.welcome,
   ROUTES.importPhrase,
+  ROUTES.name,
   ROUTES.password,
   ROUTES.faceId,
   ROUTES.creating,
@@ -45,13 +48,15 @@ export const nextRoute = (path, current, {biometry = true} = {}) => {
 };
 
 // Team step list (Paper round 8) on the step screens: steps done above, the current one, steps next.
-// Create: Create password, Use Face ID. Import: Import wallet, Create password, Use Face ID. The
+// Create: Name your profile, Create password, Use Face ID. Import: Import wallet, Name your profile,
+// Create password, Use Face ID. The
 // first screen of each import lane (phrase, key, NFC chip password) is the Import wallet step. The
 // Face ID step is left out when the phone has no biometry (as in nextRoute). `bioName` is the name
 // of this phone's biometry ("Face ID", "Touch ID").
 export const stepListFor = (path, route = ROUTES.faceId, {biometry = true, bioName = 'Face ID'} = {}) => {
   const steps = [
     ...(path === 'import' ? [{route: ROUTES.importPhrase, name: 'Import wallet'}] : []),
+    {route: ROUTES.name, name: 'Name your profile'},
     {route: ROUTES.password, name: 'Create password'},
     ...(biometry ? [{route: ROUTES.faceId, name: `Use ${bioName}`}] : []),
   ];
