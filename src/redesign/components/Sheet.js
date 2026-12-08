@@ -132,11 +132,14 @@ export function SheetFrame({visible, onClose, onDismiss, grabber = false, cardSt
         <GestureHandlerRootView style={StyleSheet.absoluteFill} testID={testID}>
           <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(180)} style={StyleSheet.absoluteFill}>
             <BlurredBackdrop image={image} />
+            {/* A tap on the backdrop closes the sheet. Hidden from accessibility (QA D8): the close
+                button or a sheet button is the one "Close"; the escape gesture (VoiceOver) and Back
+                (Android) close the sheet too. */}
             <Pressable
               style={StyleSheet.absoluteFill}
               onPress={onClose}
-              accessibilityRole="button"
-              accessibilityLabel="Close"
+              accessible={false}
+              importantForAccessibility="no-hide-descendants"
             />
           </Animated.View>
           <Animated.View
@@ -144,6 +147,7 @@ export function SheetFrame({visible, onClose, onDismiss, grabber = false, cardSt
             exiting={SlideOutDown.duration(220)}
             style={[styles.cardWrap, {width, bottom}]}
             accessibilityViewIsModal
+            onAccessibilityEscape={onClose}
             onLayout={e => setCardSize(e.nativeEvent.layout)}>
             <GestureDetector gesture={pan}>
               <Animated.View style={dragStyle}>
