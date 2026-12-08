@@ -188,6 +188,40 @@ export const clearPendingDeeplink = deps => {
   withDeps(deps).store.dispatch(setDeeplinkData(null, {}));
 };
 
+// A password change can commit while the account records in the store still hold the keys under
+// the old password: the store reads the list again after the change. Until a read that started
+// after the change succeeds, an unlock reads the list again first (accountForUnlock) and is
+// refused when that read fails: it never opens with a record from before the change.
+let accountsChangedGeneration = 0;
+let accountsLoadedGeneration = 0;
+const markStoredAccountsChanged = () => {
+  accountsChangedGeneration += 1;
+};
+const reloadAccounts = async d => {
+  const generation = accountsChangedGeneration;
+  d.store.dispatch(await d.fetchUsers());
+  if (accountsLoadedGeneration < generation) accountsLoadedGeneration = generation;
+};
+
+// The record an unlock opens: the one in the store, read again first when a password change may
+// have made it old. Throws ACCOUNTS_NOT_LOADED (that read failed; the user can try again) or
+// ACCOUNT_NOT_FOUND.
+export async function accountForUnlock(accountHash, {deps = null} = {}) {
+  const d = withDeps(deps);
+  if (accountsLoadedGeneration < accountsChangedGeneration) {
+    try {
+      await reloadAccounts(d);
+    } catch (e) {
+      throw codedError('ACCOUNTS_NOT_LOADED', 'Could not load your accounts. Try again.');
+    }
+  }
+  const account = (d.store.getState().authentication.accounts || []).find(
+    item => item.accountHash === accountHash,
+  );
+  if (account == null) throw codedError('ACCOUNT_NOT_FOUND', 'Could not unlock. Try again.');
+  return account;
+}
+
 // Opens `account` (a stored record) after the open account was closed. `epoch`: the session the
 // operation started in; when a lock came in between, nothing opens. A failure locks the wallet:
 // never two accounts' data, never an account half open.
@@ -196,7 +230,7 @@ const openAccountOrLock = async (d, accountHash, password, epoch) => {
   try {
     assertSession(d, epoch);
     clearClosedAccountState(d);
-    d.store.dispatch(await d.fetchUsers());
+    await reloadAccounts(d);
     assertSession(d, epoch);
     const account = d.store
       .getState()
@@ -438,8 +472,10 @@ export const subscribeUnlockNotice = listener => {
 const reopenFailed = async d => {
   setUnlockNotice(PASSWORD_CHANGED_NOTICE);
   try {
-    d.store.dispatch(await d.fetchUsers());
-  } catch (e) {}
+    await reloadAccounts(d);
+  } catch (e) {
+    // The unlock reads the list again (accountForUnlock) and is refused until that works.
+  }
   return codedError('REOPEN_FAILED', 'The password changed. Unlock with the new password.');
 };
 
@@ -484,6 +520,8 @@ async function runChangePassword(oldPassword, newPassword, d) {
   const stored = await d.readStoredAccounts();
   const faceIdWasOn = stored.find(a => a.accountHash === open.accountHash)?.biometry === true;
 
+  // From here the stored records may change: the records in the store count as old until read again.
+  markStoredAccountsChanged();
   const result = await d.resetPasswordForAllAccounts(open.accountHash, newPassword, oldPassword);
   if (!result) {
     // A change that committed but could not install the new session keeps its committed marker,

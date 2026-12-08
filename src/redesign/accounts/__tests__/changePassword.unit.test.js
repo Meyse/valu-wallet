@@ -29,6 +29,7 @@ import {USER_DATA_STORAGE_INTERNAL_KEY} from '../../../../env/index';
 import {PASSWORD_MIGRATION_STORAGE_INTERNAL_KEY, SecureStorage} from '../../../utils/keychain/secureStore';
 import {SHARED_BIOMETRIC_KEY} from '../../../utils/keychain/biometrics';
 import {
+  accountForUnlock,
   accountsWithOwnPassword,
   changePasswordForAll,
   clearUnlockNotice,
@@ -312,5 +313,59 @@ describe('Change password: what the user is told, and Face ID entries (review 3)
     // Booleans only: a failure must not print the stored passwords.
     expect(Object.values(stored).includes(P1)).toBe(false);
     expect(stored[hashOf('Old')]).toBe(Q);
+  });
+});
+
+// Review of ce267d60.
+describe('Unlock after a committed change that could not reopen (review 4)', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  // The change commits, the new session cannot start (Keychain write fails), and every read of the
+  // account list fails while `failReads.on` is set and the wallet is locked.
+  const commitWithoutReload = async () => {
+    await setup();
+    const Keychain = require('react-native-keychain');
+    const write = Keychain.setInternetCredentials.getMockImplementation();
+    Keychain.setInternetCredentials.mockImplementationOnce(async () => {
+      throw new Error('Keychain write failed');
+    });
+    const failReads = {on: true};
+    const read = Storage.getItem.bind(Storage);
+    jest.spyOn(Storage, 'getItem').mockImplementation(async key => {
+      if (key === USER_DATA_STORAGE_INTERNAL_KEY && failReads.on && !store.getState().authentication.signedIn) {
+        throw new Error('Storage read failed');
+      }
+      return read(key);
+    });
+    const error = await changePasswordForAll(P1, P2, {deps: faceIdDeps()}).catch(e => e);
+    Keychain.setInternetCredentials.mockImplementation(write);
+    return {error, failReads};
+  };
+
+  it('point 2: refuses the unlock while the account list from before the change is all it has', async () => {
+    const {error} = await commitWithoutReload();
+
+    expect(error.code).toBe('REOPEN_FAILED');
+    expect(store.getState().authentication.signedIn).toBe(false);
+    // The store still holds the record from before the change.
+    const listed = store.getState().authentication.accounts.find(a => a.accountHash === hashOf('Main wallet'));
+    expect(decryptkey(P2, listed.encryptedKeys.electrum)).toBe(false);
+
+    await expect(accountForUnlock(hashOf('Main wallet'))).rejects.toMatchObject({
+      code: 'ACCOUNTS_NOT_LOADED',
+      message: 'Could not load your accounts. Try again.',
+    });
+  });
+
+  it('point 2: a retry after the list loads unlocks with the record of the new password', async () => {
+    const {failReads} = await commitWithoutReload();
+    await expect(accountForUnlock(hashOf('Main wallet'))).rejects.toMatchObject({code: 'ACCOUNTS_NOT_LOADED'});
+    failReads.on = false;
+
+    const account = await accountForUnlock(hashOf('Main wallet'));
+
+    expect(decryptkey(P2, account.encryptedKeys.electrum)).toBe(seedOf('Main wallet'));
+    const listed = store.getState().authentication.accounts.find(a => a.accountHash === hashOf('Main wallet'));
+    expect(decryptkey(P2, listed.encryptedKeys.electrum)).toBe(seedOf('Main wallet'));
   });
 });

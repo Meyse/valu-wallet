@@ -25,6 +25,7 @@ import {getSupportedBiometryType} from '../../utils/keychain/keychain';
 import {getUnlockBiometricPassword} from '../../utils/keychain/biometrics';
 import {isBiometricPasswordNotFoundError} from '../../utils/keychain/keychain';
 import {
+  accountForUnlock,
   adoptUnlockPassword,
   clearUnlockNotice,
   peekUnlockNotice,
@@ -120,7 +121,9 @@ export default function ReturningUser({navigation}) {
       setError(null);
       Keyboard.dismiss();
       try {
-        await initializeAccountData(account, key, false, undefined, {alertOnFail: false});
+        // The stored record of this account, never one from before a password change.
+        const record = await accountForUnlock(account.accountHash);
+        await initializeAccountData(record, key, false, undefined, {alertOnFail: false});
         dispatch(setSuppressUnlockAutoBiometrics(false));
         clearUnlockNotice();
         // The account that opened is the one the next unlock opens (also the first-row fallback).
@@ -135,6 +138,10 @@ export default function ReturningUser({navigation}) {
         }
         return true;
       } catch (e) {
+        if (e?.code === 'ACCOUNTS_NOT_LOADED') {
+          setError(e.message);
+          return false;
+        }
         const wrong = isWrongPassword(e);
         if (wrong && fromBiometrics) bioStale.current = true;
         setError(wrong ? 'Incorrect password. Try again.' : 'Could not unlock. Try again.');
