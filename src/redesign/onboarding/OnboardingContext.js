@@ -5,13 +5,21 @@ import {recoverySecretChange} from '../logic/recoverySecret';
 
 const OnboardingContext = createContext(null);
 
-export function OnboardingProvider({children, background}) {
-  const [path, setPath] = useState('create'); // 'create' | 'import'
+// mode: 'onboarding' (first wallet) or 'add' (Add account inside the app, A1-A6: no password and no
+// Face ID step; the wallet uses the one password of the session).
+export function OnboardingProvider({
+  children,
+  background,
+  mode = 'onboarding',
+  initialPath = 'create',
+  initialTestProfile = false,
+}) {
+  const [path, setPath] = useState(initialPath); // 'create' | 'import'
   const [profileName, setProfileName] = useState(''); // V11, already cut (logic/profileName.js)
   const [secret, setSecret] = useState(null); // recovery phrase or private key
   const [password, setPassword] = useState('');
   const [useBiometrics, setUseBiometrics] = useState(false);
-  const [testProfile, setTestProfile] = useState(false);
+  const [testProfile, setTestProfile] = useState(initialTestProfile);
   const [biometry, setBiometry] = useState(null); // result of getSupportedBiometryType()
   // NFC import: the encrypted chip record until its password opens it, and whether the phrase
   // from the chip also gives the shielded (Z) seed (as the old NFC import).
@@ -30,6 +38,7 @@ export function OnboardingProvider({children, background}) {
 
   const value = useMemo(
     () => ({
+      mode,
       path,
       setPath,
       profileName,
@@ -77,6 +86,7 @@ export function OnboardingProvider({children, background}) {
       },
     }),
     [
+      mode,
       path,
       profileName,
       secret,

@@ -4,7 +4,8 @@ import {ActivityIndicator, Pressable, StyleSheet, Text, View} from 'react-native
 import {colors, radius, type} from '../theme/tokens';
 
 // variant: 'primary' (white, screen level), 'accent' (blue, sheet confirm), 'secondary' (white in a sheet, no border),
-// 'subtle' (dark fill, thin light outline, white label: the second button on Welcome, Paper V01-A)
+// 'subtle' (dark fill, thin light outline, white label: the second button on Welcome, Paper V01-A),
+// 'danger' (red #FF6B6B fill, dark label: "Remove account", Paper R1)
 export default function ValuButton({
   label,
   onPress,
@@ -14,10 +15,12 @@ export default function ValuButton({
   style,
   testID,
   accessibilityHint,
+  icon,
 }) {
   const isAccent = variant === 'accent';
   const isSubtle = variant === 'subtle';
-  const textColor = isAccent || isSubtle ? colors.text : colors.textOnPrimary;
+  const isDanger = variant === 'danger';
+  const textColor = isAccent || isSubtle ? colors.text : isDanger ? colors.surface : colors.textOnPrimary;
   const off = disabled || loading;
 
   return (
@@ -25,11 +28,12 @@ export default function ValuButton({
       testID={testID}
       onPress={off ? undefined : onPress}
       accessibilityRole="button"
+      accessibilityLabel={label}
       accessibilityState={{disabled: off, busy: loading}}
       accessibilityHint={accessibilityHint}
       style={({pressed}) => [
         styles.base,
-        isAccent ? styles.accent : isSubtle ? styles.subtle : styles.primary,
+        isAccent ? styles.accent : isSubtle ? styles.subtle : isDanger ? styles.danger : styles.primary,
         variant === 'primary' && styles.primaryBorder,
         pressed && !off && styles.pressed,
         disabled && styles.disabled,
@@ -39,9 +43,12 @@ export default function ValuButton({
         {loading ? (
           <ActivityIndicator color={textColor} />
         ) : (
-          <Text style={[type.label, {color: textColor}]} numberOfLines={1}>
-            {label}
-          </Text>
+          <>
+            {icon}
+            <Text style={[type.label, {color: textColor}]} numberOfLines={1}>
+              {label}
+            </Text>
+          </>
         )}
       </View>
     </Pressable>
@@ -54,6 +61,7 @@ export function TextLink({label, onPress, style, testID, align = 'center'}) {
       testID={testID}
       onPress={onPress}
       accessibilityRole="button"
+      accessibilityLabel={label}
       hitSlop={4}
       style={({pressed}) => [styles.link, {alignItems: align === 'center' ? 'center' : 'flex-start'}, pressed && styles.pressed, style]}>
       <Text style={[type.body, styles.linkText]}>{label}</Text>
@@ -69,10 +77,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 12,
   },
-  inner: {flexDirection: 'row', alignItems: 'center', justifyContent: 'center'},
+  inner: {flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8},
   primary: {backgroundColor: colors.primary},
   primaryBorder: {borderWidth: 1, borderColor: colors.borderOnLight},
   accent: {backgroundColor: colors.accent},
+  danger: {backgroundColor: colors.error},
   subtle: {backgroundColor: colors.fillSubtle, borderWidth: 1, borderColor: colors.border},
   pressed: {opacity: 0.85},
   // The designs define no disabled style (DESIGN.md, Open points). The flow note keeps

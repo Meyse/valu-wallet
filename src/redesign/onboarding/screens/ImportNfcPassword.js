@@ -27,6 +27,7 @@ export default function ImportNfcPassword({navigation}) {
   const [opening, setOpening] = useState(false);
   const input = useRef(null);
   const steps = stepListFor('import', ROUTES.importNfcPassword, {
+    add: ob.mode === 'add',
     biometry: ob.biometry?.biometry === true,
     bioName: biometryName(ob.biometry),
   });

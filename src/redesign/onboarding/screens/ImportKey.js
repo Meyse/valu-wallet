@@ -26,6 +26,7 @@ export default function ImportKey({navigation}) {
   const [checked, setChecked] = useState(false);
   const input = useRef(null);
   const steps = stepListFor('import', ROUTES.importKey, {
+    add: ob.mode === 'add',
     biometry: ob.biometry?.biometry === true,
     bioName: biometryName(ob.biometry),
   });

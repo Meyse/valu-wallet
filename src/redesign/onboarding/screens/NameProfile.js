@@ -3,8 +3,15 @@
 // step. Always before Create password. Rule: logic/profileName.js. Continue is off while the name is
 // empty. On Continue the name is checked against the profiles on the phone; a duplicate shows the
 // error, and Continue stays off until the name changes.
+// Add account (A2, A6): the same step inside the app, without a step list, with the button "Add
+// account". After a recover way, the wallet is first looked up among the accounts on the phone: an
+// account that holds it opens instead, with A5, and the name step is skipped.
 import React, {useEffect, useRef, useState} from 'react';
-import {Platform, StyleSheet, Text, TextInput, View} from 'react-native';
+import {ActivityIndicator, Platform, StyleSheet, Text, TextInput, View} from 'react-native';
+import {readStoredAccounts} from '../../../utils/asyncStore/authDataStorage';
+import {publicIdsForSecret} from '../../accounts/walletIdentity';
+import {accountHoldingWallet} from '../../accounts/accountList';
+import {useAccounts} from '../../accounts/AccountsContext';
 import {useSelector} from 'react-redux';
 import ValuButton from '../../components/ValuButton';
 import {DenseScreen, ErrorText, Heading, StepList, TopBar, useFocusOnArrival} from '../../components/Layout';
@@ -36,9 +43,40 @@ export default function NameProfile({navigation, route}) {
     if (takenParam != null) setTaken(takenParam);
   }, [takenParam, takenAt]);
   const biometry = ob.biometry?.biometry === true;
-  const steps = stepListFor(ob.path, ROUTES.name, {biometry, bioName: biometryName(ob.biometry)});
+  const add = ob.mode === 'add';
+  const accountsUi = useAccounts();
+  const steps = stepListFor(ob.path, ROUTES.name, {biometry, bioName: biometryName(ob.biometry), add});
+  // A5: a recovered wallet that an account on this phone holds. Looked up once per secret.
+  const [checking, setChecking] = useState(add && ob.path === 'import');
+  useEffect(() => {
+    if (!(add && ob.path === 'import')) return;
+    let alive = true;
+    setChecking(true);
+    (async () => {
+      let holder = null;
+      try {
+        const [ids, stored] = await Promise.all([publicIdsForSecret(ob.secret), readStoredAccounts()]);
+        holder = accountHoldingWallet(stored, ids);
+      } catch (e) {
+        holder = null;
+      }
+      if (!alive) return;
+      if (holder) {
+        // The phrase or key is not needed: drop it, leave Add account, open that account.
+        ob.reset();
+        navigation.getParent()?.goBack();
+        accountsUi?.showAlreadyHave(holder);
+        return;
+      }
+      setChecking(false);
+    })();
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [add, ob.path, ob.secret]);
 
-  useFocusOnArrival(() => input.current?.focus());
+  useFocusOnArrival(() => !checking && input.current?.focus());
 
   const result = checkProfileName(value, accounts);
   const duplicate = taken != null && result.name === taken;
@@ -51,14 +89,33 @@ export default function NameProfile({navigation, route}) {
       return;
     }
     ob.setProfileName(result.name);
-    navigation.navigate(nextRoute(ob.path, ROUTES.name, {biometry}));
+    navigation.navigate(nextRoute(ob.path, ROUTES.name, {biometry, add}));
   };
 
+  if (checking) {
+    return (
+      <DenseScreen topBar={<TopBar onBack={() => navigation.goBack()} />}>
+        <View style={styles.checking} testID="add-name-checking">
+          <ActivityIndicator color={colors.text} />
+        </View>
+      </DenseScreen>
+    );
+  }
+
+  const Steps = add ? React.Fragment : StepList;
+  const stepProps = add ? {} : {done: steps.done, next: steps.next};
   return (
     <DenseScreen
       topBar={<TopBar onBack={() => navigation.goBack()} />}
-      footer={<ValuButton label="Continue" onPress={next} disabled={!canContinue} testID="name-continue" />}>
-      <StepList done={steps.done} next={steps.next}>
+      footer={
+        <ValuButton
+          label={add ? 'Add account' : 'Continue'}
+          onPress={next}
+          disabled={!canContinue}
+          testID={add ? 'add-name-submit' : 'name-continue'}
+        />
+      }>
+      <Steps {...stepProps}>
         <View style={styles.content}>
           <Heading icon={<StepIcon name="profile" />} title="Name your account" body="This name is only for this phone." />
           <View style={styles.group}>
@@ -88,13 +145,14 @@ export default function NameProfile({navigation, route}) {
             <ErrorText>{duplicate ? 'An account with this name already exists.' : null}</ErrorText>
           </View>
         </View>
-      </StepList>
+      </Steps>
     </DenseScreen>
   );
 }
 
 const styles = StyleSheet.create({
   content: {gap: 24},
+  checking: {paddingTop: 80, alignItems: 'center'},
   group: {gap: 8},
   label: {color: colors.text},
   field: {

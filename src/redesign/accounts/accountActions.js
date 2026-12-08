@@ -19,6 +19,7 @@ import {
   initializeAccountData,
 } from '../../actions/actions/account/dispatchers/account';
 import {deleteProfile, fetchUsers} from '../../actions/actions/UserData';
+import {saveGeneralSettings} from '../../actions/actions/WalletSettings';
 import {setAccounts, setSuppressUnlockAutoBiometrics, signOut} from '../../actions/actionCreators';
 import {removeSessionCredential} from '../../utils/keychain/keychain';
 import {
@@ -69,13 +70,23 @@ export const readPreviousAccount = async () => {
   }
 };
 
-const recordPreviousAccount = async accountHash => {
+export const recordPreviousAccount = async accountHash => {
   try {
     if (accountHash == null) await AsyncStorage.removeItem(PREVIOUS_KEY);
     else await AsyncStorage.setItem(PREVIOUS_KEY, accountHash);
   } catch (e) {
     // Only the choice after a removal depends on it: the first account then.
   }
+};
+
+// After Add account: the new account is the one the next unlock opens, and R1 goes back to the
+// account that was open before it. Best effort.
+export const recordAccountAdded = async (newHash, previousHash, deps = null) => {
+  const d = withDeps(deps);
+  await recordPreviousAccount(previousHash);
+  try {
+    d.store.dispatch(await saveGeneralSettings({defaultAccount: newHash}));
+  } catch (e) {}
 };
 
 // The session password. Throws NO_SESSION_PASSWORD when the session has none (never an empty one).

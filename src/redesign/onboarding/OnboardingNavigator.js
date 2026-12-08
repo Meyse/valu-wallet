@@ -3,6 +3,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Platform, StatusBar, StyleSheet, TextInput, View} from 'react-native';
 import {createStackNavigator} from '@react-navigation/stack';
+import {useSelector} from 'react-redux';
 import {ThemeProvider, useTheme} from '@react-navigation/native';
 import {colors} from '../theme/tokens';
 import OnboardingBackground, {useBackgroundControls} from '../components/OnboardingBackground';
@@ -71,7 +72,7 @@ function TextFieldWarmup() {
 // Steps without the back button: the shared glass circle hides there.
 const NO_BACK = [ROUTES.welcome, ROUTES.creating, ROUTES.scanQr];
 
-function Screens({background, onRoute}) {
+function Screens({background, onRoute, add, path}) {
   // The glow starts with the card. "focus" comes before the card starts to move (the new screen
   // mounts first), so it only names the scene; "transitionStart" applies it. Screens that open
   // without a transition (the first screen, the end of a swipe back) apply it from the fallback.
@@ -102,21 +103,28 @@ function Screens({background, onRoute}) {
         focus: () => onFocus(route.name),
         transitionStart: applyScene,
       })}>
-      <Stack.Screen name={ROUTES.welcome} component={Welcome} />
+      <Stack.Screen name={ROUTES.welcome} component={Welcome} initialParams={add ? {path} : undefined} />
       <Stack.Screen name={ROUTES.importPhrase} component={ImportPhrase} />
       <Stack.Screen name={ROUTES.importKey} component={ImportKey} />
       <Stack.Screen name={ROUTES.importNfcPassword} component={ImportNfcPassword} />
       <Stack.Screen name={ROUTES.importCloud} component={ImportCloud} />
       <Stack.Screen name={ROUTES.scanQr} component={ScanQr} />
       <Stack.Screen name={ROUTES.name} component={NameProfile} />
-      <Stack.Screen name={ROUTES.password} component={CreatePassword} />
-      <Stack.Screen name={ROUTES.faceId} component={UseFaceId} />
+      {add ? null : <Stack.Screen name={ROUTES.password} component={CreatePassword} />}
+      {add ? null : <Stack.Screen name={ROUTES.faceId} component={UseFaceId} />}
       <Stack.Screen name={ROUTES.creating} component={Creating} options={{gestureEnabled: false}} />
     </Stack.Navigator>
   );
 }
 
-export default function OnboardingNavigator({navigation}) {
+// mode 'add': Add account inside the app (HomeShell route RedesignAddAccount, params {path}). The
+// same screens without Create password and Face ID; deep links stay with the Home shell.
+export default function OnboardingNavigator({navigation, route: shellRoute, mode = 'onboarding'}) {
+  const add = mode === 'add';
+  const addPath = shellRoute?.params?.path === 'import' ? 'import' : 'create';
+  const openIsTest = useSelector(
+    state => Object.keys(state.authentication.activeAccount?.testnetOverrides ?? {}).length > 0,
+  );
   const root = useRef(null);
   const theme = useTheme();
   // The stack paints the theme background (light grey in this app); it must not cover the gradient.
@@ -129,21 +137,25 @@ export default function OnboardingNavigator({navigation}) {
   // While "Wallet ready" holds onboarding open, the account is signed in but the root stack has no
   // signed-in route yet: a deep link would not get back. It stays in the store, and Home opens it.
   const hold = useHoldOnboarding();
-  useDeeplinkForward(hold ? null : navigation);
+  useDeeplinkForward(hold || add ? null : navigation);
 
   return (
     <BackdropSourceContext.Provider value={root}>
-      <OnboardingProvider background={background}>
+      <OnboardingProvider
+        background={background}
+        mode={mode}
+        initialPath={add ? addPath : 'create'}
+        initialTestProfile={add && openIsTest}>
         <BiometryProbe />
         <TextFieldWarmup />
         <StatusBar barStyle="light-content" />
         <View ref={root} collapsable={false} style={styles.root}>
           <OnboardingBackground scene={background.scene} opacity={background.opacity} />
           <ThemeProvider value={clearTheme}>
-            <SharedBackGlass visible={!NO_BACK.includes(route)} />
+            <SharedBackGlass visible={!NO_BACK.includes(route) || (add && route === ROUTES.welcome)} />
             <ContentFadeContext.Provider value={true}>
               <SharedBackGlassContext.Provider value={true}>
-                <Screens background={background} onRoute={setRoute} />
+                <Screens background={background} onRoute={setRoute} add={add} path={addPath} />
               </SharedBackGlassContext.Provider>
             </ContentFadeContext.Provider>
           </ThemeProvider>

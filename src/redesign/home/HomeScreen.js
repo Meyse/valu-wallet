@@ -211,12 +211,7 @@ export default function HomeScreen({navigation}) {
         showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <HeaderButton icon="headerScan" label="Scan QR code" onPress={() => setScanInfo(true)} testID="home-scan" />
-          <HeaderButton
-            icon="headerSettings"
-            label="Settings"
-            onPress={() => navigation.navigate('RedesignSettings')}
-            testID="home-settings"
-          />
+          {/* No gear (H1, Max 2026-12-08): the Settings rows are in the Account tab. */}
         </View>
 
         {backupCard ? (
@@ -358,7 +353,7 @@ export default function HomeScreen({navigation}) {
         visible={scanInfo}
         onClose={() => setScanInfo(false)}
         title="Scan comes later"
-        body="This build has no QR scan on the new Home yet. To scan now, open the old wallet UI in Settings."
+        body="This build has no QR scan on the new Home yet. To scan now, open the old wallet UI in the Account tab."
         testID="home-scan-sheet"
         buttons={[{label: 'Close', onPress: () => setScanInfo(false), testID: 'home-scan-close'}]}
       />

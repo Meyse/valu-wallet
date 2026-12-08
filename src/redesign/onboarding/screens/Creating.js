@@ -26,6 +26,7 @@ import {createWallet} from '../createWallet';
 import {ROUTES} from '../../logic/steps';
 import {useOnboarding} from '../OnboardingContext';
 import {afterSecureScreens} from '../../components/useSecureScreen';
+import {lockWallet} from '../../accounts/accountActions';
 
 function Spinner() {
   const r = useSharedValue(0);
@@ -51,6 +52,9 @@ export default function Creating({navigation}) {
   // 'creating' | 'ready' | 'error' (no wallet saved) | 'saved' (wallet saved, but it did not open)
   const [phase, setPhase] = useState('creating');
   const leaving = useRef(false);
+  // Add account (A3): the account opens at once and Home shows it (A4); no "ready" sheet.
+  const add = ob.mode === 'add';
+  const leaveAdd = () => navigation.getParent()?.navigate('RedesignTabs', {screen: 'Home'});
 
   // No way back while the wallet is being made.
   useEffect(
@@ -77,12 +81,13 @@ export default function Creating({navigation}) {
     ob.creationStarted.current = true;
     setPhase('creating');
     // Keep the onboarding on screen while the new account signs in behind it.
-    setHoldOnboarding(true);
+    if (!add) setHoldOnboarding(true);
     // The name from V11 (already cut). The profile, its records and its backup file use it.
     const profileName = ob.profileName;
     try {
       await createWallet(
         {
+          mode: ob.mode,
           path: ob.path,
           profileName,
           secret: ob.secret,
@@ -98,6 +103,11 @@ export default function Creating({navigation}) {
       // reminder. Its record was written or deleted above, before the wallet was made.
       // The phrase and the password are encrypted and stored now: drop the plain copies.
       dropSecrets();
+      if (add) {
+        leaving.current = true;
+        leaveAdd();
+        return;
+      }
       // After an import, the phrase or key screen is removed by dropSecrets: open the sheet after it.
       afterSecureScreens(() => setPhase('ready'));
     } catch (e) {
@@ -107,7 +117,7 @@ export default function Creating({navigation}) {
       // exists." The phrase or key and the password stay for the next try.
       if (e?.code === 'DUPLICATE_ACCOUNT') {
         leaving.current = true;
-        setHoldOnboarding(false);
+        if (!add) setHoldOnboarding(false);
         navigation.popTo(ROUTES.name, {taken: profileName, at: Date.now()});
         return;
       }
@@ -126,7 +136,8 @@ export default function Creating({navigation}) {
   const toUnlock = () => {
     leaving.current = true;
     ob.reset();
-    setHoldOnboarding(false);
+    if (add) lockWallet();
+    else setHoldOnboarding(false);
   };
 
   useEffect(() => {
@@ -145,6 +156,10 @@ export default function Creating({navigation}) {
     // The wallet was not made: drop the phrase or key and the password of this attempt.
     ob.reset();
     ob.sheetReturn.current = null;
+    if (add) {
+      navigation.getParent()?.goBack();
+      return;
+    }
     setHoldOnboarding(false);
     navigation.popToTop();
   };

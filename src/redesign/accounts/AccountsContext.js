@@ -1,0 +1,379 @@
+// The account switcher of the new Home (Paper page "Accounts - switcher and Add account", draft
+// 2026-12-08). Mounted once around the Home stack: the tab bar (long press), the Account tab (pill)
+// and Manage open the same sheets from here.
+// S1/S2 Select account, S3 Opening <name>, A1 Add account, A5 You already have this wallet,
+// R1 Remove <name>?, and the password sheet for an account with its own password (old wallet UI).
+import React, {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
+import {ActivityIndicator, Modal, Platform, StyleSheet, Text, TextInput, View} from 'react-native';
+import {useSelector, useStore} from 'react-redux';
+import {useObjectSelector} from '../../hooks/useObjectSelector';
+import Sheet, {BackdropSourceContext, SheetFrame} from '../components/Sheet';
+import ValuButton from '../components/ValuButton';
+import Icon from '../components/Icon';
+import {ErrorText} from '../components/Layout';
+import {colors, type} from '../theme/tokens';
+import {readBackup} from '../state/backupState';
+import {AccountRow, SheetClose} from './AccountUi';
+import {accountAfterRemoval, accountRows} from './accountList';
+import {
+  fillOpenAccountPublicId,
+  isSwitchRunning,
+  readPreviousAccount,
+  removeOpenAccount,
+  switchAccount,
+} from './accountActions';
+
+const AccountsContext = createContext(null);
+export const useAccounts = () => useContext(AccountsContext);
+
+const PASSWORD_PROPS = Platform.select({
+  ios: {textContentType: 'password'},
+  default: {autoComplete: 'off', importantForAutofill: 'no'},
+});
+
+// Rows of the accounts on the phone, in list order, with the backup mark of each one.
+export function useAccountRows() {
+  const ctx = useAccounts();
+  const accounts = useObjectSelector(state => state.authentication.accounts);
+  const openHash = useSelector(state => state.authentication.activeAccount?.accountHash);
+  return useMemo(
+    () => accountRows(accounts ?? [], openHash, ctx?.backups ?? {}),
+    [accounts, openHash, ctx?.backups],
+  );
+}
+
+// S1, S2: "Select account". A tap on the open row closes the sheet; another row switches (S3).
+function SelectAccountSheet({visible, onClose, onPick, onAdd}) {
+  const rows = useAccountRows();
+  return (
+    <SheetFrame visible={visible} onClose={onClose} grabber cardStyle={styles.selectCard} testID="account-select-sheet">
+      <View style={styles.selectHead}>
+        <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
+          Select account
+        </Text>
+        <SheetClose onPress={onClose} testID="account-select-close" />
+      </View>
+      <View style={styles.list}>
+        {rows.map(row => (
+          <AccountRow
+            key={row.accountHash}
+            row={row}
+            onPress={() => (row.open ? onClose() : onPick(row))}
+            testID={`account-select-row-${row.name}`}
+          />
+        ))}
+        <AccountRow
+          row={{name: 'Add account', initial: ''}}
+          leading={
+            <View style={styles.plusDisc}>
+              <Icon name="plus" />
+            </View>
+          }
+          onPress={onAdd}
+          showBackup={false}
+          testID="account-select-add"
+        />
+      </View>
+    </SheetFrame>
+  );
+}
+
+// S3: "Opening Savings" while the open account closes and the other one loads.
+function OpeningOverlay({name}) {
+  return (
+    <Modal visible={name != null} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent>
+      <View style={styles.opening} testID="account-opening" accessibilityLiveRegion="polite">
+        <ActivityIndicator color={colors.text} size="large" />
+        <Text style={[type.label, styles.text]}>{name != null ? `Opening ${name}` : ''}</Text>
+      </View>
+    </Modal>
+  );
+}
+
+// An account from the old wallet UI that has its own password. Not drawn: one sheet, as the brief
+// decides. On success the account is re-encrypted with the one password, then it opens.
+function OtherPasswordSheet({request, onDone}) {
+  const [value, setValue] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setValue('');
+    setError(null);
+    setBusy(false);
+  }, [request]);
+  const submit = async () => {
+    if (!request || !value || busy) return;
+    setBusy(true);
+    let ok = false;
+    try {
+      ok = await request.check(value);
+    } catch (e) {
+      ok = false;
+    }
+    setBusy(false);
+    if (ok) onDone(value);
+    else setError('Incorrect password. Try again.');
+  };
+  return (
+    <Sheet
+      visible={request != null}
+      onClose={() => onDone(null)}
+      icon={<Icon name="lock48" />}
+      title={request ? `Enter the password of ${request.name}` : ''}
+      body="This account still has its own password from the old wallet. Enter it once. After that, your wallet password opens it."
+      testID="account-other-password-sheet"
+      buttons={[
+        {label: 'Open account', variant: 'accent', onPress: submit, loading: busy, disabled: !value, testID: 'account-other-password-open'},
+        {label: 'Cancel', onPress: () => onDone(null), testID: 'account-other-password-cancel'},
+      ]}>
+      <View style={{gap: 8}}>
+        <View style={[styles.field, {borderColor: error ? colors.error : colors.text}]}>
+          <TextInput
+            value={value}
+            onChangeText={t => {
+              setValue(t);
+              setError(null);
+            }}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            onSubmitEditing={submit}
+            selectionColor={colors.accent}
+            cursorColor={colors.accent}
+            accessibilityLabel="Password"
+            placeholder="Password"
+            placeholderTextColor={colors.textPlaceholder}
+            style={[type.bodyLarge, styles.input]}
+            testID="account-other-password-input"
+            {...PASSWORD_PROPS}
+          />
+        </View>
+        <ErrorText>{error}</ErrorText>
+      </View>
+    </Sheet>
+  );
+}
+
+export function AccountsProvider({navigation, children}) {
+  const store = useStore();
+  const root = useRef(null);
+  const accounts = useObjectSelector(state => state.authentication.accounts);
+  const openHash = useSelector(state => state.authentication.activeAccount?.accountHash);
+  const signedIn = useSelector(state => state.authentication.signedIn);
+  const [backups, setBackups] = useState({});
+  const [select, setSelect] = useState(false);
+  const [add, setAdd] = useState(false);
+  const [remove, setRemove] = useState(false);
+  const [opening, setOpening] = useState(null);
+  const [already, setAlready] = useState(null);
+  const [problem, setProblem] = useState(null);
+  const [passwordRequest, setPasswordRequest] = useState(null);
+  const passwordResolve = useRef(null);
+
+  const refreshBackups = useCallback(async () => {
+    const list = store.getState().authentication.accounts ?? [];
+    const pairs = await Promise.all(list.map(async a => [a.accountHash, await readBackup(a.accountHash)]));
+    setBackups(Object.fromEntries(pairs));
+  }, [store]);
+
+  useEffect(() => {
+    refreshBackups();
+  }, [accounts, openHash, refreshBackups]);
+
+  // The public identifier of the open account (address line of the rows, A5) when it has none.
+  useEffect(() => {
+    if (openHash && signedIn) fillOpenAccountPublicId().catch(() => {});
+  }, [openHash, signedIn]);
+
+  const goHome = useCallback(() => {
+    navigation.navigate('RedesignTabs', {screen: 'Home'});
+  }, [navigation]);
+
+  const askPassword = useCallback(
+    (account, check) =>
+      new Promise(resolve => {
+        passwordResolve.current = resolve;
+        setOpening(null);
+        setPasswordRequest({name: account.id, check});
+      }),
+    [],
+  );
+
+  const pendingName = useRef(null);
+  const onPasswordDone = value => {
+    const resolve = passwordResolve.current;
+    passwordResolve.current = null;
+    setPasswordRequest(null);
+    if (value != null && pendingName.current) setOpening(pendingName.current);
+    resolve?.(value);
+  };
+
+  // S2 row -> S3 -> Home of that account (H2). A failure after the open account closed locks the
+  // wallet (the unlock screen then shows); a failure before leaves the open account as it was.
+  const switchTo = useCallback(
+    async (accountHash, {then} = {}) => {
+      const target = (store.getState().authentication.accounts ?? []).find(a => a.accountHash === accountHash);
+      if (!target || isSwitchRunning()) return false;
+      setSelect(false);
+      pendingName.current = target.id;
+      setOpening(target.id);
+      try {
+        const result = await switchAccount(accountHash, {askPassword});
+        if (result === 'switched') {
+          goHome();
+          then?.();
+        }
+        return result === 'switched' || result === 'same';
+      } catch (e) {
+        if (store.getState().authentication.signedIn) setProblem('open');
+        return false;
+      } finally {
+        pendingName.current = null;
+        setOpening(null);
+      }
+    },
+    [store, askPassword, goHome],
+  );
+
+  const confirmRemove = useCallback(async () => {
+    setRemove(false);
+    const state = store.getState().authentication;
+    const next = accountAfterRemoval(
+      state.accounts ?? [],
+      state.activeAccount?.accountHash,
+      await readPreviousAccount(),
+    );
+    if (next) setOpening(next.id);
+    try {
+      await removeOpenAccount();
+      goHome();
+    } catch (e) {
+      if (store.getState().authentication.signedIn) setProblem('remove');
+    } finally {
+      setOpening(null);
+    }
+  }, [store, goHome]);
+
+  const startAdd = path => {
+    setAdd(false);
+    navigation.navigate('RedesignAddAccount', {path});
+  };
+
+  const value = useMemo(
+    () => ({
+      backups,
+      refreshBackups,
+      openSelect: () => {
+        refreshBackups();
+        setSelect(true);
+      },
+      openAdd: () => {
+        setSelect(false);
+        setAdd(true);
+      },
+      askRemove: () => setRemove(true),
+      switchTo,
+      // A5: the recovered wallet is an account already. Open it (when it is not the open one),
+      // then show the sheet over its Home.
+      showAlreadyHave: async account => {
+        if (account.accountHash !== store.getState().authentication.activeAccount?.accountHash) {
+          const ok = await switchTo(account.accountHash);
+          if (!ok) return;
+        } else {
+          goHome();
+        }
+        setAlready(account);
+      },
+    }),
+    [backups, refreshBackups, switchTo, store, goHome],
+  );
+
+  const openName = useSelector(state => state.authentication.activeAccount?.id);
+  const alreadyRow = useMemo(
+    () => (already ? accountRows([already], null, {})[0] : null),
+    [already],
+  );
+
+  return (
+    <AccountsContext.Provider value={value}>
+      <BackdropSourceContext.Provider value={root}>
+        <View ref={root} collapsable={false} style={styles.root}>
+          {children}
+        </View>
+        <SelectAccountSheet
+          visible={select}
+          onClose={() => setSelect(false)}
+          onPick={row => switchTo(row.accountHash)}
+          onAdd={value.openAdd}
+        />
+        <SheetFrame visible={add} onClose={() => setAdd(false)} cardStyle={styles.addCard} testID="account-add-sheet">
+          <View style={styles.selectHead}>
+            <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
+              Add account
+            </Text>
+            <SheetClose onPress={() => setAdd(false)} testID="account-add-close" />
+          </View>
+          <View style={styles.buttons}>
+            <ValuButton label="Recover a wallet" variant="accent" onPress={() => startAdd('import')} testID="account-add-recover" />
+            <ValuButton label="Create a new wallet" variant="secondary" onPress={() => startAdd('create')} testID="account-add-create" />
+          </View>
+        </SheetFrame>
+        <Sheet
+          visible={remove}
+          onClose={() => setRemove(false)}
+          icon={<Icon name="trash48" />}
+          title={`Remove ${openName ?? ''}?`}
+          body="This removes the account and its wallet from this phone. You need the recovery phrase to get the wallet back."
+          testID="account-remove-sheet"
+          buttons={[
+            {label: 'Keep account', variant: 'accent', onPress: () => setRemove(false), testID: 'account-remove-keep'},
+            {label: 'Remove account', variant: 'danger', onPress: confirmRemove, testID: 'account-remove-confirm'},
+          ]}>
+          <AccountRow row={accountRows([{id: openName ?? '', accountHash: openHash, publicId: (accounts ?? []).find(a => a.accountHash === openHash)?.publicId}], null, {})[0]} showBackup={false} style={styles.itemRow} testID="account-remove-item" />
+        </Sheet>
+        <Sheet
+          visible={already != null}
+          onClose={() => setAlready(null)}
+          icon={<Icon name="personCheck48" />}
+          title="You already have this wallet"
+          body="We opened the account that holds it."
+          testID="account-already-sheet"
+          buttons={[{label: 'Close', onPress: () => setAlready(null), testID: 'account-already-close'}]}>
+          {alreadyRow ? <AccountRow row={alreadyRow} showBackup={false} style={styles.itemRow} testID="account-already-item" /> : null}
+        </Sheet>
+        <Sheet
+          visible={problem != null}
+          onClose={() => setProblem(null)}
+          title={problem === 'remove' ? 'Account not removed' : 'Account not opened'}
+          body="Something went wrong. Try again."
+          testID="account-problem-sheet"
+          buttons={[{label: 'Close', onPress: () => setProblem(null), testID: 'account-problem-close'}]}
+        />
+        <OtherPasswordSheet request={passwordRequest} onDone={onPasswordDone} />
+        <OpeningOverlay name={opening} />
+      </BackdropSourceContext.Provider>
+    </AccountsContext.Provider>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {flex: 1, backgroundColor: colors.surface},
+  text: {color: colors.text},
+  selectCard: {padding: 24, gap: 20},
+  addCard: {padding: 24, gap: 24},
+  selectHead: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44},
+  list: {gap: 12},
+  plusDisc: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  buttons: {gap: 8},
+  itemRow: {backgroundColor: 'transparent'},
+  opening: {flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, backgroundColor: colors.sheetBackdrop},
+  field: {paddingVertical: 16, paddingHorizontal: 20, borderRadius: 30, borderWidth: 1, backgroundColor: '#0000000F'},
+  input: {color: colors.text, padding: 0, lineHeight: 18, height: 18},
+});

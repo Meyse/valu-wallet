@@ -1,0 +1,107 @@
+// "Security" of the Account tab (not drawn; Max 2026-12-08: it holds Face ID and Change password).
+// One Face ID entry and one password for all accounts on this phone.
+import React, {useEffect, useState} from 'react';
+import {ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {useSelector} from 'react-redux';
+import {useObjectSelector} from '../../hooks/useObjectSelector';
+import {getSupportedBiometryType} from '../../utils/keychain/keychain';
+import {BACK_SIZE, TopBar, useTopBarTop} from '../components/Layout';
+import Icon from '../components/Icon';
+import {biometryName} from '../logic/biometry';
+import {colors, type} from '../theme/tokens';
+import {setFaceIdForAllAccounts} from './accountActions';
+
+function Row({title, body, value, onPress, busy, testID}) {
+  return (
+    <Pressable
+      onPress={busy ? undefined : onPress}
+      accessibilityRole="button"
+      accessibilityLabel={[title, value].filter(Boolean).join(', ')}
+      accessibilityState={{busy: !!busy}}
+      testID={testID}
+      style={({pressed}) => [styles.row, pressed && {opacity: 0.8}]}>
+      <View style={{flex: 1, gap: 4}}>
+        <Text style={[type.label, {color: colors.text}]}>{title}</Text>
+        {body ? <Text style={[type.body, {color: colors.textSecondary}]}>{body}</Text> : null}
+      </View>
+      {busy ? <ActivityIndicator color={colors.text} /> : null}
+      {!busy && value ? <Text style={[type.body, {color: colors.textSecondary}]}>{value}</Text> : null}
+      {!busy ? <Icon name="chevronRightSmall" /> : null}
+    </Pressable>
+  );
+}
+
+export default function SecurityScreen({navigation}) {
+  const top = useTopBarTop();
+  const openHash = useSelector(state => state.authentication.activeAccount?.accountHash);
+  const accounts = useObjectSelector(state => state.authentication.accounts) ?? [];
+  const on = accounts.find(a => a.accountHash === openHash)?.biometry === true;
+  const [biometry, setBiometry] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    getSupportedBiometryType()
+      .then(setBiometry)
+      .catch(() => setBiometry({biometry: false}));
+  }, []);
+
+  const name = biometryName(biometry);
+  const title = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+
+  const toggle = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await setFaceIdForAllAccounts(!on);
+    } catch (e) {
+      setError(`${title} did not change. Try again.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View style={styles.root}>
+      <ScrollView contentContainerStyle={{paddingTop: top + BACK_SIZE + 40, paddingHorizontal: 16, gap: 32}}>
+        <Text style={[type.title, {color: colors.text}]} accessibilityRole="header">
+          Security
+        </Text>
+        <View style={{gap: 8}}>
+          {biometry?.biometry ? (
+            <Row
+              title={title}
+              body={`One ${name} unlock opens all accounts on this phone.`}
+              value={on ? 'On' : 'Off'}
+              onPress={toggle}
+              busy={busy}
+              testID="security-biometric"
+            />
+          ) : null}
+          <Row
+            title="Change password"
+            body="One password opens all accounts on this phone."
+            onPress={() => navigation.navigate('RedesignChangePassword')}
+            testID="security-change-password"
+          />
+          {error ? <Text style={[type.body, {color: colors.error, paddingHorizontal: 4}]}>{error}</Text> : null}
+        </View>
+      </ScrollView>
+      <TopBar onBack={() => navigation.goBack()} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {flex: 1, backgroundColor: colors.surface},
+  row: {
+    minHeight: 72,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    borderRadius: 24,
+    backgroundColor: colors.fillSubtle,
+  },
+});

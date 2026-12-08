@@ -29,6 +29,7 @@ export default function ImportPhrase({navigation}) {
   const ob = useOnboarding();
   const steps = SHOW_STEP_LIST
     ? stepListFor('import', ROUTES.importPhrase, {
+        add: ob.mode === 'add',
         biometry: ob.biometry?.biometry === true,
         bioName: biometryName(ob.biometry),
       })

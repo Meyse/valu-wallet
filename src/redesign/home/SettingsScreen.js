@@ -19,7 +19,7 @@ const DEV = typeof __DEV__ !== 'undefined' && __DEV__;
 
 // Debug builds only (QA): the cloud store and the backup flow without funds (Home shows the backup
 // card only with funds).
-function DebugRows({navigation}) {
+export function DebugRows({navigation}) {
   const [store, setStore] = useState(null);
   useEffect(() => {
     readDebugCloudStore().then(setStore);

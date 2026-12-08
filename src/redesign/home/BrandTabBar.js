@@ -4,11 +4,17 @@ import React from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Icon from '../components/Icon';
+import {useSelector} from 'react-redux';
 import {colors, fonts} from '../theme/tokens';
 import {TAB_ICONS} from './tabs';
+import {AccountTile} from '../accounts/AccountUi';
+import {accountInitial} from '../accounts/accountList';
+import {useAccounts} from '../accounts/AccountsContext';
 
 export default function BrandTabBar({state, descriptors, navigation}) {
   const insets = useSafeAreaInsets();
+  const accounts = useAccounts();
+  const openName = useSelector(s => s.authentication.activeAccount?.id);
   return (
     <View pointerEvents="box-none" style={[styles.wrap, {bottom: 32 + insets.bottom}]}>
       <View style={styles.bar} accessibilityRole="tablist">
@@ -17,6 +23,9 @@ export default function BrandTabBar({state, descriptors, navigation}) {
           const {options} = descriptors[route.key];
           const label = options.tabBarLabel ?? options.title ?? route.name;
           const icons = TAB_ICONS[route.name];
+          const isAccount = route.name === 'Account';
+          // Account: a long press opens "Select account" from any tab (Max, 2026-12-08).
+          const onLongPress = isAccount ? () => accounts?.openSelect() : undefined;
           const onPress = () => {
             const event = navigation.emit({type: 'tabPress', target: route.key, canPreventDefault: true});
             if (!focused && !event.defaultPrevented) navigation.navigate(route.name);
@@ -25,16 +34,24 @@ export default function BrandTabBar({state, descriptors, navigation}) {
             <Pressable
               key={route.key}
               onPress={onPress}
+              onLongPress={onLongPress}
               accessibilityRole="tab"
               accessibilityState={{selected: focused}}
-              accessibilityLabel={label}
+              accessibilityLabel={isAccount ? `${label}, ${openName ?? ''}` : label}
+              accessibilityHint={isAccount ? 'Long press to select an account' : undefined}
+              accessibilityActions={isAccount ? [{name: 'longpress', label: 'Select account'}] : undefined}
+              onAccessibilityAction={isAccount ? e => e.nativeEvent.actionName === 'longpress' && onLongPress() : undefined}
               testID={`tab-${route.name}`}
               android_ripple={{color: '#FFFFFF14', borderless: false}}
               style={[styles.item, focused && styles.itemOn]}>
-              <Icon
-                name={focused && icons.activeAndroid ? icons.activeAndroid : icons.icon}
-                color={focused ? colors.androidActive : undefined}
-              />
+              {isAccount ? (
+                <AccountTile initial={accountInitial(openName)} size={24} active={focused} />
+              ) : (
+                <Icon
+                  name={focused && icons.activeAndroid ? icons.activeAndroid : icons.icon}
+                  color={focused ? colors.androidActive : undefined}
+                />
+              )}
               <Text style={[styles.label, {color: focused ? colors.androidActive : colors.textSecondary}]} numberOfLines={1}>
                 {label}
               </Text>

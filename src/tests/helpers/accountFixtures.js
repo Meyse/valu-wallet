@@ -28,7 +28,7 @@ export const serviceOf = name => JSON.stringify({token: `service of ${name}`});
 export const hashOf = hashAccountId;
 
 // The session credential lives in the Keychain: an in-memory Keychain for these tests.
-export function useMemoryKeychain() {
+export function installMemoryKeychain() {
   const items = new Map();
   Keychain.setInternetCredentials.mockImplementation(async (key, username, password) => {
     items.set(key, password);
@@ -48,7 +48,7 @@ export function useMemoryKeychain() {
 // encrypted with its password.
 export async function seedAccounts(accounts) {
   await AsyncStorage.clear();
-  useMemoryKeychain();
+  installMemoryKeychain();
   const personal = {};
   const service = {};
   for (const {name, password, biometry = false} of accounts) {

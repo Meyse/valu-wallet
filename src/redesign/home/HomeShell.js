@@ -1,4 +1,6 @@
-// New Home shell: four tabs plus Settings.
+// New Home shell: five tabs (Home, Credentials, Money, Agents, Account) and the screens they open.
+// The account switcher (accounts/AccountsContext.js) wraps the stack: its sheets open from the tab
+// bar, the Account tab and Manage accounts.
 // iOS: the system tab bar (react-native-screens), which is Liquid Glass on iOS 26.
 // Android: the Brand floating pill (A02), drawn in JS over the content.
 import React, {useMemo} from 'react';
@@ -14,20 +16,43 @@ import BrandTabBar from './BrandTabBar';
 import HomeScreen from './HomeScreen';
 import PlaceholderScreen from './PlaceholderScreen';
 import SettingsScreen from './SettingsScreen';
-import {TAB_ICONS} from './tabs';
+import {useSelector} from 'react-redux';
+import {TAB_ICONS, iosAccountSymbol} from './tabs';
+import {AccountsProvider} from '../accounts/AccountsContext';
+import AccountTab from '../accounts/AccountTab';
+import ManageAccounts from '../accounts/ManageAccounts';
+import SecurityScreen from '../accounts/SecurityScreen';
+import ChangePassword from '../accounts/ChangePassword';
+import {accountInitial} from '../accounts/accountList';
+import OnboardingNavigator from '../onboarding/OnboardingNavigator';
 
 const IS_IOS = Platform.OS === 'ios';
 const Tab = IS_IOS ? createNativeBottomTabNavigator() : createBottomTabNavigator();
 const Stack = createStackNavigator();
 
-const TAB_NAMES = ['Home', 'Credentials', 'Money', 'Agents'];
+const TAB_NAMES = ['Home', 'Credentials', 'Money', 'Agents', 'Account'];
 
-const iosOptions = name => ({
+const iosOptions = (name, initial) => ({
   title: name,
-  tabBarIcon: () => ({type: 'image', source: TAB_ICONS[name].image}),
+  tabBarIcon: () =>
+    name === 'Account'
+      ? {type: 'sfSymbol', name: iosAccountSymbol(initial)}
+      : {type: 'image', source: TAB_ICONS[name].image},
 });
 
+// Home starts again for each account: nothing of one account (backup card, welcome card) shows
+// while the next one loads.
+function HomeOfOpenAccount(props) {
+  const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
+  return <HomeScreen key={accountHash ?? 'none'} {...props} />;
+}
+
+const TAB_SCREENS = {Home: HomeOfOpenAccount, Account: AccountTab};
+
+const AddAccount = props => <OnboardingNavigator {...props} mode="add" />;
+
 function Tabs() {
+  const initial = accountInitial(useSelector(state => state.authentication.activeAccount?.id));
   return (
     <Tab.Navigator
       screenOptions={
@@ -40,8 +65,8 @@ function Tabs() {
         <Tab.Screen
           key={name}
           name={name}
-          component={name === 'Home' ? HomeScreen : PlaceholderScreen}
-          options={IS_IOS ? iosOptions(name) : {title: name}}
+          component={TAB_SCREENS[name] ?? PlaceholderScreen}
+          options={IS_IOS ? iosOptions(name, initial) : {title: name}}
         />
       ))}
     </Tab.Navigator>
@@ -63,10 +88,16 @@ export default function HomeShell({navigation}) {
   return (
     <ThemeProvider value={darkTheme}>
       <StatusBar barStyle="light-content" />
-      <Stack.Navigator screenOptions={{headerShown: false, cardStyle: {backgroundColor: colors.surface}}}>
+      <Stack.Navigator
+        screenOptions={{headerShown: false, cardStyle: {backgroundColor: colors.surface}}}
+        layout={({children, navigation: stack}) => <AccountsProvider navigation={stack}>{children}</AccountsProvider>}>
         <Stack.Screen name="RedesignTabs" component={Tabs} />
         <Stack.Screen name="RedesignSettings" component={SettingsScreen} />
         <Stack.Screen name="RedesignBackup" component={BackupNavigator} />
+        <Stack.Screen name="RedesignManageAccounts" component={ManageAccounts} />
+        <Stack.Screen name="RedesignSecurity" component={SecurityScreen} />
+        <Stack.Screen name="RedesignChangePassword" component={ChangePassword} />
+        <Stack.Screen name="RedesignAddAccount" component={AddAccount} options={{gestureEnabled: false}} />
       </Stack.Navigator>
     </ThemeProvider>
   );

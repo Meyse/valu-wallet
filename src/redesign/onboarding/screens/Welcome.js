@@ -14,7 +14,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import {colors, type} from '../../theme/tokens';
 import ValuButton, {TextLink} from '../../components/ValuButton';
-import {FadeView, LogoTile, useBottomGap, useColumnWidth} from '../../components/Layout';
+import {FadeView, LogoTile, TopBar, useBottomGap, useColumnWidth} from '../../components/Layout';
 import Sheet from '../../components/Sheet';
 import Icon from '../../components/Icon';
 import {useOnboarding} from '../OnboardingContext';
@@ -55,7 +55,10 @@ const cloudSheetContent = (kind, copy) =>
 
 let introPlayed = false;
 
-export default function Welcome({navigation}) {
+// Add account (A1 inside the app): this screen starts the chosen way at once and draws only its
+// sheets. "Recover a wallet" opens the import sheet; "Create a new wallet" the name step. Closing the
+// import sheet, or Back to here from the name step, leaves Add account.
+export default function Welcome({navigation, route}) {
   const ob = useOnboarding();
   const reduce = useReducedMotion();
   const bottomGap = useBottomGap();
@@ -82,6 +85,8 @@ export default function Welcome({navigation}) {
   const waitSecure = useRef(() => {});
   const resetRun = useRef(ob.reset);
   resetRun.current = ob.reset;
+  const add = ob.mode === 'add';
+  const exitAdd = () => navigation.getParent()?.goBack();
   const camera = useCameraGate(navigation);
   const nfc = useNfcRead({
     onPhrase: phrase => {
@@ -103,6 +108,11 @@ export default function Welcome({navigation}) {
       const which = ob.sheetReturn.current;
       if (!which) return;
       ob.sheetReturn.current = null;
+      if (add && which === 'choose') {
+        resetRun.current();
+        exitAdd();
+        return;
+      }
       // The lane was left: drop what it had (a phrase, an opened cloud backup, a name) before the sheet.
       resetRun.current();
       clearTimeout(later.current);
@@ -116,6 +126,11 @@ export default function Welcome({navigation}) {
       waitSecure.current();
     };
   }, [navigation, ob.sheetReturn]);
+
+  useEffect(() => {
+    if (add) start(route?.params?.path === 'import' ? 'import' : 'create');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     introPlayed = true;
@@ -222,6 +237,8 @@ export default function Welcome({navigation}) {
     look.current += 1;
     clearTimeout(later.current);
     setCloudSheet(null);
+    // Add account: back to the import sheet, not to an empty screen.
+    if (add) later.current = setTimeout(() => setWaySheet(true), AFTER_SHEET_MS);
   };
 
   const otherWay = () => {
@@ -276,6 +293,9 @@ export default function Welcome({navigation}) {
 
   return (
     <FadeView style={styles.root}>
+      {add ? <TopBar onBack={exitAdd} backIcon="close" backLabel="Close" /> : null}
+      {add ? null : (
+      <>
       <View style={styles.center}>
         <View style={[styles.group, {width: Math.min(298, column)}]}>
           <Animated.View style={logoStyle}>
@@ -302,6 +322,8 @@ export default function Welcome({navigation}) {
           />
         </View>
       </Animated.View>
+      </>
+      )}
       <ChooseSheet
         visible={chooseSheet}
         onClose={() => setChooseSheet(false)}
@@ -310,7 +332,10 @@ export default function Welcome({navigation}) {
       />
       <ImportWaySheet
         visible={waySheet}
-        onClose={() => setWaySheet(false)}
+        onClose={() => {
+          setWaySheet(false);
+          if (add) exitAdd();
+        }}
         onChoose={choose}
         cloud={cloud.mode === 'ready' || cloud.mode === 'off' ? {title: copy.restoreTile, body: copy.restoreTileBody} : null}
       />

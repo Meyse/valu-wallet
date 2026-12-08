@@ -1,6 +1,9 @@
-// Returning user (PROPOSAL: Paper has no design for it). App start with an existing wallet:
-// unlock with the password or Face ID. Same language as R04 (field) over the shared background.
-// Unlock calls are the ones the old Unlock screen uses (initializeAccountData, getBiometricPassword).
+// U1 "Welcome back" (Paper page "Accounts - switcher and Add account", draft 2026-12-08). One password
+// and one Face ID entry open all accounts. No account chooser: the app opens the account that was
+// open last (defaultAccount, saved on every switch), else the first in the list.
+// Face ID reads the one entry (a phone from before: the entry of that account, which then becomes
+// the one entry). A typed password that opens the account after Face ID gave a wrong one replaces
+// the one entry.
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
   Keyboard,
@@ -17,21 +20,22 @@ import {
 import {useDispatch, useSelector} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
 import {initializeAccountData} from '../../actions/actions/account/dispatchers/account';
-import {saveGeneralSettings, setSuppressUnlockAutoBiometrics} from '../../actions/actionCreators';
+import {setSuppressUnlockAutoBiometrics} from '../../actions/actionCreators';
 import {getSupportedBiometryType} from '../../utils/keychain/keychain';
-import {getBiometricPassword} from '../../utils/keychain/biometrics';
+import {getUnlockBiometricPassword} from '../../utils/keychain/biometrics';
+import {isBiometricPasswordNotFoundError} from '../../utils/keychain/keychain';
+import {adoptUnlockPassword} from '../accounts/accountActions';
 import OnboardingBackground, {useBackgroundControls} from '../components/OnboardingBackground';
 import {BackdropSourceContext} from '../components/Sheet';
-import Sheet from '../components/Sheet';
 import ValuButton, {TextLink} from '../components/ValuButton';
-import {ErrorText, LogoTile, useBottomGap, useColumnWidth, useTopBarTop} from '../components/Layout';
+import {ErrorText, useBottomGap, useColumnWidth, useTopBarTop} from '../components/Layout';
 import Icon from '../components/Icon';
 import {biometryName} from '../logic/biometry';
 import {setRedesignEnabled} from '../state/redesignState';
 import {useDeeplinkForward} from '../state/useDeeplinkForward';
-import {colors, radius, type} from '../theme/tokens';
+import {colors, type} from '../theme/tokens';
 
-const PROMPT = 'Authenticate to unlock profile';
+const PROMPT = 'Authenticate to unlock Valu Wallet';
 
 const isWrongPassword = e => {
   const m = String(e?.message ?? e ?? '');
@@ -46,6 +50,7 @@ const BIO_STORAGE = [
   'critical biometric vault error',
 ];
 const isBioStorageError = e => {
+  if (isBiometricPasswordNotFoundError(e)) return true;
   const m = String(e?.message ?? e ?? '').toLowerCase();
   return BIO_STORAGE.some(p => m.includes(p));
 };
@@ -71,15 +76,11 @@ export default function ReturningUser({navigation}) {
   const defaultHash = useSelector(state => state.settings.generalWalletSettings.defaultAccount);
   const suppressAuto = useSelector(state => state.authentication.suppressUnlockAutoBiometrics);
 
-  const sorted = useMemo(
-    () => [...(accounts ?? [])].sort((a, b) => String(a.id).localeCompare(String(b.id))),
-    [accounts],
+  // The stored list order (Manage accounts); the account open last first.
+  const account = useMemo(
+    () => (accounts ?? []).find(a => a.accountHash === defaultHash) ?? (accounts ?? [])[0],
+    [accounts, defaultHash],
   );
-  const [selectedHash, setSelectedHash] = useState(null);
-  const account =
-    sorted.find(a => a.accountHash === selectedHash) ??
-    sorted.find(a => a.accountHash === defaultHash) ??
-    sorted[0];
 
   const [password, setPassword] = useState('');
   const [visible, setVisible] = useState(false);
@@ -89,9 +90,10 @@ export default function ReturningUser({navigation}) {
   // True while Face ID or Touch ID runs: the profile must not change under a pending unlock.
   const [bioPending, setBioPending] = useState(false);
   const [biometry, setBiometry] = useState(null);
-  const [chooser, setChooser] = useState(false);
   const inFlight = useRef(false);
   const bioInFlight = useRef(false);
+  // Face ID gave a password that did not open the account: the next typed password replaces it.
+  const bioStale = useRef(false);
 
   useEffect(() => {
     background.fadeTo(1, 900);
@@ -101,9 +103,10 @@ export default function ReturningUser({navigation}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Resolves true when the account opened.
   const unlock = useCallback(
-    async key => {
-      if (!account || inFlight.current) return;
+    async (key, {fromBiometrics = false} = {}) => {
+      if (!account || inFlight.current) return false;
       inFlight.current = true;
       setBusy(true);
       setError(null);
@@ -111,8 +114,16 @@ export default function ReturningUser({navigation}) {
       try {
         await initializeAccountData(account, key, false, undefined, {alertOnFail: false});
         dispatch(setSuppressUnlockAutoBiometrics(false));
+        if (!fromBiometrics && bioStale.current && account.biometry) {
+          bioStale.current = false;
+          adoptUnlockPassword(key).catch(() => {});
+        }
+        return true;
       } catch (e) {
-        setError(isWrongPassword(e) ? 'Incorrect password. Try again.' : 'Could not unlock. Try again.');
+        const wrong = isWrongPassword(e);
+        if (wrong && fromBiometrics) bioStale.current = true;
+        setError(wrong ? 'Incorrect password. Try again.' : 'Could not unlock. Try again.');
+        return false;
       } finally {
         inFlight.current = false;
         setBusy(false);
@@ -129,8 +140,12 @@ export default function ReturningUser({navigation}) {
     bioInFlight.current = true;
     setBioPending(true);
     try {
-      const key = await getBiometricPassword(account.accountHash, PROMPT);
-      if (key != null) await unlock(key);
+      const {password: key, shared} = await getUnlockBiometricPassword(account.accountHash, PROMPT);
+      if (key != null) {
+        const opened = await unlock(key, {fromBiometrics: true});
+        // A phone from before: the entry of this account becomes the one entry.
+        if (opened && !shared) adoptUnlockPassword(key).catch(() => {});
+      }
     } catch (e) {
       // A cancel stays silent. A missing or broken biometric store needs the password.
       if (isBioStorageError(e)) setError(`${bioName} is not available. Use your password.`);
@@ -143,11 +158,9 @@ export default function ReturningUser({navigation}) {
 
   // Ask for Face ID on open, as the old Unlock screen does (not after an explicit lock).
   useEffect(() => {
-    if (canBio && !suppressAuto && !chooser) unlockWithBiometrics();
+    if (canBio && !suppressAuto) unlockWithBiometrics();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [account?.accountHash, canBio]);
-
-  const several = sorted.length > 1;
 
   return (
     <BackdropSourceContext.Provider value={root}>
@@ -159,33 +172,18 @@ export default function ReturningUser({navigation}) {
             ref={scroll}
             contentContainerStyle={[styles.scroll, {paddingTop: top + 57, paddingBottom: bottomGap}]}
             keyboardShouldPersistTaps="handled">
-            <View style={styles.tile}>
-              <LogoTile />
-            </View>
-            <View style={styles.spacer} />
             <View style={{width: column, alignSelf: 'center', gap: 32}}>
-              <View style={{gap: 8}}>
-                <Text style={[type.title, {color: colors.text}]} accessibilityRole="header">
-                  Welcome back
-                </Text>
-                <Text style={[type.bodyLarge, {color: colors.textSecondary}]}>
-                  Enter your password to unlock Valu Wallet.
-                </Text>
-              </View>
-              {several ? (
-                <Pressable
-                  style={styles.walletRow}
-                  onPress={() => setChooser(true)}
-                  disabled={busy || bioPending}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Profile ${account?.id}. Change profile`}
-                  testID="unlock-change-profile">
-                  <Text style={[type.label, {color: colors.text, flex: 1}]} numberOfLines={1}>
-                    {account?.id}
+              <View style={{gap: 16}}>
+                <Icon name="lock48" />
+                <View style={{gap: 8}}>
+                  <Text style={[type.title, {color: colors.text}]} accessibilityRole="header">
+                    Welcome back
                   </Text>
-                  <Text style={[type.body, styles.change]}>Change</Text>
-                </Pressable>
-              ) : null}
+                  <Text style={[type.bodyLarge, {color: colors.textSecondary}]}>
+                    Enter your password to unlock Valu Wallet.
+                  </Text>
+                </View>
+              </View>
               <View style={{gap: 8}}>
                 <Text style={[type.bodyStrong, {color: colors.textSecondary}]}>Password</Text>
                 <View style={[styles.field, {borderColor: error ? colors.error : focused ? colors.accent : colors.text}]}>
@@ -214,62 +212,37 @@ export default function ReturningUser({navigation}) {
                     onPress={() => setVisible(v => !v)}
                     hitSlop={12}
                     accessibilityRole="button"
-                    accessibilityLabel={visible ? 'Hide password' : 'Show password'}>
+                    accessibilityLabel={visible ? 'Hide password' : 'Show password'}
+                    testID="unlock-password-visibility">
                     <Icon name="eye" />
                   </Pressable>
                 </View>
                 <ErrorText>{error}</ErrorText>
               </View>
-              <View style={{gap: 6}}>
+            </View>
+            <View style={styles.spacer} />
+            <View style={{width: column, alignSelf: 'center', gap: 8}}>
+              {canBio ? (
                 <ValuButton
-                  label="Unlock"
-                  onPress={() => unlock(password)}
-                  disabled={password.length === 0}
-                  loading={busy}
-                  testID="unlock-submit"
+                  label={`Unlock with ${bioName}`}
+                  variant="subtle"
+                  icon={<Icon name="faceIdSmall" />}
+                  onPress={unlockWithBiometrics}
+                  disabled={busy || bioPending}
+                  testID="unlock-biometric"
                 />
-                {canBio ? (
-                  <TextLink label={`Unlock with ${bioName}`} onPress={unlockWithBiometrics} testID="unlock-biometric" />
-                ) : null}
-                <TextLink label="Open the old wallet UI" onPress={() => setRedesignEnabled(false)} testID="unlock-old-ui" />
-              </View>
+              ) : null}
+              <ValuButton
+                label="Unlock"
+                onPress={() => unlock(password)}
+                disabled={password.length === 0}
+                loading={busy}
+                testID="unlock-submit"
+              />
+              <TextLink label="Open the old wallet UI" onPress={() => setRedesignEnabled(false)} testID="unlock-old-ui" />
             </View>
           </ScrollView>
         </KeyboardAvoidingView>
-        <Sheet
-          visible={chooser}
-          onClose={() => setChooser(false)}
-          title="Choose a profile"
-          body="This phone has more than one profile from the old wallet."
-          testID="unlock-profile-sheet"
-          buttons={[{label: 'Cancel', onPress: () => setChooser(false)}]}>
-          <View style={{gap: 8}}>
-            {sorted.map(a => {
-              const on = a.accountHash === account?.accountHash;
-              return (
-                <Pressable
-                  key={a.accountHash}
-                  onPress={() => {
-                    setSelectedHash(a.accountHash);
-                    // The old Unlock screen saves the choice as the default profile.
-                    saveGeneralSettings({defaultAccount: a.accountHash})
-                      .then(action => dispatch(action))
-                      .catch(() => {});
-                    setPassword('');
-                    setError(null);
-                    setChooser(false);
-                  }}
-                  accessibilityRole="radio"
-                  accessibilityState={{selected: on}}
-                  style={[styles.profileRow, on && styles.profileOn]}>
-                  <Text style={[type.label, {color: colors.text}]} numberOfLines={1}>
-                    {a.id}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </Sheet>
       </View>
     </BackdropSourceContext.Provider>
   );
@@ -279,7 +252,6 @@ const styles = StyleSheet.create({
   root: {flex: 1, backgroundColor: colors.surface},
   flex: {flex: 1},
   scroll: {flexGrow: 1},
-  tile: {alignItems: 'center'},
   spacer: {flex: 1, minHeight: 32},
   field: {
     flexDirection: 'row',
@@ -293,24 +265,4 @@ const styles = StyleSheet.create({
     backgroundColor: '#0000000F',
   },
   input: {flex: 1, color: colors.text, padding: 0, lineHeight: 18, height: 18},
-  walletRow: {
-    height: 58,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  change: {color: colors.primary, textDecorationLine: 'underline'},
-  profileRow: {
-    height: 58,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    paddingHorizontal: 16,
-    justifyContent: 'center',
-  },
-  profileOn: {backgroundColor: '#FFFFFF1A', borderColor: colors.text},
 });

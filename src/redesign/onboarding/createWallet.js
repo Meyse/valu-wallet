@@ -7,7 +7,7 @@ import {getKey} from '../../utils/keyGenerator/keyGenerator';
 import {clearBackupRecord, recordNeedsBackup, recordRestoredCloudBackup} from '../state/backupState';
 import {recordWalletMade} from '../state/welcomeState';
 import {SHARED_BIOMETRIC_KEY} from '../../utils/keychain/biometrics';
-import {codedError, sessionPassword} from '../accounts/accountActions';
+import {codedError, lockWallet, recordAccountAdded, sessionPassword} from '../accounts/accountActions';
 import {publicIdsForSecret} from '../accounts/walletIdentity';
 import {clearActiveAccountLifecycles} from '../../actions/actions/account/dispatchers/account';
 
@@ -51,6 +51,7 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
     path === 'import' && run.cloudBackupId
       ? recordRestoredCloudBackup(accountHash, run.cloudBackupId).catch(() => {})
       : null;
+  let closedOpenAccount = false;
   const addOptions = add
     ? {
         useBiometrics: false,
@@ -59,10 +60,13 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
             ?.biometry === true,
         passwordOf: open.accountHash,
         publicId: (await publicIdsForSecret(seed))[0] ?? null,
-        beforeOpen: () => (deps.closeOpenAccount ?? clearActiveAccountLifecycles)(),
+        beforeOpen: async () => {
+          closedOpenAccount = true;
+          await (deps.closeOpenAccount ?? clearActiveAccountLifecycles)();
+        },
       }
     : {useBiometrics: run.useBiometrics, biometricKey: SHARED_BIOMETRIC_KEY};
-  await createProfileFromSeed({
+  const making = createProfileFromSeed({
     profileName,
     password,
     seed,
@@ -77,6 +81,15 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
     includeDlightSeed: path === 'create' ? !run.testProfile : run.seedHasZ,
     ...addOptions,
   });
+  try {
+    await making;
+  } catch (error) {
+    // Add account: the open account was closed and the new one did not open. Lock: never an account
+    // half open. The unlock screen opens the account that was open last.
+    if (add && closedOpenAccount) await (deps.lock ?? lockWallet)();
+    throw error;
+  }
+  if (add) await recordAccountAdded(accountHash, open.accountHash, deps.session);
   // Only after a creation with no error. After an error, a stored profile with this name can be
   // the one of another creation that saved first, so this attempt must not write its file id.
   // A wallet of this attempt that was saved before the error has no file id then: its next cloud

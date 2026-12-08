@@ -48,6 +48,7 @@ export default function ImportCloud({navigation}) {
   // Android: no Recents picture or screenshot of a shown password.
   useSecureScreen(password.length > 0);
   const steps = stepListFor('import', ROUTES.importCloud, {
+    add: ob.mode === 'add',
     biometry: ob.biometry?.biometry === true,
     bioName: biometryName(ob.biometry),
   });
