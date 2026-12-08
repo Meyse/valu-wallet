@@ -91,6 +91,8 @@ export const addUser = async (
   keyDerivationVersion = KEY_DERIVATION_VERSION,
   disabledServices = SERVICES_DISABLED_DEFAULT,
   testnetOverrides = {},
+  // Redesign Add account: {passwordOf, publicId} (see storeUser).
+  extra = {},
 ) => {
   const sessionScope = captureSessionScope(store.getState());
   const res = await storeUser(
@@ -102,6 +104,8 @@ export const addUser = async (
       keyDerivationVersion,
       disabledServices,
       testnetOverrides,
+      passwordOf: extra.passwordOf,
+      publicId: extra.publicId,
     },
     users,
   )
@@ -239,7 +243,8 @@ export const setTestnetOverrides = async (accountHash, testnetOverrides) => {
   });
 };
 
-export const deleteProfile = async (account, dispatch) => {
+// options.refuseLast (redesign): the storage refuses to remove the last account.
+export const deleteProfile = async (account, dispatch, options = {}) => {
   const sessionScope = captureSessionScope(
     store.getState(),
     account.accountHash,
@@ -315,7 +320,9 @@ export const deleteProfile = async (account, dispatch) => {
     dlightSeed = null;
 
     if (!teardownError) {
-      const remainingAccounts = await deleteUser(account.accountHash);
+      const remainingAccounts = await deleteUser(account.accountHash, {
+        refuseLast: options.refuseLast === true,
+      });
 
       try {
         dispatchForAccount(setAccounts(remainingAccounts));

@@ -1085,12 +1085,18 @@ class SecureStore {
   }
 
   async getPasswordFromBiometricVault(accountHash) {
+    return (await this.getPasswordEntryFromBiometricVault(accountHash)).password;
+  }
+
+  // preferredKey: an entry to return instead of `accountHash` when it exists (the one Face ID
+  // entry of the redesign). One read, one prompt. Returns {password, key}.
+  async getPasswordEntryFromBiometricVault(accountHash, preferredKey = null) {
     return this.withStoreMutationLock(() =>
-      this._getPasswordFromBiometricVaultUnlocked(accountHash),
+      this._getPasswordFromBiometricVaultUnlocked(accountHash, preferredKey),
     );
   }
 
-  async _getPasswordFromBiometricVaultUnlocked(accountHash) {
+  async _getPasswordFromBiometricVaultUnlocked(accountHash, preferredKey = null) {
     await this.recoverTransitionUnlocked();
     await this.loadStoredFlagsUnlocked();
 
@@ -1125,6 +1131,14 @@ class SecureStore {
       throw new Error('Biometric vault contains invalid password data.');
     }
 
+    if (
+      preferredKey != null &&
+      Object.prototype.hasOwnProperty.call(dataJson, preferredKey) &&
+      typeof dataJson[preferredKey] === 'string'
+    ) {
+      return {password: dataJson[preferredKey], key: preferredKey};
+    }
+
     if (!Object.prototype.hasOwnProperty.call(dataJson, accountHash)) {
       throw createBiometricPasswordNotFoundError(accountHash);
     }
@@ -1133,7 +1147,7 @@ class SecureStore {
       throw new Error('Biometric vault contains an invalid password.');
     }
 
-    return dataJson[accountHash];
+    return {password: dataJson[accountHash], key: accountHash};
   }
 
   /**

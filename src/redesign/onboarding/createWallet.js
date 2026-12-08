@@ -6,13 +6,31 @@ import {hashAccountId} from '../../utils/crypto/hash';
 import {getKey} from '../../utils/keyGenerator/keyGenerator';
 import {clearBackupRecord, recordNeedsBackup, recordRestoredCloudBackup} from '../state/backupState';
 import {recordWalletMade} from '../state/welcomeState';
+import {SHARED_BIOMETRIC_KEY} from '../../utils/keychain/biometrics';
+import {codedError, sessionPassword} from '../accounts/accountActions';
+import {publicIdsForSecret} from '../accounts/walletIdentity';
+import {clearActiveAccountLifecycles} from '../../actions/actions/account/dispatchers/account';
 
 // run: the onboarding values of this attempt ({path, profileName, secret, password, seedHasZ,
 // testProfile, useBiometrics, cloudBackupId}). Returns the account hash. Throws when no wallet
 // was made, or when a step after the profile failed (the caller checks the store).
-export async function createWallet(run, {getState, dispatch}) {
+// run.mode 'add' (Add account, A2-A4): the wallet is a further account, made inside the app. Its
+// phrase is encrypted with the password of the session (never run.password, never an empty or a
+// stale one: storeUser checks that it still opens the open account). No Face ID step: the record
+// takes the Face ID flag of the open account, and the one Face ID entry serves it. The open account
+// is closed just before the new one opens. `deps` replaces the session and the account closer in
+// tests.
+export async function createWallet(run, {getState, dispatch}, deps = {}) {
   const {path, profileName} = run;
   const accountHash = hashAccountId(profileName);
+  const add = run.mode === 'add';
+  let password = run.password;
+  let open = null;
+  if (add) {
+    open = getState().authentication.activeAccount;
+    if (open == null) throw codedError('NOT_SIGNED_IN', 'The wallet is locked.');
+    password = await sessionPassword(deps.session);
+  }
   // The name check of the name step uses the store, which can be empty after a startup that failed
   // before it loaded the accounts. Check durable storage before the first write: the records below
   // are keyed by the name, and a refused duplicate must leave the records of that account as they are.
@@ -33,9 +51,20 @@ export async function createWallet(run, {getState, dispatch}) {
     path === 'import' && run.cloudBackupId
       ? recordRestoredCloudBackup(accountHash, run.cloudBackupId).catch(() => {})
       : null;
+  const addOptions = add
+    ? {
+        useBiometrics: false,
+        biometryFlag:
+          (state.authentication.accounts || []).find(a => a.accountHash === open.accountHash)
+            ?.biometry === true,
+        passwordOf: open.accountHash,
+        publicId: (await publicIdsForSecret(seed))[0] ?? null,
+        beforeOpen: () => (deps.closeOpenAccount ?? clearActiveAccountLifecycles)(),
+      }
+    : {useBiometrics: run.useBiometrics, biometricKey: SHARED_BIOMETRIC_KEY};
   await createProfileFromSeed({
     profileName,
-    password: run.password,
+    password,
     seed,
     accounts: state.authentication.accounts,
     activeCoinList: state.coins.activeCoinList,
@@ -46,7 +75,7 @@ export async function createWallet(run, {getState, dispatch}) {
     // from a chip (ImportNfc useSeedAsZ). Unlike the old ImportText: a typed Valu backup must
     // give back the shielded funds too.
     includeDlightSeed: path === 'create' ? !run.testProfile : run.seedHasZ,
-    useBiometrics: run.useBiometrics,
+    ...addOptions,
   });
   // Only after a creation with no error. After an error, a stored profile with this name can be
   // the one of another creation that saved first, so this attempt must not write its file id.

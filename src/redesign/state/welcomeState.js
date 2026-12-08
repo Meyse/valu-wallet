@@ -30,6 +30,11 @@ export async function dismissWelcome(accountHash) {
   } catch (e) {}
 }
 
+// Account removed (R1): its record goes with it.
+export async function removeWelcome(accountHash) {
+  await AsyncStorage.removeItem(keyFor(accountHash));
+}
+
 // "Just now", "5 min ago", "3 h ago", then the date.
 export function timeAgo(at, now = Date.now()) {
   const minutes = Math.floor((now - at) / 60000);

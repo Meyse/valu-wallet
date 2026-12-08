@@ -2,7 +2,7 @@ import {Platform} from 'react-native';
 import {migrateLegacyAndroidBiometricVault} from './biometricMigration';
 import {
   createBiometricPasswordNotFoundError,
-  getLegacyBiometricPassword,
+  getLegacyBiometricData,
   isBiometricEnrollmentChangedError,
   isBiometricPasswordNotFoundError,
   removeLegacyBiometricPassword,
@@ -20,25 +20,56 @@ export const isBiometricPasswordUnavailableError = error =>
   isBiometricPasswordNotFoundError(error) ||
   isBiometricEnrollmentChangedError(error);
 
-export const getBiometricPassword = async (accountHash, title) => {
+// Redesign: one Face ID entry for all accounts, under this key in the same password map. Account
+// hashes are hex, so the key never meets one. An older app version ignores it.
+export const SHARED_BIOMETRIC_KEY = 'valu.accounts.shared';
+
+const hasEntry = (data, key) =>
+  data != null && Object.prototype.hasOwnProperty.call(data, key);
+
+// One read (one prompt). sharedFirst (redesign): the one entry when it exists, else the entry of
+// `accountHash` (an account set up before the one entry existed). Without it (old wallet UI): the
+// entry of the account first, then the one entry (an account added in the redesign has no own
+// entry). Returns {password, shared}.
+export const getUnlockBiometricPassword = async (accountHash, title, {sharedFirst = true} = {}) => {
+  const [firstKey, secondKey] = sharedFirst
+    ? [SHARED_BIOMETRIC_KEY, accountHash]
+    : [accountHash, SHARED_BIOMETRIC_KEY];
+  const pick = data => {
+    if (hasEntry(data, firstKey)) {
+      return {password: data[firstKey], shared: firstKey === SHARED_BIOMETRIC_KEY};
+    }
+    if (hasEntry(data, secondKey)) {
+      return {password: data[secondKey], shared: secondKey === SHARED_BIOMETRIC_KEY};
+    }
+    throw createBiometricPasswordNotFoundError(accountHash);
+  };
   if (Platform.OS === 'ios') {
-    return getLegacyBiometricPassword(accountHash, title);
+    let data;
+    try {
+      data = await getLegacyBiometricData(title);
+    } catch (error) {
+      if (error?.message === 'Biometric authentication not enabled on this device!') {
+        throw createBiometricPasswordNotFoundError(accountHash, error);
+      }
+      throw error;
+    }
+    return pick(data);
   }
 
   const migration = await migrateLegacyAndroidBiometricVault(title);
-  if (migration.data != null) {
-    if (Object.prototype.hasOwnProperty.call(migration.data, accountHash)) {
-      return migration.data[accountHash];
-    }
-    throw createBiometricPasswordNotFoundError(accountHash);
-  }
+  if (migration.data != null) return pick(migration.data);
 
   if (!(await androidBiometricVaultExists())) {
     throw createBiometricPasswordNotFoundError(accountHash);
   }
 
   try {
-    return await SecureStorage.getPasswordFromBiometricVault(accountHash);
+    const entry = await SecureStorage.getPasswordEntryFromBiometricVault(
+      secondKey,
+      firstKey,
+    );
+    return {password: entry.password, shared: entry.key === SHARED_BIOMETRIC_KEY};
   } catch (error) {
     // Only a confirmed missing/permanently-invalidated enrollment key may
     // erase the current vault. Cancellations, lockouts, lifecycle failures,
@@ -49,6 +80,9 @@ export const getBiometricPassword = async (accountHash, title) => {
     throw error;
   }
 };
+
+export const getBiometricPassword = async (accountHash, title) =>
+  (await getUnlockBiometricPassword(accountHash, title, {sharedFirst: false})).password;
 
 export const storeBiometricPassword = async (accountHash, password) => {
   if (Platform.OS === 'ios') {
