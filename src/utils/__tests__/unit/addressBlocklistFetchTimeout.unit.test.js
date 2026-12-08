@@ -1,5 +1,5 @@
-// The unlock awaits the address blocklist fetch. A server that accepts the
-// connection and never answers must end the fetch with an error, so the
+// The unlock awaits the address blocklist fetch. A server that never answers,
+// or that answers without end, must end the fetch with an error, so the
 // unlock goes on (the caller catches the error) instead of waiting forever.
 // Jest replaces global fetch with a mock, so axios uses its Node build here:
 // real sockets and axios's own timeout. On a phone the same option becomes
@@ -8,9 +8,9 @@ const net = require('net');
 
 jest.mock('axios', () => jest.requireActual('axios/dist/node/axios.cjs'));
 
-let server;
+let servers = [];
 let sockets = [];
-let port;
+let dripTimers = [];
 
 jest.mock('../../constants/constants', () => {
   const actual = jest.requireActual('../../constants/constants');
@@ -23,22 +23,27 @@ jest.mock('../../constants/constants', () => {
   };
 });
 
-beforeAll(async () => {
-  server = net.createServer(socket => {
-    // Accept and hold the connection; never send a response.
-    sockets.push(socket);
+const listen = onSocket =>
+  new Promise(resolve => {
+    const server = net.createServer(socket => {
+      sockets.push(socket);
+      socket.on('error', () => {});
+      onSocket(socket);
+    });
+    servers.push(server);
+    server.listen(0, '127.0.0.1', () => resolve(server.address().port));
   });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  port = server.address().port;
-  global.__blocklistTestPort = port;
-});
 
-afterAll(async () => {
+afterEach(async () => {
+  dripTimers.forEach(clearInterval);
   sockets.forEach(socket => socket.destroy());
-  await new Promise(resolve => server.close(resolve));
+  await Promise.all(servers.map(server => new Promise(resolve => server.close(resolve))));
+  servers = [];
+  sockets = [];
+  dripTimers = [];
 });
 
-test('a blocklist server that never answers ends the fetch with an error', async () => {
+const fetchOutcome = async () => {
   const {
     getAddressBlocklistFromServer,
   } = require('../../api/channels/general/addressBlocklist/getAddressBlocklist');
@@ -54,8 +59,32 @@ test('a blocklist server that never answers ends the fetch with an error', async
     }),
   ]);
   clearTimeout(waitTimer);
+  return outcome;
+};
+
+test('a blocklist server that never answers ends the fetch with an error', async () => {
+  // Accept and hold the connection; never send a response.
+  global.__blocklistTestPort = await listen(() => {});
+
+  const outcome = await fetchOutcome();
 
   expect(sockets.length).toBe(1);
-  // axios reports its own timeout with this code.
-  expect(outcome).toBe('rejected: ECONNABORTED');
+  // The silence limit (ECONNABORTED) and the total-time limit (ERR_CANCELED) end at the same
+  // moment here; either one must end the fetch.
+  expect(['rejected: ECONNABORTED', 'rejected: ERR_CANCELED']).toContain(outcome);
+});
+
+test('a blocklist server that sends a small piece again and again ends the fetch with an error', async () => {
+  // Each piece arrives before the 300 ms silence limit, so only a limit on the
+  // total time can end this fetch.
+  global.__blocklistTestPort = await listen(socket => {
+    socket.write('HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n');
+    dripTimers.push(setInterval(() => socket.write('1\r\n \r\n'), 50));
+  });
+
+  const outcome = await fetchOutcome();
+
+  expect(sockets.length).toBe(1);
+  // axios reports a cancelled request with this code.
+  expect(outcome).toBe('rejected: ERR_CANCELED');
 });
