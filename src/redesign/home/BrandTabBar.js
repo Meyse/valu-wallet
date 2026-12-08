@@ -1,10 +1,10 @@
 // Android Brand tab bar (Paper p-3-0, A02): floating opaque pill, no blur.
 // 364 wide on a 412 phone (24 side gap), 64 high, 32 above the bottom edge.
 import React from 'react';
-import {Pressable, StyleSheet, Text, View} from 'react-native';
+import {Pressable, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Icon from '../components/Icon';
-import {colors, fonts} from '../theme/tokens';
+import {colors, type} from '../theme/tokens';
 import {TAB_ICONS} from './tabs';
 import {AccountTile, useShownAccountName} from '../accounts/AccountUi';
 import {accountInitial} from '../accounts/accountList';
@@ -14,8 +14,12 @@ export default function BrandTabBar({state, descriptors, navigation}) {
   const insets = useSafeAreaInsets();
   const accounts = useAccounts();
   const openName = useShownAccountName();
+  // Five tabs: on a 360 dp phone "Credentials" needs the token size 10 / 12 and a 16 side gap
+  // (24 from 380 dp up) to show in full.
+  const {width} = useWindowDimensions();
+  const side = width < 380 ? 16 : 24;
   return (
-    <View pointerEvents="box-none" style={[styles.wrap, {bottom: 32 + insets.bottom}]}>
+    <View pointerEvents="box-none" style={[styles.wrap, {bottom: 32 + insets.bottom, left: side, right: side}]}>
       <View style={styles.bar} accessibilityRole="tablist">
         {state.routes.map((route, index) => {
           const focused = state.index === index;
@@ -87,5 +91,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   itemOn: {backgroundColor: colors.tabActive, borderColor: '#1F89FA66'},
-  label: {fontFamily: fonts.semibold, fontSize: 11, lineHeight: 13, includeFontPadding: false},
+  // DESIGN.md --text-tab: 10 / 12, 600, the same on all tabs.
+  label: {...type.tab, includeFontPadding: false},
 });
