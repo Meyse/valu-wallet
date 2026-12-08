@@ -6,11 +6,12 @@ import { SecureStorage } from '../keychain/secureStore';
  * a promise that resolves to the input parameter if the save succeeded
  * @param {Object} settings The current state of the settings object in the redux store
  */
-export const storeSettings = (settings) => {
+// options.beforeWrite: see SecureStorage.setItem (a check that holds inside the queued write).
+export const storeSettings = (settings, options = null) => {
   if (typeof settings !== 'object') throw new Error(`Wallet settings store function expected object, received ${typeof settings}`)
 
   return new Promise((resolve, reject) => {
-    SecureStorage.setItem(SETTINGS_STORAGE_INTERNAL_KEY, JSON.stringify(settings))
+    SecureStorage.setItem(SETTINGS_STORAGE_INTERNAL_KEY, JSON.stringify(settings), undefined, options)
       .then(() => {
         resolve(settings);
       })

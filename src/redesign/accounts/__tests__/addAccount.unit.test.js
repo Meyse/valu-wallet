@@ -238,3 +238,38 @@ describe('Add account after the fix review', () => {
     expect(store.getState().authentication.signedIn).toBe(true);
   });
 });
+
+// Review of ce267d60.
+describe('Add account: the default under a lock (review 4)', () => {
+  beforeEach(async () => {
+    await seedAccounts([{name: 'Main wallet', password: P1, biometry: true}]);
+    await signInAs('Main wallet', P1);
+    store.dispatch(await saveGeneralSettings({defaultAccount: hashOf('Main wallet')}));
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('point 5: writes no new default when the wallet locks while the default write waits in the storage queue', async () => {
+    const {SETTINGS_STORAGE_INTERNAL_KEY} = require('../../../../env/index');
+    const set = SecureStorage.setItem.bind(SecureStorage);
+    let lockedWhileQueued = false;
+    jest.spyOn(SecureStorage, 'setItem').mockImplementation((key, value, ...rest) => {
+      if (!lockedWhileQueued && key === SETTINGS_STORAGE_INTERNAL_KEY && value.includes(hashOf('Trading'))) {
+        // The write is queued; the wallet locks before it runs.
+        lockedWhileQueued = true;
+        const written = set(key, value, ...rest);
+        store.dispatch(signOut());
+        return written;
+      }
+      return set(key, value, ...rest);
+    });
+
+    await expect(
+      createWallet(addRun(), {getState: store.getState, dispatch: store.dispatch}, closer()),
+    ).rejects.toMatchObject({code: 'SESSION_CHANGED'});
+
+    expect(lockedWhileQueued).toBe(true);
+    expect(store.getState().settings.generalWalletSettings.defaultAccount).toBe(hashOf('Main wallet'));
+    const stored = JSON.parse(await SecureStorage.getItem(SETTINGS_STORAGE_INTERNAL_KEY));
+    expect(stored.generalWalletSettings.defaultAccount).toBe(hashOf('Main wallet'));
+  });
+});

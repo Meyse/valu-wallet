@@ -115,12 +115,19 @@ export const recordPreviousAccount = async accountHash => {
 
 // After Add account, before the new account opens: the next unlock opens it (a failed write
 // throws, and then nothing opens), and R1 goes back to the account that was open before it.
-// assertCurrent: runs just before the default is written (a lock since the start stops it).
+// assertCurrent: runs before the default write is queued, again inside the queued write just
+// before it writes (a lock while the write waits stops it: nothing is written), and before the
+// store takes the new default.
 export const recordAccountAdded = async (newHash, previousHash, deps = null, assertCurrent = null) => {
   const d = withDeps(deps);
   await recordPreviousAccount(previousHash);
   if (assertCurrent) assertCurrent();
-  d.store.dispatch(await saveGeneralSettings({defaultAccount: newHash}));
+  const action = await saveGeneralSettings(
+    {defaultAccount: newHash},
+    assertCurrent ? {beforeWrite: assertCurrent} : null,
+  );
+  if (assertCurrent) assertCurrent();
+  d.store.dispatch(action);
 };
 
 // The session password. Throws NO_SESSION_PASSWORD when the session has none (never an empty one).

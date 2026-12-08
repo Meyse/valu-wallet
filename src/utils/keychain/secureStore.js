@@ -1013,7 +1013,10 @@ class SecureStore {
     return this.withStoreMutationLock(() => this.cycleCredentialUnlocked());
   }
 
-  async setItem(key, value, callback) {
+  // options.beforeWrite: runs inside the lock just before the write, with no wait in between; when
+  // it throws, nothing is written (a caller's own check holds while the write waits in the queue).
+  async setItem(key, value, callback, options = null) {
+    const beforeWrite = typeof options?.beforeWrite === 'function' ? options.beforeWrite : null;
     return this.withStoreMutationLock(async () => {
       await this.recoverTransitionUnlocked();
       await this.loadStoredFlagsUnlocked();
@@ -1029,9 +1032,11 @@ class SecureStore {
             SECURE_STORE_TRANSITION_ERROR,
           );
         }
+        if (beforeWrite) beforeWrite();
         return AsyncStorage.setItem(key, encryptedValue, callback);
       }
 
+      if (beforeWrite) beforeWrite();
       return AsyncStorage.setItem(key, value, callback);
     });
   }

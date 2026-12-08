@@ -86,12 +86,13 @@ export const saveBuySellSettings = (stateChanges, userID) => {
  * to an action to be dispatched to the redux store. Rejects on error.
  * @param {Object} stateChanges Changes to be made to the general setting state,
  */
-export const saveGeneralSettings = (stateChanges) => {
+// options: passed to storeSettings (beforeWrite: a check inside the queued write).
+export const saveGeneralSettings = (stateChanges, options = null) => {
   const settingsState = store.getState().settings
   const generalWalletSettings = {...settingsState.generalWalletSettings, ...stateChanges}
 
   return new Promise((resolve, reject) => {
-    storeSettings({...settingsState, generalWalletSettings})
+    storeSettings({...settingsState, generalWalletSettings}, options)
     .then(() => {
       resolve(setGeneralWalletSettingsState(generalWalletSettings))
     })
