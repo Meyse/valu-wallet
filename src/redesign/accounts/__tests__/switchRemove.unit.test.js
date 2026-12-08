@@ -559,3 +559,43 @@ describe('Remove and lock after the fix review', () => {
     expect(await requestPassword()).toBe(P1);
   });
 });
+
+// Review of ce267d60.
+describe('Remove counts only a wallet the password opens (review 4)', () => {
+  // The other record lost its primary seed; only its service credential opens with the password.
+  const withServiceOnlyRecord = async () => {
+    await seedAccounts([{name: 'Main wallet', password: P1}]);
+    await signInAs('Main wallet', P1);
+    const {encryptkey} = require('../../../utils/seedCrypt');
+    const users = await storedUsers();
+    const serviceOnly = {
+      id: 'No seed',
+      accountHash: hashOf('No seed'),
+      encryptedKeys: {electrum: null, wyre_service: await encryptkey(P1, 'fixture service credential')},
+    };
+    const raw = JSON.stringify({users: [...users, serviceOnly]});
+    await SecureStorage.setItem(USER_DATA_STORAGE_INTERNAL_KEY, raw);
+    return raw;
+  };
+
+  it('point 1: never removes the last wallet next to a record whose only opening key is a service credential', async () => {
+    const raw = await withServiceOnlyRecord();
+    const deps = makeDeps();
+
+    await expect(removeOpenAccount({...confirmedOpen(), deps})).rejects.toMatchObject({code: 'LAST_ACCOUNT'});
+
+    expect(deps.deleteProfile).not.toHaveBeenCalled();
+    expect(await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY)).toBe(raw);
+    expect(openHash()).toBe(hashOf('Main wallet'));
+  });
+
+  it('point 1: the storage check alone refuses that removal too', async () => {
+    const raw = await withServiceOnlyRecord();
+
+    await expect(
+      deleteUser(hashOf('Main wallet'), {refuseLast: true, keepOpenableWith: P1}),
+    ).rejects.toMatchObject({code: 'LAST_ACCOUNT'});
+
+    expect(await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY)).toBe(raw);
+  });
+});

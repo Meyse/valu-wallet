@@ -84,6 +84,14 @@ const accountPasswordState = (user, password) => {
 // Whether every stored key of this account opens with the password.
 const accountOpensWith = (user, password) => accountPasswordState(user, password) === 'all';
 
+// Whether the password opens the wallet of this account: its primary seed is there and opens, and
+// no other key fails. The last-account rule counts only such an account: a record whose only key
+// that opens is a service credential holds no wallet.
+const accountWalletOpensWith = (user, password) => {
+  const primary = user?.encryptedKeys?.[ELECTRUM];
+  return typeof primary === 'string' && primary.length > 0 && accountOpensWith(user, password);
+};
+
 // A record that can open a wallet: a name and at least one encrypted key. A record without them
 // (damage) is never counted as an account: the last-account rule must not count it.
 const isUsableAccountRecord = user =>
@@ -167,6 +175,15 @@ export const accountPasswordMatches = (accountHash, password) =>
     const user = users.find(item => item.accountHash === accountHash);
     if (user == null) throw codedError('ACCOUNT_NOT_FOUND', 'Account not found.');
     return accountOpensWith(user, password);
+  });
+
+// Whether the password opens the wallet (primary seed) of this account. Throws ACCOUNT_NOT_FOUND.
+export const accountWalletMatches = (accountHash, password) =>
+  queueUserStorageWrite(async () => {
+    const {users} = await readStoredUsersUnlocked();
+    const user = users.find(item => item.accountHash === accountHash);
+    if (user == null) throw codedError('ACCOUNT_NOT_FOUND', 'Account not found.');
+    return accountWalletOpensWith(user, password);
   });
 
 // Writes the users in the order of `accountHashes`. The list must hold exactly these accounts:
@@ -483,8 +500,9 @@ const parseStoredObject = (storedValue, recordName) => {
 // assertOwner (redesign): runs inside the lock, at the start and again just before each write up
 // to the committed marker; it throws when the account is no longer the one the caller removes (the
 // session changed), and nothing is removed (a write already made rolls back).
-// keepOpenableWith (redesign): a password; the removal goes ahead only when another stored account
-// opens with it (a damaged or unreadable record never counts as the account that stays).
+// keepOpenableWith (redesign): a password; the removal goes ahead only when the primary seed of
+// another stored account opens with it (a damaged or unreadable record, or one with only a service
+// credential, never counts as the account that stays).
 export const deleteUser = (accountHash, {refuseLast = false, assertOwner = null, keepOpenableWith = null} = {}) =>
   queuePasswordProtectedStorageMigration(async () => {
     if (assertOwner) assertOwner();
@@ -516,7 +534,7 @@ export const deleteUser = (accountHash, {refuseLast = false, assertOwner = null,
     }
     if (
       keepOpenableWith != null &&
-      !users.some((user, index) => index !== userIndex && accountOpensWith(user, keepOpenableWith))
+      !users.some((user, index) => index !== userIndex && accountWalletOpensWith(user, keepOpenableWith))
     ) {
       throw codedError('LAST_ACCOUNT', 'The last account cannot be removed.');
     }

@@ -8,6 +8,7 @@ import defaultStore from '../../store';
 import {requestPassword} from '../../utils/auth/authBox';
 import {
   accountPasswordMatches,
+  accountWalletMatches,
   readStoredAccounts,
   recoverPasswordMigration,
   reencryptAccountPassword,
@@ -56,6 +57,7 @@ export const defaultDeps = () => ({
   requestPassword,
   readStoredAccounts,
   accountPasswordMatches,
+  accountWalletMatches,
   recoverPasswordMigration,
   reencryptAccountPassword,
   resetPasswordForAllAccounts,
@@ -334,13 +336,14 @@ async function runRemove(d, confirmed) {
     );
   }
   const password = await sessionPassword(d);
-  // Only an account that the session password opens can be the next one: a record whose keys do
-  // not open (damage, or an own password) never counts against the last-account rule. The storage
-  // checks it again in the same lock as the removal (keepOpenableWith).
+  // Only an account whose wallet (primary seed) the session password opens can be the next one: a
+  // record whose keys do not open (damage, or an own password), or that has only a service
+  // credential, never counts against the last-account rule. The storage checks it again in the
+  // same lock as the removal (keepOpenableWith).
   const openable = [];
   for (const account of stored) {
     if (account.accountHash === open.accountHash) openable.push(account);
-    else if (await d.accountPasswordMatches(account.accountHash, password)) openable.push(account);
+    else if (await d.accountWalletMatches(account.accountHash, password)) openable.push(account);
   }
   if (openable.length <= 1) throw codedError('LAST_ACCOUNT', 'This account cannot be removed.');
   const next = accountAfterRemoval(openable, open.accountHash, await readPreviousAccount());
