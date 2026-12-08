@@ -7,10 +7,12 @@ import {isValid24WordBip39Mnemonic} from '../../utils/seedDetails/seedDetails';
 // shorter phrase or a private key does not.
 export const secretHasShieldedSeed = secret => isValid24WordBip39Mnemonic(secret);
 
-// The onboarding values that follow from a new recovery secret. The cloud file id belongs to the
-// secret: only the cloud way gives one.
-export const recoverySecretChange = (secret, cloudBackupId = null) => ({
+// The onboarding values that follow from a new recovery secret. The name the user confirmed
+// belongs to the earlier secret: a different secret clears it; the same secret keeps it. The cloud
+// file id belongs to the secret too: only the cloud way gives one.
+export const recoverySecretChange = (previousSecret, secret, cloudBackupId = null) => ({
   secret,
   seedHasZ: secretHasShieldedSeed(secret),
   cloudBackupId,
+  clearName: previousSecret !== secret,
 });

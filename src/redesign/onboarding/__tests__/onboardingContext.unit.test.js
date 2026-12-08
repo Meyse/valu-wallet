@@ -59,3 +59,25 @@ describe('setRecoverySecret: shielded seed flag', () => {
     unmount();
   });
 });
+
+// Review finding 2: phrase A, a confirmed name, Back to the phrase, phrase B. The name belonged to
+// A: it must not go on with B.
+describe('setRecoverySecret: confirmed name', () => {
+  it('clears the name when the secret changes', () => {
+    const {ob, unmount} = renderOnboarding();
+    act(() => ob.current.setRecoverySecret(PHRASE_24));
+    act(() => ob.current.setProfileName('Savings'));
+    act(() => ob.current.setRecoverySecret(PHRASE_12));
+    expect(ob.current.profileName).toBe('');
+    unmount();
+  });
+
+  it('keeps the name when the same secret comes again (Back and forward)', () => {
+    const {ob, unmount} = renderOnboarding();
+    act(() => ob.current.setRecoverySecret(PHRASE_24));
+    act(() => ob.current.setProfileName('Savings'));
+    act(() => ob.current.setRecoverySecret(scanned(PHRASE_24)));
+    expect(ob.current.profileName).toBe('Savings');
+    unmount();
+  });
+});

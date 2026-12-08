@@ -25,6 +25,8 @@ export function OnboardingProvider({children, background}) {
   // Set when a step goes back to Welcome: Welcome opens that sheet again. 'ways' (the import sheet,
   // from the first screen of an import lane) or 'choose' (V10, from the name step of the create path).
   const sheetReturn = useRef(null);
+  // The secret of the last setRecoverySecret call, also before React shows it.
+  const secretRef = useRef(null);
 
   const value = useMemo(
     () => ({
@@ -34,13 +36,15 @@ export function OnboardingProvider({children, background}) {
       setProfileName,
       secret,
       // Every recover way gives its phrase or key here, never to separate setters: the shielded
-      // seed flag and the cloud file id follow the secret by one rule (logic/recoverySecret.js).
-      // cloudBackupId: only the cloud way.
+      // seed flag and the cloud file id follow the secret by one rule (logic/recoverySecret.js),
+      // and a different secret clears the confirmed name. cloudBackupId: only the cloud way.
       setRecoverySecret: (next, {cloudBackupId: id = null} = {}) => {
-        const change = recoverySecretChange(next, id);
+        const change = recoverySecretChange(secretRef.current, next, id);
+        secretRef.current = next;
         setSecret(change.secret);
         setSeedHasZ(change.seedHasZ);
         setCloudBackupId(change.cloudBackupId);
+        if (change.clearName) setProfileName('');
       },
       password,
       setPassword,
@@ -62,6 +66,7 @@ export function OnboardingProvider({children, background}) {
       reset: () => {
         setProfileName('');
         setSecret(null);
+        secretRef.current = null;
         setPassword('');
         setUseBiometrics(false);
         setNfcBackup(null);
