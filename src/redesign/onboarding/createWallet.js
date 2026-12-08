@@ -1,6 +1,6 @@
 // The stored steps of Create 06 (Creating.js): the backup record, the profile (createProfileFromSeed,
 // unchanged) and the first-run record. The screen keeps the phases, the navigation and the secrets.
-import {assertProfileNameFree, isProfileNameStored} from '../../utils/asyncStore/authDataStorage';
+import {assertProfileNameFree} from '../../utils/asyncStore/authDataStorage';
 import {createProfileFromSeed} from '../../utils/profile/createProfileFromSeed';
 import {hashAccountId} from '../../utils/crypto/hash';
 import {getKey} from '../../utils/keyGenerator/keyGenerator';
@@ -27,35 +27,31 @@ export async function createWallet(run, {getState, dispatch}) {
   const seed = path === 'create' ? await getKey(256) : run.secret;
   const state = getState();
   // Cloud restore: the id of the opened backup file, so a later cloud backup replaces that file.
-  // Written only once the profile is saved. A failed write does not undo the wallet: it then has no
-  // file id, and a later cloud backup makes a new file (the old file stays in the cloud).
+  // Written only after the creation ended with no error. A failed write does not undo the wallet: it
+  // then has no file id, and a later cloud backup makes a new file (the old file stays in the cloud).
   const recordCloudFile = () =>
     path === 'import' && run.cloudBackupId
       ? recordRestoredCloudBackup(accountHash, run.cloudBackupId).catch(() => {})
       : null;
-  try {
-    await createProfileFromSeed({
-      profileName,
-      password: run.password,
-      seed,
-      accounts: state.authentication.accounts,
-      activeCoinList: state.coins.activeCoinList,
-      dispatch,
-      testProfile: run.testProfile,
-      // As the old flows: a new mainnet wallet also gets the shielded (Z) seed (SeedWords
-      // useSeedAsZ = !testProfile). An import does when the phrase is 24 BIP39 words, typed or
-      // from a chip (ImportNfc useSeedAsZ). Unlike the old ImportText: a typed Valu backup must
-      // give back the shielded funds too.
-      includeDlightSeed: path === 'create' ? !run.testProfile : run.seedHasZ,
-      useBiometrics: run.useBiometrics,
-    });
-  } catch (e) {
-    // The profile is saved, but a later step failed (the starting coins or the sign-in): the
-    // wallet exists, so it keeps the id of its backup file. Durable storage tells: the name was
-    // free before this attempt, so a stored profile with it is the one made here.
-    if (await isProfileNameStored(profileName).catch(() => false)) await recordCloudFile();
-    throw e;
-  }
+  await createProfileFromSeed({
+    profileName,
+    password: run.password,
+    seed,
+    accounts: state.authentication.accounts,
+    activeCoinList: state.coins.activeCoinList,
+    dispatch,
+    testProfile: run.testProfile,
+    // As the old flows: a new mainnet wallet also gets the shielded (Z) seed (SeedWords
+    // useSeedAsZ = !testProfile). An import does when the phrase is 24 BIP39 words, typed or
+    // from a chip (ImportNfc useSeedAsZ). Unlike the old ImportText: a typed Valu backup must
+    // give back the shielded funds too.
+    includeDlightSeed: path === 'create' ? !run.testProfile : run.seedHasZ,
+    useBiometrics: run.useBiometrics,
+  });
+  // Only after a creation with no error. After an error, a stored profile with this name can be
+  // the one of another creation that saved first, so this attempt must not write its file id.
+  // A wallet of this attempt that was saved before the error has no file id then: its next cloud
+  // backup makes a new file.
   await recordCloudFile();
   await recordWalletMade(accountHash, path === 'import' ? 'imported' : 'created');
   return accountHash;

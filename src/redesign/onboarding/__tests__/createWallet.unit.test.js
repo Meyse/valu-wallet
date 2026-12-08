@@ -8,6 +8,7 @@ import {hashAccountId} from '../../../utils/crypto/hash';
 import {SecureStorage} from '../../../utils/keychain/secureStore';
 import {recordNeedsBackup, rememberCloudBackupId, markBackedUp, readBackup} from '../../state/backupState';
 import {createWallet} from '../createWallet';
+import {USER_DATA_STORAGE_INTERNAL_KEY} from '../../../../env/index';
 
 // The BIP39 test vector (public, holds no funds).
 const PHRASE_24 =
@@ -77,5 +78,54 @@ describe('createWallet cloud restore order', () => {
     await expect(createWallet(restore, staleStore())).rejects.toThrow('disk full');
 
     expect(await readBackup(hashAccountId('Restored'))).toBeNull();
+  });
+});
+
+// Re-review finding 1: the stored account list can be damaged (an object where the list must be).
+// A creation must stop there. It must not read the damage as "no accounts" and then write a new
+// list with only the new wallet: that drops the encrypted recovery phrases of the accounts in it.
+describe('createWallet with a damaged account list', () => {
+  beforeEach(() => AsyncStorage.clear());
+
+  it.each([
+    ['a cloud restore', {profileName: 'Restored', cloudBackupId: 'file-B'}],
+    ['a new wallet', {profileName: 'New wallet', path: 'create', secret: null}],
+  ])('refuses %s and leaves the stored value as it was', async (_, changes) => {
+    const damaged = JSON.stringify({
+      users: {0: {id: 'Old account', accountHash: hashAccountId('Old account'), encryptedKeys: {electrum: 'ciphertext'}}},
+    });
+    await SecureStorage.setItem(USER_DATA_STORAGE_INTERNAL_KEY, damaged);
+
+    await expect(createWallet(run(changes), staleStore())).rejects.toThrow('Invalid user storage');
+
+    expect(await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY)).toBe(damaged);
+    expect(await readBackup(hashAccountId(changes.profileName))).toBeNull();
+  });
+});
+
+// Re-review finding 2: another creation saves an account with the same name after the name check
+// of this attempt. This attempt is then refused as a duplicate, and it must not write its cloud
+// file id onto the account of the other creation.
+describe('createWallet that loses to another creation with the same name', () => {
+  beforeEach(() => AsyncStorage.clear());
+  afterEach(() => jest.restoreAllMocks());
+
+  it('leaves the backup record of the other account as it was', async () => {
+    const hash = hashAccountId(NAME);
+    const removeItem = AsyncStorage.removeItem.bind(AsyncStorage);
+    jest.spyOn(AsyncStorage, 'removeItem').mockImplementationOnce(async key => {
+      await removeItem(key);
+      // The other creation finishes here: its account, restored from the cloud file "file-A".
+      await storeUser({userName: NAME, password: 'other password', seeds: {electrum: 'other seed'}}, []);
+      await recordNeedsBackup(hash);
+      await rememberCloudBackupId(hash, 'file-A');
+      await markBackedUp(hash, 'cloud');
+    });
+
+    await expect(
+      createWallet(run({cloudBackupId: 'file-B'}), staleStore()),
+    ).rejects.toMatchObject({code: 'DUPLICATE_ACCOUNT'});
+
+    expect((await readBackup(hash)).cloudBackupId).toBe('file-A');
   });
 });

@@ -57,16 +57,24 @@ const duplicateProfileError = () => {
   return error;
 };
 
+// The stored profile list: an array, or null when nothing is stored yet. A value that is there but
+// is not a list is damage. It throws, so no caller reads it as "no profiles" and then writes a new
+// list over the encrypted seeds that the damaged value still holds.
+const storedUserList = usersRecord => {
+  if (usersRecord.users == null) return null;
+  if (!Array.isArray(usersRecord.users)) throw new Error("Invalid user storage");
+  return usersRecord.users;
+};
+
 // Whether a stored profile has this name, by the rule of storeUser. It reads durable storage, not
 // the store: the store can be empty after a startup that failed before it loaded the accounts.
 export const isProfileNameStored = userName =>
   queueUserStorageWrite(async () => {
-    const {users} = parseStoredObject(
-      await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY),
-      "user",
+    const users = storedUserList(
+      parseStoredObject(await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY), "user"),
     );
     const accountHash = hashAccountId(userName);
-    return Array.isArray(users) && users.some(user => isSameProfile(user, userName, accountHash));
+    return users != null && users.some(user => isSameProfile(user, userName, accountHash));
   });
 
 // Throws DUPLICATE_ACCOUNT when a stored profile has this name. Callers run it before they write
@@ -85,8 +93,9 @@ export const storeUser = (authData, users) =>
       await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY),
       "user",
     );
-    const _users = Array.isArray(storedUsersRecord.users)
-      ? storedUsersRecord.users.slice()
+    const storedUsers = storedUserList(storedUsersRecord);
+    const _users = storedUsers
+      ? storedUsers.slice()
       : users
         ? users.slice()
         : [];
