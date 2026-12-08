@@ -46,7 +46,7 @@ export function BigTile({icon, title, body, onPress, testID}) {
 }
 
 // Paper: the 72-high dark row with the icon at the left (Import 02, "Import phrase").
-function RowTile({icon, title, body, onPress, testID}) {
+export function RowTile({icon, title, body, onPress, testID}) {
   return (
     <Pressable
       onPress={onPress}

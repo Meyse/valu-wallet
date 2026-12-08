@@ -1,7 +1,8 @@
 // R02 Welcome, entered from the R01 splash: the logo moves up into its tile, the copy and
 // the buttons fade in, and the shared background fades in (mockup intro).
-// Copy: the team artboard "Onboarding 02 - Take control" (Paper p-1-0), with the apostrophe in
-// "Let's" added (Max, 2026-11-26).
+// Layout and copy: V01-A "Welcome - two buttons" (Paper page "Onboarding - Valu login (draft
+// 2026-12-08)"). Title only; the old body line is gone. "Continue with Valu" is route 1 (not built:
+// shown off, see onboardingConfig.js). "Set up or recover a crypto account" opens V10 (ChooseSheet).
 import React, {useEffect, useRef, useState} from 'react';
 import {Linking, Platform, StyleSheet, Text, View} from 'react-native';
 import Animated, {
@@ -19,6 +20,8 @@ import Icon from '../../components/Icon';
 import {useOnboarding} from '../OnboardingContext';
 import {ROUTES} from '../../logic/steps';
 import ImportWaySheet from '../import/ImportWaySheet';
+import ChooseSheet from '../import/ChooseSheet';
+import {VALU_LOGIN_ENABLED} from '../onboardingConfig';
 import {useCameraGate} from '../import/cameraGate';
 import {chipSeedHasZ, useNfcRead} from '../import/nfcImport';
 import {afterSecureScreens} from '../../components/useSecureScreen';
@@ -62,6 +65,7 @@ export default function Welcome({navigation}) {
   const [play] = useState(() => !introPlayed && !reduce);
   const p = useSharedValue(play ? 0 : 1);
   const [testSheet, setTestSheet] = useState(false);
+  const [chooseSheet, setChooseSheet] = useState(false);
   const [waySheet, setWaySheet] = useState(false);
   const [nfcError, setNfcError] = useState(null);
   const cloud = useCloudStore();
@@ -83,7 +87,8 @@ export default function Welcome({navigation}) {
     onPhrase: phrase => {
       ob.setSecret(phrase);
       ob.setSeedHasZ(chipSeedHasZ(phrase));
-      navigation.navigate(ROUTES.password);
+      // The chip lane joins the import path at the name step.
+      navigation.navigate(ROUTES.name);
     },
     onLocked: ordinal => {
       ob.setNfcBackup(ordinal);
@@ -92,17 +97,18 @@ export default function Welcome({navigation}) {
     onError: setNfcError,
   });
 
-  // Back from the first screen of an import lane: Welcome shows the import sheet again, once the
-  // screen has come back.
+  // Back from the first screen of an import lane: Welcome shows the import sheet again; Back from
+  // the name step of the create path: Welcome shows V10 again. Both once the screen has come back.
   useEffect(() => {
     const off = navigation.addListener('focus', () => {
-      if (!ob.sheetReturn.current) return;
-      ob.sheetReturn.current = false;
-      // The lane was left: drop what it had (a phrase, an opened cloud backup) before the sheet.
+      const which = ob.sheetReturn.current;
+      if (!which) return;
+      ob.sheetReturn.current = null;
+      // The lane was left: drop what it had (a phrase, an opened cloud backup, a name) before the sheet.
       resetRun.current();
       clearTimeout(later.current);
       later.current = setTimeout(() => {
-        waitSecure.current = afterSecureScreens(() => setWaySheet(true));
+        waitSecure.current = afterSecureScreens(() => (which === 'choose' ? setChooseSheet(true) : setWaySheet(true)));
       }, AFTER_SHEET_MS);
     });
     return () => {
@@ -136,19 +142,27 @@ export default function Welcome({navigation}) {
     opacity: Math.max(0, Math.min(1, (p.value * 1800 - 1000) / 800)),
   }));
 
+  // V10: "Create a new wallet" opens the name step; "Recover a wallet" opens the import sheet once
+  // V10 is gone.
   const start = path => {
+    setChooseSheet(false);
     ob.reset();
-    ob.sheetReturn.current = false;
     ob.setPath(path);
-    if (path === 'import') setWaySheet(true);
-    else navigation.navigate(ROUTES.password);
+    clearTimeout(later.current);
+    if (path === 'import') {
+      ob.sheetReturn.current = null;
+      later.current = setTimeout(() => setWaySheet(true), AFTER_SHEET_MS);
+    } else {
+      ob.sheetReturn.current = 'choose';
+      navigation.navigate(ROUTES.name);
+    }
   };
 
   const choose = way => {
     setWaySheet(false);
     ob.reset();
     ob.setPath('import');
-    ob.sheetReturn.current = true;
+    ob.sheetReturn.current = 'ways';
     clearTimeout(later.current);
     if (way === 'phrase') navigation.navigate(ROUTES.importPhrase);
     else if (way === 'cloud') findBackup();
@@ -272,19 +286,29 @@ export default function Welcome({navigation}) {
             <Text style={[type.title, styles.title]} accessibilityRole="header">
               {'Take control of\nyour identity'}
             </Text>
-            <Text style={[type.bodyLarge, styles.body]}>
-              {"Let's start with the creation of a personal, locally stored profile"}
-            </Text>
             {ob.testProfile ? <Text style={[type.body, styles.test]}>Testnet wallet</Text> : null}
           </Animated.View>
         </View>
       </View>
-      <Animated.View style={[styles.actions, {paddingBottom: bottomGap - 8}, buttonStyle]}>
-        <View style={{width: Math.min(362, column + 32), gap: 6}}>
-          <ValuButton label="First time use" onPress={() => start('create')} testID="welcome-create" />
-          <TextLink label="Recover vault" onPress={() => start('import')} testID="welcome-import" />
+      {/* Paper V01-A: two 50 high buttons, 12 apart, the lower one 32 above the screen edge. */}
+      <Animated.View style={[styles.actions, {paddingBottom: bottomGap}, buttonStyle]}>
+        <View style={{width: Math.min(362, column + 32), gap: 12}}>
+          {/* Route 1 is not built: the button shows, off, with no action, until VALU_LOGIN_ENABLED. */}
+          <ValuButton label="Continue with Valu" disabled={!VALU_LOGIN_ENABLED} testID="welcome-valu" />
+          <ValuButton
+            label="Set up or recover a crypto account"
+            variant="subtle"
+            onPress={() => setChooseSheet(true)}
+            testID="welcome-setup"
+          />
         </View>
       </Animated.View>
+      <ChooseSheet
+        visible={chooseSheet}
+        onClose={() => setChooseSheet(false)}
+        onCreate={() => start('create')}
+        onRecover={() => start('import')}
+      />
       <ImportWaySheet
         visible={waySheet}
         onClose={() => setWaySheet(false)}
@@ -383,10 +407,11 @@ export default function Welcome({navigation}) {
 const styles = StyleSheet.create({
   root: {flex: 1},
   center: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center'},
-  group: {alignItems: 'center', gap: 40},
+  // Paper V01-A: the logo frame top at 298 on 874, so its centre is 83 above the screen centre, where
+  // the splash logo sits (the intro moves it up 83). Without the old body line, the bottom pad keeps it.
+  group: {alignItems: 'center', gap: 40, paddingBottom: 54},
   copy: {alignItems: 'center', gap: 16},
   title: {color: colors.text, textAlign: 'center'},
-  body: {color: colors.text, textAlign: 'center'},
   test: {color: colors.highlight, textAlign: 'center'},
   actions: {position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center'},
 });

@@ -18,6 +18,12 @@ export const STEP_ICONS = {
     '<path d="M24 14V29M17.5 22.5L24 29L30.5 22.5" fill="none" stroke="#FFD56F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
     '<path d="M16 34H32" fill="none" stroke="#FFD56F" stroke-width="2" stroke-linecap="round"/>' +
     '</svg>',
+  // V11 "Name your profile" (Paper page "Onboarding - Valu login"): a person, #1F89FA.
+  profile:
+    '<svg width="48" height="48" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">' +
+    '<circle cx="24" cy="18" r="7" fill="none" stroke="#1F89FA" stroke-width="2"/>' +
+    '<path d="M10 38C10 31.4 16 27.5 24 27.5S38 31.4 38 38" fill="none" stroke="#1F89FA" stroke-width="2" stroke-linecap="round"/>' +
+    '</svg>',
   // Backup words 06 - Write down (Paper p-5-0, round 8b): pencil, #5AB0FF.
   write:
     '<svg width="48" height="48" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">' +

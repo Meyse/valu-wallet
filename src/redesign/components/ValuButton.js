@@ -3,7 +3,8 @@ import React from 'react';
 import {ActivityIndicator, Pressable, StyleSheet, Text, View} from 'react-native';
 import {colors, radius, type} from '../theme/tokens';
 
-// variant: 'primary' (white, screen level), 'accent' (blue, sheet confirm), 'secondary' (white in a sheet, no border)
+// variant: 'primary' (white, screen level), 'accent' (blue, sheet confirm), 'secondary' (white in a sheet, no border),
+// 'subtle' (dark fill, thin light outline, white label: the second button on Welcome, Paper V01-A)
 export default function ValuButton({
   label,
   onPress,
@@ -15,7 +16,8 @@ export default function ValuButton({
   accessibilityHint,
 }) {
   const isAccent = variant === 'accent';
-  const textColor = isAccent ? colors.text : colors.textOnPrimary;
+  const isSubtle = variant === 'subtle';
+  const textColor = isAccent || isSubtle ? colors.text : colors.textOnPrimary;
   const off = disabled || loading;
 
   return (
@@ -27,7 +29,7 @@ export default function ValuButton({
       accessibilityHint={accessibilityHint}
       style={({pressed}) => [
         styles.base,
-        isAccent ? styles.accent : styles.primary,
+        isAccent ? styles.accent : isSubtle ? styles.subtle : styles.primary,
         variant === 'primary' && styles.primaryBorder,
         pressed && !off && styles.pressed,
         disabled && styles.disabled,
@@ -71,6 +73,7 @@ const styles = StyleSheet.create({
   primary: {backgroundColor: colors.primary},
   primaryBorder: {borderWidth: 1, borderColor: colors.borderOnLight},
   accent: {backgroundColor: colors.accent},
+  subtle: {backgroundColor: colors.fillSubtle, borderWidth: 1, borderColor: colors.border},
   pressed: {opacity: 0.85},
   // The designs define no disabled style (DESIGN.md, Open points). The flow note keeps
   // Continue "off" on error screens; this build dims it to 40 %.
