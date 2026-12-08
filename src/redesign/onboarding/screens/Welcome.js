@@ -22,6 +22,7 @@ import {ROUTES} from '../../logic/steps';
 import ImportWaySheet from '../import/ImportWaySheet';
 import ChooseSheet from '../import/ChooseSheet';
 import {VALU_LOGIN_ENABLED} from '../onboardingConfig';
+import {returnAction, useReturnFocus} from '../returnFocus';
 import {useCameraGate} from '../import/cameraGate';
 import {useNfcRead} from '../import/nfcImport';
 import {afterSecureScreens} from '../../components/useSecureScreen';
@@ -102,30 +103,31 @@ export default function Welcome({navigation, route}) {
   });
 
   // Back from the first screen of an import lane: Welcome shows the import sheet again; Back from
-  // the name step of the create path: Welcome shows V10 again. Both once the screen has come back.
-  useEffect(() => {
-    const off = navigation.addListener('focus', () => {
-      const which = ob.sheetReturn.current;
-      if (!which) return;
-      ob.sheetReturn.current = null;
-      if (add && which === 'choose') {
-        resetRun.current();
-        exitAdd();
-        return;
-      }
-      // The lane was left: drop what it had (a phrase, an opened cloud backup, a name) before the sheet.
-      resetRun.current();
-      clearTimeout(later.current);
-      later.current = setTimeout(() => {
-        waitSecure.current = afterSecureScreens(() => (which === 'choose' ? setChooseSheet(true) : setWaySheet(true)));
-      }, AFTER_SHEET_MS);
-    });
-    return () => {
-      off();
+  // the name step of the create path: Welcome shows V10 again (Add account: leaves it). Both once
+  // the screen has come back; the first focus of the screen is not a return (returnFocus.js).
+  useReturnFocus(navigation, () => {
+    const which = ob.sheetReturn.current;
+    const action = returnAction({add, which});
+    if (!action) return;
+    ob.sheetReturn.current = null;
+    resetRun.current();
+    if (action === 'exit') {
+      exitAdd();
+      return;
+    }
+    // The lane was left: drop what it had (a phrase, an opened cloud backup, a name) before the sheet.
+    clearTimeout(later.current);
+    later.current = setTimeout(() => {
+      waitSecure.current = afterSecureScreens(() => (action === 'choose' ? setChooseSheet(true) : setWaySheet(true)));
+    }, AFTER_SHEET_MS);
+  });
+  useEffect(
+    () => () => {
       clearTimeout(later.current);
       waitSecure.current();
-    };
-  }, [navigation, ob.sheetReturn]);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (add) start(route?.params?.path === 'import' ? 'import' : 'create');
