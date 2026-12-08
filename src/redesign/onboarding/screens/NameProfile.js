@@ -3,7 +3,7 @@
 // step. Always before Create password. Rule: logic/profileName.js. Continue is off while the name is
 // empty. On Continue the name is checked against the profiles on the phone; a duplicate shows the
 // error, and Continue stays off until the name changes.
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {Platform, StyleSheet, Text, TextInput, View} from 'react-native';
 import {useSelector} from 'react-redux';
 import ValuButton from '../../components/ValuButton';
@@ -20,7 +20,7 @@ const NO_AUTOFILL = Platform.select({
   default: {autoComplete: 'off', importantForAutofill: 'no', autoCorrect: false},
 });
 
-export default function NameProfile({navigation}) {
+export default function NameProfile({navigation, route}) {
   const ob = useOnboarding();
   const accounts = useSelector(state => state.authentication.accounts);
   const [value, setValue] = useState(ob.profileName ?? '');
@@ -28,6 +28,13 @@ export default function NameProfile({navigation}) {
   // The cut name that Continue found on the phone. The error stays until the name changes.
   const [taken, setTaken] = useState(null);
   const input = useRef(null);
+  // Creating sends the user back here when the phone already has a profile with this name, also
+  // when the store did not list it (a startup that failed before it loaded the accounts).
+  const takenParam = route?.params?.taken;
+  const takenAt = route?.params?.at;
+  useEffect(() => {
+    if (takenParam != null) setTaken(takenParam);
+  }, [takenParam, takenAt]);
   const biometry = ob.biometry?.biometry === true;
   const steps = stepListFor(ob.path, ROUTES.name, {biometry, bioName: biometryName(ob.biometry)});
 

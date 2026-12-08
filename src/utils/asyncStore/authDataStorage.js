@@ -48,6 +48,33 @@ import {
   sessionScopeIsCurrent,
 } from '../../actions/actions/updates/sessionRequests';
 
+const isSameProfile = (user, userName, accountHash) =>
+  user.accountHash === accountHash || user.id === userName;
+
+const duplicateProfileError = () => {
+  const error = new Error('A profile with this name already exists.');
+  error.code = 'DUPLICATE_ACCOUNT';
+  return error;
+};
+
+// Whether a stored profile has this name, by the rule of storeUser. It reads durable storage, not
+// the store: the store can be empty after a startup that failed before it loaded the accounts.
+export const isProfileNameStored = userName =>
+  queueUserStorageWrite(async () => {
+    const {users} = parseStoredObject(
+      await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY),
+      "user",
+    );
+    const accountHash = hashAccountId(userName);
+    return Array.isArray(users) && users.some(user => isSameProfile(user, userName, accountHash));
+  });
+
+// Throws DUPLICATE_ACCOUNT when a stored profile has this name. Callers run it before they write
+// records keyed by the name.
+export const assertProfileNameFree = async userName => {
+  if (await isProfileNameStored(userName)) throw duplicateProfileError();
+};
+
 //Set storage to hold encrypted user data
 export const storeUser = (authData, users) =>
   queueUserStorageWrite(async () => {
@@ -64,12 +91,8 @@ export const storeUser = (authData, users) =>
         ? users.slice()
         : [];
 
-    if (_users.some(user =>
-      user.accountHash === accountHash || user.id === authData.userName
-    )) {
-      const error = new Error('A profile with this name already exists.');
-      error.code = 'DUPLICATE_ACCOUNT';
-      throw error;
+    if (_users.some(user => isSameProfile(user, authData.userName, accountHash))) {
+      throw duplicateProfileError();
     }
 
     let encryptedKeys = {...CHANNELS_NULL_TEMPLATE};

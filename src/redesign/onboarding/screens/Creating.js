@@ -20,12 +20,10 @@ import Sheet from '../../components/Sheet';
 import Icon from '../../components/Icon';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {colors, type} from '../../theme/tokens';
-import {createProfileFromSeed} from '../../../utils/profile/createProfileFromSeed';
 import {hashAccountId} from '../../../utils/crypto/hash';
-import {getKey} from '../../../utils/keyGenerator/keyGenerator';
-import {clearBackupRecord, recordNeedsBackup, recordRestoredCloudBackup} from '../../state/backupState';
 import {setHoldOnboarding} from '../../state/redesignState';
-import {recordWalletMade} from '../../state/welcomeState';
+import {createWallet} from '../createWallet';
+import {ROUTES} from '../../logic/steps';
 import {useOnboarding} from '../OnboardingContext';
 import {afterSecureScreens} from '../../components/useSecureScreen';
 
@@ -83,34 +81,19 @@ export default function Creating({navigation}) {
     // The name from V11 (already cut). The profile, its records and its backup file use it.
     const profileName = ob.profileName;
     try {
-      const accountHash = hashAccountId(profileName);
-      // Create path: the "not backed up" record first (a failed write stops here, before any
-      // wallet exists), then a new phrase for this attempt only. It is never put in shared state.
-      if (ob.path === 'create') await recordNeedsBackup(accountHash);
-      // Cloud restore: the id of the backup file first, so a later cloud backup replaces that file
-      // (a failed write stops here, before any wallet exists).
-      if (ob.path === 'import' && ob.cloudBackupId) await recordRestoredCloudBackup(accountHash, ob.cloudBackupId);
-      // Other imports: no record, also no cloud file id left by an earlier attempt with this profile
-      // name (a later cloud save must not replace another wallet's file). A failed delete stops here.
-      if (ob.path === 'import' && !ob.cloudBackupId) await clearBackupRecord(accountHash);
-      const seed = ob.path === 'create' ? await getKey(256) : ob.secret;
-      const state = store.getState();
-      await createProfileFromSeed({
-        profileName,
-        password: ob.password,
-        seed,
-        accounts: state.authentication.accounts,
-        activeCoinList: state.coins.activeCoinList,
-        dispatch,
-        testProfile: ob.testProfile,
-        // As the old flows: a new mainnet wallet also gets the shielded (Z) seed (SeedWords
-        // useSeedAsZ = !testProfile). An import does when the phrase is 24 BIP39 words, typed or
-        // from a chip (ImportNfc useSeedAsZ). Unlike the old ImportText: a typed Valu backup must
-        // give back the shielded funds too.
-        includeDlightSeed: ob.path === 'create' ? !ob.testProfile : ob.seedHasZ,
-        useBiometrics: ob.useBiometrics,
-      });
-      await recordWalletMade(accountHash, ob.path === 'import' ? 'imported' : 'created');
+      await createWallet(
+        {
+          path: ob.path,
+          profileName,
+          secret: ob.secret,
+          password: ob.password,
+          seedHasZ: ob.seedHasZ,
+          testProfile: ob.testProfile,
+          useBiometrics: ob.useBiometrics,
+          cloudBackupId: ob.cloudBackupId,
+        },
+        {getState: store.getState, dispatch},
+      );
       // An imported wallet already has a backup (the words, key, QR code, chip or cloud file): no
       // reminder. Its record was written or deleted above, before the wallet was made.
       // The phrase and the password are encrypted and stored now: drop the plain copies.
@@ -119,6 +102,15 @@ export default function Creating({navigation}) {
       afterSecureScreens(() => setPhase('ready'));
     } catch (e) {
       ob.creationStarted.current = false;
+      // A profile on the phone has this name (the store can miss it after a failed startup). No
+      // record was changed: back to the name step, which shows "An account with this name already
+      // exists." The phrase or key and the password stay for the next try.
+      if (e?.code === 'DUPLICATE_ACCOUNT') {
+        leaving.current = true;
+        setHoldOnboarding(false);
+        navigation.popTo(ROUTES.name, {taken: profileName, at: Date.now()});
+        return;
+      }
       const made = store
         .getState()
         .authentication.accounts.some(a => a.accountHash === hashAccountId(profileName));
