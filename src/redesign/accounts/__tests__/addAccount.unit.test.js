@@ -1,0 +1,142 @@
+// Risk 2 (account switcher brief): Add account encrypts the new phrase with the session password,
+// never unencrypted, never under an empty or stale password; no session password stops it.
+// Risk 6: no phrase, key or password in logs, error texts or thrown messages.
+// Real storage and store; the account loader (network, chains) is mocked at its module.
+jest.setTimeout(60000);
+
+jest.mock('../../../actions/actionDispatchers', () => ({
+  initializeAccountData: jest.fn(async () => {}),
+  clearActiveAccountLifecycles: jest.fn(async () => {}),
+}));
+
+import {
+  P1,
+  P2,
+  Q,
+  hashOf,
+  seedAccounts,
+  seedOf,
+  signInAs,
+  store,
+  storedUsers,
+} from '../../../tests/helpers/accountFixtures';
+import {decryptkey} from '../../../utils/seedCrypt';
+import {SecureStorage} from '../../../utils/keychain/secureStore';
+import {USER_DATA_STORAGE_INTERNAL_KEY} from '../../../../env/index';
+import {
+  changePasswordForAll,
+  switchAccount,
+} from '../accountActions';
+import {publicIdsForSecret} from '../walletIdentity';
+import {createWallet} from '../../onboarding/createWallet';
+import {resetPasswordForAllAccounts} from '../../../utils/asyncStore/authDataStorage';
+import {signOut} from '../../../actions/actionCreators';
+
+// A fixture phrase (not a real wallet).
+const PHRASE = 'fixture recovery phrase for the add account test only';
+
+const addRun = changes => ({
+  mode: 'add',
+  path: 'import',
+  profileName: 'Trading',
+  secret: PHRASE,
+  password: 'a password the add flow must ignore',
+  seedHasZ: false,
+  testProfile: true,
+  useBiometrics: true,
+  cloudBackupId: null,
+  ...changes,
+});
+
+const closer = () => ({closeOpenAccount: jest.fn(async () => {})});
+
+describe('Add account (risk 2)', () => {
+  beforeEach(async () => {
+    await seedAccounts([{name: 'Main wallet', password: P1, biometry: true}]);
+    await signInAs('Main wallet', P1);
+  });
+
+  it('encrypts the new phrase with the session password and stores the public id', async () => {
+    const deps = closer();
+    await createWallet(addRun(), {getState: store.getState, dispatch: store.dispatch}, deps);
+
+    const trading = (await storedUsers()).find(u => u.id === 'Trading');
+    expect(decryptkey(P1, trading.encryptedKeys.electrum)).toBe(PHRASE);
+    expect(decryptkey('a password the add flow must ignore', trading.encryptedKeys.electrum)).toBe(false);
+    expect(JSON.stringify(trading)).not.toContain(PHRASE);
+    expect(trading.biometry).toBe(true);
+    expect(trading.publicId).toBe((await publicIdsForSecret(PHRASE))[0]);
+    expect(deps.closeOpenAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['no session', async () => store.dispatch(signOut())],
+    ['an empty session password', async () => signInAs('Main wallet', '')],
+  ])('stops with an error and stores nothing with %s', async (_, makeSession) => {
+    await makeSession();
+    const before = await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY);
+
+    await expect(
+      createWallet(addRun({path: 'create', secret: null}), {getState: store.getState, dispatch: store.dispatch}, closer()),
+    ).rejects.toMatchObject({code: expect.stringMatching(/NO_SESSION_PASSWORD|NOT_SIGNED_IN/)});
+
+    expect(await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY)).toBe(before);
+  });
+
+  it('stores nothing under a stale password (the password changed since the session read it)', async () => {
+    const getState = store.getState;
+    // The session still holds P1 while a password change to P2 has finished in storage.
+    await expect(resetPasswordForAllAccounts(hashOf('Main wallet'), P2, P1)).resolves.toBeTruthy();
+    await signInAs('Main wallet', P1);
+    const before = await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY);
+
+    await expect(
+      createWallet(addRun(), {getState, dispatch: store.dispatch}, closer()),
+    ).rejects.toMatchObject({code: 'STALE_PASSWORD'});
+
+    expect(await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY)).toBe(before);
+  });
+});
+
+describe('Secrets stay out of logs and errors (risk 6)', () => {
+  it('writes no password or phrase to the console or into an error', async () => {
+    await seedAccounts([
+      {name: 'Main wallet', password: P1},
+      {name: 'Old', password: Q},
+    ]);
+    await signInAs('Main wallet', P1);
+    const logged = [];
+    for (const level of ['log', 'warn', 'error', 'info', 'debug']) {
+      jest.spyOn(console, level).mockImplementation((...args) => logged.push(args));
+    }
+    const errors = [];
+    const keep = promise => promise.catch(e => errors.push(e));
+    const deps = {
+      initializeAccountData: jest.fn(async () => {
+        throw new Error('Failed to validate and initialize account');
+      }),
+      clearActiveAccountLifecycles: jest.fn(async () => {}),
+      storeBiometricPassword: jest.fn(async () => {
+        throw new Error('User canceled the operation.');
+      }),
+    };
+
+    await keep(changePasswordForAll('wrong guess', P2, {deps}));
+    await keep(
+      switchAccount(hashOf('Old'), {
+        deps,
+        askPassword: async (account, check) => ((await check('wrong guess')) ? 'wrong guess' : null),
+      }),
+    );
+    await keep(switchAccount(hashOf('Old'), {deps, askPassword: async () => Q}));
+    await keep(createWallet(addRun(), {getState: store.getState, dispatch: store.dispatch}, closer()));
+    await keep(createWallet(addRun({profileName: 'Old'}), {getState: store.getState, dispatch: store.dispatch}, closer()));
+
+    expect(errors.length).toBeGreaterThan(0);
+    const text = JSON.stringify(logged.map(args => args.map(a => (a instanceof Error ? `${a.message} ${a.stack}` : a)))) +
+      errors.map(e => `${e.message} ${e.stack} ${JSON.stringify(e)}`).join(' ');
+    for (const secret of [P1, P2, Q, 'wrong guess', PHRASE, seedOf('Main wallet'), seedOf('Old')]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+});
