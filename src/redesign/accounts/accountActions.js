@@ -462,9 +462,14 @@ const setUnlockNotice = notice => {
 };
 export const peekUnlockNotice = () => unlockNotice;
 export const clearUnlockNotice = () => setUnlockNotice(null);
-// The unlock screen can be shown before the notice is set (the change signed out first).
+// The unlock screen can be shown before the notice is set (the change signed out first). The
+// listener also gets the current notice at once: one set after the screen first read it and
+// before it subscribed is never missed.
 export const subscribeUnlockNotice = listener => {
   noticeListeners.add(listener);
+  try {
+    listener(unlockNotice);
+  } catch (e) {}
   return () => noticeListeners.delete(listener);
 };
 // The new password is in force and the wallet is (or will be) locked: the account list in the store

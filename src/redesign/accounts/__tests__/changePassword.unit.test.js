@@ -369,3 +369,31 @@ describe('Unlock after a committed change that could not reopen (review 4)', () 
     expect(decryptkey(P2, listed.encryptedKeys.electrum)).toBe(seedOf('Main wallet'));
   });
 });
+
+describe('The unlock screen hears a notice set before it subscribes (review 4)', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('point 4: a notice published after the first read and before the subscribe reaches the screen', async () => {
+    clearUnlockNotice();
+    // The screen reads the notice when it first renders: none yet.
+    const firstRead = peekUnlockNotice();
+    await setup();
+    const Keychain = require('react-native-keychain');
+    const write = Keychain.setInternetCredentials.getMockImplementation();
+    Keychain.setInternetCredentials.mockImplementationOnce(async () => {
+      throw new Error('Keychain write failed');
+    });
+    await changePasswordForAll(P1, P2, {deps: faceIdDeps()}).catch(() => {});
+    Keychain.setInternetCredentials.mockImplementation(write);
+
+    // Then its effect subscribes.
+    let shown = firstRead;
+    const stop = subscribeUnlockNotice(notice => {
+      shown = notice;
+    });
+    stop();
+
+    expect(firstRead).toBeNull();
+    expect(shown).toBe('Your password was changed. Unlock with the new password.');
+  });
+});
