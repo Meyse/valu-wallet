@@ -145,6 +145,7 @@ export default function ChangePassword({navigation}) {
         icon={<Icon name="shieldCheck" />}
         title="Password changed"
         body={done ? changePasswordCopy({kept: done.kept, opened: done.opened, faceId: done.faceId, faceIdBefore: done.faceIdBefore}).done : ''}
+        grabber
         testID="change-password-done-sheet"
         buttons={[{label: 'Close', onPress: close, testID: 'change-password-done-close'}]}
       />

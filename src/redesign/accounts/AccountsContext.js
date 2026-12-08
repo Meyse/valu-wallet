@@ -131,7 +131,9 @@ function OtherPasswordSheet({request, visible, onDismiss, onDone}) {
     <Sheet
       visible={visible}
       onDismiss={onDismiss}
-      onClose={() => onDone(null)}
+      onClose={() => !busy && onDone(null)}
+      grabber
+      swipe={!busy}
       icon={<Icon name="lock48" />}
       title={request ? `Enter the password of ${request.name}` : ''}
       body="This account still has its own password from the old wallet. Enter it once. After that, your wallet password opens it."
@@ -413,6 +415,7 @@ export function AccountsProvider({navigation, children}) {
           visible={modals.visible('add')}
           onDismiss={dismissed('add')}
           onClose={() => setAdd(false)}
+          grabber
           cardStyle={styles.addCard} testID="account-add-sheet">
           <View style={styles.selectHead}>
             <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
@@ -432,6 +435,7 @@ export function AccountsProvider({navigation, children}) {
           icon={<Icon name="trash48" />}
           title={`Remove ${remove?.id ?? ''}?`}
           body="This removes the account and its wallet from this phone. You need the recovery phrase to get the wallet back."
+          grabber
           testID="account-remove-sheet"
           buttons={[
             {label: 'Keep account', variant: 'accent', onPress: () => setRemove(null), testID: 'account-remove-keep'},
@@ -446,6 +450,7 @@ export function AccountsProvider({navigation, children}) {
           icon={<Icon name="personCheck48" />}
           title="You already have this wallet"
           body="We opened the account that holds it."
+          grabber
           testID="account-already-sheet"
           buttons={[{label: 'Close', onPress: () => setAlready(null), testID: 'account-already-close'}]}>
           {alreadyRow ? <AccountRow row={alreadyRow} showBackup={false} style={styles.itemRow} testID="account-already-item" /> : null}
@@ -456,6 +461,7 @@ export function AccountsProvider({navigation, children}) {
           onClose={() => setProblem(null)}
           title={problem === 'remove' ? 'Account not removed' : 'Account not opened'}
           body="Something went wrong. Try again."
+          grabber
           testID="account-problem-sheet"
           buttons={[{label: 'Close', onPress: () => setProblem(null), testID: 'account-problem-close'}]}
         />
