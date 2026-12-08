@@ -3,6 +3,7 @@
 // (changePasswordForAll). The new password follows the rule of Create password (logic/password.js).
 import React, {useEffect, useRef, useState} from 'react';
 import {StyleSheet, View} from 'react-native';
+import {useStore} from 'react-redux';
 import ValuButton from '../components/ValuButton';
 import {DenseScreen, ErrorText, Heading, TopBar, useFocusOnArrival} from '../components/Layout';
 import {METER_ROOM, Meter, PasswordField} from '../components/PasswordFields';
@@ -21,6 +22,7 @@ export default function ChangePassword({navigation}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [done, setDone] = useState(null);
+  const store = useStore();
   // Names of the accounts that keep their own password (null: not known yet).
   const [kept, setKept] = useState(null);
   const first = useRef(null);
@@ -48,12 +50,16 @@ export default function ChangePassword({navigation}) {
     if (!canSubmit) return;
     setBusy(true);
     setError(null);
+    // Face ID before the change (QA D7): the done sheet says "Face ID is off now" only when it was on.
+    const auth = store.getState().authentication;
+    const faceIdBefore =
+      (auth.accounts ?? []).find(a => a.accountHash === auth.activeAccount?.accountHash)?.biometry === true;
     try {
       const result = await changePasswordForAll(current, password);
       setCurrent('');
       setPassword('');
       setConfirm('');
-      setDone(result);
+      setDone({...result, faceIdBefore});
     } catch (e) {
       setError(
         e?.code === 'INCORRECT_PASSWORD'
@@ -138,7 +144,7 @@ export default function ChangePassword({navigation}) {
         onClose={close}
         icon={<Icon name="shieldCheck" />}
         title="Password changed"
-        body={done ? changePasswordCopy({kept: done.kept, opened: done.opened, faceId: done.faceId}).done : ''}
+        body={done ? changePasswordCopy({kept: done.kept, opened: done.opened, faceId: done.faceId, faceIdBefore: done.faceIdBefore}).done : ''}
         testID="change-password-done-sheet"
         buttons={[{label: 'Close', onPress: close, testID: 'change-password-done-close'}]}
       />

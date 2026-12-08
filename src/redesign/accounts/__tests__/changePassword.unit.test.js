@@ -422,3 +422,24 @@ describe('Security copy (review 4)', () => {
     expect(JSON.stringify(unknown)).not.toMatch(/all accounts/);
   });
 });
+
+describe('Password changed: the Face ID sentence (QA D7)', () => {
+  const OFF = 'Face ID is off now. You can turn it on in Security.';
+  it('says Face ID is off only when it was on before the change and is off after it', () => {
+    expect(changePasswordCopy({kept: [], opened: SHARED, faceId: 'off', faceIdBefore: false}).done).toBe(
+      'The new password opens all accounts on this phone.',
+    );
+    expect(changePasswordCopy({kept: [], opened: SHARED, faceId: 'off', faceIdBefore: true}).done).toBe(
+      `The new password opens all accounts on this phone. ${OFF}`,
+    );
+    expect(changePasswordCopy({kept: [], opened: SHARED, faceId: 'on', faceIdBefore: true}).done).not.toMatch(/Face ID/);
+  });
+
+  it('Face ID never on: the change itself reports "off", and the sheet copy says nothing of Face ID', async () => {
+    await setup({biometry: false});
+    const result = await changePasswordForAll(P1, P2, {deps: faceIdDeps()});
+    expect(result.faceId).toBe('off');
+    const copy = changePasswordCopy({kept: result.kept, opened: result.opened, faceId: result.faceId, faceIdBefore: false});
+    expect(copy.done).not.toMatch(/Face ID/);
+  });
+});

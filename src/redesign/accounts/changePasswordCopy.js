@@ -1,7 +1,8 @@
 // Copy of Change password (not drawn). It never says "all accounts" when an account keeps its own
 // password (an account made in the old wallet UI that was not opened in the redesign yet).
 // kept: names of the accounts that keep their own password. opened: names of the accounts the new
-// password opens (after the change). faceId: 'on' | 'off' (after the change).
+// password opens (after the change). faceId: 'on' | 'off' (after the change). faceIdBefore: Face ID
+// was on before the change; "Face ID is off now" only when it was on and is off now (QA D7).
 
 // "A", "A and B", "A, B and C".
 export const nameList = names => {
@@ -17,7 +18,7 @@ const keptSentence = kept =>
 
 // kept null: not known (still loading, or a read failed): the copy then names no account and
 // claims nothing about all of them.
-export const changePasswordCopy = ({kept = [], opened = [], faceId = 'on'} = {}) => {
+export const changePasswordCopy = ({kept = [], opened = [], faceId = 'on', faceIdBefore = true} = {}) => {
   const known = Array.isArray(kept);
   const keptNames = known ? kept.filter(Boolean) : [];
   const before = !known
@@ -31,7 +32,7 @@ export const changePasswordCopy = ({kept = [], opened = [], faceId = 'on'} = {})
       ? 'The new password opens all accounts on this phone.'
       : `The new password opens ${nameList(opened)}. ${keptSentence(keptNames)}`;
   const done =
-    faceId === 'off' ? `${opens} Face ID is off now. You can turn it on in Security.` : opens;
+    faceIdBefore === true && faceId === 'off' ? `${opens} Face ID is off now. You can turn it on in Security.` : opens;
   return {before, done};
 };
 
