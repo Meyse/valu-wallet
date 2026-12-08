@@ -30,6 +30,7 @@ import {
   fillOpenAccountPublicId,
   isSwitchRunning,
   readPreviousAccount,
+  rememberOpenAccount,
   removeOpenAccount,
   switchAccount,
   syncSharedFaceId,
@@ -229,6 +230,12 @@ export function AccountsProvider({navigation, children}) {
   // The public identifier of the open account (address line of the rows, A5) when it has none.
   useEffect(() => {
     if (openHash && signedIn) fillOpenAccountPublicId().catch(() => {});
+  }, [openHash, signedIn]);
+
+  // The account open when the new UI starts (a return from the old wallet UI) is the one the next
+  // unlock opens (round 2, point 7). After a switch it is the default already: nothing is written.
+  useEffect(() => {
+    if (openHash && signedIn) rememberOpenAccount();
   }, [openHash, signedIn]);
 
   // One Face ID state for the accounts of the one password (QA D5): an account from the old wallet

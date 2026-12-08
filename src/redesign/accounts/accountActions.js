@@ -130,6 +130,26 @@ export const recordAccountAdded = async (newHash, previousHash, deps = null, ass
   d.store.dispatch(action);
 };
 
+// The new UI takes over an account that is open already (the user came back from the old wallet UI):
+// it becomes the default (last open) account, as after a switch (saveGeneralSettings, the call that
+// initializeAccountData makes), so the next unlock opens it. Writes nothing when it is the default
+// already or the wallet is locked. A failed write changes nothing: the next unlock opens the
+// account it did before.
+export const rememberOpenAccount = async (deps = null) => {
+  const d = withDeps(deps);
+  try {
+    const state = d.store.getState();
+    const open = state.authentication.activeAccount;
+    if (state.authentication.signedIn !== true || open?.accountHash == null) return;
+    if (state.settings.generalWalletSettings.defaultAccount === open.accountHash) return;
+    const epoch = state.authentication.sessionEpoch || 0;
+    const action = await saveGeneralSettings({defaultAccount: open.accountHash});
+    if (sessionOf(d) === epoch) d.store.dispatch(action);
+  } catch (e) {
+    // See above.
+  }
+};
+
 // The session password. Throws NO_SESSION_PASSWORD when the session has none (never an empty one).
 export const sessionPassword = async deps => {
   let password = null;
