@@ -32,6 +32,16 @@ import {USER_DATA_STORAGE_INTERNAL_KEY} from '../../../../env/index';
 import {readBackup, recordNeedsBackup} from '../../state/backupState';
 import {readWelcome, recordWalletMade} from '../../state/welcomeState';
 import {removeOpenAccount, switchAccount} from '../accountActions';
+import {
+  loadAttestationData,
+  storeAttestationDataForUser,
+} from '../../../utils/nativeStore/attestationDataStorage';
+import {
+  loadAddressBookForUser,
+  storeAddressBookForUser,
+} from '../../../utils/asyncStore/addressBookStorage';
+import {resetPasswordForAllAccounts as changeAll} from '../../../utils/asyncStore/authDataStorage';
+import {P2} from '../../../tests/helpers/accountFixtures';
 
 const makeDeps = (extra = {}) => ({
   initializeAccountData: fakeAccountLoader(),
@@ -90,6 +100,58 @@ describe('Switch (risk 4)', () => {
 
     expect(await isLocked()).toBe(true);
     expect(store.getState().authentication.sessionKey).toBeNull();
+  });
+
+  it('opens nothing when the wallet is locked while the open account closes', async () => {
+    await three();
+    const deps = makeDeps({
+      clearActiveAccountLifecycles: jest.fn(async () => {
+        store.dispatch({type: 'SIGN_OUT'});
+      }),
+    });
+
+    await expect(switchAccount(hashOf('Daily'), {deps})).rejects.toMatchObject({code: 'SESSION_CHANGED'});
+
+    expect(deps.initializeAccountData).not.toHaveBeenCalled();
+    expect(store.getState().authentication.signedIn).toBe(false);
+  });
+
+  it('clears the closed account from the store before the next one loads', async () => {
+    await three();
+    const loader = fakeAccountLoader();
+    const seen = [];
+    const deps = makeDeps({
+      initializeAccountData: jest.fn(async (account, password) => {
+        const auth = store.getState().authentication;
+        seen.push({active: auth.activeAccount, sessionKey: auth.sessionKey});
+        await loader(account, password);
+      }),
+    });
+
+    await switchAccount(hashOf('Daily'), {deps});
+
+    expect(seen).toEqual([{active: null, sessionKey: null}]);
+    expect(openHash()).toBe(hashOf('Daily'));
+  });
+
+  it('does not move an account to a password that changed while its password sheet was open', async () => {
+    await seedAccounts([
+      {name: 'Main wallet', password: P1},
+      {name: 'Old', password: Q},
+    ]);
+    await signInAs('Main wallet', P1);
+    const deps = makeDeps();
+    const askPassword = jest.fn(async () => {
+      // A password change for all accounts finishes while the sheet is open.
+      await changeAll(hashOf('Main wallet'), P2, P1);
+      await signInAs('Main wallet', P1);
+      return Q;
+    });
+
+    await expect(switchAccount(hashOf('Old'), {askPassword, deps})).rejects.toThrow();
+
+    expect(await passwordOfAccount('Old')).toBe(Q);
+    expect(deps.initializeAccountData).not.toHaveBeenCalled();
   });
 
   it('stops before it closes anything when the wallet is locked during the switch', async () => {
@@ -179,6 +241,11 @@ describe('Remove account (risk 3)', () => {
       await recordNeedsBackup(hashOf(name));
       await recordWalletMade(hashOf(name), 'created');
     }
+    for (const name of ['Daily', 'Savings']) {
+      await storeAddressBookForUser({addresses: [{id: 'a', name: `contact of ${name}`}]}, hashOf(name));
+    }
+    await storeAttestationDataForUser({claim: 'removed'}, hashOf('Daily'));
+    await storeAttestationDataForUser({claim: 'kept'}, hashOf('Savings'));
     await AsyncStorage.setItem('valu.redesign.accounts.previous', hashOf('Savings'));
     const others = (await storedUsers()).filter(u => u.id !== 'Daily');
     const deps = makeDeps();
@@ -193,6 +260,10 @@ describe('Remove account (risk 3)', () => {
       expect(await readWelcome(hashOf(name))).not.toBeNull();
       expect(await passwordOfAccount(name)).toBe(P1);
     }
+    expect(await loadAddressBookForUser(hashOf('Daily'))).toEqual({addresses: []});
+    expect((await loadAttestationData())[hashOf('Daily')]).toBeUndefined();
+    expect((await loadAddressBookForUser(hashOf('Savings'))).addresses).toHaveLength(1);
+    expect((await loadAttestationData())[hashOf('Savings')]).toEqual({claim: 'kept'});
     expect(deps.removeBiometricPassword).toHaveBeenCalledWith(hashOf('Daily'));
     expect(deps.removeBiometricPassword).not.toHaveBeenCalledWith(SHARED_BIOMETRIC_KEY);
     expect(openHash()).toBe(hashOf('Savings'));
@@ -219,8 +290,23 @@ describe('Remove account (risk 3)', () => {
   });
 });
 
-describe('Damaged stored account list (risk 5)', () => {
-  const DAMAGED = JSON.stringify({users: {0: {id: 'Main wallet', encryptedKeys: {electrum: 'x'}}}});
+const DAMAGED_LISTS = [
+  ['a list that is an object', {users: {0: {id: 'Main wallet', accountHash: hashOf('Main wallet')}}}],
+  ['no list', {}],
+  ['an empty list value', {users: null}],
+  [
+    'one account twice',
+    {
+      users: [
+        {id: 'Main wallet', accountHash: hashOf('Main wallet'), encryptedKeys: {}},
+        {id: 'Main wallet', accountHash: hashOf('Main wallet'), encryptedKeys: {}},
+      ],
+    },
+  ],
+];
+
+describe.each(DAMAGED_LISTS)('Damaged stored account list (risk 5): %s', (_, value) => {
+  const DAMAGED = JSON.stringify(value);
 
   beforeEach(async () => {
     await seedAccounts([{name: 'Main wallet', password: P1}]);

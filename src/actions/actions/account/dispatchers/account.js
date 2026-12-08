@@ -326,10 +326,13 @@ export const initializeAccountData = async (
   };
 
   setInitStep(VALIDATING_ACCOUNT);
+  // Validation must not write the process-wide session credential: an older load that finishes
+  // here after a newer account opened would pair its credential with the newer session key. The
+  // credential is written below, by the serialized and scope-checked step.
   const accountAuthenticator = await validateLogin(
     account,
     password,
-    false,
+    true,
     alertOnFail,
   );
 

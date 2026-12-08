@@ -1,6 +1,7 @@
 // Fixtures of the account switcher tests. Obvious test values only: no real phrase, key or address.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Keychain from 'react-native-keychain';
+import RNFS from 'react-native-fs';
 import {
   PERSONAL_DATA_STORAGE_INTERNAL_KEY,
   SERVICE_STORAGE_INTERNAL_KEY,
@@ -44,11 +45,35 @@ export function installMemoryKeychain() {
   return items;
 }
 
+// The attestation file lives in react-native-fs: an in-memory file system for these tests.
+export function installMemoryFiles() {
+  const files = new Map();
+  const missing = () => Object.assign(new Error('ENOENT: no such file'), {code: 'ENOENT'});
+  RNFS.readFile.mockImplementation(async path => {
+    if (!files.has(path)) throw missing();
+    return files.get(path);
+  });
+  RNFS.writeFile.mockImplementation(async (path, data) => {
+    files.set(path, data);
+  });
+  RNFS.moveFile.mockImplementation(async (from, to) => {
+    if (!files.has(from)) throw missing();
+    files.set(to, files.get(from));
+    files.delete(from);
+  });
+  RNFS.unlink.mockImplementation(async path => {
+    if (!files.has(path)) throw missing();
+    files.delete(path);
+  });
+  return files;
+}
+
 // accounts: [{name, password, biometry}] in list order. Each gets personal and service data
 // encrypted with its password.
 export async function seedAccounts(accounts) {
   await AsyncStorage.clear();
   installMemoryKeychain();
+  installMemoryFiles();
   const personal = {};
   const service = {};
   for (const {name, password, biometry = false} of accounts) {

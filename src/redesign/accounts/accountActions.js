@@ -27,7 +27,14 @@ import {
   removeBiometricPassword,
   storeBiometricPassword,
 } from '../../utils/keychain/biometrics';
-import {BIOMETRIC_AUTH} from '../../utils/constants/storeType';
+import {BIOMETRIC_AUTH, SIGN_OUT_COMPLETE} from '../../utils/constants/storeType';
+import {captureSessionScope, scopeSessionAction} from '../../actions/actions/updates/sessionRequests';
+import {setWidgets} from '../../actions/actionCreators';
+import {deleteAddressBookForUser} from '../../utils/asyncStore/addressBookStorage';
+import {
+  deleteAttestationDataForUser,
+  loadAttestationData,
+} from '../../utils/nativeStore/attestationDataStorage';
 import {clearBackupRecord} from '../state/backupState';
 import {removeWelcome} from '../state/welcomeState';
 import {accountAfterRemoval, canRemoveAccount} from './accountList';
@@ -57,7 +64,24 @@ export const defaultDeps = () => ({
   removeBiometricPassword,
   clearBackupRecord,
   removeWelcome,
+  clearAccountLeftovers,
 });
+
+// Contacts and attestations stored under an account hash that has no account (a removed one, or a
+// name used again). Throws when a record that is there could not be removed. An attestation file
+// that cannot be read holds nothing that could be read for this hash either.
+export async function clearAccountLeftovers(accountHash) {
+  await deleteAddressBookForUser(accountHash);
+  let attestations = null;
+  try {
+    attestations = await loadAttestationData();
+  } catch (e) {
+    attestations = null;
+  }
+  if (attestations != null && attestations[accountHash] != null) {
+    await deleteAttestationDataForUser(accountHash);
+  }
+}
 
 const withDeps = deps => ({...defaultDeps(), ...(deps || {})});
 
@@ -119,11 +143,35 @@ export const lockWallet = async deps => {
   }
 };
 
-// Opens `account` (a stored record) after the open account was closed. A failure locks the
-// wallet: never two accounts' data, never an account half open.
-const openAccountOrLock = async (d, accountHash, password) => {
+// The session the operation started in. It is still current when the epoch is the same and the
+// wallet is signed in; a lock (or any other sign-in) since then changes the epoch.
+const sessionOf = d => d.store.getState().authentication.sessionEpoch || 0;
+const assertSession = (d, epoch) => {
+  const auth = d.store.getState().authentication;
+  if ((auth.sessionEpoch || 0) !== epoch || auth.signedIn !== true) {
+    throw codedError('SESSION_CHANGED', 'The wallet changed. Try again.');
+  }
+};
+
+// After the open account was closed: clear what the reducers keep of it until a sign-out completes
+// (channel stores, coin menus, widgets, the account and its session key), so the next account never
+// shows it. The wallet stays signed in; the next account fills these again.
+export const clearClosedAccountState = deps => {
+  const d = withDeps(deps);
+  const scope = captureSessionScope(d.store.getState());
+  d.store.dispatch(scopeSessionAction(setWidgets({}), scope));
+  d.store.dispatch(scopeSessionAction({type: SIGN_OUT_COMPLETE}, scope));
+};
+
+// Opens `account` (a stored record) after the open account was closed. `epoch`: the session the
+// operation started in; when a lock came in between, nothing opens. A failure locks the wallet:
+// never two accounts' data, never an account half open.
+const openAccountOrLock = async (d, accountHash, password, epoch) => {
   try {
+    assertSession(d, epoch);
+    clearClosedAccountState(d);
     d.store.dispatch(await d.fetchUsers());
+    assertSession(d, epoch);
     const account = d.store
       .getState()
       .authentication.accounts.find(item => item.accountHash === accountHash);
@@ -184,8 +232,10 @@ async function runSwitch(targetHash, askPassword, d) {
       d.accountPasswordMatches(targetHash, candidate),
     );
     if (typed == null) return 'cancelled';
-    // One journal; a wrong password throws INCORRECT_PASSWORD and changes nothing.
-    await d.reencryptAccountPassword(targetHash, typed, password);
+    assertSession(d, startEpoch);
+    // One journal. A wrong password (INCORRECT_PASSWORD) or a session password that no longer
+    // opens the open account (STALE_PASSWORD, a password change in between) changes nothing.
+    await d.reencryptAccountPassword(targetHash, typed, password, {passwordOf: open.accountHash});
     if (openRecord?.biometry === true) {
       try {
         await d.setBiometryForAccounts([targetHash], true);
@@ -194,9 +244,7 @@ async function runSwitch(targetHash, askPassword, d) {
   }
 
   // A lock or another load since the start: nothing is closed yet, so stop here.
-  if ((d.store.getState().authentication.sessionEpoch || 0) !== startEpoch) {
-    throw codedError('SESSION_CHANGED', 'The wallet changed. Try again.');
-  }
+  assertSession(d, startEpoch);
 
   try {
     await d.clearActiveAccountLifecycles();
@@ -204,7 +252,7 @@ async function runSwitch(targetHash, askPassword, d) {
     await lockWallet(d);
     throw error;
   }
-  await openAccountOrLock(d, targetHash, password);
+  await openAccountOrLock(d, targetHash, password, startEpoch);
   await recordPreviousAccount(open.accountHash);
   return 'switched';
 }
@@ -231,6 +279,7 @@ async function runRemove(d) {
   const state = d.store.getState().authentication;
   const open = state.activeAccount;
   if (open == null || state.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'The wallet is locked.');
+  const epoch = sessionOf(d);
 
   const stored = await d.readStoredAccounts();
   if (!canRemoveAccount(stored, open.accountHash, open.accountHash)) {
@@ -242,6 +291,7 @@ async function runRemove(d) {
   const password = await sessionPassword(d);
   const next = accountAfterRemoval(stored, open.accountHash, await readPreviousAccount());
   const removed = stored.find(account => account.accountHash === open.accountHash);
+  assertSession(d, epoch);
 
   try {
     await d.deleteProfile(open, d.store.dispatch, {refuseLast: true});
@@ -257,13 +307,18 @@ async function runRemove(d) {
   await Promise.resolve()
     .then(() => d.removeWelcome(open.accountHash))
     .catch(() => {});
+  // Contacts and attestations of the account: a later account with the same name has the same
+  // hash and must not get them. Also cleared again before a new account is made (createWallet).
+  await Promise.resolve()
+    .then(() => d.clearAccountLeftovers(open.accountHash))
+    .catch(() => {});
   if (removed?.biometry === true) {
     await Promise.resolve()
       .then(() => d.removeBiometricPassword(open.accountHash))
       .catch(() => {});
   }
   await recordPreviousAccount(null);
-  await openAccountOrLock(d, next.accountHash, password);
+  await openAccountOrLock(d, next.accountHash, password, epoch);
   return next.accountHash;
 }
 
@@ -290,10 +345,25 @@ const publishBiometry = (d, biometry, accounts) => {
 // Changes the password of the open account and of every account that uses the same password, in
 // one journal (all or none). The one Face ID entry follows: it holds the new password, or Face ID
 // is off. Throws INCORRECT_PASSWORD (nothing changed) or CHANGE_FAILED. Returns {faceId}.
-export async function changePasswordForAll(oldPassword, newPassword, {deps = null} = {}) {
-  const d = withDeps(deps);
-  const open = d.store.getState().authentication.activeAccount;
-  if (open == null) throw codedError('NOT_SIGNED_IN', 'The wallet is locked.');
+// After the change the open account opens again with the new password: its keys in the session
+// were encrypted with the old one. If that fails, the wallet locks (the new password unlocks it).
+export function changePasswordForAll(oldPassword, newPassword, {deps = null} = {}) {
+  if (runningSwitch != null) {
+    return Promise.reject(codedError('SWITCH_RUNNING', 'An account is opening.'));
+  }
+  const run = runChangePassword(oldPassword, newPassword, withDeps(deps));
+  runningSwitch = run;
+  const clear = () => {
+    if (runningSwitch === run) runningSwitch = null;
+  };
+  run.then(clear, clear);
+  return run;
+}
+
+async function runChangePassword(oldPassword, newPassword, d) {
+  const auth = d.store.getState().authentication;
+  const open = auth.activeAccount;
+  if (open == null || auth.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'The wallet is locked.');
   if (typeof newPassword !== 'string' || newPassword.length === 0) {
     throw codedError('NO_PASSWORD', 'Enter a new password.');
   }
@@ -316,10 +386,18 @@ export async function changePasswordForAll(oldPassword, newPassword, {deps = nul
       // Face ID stays off (the transaction set it off): the password still opens every account.
     }
   }
-  if (faceId === 'off') {
-    try {
-      d.store.dispatch(await d.fetchUsers());
-    } catch (e) {}
+  // The open account again, under the new password (the transaction already set the new session).
+  const epoch = sessionOf(d);
+  try {
+    await d.clearActiveAccountLifecycles();
+  } catch (error) {
+    await lockWallet(d);
+    throw codedError('REOPEN_FAILED', 'The password changed. Unlock with the new password.');
+  }
+  try {
+    await openAccountOrLock(d, open.accountHash, newPassword, epoch);
+  } catch (error) {
+    throw codedError('REOPEN_FAILED', 'The password changed. Unlock with the new password.');
   }
   return {faceId};
 }
@@ -359,8 +437,9 @@ export async function adoptUnlockPassword(password, {deps = null} = {}) {
 // ---- Public identifier of a wallet ----
 
 // From the keys of the open account: the primary Verus address (no key material).
+// The Verus coins use the vrpc channel; electrum is the same address for older lists.
 export const publicIdOfKeys = keys => {
-  const pick = id => keys?.[id]?.electrum?.addresses?.[0];
+  const pick = id => keys?.[id]?.vrpc?.addresses?.[0] || keys?.[id]?.electrum?.addresses?.[0];
   return pick('VRSC') || pick('VRSCTEST') || null;
 };
 

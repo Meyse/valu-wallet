@@ -54,7 +54,7 @@ export default function Creating({navigation}) {
   const leaving = useRef(false);
   // Add account (A3): the account opens at once and Home shows it (A4); no "ready" sheet.
   const add = ob.mode === 'add';
-  const leaveAdd = () => navigation.getParent()?.navigate('RedesignTabs', {screen: 'Home'});
+  const leaveAdd = () => navigation.getParent()?.popTo('RedesignTabs', {screen: 'Home'});
 
   // No way back while the wallet is being made.
   useEffect(

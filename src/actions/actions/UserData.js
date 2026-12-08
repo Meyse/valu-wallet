@@ -285,6 +285,7 @@ export const deleteProfile = async (account, dispatch, options = {}) => {
   }
 
   let teardownError = null;
+  let accountDeleted = false;
 
   // Close/erase every native resource using the profile owner's captured
   // accountHash. This remains targeted even if another profile signs in.
@@ -303,26 +304,50 @@ export const deleteProfile = async (account, dispatch, options = {}) => {
       console.warn(error);
     }
 
-    try {
-      await removeExistingCoin(
-        null,
-        account.id,
-        dispatchForAccount,
-        true,
-        {...teardownContext, skipTeardown: true},
-      );
-    } catch (error) {
-      teardownError = error;
-      console.warn(error);
+    // Redesign (refuseLast): the account record goes first, in its journal, and its coin list after
+    // it. A stop in between leaves coin entries of a removed account, never an account without coins.
+    if (options.refuseLast === true && !teardownError) {
+      let remainingAccounts;
+      try {
+        remainingAccounts = await deleteUser(account.accountHash, {refuseLast: true});
+        accountDeleted = true;
+      } catch (error) {
+        // The account stays, with its coins. The finally block rethrows; it never retries the
+        // removal without the last-account rule.
+        teardownError = error;
+      }
+      if (accountDeleted) {
+        try {
+          dispatchForAccount(setAccounts(remainingAccounts));
+        } catch (error) {
+          console.warn(error);
+        }
+      }
+    }
+
+    // With refuseLast, the coins go only after the account record is gone.
+    if (options.refuseLast !== true || accountDeleted) {
+      try {
+        await removeExistingCoin(
+          null,
+          account.id,
+          dispatchForAccount,
+          true,
+          {...teardownContext, skipTeardown: true},
+        );
+      } catch (error) {
+        if (!accountDeleted) teardownError = error;
+        console.warn(error);
+      }
     }
   } finally {
     clearDlightTeardownSeed(teardownContext);
     dlightSeed = null;
 
-    if (!teardownError) {
-      const remainingAccounts = options.refuseLast === true
-        ? await deleteUser(account.accountHash, {refuseLast: true})
-        : await deleteUser(account.accountHash);
+    if (accountDeleted) {
+      // Done above.
+    } else if (!teardownError) {
+      const remainingAccounts = await deleteUser(account.accountHash);
 
       try {
         dispatchForAccount(setAccounts(remainingAccounts));

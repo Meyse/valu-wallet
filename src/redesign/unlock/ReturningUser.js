@@ -20,7 +20,7 @@ import {
 import {useDispatch, useSelector} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
 import {initializeAccountData} from '../../actions/actions/account/dispatchers/account';
-import {setSuppressUnlockAutoBiometrics} from '../../actions/actionCreators';
+import {saveGeneralSettings, setSuppressUnlockAutoBiometrics} from '../../actions/actionCreators';
 import {getSupportedBiometryType} from '../../utils/keychain/keychain';
 import {getUnlockBiometricPassword} from '../../utils/keychain/biometrics';
 import {isBiometricPasswordNotFoundError} from '../../utils/keychain/keychain';
@@ -114,6 +114,12 @@ export default function ReturningUser({navigation}) {
       try {
         await initializeAccountData(account, key, false, undefined, {alertOnFail: false});
         dispatch(setSuppressUnlockAutoBiometrics(false));
+        // The account that opened is the one the next unlock opens (also the first-row fallback).
+        if (account.accountHash !== defaultHash) {
+          saveGeneralSettings({defaultAccount: account.accountHash})
+            .then(action => dispatch(action))
+            .catch(() => {});
+        }
         if (!fromBiometrics && bioStale.current && account.biometry) {
           bioStale.current = false;
           adoptUnlockPassword(key).catch(() => {});
@@ -129,7 +135,7 @@ export default function ReturningUser({navigation}) {
         setBusy(false);
       }
     },
-    [account, dispatch],
+    [account, dispatch, defaultHash],
   );
 
   const canBio = !!account?.biometry && !!biometry?.biometry;
@@ -147,8 +153,12 @@ export default function ReturningUser({navigation}) {
         if (opened && !shared) adoptUnlockPassword(key).catch(() => {});
       }
     } catch (e) {
-      // A cancel stays silent. A missing or broken biometric store needs the password.
-      if (isBioStorageError(e)) setError(`${bioName} is not available. Use your password.`);
+      // A cancel stays silent. A missing or broken biometric store needs the password; the password
+      // typed next becomes the one Face ID entry again.
+      if (isBioStorageError(e)) {
+        bioStale.current = true;
+        setError(`${bioName} is not available. Use your password.`);
+      }
     } finally {
       bioInFlight.current = false;
       setBioPending(false);

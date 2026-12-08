@@ -7,7 +7,14 @@ import {getKey} from '../../utils/keyGenerator/keyGenerator';
 import {clearBackupRecord, recordNeedsBackup, recordRestoredCloudBackup} from '../state/backupState';
 import {recordWalletMade} from '../state/welcomeState';
 import {SHARED_BIOMETRIC_KEY} from '../../utils/keychain/biometrics';
-import {codedError, lockWallet, recordAccountAdded, sessionPassword} from '../accounts/accountActions';
+import {
+  clearAccountLeftovers,
+  clearClosedAccountState,
+  codedError,
+  lockWallet,
+  recordAccountAdded,
+  sessionPassword,
+} from '../accounts/accountActions';
 import {publicIdsForSecret} from '../accounts/walletIdentity';
 import {clearActiveAccountLifecycles} from '../../actions/actions/account/dispatchers/account';
 
@@ -26,15 +33,21 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
   const add = run.mode === 'add';
   let password = run.password;
   let open = null;
+  let epoch = 0;
   if (add) {
-    open = getState().authentication.activeAccount;
-    if (open == null) throw codedError('NOT_SIGNED_IN', 'The wallet is locked.');
+    const auth = getState().authentication;
+    open = auth.activeAccount;
+    if (open == null || auth.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'The wallet is locked.');
+    epoch = auth.sessionEpoch || 0;
     password = await sessionPassword(deps.session);
   }
   // The name check of the name step uses the store, which can be empty after a startup that failed
   // before it loaded the accounts. Check durable storage before the first write: the records below
   // are keyed by the name, and a refused duplicate must leave the records of that account as they are.
   await assertProfileNameFree(profileName);
+  // No account has this name: contacts or attestations under its hash belong to a removed account.
+  // A failed removal stops here, before any wallet exists.
+  await (deps.clearLeftovers ?? clearAccountLeftovers)(accountHash);
   // Create path: the "not backed up" record first (a failed write stops here, before any
   // wallet exists), then a new phrase for this attempt only. It is never put in shared state.
   if (path === 'create') await recordNeedsBackup(accountHash);
@@ -61,8 +74,20 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
         passwordOf: open.accountHash,
         publicId: (await publicIdsForSecret(seed))[0] ?? null,
         beforeOpen: async () => {
+          const auth = getState().authentication;
+          // A lock since the start: the new account is stored, but nothing opens in a locked wallet.
+          if ((auth.sessionEpoch || 0) !== epoch || auth.signedIn !== true) {
+            throw codedError('SESSION_CHANGED', 'The wallet changed.');
+          }
           closedOpenAccount = true;
           await (deps.closeOpenAccount ?? clearActiveAccountLifecycles)();
+          const after = getState().authentication;
+          if ((after.sessionEpoch || 0) !== epoch || after.signedIn !== true) {
+            throw codedError('SESSION_CHANGED', 'The wallet changed.');
+          }
+          clearClosedAccountState(deps.session);
+          // The next unlock opens the new account, also when the app stops while it opens.
+          await recordAccountAdded(accountHash, open.accountHash, deps.session);
         },
       }
     : {useBiometrics: run.useBiometrics, biometricKey: SHARED_BIOMETRIC_KEY};
@@ -89,7 +114,6 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
     if (add && closedOpenAccount) await (deps.lock ?? lockWallet)();
     throw error;
   }
-  if (add) await recordAccountAdded(accountHash, open.accountHash, deps.session);
   // Only after a creation with no error. After an error, a stored profile with this name can be
   // the one of another creation that saved first, so this attempt must not write its file id.
   // A wallet of this attempt that was saved before the error has no file id then: its next cloud

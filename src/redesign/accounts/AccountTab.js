@@ -65,14 +65,17 @@ export default function AccountTab({navigation}) {
       .catch(() => setBiometry({biometry: false}));
   }, []);
 
+  const refreshBackups = ctx?.refreshBackups;
   useFocusEffect(
     useCallback(() => {
-      ctx?.refreshBackups();
-    }, [ctx]),
+      refreshBackups?.();
+    }, [refreshBackups]),
   );
 
   const name = open?.id ?? '';
+  // undefined: not read yet, or the read failed. Then the row shows no state, never "Backed up".
   const backup = ctx?.backups?.[open?.accountHash];
+  const known = backup !== undefined;
   const notBackedUp = backup?.needsBackup === true;
   const only = accounts.length <= 1;
   const bioName = biometryName(biometry);
@@ -110,7 +113,7 @@ export default function AccountTab({navigation}) {
         <Card>
           <Row
             title="Recovery"
-            value={notBackedUp ? 'Not backed up' : 'Backed up'}
+            value={!known ? null : notBackedUp ? 'Not backed up' : 'Backed up'}
             valueIcon={notBackedUp ? 'shieldSmall' : null}
             valueColor={notBackedUp ? colors.highlight : null}
             onPress={() => navigation.navigate('RedesignBackup')}

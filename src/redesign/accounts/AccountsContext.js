@@ -4,7 +4,17 @@
 // S1/S2 Select account, S3 Opening <name>, A1 Add account, A5 You already have this wallet,
 // R1 Remove <name>?, and the password sheet for an account with its own password (old wallet UI).
 import React, {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
-import {ActivityIndicator, Modal, Platform, StyleSheet, Text, TextInput, View} from 'react-native';
+import {
+  ActivityIndicator,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import {useSelector, useStore} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
 import Sheet, {BackdropSourceContext, SheetFrame} from '../components/Sheet';
@@ -12,7 +22,7 @@ import ValuButton from '../components/ValuButton';
 import Icon from '../components/Icon';
 import {ErrorText} from '../components/Layout';
 import {colors, type} from '../theme/tokens';
-import {readBackup} from '../state/backupState';
+import {readBackupStrict} from '../state/backupState';
 import {AccountRow, SheetClose} from './AccountUi';
 import {accountAfterRemoval, accountRows} from './accountList';
 import {
@@ -45,6 +55,7 @@ export function useAccountRows() {
 // S1, S2: "Select account". A tap on the open row closes the sheet; another row switches (S3).
 function SelectAccountSheet({visible, onClose, onPick, onAdd}) {
   const rows = useAccountRows();
+  const {height} = useWindowDimensions();
   return (
     <SheetFrame visible={visible} onClose={onClose} grabber cardStyle={styles.selectCard} testID="account-select-sheet">
       <View style={styles.selectHead}>
@@ -53,7 +64,7 @@ function SelectAccountSheet({visible, onClose, onPick, onAdd}) {
         </Text>
         <SheetClose onPress={onClose} testID="account-select-close" />
       </View>
-      <View style={styles.list}>
+      <ScrollView style={{maxHeight: Math.max(160, height - 320)}} contentContainerStyle={styles.list} bounces={false}>
         {rows.map(row => (
           <AccountRow
             key={row.accountHash}
@@ -73,7 +84,7 @@ function SelectAccountSheet({visible, onClose, onPick, onAdd}) {
           showBackup={false}
           testID="account-select-add"
         />
-      </View>
+      </ScrollView>
     </SheetFrame>
   );
 }
@@ -170,10 +181,19 @@ export function AccountsProvider({navigation, children}) {
   const [passwordRequest, setPasswordRequest] = useState(null);
   const passwordResolve = useRef(null);
 
+  // A record that could not be read stays out of the map: the UI shows no backup state for it.
   const refreshBackups = useCallback(async () => {
     const list = store.getState().authentication.accounts ?? [];
-    const pairs = await Promise.all(list.map(async a => [a.accountHash, await readBackup(a.accountHash)]));
-    setBackups(Object.fromEntries(pairs));
+    const pairs = await Promise.all(
+      list.map(async a => {
+        try {
+          return [a.accountHash, await readBackupStrict(a.accountHash)];
+        } catch (e) {
+          return null;
+        }
+      }),
+    );
+    setBackups(Object.fromEntries(pairs.filter(Boolean)));
   }, [store]);
 
   useEffect(() => {
@@ -185,9 +205,28 @@ export function AccountsProvider({navigation, children}) {
     if (openHash && signedIn) fillOpenAccountPublicId().catch(() => {});
   }, [openHash, signedIn]);
 
+  // Back to the tabs that are already in the stack (React Navigation 7: navigate would push them).
   const goHome = useCallback(() => {
-    navigation.navigate('RedesignTabs', {screen: 'Home'});
+    navigation.popTo('RedesignTabs', {screen: 'Home'});
   }, [navigation]);
+
+  // A password sheet that is still open when the Home shell goes away (a lock) answers "cancel":
+  // the switch that waits on it ends and the next one can start.
+  useEffect(
+    () => () => {
+      const resolve = passwordResolve.current;
+      passwordResolve.current = null;
+      resolve?.(null);
+    },
+    [],
+  );
+  useEffect(() => {
+    if (signedIn) return;
+    const resolve = passwordResolve.current;
+    passwordResolve.current = null;
+    setPasswordRequest(null);
+    resolve?.(null);
+  }, [signedIn]);
 
   const askPassword = useCallback(
     (account, check) =>

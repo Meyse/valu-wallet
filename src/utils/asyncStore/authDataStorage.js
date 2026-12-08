@@ -34,6 +34,10 @@ import {
   SecureStorage,
 } from '../keychain/secureStore';
 import { Alert } from 'react-native';
+import {
+  loadAttestationData,
+  storeAttestationData,
+} from '../nativeStore/attestationDataStorage';
 import { SUSPICIOUS_UNICODE_CHARACTER_TEST } from '../constants/regex';
 import { INCORRECT_PASSWORD_DELAY_ERROR_MS } from '../constants/errors';
 import { setPersonalData } from '../../actions/actions/personal/creators/personal';
@@ -63,14 +67,46 @@ const codedError = (code, message) => {
   return error;
 };
 
-// Whether every stored key of this account opens with the password. No key: false.
-const accountOpensWith = (user, password) => {
-  if (typeof password !== 'string' || password.length === 0) return false;
+// How the password opens the stored keys of this account: 'all', 'none', or 'partial' (some keys
+// open and others do not: damage). No key: 'none'.
+const accountPasswordState = (user, password) => {
+  if (typeof password !== 'string' || password.length === 0) return 'none';
   const values = Object.values(user?.encryptedKeys || {}).filter(value => value != null);
-  if (values.length === 0) return false;
-  return values.every(
+  if (values.length === 0) return 'none';
+  const opened = values.filter(
     value => typeof value === 'string' && decryptkey(password, value) !== false,
-  );
+  ).length;
+  if (opened === values.length) return 'all';
+  return opened === 0 ? 'none' : 'partial';
+};
+
+// Whether every stored key of this account opens with the password.
+const accountOpensWith = (user, password) => accountPasswordState(user, password) === 'all';
+
+// The stored account list for the account switcher and the password and removal transactions.
+// raw: the stored string. Absent: no accounts. Present: it must be an object with a `users` array
+// of records that each have their own account hash. Anything else is damage: it throws, and no
+// caller writes over it.
+const strictStoredUsers = raw => {
+  if (raw == null) return [];
+  const record = parseStoredObject(raw, "user");
+  if (!Array.isArray(record.users)) {
+    throw codedError('DAMAGED_ACCOUNT_LIST', 'Invalid user storage');
+  }
+  const seen = new Set();
+  for (const user of record.users) {
+    if (
+      user == null ||
+      typeof user !== 'object' ||
+      typeof user.accountHash !== 'string' ||
+      user.accountHash.length === 0 ||
+      seen.has(user.accountHash)
+    ) {
+      throw codedError('DAMAGED_ACCOUNT_LIST', 'Invalid user storage');
+    }
+    seen.add(user.accountHash);
+  }
+  return record.users;
 };
 
 // The stored profile list: an array, or null when nothing is stored yet. A value that is there but
@@ -104,11 +140,9 @@ export const assertProfileNameFree = async userName => {
 // below goes through storedUserList: a damaged list throws and nothing is written over it.
 
 const readStoredUsersUnlocked = async () => {
-  const usersRecord = parseStoredObject(
-    await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY),
-    "user",
-  );
-  return {usersRecord, users: storedUserList(usersRecord) ?? []};
+  const raw = await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY);
+  const users = strictStoredUsers(raw);
+  return {usersRecord: parseStoredObject(raw, "user"), users};
 };
 
 // The stored accounts in list order. Throws on a damaged list.
@@ -185,11 +219,11 @@ export const storeUser = (authData, users) =>
     const accountHash = hashAccountId(authData.userName);
     // Check the durable list while holding the write queue. Two submissions
     // can carry the same stale caller list even though the first has saved.
-    const storedUsersRecord = parseStoredObject(
-      await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY),
-      "user",
-    );
-    const storedUsers = storedUserList(storedUsersRecord);
+    const storedRaw = await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY);
+    const storedUsersRecord = parseStoredObject(storedRaw, "user");
+    // A stored list must be a list of distinct accounts; anything else is damage and is never
+    // written over (also a record with no list, or one account twice).
+    const storedUsers = storedRaw == null ? null : strictStoredUsers(storedRaw);
     const _users = storedUsers
       ? storedUsers.slice()
       : users
@@ -401,6 +435,9 @@ const recoverPasswordMigrationUnlocked = async () => {
   validatePasswordMigrationJournal(journal);
   if (journal.phase === "prepared") {
     await applyPasswordMigrationSnapshot(journal.before);
+    if (typeof journal.attestationsBefore === 'string') {
+      await storeAttestationData(JSON.parse(journal.attestationsBefore));
+    }
   }
   await SecureStorage.removeItem(PASSWORD_MIGRATION_STORAGE_INTERNAL_KEY);
   return true;
@@ -439,7 +476,7 @@ export const deleteUser = (accountHash, {refuseLast = false} = {}) =>
       "user",
     );
     // A damaged list throws: it is never read as empty and written over.
-    const users = (storedUserList(usersRecord) ?? []).slice();
+    const users = strictStoredUsers(before[USER_DATA_STORAGE_INTERNAL_KEY]).slice();
     const userIndex = users.findIndex(user => user.accountHash === accountHash);
 
     if (accountHash == null || userIndex === -1) {
@@ -577,16 +614,48 @@ const readMigrationSnapshotUnlocked = async () => {
   }, {});
 };
 
+// Attestations live in their own file, encrypted with the same password. The password journal takes
+// a copy of the file before the change (attestationsBefore) and writes the new file before its
+// committed marker: a prepared journal restores the copy, a committed one proves the new file.
+// Only string values that open with the old password change. No file, an unreadable file, or no
+// entry of these accounts: null (nothing to change).
+const prepareAttestationMigration = async (accountHashes, oldPwd, newPwd) => {
+  let all;
+  try {
+    all = await loadAttestationData();
+  } catch (e) {
+    return null;
+  }
+  if (all == null || typeof all !== 'object' || Array.isArray(all)) return null;
+  const next = {...all};
+  let changed = false;
+  for (const hash of accountHashes) {
+    const entry = all[hash];
+    if (entry == null || typeof entry !== 'object') continue;
+    const nextEntry = {...entry};
+    for (const key of Object.keys(entry)) {
+      if (typeof entry[key] !== 'string') continue;
+      const value = decryptkey(oldPwd, entry[key]);
+      if (value === false) continue;
+      nextEntry[key] = await encryptkey(newPwd, value);
+      changed = true;
+    }
+    next[hash] = nextEntry;
+  }
+  return changed ? {before: JSON.stringify(all), after: JSON.stringify(next)} : null;
+};
+
 // Writes `after` over the three roots under one journal: prepared, roots, committed, cleanup.
 // A failure before the committed marker rolls back to `before`; a stop of the app leaves the
 // prepared journal, and recoverPasswordMigration rolls back on the next start.
-const commitJournaledRootsUnlocked = async (journalAccountHash, before, after) => {
+const commitJournaledRootsUnlocked = async (journalAccountHash, before, after, attestations = null) => {
   const journal = {
     version: PASSWORD_MIGRATION_VERSION,
     accountHash: journalAccountHash,
     phase: "prepared",
     before,
     after,
+    ...(attestations ? {attestationsBefore: attestations.before} : {}),
   };
 
   try {
@@ -595,6 +664,8 @@ const commitJournaledRootsUnlocked = async (journalAccountHash, before, after) =
       JSON.stringify(journal),
     );
     await applyPasswordMigrationSnapshot(after);
+    // Before the committed marker: a committed journal proves the attestations changed too.
+    if (attestations) await storeAttestationData(JSON.parse(attestations.after));
     await SecureStorage.setItem(
       PASSWORD_MIGRATION_STORAGE_INTERNAL_KEY,
       JSON.stringify(createCommittedJournalTombstone(journal)),
@@ -602,6 +673,7 @@ const commitJournaledRootsUnlocked = async (journalAccountHash, before, after) =
   } catch (error) {
     try {
       await applyPasswordMigrationSnapshot(before);
+      if (attestations) await storeAttestationData(JSON.parse(attestations.before));
       await SecureStorage.removeItem(PASSWORD_MIGRATION_STORAGE_INTERNAL_KEY);
     } catch (rollbackError) {
       // Retain the prepared journal for startup recovery.
@@ -621,7 +693,9 @@ const commitJournaledRootsUnlocked = async (journalAccountHash, before, after) =
 // Account switch on a phone where an account (made in the old wallet UI) has its own password:
 // re-encrypts that one account from `fromPwd` to `toPwd`, the password of the session. A wrong
 // `fromPwd` throws INCORRECT_PASSWORD and changes nothing. The session is not touched.
-export const reencryptAccountPassword = (accountHash, fromPwd, toPwd) =>
+// passwordOf: an account that `toPwd` must still open (the open account): a password change that
+// finished while the user typed makes `toPwd` stale, and then nothing is written.
+export const reencryptAccountPassword = (accountHash, fromPwd, toPwd, {passwordOf = null} = {}) =>
   queuePasswordProtectedStorageMigration(async () => {
     await recoverPasswordMigrationUnlocked();
     if (typeof toPwd !== 'string' || toPwd.length === 0) {
@@ -630,9 +704,15 @@ export const reencryptAccountPassword = (accountHash, fromPwd, toPwd) =>
 
     const before = await readMigrationSnapshotUnlocked();
     const usersRecord = parseStoredObject(before[USER_DATA_STORAGE_INTERNAL_KEY], "user");
-    const users = (storedUserList(usersRecord) ?? []).map(user => ({...user}));
+    const users = strictStoredUsers(before[USER_DATA_STORAGE_INTERNAL_KEY]).map(user => ({...user}));
     const user = users.find(item => item.accountHash === accountHash);
     if (user == null) throw codedError('ACCOUNT_NOT_FOUND', 'Account not found.');
+    if (passwordOf != null) {
+      const owner = users.find(item => item.accountHash === passwordOf);
+      if (owner == null || !accountOpensWith(owner, toPwd)) {
+        throw codedError('STALE_PASSWORD', 'The password of this session no longer opens the open account.');
+      }
+    }
     if (!accountOpensWith(user, fromPwd)) {
       throw codedError('INCORRECT_PASSWORD', 'Incorrect password');
     }
@@ -648,13 +728,14 @@ export const reencryptAccountPassword = (accountHash, fromPwd, toPwd) =>
     // Its own Face ID entry (if any) holds the old password: off until Face ID is set again.
     user.biometry = false;
     await reencryptAccountRecords(user, personalRecord, serviceRecord, fromPwd, toPwd);
+    const attestations = await prepareAttestationMigration([accountHash], fromPwd, toPwd);
 
     const after = {
       [USER_DATA_STORAGE_INTERNAL_KEY]: JSON.stringify({...usersRecord, users}),
       [PERSONAL_DATA_STORAGE_INTERNAL_KEY]: JSON.stringify(personalRecord),
       [SERVICE_STORAGE_INTERNAL_KEY]: JSON.stringify(serviceRecord),
     };
-    await commitJournaledRootsUnlocked(accountHash, before, after);
+    await commitJournaledRootsUnlocked(accountHash, before, after, attestations);
     return users;
   });
 
@@ -695,7 +776,10 @@ const resetUserPwdTransaction = async (
     "user",
   );
   // A damaged list throws here: it is never read as empty and written over.
-  const users = (storedUserList(usersRecord) ?? []).map(user => ({...user}));
+  const users = (allAccounts
+    ? strictStoredUsers(before[USER_DATA_STORAGE_INTERNAL_KEY])
+    : storedUserList(usersRecord) ?? []
+  ).map(user => ({...user}));
   const userIndex = users.findIndex(user => user.accountHash === accountHash);
 
   if (accountHash == null || userIndex === -1) {
@@ -704,6 +788,10 @@ const resetUserPwdTransaction = async (
   }
 
   if (typeof newPwd !== 'string' || newPwd.length === 0) return false;
+  // An account that the old password opens only in part is damaged: change none.
+  if (allAccounts && users.some(item => accountPasswordState(item, oldPwd) === 'partial')) {
+    throw codedError('ACCOUNT_DAMAGED', 'An account on this phone is damaged. Nothing was changed.');
+  }
 
   // One account (old wallet UI), or every account that the old password opens (redesign: one
   // password for all accounts). The open account always belongs to the set. An account with a
@@ -764,6 +852,9 @@ const resetUserPwdTransaction = async (
     [PERSONAL_DATA_STORAGE_INTERNAL_KEY]: JSON.stringify(personalRecord),
     [SERVICE_STORAGE_INTERNAL_KEY]: JSON.stringify(serviceRecord),
   };
+  const attestations = allAccounts
+    ? await prepareAttestationMigration(targets.map(t => t.accountHash), oldPwd, newPwd)
+    : null;
 
   const journal = {
     version: PASSWORD_MIGRATION_VERSION,
@@ -771,6 +862,7 @@ const resetUserPwdTransaction = async (
     phase: "prepared",
     before,
     after,
+    ...(attestations ? {attestationsBefore: attestations.before} : {}),
   };
   let committedDurable = false;
   let sessionCredentialMutationStarted = false;
@@ -782,6 +874,7 @@ const resetUserPwdTransaction = async (
       JSON.stringify(journal),
     );
     await applyPasswordMigrationSnapshot(after);
+    if (attestations) await storeAttestationData(JSON.parse(attestations.after));
 
     // The committed marker is the durable boundary: every protected root is
     // already in its new version, while no new session or Redux data has been
@@ -860,6 +953,7 @@ const resetUserPwdTransaction = async (
 
     try {
       await applyPasswordMigrationSnapshot(before);
+      if (attestations) await storeAttestationData(JSON.parse(attestations.before));
       await SecureStorage.removeItem(PASSWORD_MIGRATION_STORAGE_INTERNAL_KEY);
     } catch (rollbackError) {
       // Keep the prepared journal so the next startup can finish rolling back.
