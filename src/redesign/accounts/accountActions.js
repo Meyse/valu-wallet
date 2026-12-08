@@ -27,11 +27,12 @@ import {
   removeBiometricPassword,
   storeBiometricPassword,
 } from '../../utils/keychain/biometrics';
-import {BIOMETRIC_AUTH, SIGN_OUT_COMPLETE} from '../../utils/constants/storeType';
+import {ACCOUNT_CLOSED, BIOMETRIC_AUTH, SIGN_OUT_COMPLETE} from '../../utils/constants/storeType';
 import {captureSessionScope, scopeSessionAction} from '../../actions/actions/updates/sessionRequests';
 import {setWidgets} from '../../actions/actionCreators';
 import {deleteAddressBookForUser} from '../../utils/asyncStore/addressBookStorage';
 import {
+  ATTESTATION_PARSE_ERROR,
   deleteAttestationDataForUser,
   loadAttestationData,
 } from '../../utils/nativeStore/attestationDataStorage';
@@ -68,14 +69,16 @@ export const defaultDeps = () => ({
 });
 
 // Contacts and attestations stored under an account hash that has no account (a removed one, or a
-// name used again). Throws when a record that is there could not be removed. An attestation file
-// that cannot be read holds nothing that could be read for this hash either.
+// name used again). Throws when a record that is there could not be removed, or when the file
+// could not be read (then no account takes this name now). A file that is not JSON at all holds
+// nothing that could be read for this hash either.
 export async function clearAccountLeftovers(accountHash) {
   await deleteAddressBookForUser(accountHash);
   let attestations = null;
   try {
     attestations = await loadAttestationData();
   } catch (e) {
+    if (e?.code !== ATTESTATION_PARSE_ERROR) throw e;
     attestations = null;
   }
   if (attestations != null && attestations[accountHash] != null) {
@@ -103,14 +106,12 @@ export const recordPreviousAccount = async accountHash => {
   }
 };
 
-// After Add account: the new account is the one the next unlock opens, and R1 goes back to the
-// account that was open before it. Best effort.
+// After Add account, before the new account opens: the next unlock opens it (a failed write
+// throws, and then nothing opens), and R1 goes back to the account that was open before it.
 export const recordAccountAdded = async (newHash, previousHash, deps = null) => {
   const d = withDeps(deps);
   await recordPreviousAccount(previousHash);
-  try {
-    d.store.dispatch(await saveGeneralSettings({defaultAccount: newHash}));
-  } catch (e) {}
+  d.store.dispatch(await saveGeneralSettings({defaultAccount: newHash}));
 };
 
 // The session password. Throws NO_SESSION_PASSWORD when the session has none (never an empty one).
@@ -160,6 +161,7 @@ export const clearClosedAccountState = deps => {
   const d = withDeps(deps);
   const scope = captureSessionScope(d.store.getState());
   d.store.dispatch(scopeSessionAction(setWidgets({}), scope));
+  d.store.dispatch(scopeSessionAction({type: ACCOUNT_CLOSED}, scope));
   d.store.dispatch(scopeSessionAction({type: SIGN_OUT_COMPLETE}, scope));
 };
 
@@ -167,6 +169,7 @@ export const clearClosedAccountState = deps => {
 // operation started in; when a lock came in between, nothing opens. A failure locks the wallet:
 // never two accounts' data, never an account half open.
 const openAccountOrLock = async (d, accountHash, password, epoch) => {
+  let loadEpoch = epoch;
   try {
     assertSession(d, epoch);
     clearClosedAccountState(d);
@@ -176,6 +179,7 @@ const openAccountOrLock = async (d, accountHash, password, epoch) => {
       .getState()
       .authentication.accounts.find(item => item.accountHash === accountHash);
     if (account == null) throw codedError('ACCOUNT_NOT_FOUND', 'Account not found.');
+    loadEpoch = sessionOf(d);
     await d.initializeAccountData(account, password, true, undefined, {alertOnFail: false});
     const state = d.store.getState();
     if (
@@ -185,7 +189,9 @@ const openAccountOrLock = async (d, accountHash, password, epoch) => {
       throw codedError('SESSION_CHANGED', 'The account did not open.');
     }
   } catch (error) {
-    await lockWallet(d);
+    // This load signs in once (one epoch step). A later step is a newer session (a lock and an
+    // unlock meanwhile): it is left alone.
+    if (sessionOf(d) <= loadEpoch + 1) await lockWallet(d);
     throw error;
   }
 };
@@ -228,6 +234,7 @@ async function runSwitch(targetHash, askPassword, d) {
 
   if (!(await d.accountPasswordMatches(targetHash, password))) {
     if (askPassword == null) throw codedError('OTHER_PASSWORD', 'This account has another password.');
+    assertSession(d, startEpoch);
     const typed = await askPassword(target, candidate =>
       d.accountPasswordMatches(targetHash, candidate),
     );
@@ -294,10 +301,17 @@ async function runRemove(d) {
   assertSession(d, epoch);
 
   try {
-    await d.deleteProfile(open, d.store.dispatch, {refuseLast: true});
+    // assertOwner runs inside the storage lock, just before the removal is written: when the
+    // session changed during the native teardown (a lock, maybe an unlock of this same account),
+    // the account stays.
+    await d.deleteProfile(open, d.store.dispatch, {
+      refuseLast: true,
+      assertOwner: () => assertSession(d, epoch),
+    });
   } catch (error) {
-    // The account is closed (or half closed): lock. The storage keeps it when the delete failed.
-    await lockWallet(d);
+    // The account is closed (or half closed): lock, unless a newer session is open now. The
+    // storage keeps the account when the delete failed.
+    if (sessionOf(d) === epoch) await lockWallet(d);
     throw error;
   }
   // The removed account's own records. Never the one Face ID entry.
@@ -373,7 +387,20 @@ async function runChangePassword(oldPassword, newPassword, d) {
   const faceIdWasOn = stored.find(a => a.accountHash === open.accountHash)?.biometry === true;
 
   const result = await d.resetPasswordForAllAccounts(open.accountHash, newPassword, oldPassword);
-  if (!result) throw codedError('CHANGE_FAILED', 'The password was not changed.');
+  if (!result) {
+    // A change that committed but could not install the new session signs out: say so.
+    const changed = await d.accountPasswordMatches(open.accountHash, newPassword).catch(() => false);
+    if (changed) {
+      if (d.store.getState().authentication.signedIn) await lockWallet(d);
+      throw codedError('REOPEN_FAILED', 'The password changed. Unlock with the new password.');
+    }
+    throw codedError('CHANGE_FAILED', 'The password was not changed.');
+  }
+  // The session of the new password (the transaction stepped the epoch once). Anything newer, after
+  // the Face ID prompt below, is another session and is left alone.
+  const epoch = sessionOf(d);
+  const stillOpen = () =>
+    d.store.getState().authentication.activeAccount?.accountHash === open.accountHash;
 
   let faceId = 'off';
   if (faceIdWasOn) {
@@ -387,7 +414,12 @@ async function runChangePassword(oldPassword, newPassword, d) {
     }
   }
   // The open account again, under the new password (the transaction already set the new session).
-  const epoch = sessionOf(d);
+  try {
+    assertSession(d, epoch);
+    if (!stillOpen()) throw codedError('SESSION_CHANGED', 'The wallet changed.');
+  } catch (error) {
+    return {faceId, reopened: false};
+  }
   try {
     await d.clearActiveAccountLifecycles();
   } catch (error) {

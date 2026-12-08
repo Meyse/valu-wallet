@@ -72,6 +72,18 @@ describe('Add account (risk 2)', () => {
     expect(deps.closeOpenAccount).toHaveBeenCalledTimes(1);
   });
 
+  it('opens nothing when the wallet locks while the open account closes', async () => {
+    const {initializeAccountData} = require('../../../actions/actionDispatchers');
+    initializeAccountData.mockClear();
+    const deps = {closeOpenAccount: jest.fn(async () => store.dispatch(signOut()))};
+
+    await expect(
+      createWallet(addRun(), {getState: store.getState, dispatch: store.dispatch}, deps),
+    ).rejects.toMatchObject({code: 'SESSION_CHANGED'});
+
+    expect(initializeAccountData).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['no session', async () => store.dispatch(signOut())],
     ['an empty session password', async () => signInAs('Main wallet', '')],

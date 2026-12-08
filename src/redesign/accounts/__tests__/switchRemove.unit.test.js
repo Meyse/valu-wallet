@@ -42,6 +42,7 @@ import {
 } from '../../../utils/asyncStore/addressBookStorage';
 import {resetPasswordForAllAccounts as changeAll} from '../../../utils/asyncStore/authDataStorage';
 import {P2} from '../../../tests/helpers/accountFixtures';
+import {setPersonalData} from '../../../actions/actions/personal/creators/personal';
 
 const makeDeps = (extra = {}) => ({
   initializeAccountData: fakeAccountLoader(),
@@ -118,20 +119,44 @@ describe('Switch (risk 4)', () => {
 
   it('clears the closed account from the store before the next one loads', async () => {
     await three();
+    store.dispatch(setPersonalData({contact: 'encrypted contact of Main wallet'}));
     const loader = fakeAccountLoader();
     const seen = [];
     const deps = makeDeps({
       initializeAccountData: jest.fn(async (account, password) => {
         const auth = store.getState().authentication;
-        seen.push({active: auth.activeAccount, sessionKey: auth.sessionKey});
+        seen.push({
+          active: auth.activeAccount,
+          sessionKey: auth.sessionKey,
+          contact: store.getState().personal.contact,
+        });
         await loader(account, password);
       }),
     });
 
     await switchAccount(hashOf('Daily'), {deps});
 
-    expect(seen).toEqual([{active: null, sessionKey: null}]);
+    expect(seen).toEqual([{active: null, sessionKey: null, contact: null}]);
     expect(openHash()).toBe(hashOf('Daily'));
+  });
+
+  it('asks no password when the wallet locked while the account was checked', async () => {
+    await seedAccounts([
+      {name: 'Main wallet', password: P1},
+      {name: 'Old', password: Q},
+    ]);
+    await signInAs('Main wallet', P1);
+    const askPassword = jest.fn(async () => Q);
+    const deps = makeDeps({
+      accountPasswordMatches: jest.fn(async () => {
+        store.dispatch({type: 'SIGN_OUT'});
+        return false;
+      }),
+    });
+
+    await expect(switchAccount(hashOf('Old'), {askPassword, deps})).rejects.toMatchObject({code: 'SESSION_CHANGED'});
+    expect(askPassword).not.toHaveBeenCalled();
+    expect(await passwordOfAccount('Old')).toBe(Q);
   });
 
   it('does not move an account to a password that changed while its password sheet was open', async () => {
@@ -273,6 +298,24 @@ describe('Remove account (risk 3)', () => {
     await three('Savings');
     await expect(removeOpenAccount({deps: makeDeps()})).resolves.toBe(hashOf('Main wallet'));
     expect(openHash()).toBe(hashOf('Main wallet'));
+  });
+
+  it('keeps the account when the session changed while the account closed', async () => {
+    await three('Daily');
+    const deps = makeDeps({
+      deleteProfile: jest.fn(async (account, dispatch, options) => {
+        // A lock and an unlock of this same account during the native teardown.
+        store.dispatch({type: 'SIGN_OUT'});
+        await signInAs('Daily', P1);
+        return deleteUser(account.accountHash, options);
+      }),
+    });
+
+    await expect(removeOpenAccount({deps})).rejects.toMatchObject({code: 'SESSION_CHANGED'});
+
+    expect((await storedUsers()).map(u => u.id)).toEqual(['Main wallet', 'Daily', 'Savings']);
+    expect(openHash()).toBe(hashOf('Daily'));
+    expect(store.getState().authentication.signedIn).toBe(true);
   });
 
   it('locks the wallet when the next account does not open', async () => {

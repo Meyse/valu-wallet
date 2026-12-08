@@ -81,13 +81,15 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
           }
           closedOpenAccount = true;
           await (deps.closeOpenAccount ?? clearActiveAccountLifecycles)();
+          // The next unlock opens the new account, also when the app stops while it opens.
+          await recordAccountAdded(accountHash, open.accountHash, deps.session);
+          // Last check, with no wait between it and the start of the account load: a lock during
+          // the steps above stops the load (the loader takes the epoch it starts in as its own).
           const after = getState().authentication;
           if ((after.sessionEpoch || 0) !== epoch || after.signedIn !== true) {
             throw codedError('SESSION_CHANGED', 'The wallet changed.');
           }
           clearClosedAccountState(deps.session);
-          // The next unlock opens the new account, also when the app stops while it opens.
-          await recordAccountAdded(accountHash, open.accountHash, deps.session);
         },
       }
     : {useBiometrics: run.useBiometrics, biometricKey: SHARED_BIOMETRIC_KEY};

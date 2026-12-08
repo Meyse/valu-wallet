@@ -11,8 +11,7 @@ import {
   SET_SERVICE_PAYMENT_METHODS,
   SET_SERVICE_TRANSFERS,
   SET_SERVICE_RATES,
-  SET_SERVICE_NOTIFICATIONS
-} from "../utils/constants/storeType";
+  SET_SERVICE_NOTIFICATIONS, ACCOUNT_CLOSED } from "../utils/constants/storeType";
 
 export const services = (
   state = {
@@ -85,6 +84,7 @@ export const services = (
         },
       };
     case SIGN_OUT:
+    case ACCOUNT_CLOSED:
       return {
         ...state,
         accounts: {},

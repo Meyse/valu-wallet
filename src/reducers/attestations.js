@@ -1,4 +1,4 @@
-import {SIGN_OUT, SET_ATTESTATION_DATA} from '../utils/constants/storeType';
+import {SIGN_OUT, SET_ATTESTATION_DATA, ACCOUNT_CLOSED } from '../utils/constants/storeType';
 
 export const attestation = (
   state = {
@@ -10,6 +10,7 @@ export const attestation = (
     case SET_ATTESTATION_DATA:
       return action.data;
     case SIGN_OUT:
+    case ACCOUNT_CLOSED:
       return {
         attestations: null
       };

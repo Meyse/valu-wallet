@@ -2,7 +2,7 @@
   The personal reducer stores the user's personal profile
 */
 
-import {SIGN_OUT, SET_PERSONAL_DATA} from '../utils/constants/storeType';
+import {SIGN_OUT, SET_PERSONAL_DATA, ACCOUNT_CLOSED } from '../utils/constants/storeType';
 
 // payment_methods:
 // {
@@ -52,6 +52,7 @@ export const personal = (
     case SET_PERSONAL_DATA:
       return action.data;
     case SIGN_OUT:
+    case ACCOUNT_CLOSED:
       return {
         attributes: null,
         contact: null,

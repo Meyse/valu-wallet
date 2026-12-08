@@ -10,8 +10,7 @@ import {
   CLOSE_SEND_COIN_MODAL,
   SET_SEND_COIN_MODAL_DATA_FIELD,
   SET_SEND_COIN_MODAL_VISIBLE,
-  SIGN_OUT,
-} from "../utils/constants/storeType";
+  SIGN_OUT, ACCOUNT_CLOSED } from "../utils/constants/storeType";
 
 const getInitialSendModalState = () => ({
   coinObj: { id: null },
@@ -46,6 +45,7 @@ export const sendModal = (
       };
     case CLOSE_SEND_COIN_MODAL:
     case SIGN_OUT:
+    case ACCOUNT_CLOSED:
       return getInitialSendModalState();
     case SET_SEND_COIN_MODAL_DATA_FIELD:
       return {

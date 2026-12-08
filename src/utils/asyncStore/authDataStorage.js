@@ -37,6 +37,7 @@ import { Alert } from 'react-native';
 import {
   loadAttestationData,
   storeAttestationData,
+  withAttestationLock,
 } from '../nativeStore/attestationDataStorage';
 import { SUSPICIOUS_UNICODE_CHARACTER_TEST } from '../constants/regex';
 import { INCORRECT_PASSWORD_DELAY_ERROR_MS } from '../constants/errors';
@@ -120,13 +121,12 @@ const storedUserList = usersRecord => {
 
 // Whether a stored profile has this name, by the rule of storeUser. It reads durable storage, not
 // the store: the store can be empty after a startup that failed before it loaded the accounts.
+// A damaged stored list throws (also a record with no list): a caller never reads it as "free".
 export const isProfileNameStored = userName =>
   queueUserStorageWrite(async () => {
-    const users = storedUserList(
-      parseStoredObject(await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY), "user"),
-    );
+    const users = strictStoredUsers(await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY));
     const accountHash = hashAccountId(userName);
-    return users != null && users.some(user => isSameProfile(user, userName, accountHash));
+    return users.some(user => isSameProfile(user, userName, accountHash));
   });
 
 // Throws DUPLICATE_ACCOUNT when a stored profile has this name. Callers run it before they write
@@ -460,8 +460,11 @@ const parseStoredObject = (storedValue, recordName) => {
 // Remove the account and its encrypted data as one recoverable three-root
 // transaction. A prepared journal rolls every root back after a failed write
 // or interrupted process; a committed journal only needs cleanup.
-export const deleteUser = (accountHash, {refuseLast = false} = {}) =>
+// assertOwner (redesign): runs inside the lock before anything is written; it throws when the
+// account is no longer the one the caller removes (the session changed), and nothing is removed.
+export const deleteUser = (accountHash, {refuseLast = false, assertOwner = null} = {}) =>
   queuePasswordProtectedStorageMigration(async () => {
+    if (assertOwner) assertOwner();
     await recoverPasswordMigrationUnlocked();
 
     const storedValues = await Promise.all(
@@ -617,15 +620,12 @@ const readMigrationSnapshotUnlocked = async () => {
 // Attestations live in their own file, encrypted with the same password. The password journal takes
 // a copy of the file before the change (attestationsBefore) and writes the new file before its
 // committed marker: a prepared journal restores the copy, a committed one proves the new file.
-// Only string values that open with the old password change. No file, an unreadable file, or no
-// entry of these accounts: null (nothing to change).
+// Only string values that open with the old password change (a value that does not open is not
+// readable now either). No file or no entry of these accounts: null (nothing to change). A file
+// that cannot be read throws, and the password change stops before any write. Runs under
+// withAttestationLock (see resetUserPwd and reencryptAccountPassword).
 const prepareAttestationMigration = async (accountHashes, oldPwd, newPwd) => {
-  let all;
-  try {
-    all = await loadAttestationData();
-  } catch (e) {
-    return null;
-  }
+  const all = await loadAttestationData();
   if (all == null || typeof all !== 'object' || Array.isArray(all)) return null;
   const next = {...all};
   let changed = false;
@@ -696,7 +696,8 @@ const commitJournaledRootsUnlocked = async (journalAccountHash, before, after, a
 // passwordOf: an account that `toPwd` must still open (the open account): a password change that
 // finished while the user typed makes `toPwd` stale, and then nothing is written.
 export const reencryptAccountPassword = (accountHash, fromPwd, toPwd, {passwordOf = null} = {}) =>
-  queuePasswordProtectedStorageMigration(async () => {
+  // Lock order: the attestation file first, then the password roots (never the other way).
+  withAttestationLock(() => queuePasswordProtectedStorageMigration(async () => {
     await recoverPasswordMigrationUnlocked();
     if (typeof toPwd !== 'string' || toPwd.length === 0) {
       throw codedError('NO_PASSWORD', 'A password is needed.');
@@ -737,7 +738,7 @@ export const reencryptAccountPassword = (accountHash, fromPwd, toPwd, {passwordO
     };
     await commitJournaledRootsUnlocked(accountHash, before, after, attestations);
     return users;
-  });
+  }));
 
 let passwordMigrationQueue = Promise.resolve();
 
@@ -971,7 +972,7 @@ export const resetUserPwd = (
   sessionScope = captureSessionScope(store.getState(), accountHash),
   options = {},
 ) => {
-  const run = () => queuePasswordProtectedStorageMigration(
+  const transaction = () => queuePasswordProtectedStorageMigration(
     () => resetUserPwdTransaction(
       accountHash,
       newPwd,
@@ -980,6 +981,9 @@ export const resetUserPwd = (
       options,
     ),
   );
+  // The change for all accounts also rewrites the attestation file: it holds that file's lock from
+  // its copy to its commit. Lock order: the attestation file first, then the password roots.
+  const run = options.allAccounts ? () => withAttestationLock(transaction) : transaction;
   const migration = passwordMigrationQueue.then(run, run);
 
   passwordMigrationQueue = migration.catch(() => {});

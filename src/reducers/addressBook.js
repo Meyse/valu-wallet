@@ -11,8 +11,7 @@ import {
   UPDATE_ADDRESS_BOOK_ENTRY,
   DELETE_ADDRESS_BOOK_ENTRY,
   CLEAR_ADDRESS_BOOK,
-  SIGN_OUT,
-} from '../utils/constants/storeType';
+  SIGN_OUT, ACCOUNT_CLOSED } from '../utils/constants/storeType';
 
 const initialState = {
   addresses: [],
@@ -54,6 +53,7 @@ export const addressBook = (state = initialState, action) => {
 
     case CLEAR_ADDRESS_BOOK:
     case SIGN_OUT:
+    case ACCOUNT_CLOSED:
       return initialState;
 
     default:

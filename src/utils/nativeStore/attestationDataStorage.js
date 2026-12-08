@@ -53,6 +53,19 @@ const processWriteQueue = async () => {
   }
 };
 
+// One lock for every read-modify-write of the attestation file (per-account saves and deletes, and
+// the password journal, which holds it from its copy of the file to its commit). Without it, a save
+// for one account that ran between a read and a write of another operation would be lost.
+let attestationLock = Promise.resolve();
+export const withAttestationLock = operation => {
+  const run = attestationLock.then(operation, operation);
+  attestationLock = run.catch(() => {});
+  return run;
+};
+
+// A file that is there but is not a JSON object.
+export const ATTESTATION_PARSE_ERROR = 'ATTESTATION_PARSE_ERROR';
+
 export const storeAttestationData = (data) => {
   if (typeof data !== 'object') throw new Error(`Attestation data store function expected object, received ${typeof data}`)
 
@@ -65,7 +78,8 @@ export const storeAttestationData = (data) => {
 
 export const loadAttestationData = () => {
   return new Promise((resolve, reject) => {
-    RNFS.readFile(RNFS.DocumentDirectoryPath + `/${ATTESTATION_DATA_STORAGE_INTERNAL_KEY}.txt`, "utf8")
+    Promise.resolve()
+      .then(() => RNFS.readFile(RNFS.DocumentDirectoryPath + `/${ATTESTATION_DATA_STORAGE_INTERNAL_KEY}.txt`, "utf8"))
       .then(res => {
         if (!res || res.trim() === '') {
           resolve({});
@@ -86,9 +100,11 @@ export const loadAttestationData = () => {
             
             resolve(_res);
           } catch (parseError) {
-            console.error('Failed to parse attestation data JSON:', parseError.message);
-            console.error('Corrupted data preview:', res.substring(0, 500) + (res.length > 500 ? '...' : ''));
-            reject(new Error(`Failed to parse attestation data: ${parseError.message}`));
+            // No file content and no parser text in the log: the file holds account data.
+            console.error('Failed to parse attestation data JSON.');
+            const error = new Error('Failed to parse attestation data');
+            error.code = ATTESTATION_PARSE_ERROR;
+            reject(error);
           }
         }
       })
@@ -112,18 +128,20 @@ export const clearAllAttestationData = () => {
   })
 };
 
-export const storeAttestationDataForUser = async (data, accountHash) => {
-  let allAttestationData = { ...(await loadAttestationData()) }
-  allAttestationData[accountHash] = data
-  return (await storeAttestationData(allAttestationData))[accountHash]
-}
+export const storeAttestationDataForUser = (data, accountHash) =>
+  withAttestationLock(async () => {
+    let allAttestationData = { ...(await loadAttestationData()) }
+    allAttestationData[accountHash] = data
+    return (await storeAttestationData(allAttestationData))[accountHash]
+  })
 
-export const deleteAttestationDataForUser = async (accountHash) => {
-  let allAttestationData = { ...(await loadAttestationData()) }
-  delete allAttestationData[accountHash]
-  await storeAttestationData(allAttestationData)
-  return undefined // Return undefined since the data was deleted
-}
+export const deleteAttestationDataForUser = (accountHash) =>
+  withAttestationLock(async () => {
+    let allAttestationData = { ...(await loadAttestationData()) }
+    delete allAttestationData[accountHash]
+    await storeAttestationData(allAttestationData)
+    return undefined // Return undefined since the data was deleted
+  })
 
 export const loadAttestationDataForUser = async (accountHash) => {
   try {

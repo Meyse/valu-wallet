@@ -228,14 +228,27 @@ export function AccountsProvider({navigation, children}) {
     resolve?.(null);
   }, [signedIn]);
 
+  // The provider is gone (the Home shell closed on a lock) or the wallet is locked: answer
+  // "cancel" at once, so the switch that asks ends and the next one can start.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const askPassword = useCallback(
     (account, check) =>
       new Promise(resolve => {
+        if (!mounted.current || store.getState().authentication.signedIn !== true) {
+          resolve(null);
+          return;
+        }
         passwordResolve.current = resolve;
         setOpening(null);
         setPasswordRequest({name: account.id, check});
       }),
-    [],
+    [store],
   );
 
   const pendingName = useRef(null);

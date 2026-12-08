@@ -368,3 +368,6 @@ export const ADD_ADDRESS_BOOK_ENTRY = "ADD_ADDRESS_BOOK_ENTRY"
 export const UPDATE_ADDRESS_BOOK_ENTRY = "UPDATE_ADDRESS_BOOK_ENTRY"
 export const DELETE_ADDRESS_BOOK_ENTRY = "DELETE_ADDRESS_BOOK_ENTRY"
 export const CLEAR_ADDRESS_BOOK = "CLEAR_ADDRESS_BOOK"
+// Account switcher (redesign): the open account closed and another one opens, the wallet stays
+// signed in. The reducers of account-owned data reset as on SIGN_OUT.
+export const ACCOUNT_CLOSED = 'ACCOUNT_CLOSED';

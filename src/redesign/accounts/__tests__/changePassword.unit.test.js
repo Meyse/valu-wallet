@@ -114,6 +114,19 @@ describe('Change password for all accounts', () => {
     expect(await requestPassword()).toBe(P1);
   });
 
+  it('changes nothing when the attestation file cannot be read', async () => {
+    await setup();
+    const RNFS = require('react-native-fs');
+    RNFS.readFile.mockImplementationOnce(async () => {
+      throw Object.assign(new Error('I/O error'), {code: 'EIO'});
+    });
+
+    await expect(changePasswordForAll(P1, P2, {deps: faceIdDeps()})).rejects.toThrow();
+
+    for (const name of SHARED) expect(await passwordOfAccount(name)).toBe(P1);
+    expect(await requestPassword()).toBe(P1);
+  });
+
   it('refuses a wrong current password and changes nothing', async () => {
     await setup();
     const deps = faceIdDeps();

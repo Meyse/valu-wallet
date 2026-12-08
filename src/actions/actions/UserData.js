@@ -309,7 +309,10 @@ export const deleteProfile = async (account, dispatch, options = {}) => {
     if (options.refuseLast === true && !teardownError) {
       let remainingAccounts;
       try {
-        remainingAccounts = await deleteUser(account.accountHash, {refuseLast: true});
+        remainingAccounts = await deleteUser(account.accountHash, {
+          refuseLast: true,
+          assertOwner: options.assertOwner,
+        });
         accountDeleted = true;
       } catch (error) {
         // The account stays, with its coins. The finally block rethrows; it never retries the

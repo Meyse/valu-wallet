@@ -42,7 +42,13 @@ export default function ChangePassword({navigation}) {
       setConfirm('');
       setDone(result);
     } catch (e) {
-      setError(e?.code === 'INCORRECT_PASSWORD' ? 'Incorrect password. Try again.' : 'The password was not changed. Try again.');
+      setError(
+        e?.code === 'INCORRECT_PASSWORD'
+          ? 'Incorrect password. Try again.'
+          : e?.code === 'REOPEN_FAILED'
+            ? 'The password changed. Unlock with the new password.'
+            : 'The password was not changed. Try again.',
+      );
     } finally {
       setBusy(false);
     }
