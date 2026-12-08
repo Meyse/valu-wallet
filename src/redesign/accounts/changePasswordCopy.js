@@ -3,6 +3,12 @@
 // kept: names of the accounts that keep their own password. opened: names of the accounts the new
 // password opens (after the change). faceId: 'on' | 'off' (after the change). faceIdBefore: Face ID
 // was on before the change; "Face ID is off now" only when it was on and is off now (QA D7).
+// biometryName: this phone's name for it ("Face ID" on iPhone, "fingerprint unlock" on Android).
+
+// The name of this phone's biometry (logic/biometry.js biometryName: "Face ID", "Touch ID",
+// "fingerprint unlock", "biometric unlock"), at the start of a sentence and before the word "unlock".
+const sentenceName = name => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+const unlockName = name => (/unlock$/.test(name) ? name : `${name} unlock`);
 
 // "A", "A and B", "A, B and C".
 export const nameList = names => {
@@ -18,7 +24,7 @@ const keptSentence = kept =>
 
 // kept null: not known (still loading, or a read failed): the copy then names no account and
 // claims nothing about all of them.
-export const changePasswordCopy = ({kept = [], opened = [], faceId = 'on', faceIdBefore = true} = {}) => {
+export const changePasswordCopy = ({kept = [], opened = [], faceId = 'on', faceIdBefore = true, biometryName = 'Face ID'} = {}) => {
   const known = Array.isArray(kept);
   const keptNames = known ? kept.filter(Boolean) : [];
   const before = !known
@@ -32,7 +38,7 @@ export const changePasswordCopy = ({kept = [], opened = [], faceId = 'on', faceI
       ? 'The new password opens all accounts on this phone.'
       : `The new password opens ${nameList(opened)}. ${keptSentence(keptNames)}`;
   const done =
-    faceIdBefore === true && faceId === 'off' ? `${opens} Face ID is off now. You can turn it on in Security.` : opens;
+    faceIdBefore === true && faceId === 'off' ? `${opens} ${sentenceName(biometryName)} is off now. You can turn it on in Security.` : opens;
   return {before, done};
 };
 
@@ -43,11 +49,11 @@ export const securityCopy = ({kept = null, biometryName = 'Face ID'} = {}) => {
   if (keptNames != null && keptNames.length === 0) {
     return {
       password: 'One password opens all accounts on this phone.',
-      biometry: `One ${biometryName} unlock opens all accounts on this phone.`,
+      biometry: `One ${unlockName(biometryName)} opens all accounts on this phone.`,
     };
   }
   return {
     password: keptNames == null ? null : keptSentence(keptNames),
-    biometry: `One ${biometryName} unlock opens every account that uses your password.`,
+    biometry: `One ${unlockName(biometryName)} opens every account that uses your password.`,
   };
 };

@@ -443,3 +443,21 @@ describe('Password changed: the Face ID sentence (QA D7)', () => {
     expect(copy.done).not.toMatch(/Face ID/);
   });
 });
+
+describe('Biometric wording follows the phone (round 2, point 5)', () => {
+  it('Password changed and Security name the Android biometry, never "Face ID"', () => {
+    const done = name =>
+      changePasswordCopy({kept: [], opened: SHARED, faceId: 'off', faceIdBefore: true, biometryName: name}).done;
+    expect(done('Face ID')).toMatch(/ Face ID is off now\. You can turn it on in Security\.$/);
+    expect(done('fingerprint unlock')).toMatch(/ Fingerprint unlock is off now\. You can turn it on in Security\.$/);
+    expect(done('biometric unlock')).toMatch(/ Biometric unlock is off now\./);
+    expect(done('face unlock')).not.toMatch(/Face ID/);
+    expect(securityCopy({kept: [], biometryName: 'biometric unlock'}).biometry).toBe(
+      'One biometric unlock opens all accounts on this phone.',
+    );
+    expect(securityCopy({kept: ['Old'], biometryName: 'fingerprint unlock'}).biometry).toBe(
+      'One fingerprint unlock opens every account that uses your password.',
+    );
+    expect(securityCopy({kept: [], biometryName: 'Touch ID'}).biometry).toBe('One Touch ID unlock opens all accounts on this phone.');
+  });
+});

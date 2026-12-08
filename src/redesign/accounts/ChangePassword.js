@@ -11,6 +11,8 @@ import StepIcon from '../components/StepIcons';
 import Sheet from '../components/Sheet';
 import Icon from '../components/Icon';
 import {getPasswordGate, warmPasswordScorer} from '../logic/password';
+import {getSupportedBiometryType} from '../../utils/keychain/keychain';
+import {biometryName} from '../logic/biometry';
 import {accountsWithOwnPassword, changePasswordForAll} from './accountActions';
 import {changePasswordCopy} from './changePasswordCopy';
 import {useModalHandover} from './modalHandover';
@@ -25,6 +27,7 @@ export default function ChangePassword({navigation}) {
   const store = useStore();
   // Names of the accounts that keep their own password (null: not known yet).
   const [kept, setKept] = useState(null);
+  const [biometry, setBiometry] = useState(null);
   const first = useRef(null);
   const second = useRef(null);
   const third = useRef(null);
@@ -38,6 +41,11 @@ export default function ChangePassword({navigation}) {
   useEffect(() => {
     const t = setTimeout(warmPasswordScorer, 0);
     return () => clearTimeout(t);
+  }, []);
+  useEffect(() => {
+    getSupportedBiometryType()
+      .then(setBiometry)
+      .catch(() => setBiometry({biometry: false}));
   }, []);
   useEffect(() => {
     let live = true;
@@ -147,7 +155,7 @@ export default function ChangePassword({navigation}) {
         onClose={close}
         icon={<Icon name="shieldCheck" />}
         title="Password changed"
-        body={done ? changePasswordCopy({kept: done.kept, opened: done.opened, faceId: done.faceId, faceIdBefore: done.faceIdBefore}).done : ''}
+        body={done ? changePasswordCopy({kept: done.kept, opened: done.opened, faceId: done.faceId, faceIdBefore: done.faceIdBefore, biometryName: biometryName(biometry)}).done : ''}
         grabber
         testID="change-password-done-sheet"
         buttons={[{label: 'Close', onPress: close, testID: 'change-password-done-close'}]}
