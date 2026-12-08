@@ -113,9 +113,11 @@ export const recordPreviousAccount = async accountHash => {
 
 // After Add account, before the new account opens: the next unlock opens it (a failed write
 // throws, and then nothing opens), and R1 goes back to the account that was open before it.
-export const recordAccountAdded = async (newHash, previousHash, deps = null) => {
+// assertCurrent: runs just before the default is written (a lock since the start stops it).
+export const recordAccountAdded = async (newHash, previousHash, deps = null, assertCurrent = null) => {
   const d = withDeps(deps);
   await recordPreviousAccount(previousHash);
+  if (assertCurrent) assertCurrent();
   d.store.dispatch(await saveGeneralSettings({defaultAccount: newHash}));
 };
 
@@ -134,18 +136,25 @@ export const sessionPassword = async deps => {
 };
 
 // Lock wallet (as the Settings row): close the open account and sign out.
+// A lock or an unlock while the teardown runs is a newer session: it is left as it is (its
+// credential stays, and it is not signed out).
 export const lockWallet = async deps => {
   const d = withDeps(deps);
+  const epoch = d.store.getState().authentication.sessionEpoch || 0;
   try {
     await d.clearActiveAccountLifecycles();
   } catch (e) {
     // The sign-out below still ends the session.
   } finally {
-    try {
-      await d.removeSessionCredential();
-    } catch (e) {}
-    d.store.dispatch(setSuppressUnlockAutoBiometrics(true));
-    d.store.dispatch(signOut());
+    if ((d.store.getState().authentication.sessionEpoch || 0) === epoch) {
+      try {
+        await d.removeSessionCredential();
+      } catch (e) {}
+      if ((d.store.getState().authentication.sessionEpoch || 0) === epoch) {
+        d.store.dispatch(setSuppressUnlockAutoBiometrics(true));
+        d.store.dispatch(signOut());
+      }
+    }
   }
 };
 
@@ -325,7 +334,16 @@ async function runRemove(d, confirmed) {
     );
   }
   const password = await sessionPassword(d);
-  const next = accountAfterRemoval(stored, open.accountHash, await readPreviousAccount());
+  // Only an account that the session password opens can be the next one: a record whose keys do
+  // not open (damage, or an own password) never counts against the last-account rule. The storage
+  // checks it again in the same lock as the removal (keepOpenableWith).
+  const openable = [];
+  for (const account of stored) {
+    if (account.accountHash === open.accountHash) openable.push(account);
+    else if (await d.accountPasswordMatches(account.accountHash, password)) openable.push(account);
+  }
+  if (openable.length <= 1) throw codedError('LAST_ACCOUNT', 'This account cannot be removed.');
+  const next = accountAfterRemoval(openable, open.accountHash, await readPreviousAccount());
   const removed = stored.find(account => account.accountHash === open.accountHash);
   assertConfirmed();
 
@@ -336,6 +354,7 @@ async function runRemove(d, confirmed) {
     await d.deleteProfile(open, d.store.dispatch, {
       refuseLast: true,
       assertOwner: assertConfirmed,
+      keepOpenableWith: password,
     });
   } catch (error) {
     // The account is closed (or half closed): lock, unless a newer session is open now. The
@@ -395,12 +414,29 @@ export async function accountsWithOwnPassword({deps = null} = {}) {
 // Shown on the unlock screen after a change that set the new password but locked the wallet.
 const PASSWORD_CHANGED_NOTICE = 'Your password was changed. Unlock with the new password.';
 let unlockNotice = null;
-export const peekUnlockNotice = () => unlockNotice;
-export const clearUnlockNotice = () => {
-  unlockNotice = null;
+const noticeListeners = new Set();
+const setUnlockNotice = notice => {
+  unlockNotice = notice;
+  noticeListeners.forEach(listener => {
+    try {
+      listener(notice);
+    } catch (e) {}
+  });
 };
-const reopenFailed = () => {
-  unlockNotice = PASSWORD_CHANGED_NOTICE;
+export const peekUnlockNotice = () => unlockNotice;
+export const clearUnlockNotice = () => setUnlockNotice(null);
+// The unlock screen can be shown before the notice is set (the change signed out first).
+export const subscribeUnlockNotice = listener => {
+  noticeListeners.add(listener);
+  return () => noticeListeners.delete(listener);
+};
+// The new password is in force and the wallet is (or will be) locked: the account list in the store
+// must be the stored one (the unlock opens the keys from it), and the unlock screen says why.
+const reopenFailed = async d => {
+  setUnlockNotice(PASSWORD_CHANGED_NOTICE);
+  try {
+    d.store.dispatch(await d.fetchUsers());
+  } catch (e) {}
   return codedError('REOPEN_FAILED', 'The password changed. Unlock with the new password.');
 };
 
@@ -461,8 +497,9 @@ async function runChangePassword(oldPassword, newPassword, d) {
     }
     if (changed === false) throw codedError('CHANGE_FAILED', 'The password was not changed.');
     // Changed, or not known: one state, locked. Never "failed" while the new password is in force.
+    setUnlockNotice(PASSWORD_CHANGED_NOTICE);
     if (d.store.getState().authentication.signedIn) await lockWallet(d);
-    throw reopenFailed();
+    throw await reopenFailed(d);
   }
   // The session of the new password (the transaction stepped the epoch once). Anything newer, after
   // the Face ID prompt below, is another session and is left alone.
@@ -504,13 +541,14 @@ async function runChangePassword(oldPassword, newPassword, d) {
   try {
     await d.clearActiveAccountLifecycles();
   } catch (error) {
+    setUnlockNotice(PASSWORD_CHANGED_NOTICE);
     await lockWallet(d);
-    throw reopenFailed();
+    throw await reopenFailed(d);
   }
   try {
     await openAccountOrLock(d, open.accountHash, newPassword, epoch);
   } catch (error) {
-    throw reopenFailed();
+    throw await reopenFailed(d);
   }
   return {faceId, opened, kept};
 }

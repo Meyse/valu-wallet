@@ -58,7 +58,10 @@ const writeAttestationType = async (accountHash, dataType, build) => {
     }
     return {...current, [dataType]: await encryptkey(password, jsonString)}
   })
-  dispatchIfCurrent(scope, setAttestationData(entry))
+  // Stored for its account. A caller of a closed account (or an older session) is told, so it does
+  // not go on with its result (for example into the deeplink state of the next account).
+  if (!sessionScopeIsCurrent(store.getState(), scope)) throw new Error('The account changed')
+  store.dispatch(setAttestationData(entry))
   return result
 }
 

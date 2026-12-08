@@ -522,3 +522,40 @@ describe('What a switch and a removal clear (review 3)', () => {
     expect((await getActiveCoinList()).find(coin => coin.id === 'FIXTURECOIN').users).toEqual(['Savings']);
   });
 });
+
+// Codex review of the fix diff.
+describe('Remove and lock after the fix review', () => {
+  it('C2: never removes the only wallet the password opens next to a record with an unreadable key', async () => {
+    await seedAccounts([{name: 'Main wallet', password: P1}]);
+    await signInAs('Main wallet', P1);
+    const users = await storedUsers();
+    const damaged = JSON.stringify({
+      users: [...users, {id: 'Broken', accountHash: hashOf('Broken'), encryptedKeys: {electrum: 'truncated'}}],
+    });
+    await SecureStorage.setItem(USER_DATA_STORAGE_INTERNAL_KEY, damaged);
+    const deps = makeDeps();
+
+    await expect(removeOpenAccount({...confirmedOpen(), deps})).rejects.toMatchObject({code: 'LAST_ACCOUNT'});
+
+    expect(await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY)).toBe(damaged);
+    expect(openHash()).toBe(hashOf('Main wallet'));
+  });
+
+  it('C11: a lock whose teardown outlasts a new unlock never signs that unlock out', async () => {
+    await three();
+    const {lockWallet} = require('../accountActions');
+    const deps = makeDeps({
+      clearActiveAccountLifecycles: jest.fn(async () => {
+        // The user unlocks again while the teardown of the lock runs.
+        store.dispatch({type: 'SIGN_OUT'});
+        await signInAs('Daily', P1);
+      }),
+    });
+
+    await lockWallet(deps);
+
+    expect(store.getState().authentication.signedIn).toBe(true);
+    expect(openHash()).toBe(hashOf('Daily'));
+    expect(await requestPassword()).toBe(P1);
+  });
+});

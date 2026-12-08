@@ -35,6 +35,7 @@ import {
 } from '../../../utils/asyncStore/authDataStorage';
 import {signOut} from '../../../actions/actionCreators';
 import {getActiveCoinList, storeCoins} from '../../../utils/asyncStore/coinStorage';
+import {saveGeneralSettings} from '../../../actions/actions/WalletSettings';
 
 // A fixture phrase (not a real wallet).
 const PHRASE = 'fixture recovery phrase for the add account test only';
@@ -164,6 +165,8 @@ describe('Add account under a lock, and leftovers of a removed account (review 3
   beforeEach(async () => {
     await seedAccounts([{name: 'Main wallet', password: P1, biometry: true}]);
     await signInAs('Main wallet', P1);
+    // The default of an earlier test stays in the store: start from Main wallet.
+    store.dispatch(await saveGeneralSettings({defaultAccount: hashOf('Main wallet')}));
   });
 
   it('finding 11: writes no new default and leaves a newer session open after a lock and unlock during Add', async () => {
@@ -180,6 +183,7 @@ describe('Add account under a lock, and leftovers of a removed account (review 3
       createWallet(addRun(), {getState: store.getState, dispatch: store.dispatch}, deps),
     ).rejects.toMatchObject({code: 'SESSION_CHANGED'});
 
+    expect(defaultBefore).toBe(hashOf('Main wallet'));
     expect(store.getState().settings.generalWalletSettings.defaultAccount).toBe(defaultBefore);
     expect(store.getState().authentication.signedIn).toBe(true);
     expect(store.getState().authentication.activeAccount?.accountHash).toBe(hashOf('Main wallet'));
@@ -193,5 +197,44 @@ describe('Add account under a lock, and leftovers of a removed account (review 3
 
     const fixture = (await getActiveCoinList()).find(coin => coin.id === 'FIXTURECOIN');
     expect(fixture.users).toEqual(['Main wallet']);
+  });
+});
+
+describe('Add account after the fix review', () => {
+  beforeEach(async () => {
+    await seedAccounts([{name: 'Main wallet', password: P1, biometry: true}]);
+    await signInAs('Main wallet', P1);
+    // The default of an earlier test stays in the store: start from Main wallet.
+    store.dispatch(await saveGeneralSettings({defaultAccount: hashOf('Main wallet')}));
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('C11: writes no new default when the wallet locks and unlocks while the previous account is recorded', async () => {
+    const module = require('@react-native-async-storage/async-storage');
+    const AsyncStorage = module.default ?? module;
+    const defaultBefore = store.getState().settings.generalWalletSettings.defaultAccount;
+    const set = AsyncStorage.setItem.getMockImplementation();
+    let relocked = false;
+    AsyncStorage.setItem.mockImplementation(async (key, value) => {
+      await set(key, value);
+      if (!relocked && key === 'valu.redesign.accounts.previous') {
+        relocked = true;
+        store.dispatch(signOut());
+        await signInAs('Main wallet', P1);
+      }
+    });
+
+    try {
+      await expect(
+        createWallet(addRun(), {getState: store.getState, dispatch: store.dispatch}, closer()),
+      ).rejects.toMatchObject({code: 'SESSION_CHANGED'});
+    } finally {
+      AsyncStorage.setItem.mockImplementation(set);
+    }
+
+    expect(relocked).toBe(true);
+    expect(defaultBefore).toBe(hashOf('Main wallet'));
+    expect(store.getState().settings.generalWalletSettings.defaultAccount).toBe(defaultBefore);
+    expect(store.getState().authentication.signedIn).toBe(true);
   });
 });

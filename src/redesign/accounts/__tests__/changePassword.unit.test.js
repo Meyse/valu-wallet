@@ -28,7 +28,13 @@ import {SecureStorage as Storage} from '../../../utils/keychain/secureStore';
 import {USER_DATA_STORAGE_INTERNAL_KEY} from '../../../../env/index';
 import {PASSWORD_MIGRATION_STORAGE_INTERNAL_KEY, SecureStorage} from '../../../utils/keychain/secureStore';
 import {SHARED_BIOMETRIC_KEY} from '../../../utils/keychain/biometrics';
-import {accountsWithOwnPassword, changePasswordForAll, peekUnlockNotice} from '../accountActions';
+import {
+  accountsWithOwnPassword,
+  changePasswordForAll,
+  clearUnlockNotice,
+  peekUnlockNotice,
+  subscribeUnlockNotice,
+} from '../accountActions';
 import {changePasswordCopy} from '../changePasswordCopy';
 
 // Face ID and the account loader and closer (network, chains, native) are mocked.
@@ -223,6 +229,27 @@ describe('Change password: what the user is told, and Face ID entries (review 3)
     // The next unlock is not blocked by a journal that needs an app restart.
     expect(await SecureStorage.getItem(PASSWORD_MIGRATION_STORAGE_INTERNAL_KEY)).toBeNull();
     expect(await accountPasswordMatches(hashOf('Main wallet'), P2)).toBe(true);
+    // C7: the account list in the store is the stored one, so the next unlock opens with P2.
+    const listed = store.getState().authentication.accounts.find(a => a.accountHash === hashOf('Main wallet'));
+    expect(decryptkey(P2, listed.encryptedKeys.electrum)).toBe(seedOf('Main wallet'));
+  });
+
+  it('C7: a screen that is already shown hears the unlock notice', async () => {
+    const heard = [];
+    const stop = subscribeUnlockNotice(notice => heard.push(notice));
+    clearUnlockNotice();
+    await setup();
+    const Keychain = require('react-native-keychain');
+    const write = Keychain.setInternetCredentials.getMockImplementation();
+    Keychain.setInternetCredentials.mockImplementationOnce(async () => {
+      throw new Error('Keychain write failed');
+    });
+
+    await changePasswordForAll(P1, P2, {deps: faceIdDeps()}).catch(() => {});
+    Keychain.setInternetCredentials.mockImplementation(write);
+    stop();
+
+    expect(heard).toContain('Your password was changed. Unlock with the new password.');
   });
 
   it('finding 8: names the accounts that keep their own password, before and after the change', async () => {
@@ -282,7 +309,8 @@ describe('Change password: what the user is told, and Face ID entries (review 3)
 
     const stored = JSON.parse([...services.values()].find(value => value.includes(SHARED_BIOMETRIC_KEY)));
     expect(stored[SHARED_BIOMETRIC_KEY]).toBe(P2);
-    expect(Object.values(stored)).not.toContain(P1);
+    // Booleans only: a failure must not print the stored passwords.
+    expect(Object.values(stored).includes(P1)).toBe(false);
     expect(stored[hashOf('Old')]).toBe(Q);
   });
 });

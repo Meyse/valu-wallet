@@ -128,7 +128,10 @@ describe('Late saves after a switch (finding 6)', () => {
       }
     });
 
-    await modifyAttestationDataForUser({claim: 'of Main wallet'}, TYPE, hashOf('Main wallet'));
+    // C6/13: the caller is told, so it does not go on (for example into the deeplink state).
+    await expect(
+      modifyAttestationDataForUser({claim: 'of Main wallet'}, TYPE, hashOf('Main wallet')),
+    ).rejects.toThrow('The account changed');
 
     expect(switched).toBe(true);
     expect(store.getState().attestation[TYPE]).toBeUndefined();
@@ -171,8 +174,9 @@ describe('Attestation read errors (finding 9)', () => {
 
     expect(error).toBeInstanceOf(Error);
     const text = JSON.stringify(logged) + `${error.message} ${error.stack}`;
-    expect(text).not.toContain(MARKER);
-    expect(text).not.toContain('"name"');
+    // Booleans only: a failure must not print the captured text.
+    expect(text.includes(MARKER)).toBe(false);
+    expect(text.includes('"name"')).toBe(false);
   });
 });
 
@@ -205,5 +209,38 @@ describe('Password journal with attestations (finding 10)', () => {
 
     expect(await loadAttestationData()).toEqual(before);
     expect(await SecureStorage.getItem(PASSWORD_MIGRATION_STORAGE_INTERNAL_KEY)).toBeNull();
+  });
+});
+
+describe('Attestation file after the fix review (C4)', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('keeps every account when the save after a stop also stops while it writes', async () => {
+    await twoAccounts();
+    const files = installMemoryFiles();
+    await storeAttestationDataForUser({claim: 'of Main wallet'}, hashOf('Main wallet'));
+    await storeAttestationDataForUser({claim: 'of Daily'}, hashOf('Daily'));
+    const live = livePath(files);
+    const temporary = live.replace(/\.txt$/, '.tmp');
+    files.set(temporary, files.get(live));
+    files.delete(live);
+    // The next save stops half way through its write of the temporary file.
+    const RNFS = require('react-native-fs');
+    const write = RNFS.writeFile.getMockImplementation();
+    RNFS.writeFile.mockImplementation(async (path, data) => {
+      if (path === temporary) {
+        files.set(path, data.slice(0, 5));
+        throw new Error('app stopped');
+      }
+      return write(path, data);
+    });
+
+    await expect(storeAttestationDataForUser({claim: 'new of Daily'}, hashOf('Daily'))).rejects.toThrow();
+    RNFS.writeFile.mockImplementation(write);
+
+    expect(await loadAttestationData()).toEqual({
+      [hashOf('Main wallet')]: {claim: 'of Main wallet'},
+      [hashOf('Daily')]: {claim: 'of Daily'},
+    });
   });
 });

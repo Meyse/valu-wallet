@@ -483,7 +483,9 @@ const parseStoredObject = (storedValue, recordName) => {
 // assertOwner (redesign): runs inside the lock, at the start and again just before each write up
 // to the committed marker; it throws when the account is no longer the one the caller removes (the
 // session changed), and nothing is removed (a write already made rolls back).
-export const deleteUser = (accountHash, {refuseLast = false, assertOwner = null} = {}) =>
+// keepOpenableWith (redesign): a password; the removal goes ahead only when another stored account
+// opens with it (a damaged or unreadable record never counts as the account that stays).
+export const deleteUser = (accountHash, {refuseLast = false, assertOwner = null, keepOpenableWith = null} = {}) =>
   queuePasswordProtectedStorageMigration(async () => {
     if (assertOwner) assertOwner();
     await recoverPasswordMigrationUnlocked();
@@ -510,6 +512,12 @@ export const deleteUser = (accountHash, {refuseLast = false, assertOwner = null}
 
     // Redesign: the last account on the phone is never removed.
     if (refuseLast && users.length <= 1) {
+      throw codedError('LAST_ACCOUNT', 'The last account cannot be removed.');
+    }
+    if (
+      keepOpenableWith != null &&
+      !users.some((user, index) => index !== userIndex && accountOpensWith(user, keepOpenableWith))
+    ) {
       throw codedError('LAST_ACCOUNT', 'The last account cannot be removed.');
     }
 

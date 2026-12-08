@@ -24,7 +24,12 @@ import {saveGeneralSettings, setSuppressUnlockAutoBiometrics} from '../../action
 import {getSupportedBiometryType} from '../../utils/keychain/keychain';
 import {getUnlockBiometricPassword} from '../../utils/keychain/biometrics';
 import {isBiometricPasswordNotFoundError} from '../../utils/keychain/keychain';
-import {adoptUnlockPassword, clearUnlockNotice, peekUnlockNotice} from '../accounts/accountActions';
+import {
+  adoptUnlockPassword,
+  clearUnlockNotice,
+  peekUnlockNotice,
+  subscribeUnlockNotice,
+} from '../accounts/accountActions';
 import OnboardingBackground, {useBackgroundControls} from '../components/OnboardingBackground';
 import {BackdropSourceContext} from '../components/Sheet';
 import ValuButton, {TextLink} from '../components/ValuButton';
@@ -87,7 +92,8 @@ export default function ReturningUser({navigation}) {
   const [focused, setFocused] = useState(false);
   const [error, setError] = useState(null);
   // A password change set the new password and locked the wallet: say so until the next unlock.
-  const [notice] = useState(peekUnlockNotice);
+  const [notice, setNotice] = useState(peekUnlockNotice);
+  useEffect(() => subscribeUnlockNotice(setNotice), []);
   const [busy, setBusy] = useState(false);
   // True while Face ID or Touch ID runs: the profile must not change under a pending unlock.
   const [bioPending, setBioPending] = useState(false);

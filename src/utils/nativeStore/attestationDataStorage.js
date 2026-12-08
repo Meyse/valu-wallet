@@ -5,6 +5,32 @@ import { ATTESTATION_DATA_STORAGE_INTERNAL_KEY } from '../../../env/index'
 let isWriting = false;
 const writeQueue = [];
 
+const isJsonObjectText = text => {
+  try {
+    const parsed = typeof text === 'string' && text.trim() !== '' ? JSON.parse(text.trim()) : null;
+    return parsed != null && typeof parsed === 'object' && !Array.isArray(parsed);
+  } catch (e) {
+    return false;
+  }
+};
+
+const restoreTemporaryAttestationFile = async (tempFilePath, finalFilePath) => {
+  try {
+    await RNFS.readFile(finalFilePath, 'utf8');
+    return;
+  } catch (err) {
+    if (err?.code !== 'ENOENT') throw err;
+  }
+  let temporary;
+  try {
+    temporary = await RNFS.readFile(tempFilePath, 'utf8');
+  } catch (err) {
+    if (err?.code === 'ENOENT') return;
+    throw err;
+  }
+  if (isJsonObjectText(temporary)) await RNFS.moveFile(tempFilePath, finalFilePath);
+};
+
 const processWriteQueue = async () => {
   if (isWriting || writeQueue.length === 0) return;
   
@@ -18,6 +44,9 @@ const processWriteQueue = async () => {
     const tempFilePath = RNFS.DocumentDirectoryPath + `/${ATTESTATION_DATA_STORAGE_INTERNAL_KEY}.tmp`;
     const finalFilePath = RNFS.DocumentDirectoryPath + `/${ATTESTATION_DATA_STORAGE_INTERNAL_KEY}.txt`;
     
+    // A stop after an earlier write removed the live file leaves the only complete copy under the
+    // temporary name: put it back in place first, so this write never overwrites the only copy.
+    await restoreTemporaryAttestationFile(tempFilePath, finalFilePath);
     await RNFS.writeFile(tempFilePath, jsonString, 'utf8');
     
     // Atomic move operation - this prevents corruption from incomplete writes

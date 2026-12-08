@@ -243,7 +243,8 @@ export const setTestnetOverrides = async (accountHash, testnetOverrides) => {
   });
 };
 
-// options.refuseLast (redesign): the storage refuses to remove the last account.
+// options.refuseLast (redesign): the storage refuses to remove the last account (also, with
+// keepOpenableWith, the last one that this password opens).
 export const deleteProfile = async (account, dispatch, options = {}) => {
   const sessionScope = captureSessionScope(
     store.getState(),
@@ -312,6 +313,7 @@ export const deleteProfile = async (account, dispatch, options = {}) => {
         remainingAccounts = await deleteUser(account.accountHash, {
           refuseLast: true,
           assertOwner: options.assertOwner,
+          keepOpenableWith: options.keepOpenableWith,
         });
         accountDeleted = true;
       } catch (error) {
