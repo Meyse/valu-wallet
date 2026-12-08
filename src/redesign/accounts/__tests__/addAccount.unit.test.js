@@ -29,7 +29,10 @@ import {
 } from '../accountActions';
 import {publicIdsForSecret} from '../walletIdentity';
 import {createWallet} from '../../onboarding/createWallet';
-import {resetPasswordForAllAccounts} from '../../../utils/asyncStore/authDataStorage';
+import {
+  reencryptAccountPassword,
+  resetPasswordForAllAccounts,
+} from '../../../utils/asyncStore/authDataStorage';
 import {signOut} from '../../../actions/actionCreators';
 
 // A fixture phrase (not a real wallet).
@@ -128,6 +131,8 @@ describe('Secrets stay out of logs and errors (risk 6)', () => {
         askPassword: async (account, check) => ((await check('wrong guess')) ? 'wrong guess' : null),
       }),
     );
+    await keep(reencryptAccountPassword(hashOf('Old'), 'wrong guess', P1));
+    await keep(resetPasswordForAllAccounts(hashOf('Main wallet'), P2, 'wrong guess'));
     await keep(switchAccount(hashOf('Old'), {deps, askPassword: async () => Q}));
     await keep(createWallet(addRun(), {getState: store.getState, dispatch: store.dispatch}, closer()));
     await keep(createWallet(addRun({profileName: 'Old'}), {getState: store.getState, dispatch: store.dispatch}, closer()));
