@@ -10,7 +10,8 @@ import StepIcon from '../components/StepIcons';
 import Sheet from '../components/Sheet';
 import Icon from '../components/Icon';
 import {getPasswordGate, warmPasswordScorer} from '../logic/password';
-import {changePasswordForAll} from './accountActions';
+import {accountsWithOwnPassword, changePasswordForAll} from './accountActions';
+import {changePasswordCopy} from './changePasswordCopy';
 
 export default function ChangePassword({navigation}) {
   const [current, setCurrent] = useState('');
@@ -19,6 +20,8 @@ export default function ChangePassword({navigation}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [done, setDone] = useState(null);
+  // Names of the accounts that keep their own password (null: not known yet).
+  const [kept, setKept] = useState(null);
   const first = useRef(null);
   const second = useRef(null);
   const third = useRef(null);
@@ -29,6 +32,15 @@ export default function ChangePassword({navigation}) {
   useEffect(() => {
     const t = setTimeout(warmPasswordScorer, 0);
     return () => clearTimeout(t);
+  }, []);
+  useEffect(() => {
+    let live = true;
+    accountsWithOwnPassword()
+      .then(names => live && setKept(names))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
   }, []);
 
   const submit = async () => {
@@ -65,7 +77,7 @@ export default function ChangePassword({navigation}) {
         topBar={<TopBar onBack={() => navigation.goBack()} />}
         footer={<ValuButton label="Change password" onPress={submit} disabled={!canSubmit} loading={busy} testID="change-password-submit" />}>
         <View style={styles.content}>
-          <Heading icon={<StepIcon name="password" />} title="Change password" body="The new password opens all accounts on this phone." />
+          <Heading icon={<StepIcon name="password" />} title="Change password" body={changePasswordCopy({kept}).before} />
           <View style={styles.fields}>
             <View>
               <PasswordField
@@ -119,11 +131,7 @@ export default function ChangePassword({navigation}) {
         onClose={close}
         icon={<Icon name="shieldCheck" />}
         title="Password changed"
-        body={
-          done?.faceId === 'off'
-            ? 'The new password opens all accounts on this phone. Face ID is off now. You can turn it on in Security.'
-            : 'The new password opens all accounts on this phone.'
-        }
+        body={done ? changePasswordCopy({kept: done.kept, opened: done.opened, faceId: done.faceId}).done : ''}
         testID="change-password-done-sheet"
         buttons={[{label: 'Close', onPress: close, testID: 'change-password-done-close'}]}
       />

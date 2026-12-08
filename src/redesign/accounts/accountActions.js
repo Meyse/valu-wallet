@@ -9,6 +9,7 @@ import {requestPassword} from '../../utils/auth/authBox';
 import {
   accountPasswordMatches,
   readStoredAccounts,
+  recoverPasswordMigration,
   reencryptAccountPassword,
   resetPasswordForAllAccounts,
   setAccountPublicId,
@@ -53,6 +54,7 @@ export const defaultDeps = () => ({
   requestPassword,
   readStoredAccounts,
   accountPasswordMatches,
+  recoverPasswordMigration,
   reencryptAccountPassword,
   resetPasswordForAllAccounts,
   setBiometryForAccounts,
@@ -354,13 +356,40 @@ async function runRemove(d, confirmed) {
 
 // ---- One password (Security, Change password) ----
 
-const accountsOpeningWith = async (d, password) => {
+// The stored accounts that the password opens, and the ones it does not open (they keep their
+// own password: made in the old wallet UI, not opened in the redesign yet). In list order.
+const splitByPassword = async (d, password) => {
   const stored = await d.readStoredAccounts();
-  const hashes = [];
+  const opens = [];
+  const other = [];
   for (const account of stored) {
-    if (await d.accountPasswordMatches(account.accountHash, password)) hashes.push(account.accountHash);
+    if (await d.accountPasswordMatches(account.accountHash, password)) opens.push(account);
+    else other.push(account);
   }
-  return hashes;
+  return {opens, other};
+};
+
+const accountsOpeningWith = async (d, password) =>
+  (await splitByPassword(d, password)).opens.map(account => account.accountHash);
+
+// Change password, before the change: the names of the accounts that the session password does
+// not open. They keep their own password.
+export async function accountsWithOwnPassword({deps = null} = {}) {
+  const d = withDeps(deps);
+  const password = await sessionPassword(d);
+  return (await splitByPassword(d, password)).other.map(account => account.id);
+}
+
+// Shown on the unlock screen after a change that set the new password but locked the wallet.
+const PASSWORD_CHANGED_NOTICE = 'Your password was changed. Unlock with the new password.';
+let unlockNotice = null;
+export const peekUnlockNotice = () => unlockNotice;
+export const clearUnlockNotice = () => {
+  unlockNotice = null;
+};
+const reopenFailed = () => {
+  unlockNotice = PASSWORD_CHANGED_NOTICE;
+  return codedError('REOPEN_FAILED', 'The password changed. Unlock with the new password.');
 };
 
 const publishBiometry = (d, biometry, accounts) => {
@@ -374,7 +403,9 @@ const publishBiometry = (d, biometry, accounts) => {
 
 // Changes the password of the open account and of every account that uses the same password, in
 // one journal (all or none). The one Face ID entry follows: it holds the new password, or Face ID
-// is off. Throws INCORRECT_PASSWORD (nothing changed) or CHANGE_FAILED. Returns {faceId}.
+// is off. Throws INCORRECT_PASSWORD or CHANGE_FAILED (nothing changed), or REOPEN_FAILED (the new
+// password is in force and the wallet is locked). Returns {faceId, opened, kept}: names of the
+// accounts the new password opens and of those that keep their own password (null: not known).
 // After the change the open account opens again with the new password: its keys in the session
 // were encrypted with the old one. If that fails, the wallet locks (the new password unlocks it).
 export function changePasswordForAll(oldPassword, newPassword, {deps = null} = {}) {
@@ -404,13 +435,22 @@ async function runChangePassword(oldPassword, newPassword, d) {
 
   const result = await d.resetPasswordForAllAccounts(open.accountHash, newPassword, oldPassword);
   if (!result) {
-    // A change that committed but could not install the new session signs out: say so.
-    const changed = await d.accountPasswordMatches(open.accountHash, newPassword).catch(() => false);
-    if (changed) {
-      if (d.store.getState().authentication.signedIn) await lockWallet(d);
-      throw codedError('REOPEN_FAILED', 'The password changed. Unlock with the new password.');
+    // A change that committed but could not install the new session keeps its committed marker,
+    // which refuses every protected read until it is cleared (also the unlock). Clear it (a prepared
+    // journal rolls back), then ask the storage which password is in force.
+    try {
+      await d.recoverPasswordMigration();
+    } catch (e) {}
+    let changed = null;
+    try {
+      changed = await d.accountPasswordMatches(open.accountHash, newPassword);
+    } catch (e) {
+      changed = null;
     }
-    throw codedError('CHANGE_FAILED', 'The password was not changed.');
+    if (changed === false) throw codedError('CHANGE_FAILED', 'The password was not changed.');
+    // Changed, or not known: one state, locked. Never "failed" while the new password is in force.
+    if (d.store.getState().authentication.signedIn) await lockWallet(d);
+    throw reopenFailed();
   }
   // The session of the new password (the transaction stepped the epoch once). Anything newer, after
   // the Face ID prompt below, is another session and is left alone.
@@ -418,11 +458,24 @@ async function runChangePassword(oldPassword, newPassword, d) {
   const stillOpen = () =>
     d.store.getState().authentication.activeAccount?.accountHash === open.accountHash;
 
+  // Which accounts the new password opens and which keep their own (for the success sheet).
+  // Unknown after a read error: the sheet then names none.
+  let split = null;
+  try {
+    split = await splitByPassword(d, newPassword);
+  } catch (e) {
+    split = null;
+  }
+  const opened = split ? split.opens.map(account => account.id) : null;
+  const kept = split ? split.other.map(account => account.id) : null;
+
   let faceId = 'off';
   if (faceIdWasOn) {
     try {
-      await d.storeBiometricPassword(SHARED_BIOMETRIC_KEY, newPassword);
-      const hashes = await accountsOpeningWith(d, newPassword);
+      const hashes = split ? split.opens.map(account => account.accountHash) : await accountsOpeningWith(d, newPassword);
+      // One write: the one entry takes the new password, and the own entries of these accounts
+      // (older app, old password) go, so no entry holds the old password of a changed account.
+      await d.storeBiometricPassword(SHARED_BIOMETRIC_KEY, newPassword, {removeKeys: hashes});
       publishBiometry(d, true, await d.setBiometryForAccounts(hashes, true));
       faceId = 'on';
     } catch (e) {
@@ -434,20 +487,20 @@ async function runChangePassword(oldPassword, newPassword, d) {
     assertSession(d, epoch);
     if (!stillOpen()) throw codedError('SESSION_CHANGED', 'The wallet changed.');
   } catch (error) {
-    return {faceId, reopened: false};
+    return {faceId, opened, kept, reopened: false};
   }
   try {
     await d.clearActiveAccountLifecycles();
   } catch (error) {
     await lockWallet(d);
-    throw codedError('REOPEN_FAILED', 'The password changed. Unlock with the new password.');
+    throw reopenFailed();
   }
   try {
     await openAccountOrLock(d, open.accountHash, newPassword, epoch);
   } catch (error) {
-    throw codedError('REOPEN_FAILED', 'The password changed. Unlock with the new password.');
+    throw reopenFailed();
   }
-  return {faceId};
+  return {faceId, opened, kept};
 }
 
 // ---- One Face ID entry ----
@@ -458,8 +511,9 @@ export async function setFaceIdForAllAccounts(on, {deps = null} = {}) {
   const d = withDeps(deps);
   if (on) {
     const password = await sessionPassword(d);
-    await d.storeBiometricPassword(SHARED_BIOMETRIC_KEY, password);
+    // The one entry serves these accounts: their own older entries go in the same write.
     const hashes = await accountsOpeningWith(d, password);
+    await d.storeBiometricPassword(SHARED_BIOMETRIC_KEY, password, {removeKeys: hashes});
     publishBiometry(d, true, await d.setBiometryForAccounts(hashes, true));
   } else {
     publishBiometry(d, false, await d.setBiometryForAccounts(null, false));
@@ -473,8 +527,8 @@ export async function adoptUnlockPassword(password, {deps = null} = {}) {
   const d = withDeps(deps);
   if (typeof password !== 'string' || password.length === 0) return false;
   try {
-    await d.storeBiometricPassword(SHARED_BIOMETRIC_KEY, password);
     const hashes = await accountsOpeningWith(d, password);
+    await d.storeBiometricPassword(SHARED_BIOMETRIC_KEY, password, {removeKeys: hashes});
     publishBiometry(d, true, await d.setBiometryForAccounts(hashes, true));
     return true;
   } catch (e) {

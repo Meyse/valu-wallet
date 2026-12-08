@@ -24,7 +24,7 @@ import {saveGeneralSettings, setSuppressUnlockAutoBiometrics} from '../../action
 import {getSupportedBiometryType} from '../../utils/keychain/keychain';
 import {getUnlockBiometricPassword} from '../../utils/keychain/biometrics';
 import {isBiometricPasswordNotFoundError} from '../../utils/keychain/keychain';
-import {adoptUnlockPassword} from '../accounts/accountActions';
+import {adoptUnlockPassword, clearUnlockNotice, peekUnlockNotice} from '../accounts/accountActions';
 import OnboardingBackground, {useBackgroundControls} from '../components/OnboardingBackground';
 import {BackdropSourceContext} from '../components/Sheet';
 import ValuButton, {TextLink} from '../components/ValuButton';
@@ -86,6 +86,8 @@ export default function ReturningUser({navigation}) {
   const [visible, setVisible] = useState(false);
   const [focused, setFocused] = useState(false);
   const [error, setError] = useState(null);
+  // A password change set the new password and locked the wallet: say so until the next unlock.
+  const [notice] = useState(peekUnlockNotice);
   const [busy, setBusy] = useState(false);
   // True while Face ID or Touch ID runs: the profile must not change under a pending unlock.
   const [bioPending, setBioPending] = useState(false);
@@ -114,6 +116,7 @@ export default function ReturningUser({navigation}) {
       try {
         await initializeAccountData(account, key, false, undefined, {alertOnFail: false});
         dispatch(setSuppressUnlockAutoBiometrics(false));
+        clearUnlockNotice();
         // The account that opened is the one the next unlock opens (also the first-row fallback).
         if (account.accountHash !== defaultHash) {
           saveGeneralSettings({defaultAccount: account.accountHash})
@@ -189,8 +192,8 @@ export default function ReturningUser({navigation}) {
                   <Text style={[type.title, {color: colors.text}]} accessibilityRole="header">
                     Welcome back
                   </Text>
-                  <Text style={[type.bodyLarge, {color: colors.textSecondary}]}>
-                    Enter your password to unlock Valu Wallet.
+                  <Text style={[type.bodyLarge, {color: colors.textSecondary}]} testID="unlock-body">
+                    {notice ?? 'Enter your password to unlock Valu Wallet.'}
                   </Text>
                 </View>
               </View>

@@ -1156,13 +1156,13 @@ class SecureStore {
    * and vault write all share the store-wide mutation lock. Two simultaneous
    * first-enable requests therefore cannot replace each other's wrapping key.
    */
-  async storePasswordInBiometricVaultAtomic(accountHash, password) {
+  async storePasswordInBiometricVaultAtomic(accountHash, password, removeKeys = []) {
     return this.withStoreMutationLock(() =>
-      this._storePasswordInBiometricVaultAtomicUnlocked(accountHash, password),
+      this._storePasswordInBiometricVaultAtomicUnlocked(accountHash, password, removeKeys),
     );
   }
 
-  async _storePasswordInBiometricVaultAtomicUnlocked(accountHash, password) {
+  async _storePasswordInBiometricVaultAtomicUnlocked(accountHash, password, removeKeys = []) {
     await this.recoverTransitionUnlocked();
     await this.loadStoredFlagsUnlocked();
 
@@ -1221,6 +1221,8 @@ class SecureStore {
       newVault = parsedVault;
     }
     newVault[accountHash] = password;
+    // Redesign: entries that the one entry replaces go in the same write.
+    for (const key of removeKeys || []) if (key !== accountHash) delete newVault[key];
 
     const plaintext = JSON.stringify(newVault);
     const encryptedNewVault = await saltedEncryptMGK(bioCred, plaintext);

@@ -557,7 +557,7 @@ const getIosBiometricDataForMutation = async title => {
   }
 };
 
-export const storeLegacyBiometricPassword = async (accountHash, password) => {
+export const storeLegacyBiometricPassword = async (accountHash, password, removeKeys = []) => {
   if (Platform.OS !== 'ios') {
     throw new Error(
       'iOS biometric keychain storage is unavailable on Android.',
@@ -574,7 +574,9 @@ export const storeLegacyBiometricPassword = async (accountHash, password) => {
     throw e;
   }
 
-  await setIosCurrentBiometricData({...credentials, [accountHash]: password});
+  const next = {...credentials, [accountHash]: password};
+  for (const key of removeKeys || []) if (key !== accountHash) delete next[key];
+  await setIosCurrentBiometricData(next);
 };
 
 export const removeLegacyBiometricPassword = async accountHash => {

@@ -84,9 +84,11 @@ export const getUnlockBiometricPassword = async (accountHash, title, {sharedFirs
 export const getBiometricPassword = async (accountHash, title) =>
   (await getUnlockBiometricPassword(accountHash, title, {sharedFirst: false})).password;
 
-export const storeBiometricPassword = async (accountHash, password) => {
+// removeKeys (redesign): entries removed in the same write (one prompt), never `accountHash` itself.
+export const storeBiometricPassword = async (accountHash, password, {removeKeys = []} = {}) => {
+  const remove = (removeKeys || []).filter(key => key !== accountHash);
   if (Platform.OS === 'ios') {
-    return storeLegacyBiometricPassword(accountHash, password);
+    return storeLegacyBiometricPassword(accountHash, password, remove);
   }
 
   await migrateLegacyAndroidBiometricVault(
@@ -96,6 +98,7 @@ export const storeBiometricPassword = async (accountHash, password) => {
   return SecureStorage.storePasswordInBiometricVaultAtomic(
     accountHash,
     password,
+    remove,
   );
 };
 

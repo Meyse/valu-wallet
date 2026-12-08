@@ -17,7 +17,7 @@ import {
   store,
   userNamed,
 } from '../../../tests/helpers/accountFixtures';
-import {recoverPasswordMigration} from '../../../utils/asyncStore/authDataStorage';
+import {accountPasswordMatches, recoverPasswordMigration} from '../../../utils/asyncStore/authDataStorage';
 import {requestPassword, requestSeeds} from '../../../utils/auth/authBox';
 import {
   loadAttestationData,
@@ -28,7 +28,8 @@ import {SecureStorage as Storage} from '../../../utils/keychain/secureStore';
 import {USER_DATA_STORAGE_INTERNAL_KEY} from '../../../../env/index';
 import {PASSWORD_MIGRATION_STORAGE_INTERNAL_KEY, SecureStorage} from '../../../utils/keychain/secureStore';
 import {SHARED_BIOMETRIC_KEY} from '../../../utils/keychain/biometrics';
-import {changePasswordForAll} from '../accountActions';
+import {accountsWithOwnPassword, changePasswordForAll, peekUnlockNotice} from '../accountActions';
+import {changePasswordCopy} from '../changePasswordCopy';
 
 // Face ID and the account loader and closer (network, chains, native) are mocked.
 const faceIdDeps = () => ({
@@ -70,13 +71,15 @@ describe('Change password for all accounts', () => {
     await setup();
     const deps = faceIdDeps();
 
-    await expect(changePasswordForAll(P1, P2, {deps})).resolves.toEqual({faceId: 'on'});
+    await expect(changePasswordForAll(P1, P2, {deps})).resolves.toEqual({faceId: 'on', opened: SHARED, kept: ['Old']});
 
     for (const name of SHARED) expect(await passwordOfAccount(name)).toBe(P2);
     expect(await passwordOfAccount('Old')).toBe(Q);
     expect(await requestPassword()).toBe(P2);
     expect(deps.storeBiometricPassword).toHaveBeenCalledTimes(1);
-    expect(deps.storeBiometricPassword).toHaveBeenCalledWith(SHARED_BIOMETRIC_KEY, P2);
+    expect(deps.storeBiometricPassword).toHaveBeenCalledWith(SHARED_BIOMETRIC_KEY, P2, {
+      removeKeys: SHARED.map(hashOf),
+    });
     for (const name of SHARED) expect((await userNamed(name)).biometry).toBe(true);
     expect(await SecureStorage.getItem(PASSWORD_MIGRATION_STORAGE_INTERNAL_KEY)).toBeNull();
   });
@@ -148,7 +151,7 @@ describe('Change password for all accounts', () => {
       }),
     };
 
-    await expect(changePasswordForAll(P1, P2, {deps})).resolves.toEqual({faceId: 'off'});
+    await expect(changePasswordForAll(P1, P2, {deps})).resolves.toEqual({faceId: 'off', opened: SHARED, kept: ['Old']});
 
     for (const name of SHARED) {
       expect(await passwordOfAccount(name)).toBe(P2);
@@ -194,4 +197,92 @@ describe('Change password for all accounts', () => {
       expect(await SecureStorage.getItem(PASSWORD_MIGRATION_STORAGE_INTERNAL_KEY)).toBeNull();
     },
   );
+});
+
+// Third review, findings 7, 8 and 12.
+describe('Change password: what the user is told, and Face ID entries (review 3)', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('finding 7: a change that committed but could not start the new session locks and says the new password is active', async () => {
+    await setup();
+    const Keychain = require('react-native-keychain');
+    const write = Keychain.setInternetCredentials.getMockImplementation();
+    // The new session credential (initSession) is the first Keychain write of the change.
+    Keychain.setInternetCredentials.mockImplementationOnce(async () => {
+      throw new Error('Keychain write failed');
+    });
+
+    const error = await changePasswordForAll(P1, P2, {deps: faceIdDeps()}).catch(e => e);
+    Keychain.setInternetCredentials.mockImplementation(write);
+
+    expect(error.code).toBe('REOPEN_FAILED');
+    for (const name of SHARED) expect(await passwordOfAccount(name)).toBe(P2);
+    expect(store.getState().authentication.signedIn).toBe(false);
+    await expect(requestPassword()).rejects.toThrow();
+    expect(peekUnlockNotice()).toBe('Your password was changed. Unlock with the new password.');
+    // The next unlock is not blocked by a journal that needs an app restart.
+    expect(await SecureStorage.getItem(PASSWORD_MIGRATION_STORAGE_INTERNAL_KEY)).toBeNull();
+    expect(await accountPasswordMatches(hashOf('Main wallet'), P2)).toBe(true);
+  });
+
+  it('finding 8: names the accounts that keep their own password, before and after the change', async () => {
+    await setup();
+
+    expect(await accountsWithOwnPassword({deps: faceIdDeps()})).toEqual(['Old']);
+    const result = await changePasswordForAll(P1, P2, {deps: faceIdDeps()});
+
+    expect(result).toMatchObject({opened: SHARED, kept: ['Old']});
+    const copy = changePasswordCopy({kept: result.kept, opened: result.opened, faceId: result.faceId});
+    expect(copy.done).not.toMatch(/all accounts/);
+    expect(copy.done).toBe(
+      'The new password opens Main wallet, Daily and Savings. Old keeps its own password until you open it once.',
+    );
+    expect(changePasswordCopy({kept: ['Old']}).before).toBe(
+      'The new password opens every account that uses your current password. Old keeps its own password until you open it once.',
+    );
+    expect(changePasswordCopy({kept: []}).before).toBe('The new password opens all accounts on this phone.');
+    expect(changePasswordCopy({kept: [], opened: SHARED, faceId: 'on'}).done).toBe(
+      'The new password opens all accounts on this phone.',
+    );
+    expect(changePasswordCopy({kept: null})).toEqual({
+      before: 'The new password opens every account that uses your current password.',
+      done: 'Your password was changed.',
+    });
+    expect(changePasswordCopy({kept: ['Old', 'Legacy'], opened: ['Main wallet'], faceId: 'off'}).done).toBe(
+      'The new password opens Main wallet. Old and Legacy keep their own password until you open them once. Face ID is off now. You can turn it on in Security.',
+    );
+  });
+
+  it('finding 12: no Face ID entry keeps the old password of a changed account', async () => {
+    await setup();
+    const Keychain = require('react-native-keychain');
+    const services = new Map();
+    const key = options => options?.service ?? 'default';
+    Keychain.getGenericPassword.mockImplementation(async options =>
+      services.has(key(options)) ? {username: 'app', password: services.get(key(options))} : false,
+    );
+    Keychain.setGenericPassword.mockImplementation(async (user, password, options) => {
+      services.set(key(options), password);
+      return true;
+    });
+    Keychain.resetGenericPassword.mockImplementation(async options => {
+      services.delete(key(options));
+      return true;
+    });
+    // Entries from before the one entry: each account its own, and the one entry.
+    const {storeBiometricPassword} = require('../../../utils/keychain/biometrics');
+    for (const name of SHARED) await storeBiometricPassword(hashOf(name), P1);
+    await storeBiometricPassword(hashOf('Old'), Q);
+    await storeBiometricPassword(SHARED_BIOMETRIC_KEY, P1);
+    const deps = faceIdDeps();
+    delete deps.storeBiometricPassword;
+    delete deps.removeBiometricPassword;
+
+    await expect(changePasswordForAll(P1, P2, {deps})).resolves.toMatchObject({faceId: 'on'});
+
+    const stored = JSON.parse([...services.values()].find(value => value.includes(SHARED_BIOMETRIC_KEY)));
+    expect(stored[SHARED_BIOMETRIC_KEY]).toBe(P2);
+    expect(Object.values(stored)).not.toContain(P1);
+    expect(stored[hashOf('Old')]).toBe(Q);
+  });
 });
