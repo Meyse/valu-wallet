@@ -34,6 +34,7 @@ import {
   resetPasswordForAllAccounts,
 } from '../../../utils/asyncStore/authDataStorage';
 import {signOut} from '../../../actions/actionCreators';
+import {getActiveCoinList, storeCoins} from '../../../utils/asyncStore/coinStorage';
 
 // A fixture phrase (not a real wallet).
 const PHRASE = 'fixture recovery phrase for the add account test only';
@@ -155,5 +156,42 @@ describe('Secrets stay out of logs and errors (risk 6)', () => {
     for (const secret of [P1, P2, Q, 'wrong guess', PHRASE, seedOf('Main wallet'), seedOf('Old')]) {
       expect(text).not.toContain(secret);
     }
+  });
+});
+
+// Third review, findings 11 and 14.
+describe('Add account under a lock, and leftovers of a removed account (review 3)', () => {
+  beforeEach(async () => {
+    await seedAccounts([{name: 'Main wallet', password: P1, biometry: true}]);
+    await signInAs('Main wallet', P1);
+  });
+
+  it('finding 11: writes no new default and leaves a newer session open after a lock and unlock during Add', async () => {
+    const defaultBefore = store.getState().settings.generalWalletSettings.defaultAccount;
+    const deps = {
+      closeOpenAccount: jest.fn(async () => {
+        // The user locks and unlocks Main wallet while the open account closes.
+        store.dispatch(signOut());
+        await signInAs('Main wallet', P1);
+      }),
+    };
+
+    await expect(
+      createWallet(addRun(), {getState: store.getState, dispatch: store.dispatch}, deps),
+    ).rejects.toMatchObject({code: 'SESSION_CHANGED'});
+
+    expect(store.getState().settings.generalWalletSettings.defaultAccount).toBe(defaultBefore);
+    expect(store.getState().authentication.signedIn).toBe(true);
+    expect(store.getState().authentication.activeAccount?.accountHash).toBe(hashOf('Main wallet'));
+  });
+
+  it('finding 14: a new account never starts with the coin list of a removed account of the same name', async () => {
+    // A removal that stopped before its coin cleanup: the coin list still names "Trading".
+    await storeCoins([{id: 'FIXTURECOIN', users: ['Trading', 'Main wallet'], compatible_channels: []}]);
+
+    await createWallet(addRun(), {getState: store.getState, dispatch: store.dispatch}, closer());
+
+    const fixture = (await getActiveCoinList()).find(coin => coin.id === 'FIXTURECOIN');
+    expect(fixture.users).toEqual(['Main wallet']);
   });
 });

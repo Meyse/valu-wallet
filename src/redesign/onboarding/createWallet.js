@@ -10,6 +10,7 @@ import {SHARED_BIOMETRIC_KEY} from '../../utils/keychain/biometrics';
 import {
   clearAccountLeftovers,
   clearClosedAccountState,
+  clearPendingDeeplink,
   codedError,
   lockWallet,
   recordAccountAdded,
@@ -47,7 +48,7 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
   await assertProfileNameFree(profileName);
   // No account has this name: contacts or attestations under its hash belong to a removed account.
   // A failed removal stops here, before any wallet exists.
-  await (deps.clearLeftovers ?? clearAccountLeftovers)(accountHash);
+  await (deps.clearLeftovers ?? clearAccountLeftovers)(accountHash, profileName);
   // Create path: the "not backed up" record first (a failed write stops here, before any
   // wallet exists), then a new phrase for this attempt only. It is never put in shared state.
   if (path === 'create') await recordNeedsBackup(accountHash);
@@ -81,6 +82,11 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
           }
           closedOpenAccount = true;
           await (deps.closeOpenAccount ?? clearActiveAccountLifecycles)();
+          // A lock during the close: the next unlock keeps the account it had.
+          const closed = getState().authentication;
+          if ((closed.sessionEpoch || 0) !== epoch || closed.signedIn !== true) {
+            throw codedError('SESSION_CHANGED', 'The wallet changed.');
+          }
           // The next unlock opens the new account, also when the app stops while it opens.
           await recordAccountAdded(accountHash, open.accountHash, deps.session);
           // Last check, with no wait between it and the start of the account load: a lock during
@@ -90,6 +96,7 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
             throw codedError('SESSION_CHANGED', 'The wallet changed.');
           }
           clearClosedAccountState(deps.session);
+          clearPendingDeeplink(deps.session);
         },
       }
     : {useBiometrics: run.useBiometrics, biometricKey: SHARED_BIOMETRIC_KEY};
@@ -112,8 +119,11 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
     await making;
   } catch (error) {
     // Add account: the open account was closed and the new one did not open. Lock: never an account
-    // half open. The unlock screen opens the account that was open last.
-    if (add && closedOpenAccount) await (deps.lock ?? lockWallet)();
+    // half open. The unlock screen opens the account that was open last. The load of the new account
+    // signs in once (one epoch step); a later step is a newer session (a lock and an unlock in
+    // between), which is left open.
+    const now = getState().authentication.sessionEpoch || 0;
+    if (add && closedOpenAccount && now <= epoch + 1) await (deps.lock ?? lockWallet)();
     throw error;
   }
   // Only after a creation with no error. After an error, a stored profile with this name can be

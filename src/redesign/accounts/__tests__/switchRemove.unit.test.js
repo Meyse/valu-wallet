@@ -43,6 +43,8 @@ import {
 import {resetPasswordForAllAccounts as changeAll} from '../../../utils/asyncStore/authDataStorage';
 import {P2} from '../../../tests/helpers/accountFixtures';
 import {setPersonalData} from '../../../actions/actions/personal/creators/personal';
+import {setDeeplinkData, setDeeplinkUrl} from '../../../actions/actions/deeplink/creators/deeplink';
+import {getActiveCoinList, storeCoins} from '../../../utils/asyncStore/coinStorage';
 
 const makeDeps = (extra = {}) => ({
   initializeAccountData: fakeAccountLoader(),
@@ -473,5 +475,50 @@ describe('Remove account binds to what the user confirmed (review 3)', () => {
     expect(locked).toBe(true);
     expect((await storedUsers()).map(u => u.id)).toEqual(['Main wallet', 'Daily', 'Savings']);
     expect(await passwordOfAccount('Daily')).toBe(P1);
+  });
+});
+
+// Third review, findings 13 and 14: a switch or a removal clears the pending deeplink of the closed
+// account, and a removal clears the coin list entries of its name.
+describe('What a switch and a removal clear (review 3)', () => {
+  const pendingDeeplink = () => {
+    store.dispatch(setDeeplinkUrl('fixture://deeplink'));
+    store.dispatch(setDeeplinkData('fixture-request', {payload: 'of Main wallet'}, null, {step: 1}));
+  };
+  const deeplinkIsClear = () => {
+    const {url, id, data, passthrough} = store.getState().deeplink;
+    return url == null && id == null && Object.keys(data || {}).length === 0 && passthrough == null;
+  };
+
+  it('finding 13: a switch drops the pending deeplink of the closed account', async () => {
+    await three();
+    pendingDeeplink();
+    expect(deeplinkIsClear()).toBe(false);
+
+    await expect(switchAccount(hashOf('Daily'), {deps: makeDeps()})).resolves.toBe('switched');
+
+    expect(deeplinkIsClear()).toBe(true);
+  });
+
+  it('finding 13: a removal drops the pending deeplink of the removed account', async () => {
+    await three('Daily');
+    pendingDeeplink();
+
+    await removeOpenAccount({...confirmedOpen(), deps: makeDeps()});
+
+    expect(deeplinkIsClear()).toBe(true);
+  });
+
+  it('finding 14: a removal whose coin cleanup failed leaves no coin entry of its name', async () => {
+    await three('Daily');
+    await storeCoins([{id: 'FIXTURECOIN', users: ['Daily', 'Savings'], compatible_channels: []}]);
+    // The coin cleanup of the removal is not reached (as after a failure in it).
+    const deps = makeDeps({
+      deleteProfile: jest.fn((account, dispatch, options) => deleteUser(account.accountHash, options)),
+    });
+
+    await removeOpenAccount({...confirmedOpen(), deps});
+
+    expect((await getActiveCoinList()).find(coin => coin.id === 'FIXTURECOIN').users).toEqual(['Savings']);
   });
 });

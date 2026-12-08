@@ -31,6 +31,8 @@ import {
 import {ACCOUNT_CLOSED, BIOMETRIC_AUTH, SIGN_OUT_COMPLETE} from '../../utils/constants/storeType';
 import {captureSessionScope, scopeSessionAction} from '../../actions/actions/updates/sessionRequests';
 import {setWidgets} from '../../actions/actionCreators';
+import {setDeeplinkData} from '../../actions/actions/deeplink/creators/deeplink';
+import {deleteUserFromCoin} from '../../utils/asyncStore/coinStorage';
 import {deleteAddressBookForUser} from '../../utils/asyncStore/addressBookStorage';
 import {
   ATTESTATION_PARSE_ERROR,
@@ -71,10 +73,11 @@ export const defaultDeps = () => ({
 });
 
 // Contacts and attestations stored under an account hash that has no account (a removed one, or a
-// name used again). Throws when a record that is there could not be removed, or when the file
-// could not be read (then no account takes this name now). A file that is not JSON at all holds
-// nothing that could be read for this hash either.
-export async function clearAccountLeftovers(accountHash) {
+// name used again), and the coin list entries of its name (userName). Throws when a record that is
+// there could not be removed, or when the file could not be read (then no account takes this name
+// now). A file that is not JSON at all holds nothing that could be read for this hash either.
+export async function clearAccountLeftovers(accountHash, userName = null) {
+  if (typeof userName === 'string' && userName.length > 0) await deleteUserFromCoin(userName, null);
   await deleteAddressBookForUser(accountHash);
   let attestations = null;
   try {
@@ -165,6 +168,13 @@ export const clearClosedAccountState = deps => {
   d.store.dispatch(scopeSessionAction(setWidgets({}), scope));
   d.store.dispatch(scopeSessionAction({type: ACCOUNT_CLOSED}, scope));
   d.store.dispatch(scopeSessionAction({type: SIGN_OUT_COMPLETE}, scope));
+};
+
+// A switch, a removal or Add account: the pending deeplink (URL, parsed request, passthrough) of
+// the closed account never reaches the next one. A lock and an unlock of the same account keep
+// what they keep today.
+export const clearPendingDeeplink = deps => {
+  withDeps(deps).store.dispatch(setDeeplinkData(null, {}));
 };
 
 // Opens `account` (a stored record) after the open account was closed. `epoch`: the session the
@@ -261,6 +271,7 @@ async function runSwitch(targetHash, askPassword, d) {
     await lockWallet(d);
     throw error;
   }
+  clearPendingDeeplink(d);
   await openAccountOrLock(d, targetHash, password, startEpoch);
   await recordPreviousAccount(open.accountHash);
   return 'switched';
@@ -342,7 +353,7 @@ async function runRemove(d, confirmed) {
   // Contacts and attestations of the account: a later account with the same name has the same
   // hash and must not get them. Also cleared again before a new account is made (createWallet).
   await Promise.resolve()
-    .then(() => d.clearAccountLeftovers(open.accountHash))
+    .then(() => d.clearAccountLeftovers(open.accountHash, open.id))
     .catch(() => {});
   if (removed?.biometry === true) {
     await Promise.resolve()
@@ -350,6 +361,7 @@ async function runRemove(d, confirmed) {
       .catch(() => {});
   }
   await recordPreviousAccount(null);
+  clearPendingDeeplink(d);
   await openAccountOrLock(d, next.accountHash, password, epoch);
   return next.accountHash;
 }
