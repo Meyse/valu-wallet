@@ -1,4 +1,4 @@
-// Profile name rule of V11 "Name your profile" (Paper "Onboarding - Valu login", flow note
+// Profile name rule of V11 "Name your account" (Paper "Onboarding - Valu login", flow note
 // 2026-12-08). The rule is the one the source already has (ChooseName.js, storeUser in
 // authDataStorage.js): 1 to 50 characters, no character rule, and a duplicate is an exact match
 // with the id of a profile on the phone ("Main" and "main" are two names). New here: the spaces at

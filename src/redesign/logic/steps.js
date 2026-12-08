@@ -48,7 +48,7 @@ export const nextRoute = (path, current, {biometry = true} = {}) => {
 };
 
 // Team step list (Paper round 8) on the step screens: steps done above, the current one, steps next.
-// Create: Name your profile, Create password, Use Face ID. Import: Import wallet, Name your profile,
+// Create: Name your account, Create password, Use Face ID. Import: Import wallet, Name your account,
 // Create password, Use Face ID. The
 // first screen of each import lane (phrase, key, NFC chip password) is the Import wallet step. The
 // Face ID step is left out when the phone has no biometry (as in nextRoute). `bioName` is the name
@@ -56,7 +56,7 @@ export const nextRoute = (path, current, {biometry = true} = {}) => {
 export const stepListFor = (path, route = ROUTES.faceId, {biometry = true, bioName = 'Face ID'} = {}) => {
   const steps = [
     ...(path === 'import' ? [{route: ROUTES.importPhrase, name: 'Import wallet'}] : []),
-    {route: ROUTES.name, name: 'Name your profile'},
+    {route: ROUTES.name, name: 'Name your account'},
     {route: ROUTES.password, name: 'Create password'},
     ...(biometry ? [{route: ROUTES.faceId, name: `Use ${bioName}`}] : []),
   ];

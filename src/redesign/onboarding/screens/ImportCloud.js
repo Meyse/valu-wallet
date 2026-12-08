@@ -67,7 +67,7 @@ export default function ImportCloud({navigation}) {
       ob.setCloudBackupId(backupId);
       ob.setCloudBackup(null);
       setPassword('');
-      // Replace: the backup is open and the file is dropped, so Back from Name your profile goes to
+      // Replace: the backup is open and the file is dropped, so Back from Name your account goes to
       // Welcome with the import sheet, not to this screen with nothing to unlock.
       ob.sheetReturn.current = 'ways';
       navigation.replace(nextRoute('import', ROUTES.importCloud));

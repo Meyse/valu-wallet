@@ -182,36 +182,36 @@ describe('step order (Valu login draft 2026-12-08: name before password)', () =>
 });
 
 describe('step list (round 8, with the name step)', () => {
-  it('create: Name your profile, Create password, then Use Face ID', () => {
+  it('create: Name your account, Create password, then Use Face ID', () => {
     expect(stepListFor('create', ROUTES.name)).toEqual({
       done: [],
-      current: 'Name your profile',
+      current: 'Name your account',
       next: ['Create password', 'Use Face ID'],
     });
-    // V12: one done step "Name your profile" above Create password.
+    // V12: one done step "Name your account" above Create password.
     expect(stepListFor('create', ROUTES.password)).toEqual({
-      done: ['Name your profile'],
+      done: ['Name your account'],
       current: 'Create password',
       next: ['Use Face ID'],
     });
-    expect(stepListFor('create', ROUTES.faceId).done).toEqual(['Name your profile', 'Create password']);
+    expect(stepListFor('create', ROUTES.faceId).done).toEqual(['Name your account', 'Create password']);
   });
 
-  it('recover: Import wallet, Name your profile, Create password, Use Face ID; every lane is Import wallet', () => {
+  it('recover: Import wallet, Name your account, Create password, Use Face ID; every lane is Import wallet', () => {
     [ROUTES.importPhrase, ROUTES.importKey, ROUTES.importNfcPassword, ROUTES.importCloud].forEach(lane => {
       expect(stepListFor('import', lane)).toEqual({
         done: [],
         current: 'Import wallet',
-        next: ['Name your profile', 'Create password', 'Use Face ID'],
+        next: ['Name your account', 'Create password', 'Use Face ID'],
       });
     });
     expect(stepListFor('import', ROUTES.name)).toEqual({
       done: ['Import wallet'],
-      current: 'Name your profile',
+      current: 'Name your account',
       next: ['Create password', 'Use Face ID'],
     });
     expect(stepListFor('import', ROUTES.password)).toEqual({
-      done: ['Import wallet', 'Name your profile'],
+      done: ['Import wallet', 'Name your account'],
       current: 'Create password',
       next: ['Use Face ID'],
     });
@@ -220,7 +220,7 @@ describe('step list (round 8, with the name step)', () => {
   it('leaves out the Face ID step when the phone has no biometry', () => {
     expect(stepListFor('create', ROUTES.password, {biometry: false}).next).toEqual([]);
     expect(stepListFor('import', ROUTES.importKey, {biometry: false}).next).toEqual([
-      'Name your profile',
+      'Name your account',
       'Create password',
     ]);
   });

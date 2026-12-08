@@ -1,4 +1,4 @@
-// V11 "Name your profile" and its states "Name filled" and "Name already exists" (Paper page
+// V11 "Name your account" and its states "Name filled" and "Name already exists" (Paper page
 // "Onboarding - Valu login (draft 2026-12-08)"). Create: the first step. Recover: after the import
 // step. Always before Create password. Rule: logic/profileName.js. Continue is off while the name is
 // empty. On Continue the name is checked against the profiles on the phone; a duplicate shows the
@@ -53,9 +53,9 @@ export default function NameProfile({navigation}) {
       footer={<ValuButton label="Continue" onPress={next} disabled={!canContinue} testID="name-continue" />}>
       <StepList done={steps.done} next={steps.next}>
         <View style={styles.content}>
-          <Heading icon={<StepIcon name="profile" />} title="Name your profile" body="This name is only for this phone." />
+          <Heading icon={<StepIcon name="profile" />} title="Name your account" body="This name is only for this phone." />
           <View style={styles.group}>
-            <Text style={[type.labelSmall, styles.label]}>Profile name</Text>
+            <Text style={[type.labelSmall, styles.label]}>Account name</Text>
             <View style={[styles.field, focused && styles.focused, duplicate && styles.error]}>
               <TextInput
                 ref={input}
@@ -72,13 +72,13 @@ export default function NameProfile({navigation}) {
                 onSubmitEditing={next}
                 selectionColor={colors.accent}
                 cursorColor={colors.accent}
-                accessibilityLabel="Profile name"
+                accessibilityLabel="Account name"
                 style={[type.bodyLarge, styles.input]}
                 testID="name-input"
                 {...NO_AUTOFILL}
               />
             </View>
-            <ErrorText>{duplicate ? 'A profile with this name already exists.' : null}</ErrorText>
+            <ErrorText>{duplicate ? 'An account with this name already exists.' : null}</ErrorText>
           </View>
         </View>
       </StepList>
