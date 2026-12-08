@@ -32,6 +32,7 @@ import {
   readPreviousAccount,
   removeOpenAccount,
   switchAccount,
+  syncSharedFaceId,
 } from './accountActions';
 
 const AccountsContext = createContext(null);
@@ -227,6 +228,14 @@ export function AccountsProvider({navigation, children}) {
   useEffect(() => {
     if (openHash && signedIn) fillOpenAccountPublicId().catch(() => {});
   }, [openHash, signedIn]);
+
+  // One Face ID state for the accounts of the one password (QA D5): an account from the old wallet
+  // UI with the same password, or one just brought under it, follows the others. Also after a
+  // return from the old wallet UI (this provider mounts again) and when the account count changes.
+  const accountCount = accounts?.length ?? 0;
+  useEffect(() => {
+    if (openHash && signedIn) syncSharedFaceId().catch(() => {});
+  }, [openHash, signedIn, accountCount]);
 
   // Back to the tabs that are already in the stack (React Navigation 7: navigate would push them).
   const goHome = useCallback(() => {

@@ -639,6 +639,30 @@ export async function adoptUnlockPassword(password, {deps = null} = {}) {
   }
 }
 
+// One Face ID state for every account that the session password opens (QA 2026-12-08, D5). An
+// account made in the old wallet UI with the same password has the flag off while the others have
+// it on: it takes the state of the others, so the Account tab, Security and the unlock screen show
+// Face ID on for it, and the one entry (which holds this password) opens it. Only the flags change:
+// no keychain write, so no prompt. Face ID off for all, or an account with its own password: left
+// as it is (the one entry cannot open that account). Not while a switch, removal or password
+// change runs, and not into another session. Returns the hashes it turned on (none: []).
+export async function syncSharedFaceId({deps = null} = {}) {
+  const d = withDeps(deps);
+  const busy = () => runningSwitch != null;
+  const auth = d.store.getState().authentication;
+  if (busy() || auth.signedIn !== true || auth.activeAccount == null) return [];
+  const epoch = sessionOf(d);
+  const password = await sessionPassword(d);
+  const {opens} = await splitByPassword(d, password);
+  if (!opens.some(account => account.biometry === true)) return [];
+  const missing = opens.filter(account => account.biometry !== true).map(account => account.accountHash);
+  if (missing.length === 0 || busy()) return [];
+  assertSession(d, epoch);
+  const accounts = await d.setBiometryForAccounts(missing, true);
+  if (sessionOf(d) === epoch) publishBiometry(d, true, accounts);
+  return missing;
+}
+
 // ---- Public identifier of a wallet ----
 
 // From the keys of the open account: the primary Verus address (no key material).
