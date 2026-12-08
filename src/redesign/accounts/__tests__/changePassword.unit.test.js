@@ -36,7 +36,7 @@ import {
   peekUnlockNotice,
   subscribeUnlockNotice,
 } from '../accountActions';
-import {changePasswordCopy} from '../changePasswordCopy';
+import {changePasswordCopy, securityCopy} from '../changePasswordCopy';
 
 // Face ID and the account loader and closer (network, chains, native) are mocked.
 const faceIdDeps = () => ({
@@ -395,5 +395,30 @@ describe('The unlock screen hears a notice set before it subscribes (review 4)',
 
     expect(firstRead).toBeNull();
     expect(shown).toBe('Your password was changed. Unlock with the new password.');
+  });
+});
+
+describe('Security copy (review 4)', () => {
+  it('point 6: says "all accounts" only when no account keeps its own password', async () => {
+    await setup();
+    const kept = await accountsWithOwnPassword({deps: faceIdDeps()});
+    expect(kept).toEqual(['Old']);
+
+    const withKept = securityCopy({kept, biometryName: 'Face ID'});
+    expect(JSON.stringify(withKept)).not.toMatch(/all accounts/);
+    expect(withKept).toEqual({
+      password: 'Old keeps its own password until you open it once.',
+      biometry: 'One Face ID unlock opens every account that uses your password.',
+    });
+    expect(securityCopy({kept: ['Old', 'Legacy'], biometryName: 'Face ID'}).password).toBe(
+      'Old and Legacy keep their own password until you open them once.',
+    );
+    expect(securityCopy({kept: [], biometryName: 'Face ID'})).toEqual({
+      password: 'One password opens all accounts on this phone.',
+      biometry: 'One Face ID unlock opens all accounts on this phone.',
+    });
+    // Not known yet (loading, or a read failed): no claim about all accounts.
+    const unknown = securityCopy({kept: null, biometryName: 'Face ID'});
+    expect(JSON.stringify(unknown)).not.toMatch(/all accounts/);
   });
 });

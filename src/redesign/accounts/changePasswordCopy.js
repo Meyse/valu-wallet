@@ -34,3 +34,19 @@ export const changePasswordCopy = ({kept = [], opened = [], faceId = 'on'} = {})
     faceId === 'off' ? `${opens} Face ID is off now. You can turn it on in Security.` : opens;
   return {before, done};
 };
+
+// Copy of the Security rows, by the same rule: "all accounts" only when no account keeps its own
+// password. kept: as above (null: not known). biometryName: "Face ID", "Touch ID", ...
+export const securityCopy = ({kept = null, biometryName = 'Face ID'} = {}) => {
+  const keptNames = Array.isArray(kept) ? kept.filter(Boolean) : null;
+  if (keptNames != null && keptNames.length === 0) {
+    return {
+      password: 'One password opens all accounts on this phone.',
+      biometry: `One ${biometryName} unlock opens all accounts on this phone.`,
+    };
+  }
+  return {
+    password: keptNames == null ? null : keptSentence(keptNames),
+    biometry: `One ${biometryName} unlock opens every account that uses your password.`,
+  };
+};

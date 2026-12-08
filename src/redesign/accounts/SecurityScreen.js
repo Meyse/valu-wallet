@@ -9,7 +9,8 @@ import {BACK_SIZE, TopBar, useTopBarTop} from '../components/Layout';
 import Icon from '../components/Icon';
 import {biometryName} from '../logic/biometry';
 import {colors, type} from '../theme/tokens';
-import {setFaceIdForAllAccounts} from './accountActions';
+import {accountsWithOwnPassword, setFaceIdForAllAccounts} from './accountActions';
+import {securityCopy} from './changePasswordCopy';
 
 function Row({title, body, value, onPress, busy, testID}) {
   return (
@@ -34,11 +35,25 @@ function Row({title, body, value, onPress, busy, testID}) {
 export default function SecurityScreen({navigation}) {
   const top = useTopBarTop();
   const openHash = useSelector(state => state.authentication.activeAccount?.accountHash);
-  const accounts = useObjectSelector(state => state.authentication.accounts) ?? [];
+  const storedAccounts = useObjectSelector(state => state.authentication.accounts);
+  const accounts = storedAccounts ?? [];
   const on = accounts.find(a => a.accountHash === openHash)?.biometry === true;
   const [biometry, setBiometry] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  // Names of the accounts that keep their own password (null: not known yet). The copy says "all
+  // accounts" only when there are none. Read again when the account list changes.
+  const [kept, setKept] = useState(null);
+
+  useEffect(() => {
+    let live = true;
+    accountsWithOwnPassword()
+      .then(names => live && setKept(names))
+      .catch(() => live && setKept(null));
+    return () => {
+      live = false;
+    };
+  }, [storedAccounts]);
 
   useEffect(() => {
     getSupportedBiometryType()
@@ -48,6 +63,7 @@ export default function SecurityScreen({navigation}) {
 
   const name = biometryName(biometry);
   const title = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+  const copy = securityCopy({kept, biometryName: name});
 
   const toggle = async () => {
     setBusy(true);
@@ -71,7 +87,7 @@ export default function SecurityScreen({navigation}) {
           {biometry?.biometry ? (
             <Row
               title={title}
-              body={`One ${name} unlock opens all accounts on this phone.`}
+              body={copy.biometry}
               value={on ? 'On' : 'Off'}
               onPress={toggle}
               busy={busy}
@@ -80,7 +96,7 @@ export default function SecurityScreen({navigation}) {
           ) : null}
           <Row
             title="Change password"
-            body="One password opens all accounts on this phone."
+            body={copy.password}
             onPress={() => navigation.navigate('RedesignChangePassword')}
             testID="security-change-password"
           />
