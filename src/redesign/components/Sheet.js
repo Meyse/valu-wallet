@@ -61,7 +61,8 @@ function BlurredBackdrop({image}) {
 // The sheet chrome: blurred backdrop (tap closes), the card with its gradient border, the slide.
 // grabber: a handle on top, and a swipe down closes the sheet (Paper Import 02 - Choose a way).
 // cardStyle: padding and gap of the card content.
-export function SheetFrame({visible, onClose, grabber = false, cardStyle, children, testID}) {
+// onDismiss: iOS only, once the Modal is gone (the next Modal may open then).
+export function SheetFrame({visible, onClose, onDismiss, grabber = false, cardStyle, children, testID}) {
   const source = useContext(BackdropSourceContext);
   const insets = useSafeAreaInsets();
   const {width: screenW} = useWindowDimensions();
@@ -125,7 +126,8 @@ export function SheetFrame({visible, onClose, grabber = false, cardStyle, childr
       animationType="none"
       statusBarTranslucent
       navigationBarTranslucent
-      onRequestClose={onClose}>
+      onRequestClose={onClose}
+      onDismiss={onDismiss}>
       {visible ? (
         <GestureHandlerRootView style={StyleSheet.absoluteFill} testID={testID}>
           <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(180)} style={StyleSheet.absoluteFill}>
@@ -164,9 +166,9 @@ export function SheetFrame({visible, onClose, grabber = false, cardStyle, childr
 }
 
 // One question: icon (48 x 48 outline), title, body, then up to two buttons [{label, onPress, variant}].
-export default function Sheet({visible, onClose, icon, title, body, children, buttons = [], testID}) {
+export default function Sheet({visible, onClose, onDismiss, icon, title, body, children, buttons = [], testID}) {
   return (
-    <SheetFrame visible={visible} onClose={onClose} testID={testID} cardStyle={styles.question}>
+    <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss} testID={testID} cardStyle={styles.question}>
       <View style={styles.top}>
         {icon ? <View style={styles.icon}>{icon}</View> : null}
         <View style={styles.texts}>

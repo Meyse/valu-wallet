@@ -25,6 +25,7 @@ import {colors, type} from '../theme/tokens';
 import {readBackupStrict} from '../state/backupState';
 import {AccountRow, SheetClose} from './AccountUi';
 import {accountAfterRemoval, accountRows} from './accountList';
+import {useModalHandover} from './modalHandover';
 import {
   fillOpenAccountPublicId,
   isSwitchRunning,
@@ -53,11 +54,11 @@ export function useAccountRows() {
 }
 
 // S1, S2: "Select account". A tap on the open row closes the sheet; another row switches (S3).
-function SelectAccountSheet({visible, onClose, onPick, onAdd}) {
+function SelectAccountSheet({visible, onClose, onDismiss, onPick, onAdd}) {
   const rows = useAccountRows();
   const {height} = useWindowDimensions();
   return (
-    <SheetFrame visible={visible} onClose={onClose} grabber cardStyle={styles.selectCard} testID="account-select-sheet">
+    <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss} grabber cardStyle={styles.selectCard} testID="account-select-sheet">
       <View style={styles.selectHead}>
         <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
           Select account
@@ -90,9 +91,9 @@ function SelectAccountSheet({visible, onClose, onPick, onAdd}) {
 }
 
 // S3: "Opening Savings" while the open account closes and the other one loads.
-function OpeningOverlay({name}) {
+function OpeningOverlay({name, visible, onDismiss}) {
   return (
-    <Modal visible={name != null} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent>
+    <Modal visible={visible} onDismiss={onDismiss} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent>
       <View style={styles.opening} testID="account-opening" accessibilityLiveRegion="polite">
         <ActivityIndicator color={colors.text} size="large" />
         <Text style={[type.label, styles.text]}>{name != null ? `Opening ${name}` : ''}</Text>
@@ -103,7 +104,7 @@ function OpeningOverlay({name}) {
 
 // An account from the old wallet UI that has its own password. Not drawn: one sheet, as the brief
 // decides. On success the account is re-encrypted with the one password, then it opens.
-function OtherPasswordSheet({request, onDone}) {
+function OtherPasswordSheet({request, visible, onDismiss, onDone}) {
   const [value, setValue] = useState('');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -127,7 +128,8 @@ function OtherPasswordSheet({request, onDone}) {
   };
   return (
     <Sheet
-      visible={request != null}
+      visible={visible}
+      onDismiss={onDismiss}
       onClose={() => onDone(null)}
       icon={<Icon name="lock48" />}
       title={request ? `Enter the password of ${request.name}` : ''}
@@ -181,6 +183,26 @@ export function AccountsProvider({navigation, children}) {
   const [problem, setProblem] = useState(null);
   const [passwordRequest, setPasswordRequest] = useState(null);
   const passwordResolve = useRef(null);
+  // One Modal at a time (QA D2): the next one opens once the one before is gone. Several of these
+  // can be set in one step (a switch closes Select and opens Opening); the first in this order shows.
+  const wanted =
+    opening != null
+      ? 'opening'
+      : passwordRequest != null
+        ? 'password'
+        : problem != null
+          ? 'problem'
+          : already != null
+            ? 'already'
+            : remove != null
+              ? 'remove'
+              : add
+                ? 'add'
+                : select
+                  ? 'select'
+                  : null;
+  const modals = useModalHandover(wanted);
+  const dismissed = key => () => modals.onDismiss(key);
 
   // A record that could not be read stays out of the map: the UI shows no backup state for it.
   const refreshBackups = useCallback(async () => {
@@ -314,9 +336,10 @@ export function AccountsProvider({navigation, children}) {
     }
   }, [store, goHome, remove]);
 
+  // A1 -> the first step of Add account, once the sheet is gone (QA D2).
   const startAdd = path => {
     setAdd(false);
-    navigation.navigate('RedesignAddAccount', {path});
+    modals.afterIdle(() => navigation.navigate('RedesignAddAccount', {path}));
   };
 
   const value = useMemo(
@@ -371,12 +394,17 @@ export function AccountsProvider({navigation, children}) {
           {children}
         </View>
         <SelectAccountSheet
-          visible={select}
+          visible={modals.visible('select')}
+          onDismiss={dismissed('select')}
           onClose={() => setSelect(false)}
           onPick={row => switchTo(row.accountHash)}
           onAdd={value.openAdd}
         />
-        <SheetFrame visible={add} onClose={() => setAdd(false)} cardStyle={styles.addCard} testID="account-add-sheet">
+        <SheetFrame
+          visible={modals.visible('add')}
+          onDismiss={dismissed('add')}
+          onClose={() => setAdd(false)}
+          cardStyle={styles.addCard} testID="account-add-sheet">
           <View style={styles.selectHead}>
             <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
               Add account
@@ -389,7 +417,8 @@ export function AccountsProvider({navigation, children}) {
           </View>
         </SheetFrame>
         <Sheet
-          visible={remove != null}
+          visible={modals.visible('remove')}
+          onDismiss={dismissed('remove')}
           onClose={() => setRemove(null)}
           icon={<Icon name="trash48" />}
           title={`Remove ${remove?.id ?? ''}?`}
@@ -402,7 +431,8 @@ export function AccountsProvider({navigation, children}) {
           {remove ? <AccountRow row={accountRows([{id: remove.id ?? '', accountHash: remove.accountHash, publicId: remove.publicId}], null, {})[0]} showBackup={false} style={styles.itemRow} testID="account-remove-item" /> : null}
         </Sheet>
         <Sheet
-          visible={already != null}
+          visible={modals.visible('already')}
+          onDismiss={dismissed('already')}
           onClose={() => setAlready(null)}
           icon={<Icon name="personCheck48" />}
           title="You already have this wallet"
@@ -412,15 +442,21 @@ export function AccountsProvider({navigation, children}) {
           {alreadyRow ? <AccountRow row={alreadyRow} showBackup={false} style={styles.itemRow} testID="account-already-item" /> : null}
         </Sheet>
         <Sheet
-          visible={problem != null}
+          visible={modals.visible('problem')}
+          onDismiss={dismissed('problem')}
           onClose={() => setProblem(null)}
           title={problem === 'remove' ? 'Account not removed' : 'Account not opened'}
           body="Something went wrong. Try again."
           testID="account-problem-sheet"
           buttons={[{label: 'Close', onPress: () => setProblem(null), testID: 'account-problem-close'}]}
         />
-        <OtherPasswordSheet request={passwordRequest} onDone={onPasswordDone} />
-        <OpeningOverlay name={opening} />
+        <OtherPasswordSheet
+          request={passwordRequest}
+          visible={modals.visible('password')}
+          onDismiss={dismissed('password')}
+          onDone={onPasswordDone}
+        />
+        <OpeningOverlay name={opening} visible={modals.visible('opening')} onDismiss={dismissed('opening')} />
       </BackdropSourceContext.Provider>
     </AccountsContext.Provider>
   );

@@ -12,6 +12,7 @@ import Icon from '../components/Icon';
 import {getPasswordGate, warmPasswordScorer} from '../logic/password';
 import {accountsWithOwnPassword, changePasswordForAll} from './accountActions';
 import {changePasswordCopy} from './changePasswordCopy';
+import {useModalHandover} from './modalHandover';
 
 export default function ChangePassword({navigation}) {
   const [current, setCurrent] = useState('');
@@ -66,9 +67,14 @@ export default function ChangePassword({navigation}) {
     }
   };
 
+  // Back to Security once the sheet is gone (QA D2: no navigation under a leaving Modal).
+  const doneSheet = useModalHandover(done != null ? 'done' : null);
+  const leaving = useRef(false);
   const close = () => {
+    if (leaving.current) return;
+    leaving.current = true;
     setDone(null);
-    navigation.goBack();
+    doneSheet.afterIdle(() => navigation.goBack());
   };
 
   return (
@@ -127,7 +133,8 @@ export default function ChangePassword({navigation}) {
         </View>
       </DenseScreen>
       <Sheet
-        visible={done != null}
+        visible={doneSheet.visible('done')}
+        onDismiss={() => doneSheet.onDismiss('done')}
         onClose={close}
         icon={<Icon name="shieldCheck" />}
         title="Password changed"
