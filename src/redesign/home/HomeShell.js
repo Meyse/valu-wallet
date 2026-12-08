@@ -24,6 +24,7 @@ import ManageAccounts from '../accounts/ManageAccounts';
 import SecurityScreen from '../accounts/SecurityScreen';
 import ChangePassword from '../accounts/ChangePassword';
 import {accountInitial} from '../accounts/accountList';
+import {useShownAccountName} from '../accounts/AccountUi';
 import OnboardingNavigator from '../onboarding/OnboardingNavigator';
 
 const IS_IOS = Platform.OS === 'ios';
@@ -52,7 +53,7 @@ const TAB_SCREENS = {Home: HomeOfOpenAccount, Account: AccountTab};
 const AddAccount = props => <OnboardingNavigator {...props} mode="add" />;
 
 function Tabs() {
-  const initial = accountInitial(useSelector(state => state.authentication.activeAccount?.id));
+  const initial = accountInitial(useShownAccountName());
   return (
     <Tab.Navigator
       screenOptions={

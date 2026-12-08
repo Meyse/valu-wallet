@@ -4,17 +4,16 @@ import React from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Icon from '../components/Icon';
-import {useSelector} from 'react-redux';
 import {colors, fonts} from '../theme/tokens';
 import {TAB_ICONS} from './tabs';
-import {AccountTile} from '../accounts/AccountUi';
+import {AccountTile, useShownAccountName} from '../accounts/AccountUi';
 import {accountInitial} from '../accounts/accountList';
 import {useAccounts} from '../accounts/AccountsContext';
 
 export default function BrandTabBar({state, descriptors, navigation}) {
   const insets = useSafeAreaInsets();
   const accounts = useAccounts();
-  const openName = useSelector(s => s.authentication.activeAccount?.id);
+  const openName = useShownAccountName();
   return (
     <View pointerEvents="box-none" style={[styles.wrap, {bottom: 32 + insets.bottom}]}>
       <View style={styles.bar} accessibilityRole="tablist">

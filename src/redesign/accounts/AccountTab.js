@@ -15,7 +15,7 @@ import {setRedesignEnabled} from '../state/redesignState';
 import {TAB_BAR_CLEARANCE} from '../home/tabBarMetrics';
 import {DebugRows} from '../home/SettingsScreen';
 import {colors, type} from '../theme/tokens';
-import {AccountTile, GradientOutline} from './AccountUi';
+import {AccountTile, GradientOutline, useShownAccountName} from './AccountUi';
 import {accountInitial} from './accountList';
 import {lockWallet} from './accountActions';
 import {useAccounts} from './AccountsContext';
@@ -72,7 +72,7 @@ export default function AccountTab({navigation}) {
     }, [refreshBackups]),
   );
 
-  const name = open?.id ?? '';
+  const name = useShownAccountName();
   // undefined: not read yet, or the read failed. Then the row shows no state, never "Backed up".
   const backup = ctx?.backups?.[open?.accountHash];
   const known = backup !== undefined;

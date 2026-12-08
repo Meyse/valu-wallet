@@ -1,8 +1,9 @@
 // Parts shared by the account switcher screens and sheets (Paper page "Accounts - switcher and Add
 // account", draft 2026-12-08): the letter tile, the gradient outline of the open account, the
 // account row of the sheet and of Manage, the close button of a sheet.
-import React, {useState} from 'react';
+import React, {useRef, useState} from 'react';
 import {Pressable, StyleSheet, Text, View} from 'react-native';
+import {useSelector} from 'react-redux';
 import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import Icon from '../components/Icon';
 import {colors, fonts, type} from '../theme/tokens';
@@ -41,6 +42,15 @@ export function GradientOutline({radius, width = 1.5}) {
       ) : null}
     </View>
   );
+}
+
+// The name of the open account. While a switch runs there is no open account for a moment: then
+// the last name stays (avatar, pill and tab letter), never "?" or an empty pill (QA D6).
+export function useShownAccountName() {
+  const id = useSelector(state => state.authentication.activeAccount?.id);
+  const last = useRef('');
+  if (typeof id === 'string' && id.length > 0) last.current = id;
+  return id ?? last.current;
 }
 
 // The letter of an account in a grey circle (row 32, avatar 124, tab 24).
