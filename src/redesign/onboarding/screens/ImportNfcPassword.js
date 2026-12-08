@@ -42,9 +42,9 @@ export default function ImportNfcPassword({navigation}) {
       ob.setSeedHasZ(chipSeedHasZ(phrase));
       ob.setNfcBackup(null);
       setPassword('');
-      // Replace: the chip is open and its record is dropped, so Back from Create password goes
+      // Replace: the chip is open and its record is dropped, so Back from Name your profile goes
       // to Welcome with the import sheet, not to this screen with nothing to unlock.
-      ob.sheetReturn.current = true;
+      ob.sheetReturn.current = 'ways';
       navigation.replace(nextRoute('import', ROUTES.importNfcPassword));
     } catch (e) {
       setWrong(true);
@@ -55,7 +55,7 @@ export default function ImportNfcPassword({navigation}) {
 
   const otherChip = () => {
     ob.setNfcBackup(null);
-    ob.sheetReturn.current = true;
+    ob.sheetReturn.current = 'ways';
     navigation.goBack();
   };
 

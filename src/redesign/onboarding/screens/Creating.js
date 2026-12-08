@@ -26,7 +26,7 @@ import {getKey} from '../../../utils/keyGenerator/keyGenerator';
 import {clearBackupRecord, recordNeedsBackup, recordRestoredCloudBackup} from '../../state/backupState';
 import {setHoldOnboarding} from '../../state/redesignState';
 import {recordWalletMade} from '../../state/welcomeState';
-import {WALLET_PROFILE_NAME, useOnboarding} from '../OnboardingContext';
+import {useOnboarding} from '../OnboardingContext';
 import {afterSecureScreens} from '../../components/useSecureScreen';
 
 function Spinner() {
@@ -80,8 +80,10 @@ export default function Creating({navigation}) {
     setPhase('creating');
     // Keep the onboarding on screen while the new account signs in behind it.
     setHoldOnboarding(true);
+    // The name from V11 (already cut). The profile, its records and its backup file use it.
+    const profileName = ob.profileName;
     try {
-      const accountHash = hashAccountId(WALLET_PROFILE_NAME);
+      const accountHash = hashAccountId(profileName);
       // Create path: the "not backed up" record first (a failed write stops here, before any
       // wallet exists), then a new phrase for this attempt only. It is never put in shared state.
       if (ob.path === 'create') await recordNeedsBackup(accountHash);
@@ -94,7 +96,7 @@ export default function Creating({navigation}) {
       const seed = ob.path === 'create' ? await getKey(256) : ob.secret;
       const state = store.getState();
       await createProfileFromSeed({
-        profileName: WALLET_PROFILE_NAME,
+        profileName,
         password: ob.password,
         seed,
         accounts: state.authentication.accounts,
@@ -119,7 +121,7 @@ export default function Creating({navigation}) {
       ob.creationStarted.current = false;
       const made = store
         .getState()
-        .authentication.accounts.some(a => a.accountHash === hashAccountId(WALLET_PROFILE_NAME));
+        .authentication.accounts.some(a => a.accountHash === hashAccountId(profileName));
       // The wallet is saved (keys and encrypted seed are stored), but a later step failed: the
       // starting coins or the sign-in. Making it again would be a duplicate. Drop the plain phrase
       // and password at once: the user opens the wallet on the unlock screen, with a fresh unlock.
@@ -150,7 +152,7 @@ export default function Creating({navigation}) {
     leaving.current = true;
     // The wallet was not made: drop the phrase or key and the password of this attempt.
     ob.reset();
-    ob.sheetReturn.current = false;
+    ob.sheetReturn.current = null;
     setHoldOnboarding(false);
     navigation.popToTop();
   };

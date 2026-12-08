@@ -6,6 +6,7 @@ const OnboardingContext = createContext(null);
 
 export function OnboardingProvider({children, background}) {
   const [path, setPath] = useState('create'); // 'create' | 'import'
+  const [profileName, setProfileName] = useState(''); // V11, already cut (logic/profileName.js)
   const [secret, setSecret] = useState(null); // recovery phrase or private key
   const [password, setPassword] = useState('');
   const [useBiometrics, setUseBiometrics] = useState(false);
@@ -20,13 +21,16 @@ export function OnboardingProvider({children, background}) {
   const [cloudBackup, setCloudBackup] = useState(null);
   const [cloudBackupId, setCloudBackupId] = useState(null);
   const creationStarted = useRef(false);
-  // Set when a lane goes back to Welcome: Welcome opens the import sheet again.
-  const sheetReturn = useRef(false);
+  // Set when a step goes back to Welcome: Welcome opens that sheet again. 'ways' (the import sheet,
+  // from the first screen of an import lane) or 'choose' (V10, from the name step of the create path).
+  const sheetReturn = useRef(null);
 
   const value = useMemo(
     () => ({
       path,
       setPath,
+      profileName,
+      setProfileName,
       secret,
       setSecret,
       password,
@@ -49,6 +53,7 @@ export function OnboardingProvider({children, background}) {
       sheetReturn,
       background,
       reset: () => {
+        setProfileName('');
         setSecret(null);
         setPassword('');
         setUseBiometrics(false);
@@ -61,6 +66,7 @@ export function OnboardingProvider({children, background}) {
     }),
     [
       path,
+      profileName,
       secret,
       password,
       useBiometrics,
@@ -78,6 +84,3 @@ export function OnboardingProvider({children, background}) {
 }
 
 export const useOnboarding = () => useContext(OnboardingContext);
-
-// The one wallet has one fixed internal profile name. Users never see or set it.
-export const WALLET_PROFILE_NAME = 'Valu Wallet';
