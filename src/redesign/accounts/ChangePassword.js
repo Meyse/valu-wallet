@@ -28,6 +28,9 @@ export default function ChangePassword({navigation}) {
   const first = useRef(null);
   const second = useRef(null);
   const third = useRef(null);
+  // The next key moves focus after the keyboard has handled the key (Android: a focus move inside the
+  // key handler let the keyboard close; QA round 2, point 2a).
+  const focusNext = ref => () => requestAnimationFrame(() => ref.current?.focus());
   const gate = getPasswordGate(password, confirm);
   const canSubmit = current.length > 0 && gate.canContinue && !busy;
 
@@ -101,7 +104,7 @@ export default function ChangePassword({navigation}) {
                 }}
                 inputRef={first}
                 returnKeyType="next"
-                onSubmit={() => second.current?.focus()}
+                onSubmit={focusNext(second)}
                 error={error != null}
                 testID="change-password-current"
               />
@@ -114,7 +117,7 @@ export default function ChangePassword({navigation}) {
                 onChangeText={setPassword}
                 inputRef={second}
                 returnKeyType="next"
-                onSubmit={() => third.current?.focus()}
+                onSubmit={focusNext(third)}
                 revealExtra={METER_ROOM}
                 testID="change-password-new"
               />
