@@ -12,7 +12,6 @@ import {checkPhrase, normalizeWord, parsePastedPhrase, placeWords} from '../../l
 import {biometryName} from '../../logic/biometry';
 import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
 import {useOnboarding} from '../OnboardingContext';
-import {chipSeedHasZ} from '../import/nfcImport';
 import useSecureScreen from '../../components/useSecureScreen';
 
 const SWITCH = [
@@ -112,10 +111,8 @@ export default function ImportPhrase({navigation}) {
 
   const next = () => {
     if (!canContinue) return;
-    ob.setSecret(result.phrase);
-    // A 24-word BIP39 phrase also gives the shielded (Z) seed, as a chip import does: a new Valu
-    // wallet makes its Z address from its 24 words, so typing the backup back in must restore it.
-    ob.setSeedHasZ(chipSeedHasZ(result.phrase));
+    // Also sets the shielded (Z) seed flag (24 words) and clears a name confirmed for another phrase.
+    ob.setRecoverySecret(result.phrase);
     navigation.navigate(nextRoute('import', ROUTES.importPhrase));
   };
 

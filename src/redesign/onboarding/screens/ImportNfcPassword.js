@@ -11,7 +11,7 @@ import {biometryName} from '../../logic/biometry';
 import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
 import {colors, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
-import {chipSeedHasZ, openChipBackup} from '../import/nfcImport';
+import {openChipBackup} from '../import/nfcImport';
 
 const PASSWORD_PROPS = Platform.select({
   ios: {textContentType: 'oneTimeCode', spellCheck: false, autoCorrect: false},
@@ -38,8 +38,7 @@ export default function ImportNfcPassword({navigation}) {
     setWrong(false);
     try {
       const phrase = await openChipBackup(ob.nfcBackup, password);
-      ob.setSecret(phrase);
-      ob.setSeedHasZ(chipSeedHasZ(phrase));
+      ob.setRecoverySecret(phrase);
       ob.setNfcBackup(null);
       setPassword('');
       // Replace: the chip is open and its record is dropped, so Back from Name your account goes

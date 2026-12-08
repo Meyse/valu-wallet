@@ -52,8 +52,7 @@ export default function ImportKey({navigation}) {
       setChecked(true);
       return;
     }
-    ob.setSecret(result.key);
-    ob.setSeedHasZ(false);
+    ob.setRecoverySecret(result.key);
     navigation.navigate(nextRoute('import', ROUTES.importKey));
   };
 

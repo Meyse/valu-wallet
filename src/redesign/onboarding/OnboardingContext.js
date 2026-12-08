@@ -1,6 +1,7 @@
 // In-memory state of one onboarding run. The phrase, key and password live only here,
 // in React state, until createProfileFromSeed encrypts them. Nothing is persisted or logged.
 import React, {createContext, useContext, useMemo, useRef, useState} from 'react';
+import {recoverySecretChange} from '../logic/recoverySecret';
 
 const OnboardingContext = createContext(null);
 
@@ -32,7 +33,15 @@ export function OnboardingProvider({children, background}) {
       profileName,
       setProfileName,
       secret,
-      setSecret,
+      // Every recover way gives its phrase or key here, never to separate setters: the shielded
+      // seed flag and the cloud file id follow the secret by one rule (logic/recoverySecret.js).
+      // cloudBackupId: only the cloud way.
+      setRecoverySecret: (next, {cloudBackupId: id = null} = {}) => {
+        const change = recoverySecretChange(next, id);
+        setSecret(change.secret);
+        setSeedHasZ(change.seedHasZ);
+        setCloudBackupId(change.cloudBackupId);
+      },
       password,
       setPassword,
       useBiometrics,
@@ -44,11 +53,9 @@ export function OnboardingProvider({children, background}) {
       nfcBackup,
       setNfcBackup,
       seedHasZ,
-      setSeedHasZ,
       cloudBackup,
       setCloudBackup,
       cloudBackupId,
-      setCloudBackupId,
       creationStarted,
       sheetReturn,
       background,

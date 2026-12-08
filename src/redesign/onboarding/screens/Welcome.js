@@ -23,7 +23,7 @@ import ImportWaySheet from '../import/ImportWaySheet';
 import ChooseSheet from '../import/ChooseSheet';
 import {VALU_LOGIN_ENABLED} from '../onboardingConfig';
 import {useCameraGate} from '../import/cameraGate';
-import {chipSeedHasZ, useNfcRead} from '../import/nfcImport';
+import {useNfcRead} from '../import/nfcImport';
 import {afterSecureScreens} from '../../components/useSecureScreen';
 import {cloudCopy, useCloudStore} from '../../cloud/useCloudStore';
 import {findLatestCloudBackup} from '../../../utils/cloudBackup/cloudBackup';
@@ -85,8 +85,7 @@ export default function Welcome({navigation}) {
   const camera = useCameraGate(navigation);
   const nfc = useNfcRead({
     onPhrase: phrase => {
-      ob.setSecret(phrase);
-      ob.setSeedHasZ(chipSeedHasZ(phrase));
+      ob.setRecoverySecret(phrase);
       // The chip lane joins the import path at the name step.
       navigation.navigate(ROUTES.name);
     },

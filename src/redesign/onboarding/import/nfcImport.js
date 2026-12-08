@@ -5,7 +5,6 @@ import {useRef, useState} from 'react';
 import {Keyboard} from 'react-native';
 import {NfcError} from 'react-native-nfc-manager';
 import {
-  isValid24WordBip39Mnemonic,
   walletBackupOrdinalToMnemonic,
   walletBackupRequiresPassword,
 } from '../../../utils/walletBackup/walletBackup';
@@ -56,9 +55,6 @@ export async function openChipBackup(ordinal, password) {
     deactivateKeepAwake();
   }
 }
-
-// As the old NFC import: a 24-word phrase from a chip also gives the shielded (Z) seed.
-export const chipSeedHasZ = phrase => isValid24WordBip39Mnemonic(phrase);
 
 // Reads one chip. onPhrase(phrase) for an open backup, onLocked(ordinal) when it needs its
 // password, onError({title, body}) for a failure. Two taps never start two reads. cancel() stops

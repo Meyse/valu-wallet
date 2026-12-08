@@ -54,7 +54,8 @@ export default function ScanQr({navigation}) {
         return;
       }
       handled.current = true;
-      ob.setSecret(found.secret);
+      // The same rule as the typed way: a 24-word phrase also gives the shielded (Z) seed.
+      ob.setRecoverySecret(found.secret);
       navigation.navigate(nextRoute('import', ROUTES.scanQr));
     },
   });

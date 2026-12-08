@@ -16,7 +16,6 @@ import {backupDateText, openCloudBackup} from '../../../utils/cloudBackup/cloudB
 import {cloudErrorKind} from '../../../utils/cloudBackup/cloudErrors';
 import {cloudCopy} from '../../cloud/useCloudStore';
 import {useOnboarding} from '../OnboardingContext';
-import {chipSeedHasZ} from '../import/nfcImport';
 
 const PASSWORD_PROPS = Platform.select({
   ios: {textContentType: 'oneTimeCode', spellCheck: false, autoCorrect: false},
@@ -62,9 +61,7 @@ export default function ImportCloud({navigation}) {
     try {
       const {seed, backupId} = await openCloudBackup(found, password);
       if (mine !== attempt.current) return;
-      ob.setSecret(seed);
-      ob.setSeedHasZ(chipSeedHasZ(seed));
-      ob.setCloudBackupId(backupId);
+      ob.setRecoverySecret(seed, {cloudBackupId: backupId});
       ob.setCloudBackup(null);
       setPassword('');
       // Replace: the backup is open and the file is dropped, so Back from Name your account goes to

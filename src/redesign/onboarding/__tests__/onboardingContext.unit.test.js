@@ -1,0 +1,61 @@
+// The recover ways give their secret to OnboardingContext.setRecoverySecret. Review finding 3: the
+// QR way did not set the shielded (Z) seed flag, so a 24-word phrase restored by QR lost its Z seed.
+import React from 'react';
+import {act, create} from 'react-test-renderer';
+import {checkPhrase, checkPrivateKey, classifyScannedText} from '../../logic/importValidation';
+import {OnboardingProvider, useOnboarding} from '../OnboardingContext';
+
+// BIP39 test vectors and the Bitcoin wiki WIF example (public, hold no funds).
+const PHRASE_24 =
+  'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon ' +
+  'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art';
+const PHRASE_12 = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+const WIF = '5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ';
+
+const renderOnboarding = () => {
+  const ob = {current: null};
+  function Probe() {
+    ob.current = useOnboarding();
+    return null;
+  }
+  let renderer;
+  act(() => {
+    renderer = create(
+      <OnboardingProvider>
+        <Probe />
+      </OnboardingProvider>,
+    );
+  });
+  return {ob, unmount: () => act(() => renderer.unmount())};
+};
+
+// What each way gives to setRecoverySecret for the same text.
+const typed = text => checkPhrase(text.split(' ')).phrase;
+const scanned = text => classifyScannedText(text).secret;
+
+describe('setRecoverySecret: shielded seed flag', () => {
+  it.each([
+    ['24 words typed', typed(PHRASE_24), true],
+    ['24 words by QR', scanned(PHRASE_24), true],
+    ['12 words typed', typed(PHRASE_12), false],
+    ['12 words by QR', scanned(PHRASE_12), false],
+    ['a private key typed', checkPrivateKey(WIF).key, false],
+    ['a private key by QR', scanned(WIF), false],
+  ])('%s', (_, secret, hasZ) => {
+    const {ob, unmount} = renderOnboarding();
+    act(() => ob.current.setRecoverySecret(secret));
+    expect(ob.current.secret).toBe(secret);
+    expect(ob.current.seedHasZ).toBe(hasZ);
+    unmount();
+  });
+
+  it('drops the flag and the cloud file id of an earlier secret', () => {
+    const {ob, unmount} = renderOnboarding();
+    act(() => ob.current.setRecoverySecret(PHRASE_24, {cloudBackupId: 'file-B'}));
+    expect(ob.current.cloudBackupId).toBe('file-B');
+    act(() => ob.current.setRecoverySecret(PHRASE_12));
+    expect(ob.current.seedHasZ).toBe(false);
+    expect(ob.current.cloudBackupId).toBeNull();
+    unmount();
+  });
+});
