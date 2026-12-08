@@ -84,10 +84,20 @@ const accountPasswordState = (user, password) => {
 // Whether every stored key of this account opens with the password.
 const accountOpensWith = (user, password) => accountPasswordState(user, password) === 'all';
 
+// A record that can open a wallet: a name and at least one encrypted key. A record without them
+// (damage) is never counted as an account: the last-account rule must not count it.
+const isUsableAccountRecord = user =>
+  typeof user.id === 'string' &&
+  user.id.length > 0 &&
+  user.encryptedKeys != null &&
+  typeof user.encryptedKeys === 'object' &&
+  !Array.isArray(user.encryptedKeys) &&
+  Object.values(user.encryptedKeys).some(value => typeof value === 'string' && value.length > 0);
+
 // The stored account list for the account switcher and the password and removal transactions.
 // raw: the stored string. Absent: no accounts. Present: it must be an object with a `users` array
-// of records that each have their own account hash. Anything else is damage: it throws, and no
-// caller writes over it.
+// of usable records (a name and an encrypted key) that each have their own account hash. Anything
+// else is damage: it throws, and no caller writes over it.
 const strictStoredUsers = raw => {
   if (raw == null) return [];
   const record = parseStoredObject(raw, "user");
@@ -101,7 +111,8 @@ const strictStoredUsers = raw => {
       typeof user !== 'object' ||
       typeof user.accountHash !== 'string' ||
       user.accountHash.length === 0 ||
-      seen.has(user.accountHash)
+      seen.has(user.accountHash) ||
+      !isUsableAccountRecord(user)
     ) {
       throw codedError('DAMAGED_ACCOUNT_LIST', 'Invalid user storage');
     }
@@ -460,8 +471,9 @@ const parseStoredObject = (storedValue, recordName) => {
 // Remove the account and its encrypted data as one recoverable three-root
 // transaction. A prepared journal rolls every root back after a failed write
 // or interrupted process; a committed journal only needs cleanup.
-// assertOwner (redesign): runs inside the lock before anything is written; it throws when the
-// account is no longer the one the caller removes (the session changed), and nothing is removed.
+// assertOwner (redesign): runs inside the lock, at the start and again just before each write up
+// to the committed marker; it throws when the account is no longer the one the caller removes (the
+// session changed), and nothing is removed (a write already made rolls back).
 export const deleteUser = (accountHash, {refuseLast = false, assertOwner = null} = {}) =>
   queuePasswordProtectedStorageMigration(async () => {
     if (assertOwner) assertOwner();
@@ -517,12 +529,18 @@ export const deleteUser = (accountHash, {refuseLast = false, assertOwner = null}
       after,
     };
 
+    // The owner check again with no wait before the first write: a lock during the reads above
+    // stops here, and nothing is written.
+    if (assertOwner) assertOwner();
     try {
       await SecureStorage.setItem(
         PASSWORD_MIGRATION_STORAGE_INTERNAL_KEY,
         JSON.stringify(journal),
       );
+      // And before each later step up to the committed marker: a lock in between rolls back.
+      if (assertOwner) assertOwner();
       await applyPasswordMigrationSnapshot(after);
+      if (assertOwner) assertOwner();
       await SecureStorage.setItem(
         PASSWORD_MIGRATION_STORAGE_INTERNAL_KEY,
         JSON.stringify(createCommittedJournalTombstone(journal)),

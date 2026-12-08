@@ -28,7 +28,7 @@ import {
 import {requestPassword} from '../../../utils/auth/authBox';
 import {SecureStorage} from '../../../utils/keychain/secureStore';
 import {SHARED_BIOMETRIC_KEY} from '../../../utils/keychain/biometrics';
-import {USER_DATA_STORAGE_INTERNAL_KEY} from '../../../../env/index';
+import {PERSONAL_DATA_STORAGE_INTERNAL_KEY, USER_DATA_STORAGE_INTERNAL_KEY} from '../../../../env/index';
 import {readBackup, recordNeedsBackup} from '../../state/backupState';
 import {readWelcome, recordWalletMade} from '../../state/welcomeState';
 import {removeOpenAccount, switchAccount} from '../accountActions';
@@ -54,6 +54,11 @@ const makeDeps = (extra = {}) => ({
 });
 
 const openHash = () => store.getState().authentication.activeAccount?.accountHash;
+// The account and the session that the user confirmed in the Remove sheet (R1).
+const confirmedOpen = () => ({
+  accountHash: openHash(),
+  sessionEpoch: store.getState().authentication.sessionEpoch,
+});
 const isLocked = async () => {
   const auth = store.getState().authentication;
   const noSession = await requestPassword().then(
@@ -250,7 +255,7 @@ describe('Remove account (risk 3)', () => {
     await signInAs('Main wallet', P1);
     const deps = makeDeps();
 
-    await expect(removeOpenAccount({deps})).rejects.toMatchObject({code: 'LAST_ACCOUNT'});
+    await expect(removeOpenAccount({...confirmedOpen(), deps})).rejects.toMatchObject({code: 'LAST_ACCOUNT'});
     await expect(deleteUser(hashOf('Main wallet'), {refuseLast: true})).rejects.toMatchObject({
       code: 'LAST_ACCOUNT',
     });
@@ -275,7 +280,7 @@ describe('Remove account (risk 3)', () => {
     const others = (await storedUsers()).filter(u => u.id !== 'Daily');
     const deps = makeDeps();
 
-    await expect(removeOpenAccount({deps})).resolves.toBe(hashOf('Savings'));
+    await expect(removeOpenAccount({...confirmedOpen(), deps})).resolves.toBe(hashOf('Savings'));
 
     expect(await storedUsers()).toEqual(others);
     expect(await readBackup(hashOf('Daily'))).toBeNull();
@@ -296,7 +301,7 @@ describe('Remove account (risk 3)', () => {
 
   it('opens the first account when there is no account used before', async () => {
     await three('Savings');
-    await expect(removeOpenAccount({deps: makeDeps()})).resolves.toBe(hashOf('Main wallet'));
+    await expect(removeOpenAccount({...confirmedOpen(), deps: makeDeps()})).resolves.toBe(hashOf('Main wallet'));
     expect(openHash()).toBe(hashOf('Main wallet'));
   });
 
@@ -311,7 +316,7 @@ describe('Remove account (risk 3)', () => {
       }),
     });
 
-    await expect(removeOpenAccount({deps})).rejects.toMatchObject({code: 'SESSION_CHANGED'});
+    await expect(removeOpenAccount({...confirmedOpen(), deps})).rejects.toMatchObject({code: 'SESSION_CHANGED'});
 
     expect((await storedUsers()).map(u => u.id)).toEqual(['Main wallet', 'Daily', 'Savings']);
     expect(openHash()).toBe(hashOf('Daily'));
@@ -326,7 +331,7 @@ describe('Remove account (risk 3)', () => {
       }),
     });
 
-    await expect(removeOpenAccount({deps})).rejects.toThrow();
+    await expect(removeOpenAccount({...confirmedOpen(), deps})).rejects.toThrow();
 
     expect((await storedUsers()).map(u => u.id)).toEqual(['Main wallet', 'Savings']);
     expect(await isLocked()).toBe(true);
@@ -337,6 +342,33 @@ const DAMAGED_LISTS = [
   ['a list that is an object', {users: {0: {id: 'Main wallet', accountHash: hashOf('Main wallet')}}}],
   ['no list', {}],
   ['an empty list value', {users: null}],
+  [
+    'a second account with no keys',
+    {
+      users: [
+        {id: 'Main wallet', accountHash: hashOf('Main wallet'), encryptedKeys: {electrum: 'ciphertext'}},
+        {id: 'Broken', accountHash: hashOf('Broken')},
+      ],
+    },
+  ],
+  [
+    'a second account with no name',
+    {
+      users: [
+        {id: 'Main wallet', accountHash: hashOf('Main wallet'), encryptedKeys: {electrum: 'ciphertext'}},
+        {accountHash: hashOf('Broken'), encryptedKeys: {electrum: 'ciphertext'}},
+      ],
+    },
+  ],
+  [
+    'a second account with empty keys',
+    {
+      users: [
+        {id: 'Main wallet', accountHash: hashOf('Main wallet'), encryptedKeys: {electrum: 'ciphertext'}},
+        {id: 'Broken', accountHash: hashOf('Broken'), encryptedKeys: {electrum: null, dlight_private: null}},
+      ],
+    },
+  ],
   [
     'one account twice',
     {
@@ -370,5 +402,76 @@ describe.each(DAMAGED_LISTS)('Damaged stored account list (risk 5): %s', (_, val
   ])('stops "%s" and never writes over it', async (_, action) => {
     await expect(action()).rejects.toThrow();
     expect(await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY)).toBe(DAMAGED);
+  });
+});
+
+// Third review, findings 1 to 3: the removal is bound to the account and the session the user
+// confirmed, it never counts a damaged record as an account, and its owner check holds when it writes.
+describe('Remove account binds to what the user confirmed (review 3)', () => {
+  it('finding 1: removes nothing when another account opened after the user confirmed', async () => {
+    await three('Daily');
+    const confirmed = confirmedOpen();
+    // Savings opens between the tap on "Remove account" and the removal.
+    await signInAs('Savings', P1);
+    const deps = makeDeps();
+
+    await expect(removeOpenAccount({...confirmed, deps})).rejects.toMatchObject({code: 'ACCOUNT_CHANGED'});
+
+    expect((await storedUsers()).map(u => u.id)).toEqual(['Main wallet', 'Daily', 'Savings']);
+    expect(deps.deleteProfile).not.toHaveBeenCalled();
+    expect(openHash()).toBe(hashOf('Savings'));
+  });
+
+  it('finding 1: removes nothing without the confirmed account and session', async () => {
+    await three('Daily');
+    const deps = makeDeps();
+
+    await expect(removeOpenAccount({deps})).rejects.toMatchObject({code: 'ACCOUNT_CHANGED'});
+    await expect(
+      removeOpenAccount({accountHash: hashOf('Daily'), sessionEpoch: confirmedOpen().sessionEpoch - 1, deps}),
+    ).rejects.toMatchObject({code: 'ACCOUNT_CHANGED'});
+
+    expect((await storedUsers()).map(u => u.id)).toEqual(['Main wallet', 'Daily', 'Savings']);
+    expect(deps.deleteProfile).not.toHaveBeenCalled();
+  });
+
+  it('finding 2: never removes the only usable account next to a damaged record', async () => {
+    await seedAccounts([{name: 'Main wallet', password: P1}]);
+    await signInAs('Main wallet', P1);
+    const users = await storedUsers();
+    const damaged = JSON.stringify({users: [...users, {id: 'Broken', accountHash: hashOf('Broken')}]});
+    await SecureStorage.setItem(USER_DATA_STORAGE_INTERNAL_KEY, damaged);
+    const deps = makeDeps();
+
+    await expect(removeOpenAccount({...confirmedOpen(), deps})).rejects.toThrow();
+
+    expect(await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY)).toBe(damaged);
+    expect(openHash()).toBe(hashOf('Main wallet'));
+  });
+
+  it('finding 3: keeps the account when the wallet locks while the removal reads storage', async () => {
+    await three('Daily');
+    const read = SecureStorage.getItem.bind(SecureStorage);
+    let locked = false;
+    const spy = jest.spyOn(SecureStorage, 'getItem').mockImplementation(async key => {
+      const value = await read(key);
+      // The owner check of the removal has passed; the wallet locks during its storage reads.
+      if (!locked && key === PERSONAL_DATA_STORAGE_INTERNAL_KEY) {
+        locked = true;
+        store.dispatch({type: 'SIGN_OUT'});
+      }
+      return value;
+    });
+    try {
+      await expect(removeOpenAccount({...confirmedOpen(), deps: makeDeps()})).rejects.toMatchObject({
+        code: 'SESSION_CHANGED',
+      });
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(locked).toBe(true);
+    expect((await storedUsers()).map(u => u.id)).toEqual(['Main wallet', 'Daily', 'Savings']);
+    expect(await passwordOfAccount('Daily')).toBe(P1);
   });
 });

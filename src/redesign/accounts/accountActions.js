@@ -268,12 +268,14 @@ async function runSwitch(targetHash, askPassword, d) {
 
 // Removes the OPEN account, never the last one, never another one. Then opens the account used
 // before (else the first). Any failure after the open account was closed locks the wallet.
+// accountHash, sessionEpoch: the account and the session the user confirmed in R1. When either is
+// missing or no longer the open one, nothing is removed (ACCOUNT_CHANGED).
 // Returns the hash of the account that opened.
-export function removeOpenAccount({deps = null} = {}) {
+export function removeOpenAccount({accountHash = null, sessionEpoch = null, deps = null} = {}) {
   if (runningSwitch != null) {
     return Promise.reject(codedError('SWITCH_RUNNING', 'An account is opening.'));
   }
-  const run = runRemove(withDeps(deps));
+  const run = runRemove(withDeps(deps), {accountHash, sessionEpoch});
   runningSwitch = run;
   const clear = () => {
     if (runningSwitch === run) runningSwitch = null;
@@ -282,11 +284,25 @@ export function removeOpenAccount({deps = null} = {}) {
   return run;
 }
 
-async function runRemove(d) {
+async function runRemove(d, confirmed) {
   const state = d.store.getState().authentication;
   const open = state.activeAccount;
   if (open == null || state.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'The wallet is locked.');
   const epoch = sessionOf(d);
+  if (
+    typeof confirmed.accountHash !== 'string' ||
+    confirmed.accountHash !== open.accountHash ||
+    confirmed.sessionEpoch !== epoch
+  ) {
+    throw codedError('ACCOUNT_CHANGED', 'The open account changed. Nothing was removed.');
+  }
+  // The session the user confirmed, and its account (a session change also changes the epoch).
+  const assertConfirmed = () => {
+    assertSession(d, epoch);
+    if (d.store.getState().authentication.activeAccount?.accountHash !== confirmed.accountHash) {
+      throw codedError('SESSION_CHANGED', 'The wallet changed. Try again.');
+    }
+  };
 
   const stored = await d.readStoredAccounts();
   if (!canRemoveAccount(stored, open.accountHash, open.accountHash)) {
@@ -298,15 +314,15 @@ async function runRemove(d) {
   const password = await sessionPassword(d);
   const next = accountAfterRemoval(stored, open.accountHash, await readPreviousAccount());
   const removed = stored.find(account => account.accountHash === open.accountHash);
-  assertSession(d, epoch);
+  assertConfirmed();
 
   try {
-    // assertOwner runs inside the storage lock, just before the removal is written: when the
-    // session changed during the native teardown (a lock, maybe an unlock of this same account),
-    // the account stays.
+    // assertOwner runs inside the storage lock, just before each write of the removal: when the
+    // session changed during the native teardown or the storage reads (a lock, maybe an unlock of
+    // this same account), the account stays.
     await d.deleteProfile(open, d.store.dispatch, {
       refuseLast: true,
-      assertOwner: () => assertSession(d, epoch),
+      assertOwner: assertConfirmed,
     });
   } catch (error) {
     // The account is closed (or half closed): lock, unless a newer session is open now. The

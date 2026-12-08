@@ -174,7 +174,8 @@ export function AccountsProvider({navigation, children}) {
   const [backups, setBackups] = useState({});
   const [select, setSelect] = useState(false);
   const [add, setAdd] = useState(false);
-  const [remove, setRemove] = useState(false);
+  // R1: the account and the session the sheet shows; the removal is bound to them.
+  const [remove, setRemove] = useState(null);
   const [opening, setOpening] = useState(null);
   const [already, setAlready] = useState(null);
   const [problem, setProblem] = useState(null);
@@ -287,8 +288,15 @@ export function AccountsProvider({navigation, children}) {
     [store, askPassword, goHome],
   );
 
+  // Another account opened (or the wallet locked) while R1 was open: close it, remove nothing.
+  useEffect(() => {
+    if (remove != null && (openHash !== remove.accountHash || signedIn !== true)) setRemove(null);
+  }, [remove, openHash, signedIn]);
+
   const confirmRemove = useCallback(async () => {
-    setRemove(false);
+    const confirmed = remove;
+    setRemove(null);
+    if (confirmed == null) return;
     const state = store.getState().authentication;
     const next = accountAfterRemoval(
       state.accounts ?? [],
@@ -297,14 +305,14 @@ export function AccountsProvider({navigation, children}) {
     );
     if (next) setOpening(next.id);
     try {
-      await removeOpenAccount();
+      await removeOpenAccount({accountHash: confirmed.accountHash, sessionEpoch: confirmed.sessionEpoch});
       goHome();
     } catch (e) {
       if (store.getState().authentication.signedIn) setProblem('remove');
     } finally {
       setOpening(null);
     }
-  }, [store, goHome]);
+  }, [store, goHome, remove]);
 
   const startAdd = path => {
     setAdd(false);
@@ -323,7 +331,18 @@ export function AccountsProvider({navigation, children}) {
         setSelect(false);
         setAdd(true);
       },
-      askRemove: () => setRemove(true),
+      askRemove: () => {
+        const auth = store.getState().authentication;
+        const open = auth.activeAccount;
+        if (open == null || auth.signedIn !== true) return;
+        const record = (auth.accounts ?? []).find(a => a.accountHash === open.accountHash);
+        setRemove({
+          accountHash: open.accountHash,
+          sessionEpoch: auth.sessionEpoch || 0,
+          id: open.id,
+          publicId: record?.publicId,
+        });
+      },
       switchTo,
       // A5: the recovered wallet is an account already. Open it (when it is not the open one),
       // then show the sheet over its Home.
@@ -340,7 +359,6 @@ export function AccountsProvider({navigation, children}) {
     [backups, refreshBackups, switchTo, store, goHome],
   );
 
-  const openName = useSelector(state => state.authentication.activeAccount?.id);
   const alreadyRow = useMemo(
     () => (already ? accountRows([already], null, {})[0] : null),
     [already],
@@ -371,17 +389,17 @@ export function AccountsProvider({navigation, children}) {
           </View>
         </SheetFrame>
         <Sheet
-          visible={remove}
-          onClose={() => setRemove(false)}
+          visible={remove != null}
+          onClose={() => setRemove(null)}
           icon={<Icon name="trash48" />}
-          title={`Remove ${openName ?? ''}?`}
+          title={`Remove ${remove?.id ?? ''}?`}
           body="This removes the account and its wallet from this phone. You need the recovery phrase to get the wallet back."
           testID="account-remove-sheet"
           buttons={[
-            {label: 'Keep account', variant: 'accent', onPress: () => setRemove(false), testID: 'account-remove-keep'},
+            {label: 'Keep account', variant: 'accent', onPress: () => setRemove(null), testID: 'account-remove-keep'},
             {label: 'Remove account', variant: 'danger', onPress: confirmRemove, testID: 'account-remove-confirm'},
           ]}>
-          <AccountRow row={accountRows([{id: openName ?? '', accountHash: openHash, publicId: (accounts ?? []).find(a => a.accountHash === openHash)?.publicId}], null, {})[0]} showBackup={false} style={styles.itemRow} testID="account-remove-item" />
+          {remove ? <AccountRow row={accountRows([{id: remove.id ?? '', accountHash: remove.accountHash, publicId: remove.publicId}], null, {})[0]} showBackup={false} style={styles.itemRow} testID="account-remove-item" /> : null}
         </Sheet>
         <Sheet
           visible={already != null}
