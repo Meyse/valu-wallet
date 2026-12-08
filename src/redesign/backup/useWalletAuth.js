@@ -10,7 +10,7 @@ import Icon from '../components/Icon';
 import PasswordPill from '../components/PasswordPill';
 import {ErrorText} from '../components/Layout';
 import {checkPinForUser} from '../../utils/asyncStore/authDataStorage';
-import {getBiometricPassword} from '../../utils/keychain/biometrics';
+import {getUnlockBiometricPassword} from '../../utils/keychain/biometrics';
 import {getSupportedBiometryType} from '../../utils/keychain/keychain';
 
 const PROMPT = 'Show your recovery phrase';
@@ -44,7 +44,8 @@ export function useWalletAuth({title = 'Enter your password', body, prompt = PRO
       try {
         const supported = await getSupportedBiometryType();
         if (supported?.biometry) {
-          const pw = await getBiometricPassword(account.accountHash, prompt);
+          // The one Face ID entry of all accounts first (account switcher).
+          const {password: pw} = await getUnlockBiometricPassword(account.accountHash, prompt);
           if (pw != null) return await check(pw);
         }
       } catch (e) {
