@@ -12,6 +12,8 @@ import {colors, type} from '../theme/tokens';
 import {accountsWithOwnPassword, setFaceIdForAllAccounts} from './accountActions';
 import {securityCopy} from './changePasswordCopy';
 
+const RETRY_MS = 1500;
+
 function Row({title, body, value, onPress, busy, testID}) {
   return (
     <Pressable
@@ -42,18 +44,29 @@ export default function SecurityScreen({navigation}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   // Names of the accounts that keep their own password (null: not known yet). The copy says "all
-  // accounts" only when there are none. Read again when the account list changes.
+  // accounts" only when there are none. Read again when the list of accounts changes (not for a
+  // flag or a public id on an account: each read opens every key and is slow, and a read that is
+  // replaced before it ends shows nothing). A failed read is tried once more.
   const [kept, setKept] = useState(null);
+  const hashes = accounts.map(a => a.accountHash).join(',');
 
   useEffect(() => {
     let live = true;
-    accountsWithOwnPassword()
-      .then(names => live && setKept(names))
-      .catch(() => live && setKept(null));
+    let timer = null;
+    const read = retry =>
+      accountsWithOwnPassword()
+        .then(names => live && setKept(names))
+        .catch(() => {
+          if (!live) return;
+          if (retry) timer = setTimeout(() => read(false), RETRY_MS);
+          else setKept(null);
+        });
+    read(true);
     return () => {
       live = false;
+      clearTimeout(timer);
     };
-  }, [storedAccounts]);
+  }, [hashes]);
 
   useEffect(() => {
     getSupportedBiometryType()
