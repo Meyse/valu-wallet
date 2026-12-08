@@ -320,9 +320,9 @@ export const deleteProfile = async (account, dispatch, options = {}) => {
     dlightSeed = null;
 
     if (!teardownError) {
-      const remainingAccounts = await deleteUser(account.accountHash, {
-        refuseLast: options.refuseLast === true,
-      });
+      const remainingAccounts = options.refuseLast === true
+        ? await deleteUser(account.accountHash, {refuseLast: true})
+        : await deleteUser(account.accountHash);
 
       try {
         dispatchForAccount(setAccounts(remainingAccounts));
