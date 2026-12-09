@@ -3,7 +3,7 @@ const path = require('path');
 
 const MODULE_PATH = path.resolve(
   __dirname,
-  '../../../../android/app/src/main/java/com/verusmobile/VerusBiometricEnrollmentModule.java',
+  '../../../../android/app/src/main/java/com/valumobile/VerusBiometricEnrollmentModule.java',
 );
 
 const methodBody = (source, start, end) => {

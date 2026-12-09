@@ -1,5 +1,6 @@
 jest.mock('../../../containers/RootStack/RootStackScreens', () => () => null)
 jest.mock('../../../components/Modal', () => () => null)
+jest.mock('../../../images/customIcons', () => ({}))
 jest.mock('../../../components/Alert', () => () => null)
 jest.mock('../../../components/SendModal/SendModal', () => () => null)
 jest.mock('../../../components/LoadingModal/LoadingModal', () => () => null)

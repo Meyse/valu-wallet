@@ -44,7 +44,7 @@ describe('Authentication data storage and retrieval', () => {
 
     return checkPinForUser(MOCK_PIN, id)
     .then(res => {
-      expect(Object.keys(res).length).toBe(3)
+      expect(Object.keys(res).length).toBe(4)
       expect(res.electrum).toBe(electrum)
       expect(res.dlight_private).toBe(dlight_private)
     })
@@ -85,7 +85,7 @@ describe('Authentication data storage and retrieval', () => {
       return checkPinForUser(MOCK_PIN_TWO, id)
     })
     .then(res => {
-      expect(Object.keys(res).length).toBe(3)
+      expect(Object.keys(res).length).toBe(4)
       expect(res.electrum).toBe(electrum)
       expect(res.dlight_private).toBe(dlight_private)
     })

@@ -22,6 +22,7 @@ jest.mock('../../../actions/actionDispatchers', () => ({
 jest.mock('../../../actions/actions/alert/dispatchers/alert', () => ({
   createAlert: (...args) => mockCreateAlert(...args),
 }));
+jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0})}));
 jest.mock('@react-navigation/stack', () => ({
   createStackNavigator: () => ({
     Navigator: ({children}) => children,
