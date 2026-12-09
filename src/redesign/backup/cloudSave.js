@@ -11,6 +11,7 @@
 //   2. Write the new file, read it back, open it with the password (saveCloudBackup).
 //      Failure: delete the new file if possible; the old file and the old id stay. Not saved.
 //   3. One record write: the new id is the backup of the account, the old id goes to the stale list.
+//      Failure: no delete. The new id stays on the stale list (step 1); a later cleanup deletes it.
 //   4. After the save (removeStaleCloudBackups, no seed or password): delete the stale files. A
 //      failed delete keeps the id in the list for the next save. A restore tries the files newest
 //      first (findLatestCloudBackup, openCloudBackup), so an old file that stays is not used in
@@ -116,12 +117,10 @@ async function saveNow({accountHash, store, seed, password, now}) {
       await discardNewFile(store, accountHash, newId, e);
       throw e;
     }
-    try {
-      await commitCloudBackupReplace(accountHash, newId, oldId);
-    } catch (e) {
-      await discardNewFile(store, accountHash, newId, e);
-      throw e;
-    }
+    // A failed record write: no delete. The new file is verified, and the write may be done in
+    // part (the record can name the new id). Its id stays on the stale list from step 1, so the
+    // cleanup after a later verified save deletes it; a cleanup never deletes the recorded id.
+    await commitCloudBackupReplace(accountHash, newId, oldId);
   } finally {
     inFlight.delete(newId);
   }

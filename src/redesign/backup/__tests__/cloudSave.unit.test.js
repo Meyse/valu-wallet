@@ -254,6 +254,39 @@ describe('second cloud save: safe replace', () => {
     await removeStaleCloudBackups({accountHash: ACCOUNT, store, log: () => {}});
     expect(ids(files)).toEqual([oldId]);
   });
+
+  it('a failed record write after a verified new file: no delete; the new id stays on the stale list; a later save deletes it', async () => {
+    const {store, files, log} = memoryStore();
+    const oldId = await firstSave(store);
+    const setItem = AsyncStorage.setItem;
+    let writes = 0;
+    AsyncStorage.setItem = jest.fn(async (k, v) => {
+      writes += 1;
+      // 1: stale list with the new id; 2: the commit.
+      if (writes === 2) throw new Error('disk full');
+      return setItem(k, v);
+    });
+    try {
+      await expect(
+        saveToCloud({accountHash: ACCOUNT, store, seed: SEED, password: NEW_PASSWORD, now: T2}),
+      ).rejects.toThrow('disk full');
+    } finally {
+      AsyncStorage.setItem = setItem;
+    }
+    const record = await readBackupStrict(ACCOUNT);
+    expect(record.cloudBackupId).toBe(oldId);
+    const newId = record.staleCloudBackupIds[0];
+    expect(newId).not.toBe(oldId);
+    expect(log.filter(([op]) => op === 'remove')).toEqual([]);
+    expect(ids(files).sort()).toEqual([oldId, newId].sort());
+
+    await saveToCloud({accountHash: ACCOUNT, store, seed: SEED, password: NEW_PASSWORD, now: T2});
+    await removeStaleCloudBackups({accountHash: ACCOUNT, store, log: () => {}});
+    const after = await readBackupStrict(ACCOUNT);
+    expect(ids(files)).toEqual([after.cloudBackupId]);
+    expect([oldId, newId]).not.toContain(after.cloudBackupId);
+    expect(after.staleCloudBackupIds).toEqual([]);
+  });
 });
 
 describe('first save and which saves replace', () => {
