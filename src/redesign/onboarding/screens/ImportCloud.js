@@ -32,6 +32,9 @@ export default function ImportCloud({navigation}) {
   // null | 'wrong' | 'damaged' | 'update'
   const [error, setError] = useState(null);
   const [opening, setOpening] = useState(false);
+  // The date of the file that opened. The screen shows the date of the newest file until then, but
+  // the open can give an older file (the newest one did not open with this password, or is damaged).
+  const [openedAt, setOpenedAt] = useState(null);
   const input = useRef(null);
   // Back during the unlock (it runs Argon2id, about a second): the result is dropped. It must not
   // put a seed into the onboarding state after the user left this screen.
@@ -60,8 +63,9 @@ export default function ImportCloud({navigation}) {
     setOpening(true);
     setError(null);
     try {
-      const {seed, backupId} = await openCloudBackup(found, password);
+      const {seed, backupId, createdAt} = await openCloudBackup(found, password);
       if (mine !== attempt.current) return;
+      setOpenedAt(createdAt ?? null);
       ob.setRecoverySecret(seed, {cloudBackupId: backupId});
       ob.setCloudBackup(null);
       setPassword('');
@@ -104,7 +108,7 @@ export default function ImportCloud({navigation}) {
           <Heading
             icon={<StepIcon name="import" />}
             title={copy.unlockTitle}
-            body={copy.unlockBody(backupDateText(found?.createdAt))}
+            body={copy.unlockBody(backupDateText(openedAt ?? found?.createdAt))}
           />
           <View style={styles.group}>
             <View

@@ -1,0 +1,95 @@
+// Import iCloud 03: the restore tries the backup files newest first and can open an older one.
+// After a file opens, the screen shows the date of that file, not the date of the newest file.
+import React from 'react';
+import {Text} from 'react-native';
+import {act, create} from 'react-test-renderer';
+
+const mockOpen = jest.fn();
+const mockOb = {
+  mode: 'onboarding',
+  biometry: null,
+  setRecoverySecret: jest.fn(),
+  setCloudBackup: jest.fn(),
+  sheetReturn: {current: null},
+};
+jest.mock('../OnboardingContext', () => ({useOnboarding: () => mockOb}));
+jest.mock('../../../utils/cloudBackup/cloudBackup', () => ({
+  ...jest.requireActual('../../../utils/cloudBackup/cloudBackup'),
+  openCloudBackup: (...a) => mockOpen(...a),
+}));
+jest.mock('../../cloud/useCloudStore', () => ({
+  cloudCopy: () => ({
+    unlockTitle: 'Unlock',
+    unlockBody: date => (date ? `The backup is from ${date}.` : 'Enter the backup password.'),
+    wrongPassword: 'wrong',
+    updateBody: 'update',
+    damagedBody: 'damaged',
+  }),
+}));
+jest.mock('../../components/Layout', () => {
+  const {Text: T, View} = require('react-native');
+  return {
+    DenseScreen: ({children, footer}) => (
+      <View>
+        {children}
+        {footer}
+      </View>
+    ),
+    ErrorText: ({children}) => (children ? <T>{children}</T> : null),
+    Heading: ({title, body}) => (
+      <View>
+        <T>{title}</T>
+        <T>{body}</T>
+      </View>
+    ),
+    StepList: ({children}) => children,
+    TopBar: () => null,
+    useFocusOnArrival: () => {},
+  };
+});
+jest.mock('../../components/ValuButton', () => () => null);
+jest.mock('../../components/Icon', () => () => null);
+jest.mock('../../components/StepIcons', () => () => null);
+jest.mock('../../components/useSecureScreen', () => () => {});
+jest.mock('../../logic/biometry', () => ({biometryName: () => 'Face ID'}));
+jest.mock('../../logic/steps', () => ({
+  ROUTES: {importCloud: 'ImportCloud'},
+  nextRoute: () => 'Name',
+  stepListFor: () => ({done: [], next: []}),
+}));
+import ImportCloud from '../screens/ImportCloud';
+
+const NEWEST = '2026-12-09T12:00:00Z';
+const OLDER = '2026-12-01T12:00:00Z';
+const bodyText = tree =>
+  tree.root
+    .findAllByType(Text)
+    .map(t => [].concat(t.props.children).join(''))
+    .find(s => s.startsWith('The backup is from') || s.startsWith('Enter the backup password'));
+
+describe('Import iCloud 03', () => {
+  it('shows the date of the file that opened, not of the newest file', async () => {
+    mockOb.cloudBackup = {
+      kind: 'icloud',
+      backupId: 'b'.repeat(32),
+      createdAt: NEWEST,
+      candidates: [
+        {backupId: 'b'.repeat(32), createdAt: NEWEST},
+        {backupId: 'a'.repeat(32), createdAt: OLDER},
+      ],
+    };
+    mockOpen.mockResolvedValue({seed: 'test seed', backupId: 'a'.repeat(32), createdAt: OLDER});
+    const navigation = {addListener: () => () => {}, replace: jest.fn(), goBack: jest.fn()};
+    let tree;
+    await act(async () => {
+      tree = create(<ImportCloud navigation={navigation} />);
+    });
+    expect(bodyText(tree)).toBe('The backup is from 9 December 2026.');
+    const input = tree.root.findByProps({testID: 'cloud-unlock-input'});
+    await act(async () => input.props.onChangeText('pw'));
+    await act(async () => input.props.onSubmitEditing());
+    expect(mockOb.setRecoverySecret).toHaveBeenCalledWith('test seed', {cloudBackupId: 'a'.repeat(32)});
+    expect(navigation.replace).toHaveBeenCalled();
+    expect(bodyText(tree)).toBe('The backup is from 1 December 2026.');
+  });
+});
