@@ -1,0 +1,38 @@
+diff --git a/node_modules/@shopify/react-native-skia/apple/ViewScreenshotService.mm b/node_modules/@shopify/react-native-skia/apple/ViewScreenshotService.mm
+index 4b10530..ca362a6 100644
+--- a/node_modules/@shopify/react-native-skia/apple/ViewScreenshotService.mm
++++ b/node_modules/@shopify/react-native-skia/apple/ViewScreenshotService.mm
+@@ -25,12 +25,32 @@
+   // Find view corresponding to the tag
+   auto view = [_viewRegistry viewForReactTag:viewTag];
+   if (view == NULL) {
+-    RCTFatal(RCTErrorWithMessage(@"Could not find view with tag"));
++    // Valu Wallet patch: the view can be gone when this block runs on the main
++    // queue. Return no image (the JS promise rejects) instead of RCTFatal.
++    return nullptr;
++  }
++
++  // Valu Wallet patch: with afterScreenUpdates:YES, UIKit renders a view whose
++  // layer is not in an on-screen layer tree by moving it into a temporary
++  // window (_UIRenderViewImageAfterCommit -> _moveViewToTemporaryWindow). That
++  // happens when the view is out of its window (a full-screen modal covers its
++  // view controller) or the scene is not on screen. When the subtree holds
++  // child view controllers (react-native-screens), the move throws
++  // UIViewControllerHierarchyInconsistency and ends the app. Take a picture
++  // only of a view in a visible window of a foreground-active scene; else
++  // return no image, so the caller goes on without it.
++  UIWindow *window = view.window;
++  if (window == nil || window.hidden || window.windowScene == nil ||
++      window.windowScene.activationState !=
++          UISceneActivationStateForegroundActive) {
+     return nullptr;
+   }
+ 
+   // Get size
+   CGSize size = view.frame.size;
++  if (size.width <= 0 || size.height <= 0) {
++    return nullptr;
++  }
+ 
+   // Setup context
+   UIGraphicsImageRendererFormat *format =
