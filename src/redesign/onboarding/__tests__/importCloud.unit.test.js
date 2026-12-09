@@ -92,4 +92,48 @@ describe('Import iCloud 03', () => {
     expect(navigation.replace).toHaveBeenCalled();
     expect(bodyText(tree)).toBe('The backup is from 1 December 2026.');
   });
+
+  it('one wallet: gives the secret as before, with no other wallets', async () => {
+    mockOb.setRecoverySecret.mockClear();
+    mockOb.cloudBackup = {kind: 'icloud', backupId: 'a'.repeat(32), createdAt: OLDER, candidates: []};
+    mockOpen.mockResolvedValue({wallets: [{seed: 'test seed', backupId: 'a'.repeat(32), createdAt: OLDER}]});
+    const navigation = {addListener: () => () => {}, replace: jest.fn(), goBack: jest.fn()};
+    let tree;
+    await act(async () => {
+      tree = create(<ImportCloud navigation={navigation} />);
+    });
+    const input = tree.root.findByProps({testID: 'cloud-unlock-input'});
+    await act(async () => input.props.onChangeText('pw'));
+    await act(async () => input.props.onSubmitEditing());
+    expect(mockOb.setRecoverySecret.mock.calls).toEqual([['test seed', {cloudBackupId: 'a'.repeat(32)}]]);
+  });
+
+  it('two wallets: the newest goes on through the flow, the other waits for Creating', async () => {
+    mockOb.setRecoverySecret.mockClear();
+    mockOb.cloudBackup = {kind: 'icloud', backupId: 'b'.repeat(32), createdAt: NEWEST, candidates: []};
+    mockOpen.mockResolvedValue({
+      wallets: [
+        {seed: 'fixture seed newest', backupId: 'b'.repeat(32), createdAt: NEWEST},
+        {seed: 'fixture seed older', backupId: 'a'.repeat(32), createdAt: OLDER},
+      ],
+    });
+    const navigation = {addListener: () => () => {}, replace: jest.fn(), goBack: jest.fn()};
+    let tree;
+    await act(async () => {
+      tree = create(<ImportCloud navigation={navigation} />);
+    });
+    const input = tree.root.findByProps({testID: 'cloud-unlock-input'});
+    await act(async () => input.props.onChangeText('pw'));
+    await act(async () => input.props.onSubmitEditing());
+    expect(mockOb.setRecoverySecret.mock.calls).toEqual([
+      [
+        'fixture seed newest',
+        {
+          cloudBackupId: 'b'.repeat(32),
+          moreWallets: {kind: 'icloud', wallets: [{seed: 'fixture seed older', backupId: 'a'.repeat(32)}], onPhone: 0},
+        },
+      ],
+    ]);
+    expect(navigation.replace).toHaveBeenCalled();
+  });
 });

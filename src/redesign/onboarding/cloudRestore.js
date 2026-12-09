@@ -98,7 +98,6 @@ export async function restoreMoreWallets(run, {getState, dispatch}, deps = {}) {
     let publicId = null;
     try {
       if (typeof seed !== 'string' || seed.length === 0) throw codedError('NO_SEED');
-      if (typeof password !== 'string' || password.length === 0) throw codedError('NO_SESSION_PASSWORD');
       const ids = await d.publicIdsForSecret(seed);
       publicId = ids[0] ?? null;
       const stored = await d.readStoredAccounts();
@@ -106,6 +105,7 @@ export async function restoreMoreWallets(run, {getState, dispatch}, deps = {}) {
         result.onPhone += 1;
         continue;
       }
+      if (typeof password !== 'string' || password.length === 0) throw codedError('NO_SESSION_PASSWORD');
       const state = getState();
       const accounts = state.authentication.accounts || [];
       const name = restoredWalletName(run.mainName, [...stored, ...accounts]);
