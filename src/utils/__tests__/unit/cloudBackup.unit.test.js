@@ -104,6 +104,16 @@ describe('fake store contract', () => {
     await expect(store.read('none.json')).rejects.toMatchObject({ code: CLOUD_ERROR.NOT_FOUND });
   });
 
+  it('removes a file and the copy of a stopped replace; NOT_FOUND when neither is there', async () => {
+    const { store, fs } = newStore();
+    await store.write('a.json', 'one');
+    fs.files.set('/cloud/a.json.old', 'zero');
+    await store.write('b.json', 'two');
+    await store.remove('a.json');
+    expect(await store.list()).toEqual(['b.json']);
+    await expect(store.remove('a.json')).rejects.toMatchObject({ code: CLOUD_ERROR.NOT_FOUND });
+  });
+
   it('keeps the old or the new file when a replace is killed at any step', async () => {
     for (const [op, n] of [['writeFile', 1], ['moveFile', 1], ['moveFile', 2], ['unlink', 1]]) {
       const { fs, store } = newStore();
