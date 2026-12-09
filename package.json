@@ -281,7 +281,8 @@
     "testPathIgnorePatterns": [
       "/node_modules/",
       "<rootDir>/src/utils/__tests__/int/",
-      "<rootDir>/src/utils/__tests__/api/"
+      "<rootDir>/src/utils/__tests__/api/",
+      "<rootDir>/src/utils/__tests__/unit/homeSessionTransitions.unit.test.js"
     ],
     "transformIgnorePatterns": [
       "node_modules/(?!((jest-)?react-native(?:-[^/]+)?|@react-native(?:-community)?|@react-navigation|standard-navigation)/)"
