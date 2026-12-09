@@ -4,6 +4,8 @@
 // "Save to iCloud": the wallet check (Face ID or the wallet password, as before the words) gives
 // the seed; the seed and the backup password go to the Saving screen in memory only.
 // One form step only, so the step list shows just the current block (flow note, round 10).
+// When the account already has a cloud backup, the body adds "This replaces your iCloud backup."
+// (Max, 2026-12-09; no Paper state for it, the line uses the body style of the heading).
 import React, {useEffect, useRef, useState} from 'react';
 import {StyleSheet, Text, View} from 'react-native';
 import ValuButton from '../../components/ValuButton';
@@ -14,13 +16,25 @@ import useSecureScreen from '../../components/useSecureScreen';
 import {CLOUD_BACKUP_MIN_SCORE, getPasswordGate, warmPasswordScorer} from '../../logic/password';
 import {ELECTRUM} from '../../../utils/constants/intervalConstants';
 import {backupLosesPrivateKey} from '../../../utils/cloudBackup/cloudBackup';
+import {hasCloudBackup, readBackup} from '../../state/backupState';
 import {colors, type} from '../../theme/tokens';
 import {BACKUP_ROUTES, useBackup} from '../BackupContext';
 import {useWalletAuth} from '../useWalletAuth';
 
 export default function CloudPassword({navigation}) {
-  const {cloud, cloudJob} = useBackup();
+  const {accountHash, cloud, cloudJob} = useBackup();
   const copy = cloud.copy;
+  // A second save: say that it replaces the backup (and its password) before the save.
+  const [replaces, setReplaces] = useState(false);
+  useEffect(() => {
+    let live = true;
+    readBackup(accountHash).then(record => {
+      if (live) setReplaces(hasCloudBackup(record));
+    });
+    return () => {
+      live = false;
+    };
+  }, [accountHash]);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   // Blocks a second tap while the wallet check runs. A ref, not a spinner on the button: the check
@@ -80,7 +94,11 @@ export default function CloudPassword({navigation}) {
       }>
       <StepList>
         <View style={styles.content}>
-          <Heading icon={<StepIcon name="password" />} title={copy.passwordTitle} body={copy.passwordBody} />
+          <Heading
+            icon={<StepIcon name="password" />}
+            title={copy.passwordTitle}
+            body={replaces ? `${copy.passwordBody}\n${copy.replaceLine}` : copy.passwordBody}
+          />
           <View style={styles.fields}>
             <View>
               <PasswordField

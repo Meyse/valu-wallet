@@ -84,7 +84,7 @@ describe('cloud backup record', () => {
   it('a restored wallet has a backup and the id of its file', async () => {
     await recordRestoredCloudBackup('cloud4', ID);
     const record = await readBackup('cloud4');
-    expect(record).toEqual({needsBackup: false, fundsSheetShown: true, cloudBackupId: ID});
+    expect(record).toEqual({needsBackup: false, fundsSheetShown: true, cloudBackupId: ID, cloudBackedUp: true});
     expect(backupPrompt(record, true)).toBe('none');
   });
 });

@@ -39,6 +39,8 @@ export const cloudCopy = (kind = IS_ANDROID ? 'gdrive' : 'icloud') => {
     restoreTileBody: 'Needs your backup password',
     passwordTitle: 'Create a backup password',
     passwordBody: `It locks your backup in ${name}.`,
+    // Only when the account already has a cloud backup (Max, 2026-12-09, option A).
+    replaceLine: `This replaces your ${name} backup.`,
     passwordHelper: 'Nobody can reset this password. If you forget it, you cannot restore this backup.',
     saveButton: `Save to ${name}`,
     savingTitle: 'Saving your backup',

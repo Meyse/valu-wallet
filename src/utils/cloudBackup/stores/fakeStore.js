@@ -75,6 +75,19 @@ export function createFakeStore({fs, dir, kind = Platform.OS === 'ios' ? 'icloud
         await fs.moveFile(tmp, path(name));
         if (await fs.exists(old)) await fs.unlink(old);
       }),
+    // NOT_FOUND when there is no such file (also no copy left by a stopped replace).
+    remove: name =>
+      io(async () => {
+        checkName(name);
+        let found = false;
+        for (const p of [path(name), path(`${name}.old`)]) {
+          if (await fs.exists(p)) {
+            await fs.unlink(p);
+            found = true;
+          }
+        }
+        if (!found) throw new CloudError(CLOUD_ERROR.NOT_FOUND, 'No such backup file');
+      }),
   };
 }
 

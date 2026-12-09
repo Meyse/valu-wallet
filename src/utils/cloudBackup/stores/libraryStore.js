@@ -93,6 +93,13 @@ function libraryStore({kind, storage, ready, readRetry, confirmUploaded}) {
     ),
     read: name => guard(() => readRetry(name)),
     write: (name, text) => guard(() => storage().writeFile(name, text)),
+    // NOT_FOUND when the file is not there: the iCloud delete of a missing file is a plain delete
+    // error, and the caller counts "not found" as deleted.
+    remove: name =>
+      guard(async () => {
+        if (!(await storage().exists(name))) throw new CloudError(CLOUD_ERROR.NOT_FOUND);
+        await storage().unlink(name);
+      }),
   };
 }
 
