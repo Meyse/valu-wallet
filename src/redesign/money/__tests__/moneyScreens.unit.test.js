@@ -63,6 +63,7 @@ it('Money tab: Total Balance, See details, four Figma cards that do not respond'
   }
   act(() => tree.root.findByProps({testID: 'money-see-details'}).props.onPress());
   expect(nav.navigate).toHaveBeenCalledWith('RedesignMoneyDetails');
+  act(() => tree.unmount());
 });
 
 it('coin detail: "In 2 addresses" opens the places, actions are inert, empty list says so', () => {
@@ -80,8 +81,8 @@ it('coin detail: "In 2 addresses" opens the places, actions are inert, empty lis
     places: [place('t', 'transparent', 'Transparent', 'RAddr1…0abcdef', 300), place('p', 'private', 'Private', 'Private address', 0), place('i', 'verusid', 'alice@', null, 15)],
     pending: new BigNumber(0),
     bridged: false,
+    history: 'empty',
     transactions: [],
-    transactionsError: false,
   });
   let tree;
   act(() => {
@@ -101,4 +102,5 @@ it('coin detail: "In 2 addresses" opens the places, actions are inert, empty lis
   const sheet = texts(tree);
   expect(sheet).toEqual(expect.arrayContaining(['Where your Verus Testnet is', 'Transparent', '300 VRSCTEST', 'alice@', '15 VRSCTEST']));
   expect(sheet).not.toContain('Private address');
+  act(() => tree.unmount());
 });

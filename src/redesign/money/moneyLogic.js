@@ -59,6 +59,16 @@ export function placesOf({coin, subWallets = [], balances = {}, mainAddress = nu
 // The places that hold funds: "In N addresses" counts these, the sheet lists these.
 export const fundedPlaces = places => places.filter(p => p.crypto.isGreaterThan(0));
 
+// State of the coin's history from the per-sub-wallet lists and errors:
+// 'error' when nothing loaded and a channel failed, 'loading' while a channel has neither,
+// 'empty' when every list loaded and is empty, 'rows' when any row exists.
+export function historyState(lists = [], errors = []) {
+  if (lists.some(list => Array.isArray(list) && list.length > 0)) return 'rows';
+  if (lists.some((list, i) => !Array.isArray(list) && errors[i])) return 'error';
+  if (lists.some(list => !Array.isArray(list))) return 'loading';
+  return 'empty';
+}
+
 // Funds still confirming (electrum, private): the sum of the sub-wallets' pending amounts.
 export function pendingOf(subWallets = [], balances = {}) {
   return subWallets.reduce((sum, w) => {
@@ -110,8 +120,14 @@ export function parseTransaction(item, {gasTicker = 'ETH'} = {}) {
   }
   const gasFees = tx.feeCurr != null && String(tx.feeCurr).toUpperCase() === gasTicker;
   let shown = amount;
-  if (!gasFees && tx.fee && kind !== 'unknown') {
-    const fee = new BigNumber(tx.fee);
+  // A network-fee row shows the fee itself, in the fee's currency (ticker; null = the coin's own).
+  // The old Overview subtracted the fee from itself here (electrum self-sends show 0).
+  let ticker = null;
+  const fee = tx.fee != null ? new BigNumber(tx.fee) : null;
+  if (kind === 'self') {
+    if (fee?.isFinite() && fee.isGreaterThan(0)) shown = fee;
+    if (tx.feeCurr != null) ticker = String(tx.feeCurr);
+  } else if (!gasFees && tx.fee && kind !== 'unknown') {
     if (fee.isFinite()) shown = amount.minus(fee).abs();
   }
   if (!shown.isFinite()) shown = new BigNumber(0);
@@ -133,6 +149,7 @@ export function parseTransaction(item, {gasTicker = 'ETH'} = {}) {
     key: `${tx.txid ?? ''}:${kind}:${shown.toString()}`,
     kind,
     title,
+    ticker,
     amount: shown.abs(),
     sign,
     timestamp: Number.isFinite(timestamp) ? timestamp : null,
@@ -140,19 +157,23 @@ export function parseTransaction(item, {gasTicker = 'ETH'} = {}) {
   };
 }
 
-// The coin's list: every sub-wallet's list, newest first, one row per transaction and kind
-// (a transfer between two own addresses shows once per direction). Pending (no time) on top.
+// The coin's list: every sub-wallet's list, newest first, pending (no time) on top. Each
+// sub-wallet keeps its own rows: a payment to two own addresses shows once per address, and a
+// transfer between own addresses shows on both sides.
 export function coinTransactions(lists = [], options) {
-  const rows = new Map();
-  for (const list of lists) {
-    if (!Array.isArray(list)) continue;
+  const rows = [];
+  lists.forEach((list, source) => {
+    if (!Array.isArray(list)) return;
+    const seen = new Map();
     for (const item of list) {
       if (item == null) continue;
       const row = parseTransaction(item, options);
-      if (!rows.has(row.key)) rows.set(row.key, row);
+      const n = seen.get(row.key) ?? 0;
+      seen.set(row.key, n + 1);
+      rows.push({...row, key: `${source}:${row.key}:${n}`});
     }
-  }
-  return [...rows.values()].sort((a, b) => {
+  });
+  return rows.sort((a, b) => {
     if (a.timestamp == null && b.timestamp == null) return 0;
     if (a.timestamp == null) return -1;
     if (b.timestamp == null) return 1;

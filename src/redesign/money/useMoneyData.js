@@ -20,7 +20,9 @@ import {extractLedgerData} from '../../utils/ledger/extractLedgerData';
 import {coinsList} from '../../utils/CoinData/CoinsList';
 import {rateFor, summarizeBalances} from '../logic/balances';
 import {assetPresentation} from '../logic/assetPresentation';
-import {coinTransactions, isBridgedFromEthereum, moneyTotal, pendingOf, placesOf} from './moneyLogic';
+import {coinTransactions, historyState, isBridgedFromEthereum, moneyTotal, pendingOf, placesOf} from './moneyLogic';
+
+const POLL_MS = 15000;
 
 const VETH_IDS = new Set(
   Object.values(coinsList)
@@ -95,25 +97,36 @@ export function useCoinDetail(coinId) {
     const addresses = channel != null ? state.authentication.activeAccount?.keys?.[coinId]?.[channel]?.addresses : null;
     return Array.isArray(addresses) && typeof addresses[0] === 'string' ? addresses[0] : null;
   });
+  // One entry per sub-wallet that has a transaction channel: its list (null until it loads) and
+  // whether its last request failed.
   const txLists = useObjectSelector(state =>
-    (state.coinMenus.allSubWallets?.[coinId] ?? []).map(w => {
-      const channel = w.api_channels?.[API_GET_TRANSACTIONS];
-      return channel != null ? state.ledger.transactions?.[channel]?.[coinId] ?? null : null;
-    }),
+    (state.coinMenus.allSubWallets?.[coinId] ?? [])
+      .map(w => w.api_channels?.[API_GET_TRANSACTIONS])
+      .filter(channel => channel != null)
+      .map(channel => state.ledger.transactions?.[channel]?.[coinId] ?? null),
   );
-  const txErrors = useSelector(state =>
-    (state.coinMenus.allSubWallets?.[coinId] ?? []).some(w => {
-      const channel = w.api_channels?.[API_GET_TRANSACTIONS];
-      return channel != null && state.errors?.[API_GET_TRANSACTIONS]?.[channel]?.[coinId] != null;
-    }),
+  const txErrors = useObjectSelector(state =>
+    (state.coinMenus.allSubWallets?.[coinId] ?? [])
+      .map(w => w.api_channels?.[API_GET_TRANSACTIONS])
+      .filter(channel => channel != null)
+      .map(channel => state.errors?.[API_GET_TRANSACTIONS]?.[channel]?.[coinId] != null),
   );
 
+  // On focus and every 15 s while the screen shows: the wallet's refresh skips this screen (it
+  // follows the old UI's active coin). Each call still waits for expired data (needs_update), an
+  // open channel and no request in flight, so data refreshes at the wallet's own pace and a failed
+  // channel is tried again on the next tick.
   useFocusEffect(
     useCallback(() => {
-      refresh(store, dispatch, [coinId], [API_GET_FIATPRICE, API_GET_BALANCES, API_GET_INFO]);
-      const state = store.getState();
-      const channels = transactionChannels(state, coinId);
-      if (channels.length) updateWalletData(state, dispatch, channels, coinId, API_GET_TRANSACTIONS).catch(() => {});
+      const tick = () => {
+        refresh(store, dispatch, [coinId], [API_GET_FIATPRICE, API_GET_BALANCES, API_GET_INFO]);
+        const state = store.getState();
+        const channels = transactionChannels(state, coinId);
+        if (channels.length) updateWalletData(state, dispatch, channels, coinId, API_GET_TRANSACTIONS).catch(() => {});
+      };
+      tick();
+      const timer = setInterval(tick, POLL_MS);
+      return () => clearInterval(timer);
     }, [coinId, dispatch, store]),
   );
 
@@ -124,7 +137,7 @@ export function useCoinDetail(coinId) {
     const crypto = places.reduce((sum, p) => sum.plus(p.crypto), new BigNumber(0));
     const known = subWallets.length > 0 && places.every(p => p.known);
     const bridged = isBridgedFromEthereum(coin, VETH_IDS);
-    const loaded = txLists.some(list => Array.isArray(list));
+    const history = historyState(txLists, txErrors);
     return {
       coin,
       ...look,
@@ -138,8 +151,9 @@ export function useCoinDetail(coinId) {
       // Verus Mobile drops the pending mark on a bridged asset (SignedInAssetHeader.js).
       pending: bridged ? null : pendingOf(subWallets, balances),
       bridged,
-      transactions: loaded ? coinTransactions(txLists) : null,
-      transactionsError: !loaded && txErrors,
+      // 'rows' | 'empty' | 'loading' | 'error'
+      history,
+      transactions: history === 'rows' ? coinTransactions(txLists) : [],
     };
   }, [coin, subWallets, balances, mainAddress, rate, symbol, showBalance, txLists, txErrors]);
 }

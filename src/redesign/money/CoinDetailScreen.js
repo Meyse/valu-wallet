@@ -3,7 +3,7 @@
 // "Bridged from Ethereum" pill, the coin chart, the actions (not tappable in this round), and the
 // coin's transactions. Rows have no detail sheet in this round.
 import React, {useRef, useState} from 'react';
-import {Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
+import {FlatList, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BACK_SIZE, TopBar, useTopBarTop} from '../components/Layout';
 import {BackdropSourceContext, SheetDragArea, SheetFrame} from '../components/Sheet';
@@ -60,69 +60,62 @@ function PlacesSheet({visible, onClose, detail, places}) {
   );
 }
 
-function TxRow({tx, detail, divider}) {
-  const fiat = detail.rate != null ? tx.amount.multipliedBy(detail.rate) : null;
+function TxRow({tx, detail, first, last}) {
+  // A fee paid in another currency (gas) has no price here: no fiat line.
+  const otherCurrency = tx.ticker != null && tx.ticker !== detail.ticker;
+  const fiat = detail.rate != null && !otherCurrency ? tx.amount.multipliedBy(detail.rate) : null;
   const incoming = tx.kind === 'received' || tx.kind === 'interest';
   const icon = incoming ? 'txIn' : tx.kind === 'self' ? 'txFee' : 'txOut';
   const time = txTime(tx.timestamp);
-  const amount = detail.showBalance ? `${tx.sign}${formatCrypto(tx.amount)} ${detail.ticker}` : '***';
+  const amount = detail.showBalance ? `${tx.sign}${formatCrypto(tx.amount)} ${tx.ticker ?? detail.ticker}` : '***';
   return (
-    <View
-      style={[styles.tx, divider && styles.divider]}
-      accessible
-      accessibilityLabel={[tx.title, time, amount, tx.pending ? 'Pending' : null].filter(Boolean).join(', ')}
-      testID="money-tx-row">
-      <View style={styles.txIcon}>
-        <MoneyIcon name={icon} />
-      </View>
-      <View style={styles.txMid}>
-        <Text style={[type.label, styles.white]} numberOfLines={1}>
-          {tx.title}
-        </Text>
-        {time ? <Text style={[styles.small, styles.quiet]}>{time}</Text> : null}
-      </View>
-      <View style={styles.txRight}>
-        <Text style={[styles.smallStrong, {color: incoming ? colors.successSoft : colors.text}]} numberOfLines={1}>
-          {amount}
-        </Text>
-        {tx.pending ? (
-          <Text style={[styles.smallStrong, {color: colors.highlight}]}>Pending</Text>
-        ) : (
-          <Text style={[styles.small, styles.quiet]}>{detail.showBalance ? fiatText(detail.symbol, fiat) : '***'}</Text>
-        )}
+    <View style={[styles.listPart, first && styles.listTop, last && styles.listBottom]}>
+      <View
+        style={[styles.tx, !last && styles.divider]}
+        accessible
+        accessibilityLabel={[tx.title, time, amount, tx.pending ? 'Pending' : null].filter(Boolean).join(', ')}
+        testID="money-tx-row">
+        <View style={styles.txIcon}>
+          <MoneyIcon name={icon} />
+        </View>
+        <View style={styles.txMid}>
+          <Text style={[type.label, styles.white]} numberOfLines={1}>
+            {tx.title}
+          </Text>
+          {time ? <Text style={[styles.small, styles.quiet]}>{time}</Text> : null}
+        </View>
+        <View style={styles.txRight}>
+          <Text style={[styles.smallStrong, {color: incoming ? colors.successSoft : colors.text}]} numberOfLines={1}>
+            {amount}
+          </Text>
+          {tx.pending ? (
+            <Text style={[styles.smallStrong, {color: colors.highlight}]}>Pending</Text>
+          ) : otherCurrency ? null : (
+            <Text style={[styles.small, styles.quiet]}>{detail.showBalance ? fiatText(detail.symbol, fiat) : '***'}</Text>
+          )}
+        </View>
       </View>
     </View>
   );
 }
 
-function Transactions({detail}) {
-  const list = detail.transactions;
-  let body;
-  if (list == null) {
-    body = (
-      <Text style={[type.body, styles.listNote]} testID="money-tx-status">
-        {detail.transactionsError ? 'Unable to load transactions' : 'Loading transactions'}
-      </Text>
-    );
-  } else if (!list.length) {
-    body = (
-      <View style={styles.empty} testID="money-tx-empty">
-        <View style={styles.emptyIcon}>
-          <MoneyIcon name="history" />
-        </View>
-        <Text style={[type.body, {color: colors.textSecondary}]}>No transactions yet</Text>
-      </View>
-    );
-  } else {
-    body = list.map((tx, i) => <TxRow key={tx.key} tx={tx} detail={detail} divider={i < list.length - 1} />);
-  }
+// The list when it has no rows: loading, error or "No transactions yet".
+function HistoryNote({history}) {
   return (
-    <>
-      <Text style={[type.label, styles.white, styles.h2]} accessibilityRole="header">
-        Transactions
-      </Text>
-      <View style={styles.list}>{body}</View>
-    </>
+    <View style={[styles.listPart, styles.listTop, styles.listBottom]}>
+      {history === 'empty' ? (
+        <View style={styles.empty} testID="money-tx-empty">
+          <View style={styles.emptyIcon}>
+            <MoneyIcon name="history" />
+          </View>
+          <Text style={[type.body, {color: colors.textSecondary}]}>No transactions yet</Text>
+        </View>
+      ) : (
+        <Text style={[type.body, styles.listNote]} testID="money-tx-status">
+          {history === 'error' ? 'Unable to load transactions' : 'Loading transactions'}
+        </Text>
+      )}
+    </View>
   );
 }
 
@@ -159,55 +152,69 @@ export default function CoinDetailScreen({navigation, route}) {
   return (
     <BackdropSourceContext.Provider value={root}>
       <View ref={root} collapsable={false} style={styles.root} testID="money-coin">
-        <ScrollView
+        {/* A long history renders as it scrolls: the header is the list's header. */}
+        <FlatList
+          data={detail.transactions}
+          keyExtractor={tx => tx.key}
+          renderItem={({item, index}) => (
+            <TxRow tx={item} detail={detail} first={index === 0} last={index === detail.transactions.length - 1} />
+          )}
+          ListHeaderComponent={
+            <View>
+              <BalanceBlock
+                label={detail.name}
+                leading={<CoinAvatar coin={detail.coin} size={20} badge={false} />}
+                trailing={null}
+                amount={amount}
+                scrubLabel={scrub?.label}
+                style={styles.header}
+                testID="money-coin-total"
+              />
+              <View style={styles.headerSub}>
+                <Text style={[type.body, styles.quiet]} testID="money-coin-amount">
+                  {showBalance ? `${detail.known ? formatCrypto(detail.crypto) : '—'} ${detail.ticker}` : `*** ${detail.ticker}`}
+                </Text>
+                {places.length > 0 && showBalance ? (
+                  <Pressable
+                    onPress={() => setPlacesOpen(true)}
+                    accessibilityRole="button"
+                    testID="money-coin-places"
+                    style={({pressed}) => [styles.placesLine, pressed && {backgroundColor: colors.borderSubtle}]}>
+                    <Text style={[styles.small, {color: colors.textSecondary}]}>{placesLabel(places.length)}</Text>
+                    <MoneyIcon name="smallChevron" />
+                  </Pressable>
+                ) : null}
+                {pending ? (
+                  <Text style={styles.pending} testID="money-coin-pending">
+                    {`+${formatCrypto(pending)} ${detail.ticker} pending`}
+                  </Text>
+                ) : null}
+                {detail.bridged ? (
+                  <View style={styles.pill} testID="money-coin-bridged">
+                    <Text style={styles.pillText}>Bridged from Ethereum</Text>
+                  </View>
+                ) : null}
+              </View>
+              <View style={styles.chart}>
+                <BarChart series={series} width={chartWidth(width)} onScrub={onScrub} label="Value over time" testID="money-coin-chart" />
+              </View>
+              <View style={styles.ranges}>
+                <RangeRow value={range} onChange={setRange} testID="money-coin-range" />
+              </View>
+              <View style={styles.actions}>
+                <ActionGrid kinds={actions} compact testID="money-coin-action" />
+              </View>
+              <Text style={[type.label, styles.white, styles.h2]} accessibilityRole="header">
+                Transactions
+              </Text>
+            </View>
+          }
+          ListEmptyComponent={<HistoryNote history={detail.history} />}
+          initialNumToRender={12}
           contentContainerStyle={{paddingTop: top + BACK_SIZE + 8, paddingBottom: insets.bottom + 40, paddingHorizontal: 20}}
           showsVerticalScrollIndicator={false}
-          scrollEnabled={!scrub}>
-          <BalanceBlock
-            label={detail.name}
-            leading={<CoinAvatar coin={detail.coin} size={20} badge={false} />}
-            trailing={null}
-            amount={amount}
-            scrubLabel={scrub?.label}
-            style={styles.header}
-            testID="money-coin-total"
-          />
-          <View style={styles.headerSub}>
-            <Text style={[type.body, styles.quiet]} testID="money-coin-amount">
-              {showBalance ? `${detail.known ? formatCrypto(detail.crypto) : '—'} ${detail.ticker}` : `*** ${detail.ticker}`}
-            </Text>
-            {places.length > 0 && showBalance ? (
-              <Pressable
-                onPress={() => setPlacesOpen(true)}
-                accessibilityRole="button"
-                testID="money-coin-places"
-                style={({pressed}) => [styles.placesLine, pressed && {backgroundColor: colors.borderSubtle}]}>
-                <Text style={[styles.small, {color: colors.textSecondary}]}>{placesLabel(places.length)}</Text>
-                <MoneyIcon name="smallChevron" />
-              </Pressable>
-            ) : null}
-            {pending ? (
-              <Text style={styles.pending} testID="money-coin-pending">
-                {`+${formatCrypto(pending)} ${detail.ticker} pending`}
-              </Text>
-            ) : null}
-            {detail.bridged ? (
-              <View style={styles.pill} testID="money-coin-bridged">
-                <Text style={styles.pillText}>Bridged from Ethereum</Text>
-              </View>
-            ) : null}
-          </View>
-          <View style={styles.chart}>
-            <BarChart series={series} width={chartWidth(width)} onScrub={onScrub} label="Value over time" testID="money-coin-chart" />
-          </View>
-          <View style={styles.ranges}>
-            <RangeRow value={range} onChange={setRange} testID="money-coin-range" />
-          </View>
-          <View style={styles.actions}>
-            <ActionGrid kinds={actions} compact testID="money-coin-action" />
-          </View>
-          <Transactions detail={detail} />
-        </ScrollView>
+          scrollEnabled={!scrub}
+        />
         <TopBar onBack={() => navigation.goBack()} />
         <PlacesSheet visible={placesOpen} onClose={() => setPlacesOpen(false)} detail={detail} places={places} />
       </View>
@@ -233,7 +240,10 @@ const styles = StyleSheet.create({
   ranges: {marginTop: 10},
   actions: {marginTop: 20},
   h2: {marginTop: 28, marginBottom: 12, marginHorizontal: 4},
-  list: {backgroundColor: colors.fillSubtle, borderRadius: 24, paddingHorizontal: 16},
+  // Mockup .list (#00000052, radius 24, padding 0 16), drawn per row so the list can virtualise.
+  listPart: {backgroundColor: colors.fillSubtle, paddingHorizontal: 16},
+  listTop: {borderTopLeftRadius: 24, borderTopRightRadius: 24},
+  listBottom: {borderBottomLeftRadius: 24, borderBottomRightRadius: 24},
   listNote: {color: colors.textSecondary, paddingVertical: 24, textAlign: 'center'},
   tx: {flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 14},
   divider: {borderBottomWidth: 1, borderBottomColor: colors.borderSubtle},

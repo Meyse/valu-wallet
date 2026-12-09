@@ -251,17 +251,19 @@ export function BarChart({series, width, onScrub, testID, label}) {
   const scrubbable = series.values != null;
   const latest = useRef({series, step, onScrub, scrubbable});
   latest.current = {series, step, onScrub, scrubbable};
+  const current = useRef(-1);
 
   const responder = useMemo(() => {
     const select = x => {
       const {step: s, series: data, onScrub: cb} = latest.current;
       const i = Math.max(0, Math.min(BAR_COUNT - 1, Math.round((x - 4) / s)));
-      setSelected(prev => {
-        if (prev !== i) cb?.(i, data.values?.[i]);
-        return i;
-      });
+      if (current.current === i) return;
+      current.current = i;
+      setSelected(i);
+      cb?.(i, data.values?.[i]);
     };
     const end = () => {
+      current.current = -1;
       setSelected(-1);
       latest.current.onScrub?.(-1, null);
     };

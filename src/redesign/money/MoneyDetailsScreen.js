@@ -35,7 +35,7 @@ function AssetRow({asset, symbol, showBalance, divider, onPress}) {
             {asset.name}
           </Text>
           <View style={styles.rowRight}>
-            <Text style={[styles.small, {color: funded ? colors.text : colors.textSecondary}]} numberOfLines={1}>
+            <Text style={[styles.small, styles.shrink, {color: funded && showBalance ? colors.text : colors.textSecondary}]} numberOfLines={1}>
               {showBalance ? fiat : '***'}
             </Text>
             <MoneyIcon name="rowChevron" />

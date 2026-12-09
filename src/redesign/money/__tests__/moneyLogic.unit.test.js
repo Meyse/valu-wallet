@@ -5,6 +5,7 @@ import {
   fiatText,
   flatSeries,
   fundedPlaces,
+  historyState,
   isBridgedFromEthereum,
   moneyTotal,
   parseTransaction,
@@ -88,15 +89,30 @@ describe('transactions', () => {
     expect(sent).toMatchObject({title: 'Sent to bob@', sign: '−', pending: false});
     expect(sent.amount.toString()).toBe('20');
     expect(parseTransaction({type: 'self', amount: '-3', txid: 'c'})).toMatchObject({kind: 'interest', title: 'Interest', sign: '+'});
-    expect(parseTransaction({type: 'self', amount: '0.0001', txid: 'd'})).toMatchObject({title: 'Network fee'});
+    // Electrum self-send: amount and fee are both the fee; the row shows the fee, not 0.
+    const fee = parseTransaction({type: 'self', amount: '0.0001', fee: '0.0001', txid: 'd'});
+    expect(fee).toMatchObject({title: 'Network fee', ticker: null});
+    expect(fee.amount.toString()).toBe('0.0001');
+    const gas = parseTransaction({type: 'self', amount: '0', fee: '0.002', feeCurr: 'ETH', txid: 'g'});
+    expect(gas).toMatchObject({ticker: 'ETH'});
+    expect(gas.amount.toString()).toBe('0.002');
     expect(parseTransaction({type: 'odd', amount: '??', txid: 'e'})).toMatchObject({title: 'Unknown transaction', sign: ''});
   });
 
-  it('merges the sub-wallet lists newest first, pending on top, without doubles', () => {
-    const tx = (txid, timestamp, type = 'received') => ({txid, timestamp, type, amount: '1'});
+  it('merges the sub-wallet lists newest first, pending on top, one row per address', () => {
+    const tx = (txid, timestamp, type = 'received') => ({txid, timestamp, type, amount: '5'});
+    // 'new' paid 5 to each of two own addresses: two rows, 10 in all.
     const rows = coinTransactions([[tx('old', 100), tx('new', 300)], null, [tx('new', 300), tx('mid', 200), tx('mem', null)]]);
-    expect(rows.map(r => r.key.split(':')[0])).toEqual(['mem', 'new', 'mid', 'old']);
+    expect(rows.map(r => r.key.split(':')[1])).toEqual(['mem', 'new', 'new', 'mid', 'old']);
+    expect(new Set(rows.map(r => r.key)).size).toBe(rows.length);
     expect(coinTransactions([[], null])).toEqual([]);
+  });
+
+  it('says "No transactions yet" only when every list loaded empty', () => {
+    expect(historyState([[], []], [false, false])).toBe('empty');
+    expect(historyState([[], null], [false, true])).toBe('error');
+    expect(historyState([[], null], [false, false])).toBe('loading');
+    expect(historyState([null, [{}]], [true, false])).toBe('rows');
   });
 
   it('writes the time as the mockup does', () => {
