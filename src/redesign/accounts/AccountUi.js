@@ -140,21 +140,6 @@ export function AccountRow({row, onPress, onLongPress, leading, trailing, showBa
 
 export const ROW_RADIUS = 24;
 
-// The round close button at the top right of a sheet (S1, S2, A1).
-export function SheetClose({onPress, testID}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      hitSlop={8}
-      accessibilityRole="button"
-      accessibilityLabel="Close"
-      testID={testID}
-      style={({pressed}) => [styles.close, pressed && styles.pressed]}>
-      <Icon name="close" />
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   tile: {backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center'},
   tileActive: {borderWidth: 1, borderColor: colors.accent},
@@ -175,13 +160,5 @@ const styles = StyleSheet.create({
   name: {color: colors.text},
   line: {color: colors.textSecondary},
   warn: {color: colors.highlight},
-  close: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.fillIconButton,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   pressed: {opacity: 0.8},
 });

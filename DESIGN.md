@@ -49,6 +49,7 @@ same subject.
 | 2026-11-25 | Import order (Max's leaning): on import, the recovery phrase comes before the password. A technical check runs in the Paper flow thread. Not final until that check is done. |
 | 2026-11-25 | Platform look: the iOS designs use liquid glass for the tab bar and the back button. An Android version of those parts, in the newest Android visual style, is being designed on a new Paper page by another thread. See [Platform: Android](#platform-android). |
 | 2026-12-09 | Sheet backdrop: the real screen blurred 20, under #1C1C1F at 60 % (Max's choice; 94 % with blur 40 looked black). |
+| 2026-12-09 | Sheet close: a sheet with a drag handle has no close button. It closes by a swipe down, a tap outside the sheet, and Back on Android. The handle is the "Close" element for screen readers (Max's decision; the Paper artboards of "Select account" still show the button). |
 
 ### Artboards
 

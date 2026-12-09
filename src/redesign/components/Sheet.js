@@ -137,8 +137,22 @@ export function SheetFrame({visible, onClose, onDismiss, grabber = false, swipe 
   }, [bottom, lift]);
   const dragStyle = useAnimatedStyle(() => ({transform: [{translateY: drag.value - lift.value}]}));
 
+  // The handle is the one "Close" element for screen readers (Max, 2026-12-09: no close button).
+  // It has no touch handler; only the accessibility activation closes.
+  const grabberA11y =
+    grabber && swipe
+      ? {
+          accessible: true,
+          accessibilityRole: 'button',
+          accessibilityLabel: 'Close',
+          accessibilityActions: [{name: 'activate'}],
+          onAccessibilityAction: e => e.nativeEvent.actionName === 'activate' && close(),
+          onAccessibilityTap: close,
+          testID: 'sheet-grabber',
+        }
+      : null;
   const grabberRow = (
-    <View style={styles.grabberRow}>
+    <View style={styles.grabberRow} {...grabberA11y}>
       <View style={styles.grabber} />
     </View>
   );
@@ -165,8 +179,8 @@ export function SheetFrame({visible, onClose, onDismiss, grabber = false, swipe 
         <GestureHandlerRootView style={StyleSheet.absoluteFill} testID={testID}>
           <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(180)} style={StyleSheet.absoluteFill}>
             <BlurredBackdrop image={image} />
-            {/* A tap on the backdrop closes the sheet. Hidden from accessibility (QA D8): the close
-                button or a sheet button is the one "Close"; the escape gesture (VoiceOver) and Back
+            {/* A tap on the backdrop closes the sheet. Hidden from accessibility (QA D8): the handle
+                (when the sheet swipes) or a sheet button is the one "Close"; the escape gesture (VoiceOver) and Back
                 (Android) close the sheet too. */}
             <Pressable
               style={StyleSheet.absoluteFill}

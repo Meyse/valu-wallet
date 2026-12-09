@@ -22,7 +22,7 @@ import Icon from '../components/Icon';
 import {ErrorText} from '../components/Layout';
 import {colors, type} from '../theme/tokens';
 import {readBackupStrict} from '../state/backupState';
-import {AccountRow, SheetClose} from './AccountUi';
+import {AccountRow} from './AccountUi';
 import {accountAfterRemoval, accountRows} from './accountList';
 import {useModalHandover} from './modalHandover';
 import {
@@ -60,11 +60,10 @@ function SelectAccountSheet({visible, onClose, onDismiss, onPick, onAdd}) {
   const scroll = useRef(null);
   return (
     <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss} grabber fit cardStyle={styles.selectCard} testID="account-select-sheet">
-      <SheetDragArea style={styles.selectHead}>
+      <SheetDragArea>
         <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
           Select account
         </Text>
-        <SheetClose onPress={onClose} testID="account-select-close" />
       </SheetDragArea>
       {/* The list scrolls; "Add account" below it stays in view at any count. */}
       <ScrollView ref={scroll} style={styles.listScroll} contentContainerStyle={styles.list} bounces={false} nestedScrollEnabled>
@@ -431,12 +430,9 @@ export function AccountsProvider({navigation, children}) {
           onClose={() => setAdd(false)}
           grabber
           cardStyle={styles.addCard} testID="account-add-sheet">
-          <View style={styles.selectHead}>
-            <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
-              Add account
-            </Text>
-            <SheetClose onPress={() => setAdd(false)} testID="account-add-close" />
-          </View>
+          <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
+            Add account
+          </Text>
           <View style={styles.buttons}>
             <ValuButton label="Recover a wallet" variant="accent" onPress={() => startAdd('import')} testID="account-add-recover" />
             <ValuButton label="Create a new wallet" variant="secondary" onPress={() => startAdd('create')} testID="account-add-create" />
@@ -496,7 +492,6 @@ const styles = StyleSheet.create({
   text: {color: colors.text},
   selectCard: {padding: 24, gap: 20},
   addCard: {padding: 24, gap: 24},
-  selectHead: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44},
   list: {gap: 12},
   listScroll: {flexShrink: 1, flexGrow: 0},
   plusDisc: {

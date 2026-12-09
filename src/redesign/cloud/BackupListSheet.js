@@ -4,7 +4,7 @@
 // that backup. The list scrolls inside a sheet that fits the screen (as "Select account").
 import React from 'react';
 import {ScrollView, StyleSheet, Text} from 'react-native';
-import {SheetClose, AccountRow} from '../accounts/AccountUi';
+import {AccountRow} from '../accounts/AccountUi';
 import {SheetDragArea, SheetFrame} from '../components/Sheet';
 import Icon from '../components/Icon';
 import {colors, type} from '../theme/tokens';
@@ -15,11 +15,10 @@ export default function BackupListSheet({visible, onClose, onDismiss, title, row
   const update = newerAppNote(newerApp);
   return (
     <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss} grabber fit cardStyle={styles.card} testID="cloud-backup-list">
-      <SheetDragArea style={styles.head}>
+      <SheetDragArea>
         <Text style={[type.titleSmall, styles.title]} accessibilityRole="header" numberOfLines={1}>
           {title}
         </Text>
-        <SheetClose onPress={onClose} testID="cloud-backup-list-close" />
       </SheetDragArea>
       <ScrollView style={styles.scroll} contentContainerStyle={styles.list} bounces={false} nestedScrollEnabled>
         {rows.map((row, index) => (
@@ -49,8 +48,7 @@ export default function BackupListSheet({visible, onClose, onDismiss, title, row
 
 const styles = StyleSheet.create({
   card: {padding: 24, gap: 20},
-  head: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 44},
-  title: {color: colors.text, flexShrink: 1},
+  title: {color: colors.text},
   scroll: {flexShrink: 1, flexGrow: 0},
   list: {gap: 12},
   note: {color: colors.textSecondary},
