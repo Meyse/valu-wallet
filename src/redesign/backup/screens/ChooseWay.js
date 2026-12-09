@@ -1,5 +1,5 @@
 // Backup 04 - Choose a way, and Backup words 05 - Keep it secret (Paper p-5-0).
-// With cloud backup: the sheet "Choose a way" over the glow (BackupWaySheet), and the state
+// With cloud backup: the sheet "Choose a way" over the open tab (BackupWaySheet), and the state
 // "iCloud is off". Without cloud (flag off, or the store is not set up): the screen
 // "Alternative - Backup 04 - Choose a way, without cloud", as before.
 // Words: the warning sheet, then the same wallet check the app makes today before it shows the
@@ -21,6 +21,10 @@ import BackupWaySheet from '../BackupWaySheet';
 import {openSettingsThen} from '../../cloud/openSettingsThen';
 
 const AFTER_SHEET_MS = 320;
+// The first open: no screen comes in first (the card under the sheet is clear), so no wait. When
+// the caller closed a sheet just before (Home, first funds sheet), the usual wait: on iOS a Modal
+// does not open while the one before it is still going.
+const FIRST_SHEET_MS = 0;
 
 function WayRow({icon, title, body, onPress, testID}) {
   return (
@@ -55,6 +59,7 @@ export default function ChooseWay({navigation, route}) {
   const [secretSheet, setSecretSheet] = useState(false);
   const [noPhrase, setNoPhrase] = useState(false);
   const later = useRef(null);
+  const opened = useRef(false);
   const auth = useWalletAuth({body: 'Enter the password of this wallet to see your recovery phrase.'});
 
   useEffect(() => {
@@ -79,7 +84,9 @@ export default function ChooseWay({navigation, route}) {
   // from a lane), once the store is known.
   const reopen = () => {
     clearTimeout(later.current);
-    later.current = setTimeout(() => setWaySheet(true), AFTER_SHEET_MS);
+    const wait = opened.current || route.params?.afterSheet ? AFTER_SHEET_MS : FIRST_SHEET_MS;
+    opened.current = true;
+    later.current = setTimeout(() => setWaySheet(true), wait);
   };
   useEffect(() => {
     if (sheetMode && focused && !route.params?.words) reopen();

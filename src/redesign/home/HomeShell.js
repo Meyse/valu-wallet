@@ -5,7 +5,7 @@
 // Android: the Brand floating pill (A02), drawn in JS over the content.
 import React, {useMemo} from 'react';
 import {Platform, StatusBar} from 'react-native';
-import {createStackNavigator} from '@react-navigation/stack';
+import {TransitionPresets, createStackNavigator} from '@react-navigation/stack';
 import {ThemeProvider, useTheme} from '@react-navigation/native';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 import {createNativeBottomTabNavigator} from '@react-navigation/bottom-tabs/unstable';
@@ -52,6 +52,16 @@ const TAB_SCREENS = {Home: HomeOfOpenAccount, Account: AccountTab};
 
 const AddAccount = props => <OnboardingNavigator {...props} mode="add" />;
 
+// Backup over the open tab (Paper Backup 04): a transparent card, so the "Choose a way" sheet opens
+// over the Account tab or Home with no screen first. BackupNavigator draws its own surface when a
+// screen of the flow shows. The motion stays the platform default (a slide on iOS); it moves no
+// paint while the card is clear, and the card itself never fades (Liquid Glass, Layout.js).
+const BACKUP_OPTIONS = {
+  ...TransitionPresets.DefaultTransition,
+  presentation: 'transparentModal',
+  cardStyle: {backgroundColor: 'transparent'},
+};
+
 function Tabs() {
   const initial = accountInitial(useShownAccountName());
   return (
@@ -94,7 +104,7 @@ export default function HomeShell({navigation}) {
         layout={({children, navigation: stack}) => <AccountsProvider navigation={stack}>{children}</AccountsProvider>}>
         <Stack.Screen name="RedesignTabs" component={Tabs} />
         <Stack.Screen name="RedesignSettings" component={SettingsScreen} />
-        <Stack.Screen name="RedesignBackup" component={BackupNavigator} />
+        <Stack.Screen name="RedesignBackup" component={BackupNavigator} options={BACKUP_OPTIONS} />
         <Stack.Screen name="RedesignManageAccounts" component={ManageAccounts} />
         <Stack.Screen name="RedesignSecurity" component={SecurityScreen} />
         <Stack.Screen name="RedesignChangePassword" component={ChangePassword} />

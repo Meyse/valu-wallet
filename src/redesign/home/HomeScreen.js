@@ -178,8 +178,10 @@ export default function HomeScreen({navigation}) {
   }, [prompt, accountHash]);
 
   const openBackup = () => {
+    // From the funds sheet, the "Choose a way" sheet waits until this one is gone (ChooseWay.js).
+    const afterSheet = fundsSheet;
     setFundsSheet(false);
-    navigation.navigate('RedesignBackup');
+    navigation.navigate('RedesignBackup', afterSheet ? {afterSheet: true} : undefined);
   };
 
   const backupCard = prompt === 'card' && !fundsSheet;
