@@ -81,3 +81,29 @@ describe('setRecoverySecret: confirmed name', () => {
     unmount();
   });
 });
+
+// Restore all (cloud): the other wallets wait in moreWallets. Another recover way and reset drop them.
+describe('setRecoverySecret: other wallets of a cloud restore', () => {
+  const more = () => ({kind: 'icloud', wallets: [{seed: 'fixture seed older', backupId: 'a'.repeat(32)}], onPhone: 0});
+
+  it('keeps them for the cloud way, drops them on another way and on reset', () => {
+    const {ob, unmount} = renderOnboarding();
+    act(() => ob.current.setRecoverySecret('fixture seed newest', {cloudBackupId: 'b'.repeat(32), moreWallets: more()}));
+    expect(ob.current.moreWallets.current.wallets).toHaveLength(1);
+    act(() => ob.current.setRecoverySecret(typed(PHRASE_12)));
+    expect(ob.current.moreWallets.current).toBeNull();
+    act(() => ob.current.setRecoverySecret('fixture seed newest', {cloudBackupId: 'b'.repeat(32), moreWallets: more()}));
+    act(() => ob.current.reset());
+    expect(ob.current.moreWallets.current).toBeNull();
+    unmount();
+  });
+
+  it('holds nothing for one wallet', () => {
+    const {ob, unmount} = renderOnboarding();
+    act(() =>
+      ob.current.setRecoverySecret('fixture seed', {cloudBackupId: 'b'.repeat(32), moreWallets: {kind: 'icloud', wallets: [], onPhone: 0}}),
+    );
+    expect(ob.current.moreWallets.current).toBeNull();
+    unmount();
+  });
+});
