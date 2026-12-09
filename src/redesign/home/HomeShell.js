@@ -54,10 +54,15 @@ const AddAccount = props => <OnboardingNavigator {...props} mode="add" />;
 
 // Backup over the open tab (Paper Backup 04): a transparent card, so the "Choose a way" sheet opens
 // over the Account tab or Home with no screen first. BackupNavigator draws its own surface when a
-// screen of the flow shows. The motion stays the platform default (a slide on iOS); it moves no
-// paint while the card is clear, and the card itself never fades (Liquid Glass, Layout.js).
+// screen of the flow shows. The card opens at once: it is clear when it opens, and the first sheet
+// waits for its transitionEnd (useCardEntered). The iOS slide spring took about 1.5 s to settle
+// (measured 2026-12-09), so the sheet came that late. The close keeps the platform motion (a
+// slide on iOS), for a lane screen that closes the flow. The card itself never fades (Liquid
+// Glass, Layout.js).
+const OPEN_AT_ONCE = {animation: 'timing', config: {duration: 0}};
 const BACKUP_OPTIONS = {
   ...TransitionPresets.DefaultTransition,
+  transitionSpec: {...TransitionPresets.DefaultTransition.transitionSpec, open: OPEN_AT_ONCE},
   presentation: 'transparentModal',
   cardStyle: {backgroundColor: 'transparent'},
 };
