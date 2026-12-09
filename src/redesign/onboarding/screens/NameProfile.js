@@ -127,7 +127,7 @@ export default function NameProfile({navigation, route}) {
       }>
       <Steps {...stepProps}>
         <View style={styles.content}>
-          <Heading icon={<StepIcon name="profile" />} title="Name your account" body="This name is only for this phone." />
+          <Heading icon={<StepIcon name="profile" />} title="Name your account" body="This name shows on this phone and in your cloud backup." />
           <View style={styles.group}>
             <Text style={[type.labelSmall, styles.label]}>Account name</Text>
             <View style={[styles.field, focused && styles.focused, duplicate && styles.error]}>
