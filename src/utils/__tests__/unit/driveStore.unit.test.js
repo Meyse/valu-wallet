@@ -193,9 +193,10 @@ describe('Google Drive store: one token request at a time', () => {
 });
 
 describe('restore errors from Google Drive', () => {
-  const restoreKind = async ({files, google: act}) => {
+  const restoreKind = async ({files, google: act, driveFails}) => {
     const google = fakeAuth({second: 'refuse'});
-    fakeDrive(files);
+    const drive = fakeDrive(files);
+    if (driveFails) drive.failNext(driveFails);
     const {driveStore, findLatestCloudBackup, cloudErrorKind} = load(google.auth);
     const found = findLatestCloudBackup(driveStore()).catch(e => e);
     await flush();
@@ -207,6 +208,8 @@ describe('restore errors from Google Drive', () => {
     await expect(restoreKind({files: {}, google: g => g.refuse('CANCELLED')})).resolves.toBe('cancelled');
     await expect(restoreKind({files: {}, google: g => g.refuse('UNAVAILABLE')})).resolves.toBe('unreachable');
     await expect(restoreKind({files: {}, google: g => g.answer('t')})).resolves.toBe('no-backup');
+    // A list that failed (HTTP 404 reads as "file not found" in the library) gave no answer.
+    await expect(restoreKind({files: {}, google: g => g.answer('t'), driveFails: 404})).resolves.toBe('unreachable');
   });
 
   it('the "not reached" sheet does not say the backup was not found', () => {

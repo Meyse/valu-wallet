@@ -88,13 +88,17 @@ export async function waitForUpload(
   }
 }
 
-function libraryStore({kind, storage, ready, readRetry, confirmUploaded, onAuthFailed}) {
+// listNotFound: the error for a list that failed as "not found" (Drive: HTTP 404 on the list
+// request; it says nothing about a backup, so restore must not read it as "no backup").
+function libraryStore({kind, storage, ready, readRetry, confirmUploaded, onAuthFailed, listNotFound}) {
   return {
     kind,
     fake: false,
     isAvailable: ready,
     ...(confirmUploaded ? {confirmUploaded} : {}),
-    list: () => guard(() => storage().readdir('/'), onAuthFailed).then(names =>
+    list: () => guard(() => storage().readdir('/'), onAuthFailed).catch(e => {
+      throw listNotFound && e.code === CLOUD_ERROR.NOT_FOUND ? new CloudError(listNotFound) : e;
+    }).then(names =>
       // iCloud names a file that is not downloaded yet ".<name>.icloud".
       names.map(n => n.replace(/^\.(.+)\.icloud$/, '$1')),
     ),
@@ -231,6 +235,7 @@ export function driveStore() {
     readRetry: name => storage().readFile(name),
     // A token Google no longer takes: the next try asks for a new one.
     onAuthFailed: () => tokens?.forget(),
+    listNotFound: CLOUD_ERROR.UNREACHABLE,
   });
 }
 
