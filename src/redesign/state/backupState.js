@@ -68,6 +68,11 @@ export async function recordRestoredCloudBackup(accountHash, cloudBackupId) {
   );
 }
 
+// True when the record names a cloud file id. That file may hold a good backup (a first save that
+// stopped after its write, or a cloud save followed by paper or a chip on an app from before
+// cloudBackedUp), so a save never writes to that id again: it writes a new file and replaces it.
+export const mayHaveCloudBackup = record => Boolean(record?.cloudBackupId);
+
 // True when the account has a good cloud backup, so a new save replaces it. A record from before
 // the cloudBackedUp field: method 'cloud', or the shape of a restored wallet (no method, no date).
 // A first save that failed has an id but none of these: its retry is still a first save.
@@ -78,11 +83,10 @@ export function hasCloudBackup(record) {
 }
 
 // Safe replace (second save). staleCloudBackupIds: cloud files of this account that must go, but
-// were not deleted yet. Never the current cloudBackupId.
-const MAX_STALE_IDS = 20;
+// were not deleted yet. Never the current cloudBackupId. No cap: an id leaves the list only when
+// its delete is confirmed (dropStaleCloudBackupId), else its file stays in the cloud for good.
 const staleOf = record => (Array.isArray(record?.staleCloudBackupIds) ? record.staleCloudBackupIds : []);
-const withStale = (record, ids) =>
-  [...new Set(ids)].filter(id => id !== record?.cloudBackupId).slice(-MAX_STALE_IDS);
+const withStale = (record, ids) => [...new Set(ids)].filter(id => id !== record?.cloudBackupId);
 
 // Before the new file is written: a kill after the write leaves a file that a later save deletes.
 // Throws on a failed read or write (then nothing goes to the cloud).

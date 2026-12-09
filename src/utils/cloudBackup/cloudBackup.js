@@ -139,7 +139,9 @@ const createdTime = header => {
 };
 
 // The newest backup in the store (v1: no list). Runs no KDF: it parses and bounds-checks each file
-// and compares the header dates. Throws NO_BACKUP when the store has no backup file, DAMAGED (or
+// and compares the header dates. The result also holds all valid files, newest first (candidates):
+// openCloudBackup tries them in that order, so a newer file that does not open with the password
+// (damaged, or made with another password) does not hide an older one that does. Throws NO_BACKUP when the store has no backup file, DAMAGED (or
 // the envelope error) when no file is a valid backup, UNREACHABLE when a read failed (also when
 // another file read: the failed one can be the newest).
 export async function findLatestCloudBackup(store) {
@@ -153,7 +155,7 @@ export async function findLatestCloudBackup(store) {
   if (ids.length === 0) throw new CloudError(CLOUD_ERROR.NO_BACKUP, 'No backup in this store');
   if (ids.length > MAX_FILES_READ) throw new CloudError(CLOUD_ERROR.DAMAGED, 'Too many backup files');
 
-  let best = null;
+  const valid = [];
   let parseError = null;
   let readError = null;
   let newerFormat = null;
@@ -171,7 +173,7 @@ export async function findLatestCloudBackup(store) {
       const file = parseFileText(text);
       const {header} = parseBackupFile(file);
       if (!ID_RE.test(header.backupId ?? '')) throw damaged();
-      if (!best || createdTime(header) > createdTime(best.header)) best = {file, header};
+      valid.push({file, header});
     } catch (e) {
       if (isCryptoError(e, CRYPTO_ERROR.UNSUPPORTED)) newerFormat = e;
       parseError = e;
@@ -182,18 +184,41 @@ export async function findLatestCloudBackup(store) {
   // A file from a newer app has no date this app can read, and it can be the newest: ask for the
   // update instead of offering an older backup.
   if (newerFormat) throw newerFormat;
-  if (best) {
-    return {file: best.file, backupId: best.header.backupId, createdAt: best.header.createdAt};
+  if (valid.length > 0) {
+    // Stable sort: files with the same date keep the list order.
+    const candidates = valid
+      .sort((a, b) => createdTime(b.header) - createdTime(a.header) || 0)
+      .map(({file, header}) => ({file, backupId: header.backupId, createdAt: header.createdAt}));
+    return {...candidates[0], candidates};
   }
   if (parseError) throw parseError;
   throw new CloudError(CLOUD_ERROR.NO_BACKUP, 'No backup in this store');
 }
 
-// Opens the backup with the backup password. Wrong password = the GCM tag check failed
-// (CRYPTO_WRONG_PASSWORD). Any other failure is "damaged" or "update the app".
-export async function openCloudBackup(found, password) {
-  const {header, plaintext} = await openBackupFile(found.file, password);
+const openOne = async (file, password) => {
+  const {header, plaintext} = await openBackupFile(file, password);
   return {seed: readPayload(plaintext), backupId: header.backupId, createdAt: header.createdAt};
+};
+
+// Opens the backup with the backup password: the candidates of findLatestCloudBackup newest first
+// (one Argon2id run each), and the first one that opens and holds a valid seed. When none opens:
+// wrong password (the GCM tag check failed, CRYPTO_WRONG_PASSWORD) if one file failed that way,
+// else "update the app" if one file is from a newer app, else the first error ("damaged").
+export async function openCloudBackup(found, password) {
+  const candidates = Array.isArray(found?.candidates) && found.candidates.length > 0 ? found.candidates : [found];
+  const errors = [];
+  for (const candidate of candidates) {
+    try {
+      return await openOne(candidate?.file, password);
+    } catch (e) {
+      errors.push(e);
+    }
+  }
+  throw (
+    errors.find(e => isCryptoError(e, CRYPTO_ERROR.WRONG_PASSWORD)) ??
+    errors.find(e => isCryptoError(e, CRYPTO_ERROR.UNSUPPORTED)) ??
+    errors[0]
+  );
 }
 
 const MONTHS = [

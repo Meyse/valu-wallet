@@ -5,7 +5,8 @@
 // the seed; the seed and the backup password go to the Saving screen in memory only.
 // One form step only, so the step list shows just the current block (flow note, round 10).
 // When the account already has a cloud backup, the body adds "This replaces your iCloud backup."
-// (Max, 2026-12-09; no Paper state for it, the line uses the body style of the heading).
+// (Max, 2026-12-09; no Paper state for it, the line uses the body style of the heading). Save stays
+// off until the backup record is read; a failed read shows an error line instead.
 import React, {useEffect, useRef, useState} from 'react';
 import {StyleSheet, Text, View} from 'react-native';
 import ValuButton from '../../components/ValuButton';
@@ -16,7 +17,7 @@ import useSecureScreen from '../../components/useSecureScreen';
 import {CLOUD_BACKUP_MIN_SCORE, getPasswordGate, warmPasswordScorer} from '../../logic/password';
 import {ELECTRUM} from '../../../utils/constants/intervalConstants';
 import {backupLosesPrivateKey} from '../../../utils/cloudBackup/cloudBackup';
-import {hasCloudBackup, readBackup} from '../../state/backupState';
+import {mayHaveCloudBackup, readBackupStrict} from '../../state/backupState';
 import {colors, type} from '../../theme/tokens';
 import {BACKUP_ROUTES, useBackup} from '../BackupContext';
 import {useWalletAuth} from '../useWalletAuth';
@@ -24,13 +25,17 @@ import {useWalletAuth} from '../useWalletAuth';
 export default function CloudPassword({navigation}) {
   const {accountHash, cloud, cloudJob} = useBackup();
   const copy = cloud.copy;
-  // A second save: say that it replaces the backup (and its password) before the save.
-  const [replaces, setReplaces] = useState(false);
+  // A second save: say that it replaces the backup (and its password) before the save. Save stays
+  // off until the record is read: a failed read must not look like "no backup" and hide the line.
+  // 'reading' | 'replaces' | 'first' | 'failed'
+  const [existing, setExisting] = useState('reading');
+  const replaces = existing === 'replaces';
   useEffect(() => {
     let live = true;
-    readBackup(accountHash).then(record => {
-      if (live) setReplaces(hasCloudBackup(record));
-    });
+    readBackupStrict(accountHash).then(
+      record => live && setExisting(mayHaveCloudBackup(record) ? 'replaces' : 'first'),
+      () => live && setExisting('failed'),
+    );
     return () => {
       live = false;
     };
@@ -59,7 +64,7 @@ export default function CloudPassword({navigation}) {
   }, []);
 
   const save = async () => {
-    if (!gate.canContinue || busy.current) return;
+    if (!gate.canContinue || existing === 'reading' || existing === 'failed' || busy.current) return;
     busy.current = true;
     try {
       const result = await auth.ask();
@@ -88,7 +93,7 @@ export default function CloudPassword({navigation}) {
         <ValuButton
           label={copy.saveButton}
           onPress={save}
-          disabled={!gate.canContinue}
+          disabled={!gate.canContinue || existing === 'reading' || existing === 'failed'}
           testID="cloud-password-save"
         />
       }>
@@ -133,7 +138,9 @@ export default function CloudPassword({navigation}) {
           <ErrorText>
             {secondKey
               ? 'This wallet has a second key for private funds. A cloud backup cannot hold it, so nothing was saved.'
-              : null}
+              : existing === 'failed'
+                ? 'Could not check this wallet for an earlier backup. Go back and try again.'
+                : null}
           </ErrorText>
         </View>
       </StepList>

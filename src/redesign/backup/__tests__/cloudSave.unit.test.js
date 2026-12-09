@@ -9,7 +9,13 @@ import {
   openCloudBackup,
 } from '../../../utils/cloudBackup/cloudBackup';
 import {CloudError, CLOUD_ERROR, cloudErrorKind} from '../../../utils/cloudBackup/cloudErrors';
-import {hasCloudBackup, readBackupStrict, recordNeedsBackup, recordRestoredCloudBackup} from '../../state/backupState';
+import {
+  addStaleCloudBackupId,
+  hasCloudBackup,
+  readBackupStrict,
+  recordNeedsBackup,
+  recordRestoredCloudBackup,
+} from '../../state/backupState';
 import {removeStaleCloudBackups, saveToCloud} from '../cloudSave';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -29,6 +35,14 @@ const NEW_PASSWORD = 'purple otter carries lanterns';
 const ACCOUNT = 'acct-1';
 const T1 = () => new Date('2026-12-01T10:00:00.000Z');
 const T2 = () => new Date('2026-12-09T10:00:00.000Z');
+
+// Flips the first byte of the ciphertext: the file still parses, but its GCM tag check fails.
+function corrupt(text) {
+  const file = JSON.parse(text);
+  const ct = Buffer.from(file.ct, 'base64');
+  ct[0] ^= 0xff;
+  return JSON.stringify({...file, ct: ct.toString('base64')});
+}
 
 // The cloud store contract (list, read, write, remove) in memory, with a log of each call.
 // fail: {write, read, remove} = a predicate of the file name; true makes that call throw.
@@ -53,7 +67,7 @@ function memoryStore() {
       }
       if (fail.write?.(name)) throw new CloudError(CLOUD_ERROR.UNREACHABLE);
       // A store that damages the file: the read-back must catch it.
-      files.set(name, fail.corrupt?.(name) ? text.replace(/"ct":"./, '"ct":"A') : text);
+      files.set(name, fail.corrupt?.(name) ? corrupt(text) : text);
     },
     remove: async name => {
       log.push(['remove', name]);
@@ -174,12 +188,15 @@ describe('second cloud save: safe replace', () => {
     expect(warnings[0]).not.toContain(oldId);
     expect(warnings[0]).not.toContain('legal');
 
-    // Two files of one wallet: restore takes the new one, and it opens with the new password only.
+    // Two files of one wallet: restore tries the new one first. While the old file is still there,
+    // the old password opens it (same wallet); the new password opens the new one.
     expect(ids(files).sort()).toEqual([oldId, newId].sort());
     const found = await findLatestCloudBackup(store);
     expect(found.backupId).toBe(newId);
-    await expect(openCloudBackup(found, OLD_PASSWORD)).rejects.toBeTruthy();
-    expect((await openCloudBackup(found, NEW_PASSWORD)).seed).toBe(SEED);
+    expect((await openCloudBackup(found, OLD_PASSWORD)).backupId).toBe(oldId);
+    const opened = await openCloudBackup(found, NEW_PASSWORD);
+    expect(opened.backupId).toBe(newId);
+    expect(opened.seed).toBe(SEED);
 
     // The next save (or its cleanup) deletes the old file and never the current one.
     fail.remove = null;
@@ -240,21 +257,48 @@ describe('second cloud save: safe replace', () => {
 });
 
 describe('first save and which saves replace', () => {
-  it('a first save, and its retry after a failure, use one file id and delete nothing', async () => {
-    const {store, files, fail, log} = memoryStore();
+  it('the retry of a failed first save writes a new id (the first id may hold a good file), then deletes the first file', async () => {
+    const {store, files, fail} = memoryStore();
     await recordNeedsBackup(ACCOUNT);
-    fail.write = () => true;
+    // The write lands, the verify read fails: the first id holds a good file the record does not trust.
+    fail.read = () => true;
     await expect(
       saveToCloud({accountHash: ACCOUNT, store, seed: SEED, password: OLD_PASSWORD, now: T1}),
     ).rejects.toBeInstanceOf(CloudError);
-    const id = (await readBackupStrict(ACCOUNT)).cloudBackupId;
+    const firstId = (await readBackupStrict(ACCOUNT)).cloudBackupId;
     expect(hasCloudBackup(await readBackupStrict(ACCOUNT))).toBe(false);
+    expect(ids(files)).toEqual([firstId]);
+    const firstFile = files.get(backupFileName(firstId));
 
-    fail.write = null;
-    const result = await saveToCloud({accountHash: ACCOUNT, store, seed: SEED, password: OLD_PASSWORD, now: T1});
-    expect(result.replaced).toBe(false);
-    expect(ids(files)).toEqual([id]);
-    expect(log.some(([op]) => op === 'remove')).toBe(false);
+    fail.read = null;
+    const result = await saveToCloud({accountHash: ACCOUNT, store, seed: SEED, password: NEW_PASSWORD, now: T2});
+    expect(result.replaced).toBe(true);
+    const newId = (await readBackupStrict(ACCOUNT)).cloudBackupId;
+    expect(newId).not.toBe(firstId);
+    // The first file was not written again before the new one was verified.
+    expect(files.get(backupFileName(firstId))).toBe(firstFile);
+    await removeStaleCloudBackups({accountHash: ACCOUNT, store, log: () => {}});
+    expect(ids(files)).toEqual([newId]);
+  });
+
+  it('a cloud save, then paper on an app from before cloudBackedUp: the next save writes a new id and keeps the old file until then', async () => {
+    const {store, files, log} = memoryStore();
+    const oldId = await firstSave(store);
+    // The record of the older app: the cloud id stays, the method is the paper one, no cloudBackedUp.
+    const legacy = {...(await readBackupStrict(ACCOUNT)), method: 'words'};
+    delete legacy.cloudBackedUp;
+    await AsyncStorage.setItem(`valu.redesign.backup.${ACCOUNT}`, JSON.stringify(legacy));
+    const oldFile = files.get(backupFileName(oldId));
+    log.length = 0;
+
+    const result = await saveToCloud({accountHash: ACCOUNT, store, seed: SEED, password: NEW_PASSWORD, now: T2});
+    expect(result.replaced).toBe(true);
+    const newId = (await readBackupStrict(ACCOUNT)).cloudBackupId;
+    expect(newId).not.toBe(oldId);
+    expect(log.some(([op, name]) => op === 'write' && name === backupFileName(oldId))).toBe(false);
+    expect(files.get(backupFileName(oldId))).toBe(oldFile);
+    await removeStaleCloudBackups({accountHash: ACCOUNT, store, log: () => {}});
+    expect(ids(files)).toEqual([newId]);
   });
 
   it('a restored wallet and a wallet saved to the cloud before paper both replace', () => {
@@ -287,5 +331,94 @@ describe('first save and which saves replace', () => {
     expect(cloudErrorKind(err)).toBe('cancelled');
     expect(log.some(([op]) => op === 'remove')).toBe(false);
     expect((await readBackupStrict(ACCOUNT)).cloudBackupId).toBe(oldId);
+  });
+});
+
+describe('saves that overlap', () => {
+  it('two saves and their cleanups at the same time: the record names a file that is there and opens', async () => {
+    const {store, files} = memoryStore();
+    await firstSave(store);
+    const PASSWORD_B = 'seven quiet herons paint';
+    // A store call waits a little, so that the two saves would interleave.
+    const slow = fn => async (...args) => {
+      await new Promise(r => setTimeout(r, Math.random() * 5));
+      return fn(...args);
+    };
+    store.write = slow(store.write);
+    store.read = slow(store.read);
+    store.remove = slow(store.remove);
+
+    const quiet = {log: () => {}};
+    const a = saveToCloud({accountHash: ACCOUNT, store, seed: SEED, password: NEW_PASSWORD, now: T2}).then(() =>
+      removeStaleCloudBackups({accountHash: ACCOUNT, store, ...quiet}),
+    );
+    const b = saveToCloud({accountHash: ACCOUNT, store, seed: SEED, password: PASSWORD_B, now: T2}).then(() =>
+      removeStaleCloudBackups({accountHash: ACCOUNT, store, ...quiet}),
+    );
+    await Promise.all([a, b]);
+
+    const record = await readBackupStrict(ACCOUNT);
+    expect(files.has(backupFileName(record.cloudBackupId))).toBe(true);
+    expect(record.staleCloudBackupIds).toEqual([]);
+    expect(ids(files)).toEqual([record.cloudBackupId]);
+    // The second save is the backup: it opens with its password.
+    const opened = await openCloudBackup(await findLatestCloudBackup(store), PASSWORD_B);
+    expect(opened.backupId).toBe(record.cloudBackupId);
+  });
+});
+
+describe('the stale list', () => {
+  it('keeps every id until its delete is confirmed (no cap)', async () => {
+    const {store, files, fail} = memoryStore();
+    await firstSave(store);
+    const added = [];
+    for (let i = 0; i < 25; i += 1) {
+      const id = i.toString(16).padStart(32, '0');
+      added.push(id);
+      files.set(backupFileName(id), '{}');
+      await addStaleCloudBackupId(ACCOUNT, id);
+    }
+    expect((await readBackupStrict(ACCOUNT)).staleCloudBackupIds).toEqual(added);
+
+    fail.remove = name => name === backupFileName(added[0]);
+    expect(await removeStaleCloudBackups({accountHash: ACCOUNT, store, log: () => {}})).toBe(1);
+    expect((await readBackupStrict(ACCOUNT)).staleCloudBackupIds).toEqual([added[0]]);
+    fail.remove = null;
+    expect(await removeStaleCloudBackups({accountHash: ACCOUNT, store, log: () => {}})).toBe(0);
+    expect(ids(files)).toEqual([(await readBackupStrict(ACCOUNT)).cloudBackupId]);
+  });
+});
+
+describe('restore tries the files newest first', () => {
+  it('a damaged newest file: the older good file opens', async () => {
+    const {store, fail} = memoryStore();
+    const oldId = await firstSave(store);
+    fail.remove = () => true;
+    await saveToCloud({accountHash: ACCOUNT, store, seed: SEED, password: OLD_PASSWORD, now: T2});
+    const newId = (await readBackupStrict(ACCOUNT)).cloudBackupId;
+    // The newest file is damaged in the cloud after its save.
+    const name = backupFileName(newId);
+    const text = await store.read(name);
+    const read = store.read;
+    store.read = async n => (n === name ? corrupt(text) : read(n));
+
+    const found = await findLatestCloudBackup(store);
+    expect(found.backupId).toBe(newId);
+    const opened = await openCloudBackup(found, OLD_PASSWORD);
+    expect(opened.backupId).toBe(oldId);
+    expect(opened.seed).toBe(SEED);
+  });
+
+  it('a newest file made with another password: the older file opens with its own password; no file opens: wrong password', async () => {
+    const {store, fail} = memoryStore();
+    const oldId = await firstSave(store);
+    fail.remove = () => true;
+    await saveToCloud({accountHash: ACCOUNT, store, seed: SEED, password: NEW_PASSWORD, now: T2});
+    const newId = (await readBackupStrict(ACCOUNT)).cloudBackupId;
+    const found = await findLatestCloudBackup(store);
+    expect((await openCloudBackup(found, NEW_PASSWORD)).backupId).toBe(newId);
+    expect((await openCloudBackup(found, OLD_PASSWORD)).backupId).toBe(oldId);
+    const err = await openCloudBackup(found, 'not the password at all').catch(e => e);
+    expect(cloudErrorKind(err)).toBe('wrong-password');
   });
 });
