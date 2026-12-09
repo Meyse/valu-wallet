@@ -4,7 +4,7 @@
 // 2026-12-08)"). Title only; the old body line is gone. "Continue with Valu" is route 1 (not built:
 // shown off, see onboardingConfig.js). "Set up or recover a crypto account" opens V10 (ChooseSheet).
 import React, {useEffect, useRef, useState} from 'react';
-import {Linking, Platform, StyleSheet, Text, View} from 'react-native';
+import {Platform, StyleSheet, Text, View} from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -27,6 +27,7 @@ import {useCameraGate} from '../import/cameraGate';
 import {useNfcRead} from '../import/nfcImport';
 import {afterSecureScreens} from '../../components/useSecureScreen';
 import {cloudCopy, useCloudStore} from '../../cloud/useCloudStore';
+import {openSettingsThen} from '../../cloud/openSettingsThen';
 import {findLatestCloudBackup} from '../../../utils/cloudBackup/cloudBackup';
 import {cloudErrorKind} from '../../../utils/cloudBackup/cloudErrors';
 import {
@@ -260,7 +261,11 @@ export default function Welcome({navigation, route}) {
           testID: 'cloud-sheet-settings',
           onPress: () => {
             closeCloudSheet();
-            Linking.openSettings().catch(() => {});
+            // Add account: the import sheet comes back only after Settings (openSettingsThen).
+            clearTimeout(later.current);
+            openSettingsThen(() => {
+              if (add) later.current = setTimeout(() => setWaySheet(true), AFTER_SHEET_MS);
+            });
           },
         },
         cancel,

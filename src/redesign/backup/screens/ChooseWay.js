@@ -6,7 +6,7 @@
 // recovery phrase, then the words. NFC chip: the chip password screen. The NFC way is hidden on a
 // phone without NFC. Cloud: the backup password screen (CloudPassword).
 import React, {useEffect, useRef, useState} from 'react';
-import {Linking, Pressable, StyleSheet, Text, View} from 'react-native';
+import {Pressable, StyleSheet, Text, View} from 'react-native';
 import {useFocusEffect} from '@react-navigation/native';
 import {FadeView, TopBar, useBottomGap, useColumnWidth} from '../../components/Layout';
 import Sheet from '../../components/Sheet';
@@ -18,6 +18,7 @@ import {BACKUP_ROUTES, useBackup} from '../BackupContext';
 import {useWalletAuth} from '../useWalletAuth';
 import {phoneHasNfc} from '../chipBackup';
 import BackupWaySheet from '../BackupWaySheet';
+import {openSettingsThen} from '../../cloud/openSettingsThen';
 
 const AFTER_SHEET_MS = 320;
 
@@ -211,8 +212,8 @@ export default function ChooseWay({navigation, route}) {
             testID: 'backup-cloud-off-settings',
             onPress: () => {
               setOffSheet(false);
-              Linking.openSettings().catch(() => {});
-              reopen();
+              clearTimeout(later.current);
+              openSettingsThen(reopen);
             },
           },
           {
