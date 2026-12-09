@@ -2,7 +2,11 @@ package com.valumobile
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import com.facebook.react.bridge.BaseActivityEventListener
+import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -22,26 +26,49 @@ import com.google.android.gms.common.api.Scope
 //
 // The token is returned to JS and is never logged or stored here. Reject codes:
 // CANCELLED (the user closed the picker or the consent screen), UNAVAILABLE (anything else).
+// JS (libraryStore.js) shares one request between its callers. Log lines (tag ValuDriveAuth) say
+// when a request opens and how it ends, never the token or the account.
 class ValuDriveAuthModule(reactContext: ReactApplicationContext) :
-  ReactContextBaseJavaModule(reactContext) {
+  ReactContextBaseJavaModule(reactContext), LifecycleEventListener {
 
-  // The one open request, reserved before authorize() and released on every path, so a second
-  // call cannot overwrite it.
+  // The one open request. A new call replaces it (the old promise is rejected), so a request that
+  // never ends cannot block the next try. Every path that settles it releases it first.
   @Volatile private var pending: Promise? = null
+  private val main = Handler(Looper.getMainLooper())
+
+  @Synchronized private fun open(promise: Promise): Promise? {
+    val old = pending
+    pending = promise
+    return old
+  }
+
+  // True when [promise] was still the open request; it is released.
+  @Synchronized private fun release(promise: Promise): Boolean {
+    if (pending !== promise) return false
+    pending = null
+    return true
+  }
+
+  @Synchronized private fun releaseAny(): Promise? {
+    val old = pending
+    pending = null
+    return old
+  }
 
   private val listener =
     object : BaseActivityEventListener() {
       override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode != REQUEST_CODE) return
-        val promise = pending ?: return
-        pending = null
+        val promise = releaseAny() ?: return
         if (resultCode != Activity.RESULT_OK || data == null) {
+          Log.i(TAG, "token request cancelled")
           promise.reject(CANCELLED, "The user closed the Google consent screen")
           return
         }
         try {
           finish(Identity.getAuthorizationClient(activity).getAuthorizationResultFromIntent(data), promise)
         } catch (e: Exception) {
+          Log.i(TAG, "token request failed after the consent screen")
           promise.reject(UNAVAILABLE, "Google did not give access")
         }
       }
@@ -49,6 +76,19 @@ class ValuDriveAuthModule(reactContext: ReactApplicationContext) :
 
   init {
     reactContext.addActivityEventListener(listener)
+    reactContext.addLifecycleEventListener(this)
+  }
+
+  override fun onHostResume() {}
+
+  override fun onHostPause() {}
+
+  // The activity is gone: its consent result cannot arrive.
+  override fun onHostDestroy() {
+    releaseAny()?.let {
+      Log.i(TAG, "token request ended: activity destroyed")
+      it.reject(UNAVAILABLE, "The app screen closed")
+    }
   }
 
   override fun getName() = "ValuDriveAuth"
@@ -66,41 +106,65 @@ class ValuDriveAuthModule(reactContext: ReactApplicationContext) :
       promise.reject(UNAVAILABLE, "No activity")
       return
     }
-    if (pending != null) {
-      promise.reject(UNAVAILABLE, "A request is already open")
-      return
+    open(promise)?.let {
+      Log.i(TAG, "token request replaced by a new one")
+      it.reject(UNAVAILABLE, "A newer request replaced this one")
     }
-    pending = promise
+    Log.i(TAG, "token request opened")
+    // Until a Google screen opens: Google must answer in time (no network can leave the task open).
+    val timeout = Runnable {
+      if (release(promise)) {
+        Log.i(TAG, "token request timed out")
+        promise.reject(UNAVAILABLE, "Google did not answer")
+      }
+    }
+    main.postDelayed(timeout, AUTHORIZE_TIMEOUT_MS)
     val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(scope))).build()
     Identity.getAuthorizationClient(activity)
       .authorize(request)
       .addOnSuccessListener { result ->
+        main.removeCallbacks(timeout)
+        // Timed out or replaced: this answer has no caller.
+        if (pending !== promise) return@addOnSuccessListener
         val intent = result.pendingIntent
         if (result.hasResolution() && intent != null) {
-          // Stays reserved until onActivityResult.
+          // Stays open until onActivityResult (or onHostDestroy, or a newer call).
           try {
+            Log.i(TAG, "token request: Google screen opened")
             activity.startIntentSenderForResult(intent.intentSender, REQUEST_CODE, null, 0, 0, 0, null)
           } catch (e: Exception) {
-            pending = null
-            promise.reject(UNAVAILABLE, "Could not open the Google consent screen")
+            if (release(promise)) {
+              Log.i(TAG, "token request failed: no Google screen")
+              promise.reject(UNAVAILABLE, "Could not open the Google consent screen")
+            }
           }
-        } else {
-          pending = null
+        } else if (release(promise)) {
           finish(result, promise)
         }
       }
       .addOnFailureListener {
-        pending = null
-        promise.reject(UNAVAILABLE, "Google did not give access")
+        main.removeCallbacks(timeout)
+        if (release(promise)) {
+          Log.i(TAG, "token request failed")
+          promise.reject(UNAVAILABLE, "Google did not give access")
+        }
       }
   }
 
   private fun finish(result: AuthorizationResult, promise: Promise) {
     val token = result.accessToken
-    if (token.isNullOrEmpty()) promise.reject(UNAVAILABLE, "Google gave no token") else promise.resolve(token)
+    if (token.isNullOrEmpty()) {
+      Log.i(TAG, "token request failed: no token")
+      promise.reject(UNAVAILABLE, "Google gave no token")
+    } else {
+      Log.i(TAG, "token request done")
+      promise.resolve(token)
+    }
   }
 
   companion object {
+    private const val TAG = "ValuDriveAuth"
+    private const val AUTHORIZE_TIMEOUT_MS = 30_000L
     private const val REQUEST_CODE = 0x5641 // "VA"
     private const val CANCELLED = "CANCELLED"
     private const val UNAVAILABLE = "UNAVAILABLE"

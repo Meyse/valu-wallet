@@ -18,17 +18,20 @@
 //   4. Here: ios.containerId.
 //   Still open: a save and a restore against a real Apple Account on a device.
 //
-// Android (package com.valumobile): NOT DONE. driveReady stays false until these steps are done:
+// Android (package com.valumobile): DONE 2026-12-09 (debug build).
 //   1. Google Cloud project owned by Valu: enable the Google Drive API; consent screen; scope
 //      https://www.googleapis.com/auth/drive.appdata; one Android OAuth client per signing key
 //      (upload key, Play App Signing key, each developer debug key) with its SHA-1; test users.
 //   2. Here: android.driveReady = true. No client id goes into the app: Google matches the
 //      Android OAuth client by package name and signing SHA-1.
+//   Done: steps 1 and 2; a debug build saved and restored on the real Drive (2026-12-09).
+//   Still open: a test of a release build (upload and Play App Signing keys), and Google's
+//   verification of the consent screen (until then it says "not verified", test users only).
 export const CLOUD_BACKUP_ENABLED = true;
 
 export const CLOUD_ACCOUNTS = Object.freeze({
   ios: Object.freeze({containerId: 'iCloud.com.arkeytyp.valumobile.app'}),
-  android: Object.freeze({driveReady: false}),
+  android: Object.freeze({driveReady: true}),
 });
 
 // The Drive scope: the hidden app data folder only (non-sensitive scope).

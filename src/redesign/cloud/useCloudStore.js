@@ -61,8 +61,12 @@ export const cloudCopy = (kind = IS_ANDROID ? 'gdrive' : 'icloud') => {
       ? 'Add a Google account in Settings. Then come back to restore your wallet.'
       : 'Turn on iCloud Drive in Settings. Then come back to restore your wallet.',
     unlockTitle: `Unlock your ${name} backup`,
-    unlockBody: date =>
-      date ? `Enter the backup password. The backup is from ${date}.` : 'Enter the backup password.',
+    // name: the account name in the backup (cleaned), when the file has one.
+    unlockBody: (date, name) => {
+      const ask = name ? `Enter the backup password for ${name}.` : 'Enter the backup password.';
+      return date ? `${ask} The backup is from ${date}.` : ask;
+    },
+    chooseTitle: 'Choose a backup',
     wrongPassword: 'This password is not correct. Try again.',
     noBackupTitle: android ? 'No backup in this Google Drive' : 'No backup in this iCloud',
     noBackupBody: android
@@ -70,7 +74,8 @@ export const cloudCopy = (kind = IS_ANDROID ? 'gdrive' : 'icloud') => {
       : 'Sign in with the Apple Account that holds the backup. Or import in a different way.',
     lookingTitle: 'Looking for your backup',
     lookingBody: 'This takes a few seconds.',
-    unreachableTitle: 'Backup not found',
+    // The store did not answer (network, or no token): it says nothing about a backup.
+    unreachableTitle: 'Could not look for a backup',
     unreachableBody: android
       ? 'Your phone could not reach Google Drive. Check your connection, then try again.'
       : 'Your iPhone could not reach iCloud. Check your connection, then try again.',

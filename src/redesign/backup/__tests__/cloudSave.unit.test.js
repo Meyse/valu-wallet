@@ -6,7 +6,9 @@ import {
   backupFileName,
   backupIdFromName,
   findLatestCloudBackup,
+  listCloudBackups,
   openCloudBackup,
+  saveCloudBackup,
 } from '../../../utils/cloudBackup/cloudBackup';
 import {CloudError, CLOUD_ERROR, cloudErrorKind} from '../../../utils/cloudBackup/cloudErrors';
 import {
@@ -453,5 +455,91 @@ describe('restore tries the files newest first', () => {
     expect((await openCloudBackup(found, OLD_PASSWORD)).backupId).toBe(oldId);
     const err = await openCloudBackup(found, 'not the password at all').catch(e => e);
     expect(cloudErrorKind(err)).toBe('wrong-password');
+  });
+});
+
+// The restore list (claude/backup-list) after a safe replace: one row per wallet in each state.
+describe('safe replace and the restore list', () => {
+  const rowsOf = async store => (await listCloudBackups(store)).backups;
+
+  it('a second save keeps the wallet id and the name: one row while the old file waits for its delete, and after it', async () => {
+    const {store, files, fail} = memoryStore();
+    await recordNeedsBackup(ACCOUNT);
+    await saveToCloud({accountHash: ACCOUNT, store, seed: SEED, password: OLD_PASSWORD, name: 'Main', now: T1});
+    const first = await readBackupStrict(ACCOUNT);
+    expect(first.cloudWalletId).toMatch(/^[0-9a-f]{32}$/);
+
+    fail.remove = () => true;
+    await saveToCloud({accountHash: ACCOUNT, store, seed: SEED, password: NEW_PASSWORD, name: 'Main', now: T2});
+    expect(await removeStaleCloudBackups({accountHash: ACCOUNT, store, log: () => {}})).toBe(1);
+    const second = await readBackupStrict(ACCOUNT);
+    expect(second.cloudWalletId).toBe(first.cloudWalletId);
+    expect(second.staleCloudBackupIds).toEqual([first.cloudBackupId]);
+    expect(ids(files).sort()).toEqual([first.cloudBackupId, second.cloudBackupId].sort());
+
+    // Old file still there (pending delete): one row, the new file, with the name of the account.
+    let rows = await rowsOf(store);
+    expect(rows.map(r => [r.backupId, r.walletId, r.name])).toEqual([[second.cloudBackupId, first.cloudWalletId, 'Main']]);
+    // The old file is still in the row: it opens with its own password until its delete.
+    const opened = await openCloudBackup(rows[0], OLD_PASSWORD);
+    expect(opened.backupId).toBe(first.cloudBackupId);
+    expect(opened.walletId).toBe(first.cloudWalletId);
+
+    fail.remove = null;
+    expect(await removeStaleCloudBackups({accountHash: ACCOUNT, store, log: () => {}})).toBe(0);
+    rows = await rowsOf(store);
+    expect(rows.map(r => [r.backupId, r.walletId, r.name])).toEqual([[second.cloudBackupId, first.cloudWalletId, 'Main']]);
+    expect(rows[0].files).toHaveLength(1);
+  });
+
+  it('an account and file of the first version (no name, no wallet id): the second save moves it to the new format, one row throughout', async () => {
+    const {store, files, fail} = memoryStore();
+    const legacyId = 'f'.repeat(31) + '1';
+    await saveCloudBackup({store, seed: SEED, password: OLD_PASSWORD, backupId: legacyId, now: T1});
+    await recordRestoredCloudBackup(ACCOUNT, legacyId);
+    expect((await readBackupStrict(ACCOUNT)).cloudWalletId).toBeUndefined();
+    expect((await rowsOf(store)).map(r => [r.backupId, r.walletId])).toEqual([[legacyId, undefined]]);
+
+    fail.remove = () => true;
+    await saveToCloud({accountHash: ACCOUNT, store, seed: SEED, password: NEW_PASSWORD, name: 'Main', now: T2});
+    await removeStaleCloudBackups({accountHash: ACCOUNT, store, log: () => {}});
+    const record = await readBackupStrict(ACCOUNT);
+    // The wallet id is the id of the first-version file: the list puts that file in the same row.
+    expect(record.cloudWalletId).toBe(legacyId);
+    expect(record.staleCloudBackupIds).toEqual([legacyId]);
+    expect(ids(files).sort()).toEqual([legacyId, record.cloudBackupId].sort());
+    let rows = await rowsOf(store);
+    expect(rows.map(r => [r.backupId, r.walletId, r.name])).toEqual([[record.cloudBackupId, legacyId, 'Main']]);
+    expect(rows[0].files.map(f => f.backupId)).toEqual([record.cloudBackupId, legacyId]);
+
+    fail.remove = null;
+    await removeStaleCloudBackups({accountHash: ACCOUNT, store, log: () => {}});
+    rows = await rowsOf(store);
+    expect(rows.map(r => [r.backupId, r.walletId])).toEqual([[record.cloudBackupId, legacyId]]);
+    // A third save keeps that wallet id.
+    await saveToCloud({accountHash: ACCOUNT, store, seed: SEED, password: NEW_PASSWORD, name: 'Main', now: T2});
+    await removeStaleCloudBackups({accountHash: ACCOUNT, store, log: () => {}});
+    expect((await readBackupStrict(ACCOUNT)).cloudWalletId).toBe(legacyId);
+    expect(await rowsOf(store)).toHaveLength(1);
+  });
+
+  it('a file on the stale list of one account that another account restored: the cleanup does not delete it', async () => {
+    const {store, files, fail} = memoryStore();
+    const oldId = await firstSave(store);
+    fail.remove = () => true;
+    await saveToCloud({accountHash: ACCOUNT, store, seed: SEED, password: NEW_PASSWORD, now: T2});
+    await removeStaleCloudBackups({accountHash: ACCOUNT, store, log: () => {}});
+    expect((await readBackupStrict(ACCOUNT)).staleCloudBackupIds).toEqual([oldId]);
+
+    // Another account opens the old file before its delete.
+    const opened = await openCloudBackup((await rowsOf(store))[0], OLD_PASSWORD);
+    expect(opened.backupId).toBe(oldId);
+    await recordRestoredCloudBackup('acct-2', opened.backupId, opened.walletId);
+
+    fail.remove = null;
+    expect(await removeStaleCloudBackups({accountHash: ACCOUNT, store, log: () => {}})).toBe(0);
+    expect(files.has(backupFileName(oldId))).toBe(true);
+    expect((await readBackupStrict(ACCOUNT)).staleCloudBackupIds).toEqual([]);
+    expect((await readBackupStrict('acct-2')).cloudBackupId).toBe(oldId);
   });
 });

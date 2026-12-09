@@ -11,6 +11,7 @@ import {ActivityIndicator, Platform, StyleSheet, Text, TextInput, View} from 're
 import {readStoredAccounts} from '../../../utils/asyncStore/authDataStorage';
 import {publicIdsForSecret} from '../../accounts/walletIdentity';
 import {accountHoldingWallet} from '../../accounts/accountList';
+import {adoptCloudBackupIds} from '../../state/backupState';
 import {useAccounts} from '../../accounts/AccountsContext';
 import {useSelector} from 'react-redux';
 import ValuButton from '../../components/ValuButton';
@@ -62,6 +63,15 @@ export default function NameProfile({navigation, route}) {
       }
       if (!alive) return;
       if (holder) {
+        // A cloud restore of this wallet: the account keeps the ids of the opened file, so its next
+        // save does not make a second row in the restore list. A failed write only loses that.
+        if (ob.cloudBackupId) {
+          await adoptCloudBackupIds(holder.accountHash, {
+            cloudBackupId: ob.cloudBackupId,
+            cloudWalletId: ob.cloudWalletId,
+          }).catch(() => {});
+          if (!alive) return;
+        }
         // The phrase or key is not needed: drop it, leave Add account, open that account.
         ob.reset();
         navigation.getParent()?.goBack();
@@ -117,7 +127,7 @@ export default function NameProfile({navigation, route}) {
       }>
       <Steps {...stepProps}>
         <View style={styles.content}>
-          <Heading icon={<StepIcon name="profile" />} title="Name your account" body="This name is only for this phone." />
+          <Heading icon={<StepIcon name="profile" />} title="Name your account" body="This name shows on this phone and in your cloud backup." />
           <View style={styles.group}>
             <Text style={[type.labelSmall, styles.label]}>Account name</Text>
             <View style={[styles.field, focused && styles.focused, duplicate && styles.error]}>

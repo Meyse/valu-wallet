@@ -7,6 +7,7 @@
 // either way.
 import React, {useEffect, useRef, useState} from 'react';
 import {Keyboard, StyleSheet, Text, View} from 'react-native';
+import {useStore} from 'react-redux';
 import Animated, {
   Easing,
   cancelAnimation,
@@ -40,6 +41,7 @@ function Spinner({label}) {
 
 export default function CloudSaving({navigation}) {
   const {accountHash, cloud, cloudJob, finish} = useBackup();
+  const store = useStore();
   const copy = cloud.copy;
   const column = useColumnWidth();
   // 'saving' | 'failed' | 'done'
@@ -71,17 +73,19 @@ export default function CloudSaving({navigation}) {
     }
     running.current = true;
     setPhase('saving');
-    const store = cloud.store;
+    const cloudStore = cloud.store;
     try {
       // A second save writes a new file and keeps the old one until the new one is verified and
-      // recorded (cloudSave.js).
-      await saveToCloud({accountHash, store, seed: job.seed, password: job.password});
+      // recorded (cloudSave.js). The file carries the account name and the wallet id of the
+      // account, so the restore list shows one row for this wallet.
+      const name = (store.getState().authentication.accounts || []).find(a => a.accountHash === accountHash)?.id;
+      await saveToCloud({accountHash, store: cloudStore, seed: job.seed, password: job.password, name});
       job = null;
       cloudJob.current = null;
       setPhase('done');
       // The earlier file goes after the save, without the seed or the password. A failure here does
       // not change "Done": the new backup is the backup of the account.
-      await removeStaleCloudBackups({accountHash, store});
+      await removeStaleCloudBackups({accountHash, store: cloudStore});
     } catch (e) {
       job = null;
       // A closed Google consent screen: back to the password screen, nothing to report.

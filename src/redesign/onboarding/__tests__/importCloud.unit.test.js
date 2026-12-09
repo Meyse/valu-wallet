@@ -88,7 +88,7 @@ describe('Import iCloud 03', () => {
     const input = tree.root.findByProps({testID: 'cloud-unlock-input'});
     await act(async () => input.props.onChangeText('pw'));
     await act(async () => input.props.onSubmitEditing());
-    expect(mockOb.setRecoverySecret).toHaveBeenCalledWith('test seed', {cloudBackupId: 'a'.repeat(32)});
+    expect(mockOb.setRecoverySecret).toHaveBeenCalledWith('test seed', {cloudBackupId: 'a'.repeat(32), cloudWalletId: null, name: null});
     expect(navigation.replace).toHaveBeenCalled();
     expect(bodyText(tree)).toBe('The backup is from 1 December 2026.');
   });
