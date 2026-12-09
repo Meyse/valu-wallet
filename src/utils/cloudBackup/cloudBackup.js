@@ -141,9 +141,11 @@ const createdTime = header => {
 // The newest backup in the store (v1: no list). Runs no KDF: it parses and bounds-checks each file
 // and compares the header dates. The result also holds all valid files, newest first (candidates):
 // openCloudBackup tries them in that order, so a newer file that does not open with the password
-// (damaged, or made with another password) does not hide an older one that does. Throws NO_BACKUP when the store has no backup file, DAMAGED (or
-// the envelope error) when no file is a valid backup, UNREACHABLE when a read failed (also when
-// another file read: the failed one can be the newest).
+// (damaged, or made with another password) does not hide an older one that does. A file that does
+// not read, or has a damaged header, is skipped when another file is valid. Throws NO_BACKUP when the
+// store has no backup file, UNREACHABLE when no file is valid and a read failed, the "newer app"
+// error when a file is from a newer app (also next to valid files), else DAMAGED (or the envelope
+// error) when no file is a valid backup.
 export async function findLatestCloudBackup(store) {
   let names;
   try {
@@ -179,8 +181,10 @@ export async function findLatestCloudBackup(store) {
       parseError = e;
     }
   }
-  // A file that did not read can be the newest: never offer an older backup in its place.
-  if (readError) throw readError;
+  // A file that did not read (an iCloud file that does not download, a store error) is skipped when
+  // another file is a valid backup: one bad file must not block every restore. With no valid file,
+  // the read error comes first, so the screen offers a retry.
+  if (readError && valid.length === 0) throw readError;
   // A file from a newer app has no date this app can read, and it can be the newest: ask for the
   // update instead of offering an older backup.
   if (newerFormat) throw newerFormat;

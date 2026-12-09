@@ -321,30 +321,35 @@ describe('restore error mapping', () => {
     expect((await findLatestCloudBackup(last)).backupId).toBe(ID_B);
   });
 
-  it('offers no older backup when another file does not read, and stops on a cancelled consent', async () => {
+  it('skips a file that does not read when another file is valid; stops on a cancelled consent', async () => {
     const { store } = await saved();
-    const names = [backupFileName(ID_A), backupFileName(ID_B)];
-    const newestFails = {
+    const names = [backupFileName(ID_B), backupFileName(ID_A)];
+    const oneFails = {
       list: async () => names,
       read: async name => {
         if (name === backupFileName(ID_B)) throw new CloudError(CLOUD_ERROR.UNREACHABLE);
         return store.read(name);
       },
     };
-    await expect(findLatestCloudBackup(newestFails)).rejects.toMatchObject({ code: CLOUD_ERROR.UNREACHABLE });
+    const found = await findLatestCloudBackup(oneFails);
+    expect(found.backupId).toBe(ID_A);
+    expect(found.candidates.map(c => c.backupId)).toEqual([ID_A]);
     const cancelled = { list: async () => names, read: async () => { throw new CloudError(CLOUD_ERROR.CANCELLED); } };
     await expect(findLatestCloudBackup(cancelled)).rejects.toMatchObject({ code: CLOUD_ERROR.CANCELLED });
   });
 
-  it('a listed file that does not read is "unreachable", not skipped', async () => {
-    const { store } = await saved();
+  it('a listed file that does not download is skipped next to a valid one; "unreachable" when no file is valid', async () => {
+    const { store, fs } = await saved();
     const listedGone = {
-      list: async () => [backupFileName(ID_A), backupFileName(ID_B)],
+      list: async () => [backupFileName(ID_B), backupFileName(ID_A)],
       read: async name => {
         if (name === backupFileName(ID_B)) throw new CloudError(CLOUD_ERROR.NOT_FOUND);
         return store.read(name);
       },
     };
+    expect((await findLatestCloudBackup(listedGone)).backupId).toBe(ID_A);
+    // No valid file: one does not read, one has a damaged header. The read error wins (retry).
+    fs.files.set(`/cloud/${backupFileName(ID_A)}`, '{"format":"valu-wallet-backup"');
     await expect(findLatestCloudBackup(listedGone)).rejects.toMatchObject({ code: CLOUD_ERROR.UNREACHABLE });
   });
 
