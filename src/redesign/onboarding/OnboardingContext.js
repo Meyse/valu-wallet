@@ -35,6 +35,11 @@ export function OnboardingProvider({
   const sheetReturn = useRef(null);
   // The secret of the last setRecoverySecret call, also before React shows it.
   const secretRef = useRef(null);
+  // Cloud restore of more than one wallet (Max, 2026-12-09, option A): the other wallets that the
+  // backup password opened, newest first ({kind, wallets: [{seed, backupId}], onPhone}), or null. A ref, not
+  // state: Creating clears each seed as soon as its account is written (cloudRestore.js). Every
+  // setRecoverySecret call sets it (null when the way gives one wallet), and reset clears it.
+  const moreWallets = useRef(null);
 
   const value = useMemo(
     () => ({
@@ -47,9 +52,10 @@ export function OnboardingProvider({
       // Every recover way gives its phrase or key here, never to separate setters: the shielded
       // seed flag and the cloud file id follow the secret by one rule (logic/recoverySecret.js),
       // and a different secret clears the confirmed name. cloudBackupId: only the cloud way.
-      setRecoverySecret: (next, {cloudBackupId: id = null} = {}) => {
+      setRecoverySecret: (next, {cloudBackupId: id = null, moreWallets: more = null} = {}) => {
         const change = recoverySecretChange(secretRef.current, next, id);
         secretRef.current = next;
+        moreWallets.current = more != null && (more.wallets?.length > 0 || more.onPhone > 0) ? more : null;
         setSecret(change.secret);
         setSeedHasZ(change.seedHasZ);
         setCloudBackupId(change.cloudBackupId);
@@ -69,6 +75,7 @@ export function OnboardingProvider({
       cloudBackup,
       setCloudBackup,
       cloudBackupId,
+      moreWallets,
       creationStarted,
       sheetReturn,
       background,
@@ -82,6 +89,7 @@ export function OnboardingProvider({
         setSeedHasZ(false);
         setCloudBackup(null);
         setCloudBackupId(null);
+        moreWallets.current = null;
         creationStarted.current = false;
       },
     }),

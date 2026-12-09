@@ -15,7 +15,7 @@ const mockOb = {
 jest.mock('../OnboardingContext', () => ({useOnboarding: () => mockOb}));
 jest.mock('../../../utils/cloudBackup/cloudBackup', () => ({
   ...jest.requireActual('../../../utils/cloudBackup/cloudBackup'),
-  openCloudBackup: (...a) => mockOpen(...a),
+  openAllCloudBackups: (...a) => mockOpen(...a),
 }));
 jest.mock('../../cloud/useCloudStore', () => ({
   cloudCopy: () => ({
@@ -78,7 +78,7 @@ describe('Import iCloud 03', () => {
         {backupId: 'a'.repeat(32), createdAt: OLDER},
       ],
     };
-    mockOpen.mockResolvedValue({seed: 'test seed', backupId: 'a'.repeat(32), createdAt: OLDER});
+    mockOpen.mockResolvedValue({wallets: [{seed: 'test seed', backupId: 'a'.repeat(32), createdAt: OLDER}]});
     const navigation = {addListener: () => () => {}, replace: jest.fn(), goBack: jest.fn()};
     let tree;
     await act(async () => {

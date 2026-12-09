@@ -66,6 +66,9 @@ export const createProfileFromSeed = async ({
   passwordOf = null,
   publicId = null,
   beforeOpen = null,
+  // Redesign cloud restore of more than one wallet: false stores the account and its starting coins
+  // and does not open it (no beforeOpen, no sign-in). The open account stays open.
+  open = true,
 }) => {
   const seeds = buildProfileSeeds(seed, includeDlightSeed);
 
@@ -137,6 +140,7 @@ export const createProfileFromSeed = async ({
     }
   }
 
+  if (!open) return newAccount;
   if (beforeOpen) await beforeOpen(newAccount);
   await initializeAccountData(newAccount, password);
 

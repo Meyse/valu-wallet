@@ -225,6 +225,36 @@ export async function openCloudBackup(found, password) {
   );
 }
 
+// Restore all (Max, 2026-12-09, option A): opens EVERY candidate of findLatestCloudBackup with the
+// backup password (one Argon2id run each), not only the first that opens. The files that open are
+// grouped by wallet: the same seed string is the same wallet (an exact compare, in memory only; no
+// fingerprint is made, logged or stored). Each wallet keeps its newest file (the candidates come
+// newest first). Returns {wallets: [{seed, backupId, createdAt}, ...]}, newest wallet first. When no
+// file opens, it throws the error of openCloudBackup.
+export async function openAllCloudBackups(found, password) {
+  const candidates = Array.isArray(found?.candidates) && found.candidates.length > 0 ? found.candidates : [found];
+  const wallets = [];
+  const errors = [];
+  for (const candidate of candidates) {
+    let opened;
+    try {
+      opened = await openOne(candidate?.file, password);
+    } catch (e) {
+      errors.push(e);
+      continue;
+    }
+    // An older file of a wallet that is in the list already: drop it (and its copy of the seed).
+    if (!wallets.some(w => w.seed === opened.seed)) wallets.push(opened);
+    opened = null;
+  }
+  if (wallets.length > 0) return {wallets};
+  throw (
+    errors.find(e => isCryptoError(e, CRYPTO_ERROR.WRONG_PASSWORD)) ??
+    errors.find(e => isCryptoError(e, CRYPTO_ERROR.UNSUPPORTED)) ??
+    errors[0]
+  );
+}
+
 const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',

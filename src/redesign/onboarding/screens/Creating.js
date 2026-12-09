@@ -27,6 +27,8 @@ import {ROUTES} from '../../logic/steps';
 import {useOnboarding} from '../OnboardingContext';
 import {afterSecureScreens} from '../../components/useSecureScreen';
 import {lockWallet} from '../../accounts/accountActions';
+import {restoreMoreWallets, restoreSummary} from '../cloudRestore';
+import {cloudCopy} from '../../cloud/useCloudStore';
 
 function Spinner() {
   const r = useSharedValue(0);
@@ -51,6 +53,9 @@ export default function Creating({navigation}) {
   const {height} = useWindowDimensions();
   // 'creating' | 'ready' | 'error' (no wallet saved) | 'saved' (wallet saved, but it did not open)
   const [phase, setPhase] = useState('creating');
+  // Cloud restore of more than one wallet: what came back ({kind, restored, failed, onPhone}), or
+  // null (one wallet: the sheet and the flow as before).
+  const [summary, setSummary] = useState(null);
   const leaving = useRef(false);
   // Add account (A3): the account opens at once and Home shows it (A4); no "ready" sheet.
   const add = ob.mode === 'add';
@@ -99,16 +104,35 @@ export default function Creating({navigation}) {
         },
         {getState: store.getState, dispatch},
       );
+      // Cloud restore: the other wallets that the backup password opened, as further accounts that
+      // do not open. Each seed leaves the list when its account is stored. Never throws.
+      const more = ob.moreWallets?.current ?? null;
+      let restored = null;
+      if (more != null) {
+        restored = await restoreMoreWallets(
+          {
+            mode: ob.mode,
+            password: ob.password,
+            mainName: profileName,
+            testProfile: ob.testProfile,
+            wallets: more.wallets,
+          },
+          {getState: store.getState, dispatch},
+        );
+      }
+      const result = restoreSummary(more, restored);
       // An imported wallet already has a backup (the words, key, QR code, chip or cloud file): no
       // reminder. Its record was written or deleted above, before the wallet was made.
       // The phrase and the password are encrypted and stored now: drop the plain copies.
       dropSecrets();
-      if (add) {
+      setSummary(result);
+      if (add && result == null) {
         leaving.current = true;
         leaveAdd();
         return;
       }
       // After an import, the phrase or key screen is removed by dropSecrets: open the sheet after it.
+      // Add account shows it only to say how many wallets came back from the cloud.
       afterSecureScreens(() => setPhase('ready'));
     } catch (e) {
       ob.creationStarted.current = false;
@@ -148,6 +172,10 @@ export default function Creating({navigation}) {
   const goToWallet = () => {
     leaving.current = true;
     ob.reset();
+    if (add) {
+      leaveAdd();
+      return;
+    }
     setHoldOnboarding(false);
   };
 
@@ -219,8 +247,8 @@ export default function Creating({navigation}) {
         visible={phase === 'ready'}
         onClose={goToWallet}
         icon={<Icon name="key" />}
-        title="Your wallet is ready"
-        body="You can now receive and send funds."
+        title={summary ? cloudCopy(summary.kind).restoredTitle(summary) : 'Your wallet is ready'}
+        body={summary ? cloudCopy(summary.kind).restoredBody(summary) : 'You can now receive and send funds.'}
         testID="ready-sheet"
         buttons={[{label: 'Go to wallet', variant: 'accent', onPress: goToWallet, testID: 'ready-go'}]}
       />

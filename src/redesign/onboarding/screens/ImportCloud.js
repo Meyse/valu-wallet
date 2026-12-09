@@ -2,6 +2,8 @@
 // the cloud opens with its backup password (openCloudBackup: Argon2id, AES-256-GCM). Then the import
 // path goes on to Create password, as the other lanes. A failed tag check is "not correct"; a file
 // that does not open for another reason is damaged, or from a newer app.
+// Restore all (Max, 2026-12-09, option A): every file is tried with the password. The newest wallet
+// that opens goes on through the flow; the other wallets go to Creating (cloudRestore.js).
 import React, {useEffect, useRef, useState} from 'react';
 import {Platform, Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
 import ValuButton from '../../components/ValuButton';
@@ -12,10 +14,11 @@ import useSecureScreen from '../../components/useSecureScreen';
 import {biometryName} from '../../logic/biometry';
 import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
 import {colors, type} from '../../theme/tokens';
-import {backupDateText, openCloudBackup} from '../../../utils/cloudBackup/cloudBackup';
+import {backupDateText, openAllCloudBackups} from '../../../utils/cloudBackup/cloudBackup';
 import {cloudErrorKind} from '../../../utils/cloudBackup/cloudErrors';
 import {cloudCopy} from '../../cloud/useCloudStore';
 import {useOnboarding} from '../OnboardingContext';
+import {splitRestoredWallets} from '../cloudRestore';
 
 const PASSWORD_PROPS = Platform.select({
   ios: {textContentType: 'oneTimeCode', spellCheck: false, autoCorrect: false},
@@ -63,10 +66,21 @@ export default function ImportCloud({navigation}) {
     setOpening(true);
     setError(null);
     try {
-      const {seed, backupId, createdAt} = await openCloudBackup(found, password);
+      const {wallets} = await openAllCloudBackups(found, password);
       if (mine !== attempt.current) return;
-      setOpenedAt(createdAt ?? null);
-      ob.setRecoverySecret(seed, {cloudBackupId: backupId});
+      const {main, more, onPhone} = await splitRestoredWallets(wallets);
+      if (mine !== attempt.current) return;
+      setOpenedAt(main.createdAt ?? null);
+      // One wallet: as before. More: the other wallets (seed and file id only) wait for Creating.
+      ob.setRecoverySecret(
+        main.seed,
+        more.length === 0 && onPhone === 0
+          ? {cloudBackupId: main.backupId}
+          : {
+              cloudBackupId: main.backupId,
+              moreWallets: {kind: found.kind, wallets: more.map(w => ({seed: w.seed, backupId: w.backupId})), onPhone},
+            },
+      );
       ob.setCloudBackup(null);
       setPassword('');
       // Replace: the backup is open and the file is dropped, so Back from Name your account goes to

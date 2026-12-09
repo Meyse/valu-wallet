@@ -64,6 +64,19 @@ export const cloudCopy = (kind = IS_ANDROID ? 'gdrive' : 'icloud') => {
     unlockBody: date =>
       date ? `Enter the backup password. The backup is from ${date}.` : 'Enter the backup password.',
     wrongPassword: 'This password is not correct. Try again.',
+    // Creating, ready sheet, after a restore that found more than one wallet (cloudRestore.js).
+    restoredTitle: ({restored}) => (restored > 1 ? 'Your wallets are ready' : 'Your wallet is ready'),
+    restoredBody: ({restored, failed, onPhone}) =>
+      [
+        restored > 1 ? `${restored} wallets are restored.` : null,
+        failed > 0
+          ? `${failed} ${failed === 1 ? 'wallet did' : 'wallets did'} not restore. ${failed === 1 ? 'Its backup stays' : 'The backups stay'} in ${name}.`
+          : null,
+        onPhone > 0 ? `${onPhone} ${onPhone === 1 ? 'wallet is' : 'wallets are'} already on this phone.` : null,
+        'You can now receive and send funds.',
+      ]
+        .filter(Boolean)
+        .join(' '),
     noBackupTitle: android ? 'No backup in this Google Drive' : 'No backup in this iCloud',
     noBackupBody: android
       ? 'Sign in with the Google account that holds the backup. Or import in a different way.'
