@@ -98,6 +98,31 @@ describe('setRecoverySecret: other wallets of a cloud restore', () => {
     unmount();
   });
 
+  it('removes the seed of each dropped entry: another way, reset, unmount', () => {
+    const {ob, unmount} = renderOnboarding();
+    const first = more();
+    act(() => ob.current.setRecoverySecret('fixture seed newest', {cloudBackupId: 'b'.repeat(32), moreWallets: first}));
+    act(() => ob.current.setRecoverySecret(typed(PHRASE_12)));
+    expect(first.wallets[0].seed).toBeNull();
+    const second = more();
+    act(() => ob.current.setRecoverySecret('fixture seed newest', {cloudBackupId: 'b'.repeat(32), moreWallets: second}));
+    act(() => ob.current.reset());
+    expect(second.wallets[0].seed).toBeNull();
+    const third = more();
+    act(() => ob.current.setRecoverySecret('fixture seed newest', {cloudBackupId: 'b'.repeat(32), moreWallets: third}));
+    unmount();
+    expect(third.wallets[0].seed).toBeNull();
+  });
+
+  it('keeps an entry with only unread backups (the ready sheet tells the user)', () => {
+    const {ob, unmount} = renderOnboarding();
+    act(() =>
+      ob.current.setRecoverySecret('fixture seed', {cloudBackupId: 'b'.repeat(32), moreWallets: {kind: 'icloud', wallets: [], onPhone: 0, unread: 1}}),
+    );
+    expect(ob.current.moreWallets.current.unread).toBe(1);
+    unmount();
+  });
+
   it('holds nothing for one wallet', () => {
     const {ob, unmount} = renderOnboarding();
     act(() =>

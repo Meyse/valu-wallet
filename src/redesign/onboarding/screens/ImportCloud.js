@@ -65,20 +65,31 @@ export default function ImportCloud({navigation}) {
     const mine = ++attempt.current;
     setOpening(true);
     setError(null);
+    // Back or unmount stops the loop between files: no further file is opened, and the seeds that
+    // opened are dropped (openAllCloudBackups isCancelled).
+    const left = () => mine !== attempt.current;
+    let wallets = null;
     try {
-      const {wallets} = await openAllCloudBackups(found, password);
-      if (mine !== attempt.current) return;
-      const {main, more, onPhone} = await splitRestoredWallets(wallets);
-      if (mine !== attempt.current) return;
+      let unread;
+      ({wallets, unread} = await openAllCloudBackups(found, password, {isCancelled: left}));
+      if (left()) return;
+      const {main, more, onPhone} = await splitRestoredWallets(wallets, {mode: ob.mode});
+      if (left()) return;
       setOpenedAt(main.createdAt ?? null);
-      // One wallet: as before. More: the other wallets (seed and file id only) wait for Creating.
+      // One wallet and every file read: as before. Else the other wallets (seed and file id only)
+      // and the counts wait for Creating, which tells the user.
       ob.setRecoverySecret(
         main.seed,
-        more.length === 0 && onPhone === 0
+        more.length === 0 && onPhone === 0 && !(unread > 0)
           ? {cloudBackupId: main.backupId}
           : {
               cloudBackupId: main.backupId,
-              moreWallets: {kind: found.kind, wallets: more.map(w => ({seed: w.seed, backupId: w.backupId})), onPhone},
+              moreWallets: {
+                kind: found.kind,
+                wallets: more.map(w => ({seed: w.seed, backupId: w.backupId})),
+                onPhone,
+                unread: unread > 0 ? unread : 0,
+              },
             },
       );
       ob.setCloudBackup(null);
@@ -88,10 +99,13 @@ export default function ImportCloud({navigation}) {
       ob.sheetReturn.current = 'ways';
       navigation.replace(nextRoute('import', ROUTES.importCloud));
     } catch (e) {
-      if (mine !== attempt.current) return;
+      if (left()) return;
       const kind = cloudErrorKind(e);
       setError(kind === 'wrong-password' ? 'wrong' : kind === 'update-app' ? 'update' : 'damaged');
     } finally {
+      // The list of this screen: its seeds were given to the onboarding state (or dropped).
+      if (wallets) for (const w of wallets) w.seed = null;
+      wallets = null;
       setOpening(false);
     }
   };

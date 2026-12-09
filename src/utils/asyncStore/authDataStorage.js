@@ -208,6 +208,29 @@ export const setAccountOrder = accountHashes =>
     return nextUsers;
   });
 
+// An account made before the public id was stored has no publicId: a look-up by public id does not
+// see it. The first of these accounts (users: as readStoredAccounts gives them) whose primary seed
+// opens with the password and for which holds(seed) is true, or null. The opened seed stays in this
+// call and holds; nothing is stored or logged. An account that the password does not open is not
+// seen (the one app password opens every account of the redesign).
+export const accountWithoutPublicIdHolding = async (users, password, holds) => {
+  if (!Array.isArray(users) || typeof password !== 'string' || password.length === 0) return null;
+  for (const user of users) {
+    if (user == null || (typeof user.publicId === 'string' && user.publicId.length > 0)) continue;
+    const encrypted = user.encryptedKeys?.[ELECTRUM];
+    if (typeof encrypted !== 'string' || encrypted.length === 0) continue;
+    let seed = decryptkey(password, encrypted);
+    try {
+      if (typeof seed === 'string' && seed.length > 0 && (await holds(seed))) return user;
+    } catch (e) {
+      // This account is not counted.
+    } finally {
+      seed = null;
+    }
+  }
+  return null;
+};
+
 // The public identifier of the wallet (an address or a Valu ID, never a key) in the record.
 export const setAccountPublicId = (accountHash, publicId) =>
   queueUserStorageWrite(async () => {

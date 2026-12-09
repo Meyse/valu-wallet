@@ -1,6 +1,14 @@
 // In-memory state of one onboarding run. The phrase, key and password live only here,
 // in React state, until createProfileFromSeed encrypts them. Nothing is persisted or logged.
-import React, {createContext, useContext, useMemo, useRef, useState} from 'react';
+
+// Drops the other wallets of a cloud restore: each seed leaves its entry first, so a copy of the
+// list that a screen still holds has no seed either.
+const dropMoreWallets = ref => {
+  const more = ref.current;
+  ref.current = null;
+  if (Array.isArray(more?.wallets)) for (const w of more.wallets) if (w) w.seed = null;
+};
+import React, {createContext, useContext, useEffect, useMemo, useRef, useState} from 'react';
 import {recoverySecretChange} from '../logic/recoverySecret';
 
 const OnboardingContext = createContext(null);
@@ -39,7 +47,10 @@ export function OnboardingProvider({
   // backup password opened, newest first ({kind, wallets: [{seed, backupId}], onPhone}), or null. A ref, not
   // state: Creating clears each seed as soon as its account is written (cloudRestore.js). Every
   // setRecoverySecret call sets it (null when the way gives one wallet), and reset clears it.
+  // Each of these, and the unmount of the onboarding, removes the seeds of the list it drops. The
+  // app in the background keeps the list, as it keeps the main secret.
   const moreWallets = useRef(null);
+  useEffect(() => () => dropMoreWallets(moreWallets), []);
 
   const value = useMemo(
     () => ({
@@ -55,7 +66,8 @@ export function OnboardingProvider({
       setRecoverySecret: (next, {cloudBackupId: id = null, moreWallets: more = null} = {}) => {
         const change = recoverySecretChange(secretRef.current, next, id);
         secretRef.current = next;
-        moreWallets.current = more != null && (more.wallets?.length > 0 || more.onPhone > 0) ? more : null;
+        if (moreWallets.current !== more) dropMoreWallets(moreWallets);
+        moreWallets.current = more != null && (more.wallets?.length > 0 || more.onPhone > 0 || more.unread > 0) ? more : null;
         setSecret(change.secret);
         setSeedHasZ(change.seedHasZ);
         setCloudBackupId(change.cloudBackupId);
@@ -89,7 +101,7 @@ export function OnboardingProvider({
         setSeedHasZ(false);
         setCloudBackup(null);
         setCloudBackupId(null);
-        moreWallets.current = null;
+        dropMoreWallets(moreWallets);
         creationStarted.current = false;
       },
     }),

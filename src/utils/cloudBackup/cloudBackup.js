@@ -146,6 +146,9 @@ const createdTime = header => {
 // store has no backup file, UNREACHABLE when no file is valid and a read failed, the "newer app"
 // error when a file is from a newer app (also next to valid files), else DAMAGED (or the envelope
 // error) when no file is a valid backup.
+// A file whose header id is not the id in its file name is not used (counted as unread): restore
+// records that id, and the next save writes and deletes by it, so it must name this file only.
+// unread: the number of listed files that did not read or are damaged (the screen tells the user).
 export async function findLatestCloudBackup(store) {
   let names;
   try {
@@ -161,6 +164,7 @@ export async function findLatestCloudBackup(store) {
   let parseError = null;
   let readError = null;
   let newerFormat = null;
+  let unread = 0;
   for (const id of ids) {
     let text;
     try {
@@ -169,16 +173,18 @@ export async function findLatestCloudBackup(store) {
       if (isCloudError(e, CLOUD_ERROR.CANCELLED)) throw e;
       // Listed but not readable (also "not found": an iCloud file that is not downloaded yet).
       readError = isCloudError(e, CLOUD_ERROR.NOT_FOUND) ? new CloudError(CLOUD_ERROR.UNREACHABLE) : storeError(e, CLOUD_ERROR.UNREACHABLE);
+      unread += 1;
       continue;
     }
     try {
       const file = parseFileText(text);
       const {header} = parseBackupFile(file);
-      if (!ID_RE.test(header.backupId ?? '')) throw damaged();
+      if (!ID_RE.test(header.backupId ?? '') || header.backupId !== id) throw damaged();
       valid.push({file, header});
     } catch (e) {
       if (isCryptoError(e, CRYPTO_ERROR.UNSUPPORTED)) newerFormat = e;
       parseError = e;
+      unread += 1;
     }
   }
   // A file that did not read (an iCloud file that does not download, a store error) is skipped when
@@ -193,14 +199,17 @@ export async function findLatestCloudBackup(store) {
     const candidates = valid
       .sort((a, b) => createdTime(b.header) - createdTime(a.header) || 0)
       .map(({file, header}) => ({file, backupId: header.backupId, createdAt: header.createdAt}));
-    return {...candidates[0], candidates};
+    return {...candidates[0], candidates, unread};
   }
   if (parseError) throw parseError;
   throw new CloudError(CLOUD_ERROR.NO_BACKUP, 'No backup in this store');
 }
 
-const openOne = async (file, password) => {
+// expectedId: the id in the file name (findLatestCloudBackup). The header is authenticated only
+// here (it is the associated data of AES-GCM): a header id that is not the file name id is damage.
+const openOne = async (file, password, expectedId) => {
   const {header, plaintext} = await openBackupFile(file, password);
+  if (!ID_RE.test(header?.backupId ?? '') || header.backupId !== expectedId) throw damaged();
   return {seed: readPayload(plaintext), backupId: header.backupId, createdAt: header.createdAt};
 };
 
@@ -213,7 +222,7 @@ export async function openCloudBackup(found, password) {
   const errors = [];
   for (const candidate of candidates) {
     try {
-      return await openOne(candidate?.file, password);
+      return await openOne(candidate?.file, password, candidate?.backupId);
     } catch (e) {
       errors.push(e);
     }
@@ -231,23 +240,39 @@ export async function openCloudBackup(found, password) {
 // fingerprint is made, logged or stored). Each wallet keeps its newest file (the candidates come
 // newest first). Returns {wallets: [{seed, backupId, createdAt}, ...]}, newest wallet first. When no
 // file opens, it throws the error of openCloudBackup.
-export async function openAllCloudBackups(found, password) {
+// unread: the files that did not read or are damaged (findLatestCloudBackup), and the files that
+// opened with the password but are damaged. A file made with another password is not counted.
+// isCancelled: checked before each file. When it is true (the user left the screen), the seeds that
+// opened are dropped and no other file is opened; it throws CANCELLED.
+export async function openAllCloudBackups(found, password, {isCancelled = () => false} = {}) {
   const candidates = Array.isArray(found?.candidates) && found.candidates.length > 0 ? found.candidates : [found];
   const wallets = [];
   const errors = [];
+  let unread = Number.isInteger(found?.unread) ? found.unread : 0;
+  const cancel = () => {
+    for (const w of wallets) w.seed = null;
+    wallets.length = 0;
+    return new CloudError(CLOUD_ERROR.CANCELLED, 'Restore left');
+  };
   for (const candidate of candidates) {
+    if (isCancelled()) throw cancel();
     let opened;
     try {
-      opened = await openOne(candidate?.file, password);
+      opened = await openOne(candidate?.file, password, candidate?.backupId);
     } catch (e) {
       errors.push(e);
+      if (!isCryptoError(e, CRYPTO_ERROR.WRONG_PASSWORD)) unread += 1;
       continue;
+    }
+    if (isCancelled()) {
+      opened.seed = null;
+      throw cancel();
     }
     // An older file of a wallet that is in the list already: drop it (and its copy of the seed).
     if (!wallets.some(w => w.seed === opened.seed)) wallets.push(opened);
     opened = null;
   }
-  if (wallets.length > 0) return {wallets};
+  if (wallets.length > 0) return {wallets, unread};
   throw (
     errors.find(e => isCryptoError(e, CRYPTO_ERROR.WRONG_PASSWORD)) ??
     errors.find(e => isCryptoError(e, CRYPTO_ERROR.UNSUPPORTED)) ??

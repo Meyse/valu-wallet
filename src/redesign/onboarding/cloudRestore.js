@@ -11,7 +11,11 @@
 // Seeds: each extra seed is held only in onboarding memory (OnboardingContext moreWallets) until
 // Creating stores its account. restoreMoreWallets removes the seed from its entry before it stores
 // it, so the entry list holds no seed after the call. Nothing here logs.
-import {assertProfileNameFree, readStoredAccounts} from '../../utils/asyncStore/authDataStorage';
+import {
+  accountWithoutPublicIdHolding,
+  assertProfileNameFree,
+  readStoredAccounts,
+} from '../../utils/asyncStore/authDataStorage';
 import {createProfileFromSeed} from '../../utils/profile/createProfileFromSeed';
 import {hashAccountId} from '../../utils/crypto/hash';
 import {clearBackupRecord, recordRestoredCloudBackup} from '../state/backupState';
@@ -24,14 +28,28 @@ import {secretHasShieldedSeed} from '../logic/recoverySecret';
 
 const defaultDeps = () => ({
   readStoredAccounts,
+  accountWithoutPublicIdHolding,
   publicIdsForSecret,
   createProfileFromSeed,
   sessionPassword,
 });
 
-const heldOnPhone = async (seed, stored, d) => {
+// Whether an account on this phone holds the wallet: by its public id, and (with the app password)
+// an older account without a public id, by the same seed or a seed with one of the same public ids.
+const holdsWallet = async (stored, seed, ids, password, d) => {
+  if (accountHoldingWallet(stored, ids) != null) return true;
+  if (typeof password !== 'string' || password.length === 0) return false;
+  const held = await d.accountWithoutPublicIdHolding(
+    stored,
+    password,
+    async other => other === seed || (await d.publicIdsForSecret(other)).some(x => ids.includes(x)),
+  );
+  return held != null;
+};
+
+const heldOnPhone = async (seed, stored, password, d) => {
   try {
-    return accountHoldingWallet(stored, await d.publicIdsForSecret(seed)) != null;
+    return await holdsWallet(stored, seed, await d.publicIdsForSecret(seed), password, d);
   } catch (e) {
     return false;
   }
@@ -41,8 +59,8 @@ const heldOnPhone = async (seed, stored, d) => {
 // (main), the other wallets for Creating (more), and how many wallets an account on this phone
 // holds already (onPhone). One wallet: as before, no look-up. When every wallet is on the phone,
 // main is the newest one, as before (the name step of Add account shows "You already have this
-// wallet").
-export async function splitRestoredWallets(wallets, deps = {}) {
+// wallet"). mode 'add': the password of the session also finds an older account without a public id.
+export async function splitRestoredWallets(wallets, {mode = 'onboarding'} = {}, deps = {}) {
   const d = {...defaultDeps(), ...deps};
   if (!Array.isArray(wallets) || wallets.length <= 1) return {main: wallets?.[0] ?? null, more: [], onPhone: 0};
   let stored = [];
@@ -52,10 +70,19 @@ export async function splitRestoredWallets(wallets, deps = {}) {
     // Creating checks again before each write.
     stored = [];
   }
+  let password = null;
+  if (mode === 'add') {
+    try {
+      password = await d.sessionPassword(deps.session);
+    } catch (e) {
+      password = null;
+    }
+  }
   const fresh = [];
   for (const wallet of wallets) {
-    if (!(await heldOnPhone(wallet.seed, stored, d))) fresh.push(wallet);
+    if (!(await heldOnPhone(wallet.seed, stored, password, d))) fresh.push(wallet);
   }
+  password = null;
   if (fresh.length === 0) return {main: wallets[0], more: [], onPhone: 0};
   return {main: fresh[0], more: fresh.slice(1), onPhone: wallets.length - fresh.length};
 }
@@ -101,7 +128,7 @@ export async function restoreMoreWallets(run, {getState, dispatch}, deps = {}) {
       const ids = await d.publicIdsForSecret(seed);
       publicId = ids[0] ?? null;
       const stored = await d.readStoredAccounts();
-      if (accountHoldingWallet(stored, ids) != null) {
+      if (await holdsWallet(stored, seed, ids, password, d)) {
         result.onPhone += 1;
         continue;
       }
@@ -169,6 +196,7 @@ export function restoreSummary(more, result) {
     restored: 1 + (result?.restored ?? 0),
     failed: result?.failed ?? 0,
     onPhone: (more.onPhone ?? 0) + (result?.onPhone ?? 0),
+    unread: more.unread > 0 ? more.unread : 0,
   };
-  return summary.restored > 1 || summary.failed > 0 || summary.onPhone > 0 ? summary : null;
+  return summary.restored > 1 || summary.failed > 0 || summary.onPhone > 0 || summary.unread > 0 ? summary : null;
 }

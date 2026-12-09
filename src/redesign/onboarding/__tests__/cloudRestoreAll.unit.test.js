@@ -10,6 +10,8 @@ import {
   saveCloudBackup,
 } from '../../../utils/cloudBackup/cloudBackup';
 import {storeUser} from '../../../utils/asyncStore/authDataStorage';
+import {initializeAccountData} from '../../../actions/actionDispatchers';
+import {CLOUD_ERROR} from '../../../utils/cloudBackup/cloudErrors';
 import {SecureStorage} from '../../../utils/keychain/secureStore';
 import {decryptkey} from '../../../utils/seedCrypt';
 import {USER_DATA_STORAGE_INTERNAL_KEY} from '../../../../env/index';
@@ -74,11 +76,11 @@ async function cloudWith(files) {
 }
 
 // ImportCloud and Creating as the app runs them, without the screens.
-async function restoreFromCloud(cloud, {mode = 'onboarding', name = 'Restored'} = {}) {
+async function restoreFromCloud(cloud, {mode = 'onboarding', name = 'Restored', useBiometrics = false} = {}) {
   const found = await findLatestCloudBackup(cloud);
-  const {wallets} = await openAllCloudBackups(found, BACKUP_PASSWORD);
-  const {main, more, onPhone} = await splitRestoredWallets(wallets);
-  const extra = {kind: 'icloud', wallets: more.map(w => ({seed: w.seed, backupId: w.backupId})), onPhone};
+  const {wallets, unread} = await openAllCloudBackups(found, BACKUP_PASSWORD);
+  const {main, more, onPhone} = await splitRestoredWallets(wallets, {mode});
+  const extra = {kind: 'icloud', wallets: more.map(w => ({seed: w.seed, backupId: w.backupId})), onPhone, unread};
   const ctx = {getState: store.getState, dispatch: store.dispatch};
   await createWallet(
     {
@@ -89,17 +91,19 @@ async function restoreFromCloud(cloud, {mode = 'onboarding', name = 'Restored'} 
       password: APP_PASSWORD,
       seedHasZ: false,
       testProfile: true,
-      useBiometrics: false,
+      useBiometrics,
       cloudBackupId: main.backupId,
     },
     ctx,
     {closeOpenAccount: async () => {}},
   );
+  // Add account: the session of the new account, as after the real load (the loader is mocked).
+  if (mode === 'add') await signInAs(name, P1);
   const result = await restoreMoreWallets(
     {mode, password: APP_PASSWORD, mainName: name, testProfile: true, wallets: extra.wallets},
     ctx,
   );
-  return {main, extra, result, summary: restoreSummary(more.length || onPhone ? extra : null, result)};
+  return {main, extra, result, summary: restoreSummary(more.length || onPhone || unread ? extra : null, result)};
 }
 
 const seedIn = async (name, password = APP_PASSWORD) => {
@@ -122,6 +126,7 @@ describe('restore all wallets of one backup password', () => {
 
   it('gives back two wallets with the same password; the newest opens, the other is an account', async () => {
     await emptyPhone();
+    initializeAccountData.mockClear();
     const {cloud} = await cloudWith([
       [W1, id('a'), '2026-12-01T10:00:00Z'],
       [W2, id('b'), '2026-12-05T10:00:00Z'],
@@ -130,6 +135,9 @@ describe('restore all wallets of one backup password', () => {
     const {main, extra, result, summary} = await restoreFromCloud(cloud);
 
     expect(main.seed).toBe(W2);
+    // Only the wallet that opens is loaded.
+    expect(initializeAccountData).toHaveBeenCalledTimes(1);
+    expect(initializeAccountData.mock.calls[0][0].id).toBe('Restored');
     expect(result).toEqual({restored: 1, failed: 0, onPhone: 0});
     expect((await storedUsers()).map(u => u.id)).toEqual(['Restored', 'Restored 2']);
     expect(await seedIn('Restored')).toBe(W2);
@@ -142,7 +150,7 @@ describe('restore all wallets of one backup password', () => {
     expect((await readBackup(hashOf('Restored'))).cloudBackupId).toBe(id('b'));
     // Each seed left the list when its account was stored.
     expect(extra.wallets.every(w => w.seed === null)).toBe(true);
-    expect(summary).toEqual({kind: 'icloud', restored: 2, failed: 0, onPhone: 0});
+    expect(summary).toEqual({kind: 'icloud', restored: 2, failed: 0, onPhone: 0, unread: 0});
     expect(cloudCopy('icloud').restoredTitle(summary)).toBe('Your wallets are ready');
     expect(cloudCopy('icloud').restoredBody(summary)).toBe('2 wallets are restored. You can now receive and send funds.');
   });
@@ -190,7 +198,7 @@ describe('restore all wallets of one backup password', () => {
     expect(main.seed).toBe(W2);
     expect((await storedUsers()).map(u => u.id)).toEqual(['Main wallet', 'Old', 'Trading']);
     expect(await seedIn('Trading', P1)).toBe(W2);
-    expect(summary).toEqual({kind: 'icloud', restored: 1, failed: 0, onPhone: 1});
+    expect(summary).toEqual({kind: 'icloud', restored: 1, failed: 0, onPhone: 1, unread: 0});
     expect(cloudCopy('icloud').restoredBody(summary)).toBe(
       '1 wallet is already on this phone. You can now receive and send funds.',
     );
@@ -231,7 +239,7 @@ describe('restore all wallets of one backup password', () => {
     expect(await seedIn('Restored')).toBe(W3);
     expect(await seedIn('Restored 2')).toBe(W1);
     expect([...fs.files.keys()].sort()).toEqual(filesBefore);
-    expect(summary).toEqual({kind: 'icloud', restored: 2, failed: 1, onPhone: 0});
+    expect(summary).toEqual({kind: 'icloud', restored: 2, failed: 1, onPhone: 0, unread: 0});
     expect(cloudCopy('icloud').restoredBody(summary)).toBe(
       '2 wallets are restored. 1 wallet did not restore. Its backup stays in iCloud. You can now receive and send funds.',
     );
@@ -251,6 +259,131 @@ describe('restore all wallets of one backup password', () => {
     expect(result).toEqual({restored: 0, failed: 0, onPhone: 0});
     expect(summary).toBeNull();
     expect((await storedUsers()).map(u => u.id)).toEqual(['Restored']);
+  });
+});
+
+describe('restore all: review fixes', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('skips a file whose header id is not the id in its file name, and counts it as unread', async () => {
+    const {fs, cloud} = await cloudWith([
+      [W1, id('a'), '2026-12-01T10:00:00Z'],
+      [W2, id('b'), '2026-12-05T10:00:00Z'],
+    ]);
+    // The file of W2 (header id b) is copied under the name of another id (c).
+    fs.files.set('/cloud/valu-backup-' + id('c') + '.json', fs.files.get('/cloud/valu-backup-' + id('b') + '.json'));
+
+    const found = await findLatestCloudBackup(cloud);
+    expect(found.candidates.map(c => c.backupId).sort()).toEqual([id('a'), id('b')]);
+    expect(found.unread).toBe(1);
+    const {wallets, unread} = await openAllCloudBackups(found, BACKUP_PASSWORD);
+    expect(wallets.map(w => [w.seed, w.backupId])).toEqual([
+      [W2, id('b')],
+      [W1, id('a')],
+    ]);
+    expect(unread).toBe(1);
+
+    // The authenticated header is checked after the open, too: a candidate with another name id.
+    const wrongName = {candidates: [{...found.candidates[0], backupId: id('c')}, found.candidates[1]]};
+    const opened = await openAllCloudBackups(wrongName, BACKUP_PASSWORD);
+    expect(opened.wallets.map(w => w.backupId)).toEqual([id('a')]);
+    expect(opened.unread).toBe(1);
+  });
+
+  it('tells the user how many backups did not read when the restore goes on with others', async () => {
+    await emptyPhone();
+    const {fs, cloud} = await cloudWith([
+      [W1, id('a'), '2026-12-01T10:00:00Z'],
+      [W2, id('b'), '2026-12-05T10:00:00Z'],
+    ]);
+    // The file of W2 is listed but does not read (an iCloud file that is not downloaded).
+    const readFile = fs.readFile;
+    fs.readFile = async p => {
+      if (p.includes(id('b'))) throw new Error('ENOENT');
+      return readFile(p);
+    };
+
+    const {main, summary} = await restoreFromCloud(cloud);
+
+    expect(main.seed).toBe(W1);
+    expect(summary).toEqual({kind: 'icloud', restored: 1, failed: 0, onPhone: 0, unread: 1});
+    expect(cloudCopy('icloud').restoredBody(summary)).toBe(
+      '1 backup could not be read. To try again later, go to Add account > From iCloud. You can now receive and send funds.',
+    );
+    // No file reads: the retry as before.
+    fs.readFile = async () => {
+      throw new Error('ENOENT');
+    };
+    await expect(findLatestCloudBackup(cloud)).rejects.toMatchObject({code: CLOUD_ERROR.UNREACHABLE});
+  });
+
+  it('finds an older account without a public id (the same seed, under the app password)', async () => {
+    await seedAccounts([{name: 'Main wallet', password: P1}]);
+    // "Old" holds W1 and has no publicId (made before the public id was stored).
+    await storeUser({userName: 'Old', password: P1, seeds: {electrum: W1}}, await storedUsers());
+    expect((await storedUsers()).find(u => u.id === 'Old').publicId).toBeUndefined();
+    await signInAs('Main wallet', P1);
+    const ctx = {getState: store.getState, dispatch: store.dispatch};
+
+    // Creating, before each write.
+    const again = await restoreMoreWallets(
+      {mode: 'add', mainName: 'Main wallet', testProfile: true, wallets: [{seed: W1, backupId: id('a')}]},
+      ctx,
+    );
+    expect(again).toEqual({restored: 0, failed: 0, onPhone: 1});
+    expect((await storedUsers()).map(u => u.id)).toEqual(['Main wallet', 'Old']);
+
+    // ImportCloud, Add account: the newest wallet (W1) is on the phone, so W2 opens.
+    const split = await splitRestoredWallets(
+      [
+        {seed: W1, backupId: id('a')},
+        {seed: W2, backupId: id('b')},
+      ],
+      {mode: 'add'},
+    );
+    expect(split.main.seed).toBe(W2);
+    expect(split.more).toEqual([]);
+    expect(split.onPhone).toBe(1);
+  });
+
+  it('stops between files when the user leaves, and drops the seeds that opened', async () => {
+    const {cloud} = await cloudWith([
+      [W1, id('a'), '2026-12-01T10:00:00Z'],
+      [W2, id('b'), '2026-12-05T10:00:00Z'],
+      [W3, id('c'), '2026-12-07T10:00:00Z'],
+    ]);
+    const found = await findLatestCloudBackup(cloud);
+    const kdf = jest.spyOn(nodeBackend, 'argon2id');
+    let checks = 0;
+    // The user leaves after the first file opened.
+    const error = await openAllCloudBackups(found, BACKUP_PASSWORD, {isCancelled: () => ++checks > 2}).catch(e => e);
+    expect(error).toMatchObject({code: CLOUD_ERROR.CANCELLED});
+    // One file opened (one Argon2id run); the other two were not tried.
+    expect(kdf).toHaveBeenCalledTimes(1);
+  });
+
+  it('Add account with Face ID: the extra accounts keep the Face ID flag and do not open', async () => {
+    await seedAccounts([{name: 'Main wallet', password: P1, biometry: true}]);
+    await signInAs('Main wallet', P1);
+    initializeAccountData.mockClear();
+    const {cloud} = await cloudWith([
+      [W1, id('a'), '2026-12-01T10:00:00Z'],
+      [W2, id('b'), '2026-12-03T10:00:00Z'],
+      [W3, id('c'), '2026-12-05T10:00:00Z'],
+    ]);
+    const {result} = await restoreFromCloud(cloud, {mode: 'add', name: 'Trading', useBiometrics: true});
+
+    expect(result).toEqual({restored: 2, failed: 0, onPhone: 0});
+    const users = await storedUsers();
+    expect(users.map(u => u.id)).toEqual(['Main wallet', 'Trading', 'Trading 2', 'Trading 3']);
+    expect(users.find(u => u.id === 'Trading').biometry).toBe(true);
+    expect(users.find(u => u.id === 'Trading 2').biometry).toBe(true);
+    expect(users.find(u => u.id === 'Trading 3').biometry).toBe(true);
+    // Only "Trading" opens.
+    expect(initializeAccountData).toHaveBeenCalledTimes(1);
+    expect(initializeAccountData.mock.calls[0][0].id).toBe('Trading');
+    expect(store.getState().authentication.activeAccount?.id).not.toBe('Trading 2');
+    expect(store.getState().authentication.activeAccount?.id).not.toBe('Trading 3');
   });
 });
 

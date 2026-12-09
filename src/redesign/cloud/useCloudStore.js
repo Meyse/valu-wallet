@@ -31,6 +31,11 @@ const IS_ANDROID = Platform.OS === 'android';
 export const cloudCopy = (kind = IS_ANDROID ? 'gdrive' : 'icloud') => {
   const name = providerName(kind);
   const android = kind === 'gdrive';
+  // Backup files that did not read (not downloaded yet, damaged) when the restore went on with others.
+  const unreadLine = count =>
+    count > 0
+      ? `${count} ${count === 1 ? 'backup' : 'backups'} could not be read. To try again later, go to Add account > From ${name}.`
+      : null;
   return {
     name,
     saveTile: `Save to ${name}`,
@@ -66,17 +71,24 @@ export const cloudCopy = (kind = IS_ANDROID ? 'gdrive' : 'icloud') => {
     wrongPassword: 'This password is not correct. Try again.',
     // Creating, ready sheet, after a restore that found more than one wallet (cloudRestore.js).
     restoredTitle: ({restored}) => (restored > 1 ? 'Your wallets are ready' : 'Your wallet is ready'),
-    restoredBody: ({restored, failed, onPhone}) =>
+    restoredBody: ({restored, failed, onPhone, unread = 0}) =>
       [
         restored > 1 ? `${restored} wallets are restored.` : null,
         failed > 0
           ? `${failed} ${failed === 1 ? 'wallet did' : 'wallets did'} not restore. ${failed === 1 ? 'Its backup stays' : 'The backups stay'} in ${name}.`
           : null,
         onPhone > 0 ? `${onPhone} ${onPhone === 1 ? 'wallet is' : 'wallets are'} already on this phone.` : null,
+        unreadLine(unread),
         'You can now receive and send funds.',
       ]
         .filter(Boolean)
         .join(' '),
+    // Creating, "Wallet saved": the other wallets of the restore were not added.
+    savedMoreLine: count =>
+      count > 0
+        ? `${count} more ${count === 1 ? 'wallet stays' : 'wallets stay'} in ${name}. To add ${count === 1 ? 'it' : 'them'}, go to Add account > From ${name}.`
+        : null,
+    unreadLine,
     noBackupTitle: android ? 'No backup in this Google Drive' : 'No backup in this iCloud',
     noBackupBody: android
       ? 'Sign in with the Google account that holds the backup. Or import in a different way.'

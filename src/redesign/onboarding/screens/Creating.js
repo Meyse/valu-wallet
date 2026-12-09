@@ -56,6 +56,9 @@ export default function Creating({navigation}) {
   // Cloud restore of more than one wallet: what came back ({kind, restored, failed, onPhone}), or
   // null (one wallet: the sheet and the flow as before).
   const [summary, setSummary] = useState(null);
+  // "Wallet saved" after a cloud restore: the other wallets that were not added ({kind, count,
+  // unread}), or null. They stay in the cloud.
+  const [leftInCloud, setLeftInCloud] = useState(null);
   const leaving = useRef(false);
   // Add account (A3): the account opens at once and Home shows it (A4); no "ready" sheet.
   const add = ob.mode === 'add';
@@ -151,6 +154,11 @@ export default function Creating({navigation}) {
       // The wallet is saved (keys and encrypted seed are stored), but a later step failed: the
       // starting coins or the sign-in. Making it again would be a duplicate. Drop the plain phrase
       // and password at once: the user opens the wallet on the unlock screen, with a fresh unlock.
+      // The other wallets of a cloud restore are not added (their seeds are dropped with the rest):
+      // the screen says how many stay in the cloud.
+      const more = made ? ob.moreWallets?.current ?? null : null;
+      const count = more?.wallets?.filter(w => typeof w?.seed === 'string').length ?? 0;
+      setLeftInCloud(count > 0 || more?.unread > 0 ? {kind: more.kind, count, unread: more.unread ?? 0} : null);
       if (made) dropSecrets();
       setPhase(made ? 'saved' : 'error');
     }
@@ -224,6 +232,16 @@ export default function Creating({navigation}) {
               <Text style={[type.bodyLarge, styles.text]}>
                 Your wallet is saved on this phone, but it did not open. Unlock it to continue.
               </Text>
+              {leftInCloud ? (
+                <Text style={[type.bodyLarge, styles.text]} testID="creating-saved-more">
+                  {[
+                    cloudCopy(leftInCloud.kind).savedMoreLine(leftInCloud.count),
+                    cloudCopy(leftInCloud.kind).unreadLine(leftInCloud.unread),
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                </Text>
+              ) : null}
             </View>
           ) : null}
         </View>
