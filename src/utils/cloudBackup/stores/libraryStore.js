@@ -13,6 +13,11 @@ import {CloudError, CLOUD_ERROR} from '../cloudErrors';
 const ICLOUD_READ_TRIES = 10;
 const ICLOUD_READ_WAIT_MS = 1500;
 const DRIVE_TIMEOUT_MS = 20000;
+// The longest wait for a Drive token, the Google account and consent screens included. After it
+// the attempt fails and the next one asks again (the native module drops the old request).
+const TOKEN_WAIT_MS = 120000;
+// A token is reused for this long (Google gives it for an hour), so one flow asks Google once.
+const TOKEN_REUSE_MS = 10 * 60 * 1000;
 // A write to the iCloud container is local first. The save waits until iCloud reports the file as
 // uploaded (ValuICloudStatus, ios/verusMobile/ValuICloudStatus.m); after this time it says "not
 // saved" and the user can try again.
@@ -43,10 +48,12 @@ const toCloudError = error => {
   }
 };
 
-const guard = async run => {
+// onAuthFailed: Drive said 401 to a token from the app (not a failed token request).
+const guard = async (run, onAuthFailed) => {
   try {
     return await run();
   } catch (e) {
+    if (onAuthFailed && e?.code === 'ERR_AUTHENTICATION_FAILED' && !(e.details instanceof CloudError)) onAuthFailed();
     throw toCloudError(e);
   }
 };
@@ -81,18 +88,18 @@ export async function waitForUpload(
   }
 }
 
-function libraryStore({kind, storage, ready, readRetry, confirmUploaded}) {
+function libraryStore({kind, storage, ready, readRetry, confirmUploaded, onAuthFailed}) {
   return {
     kind,
     fake: false,
     isAvailable: ready,
     ...(confirmUploaded ? {confirmUploaded} : {}),
-    list: () => guard(() => storage().readdir('/')).then(names =>
+    list: () => guard(() => storage().readdir('/'), onAuthFailed).then(names =>
       // iCloud names a file that is not downloaded yet ".<name>.icloud".
       names.map(n => n.replace(/^\.(.+)\.icloud$/, '$1')),
     ),
-    read: name => guard(() => readRetry(name)),
-    write: (name, text) => guard(() => storage().writeFile(name, text)),
+    read: name => guard(() => readRetry(name), onAuthFailed),
+    write: (name, text) => guard(() => storage().writeFile(name, text), onAuthFailed),
   };
 }
 
@@ -146,23 +153,62 @@ export function icloudStore() {
 //   getToken(scope) -> access token; shows the account and consent screen when needed.
 //   Rejects with code "CANCELLED" when the user closes it, "UNAVAILABLE" otherwise. The account
 //   picker is part of that screen, so UNAVAILABLE is a failure to reach Google, not "no account".
+//
+// The library asks for a token before every Drive request, and once more, unasked, when the
+// CloudStorage object is made (cloud-storage.ts: setProviderOptions -> refreshCloudAvailability ->
+// isCloudAvailable). So the first request of a flow and that check ask at the same time, while
+// the account screen is open. All callers share one request and its one result here, and a token
+// is reused, so the app opens at most one Google request at a time.
+let driveTokens = null;
+
+function driveTokenSource(auth) {
+  let token = null; // {value, until}
+  let open = null;
+  const forget = () => {
+    token = null;
+  };
+  const get = () => {
+    if (token && Date.now() < token.until) return Promise.resolve(token.value);
+    token = null;
+    if (open) return open;
+    const request = Promise.resolve()
+      .then(() => auth.getToken(DRIVE_APPDATA_SCOPE))
+      .then(value => {
+        // Also a late answer after the time limit: the next try uses it.
+        if (typeof value === 'string' && value.length > 0) token = {value, until: Date.now() + TOKEN_REUSE_MS};
+        return value;
+      });
+    const shared = new Promise((resolve, reject) => {
+      const end = (settle, v) => {
+        clearTimeout(timer);
+        if (open === shared) open = null;
+        settle(v);
+      };
+      const timer = setTimeout(() => end(reject, new CloudError(CLOUD_ERROR.UNREACHABLE, 'Google did not answer')), TOKEN_WAIT_MS);
+      request.then(
+        value => end(resolve, value),
+        e => end(reject, new CloudError(e?.code === 'CANCELLED' ? CLOUD_ERROR.CANCELLED : CLOUD_ERROR.UNREACHABLE)),
+      );
+    });
+    open = shared;
+    return shared;
+  };
+  return {get, forget};
+}
+
 // A Drive write returns after the server has the file, so it needs no upload check.
 export function driveStore() {
   const lib = loadLibrary();
   const auth = NativeModules.ValuDriveAuth;
   let instance = null;
-  const token = async () => {
-    try {
-      return await auth.getToken(DRIVE_APPDATA_SCOPE);
-    } catch (e) {
-      throw new CloudError(e?.code === 'CANCELLED' ? CLOUD_ERROR.CANCELLED : CLOUD_ERROR.UNREACHABLE);
-    }
-  };
+  // One for the app: two flows (or two store objects) must not ask Google at the same time either.
+  if (auth && !driveTokens) driveTokens = driveTokenSource(auth);
+  const tokens = driveTokens;
   const storage = () => {
     if (!instance) {
       instance = new lib.CloudStorage(lib.CloudStorageProvider.GoogleDrive, {
         scope: lib.CloudStorageScope.AppData,
-        accessToken: token,
+        accessToken: tokens.get,
         timeout: DRIVE_TIMEOUT_MS,
         // Two Drive files with one name: an error, never the first one by Drive id.
         strictFilenames: true,
@@ -178,7 +224,14 @@ export function driveStore() {
       return {ok: false, reason: 'unsupported'};
     }
   };
-  return libraryStore({kind: 'gdrive', storage, ready, readRetry: name => storage().readFile(name)});
+  return libraryStore({
+    kind: 'gdrive',
+    storage,
+    ready,
+    readRetry: name => storage().readFile(name),
+    // A token Google no longer takes: the next try asks for a new one.
+    onAuthFailed: () => tokens?.forget(),
+  });
 }
 
 export const platformStore = () => (Platform.OS === 'ios' ? icloudStore() : driveStore());

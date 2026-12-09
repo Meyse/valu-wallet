@@ -68,7 +68,8 @@ export const cloudCopy = (kind = IS_ANDROID ? 'gdrive' : 'icloud') => {
       : 'Sign in with the Apple Account that holds the backup. Or import in a different way.',
     lookingTitle: 'Looking for your backup',
     lookingBody: 'This takes a few seconds.',
-    unreachableTitle: 'Backup not found',
+    // The store did not answer (network, or no token): it says nothing about a backup.
+    unreachableTitle: 'Could not look for a backup',
     unreachableBody: android
       ? 'Your phone could not reach Google Drive. Check your connection, then try again.'
       : 'Your iPhone could not reach iCloud. Check your connection, then try again.',

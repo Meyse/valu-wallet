@@ -25,11 +25,14 @@
 //      (upload key, Play App Signing key, each developer debug key) with its SHA-1; test users.
 //   2. Here: android.driveReady = true. No client id goes into the app: Google matches the
 //      Android OAuth client by package name and signing SHA-1.
+//   Done: steps 1 and 2; a debug build saved and restored on the real Drive (2026-12-09).
+//   Still open: a test of a release build (upload and Play App Signing keys), and Google's
+//   verification of the consent screen (until then it says "not verified", test users only).
 export const CLOUD_BACKUP_ENABLED = true;
 
 export const CLOUD_ACCOUNTS = Object.freeze({
   ios: Object.freeze({containerId: null}),
-  android: Object.freeze({driveReady: false}),
+  android: Object.freeze({driveReady: true}),
 });
 
 // The Drive scope: the hidden app data folder only (non-sensitive scope).

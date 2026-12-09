@@ -187,8 +187,9 @@ export default function Welcome({navigation, route}) {
 
   // Restore lane A: find the newest backup in the cloud (no password yet, no KDF), then ask for its
   // password on Import iCloud 03. A fast answer goes on without the "Looking" sheet; a sheet opens
-  // only once the import sheet is gone.
-  const findBackup = async () => {
+  // only once the import sheet is gone. again: "Try again" on the open cloud sheet, which shows
+  // "Looking" at once, so a retry that fails fast still shows that it ran.
+  const findBackup = async ({again = false} = {}) => {
     const mine = ++look.current;
     const startedAt = Date.now();
     const show = kind => {
@@ -196,7 +197,10 @@ export default function Welcome({navigation, route}) {
       const wait = Math.max(0, AFTER_SHEET_MS - (Date.now() - startedAt));
       later.current = setTimeout(() => mine === look.current && setCloudSheet(kind), wait);
     };
-    show('looking');
+    if (again) {
+      clearTimeout(later.current);
+      setCloudSheet('looking');
+    } else show('looking');
     let result = null;
     try {
       const availability = await cloud.store?.isAvailable();
@@ -268,7 +272,7 @@ export default function Welcome({navigation, route}) {
     }
     if (kind === 'none') return [different];
     if (kind === 'unreachable') {
-      return [{label: 'Try again', variant: 'accent', onPress: findBackup, testID: 'cloud-sheet-retry'}, cancel];
+      return [{label: 'Try again', variant: 'accent', onPress: () => findBackup({again: true}), testID: 'cloud-sheet-retry'}, cancel];
     }
     return [different, cancel];
   };
