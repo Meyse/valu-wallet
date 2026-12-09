@@ -60,6 +60,26 @@ describe('setRecoverySecret: shielded seed flag', () => {
   });
 });
 
+// A cloud restore: the account takes the name of the backup (the name step shows it, the user can
+// change it) and the wallet id of the file. Another secret drops both.
+describe('setRecoverySecret: cloud backup name and wallet id', () => {
+  const WALLET = '11111111111111111111111111111111';
+  it('offers the backup name and keeps the wallet id with the file id', () => {
+    const {ob, unmount} = renderOnboarding();
+    act(() => ob.current.setProfileName('Typed before'));
+    act(() => ob.current.setRecoverySecret(PHRASE_24, {cloudBackupId: 'file-B', cloudWalletId: WALLET, name: 'Savings'}));
+    expect(ob.current.profileName).toBe('Savings');
+    expect(ob.current.cloudWalletId).toBe(WALLET);
+    act(() => ob.current.setRecoverySecret(PHRASE_12));
+    expect(ob.current.profileName).toBe('');
+    expect(ob.current.cloudWalletId).toBeNull();
+    act(() => ob.current.setRecoverySecret(PHRASE_24, {cloudBackupId: 'file-A', cloudWalletId: WALLET}));
+    act(() => ob.current.reset());
+    expect(ob.current.cloudWalletId).toBeNull();
+    unmount();
+  });
+});
+
 // Review finding 2: phrase A, a confirmed name, Back to the phrase, phrase B. The name belonged to
 // A: it must not go on with B.
 describe('setRecoverySecret: confirmed name', () => {

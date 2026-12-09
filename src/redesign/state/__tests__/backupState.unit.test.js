@@ -10,6 +10,7 @@ import {
   readBackupStrict,
   recordNeedsBackup,
   recordRestoredCloudBackup,
+  rememberCloudWalletId,
   rememberCloudBackupId,
 } from '../backupState';
 
@@ -86,6 +87,26 @@ describe('cloud backup record', () => {
     const record = await readBackup('cloud4');
     expect(record).toEqual({needsBackup: false, fundsSheetShown: true, cloudBackupId: ID});
     expect(backupPrompt(record, true)).toBe('none');
+  });
+});
+
+// The wallet id of the cloud backups (cloudBackup.js): kept with the file id, taken over by a restore.
+describe('cloud wallet id', () => {
+  const ID = '0123456789abcdef0123456789abcdef';
+  const WALLET = '11111111111111111111111111111111';
+
+  it('a restored wallet keeps the wallet id of its file; a file without one gives none', async () => {
+    await recordRestoredCloudBackup('wallet1', ID, WALLET);
+    expect(await readBackup('wallet1')).toEqual({needsBackup: false, fundsSheetShown: true, cloudBackupId: ID, cloudWalletId: WALLET});
+    await recordRestoredCloudBackup('wallet2', ID, 'not an id');
+    expect(await readBackup('wallet2')).toEqual({needsBackup: false, fundsSheetShown: true, cloudBackupId: ID});
+  });
+
+  it('the save keeps the wallet id next to the reminder, which stays until the read-back', async () => {
+    await recordNeedsBackup('wallet3');
+    await rememberCloudBackupId('wallet3', ID);
+    await rememberCloudWalletId('wallet3', WALLET);
+    expect(await readBackup('wallet3')).toEqual({needsBackup: true, fundsSheetShown: false, cloudBackupId: ID, cloudWalletId: WALLET});
   });
 });
 

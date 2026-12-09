@@ -1,7 +1,8 @@
 // Backup record of the one wallet (round 5: the backup comes later, inside the wallet).
 // It holds no key material: only whether a backup is still needed, whether the one-time
-// "You received funds" sheet was shown, and the random id of the cloud backup file (plan B1: not
-// derived from the seed). One record per account hash.
+// "You received funds" sheet was shown, the random id of the cloud backup file (plan B1: not
+// derived from the seed), and the random wallet id that the cloud backups of this wallet share
+// (utils/cloudBackup/cloudBackup.js). One record per account hash.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const keyFor = accountHash => `valu.redesign.backup.${accountHash}`;
@@ -52,13 +53,19 @@ export const markBackedUp = (accountHash, method) =>
 // replaces the same file instead of leaving a second one. Throws on a failed write.
 export const rememberCloudBackupId = (accountHash, cloudBackupId) => update(accountHash, {cloudBackupId});
 
+// The wallet id of the cloud backups, kept before the first write as the file id. Throws on a
+// failed write.
+export const rememberCloudWalletId = (accountHash, cloudWalletId) => update(accountHash, {cloudWalletId});
+
+const WALLET_ID_RE = /^[0-9a-f]{32}$/;
+
 // A wallet restored from the cloud: it has a backup, and a later save replaces the same file
-// (plan B4). Throws on a failed write.
-export async function recordRestoredCloudBackup(accountHash, cloudBackupId) {
-  await AsyncStorage.setItem(
-    keyFor(accountHash),
-    JSON.stringify({needsBackup: false, fundsSheetShown: true, cloudBackupId}),
-  );
+// (plan B4) and keeps the wallet id of the file (none for a file of the first version). Throws on
+// a failed write.
+export async function recordRestoredCloudBackup(accountHash, cloudBackupId, cloudWalletId = null) {
+  const record = {needsBackup: false, fundsSheetShown: true, cloudBackupId};
+  if (typeof cloudWalletId === 'string' && WALLET_ID_RE.test(cloudWalletId)) record.cloudWalletId = cloudWalletId;
+  await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify(record));
 }
 
 // What Home shows. No funds: nothing (no backup pressure on an empty wallet). First funds: the

@@ -5,6 +5,7 @@
 // The seed and the password are dropped from memory when the save ends, either way.
 import React, {useEffect, useRef, useState} from 'react';
 import {Keyboard, StyleSheet, Text, View} from 'react-native';
+import {useStore} from 'react-redux';
 import Animated, {
   Easing,
   cancelAnimation,
@@ -17,9 +18,14 @@ import {FadeView, LogoTile, useColumnWidth} from '../../components/Layout';
 import Sheet from '../../components/Sheet';
 import Icon from '../../components/Icon';
 import {colors, type} from '../../theme/tokens';
-import {newBackupId, saveCloudBackup} from '../../../utils/cloudBackup/cloudBackup';
+import {newBackupId, newWalletId, saveCloudBackup} from '../../../utils/cloudBackup/cloudBackup';
 import {cloudErrorKind} from '../../../utils/cloudBackup/cloudErrors';
-import {markBackedUp, readBackupStrict, rememberCloudBackupId} from '../../state/backupState';
+import {
+  markBackedUp,
+  readBackupStrict,
+  rememberCloudBackupId,
+  rememberCloudWalletId,
+} from '../../state/backupState';
 import {useBackup} from '../BackupContext';
 import BackupDone from './BackupDone';
 
@@ -39,6 +45,7 @@ function Spinner({label}) {
 
 export default function CloudSaving({navigation}) {
   const {accountHash, cloud, cloudJob, finish} = useBackup();
+  const store = useStore();
   const copy = cloud.copy;
   const column = useColumnWidth();
   // 'saving' | 'failed' | 'done'
@@ -74,7 +81,12 @@ export default function CloudSaving({navigation}) {
       const record = await readBackupStrict(accountHash);
       const backupId = record?.cloudBackupId ?? (await newBackupId());
       if (!record?.cloudBackupId) await rememberCloudBackupId(accountHash, backupId);
-      await saveCloudBackup({store: cloud.store, seed: job.seed, password: job.password, backupId});
+      // The restore list groups the files of this wallet by this id (kept before the write, as the
+      // file id, so a save done again keeps it) and shows the account name.
+      const walletId = record?.cloudWalletId ?? (await newWalletId());
+      if (!record?.cloudWalletId) await rememberCloudWalletId(accountHash, walletId);
+      const name = (store.getState().authentication.accounts || []).find(a => a.accountHash === accountHash)?.id;
+      await saveCloudBackup({store: cloud.store, seed: job.seed, password: job.password, backupId, name, walletId});
       await markBackedUp(accountHash, 'cloud');
       cloudJob.current = null;
       setPhase('done');
