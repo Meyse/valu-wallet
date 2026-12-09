@@ -1,5 +1,6 @@
 // Import iCloud 03: the restore tries the backup files newest first and can open an older one.
-// After a file opens, the screen shows the date of that file, not the date of the newest file.
+// After a file opens, the next screen gets the date and name of that file, not of the newest file.
+// Back during the open stops it before the next key derivation.
 import React from 'react';
 import {Text} from 'react-native';
 import {act, create} from 'react-test-renderer';
@@ -68,7 +69,7 @@ const bodyText = tree =>
     .find(s => s.startsWith('The backup is from') || s.startsWith('Enter the backup password'));
 
 describe('Import iCloud 03', () => {
-  it('shows the date of the file that opened, not of the newest file', async () => {
+  it('passes the date and name of the file that opened to the next screen, not of the newest file', async () => {
     mockOb.cloudBackup = {
       kind: 'icloud',
       backupId: 'b'.repeat(32),
@@ -78,7 +79,7 @@ describe('Import iCloud 03', () => {
         {backupId: 'a'.repeat(32), createdAt: OLDER},
       ],
     };
-    mockOpen.mockResolvedValue({seed: 'test seed', backupId: 'a'.repeat(32), createdAt: OLDER});
+    mockOpen.mockResolvedValue({seed: 'test seed', backupId: 'a'.repeat(32), createdAt: OLDER, name: 'Main'});
     const navigation = {addListener: () => () => {}, replace: jest.fn(), goBack: jest.fn()};
     let tree;
     await act(async () => {
@@ -88,8 +89,48 @@ describe('Import iCloud 03', () => {
     const input = tree.root.findByProps({testID: 'cloud-unlock-input'});
     await act(async () => input.props.onChangeText('pw'));
     await act(async () => input.props.onSubmitEditing());
-    expect(mockOb.setRecoverySecret).toHaveBeenCalledWith('test seed', {cloudBackupId: 'a'.repeat(32), cloudWalletId: null, name: null});
-    expect(navigation.replace).toHaveBeenCalled();
-    expect(bodyText(tree)).toBe('The backup is from 1 December 2026.');
+    expect(mockOb.setRecoverySecret).toHaveBeenCalledWith('test seed', {cloudBackupId: 'a'.repeat(32), cloudWalletId: null, name: 'Main'});
+    expect(navigation.replace).toHaveBeenCalledWith('Name', {restored: {date: '1 December 2026', name: 'Main'}});
+  });
+
+  it('Back during the open: the open is told to stop, and its result is dropped', async () => {
+    mockOb.cloudBackup = {kind: 'icloud', backupId: 'b'.repeat(32), createdAt: NEWEST};
+    mockOb.setRecoverySecret.mockClear();
+    let beforeRemove = null;
+    const navigation = {
+      addListener: (event, fn) => {
+        if (event === 'beforeRemove') beforeRemove = fn;
+        return () => {};
+      },
+      replace: jest.fn(),
+      goBack: jest.fn(),
+    };
+    let finish;
+    let isCancelled;
+    mockOpen.mockImplementation((found, password, options) => {
+      isCancelled = options?.isCancelled;
+      return new Promise(resolve => {
+        finish = resolve;
+      });
+    });
+    let tree;
+    await act(async () => {
+      tree = create(<ImportCloud navigation={navigation} />);
+    });
+    const input = tree.root.findByProps({testID: 'cloud-unlock-input'});
+    await act(async () => input.props.onChangeText('pw'));
+    let pending;
+    await act(async () => {
+      pending = input.props.onSubmitEditing();
+    });
+    expect(isCancelled()).toBe(false);
+    beforeRemove();
+    expect(isCancelled()).toBe(true);
+    await act(async () => {
+      finish({seed: 'test seed', backupId: 'b'.repeat(32), createdAt: NEWEST});
+      await pending;
+    });
+    expect(mockOb.setRecoverySecret).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
   });
 });

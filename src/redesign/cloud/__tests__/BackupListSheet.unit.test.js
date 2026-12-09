@@ -26,7 +26,7 @@ it('shows a row per backup and passes the tapped row on', () => {
   let tree;
   act(() => {
     tree = create(
-      <BackupListSheet visible title="Choose a backup" rows={backupRows(backups, {walletIds: [W1]})} unreadable={1} onPick={onPick} onClose={() => {}} />,
+      <BackupListSheet visible title="Choose a backup" rows={backupRows(backups, {walletIds: [W1]})} unreadable={1} newerApp={1} onPick={onPick} onClose={() => {}} />,
     );
   });
   const texts = tree.root.findAllByType(Text).map(t => [].concat(t.props.children).filter(c => typeof c === 'string').join(''));
@@ -39,6 +39,7 @@ it('shows a row per backup and passes the tapped row on', () => {
     'Backup',
     'Backed up 20 November 2026',
     'One backup could not be read.',
+    'A newer version of Valu Wallet made one backup. Update the app to open it.',
   ]));
   act(() => tree.root.findByProps({testID: 'cloud-backup-row-1'}).props.onPress());
   expect(onPick.mock.calls[0][0].backup.backupId).toBe('b'.repeat(32));

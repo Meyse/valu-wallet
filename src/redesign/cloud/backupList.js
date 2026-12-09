@@ -17,7 +17,11 @@ export const backupRows = (backups = [], local = {}) => {
   return backups.map(backup => {
     const name = backup.name ?? UNNAMED_BACKUP;
     const date = backupDateText(backup.createdAt);
-    const onPhone = (backup.walletId != null && walletIds.has(backup.walletId)) || backupIds.has(backup.backupId);
+    // A phone can record the id of any file of the row (an older save, or the first-version file
+    // whose id is now the wallet id of the row).
+    const fileIds = [backup.backupId, backup.walletId, ...(backup.files ?? []).map(file => file?.backupId)];
+    const onPhone =
+      (backup.walletId != null && walletIds.has(backup.walletId)) || fileIds.some(id => id != null && backupIds.has(id));
     return {
       key: backup.backupId,
       backup,
@@ -38,9 +42,17 @@ export const unreadableNote = count => {
   return count === 1 ? 'One backup could not be read.' : `${count} backups could not be read.`;
 };
 
+// The one line under the list when files are from a newer app (copy.updateBody, as one line).
+export const newerAppNote = count => {
+  if (!(count > 0)) return null;
+  return count === 1
+    ? 'A newer version of Valu Wallet made one backup. Update the app to open it.'
+    : `A newer version of Valu Wallet made ${count} backups. Update the app to open them.`;
+};
+
 // One backup and nothing to say about other files: straight to the password step, as before.
-export const needsBackupList = ({backups = [], unreadable = 0}) =>
-  backups.length > 1 || unreadable > 0 || backups.some(backup => backup.newerUnreadable);
+export const needsBackupList = ({backups = [], unreadable = 0, newerApp = 0}) =>
+  backups.length > 1 || unreadable > 0 || newerApp > 0 || backups.some(backup => backup.newerUnreadable);
 
 // The cloud ids in the backup records of the accounts on this phone (state/backupState.js). A read
 // that fails gives fewer marks, never an error: the mark is a hint.

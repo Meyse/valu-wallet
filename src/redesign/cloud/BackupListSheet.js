@@ -8,10 +8,11 @@ import {SheetClose, AccountRow} from '../accounts/AccountUi';
 import {SheetDragArea, SheetFrame} from '../components/Sheet';
 import Icon from '../components/Icon';
 import {colors, type} from '../theme/tokens';
-import {unreadableNote} from './backupList';
+import {newerAppNote, unreadableNote} from './backupList';
 
-export default function BackupListSheet({visible, onClose, onDismiss, title, rows = [], unreadable = 0, onPick}) {
+export default function BackupListSheet({visible, onClose, onDismiss, title, rows = [], unreadable = 0, newerApp = 0, onPick}) {
   const note = unreadableNote(unreadable);
+  const update = newerAppNote(newerApp);
   return (
     <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss} grabber fit cardStyle={styles.card} testID="cloud-backup-list">
       <SheetDragArea style={styles.head}>
@@ -35,6 +36,11 @@ export default function BackupListSheet({visible, onClose, onDismiss, title, row
       {note ? (
         <Text style={[type.caption, styles.note]} testID="cloud-backup-list-unreadable">
           {note}
+        </Text>
+      ) : null}
+      {update ? (
+        <Text style={[type.caption, styles.note]} testID="cloud-backup-list-update">
+          {update}
         </Text>
       ) : null}
     </SheetFrame>

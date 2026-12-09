@@ -233,7 +233,7 @@ export default function Welcome({navigation, route}) {
           navigation.navigate(ROUTES.importCloud);
           return;
         }
-        setBackupList({rows: backupRows(found.backups, local), unreadable: found.unreadable, kind});
+        setBackupList({rows: backupRows(found.backups, local), unreadable: found.unreadable, newerApp: found.newerApp, kind});
         // The list opens once the "Looking" sheet (or the import sheet) is gone.
         const wait = cloudSheetOpen.current ? AFTER_SHEET_MS : Math.max(0, AFTER_SHEET_MS - (Date.now() - startedAt));
         setCloudSheet(null);
@@ -408,6 +408,7 @@ export default function Welcome({navigation, route}) {
         title={copy.chooseTitle}
         rows={backupList?.rows}
         unreadable={backupList?.unreadable}
+        newerApp={backupList?.newerApp}
         onPick={pickBackup}
       />
       {camera.element}

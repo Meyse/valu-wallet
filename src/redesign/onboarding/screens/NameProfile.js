@@ -40,6 +40,14 @@ export default function NameProfile({navigation, route}) {
   // when the store did not list it (a startup that failed before it loaded the accounts).
   const takenParam = route?.params?.taken;
   const takenAt = route?.params?.at;
+  // A cloud restore (ImportCloud): the date and name of the file that opened. It can be an older
+  // file of the backup than the list showed.
+  const restored = route?.params?.restored;
+  const restoredText = restored?.date
+    ? restored.name
+      ? `Restored the backup of ${restored.name} from ${restored.date}.`
+      : `Restored the backup from ${restored.date}.`
+    : null;
   useEffect(() => {
     if (takenParam != null) setTaken(takenParam);
   }, [takenParam, takenAt]);
@@ -128,6 +136,11 @@ export default function NameProfile({navigation, route}) {
       <Steps {...stepProps}>
         <View style={styles.content}>
           <Heading icon={<StepIcon name="profile" />} title="Name your account" body="This name shows on this phone and in your cloud backup." />
+          {restoredText ? (
+            <Text style={[type.body, styles.note]} testID="name-restored">
+              {restoredText}
+            </Text>
+          ) : null}
           <View style={styles.group}>
             <Text style={[type.labelSmall, styles.label]}>Account name</Text>
             <View style={[styles.field, focused && styles.focused, duplicate && styles.error]}>
@@ -165,6 +178,7 @@ const styles = StyleSheet.create({
   checking: {paddingTop: 80, alignItems: 'center'},
   group: {gap: 8},
   label: {color: colors.text},
+  note: {color: colors.textSecondary},
   field: {
     height: 56,
     justifyContent: 'center',

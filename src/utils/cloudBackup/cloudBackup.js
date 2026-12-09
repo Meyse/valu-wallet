@@ -192,7 +192,7 @@ const createdTime = header => {
 
 // The backups in the store, for the restore list: one row per wallet, its newest readable file,
 // newest first. Runs no KDF: it parses and bounds-checks each file and compares the header dates.
-// Returns {backups: [{file, backupId, createdAt, name?, walletId?, newerUnreadable, files}], unreadable}.
+// Returns {backups: [{file, backupId, createdAt, name?, walletId?, newerUnreadable, files}], unreadable, newerApp}.
 //   name, walletId    from the header, unauthenticated until the password: cleaned or left out.
 //   newerUnreadable   a file that does not parse (or has no date this app can read) says it is a
 //                     newer file of this wallet: the row is an older backup, and the list says so.
@@ -200,15 +200,17 @@ const createdTime = header => {
 //                     openCloudBackup tries them in that order: a second save (cloudSave.js) keeps
 //                     the earlier file until the new one is verified and recorded, and a newer file
 //                     that does not open with the password must not hide an older one that does.
-//   unreadable        the number of backup files that do not read or do not parse.
+//   unreadable        the number of backup files that do not read or do not parse (not newerApp).
+//   newerApp          the number of files from a newer app (UNSUPPORTED). The list shows the readable
+//                     rows and one line that asks for the update: one such file must not block them.
 // A file of the first version (no walletId) is in the row of the wallet whose id is its file id: the
 // first save of the new version after such a file takes the old file id as the wallet id
 // (cloudSave.js), so the old file and its replacement are one row, also while the old file waits
 // for its delete. Otherwise such a file is its own row.
 // A file that did not read (an iCloud file that does not download, a store error) is skipped and
 // counted when another file is a valid backup: one bad file must not block every restore.
-// Throws UNREACHABLE when no file is valid and a read failed, UNSUPPORTED (update the app) when a
-// file is from a newer app, NO_BACKUP when the store has no backup file, DAMAGED (or the envelope
+// Throws UNREACHABLE when no file is valid and a read failed, UNSUPPORTED (update the app) when no
+// file is valid and a file is from a newer app, NO_BACKUP when the store has no backup file, DAMAGED (or the envelope
 // error) when no file is a valid backup.
 export async function listCloudBackups(store) {
   let names;
@@ -227,6 +229,7 @@ export async function listCloudBackups(store) {
   let parseError = null;
   let readError = null;
   let newerFormat = null;
+  let newerApp = 0;
   for (const id of ids) {
     let text;
     try {
@@ -247,17 +250,19 @@ export async function listCloudBackups(store) {
       if (!ID_RE.test(header.backupId ?? '') || header.backupId !== id) throw damaged();
       valid.push({file, header});
     } catch (e) {
-      if (isCryptoError(e, CRYPTO_ERROR.UNSUPPORTED)) newerFormat = e;
+      if (isCryptoError(e, CRYPTO_ERROR.UNSUPPORTED)) {
+        newerFormat = e;
+        newerApp += 1;
+      }
       parseError = e;
       damagedHeaders.push(file ? peekBackupHeader(file) : null);
     }
   }
   // With no valid file, the read error comes first, so the screen offers a retry.
   if (readError && valid.length === 0) throw readError;
-  // A file from a newer app has no date this app can read, and it can be the newest: ask for the
-  // update instead of offering an older backup.
-  if (newerFormat) throw newerFormat;
   if (valid.length === 0) {
+    // Only a file from a newer app could be a backup: ask for the update.
+    if (newerFormat) throw newerFormat;
     if (parseError) throw parseError;
     throw new CloudError(CLOUD_ERROR.NO_BACKUP, 'No backup in this store');
   }
@@ -297,7 +302,7 @@ export async function listCloudBackups(store) {
     const at = Date.parse(header?.createdAt);
     if (row && (!Number.isFinite(at) || at > createdTime(row))) row.newerUnreadable = true;
   }
-  return {backups: rows, unreadable: damagedHeaders.length + notRead};
+  return {backups: rows, unreadable: damagedHeaders.length - newerApp + notRead, newerApp};
 }
 
 // The newest backup in the store, by the rules of the list (the first version of the restore).
@@ -324,10 +329,16 @@ const openOne = async (file, password) => {
 // and name and walletId, now from the authenticated header. When none opens: wrong password (the
 // GCM tag check failed, CRYPTO_WRONG_PASSWORD) if one file failed that way, else "update the app"
 // if one file is from a newer app, else the first error ("damaged").
-export async function openCloudBackup(found, password) {
+// isCancelled: checked before each key derivation. The user left the screen (Back): the loop stops
+// with CANCELLED and drops its password reference, and runs no more Argon2id.
+export async function openCloudBackup(found, password, {isCancelled = () => false} = {}) {
   const files = Array.isArray(found?.files) && found.files.length > 0 ? found.files : [found];
   const errors = [];
   for (const candidate of files) {
+    if (isCancelled()) {
+      password = null;
+      throw new CloudError(CLOUD_ERROR.CANCELLED, 'Restore cancelled');
+    }
     try {
       return await openOne(candidate?.file, password);
     } catch (e) {

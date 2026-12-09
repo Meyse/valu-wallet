@@ -32,12 +32,10 @@ export default function ImportCloud({navigation}) {
   // null | 'wrong' | 'damaged' | 'update'
   const [error, setError] = useState(null);
   const [opening, setOpening] = useState(false);
-  // The date of the file that opened. The screen shows the date of the newest file until then, but
-  // the open can give an older file (the newest one did not open with this password, or is damaged).
-  const [openedAt, setOpenedAt] = useState(null);
   const input = useRef(null);
   // Back during the unlock (it runs Argon2id, about a second): the result is dropped. It must not
-  // put a seed into the onboarding state after the user left this screen.
+  // put a seed into the onboarding state after the user left this screen. The open also stops before
+  // the next file of the row: no more Argon2id runs with the password after Back.
   const attempt = useRef(0);
   useEffect(() => {
     const off = navigation.addListener('beforeRemove', () => {
@@ -63,9 +61,10 @@ export default function ImportCloud({navigation}) {
     setOpening(true);
     setError(null);
     try {
-      const {seed, backupId, createdAt, walletId, name} = await openCloudBackup(found, password);
+      const {seed, backupId, createdAt, walletId, name} = await openCloudBackup(found, password, {
+        isCancelled: () => mine !== attempt.current,
+      });
       if (mine !== attempt.current) return;
-      setOpenedAt(createdAt ?? null);
       // The name step shows the account name of the backup; the user can keep or change it.
       ob.setRecoverySecret(seed, {cloudBackupId: backupId, cloudWalletId: walletId ?? null, name: name ?? null});
       ob.setCloudBackup(null);
@@ -73,7 +72,11 @@ export default function ImportCloud({navigation}) {
       // Replace: the backup is open and the file is dropped, so Back from Name your account goes to
       // Welcome with the import sheet, not to this screen with nothing to unlock.
       ob.sheetReturn.current = 'ways';
-      navigation.replace(nextRoute('import', ROUTES.importCloud));
+      // The open can give an older file of the row (the newest did not open with this password, or
+      // is damaged): the next screen says which backup came back.
+      navigation.replace(nextRoute('import', ROUTES.importCloud), {
+        restored: {date: backupDateText(createdAt), name: name ?? null},
+      });
     } catch (e) {
       if (mine !== attempt.current) return;
       const kind = cloudErrorKind(e);
@@ -109,7 +112,7 @@ export default function ImportCloud({navigation}) {
           <Heading
             icon={<StepIcon name="import" />}
             title={copy.unlockTitle}
-            body={copy.unlockBody(backupDateText(openedAt ?? found?.createdAt), found?.name)}
+            body={copy.unlockBody(backupDateText(found?.createdAt), found?.name)}
           />
           <View style={styles.group}>
             <View
