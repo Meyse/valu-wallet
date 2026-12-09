@@ -1,5 +1,5 @@
 // One sheet for every in-app question (DESIGN.md, Sheet and alert; Figma CSS of the team sheet).
-// Backdrop: the real screen, blurred, under #1C1C1F at 94 %. Card: #292929 with the rebuilt
+// Backdrop: the real screen, blurred, under #1C1C1F at 60 % (blur 20). Card: #292929 with the rebuilt
 // 1 px gradient border, floating 24 above the bottom edge.
 import React, {createContext, useContext, useEffect, useMemo, useState} from 'react';
 import {Keyboard, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
@@ -59,7 +59,7 @@ function BlurredBackdrop({image}) {
       {image ? (
         <Canvas style={StyleSheet.absoluteFill}>
           <SkImage image={image} x={0} y={0} width={width} height={height} fit="cover">
-            <Blur blur={40} mode="clamp" />
+            <Blur blur={20} mode="clamp" />
           </SkImage>
         </Canvas>
       ) : null}

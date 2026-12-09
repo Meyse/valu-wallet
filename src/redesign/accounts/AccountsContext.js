@@ -509,7 +509,7 @@ const styles = StyleSheet.create({
   },
   buttons: {gap: 8},
   itemRow: {backgroundColor: 'transparent'},
-  opening: {flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, backgroundColor: colors.sheetBackdrop},
+  opening: {flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, backgroundColor: colors.openingBackdrop},
   field: {paddingVertical: 16, paddingHorizontal: 20, borderRadius: 30, borderWidth: 1, backgroundColor: '#0000000F'},
   input: {color: colors.text, padding: 0, lineHeight: 18, height: 18},
 });

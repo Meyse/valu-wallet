@@ -25,7 +25,9 @@ export const colors = {
   successSoft: '#90F993',
   highlight: '#FFD56F',
   error: '#FF6B6B',
-  sheetBackdrop: '#1C1C1FF0',
+  sheetBackdrop: '#1C1C1F99',
+  // Opaque-looking cover of the account opening screen: it keeps the old 94 % look.
+  openingBackdrop: '#1C1C1FF0',
   progressTrack: '#FFFFFF26',
   actionReceive: '#1F89FA',
   actionTransfer: '#F153AB',
