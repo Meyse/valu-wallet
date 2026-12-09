@@ -11,6 +11,7 @@ import {
   recordNeedsBackup,
   recordRestoredCloudBackup,
   rememberCloudWalletId,
+  adoptCloudBackupIds,
   rememberCloudBackupId,
 } from '../backupState';
 
@@ -100,6 +101,18 @@ describe('cloud wallet id', () => {
     expect(await readBackup('wallet1')).toEqual({needsBackup: false, fundsSheetShown: true, cloudBackupId: ID, cloudWalletId: WALLET});
     await recordRestoredCloudBackup('wallet2', ID, 'not an id');
     expect(await readBackup('wallet2')).toEqual({needsBackup: false, fundsSheetShown: true, cloudBackupId: ID});
+  });
+
+  it('an account that already holds a restored wallet takes the ids it does not have yet', async () => {
+    const OTHER = 'fedcba9876543210fedcba9876543210';
+    await adoptCloudBackupIds('held1', {cloudBackupId: ID, cloudWalletId: WALLET});
+    expect(await readBackup('held1')).toEqual({cloudBackupId: ID, cloudWalletId: WALLET});
+    await recordNeedsBackup('held2');
+    await rememberCloudBackupId('held2', OTHER);
+    await adoptCloudBackupIds('held2', {cloudBackupId: ID, cloudWalletId: WALLET});
+    expect(await readBackup('held2')).toEqual({needsBackup: true, fundsSheetShown: false, cloudBackupId: OTHER, cloudWalletId: WALLET});
+    await adoptCloudBackupIds('held2', {cloudBackupId: ID, cloudWalletId: OTHER});
+    expect((await readBackup('held2')).cloudWalletId).toBe(WALLET);
   });
 
   it('the save keeps the wallet id next to the reminder, which stays until the read-back', async () => {

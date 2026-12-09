@@ -192,8 +192,8 @@ const createdTime = header => {
 // newest first. Runs no KDF: it parses and bounds-checks each file and compares the header dates.
 // Returns {backups: [{file, backupId, createdAt, name?, walletId?, newerUnreadable}], unreadable}.
 //   name, walletId    from the header, unauthenticated until the password: cleaned or left out.
-//   newerUnreadable   a file that does not parse says it is a newer file of this wallet: the row
-//                     is an older backup, and the list says so.
+//   newerUnreadable   a file that does not parse (or has no date this app can read) says it is a
+//                     newer file of this wallet: the row is an older backup, and the list says so.
 //   unreadable        the number of backup files that do not parse (damaged or not a backup).
 // Throws as the newest-only restore did, because a file it cannot place can be the newest of any
 // wallet: UNREACHABLE when a read failed, UNSUPPORTED (update the app) when a file is from a newer
@@ -229,7 +229,9 @@ export async function listCloudBackups(store) {
     try {
       file = parseFileText(text);
       const {header} = parseBackupFile(file);
-      if (!ID_RE.test(header.backupId ?? '')) throw damaged();
+      // The id in the header names the file: a copy under another name would make the next save of
+      // the restored wallet write to a file the user did not pick.
+      if (!ID_RE.test(header.backupId ?? '') || header.backupId !== id) throw damaged();
       valid.push({file, header});
     } catch (e) {
       if (isCryptoError(e, CRYPTO_ERROR.UNSUPPORTED)) newerFormat = e;
@@ -253,7 +255,11 @@ export async function listCloudBackups(store) {
   const byWallet = new Map();
   for (const {file, header} of valid) {
     const walletId = walletIdOf(header);
-    if (walletId && byWallet.has(walletId)) continue;
+    if (walletId && byWallet.has(walletId)) {
+      // Sorted last because its date does not read: it can be the newest file of this wallet.
+      if (!Number.isFinite(Date.parse(header.createdAt))) byWallet.get(walletId).newerUnreadable = true;
+      continue;
+    }
     const row = {
       file,
       backupId: header.backupId,

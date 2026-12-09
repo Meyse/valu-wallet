@@ -460,6 +460,30 @@ describe('backup list (one row per wallet)', () => {
     expect(list.unreadable).toBe(1);
   });
 
+  it('a file of a wallet with a date this app cannot read marks the row; a file under another name is damaged', async () => {
+    const { sealBackupFile } = require('../../crypto/envelope');
+    const { store, fs } = newStore();
+    await saveCloudBackup({ store, seed: 'seed one', password: PASSWORD, backupId: id(1), name: 'Main', walletId: W1, now: t('2026-11-20T10:00:00Z') });
+    const undated = await sealBackupFile({
+      password: PASSWORD,
+      plaintext: JSON.stringify({ seed: 'seed one', channel: 'electrum' }),
+      backupId: id(2),
+      createdAt: 'not a date',
+      fields: { name: 'Main', walletId: W1 },
+    });
+    await store.write(backupFileName(id(2)), JSON.stringify(undated));
+    let list = await listCloudBackups(store);
+    expect(list.backups.map(b => [b.backupId, b.newerUnreadable])).toEqual([[id(1), true]]);
+
+    // The same file under another name: the next save would write to the id in the header, not to
+    // the file the user picked. It does not count as a backup.
+    fs.files.delete(`/cloud/${backupFileName(id(2))}`);
+    fs.files.set(`/cloud/${backupFileName(id(3))}`, fs.files.get(`/cloud/${backupFileName(id(1))}`));
+    list = await listCloudBackups(store);
+    expect(list.backups.map(b => b.backupId)).toEqual([id(1)]);
+    expect(list.unreadable).toBe(1);
+  });
+
   it('keeps the rules of the newest-only restore: a failed read, a newer app, nothing readable', async () => {
     const { store, fs } = newStore();
     await saveCloudBackup({ store, seed: SEED, password: PASSWORD, backupId: id(1), name: 'Main', walletId: W1 });
