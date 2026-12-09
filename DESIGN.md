@@ -48,6 +48,8 @@ same subject.
 | 2026-11-25 | Sheet source: the Figma CSS export of the design team's sheet ("Send selected attributes?"), pasted by Max, is the source for [Sheet and alert](#sheet-and-alert). File: `~/.claude/orchestrator/notes/valu-wallet-redesign-figma-sheet-css.md`. Where the Paper import differs, the Figma CSS wins. |
 | 2026-11-25 | Import order (Max's leaning): on import, the recovery phrase comes before the password. A technical check runs in the Paper flow thread. Not final until that check is done. |
 | 2026-11-25 | Platform look: the iOS designs use liquid glass for the tab bar and the back button. An Android version of those parts, in the newest Android visual style, is being designed on a new Paper page by another thread. See [Platform: Android](#platform-android). |
+| 2026-12-09 | Sheet backdrop: the real screen blurred 20, under #1C1C1F at 60 % (Max's choice; 94 % with blur 40 looked black). |
+| 2026-12-09 | Sheet close: a sheet with a drag handle has no close button. It closes by a swipe down, a tap outside the sheet, and Back on Android. The handle is the "Close" element for screen readers (Max's decision; the Paper artboards of "Select account" still show the button). |
 
 ### Artboards
 
@@ -611,8 +613,8 @@ Anatomy, back to front:
 
 | Part | Values (Figma CSS unless marked) | Token |
 | --- | --- | --- |
-| Backdrop tint | Not in the Figma CSS. Paper: `#28283066` over the full screen on 05 and 07. | `--color-scrim` |
-| Backdrop blur | Not in the Figma CSS. Paper has only drawn stand-ins (blobs with `blur(28px)`–`blur(40px)`). | — (Open point) |
+| Backdrop tint | Not in the Figma CSS. Decision 2026-12-09: `#1C1C1F` at 60 % (`#1C1C1F99`) | `colors.sheetBackdrop` |
+| Backdrop blur | Not in the Figma CSS. Decision 2026-12-09: Gaussian blur 20 on the real screen. | Sheet.js |
 | Card | Width 343, height 464 for this content, left 29 and bottom 24 on a 402-wide screen; flex column, `align-items: flex-start`; padding 24; gap 48; fill `#292929`; radius 24 | `--color-surface`, `--radius-lg`, `--spacing-6`, `--spacing-12` |
 | Card border | Not in the CSS export (a Figma gradient stroke does not export). Decision: thin gradient border. Exact stops, angle and width unknown. The screenshot shows a thin light edge. | — (Open point) |
 | Content width | 293 (top group and button group) | — |

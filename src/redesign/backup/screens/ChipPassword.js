@@ -23,6 +23,7 @@ import {BACKUP_ROUTES, BACKUP_STEPS, useBackup} from '../BackupContext';
 import {useWalletAuth} from '../useWalletAuth';
 import {cancelChipWrite, chipWriteError, writeChipBackup} from '../chipBackup';
 import BackupDone from './BackupDone';
+import {useAfterDismiss} from '../../components/useAfterDismiss';
 
 const IS_ANDROID = Platform.OS === 'android';
 
@@ -51,6 +52,9 @@ export default function ChipPassword({navigation}) {
     [],
   );
   const auth = useWalletAuth({body: 'Enter the password of this wallet to write its recovery phrase to the chip.'});
+  // "Write down the words" on the no-NFC sheet: back to "Choose a way" once that sheet is gone (iOS),
+  // where the "Keep your phrase secret" sheet opens.
+  const next = useAfterDismiss();
   useFocusOnArrival(() => first.current?.focus());
 
   // Build the word index when the own-password fields open, not on the first key.
@@ -85,7 +89,8 @@ export default function ChipPassword({navigation}) {
       const mnemonic = await unlockPhrase();
       if (mnemonic == null) return;
       if (!isValid24WordBip39Mnemonic(mnemonic)) {
-        setNoPhrase(true);
+        // After the password sheet is gone, if one showed (iOS). Holds no seed.
+        auth.gone().then(() => setNoPhrase(true));
         return;
       }
       try {
@@ -208,6 +213,7 @@ export default function ChipPassword({navigation}) {
       <Sheet
         visible={noNfc}
         onClose={() => setNoNfc(false)}
+        onDismiss={() => next.dismissed('noNfc')}
         icon={<Icon name="nfcCard48" />}
         title="This phone cannot use NFC"
         body="Write down your recovery phrase instead."
@@ -219,7 +225,11 @@ export default function ChipPassword({navigation}) {
             testID: 'chip-no-nfc-words',
             onPress: () => {
               setNoNfc(false);
-              navigation.popTo(BACKUP_ROUTES.choose, {words: Date.now()});
+              // The chip password is not used on paper: it does not stay in state while the sheet
+              // closes.
+              setPassword('');
+              setConfirm('');
+              next.after('noNfc', () => navigation.popTo(BACKUP_ROUTES.choose, {words: Date.now()}));
             },
           },
         ]}

@@ -6,11 +6,14 @@ import { CRYPTO_ERROR } from '../../crypto/cryptoErrors';
 import { createFakeStore } from '../../cloudBackup/stores/fakeStore';
 import {
   backupDateText,
+  backupAccountName,
   backupLosesPrivateKey,
   backupFileName,
   backupIdFromName,
   findLatestCloudBackup,
+  listCloudBackups,
   newBackupId,
+  newWalletId,
   openCloudBackup,
   saveCloudBackup,
 } from '../../cloudBackup/cloudBackup';
@@ -102,6 +105,16 @@ describe('fake store contract', () => {
   it('says NOT_FOUND for a missing file', async () => {
     const { store } = newStore();
     await expect(store.read('none.json')).rejects.toMatchObject({ code: CLOUD_ERROR.NOT_FOUND });
+  });
+
+  it('removes a file and the copy of a stopped replace; NOT_FOUND when neither is there', async () => {
+    const { store, fs } = newStore();
+    await store.write('a.json', 'one');
+    fs.files.set('/cloud/a.json.old', 'zero');
+    await store.write('b.json', 'two');
+    await store.remove('a.json');
+    expect(await store.list()).toEqual(['b.json']);
+    await expect(store.remove('a.json')).rejects.toMatchObject({ code: CLOUD_ERROR.NOT_FOUND });
   });
 
   it('keeps the old or the new file when a replace is killed at any step', async () => {
@@ -311,38 +324,48 @@ describe('restore error mapping', () => {
     expect((await findLatestCloudBackup(last)).backupId).toBe(ID_B);
   });
 
-  it('offers no older backup when another file does not read, and stops on a cancelled consent', async () => {
+  it('skips a file that does not read when another file is valid; stops on a cancelled consent', async () => {
     const { store } = await saved();
-    const names = [backupFileName(ID_A), backupFileName(ID_B)];
-    const newestFails = {
+    const names = [backupFileName(ID_B), backupFileName(ID_A)];
+    const oneFails = {
       list: async () => names,
       read: async name => {
         if (name === backupFileName(ID_B)) throw new CloudError(CLOUD_ERROR.UNREACHABLE);
         return store.read(name);
       },
     };
-    await expect(findLatestCloudBackup(newestFails)).rejects.toMatchObject({ code: CLOUD_ERROR.UNREACHABLE });
+    const found = await findLatestCloudBackup(oneFails);
+    expect(found.backupId).toBe(ID_A);
+    expect(found.files.map(c => c.backupId)).toEqual([ID_A]);
     const cancelled = { list: async () => names, read: async () => { throw new CloudError(CLOUD_ERROR.CANCELLED); } };
     await expect(findLatestCloudBackup(cancelled)).rejects.toMatchObject({ code: CLOUD_ERROR.CANCELLED });
   });
 
-  it('a listed file that does not read is "unreachable", not skipped', async () => {
-    const { store } = await saved();
+  it('a listed file that does not download is skipped next to a valid one; "unreachable" when no file is valid', async () => {
+    const { store, fs } = await saved();
     const listedGone = {
-      list: async () => [backupFileName(ID_A), backupFileName(ID_B)],
+      list: async () => [backupFileName(ID_B), backupFileName(ID_A)],
       read: async name => {
         if (name === backupFileName(ID_B)) throw new CloudError(CLOUD_ERROR.NOT_FOUND);
         return store.read(name);
       },
     };
+    expect((await findLatestCloudBackup(listedGone)).backupId).toBe(ID_A);
+    // No valid file: one does not read, one has a damaged header. The read error wins (retry).
+    fs.files.set(`/cloud/${backupFileName(ID_A)}`, '{"format":"valu-wallet-backup"');
     await expect(findLatestCloudBackup(listedGone)).rejects.toMatchObject({ code: CLOUD_ERROR.UNREACHABLE });
   });
 
-  it('asks for an app update when a file is from a newer app, also next to an older valid backup', async () => {
-    const { store, fs } = await saved();
+  it('a file from a newer app does not block the readable backups; it asks for the update only when no backup reads', async () => {
+    const { store, fs, path } = await saved();
     const header = Buffer.from(JSON.stringify({ v: 99, createdAt: '2026-12-01T10:00:00Z', backupId: ID_B })).toString('base64url');
     fs.files.set(`/cloud/${backupFileName(ID_B)}`, JSON.stringify({ format: 'valu-wallet-backup', header, ct: 'AAAA' }));
-    expect(cloudErrorKind(await findLatestCloudBackup(store).catch(e => e))).toBe('update-app');
+    const list = await listCloudBackups(store);
+    expect(list.backups.map(b => b.backupId)).toEqual([ID_A]);
+    expect([list.newerApp, list.unreadable]).toEqual([1, 0]);
+    expect((await openCloudBackup(list.backups[0], PASSWORD)).seed).toBe(SEED);
+    fs.files.delete(path);
+    expect(cloudErrorKind(await listCloudBackups(store).catch(e => e))).toBe('update-app');
   });
 
   it('no backup file is "no-backup", other files are ignored', async () => {
@@ -371,6 +394,226 @@ describe('restore error mapping', () => {
       const error = await openCloudBackup(await findLatestCloudBackup(store), PASSWORD).catch(e => e);
       expect(cloudErrorKind(error)).toBe('damaged');
     }
+  });
+});
+
+describe('backup list (one row per wallet)', () => {
+  const W1 = '11111111111111111111111111111111';
+  const W2 = '22222222222222222222222222222222';
+  const id = n => n.toString(16).padStart(32, 'a');
+  const t = iso => () => new Date(iso);
+  const decodeHeader = raw =>
+    JSON.parse(Buffer.from(JSON.parse(raw).header, 'base64url').toString('utf8'));
+
+  it('two wallets with two saves each give two rows, each with the newest save, newest first', async () => {
+    const { store } = newStore();
+    await saveCloudBackup({ store, seed: 'seed one', password: PASSWORD, backupId: id(1), name: 'Main', walletId: W1, now: t('2026-11-20T10:00:00Z') });
+    await saveCloudBackup({ store, seed: 'seed two', password: PASSWORD, backupId: id(2), name: 'Savings', walletId: W2, now: t('2026-11-21T10:00:00Z') });
+    await saveCloudBackup({ store, seed: 'seed one', password: PASSWORD, backupId: id(3), name: 'Main', walletId: W1, now: t('2026-11-27T10:00:00Z') });
+    await saveCloudBackup({ store, seed: 'seed two', password: PASSWORD, backupId: id(4), name: 'Savings', walletId: W2, now: t('2026-11-24T10:00:00Z') });
+
+    const { backups, unreadable } = await listCloudBackups(store);
+    expect(unreadable).toBe(0);
+    expect(backups.map(b => [b.name, b.walletId, b.backupId, b.createdAt])).toEqual([
+      ['Main', W1, id(3), '2026-11-27T10:00:00Z'],
+      ['Savings', W2, id(4), '2026-11-24T10:00:00Z'],
+    ]);
+    // A row opens its own file, and the opened backup says which account it is.
+    const opened = await openCloudBackup(backups[1], PASSWORD);
+    expect(opened).toEqual({ seed: 'seed two', backupId: id(4), createdAt: '2026-11-24T10:00:00Z', name: 'Savings', walletId: W2 });
+  });
+
+  it('files from before this version (no name, no wallet id) each give their own row', async () => {
+    const { store } = newStore();
+    await saveCloudBackup({ store, seed: 'seed one', password: PASSWORD, backupId: id(1), now: t('2026-11-20T10:00:00Z') });
+    await saveCloudBackup({ store, seed: 'seed two', password: PASSWORD, backupId: id(2), now: t('2026-11-22T10:00:00Z') });
+    await saveCloudBackup({ store, seed: 'seed three', password: PASSWORD, backupId: id(3), name: 'New', walletId: W1, now: t('2026-11-21T10:00:00Z') });
+    const { backups } = await listCloudBackups(store);
+    expect(backups.map(b => [b.backupId, b.name ?? null, b.walletId ?? null])).toEqual([
+      [id(2), null, null],
+      [id(3), 'New', W1],
+      [id(1), null, null],
+    ]);
+    // The known-answer file of the first version opens as before.
+    await store.write(backupFileName('00112233445566778899aabbccddeeff'), JSON.stringify(golden.backup));
+    const old = (await listCloudBackups(store)).backups.find(b => b.backupId === '00112233445566778899aabbccddeeff');
+    expect((await openCloudBackup(old, golden.password)).seed).toBe(JSON.parse(golden.backupPlaintext).seed);
+  });
+
+  it('a damaged newest file of one wallet: the older file shows, marked, and the count says one file did not read', async () => {
+    const { store, fs } = newStore();
+    await saveCloudBackup({ store, seed: 'seed one', password: PASSWORD, backupId: id(1), name: 'Main', walletId: W1, now: t('2026-11-20T10:00:00Z') });
+    await saveCloudBackup({ store, seed: 'seed one', password: PASSWORD, backupId: id(2), name: 'Main', walletId: W1, now: t('2026-11-26T10:00:00Z') });
+    await saveCloudBackup({ store, seed: 'seed two', password: PASSWORD, backupId: id(3), name: 'Savings', walletId: W2, now: t('2026-11-22T10:00:00Z') });
+    // The newest file of Main is cut in its ciphertext: the header still reads, the file does not.
+    const path = `/cloud/${backupFileName(id(2))}`;
+    const file = JSON.parse(fs.files.get(path));
+    fs.files.set(path, JSON.stringify({ ...file, ct: file.ct.slice(0, 5) }));
+
+    let list = await listCloudBackups(store);
+    expect(list.unreadable).toBe(1);
+    expect(list.backups.map(b => [b.name, b.backupId, b.newerUnreadable])).toEqual([
+      ['Savings', id(3), false],
+      ['Main', id(1), true],
+    ]);
+
+    // A file that is not even JSON belongs to no known wallet: no row is marked, the count says it.
+    fs.files.set(path, 'not a backup');
+    list = await listCloudBackups(store);
+    expect(list.unreadable).toBe(1);
+    expect(list.backups.every(b => b.newerUnreadable === false)).toBe(true);
+
+    // A damaged file of the wallet with no date this app can read can be the newer one: marked.
+    const undated = Buffer.from(JSON.stringify({ v: 1, backupId: id(5), walletId: W1, createdAt: 'soon' })).toString('base64url');
+    fs.files.set(`/cloud/${backupFileName(id(5))}`, JSON.stringify({ format: 'valu-wallet-backup', header: undated, ct: 'AA' }));
+    list = await listCloudBackups(store);
+    expect(list.unreadable).toBe(2);
+    expect(list.backups.find(b => b.name === 'Main').newerUnreadable).toBe(true);
+    fs.files.delete(`/cloud/${backupFileName(id(5))}`);
+
+    // An older damaged file of a wallet does not mark its row.
+    await saveCloudBackup({ store, seed: 'seed one', password: PASSWORD, backupId: id(2), name: 'Main', walletId: W1, now: t('2026-11-26T10:00:00Z') });
+    const older = `/cloud/${backupFileName(id(1))}`;
+    fs.files.set(older, JSON.stringify({ ...JSON.parse(fs.files.get(older)), ct: 'AA' }));
+    list = await listCloudBackups(store);
+    expect(list.backups.map(b => [b.backupId, b.newerUnreadable])).toEqual([[id(2), false], [id(3), false]]);
+    expect(list.unreadable).toBe(1);
+  });
+
+  it('a file of a wallet with a date this app cannot read marks the row; a file under another name is damaged', async () => {
+    const { sealBackupFile } = require('../../crypto/envelope');
+    const { store, fs } = newStore();
+    await saveCloudBackup({ store, seed: 'seed one', password: PASSWORD, backupId: id(1), name: 'Main', walletId: W1, now: t('2026-11-20T10:00:00Z') });
+    const undated = await sealBackupFile({
+      password: PASSWORD,
+      plaintext: JSON.stringify({ seed: 'seed one', channel: 'electrum' }),
+      backupId: id(2),
+      createdAt: 'not a date',
+      fields: { name: 'Main', walletId: W1 },
+    });
+    await store.write(backupFileName(id(2)), JSON.stringify(undated));
+    let list = await listCloudBackups(store);
+    expect(list.backups.map(b => [b.backupId, b.newerUnreadable])).toEqual([[id(1), true]]);
+
+    // The same file under another name: the next save would write to the id in the header, not to
+    // the file the user picked. It does not count as a backup.
+    fs.files.delete(`/cloud/${backupFileName(id(2))}`);
+    fs.files.set(`/cloud/${backupFileName(id(3))}`, fs.files.get(`/cloud/${backupFileName(id(1))}`));
+    list = await listCloudBackups(store);
+    expect(list.backups.map(b => b.backupId)).toEqual([id(1)]);
+    expect(list.unreadable).toBe(1);
+  });
+
+  it('keeps the rules of the newest-only restore: a failed read is counted (or stops when no file reads), a newer app, nothing readable', async () => {
+    const { store, fs } = newStore();
+    await saveCloudBackup({ store, seed: SEED, password: PASSWORD, backupId: id(1), name: 'Main', walletId: W1 });
+    const failing = {
+      list: async () => [backupFileName(id(1)), backupFileName(id(2))],
+      read: async name => {
+        if (name === backupFileName(id(2))) throw new CloudError(CLOUD_ERROR.UNREACHABLE);
+        return store.read(name);
+      },
+    };
+    // One file that does not read does not block the list: it is counted, and the list says so.
+    const partial = await listCloudBackups(failing);
+    expect(partial.backups.map(b => b.backupId)).toEqual([id(1)]);
+    expect(partial.unreadable).toBe(1);
+    const allFail = { list: failing.list, read: async () => { throw new CloudError(CLOUD_ERROR.UNREACHABLE); } };
+    await expect(listCloudBackups(allFail)).rejects.toMatchObject({ code: CLOUD_ERROR.UNREACHABLE });
+    const header = Buffer.from(JSON.stringify({ v: 2, createdAt: '2026-12-01T10:00:00Z', backupId: id(2), walletId: W2 })).toString('base64url');
+    fs.files.set(`/cloud/${backupFileName(id(2))}`, JSON.stringify({ format: 'valu-wallet-backup', header, ct: 'AAAA' }));
+    const withNewer = await listCloudBackups(store);
+    expect(withNewer.backups.map(b => b.backupId)).toEqual([id(1)]);
+    expect([withNewer.newerApp, withNewer.unreadable]).toEqual([1, 0]);
+    fs.files.delete(`/cloud/${backupFileName(id(1))}`);
+    expect(cloudErrorKind(await listCloudBackups(store).catch(e => e))).toBe('update-app');
+    fs.files.set(`/cloud/${backupFileName(id(2))}`, 'damaged');
+    expect(cloudErrorKind(await listCloudBackups(store).catch(e => e))).toBe('damaged');
+  });
+
+  it('Back during the restore: the open stops before the next key derivation and runs no more Argon2id', async () => {
+    const { store } = newStore();
+    await saveCloudBackup({ store, seed: 'old seed', password: 'old password', backupId: id(1), walletId: W1, now: t('2026-11-20T10:00:00Z') });
+    await saveCloudBackup({ store, seed: 'new seed', password: PASSWORD, backupId: id(2), walletId: W1, now: t('2026-11-27T10:00:00Z') });
+    const [row] = (await listCloudBackups(store)).backups;
+    expect(row.files.map(f => f.backupId)).toEqual([id(2), id(1)]);
+    let runs = 0;
+    setKdfBackend({ ...nodeBackend, argon2id: args => { runs += 1; return nodeBackend.argon2id(args); } });
+    try {
+      // The newest file fails with this password; the user leaves the screen during that run.
+      let left = false;
+      const error = await openCloudBackup(row, 'old password', {
+        isCancelled: () => {
+          const now = left;
+          left = true;
+          return now;
+        },
+      }).catch(e => e);
+      expect(error).toMatchObject({ code: CLOUD_ERROR.CANCELLED });
+      expect(runs).toBe(1);
+      runs = 0;
+      expect((await openCloudBackup(row, 'old password', { isCancelled: () => false })).seed).toBe('old seed');
+      expect(runs).toBe(2);
+    } finally {
+      setKdfBackend(nodeBackend);
+    }
+  });
+
+  it('a forged name is cut to nothing or cleaned, never shown as it is', async () => {
+    const { sealBackupFile } = require('../../crypto/envelope');
+    const { store } = newStore();
+    const forge = async (n, name, walletId = undefined) => {
+      const file = await sealBackupFile({
+        password: PASSWORD,
+        plaintext: JSON.stringify({ seed: 'x', channel: 'electrum' }),
+        backupId: id(n),
+        createdAt: `2026-11-2${n}T10:00:00Z`,
+        fields: { name, walletId },
+      });
+      await store.write(backupFileName(id(n)), JSON.stringify(file));
+    };
+    await forge(1, 'x'.repeat(51));
+    await forge(2, '‮evil‬\nname\u0000');
+    await forge(3, { not: 'text' }, 'not-an-id');
+    await forge(4, '   ');
+    const { backups } = await listCloudBackups(store);
+    expect(backups.map(b => [b.backupId, b.name ?? null, b.walletId ?? null])).toEqual([
+      [id(4), null, null],
+      [id(3), null, null],
+      [id(2), 'evil name', null],
+      [id(1), null, null],
+    ]);
+    expect(backupAccountName('Main  account')).toBe('Main  account');
+    expect(backupAccountName('a'.repeat(50))).toBe('a'.repeat(50));
+  });
+
+  it('the save puts the account name and wallet id in the header; it refuses a bad wallet id', async () => {
+    const { store, fs } = newStore();
+    await saveCloudBackup({ store, seed: SEED, password: PASSWORD, backupId: id(1), name: ' Main ', walletId: W1 });
+    const header = decodeHeader(fs.files.get(`/cloud/${backupFileName(id(1))}`));
+    expect(header).toMatchObject({ v: 1, name: 'Main', walletId: W1, backupId: id(1) });
+    // No address, balance or seed-derived value.
+    expect(Object.keys(header).sort()).toEqual(['backupId', 'cipher', 'createdAt', 'kdf', 'name', 'v', 'walletId']);
+    // A name the account rule does not allow is left out, not cut.
+    await saveCloudBackup({ store, seed: SEED, password: PASSWORD, backupId: id(2), name: 'n'.repeat(60), walletId: W2 });
+    expect(decodeHeader(fs.files.get(`/cloud/${backupFileName(id(2))}`)).name).toBeUndefined();
+    await expect(saveCloudBackup({ store, seed: SEED, password: PASSWORD, backupId: id(3), walletId: 'W1' }))
+      .rejects.toMatchObject({ code: CLOUD_ERROR.VERIFY });
+    expect(fs.files.has(`/cloud/${backupFileName(id(3))}`)).toBe(false);
+    expect(await newWalletId()).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  it('an app of the first version reads a new file: same envelope version, the new fields are ignored', async () => {
+    const { parseBackupFile, openBackupFile } = require('../../crypto/envelope');
+    const { store } = newStore();
+    await saveCloudBackup({ store, seed: SEED, password: PASSWORD, backupId: id(1), name: 'Main', walletId: W1 });
+    const file = JSON.parse(await store.read(backupFileName(id(1))));
+    // The first version checks exactly these: v 1, the KDF, the cipher; the header bytes are the
+    // associated data, so the new fields are authenticated and do not change the check.
+    expect(parseBackupFile(file).header.v).toBe(1);
+    const { plaintext } = await openBackupFile(file, PASSWORD);
+    expect(JSON.parse(plaintext)).toEqual({ seed: SEED, channel: 'electrum' });
+    expect((await findLatestCloudBackup(store)).backupId).toBe(id(1));
   });
 });
 

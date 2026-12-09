@@ -2,9 +2,12 @@
 // Drive). The save seals the seed with the backup password, writes the file, reads it back and
 // opens it again (saveCloudBackup). Only then the wallet is marked backed up, and "Done" shows.
 // A kill at any point leaves the reminder on Home: the record changes after the read-back only.
-// The seed and the password are dropped from memory when the save ends, either way.
+// A second save replaces the backup safely (cloudSave.js): the old file goes only after the new one
+// is verified and recorded. The seed and the password are dropped from memory when the save ends,
+// either way.
 import React, {useEffect, useRef, useState} from 'react';
 import {Keyboard, StyleSheet, Text, View} from 'react-native';
+import {useStore} from 'react-redux';
 import Animated, {
   Easing,
   cancelAnimation,
@@ -17,9 +20,8 @@ import {FadeView, LogoTile, useColumnWidth} from '../../components/Layout';
 import Sheet from '../../components/Sheet';
 import Icon from '../../components/Icon';
 import {colors, type} from '../../theme/tokens';
-import {newBackupId, saveCloudBackup} from '../../../utils/cloudBackup/cloudBackup';
 import {cloudErrorKind} from '../../../utils/cloudBackup/cloudErrors';
-import {markBackedUp, readBackupStrict, rememberCloudBackupId} from '../../state/backupState';
+import {removeStaleCloudBackups, saveToCloud} from '../cloudSave';
 import {useBackup} from '../BackupContext';
 import BackupDone from './BackupDone';
 
@@ -39,6 +41,7 @@ function Spinner({label}) {
 
 export default function CloudSaving({navigation}) {
   const {accountHash, cloud, cloudJob, finish} = useBackup();
+  const store = useStore();
   const copy = cloud.copy;
   const column = useColumnWidth();
   // 'saving' | 'failed' | 'done'
@@ -63,22 +66,28 @@ export default function CloudSaving({navigation}) {
   );
 
   const save = async () => {
-    const job = cloudJob.current;
+    let job = cloudJob.current;
     if (running.current || !job || !cloud.store) {
       if (!job) setPhase('failed');
       return;
     }
     running.current = true;
     setPhase('saving');
+    const cloudStore = cloud.store;
     try {
-      const record = await readBackupStrict(accountHash);
-      const backupId = record?.cloudBackupId ?? (await newBackupId());
-      if (!record?.cloudBackupId) await rememberCloudBackupId(accountHash, backupId);
-      await saveCloudBackup({store: cloud.store, seed: job.seed, password: job.password, backupId});
-      await markBackedUp(accountHash, 'cloud');
+      // A second save writes a new file and keeps the old one until the new one is verified and
+      // recorded (cloudSave.js). The file carries the account name and the wallet id of the
+      // account, so the restore list shows one row for this wallet.
+      const name = (store.getState().authentication.accounts || []).find(a => a.accountHash === accountHash)?.id;
+      await saveToCloud({accountHash, store: cloudStore, seed: job.seed, password: job.password, name});
+      job = null;
       cloudJob.current = null;
       setPhase('done');
+      // The earlier file goes after the save, without the seed or the password. A failure here does
+      // not change "Done": the new backup is the backup of the account.
+      await removeStaleCloudBackups({accountHash, store: cloudStore});
     } catch (e) {
+      job = null;
       // A closed Google consent screen: back to the password screen, nothing to report.
       if (cloudErrorKind(e) === 'cancelled') {
         cloudJob.current = null;

@@ -96,6 +96,7 @@ export default function Creating({navigation}) {
           testProfile: ob.testProfile,
           useBiometrics: ob.useBiometrics,
           cloudBackupId: ob.cloudBackupId,
+          cloudWalletId: ob.cloudWalletId,
         },
         {getState: store.getState, dispatch},
       );

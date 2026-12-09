@@ -1,5 +1,5 @@
 // One sheet for every in-app question (DESIGN.md, Sheet and alert; Figma CSS of the team sheet).
-// Backdrop: the real screen, blurred, under #1C1C1F at 94 %. Card: #292929 with the rebuilt
+// Backdrop: the real screen, blurred, under #1C1C1F at 60 % (blur 20). Card: #292929 with the rebuilt
 // 1 px gradient border, floating 24 above the bottom edge.
 import React, {createContext, useContext, useEffect, useMemo, useState} from 'react';
 import {Keyboard, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
@@ -59,7 +59,7 @@ function BlurredBackdrop({image}) {
       {image ? (
         <Canvas style={StyleSheet.absoluteFill}>
           <SkImage image={image} x={0} y={0} width={width} height={height} fit="cover">
-            <Blur blur={40} mode="clamp" />
+            <Blur blur={20} mode="clamp" />
           </SkImage>
         </Canvas>
       ) : null}
@@ -137,8 +137,22 @@ export function SheetFrame({visible, onClose, onDismiss, grabber = false, swipe 
   }, [bottom, lift]);
   const dragStyle = useAnimatedStyle(() => ({transform: [{translateY: drag.value - lift.value}]}));
 
+  // The handle is the one "Close" element for screen readers (Max, 2026-12-09: no close button).
+  // It has no touch handler; only the accessibility activation closes.
+  const grabberA11y =
+    grabber && swipe
+      ? {
+          accessible: true,
+          accessibilityRole: 'button',
+          accessibilityLabel: 'Close',
+          accessibilityActions: [{name: 'activate'}],
+          onAccessibilityAction: e => e.nativeEvent.actionName === 'activate' && close(),
+          onAccessibilityTap: close,
+          testID: 'sheet-grabber',
+        }
+      : null;
   const grabberRow = (
-    <View style={styles.grabberRow}>
+    <View style={styles.grabberRow} {...grabberA11y}>
       <View style={styles.grabber} />
     </View>
   );
@@ -165,8 +179,8 @@ export function SheetFrame({visible, onClose, onDismiss, grabber = false, swipe 
         <GestureHandlerRootView style={StyleSheet.absoluteFill} testID={testID}>
           <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(180)} style={StyleSheet.absoluteFill}>
             <BlurredBackdrop image={image} />
-            {/* A tap on the backdrop closes the sheet. Hidden from accessibility (QA D8): the close
-                button or a sheet button is the one "Close"; the escape gesture (VoiceOver) and Back
+            {/* A tap on the backdrop closes the sheet. Hidden from accessibility (QA D8): the handle
+                (when the sheet swipes) or a sheet button is the one "Close"; the escape gesture (VoiceOver) and Back
                 (Android) close the sheet too. */}
             <Pressable
               style={StyleSheet.absoluteFill}

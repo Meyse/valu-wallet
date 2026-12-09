@@ -2,8 +2,11 @@
 // seed": PasswordCheck): Face ID or Touch ID when the wallet uses it, else the wallet password.
 // Both end in checkPinForUser, which decrypts the stored seeds with the password. The seeds and the
 // password are returned to the caller only; nothing is logged or stored.
-import React, {useRef, useState} from 'react';
-import {StyleSheet, View} from 'react-native';
+// gone(): resolves once the password sheet is gone (iOS: its onDismiss; Android, or no sheet: at
+// once). The caller opens its next sheet only then: iOS drops a Modal presented while this one is
+// still leaving. The caller keeps no seed while it waits.
+import React, {useEffect, useRef, useState} from 'react';
+import {Platform, StyleSheet, View} from 'react-native';
 import {useSelector} from 'react-redux';
 import Sheet from '../components/Sheet';
 import Icon from '../components/Icon';
@@ -12,6 +15,9 @@ import {ErrorText} from '../components/Layout';
 import {checkPinForUser} from '../../utils/asyncStore/authDataStorage';
 import {getUnlockBiometricPassword} from '../../utils/keychain/biometrics';
 import {getSupportedBiometryType} from '../../utils/keychain/keychain';
+import {DISMISS_FALLBACK_MS} from '../accounts/modalHandover';
+
+const IS_IOS = Platform.OS === 'ios';
 
 const PROMPT = 'Show your recovery phrase';
 
@@ -22,6 +28,20 @@ export function useWalletAuth({title = 'Enter your password', body, prompt = PRO
   const [error, setError] = useState(false);
   const [checking, setChecking] = useState(false);
   const pending = useRef(null);
+  // The password sheet is on screen or still leaving; who waits for it to be gone.
+  const leaving = useRef(false);
+  const waiters = useRef([]);
+  const fallback = useRef(null);
+  useEffect(() => () => clearTimeout(fallback.current), []);
+
+  const dismissed = () => {
+    clearTimeout(fallback.current);
+    leaving.current = false;
+    const queue = waiters.current;
+    waiters.current = [];
+    queue.forEach(fn => fn());
+  };
+  const gone = () => (leaving.current ? new Promise(fn => waiters.current.push(fn)) : Promise.resolve());
 
   const settle = result => {
     const resolve = pending.current;
@@ -29,6 +49,9 @@ export function useWalletAuth({title = 'Enter your password', body, prompt = PRO
     setOpen(false);
     setPassword('');
     setError(false);
+    // A dismiss that never reports: move on, as modalHandover.
+    if (IS_IOS) fallback.current = setTimeout(dismissed, DISMISS_FALLBACK_MS);
+    else dismissed();
     resolve?.(result);
   };
 
@@ -54,6 +77,7 @@ export function useWalletAuth({title = 'Enter your password', body, prompt = PRO
     }
     return new Promise(resolve => {
       pending.current = resolve;
+      leaving.current = true;
       setOpen(true);
     });
   };
@@ -74,6 +98,7 @@ export function useWalletAuth({title = 'Enter your password', body, prompt = PRO
     <Sheet
       visible={open}
       onClose={() => settle(null)}
+      onDismiss={dismissed}
       icon={<Icon name="shieldAlert" />}
       title={title}
       body={body ?? 'Enter the password of this wallet to continue.'}
@@ -100,7 +125,7 @@ export function useWalletAuth({title = 'Enter your password', body, prompt = PRO
     </Sheet>
   );
 
-  return {ask, element};
+  return {ask, gone, element};
 }
 
 const styles = StyleSheet.create({field: {gap: 8}});

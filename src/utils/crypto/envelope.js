@@ -73,7 +73,10 @@ const fromBase64Url = (value, what) => {
   return decodeBase64Strict(b64 + '='.repeat((4 - (b64.length % 4)) % 4), what);
 };
 
-export const sealBackupFile = async ({ password, plaintext, backupId, createdAt, kdfId }) => {
+// fields: optional extra header values (cloudBackup.js: the account name and the wallet id). They
+// are part of the associated data like the rest of the header. They never replace a field above.
+// The envelope version stays 1: a reader of version 1 ignores header fields it does not know.
+export const sealBackupFile = async ({ password, plaintext, backupId, createdAt, kdfId, fields }) => {
   if (typeof backupId !== 'string' || !/^[0-9a-f]{32}$/.test(backupId)) {
     throw new CryptoError(CRYPTO_ERROR.FORMAT, 'backupId must be 16 bytes as hex');
   }
@@ -81,6 +84,7 @@ export const sealBackupFile = async ({ password, plaintext, backupId, createdAt,
   const nonce = await randomBytes(NONCE_BYTES);
   const headerBytes = Buffer.from(
     JSON.stringify({
+      ...(fields ?? {}),
       v: BACKUP_VERSION,
       createdAt,
       backupId,
@@ -143,6 +147,20 @@ export const parseBackupFile = file => {
     throw new CryptoError(CRYPTO_ERROR.FORMAT, 'Invalid backup ciphertext length');
   }
   return { header, headerBytes, nonce, ct };
+};
+
+// The header of a file that parseBackupFile refused, read only to learn what it says it is (the
+// list marks a wallet whose newest file is damaged). Unauthenticated and maybe forged: the caller
+// takes plain values only. Returns null when there is no readable header. Never throws.
+export const peekBackupHeader = file => {
+  try {
+    if (file == null || typeof file !== 'object' || file.format !== BACKUP_FORMAT) return null;
+    if (typeof file.header !== 'string' || file.header.length > Math.ceil(HEADER_MAX_BYTES * 4 / 3)) return null;
+    const header = JSON.parse(fromBase64Url(file.header, 'backup header').toString('utf8'));
+    return header != null && typeof header === 'object' && !Array.isArray(header) ? header : null;
+  } catch (_) {
+    return null;
+  }
 };
 
 // Returns { header, plaintext }. A failed tag check is WRONG_PASSWORD; every

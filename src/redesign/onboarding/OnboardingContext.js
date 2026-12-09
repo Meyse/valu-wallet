@@ -29,6 +29,7 @@ export function OnboardingProvider({
   // the opened backup. Creating records that id, so a later backup replaces the same file.
   const [cloudBackup, setCloudBackup] = useState(null);
   const [cloudBackupId, setCloudBackupId] = useState(null);
+  const [cloudWalletId, setCloudWalletId] = useState(null);
   const creationStarted = useRef(false);
   // Set when a step goes back to Welcome: Welcome opens that sheet again. 'ways' (the import sheet,
   // from the first screen of an import lane) or 'choose' (V10, from the name step of the create path).
@@ -46,14 +47,18 @@ export function OnboardingProvider({
       secret,
       // Every recover way gives its phrase or key here, never to separate setters: the shielded
       // seed flag and the cloud file id follow the secret by one rule (logic/recoverySecret.js),
-      // and a different secret clears the confirmed name. cloudBackupId: only the cloud way.
-      setRecoverySecret: (next, {cloudBackupId: id = null} = {}) => {
+      // and a different secret clears the confirmed name. cloudBackupId, cloudWalletId and name:
+      // only the cloud way (the ids of the opened file and the account name in it, already cleaned).
+      // The name step then shows that name; the user can keep or change it.
+      setRecoverySecret: (next, {cloudBackupId: id = null, cloudWalletId: walletId = null, name = null} = {}) => {
         const change = recoverySecretChange(secretRef.current, next, id);
         secretRef.current = next;
         setSecret(change.secret);
         setSeedHasZ(change.seedHasZ);
         setCloudBackupId(change.cloudBackupId);
-        if (change.clearName) setProfileName('');
+        setCloudWalletId(change.cloudBackupId ? walletId : null);
+        if (change.cloudBackupId && name) setProfileName(name);
+        else if (change.clearName) setProfileName('');
       },
       password,
       setPassword,
@@ -69,6 +74,7 @@ export function OnboardingProvider({
       cloudBackup,
       setCloudBackup,
       cloudBackupId,
+      cloudWalletId,
       creationStarted,
       sheetReturn,
       background,
@@ -82,6 +88,7 @@ export function OnboardingProvider({
         setSeedHasZ(false);
         setCloudBackup(null);
         setCloudBackupId(null);
+        setCloudWalletId(null);
         creationStarted.current = false;
       },
     }),
@@ -98,6 +105,7 @@ export function OnboardingProvider({
       seedHasZ,
       cloudBackup,
       cloudBackupId,
+      cloudWalletId,
       background,
     ],
   );

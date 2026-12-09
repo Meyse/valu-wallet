@@ -97,7 +97,7 @@ export default function ScanQr({navigation}) {
 
 const styles = StyleSheet.create({
   flex: {flex: 1},
-  root: {...StyleSheet.absoluteFillObject, backgroundColor: colors.surfaceRaised},
+  root: {...StyleSheet.absoluteFill, backgroundColor: colors.surfaceRaised},
   corner: {position: 'absolute'},
   hint: {position: 'absolute', left: 36, right: 36, textAlign: 'center', color: colors.textSecondary},
   close: {position: 'absolute', left: 20},

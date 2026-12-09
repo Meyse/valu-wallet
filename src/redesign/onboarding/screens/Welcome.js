@@ -4,7 +4,7 @@
 // 2026-12-08)"). Title only; the old body line is gone. "Continue with Valu" is route 1 (not built:
 // shown off, see onboardingConfig.js). "Set up or recover a crypto account" opens V10 (ChooseSheet).
 import React, {useEffect, useRef, useState} from 'react';
-import {Linking, Platform, StyleSheet, Text, View} from 'react-native';
+import {Platform, StyleSheet, Text, View} from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -27,7 +27,10 @@ import {useCameraGate} from '../import/cameraGate';
 import {useNfcRead} from '../import/nfcImport';
 import {afterSecureScreens} from '../../components/useSecureScreen';
 import {cloudCopy, useCloudStore} from '../../cloud/useCloudStore';
-import {findLatestCloudBackup} from '../../../utils/cloudBackup/cloudBackup';
+import {openSettingsThen} from '../../cloud/openSettingsThen';
+import {listCloudBackups} from '../../../utils/cloudBackup/cloudBackup';
+import BackupListSheet from '../../cloud/BackupListSheet';
+import {backupRows, localCloudIds, needsBackupList} from '../../cloud/backupList';
 import {cloudErrorKind} from '../../../utils/cloudBackup/cloudErrors';
 import {
   DEBUG_STORE_MODES,
@@ -79,6 +82,12 @@ export default function Welcome({navigation, route}) {
   // The last content stays while the sheet slides out.
   const lastCloudSheet = useRef(null);
   if (cloudSheet) lastCloudSheet.current = cloudSheet;
+  const cloudSheetOpen = useRef(false);
+  cloudSheetOpen.current = cloudSheet != null;
+  // "Choose a backup": the rows of the last lookup ({rows, unreadable}), kept for Back from the
+  // password step. The files in it are the encrypted backups only.
+  const [backupList, setBackupList] = useState(null);
+  const [listSheet, setListSheet] = useState(false);
   const look = useRef(0);
   const [debugStore, setDebugStore] = useState(null);
   const taps = useRef(0);
@@ -118,7 +127,13 @@ export default function Welcome({navigation, route}) {
     // The lane was left: drop what it had (a phrase, an opened cloud backup, a name) before the sheet.
     clearTimeout(later.current);
     later.current = setTimeout(() => {
-      waitSecure.current = afterSecureScreens(() => (action === 'choose' ? setChooseSheet(true) : setWaySheet(true)));
+      waitSecure.current = afterSecureScreens(() =>
+        action === 'choose'
+          ? setChooseSheet(true)
+          : action === 'backups' && backupList
+            ? setListSheet(true)
+            : setWaySheet(true),
+      );
     }, AFTER_SHEET_MS);
   });
   useEffect(
@@ -185,10 +200,12 @@ export default function Welcome({navigation, route}) {
     else later.current = setTimeout(way === 'qr' ? camera.open : nfc.read, AFTER_SHEET_MS);
   };
 
-  // Restore lane A: find the newest backup in the cloud (no password yet, no KDF), then ask for its
-  // password on Import iCloud 03. A fast answer goes on without the "Looking" sheet; a sheet opens
-  // only once the import sheet is gone.
-  const findBackup = async () => {
+  // Restore lane A: list the backups in the cloud (no password yet, no KDF). One backup: ask for its
+  // password on Import iCloud 03. More (or a file that did not read): "Choose a backup" first. A
+  // fast answer goes on without the "Looking" sheet; a sheet opens only once the import sheet is
+  // gone. again: "Try again" on the open cloud sheet, which shows "Looking" at once, so a retry
+  // that fails fast still shows that it ran.
+  const findBackup = async ({again = false} = {}) => {
     const mine = ++look.current;
     const startedAt = Date.now();
     const show = kind => {
@@ -196,18 +213,31 @@ export default function Welcome({navigation, route}) {
       const wait = Math.max(0, AFTER_SHEET_MS - (Date.now() - startedAt));
       later.current = setTimeout(() => mine === look.current && setCloudSheet(kind), wait);
     };
-    show('looking');
+    if (again) {
+      clearTimeout(later.current);
+      setCloudSheet('looking');
+    } else show('looking');
     let result = null;
     try {
       const availability = await cloud.store?.isAvailable();
       if (!availability?.ok) result = 'off';
       else {
-        const found = await findLatestCloudBackup(cloud.store);
+        const kind = cloud.store.kind;
+        const found = await listCloudBackups(cloud.store);
+        const local = needsBackupList(found) ? await localCloudIds() : null;
         if (mine !== look.current) return;
         clearTimeout(later.current);
-        ob.setCloudBackup({...found, kind: cloud.store.kind});
+        if (!local) {
+          ob.setCloudBackup({...found.backups[0], kind});
+          setCloudSheet(null);
+          navigation.navigate(ROUTES.importCloud);
+          return;
+        }
+        setBackupList({rows: backupRows(found.backups, local), unreadable: found.unreadable, newerApp: found.newerApp, kind});
+        // The list opens once the "Looking" sheet (or the import sheet) is gone.
+        const wait = cloudSheetOpen.current ? AFTER_SHEET_MS : Math.max(0, AFTER_SHEET_MS - (Date.now() - startedAt));
         setCloudSheet(null);
-        navigation.navigate(ROUTES.importCloud);
+        later.current = setTimeout(() => mine === look.current && setListSheet(true), wait);
         return;
       }
     } catch (e) {
@@ -243,6 +273,24 @@ export default function Welcome({navigation, route}) {
     if (add) later.current = setTimeout(() => setWaySheet(true), AFTER_SHEET_MS);
   };
 
+  // A row of "Choose a backup": its password step. Back from there shows the list again.
+  const pickBackup = row => {
+    look.current += 1;
+    clearTimeout(later.current);
+    setListSheet(false);
+    ob.setCloudBackup({...row.backup, kind: backupList?.kind});
+    ob.sheetReturn.current = 'backups';
+    navigation.navigate(ROUTES.importCloud);
+  };
+
+  const closeBackupList = () => {
+    look.current += 1;
+    clearTimeout(later.current);
+    setListSheet(false);
+    // Add account: back to the import sheet, not to an empty screen.
+    if (add) later.current = setTimeout(() => setWaySheet(true), AFTER_SHEET_MS);
+  };
+
   const otherWay = () => {
     closeCloudSheet();
     later.current = setTimeout(() => setWaySheet(true), AFTER_SHEET_MS);
@@ -260,7 +308,11 @@ export default function Welcome({navigation, route}) {
           testID: 'cloud-sheet-settings',
           onPress: () => {
             closeCloudSheet();
-            Linking.openSettings().catch(() => {});
+            // Add account: the import sheet comes back only after Settings (openSettingsThen).
+            clearTimeout(later.current);
+            openSettingsThen(() => {
+              if (add) later.current = setTimeout(() => setWaySheet(true), AFTER_SHEET_MS);
+            });
           },
         },
         cancel,
@@ -268,7 +320,7 @@ export default function Welcome({navigation, route}) {
     }
     if (kind === 'none') return [different];
     if (kind === 'unreachable') {
-      return [{label: 'Try again', variant: 'accent', onPress: findBackup, testID: 'cloud-sheet-retry'}, cancel];
+      return [{label: 'Try again', variant: 'accent', onPress: () => findBackup({again: true}), testID: 'cloud-sheet-retry'}, cancel];
     }
     return [different, cancel];
   };
@@ -349,6 +401,15 @@ export default function Welcome({navigation, route}) {
         body={cloudSheetContent(lastCloudSheet.current, copy)?.body}
         testID={`cloud-sheet-${lastCloudSheet.current}`}
         buttons={cloudButtons(lastCloudSheet.current)}
+      />
+      <BackupListSheet
+        visible={listSheet}
+        onClose={closeBackupList}
+        title={copy.chooseTitle}
+        rows={backupList?.rows}
+        unreadable={backupList?.unreadable}
+        newerApp={backupList?.newerApp}
+        onPick={pickBackup}
       />
       {camera.element}
       {/* Android has no system NFC sheet: while the phone waits for the chip, this sheet shows it

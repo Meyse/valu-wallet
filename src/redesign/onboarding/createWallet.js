@@ -20,7 +20,7 @@ import {publicIdsForSecret} from '../accounts/walletIdentity';
 import {clearActiveAccountLifecycles} from '../../actions/actions/account/dispatchers/account';
 
 // run: the onboarding values of this attempt ({path, profileName, secret, password, seedHasZ,
-// testProfile, useBiometrics, cloudBackupId}). Returns the account hash. Throws when no wallet
+// testProfile, useBiometrics, cloudBackupId, cloudWalletId}). Returns the account hash. Throws when no wallet
 // was made, or when a step after the profile failed (the caller checks the store).
 // run.mode 'add' (Add account, A2-A4): the wallet is a further account, made inside the app. Its
 // phrase is encrypted with the password of the session (never run.password, never an empty or a
@@ -63,7 +63,7 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
   // then has no file id, and a later cloud backup makes a new file (the old file stays in the cloud).
   const recordCloudFile = () =>
     path === 'import' && run.cloudBackupId
-      ? recordRestoredCloudBackup(accountHash, run.cloudBackupId).catch(() => {})
+      ? recordRestoredCloudBackup(accountHash, run.cloudBackupId, run.cloudWalletId).catch(() => {})
       : null;
   let closedOpenAccount = false;
   const addOptions = add

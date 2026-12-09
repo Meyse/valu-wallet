@@ -74,11 +74,14 @@ export function AccountTile({initial, size = 32, active = false, style}) {
 }
 
 // One account: tile, name, Valu ID or short address, "Not backed up" (sheet only), and at the
-// right a check (open account), a shield (not backed up) or `trailing`.
+// right a check (open account), a shield (not backed up) or `trailing`. row.notes: more short
+// lines under the second line (the cloud backup list).
 export function AccountRow({row, onPress, onLongPress, leading, trailing, showBackup = true, disabled, testID, style}) {
+  const notes = row.notes ?? [];
   const label = [
     row.name,
     row.line,
+    ...notes,
     row.open ? 'open' : null,
     showBackup && row.notBackedUp ? 'Not backed up' : null,
   ]
@@ -98,6 +101,11 @@ export function AccountRow({row, onPress, onLongPress, leading, trailing, showBa
             {showBackup && row.notBackedUp ? <Text style={styles.warn}>Not backed up</Text> : null}
           </Text>
         ) : null}
+        {notes.map(note => (
+          <Text key={note} style={[type.caption, styles.line]} numberOfLines={2}>
+            {note}
+          </Text>
+        ))}
       </View>
       {trailing ??
         (row.open ? (
@@ -132,21 +140,6 @@ export function AccountRow({row, onPress, onLongPress, leading, trailing, showBa
 
 export const ROW_RADIUS = 24;
 
-// The round close button at the top right of a sheet (S1, S2, A1).
-export function SheetClose({onPress, testID}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      hitSlop={8}
-      accessibilityRole="button"
-      accessibilityLabel="Close"
-      testID={testID}
-      style={({pressed}) => [styles.close, pressed && styles.pressed]}>
-      <Icon name="close" />
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   tile: {backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center'},
   tileActive: {borderWidth: 1, borderColor: colors.accent},
@@ -167,13 +160,5 @@ const styles = StyleSheet.create({
   name: {color: colors.text},
   line: {color: colors.textSecondary},
   warn: {color: colors.highlight},
-  close: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.fillIconButton,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   pressed: {opacity: 0.8},
 });

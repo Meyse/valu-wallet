@@ -7,12 +7,13 @@ import React, {createContext, useContext, useMemo, useRef, useState} from 'react
 const BackupContext = createContext(null);
 
 // cloud: {mode, store, copy} from useCloudStore and cloudCopy.
-export function BackupProvider({children, accountHash, finish, cloud}) {
+// entered: the card of the flow has ended its transition in (no sheet before that).
+export function BackupProvider({children, accountHash, finish, cloud, entered = true}) {
   const [phrase, setPhrase] = useState(null); // array of words
   const cloudJob = useRef(null);
   const value = useMemo(
-    () => ({phrase, setPhrase, accountHash, finish, cloud, cloudJob}),
-    [phrase, accountHash, finish, cloud],
+    () => ({phrase, setPhrase, accountHash, finish, cloud, cloudJob, entered}),
+    [phrase, accountHash, finish, cloud, entered],
   );
   return <BackupContext.Provider value={value}>{children}</BackupContext.Provider>;
 }
