@@ -213,7 +213,7 @@ export default function ChipPassword({navigation}) {
       <Sheet
         visible={noNfc}
         onClose={() => setNoNfc(false)}
-        onDismiss={next.onDismiss}
+        onDismiss={() => next.dismissed('noNfc')}
         icon={<Icon name="nfcCard48" />}
         title="This phone cannot use NFC"
         body="Write down your recovery phrase instead."
@@ -225,7 +225,11 @@ export default function ChipPassword({navigation}) {
             testID: 'chip-no-nfc-words',
             onPress: () => {
               setNoNfc(false);
-              next.after(() => navigation.popTo(BACKUP_ROUTES.choose, {words: Date.now()}));
+              // The chip password is not used on paper: it does not stay in state while the sheet
+              // closes.
+              setPassword('');
+              setConfirm('');
+              next.after('noNfc', () => navigation.popTo(BACKUP_ROUTES.choose, {words: Date.now()}));
             },
           },
         ]}

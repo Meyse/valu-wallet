@@ -188,7 +188,7 @@ export default function HomeScreen({navigation}) {
       return;
     }
     setFundsSheet(false);
-    fundsNext.after(go);
+    fundsNext.after('funds', go);
   };
 
   const backupCard = prompt === 'card' && !fundsSheet;
@@ -341,7 +341,7 @@ export default function HomeScreen({navigation}) {
       <Sheet
         visible={fundsSheet}
         onClose={() => setFundsSheet(false)}
-        onDismiss={fundsNext.onDismiss}
+        onDismiss={() => fundsNext.dismissed('funds')}
         icon={<Icon name="shieldAlert" />}
         title="You received funds"
         body="Back up your wallet now. If you lose this phone, you need a backup to get your funds back."

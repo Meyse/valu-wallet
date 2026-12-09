@@ -62,6 +62,9 @@ export default function ChooseWay({navigation, route}) {
   const later = useRef(null);
   const opened = useRef(false);
   const checkRun = useRef(0);
+  // This screen has picked its sheet for this visit (reset on blur).
+  const picked = useRef(false);
+  const focusedNow = useRef(false);
   const next = useAfterDismiss();
   const auth = useWalletAuth({body: 'Enter the password of this wallet to see your recovery phrase.'});
 
@@ -75,13 +78,23 @@ export default function ChooseWay({navigation, route}) {
     };
   }, []);
 
-  // Back on this screen: the words of the run are not needed any more.
+  // Back on this screen: the words of the run are not needed any more. On blur (a lane, or a
+  // deeplink over the flow): a cloud check that runs is dropped, and no queued sheet or navigation
+  // runs over the new route.
   useFocusEffect(
     React.useCallback(() => {
       setPhrase(null);
+      focusedNow.current = true;
       setFocused(true);
-      return () => setFocused(false);
-    }, [setPhrase]),
+      return () => {
+        focusedNow.current = false;
+        checkRun.current += 1;
+        setCloudCheck(false);
+        clearTimeout(later.current);
+        next.cancel();
+        setFocused(false);
+      };
+    }, [setPhrase, next]),
   );
 
   // With cloud, this screen is only the sheet: it opens each time the screen shows (also Back
@@ -90,6 +103,7 @@ export default function ChooseWay({navigation, route}) {
   // Home shell while the card still moves. Then at once. Back from a lane: the wait of before.
   const reopen = () => {
     clearTimeout(later.current);
+    if (!focusedNow.current) return;
     next.cancel();
     const wait = opened.current ? AFTER_SHEET_MS : 0;
     opened.current = true;
@@ -97,15 +111,39 @@ export default function ChooseWay({navigation, route}) {
     else setWaySheet(true);
   };
   // The way sheet again, after a sheet that closes now.
-  const reopenAfterSheet = () => {
+  const reopenAfterSheet = key => {
     clearTimeout(later.current);
-    next.after(() => setWaySheet(true), AFTER_SHEET_MS);
+    next.after(key, () => setWaySheet(true), AFTER_SHEET_MS);
   };
+  // One sheet for each visit, picked here. "Write down the words" on the chip screen's "This phone
+  // cannot use NFC" sheet comes back with the `words` request (popTo): it can come before or after
+  // the focus, so the request and "Choose a way" are both decided here, in the same pass. The
+  // request is used once: a later visit opens "Choose a way" again.
+  const words = route.params?.words;
   useEffect(() => {
-    if (sheetMode && focused && entered && !route.params?.words) reopen();
-    if (!focused) setWaySheet(false);
+    if (!focused) {
+      picked.current = false;
+      setWaySheet(false);
+      return;
+    }
+    if (words) {
+      navigation.setParams({words: undefined});
+      if (picked.current) {
+        // "Choose a way" is already up (the request came after the focus): it closes first.
+        clearTimeout(later.current);
+        setWaySheet(false);
+        next.after('way', () => setSecretSheet(true), AFTER_SHEET_MS);
+      } else {
+        setSecretSheet(true);
+      }
+      picked.current = true;
+      return;
+    }
+    if (picked.current || !sheetMode || !entered) return;
+    picked.current = true;
+    reopen();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sheetMode, focused, entered]);
+  }, [sheetMode, focused, entered, words]);
 
   // The cloud is checked again on each tap: after "Open Settings" the user comes back here with
   // iCloud Drive on, and the save goes on without a restart of the app. The sheet stays open, with
@@ -124,7 +162,7 @@ export default function ChooseWay({navigation, route}) {
     setCloudCheck(false);
     setWaySheet(false);
     if (ok) navigation.navigate(BACKUP_ROUTES.cloudPassword);
-    else next.after(() => setOffSheet(true), AFTER_SHEET_MS);
+    else next.after('way', () => setOffSheet(true), AFTER_SHEET_MS);
   };
 
   const choose = way => {
@@ -135,7 +173,7 @@ export default function ChooseWay({navigation, route}) {
       return;
     }
     setWaySheet(false);
-    if (way === 'words') next.after(() => setSecretSheet(true), AFTER_SHEET_MS);
+    if (way === 'words') next.after('way', () => setSecretSheet(true), AFTER_SHEET_MS);
     else later.current = setTimeout(() => navigation.navigate(BACKUP_ROUTES.chip), 0);
   };
 
@@ -149,30 +187,25 @@ export default function ChooseWay({navigation, route}) {
   // A sheet of the words lane closed without going on: back to "Choose a way".
   const closeSecret = () => {
     setSecretSheet(false);
-    if (sheetMode) reopenAfterSheet();
+    if (sheetMode) reopenAfterSheet('secret');
   };
-
-  // "Write down the words" on the chip screen's "This phone cannot use NFC" sheet.
-  useEffect(() => {
-    if (!route.params?.words) return;
-    setSecretSheet(true);
-    // Used once: a later visit to this screen opens "Choose a way" again.
-    navigation.setParams({words: undefined});
-  }, [route.params?.words, navigation]);
 
   // After the wallet check, the next sheet opens once the password sheet is gone (iOS). Android:
   // "No recovery phrase" at once and "Choose a way" after the wait, as before. Holds no seed.
   const afterAuth = sheet =>
     auth.gone().then(() => {
+      // A deeplink took the screen during the wallet check: no sheet over the new route.
+      if (!focusedNow.current) return;
       if (sheet === 'noPhrase') setNoPhrase(true);
       else if (sheetMode) (IS_IOS ? () => setWaySheet(true) : reopen)();
     });
 
   const showWords = () => {
     setSecretSheet(false);
-    next.after(async () => {
+    next.after('secret', async () => {
       const result = await auth.ask();
       const mnemonic = result?.seeds?.[ELECTRUM];
+      if (!focusedNow.current) return;
       if (result && isValid24WordBip39Mnemonic(mnemonic)) {
         setPhrase(mnemonic.trim().split(/\s+/));
         navigation.navigate(BACKUP_ROUTES.words, {page: 0});
@@ -223,7 +256,7 @@ export default function ChooseWay({navigation, route}) {
       <BackupWaySheet
         visible={waySheet}
         onClose={closeWay}
-        onDismiss={next.onDismiss}
+        onDismiss={() => next.dismissed('way')}
         pending={cloudCheck}
         onChoose={choose}
         copy={cloud.copy}
@@ -233,9 +266,9 @@ export default function ChooseWay({navigation, route}) {
         visible={offSheet}
         onClose={() => {
           setOffSheet(false);
-          reopenAfterSheet();
+          reopenAfterSheet('off');
         }}
-        onDismiss={next.onDismiss}
+        onDismiss={() => next.dismissed('off')}
         icon={<Icon name="cloud48" />}
         title={cloud.copy.offTitle}
         body={cloud.copy.offBody}
@@ -257,7 +290,7 @@ export default function ChooseWay({navigation, route}) {
             testID: 'backup-cloud-off-cancel',
             onPress: () => {
               setOffSheet(false);
-              reopenAfterSheet();
+              reopenAfterSheet('off');
             },
           },
         ]}
@@ -265,7 +298,7 @@ export default function ChooseWay({navigation, route}) {
       <Sheet
         visible={secretSheet}
         onClose={closeSecret}
-        onDismiss={next.onDismiss}
+        onDismiss={() => next.dismissed('secret')}
         icon={<Icon name="shieldAlert" />}
         title="Keep your phrase secret"
         body="Anyone with these words can take your funds. Valu will never ask for them."
@@ -279,9 +312,9 @@ export default function ChooseWay({navigation, route}) {
         visible={noPhrase}
         onClose={() => {
           setNoPhrase(false);
-          if (sheetMode) reopenAfterSheet();
+          if (sheetMode) reopenAfterSheet('noPhrase');
         }}
-        onDismiss={next.onDismiss}
+        onDismiss={() => next.dismissed('noPhrase')}
         icon={<Icon name="shieldAlert" />}
         title="No recovery phrase to show"
         body="This wallet was not made from 24 words. Keep the key or phrase you imported it from in a safe place."
@@ -291,7 +324,7 @@ export default function ChooseWay({navigation, route}) {
             label: 'Close',
             onPress: () => {
               setNoPhrase(false);
-              if (sheetMode) reopenAfterSheet();
+              if (sheetMode) reopenAfterSheet('noPhrase');
             },
             testID: 'backup-no-phrase-close',
           },

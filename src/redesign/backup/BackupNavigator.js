@@ -24,6 +24,7 @@ import ChipPassword from './screens/ChipPassword';
 import CloudPassword from './screens/CloudPassword';
 import CloudSaving from './screens/CloudSaving';
 import {cloudCopy, useCloudStore} from '../cloud/useCloudStore';
+import {useCardEntered} from './useCardEntered';
 
 const Stack = createStackNavigator();
 
@@ -63,29 +64,9 @@ export default function BackupNavigator({navigation}) {
   const sheetOnly = route === BACKUP_ROUTES.choose && (cloud.mode == null ? !slow : cloud.mode !== 'none');
   const cover = useSharedValue(0);
   const coverStyle = useAnimatedStyle(() => ({opacity: cover.value}));
-  // The card of this flow has ended its transition in (HomeShell stack). Only then may a sheet open:
-  // the sheet takes a picture of the Home shell root (Sheet.js), and a picture while the card still
-  // moves can make UIKit fail (UIViewControllerHierarchyInconsistency). The stack emits
-  // transitionStart in the same commit as this mount when the card moves; when it does not (no
-  // animation), the sheet may open on the next frame.
-  const [entered, setEntered] = useState(false);
-  useEffect(() => {
-    let moving = false;
-    const offStart = navigation.addListener('transitionStart', e => {
-      if (!e.data?.closing) moving = true;
-    });
-    const offEnd = navigation.addListener('transitionEnd', e => {
-      if (!e.data?.closing) setEntered(true);
-    });
-    const frame = requestAnimationFrame(() => {
-      if (!moving) setEntered(true);
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-      offStart();
-      offEnd();
-    };
-  }, [navigation]);
+  // The card of this flow has ended its transition in (HomeShell stack): only then may a sheet open
+  // (useCardEntered).
+  const entered = useCardEntered(navigation);
 
   useEffect(() => {
     background.fadeTo(1, 600);
