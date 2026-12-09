@@ -13,11 +13,10 @@ import {
   Text,
   TextInput,
   View,
-  useWindowDimensions,
 } from 'react-native';
 import {useSelector, useStore} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
-import Sheet, {BackdropSourceContext, SheetFrame} from '../components/Sheet';
+import Sheet, {BackdropSourceContext, SheetDragArea, SheetFrame} from '../components/Sheet';
 import ValuButton from '../components/ValuButton';
 import Icon from '../components/Icon';
 import {ErrorText} from '../components/Layout';
@@ -58,36 +57,44 @@ export function useAccountRows() {
 // S1, S2: "Select account". A tap on the open row closes the sheet; another row switches (S3).
 function SelectAccountSheet({visible, onClose, onDismiss, onPick, onAdd}) {
   const rows = useAccountRows();
-  const {height} = useWindowDimensions();
+  const scroll = useRef(null);
   return (
-    <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss} grabber cardStyle={styles.selectCard} testID="account-select-sheet">
-      <View style={styles.selectHead}>
+    <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss} grabber fit cardStyle={styles.selectCard} testID="account-select-sheet">
+      <SheetDragArea style={styles.selectHead}>
         <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
           Select account
         </Text>
         <SheetClose onPress={onClose} testID="account-select-close" />
-      </View>
-      <ScrollView style={{maxHeight: Math.max(160, height - 320)}} contentContainerStyle={styles.list} bounces={false}>
+      </SheetDragArea>
+      {/* The list scrolls; "Add account" below it stays in view at any count. */}
+      <ScrollView ref={scroll} style={styles.listScroll} contentContainerStyle={styles.list} bounces={false} nestedScrollEnabled>
         {rows.map(row => (
-          <AccountRow
+          <View
             key={row.accountHash}
-            row={row}
-            onPress={() => (row.open ? onClose() : onPick(row))}
-            testID={`account-select-row-${row.name}`}
-          />
+            onLayout={
+              row.open
+                ? e => scroll.current?.scrollTo({y: Math.max(0, e.nativeEvent.layout.y - 12), animated: false})
+                : undefined
+            }>
+            <AccountRow
+              row={row}
+              onPress={() => (row.open ? onClose() : onPick(row))}
+              testID={`account-select-row-${row.name}`}
+            />
+          </View>
         ))}
-        <AccountRow
-          row={{name: 'Add account', initial: ''}}
-          leading={
-            <View style={styles.plusDisc}>
-              <Icon name="plus" />
-            </View>
-          }
-          onPress={onAdd}
-          showBackup={false}
-          testID="account-select-add"
-        />
       </ScrollView>
+      <AccountRow
+        row={{name: 'Add account', initial: ''}}
+        leading={
+          <View style={styles.plusDisc}>
+            <Icon name="plus" />
+          </View>
+        }
+        onPress={onAdd}
+        showBackup={false}
+        testID="account-select-add"
+      />
     </SheetFrame>
   );
 }
@@ -491,6 +498,7 @@ const styles = StyleSheet.create({
   addCard: {padding: 24, gap: 24},
   selectHead: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44},
   list: {gap: 12},
+  listScroll: {flexShrink: 1, flexGrow: 0},
   plusDisc: {
     width: 32,
     height: 32,

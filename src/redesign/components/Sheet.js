@@ -23,6 +23,14 @@ import ValuButton from './ValuButton';
 
 // The onboarding root (or any redesigned root) provides the view to blur.
 export const BackdropSourceContext = createContext(null);
+// With `fit`, the swipe-down gesture lives on the grabber and on SheetDragArea (the title row), so a
+// swipe that starts on a scroll area inside the sheet scrolls it.
+const SheetPanContext = createContext(null);
+export function SheetDragArea({children, style}) {
+  const pan = useContext(SheetPanContext);
+  const body = <View style={style}>{children}</View>;
+  return pan ? <GestureDetector gesture={pan}>{body}</GestureDetector> : body;
+}
 
 const CARD_WIDTH = 343;
 
@@ -61,9 +69,11 @@ function BlurredBackdrop({image}) {
 // The sheet chrome: blurred backdrop (tap closes), the card with its gradient border, the slide.
 // grabber: a handle on top, and a swipe down closes the sheet (Paper Import 02 - Choose a way).
 // swipe: whether the swipe works (default: with the grabber). A sheet in the middle of an action turns it off.
+// fit: the card is at most as high as the screen leaves room for (safe area, margin); a child with
+// flexShrink (a ScrollView) shrinks. The swipe then starts on the grabber and SheetDragArea only.
 // cardStyle: padding and gap of the card content.
 // onDismiss: iOS only, once the Modal is gone (the next Modal may open then).
-export function SheetFrame({visible, onClose, onDismiss, grabber = false, swipe = grabber, cardStyle, children, testID}) {
+export function SheetFrame({visible, onClose, onDismiss, grabber = false, swipe = grabber, fit = false, cardStyle, children, testID}) {
   const source = useContext(BackdropSourceContext);
   const insets = useSafeAreaInsets();
   const {width: screenW} = useWindowDimensions();
@@ -100,6 +110,8 @@ export function SheetFrame({visible, onClose, onDismiss, grabber = false, swipe 
     });
   const width = Math.min(CARD_WIDTH, screenW - 32);
   const bottom = Math.max(24, insets.bottom + 8);
+  const {height: screenH} = useWindowDimensions();
+  const maxH = fit ? Math.max(200, screenH - insets.top - bottom - 16) : undefined;
 
   // A sheet with a text field rises with the keyboard and stays 12 above it. Android too: the modal
   // window is edge to edge and does not resize or pan for the keyboard (seen on Android 16).
@@ -119,6 +131,21 @@ export function SheetFrame({visible, onClose, onDismiss, grabber = false, swipe 
     return () => subs.forEach(sub => sub.remove());
   }, [bottom, lift]);
   const dragStyle = useAnimatedStyle(() => ({transform: [{translateY: drag.value - lift.value}]}));
+
+  const grabberRow = (
+    <View style={styles.grabberRow}>
+      <View style={styles.grabber} />
+    </View>
+  );
+  const cardBody = (
+    <>
+      <GradientBorder width={cardSize.width} height={cardSize.height} />
+      <View style={[styles.card, cardStyle, fit && {maxHeight: maxH - 2}]}>
+        {grabber ? (fit ? <GestureDetector gesture={pan}>{grabberRow}</GestureDetector> : grabberRow) : null}
+        {children}
+      </View>
+    </>
+  );
 
   return (
     <Modal
@@ -146,23 +173,19 @@ export function SheetFrame({visible, onClose, onDismiss, grabber = false, swipe 
           <Animated.View
             entering={SlideInDown.duration(320)}
             exiting={SlideOutDown.duration(220)}
-            style={[styles.cardWrap, {width, bottom}]}
+            style={[styles.cardWrap, {width, bottom}, fit && {maxHeight: maxH}]}
             accessibilityViewIsModal
             onAccessibilityEscape={onClose}
             onLayout={e => setCardSize(e.nativeEvent.layout)}>
-            <GestureDetector gesture={pan}>
-              <Animated.View style={dragStyle}>
-                <GradientBorder width={cardSize.width} height={cardSize.height} />
-                <View style={[styles.card, cardStyle]}>
-                  {grabber ? (
-                    <View style={styles.grabberRow}>
-                      <View style={styles.grabber} />
-                    </View>
-                  ) : null}
-                  {children}
-                </View>
-              </Animated.View>
-            </GestureDetector>
+            <SheetPanContext.Provider value={fit ? pan : null}>
+              {fit ? (
+                <Animated.View style={[dragStyle, {maxHeight: maxH - 2}]}>{cardBody}</Animated.View>
+              ) : (
+                <GestureDetector gesture={pan}>
+                  <Animated.View style={dragStyle}>{cardBody}</Animated.View>
+                </GestureDetector>
+              )}
+            </SheetPanContext.Provider>
           </Animated.View>
         </GestureHandlerRootView>
       ) : null}
