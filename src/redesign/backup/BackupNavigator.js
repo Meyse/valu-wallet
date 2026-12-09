@@ -42,7 +42,7 @@ const SCENE_FOR = {
   [BACKUP_ROUTES.cloudSaving]: SCENES.hero,
 };
 
-export default function BackupNavigator({navigation, route: entry}) {
+export default function BackupNavigator({navigation}) {
   const theme = useTheme();
   const clearTheme = useMemo(
     () => ({...theme, dark: true, colors: {...theme.colors, background: 'transparent'}}),
@@ -63,6 +63,29 @@ export default function BackupNavigator({navigation, route: entry}) {
   const sheetOnly = route === BACKUP_ROUTES.choose && (cloud.mode == null ? !slow : cloud.mode !== 'none');
   const cover = useSharedValue(0);
   const coverStyle = useAnimatedStyle(() => ({opacity: cover.value}));
+  // The card of this flow has ended its transition in (HomeShell stack). Only then may a sheet open:
+  // the sheet takes a picture of the Home shell root (Sheet.js), and a picture while the card still
+  // moves can make UIKit fail (UIViewControllerHierarchyInconsistency). The stack emits
+  // transitionStart in the same commit as this mount when the card moves; when it does not (no
+  // animation), the sheet may open on the next frame.
+  const [entered, setEntered] = useState(false);
+  useEffect(() => {
+    let moving = false;
+    const offStart = navigation.addListener('transitionStart', e => {
+      if (!e.data?.closing) moving = true;
+    });
+    const offEnd = navigation.addListener('transitionEnd', e => {
+      if (!e.data?.closing) setEntered(true);
+    });
+    const frame = requestAnimationFrame(() => {
+      if (!moving) setEntered(true);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      offStart();
+      offEnd();
+    };
+  }, [navigation]);
 
   useEffect(() => {
     background.fadeTo(1, 600);
@@ -101,7 +124,7 @@ export default function BackupNavigator({navigation, route: entry}) {
   const finish = useCallback(() => navigation.goBack(), [navigation]);
 
   return (
-    <BackupProvider accountHash={accountHash} finish={finish} cloud={cloud}>
+    <BackupProvider accountHash={accountHash} finish={finish} cloud={cloud} entered={entered}>
       <StatusBar barStyle="light-content" />
       {/* The root takes the touches also while it is clear: the tab under it does not react
           before the sheet is up (not flattened away: collapsable). */}
@@ -120,11 +143,7 @@ export default function BackupNavigator({navigation, route: entry}) {
                   focus: () => onFocus(route.name),
                   transitionStart: applyScene,
                 })}>
-                <Stack.Screen
-                  name={BACKUP_ROUTES.choose}
-                  component={ChooseWay}
-                  initialParams={entry?.params?.afterSheet ? {afterSheet: true} : undefined}
-                />
+                <Stack.Screen name={BACKUP_ROUTES.choose} component={ChooseWay} />
                 <Stack.Screen name={BACKUP_ROUTES.words} component={WritePhrase} />
                 <Stack.Screen name={BACKUP_ROUTES.verify} component={VerifyPhrase} />
                 <Stack.Screen name={BACKUP_ROUTES.chip} component={ChipPassword} />

@@ -7,19 +7,29 @@ import {View} from 'react-native';
 import {SheetFrame} from '../components/Sheet';
 import {BigTile, SmallTile, sheetStyles} from '../onboarding/import/ImportWaySheet';
 
-export default function BackupWaySheet({visible, onClose, onChoose, copy, nfc}) {
+// pending: the cloud tile is being checked; the sheet stays open and takes no other choice.
+// onDismiss: iOS only, once the sheet is gone (SheetFrame).
+export default function BackupWaySheet({visible, onClose, onDismiss, onChoose, copy, nfc, pending = false}) {
+  const pick = way => !pending && onChoose(way);
   return (
-    <SheetFrame visible={visible} onClose={onClose} grabber cardStyle={sheetStyles.card} testID="backup-way-sheet">
+    <SheetFrame
+      visible={visible}
+      onClose={onClose}
+      onDismiss={onDismiss}
+      grabber
+      cardStyle={sheetStyles.card}
+      testID="backup-way-sheet">
       <BigTile
+        pending={pending}
         icon="cloudDark"
         title={copy.saveTile}
         body={copy.saveTileBody}
-        onPress={() => onChoose('cloud')}
+        onPress={() => pick('cloud')}
         testID="backup-way-cloud"
       />
       <View style={sheetStyles.row}>
-        <SmallTile icon="wayPaper" label="Write on paper" onPress={() => onChoose('words')} testID="backup-way-words" />
-        {nfc ? <SmallTile icon="wayNfc" label="To NFC chip" onPress={() => onChoose('nfc')} testID="backup-way-nfc" /> : null}
+        <SmallTile icon="wayPaper" label="Write on paper" onPress={() => pick('words')} testID="backup-way-words" />
+        {nfc ? <SmallTile icon="wayNfc" label="To NFC chip" onPress={() => pick('nfc')} testID="backup-way-nfc" /> : null}
       </View>
     </SheetFrame>
   );

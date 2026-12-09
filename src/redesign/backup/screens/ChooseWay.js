@@ -6,7 +6,7 @@
 // recovery phrase, then the words. NFC chip: the chip password screen. The NFC way is hidden on a
 // phone without NFC. Cloud: the backup password screen (CloudPassword).
 import React, {useEffect, useRef, useState} from 'react';
-import {Pressable, StyleSheet, Text, View} from 'react-native';
+import {Platform, Pressable, StyleSheet, Text, View} from 'react-native';
 import {useFocusEffect} from '@react-navigation/native';
 import {FadeView, TopBar, useBottomGap, useColumnWidth} from '../../components/Layout';
 import Sheet from '../../components/Sheet';
@@ -19,12 +19,12 @@ import {useWalletAuth} from '../useWalletAuth';
 import {phoneHasNfc} from '../chipBackup';
 import BackupWaySheet from '../BackupWaySheet';
 import {openSettingsThen} from '../../cloud/openSettingsThen';
+import {useAfterDismiss} from '../../components/useAfterDismiss';
 
+// Android: the wait between one sheet and the next (it reports no dismiss). iOS opens the next
+// sheet from the closing sheet's onDismiss (useAfterDismiss).
 const AFTER_SHEET_MS = 320;
-// The first open: no screen comes in first (the card under the sheet is clear), so no wait. When
-// the caller closed a sheet just before (Home, first funds sheet), the usual wait: on iOS a Modal
-// does not open while the one before it is still going.
-const FIRST_SHEET_MS = 0;
+const IS_IOS = Platform.OS === 'ios';
 
 function WayRow({icon, title, body, onPress, testID}) {
   return (
@@ -47,10 +47,11 @@ function WayRow({icon, title, body, onPress, testID}) {
 }
 
 export default function ChooseWay({navigation, route}) {
-  const {setPhrase, cloud, finish} = useBackup();
+  const {setPhrase, cloud, finish, entered} = useBackup();
   // null while the store loads; then the sheet (cloud) or the screen without cloud.
   const sheetMode = cloud.mode == null ? null : cloud.mode !== 'none';
   const [waySheet, setWaySheet] = useState(false);
+  const [cloudCheck, setCloudCheck] = useState(false);
   const [offSheet, setOffSheet] = useState(false);
   const [focused, setFocused] = useState(false);
   const column = useColumnWidth();
@@ -60,6 +61,8 @@ export default function ChooseWay({navigation, route}) {
   const [noPhrase, setNoPhrase] = useState(false);
   const later = useRef(null);
   const opened = useRef(false);
+  const checkRun = useRef(0);
+  const next = useAfterDismiss();
   const auth = useWalletAuth({body: 'Enter the password of this wallet to see your recovery phrase.'});
 
   useEffect(() => {
@@ -67,6 +70,7 @@ export default function ChooseWay({navigation, route}) {
     phoneHasNfc().then(v => alive && setNfc(v));
     return () => {
       alive = false;
+      checkRun.current += 1;
       clearTimeout(later.current);
     };
   }, []);
@@ -81,50 +85,71 @@ export default function ChooseWay({navigation, route}) {
   );
 
   // With cloud, this screen is only the sheet: it opens each time the screen shows (also Back
-  // from a lane), once the store is known.
+  // from a lane), once the store is known. The first time it waits for `entered`: the card of this
+  // flow has ended its transition (BackupNavigator), so the sheet never takes its picture of the
+  // Home shell while the card still moves. Then at once. Back from a lane: the wait of before.
   const reopen = () => {
     clearTimeout(later.current);
-    const wait = opened.current || route.params?.afterSheet ? AFTER_SHEET_MS : FIRST_SHEET_MS;
+    next.cancel();
+    const wait = opened.current ? AFTER_SHEET_MS : 0;
     opened.current = true;
-    later.current = setTimeout(() => setWaySheet(true), wait);
+    if (wait) later.current = setTimeout(() => setWaySheet(true), wait);
+    else setWaySheet(true);
+  };
+  // The way sheet again, after a sheet that closes now.
+  const reopenAfterSheet = () => {
+    clearTimeout(later.current);
+    next.after(() => setWaySheet(true), AFTER_SHEET_MS);
   };
   useEffect(() => {
-    if (sheetMode && focused && !route.params?.words) reopen();
+    if (sheetMode && focused && entered && !route.params?.words) reopen();
     if (!focused) setWaySheet(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sheetMode, focused]);
+  }, [sheetMode, focused, entered]);
 
   // The cloud is checked again on each tap: after "Open Settings" the user comes back here with
-  // iCloud Drive on, and the save goes on without a restart of the app.
+  // iCloud Drive on, and the save goes on without a restart of the app. The sheet stays open, with
+  // the tile in its pending state, until the check ends: the clear card never sits over the tab
+  // with nothing on it. A close of the sheet during the check drops its result.
   const openCloud = async () => {
+    const run = ++checkRun.current;
+    setCloudCheck(true);
     let ok = false;
     try {
       ok = (await cloud.store?.isAvailable())?.ok === true;
     } catch (e) {
       ok = false;
     }
-    clearTimeout(later.current);
+    if (run !== checkRun.current) return;
+    setCloudCheck(false);
+    setWaySheet(false);
     if (ok) navigation.navigate(BACKUP_ROUTES.cloudPassword);
-    else later.current = setTimeout(() => setOffSheet(true), AFTER_SHEET_MS);
+    else next.after(() => setOffSheet(true), AFTER_SHEET_MS);
   };
 
   const choose = way => {
-    setWaySheet(false);
+    if (cloudCheck) return;
     clearTimeout(later.current);
     if (way === 'cloud') {
       openCloud();
       return;
     }
-    later.current = setTimeout(() => {
-      if (way === 'words') setSecretSheet(true);
-      else navigation.navigate(BACKUP_ROUTES.chip);
-    }, way === 'nfc' ? 0 : AFTER_SHEET_MS);
+    setWaySheet(false);
+    if (way === 'words') next.after(() => setSecretSheet(true), AFTER_SHEET_MS);
+    else later.current = setTimeout(() => navigation.navigate(BACKUP_ROUTES.chip), 0);
+  };
+
+  const closeWay = () => {
+    checkRun.current += 1;
+    setCloudCheck(false);
+    setWaySheet(false);
+    finish();
   };
 
   // A sheet of the words lane closed without going on: back to "Choose a way".
   const closeSecret = () => {
     setSecretSheet(false);
-    if (sheetMode) reopen();
+    if (sheetMode) reopenAfterSheet();
   };
 
   // "Write down the words" on the chip screen's "This phone cannot use NFC" sheet.
@@ -135,22 +160,25 @@ export default function ChooseWay({navigation, route}) {
     navigation.setParams({words: undefined});
   }, [route.params?.words, navigation]);
 
+  // After the wallet check, the next sheet opens once the password sheet is gone (iOS). Android:
+  // "No recovery phrase" at once and "Choose a way" after the wait, as before. Holds no seed.
+  const afterAuth = sheet =>
+    auth.gone().then(() => {
+      if (sheet === 'noPhrase') setNoPhrase(true);
+      else if (sheetMode) (IS_IOS ? () => setWaySheet(true) : reopen)();
+    });
+
   const showWords = () => {
     setSecretSheet(false);
-    clearTimeout(later.current);
-    later.current = setTimeout(async () => {
+    next.after(async () => {
       const result = await auth.ask();
-      if (!result) {
-        if (sheetMode) reopen();
+      const mnemonic = result?.seeds?.[ELECTRUM];
+      if (result && isValid24WordBip39Mnemonic(mnemonic)) {
+        setPhrase(mnemonic.trim().split(/\s+/));
+        navigation.navigate(BACKUP_ROUTES.words, {page: 0});
         return;
       }
-      const mnemonic = result.seeds?.[ELECTRUM];
-      if (!isValid24WordBip39Mnemonic(mnemonic)) {
-        setNoPhrase(true);
-        return;
-      }
-      setPhrase(mnemonic.trim().split(/\s+/));
-      navigation.navigate(BACKUP_ROUTES.words, {page: 0});
+      afterAuth(result ? 'noPhrase' : 'way');
     }, AFTER_SHEET_MS);
   };
 
@@ -194,10 +222,9 @@ export default function ChooseWay({navigation, route}) {
       ) : null}
       <BackupWaySheet
         visible={waySheet}
-        onClose={() => {
-          setWaySheet(false);
-          finish();
-        }}
+        onClose={closeWay}
+        onDismiss={next.onDismiss}
+        pending={cloudCheck}
         onChoose={choose}
         copy={cloud.copy}
         nfc={nfc}
@@ -206,8 +233,9 @@ export default function ChooseWay({navigation, route}) {
         visible={offSheet}
         onClose={() => {
           setOffSheet(false);
-          reopen();
+          reopenAfterSheet();
         }}
+        onDismiss={next.onDismiss}
         icon={<Icon name="cloud48" />}
         title={cloud.copy.offTitle}
         body={cloud.copy.offBody}
@@ -220,6 +248,7 @@ export default function ChooseWay({navigation, route}) {
             onPress: () => {
               setOffSheet(false);
               clearTimeout(later.current);
+              next.cancel();
               openSettingsThen(reopen);
             },
           },
@@ -228,7 +257,7 @@ export default function ChooseWay({navigation, route}) {
             testID: 'backup-cloud-off-cancel',
             onPress: () => {
               setOffSheet(false);
-              reopen();
+              reopenAfterSheet();
             },
           },
         ]}
@@ -236,6 +265,7 @@ export default function ChooseWay({navigation, route}) {
       <Sheet
         visible={secretSheet}
         onClose={closeSecret}
+        onDismiss={next.onDismiss}
         icon={<Icon name="shieldAlert" />}
         title="Keep your phrase secret"
         body="Anyone with these words can take your funds. Valu will never ask for them."
@@ -249,8 +279,9 @@ export default function ChooseWay({navigation, route}) {
         visible={noPhrase}
         onClose={() => {
           setNoPhrase(false);
-          if (sheetMode) reopen();
+          if (sheetMode) reopenAfterSheet();
         }}
+        onDismiss={next.onDismiss}
         icon={<Icon name="shieldAlert" />}
         title="No recovery phrase to show"
         body="This wallet was not made from 24 words. Keep the key or phrase you imported it from in a safe place."
@@ -260,7 +291,7 @@ export default function ChooseWay({navigation, route}) {
             label: 'Close',
             onPress: () => {
               setNoPhrase(false);
-              if (sheetMode) reopen();
+              if (sheetMode) reopenAfterSheet();
             },
             testID: 'backup-no-phrase-close',
           },

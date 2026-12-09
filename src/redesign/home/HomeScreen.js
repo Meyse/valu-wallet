@@ -25,6 +25,7 @@ import {dismissWelcome, readWelcome, timeAgo} from '../state/welcomeState';
 import {backupPrompt, markFundsSheetShown, readBackup} from '../state/backupState';
 import {colors, type} from '../theme/tokens';
 import {TAB_BAR_CLEARANCE} from './tabBarMetrics';
+import {useAfterDismiss} from '../components/useAfterDismiss';
 import {DEMO_ACTIVITY, DEMO_CREDENTIAL, DEMO_HOME, DemoIcon, DemoTile} from './demoHome';
 
 const IS_ANDROID = Platform.OS === 'android';
@@ -177,11 +178,17 @@ export default function HomeScreen({navigation}) {
     markFundsSheetShown(accountHash);
   }, [prompt, accountHash]);
 
+  // From the funds sheet: navigate once this sheet is gone (iOS onDismiss), so iOS never drops the
+  // "Choose a way" sheet and leaves the clear backup card over Home. Android: at once, as before.
+  const fundsNext = useAfterDismiss();
   const openBackup = () => {
-    // From the funds sheet, the "Choose a way" sheet waits until this one is gone (ChooseWay.js).
-    const afterSheet = fundsSheet;
+    const go = () => navigation.navigate('RedesignBackup');
+    if (!fundsSheet) {
+      go();
+      return;
+    }
     setFundsSheet(false);
-    navigation.navigate('RedesignBackup', afterSheet ? {afterSheet: true} : undefined);
+    fundsNext.after(go);
   };
 
   const backupCard = prompt === 'card' && !fundsSheet;
@@ -334,6 +341,7 @@ export default function HomeScreen({navigation}) {
       <Sheet
         visible={fundsSheet}
         onClose={() => setFundsSheet(false)}
+        onDismiss={fundsNext.onDismiss}
         icon={<Icon name="shieldAlert" />}
         title="You received funds"
         body="Back up your wallet now. If you lose this phone, you need a backup to get your funds back."

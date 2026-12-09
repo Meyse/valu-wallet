@@ -6,7 +6,7 @@
 // "Import phrase", with the same two small tiles.
 // The tiles are shared with the backup sheet (BackupWaySheet).
 import React from 'react';
-import {Pressable, StyleSheet, Text, View} from 'react-native';
+import {ActivityIndicator, Pressable, StyleSheet, Text, View} from 'react-native';
 import {SheetFrame} from '../../components/Sheet';
 import Icon from '../../components/Icon';
 import {colors, radius, type} from '../../theme/tokens';
@@ -25,17 +25,20 @@ export function SmallTile({icon, label, onPress, testID}) {
   );
 }
 
-export function BigTile({icon, title, body, onPress, testID}) {
+// pending: the tap is being checked (Backup: the cloud check); a spinner in place of the chevron,
+// and no second tap.
+export function BigTile({icon, title, body, onPress, testID, pending = false}) {
   return (
     <Pressable
-      onPress={onPress}
+      onPress={pending ? undefined : onPress}
       accessibilityRole="button"
       accessibilityLabel={`${title}. ${body}`}
+      accessibilityState={{busy: pending}}
       testID={testID}
-      style={({pressed}) => [styles.big, pressed && styles.bigPressed]}>
+      style={({pressed}) => [styles.big, (pressed || pending) && styles.bigPressed]}>
       <View style={styles.bigTop}>
         <Icon name={icon} />
-        <Icon name="chevronDark" />
+        {pending ? <ActivityIndicator color={colors.textOnPrimary} testID={`${testID}-pending`} /> : <Icon name="chevronDark" />}
       </View>
       <View style={styles.bigTexts}>
         <Text style={[type.titleSmall, styles.bigTitle]}>{title}</Text>
