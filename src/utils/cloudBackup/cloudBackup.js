@@ -3,7 +3,23 @@
 // The file is the envelope of src/utils/crypto/envelope.js (sealBackupFile / openBackupFile):
 // Argon2id key from the backup password, AES-256-GCM, the header bytes as associated data. Its
 // plaintext is {"seed": <the electrum seed string, exactly as stored>, "channel": "electrum"}.
-// Nothing else goes into the file: no address, balance, device or account name.
+//
+// The clear header (envelope version 1) also says which account the file is, so a restore can
+// list the backups before any password (decision 2026-12-09, owner: a list with account name and
+// date). Two optional fields, written by this version and later:
+//   name      the account name, 1 to 50 characters (the account name rule). User text.
+//   walletId  16 random bytes as hex. Made at the first cloud save of the account and kept in its
+//             backup record (state/backupState.js); a cloud restore gives the new account the id
+//             of the file. Not derived from the seed or the address: a seed-derived value would
+//             let anyone with the file test guesses of a weak legacy text seed without Argon2id
+//             (plan B1), and the address (or a hash of it, salted or not: the salt would be in the
+//             same file) shows the funds and history to anyone with the cloud folder.
+// Files of one wallet share the wallet id; the list shows the newest of them. Files without the
+// fields (the first version) still open; each is its own row. A reader of version 1 ignores the
+// fields (they are in the associated data, so they are authenticated after the password). Before
+// the password they are not: a forged or damaged file can say anything, so the list takes only a
+// cleaned name (backupAccountName) and a well-formed id.
+// Nothing else goes into the file: no address, balance or device.
 //
 // The seed and the passwords exist only in memory, in the arguments of these calls. No function
 // here logs, and no error carries them: an error from a parse of the plaintext is replaced by a
@@ -11,6 +27,7 @@
 import {
   openBackupFile,
   parseBackupFile,
+  peekBackupHeader,
   sealBackupFile,
 } from '../crypto/envelope';
 import {randomBytes} from '../crypto/randomBytes';
@@ -24,7 +41,7 @@ const FILE_SUFFIX = '.json';
 const ID_RE = /^[0-9a-f]{32}$/;
 const SEED_CHANNEL = 'electrum';
 const SEED_MAX_LENGTH = 4096;
-// v1 compares the dates of all backup files (names carry no date). A store with more files than
+// The list compares the dates of all backup files (names carry no date). A store with more files than
 // this is not one this app made: restore stops instead of picking from a part of it.
 const MAX_FILES_READ = 100;
 // The largest file text the envelope can accept: header (5,462 base64url characters) + ciphertext
@@ -42,6 +59,25 @@ export const backupIdFromName = name => {
 // 16 random bytes as hex. Not derived from the seed (plan B1: a seed-derived id is an offline
 // oracle for a weak legacy text seed).
 export const newBackupId = async () => (await randomBytes(16)).toString('hex');
+// The id that the files of one wallet share (see the top of this file). Random, as the file id.
+export const newWalletId = newBackupId;
+
+// The account name rule (redesign/logic/profileName.js PROFILE_NAME_MAX).
+export const BACKUP_NAME_MAX = 50;
+// Control characters and line breaks become spaces; direction overrides and invisible marks go.
+const NAME_BREAKS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+const NAME_INVISIBLE = /[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+
+// The account name of a backup as the app shows and saves it, or null: not text, empty, or longer
+// than the account name rule allows (then it is not a name this app wrote: it is left out, not cut).
+export const backupAccountName = raw => {
+  if (typeof raw !== 'string' || raw.length > BACKUP_NAME_MAX * 4) return null;
+  const name = raw.replace(NAME_BREAKS, ' ').replace(NAME_INVISIBLE, '').trim();
+  return name.length > 0 && name.length <= BACKUP_NAME_MAX ? name : null;
+};
+
+const walletIdOf = header => (typeof header?.walletId === 'string' && ID_RE.test(header.walletId) ? header.walletId : undefined);
+const nameOf = header => backupAccountName(header?.name) ?? undefined;
 
 const damaged = () => new CryptoError(CRYPTO_ERROR.FORMAT, 'Invalid backup content');
 
@@ -89,34 +125,48 @@ export const backupLosesPrivateKey = seeds => {
 // Seals the seed, writes the file, then reads it back from the store and opens it with the same
 // password. It resolves only when the file in the store gives back the same seed: the caller marks
 // the backup done after that, and never before.
-export async function saveCloudBackup({store, seed, password, backupId, now = () => new Date()}) {
+// name: the account name (left out when the name rule does not allow it). walletId: the wallet id
+// of the account (newWalletId). Both optional: without them the file is as in the first version.
+export async function saveCloudBackup({store, seed, password, backupId, name, walletId, now = () => new Date()}) {
   if (typeof seed !== 'string' || seed.length === 0 || seed.length > SEED_MAX_LENGTH) {
     throw new CloudError(CLOUD_ERROR.VERIFY, 'No seed to back up');
   }
   if (!ID_RE.test(backupId ?? '')) throw new CloudError(CLOUD_ERROR.VERIFY, 'Invalid backup id');
+  if (walletId != null && !ID_RE.test(walletId)) throw new CloudError(CLOUD_ERROR.VERIFY, 'Invalid wallet id');
+  const accountName = backupAccountName(name);
+  const fields = {};
+  if (accountName) fields.name = accountName;
+  if (walletId != null) fields.walletId = walletId;
   const createdAt = now().toISOString().replace(/\.\d{3}Z$/, 'Z');
   const file = await sealBackupFile({
     password,
     plaintext: JSON.stringify({seed, channel: SEED_CHANNEL}),
     backupId,
     createdAt,
+    fields,
   });
-  const name = backupFileName(backupId);
+  const fileName = backupFileName(backupId);
   try {
-    await store.write(name, JSON.stringify(file));
+    await store.write(fileName, JSON.stringify(file));
   } catch (e) {
     throw storeError(e, CLOUD_ERROR.UNREACHABLE);
   }
 
   let text;
   try {
-    text = await store.read(name);
+    text = await store.read(fileName);
   } catch (e) {
     throw storeError(e, CLOUD_ERROR.UNREACHABLE);
   }
   try {
     const opened = await openBackupFile(parseFileText(text), password);
-    if (opened.header.backupId !== backupId || opened.header.createdAt !== createdAt || readPayload(opened.plaintext) !== seed) {
+    if (
+      opened.header.backupId !== backupId ||
+      opened.header.createdAt !== createdAt ||
+      opened.header.name !== fields.name ||
+      opened.header.walletId !== fields.walletId ||
+      readPayload(opened.plaintext) !== seed
+    ) {
       throw new Error('mismatch');
     }
   } catch (e) {
@@ -125,7 +175,7 @@ export async function saveCloudBackup({store, seed, password, backupId, now = ()
   // iCloud: the file must be uploaded, not only written on this phone.
   if (store.confirmUploaded) {
     try {
-      await store.confirmUploaded(name);
+      await store.confirmUploaded(fileName);
     } catch (e) {
       throw storeError(e, CLOUD_ERROR.UNREACHABLE);
     }
@@ -138,11 +188,18 @@ const createdTime = header => {
   return Number.isFinite(t) ? t : -Infinity;
 };
 
-// The newest backup in the store (v1: no list). Runs no KDF: it parses and bounds-checks each file
-// and compares the header dates. Throws NO_BACKUP when the store has no backup file, DAMAGED (or
-// the envelope error) when no file is a valid backup, UNREACHABLE when a read failed (also when
-// another file read: the failed one can be the newest).
-export async function findLatestCloudBackup(store) {
+// The backups in the store, for the restore list: one row per wallet, its newest readable file,
+// newest first. Runs no KDF: it parses and bounds-checks each file and compares the header dates.
+// Returns {backups: [{file, backupId, createdAt, name?, walletId?, newerUnreadable}], unreadable}.
+//   name, walletId    from the header, unauthenticated until the password: cleaned or left out.
+//   newerUnreadable   a file that does not parse says it is a newer file of this wallet: the row
+//                     is an older backup, and the list says so.
+//   unreadable        the number of backup files that do not parse (damaged or not a backup).
+// Throws as the newest-only restore did, because a file it cannot place can be the newest of any
+// wallet: UNREACHABLE when a read failed, UNSUPPORTED (update the app) when a file is from a newer
+// app, NO_BACKUP when the store has no backup file, DAMAGED (or the envelope error) when no file
+// is a valid backup.
+export async function listCloudBackups(store) {
   let names;
   try {
     names = await store.list();
@@ -153,7 +210,8 @@ export async function findLatestCloudBackup(store) {
   if (ids.length === 0) throw new CloudError(CLOUD_ERROR.NO_BACKUP, 'No backup in this store');
   if (ids.length > MAX_FILES_READ) throw new CloudError(CLOUD_ERROR.DAMAGED, 'Too many backup files');
 
-  let best = null;
+  const valid = [];
+  const damagedHeaders = [];
   let parseError = null;
   let readError = null;
   let newerFormat = null;
@@ -167,33 +225,75 @@ export async function findLatestCloudBackup(store) {
       readError = isCloudError(e, CLOUD_ERROR.NOT_FOUND) ? new CloudError(CLOUD_ERROR.UNREACHABLE) : storeError(e, CLOUD_ERROR.UNREACHABLE);
       continue;
     }
+    let file = null;
     try {
-      const file = parseFileText(text);
+      file = parseFileText(text);
       const {header} = parseBackupFile(file);
       if (!ID_RE.test(header.backupId ?? '')) throw damaged();
-      if (!best || createdTime(header) > createdTime(best.header)) best = {file, header};
+      valid.push({file, header});
     } catch (e) {
       if (isCryptoError(e, CRYPTO_ERROR.UNSUPPORTED)) newerFormat = e;
       parseError = e;
+      damagedHeaders.push(file ? peekBackupHeader(file) : null);
     }
   }
-  // A file that did not read can be the newest: never offer an older backup in its place.
+  // A file that did not read can be the newest of any wallet: never offer an older backup in its place.
   if (readError) throw readError;
   // A file from a newer app has no date this app can read, and it can be the newest: ask for the
   // update instead of offering an older backup.
   if (newerFormat) throw newerFormat;
-  if (best) {
-    return {file: best.file, backupId: best.header.backupId, createdAt: best.header.createdAt};
+  if (valid.length === 0) {
+    if (parseError) throw parseError;
+    throw new CloudError(CLOUD_ERROR.NO_BACKUP, 'No backup in this store');
   }
-  if (parseError) throw parseError;
-  throw new CloudError(CLOUD_ERROR.NO_BACKUP, 'No backup in this store');
+
+  // Newest first; the same date in a fixed order.
+  valid.sort((a, b) => createdTime(b.header) - createdTime(a.header) || (a.header.backupId < b.header.backupId ? -1 : 1));
+  const rows = [];
+  const byWallet = new Map();
+  for (const {file, header} of valid) {
+    const walletId = walletIdOf(header);
+    if (walletId && byWallet.has(walletId)) continue;
+    const row = {
+      file,
+      backupId: header.backupId,
+      createdAt: header.createdAt,
+      name: nameOf(header),
+      walletId,
+      newerUnreadable: false,
+    };
+    if (walletId) byWallet.set(walletId, row);
+    rows.push(row);
+  }
+  // A damaged file that names a wallet of the list, with a date after its row (or no date this app
+  // can read): the row is not the newest backup of that wallet.
+  for (const header of damagedHeaders) {
+    const row = byWallet.get(walletIdOf(header));
+    const at = Date.parse(header?.createdAt);
+    if (row && (!Number.isFinite(at) || at > createdTime(row))) row.newerUnreadable = true;
+  }
+  return {backups: rows, unreadable: damagedHeaders.length};
+}
+
+// The newest backup in the store, by the rules of the list (the first version of the restore).
+export async function findLatestCloudBackup(store) {
+  const {backups} = await listCloudBackups(store);
+  const {file, backupId, createdAt} = backups[0];
+  return {file, backupId, createdAt};
 }
 
 // Opens the backup with the backup password. Wrong password = the GCM tag check failed
 // (CRYPTO_WRONG_PASSWORD). Any other failure is "damaged" or "update the app".
+// name and walletId as the list reads them, now from the authenticated header.
 export async function openCloudBackup(found, password) {
   const {header, plaintext} = await openBackupFile(found.file, password);
-  return {seed: readPayload(plaintext), backupId: header.backupId, createdAt: header.createdAt};
+  return {
+    seed: readPayload(plaintext),
+    backupId: header.backupId,
+    createdAt: header.createdAt,
+    name: nameOf(header),
+    walletId: walletIdOf(header),
+  };
 }
 
 const MONTHS = [
