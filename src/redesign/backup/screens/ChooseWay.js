@@ -160,9 +160,14 @@ export default function ChooseWay({navigation, route}) {
     }
     if (run !== checkRun.current) return;
     setCloudCheck(false);
+    // The sheet closes on the blur of this screen (the `focused` effect), after the lane has put up
+    // its cover: no frame of the bare tab between the sheet and the lane.
+    if (ok) {
+      navigation.navigate(BACKUP_ROUTES.cloudPassword);
+      return;
+    }
     setWaySheet(false);
-    if (ok) navigation.navigate(BACKUP_ROUTES.cloudPassword);
-    else next.after('way', () => setOffSheet(true), AFTER_SHEET_MS);
+    next.after('way', () => setOffSheet(true), AFTER_SHEET_MS);
   };
 
   const choose = way => {

@@ -32,6 +32,8 @@ const Stack = createStackNavigator();
 // the clear card never looks like a frozen tab.
 const SLOW_STORE_MS = 1500;
 const COVER_MS = 250;
+// Back to the sheet: the cover stays until the lane card has closed (transitionEnd), or this long.
+const LANE_CLOSE_MS = 800;
 
 // Paper: 04 uses the hero glow; the words and chip screens the dense header.
 const SCENE_FOR = {
@@ -61,7 +63,12 @@ export default function BackupNavigator({navigation}) {
   const showBack =
     !(route === BACKUP_ROUTES.choose && cloud.mode !== 'none') && route !== BACKUP_ROUTES.cloudSaving;
   const [slow, setSlow] = useState(false);
-  const sheetOnly = route === BACKUP_ROUTES.choose && (cloud.mode == null ? !slow : cloud.mode !== 'none');
+  // A lane card is on screen, also while it closes after Back.
+  const [lane, setLane] = useState(false);
+  const laneTimer = useRef(null);
+  const atChoose = useRef(true);
+  const sheetOnly =
+    !lane && route === BACKUP_ROUTES.choose && (cloud.mode == null ? !slow : cloud.mode !== 'none');
   const cover = useSharedValue(0);
   const coverStyle = useAnimatedStyle(() => ({opacity: cover.value}));
   // The card of this flow has ended its transition in (HomeShell stack): only then may a sheet open
@@ -73,18 +80,18 @@ export default function BackupNavigator({navigation}) {
     const timer = setTimeout(() => setSlow(true), SLOW_STORE_MS);
     return () => {
       clearTimeout(fallback.current);
+      clearTimeout(laneTimer.current);
       clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A lane fades the cover in and Back fades it out again. The screen without cloud gets it at once:
-  // it comes in with the card, as before.
-  const onChoose = route === BACKUP_ROUTES.choose;
+  // A lane, and the screen without cloud, get the cover at once: the tab never shows through the
+  // text of a screen that comes in. Back to the sheet fades it out once the lane card has closed, so
+  // the tab never shows through the text of a screen that goes.
   useEffect(() => {
-    if (!sheetOnly && onChoose) cover.value = 1;
-    else cover.value = withTiming(sheetOnly ? 0 : 1, {duration: COVER_MS});
-  }, [sheetOnly, onChoose, cover]);
+    cover.value = sheetOnly ? withTiming(0, {duration: COVER_MS}) : 1;
+  }, [sheetOnly, cover]);
 
   // As onboarding: the glow starts with the card (transitionStart); the fallback covers a screen
   // that opens without a transition.
@@ -97,6 +104,10 @@ export default function BackupNavigator({navigation}) {
   };
   const onFocus = name => {
     setRoute(name);
+    clearTimeout(laneTimer.current);
+    atChoose.current = name === BACKUP_ROUTES.choose;
+    if (!atChoose.current) setLane(true);
+    else laneTimer.current = setTimeout(() => setLane(false), LANE_CLOSE_MS);
     pending.current = name;
     clearTimeout(fallback.current);
     fallback.current = setTimeout(applyScene, 150);
@@ -123,6 +134,10 @@ export default function BackupNavigator({navigation}) {
                 screenListeners={({route}) => ({
                   focus: () => onFocus(route.name),
                   transitionStart: applyScene,
+                  transitionEnd: e => {
+                    // Only the close of the last lane card (back on "Choose a way").
+                    if (e?.data?.closing && atChoose.current) setLane(false);
+                  },
                 })}>
                 <Stack.Screen name={BACKUP_ROUTES.choose} component={ChooseWay} />
                 <Stack.Screen name={BACKUP_ROUTES.words} component={WritePhrase} />
@@ -145,5 +160,7 @@ export default function BackupNavigator({navigation}) {
 
 const styles = StyleSheet.create({
   root: {flex: 1},
-  cover: {...StyleSheet.absoluteFillObject, backgroundColor: colors.surface},
+  // absoluteFill, not absoluteFillObject: React Native 0.88 has no absoluteFillObject, and its spread
+  // gave the cover no size, so the tab showed through every lane (QA 2026-12-09).
+  cover: {...StyleSheet.absoluteFill, backgroundColor: colors.surface},
 });
