@@ -1,0 +1,145 @@
+// Balances, prices and transactions of the Money screens. Same redux data and refresh calls as the
+// new Home (HomeScreen.js) and the old coin Overview: no new wallet logic.
+import {useCallback, useMemo} from 'react';
+import {useFocusEffect} from '@react-navigation/native';
+import BigNumber from 'bignumber.js';
+import {useDispatch, useSelector, useStore} from 'react-redux';
+import {formatCurrency} from 'react-native-format-currency';
+import {useObjectSelector} from '../../hooks/useObjectSelector';
+import {conditionallyUpdateWallets} from '../../actions/actionDispatchers';
+import {updateWalletData} from '../../actions/actions/wallet/dispatchers/WalletUpdates';
+import {
+  API_GET_ADDRESSES,
+  API_GET_BALANCES,
+  API_GET_FIATPRICE,
+  API_GET_INFO,
+  API_GET_TRANSACTIONS,
+} from '../../utils/constants/intervalConstants';
+import {USD} from '../../utils/constants/currencies';
+import {extractLedgerData} from '../../utils/ledger/extractLedgerData';
+import {coinsList} from '../../utils/CoinData/CoinsList';
+import {rateFor, summarizeBalances} from '../logic/balances';
+import {assetPresentation} from '../logic/assetPresentation';
+import {coinTransactions, isBridgedFromEthereum, moneyTotal, pendingOf, placesOf} from './moneyLogic';
+
+const VETH_IDS = new Set(
+  Object.values(coinsList)
+    .filter(c => c.proto === 'vrsc' && c.display_ticker === 'vETH')
+    .map(c => c.currency_id ?? c.id),
+);
+
+const refresh = (store, dispatch, coinIds, updateIds) => {
+  const list = updateIds.flatMap(updateId => coinIds.map(chainTicker => ({chainTicker, updateId})));
+  conditionallyUpdateWallets(store.getState(), dispatch, list).catch(() => {});
+};
+
+function useCurrency() {
+  const currency = useSelector(state => state.settings.generalWalletSettings.displayCurrency || USD);
+  const [, , symbol] = formatCurrency({amount: '0.00', code: currency});
+  return {currency, symbol: symbol || currency};
+}
+
+// Money tab and Money details: every coin of the account with its amount and fiat value, and the
+// Total Balance (sum of the priced assets; $0.00 when none has a price).
+export function useMoneyOverview() {
+  const dispatch = useDispatch();
+  const store = useStore();
+  const coins = useObjectSelector(state => state.coins.activeCoinsForUser);
+  const balances = useObjectSelector(state => extractLedgerData(state, 'balances', API_GET_BALANCES));
+  const subWallets = useObjectSelector(state => state.coinMenus.allSubWallets);
+  const rates = useObjectSelector(state => state.ledger.rates);
+  const showBalance = useSelector(state => state.coins.showBalance);
+  const {currency, symbol} = useCurrency();
+
+  useFocusEffect(
+    useCallback(() => {
+      refresh(store, dispatch, (coins ?? []).map(c => c.id), [API_GET_FIATPRICE, API_GET_BALANCES, API_GET_INFO]);
+    }, [coins, dispatch, store]),
+  );
+
+  return useMemo(() => {
+    const {assets} = summarizeBalances({coins, subWallets, balances, rate: id => rateFor(rates, id, currency)});
+    const rows = assets.map(a => ({...a, key: a.coin.id, ...assetPresentation(a.coin)}));
+    // Hidden balances: the configured order, so the order does not tell which assets hold funds.
+    if (!showBalance) rows.sort((a, b) => a.order - b.order);
+    return {assets: rows, total: moneyTotal(assets), symbol, showBalance};
+  }, [coins, subWallets, balances, rates, currency, symbol, showBalance]);
+}
+
+// The channels of the coin's transaction update that are open and not busy. Same checks as the
+// wallet's own refresh (WalletUpdates.js eligibleChannels) without the old coin-screen focus rule:
+// that rule follows the old UI's active coin, which the redesign does not set.
+function transactionChannels(state, coinId) {
+  const update = state.updates.coinUpdateTracker?.[coinId]?.[API_GET_TRANSACTIONS];
+  if (!update?.needs_update) return [];
+  return [...new Set(update.channels ?? [])].filter(channelId => {
+    const parent = channelId.split('.')[0];
+    return !update.busy?.[channelId] && state[`channelStore_${parent}`]?.openCoinChannels?.[coinId];
+  });
+}
+
+// Coin detail: header numbers, the places with funds and the transaction list of one coin.
+export function useCoinDetail(coinId) {
+  const dispatch = useDispatch();
+  const store = useStore();
+  const coin = useObjectSelector(state => (state.coins.activeCoinsForUser ?? []).find(c => c.id === coinId) ?? null);
+  const subWallets = useObjectSelector(state => state.coinMenus.allSubWallets?.[coinId] ?? []);
+  const balances = useObjectSelector(state => extractLedgerData(state, 'balances', API_GET_BALANCES, coinId));
+  const rate = useSelector(state => rateFor(state.ledger.rates, coinId, state.settings.generalWalletSettings.displayCurrency || USD));
+  const showBalance = useSelector(state => state.coins.showBalance);
+  const {symbol} = useCurrency();
+  // Only the first public address of the main (non-Verus) wallet, for its place row.
+  const mainAddress = useSelector(state => {
+    const main = (state.coinMenus.allSubWallets?.[coinId] ?? []).find(w => w.id === 'MAIN_WALLET');
+    const channel = main?.api_channels?.[API_GET_ADDRESSES];
+    const addresses = channel != null ? state.authentication.activeAccount?.keys?.[coinId]?.[channel]?.addresses : null;
+    return Array.isArray(addresses) && typeof addresses[0] === 'string' ? addresses[0] : null;
+  });
+  const txLists = useObjectSelector(state =>
+    (state.coinMenus.allSubWallets?.[coinId] ?? []).map(w => {
+      const channel = w.api_channels?.[API_GET_TRANSACTIONS];
+      return channel != null ? state.ledger.transactions?.[channel]?.[coinId] ?? null : null;
+    }),
+  );
+  const txErrors = useSelector(state =>
+    (state.coinMenus.allSubWallets?.[coinId] ?? []).some(w => {
+      const channel = w.api_channels?.[API_GET_TRANSACTIONS];
+      return channel != null && state.errors?.[API_GET_TRANSACTIONS]?.[channel]?.[coinId] != null;
+    }),
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      refresh(store, dispatch, [coinId], [API_GET_FIATPRICE, API_GET_BALANCES, API_GET_INFO]);
+      const state = store.getState();
+      const channels = transactionChannels(state, coinId);
+      if (channels.length) updateWalletData(state, dispatch, channels, coinId, API_GET_TRANSACTIONS).catch(() => {});
+    }, [coinId, dispatch, store]),
+  );
+
+  return useMemo(() => {
+    if (!coin) return null;
+    const look = assetPresentation(coin);
+    const places = placesOf({coin, subWallets, balances, mainAddress});
+    const crypto = places.reduce((sum, p) => sum.plus(p.crypto), new BigNumber(0));
+    const known = subWallets.length > 0 && places.every(p => p.known);
+    const bridged = isBridgedFromEthereum(coin, VETH_IDS);
+    const loaded = txLists.some(list => Array.isArray(list));
+    return {
+      coin,
+      ...look,
+      crypto,
+      known,
+      fiat: rate != null ? crypto.multipliedBy(rate) : null,
+      rate,
+      symbol,
+      showBalance,
+      places,
+      // Verus Mobile drops the pending mark on a bridged asset (SignedInAssetHeader.js).
+      pending: bridged ? null : pendingOf(subWallets, balances),
+      bridged,
+      transactions: loaded ? coinTransactions(txLists) : null,
+      transactionsError: !loaded && txErrors,
+    };
+  }, [coin, subWallets, balances, mainAddress, rate, symbol, showBalance, txLists, txErrors]);
+}
