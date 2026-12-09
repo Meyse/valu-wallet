@@ -1009,7 +1009,13 @@ export const discoverSpendableKeyAddressClaims = async ({
             [identityRes.result],
             claimAddress,
             coinObj.system_id,
-          ),
+          ).map(identity => ({
+            ...identity,
+            // The identity reply can omit the name; the expected record holds it.
+            fullyQualifiedName:
+              identity.fullyQualifiedName ||
+              expectedIdentity.fullyQualifiedName,
+          })),
         );
       } catch (e) {
         console.warn(e.message);

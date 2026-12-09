@@ -13,7 +13,10 @@ jest.mock('react-native', () => ({Platform: {OS: 'ios'}, SafeAreaView: 'SafeArea
 jest.mock('react-native-paper', () => ({Text: 'Text'}));
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({bottom: 0})}));
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
-jest.mock('@react-navigation/native', () => ({CommonActions: {reset: payload => ({type: 'RESET', ...payload})}}));
+jest.mock('@react-navigation/native', () => ({
+  CommonActions: {reset: payload => ({type: 'RESET', ...payload})},
+  useNavigation: () => ({navigate: jest.fn()}),
+}));
 jest.mock('../../../containers/SideMenu/SideMenu', () => 'SideMenu');
 jest.mock('../../../containers/RootStack/MainStackScreens/MainStackScreens', () => 'MainStack');
 jest.mock('react-redux', () => ({useSelector: selector => selector(mockState), useDispatch: () => mockDispatch,
@@ -41,6 +44,7 @@ jest.mock('../../deeplink/genericResponse/encryptGenericResponseDetails', () => 
 jest.mock('../../deeplink/genericResponse/prepareGenericResponseForSigning', () => ({prepareGenericResponseForSigning: jest.fn()}));
 jest.mock('../../deeplink/genericResponse/responseDeliverySecurity', () => ({assertNoPlaintextAppEncryptionResponse: jest.fn(), assertSecurePostResponseUri: value => value}));
 jest.mock('../../deeplink/validator/authenticationRequestValidator', () => ({performAfterAuthenticationExpiryCheck: (_, operation) => operation(), signAfterAuthenticationExpiryCheck: (_, operation) => operation()}));
+jest.mock('../../../actions/actions/channels/valu/dispatchers/ValuWalletReduxManager', () => ({}));
 jest.mock('verus-typescript-primitives', () => ({
   GenericRequest: class {
     fromBuffer() {}
@@ -84,7 +88,7 @@ beforeEach(() => {
   views = new Set();
   mockSignerSystemID = 'i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV';
   mockCoinLookup.mockReturnValue({id: 'VRSC', system_id: mockSignerSystemID});
-  mockState = {authentication: {signedIn: true, activeAccount: {accountHash: 'account'}, sessionEpoch: 1},
+  mockState = {channelStore_valu_service: {}, authentication: {signedIn: true, activeAccount: {accountHash: 'account'}, sessionEpoch: 1},
     deeplink: {id: 'generic', data: 'aa', requestId: 1, passthrough: {pendingDeeplinkId: 'saved-gift'}}};
   mockDispatch.mockImplementation(action => {mockState = {...mockState, deeplink: deeplink(mockState.deeplink, action)};});
   mockEncrypt.mockResolvedValue(undefined);

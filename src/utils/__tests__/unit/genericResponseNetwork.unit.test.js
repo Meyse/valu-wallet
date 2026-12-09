@@ -23,6 +23,7 @@ jest.mock('../../../containers/DeepLink/WalletBackupRequestInfo/WalletBackupRequ
 jest.mock('../../../containers/DeepLink/SpendableKeyRequestInfo/SpendableKeyRequestInfo', () => 'SpendableKeyRequestInfo');
 jest.mock('../../../containers/DeepLink/UserDataRequestInfo/UserDataRequestInfo', () => 'UserDataRequestInfo');
 jest.mock('../../../containers/DeepLink/DataPacketRequestInfo/DataPacketRequestInfo', () => 'DataPacketRequestInfo');
+jest.mock('../../../containers/DeepLink/DataPacketRequestInfo/DataPacketRequestInfoTransmittal', () => 'DataPacketRequestInfoTransmittal');
 jest.mock('../../deeplink/handlers/authenticationRequestDetailsHandler', () => ({
   handleAuthenticationRequestDetailsVDXFObject: mockHandleAuthentication,
 }));

@@ -7,7 +7,7 @@ const open = state => deeplink(deeplink(state, setDeeplinkUrl('verus://request')
 it('clears transient request data and URL on wallet sign-out', () => {
   const opened = open();
   const closed = deeplink(opened, {type: SIGN_OUT});
-  expect(closed).toEqual({url: null, id: null, data: {}, fromService: null, passthrough: null, requestId: opened.requestId + 1, parsingUrl: false});
+  expect(closed).toEqual({url: null, id: null, data: {}, cancel: null, fromService: null, passthrough: null, requestId: opened.requestId + 1, parsingUrl: false});
 });
 
 it('does not erase a new signed-out request when old wallet teardown finishes', () => {

@@ -9,6 +9,8 @@ jest.mock('../../../store', () => ({__esModule: true, default: {getState: () => 
 jest.mock('../../../styles', () => ({}));
 jest.mock('../../../images/customIcons', () => ({TransactionLogos: {}}));
 jest.mock('../../../components/TxDetailsModal/TxDetailsModal', () => () => null);
+jest.mock('../../../components/TransactionRow', () => 'TransactionRow');
+jest.mock('../../../containers/AddressBook/components/AddressBookEditSheet', () => 'AddressBookEditSheet');
 jest.mock('../../../selectors/transactions', () => ({selectTransactions: jest.fn()}));
 jest.mock('../../CoinData/CoinDirectory', () => ({CoinDirectory: {}}));
 jest.mock('../../math', () => ({scientificToDecimal: jest.fn()}));

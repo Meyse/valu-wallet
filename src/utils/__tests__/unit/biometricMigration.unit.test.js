@@ -12,7 +12,7 @@ const NATIVE_VAULT_KEY = 'biometricVaultEnrollmentBoundV2';
 const OLD_VAULT_KEY = 'biometricVault';
 
 const allSourceServices = [
-  'Verus_Mobile_Biometric',
+  'Valu_Mobile_Biometric',
   'com.verus.verusmobile',
 ];
 
@@ -72,7 +72,7 @@ describe('Android biometric enrollment-bound migration', () => {
     Keychain.getAllGenericPasswordServices.mockResolvedValue(allSourceServices);
     Keychain.getGenericPassword.mockImplementation(({service}) => {
       const passwords = {
-        Verus_Mobile_Biometric: oldVaultCredential,
+        Valu_Mobile_Biometric: oldVaultCredential,
         'com.verus.verusmobile': JSON.stringify({
           oldDirect: 'old-direct-password',
           overlap: 'old-direct',
@@ -126,7 +126,7 @@ describe('Android biometric enrollment-bound migration', () => {
     );
     await AsyncStorage.setItem(OLD_VAULT_KEY, oldVault);
     Keychain.getAllGenericPasswordServices.mockResolvedValue([
-      'Verus_Mobile_Biometric',
+      'Valu_Mobile_Biometric',
     ]);
     Keychain.getGenericPassword.mockResolvedValue({password: oldCredential});
     NativeModules.VerusBiometricEnrollment.getEnrollmentBoundCredential.mockResolvedValue(
@@ -165,7 +165,7 @@ describe('Android biometric enrollment-bound migration', () => {
     SecureStorage.flags = new BigNumber(2);
     nativeCredential = existingCredential;
     Keychain.getAllGenericPasswordServices.mockResolvedValue([
-      'Verus_Mobile_Biometric',
+      'Valu_Mobile_Biometric',
     ]);
     Keychain.getGenericPassword.mockResolvedValue({password: oldCredential});
     NativeModules.VerusBiometricEnrollment.getEnrollmentBoundCredential
@@ -208,7 +208,7 @@ describe('Android biometric enrollment-bound migration', () => {
     SecureStorage.flags = new BigNumber(2);
     nativeCredential = existingCredential;
     Keychain.getAllGenericPasswordServices.mockResolvedValue([
-      'Verus_Mobile_Biometric',
+      'Valu_Mobile_Biometric',
     ]);
     Keychain.getGenericPassword.mockResolvedValue({password: oldCredential});
 
@@ -244,7 +244,7 @@ describe('Android biometric enrollment-bound migration', () => {
     ]);
     SecureStorage.flags = new BigNumber(3);
     Keychain.getAllGenericPasswordServices.mockResolvedValue([
-      'Verus_Mobile_Biometric',
+      'Valu_Mobile_Biometric',
     ]);
     Keychain.getGenericPassword.mockResolvedValue({password: oldCredential});
     NativeModules.VerusBiometricEnrollment.getEnrollmentBoundCredentialStatus.mockResolvedValueOnce(
@@ -312,7 +312,7 @@ describe('Android biometric enrollment-bound migration', () => {
     );
     await AsyncStorage.setItem(OLD_VAULT_KEY, oldVault);
     Keychain.getAllGenericPasswordServices.mockResolvedValue([
-      'Verus_Mobile_Biometric',
+      'Valu_Mobile_Biometric',
     ]);
     Keychain.getGenericPassword.mockResolvedValue({password: oldCredential});
     AsyncStorage.removeItem.mockImplementationOnce(key => {
@@ -326,7 +326,7 @@ describe('Android biometric enrollment-bound migration', () => {
 
     expect(await AsyncStorage.getItem(OLD_VAULT_KEY)).toBe(oldVault);
     expect(Keychain.resetGenericPassword).not.toHaveBeenCalledWith({
-      service: 'Verus_Mobile_Biometric',
+      service: 'Valu_Mobile_Biometric',
     });
 
     await expect(
@@ -337,7 +337,7 @@ describe('Android biometric enrollment-bound migration', () => {
     });
     expect(await AsyncStorage.getItem(OLD_VAULT_KEY)).toBeNull();
     expect(Keychain.resetGenericPassword).toHaveBeenCalledWith({
-      service: 'Verus_Mobile_Biometric',
+      service: 'Valu_Mobile_Biometric',
     });
   });
 
@@ -373,7 +373,7 @@ describe('Android biometric enrollment-bound migration', () => {
 
   it('does nothing when no legacy password source exists', async () => {
     Keychain.getAllGenericPasswordServices.mockResolvedValue([
-      'Verus_Mobile_Biometric',
+      'Valu_Mobile_Biometric',
     ]);
 
     await expect(

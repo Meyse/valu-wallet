@@ -52,10 +52,10 @@ describe('persistent keychain credential', () => {
     await setBiometricCredential(validBiometricCredential);
 
     expect(Keychain.setGenericPassword).toHaveBeenCalledWith(
-      'Verus_Mobile',
+      'Valu_Mobile',
       validBiometricCredential,
       {
-        service: 'Verus_Mobile_BiometricCurrentSetV1',
+        service: 'Valu_Mobile_BiometricCurrentSetV1',
         accessControl: Keychain.ACCESS_CONTROL.BIOMETRY_CURRENT_SET,
         accessible: Keychain.ACCESSIBLE.WHEN_PASSCODE_SET_THIS_DEVICE_ONLY,
       },
@@ -71,7 +71,7 @@ describe('persistent keychain credential', () => {
       'existing-biometric-vault-key',
     );
     expect(Keychain.getGenericPassword).toHaveBeenCalledWith({
-      service: 'Verus_Mobile_BiometricCurrentSetV1',
+      service: 'Valu_Mobile_BiometricCurrentSetV1',
       authenticationPrompt: {title: 'Authenticate to retrieve password'},
     });
     expect(Keychain.setGenericPassword).not.toHaveBeenCalled();
@@ -195,7 +195,7 @@ describe('persistent keychain credential', () => {
       },
     });
     expect(Keychain.setGenericPassword).toHaveBeenCalledWith(
-      'Verus_Mobile',
+      'Valu_Mobile',
       JSON.stringify({'account-hash': 'wallet-password'}),
       {
         service: 'com.verus.verusmobile.biometric.currentset.v1',
@@ -259,7 +259,7 @@ describe('persistent keychain credential', () => {
     await storeLegacyBiometricPassword('newAccount', 'new-password');
 
     expect(Keychain.setGenericPassword).toHaveBeenLastCalledWith(
-      'Verus_Mobile',
+      'Valu_Mobile',
       JSON.stringify({
         oldAccount: 'old-password',
         newAccount: 'new-password',
@@ -282,7 +282,7 @@ describe('persistent keychain credential', () => {
     await expect(getLegacyBiometricData()).resolves.toEqual(passwordMap);
 
     expect(Keychain.setGenericPassword).toHaveBeenCalledWith(
-      'Verus_Mobile',
+      'Valu_Mobile',
       JSON.stringify(passwordMap),
       expect.objectContaining({
         service: 'com.verus.verusmobile.biometric.currentset.v1',
@@ -366,10 +366,10 @@ describe('persistent keychain credential', () => {
     );
 
     expect(Keychain.setGenericPassword).toHaveBeenCalledWith(
-      'Verus_Mobile',
+      'Valu_Mobile',
       credentialString,
       {
-        service: 'Verus_Mobile_Persistent',
+        service: 'Valu_Mobile_Persistent',
         accessible: Keychain.ACCESSIBLE.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
       },
     );
@@ -387,7 +387,7 @@ describe('persistent keychain credential', () => {
     );
 
     expect(Keychain.resetGenericPassword).toHaveBeenCalledWith({
-      service: 'Verus_Mobile_Persistent',
+      service: 'Valu_Mobile_Persistent',
     });
   });
 
@@ -406,19 +406,19 @@ describe('persistent keychain credential', () => {
 
     expect(Keychain.setGenericPassword).toHaveBeenNthCalledWith(
       1,
-      'Verus_Mobile',
+      'Valu_Mobile',
       newCredentialString,
       {
-        service: 'Verus_Mobile_Persistent',
+        service: 'Valu_Mobile_Persistent',
         accessible: Keychain.ACCESSIBLE.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
       },
     );
     expect(Keychain.setGenericPassword).toHaveBeenNthCalledWith(
       2,
-      'Verus_Mobile',
+      'Valu_Mobile',
       originalCredential,
       {
-        service: 'Verus_Mobile_Persistent',
+        service: 'Valu_Mobile_Persistent',
         accessible: Keychain.ACCESSIBLE.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
       },
     );
