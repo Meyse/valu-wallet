@@ -108,5 +108,8 @@ describe('Welcome return focus', () => {
     expect(returnAction({add: true, which: 'ways'})).toBe('ways');
     expect(returnAction({add: false, which: 'choose'})).toBe('choose');
     expect(returnAction({add: false, which: null})).toBe(null);
+    // Back from the password step of a backup picked on "Choose a backup": the list again.
+    expect(returnAction({add: true, which: 'backups'})).toBe('backups');
+    expect(returnAction({add: false, which: 'backups'})).toBe('backups');
   });
 });

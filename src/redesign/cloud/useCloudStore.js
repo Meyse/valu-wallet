@@ -59,8 +59,12 @@ export const cloudCopy = (kind = IS_ANDROID ? 'gdrive' : 'icloud') => {
       ? 'Add a Google account in Settings. Then come back to restore your wallet.'
       : 'Turn on iCloud Drive in Settings. Then come back to restore your wallet.',
     unlockTitle: `Unlock your ${name} backup`,
-    unlockBody: date =>
-      date ? `Enter the backup password. The backup is from ${date}.` : 'Enter the backup password.',
+    // name: the account name in the backup (cleaned), when the file has one.
+    unlockBody: (date, name) => {
+      const ask = name ? `Enter the backup password for ${name}.` : 'Enter the backup password.';
+      return date ? `${ask} The backup is from ${date}.` : ask;
+    },
+    chooseTitle: 'Choose a backup',
     wrongPassword: 'This password is not correct. Try again.',
     noBackupTitle: android ? 'No backup in this Google Drive' : 'No backup in this iCloud',
     noBackupBody: android

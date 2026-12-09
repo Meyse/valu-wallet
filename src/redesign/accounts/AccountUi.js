@@ -74,11 +74,14 @@ export function AccountTile({initial, size = 32, active = false, style}) {
 }
 
 // One account: tile, name, Valu ID or short address, "Not backed up" (sheet only), and at the
-// right a check (open account), a shield (not backed up) or `trailing`.
+// right a check (open account), a shield (not backed up) or `trailing`. row.notes: more short
+// lines under the second line (the cloud backup list).
 export function AccountRow({row, onPress, onLongPress, leading, trailing, showBackup = true, disabled, testID, style}) {
+  const notes = row.notes ?? [];
   const label = [
     row.name,
     row.line,
+    ...notes,
     row.open ? 'open' : null,
     showBackup && row.notBackedUp ? 'Not backed up' : null,
   ]
@@ -98,6 +101,11 @@ export function AccountRow({row, onPress, onLongPress, leading, trailing, showBa
             {showBackup && row.notBackedUp ? <Text style={styles.warn}>Not backed up</Text> : null}
           </Text>
         ) : null}
+        {notes.map(note => (
+          <Text key={note} style={[type.caption, styles.line]} numberOfLines={2}>
+            {note}
+          </Text>
+        ))}
       </View>
       {trailing ??
         (row.open ? (
