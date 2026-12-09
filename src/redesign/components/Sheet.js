@@ -1,7 +1,7 @@
 // One sheet for every in-app question (DESIGN.md, Sheet and alert; Figma CSS of the team sheet).
 // Backdrop: the real screen, blurred, under #1C1C1F at 94 %. Card: #292929 with the rebuilt
 // 1 px gradient border, floating 24 above the bottom edge.
-import React, {createContext, useContext, useEffect, useState} from 'react';
+import React, {createContext, useContext, useEffect, useMemo, useState} from 'react';
 import {Keyboard, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Animated, {
@@ -27,7 +27,9 @@ export const BackdropSourceContext = createContext(null);
 // swipe that starts on a scroll area inside the sheet scrolls it.
 const SheetPanContext = createContext(null);
 export function SheetDragArea({children, style}) {
-  const pan = useContext(SheetPanContext);
+  // A gesture object works in one GestureDetector only: the title row builds its own.
+  const makePan = useContext(SheetPanContext);
+  const pan = useMemo(() => (makePan ? makePan() : null), [makePan]);
   const body = <View style={style}>{children}</View>;
   return pan ? <GestureDetector gesture={pan}>{body}</GestureDetector> : body;
 }
@@ -97,17 +99,20 @@ export function SheetFrame({visible, onClose, onDismiss, grabber = false, swipe 
 
   const close = () => onClose && onClose();
   // Down follows the finger; up resists. Far enough or fast enough closes, else it springs back.
-  const pan = Gesture.Pan()
-    .enabled(swipe)
-    .activeOffsetY([-10, 10])
-    .failOffsetX([-24, 24])
-    .onUpdate(e => {
-      drag.value = e.translationY > 0 ? e.translationY : e.translationY / 6;
-    })
-    .onEnd(e => {
-      if (e.translationY > 80 || e.velocityY > 800) runOnJS(close)();
-      else drag.value = withSpring(0, {damping: 20, stiffness: 260});
-    });
+  const makePan = () =>
+    Gesture.Pan()
+      .enabled(swipe)
+      .activeOffsetY([-10, 10])
+      .failOffsetX([-24, 24])
+      .onUpdate(e => {
+        drag.value = e.translationY > 0 ? e.translationY : e.translationY / 6;
+      })
+      .onEnd(e => {
+        if (e.translationY > 80 || e.velocityY > 800) runOnJS(close)();
+        else drag.value = withSpring(0, {damping: 20, stiffness: 260});
+      });
+  const pan = makePan();
+  const panFactory = useMemo(() => makePan, [swipe, drag, onClose]); // eslint-disable-line react-hooks/exhaustive-deps
   const width = Math.min(CARD_WIDTH, screenW - 32);
   const bottom = Math.max(24, insets.bottom + 8);
   const {height: screenH} = useWindowDimensions();
@@ -141,7 +146,7 @@ export function SheetFrame({visible, onClose, onDismiss, grabber = false, swipe 
     <>
       <GradientBorder width={cardSize.width} height={cardSize.height} />
       <View style={[styles.card, cardStyle, fit && {maxHeight: maxH - 2}]}>
-        {grabber ? (fit ? <GestureDetector gesture={pan}>{grabberRow}</GestureDetector> : grabberRow) : null}
+        {grabber ? (fit ? <GestureDetector gesture={makePan()}>{grabberRow}</GestureDetector> : grabberRow) : null}
         {children}
       </View>
     </>
@@ -177,7 +182,7 @@ export function SheetFrame({visible, onClose, onDismiss, grabber = false, swipe 
             accessibilityViewIsModal
             onAccessibilityEscape={onClose}
             onLayout={e => setCardSize(e.nativeEvent.layout)}>
-            <SheetPanContext.Provider value={fit ? pan : null}>
+            <SheetPanContext.Provider value={fit ? panFactory : null}>
               {fit ? (
                 <Animated.View style={[dragStyle, {maxHeight: maxH - 2}]}>{cardBody}</Animated.View>
               ) : (
@@ -240,7 +245,7 @@ const styles = StyleSheet.create({
   },
   question: {padding: 24, gap: 48},
   // Paper: an 11 high row with a 36 x 5 handle at its top.
-  grabberRow: {height: 11, alignItems: 'center'},
+  grabberRow: {height: 24, alignItems: 'center', marginBottom: -13},
   grabber: {width: 36, height: 5, borderRadius: 3, backgroundColor: '#FFFFFF52'},
   top: {gap: 16},
   icon: {width: 48, height: 48, alignItems: 'center', justifyContent: 'center'},
