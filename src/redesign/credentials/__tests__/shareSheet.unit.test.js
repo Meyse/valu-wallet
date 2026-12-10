@@ -34,16 +34,10 @@ jest.mock('../../../utils/CoinData/CoinDirectory', () => ({
 jest.mock('../../../utils/deeplink/handlers/requestDisplayUtils', () => ({
   getSignedRequestDisplayProps: () => Promise.resolve({signerFqn: 'CredentialLab@'}),
 }));
-jest.mock('../useLinkedIdentities', () => {
-  const linked = {
-    loaded: true,
-    ids: [
-      {iAddress: 'iQjVunnXvHswZhmNnqT4ucbRmvDkr5hBAg', name: 'TestAlice@', chainId: 'VRSCTEST'},
-      {iAddress: 'i3ZLu4jgD78KBQnPdncBzRJh326GVMjmFC', name: 'TestGym@', chainId: 'VRSCTEST'},
-    ],
-  };
-  return {useLinkedIdentities: () => linked};
-});
+const ALICE_ID = {iAddress: 'iQjVunnXvHswZhmNnqT4ucbRmvDkr5hBAg', name: 'TestAlice@', chainId: 'VRSCTEST'};
+const GYM_ID = {iAddress: 'i3ZLu4jgD78KBQnPdncBzRJh326GVMjmFC', name: 'TestGym@', chainId: 'VRSCTEST'};
+const mockLinked = {loaded: true, ids: [ALICE_ID, GYM_ID]};
+jest.mock('../useLinkedIdentities', () => ({useLinkedIdentities: () => mockLinked}));
 jest.mock('../useStoredCredentials', () => {
   const {decodeHostedPacket, hostedBytes} = jest.requireActual('../credentialOffer');
   const {buildStoreEntry, listCredentials} = jest.requireActual('../credentialStore');
@@ -87,8 +81,10 @@ async function open(hex) {
 
 describe('Share Request sheet', () => {
   beforeEach(() => {
-    mockDeliver.mockClear();
+    mockDeliver.mockReset();
+    mockDeliver.mockImplementation(() => Promise.resolve('post'));
     mockClose.mockClear();
+    mockLinked.ids = [ALICE_ID, GYM_ID];
   });
 
   it('lists every field that leaves the wallet, and the destination before Send', async () => {
@@ -143,5 +139,29 @@ describe('Share Request sheet', () => {
     const {tree} = await open(hexOf(request));
     expect(find(tree, 'share-blocked')).toBeUndefined();
     expect(find(tree, 'share-id-iQjVunnXvHswZhmNnqT4ucbRmvDkr5hBAg')).toBeTruthy();
+  });
+
+  it('selects the first ID that holds a match and keeps the ID choice usable', async () => {
+    mockLinked.ids = [GYM_ID, ALICE_ID];
+    const {tree} = await open(hexOf(askRequest()));
+    expect(find(tree, 'share-blocked')).toBeUndefined();
+    expect(find(tree, `share-id-${ALICE_ID.iAddress}`).props.selected).toBe(true);
+    expect(find(tree, 'share-continue').props.disabled).toBe(false);
+    await press(tree, `share-id-${GYM_ID.iAddress}`);
+    expect(find(tree, `share-id-${GYM_ID.iAddress}`).props.selected).toBe(true);
+    expect(find(tree, `share-id-${ALICE_ID.iAddress}`)).toBeTruthy();
+    expect(find(tree, 'share-continue').props.disabled).toBe(true);
+    expect(textOf(tree)).toContain('No matching credential or pass');
+  });
+
+  it('closes the confirm sheet and shows the error when the response app does not open', async () => {
+    mockDeliver.mockImplementation(() => Promise.reject(new Error('No app on this phone opens the response address. Nothing was sent.')));
+    const {tree} = await open(hexOf(askRequest()));
+    await press(tree, 'share-continue');
+    await press(tree, 'share-send');
+    expect(find(tree, 'share-send')).toBeUndefined();
+    expect(find(tree, 'share-error')).toBeTruthy();
+    expect(textOf(tree)).toContain('Nothing was sent.');
+    expect(mockClose).not.toHaveBeenCalled();
   });
 });

@@ -102,11 +102,35 @@ describe('share rules after review', () => {
       {iAddress: OTHER, name: 'Bob@', chainId: 'VRSCTEST'},
     ];
     const run = () => answeringIdentities({request, ids, systemOf: () => VRSCTEST, parentOf: async () => VRSCTEST});
-    expect((await run()).map(i => i.name)).toEqual(['Alice@', 'Bob@']);
+    expect((await run()).ids.map(i => i.name)).toEqual(['Alice@', 'Bob@']);
     // The credential-lab offer requires one ID; the same Authentication detail on the share request.
     const offer = GenericRequest.fromWalletDeeplinkUri(require('./fixtures/gym-membership-none.json').deeplink);
     request.details = [...request.details, offer.details.find(d => d instanceof AuthenticationRequestOrdinalVDXFObject)];
-    expect((await run()).map(i => i.iAddress)).toEqual(['iQjVunnXvHswZhmNnqT4ucbRmvDkr5hBAg']);
+    expect((await run()).ids.map(i => i.iAddress)).toEqual(['iQjVunnXvHswZhmNnqT4ucbRmvDkr5hBAg']);
+  });
+
+  it('keeps an ID whose parent lookup failed as unchecked, not dropped', async () => {
+    const request = GenericRequest.fromWalletDeeplinkUri(askFixture.deeplink);
+    const {getAppEncryptionIdentityConstraints} = require('../../../utils/deeplink/validator/appEncryptionIdentityConstraints');
+    expect(getAppEncryptionIdentityConstraints(request).parentIDs.size).toBe(0);
+    // A request that names a required parent: the parent of each ID is looked up.
+    const {RecipientConstraint} = require('verus-typescript-primitives');
+    const offer = GenericRequest.fromWalletDeeplinkUri(require('./fixtures/gym-membership-none.json').deeplink);
+    const authDetail = offer.details.find(d => d instanceof AuthenticationRequestOrdinalVDXFObject);
+    authDetail.data.recipientConstraints = [RecipientConstraint.requiredParentFromAddress(VRSCTEST)];
+    request.details = [...request.details, authDetail];
+    expect(getAppEncryptionIdentityConstraints(request).parentIDs.size).toBe(1);
+    const ids = [
+      {iAddress: passFixture.recipient, name: 'Alice@', chainId: 'VRSCTEST'},
+      {iAddress: OTHER, name: 'Bob@', chainId: 'VRSCTEST'},
+    ];
+    const parentOf = async (systemID, iAddress) => {
+      if (iAddress === OTHER) throw new Error('network');
+      return VRSCTEST;
+    };
+    const result = await answeringIdentities({request, ids, systemOf: () => VRSCTEST, parentOf});
+    expect(result.ids.map(i => i.name)).toEqual(['Alice@']);
+    expect(result.unchecked.map(i => i.name)).toEqual(['Bob@']);
   });
 
   it('does not share an item that has expired by the time of Send', () => {
@@ -144,5 +168,58 @@ describe('share review and label checks (second review)', () => {
     expect(card.fields.map(f => f.label)).toEqual(['__proto__', 'constructor']);
     const ask = describeAsk({searchDataKey: [JSON.parse('{"__proto__": ""}')]});
     expect(ask.labels).toEqual(['__proto__']);
+  });
+});
+
+describe('stored items and recipients (second review)', () => {
+  const {DataDescriptor} = require('verus-typescript-primitives');
+  const {listCredentials} = require('../credentialStore');
+  const {shareableBy, shareCandidates, recipientNamesToResolve} = require('../shareResponse');
+  const ALICE = passFixture.recipient;
+  const OTHER = 'iLDXrgGXHxQRaQ9x7AAWKortf7T98YZ1Tn';
+  const NOW = new Date('2026-12-10T12:00:00Z');
+
+  it('shows a stored item with a data field that has no MMR hash as not verified and does not share it', () => {
+    const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(passFixture.dataHex));
+    const good = buildStoreEntry({mmrDescriptor, signatureData, card: describeCredential(mmrDescriptor), recipientId: ALICE, now: 1});
+    expect(listCredentials(good, NOW)[0].verified).toBe(true);
+    const extra = new DataDescriptor();
+    extra.fromBuffer(mmrDescriptor.dataDescriptors[mmrDescriptor.dataDescriptors.length - 1].toBuffer());
+    mmrDescriptor.dataDescriptors.push(extra);
+    const bad = buildStoreEntry({mmrDescriptor, signatureData, card: describeCredential(mmrDescriptor), recipientId: ALICE, now: 1});
+    const items = listCredentials(bad, NOW);
+    expect(items).toHaveLength(1);
+    expect(items[0].verified).toBe(false);
+    expect(shareableBy(items[0], ALICE, NOW)).toBe(false);
+    expect(shareCandidates({detail: askDetail(), storeData: bad, items, identityID: ALICE, now: NOW})).toHaveLength(0);
+  });
+
+  it('does not share an item whose stored recipient differs from the recipient in the data', () => {
+    const [item] = listCredentials(storedPass(), NOW);
+    expect(item.card.recipient).toBe(ALICE);
+    const other = {...item, entry: {...item.entry, recipientId: OTHER}};
+    expect(shareableBy(other, OTHER, NOW)).toBe(false);
+    expect(shareableBy(other, ALICE, NOW)).toBe(false);
+    expect(shareableBy({...item, entry: {...item.entry, recipientId: ALICE}}, ALICE, NOW)).toBe(true);
+  });
+
+  it('resolves a recipient written as a friendly name before it compares', () => {
+    const [item] = listCredentials(storedPass(), NOW);
+    const legacy = {...item, entry: {...item.entry, recipientId: null}, card: {...item.card, recipient: 'alice@'}};
+    expect(recipientNamesToResolve([legacy])).toEqual([{name: 'alice@', systemID: item.signatureData.systemID}]);
+    expect(shareableBy(legacy, ALICE, NOW)).toBe(false);
+    expect(shareableBy(legacy, ALICE, NOW, {'alice@': ALICE})).toBe(true);
+    expect(shareableBy(legacy, OTHER, NOW, {'alice@': ALICE})).toBe(false);
+    // A stored i-address and a name that resolves to another ID: not offered.
+    expect(shareableBy({...legacy, entry: {...legacy.entry, recipientId: ALICE}}, ALICE, NOW, {'alice@': OTHER})).toBe(false);
+  });
+
+  it('reads a present expiry leaf with binary data as not valid, not as "no expiry"', () => {
+    const {DERIVED_KEYS} = require('../credentialFormat');
+    const mmr = decodeHostedPacket(hostedBytes(passFixture.dataHex)).mmrDescriptor;
+    const leaves = mmr.dataDescriptors.filter(d => !JSON.stringify(d.toJson()).includes(DERIVED_KEYS.expiryDate));
+    const binary = describeCredential({...mmr, dataDescriptors: [...leaves, {label: DERIVED_KEYS.expiryDate, objectdata: '0102'}]});
+    expect(binary.expiryUnreadable).toBe(true);
+    expect(describeCredential({...mmr, dataDescriptors: leaves}).expiryUnreadable).toBe(false);
   });
 });

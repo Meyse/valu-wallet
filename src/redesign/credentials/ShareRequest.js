@@ -16,6 +16,7 @@ import {
   deliverShareResponse,
   describeAsk,
   describeDestination,
+  recipientNamesToResolve,
   shareableBy,
   shareCandidates,
   userDataDetailOf,
@@ -53,6 +54,13 @@ const parentOfIdentity = async (systemID, iAddress) => {
   const res = await getIdentity(systemID, iAddress);
   if (res?.error || !res?.result?.identity?.parent) throw new Error('No identity');
   return res.result.identity.parent;
+};
+// A recipient written as a friendly name, as an i-address (the legacy Data Packet screen does the same).
+const resolveIdentityName = async (systemID, name) => {
+  const {getIdentity} = require('../../utils/api/channels/verusid/callCreators');
+  const res = await getIdentity(systemID, name);
+  if (res?.error || !res?.result?.identity?.identityaddress) throw new Error('No identity');
+  return res.result.identity.identityaddress;
 };
 
 function DataRow({label, value}) {
@@ -109,7 +117,11 @@ export default function ShareRequest({navigation, route}) {
   const [chosenId, setChosenId] = useState(null);
   const [confirm, setConfirm] = useState(false);
   const [send, setSend] = useState({phase: 'idle'});
-  const [answering, setAnswering] = useState({loaded: false, ids: [], error: null});
+  const [answering, setAnswering] = useState({loaded: false, ids: [], unchecked: [], error: null});
+  const [names, setNames] = useState({loaded: false, map: null, failed: false});
+  // A network lookup that failed (an ID's parent, a recipient name) runs again on Try again.
+  const [lookupAttempt, setLookupAttempt] = useState(0);
+  const userPicked = useRef(false);
   const mounted = useRef(true);
   useEffect(() => () => (mounted.current = false), []);
 
@@ -138,25 +150,66 @@ export default function ShareRequest({navigation, route}) {
   useEffect(() => {
     if (!linked.loaded || !request) return undefined;
     let alive = true;
+    setAnswering(a => ({...a, loaded: false}));
     answeringIdentities({request, ids: linked.ids, systemOf: systemOfChain, parentOf: parentOfIdentity}).then(
-      list => alive && setAnswering({loaded: true, ids: list, error: null}),
-      () => alive && setAnswering({loaded: true, ids: [], error: 'This request limits the answering ID in a way the wallet does not support.'}),
+      ({ids: list, unchecked}) => alive && setAnswering({loaded: true, ids: list, unchecked, error: null}),
+      () => alive && setAnswering({loaded: true, ids: [], unchecked: [], error: 'This request limits the answering ID in a way the wallet does not support.'}),
     );
     return () => {
       alive = false;
     };
-  }, [linked, request]);
-  const ids = answering.ids;
-  useEffect(() => {
-    if (!ids.some(i => i.iAddress === identityID) && ids.length > 0) setIdentityID(ids[0].iAddress);
-  }, [ids, identityID]);
-  const identity = ids.find(i => i.iAddress === identityID) ?? null;
+  }, [linked, request, lookupAttempt]);
 
+  // Recipients written as friendly names in stored items, resolved before they are compared.
+  useEffect(() => {
+    if (!stored.loaded) return undefined;
+    let alive = true;
+    const toResolve = recipientNamesToResolve(stored.items);
+    if (!toResolve.length) {
+      setNames({loaded: true, map: null, failed: false});
+      return undefined;
+    }
+    setNames(n => ({...n, loaded: false}));
+    (async () => {
+      const map = Object.create(null);
+      let failed = false;
+      for (const {name, systemID} of toResolve) {
+        try {
+          map[name] = await resolveIdentityName(systemID, name);
+        } catch (e) {
+          failed = true;
+        }
+      }
+      if (alive) setNames({loaded: true, map, failed});
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [stored.loaded, stored.items, lookupAttempt]);
+
+  const ids = answering.ids;
   const storeData = useMemo(() => Object.fromEntries(stored.items.map(i => [i.id, i.entry])), [stored.items]);
-  const candidates = useMemo(
-    () => (detail && stored.loaded ? shareCandidates({detail, storeData, items: stored.items, identityID}) : []),
-    [detail, stored.loaded, stored.items, storeData, identityID],
-  );
+  // The matching items of each answering ID.
+  const matchesByID = useMemo(() => {
+    const out = new Map();
+    if (!detail || !stored.loaded || !names.loaded) return out;
+    for (const i of ids) {
+      out.set(i.iAddress, shareCandidates({detail, storeData, items: stored.items, identityID: i.iAddress, names: names.map}));
+    }
+    return out;
+  }, [detail, stored.loaded, stored.items, storeData, ids, names]);
+  // Default: the first ID that holds a match, else the first ID. A choice of the user stays while
+  // that ID may answer.
+  useEffect(() => {
+    if (!ids.length) return;
+    if (userPicked.current && ids.some(i => i.iAddress === identityID)) return;
+    const preferred = ids.find(i => (matchesByID.get(i.iAddress) || []).length > 0) ?? ids[0];
+    if (preferred.iAddress !== identityID) setIdentityID(preferred.iAddress);
+  }, [ids, matchesByID, identityID]);
+  const identity = ids.find(i => i.iAddress === identityID) ?? null;
+  const candidates = useMemo(() => matchesByID.get(identityID) ?? [], [matchesByID, identityID]);
+  const anyMatch = useMemo(() => [...matchesByID.values()].some(list => list.length > 0), [matchesByID]);
+  const lookupFailed = answering.unchecked.length > 0 || names.failed;
   useEffect(() => {
     if (!candidates.some(c => c.id === chosenId)) setChosenId(candidates[0]?.id ?? null);
   }, [candidates, chosenId]);
@@ -181,7 +234,7 @@ export default function ShareRequest({navigation, route}) {
     if (!chosen || !identity) return;
     // Checked again at Send: the item can expire while the sheet is open, and it goes out only under
     // the ID it was issued to.
-    if (!shareableBy(chosen, identity.iAddress, new Date())) {
+    if (!shareableBy(chosen, identity.iAddress, new Date(), names.map)) {
       setConfirm(false);
       setSend({phase: 'idle', error: `This ${kindWord} has expired or is not for ${identity.name}. Nothing was sent.`});
       return;
@@ -212,6 +265,8 @@ export default function ShareRequest({navigation, route}) {
       closeRequest(hex);
     } catch (e) {
       if (!mounted.current || e?.code === 'SESSION_CHANGED') return;
+      // The confirm sheet closes so the error shows; the request stays open.
+      setConfirm(false);
       setSend({phase: 'idle', error: e?.message || 'The wallet could not send the response.'});
     }
   };
@@ -221,19 +276,30 @@ export default function ShareRequest({navigation, route}) {
     !ready ? check.reason
       : !ask.supported ? 'This request asks for part of a credential. The wallet can send whole credentials only.'
       : answering.error ? answering.error
+      : lookupFailed ? null
       : answering.loaded && ids.length === 0 ? (linked.ids.length ? 'No ID in this account may answer this request.' : 'This account has no VerusID to answer with.')
-      : stored.loaded && candidates.length === 0 ? 'No credential or pass in this wallet answers this request.'
+      : stored.loaded && names.loaded && !anyMatch ? 'No credential or pass in this wallet answers this request.'
       : null;
-  const loading = check.phase === 'checking' || !linked.loaded || !answering.loaded || !stored.loaded;
+  const loading = check.phase === 'checking' || !linked.loaded || !answering.loaded || !stored.loaded || !names.loaded;
+  const sendError = send.error ? (
+    <Text style={[type.body, styles.error]} accessibilityLiveRegion="polite" testID="share-error">
+      {send.error}
+    </Text>
+  ) : null;
 
   const footer = blocked && !loading ? (
     <ValuButton label="Close" variant="secondary" onPress={decline} testID="share-close-blocked" />
   ) : (
     <>
+      {sendError}
       <ValuButton label="Continue" variant="accent" onPress={() => setConfirm(true)} disabled={loading || !chosen || !identity} testID="share-continue" />
       <ValuButton label="Decline" variant="secondary" onPress={decline} testID="share-decline" />
     </>
   );
+  const pickIdentity = iAddress => {
+    userPicked.current = true;
+    setIdentityID(iAddress);
+  };
 
   return (
     <SheetScreen title="Share Request" onClose={close} footer={footer} testID="share-request">
@@ -259,8 +325,21 @@ export default function ShareRequest({navigation, route}) {
         <View style={styles.group}>
           <Text style={[type.label, styles.text]}>Answer as</Text>
           {ids.map(i => (
-            <Choice key={i.iAddress} label={i.name} selected={i.iAddress === identityID} onPress={() => setIdentityID(i.iAddress)} testID={`share-id-${i.iAddress}`} />
+            <Choice
+              key={i.iAddress}
+              label={i.name}
+              detail={!loading && (matchesByID.get(i.iAddress) || []).length === 0 ? 'No matching credential or pass' : null}
+              selected={i.iAddress === identityID}
+              onPress={() => pickIdentity(i.iAddress)}
+              testID={`share-id-${i.iAddress}`}
+            />
           ))}
+        </View>
+      ) : null}
+      {ready && !blocked && !loading && lookupFailed ? (
+        <View style={styles.notice} testID="share-lookup-failed" accessibilityLiveRegion="polite">
+          <Text style={[type.body, styles.text]}>The wallet could not check all your IDs. Check your connection and try again.</Text>
+          <ValuButton label="Try again" variant="subtle" onPress={() => setLookupAttempt(a => a + 1)} testID="share-lookup-retry" />
         </View>
       ) : null}
       {ready && !blocked && candidates.length > 0 ? (
@@ -298,7 +377,7 @@ export default function ShareRequest({navigation, route}) {
           <Text style={[type.body, styles.text]}>{blocked}</Text>
         </View>
       ) : null}
-      {send.error ? <Text style={[type.body, {color: colors.error}]}>{send.error}</Text> : null}
+      {blocked && !loading ? sendError : null}
 
       <Sheet
         visible={confirm}
@@ -375,5 +454,7 @@ const styles = StyleSheet.create({
   dataLabel: {flexShrink: 0, maxWidth: '45%'},
   dataValue: {flex: 1, textAlign: 'right'},
   destination: {gap: 4, padding: 12, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border},
+  notice: {gap: 12, padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle},
+  error: {color: colors.error, textAlign: 'center'},
   refusal: {padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle, borderWidth: 1, borderColor: colors.error},
 });

@@ -157,8 +157,11 @@ export function describeCredential(mmrDescriptor) {
   const fields = leaves
     .filter(l => !META_KEYS.has(l.key) && l !== photoLeaf && typeof l.text === 'string')
     .map(l => ({key: l.key, label: fieldLabel(l.key), value: l.text, labelSigned: l.labelSigned}));
-  const expiryText = text(DERIVED_KEYS.expiryDate);
-  const expiryDate = parseLeafDate(expiryText);
+  // Every expiry leaf must read as a date (a leaf with binary data does not): else the expiry is
+  // not valid. The earliest date counts.
+  const expiryDates = leaves.filter(l => l.key === DERIVED_KEYS.expiryDate).map(l => parseLeafDate(l.text));
+  const expiryUnreadable = expiryDates.some(d => d == null);
+  const expiryDate = expiryUnreadable || !expiryDates.length ? null : new Date(Math.min(...expiryDates.map(d => d.getTime())));
   return {
     kind: text(DERIVED_KEYS.passKind) != null ? 'pass' : 'credential',
     name: text(ATTESTATION_NAME.vdxfid) || 'Credential',
@@ -175,7 +178,7 @@ export function describeCredential(mmrDescriptor) {
     photo: photoLeaf ? {mimetype: photoLeaf.mimetype || 'image/png', base64: photoLeaf.bytes.toString('base64')} : null,
     issueDate: parseLeafDate(text(DERIVED_KEYS.issueDate)),
     expiryDate,
-    expiryUnreadable: expiryText != null && expiryDate == null,
+    expiryUnreadable,
     fields,
     leafKeys: leaves.map(l => l.key),
     allLabelsSigned: leaves.every(l => l.labelSigned),

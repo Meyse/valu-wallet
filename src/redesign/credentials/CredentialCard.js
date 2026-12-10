@@ -65,12 +65,14 @@ function Dates({card}) {
   );
 }
 
-export default function CredentialCard({card, variant = 'front', expired = false, style, testID}) {
+// notVerified: a stored card whose data no longer matches its MMR (credentialStore.listCredentials).
+export default function CredentialCard({card, variant = 'front', expired = false, notVerified = false, style, testID}) {
   const isPass = card.kind === 'pass';
   const id = `card-${testID ?? card.attestationId ?? card.name}`.replace(/[^A-Za-z0-9_-]/g, '');
   const strip = variant === 'strip';
   const shownFields = variant === 'full' ? card.fields : isPass ? card.fields.slice(0, 4) : [];
-  const label = `${card.name}, ${isPass ? 'pass' : 'credential'}${expired ? ', expired' : ''}`;
+  const label = `${card.name}, ${isPass ? 'pass' : 'credential'}${notVerified ? ', not verified' : expired ? ', expired' : ''}`;
+  const mark = notVerified ? 'NOT VERIFIED' : expired ? 'EXPIRED' : null;
   return (
     <View
       style={[styles.card, strip && styles.strip, style]}
@@ -112,10 +114,10 @@ export default function CredentialCard({card, variant = 'front', expired = false
           <Dates card={card} />
         </View>
       )}
-      {expired && !strip ? (
+      {mark && !strip ? (
         <View style={styles.expiredWrap} pointerEvents="none">
-          <Text style={styles.expired} accessibilityLabel="Expired">
-            EXPIRED
+          <Text style={[styles.expired, notVerified && styles.notVerified]} accessibilityLabel={notVerified ? 'Not verified' : 'Expired'}>
+            {mark}
           </Text>
         </View>
       ) : null}
@@ -168,4 +170,5 @@ const styles = StyleSheet.create({
     color: '#FFFFFFE6',
     transform: [{rotate: '-40deg'}],
   },
+  notVerified: {fontSize: 36, lineHeight: 44, transform: [{rotate: '-30deg'}]},
 });

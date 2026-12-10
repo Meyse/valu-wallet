@@ -50,11 +50,14 @@ export function describeAsk(detail) {
  * system, parent), the same rules as the old screens (appEncryptionIdentityConstraints.js).
  * systemOf(chainId) -> system i-address; parentOf(systemID, iAddress) -> parent i-address (only
  * called when the request names a required parent; it may use the network).
+ * Returns {ids, unchecked}: `unchecked` are the IDs whose parent lookup failed (the sheet offers a
+ * retry; they are not dropped for good).
  * Throws when the request has constraints the wallet does not support.
  */
 export async function answeringIdentities({request, ids, systemOf, parentOf}) {
   const constraints = getAppEncryptionIdentityConstraints(request);
   const out = [];
+  const unchecked = [];
   for (const id of ids) {
     const systemID = systemOf(id.chainId);
     if (!systemID) continue;
@@ -63,29 +66,65 @@ export async function answeringIdentities({request, ids, systemOf, parentOf}) {
       try {
         parentID = await parentOf(systemID, id.iAddress);
       } catch (e) {
+        unchecked.push(id);
         continue;
       }
     }
     if (appEncryptionIdentityMatchesConstraints(constraints, {identityID: id.iAddress, systemID, parentID})) out.push(id);
   }
-  return out;
+  return {ids: out, unchecked};
 }
 
-// The ID a stored item was issued to: the entry's recipient, else the recipient signed in the data.
-export const recipientOf = item => item?.entry?.recipientId || item?.card?.recipient || null;
+const I_ADDRESS = /^i[1-9A-HJ-NP-Za-km-z]{33}$/;
 
-// A stored item may go out under an ID only when it was issued to that ID and has not expired (an
-// unreadable expiry counts as expired). Checked for the list and again at Send.
-export const shareableBy = (item, identityID, now = new Date()) =>
-  !!identityID && recipientOf(item) === identityID && !isExpired(item.card, now);
+// The recipient in the data as an i-address: as written, or a friendly name resolved through
+// `names` ({name: iAddress}, the legacy Data Packet screen resolves names the same way). undefined:
+// a name the wallet has not resolved.
+const signedRecipientOf = (item, names) => {
+  const raw = item?.card?.recipient;
+  if (typeof raw !== 'string' || raw === '') return null;
+  if (I_ADDRESS.test(raw)) return raw;
+  const resolved = names && Object.prototype.hasOwnProperty.call(names, raw) ? names[raw] : undefined;
+  return typeof resolved === 'string' && I_ADDRESS.test(resolved) ? resolved : undefined;
+};
+
+// The ID a stored item was issued to: the entry's recipient and the recipient in the data must agree
+// when both exist; one alone is used. null: no recipient, a name not resolved, or the two differ.
+export const recipientOf = (item, names) => {
+  const stored = typeof item?.entry?.recipientId === 'string' && item.entry.recipientId ? item.entry.recipientId : null;
+  const signed = signedRecipientOf(item, names);
+  if (signed === undefined) return null;
+  if (stored && signed && stored !== signed) return null;
+  return stored || signed || null;
+};
+
+// Recipients in the data written as friendly names, with the system to resolve them on (the
+// signature's system).
+export const recipientNamesToResolve = items => {
+  const seen = new Set();
+  const out = [];
+  for (const item of items) {
+    const raw = item?.card?.recipient;
+    const systemID = item?.signatureData?.systemID;
+    if (typeof raw !== 'string' || raw === '' || I_ADDRESS.test(raw) || !systemID || seen.has(raw)) continue;
+    seen.add(raw);
+    out.push({name: raw, systemID});
+  }
+  return out;
+};
+
+// A stored item may go out under an ID only when its MMR check holds, it was issued to that ID, and
+// it has not expired (an unreadable expiry counts as expired). Checked for the list and again at Send.
+export const shareableBy = (item, identityID, now = new Date(), names) =>
+  !!identityID && item?.verified === true && recipientOf(item, names) === identityID && !isExpired(item.card, now);
 
 // Stored items that answer the request: matched on its first search key (the old matcher) and the
 // requested issuer, issued to the chosen ID, newest first.
-export function shareCandidates({detail, storeData, items, identityID, now = new Date()}) {
+export function shareCandidates({detail, storeData, items, identityID, names, now = new Date()}) {
   const ask = describeAsk(detail);
   const isCollection = detail.dataType?.eq?.(UserDataRequestDetails.COLLECTION) ?? false;
   const matchIds = new Set(findMatchingAttestations(detail.searchDataKey, ask.issuerID, isCollection, storeData).map(m => m.id));
-  return items.filter(item => matchIds.has(item.id) && shareableBy(item, identityID, now));
+  return items.filter(item => matchIds.has(item.id) && shareableBy(item, identityID, now, names));
 }
 
 // Where the response goes, for the review: {kind: 'post' | 'redirect' | 'none', host}.

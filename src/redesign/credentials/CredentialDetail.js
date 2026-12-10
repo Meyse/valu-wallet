@@ -37,7 +37,12 @@ export default function CredentialDetail({navigation, route}) {
         {loaded && !item ? <Text style={[type.body, styles.muted]}>This card is no longer in the wallet.</Text> : null}
         {item ? (
           <>
-            <CredentialCard card={item.card} variant="full" expired={item.expired} testID="credential-detail-card" />
+            <CredentialCard card={item.card} variant="full" expired={item.expired} notVerified={!item.verified} testID="credential-detail-card" />
+            {!item.verified ? (
+              <Text style={[type.body, styles.muted]} testID="credential-detail-not-verified">
+                The data of this card does not match what the issuer signed. The wallet does not share it.
+              </Text>
+            ) : null}
             <View style={styles.group}>
               <Row label="Issuer" value={item.card.issuer?.name} />
               {item.card.issueDate ? <Row label="Issued" value={longDate(item.card.issueDate)} /> : null}

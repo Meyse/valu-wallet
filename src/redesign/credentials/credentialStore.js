@@ -3,7 +3,18 @@
 // screens write, so the old screens and old wallets read them too.
 import {ATTESTATIONS_PROVISIONED} from '../../utils/constants/attestations';
 import {parseStoredAttestationHex, serializeStoredAttestation} from '../../utils/attestations/serializedAttestation';
+import {validateMMRfromMmrDatadescriptor} from '../../utils/attestations/validateMmr';
 import {describeCredential, isExpired} from './credentialFormat';
+
+// The field check of an offer (one hash per data descriptor, the hashes give the root), run again
+// on every read: an entry that fails shows as not verified and is not offered for share.
+const mmrHolds = mmrDescriptor => {
+  try {
+    return validateMMRfromMmrDatadescriptor(mmrDescriptor) === true;
+  } catch (e) {
+    return false;
+  }
+};
 
 // The store key: the MMR root, byte-reversed hex (LoginReceiveAttestation.extractMmrHash).
 export const storeKeyOf = mmrDescriptor => Buffer.from(mmrDescriptor.mmrRoot.objectdata).reverse().toString('hex');
@@ -33,7 +44,8 @@ export async function saveCredential(entry, accountHash) {
   return modifyAttestationDataForUser(entry, ATTESTATIONS_PROVISIONED, accountHash);
 }
 
-// The decrypted store as cards, newest first. An entry that does not parse is left out.
+// The decrypted store as cards, newest first. An entry that does not parse is left out; an entry
+// whose MMR check fails has verified: false.
 export function listCredentials(storeData, now = new Date()) {
   return Object.entries(storeData || {})
     .map(([id, entry]) => {
@@ -48,6 +60,7 @@ export function listCredentials(storeData, now = new Date()) {
           entry,
           card,
           signatureData,
+          verified: mmrHolds(mmrDescriptor),
           expired: isExpired(card, now),
           receivedAt: typeof entry?.timestamp === 'number' ? entry.timestamp : null,
         };
