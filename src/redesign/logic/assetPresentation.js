@@ -1,15 +1,21 @@
 // How the redesign names and marks an asset. Port of Verus Mobile (branch redesign)
-// src/utils/assets/assetPresentation.js getAssetPresentation, for the fields the Money screens use:
-// - name: the catalogue display name ("Verus Testnet", "Testnet Ethereum"), else the coin's own.
-// - ticker: the catalogue display ticker ("VRSCTEST", "sETH").
-// - logoId: the id for getSimpleLogo.
-// - badgeTicker: the network logo at the bottom right, or null.
-// Valu change: an ERC-20 token on Polygon gets the Polygon badge, as RenderSquareCoinLogo does.
+// src/utils/assets/assetPresentation.js getAssetPresentation, for the fields the Money screens use
+// (no cards or system context: one network, the coin's own):
+// - name: the catalogue display name ("Verus Testnet", "Testnet Ethereum"), else the coin's own,
+//   else "Unknown asset".
+// - ticker: the catalogue display ticker ("VRSCTEST", "sETH"), else the coin's own, else the name.
+// - logoId: the id for getSimpleLogo. The catalogue id when it has a logo, else the coin id; a
+//   token with no logo shows the Ethereum logo and an unknown Verus currency its generated logo,
+//   as Verus Mobile getCoinLogo.
+// - badgeTicker: the network logo at the bottom right, or null: the Ethereum logo on an ERC-20
+//   token, the Verus chain's logo on a mapped Verus currency (DAI.vETH, vUSDC.vETH).
+// Valu change (Max, 2026-12-10): a testnet coin shows the logo of its mainnet equivalent, also as
+// a badge (VRSCTEST: Verus, sETH: Ethereum, testnet vUSDC: USDC).
 import {CoinDirectory} from '../../utils/CoinData/CoinDirectory';
+import {CoinLogos} from '../../utils/CoinData/CoinData';
 import {coinsList} from '../../utils/CoinData/CoinsList';
 import {IS_PBAAS_CHAIN} from '../../utils/constants/currencies';
-
-const POLYGON = new Set(['matic', 'matic-amoy']);
+import {TEST_PROFILE_OVERRIDES} from '../../utils/constants/constants';
 
 const readCoin = id => {
   try {
@@ -46,20 +52,75 @@ const vrpcChain = (systemId, testnet) => {
   return null;
 };
 
+// ---------- testnet: the mainnet logo ----------
+// The wallet's own testnet pairs: a new test profile adds VRSCTEST for VRSC, GETH for ETH and the
+// testnet vUSDC for vUSDC.vETH.
+const MAINNET_OF = Object.fromEntries(Object.entries(TEST_PROFILE_OVERRIDES).map(([mainnet, testnet]) => [testnet, mainnet]));
+
+const hasLogo = id => id != null && Object.prototype.hasOwnProperty.call(CoinLogos, id);
+
+// A mainnet catalogue coin with a logo and the same ticker and protocol: the equivalent of a
+// testnet token or bridged testnet currency that the catalogue does not know (sepolia USDC: USDC,
+// testnet DAI.vETH: DAI). Only used for a testnet coin's logo, never for its identity or name.
+const mainnetByTicker = coin => {
+  const ticker = String(coin.display_ticker || '').toLowerCase();
+  if (!ticker) return null;
+  const match = Object.values(coinsList).find(
+    candidate =>
+      !candidate.testnet &&
+      candidate.proto === coin.proto &&
+      String(candidate.display_ticker || '').toLowerCase() === ticker &&
+      hasLogo(candidate.id),
+  );
+  return match?.id ?? null;
+};
+
+// The logo id of a testnet coin's mainnet equivalent, or null when there is none.
+export function mainnetLogoId(coin) {
+  if (!coin?.testnet) return null;
+  const id = coin.id;
+  const candidates = [coin.mainnet_id, MAINNET_OF[id], id === coinsList.VRSCTEST.currency_id ? 'VRSC' : null];
+  const known = candidates.find(hasLogo);
+  return known ?? mainnetByTicker(coin);
+}
+
+// A badge id: a testnet chain shows its mainnet chain's logo (VRSCTEST: VRSC).
+const badgeLogoId = id => {
+  if (id == null) return null;
+  const coin = readCoin(id);
+  return (coin && mainnetLogoId(coin)) || id;
+};
+
+// The id getSimpleLogo draws, as Verus Mobile getCoinLogo: a logo of the catalogue, else Ethereum
+// for a token (not the token's own ticker), else the coin id (a generated Verus currency logo).
+const logoIdFor = (coin, known) => {
+  const testnet = mainnetLogoId(known || coin);
+  if (testnet) return testnet;
+  if (known && hasLogo(known.id)) return known.id;
+  if (hasLogo(coin.id)) return coin.id;
+  if (isEthereum(coin)) return 'ETH';
+  return coin.id;
+};
+
+// The network logo, as Verus Mobile: none on a Wyre coin; icon_badge of the catalogue wins; the
+// Ethereum logo on a token; on a mapped Verus currency, the chain it runs on. No chain found: none.
 const badgeFor = (coin, definition) => {
-  if (Object.prototype.hasOwnProperty.call(definition, 'icon_badge')) return definition.icon_badge;
-  if (coin.proto === 'erc20' && coin.system_id !== '.wyre') return POLYGON.has(ethereumNetwork(coin)) ? 'MATIC' : 'ETH';
-  if (coin.proto === 'vrsc' && definition.mapped_to) {
-    // A mapped currency (DAI.vETH, USDC on Verus) shows the Verus chain it lives on.
-    const chain = vrpcChain(coin.system_id, coin.testnet) ?? readCoin(coin.testnet ? 'VRSCTEST' : 'VRSC');
-    if (chain && chain.currency_id !== (coin.currency_id || coin.id)) return chain.id;
+  if (coin.system_id === '.wyre') return null;
+  if (isEthereum(coin)) {
+    if (Object.prototype.hasOwnProperty.call(definition, 'icon_badge')) return definition.icon_badge;
+    return coin.proto === 'erc20' ? 'ETH' : null;
   }
+  if (coin.proto !== 'vrsc') return Object.prototype.hasOwnProperty.call(definition, 'icon_badge') ? definition.icon_badge : null;
+  const chain = vrpcChain(coin.system_id, coin.testnet);
+  if (!chain) return null;
+  if (Object.prototype.hasOwnProperty.call(definition, 'icon_badge')) return definition.icon_badge;
+  if (definition.mapped_to && (coin.currency_id || coin.id) !== chain.currency_id) return chain.id;
   return null;
 };
 
 export function assetPresentation(coin) {
   const known = catalogueCoin(coin);
-  const name = known?.display_name || coin.display_name || coin.display_ticker || coin.id;
-  const ticker = known?.display_ticker || coin.display_ticker || coin.id;
-  return {name, ticker, logoId: known?.id ?? coin.id, badgeTicker: badgeFor(coin, known || coin)};
+  const name = known?.display_name || coin.display_name || 'Unknown asset';
+  const ticker = known?.display_ticker || coin.display_ticker || name;
+  return {name, ticker, logoId: logoIdFor(coin, known), badgeTicker: badgeLogoId(badgeFor(coin, known || coin))};
 }

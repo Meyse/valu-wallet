@@ -105,7 +105,8 @@ export function GradientStroke({radius}) {
 }
 
 // ---------- coin logo ----------
-// The wallet's own logo, a hairline ring and the network badge, as Verus Mobile AssetCoinLogo.
+// The wallet's own logo, a hairline ring and the network badge, as Verus Mobile AssetCoinLogo (no
+// logo: a "?" circle).
 const logoFor = id => {
   try {
     return getSimpleLogo(id, 'dark').Logo ?? null;
@@ -128,7 +129,7 @@ export function CoinAvatar({coin, size = 40, ringColor = colors.surfaceCard, bad
         <Logo width={size} height={size} />
       ) : (
         <View style={[styles.center, {width: size, height: size, borderRadius: size / 2, backgroundColor: colors.surfaceRaised}]}>
-          <Text style={[type.label, {color: colors.text}]}>{String(coin.display_ticker ?? coin.id).slice(0, 1)}</Text>
+          <Text style={[type.label, {color: colors.text}]}>?</Text>
         </View>
       )}
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.ring, {borderRadius: size / 2}]} />
