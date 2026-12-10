@@ -46,13 +46,16 @@ jest.mock('../issuerSignature', () => {
 });
 import axios from 'axios';
 import ReceiveCredential, {download, downloadAllowed} from '../ReceiveCredential';
+import {readOffer} from '../credentialOffer';
 
+// The download as axios gives it: the data and the final address after redirects.
+const served = f => ({data: f.dataHex, request: {responseURL: readOffer(GenericRequest.fromWalletDeeplinkUri(f.deeplink)).url}});
 const hexOf = f => GenericRequest.fromWalletDeeplinkUri(f.deeplink).toBuffer().toString('hex');
 const find = (tree, id) => tree.root.findAll(n => n.props.testID === id && typeof n.type !== 'string')[0];
 
 async function open(name) {
   const f = require(`./fixtures/${name}.json`);
-  axios.get.mockResolvedValue({data: f.dataHex});
+  axios.get.mockResolvedValue(served(f));
   let tree;
   await act(async () => {
     tree = create(<ReceiveCredential navigation={{goBack: jest.fn()}} route={{params: {requestHex: hexOf(f)}}} />);
@@ -111,13 +114,13 @@ describe('Receive Credential sheet', () => {
   it('keeps reviewing the first request when a second one arrives', async () => {
     const gym = require('./fixtures/gym-membership-none.json');
     const pass = require('./fixtures/humanpass-none.json');
-    axios.get.mockResolvedValue({data: gym.dataHex});
+    axios.get.mockResolvedValue(served(gym));
     let tree;
     const navigation = {goBack: jest.fn()};
     await act(async () => {
       tree = create(<ReceiveCredential navigation={navigation} route={{params: {requestHex: hexOf(gym)}}} />);
     });
-    axios.get.mockResolvedValue({data: pass.dataHex});
+    axios.get.mockResolvedValue(served(pass));
     await act(async () => {
       tree.update(<ReceiveCredential navigation={navigation} route={{params: {requestHex: hexOf(pass)}}} />);
     });
@@ -134,10 +137,19 @@ describe('Receive Credential sheet', () => {
     expect(downloadAllowed('ftp://a.example/x', {testnet: true})).toBe(false);
     // Bytes that are not UTF-8 reach the checks unchanged.
     const raw = Buffer.from([0x01, 0xff, 0xfe, 0x80, 0x00]);
-    axios.get.mockResolvedValue({data: raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length)});
+    axios.get.mockResolvedValue({data: raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length), request: {responseURL: 'https://a.example/x'}});
     expect((await download('https://a.example/x')).equals(raw)).toBe(true);
     const [, options] = axios.get.mock.calls[axios.get.mock.calls.length - 1];
     expect(options.responseType).toBe('arraybuffer');
     expect(options.headers['Cache-Control']).toContain('no-store');
+  });
+
+  it('refuses a download that a redirect ended on an address the first one could not use', async () => {
+    const data = Buffer.from('00', 'hex');
+    axios.get.mockResolvedValue({data, request: {responseURL: 'http://b.example/x'}});
+    await expect(download('https://a.example/x', {testnet: false})).rejects.toMatchObject({code: 'INSECURE'});
+    await expect(download('https://a.example/x', {testnet: true})).resolves.toBeTruthy();
+    axios.get.mockResolvedValue({data});
+    await expect(download('https://a.example/x', {testnet: true})).rejects.toMatchObject({code: 'INSECURE'});
   });
 });

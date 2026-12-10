@@ -50,7 +50,9 @@ export const downloadAllowed = (url, {testnet}) => /^https:\/\//i.test(url) || (
 
 // The exact bytes received (no text decoding). no-store: the HTTP cache of the platform (OkHttp's
 // disk cache on Android honours a no-store request) keeps no copy of the credential.
-export async function download(url) {
+// The platform follows redirects: the final address (XMLHttpRequest responseURL) must meet the same
+// rule as the first one, else the data is refused before it is read (error code INSECURE).
+export async function download(url, {testnet} = {}) {
   const axios = require('axios').default ?? require('axios');
   const res = await axios.get(url, {
     timeout: 30000,
@@ -58,6 +60,10 @@ export async function download(url) {
     transformResponse: r => r,
     headers: {'Cache-Control': 'no-store, no-cache', Pragma: 'no-cache'},
   });
+  const finalUrl = res?.request?.responseURL;
+  if (typeof finalUrl !== 'string' || !downloadAllowed(finalUrl, {testnet})) {
+    throw Object.assign(new Error('The download ended at an address that is not allowed.'), {code: 'INSECURE'});
+  }
   return hostedBytes(res.data);
 }
 
@@ -105,9 +111,9 @@ export default function ReceiveCredential({navigation, route}) {
       }
       let bytes;
       try {
-        bytes = await download(offer.url);
+        bytes = await download(offer.url, {testnet: offer.isTestnet && accountIsTestnet});
       } catch (e) {
-        return alive && setState({phase: 'refused', problem: 'download'});
+        return alive && setState({phase: 'refused', problem: e?.code === 'INSECURE' ? 'insecure' : 'download'});
       }
       const {verifyIssuerSignature, verifyPacketSignature} = require('./issuerSignature');
       const result = await verifyOffer({

@@ -34,6 +34,15 @@ export default function ScanRequest({navigation}) {
   const {width, height} = useWindowDimensions();
   const [error, setError] = useState(null);
   const handled = useRef(false);
+  // One number per visit: leaving the screen (Close, Back, blur, unmount) changes it, so a paste that
+  // resolves later does nothing.
+  const visit = useRef(0);
+  useEffect(() => {
+    visit.current += 1;
+    return () => {
+      visit.current += 1;
+    };
+  }, [focused]);
 
   useEffect(() => {
     if (focused) {
@@ -74,13 +83,19 @@ export default function ScanRequest({navigation}) {
   });
 
   const paste = async () => {
+    const mine = visit.current;
     let text = '';
     try {
       text = await Clipboard.getString();
     } catch (e) {
       text = '';
     }
+    if (visit.current !== mine) return;
     take(text, 'The copied text has no Verus request.');
+  };
+  const leave = () => {
+    visit.current += 1;
+    navigation.goBack();
   };
 
   const left = (width - WINDOW) / 2;
@@ -114,7 +129,7 @@ export default function ScanRequest({navigation}) {
         <ValuButton label="Paste a request" variant="subtle" onPress={paste} testID="scan-request-paste" />
       </View>
       <View style={[styles.close, {top}]}>
-        <BackButton onPress={() => navigation.goBack()} icon="close" label="Close" testID="scan-request-close" ownGlass />
+        <BackButton onPress={leave} icon="close" label="Close" testID="scan-request-close" ownGlass />
       </View>
     </View>
   );
