@@ -242,3 +242,20 @@ describe('stored items and recipients (second review)', () => {
     expect(describeCredential({...mmr, dataDescriptors: leaves}).expiryUnreadable).toBe(false);
   });
 });
+
+describe('could not check, or checked and refused', () => {
+  const {isNetworkFailure} = require('../credentialRequests');
+  it('counts a failure of the connection or the server as "could not check"', () => {
+    expect(isNetworkFailure(Object.assign(new Error('Request failed with status code 503'), {isAxiosError: true, response: {status: 503}}))).toBe(true);
+    expect(isNetworkFailure(Object.assign(new Error('x'), {response: {status: 429}}))).toBe(true);
+    expect(isNetworkFailure(Object.assign(new Error('Network Error'), {isAxiosError: true}))).toBe(true);
+    expect(isNetworkFailure(Object.assign(new Error('timeout of 30000ms exceeded'), {code: 'ECONNABORTED'}))).toBe(true);
+    expect(isNetworkFailure(Object.assign(new Error('x'), {code: 'ECONNRESET'}))).toBe(true);
+  });
+  it('counts a refusal of the request as "checked and refused"', () => {
+    expect(isNetworkFailure(new Error('Failed to verify request signature'))).toBe(false);
+    expect(isNetworkFailure(new Error('Authentication request has expired.'))).toBe(false);
+    expect(isNetworkFailure(Object.assign(new Error('Request failed with status code 404'), {isAxiosError: true, response: {status: 404}}))).toBe(false);
+    expect(isNetworkFailure(undefined)).toBe(false);
+  });
+});

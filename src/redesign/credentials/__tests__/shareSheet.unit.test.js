@@ -46,7 +46,7 @@ jest.mock('../useStoredCredentials', () => {
   const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(f.dataHex));
   const store = buildStoreEntry({mmrDescriptor, signatureData, card: describeCredential(mmrDescriptor), recipientId: f.recipient, now: 1});
   const state = {loaded: true, items: listCredentials(store, new Date('2026-12-10T12:00:00Z'))};
-  return {useStoredCredentials: () => state};
+  return {useStoredCredentials: () => state, __state: state};
 });
 jest.mock('../credentialRequests', () => ({
   ...jest.requireActual('../credentialRequests'),
@@ -153,6 +153,72 @@ describe('Share Request sheet', () => {
     expect(find(tree, 'share-blocked')).toBeTruthy();
     expect(find(tree, 'share-continue')).toBeUndefined();
     expect(textOf(tree)).toContain('Authentication request has expired.');
+  });
+
+  it('offers Try again when the check could not reach the network, and only Close when the request was refused', async () => {
+    const {validateIncomingRequest} = require('../credentialRequests');
+    validateIncomingRequest.mockImplementationOnce(() =>
+      Promise.reject(Object.assign(new Error('Request failed with status code 503'), {isAxiosError: true, response: {status: 503}})),
+    );
+    const {tree} = await open(hexOf(askRequest()));
+    expect(find(tree, 'share-blocked')).toBeTruthy();
+    expect(find(tree, 'share-retry')).toBeTruthy();
+    expect(find(tree, 'share-continue')).toBeUndefined();
+    // Try again runs the whole check; it passes now.
+    await press(tree, 'share-retry');
+    expect(find(tree, 'share-blocked')).toBeUndefined();
+    expect(find(tree, 'share-continue')).toBeTruthy();
+
+    validateIncomingRequest.mockImplementationOnce(() => Promise.reject(new Error('Failed to verify request signature')));
+    const refused = (await open(hexOf(askRequest()))).tree;
+    expect(find(refused, 'share-blocked')).toBeTruthy();
+    expect(find(refused, 'share-retry')).toBeUndefined();
+    expect(find(refused, 'share-continue')).toBeUndefined();
+  });
+
+  it('shows the exact value of every sent field, also where the row shows a friendly word', async () => {
+    const {decodeHostedPacket, hostedBytes} = require('../credentialOffer');
+    const {everyLeaf} = require('../credentialFormat');
+    const {ATTESTATION_TYPE} = require('verus-typescript-primitives');
+    const fields = everyLeaf(decodeHostedPacket(hostedBytes(passFixture.dataHex)).mmrDescriptor);
+    const {tree} = await open(hexOf(askRequest()));
+    const sentTexts = find(tree, 'share-sent-fields')
+      .findAll(n => n.type === 'Text')
+      .map(n => [].concat(n.props.children).filter(c => typeof c === 'string').join(''));
+    const text = JSON.stringify(sentTexts);
+    const typeField = fields.find(f => f.leafKey === ATTESTATION_TYPE.vdxfid);
+    expect(typeField).toBeTruthy();
+    expect(text).toContain(JSON.stringify(typeField.value));
+    for (const f of fields) {
+      if (f.value === 'Image' || /^Data \(/.test(f.value)) continue;
+      expect(text).toContain(JSON.stringify(f.value));
+    }
+    // In the list of what is sent, a text value shows as sent, never as "Yes" or "No".
+    expect(fields.some(f => f.value === 'true' || f.value === 'false')).toBe(true);
+    expect(text).not.toContain('"Yes"');
+    expect(text).not.toContain('"No"');
+  });
+
+  it("names each card's issuer on that card's own chain", async () => {
+    const {__state} = require('../useStoredCredentials');
+    const {rememberIdentityName, __resetIdentityNamesForTests} = require('../identityNames');
+    const saved = __state.items;
+    const [onA] = saved;
+    const CHAIN_A = onA.signatureData.systemID;
+    const CHAIN_B = 'i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV';
+    const onB = {...onA, id: `b${onA.id.slice(1)}`, signatureData: {...onA.signatureData, systemID: CHAIN_B}};
+    __state.items = [onA, onB];
+    rememberIdentityName(CHAIN_A, onA.card.issuer.iAddress, 'IssuerOnChainA@');
+    rememberIdentityName(CHAIN_B, onA.card.issuer.iAddress, 'IssuerOnChainB@');
+    try {
+      const {tree} = await open(hexOf(askRequest()));
+      const label = id => find(tree, `share-item-${id.slice(0, 8)}`).props.accessibilityLabel;
+      expect(label(onA.id)).toContain('issued by IssuerOnChainA@');
+      expect(label(onB.id)).toContain('issued by IssuerOnChainB@');
+    } finally {
+      __state.items = saved;
+      __resetIdentityNamesForTests();
+    }
   });
 
   it('lets an ID that is not the requested issuer answer a request filtered by issuer', async () => {

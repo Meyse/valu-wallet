@@ -31,12 +31,13 @@ const PROBLEM_TEXT = {
   [OFFER_PROBLEM.badPacketSignature]: 'The signature on this request is not valid. Do not accept this credential.',
   insecure: 'This request downloads the credential without encryption (http). The wallet allows that only on testnet.',
   download: 'The wallet could not download the credential. Check your connection and try again.',
+  network: 'The wallet could not check this request. Check your connection and try again.',
   timeout: `The check did not finish within ${CHECK_TIME_LIMIT_MS / 1000} seconds. Check your connection and try again.`,
   request: 'This request is not valid.',
 };
 
 // Problems a new attempt can solve: the sheet shows Try again for these.
-const RETRYABLE = new Set([OFFER_PROBLEM.unverified, 'download', 'timeout']);
+const RETRYABLE = new Set([OFFER_PROBLEM.unverified, 'download', 'network', 'timeout']);
 
 const PROBLEM_TITLE = {
   [OFFER_PROBLEM.expired]: 'Expired',
@@ -50,6 +51,7 @@ const PROBLEM_TITLE = {
   [OFFER_PROBLEM.wrongHash]: 'Data changed',
   [OFFER_PROBLEM.unverified]: 'Not checked',
   download: 'No connection',
+  network: 'Not checked',
   timeout: 'Taking too long',
 };
 
@@ -101,7 +103,7 @@ export default function ReceiveCredential({navigation, route}) {
       try {
         await validateIncomingRequest(parseRequestHex(hex));
       } catch (e) {
-        if (isNetworkFailure(e)) return {phase: 'refused', problem: 'download'};
+        if (isNetworkFailure(e)) return {phase: 'refused', problem: 'network'};
         return {phase: 'refused', problem: 'request', reason: e?.message};
       }
       if (!downloadAllowed(offer.url, {testnet: offer.isTestnet && accountIsTestnet})) {

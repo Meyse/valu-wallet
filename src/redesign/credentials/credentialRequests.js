@@ -108,6 +108,17 @@ export function withTimeLimit(promise, ms = CHECK_TIME_LIMIT_MS) {
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }
 
-// A failure of the connection rather than of the request (axios and fetch messages).
-export const isNetworkFailure = e =>
-  e?.code === 'TIMEOUT' || e?.code === 'ECONNABORTED' || e?.code === 'ERR_NETWORK' || /network (error|request failed)|timeout/i.test(e?.message || '');
+// "Could not check" rather than "checked and refused": a failure of the connection or of the server
+// (no answer, a time-out, HTTP 408, 429 or 5xx), not of the request. The sheet offers Try again for
+// these; Try again runs the whole check again, so only a check that completes and passes enables
+// Accept or Continue.
+const TRANSIENT_CODES = new Set(['TIMEOUT', 'ECONNABORTED', 'ERR_NETWORK', 'ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
+const transientStatus = status => status === 408 || status === 429 || (status >= 500 && status <= 599);
+export const isNetworkFailure = e => {
+  if (!e) return false;
+  if (TRANSIENT_CODES.has(e.code)) return true;
+  if (transientStatus(Number(e.response?.status))) return true;
+  // axios: a request sent that got no answer.
+  if (e.isAxiosError === true && !e.response) return true;
+  return /network (error|request failed)|timeout|timed out|status code (5\d\d|408|429)\b/i.test(e.message || '');
+};

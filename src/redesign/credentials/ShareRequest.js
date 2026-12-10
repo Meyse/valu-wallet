@@ -21,10 +21,10 @@ import {
   shareCandidates,
   userDataDetailOf,
 } from './shareResponse';
-import {everyLeaf, leafValueKind, plainTypeWord, shownValue} from './credentialFormat';
+import {everyLeaf, leafValueKind, plainTypeWord} from './credentialFormat';
 import IdentityPill from './IdentityPill';
 import CredentialCard from './CredentialCard';
-import {useIdentityNames} from './identityNames';
+import {useIdentityNamesOn} from './identityNames';
 import {parseStoredAttestationHex} from '../../utils/attestations/serializedAttestation';
 import {useLinkedIdentities} from './useLinkedIdentities';
 import {useStoredCredentials} from './useStoredCredentials';
@@ -264,15 +264,15 @@ export default function ShareRequest({navigation, route}) {
   }, [chosen]);
   const destination = useMemo(() => (request ? describeDestination(request) : null), [request]);
   // Issuers and recipients by their on-chain names (the i-address while the lookup runs or fails).
-  const nameSystem = chosen?.signatureData?.systemID ?? candidates[0]?.signatureData?.systemID ?? null;
-  const shownIds = [
-    ...candidates.map(c => c.card.issuer?.iAddress),
-    ...sentFields.filter(f => leafValueKind(f.leafKey) === 'identity').map(f => f.value),
-  ];
-  const lookupName = useIdentityNames(shownIds, nameSystem);
+  // Each item's issuer is looked up on that item's own chain; the sent fields on the chosen item's.
+  const chosenSystem = chosen?.signatureData?.systemID ?? null;
+  const lookupName = useIdentityNamesOn([
+    ...candidates.map(c => ({iAddress: c.card.issuer?.iAddress, systemId: c.signatureData?.systemID})),
+    ...sentFields.filter(f => leafValueKind(f.leafKey) === 'identity').map(f => ({iAddress: f.value, systemId: chosenSystem})),
+  ]);
   // The lookup, else a name the wallet checked when it accepted the item, else the i-address.
-  const nameOf = (iAddress, checkedName) => {
-    const looked = lookupName(iAddress);
+  const nameOf = (iAddress, systemId, checkedName) => {
+    const looked = lookupName(iAddress, systemId);
     if (looked !== iAddress) return looked;
     return checkedName && checkedName !== iAddress ? checkedName : iAddress;
   };
@@ -432,13 +432,13 @@ export default function ShareRequest({navigation, route}) {
                 onPress={() => setChosenId(c.id)}
                 accessibilityRole="radio"
                 accessibilityState={{checked: selected}}
-                accessibilityLabel={`${c.card.name}${c.card.issuer ? `, issued by ${nameOf(c.card.issuer.iAddress, c.card.issuer.name)}` : ''}`}
+                accessibilityLabel={`${c.card.name}${c.card.issuer ? `, issued by ${nameOf(c.card.issuer.iAddress, c.signatureData?.systemID, c.card.issuer.name)}` : ''}`}
                 testID={`share-item-${c.id.slice(0, 8)}`}
                 style={[styles.pick, selected && styles.pickSelected]}>
                 <CredentialCard card={c.card} variant="front" style={styles.pickCard} />
                 <View style={styles.pickFoot}>
                   <Text style={[type.caption, styles.muted, styles.flex]} numberOfLines={1} ellipsizeMode="middle">
-                    {c.card.issuer ? `Issued by ${nameOf(c.card.issuer.iAddress, c.card.issuer.name)}` : ''}
+                    {c.card.issuer ? `Issued by ${nameOf(c.card.issuer.iAddress, c.signatureData?.systemID, c.card.issuer.name)}` : ''}
                   </Text>
                   {selected ? <Icon name="checkDisc" /> : <View style={styles.pickEmpty} />}
                 </View>
@@ -457,12 +457,15 @@ export default function ShareRequest({navigation, route}) {
           </Text>
           <View style={styles.rows}>
             {sentFields.map((f, index) => {
+              // A friendly word (an ID's name, the type's plain word) shows with the exact value sent
+              // on a second line. Other values show exactly as sent: the leaves have no boolean data
+              // type, so the text "false" is not shown as "No".
               const kind = leafValueKind(f.leafKey);
-              const name = kind === 'identity' ? nameOf(f.value) : null;
-              const named = !!name && name !== f.value;
+              const friendly = kind === 'identity' ? nameOf(f.value, chosenSystem) : kind === 'type' ? plainTypeWord(f.value) : f.value;
+              const differs = friendly !== f.value;
               return (
                 <View key={f.key} style={index > 0 && styles.rowDivider}>
-                  <DataRow label={f.label} value={kind === 'type' ? plainTypeWord(f.value) : named ? name : shownValue(f.value)} sub={named ? f.value : null} />
+                  <DataRow label={f.label} value={friendly} sub={differs ? f.value : null} />
                 </View>
               );
             })}

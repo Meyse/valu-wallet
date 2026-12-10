@@ -102,6 +102,31 @@ export function useIdentityNames(iAddresses, systemId) {
   return a => (isIAddress(a) ? knownIdentityName(systemId, a) ?? a : a);
 }
 
+// The same for identities on several networks: entries [{iAddress, systemId}], each looked up on
+// its own system. Returns (iAddress, systemId) -> shown name.
+export function useIdentityNamesOn(entries) {
+  const [, setTick] = useState(0);
+  const missing = new Set();
+  for (const e of entries || []) {
+    if (e?.systemId && isIAddress(e.iAddress) && !knownIdentityName(e.systemId, e.iAddress)) missing.add(keyOf(e.systemId, e.iAddress));
+  }
+  const missingKey = [...missing].join(',');
+  useEffect(() => {
+    if (!missingKey) return undefined;
+    let alive = true;
+    missingKey.split(',').forEach(key => {
+      const at = key.lastIndexOf(':');
+      lookupIdentityName(key.slice(0, at), key.slice(at + 1)).then(name => {
+        if (alive && name) setTick(t => t + 1);
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [missingKey]);
+  return (a, systemId) => (isIAddress(a) && systemId ? knownIdentityName(systemId, a) ?? a : a);
+}
+
 export const __resetIdentityNamesForTests = () => {
   names.clear();
   pending.clear();
