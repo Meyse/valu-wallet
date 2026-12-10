@@ -92,7 +92,8 @@ export function useCredentialActivity() {
       body: i.card.kind === 'pass' ? 'Pass Accepted' : 'You accepted a credential',
       tile: {colour: i.card.colour, logo: i.card.logo},
     }));
-  return {rows, loaded: loaded && current && !error};
+  // count: every stored item, also one without a time (it has no activity row but is real content).
+  return {rows, count: items.length, loaded: loaded && current && !error};
 }
 
 const styles = StyleSheet.create({

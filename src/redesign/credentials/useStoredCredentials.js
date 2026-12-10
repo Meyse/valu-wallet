@@ -1,6 +1,6 @@
 // The accepted credentials and passes of the open account, decrypted from the attestation store
 // (state.attestation holds the encrypted text). Read again whenever that text changes.
-import {useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState} from 'react';
 import {useSelector} from 'react-redux';
 import {ATTESTATIONS_PROVISIONED} from '../../utils/constants/attestations';
 import {listCredentials} from './credentialStore';
@@ -10,6 +10,8 @@ export function useStoredCredentials() {
   const signedIn = useSelector(state => state.authentication.signedIn);
   // `source`: the encrypted text the state was read from.
   const [state, setState] = useState({loaded: false, items: [], error: false, source: undefined});
+  // Raised by retry(): the same store text is read again (after a read that failed).
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
     if (!signedIn) return undefined;
@@ -29,8 +31,13 @@ export function useStoredCredentials() {
     return () => {
       alive = false;
     };
-  }, [encrypted, signedIn]);
+  }, [encrypted, signedIn, attempt]);
   // `current`: the state is of the encrypted text in the store now (false while a new text decrypts).
   const current = state.source === encrypted;
-  return useMemo(() => ({...state, current}), [state, current]);
+  // retry: reads the store again; `loaded` is false until that read ends.
+  const retry = useCallback(() => {
+    setState(s => ({...s, loaded: false}));
+    setAttempt(a => a + 1);
+  }, []);
+  return useMemo(() => ({...state, current, retry}), [state, current, retry]);
 }

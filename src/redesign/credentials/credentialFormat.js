@@ -236,6 +236,8 @@ export function everyLeaf(mmrDescriptor) {
         key: `unnamed-${index}`,
         label: 'Unnamed data',
         value: `${typeof mimetype === 'string' && mimetype ? mimetype : 'Data'}, ${raw?.length ?? 0} bytes`,
+        bytes: raw ?? null,
+        mimetype: typeof mimetype === 'string' && mimetype ? mimetype : null,
         labelSigned: false,
       };
     }
@@ -249,6 +251,8 @@ export function everyLeaf(mmrDescriptor) {
           : l.mimetype?.startsWith('image/')
             ? 'Image'
             : `Data (${l.bytes?.length ?? 0} bytes)`,
+      // Binary leaves: the exact bytes sent and their type, so the share list can show them.
+      ...(typeof l.text === 'string' ? {} : {bytes: l.bytes ?? null, mimetype: l.mimetype}),
       labelSigned: l.labelSigned,
     };
   });

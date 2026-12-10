@@ -3,7 +3,7 @@
 // Supported: what shareResponse.js says (one whole credential; no partial data). Before Send the
 // sheet lists every field that leaves the wallet, the answering ID, and where the response goes.
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {ActivityIndicator, Pressable, StyleSheet, Text, View} from 'react-native';
+import {ActivityIndicator, Image, Pressable, StyleSheet, Text, View} from 'react-native';
 import Sheet from '../components/Sheet';
 import Icon from '../components/Icon';
 import ValuButton from '../components/ValuButton';
@@ -102,6 +102,22 @@ function DataRow({label, value, sub}) {
   );
 }
 
+// A binary field that leaves the wallet: an image as the picture; other data as its type and size,
+// with the exact bytes as hex on a second line (shortened; a tap shows it in full).
+function BinaryRow({label, bytes, mimetype}) {
+  const size = `${bytes?.length ?? 0} bytes`;
+  if (bytes && typeof mimetype === 'string' && mimetype.startsWith('image/')) {
+    return (
+      <View style={styles.dataRowStacked} testID="share-binary-image">
+        <Text style={[type.body, styles.muted]}>{label}</Text>
+        <Image source={{uri: `data:${mimetype};base64,${bytes.toString('base64')}`}} style={styles.binaryImage} accessibilityLabel={label} />
+        <Text style={[type.caption, styles.muted]}>{`${mimetype}, ${size}`}</Text>
+      </View>
+    );
+  }
+  return <DataRow label={label} value={`${mimetype || 'Data'}, ${size}`} sub={bytes ? bytes.toString('hex') || '(empty)' : null} />;
+}
+
 function Choice({label, detail, selected, onPress, testID}) {
   return (
     <Pressable
@@ -148,8 +164,11 @@ export default function ShareRequest({navigation, route}) {
   const [send, setSend] = useState({phase: 'idle'});
   const [answering, setAnswering] = useState({loaded: false, ids: [], unchecked: [], error: null});
   const [names, setNames] = useState({loaded: false, map: null, failed: false});
-  // A network lookup that failed (an ID's parent, a recipient name) runs again on Try again.
-  const [lookupAttempt, setLookupAttempt] = useState(0);
+  // checkAttempt counts the attempts of all three checks (the request signature, the ID parents, the
+  // recipient names): any Try again runs all of them again.
+  // One time limit per attempt, set when the attempt starts: a lookup that starts later gets only
+  // the time that is left.
+  const deadlineRef = useRef(0);
   const userPicked = useRef(false);
   // Set when the user leaves the sheet: a check that ends later does not put the request on Home.
   const leavingRef = useRef(false);
@@ -158,6 +177,7 @@ export default function ShareRequest({navigation, route}) {
 
   useEffect(() => {
     let alive = true;
+    deadlineRef.current = Date.now() + CHECK_TIME_LIMIT_MS;
     (async () => {
       if (!request || !detail) return alive && setCheck({phase: 'refused', reason: 'This request is not valid.'});
       setCheck({phase: 'checking'});
@@ -196,7 +216,7 @@ export default function ShareRequest({navigation, route}) {
     setAnswering(a => ({...a, loaded: false}));
     // The time limit covers the parent lookups: an ID whose lookup has not finished in time counts
     // as not checked (the sheet offers Try again).
-    const deadline = Date.now() + CHECK_TIME_LIMIT_MS;
+    const deadline = deadlineRef.current;
     const parentInTime = (systemID, iAddress) => withTimeLimit(parentOfIdentity(systemID, iAddress), Math.max(0, deadline - Date.now()));
     answeringIdentities({request, ids: linked.ids, systemOf: systemOfChain, parentOf: parentInTime}).then(
       ({ids: list, unchecked}) => alive && setAnswering({loaded: true, ids: list, unchecked, error: null}),
@@ -205,7 +225,7 @@ export default function ShareRequest({navigation, route}) {
     return () => {
       alive = false;
     };
-  }, [linked, request, lookupAttempt]);
+  }, [linked, request, checkAttempt]);
 
   // Recipients written as friendly names in stored items, resolved before they are compared.
   useEffect(() => {
@@ -222,7 +242,7 @@ export default function ShareRequest({navigation, route}) {
       let failed = false;
       // The time limit covers all the name lookups: a name not resolved in time counts as failed
       // (the sheet offers Try again).
-      const deadline = Date.now() + CHECK_TIME_LIMIT_MS;
+      const deadline = deadlineRef.current;
       for (const {name, systemID, key} of toResolve) {
         try {
           map[key] = await withTimeLimit(resolveIdentityName(systemID, name), Math.max(0, deadline - Date.now()));
@@ -235,7 +255,7 @@ export default function ShareRequest({navigation, route}) {
     return () => {
       alive = false;
     };
-  }, [stored.loaded, stored.items, lookupAttempt]);
+  }, [stored.loaded, stored.items, checkAttempt]);
 
   const ids = answering.ids;
   const storeData = useMemo(() => Object.fromEntries(stored.items.map(i => [i.id, i.entry])), [stored.items]);
@@ -286,6 +306,9 @@ export default function ShareRequest({navigation, route}) {
     return checkedName && checkedName !== iAddress ? checkedName : iAddress;
   };
   const kindWord = chosen?.card.kind === 'pass' ? 'pass' : 'credential';
+  // The item the user reviews: the chosen one until the confirm sheet opens, then fixed.
+  const reviewedRef = useRef(null);
+  if (!confirm) reviewedRef.current = chosen ? {id: chosen.id, data: chosen.entry?.data} : null;
 
   const close = () => navigation.goBack();
   const decline = () => {
@@ -295,6 +318,15 @@ export default function ShareRequest({navigation, route}) {
 
   const doSend = async () => {
     if (!chosen || !identity) return;
+    // Only the reviewed item, as the store holds it now (read without an error, of the current store
+    // text): if it changed or is gone, or the store is being read again, nothing is sent.
+    const reviewed = reviewedRef.current;
+    const item = stored.loaded && stored.current && !stored.error ? stored.items.find(i => i.id === reviewed?.id) : null;
+    if (!item || item.entry?.data !== reviewed.data || chosen.id !== reviewed.id) {
+      setConfirm(false);
+      setSend({phase: 'idle', error: `This ${kindWord} changed or was removed. Nothing was sent.`});
+      return;
+    }
     // The request's own time checks again: it can expire while the sheet is open. Refused as a new
     // review would.
     try {
@@ -306,7 +338,7 @@ export default function ShareRequest({navigation, route}) {
     }
     // Checked again at Send: the item can expire while the sheet is open, and it goes out only under
     // the ID it was issued to.
-    if (!shareableBy(chosen, identity.iAddress, new Date(), names.map)) {
+    if (!shareableBy(item, identity.iAddress, new Date(), names.map)) {
       setConfirm(false);
       setSend({phase: 'idle', error: `This ${kindWord} has expired or is not for ${identity.name}. Nothing was sent.`});
       return;
@@ -326,7 +358,7 @@ export default function ShareRequest({navigation, route}) {
       if (!coinObj) throw new Error('The network of this ID is not supported.');
       const response = buildShareResponse({
         request,
-        storedHex: chosen.entry.data,
+        storedHex: item.entry.data,
         systemID: coinObj.system_id,
         identityID: identity.iAddress,
       });
@@ -350,15 +382,18 @@ export default function ShareRequest({navigation, route}) {
       : answering.error ? answering.error
       : lookupFailed ? null
       : answering.loaded && ids.length === 0 ? (linked.ids.length ? 'No ID in this account may answer this request.' : 'This account has no VerusID to answer with.')
-      : stored.loaded && names.loaded && !anyMatch ? 'No credential or pass in this wallet answers this request.'
+      : stored.loaded && names.loaded && !stored.error && !anyMatch ? 'No credential or pass in this wallet answers this request.'
       : null;
   const loading = check.phase === 'checking' || !linked.loaded || !answering.loaded || !stored.loaded || !names.loaded;
 
   // Leaving the sheet (X, Back, the footer) keeps a checked request on Home only while it can be
-  // answered. A refused or unanswerable one, one still being checked, or one answered is dropped.
+  // answered. A refused or unanswerable one, one still being checked (also its lookups), or one
+  // answered is dropped.
   // Decided at the moment the user leaves: a check that ends during the closing animation changes
   // nothing.
-  const keepOnHome = send.phase !== 'done' && ready && !blocked;
+  // Kept only when every check and lookup has finished and either an item matches, or a lookup or
+  // the store read could not be done (the user can try again later). Pending lookups: dropped.
+  const keepOnHome = send.phase !== 'done' && ready && !blocked && !loading && (anyMatch || lookupFailed || stored.error);
   const leave = () => {
     if (leavingRef.current) return;
     leavingRef.current = true;
@@ -422,7 +457,7 @@ export default function ShareRequest({navigation, route}) {
             <Choice
               key={i.iAddress}
               label={i.name}
-              detail={!loading && (matchesByID.get(i.iAddress) || []).length === 0 ? 'No matching credential or pass' : null}
+              detail={!loading && !stored.error && (matchesByID.get(i.iAddress) || []).length === 0 ? 'No matching credential or pass' : null}
               selected={i.iAddress === identityID}
               onPress={() => pickIdentity(i.iAddress)}
               testID={`share-id-${i.iAddress}`}
@@ -433,7 +468,13 @@ export default function ShareRequest({navigation, route}) {
       {ready && !blocked && !loading && lookupFailed ? (
         <View style={styles.notice} testID="share-lookup-failed" accessibilityLiveRegion="polite">
           <Text style={[type.body, styles.text]}>The wallet could not check all your IDs. Check your connection and try again.</Text>
-          <ValuButton label="Try again" variant="subtle" onPress={() => setLookupAttempt(a => a + 1)} testID="share-lookup-retry" />
+          <ValuButton label="Try again" variant="subtle" onPress={() => setCheckAttempt(a => a + 1)} testID="share-lookup-retry" />
+        </View>
+      ) : null}
+      {ready && !blocked && !loading && stored.error ? (
+        <View style={styles.notice} testID="share-store-failed" accessibilityLiveRegion="polite">
+          <Text style={[type.body, styles.text]}>The wallet could not read your credentials and passes. Try again.</Text>
+          <ValuButton label="Try again" variant="subtle" onPress={stored.retry} testID="share-store-retry" />
         </View>
       ) : null}
       {ready && !blocked && candidates.length > 0 ? (
@@ -474,6 +515,13 @@ export default function ShareRequest({navigation, route}) {
           </Text>
           <View style={styles.rows}>
             {sentFields.map((f, index) => {
+              if (f.bytes !== undefined) {
+                return (
+                  <View key={f.key} style={index > 0 && styles.rowDivider}>
+                    <BinaryRow label={f.label} bytes={f.bytes} mimetype={f.mimetype} />
+                  </View>
+                );
+              }
               // A friendly word (an ID's name, the type's plain word) shows with the exact value sent
               // on a second line. Other values show exactly as sent: the leaves have no boolean data
               // type, so the text "false" is not shown as "No".
@@ -558,6 +606,7 @@ const styles = StyleSheet.create({
   rows: {borderRadius: radius.lg, backgroundColor: colors.fillSubtle, paddingHorizontal: 16},
   rowDivider: {borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border},
   dataRowStacked: {gap: 4, paddingVertical: 12},
+  binaryImage: {width: 112, height: 112, borderRadius: 8, resizeMode: 'contain'},
   row: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14},
   choice: {
     flexDirection: 'row',

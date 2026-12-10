@@ -197,7 +197,7 @@ export default function HomeScreen({navigation}) {
   // (09) has no card. The demo Home (team reference) has no welcome card.
   const showWelcome = !DEMO_HOME && welcome && !welcome.dismissed && !backupCard && !backup?.backedUpAt;
   const showBalances = SHOW_BALANCES && !showWelcome && welcome !== undefined;
-  const {rows: credentialActivity, loaded: credentialsLoaded} = useCredentialActivity();
+  const {rows: credentialActivity, count: credentialCount, loaded: credentialsLoaded} = useCredentialActivity();
   const openRequests = useOpenRequests().filter(r => r.title);
   const real = [...credentialActivity];
   if (backup?.backedUpAt) real.push({...BACKUP_ROW, at: backup.backedUpAt, key: 'backup', avatar: 'backup'});
@@ -206,7 +206,7 @@ export default function HomeScreen({navigation}) {
   // Sample content only for an account with nothing real yet: one real request or activity row
   // and Home shows only real rows in the request and activity areas. Only once the stored
   // credentials are read: an empty list while they decrypt is not "nothing real".
-  const hasReal = real.length > 0 || openRequests.length > 0;
+  const hasReal = real.length > 0 || openRequests.length > 0 || credentialCount > 0;
   const showSamples = DEMO_HOME && credentialsLoaded && !hasReal;
   const showDemoCredential = showSamples;
   const rows = [
