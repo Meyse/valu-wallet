@@ -1,0 +1,107 @@
+// Home parts of the credential flows (Figma "Home"): the open requests of this session as cards
+// (issuer, what it is, time, Dismiss and See more), the "Requests & Credentials" empty state, and
+// the activity rows of accepted credentials and passes.
+import React from 'react';
+import {StyleSheet, Text, View} from 'react-native';
+import ValuButton from '../components/ValuButton';
+import {colors, radius, type} from '../theme/tokens';
+import {timeAgo} from '../state/welcomeState';
+import {closeRequest, useOpenRequests} from './credentialRequests';
+import {useStoredCredentials} from './useStoredCredentials';
+import {NEUTRAL_CARD_COLOUR} from './credentialFormat';
+
+const KIND_TAG = {offer: 'Credential', pass: 'Pass', credential: 'Credential', share: 'Request'};
+
+// 40 x 40 tile in the card colour with the logo text (activity avatar, request card).
+export function CredentialTile({colour = NEUTRAL_CARD_COLOUR, logo}) {
+  return (
+    <View style={[styles.tile, {backgroundColor: colour}]}>
+      <Text style={[type.labelSmall, styles.text]}>{logo || ''}</Text>
+    </View>
+  );
+}
+
+function RequestCard({item, onOpen}) {
+  const tag = KIND_TAG[item.kind] ?? 'Request';
+  return (
+    <View style={styles.card} testID={`home-request-${item.hex.slice(-8)}`}>
+      <View style={styles.cardRow}>
+        <CredentialTile />
+        <View style={styles.cardText}>
+          <View style={styles.titleRow}>
+            <Text style={[type.label, styles.text, styles.flex]} numberOfLines={1} ellipsizeMode="middle">
+              {item.title || 'New request'}
+            </Text>
+            <Text style={[type.caption, {color: item.kind === 'share' ? colors.androidActive : colors.highlight}]}>{tag}</Text>
+          </View>
+          {item.body ? (
+            <Text style={[type.caption, styles.muted]} numberOfLines={2}>
+              {item.body}
+            </Text>
+          ) : null}
+          <Text style={[type.caption, styles.muted]}>{timeAgo(item.receivedAt)}</Text>
+        </View>
+      </View>
+      <View style={styles.buttons}>
+        <ValuButton label="Dismiss" variant="secondary" onPress={() => closeRequest(item.hex)} style={styles.button} testID="home-request-dismiss" />
+        <ValuButton label="See more" variant="accent" onPress={() => onOpen(item)} style={styles.button} testID="home-request-open" />
+      </View>
+    </View>
+  );
+}
+
+// Open requests, or the empty state when there are none (and no demo card takes the place).
+export function HomeRequests({navigation, showEmpty}) {
+  const requests = useOpenRequests();
+  const open = item => navigation.navigate(item.route, {requestHex: item.hex});
+  if (requests.length === 0) {
+    return showEmpty ? (
+      <View style={styles.empty} testID="home-requests-empty">
+        <Text style={[type.titleSmall, styles.text, styles.center]} accessibilityRole="header">
+          Requests & Credentials
+        </Text>
+        <Text style={[type.body, styles.muted, styles.center]}>
+          New requests, credentials and passes show here for you to accept or decline.
+        </Text>
+      </View>
+    ) : null;
+  }
+  return (
+    <View style={styles.list} testID="home-requests">
+      {requests.map(item => (
+        <RequestCard key={item.hex} item={item} onOpen={open} />
+      ))}
+    </View>
+  );
+}
+
+// Activity rows for accepted credentials and passes, newest first.
+export function useCredentialActivity() {
+  const {items} = useStoredCredentials();
+  return items
+    .filter(i => i.receivedAt != null)
+    .map(i => ({
+      key: `credential-${i.id}`,
+      id: i.id,
+      at: i.receivedAt,
+      title: i.card.name,
+      body: i.card.kind === 'pass' ? 'Pass Accepted' : 'You accepted a credential',
+      tile: {colour: i.card.colour, logo: i.card.logo},
+    }));
+}
+
+const styles = StyleSheet.create({
+  flex: {flex: 1},
+  text: {color: colors.text},
+  muted: {color: colors.textSecondary},
+  center: {textAlign: 'center'},
+  tile: {width: 40, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center'},
+  list: {paddingHorizontal: 16, gap: 12, marginTop: 24},
+  card: {padding: 16, gap: 20, borderRadius: radius.lg, backgroundColor: colors.surfaceCard, borderWidth: 1, borderColor: colors.border},
+  cardRow: {flexDirection: 'row', gap: 12},
+  cardText: {flex: 1, gap: 2},
+  titleRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
+  buttons: {flexDirection: 'row', gap: 8},
+  button: {flex: 1, height: 40, borderRadius: 20},
+  empty: {paddingHorizontal: 40, paddingTop: 80, paddingBottom: 40, gap: 12},
+});

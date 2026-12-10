@@ -1,0 +1,168 @@
+// Credential and pass card (Figma "Screens V3": Receive Credential, Receive Pass, View Credential).
+// The colour, logo text, photo and dates come from signed leaves (credentialFormat.js); a card
+// without them gets the neutral colour and no logo.
+// variant 'front': title, logo, photo (credential) or the first fields (pass), issue and expiry.
+// variant 'full': every field. variant 'strip': the header only (a card under another in a stack).
+import React from 'react';
+import {Image, StyleSheet, Text, View} from 'react-native';
+import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
+import {colors, fonts, radius, type} from '../theme/tokens';
+import {shortDate} from './credentialFormat';
+
+export const STRIP_HEIGHT = 52;
+
+// A darker shade of the card colour for the far end of the gradient.
+const shade = (hex, amount) => {
+  const n = parseInt(hex.slice(1), 16);
+  const f = c => Math.max(0, Math.round(c * (1 - amount)));
+  return `rgb(${f(n >> 16)}, ${f((n >> 8) & 255)}, ${f(n & 255)})`;
+};
+
+function Background({colour, id}) {
+  return (
+    <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none">
+      <Defs>
+        <LinearGradient id={id} x1="0" y1="0" x2="1" y2="1">
+          <Stop offset="0" stopColor={colour} />
+          <Stop offset="1" stopColor={shade(colour, 0.35)} />
+        </LinearGradient>
+      </Defs>
+      <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${id})`} />
+    </Svg>
+  );
+}
+
+function Field({label, value, wide}) {
+  return (
+    <View style={wide ? styles.fieldWide : styles.field}>
+      <Text style={[type.caption, styles.fieldLabel]}>{label}</Text>
+      <Text style={[type.label, styles.fieldValue]} selectable={false}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+function Dates({card}) {
+  const issued = shortDate(card.issueDate);
+  const expires = shortDate(card.expiryDate);
+  if (!issued && !expires) return null;
+  return (
+    <View style={styles.dates}>
+      {issued ? (
+        <Text style={[type.caption, styles.date]}>
+          <Text style={styles.dateLabel}>Iss. </Text>
+          {issued}
+        </Text>
+      ) : null}
+      {expires ? (
+        <Text style={[type.caption, styles.date]}>
+          <Text style={styles.dateLabel}>Exp. </Text>
+          {expires}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+export default function CredentialCard({card, variant = 'front', expired = false, style, testID}) {
+  const isPass = card.kind === 'pass';
+  const id = `card-${testID ?? card.attestationId ?? card.name}`.replace(/[^A-Za-z0-9_-]/g, '');
+  const strip = variant === 'strip';
+  const shownFields = variant === 'full' ? card.fields : isPass ? card.fields.slice(0, 4) : [];
+  const label = `${card.name}, ${isPass ? 'pass' : 'credential'}${expired ? ', expired' : ''}`;
+  return (
+    <View
+      style={[styles.card, strip && styles.strip, style]}
+      testID={testID}
+      accessible={strip}
+      accessibilityLabel={strip ? label : undefined}>
+      <Background colour={card.colour} id={id} />
+      <View style={styles.header}>
+        <Text style={[type.label, styles.title]} numberOfLines={1} accessibilityRole="header">
+          {card.name}
+        </Text>
+        {variant === 'full' && card.issuerName ? (
+          <Text style={[type.labelSmall, styles.issuer]} numberOfLines={1}>
+            {card.issuerName}
+          </Text>
+        ) : null}
+        {card.logo ? (
+          <View style={styles.logo}>
+            <Text style={[type.labelSmall, styles.logoText]}>{card.logo}</Text>
+          </View>
+        ) : null}
+      </View>
+      {strip ? null : (
+        <View style={styles.body}>
+          {card.photo && (variant === 'full' || !isPass) ? (
+            <Image
+              source={{uri: `data:${card.photo.mimetype};base64,${card.photo.base64}`}}
+              style={styles.photo}
+              accessibilityLabel="Photo"
+            />
+          ) : null}
+          {shownFields.length > 0 ? (
+            <View style={variant === 'full' ? styles.fieldList : styles.fieldGrid}>
+              {shownFields.map(f => (
+                <Field key={f.key} label={f.label} value={f.value} wide={variant === 'full'} />
+              ))}
+            </View>
+          ) : null}
+          <Dates card={card} />
+        </View>
+      )}
+      {expired && !strip ? (
+        <View style={styles.expiredWrap} pointerEvents="none">
+          <Text style={styles.expired} accessibilityLabel="Expired">
+            EXPIRED
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    borderRadius: radius.sm + 4,
+    overflow: 'hidden',
+    padding: 16,
+    minHeight: 200,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  strip: {minHeight: STRIP_HEIGHT + 16, paddingBottom: 0},
+  header: {flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 28},
+  title: {flex: 1, color: colors.text},
+  issuer: {color: colors.text},
+  logo: {
+    minWidth: 28,
+    height: 28,
+    paddingHorizontal: 4,
+    borderRadius: 6,
+    backgroundColor: '#FFFFFF26',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoText: {color: colors.text},
+  body: {flex: 1, marginTop: 16, gap: 16},
+  photo: {width: 80, height: 100, borderRadius: 6, backgroundColor: '#FFFFFF1A'},
+  fieldGrid: {flexDirection: 'row', flexWrap: 'wrap', rowGap: 16},
+  fieldList: {gap: 16},
+  field: {width: '50%', gap: 2},
+  fieldWide: {gap: 2},
+  fieldLabel: {color: colors.text, opacity: 0.8},
+  fieldValue: {color: colors.text},
+  dates: {flexDirection: 'row', gap: 24, marginTop: 'auto'},
+  date: {color: colors.text},
+  dateLabel: {fontFamily: fonts.semibold},
+  expiredWrap: {...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center'},
+  expired: {
+    fontFamily: fonts.semibold,
+    fontSize: 56,
+    lineHeight: 64,
+    color: '#FFFFFFE6',
+    transform: [{rotate: '-40deg'}],
+  },
+});

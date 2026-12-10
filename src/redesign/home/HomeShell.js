@@ -26,6 +26,11 @@ import ChangePassword from '../accounts/ChangePassword';
 import {accountInitial} from '../accounts/accountList';
 import {useShownAccountName} from '../accounts/AccountUi';
 import OnboardingNavigator from '../onboarding/OnboardingNavigator';
+import CredentialsTab from '../credentials/CredentialsTab';
+import CredentialDetail from '../credentials/CredentialDetail';
+import ReceiveCredential from '../credentials/ReceiveCredential';
+import ShareRequest from '../credentials/ShareRequest';
+import ScanRequest from '../credentials/ScanRequest';
 
 const IS_IOS = Platform.OS === 'ios';
 const Tab = IS_IOS ? createNativeBottomTabNavigator() : createBottomTabNavigator();
@@ -48,7 +53,7 @@ function HomeOfOpenAccount(props) {
   return <HomeScreen key={accountHash ?? 'none'} {...props} />;
 }
 
-const TAB_SCREENS = {Home: HomeOfOpenAccount, Account: AccountTab};
+const TAB_SCREENS = {Home: HomeOfOpenAccount, Credentials: CredentialsTab, Account: AccountTab};
 
 const AddAccount = props => <OnboardingNavigator {...props} mode="add" />;
 
@@ -66,6 +71,9 @@ const BACKUP_OPTIONS = {
   presentation: 'transparentModal',
   cardStyle: {backgroundColor: 'transparent'},
 };
+
+// Credential sheets slide up from the bottom (Figma: sheets over Home).
+const SHEET_OPTIONS = {...TransitionPresets.ModalSlideFromBottomIOS, gestureEnabled: false};
 
 function Tabs() {
   const initial = accountInitial(useShownAccountName());
@@ -90,7 +98,8 @@ function Tabs() {
 }
 
 export default function HomeShell({navigation}) {
-  useDeeplinkForward(navigation);
+  // Credential offers and share requests open the redesigned sheets (credentials/).
+  useDeeplinkForward(navigation, {redesignRequests: true});
   const theme = useTheme();
   // Dark navigator theme for the new Home (the app theme is light).
   const darkTheme = useMemo(
@@ -114,6 +123,10 @@ export default function HomeShell({navigation}) {
         <Stack.Screen name="RedesignSecurity" component={SecurityScreen} />
         <Stack.Screen name="RedesignChangePassword" component={ChangePassword} />
         <Stack.Screen name="RedesignAddAccount" component={AddAccount} options={{gestureEnabled: false}} />
+        <Stack.Screen name="RedesignScanRequest" component={ScanRequest} options={SHEET_OPTIONS} />
+        <Stack.Screen name="RedesignReceiveCredential" component={ReceiveCredential} options={SHEET_OPTIONS} />
+        <Stack.Screen name="RedesignShareRequest" component={ShareRequest} options={SHEET_OPTIONS} />
+        <Stack.Screen name="RedesignCredentialDetail" component={CredentialDetail} />
       </Stack.Navigator>
     </ThemeProvider>
   );

@@ -1,0 +1,82 @@
+// Credential requests that reached the wallet by scan or deeplink in this session: they open the
+// redesigned sheets, and Home lists the ones still open ("Requests & Credentials"). Memory only:
+// nothing of a request is written to storage. No server or push channel exists for them.
+import {useEffect, useState} from 'react';
+import {GenericRequest} from 'verus-typescript-primitives';
+import {classifyRequest, REQUEST_KIND} from './credentialOffer';
+
+export const ROUTE_FOR_KIND = {
+  [REQUEST_KIND.offer]: 'RedesignReceiveCredential',
+  [REQUEST_KIND.share]: 'RedesignShareRequest',
+};
+
+export const parseRequestHex = hex => {
+  const request = new GenericRequest();
+  request.fromBuffer(Buffer.from(hex, 'hex'), 0);
+  return request;
+};
+
+// The redesign route for a parsed request (hex of a GenericRequest), or null for the old screens.
+export function redesignRouteFor(hex) {
+  try {
+    return ROUTE_FOR_KIND[classifyRequest(parseRequestHex(hex))] ?? null;
+  } catch (e) {
+    return null;
+  }
+}
+
+let open = [];
+const listeners = new Set();
+const emit = () => listeners.forEach(l => l(open));
+
+// summary: {title, body, kind} as Home shows it; the sheet fills it once it knows the issuer.
+export function rememberRequest(hex, summary = {}) {
+  const existing = open.find(r => r.hex === hex);
+  const kind = summary.kind ?? existing?.kind;
+  open = [{...existing, ...summary, kind, hex, receivedAt: existing?.receivedAt ?? Date.now()}, ...open.filter(r => r.hex !== hex)];
+  emit();
+}
+
+export function closeRequest(hex) {
+  open = open.filter(r => r.hex !== hex);
+  emit();
+}
+
+export function clearRequests() {
+  open = [];
+  emit();
+}
+
+export const openRequests = () => open;
+
+export function useOpenRequests() {
+  const [list, setList] = useState(open);
+  useEffect(() => {
+    listeners.add(setList);
+    setList(open);
+    return () => listeners.delete(setList);
+  }, []);
+  return list;
+}
+
+// What a scanned or pasted text is: a wallet deeplink the parser takes, or something else.
+export function classifyScan(text) {
+  const value = String(text ?? '').trim();
+  // verus:// requests and the older verus://x-callback-url links; the deeplink saga parses both.
+  // (verus1:// and other handler schemes are not taken here.)
+  if (/^verus:\/\/\S+$/i.test(value)) {
+    return {kind: 'deeplink', value};
+  }
+  return {kind: 'unknown'};
+}
+
+// The checks the old DeepLink screen makes before it shows a generic request: the request network
+// fits the open account, then validateGenericRequest (request signature, detail validators).
+// Throws with the reason. Late imports: these modules use the Redux store and the network.
+export async function validateIncomingRequest(request) {
+  const store = require('../../store').default;
+  const {assertRequestNetworkMatchesAccount} = require('../../utils/deeplink/requestAccounts');
+  const {validateGenericRequest} = require('../../utils/deeplink/validator/envelopeValidator');
+  assertRequestNetworkMatchesAccount(store.getState().authentication.activeAccount, request.isTestnet());
+  await validateGenericRequest(request);
+}
