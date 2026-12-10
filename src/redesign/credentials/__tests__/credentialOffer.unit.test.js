@@ -1,11 +1,29 @@
 // Real credential-lab outputs (VRSCTEST test data): parse, verify and store a good offer; refuse
 // each bad case for its own reason. The network is the only mock: the issuer's identity record is a
 // recorded `getidentity` answer, and the signature check itself runs in verusid-ts-client.
-import {GenericRequest} from 'verus-typescript-primitives';
+import {
+  DataDescriptor,
+  GenericRequest,
+  IdentityUpdateRequestOrdinalVDXFObject,
+  MMRDescriptorKey,
+  SignatureDataKey,
+  VdxfUniValue,
+} from 'verus-typescript-primitives';
 import {VerusIdInterface} from 'verusid-ts-client';
-import {classifyRequest, hostedBytes, readOffer, verifyOffer, OFFER_PROBLEM, REQUEST_KIND} from '../credentialOffer';
-import {checkIssuerSignature} from '../issuerSignature';
+import createHash from 'create-hash';
+import {
+  classifyRequest,
+  decodeHostedPacket,
+  hostedBytes,
+  readOffer,
+  verifyOffer,
+  NETWORK_SYSTEM,
+  OFFER_PROBLEM,
+  REQUEST_KIND,
+} from '../credentialOffer';
+import {checkIssuerSignature, issuerOf, verifyIssuerWith} from '../issuerSignature';
 import {buildStoreEntry, listCredentials} from '../credentialStore';
+import {describeCredential, DERIVED_KEYS, isExpired} from '../credentialFormat';
 
 const fixture = name => require(`./fixtures/${name}.json`);
 const identities = {
@@ -14,8 +32,10 @@ const identities = {
 };
 // No endpoint is called: getSignatureInfo and verifyHash get the system and the identity record.
 const verusId = new VerusIdInterface('iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq', 'http://127.0.0.1:1');
-const verifyIssuer = signatureData =>
-  checkIssuerSignature({signatureData, identityRecord: identities[signatureData.identityID], verusId});
+const verifyIssuer = async signatureData => ({
+  signed: await checkIssuerSignature({signatureData, identityRecord: identities[signatureData.identityID], verusId}),
+  issuer: issuerOf(signatureData, identities[signatureData.identityID]),
+});
 
 const RECIPIENT = 'iQjVunnXvHswZhmNnqT4ucbRmvDkr5hBAg';
 // Before the expiry dates of the good outputs, after the expiry of the "expired" case.
@@ -40,9 +60,14 @@ describe('credential offer', () => {
     expect(verified.card.colour).toBe('#1F7A5C');
     expect(verified.card.photo).not.toBeNull();
 
+    // The issuer shown is the checked signer's on-chain name, not the name claimed in the data.
+    expect(verified.card.issuer).toEqual({iAddress: 'i3ZLu4jgD78KBQnPdncBzRJh326GVMjmFC', name: identities.i3ZLu4jgD78KBQnPdncBzRJh326GVMjmFC.fullyqualifiedname});
+    expect(verified.card.claimedIssuerName).toBe('TEST Gym Club (not real)');
+
     const entry = buildStoreEntry({...verified, recipientId: offer.requiredRecipient, now: 1});
     const [listed] = listCredentials(entry, NOW);
     expect(listed.card.attestationId).toBe(verified.card.attestationId);
+    expect(listed.card.issuer).toEqual(verified.card.issuer);
     expect(listed.entry.recipientId).toBe(RECIPIENT);
     expect(listed.expired).toBe(false);
   });
@@ -80,5 +105,98 @@ describe('credential offer', () => {
   it('sends a share request to the share flow', () => {
     const request = GenericRequest.fromWalletDeeplinkUri(fixture('prove-18-none').deeplink);
     expect(classifyRequest(request)).toBe(REQUEST_KIND.share);
+  });
+
+  it('sends a share or offer request with one more detail (an Identity Update) to the old screens', () => {
+    for (const name of ['prove-18-none', 'gym-membership-none']) {
+      const request = GenericRequest.fromWalletDeeplinkUri(fixture(name).deeplink);
+      request.details = [...request.details, new IdentityUpdateRequestOrdinalVDXFObject()];
+      expect(classifyRequest(request)).toBe(REQUEST_KIND.other);
+    }
+  });
+});
+
+// Re-packs a hosted credential after a change to its MMR descriptor, with a matching data hash, so
+// only the MMR check can refuse it.
+const repack = (name, change) => {
+  const f = fixture(name);
+  const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(f.dataHex));
+  change(mmrDescriptor);
+  const bytes = new DataDescriptor({
+    version: DataDescriptor.DEFAULT_VERSION,
+    objectdata: new VdxfUniValue({values: [{[MMRDescriptorKey.vdxfid]: mmrDescriptor}, {[SignatureDataKey.vdxfid]: signatureData}]}).toBuffer(),
+  }).toBuffer();
+  const offer = {...readOffer(GenericRequest.fromWalletDeeplinkUri(f.deeplink)), dataHash: createHash('sha256').update(bytes).digest()};
+  return {offer, bytes};
+};
+
+describe('credential checks after review', () => {
+  it('refuses a credential with a data field that has no MMR hash', async () => {
+    const {offer, bytes} = repack('gym-membership-none', mmr => {
+      const extra = new DataDescriptor();
+      extra.fromBuffer(mmr.dataDescriptors[mmr.dataDescriptors.length - 1].toBuffer());
+      mmr.dataDescriptors.push(extra);
+    });
+    const result = await verifyOffer({offer, bytes, verifyIssuer, ownIdentityIds: [RECIPIENT], now: NOW});
+    expect(result.problem).toBe(OFFER_PROBLEM.invalid);
+  });
+
+  it('records for each field whether its name is signed', async () => {
+    const verified = await check('gym-membership-none').result;
+    expect(verified.card.allLabelsSigned).toBe(true);
+    expect(verified.card.fields.every(f => f.labelSigned === true)).toBe(true);
+  });
+
+  it('looks up the issuer identity at the signature height', async () => {
+    const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(fixture('gym-membership-none').dataHex));
+    const lookup = jest.fn(async () => identities[signatureData.identityID]);
+    const result = await verifyIssuerWith({signatureData, verusId, lookup});
+    expect(result.signed).toBe(true);
+    const [systemId, identityID, height] = lookup.mock.calls[0];
+    expect([systemId, identityID]).toEqual([NETWORK_SYSTEM.testnet, 'i3ZLu4jgD78KBQnPdncBzRJh326GVMjmFC']);
+    expect(Number.isInteger(height) && height > 0).toBe(true);
+    // An identity record with other keys at that height fails the check.
+    const other = identities.iLDXrgGXHxQRaQ9x7AAWKortf7T98YZ1Tn;
+    const wrongKeys = {...identities[signatureData.identityID], identity: {...identities[signatureData.identityID].identity, primaryaddresses: other.identity.primaryaddresses}};
+    expect((await verifyIssuerWith({signatureData, verusId, lookup: async () => wrongKeys})).signed).toBe(false);
+    expect(mmrDescriptor).toBeTruthy();
+  });
+
+  it('refuses a credential from another network than the offer and the account', async () => {
+    const f = fixture('gym-membership-none');
+    const offer = readOffer(GenericRequest.fromWalletDeeplinkUri(f.deeplink));
+    const bytes = hostedBytes(f.dataHex);
+    const asMainnet = {...offer, isTestnet: false, systemID: NETWORK_SYSTEM.mainnet};
+    expect((await verifyOffer({offer: asMainnet, bytes, verifyIssuer, ownIdentityIds: [RECIPIENT], now: NOW})).problem).toBe(OFFER_PROBLEM.wrongNetwork);
+    expect((await verifyOffer({offer, bytes, verifyIssuer, accountIsTestnet: false, now: NOW})).problem).toBe(OFFER_PROBLEM.wrongNetwork);
+    expect((await verifyOffer({offer, bytes, verifyIssuer, accountIsTestnet: true, ownIdentityIds: [RECIPIENT], now: NOW})).problem).toBeNull();
+  });
+
+  it('checks the Data Packet signature when the offer has one', async () => {
+    const f = fixture('gym-membership-none');
+    const offer = {...readOffer(GenericRequest.fromWalletDeeplinkUri(f.deeplink)), packet: {signed: 'packet'}};
+    const bytes = hostedBytes(f.dataHex);
+    const run = verifyPacket => verifyOffer({offer, bytes, verifyIssuer, verifyPacket, ownIdentityIds: [RECIPIENT], now: NOW});
+    expect((await run(async () => false)).problem).toBe(OFFER_PROBLEM.badPacketSignature);
+    expect((await run(() => Promise.reject(new Error('network')))).problem).toBe(OFFER_PROBLEM.unverified);
+    expect((await run(async () => true)).problem).toBeNull();
+  });
+
+  it('treats an expiry value that is not a date as expired, not as "no expiry"', () => {
+    const {mmrDescriptor} = decodeHostedPacket(hostedBytes(fixture('gym-membership-none').dataHex));
+    const card = describeCredential(mmrDescriptor);
+    expect(isExpired(card, NOW)).toBe(false);
+    const leaf = mmrDescriptor.dataDescriptors.find(d => JSON.stringify(d.toJson()).includes(DERIVED_KEYS.expiryDate));
+    const json = leaf.toJson();
+    const nested = Object.values(json.objectdata)[0];
+    const unreadable = describeCredential({
+      ...mmrDescriptor,
+      dataDescriptors: [
+        ...mmrDescriptor.dataDescriptors.filter(d => d !== leaf),
+        {label: nested.label, objectdata: {message: 'never'}},
+      ],
+    });
+    expect(unreadable.expiryUnreadable).toBe(true);
+    expect(isExpired(unreadable, NOW)).toBe(true);
   });
 });

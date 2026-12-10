@@ -36,6 +36,7 @@ import {clearRequests} from '../credentials/credentialRequests';
 const IS_IOS = Platform.OS === 'ios';
 const Tab = IS_IOS ? createNativeBottomTabNavigator() : createBottomTabNavigator();
 const Stack = createStackNavigator();
+const requestIdOf = ({params}) => params?.requestHex;
 
 const TAB_NAMES = ['Home', 'Credentials', 'Money', 'Agents', 'Account'];
 
@@ -127,8 +128,9 @@ export default function HomeShell({navigation}) {
         <Stack.Screen name="RedesignChangePassword" component={ChangePassword} />
         <Stack.Screen name="RedesignAddAccount" component={AddAccount} options={{gestureEnabled: false}} />
         <Stack.Screen name="RedesignScanRequest" component={ScanRequest} options={SHEET_OPTIONS} />
-        <Stack.Screen name="RedesignReceiveCredential" component={ReceiveCredential} options={SHEET_OPTIONS} />
-        <Stack.Screen name="RedesignShareRequest" component={ShareRequest} options={SHEET_OPTIONS} />
+        {/* One screen per request: a new request opens its own sheet and never changes an open one. */}
+        <Stack.Screen name="RedesignReceiveCredential" component={ReceiveCredential} options={SHEET_OPTIONS} getId={requestIdOf} />
+        <Stack.Screen name="RedesignShareRequest" component={ShareRequest} options={SHEET_OPTIONS} getId={requestIdOf} />
         <Stack.Screen name="RedesignCredentialDetail" component={CredentialDetail} />
       </Stack.Navigator>
     </ThemeProvider>

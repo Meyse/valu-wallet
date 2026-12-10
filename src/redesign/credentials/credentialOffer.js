@@ -22,7 +22,7 @@ import {
 import {BN} from 'bn.js';
 import createHash from 'create-hash';
 import {validateMMRfromMmrDatadescriptor} from '../../utils/attestations/validateMmr';
-import {describeCredential, isExpired} from './credentialFormat';
+import {ACCEPT_UNSIGNED_FIELD_NAMES, describeCredential, isExpired} from './credentialFormat';
 
 export const REQUEST_KIND = {offer: 'offer', share: 'share', other: 'other'};
 
@@ -39,10 +39,18 @@ const hasFlag = (flags, flag) => flags != null && flags.and(flag).gt(new BN(0));
 const findDetail = (request, Type) => (request?.details || []).find(d => d instanceof Type);
 
 // What a parsed GenericRequest asks the wallet: receive a credential, share data, or something else
-// (that goes to the old request screens).
+// (that goes to the old request screens with their gate). The new sheets take only the exact shapes
+// they handle: one User Data detail, or one Data Packet offer, each with at most one Authentication
+// detail. A request with any other detail next to them (for example an Identity Update) is "other":
+// the wallet would sign a response bound to the whole request.
 export function classifyRequest(request) {
-  if (findDetail(request, UserDataRequestOrdinalVDXFObject)) return REQUEST_KIND.share;
-  const packet = findDetail(request, DataPacketRequestOrdinalVDXFObject)?.data;
+  const details = request?.details || [];
+  const auth = details.filter(d => d instanceof AuthenticationRequestOrdinalVDXFObject);
+  const rest = details.filter(d => !(d instanceof AuthenticationRequestOrdinalVDXFObject));
+  if (auth.length > 1 || rest.length !== 1) return REQUEST_KIND.other;
+  const [only] = rest;
+  if (only instanceof UserDataRequestOrdinalVDXFObject) return REQUEST_KIND.share;
+  const packet = only instanceof DataPacketRequestOrdinalVDXFObject ? only.data : null;
   if (
     packet &&
     hasFlag(packet.flags, DataPacketRequestDetails.FLAG_FOR_TRANSMITTAL_TO_USER) &&
@@ -53,6 +61,10 @@ export function classifyRequest(request) {
   }
   return REQUEST_KIND.other;
 }
+
+// System IDs of the two networks (CoinsList.js VRSC and VRSCTEST). A request on testnet is a
+// VRSCTEST request; a credential for it must be signed on VRSCTEST.
+export const NETWORK_SYSTEM = {mainnet: 'i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV', testnet: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq'};
 
 const asBuffer = value => {
   if (Buffer.isBuffer(value)) return value;
@@ -75,11 +87,17 @@ export function readOffer(request) {
   }
   if (!ref?.url) throw new Error('This offer has no download address.');
   const constraint = (auth?.recipientConstraints || []).find(c => c.type === RecipientConstraint.REQUIRED_ID);
+  const isTestnet = !!request.isTestnet?.();
   return {
     url: ref.url,
     dataHash: asBuffer(ref.dataHash ?? ref.data_hash),
     requiredRecipient: constraint?.identity?.toIAddress?.() ?? null,
     requestSignerID: request.signature?.identityID?.toIAddress?.() ?? null,
+    isTestnet,
+    // The network the offer was reviewed on: its signature system, else its testnet flag.
+    systemID: request.signature?.systemID?.toIAddress?.() ?? NETWORK_SYSTEM[isTestnet ? 'testnet' : 'mainnet'],
+    // The Data Packet's own (optional) signature: checked by verifyOffer when present.
+    packet: packet?.hasSignature?.() && packet.signature ? packet : null,
   };
 }
 
@@ -100,11 +118,17 @@ export function decodeHostedPacket(bytes) {
   return {mmrDescriptor, signatureData};
 }
 
-// The hosted data is hex text (Valu's generator and credential-lab); raw bytes are read as they are.
+// The hosted data is hex text (Valu's generator and credential-lab); any other body is read as the
+// exact bytes received. Takes a string, a Buffer, an ArrayBuffer or a typed array.
 export function hostedBytes(body) {
-  if (Buffer.isBuffer(body)) return body;
-  const text = String(body ?? '').trim();
-  return /^([0-9a-fA-F]{2})+$/.test(text) ? Buffer.from(text, 'hex') : Buffer.from(text, 'utf8');
+  let bytes;
+  if (Buffer.isBuffer(body)) bytes = body;
+  else if (body instanceof ArrayBuffer) bytes = Buffer.from(body);
+  else if (ArrayBuffer.isView(body)) bytes = Buffer.from(body.buffer, body.byteOffset, body.byteLength);
+  else return hostedBytes(Buffer.from(String(body ?? ''), 'utf8'));
+  // Hex text: ASCII hex digits only (whitespace around it is allowed).
+  const text = bytes.toString('latin1').trim();
+  return /^([0-9a-fA-F]{2})+$/.test(text) ? Buffer.from(text, 'hex') : bytes;
 }
 
 // Why an offer is refused. Each has its own message on the review sheet.
@@ -116,15 +140,32 @@ export const OFFER_PROBLEM = {
   wrongRecipient: 'wrong-recipient',
   notMine: 'not-mine',
   expired: 'expired',
+  badExpiry: 'bad-expiry',
+  wrongNetwork: 'wrong-network',
+  badPacketSignature: 'bad-packet-signature',
 };
 
 /**
  * Checks downloaded offer data. Accept is offered only when `problem` is null.
- * @param {{offer: ReturnType<typeof readOffer>, bytes: Buffer, verifyIssuer: (signatureData, root: Buffer) => Promise<boolean>,
- *   ownIdentityIds?: string[], now?: Date}} input
+ * verifyIssuer(signatureData, root) -> {signed, issuer: {iAddress, name}} checks the issuer
+ * signature with the issuer identity at the signature height (issuerSignature.js).
+ * verifyPacket(details) -> boolean checks the Data Packet's own signature when the offer has one.
+ * accountIsTestnet: the network of the open account (the offer must be on the same one).
+ * @param {{offer: ReturnType<typeof readOffer>, bytes: Buffer, verifyIssuer: Function, verifyPacket?: Function,
+ *   ownIdentityIds?: string[], accountIsTestnet?: boolean, now?: Date}} input
  */
-export async function verifyOffer({offer, bytes, verifyIssuer, ownIdentityIds, now = new Date()}) {
+export async function verifyOffer({offer, bytes, verifyIssuer, verifyPacket, ownIdentityIds, accountIsTestnet, now = new Date()}) {
   const refuse = (problem, extra = {}) => ({problem, ...extra});
+  if (accountIsTestnet != null && accountIsTestnet !== offer.isTestnet) return refuse(OFFER_PROBLEM.wrongNetwork);
+  if (offer.packet) {
+    let packetSigned = false;
+    try {
+      packetSigned = !!(verifyPacket && (await verifyPacket(offer.packet)));
+    } catch (e) {
+      return refuse(OFFER_PROBLEM.unverified);
+    }
+    if (!packetSigned) return refuse(OFFER_PROBLEM.badPacketSignature);
+  }
   if (!offer.dataHash || !createHash('sha256').update(bytes).digest().equals(offer.dataHash)) {
     return refuse(OFFER_PROBLEM.wrongHash);
   }
@@ -132,31 +173,40 @@ export async function verifyOffer({offer, bytes, verifyIssuer, ownIdentityIds, n
   let card;
   try {
     decoded = decodeHostedPacket(bytes);
+    // Throws unless every data descriptor has its hash and the hashes give the root.
     if (!validateMMRfromMmrDatadescriptor(decoded.mmrDescriptor)) throw new Error('MMR root differs');
     card = describeCredential(decoded.mmrDescriptor);
     if (REQUIRED_LABELS.some(key => !card.leafKeys.includes(key))) throw new Error('Required labels missing');
+    if (!ACCEPT_UNSIGNED_FIELD_NAMES && !card.allLabelsSigned) throw new Error('Field names not signed');
   } catch (e) {
     return refuse(OFFER_PROBLEM.invalid);
   }
   const {mmrDescriptor, signatureData} = decoded;
+  // The credential must be signed on the network of the reviewed offer (and so of the account).
+  const expectedSystem = NETWORK_SYSTEM[offer.isTestnet ? 'testnet' : 'mainnet'];
+  if (signatureData.systemID !== expectedSystem || signatureData.systemID !== offer.systemID) {
+    return refuse(OFFER_PROBLEM.wrongNetwork, {card});
+  }
   const root = Buffer.from(mmrDescriptor.mmrRoot.objectdata);
   // The issuer signs the MMR root: the signed hash must be this root, and the signature must hold.
   if (!Buffer.from(signatureData.signatureHash || []).equals(root)) {
     return refuse(OFFER_PROBLEM.badSignature, {card});
   }
-  let signed;
+  let checked;
   try {
-    signed = await verifyIssuer(signatureData, root);
+    checked = await verifyIssuer(signatureData, root);
   } catch (e) {
     return refuse(OFFER_PROBLEM.unverified, {card});
   }
-  if (!signed) return refuse(OFFER_PROBLEM.badSignature, {card});
+  if (!checked?.signed) return refuse(OFFER_PROBLEM.badSignature, {card});
+  card = {...card, issuer: checked.issuer};
   if (!offer.requiredRecipient || card.recipient !== offer.requiredRecipient) {
     return refuse(OFFER_PROBLEM.wrongRecipient, {card});
   }
   if (Array.isArray(ownIdentityIds) && !ownIdentityIds.includes(offer.requiredRecipient)) {
     return refuse(OFFER_PROBLEM.notMine, {card});
   }
+  if (card.expiryUnreadable) return refuse(OFFER_PROBLEM.badExpiry, {card});
   if (isExpired(card, now)) return refuse(OFFER_PROBLEM.expired, {card});
   return {problem: null, card, mmrDescriptor, signatureData, issuerID: signatureData.identityID};
 }

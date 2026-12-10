@@ -82,9 +82,9 @@ export default function CredentialCard({card, variant = 'front', expired = false
         <Text style={[type.label, styles.title]} numberOfLines={1} accessibilityRole="header">
           {card.name}
         </Text>
-        {variant === 'full' && card.issuerName ? (
-          <Text style={[type.labelSmall, styles.issuer]} numberOfLines={1}>
-            {card.issuerName}
+        {variant === 'full' && card.issuer?.name ? (
+          <Text style={[type.labelSmall, styles.issuer]} numberOfLines={1} ellipsizeMode="middle">
+            {card.issuer.name}
           </Text>
         ) : null}
         {card.logo ? (

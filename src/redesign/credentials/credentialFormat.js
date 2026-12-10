@@ -6,6 +6,8 @@
 //    gets a neutral default.
 //  - Leaves: the nested shape (vdxfdata DataDescriptor with label, mimetype, objectdata) first,
 //    the flat shape ({label, objectdata}) as the old code reads it.
+//  - The issuer shown is never read from the leaves: it is the identity whose signature the wallet
+//    checked (issuerSignature.js), or for a stored item the signer the wallet stored.
 import {
   ATTESTATION_ID,
   ATTESTATION_NAME,
@@ -69,7 +71,16 @@ const toBuffer = value => {
   return null;
 };
 
-// One leaf of an MMR descriptor as {key, mimetype, text?, bytes?}. Nested shape first, then flat.
+// FIELD NAMES OF FLAT LEAVES (open decision, keep it here only). The MMR hashes the object data
+// of each leaf with its salt. In the nested shape the field name (label) is inside those bytes, so
+// it is signed. In the flat shape the label is outside them: the issuer signature does not cover
+// which field a value belongs to. The Valu generator makes flat leaves, so the wallet reads them;
+// every leaf and field records `labelSigned`, and the card says `allLabelsSigned`.
+// Set to false to refuse credentials with flat leaves.
+export const ACCEPT_UNSIGNED_FIELD_NAMES = true;
+
+// One leaf of an MMR descriptor as {key, mimetype, text?, bytes?, labelSigned}. Nested shape first,
+// then flat.
 export function readLeaf(descriptor) {
   const json = typeof descriptor?.toJson === 'function' ? descriptor.toJson() : descriptor;
   const nested = json?.objectdata?.[DataDescriptorKey.vdxfid];
@@ -78,9 +89,9 @@ export function readLeaf(descriptor) {
   const mimetype = node.mimetype || node.mimeType || null;
   const data = node.objectdata;
   if (data && typeof data === 'object' && typeof data.message === 'string') {
-    return {key: node.label, mimetype, text: data.message, nested: node === nested};
+    return {key: node.label, mimetype, text: data.message, labelSigned: node === nested};
   }
-  return {key: node.label, mimetype, bytes: toBuffer(data), nested: node === nested};
+  return {key: node.label, mimetype, bytes: toBuffer(data), labelSigned: node === nested};
 }
 
 export const readLeaves = mmrDescriptor =>
@@ -121,8 +132,10 @@ export const parseLeafDate = value => {
   return Number.isNaN(time) ? null : new Date(time);
 };
 
+// A present expiry value that does not read as a date counts as expired: the wallet does not treat
+// it as "no expiry".
 export const isExpired = (card, now = new Date()) =>
-  card.expiryDate != null && card.expiryDate.getTime() < now.getTime();
+  card.expiryUnreadable === true || (card.expiryDate != null && card.expiryDate.getTime() < now.getTime());
 
 // Everything the wallet shows of one credential or pass, from its signed leaves.
 export function describeCredential(mmrDescriptor) {
@@ -134,22 +147,29 @@ export function describeCredential(mmrDescriptor) {
   const colour = text(DERIVED_KEYS.cardColour);
   const fields = leaves
     .filter(l => !META_KEYS.has(l.key) && l !== photoLeaf && typeof l.text === 'string')
-    .map(l => ({key: l.key, label: fieldLabel(l.key), value: l.text}));
+    .map(l => ({key: l.key, label: fieldLabel(l.key), value: l.text, labelSigned: l.labelSigned}));
+  const expiryText = text(DERIVED_KEYS.expiryDate);
+  const expiryDate = parseLeafDate(expiryText);
   return {
     kind: text(DERIVED_KEYS.passKind) != null ? 'pass' : 'credential',
     name: text(ATTESTATION_NAME.vdxfid) || 'Credential',
     attestationId: text(ATTESTATION_ID.vdxfid) || null,
+    // Claimed in the data, not checked: not shown as the issuer.
     attestor: text(IDENTITY_ATTESTOR.vdxfid) || null,
-    issuerName: text(DERIVED_KEYS.issuerName) || text(IDENTITY_ATTESTOR.vdxfid) || null,
+    claimedIssuerName: text(DERIVED_KEYS.issuerName) || text(IDENTITY_ATTESTOR.vdxfid) || null,
+    // The checked signer {iAddress, name}: set by verifyOffer or listCredentials, never from leaves.
+    issuer: null,
     recipient: text(RECIPIENT_KEY) || text('receiving_identity') || null,
     colour: isHexColour(colour) ? colour : NEUTRAL_CARD_COLOUR,
     hasVisuals: isHexColour(colour),
     logo: (text(DERIVED_KEYS.issuerLogo) || '').slice(0, 3) || null,
     photo: photoLeaf ? {mimetype: photoLeaf.mimetype || 'image/png', base64: photoLeaf.bytes.toString('base64')} : null,
     issueDate: parseLeafDate(text(DERIVED_KEYS.issueDate)),
-    expiryDate: parseLeafDate(text(DERIVED_KEYS.expiryDate)),
+    expiryDate,
+    expiryUnreadable: expiryText != null && expiryDate == null,
     fields,
     leafKeys: leaves.map(l => l.key),
+    allLabelsSigned: leaves.every(l => l.labelSigned),
   };
 }
 

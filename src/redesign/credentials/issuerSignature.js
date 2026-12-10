@@ -1,18 +1,47 @@
 // Issuer signature over a credential's MMR root, checked the way verusid-ts-client does it (the
 // same steps as credential-lab's library check): the signature info gives version, hash type and
-// height; the identity hash is built from those; the issuer's primary addresses must have signed it.
+// height; the identity hash is built from those; the issuer's primary addresses AT THAT HEIGHT must
+// have signed it (the identity record comes from `getidentity <id> <height>`, so a key the issuer
+// set later neither makes nor breaks the check).
+import {convertFqnToDisplayFormat} from '../../utils/fullyqualifiedname';
+
+const sigBase64 = signatureData => Buffer.from(signatureData.signatureAsVch).toString('base64');
+
+// Parses the signature (no network): {version, hashtype, height, ...}.
+export const readSignatureInfo = (signatureData, verusId) =>
+  verusId.getSignatureInfo(signatureData.identityID, sigBase64(signatureData), signatureData.systemID);
 
 // Offline with an identity record: verusId only parses the signature and checks it.
-export async function checkIssuerSignature({signatureData, identityRecord, verusId}) {
+export async function checkIssuerSignature({signatureData, identityRecord, verusId, info}) {
   const issuer = signatureData.identityID;
   const systemId = signatureData.systemID;
-  const base64 = Buffer.from(signatureData.signatureAsVch).toString('base64');
-  const info = await verusId.getSignatureInfo(issuer, base64, systemId);
-  const hash = signatureData.getIdentityHash({version: info.version, hash_type: info.hashtype, height: info.height});
-  return !!(await verusId.verifyHash(issuer, base64, hash, identityRecord, systemId));
+  const sigInfo = info ?? (await readSignatureInfo(signatureData, verusId));
+  const hash = signatureData.getIdentityHash({version: sigInfo.version, hash_type: sigInfo.hashtype, height: sigInfo.height});
+  return !!(await verusId.verifyHash(issuer, sigBase64(signatureData), hash, identityRecord, systemId));
 }
 
-// Wallet path: the issuer's identity record comes from the network of the signature's system.
+// The checked signer as the wallet shows it: its on-chain name in friendly form.
+export const issuerOf = (signatureData, identityRecord) => ({
+  iAddress: signatureData.identityID,
+  name:
+    convertFqnToDisplayFormat(identityRecord?.fullyqualifiedname || identityRecord?.friendlyname) || signatureData.identityID,
+});
+
+/**
+ * Signature check with an identity lookup at the signature height.
+ * lookup(systemId, identityID, height) returns the `getidentity` result or throws.
+ * @returns {Promise<{signed: boolean, issuer: {iAddress: string, name: string}}>}
+ */
+export async function verifyIssuerWith({signatureData, verusId, lookup}) {
+  const info = await readSignatureInfo(signatureData, verusId);
+  if (!Number.isInteger(Number(info?.height)) || Number(info.height) <= 0) throw new Error('No signature height');
+  const identityRecord = await lookup(signatureData.systemID, signatureData.identityID, Number(info.height));
+  const signed = await checkIssuerSignature({signatureData, identityRecord, verusId, info});
+  return {signed, issuer: issuerOf(signatureData, identityRecord)};
+}
+
+// Wallet path: the issuer's identity record at the signature height comes from the network of the
+// signature's system (verifyOffer has tied that system to the offer and the account network).
 // Throws when the network gives no answer (the offer then shows "could not be checked").
 export async function verifyIssuerSignature(signatureData) {
   // Late imports: these modules pull in the Redux store and native modules.
@@ -20,16 +49,61 @@ export async function verifyIssuerSignature(signatureData) {
   const {getIdentity} = require('../../utils/api/channels/verusid/callCreators');
   const {CoinDirectory} = require('../../utils/CoinData/CoinDirectory');
   const {getSystemNameFromSystemId} = require('../../utils/CoinData/CoinData');
-  const systemId = signatureData.systemID;
-  const systemName = getSystemNameFromSystemId(systemId);
+  const systemName = getSystemNameFromSystemId(signatureData.systemID);
   if (!systemName) throw new Error('Unknown network of the issuer');
   const coin = CoinDirectory.getBasicCoinObj(systemName);
   VrpcProvider.initEndpoint(coin.system_id, coin.vrpc_endpoints[0]);
-  const identity = await getIdentity(coin.system_id, signatureData.identityID);
-  if (identity?.error || !identity?.result) throw new Error('Issuer identity not found');
-  return checkIssuerSignature({
+  return verifyIssuerWith({
     signatureData,
-    identityRecord: identity.result,
     verusId: VrpcProvider.getVerusIdInterface(coin.system_id),
+    lookup: async (systemId, identityID, height) => {
+      const identity = await getIdentity(systemId, identityID, height);
+      if (identity?.error || !identity?.result) throw new Error('Issuer identity not found');
+      return identity.result;
+    },
+  });
+}
+
+// The optional signature inside a Data Packet request (DataPacketRequestDetails.signature), checked
+// the way the old Data Packet screen does (dataPacketRequestDetailsHandler.js): the signed message
+// is the details without the signature bytes (the flag stays set), hashed with SHA-256.
+// verify(systemId, identityID, base64, hashFor(height)) -> boolean; throws when it cannot run.
+export async function checkPacketSignature({details, verify}) {
+  const {DataPacketRequestDetails} = require('verus-typescript-primitives');
+  const createHash = require('create-hash');
+  const signature = details.signature;
+  const unsigned = new DataPacketRequestDetails({
+    version: details.version,
+    flags: details.flags,
+    signableObjects: details.signableObjects,
+    statements: details.statements,
+    requestID: details.requestID,
+  });
+  const dataHash = createHash('sha256').update(unsigned.toBuffer()).digest();
+  const identityID = signature.identityID?.toIAddress?.();
+  const systemID = signature.systemID?.toIAddress?.();
+  if (!identityID || !systemID) return false;
+  return !!(await verify(systemID, identityID, Buffer.from(signature.signatureAsVch).toString('base64'), height =>
+    signature.getIdentityHash(height, dataHash),
+  ));
+}
+
+// Wallet path of checkPacketSignature: the daemon's getsignatureinfo and verifyhash.
+export async function verifyPacketSignature(details) {
+  const VrpcProvider = require('../../utils/vrpc/vrpcInterface').default;
+  const {CoinDirectory} = require('../../utils/CoinData/CoinDirectory');
+  const {getSystemNameFromSystemId} = require('../../utils/CoinData/CoinData');
+  const {getSignatureInfo} = require('../../utils/api/channels/vrpc/requests/getSignatureInfo');
+  const {verifyHash} = require('../../utils/api/channels/vrpc/requests/verifyHash');
+  return checkPacketSignature({
+    details,
+    verify: async (systemID, identityID, base64, hashFor) => {
+      const systemName = getSystemNameFromSystemId(systemID);
+      if (!systemName) throw new Error('Unknown network of the packet signer');
+      const coin = CoinDirectory.getBasicCoinObj(systemName);
+      VrpcProvider.initEndpoint(coin.system_id, coin.vrpc_endpoints[0]);
+      const info = await getSignatureInfo(systemID, identityID, base64);
+      return verifyHash(systemID, identityID, base64, hashFor(info.height));
+    },
   });
 }

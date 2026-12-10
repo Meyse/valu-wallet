@@ -39,7 +39,7 @@ export default function CredentialDetail({navigation, route}) {
           <>
             <CredentialCard card={item.card} variant="full" expired={item.expired} testID="credential-detail-card" />
             <View style={styles.group}>
-              <Row label="Issuer" value={item.card.attestor || item.entry.signer} />
+              <Row label="Issuer" value={item.card.issuer?.name} />
               {item.card.issueDate ? <Row label="Issued" value={longDate(item.card.issueDate)} /> : null}
               {item.card.expiryDate ? (
                 <Row label={item.expired ? 'Expired' : 'Expires'} value={longDate(item.card.expiryDate)} />

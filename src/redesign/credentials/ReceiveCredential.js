@@ -10,6 +10,8 @@ import {colors, fonts, radius, type} from '../theme/tokens';
 import CredentialCard from './CredentialCard';
 import SheetScreen from './SheetScreen';
 import {hostedBytes, OFFER_PROBLEM, readOffer, verifyOffer} from './credentialOffer';
+import {isExpired} from './credentialFormat';
+import {isTestProfile} from '../../utils/deeplink/requestAccounts';
 import {closeRequest, parseRequestHex, rememberRequest, validateIncomingRequest} from './credentialRequests';
 import {buildStoreEntry, saveCredential} from './credentialStore';
 import {useLinkedIdentities} from './useLinkedIdentities';
@@ -22,12 +24,20 @@ const PROBLEM_TEXT = {
   [OFFER_PROBLEM.wrongRecipient]: 'This credential was made for a different ID than the request names.',
   [OFFER_PROBLEM.notMine]: 'This credential is for an ID that is not in this account.',
   [OFFER_PROBLEM.expired]: 'This credential has expired.',
+  [OFFER_PROBLEM.badExpiry]: 'The expiry date of this credential cannot be read. Do not accept it.',
+  [OFFER_PROBLEM.wrongNetwork]: 'This credential is for another network than this request and account.',
+  [OFFER_PROBLEM.badPacketSignature]: 'The signature on this request is not valid. Do not accept this credential.',
+  insecure: 'This request downloads the credential without encryption (http). The wallet allows that only on testnet.',
   download: 'The wallet could not download the credential. Check your connection and try again.',
   request: 'This request is not valid.',
 };
 
 const PROBLEM_TITLE = {
   [OFFER_PROBLEM.expired]: 'Expired',
+  [OFFER_PROBLEM.badExpiry]: 'Expiry date not valid',
+  [OFFER_PROBLEM.wrongNetwork]: 'Wrong network',
+  [OFFER_PROBLEM.badPacketSignature]: 'Signature not valid',
+  insecure: 'Not secure',
   [OFFER_PROBLEM.wrongRecipient]: 'Wrong recipient',
   [OFFER_PROBLEM.notMine]: 'Wrong recipient',
   [OFFER_PROBLEM.badSignature]: 'Signature not valid',
@@ -35,9 +45,19 @@ const PROBLEM_TITLE = {
   [OFFER_PROBLEM.unverified]: 'Not checked',
 };
 
-async function download(url) {
+// https only; plain http only when the request and the open account are both on testnet.
+export const downloadAllowed = (url, {testnet}) => /^https:\/\//i.test(url) || (testnet === true && /^http:\/\//i.test(url));
+
+// The exact bytes received (no text decoding). no-store: the HTTP cache of the platform (OkHttp's
+// disk cache on Android honours a no-store request) keeps no copy of the credential.
+export async function download(url) {
   const axios = require('axios').default ?? require('axios');
-  const res = await axios.get(url, {timeout: 30000, responseType: 'text', transformResponse: r => r});
+  const res = await axios.get(url, {
+    timeout: 30000,
+    responseType: 'arraybuffer',
+    transformResponse: r => r,
+    headers: {'Cache-Control': 'no-store, no-cache', Pragma: 'no-cache'},
+  });
   return hostedBytes(res.data);
 }
 
@@ -52,8 +72,10 @@ function IdentityPill({name}) {
 }
 
 export default function ReceiveCredential({navigation, route}) {
-  const hex = route.params?.requestHex;
+  // Bound to the request this sheet opened with: a later request never changes an open review.
+  const [hex] = useState(() => route.params?.requestHex);
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
+  const accountIsTestnet = useSelector(state => isTestProfile(state.authentication.activeAccount));
   const linked = useLinkedIdentities();
   const [state, setState] = useState({phase: 'checking'});
   const [full, setFull] = useState(false);
@@ -78,29 +100,34 @@ export default function ReceiveCredential({navigation, route}) {
       } catch (e) {
         return alive && setState({phase: 'refused', problem: 'request', reason: e?.message});
       }
+      if (!downloadAllowed(offer.url, {testnet: offer.isTestnet && accountIsTestnet})) {
+        return alive && setState({phase: 'refused', problem: 'insecure'});
+      }
       let bytes;
       try {
         bytes = await download(offer.url);
       } catch (e) {
         return alive && setState({phase: 'refused', problem: 'download'});
       }
-      const {verifyIssuerSignature} = require('./issuerSignature');
+      const {verifyIssuerSignature, verifyPacketSignature} = require('./issuerSignature');
       const result = await verifyOffer({
         offer,
         bytes,
         verifyIssuer: verifyIssuerSignature,
+        verifyPacket: verifyPacketSignature,
         ownIdentityIds: linked.ids.map(i => i.iAddress),
+        accountIsTestnet,
       });
       if (!alive) return;
       if (result.card) {
-        rememberRequest(hex, {kind: result.card.kind, title: result.card.issuerName || result.card.name, body: result.card.name});
+        rememberRequest(hex, {kind: result.card.kind, title: result.card.issuer?.name || result.card.name, body: result.card.name});
       }
       setState(result.problem ? {phase: 'refused', problem: result.problem, card: result.card} : {phase: 'ready', result});
     })();
     return () => {
       alive = false;
     };
-  }, [offer, linked, hex, attempt]);
+  }, [offer, linked, hex, attempt, accountIsTestnet]);
 
   const card = state.result?.card ?? state.card;
   const isPass = card?.kind === 'pass';
@@ -114,9 +141,14 @@ export default function ReceiveCredential({navigation, route}) {
   };
   const accept = async () => {
     if (state.phase !== 'ready' || !accountHash) return;
+    const {result} = state;
+    // Checked again: the credential can expire while the sheet is open.
+    if (isExpired(result.card, new Date())) {
+      setState({phase: 'refused', problem: result.card.expiryUnreadable ? OFFER_PROBLEM.badExpiry : OFFER_PROBLEM.expired, card: result.card});
+      return;
+    }
     setState(s => ({...s, phase: 'saving'}));
     try {
-      const {result} = state;
       const entry = buildStoreEntry({...result, recipientId: offer.requiredRecipient});
       await saveCredential(entry, accountHash);
       closeRequest(hex);
@@ -158,7 +190,7 @@ export default function ReceiveCredential({navigation, route}) {
           accessibilityRole="button"
           accessibilityHint={full ? 'Shows the card front' : 'Shows every field'}
           style={refused && styles.refusedCard}>
-          <CredentialCard card={card} variant={full ? 'full' : 'front'} expired={state.problem === OFFER_PROBLEM.expired} testID="receive-card" />
+          <CredentialCard card={card} variant={full ? 'full' : 'front'} expired={state.problem === OFFER_PROBLEM.expired || state.problem === OFFER_PROBLEM.badExpiry} testID="receive-card" />
         </Pressable>
       ) : null}
       {state.phase === 'checking' ? (
@@ -167,8 +199,10 @@ export default function ReceiveCredential({navigation, route}) {
           <Text style={[type.body, styles.muted]}>Checking the credential</Text>
         </View>
       ) : null}
-      {card && !refused && card.issuerName ? (
-        <Text style={[type.body, styles.muted]}>Issued by {card.issuerName}. The issuer signature is valid.</Text>
+      {card?.issuer && !refused ? (
+        <Text style={[type.body, styles.muted]} testID="receive-issuer">
+          Issued by {card.issuer.name}. The issuer signature is valid.
+        </Text>
       ) : null}
       {refused ? (
         <View style={styles.refusal} accessibilityLiveRegion="polite" testID="receive-refusal">

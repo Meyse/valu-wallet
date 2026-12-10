@@ -12,7 +12,9 @@ jest.mock('axios', () => {
   const mock = {get: jest.fn(), post: jest.fn(), create: () => instance};
   return mock;
 });
-jest.mock('react-redux', () => ({useSelector: fn => fn({authentication: {activeAccount: {accountHash: 'acc'}, signedIn: true}})}));
+jest.mock('react-redux', () => ({
+  useSelector: fn => fn({authentication: {activeAccount: {accountHash: 'acc', testnetOverrides: {VRSCTEST: {}}}, signedIn: true}}),
+}));
 jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null}));
 jest.mock('../../components/Icon', () => () => null);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
@@ -30,21 +32,20 @@ jest.mock('../credentialStore', () => ({
 }));
 jest.mock('../issuerSignature', () => {
   const {VerusIdInterface} = require('verusid-ts-client');
-  const {checkIssuerSignature} = jest.requireActual('../issuerSignature');
+  const {checkIssuerSignature, issuerOf} = jest.requireActual('../issuerSignature');
   const verusId = new VerusIdInterface('iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq', 'http://127.0.0.1:1');
   const identityRecord = require('./fixtures/identity-iLDXrgGXHxQRaQ9x7AAWKortf7T98YZ1Tn.json');
   const gym = require('./fixtures/identity-i3ZLu4jgD78KBQnPdncBzRJh326GVMjmFC.json');
   return {
-    verifyIssuerSignature: signatureData =>
-      checkIssuerSignature({
-        signatureData,
-        identityRecord: signatureData.identityID === gym.identity.identityaddress ? gym : identityRecord,
-        verusId,
-      }),
+    verifyIssuerSignature: async signatureData => {
+      const record = signatureData.identityID === gym.identity.identityaddress ? gym : identityRecord;
+      return {signed: await checkIssuerSignature({signatureData, identityRecord: record, verusId}), issuer: issuerOf(signatureData, record)};
+    },
+    verifyPacketSignature: () => Promise.resolve(false),
   };
 });
 import axios from 'axios';
-import ReceiveCredential from '../ReceiveCredential';
+import ReceiveCredential, {download, downloadAllowed} from '../ReceiveCredential';
 
 const hexOf = f => GenericRequest.fromWalletDeeplinkUri(f.deeplink).toBuffer().toString('hex');
 const find = (tree, id) => tree.root.findAll(n => n.props.testID === id && typeof n.type !== 'string')[0];
@@ -58,6 +59,7 @@ async function open(name) {
   });
   return tree;
 }
+const ONLY_DATE = {doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'hrtime', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback']};
 
 describe('Receive Credential sheet', () => {
   beforeEach(() => mockSave.mockClear());
@@ -81,5 +83,61 @@ describe('Receive Credential sheet', () => {
     const [entry, accountHash] = mockSave.mock.calls[0];
     expect(accountHash).toBe('acc');
     expect(Object.values(entry)[0]).toMatchObject({name: 'Gym membership (test)', recipientId: RECIPIENT, validated: true});
+    // The stored signer is the checked signer's on-chain name, not the name in the data.
+    expect(Object.values(entry)[0]).toMatchObject({signer: 'test1.antafri.VRSCTEST@', signerID: 'i3ZLu4jgD78KBQnPdncBzRJh326GVMjmFC'});
+  });
+
+  it('shows the checked signer as the issuer, not the name inside the credential', async () => {
+    const tree = await open('gym-membership-none');
+    expect(JSON.stringify(tree.toJSON())).toContain('test1.antafri.VRSCTEST@');
+    expect(JSON.stringify(tree.toJSON())).not.toContain('TEST Gym Club (not real)');
+  });
+
+  it('does not store a credential that expired while the sheet was open', async () => {
+    const tree = await open('gym-membership-none');
+    jest.useFakeTimers({...ONLY_DATE, now: new Date('2028-01-01T00:00:00Z')});
+    try {
+      await act(async () => {
+        find(tree, 'receive-accept').props.onPress();
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(mockSave).not.toHaveBeenCalled();
+    expect(find(tree, 'receive-refusal')).toBeTruthy();
+    expect(JSON.stringify(tree.toJSON())).toContain('This credential has expired.');
+  });
+
+  it('keeps reviewing the first request when a second one arrives', async () => {
+    const gym = require('./fixtures/gym-membership-none.json');
+    const pass = require('./fixtures/humanpass-none.json');
+    axios.get.mockResolvedValue({data: gym.dataHex});
+    let tree;
+    const navigation = {goBack: jest.fn()};
+    await act(async () => {
+      tree = create(<ReceiveCredential navigation={navigation} route={{params: {requestHex: hexOf(gym)}}} />);
+    });
+    axios.get.mockResolvedValue({data: pass.dataHex});
+    await act(async () => {
+      tree.update(<ReceiveCredential navigation={navigation} route={{params: {requestHex: hexOf(pass)}}} />);
+    });
+    await act(async () => {
+      find(tree, 'receive-accept').props.onPress();
+    });
+    expect(Object.values(mockSave.mock.calls[0][0])[0].name).toBe('Gym membership (test)');
+  });
+
+  it('downloads only over https, or http on testnet, and asks for no cache', async () => {
+    expect(downloadAllowed('https://a.example/x', {testnet: false})).toBe(true);
+    expect(downloadAllowed('http://a.example/x', {testnet: false})).toBe(false);
+    expect(downloadAllowed('http://a.example/x', {testnet: true})).toBe(true);
+    expect(downloadAllowed('ftp://a.example/x', {testnet: true})).toBe(false);
+    // Bytes that are not UTF-8 reach the checks unchanged.
+    const raw = Buffer.from([0x01, 0xff, 0xfe, 0x80, 0x00]);
+    axios.get.mockResolvedValue({data: raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length)});
+    expect((await download('https://a.example/x')).equals(raw)).toBe(true);
+    const [, options] = axios.get.mock.calls[axios.get.mock.calls.length - 1];
+    expect(options.responseType).toBe('arraybuffer');
+    expect(options.headers['Cache-Control']).toContain('no-store');
   });
 });

@@ -8,11 +8,15 @@ import {describeCredential, isExpired} from './credentialFormat';
 // The store key: the MMR root, byte-reversed hex (LoginReceiveAttestation.extractMmrHash).
 export const storeKeyOf = mmrDescriptor => Buffer.from(mmrDescriptor.mmrRoot.objectdata).reverse().toString('hex');
 
-export function buildStoreEntry({mmrDescriptor, signatureData, card, signer, recipientId, now = Date.now()}) {
+// signer: the checked issuer's friendly name (card.issuer from verifyOffer), never a name from the
+// credential data. signerID (an extra field; old screens ignore it) says which identity that name is
+// for, so a stored item shows the name only when it belongs to the identity that signed the data.
+export function buildStoreEntry({mmrDescriptor, signatureData, card, recipientId, now = Date.now()}) {
   return {
     [storeKeyOf(mmrDescriptor)]: {
       name: card.name,
-      signer: signer || card.attestor || signatureData.identityID || 'Unknown Signer',
+      signer: card.issuer?.name || signatureData.identityID || 'Unknown Signer',
+      signerID: signatureData.identityID,
       data: serializeStoredAttestation(mmrDescriptor, signatureData).toString('hex'),
       timestamp: now,
       id: undefined,
@@ -35,7 +39,10 @@ export function listCredentials(storeData, now = new Date()) {
     .map(([id, entry]) => {
       try {
         const {mmrDescriptor, signatureData} = parseStoredAttestationHex(entry?.data);
-        const card = describeCredential(mmrDescriptor);
+        const issuerID = signatureData.identityID;
+        // Entries of the old screens store the request signer's name: show the signing ID instead.
+        const issuerName = entry?.signerID === issuerID && typeof entry?.signer === 'string' ? entry.signer : issuerID;
+        const card = {...describeCredential(mmrDescriptor), issuer: {iAddress: issuerID, name: issuerName}};
         return {
           id,
           entry,
