@@ -18,8 +18,11 @@ export default function SheetScreen({title, onClose, children, footer, testID}) 
         </Text>
         <View style={styles.side} />
       </View>
-      <ScrollView contentContainerStyle={styles.content}>{children}</ScrollView>
-      {footer ? <View style={[styles.footer, {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>{footer}</View> : null}
+      {/* Figma: the buttons follow the content, so nothing hides behind a fixed button panel. */}
+      <ScrollView style={styles.scroll} contentContainerStyle={[styles.content, {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
+        {children}
+        {footer ? <View style={styles.footer}>{footer}</View> : null}
+      </ScrollView>
     </View>
   );
 }
@@ -30,7 +33,8 @@ const styles = StyleSheet.create({
   top: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 8},
   title: {flex: 1, textAlign: 'center', color: colors.text},
   side: {width: BACK_SIZE},
-  content: {paddingHorizontal: 20, paddingTop: 24, paddingBottom: 24, gap: 24},
-  // Figma: 300 wide buttons, 16 apart.
-  footer: {width: 300, maxWidth: '100%', alignSelf: 'center', paddingTop: 12, gap: 16},
+  scroll: {flex: 1},
+  content: {paddingHorizontal: 20, paddingTop: 24, gap: 24},
+  // Figma: 300 wide buttons, 16 apart, 32 under the card.
+  footer: {width: 300, maxWidth: '100%', alignSelf: 'center', paddingTop: 8, gap: 16},
 });

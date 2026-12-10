@@ -86,3 +86,20 @@ export async function validateIncomingRequest(request) {
   assertRequestNetworkMatchesAccount(store.getState().authentication.activeAccount, request.isTestnet());
   await validateGenericRequest(request);
 }
+
+// The longest a sheet waits for its check (request signature, download, issuer lookup).
+export const CHECK_TIME_LIMIT_MS = 20000;
+
+// Rejects with code TIMEOUT when the promise has not settled within ms. The check itself is not
+// weakened: a late result is ignored, and the sheet offers Try again.
+export function withTimeLimit(promise, ms = CHECK_TIME_LIMIT_MS) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error('The check took too long.'), {code: 'TIMEOUT'})), ms);
+  });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+}
+
+// A failure of the connection rather than of the request (axios and fetch messages).
+export const isNetworkFailure = e =>
+  e?.code === 'TIMEOUT' || e?.code === 'ECONNABORTED' || e?.code === 'ERR_NETWORK' || /network (error|request failed)|timeout/i.test(e?.message || '');

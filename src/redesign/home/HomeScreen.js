@@ -198,16 +198,18 @@ export default function HomeScreen({navigation}) {
   const showWelcome = !DEMO_HOME && welcome && !welcome.dismissed && !backupCard && !backup?.backedUpAt;
   const showBalances = SHOW_BALANCES && !showWelcome && welcome !== undefined;
   const credentialActivity = useCredentialActivity();
-  const openRequests = useOpenRequests();
-  // The demo "New credentials" card shows only while no real request is open.
-  const showDemoCredential = DEMO_HOME && openRequests.length === 0;
+  const openRequests = useOpenRequests().filter(r => r.title);
   const real = [...credentialActivity];
   if (backup?.backedUpAt) real.push({...BACKUP_ROW, at: backup.backedUpAt, key: 'backup', avatar: 'backup'});
   if (!DEMO_HOME && welcome && ACTIVITY_COPY[welcome.kind]) real.push({...ACTIVITY_COPY[welcome.kind], at: welcome.at, key: 'wallet'});
   real.sort((x, y) => y.at - x.at);
+  // Sample content only for an account with nothing real yet: one real request or activity row
+  // and Home shows only real rows in the request and activity areas.
+  const hasReal = real.length > 0 || openRequests.length > 0;
+  const showDemoCredential = DEMO_HOME && !hasReal;
   const rows = [
     ...real.map(r => ({avatar: 'valu', ...r, time: timeAgo(r.at)})),
-    ...(DEMO_HOME ? DEMO_ACTIVITY : []),
+    ...(DEMO_HOME && !hasReal ? DEMO_ACTIVITY : []),
   ];
 
   const onDismiss = () => {

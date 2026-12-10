@@ -1,6 +1,6 @@
 // Credentials tab (Figma "View Credential" 2078:28487): "My Credentials" and "My Passes" as stacked
 // cards from the encrypted attestation store. Every card but the last of a stack shows only its
-// header; a tap opens the detail. Expired cards carry the EXPIRED mark.
+// header; the newest is the open front card. A tap opens the detail. Expired cards carry the EXPIRED mark.
 import React from 'react';
 import {ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -42,7 +42,7 @@ export default function CredentialsTab({navigation}) {
   return (
     <ScrollView
       style={styles.root}
-      contentContainerStyle={[styles.content, {paddingTop: insets.top + 24, paddingBottom: TAB_BAR_CLEARANCE + 24}]}
+      contentContainerStyle={[styles.content, {paddingTop: insets.top + 24, paddingBottom: TAB_BAR_CLEARANCE + insets.bottom + 48}]}
       testID="credentials-tab">
       {!loaded ? <ActivityIndicator color={colors.text} /> : null}
       {loaded && error ? (
@@ -62,7 +62,7 @@ export default function CredentialsTab({navigation}) {
           <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
             My Credentials
           </Text>
-          <Stack items={credentials} onOpen={open} testID="credentials-list" />
+          <Stack items={[...credentials].reverse()} onOpen={open} testID="credentials-list" />
         </View>
       ) : null}
       {passes.length > 0 ? (
@@ -70,7 +70,7 @@ export default function CredentialsTab({navigation}) {
           <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
             My Passes
           </Text>
-          <Stack items={passes} onOpen={open} testID="passes-list" />
+          <Stack items={[...passes].reverse()} onOpen={open} testID="passes-list" />
         </View>
       ) : null}
     </ScrollView>

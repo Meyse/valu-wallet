@@ -2,7 +2,7 @@
 // The wallet downloads the offered data and checks it (credentialOffer.verifyOffer) before it shows
 // Accept. A refused offer shows why and has only Close. Accept stores it in the encrypted
 // attestation store of the open account.
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {ActivityIndicator, Pressable, StyleSheet, Text, View} from 'react-native';
 import {useSelector} from 'react-redux';
 import ValuButton from '../components/ValuButton';
@@ -12,7 +12,7 @@ import SheetScreen from './SheetScreen';
 import {hostedBytes, OFFER_PROBLEM, readOffer, verifyOffer} from './credentialOffer';
 import {isExpired} from './credentialFormat';
 import {isTestProfile} from '../../utils/deeplink/requestAccounts';
-import {closeRequest, parseRequestHex, rememberRequest, validateIncomingRequest} from './credentialRequests';
+import {CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {buildStoreEntry, saveCredential} from './credentialStore';
 import {useLinkedIdentities} from './useLinkedIdentities';
 
@@ -29,8 +29,12 @@ const PROBLEM_TEXT = {
   [OFFER_PROBLEM.badPacketSignature]: 'The signature on this request is not valid. Do not accept this credential.',
   insecure: 'This request downloads the credential without encryption (http). The wallet allows that only on testnet.',
   download: 'The wallet could not download the credential. Check your connection and try again.',
+  timeout: `The check did not finish within ${CHECK_TIME_LIMIT_MS / 1000} seconds. Check your connection and try again.`,
   request: 'This request is not valid.',
 };
+
+// Problems a new attempt can solve: the sheet shows Try again for these.
+const RETRYABLE = new Set([OFFER_PROBLEM.unverified, 'download', 'timeout']);
 
 const PROBLEM_TITLE = {
   [OFFER_PROBLEM.expired]: 'Expired',
@@ -43,6 +47,8 @@ const PROBLEM_TITLE = {
   [OFFER_PROBLEM.badSignature]: 'Signature not valid',
   [OFFER_PROBLEM.wrongHash]: 'Data changed',
   [OFFER_PROBLEM.unverified]: 'Not checked',
+  download: 'No connection',
+  timeout: 'Taking too long',
 };
 
 // https only; plain http only when the request and the open account are both on testnet.
@@ -98,22 +104,22 @@ export default function ReceiveCredential({navigation, route}) {
   useEffect(() => {
     if (!linked.loaded) return undefined;
     let alive = true;
-    (async () => {
-      if (!offer) return alive && setState({phase: 'refused', problem: 'request'});
-      setState({phase: 'checking'});
+    const check = async () => {
+      if (!offer) return {phase: 'refused', problem: 'request'};
       try {
         await validateIncomingRequest(parseRequestHex(hex));
       } catch (e) {
-        return alive && setState({phase: 'refused', problem: 'request', reason: e?.message});
+        if (isNetworkFailure(e)) return {phase: 'refused', problem: 'download'};
+        return {phase: 'refused', problem: 'request', reason: e?.message};
       }
       if (!downloadAllowed(offer.url, {testnet: offer.isTestnet && accountIsTestnet})) {
-        return alive && setState({phase: 'refused', problem: 'insecure'});
+        return {phase: 'refused', problem: 'insecure'};
       }
       let bytes;
       try {
         bytes = await download(offer.url, {testnet: offer.isTestnet && accountIsTestnet});
       } catch (e) {
-        return alive && setState({phase: 'refused', problem: e?.code === 'INSECURE' ? 'insecure' : 'download'});
+        return {phase: 'refused', problem: e?.code === 'INSECURE' ? 'insecure' : 'download'};
       }
       const {verifyIssuerSignature, verifyPacketSignature} = require('./issuerSignature');
       const result = await verifyOffer({
@@ -124,12 +130,21 @@ export default function ReceiveCredential({navigation, route}) {
         ownIdentityIds: linked.ids.map(i => i.iAddress),
         accountIsTestnet,
       });
-      if (!alive) return;
-      if (result.card) {
-        rememberRequest(hex, {kind: result.card.kind, title: result.card.issuer?.name || result.card.name, body: result.card.name});
-      }
-      setState(result.problem ? {phase: 'refused', problem: result.problem, card: result.card} : {phase: 'ready', result});
-    })();
+      return result.problem ? {phase: 'refused', problem: result.problem, card: result.card} : {phase: 'ready', result};
+    };
+    setState({phase: 'checking'});
+    withTimeLimit(check()).then(
+      next => {
+        if (!alive) return;
+        // Home keeps only a request that passed the check, named by its issuer and item.
+        if (next.phase === 'ready') {
+          const c = next.result.card;
+          rememberRequest(hex, {kind: c.kind, title: c.issuer?.name || c.name, body: c.name});
+        }
+        setState(next);
+      },
+      e => alive && setState({phase: 'refused', problem: e?.code === 'TIMEOUT' ? 'timeout' : isNetworkFailure(e) ? 'download' : OFFER_PROBLEM.unverified}),
+    );
     return () => {
       alive = false;
     };
@@ -140,10 +155,17 @@ export default function ReceiveCredential({navigation, route}) {
   const recipientName =
     linked.ids.find(i => i.iAddress === offer?.requiredRecipient)?.name ?? offer?.requiredRecipient ?? '';
 
+  // Leaving the sheet (X, Back) keeps a checked request on Home for later; a refused one, or one
+  // still being checked, is dropped.
+  const phaseRef = useRef(state.phase);
+  phaseRef.current = state.phase;
+  useEffect(() => () => {
+    if (phaseRef.current !== 'ready' && phaseRef.current !== 'saving') closeRequest(hex);
+  }, [hex]);
   const close = () => navigation.goBack();
   const decline = () => {
     closeRequest(hex);
-    close();
+    navigation.goBack();
   };
   const accept = async () => {
     if (state.phase !== 'ready' || !accountHash) return;
@@ -158,7 +180,7 @@ export default function ReceiveCredential({navigation, route}) {
       const entry = buildStoreEntry({...result, recipientId: offer.requiredRecipient});
       await saveCredential(entry, accountHash);
       closeRequest(hex);
-      close();
+      navigation.goBack();
     } catch (e) {
       const saveError =
         e?.code === 'ATTESTATIONS_UNREADABLE'
@@ -170,9 +192,10 @@ export default function ReceiveCredential({navigation, route}) {
 
   const refused = state.phase === 'refused';
   const title = isPass ? 'Receive Pass' : 'Receive Credential';
-  const footer = refused ? (
+  // No action before the check has finished.
+  const footer = state.phase === 'checking' ? null : refused ? (
     <>
-      {state.problem === OFFER_PROBLEM.unverified || state.problem === 'download' ? (
+      {RETRYABLE.has(state.problem) ? (
         <ValuButton label="Try again" variant="accent" onPress={() => setAttempt(a => a + 1)} testID="receive-retry" />
       ) : null}
       <ValuButton label="Close" variant="secondary" onPress={decline} testID="receive-close-refused" />
@@ -184,7 +207,6 @@ export default function ReceiveCredential({navigation, route}) {
         variant="accent"
         onPress={accept}
         loading={state.phase === 'saving'}
-        disabled={state.phase !== 'ready' && state.phase !== 'saving'}
         testID="receive-accept"
       />
       <ValuButton label="Decline" variant="secondary" onPress={decline} disabled={state.phase === 'saving'} testID="receive-decline" />

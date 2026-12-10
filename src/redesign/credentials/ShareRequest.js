@@ -9,7 +9,7 @@ import Icon from '../components/Icon';
 import ValuButton from '../components/ValuButton';
 import {colors, radius, type} from '../theme/tokens';
 import SheetScreen from './SheetScreen';
-import {closeRequest, parseRequestHex, rememberRequest, validateIncomingRequest} from './credentialRequests';
+import {closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {
   answeringIdentities,
   buildShareResponse,
@@ -113,6 +113,7 @@ export default function ShareRequest({navigation, route}) {
   const linked = useLinkedIdentities();
   const stored = useStoredCredentials();
   const [check, setCheck] = useState({phase: 'checking'});
+  const [checkAttempt, setCheckAttempt] = useState(0);
   const [identityID, setIdentityID] = useState(null);
   const [chosenId, setChosenId] = useState(null);
   const [confirm, setConfirm] = useState(false);
@@ -129,22 +130,34 @@ export default function ShareRequest({navigation, route}) {
     let alive = true;
     (async () => {
       if (!request || !detail) return alive && setCheck({phase: 'refused', reason: 'This request is not valid.'});
+      setCheck({phase: 'checking'});
       try {
-        await validateIncomingRequest(request);
-        const {getSignedRequestDisplayProps} = require('../../utils/deeplink/handlers/requestDisplayUtils');
-        const props = await getSignedRequestDisplayProps(request);
-        const requester = props.signerFqn || props.signerIdentityID || 'The requester';
+        const requester = await withTimeLimit(
+          (async () => {
+            await validateIncomingRequest(request);
+            const {getSignedRequestDisplayProps} = require('../../utils/deeplink/handlers/requestDisplayUtils');
+            const props = await getSignedRequestDisplayProps(request);
+            return props.signerFqn || props.signerIdentityID || 'The requester';
+          })(),
+        );
         if (!alive) return;
         rememberRequest(hex, {kind: 'share', title: requester, body: `Asks for ${ask.labels.join(', ')}`});
         setCheck({phase: 'ready', requester});
       } catch (e) {
-        if (alive) setCheck({phase: 'refused', reason: e?.message || 'This request is not valid.'});
+        if (!alive) return;
+        if (isNetworkFailure(e)) {
+          setCheck({
+            phase: 'refused',
+            retry: true,
+            reason: e?.code === 'TIMEOUT' ? 'The check did not finish within 20 seconds. Check your connection and try again.' : 'The wallet could not reach the network. Check your connection and try again.',
+          });
+        } else setCheck({phase: 'refused', reason: e?.message || 'This request is not valid.'});
       }
     })();
     return () => {
       alive = false;
     };
-  }, [request, detail, ask, hex]);
+  }, [request, detail, ask, hex, checkAttempt]);
 
   // The answering IDs: the linked IDs the request's recipient constraints allow.
   useEffect(() => {
@@ -224,6 +237,13 @@ export default function ShareRequest({navigation, route}) {
   const destination = useMemo(() => (request ? describeDestination(request) : null), [request]);
   const kindWord = chosen?.card.kind === 'pass' ? 'pass' : 'credential';
 
+  // Leaving the sheet keeps a checked request on Home; a refused one, or one still being checked,
+  // is dropped.
+  const phaseRef = useRef(check.phase);
+  phaseRef.current = send.phase === 'done' ? 'answered' : check.phase;
+  useEffect(() => () => {
+    if (phaseRef.current !== 'ready') closeRequest(hex);
+  }, [hex]);
   const close = () => navigation.goBack();
   const decline = () => {
     closeRequest(hex);
@@ -287,12 +307,16 @@ export default function ShareRequest({navigation, route}) {
     </Text>
   ) : null;
 
-  const footer = blocked && !loading ? (
-    <ValuButton label="Close" variant="secondary" onPress={decline} testID="share-close-blocked" />
+  // No action before the check and the lookups have finished.
+  const footer = loading ? null : blocked ? (
+    <>
+      {check.retry ? <ValuButton label="Try again" variant="accent" onPress={() => setCheckAttempt(a => a + 1)} testID="share-retry" /> : null}
+      <ValuButton label="Close" variant="secondary" onPress={decline} testID="share-close-blocked" />
+    </>
   ) : (
     <>
       {sendError}
-      <ValuButton label="Continue" variant="accent" onPress={() => setConfirm(true)} disabled={loading || !chosen || !identity} testID="share-continue" />
+      <ValuButton label="Continue" variant="accent" onPress={() => setConfirm(true)} disabled={!chosen || !identity} testID="share-continue" />
       <ValuButton label="Decline" variant="secondary" onPress={decline} testID="share-decline" />
     </>
   );

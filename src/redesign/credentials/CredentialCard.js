@@ -3,7 +3,7 @@
 // without them gets the neutral colour and no logo.
 // variant 'front': title, logo, photo (credential) or the first fields (pass), issue and expiry.
 // variant 'full': every field. variant 'strip': the header only (a card under another in a stack).
-import React from 'react';
+import React, {useState} from 'react';
 import {Image, StyleSheet, Text, View} from 'react-native';
 import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import {colors, fonts, radius, type} from '../theme/tokens';
@@ -18,16 +18,20 @@ const shade = (hex, amount) => {
   return `rgb(${f(n >> 16)}, ${f((n >> 8) & 255)}, ${f(n & 255)})`;
 };
 
-function Background({colour, id}) {
+// Sized from the card's own layout: percent sizes left the gradient short of the right and bottom
+// edges on Android once the card grew past its first layout.
+function Background({colour, id, size}) {
+  if (!size) return <View style={[StyleSheet.absoluteFill, {backgroundColor: colour}]} />;
+  const {width, height} = size;
   return (
-    <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none">
+    <Svg style={StyleSheet.absoluteFill} width={width} height={height}>
       <Defs>
         <LinearGradient id={id} x1="0" y1="0" x2="1" y2="1">
           <Stop offset="0" stopColor={colour} />
           <Stop offset="1" stopColor={shade(colour, 0.35)} />
         </LinearGradient>
       </Defs>
-      <Rect x="0" y="0" width="100%" height="100%" fill={`url(#${id})`} />
+      <Rect x="0" y="0" width={width} height={height} fill={`url(#${id})`} />
     </Svg>
   );
 }
@@ -73,28 +77,34 @@ export default function CredentialCard({card, variant = 'front', expired = false
   const shownFields = variant === 'full' ? card.fields : isPass ? card.fields.slice(0, 4) : [];
   const label = `${card.name}, ${isPass ? 'pass' : 'credential'}${notVerified ? ', not verified' : expired ? ', expired' : ''}`;
   const mark = notVerified ? 'NOT VERIFIED' : expired ? 'EXPIRED' : null;
+  const [size, setSize] = useState(null);
+  const onLayout = e => {
+    const {width, height} = e.nativeEvent.layout;
+    setSize(s => (s && s.width === width && s.height === height ? s : {width, height}));
+  };
   return (
     <View
+      onLayout={onLayout}
       style={[styles.card, strip && styles.strip, style]}
       testID={testID}
       accessible={strip}
       accessibilityLabel={strip ? label : undefined}>
-      <Background colour={card.colour} id={id} />
+      <Background colour={card.colour} id={id} size={size} />
       <View style={styles.header}>
-        <Text style={[type.label, styles.title]} numberOfLines={1} accessibilityRole="header">
+        <Text style={[type.label, styles.title]} numberOfLines={strip ? 1 : 2} accessibilityRole="header">
           {card.name}
         </Text>
-        {variant === 'full' && card.issuer?.name ? (
-          <Text style={[type.labelSmall, styles.issuer]} numberOfLines={1} ellipsizeMode="middle">
-            {card.issuer.name}
-          </Text>
-        ) : null}
         {card.logo ? (
           <View style={styles.logo}>
             <Text style={[type.labelSmall, styles.logoText]}>{card.logo}</Text>
           </View>
         ) : null}
       </View>
+      {variant === 'full' && card.issuer?.name ? (
+        <Text style={[type.labelSmall, styles.issuer]} numberOfLines={1} ellipsizeMode="middle">
+          {card.issuer.name}
+        </Text>
+      ) : null}
       {strip ? null : (
         <View style={styles.body}>
           {card.photo && (variant === 'full' || !isPass) ? (
@@ -126,7 +136,7 @@ export default function CredentialCard({card, variant = 'front', expired = false
 }
 
 const styles = StyleSheet.create({
-  // Figma 2078:31530: 353 x 220, radius 12, padding 12 (16 on the left), 1 px black border.
+  // Figma 2078:31530: 353 x 220, radius 12, padding 12 (16 on the left).
   card: {
     borderRadius: radius.sm,
     overflow: 'hidden',
@@ -134,13 +144,11 @@ const styles = StyleSheet.create({
     paddingRight: 12,
     paddingVertical: 12,
     minHeight: 220,
-    borderWidth: 1,
-    borderColor: '#000000',
   },
-  strip: {minHeight: STRIP_HEIGHT + 16, paddingBottom: 0},
+  strip: {minHeight: STRIP_HEIGHT + 16},
   header: {flexDirection: 'row', alignItems: 'flex-start', gap: 8, minHeight: 32},
   title: {flex: 1, color: colors.text},
-  issuer: {color: colors.text},
+  issuer: {color: colors.text, opacity: 0.8, marginTop: 4},
   logo: {
     minWidth: 32,
     height: 32,

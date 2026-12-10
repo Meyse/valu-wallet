@@ -30,7 +30,7 @@ function RequestCard({item, onOpen}) {
         <View style={styles.cardText}>
           <View style={styles.titleRow}>
             <Text style={[type.label, styles.text, styles.flex]} numberOfLines={1} ellipsizeMode="middle">
-              {item.title || 'New request'}
+              {item.title}
             </Text>
             <Text style={[type.caption, {color: item.kind === 'share' ? colors.androidActive : colors.highlight}]}>{tag}</Text>
           </View>
@@ -52,7 +52,9 @@ function RequestCard({item, onOpen}) {
 
 // Open requests, or the empty state when there are none (and no demo card takes the place).
 export function HomeRequests({navigation, showEmpty}) {
-  const requests = useOpenRequests();
+  // Only checked requests: the sheet names them (issuer or requester, and the item) once the check
+  // has passed. A request still being checked or refused has no title and is not shown.
+  const requests = useOpenRequests().filter(r => r.title);
   const open = item => navigation.navigate(item.route, {requestHex: item.hex});
   if (requests.length === 0) {
     return showEmpty ? (
