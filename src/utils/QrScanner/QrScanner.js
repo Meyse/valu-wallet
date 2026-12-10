@@ -9,6 +9,7 @@ import VerusPayParser from '../verusPay/index'
 import { coinsList } from "../CoinData/CoinsList";
 import { removeSpaces } from "../stringUtils";
 import { CoinDirectory } from "../CoinData/CoinDirectory";
+import { isHiddenAsset } from "../CoinData/hiddenAssets";
 import { toLowerCaseCLocale } from "verus-typescript-primitives";
 
 class QrScanner {
@@ -84,6 +85,10 @@ class QrScanner {
     const state = store.getState();
 
     if (coinTicker != null && address != null) {
+      // A hidden currency (Polygon) cannot be activated: say it is not supported.
+      if (CoinDirectory.coinExistsInDirectory(coinTicker) && isHiddenAsset(CoinDirectory.findCoinObj(coinTicker))) {
+        throw new Error('This request asks for a currency this wallet does not support.');
+      }
       if (CoinDirectory.coinExistsInDirectory(coinTicker)) {
         let requestedCoin = getCoinFromActiveCoins(coinTicker, state.coins.activeCoinsForUser);
 

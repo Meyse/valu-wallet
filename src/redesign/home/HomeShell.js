@@ -16,6 +16,9 @@ import BrandTabBar from './BrandTabBar';
 import HomeScreen from './HomeScreen';
 import PlaceholderScreen from './PlaceholderScreen';
 import SettingsScreen from './SettingsScreen';
+import MoneyScreen from '../money/MoneyScreen';
+import MoneyDetailsScreen from '../money/MoneyDetailsScreen';
+import CoinDetailScreen from '../money/CoinDetailScreen';
 import {useSelector} from 'react-redux';
 import {TAB_ICONS, iosAccountSymbol} from './tabs';
 import {AccountsProvider} from '../accounts/AccountsContext';
@@ -55,7 +58,7 @@ function HomeOfOpenAccount(props) {
   return <HomeScreen key={accountHash ?? 'none'} {...props} />;
 }
 
-const TAB_SCREENS = {Home: HomeOfOpenAccount, Credentials: CredentialsTab, Account: AccountTab};
+const TAB_SCREENS = {Home: HomeOfOpenAccount, Credentials: CredentialsTab, Money: MoneyScreen, Account: AccountTab};
 
 const AddAccount = props => <OnboardingNavigator {...props} mode="add" />;
 
@@ -122,6 +125,8 @@ export default function HomeShell({navigation}) {
         layout={({children, navigation: stack}) => <AccountsProvider navigation={stack}>{children}</AccountsProvider>}>
         <Stack.Screen name="RedesignTabs" component={Tabs} />
         <Stack.Screen name="RedesignSettings" component={SettingsScreen} />
+        <Stack.Screen name="RedesignMoneyDetails" component={MoneyDetailsScreen} />
+        <Stack.Screen name="RedesignCoin" component={CoinDetailScreen} />
         <Stack.Screen name="RedesignBackup" component={BackupNavigator} options={BACKUP_OPTIONS} />
         <Stack.Screen name="RedesignManageAccounts" component={ManageAccounts} />
         <Stack.Screen name="RedesignSecurity" component={SecurityScreen} />

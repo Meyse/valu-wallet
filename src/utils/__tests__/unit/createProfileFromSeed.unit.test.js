@@ -25,9 +25,9 @@ describe('createProfileFromSeed helpers', () => {
   });
 
   it.each([
-    [{}, ['MATIC', 'i61cV2uicKSi1rSMQCBNQeSYC3UAi9GVzd', USDC_ETH_MAINNET_COIN_ID], 'homestead'],
-    [TEST_PROFILE_OVERRIDES, ['MATIC_AMOY', 'iFMqivtShssEpViJbVtqVz53rsXvjqndQn', USDC_POLYGON_AMOY_COIN_ID], 'matic-amoy'],
-  ])('adds the matching network and stablecoins for profile overrides %p', async (overrides, expected, network) => {
+    [{}, ['VRSC', 'ETH', 'i61cV2uicKSi1rSMQCBNQeSYC3UAi9GVzd', USDC_ETH_MAINNET_COIN_ID], ['homestead']],
+    [TEST_PROFILE_OVERRIDES, ['VRSCTEST', 'GETH', 'iFMqivtShssEpViJbVtqVz53rsXvjqndQn'], []],
+  ])('adds the matching network and stablecoins for profile overrides %p, and no Polygon asset', async (overrides, expected, networks) => {
     const dispatch = jest.fn();
     const find = jest.spyOn(CoinDirectory, 'findCoinObj').mockImplementation(id => ({id}));
     const register = jest.spyOn(CoinDirectory, 'addErc20Token').mockResolvedValue();
@@ -35,8 +35,11 @@ describe('createProfileFromSeed helpers', () => {
 
     try {
       await addStartingCoins({accountId: 'profile', activeCoinList: [], dispatch, testnetOverrides: overrides});
-      expect(register).toHaveBeenCalledWith(expect.objectContaining({symbol: 'USDC'}), network);
+      expect(register.mock.calls.map(([, network]) => network)).toEqual(networks);
       expect(expected.every(id => find.mock.calls.some(([actual]) => actual === id))).toBe(true);
+      const added = find.mock.calls.map(([id]) => id);
+      expect(added.filter(id => /matic|amoy/i.test(id))).toEqual([]);
+      expect(added).not.toContain(USDC_POLYGON_AMOY_COIN_ID);
       expect(dispatch).toHaveBeenCalledTimes(find.mock.calls.length);
     } finally {
       find.mockRestore();
