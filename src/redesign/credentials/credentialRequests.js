@@ -42,12 +42,12 @@ export function closeRequest(hex) {
   emit();
 }
 
-// Shares answered in this session, for Home activity ({key, title, at}). Memory only, like the open
+// Shares answered in this session, for Home activity ({key, title, at, signedOnly}); signedOnly: the request gave no response address. Memory only, like the open
 // requests: nothing is stored, and the list clears with them (lock, account change).
 let shared = [];
 const sharedListeners = new Set();
-export function rememberShare(hex, requester) {
-  shared = [{key: `share-${hex.slice(-16)}-${Date.now()}`, title: requester || 'The requester', at: Date.now()}, ...shared];
+export function rememberShare(hex, requester, signedOnly = false) {
+  shared = [{key: `share-${hex.slice(-16)}-${Date.now()}`, title: requester || 'The requester', at: Date.now(), signedOnly}, ...shared];
   sharedListeners.forEach(l => l(shared));
 }
 

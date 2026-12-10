@@ -62,8 +62,10 @@ jest.mock('../credentialRequests', () => ({
   validateIncomingRequest: jest.fn(() => Promise.resolve()),
   closeRequest: (...a) => mockClose(...a),
 }));
+let mockDestination = null;
 jest.mock('../shareResponse', () => ({
   ...jest.requireActual('../shareResponse'),
+  describeDestination: request => mockDestination ?? jest.requireActual('../shareResponse').describeDestination(request),
   deliverShareResponse: (...a) => mockDeliver(...a),
 }));
 import ShareRequest from '../ShareRequest';
@@ -93,6 +95,7 @@ describe('Share Request sheet', () => {
     mockDeliver.mockReset();
     mockDeliver.mockImplementation(() => Promise.resolve('post'));
     mockClose.mockClear();
+    mockDestination = null;
     mockLinked.ids = [ALICE_ID, GYM_ID];
   });
 
@@ -108,6 +111,22 @@ describe('Share Request sheet', () => {
     expect(find(tree, 'share-destination')).toBeTruthy();
     expect(textOf(tree)).toContain('Signed as ');
     expect(textOf(tree)).toContain('TestAlice@');
+  });
+
+  it('says Sign when the request gives no response address, and Send when it does', async () => {
+    const confirmProps = tree => tree.root.findAll(n => n.props.testID === 'share-confirm')[0].props;
+    // The prove-18 request has no response address: the wallet only signs.
+    const {tree} = await open(hexOf(askRequest()));
+    await press(tree, 'share-continue');
+    expect(confirmProps(tree).title).toBe('Sign response?');
+    expect(find(tree, 'share-send').props.label).toBe('Sign');
+    expect(textOf(tree)).toContain('nothing is sent');
+    // With an address the wallet sends.
+    mockDestination = {kind: 'post', host: 'example.test'};
+    const withAddress = await open(hexOf(askRequest()));
+    await press(withAddress.tree, 'share-continue');
+    expect(confirmProps(withAddress.tree).title).toBe('Send pass?');
+    expect(find(withAddress.tree, 'share-send').props.label).toBe('Send');
   });
 
   it('keeps the request it opened with when another request arrives', async () => {

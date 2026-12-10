@@ -302,6 +302,8 @@ export default function ShareRequest({navigation, route}) {
     }
   }, [chosen]);
   const destination = useMemo(() => (request ? describeDestination(request) : null), [request]);
+  // A request without a response address: the wallet only signs, nothing is sent.
+  const signOnly = destination?.kind === 'none';
   // Issuers and recipients by their on-chain names (the i-address while the lookup runs or fails).
   // Each item's issuer is looked up on that item's own chain; the sent fields on the chosen item's.
   const chosenSystem = chosen?.signatureData?.systemID ?? null;
@@ -377,7 +379,7 @@ export default function ShareRequest({navigation, route}) {
       setConfirm(false);
       setSend({phase: 'done', delivered});
       closeRequest(hex);
-      rememberShare(hex, check.requester);
+      rememberShare(hex, check.requester, delivered === 'none');
     } catch (e) {
       if (!mounted.current || e?.code === 'SESSION_CHANGED') return;
       // The confirm sheet closes so the error shows; the request stays open.
@@ -564,11 +566,11 @@ export default function ShareRequest({navigation, route}) {
         visible={confirm}
         onClose={() => send.phase !== 'sending' && setConfirm(false)}
         icon={<Icon name="shieldCheck" />}
-        title={`Send ${kindWord}?`}
+        title={signOnly ? 'Sign response?' : `Send ${kindWord}?`}
         body={`You send ${chosen?.card.name ?? `this ${kindWord}`} with all ${sentFields.length} fields to:`}
         testID="share-confirm"
         buttons={[
-          {label: 'Send', variant: 'accent', onPress: doSend, loading: send.phase === 'sending', testID: 'share-send'},
+          {label: signOnly ? 'Sign' : 'Send', variant: 'accent', onPress: doSend, loading: send.phase === 'sending', testID: 'share-send'},
           {label: 'Cancel', onPress: () => setConfirm(false), disabled: send.phase === 'sending', testID: 'share-cancel'},
         ]}>
         <View style={styles.destination} testID="share-destination">

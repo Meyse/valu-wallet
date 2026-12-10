@@ -80,3 +80,20 @@ it('reads the store again on retry after a read that failed', async () => {
   expect(stored.error).toBe(false);
   spy.mockRestore();
 });
+
+it('names a share Signed when the request gave no response address, Shared when it did', async () => {
+  const {rememberShare, clearRequests} = require('../credentialRequests');
+  mockState.attestation = {};
+  let tree;
+  await act(async () => {
+    tree = create(<Probe />);
+  });
+  await act(async () => mockFinish && mockFinish({}));
+  await act(async () => {
+    rememberShare('aa'.repeat(20), 'Gym', true);
+    rememberShare('bb'.repeat(20), 'Bar', false);
+  });
+  expect(seen.rows.map(r => [r.title, r.body]).sort()).toEqual([['Bar', 'Shared'], ['Gym', 'Signed']]);
+  await act(async () => clearRequests());
+  await act(async () => tree.unmount());
+});

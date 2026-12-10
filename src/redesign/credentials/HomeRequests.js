@@ -87,7 +87,7 @@ export function useCredentialActivity() {
     key: s.key,
     at: s.at,
     title: s.title,
-    body: 'Shared',
+    body: s.signedOnly ? 'Signed' : 'Shared',
     tile: {logo: s.title.charAt(0).toUpperCase()},
   }));
   const rows = items
