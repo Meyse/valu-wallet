@@ -12,7 +12,7 @@ import SheetScreen from './SheetScreen';
 import {hostedBytes, OFFER_PROBLEM, readOffer, verifyOffer} from './credentialOffer';
 import {isExpired} from './credentialFormat';
 import {isTestProfile} from '../../utils/deeplink/requestAccounts';
-import {CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, validateIncomingRequest, withTimeLimit} from './credentialRequests';
+import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {buildStoreEntry, saveCredential} from './credentialStore';
 import {useLinkedIdentities} from './useLinkedIdentities';
 import IdentityPill from './IdentityPill';
@@ -164,6 +164,13 @@ export default function ReceiveCredential({navigation, route}) {
   const accept = async () => {
     if (state.phase !== 'ready' || !accountHash) return;
     const {result} = state;
+    // Checked again: the request can expire while the sheet is open. Refused as a new review would.
+    try {
+      assertRequestTimesValid(parseRequestHex(hex));
+    } catch (e) {
+      setState({phase: 'refused', problem: 'request', reason: e?.message});
+      return;
+    }
     // Checked again: the credential can expire while the sheet is open.
     if (isExpired(result.card, new Date())) {
       setState({phase: 'refused', problem: result.card.expiryUnreadable ? OFFER_PROBLEM.badExpiry : OFFER_PROBLEM.expired, card: result.card});

@@ -111,6 +111,35 @@ describe('Receive Credential sheet', () => {
     expect(JSON.stringify(tree.toJSON())).toContain('This credential has expired.');
   });
 
+  it('does not store a credential when the request expired while the sheet was open', async () => {
+    const BN = require('bn.js');
+    const {AuthenticationRequestDetails, AuthenticationRequestOrdinalVDXFObject} = require('verus-typescript-primitives');
+    const f = require('./fixtures/gym-membership-none.json');
+    const request = GenericRequest.fromWalletDeeplinkUri(f.deeplink);
+    const auth = request.details.find(d => d instanceof AuthenticationRequestOrdinalVDXFObject).data;
+    auth.expiryTime = new BN(Math.floor(new Date('2027-06-01T00:00:00Z').getTime() / 1000));
+    auth.flags = auth.flags.or(AuthenticationRequestDetails.FLAG_HAS_EXPIRY_TIME);
+    axios.get.mockResolvedValue(served(f));
+    let tree;
+    jest.useFakeTimers({...ONLY_DATE, now: new Date('2026-12-10T12:00:00Z')});
+    try {
+      await act(async () => {
+        tree = create(<ReceiveCredential navigation={{goBack: jest.fn()}} route={{params: {requestHex: request.toBuffer().toString('hex')}}} />);
+      });
+      expect(find(tree, 'receive-accept')).toBeTruthy();
+      jest.setSystemTime(new Date('2027-06-02T00:00:00Z'));
+      await act(async () => {
+        find(tree, 'receive-accept').props.onPress();
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(mockSave).not.toHaveBeenCalled();
+    expect(find(tree, 'receive-refusal')).toBeTruthy();
+    expect(find(tree, 'receive-accept')).toBeUndefined();
+    expect(JSON.stringify(tree.toJSON())).toContain('Authentication request has expired.');
+  });
+
   it('keeps reviewing the first request when a second one arrives', async () => {
     const gym = require('./fixtures/gym-membership-none.json');
     const pass = require('./fixtures/humanpass-none.json');

@@ -129,6 +129,32 @@ describe('Share Request sheet', () => {
     expect(textOf(tree)).toContain('Nothing was sent.');
   });
 
+  it('does not send when the request expired while the sheet was open, and refuses as a new review', async () => {
+    const BN = require('bn.js');
+    const {AuthenticationRequestDetails, AuthenticationRequestOrdinalVDXFObject} = require('verus-typescript-primitives');
+    const request = askRequest();
+    request.details.unshift(
+      new AuthenticationRequestOrdinalVDXFObject({
+        data: new AuthenticationRequestDetails({expiryTime: new BN(Math.floor(new Date('2027-06-01T00:00:00Z').getTime() / 1000))}),
+      }),
+    );
+    request.setFlags();
+    let tree;
+    jest.useFakeTimers({...ONLY_DATE, now: new Date('2026-12-10T12:00:00Z')});
+    try {
+      ({tree} = await open(hexOf(request)));
+      await press(tree, 'share-continue');
+      jest.setSystemTime(new Date('2027-06-02T00:00:00Z'));
+      await press(tree, 'share-send');
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(mockDeliver).not.toHaveBeenCalled();
+    expect(find(tree, 'share-blocked')).toBeTruthy();
+    expect(find(tree, 'share-continue')).toBeUndefined();
+    expect(textOf(tree)).toContain('Authentication request has expired.');
+  });
+
   it('lets an ID that is not the requested issuer answer a request filtered by issuer', async () => {
     const request = askRequest();
     const detail = request.details.find(d => d instanceof UserDataRequestOrdinalVDXFObject).data;

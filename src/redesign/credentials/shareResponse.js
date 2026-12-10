@@ -77,14 +77,20 @@ export async function answeringIdentities({request, ids, systemOf, parentOf}) {
 
 const I_ADDRESS = /^i[1-9A-HJ-NP-Za-km-z]{33}$/;
 
+// The key of a resolved recipient name: the name on one system. A name resolves on the chain of the
+// item's signature only; a result is never used for an item of another chain.
+export const recipientNameKey = (systemID, name) => `${systemID}:${name}`;
+
 // The recipient in the data as an i-address: as written, or a friendly name resolved through
-// `names` ({name: iAddress}, the legacy Data Packet screen resolves names the same way). undefined:
-// a name the wallet has not resolved.
+// `names` ({[recipientNameKey(systemID, name)]: iAddress}, the legacy Data Packet screen resolves
+// names the same way). undefined: a name the wallet has not resolved on the item's chain.
 const signedRecipientOf = (item, names) => {
   const raw = item?.card?.recipient;
   if (typeof raw !== 'string' || raw === '') return null;
   if (I_ADDRESS.test(raw)) return raw;
-  const resolved = names && Object.prototype.hasOwnProperty.call(names, raw) ? names[raw] : undefined;
+  const systemID = item?.signatureData?.systemID;
+  const key = systemID ? recipientNameKey(systemID, raw) : null;
+  const resolved = key && names && Object.prototype.hasOwnProperty.call(names, key) ? names[key] : undefined;
   return typeof resolved === 'string' && I_ADDRESS.test(resolved) ? resolved : undefined;
 };
 
@@ -99,16 +105,18 @@ export const recipientOf = (item, names) => {
 };
 
 // Recipients in the data written as friendly names, with the system to resolve them on (the
-// signature's system).
+// signature's system). One entry per name and system: the same name on two chains is two lookups.
 export const recipientNamesToResolve = items => {
   const seen = new Set();
   const out = [];
   for (const item of items) {
     const raw = item?.card?.recipient;
     const systemID = item?.signatureData?.systemID;
-    if (typeof raw !== 'string' || raw === '' || I_ADDRESS.test(raw) || !systemID || seen.has(raw)) continue;
-    seen.add(raw);
-    out.push({name: raw, systemID});
+    if (typeof raw !== 'string' || raw === '' || I_ADDRESS.test(raw) || !systemID) continue;
+    const key = recipientNameKey(systemID, raw);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({name: raw, systemID, key});
   }
   return out;
 };

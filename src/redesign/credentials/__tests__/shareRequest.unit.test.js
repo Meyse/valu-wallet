@@ -174,7 +174,7 @@ describe('share review and label checks (second review)', () => {
 describe('stored items and recipients (second review)', () => {
   const {DataDescriptor} = require('verus-typescript-primitives');
   const {listCredentials} = require('../credentialStore');
-  const {shareableBy, shareCandidates, recipientNamesToResolve} = require('../shareResponse');
+  const {shareableBy, shareCandidates, recipientNameKey, recipientNamesToResolve} = require('../shareResponse');
   const ALICE = passFixture.recipient;
   const OTHER = 'iLDXrgGXHxQRaQ9x7AAWKortf7T98YZ1Tn';
   const NOW = new Date('2026-12-10T12:00:00Z');
@@ -206,12 +206,31 @@ describe('stored items and recipients (second review)', () => {
   it('resolves a recipient written as a friendly name before it compares', () => {
     const [item] = listCredentials(storedPass(), NOW);
     const legacy = {...item, entry: {...item.entry, recipientId: null}, card: {...item.card, recipient: 'alice@'}};
-    expect(recipientNamesToResolve([legacy])).toEqual([{name: 'alice@', systemID: item.signatureData.systemID}]);
+    const key = recipientNameKey(item.signatureData.systemID, 'alice@');
+    expect(recipientNamesToResolve([legacy])).toEqual([{name: 'alice@', systemID: item.signatureData.systemID, key}]);
     expect(shareableBy(legacy, ALICE, NOW)).toBe(false);
-    expect(shareableBy(legacy, ALICE, NOW, {'alice@': ALICE})).toBe(true);
-    expect(shareableBy(legacy, OTHER, NOW, {'alice@': ALICE})).toBe(false);
+    expect(shareableBy(legacy, ALICE, NOW, {[key]: ALICE})).toBe(true);
+    expect(shareableBy(legacy, OTHER, NOW, {[key]: ALICE})).toBe(false);
     // A stored i-address and a name that resolves to another ID: not offered.
-    expect(shareableBy({...legacy, entry: {...legacy.entry, recipientId: ALICE}}, ALICE, NOW, {'alice@': OTHER})).toBe(false);
+    expect(shareableBy({...legacy, entry: {...legacy.entry, recipientId: ALICE}}, ALICE, NOW, {[key]: OTHER})).toBe(false);
+  });
+
+  it('resolves a recipient name on the chain of each item and never uses a result of another chain', () => {
+    const [item] = listCredentials(storedPass(), NOW);
+    const CHAIN_A = item.signatureData.systemID;
+    const CHAIN_B = 'i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV';
+    const onA = {...item, entry: {...item.entry, recipientId: null}, card: {...item.card, recipient: 'alice@'}};
+    const onB = {...onA, id: 'chain-b', signatureData: {...item.signatureData, systemID: CHAIN_B}};
+    // Two lookups: the same name on two chains.
+    expect(recipientNamesToResolve([onA, onB]).map(r => r.systemID)).toEqual([CHAIN_A, CHAIN_B]);
+    // Only chain A's lookup gave a result: the item of chain B is not offered under chain A's Alice.
+    const names = {[recipientNameKey(CHAIN_A, 'alice@')]: ALICE};
+    expect(shareableBy(onA, ALICE, NOW, names)).toBe(true);
+    expect(shareableBy(onB, ALICE, NOW, names)).toBe(false);
+    // Chain B's own result counts for chain B only.
+    const both = {...names, [recipientNameKey(CHAIN_B, 'alice@')]: OTHER};
+    expect(shareableBy(onB, OTHER, NOW, both)).toBe(true);
+    expect(shareableBy(onB, ALICE, NOW, both)).toBe(false);
   });
 
   it('reads a present expiry leaf with binary data as not valid, not as "no expiry"', () => {

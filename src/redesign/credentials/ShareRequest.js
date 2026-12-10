@@ -9,7 +9,7 @@ import Icon from '../components/Icon';
 import ValuButton from '../components/ValuButton';
 import {colors, radius, type} from '../theme/tokens';
 import SheetScreen from './SheetScreen';
-import {closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, validateIncomingRequest, withTimeLimit} from './credentialRequests';
+import {assertRequestTimesValid, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {
   answeringIdentities,
   buildShareResponse,
@@ -214,9 +214,9 @@ export default function ShareRequest({navigation, route}) {
     (async () => {
       const map = Object.create(null);
       let failed = false;
-      for (const {name, systemID} of toResolve) {
+      for (const {name, systemID, key} of toResolve) {
         try {
-          map[name] = await resolveIdentityName(systemID, name);
+          map[key] = await resolveIdentityName(systemID, name);
         } catch (e) {
           failed = true;
         }
@@ -293,6 +293,15 @@ export default function ShareRequest({navigation, route}) {
 
   const doSend = async () => {
     if (!chosen || !identity) return;
+    // The request's own time checks again: it can expire while the sheet is open. Refused as a new
+    // review would.
+    try {
+      assertRequestTimesValid(request);
+    } catch (e) {
+      setConfirm(false);
+      setCheck({phase: 'refused', reason: e?.message || 'This request is not valid.'});
+      return;
+    }
     // Checked again at Send: the item can expire while the sheet is open, and it goes out only under
     // the ID it was issued to.
     if (!shareableBy(chosen, identity.iAddress, new Date(), names.map)) {

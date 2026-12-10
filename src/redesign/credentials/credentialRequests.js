@@ -87,6 +87,14 @@ export async function validateIncomingRequest(request) {
   await validateGenericRequest(request);
 }
 
+// The request's own time checks (the Authentication detail's expiry), the same ones the review
+// makes. Run again at Accept and at Send: a request can expire while its sheet is open. Throws with
+// the review's message.
+export function assertRequestTimesValid(request) {
+  const {assertAuthenticationRequestsNotExpired} = require('../../utils/deeplink/validator/authenticationRequestValidator');
+  assertAuthenticationRequestsNotExpired(request);
+}
+
 // The longest a sheet waits for its check (request signature, download, issuer lookup).
 export const CHECK_TIME_LIMIT_MS = 20000;
 
