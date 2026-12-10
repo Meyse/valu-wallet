@@ -1,0 +1,152 @@
+// The Receive sheet, step by step: the Figma address state, copy, the address switch, the request
+// (Figma state 3) and Share; from the Money tab the asset choice comes first. Redux, the QR
+// drawing, the sheet chrome and logos are stubbed; the request is the real Verus Mobile port.
+import React from 'react';
+import {Clipboard, Share, Text} from 'react-native';
+import {act, create} from 'react-test-renderer';
+import BigNumber from 'bignumber.js';
+import {coinsList} from '../../../utils/CoinData/CoinsList';
+import ReceiveSheet from '../ReceiveSheet';
+
+let mockState;
+jest.mock('react-redux', () => ({useSelector: selector => selector(mockState)}));
+jest.mock('react-native-svg', () => {
+  const {View} = require('react-native');
+  const Stub = ({children}) => <View>{children}</View>;
+  return {__esModule: true, default: Stub, Svg: Stub, SvgXml: () => null, Defs: Stub, LinearGradient: Stub, Rect: Stub, Stop: Stub};
+});
+jest.mock('react-native-qrcode-svg', () => {
+  const {View} = require('react-native');
+  return ({value}) => <View testID="qr" value={value} />;
+});
+jest.mock('../../components/Sheet', () => {
+  const {View} = require('react-native');
+  return {
+    SheetFrame: ({visible, children, testID}) => (visible ? <View testID={testID}>{children}</View> : null),
+    SheetDragArea: ({children}) => <View>{children}</View>,
+  };
+});
+jest.mock('../../components/Layout', () => {
+  const {Text: T} = require('react-native');
+  return {ErrorText: ({children}) => (children ? <T>{children}</T> : null)};
+});
+jest.mock('../../accounts/AccountUi', () => ({GradientOutline: () => null}));
+jest.mock('../../../utils/CoinData/Graphics', () => ({getSimpleLogo: () => ({Logo: null})}));
+jest.mock('../../logic/assetPresentation', () => ({
+  assetPresentation: coin => ({name: coin.display_name, ticker: coin.display_ticker, logoId: coin.id, badgeTicker: null}),
+}));
+
+const R1 = 'RDCr3h5wYGoMh2QF7akoZy2GNsjCeSqgpu';
+const R2 = 'RTqQe58LSj2yr5CrwYFwcsAQ1edQwmrkUU';
+const I1 = 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq';
+const VRSC = coinsList.VRSC;
+const card = (id, channel, extra = {}) => ({
+  id,
+  name: extra.name ?? id,
+  channel,
+  network: VRSC.system_id,
+  compatible_apps: ['wallet-receive'],
+  api_channels: {get_addresses: channel, get_balances: channel},
+  ...extra,
+});
+
+const stateWith = cards => ({
+  coins: {activeCoinsForUser: [VRSC]},
+  coinMenus: {allSubWallets: {VRSC: cards}, activeSubWallets: {}},
+  errors: {},
+  ledger: {balances: {}},
+  authentication: {
+    activeAccount: {accountHash: 'h', keys: {VRSC: {vrpc: {addresses: [R1, R2]}, [`vrpc.${I1}.x`]: {addresses: [I1]}}}},
+  },
+});
+
+const texts = tree =>
+  tree.root.findAllByType(Text).map(t => [].concat(t.props.children).filter(c => typeof c === 'string').join(''));
+const byId = (tree, id) => tree.root.findAllByProps({testID: id}).pop();
+const press = (tree, id) =>
+  act(() => tree.root.findAll(n => n.props.testID === id && typeof n.props.onPress === 'function')[0].props.onPress());
+const qr = tree => byId(tree, 'qr').props.value;
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.spyOn(Clipboard, 'setString').mockImplementation(() => {});
+  jest.spyOn(Share, 'share').mockResolvedValue({action: 'sharedAction'});
+});
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+it('coin detail: "Your address" with the first address, copy, switch, request and share', async () => {
+  mockState = stateWith([card('MAIN_WALLET', 'vrpc', {name: 'Main'})]);
+  let tree;
+  act(() => {
+    tree = create(<ReceiveSheet visible onClose={() => {}} coinId="VRSC" />);
+  });
+  expect(texts(tree)).toEqual(expect.arrayContaining(['Your address', R1, 'Copy address', 'Request amount']));
+  expect(qr(tree)).toBe(R1);
+
+  press(tree, 'receive-copy');
+  expect(Clipboard.setString).toHaveBeenCalledWith(R1);
+  expect(texts(tree)).toContain('Copied');
+  act(() => jest.advanceTimersByTime(1500));
+  expect(texts(tree)).toContain('Copy address');
+
+  // One card with two addresses: the address opens "Choose an address".
+  press(tree, 'receive-change');
+  expect(texts(tree)).toEqual(expect.arrayContaining(['Choose an address', 'Address', 'Address 2', R2]));
+  press(tree, 'receive-address-1');
+  expect(qr(tree)).toBe(R2);
+
+  press(tree, 'receive-request');
+  expect(texts(tree)).toContain('Request amount');
+  expect(byId(tree, 'receive-create').props.accessibilityState.disabled).toBe(true);
+  act(() => byId(tree, 'receive-amount').props.onChangeText('615'));
+  press(tree, 'receive-create');
+  expect(texts(tree)).toEqual(expect.arrayContaining(['615', 'VRSC', R2, 'Share', 'Done']));
+  expect(qr(tree)).toMatch(/^verus:\/\/1\//);
+
+  await act(async () => tree.root.findAll(n => n.props.testID === 'receive-share' && n.props.onPress)[0].props.onPress());
+  expect(Share.share).toHaveBeenCalledWith({message: `Please pay me 615 VRSC with ${qr(tree)}`});
+
+  press(tree, 'receive-done');
+  expect(texts(tree)).toContain('Your address');
+  expect(qr(tree)).toBe(R2);
+  act(() => tree.unmount());
+});
+
+it('Money tab: asset first; a coin with two cards asks which; a VerusID shows its name', () => {
+  mockState = stateWith([card('MAIN_WALLET', 'vrpc', {name: 'Main'}), card('ID_1', `vrpc.${I1}.x`, {name: 'alice@'})]);
+  const assets = [{key: 'VRSC', coin: VRSC, name: 'Verus', ticker: 'VRSC', crypto: new BigNumber(3), known: true}];
+  let tree;
+  act(() => {
+    tree = create(<ReceiveSheet visible onClose={() => {}} assets={assets} />);
+  });
+  expect(texts(tree)).toEqual(expect.arrayContaining(['Receive', 'Verus', '3 VRSC']));
+  press(tree, 'receive-asset-VRSC');
+  expect(texts(tree)).toEqual(expect.arrayContaining(['Choose an address', 'Transparent', 'alice@']));
+  press(tree, 'receive-card-ID_1');
+  expect(texts(tree)).toEqual(expect.arrayContaining(['Your address', 'alice@', I1]));
+  expect(qr(tree)).toBe(I1);
+  press(tree, 'receive-copy');
+  expect(Clipboard.setString).toHaveBeenCalledWith(I1);
+
+  // The request names the VerusID, as Verus Mobile's slip.
+  press(tree, 'receive-request');
+  act(() => byId(tree, 'receive-amount').props.onChangeText('1.5'));
+  press(tree, 'receive-create');
+  expect(byId(tree, 'receive-request-address').props.children).toBe('alice@');
+  act(() => tree.unmount());
+});
+
+it('no address: says so, and offers neither copy nor a request', () => {
+  mockState = stateWith([card('MAIN_WALLET', 'none')]);
+  let tree;
+  act(() => {
+    tree = create(<ReceiveSheet visible onClose={() => {}} coinId="VRSC" />);
+  });
+  expect(texts(tree)).toContain('No address is available.');
+  expect(tree.root.findAllByProps({testID: 'receive-copy'})).toHaveLength(0);
+  expect(tree.root.findAllByProps({testID: 'receive-request'})).toHaveLength(0);
+  act(() => tree.unmount());
+});

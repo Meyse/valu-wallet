@@ -1,7 +1,8 @@
 // Coin detail (approved Money mockup, screen 3; Figma has no frame for it): header with the coin's
 // fiat total, amount, "In N addresses" (read-only sheet "Where your <coin> is"), pending line and the
-// "Bridged from Ethereum" pill, the coin chart, the actions (not tappable in this round), and the
-// coin's transactions. Rows have no detail sheet in this round.
+// "Bridged from Ethereum" pill, the coin chart, the actions on one row (Receive opens the Receive
+// sheet for this coin; the others are not tappable yet), and the coin's transactions. Rows have no
+// detail sheet in this round.
 import React, {useRef, useState} from 'react';
 import {FlatList, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -9,10 +10,11 @@ import {BACK_SIZE, TopBar, useTopBarTop} from '../components/Layout';
 import {BackdropSourceContext, SheetDragArea, SheetFrame} from '../components/Sheet';
 import {formatCrypto} from '../logic/balances';
 import {colors, fonts, type} from '../theme/tokens';
-import {ActionGrid, BalanceBlock, BarChart, CoinAvatar, MoneyIcon, RangeRow, chartWidth} from './parts';
+import {ActionRow, BalanceBlock, BarChart, CoinAvatar, MoneyIcon, RangeRow, chartWidth} from './parts';
 import {fiatText, flatSeries, fundedPlaces, sampleSeries, scrubLabel, txTime} from './moneyLogic';
 import {useSampleChart} from './moneyPreview';
 import {useCoinDetail} from './useMoneyData';
+import ReceiveSheet from './ReceiveSheet';
 
 // Sell exists for USDC on Verus only (the Valu off-ramp sells vUSDC.vETH).
 const SELLS = new Set(['vUSDC.vETH']);
@@ -128,6 +130,7 @@ export default function CoinDetailScreen({navigation, route}) {
   const [range, setRange] = useState('1D');
   const [scrub, setScrub] = useState(null);
   const [placesOpen, setPlacesOpen] = useState(false);
+  const [receiveOpen, setReceiveOpen] = useState(false);
   const root = useRef(null);
 
   if (!detail) {
@@ -202,7 +205,7 @@ export default function CoinDetailScreen({navigation, route}) {
                 <RangeRow value={range} onChange={setRange} testID="money-coin-range" />
               </View>
               <View style={styles.actions}>
-                <ActionGrid kinds={actions} compact testID="money-coin-action" />
+                <ActionRow kinds={actions} handlers={{receive: () => setReceiveOpen(true)}} testID="money-coin-action" />
               </View>
               <Text style={[type.label, styles.white, styles.h2]} accessibilityRole="header">
                 Transactions
@@ -218,6 +221,7 @@ export default function CoinDetailScreen({navigation, route}) {
         />
         <TopBar onBack={() => navigation.goBack()} />
         <PlacesSheet visible={placesOpen} onClose={() => setPlacesOpen(false)} detail={detail} places={places} />
+        <ReceiveSheet visible={receiveOpen} onClose={() => setReceiveOpen(false)} coinId={detail.coin.id} />
       </View>
     </BackdropSourceContext.Provider>
   );

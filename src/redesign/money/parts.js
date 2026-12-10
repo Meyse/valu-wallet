@@ -56,6 +56,13 @@ export const MONEY_ICONS = {
     '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M10 4v12M5 11l5 5 5-5" stroke="#90F993" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   txFee:
     '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="10" cy="10" r="6.5" stroke="white" stroke-width="1.5"/><path d="M10 6.5v4l2.5 1.5" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  // "Copy address" (Figma: two overlapping rounded squares) and its "Copied" state.
+  copy:
+    '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="7" y="7" width="9.5" height="9.5" rx="2" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 7V5.5C13 4.4 12.1 3.5 11 3.5H5.5C4.4 3.5 3.5 4.4 3.5 5.5V11C3.5 12.1 4.4 13 5.5 13H7" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  copied:
+    '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4.5 10.5L8 14L15.5 6.5" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  chevronDown:
+    '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M3.5 6L8 10.5 12.5 6" stroke="#EBEBEB" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   history:
     '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4 12a8 8 0 1 0 2.5-5.8L4 8.5" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 4v4.5h4.5" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 8v4.2l2.8 1.8" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
@@ -148,7 +155,8 @@ export function CoinAvatar({coin, size = 40, ringColor = colors.surfaceCard, bad
 }
 
 // ---------- action cards ----------
-// Not tappable in this round: plain views, no press state and no disabled look (Max).
+// Only Receive responds (it opens the Receive sheet). The others stay plain views, with no press
+// state and no disabled look (Max).
 export const ACTIONS = {
   receive: {title: 'Receive', body: 'Get your personal QR code to receive Verus', color: colors.actionReceive, icon: 'receive'},
   transfer: {title: 'Transfer', body: 'Send Verus to another wallet user', color: colors.actionTransfer, icon: 'transfer'},
@@ -166,50 +174,84 @@ function Disc({action}) {
   );
 }
 
+// A card that responds when it has onPress (a Pressable), else a plain view.
+function CardShell({onPress, style, testID, label, children}) {
+  if (!onPress) {
+    return (
+      <View style={style} testID={testID} accessible accessibilityLabel={label}>
+        {children}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      testID={testID}
+      style={({pressed}) => [style, pressed && styles.pressed]}>
+      {children}
+    </Pressable>
+  );
+}
+
 // Money tab card: disc on top, title and description below.
-export function ActionCard({kind, testID}) {
+export function ActionCard({kind, onPress, testID}) {
   const action = ACTIONS[kind];
   return (
-    <View style={styles.card} testID={testID} accessible accessibilityLabel={`${action.title}. ${action.body}`}>
+    <CardShell onPress={onPress} style={styles.card} testID={testID} label={`${action.title}. ${action.body}`}>
       <Disc action={action} />
       <View style={styles.cardText}>
         <Text style={[type.label, styles.white]}>{action.title}</Text>
         <Text style={[styles.cardBody]}>{action.body}</Text>
       </View>
       <GradientStroke radius={24} />
-    </View>
+    </CardShell>
   );
 }
 
-// Coin detail: the same card in one row (disc and title).
-export function ActionRowCard({kind, testID}) {
+// Coin detail: the same card, compact: the disc above a one-line title.
+export function ActionTile({kind, onPress, testID}) {
   const action = ACTIONS[kind];
   return (
-    <View style={[styles.card, styles.rowCard]} testID={testID} accessible accessibilityLabel={action.title}>
+    <CardShell onPress={onPress} style={[styles.card, styles.tile]} testID={testID} label={action.title}>
       <Disc action={action} />
-      <Text style={[type.label, styles.white, styles.rowCardTitle]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+      <Text style={[styles.tileTitle, styles.white]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
         {action.title}
       </Text>
       <GradientStroke radius={24} />
-    </View>
+    </CardShell>
   );
 }
 
-// Two columns, 16 apart. Cards of one row take the height of the taller one.
-export function ActionGrid({kinds, compact = false, testID}) {
+// Money tab: two columns, 16 apart; cards of one row take the height of the taller one.
+// handlers: {[kind]: onPress} for the cards that respond.
+export function ActionGrid({kinds, handlers = {}, testID}) {
   const rows = [];
   for (let i = 0; i < kinds.length; i += 2) rows.push(kinds.slice(i, i + 2));
-  const Card = compact ? ActionRowCard : ActionCard;
   return (
     <View style={styles.grid} testID={testID}>
       {rows.map(row => (
         <View key={row.join('-')} style={styles.gridRow}>
           {row.map(kind => (
             <View key={kind} style={styles.gridCell}>
-              <Card kind={kind} testID={testID ? `${testID}-${kind}` : undefined} />
+              <ActionCard kind={kind} onPress={handlers[kind]} testID={testID ? `${testID}-${kind}` : undefined} />
             </View>
           ))}
           {row.length === 1 ? <View style={styles.gridCell} /> : null}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+// Coin detail: every action on one row, in equal columns 8 apart (3 or 4 fit a 360 wide phone).
+export function ActionRow({kinds, handlers = {}, testID}) {
+  return (
+    <View style={styles.actionRow} testID={testID}>
+      {kinds.map(kind => (
+        <View key={kind} style={styles.gridCell}>
+          <ActionTile kind={kind} onPress={handlers[kind]} testID={testID ? `${testID}-${kind}` : undefined} />
         </View>
       ))}
     </View>
@@ -339,9 +381,12 @@ const styles = StyleSheet.create({
   },
   cardText: {gap: 4, padding: 4},
   cardBody: {fontFamily: fonts.regular, fontSize: 13, lineHeight: 16, color: colors.text, opacity: 0.8},
-  rowCard: {flexDirection: 'row', alignItems: 'center', gap: 8},
-  rowCardTitle: {flexShrink: 1, paddingVertical: 4},
+  pressed: {opacity: 0.8},
+  // Compact tile: 74 wide at 4 columns on a 360 phone; 13 / 16 SemiBold labels fit with 4 aside.
+  tile: {alignItems: 'center', gap: 8, paddingVertical: 14, paddingHorizontal: 4},
+  tileTitle: {fontFamily: fonts.semibold, fontSize: 13, lineHeight: 16, textAlign: 'center', alignSelf: 'stretch'},
   grid: {gap: 16},
+  actionRow: {flexDirection: 'row', gap: 8},
   gridRow: {flexDirection: 'row', gap: 16},
   gridCell: {flex: 1},
   balance: {alignItems: 'center', gap: 12, paddingVertical: 24},
