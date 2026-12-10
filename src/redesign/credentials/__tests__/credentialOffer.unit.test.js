@@ -227,10 +227,36 @@ describe('Data Packet signature (second review)', () => {
     expect(await checkPacketSignature({details, verusId: fakeVerusId, lookup})).toBe(true);
     expect(lookup).toHaveBeenCalledWith(request.signature.systemID.toIAddress(), signer, 4242);
     expect(verifyHash.mock.calls[0][0]).toBe(signer);
-    // A signer record from another height (here: none) fails, and a missing height cannot be checked.
+    // A signer record from another height (here: none) fails.
     lookup.mockResolvedValueOnce({identity: 'current record'});
     expect(await checkPacketSignature({details, verusId: fakeVerusId, lookup})).toBe(false);
-    fakeVerusId.getSignatureInfo.mockResolvedValueOnce({});
-    await expect(checkPacketSignature({details, verusId: fakeVerusId, lookup})).rejects.toThrow();
+  });
+
+  it('refuses malformed signature data as not valid, and keeps "could not check" for a failed lookup', async () => {
+    const f = fixture('gym-membership-none');
+    const request = GenericRequest.fromWalletDeeplinkUri(f.deeplink);
+    const packet = request.details.find(d => d.data instanceof DataPacketRequestDetails).data;
+    const details = Object.assign(Object.create(Object.getPrototypeOf(packet)), packet, {signature: request.signature});
+    const {signatureData} = decodeHostedPacket(hostedBytes(f.dataHex));
+    const lookup = jest.fn(async () => ({identity: 'record'}));
+    const malformed = [() => Promise.resolve({height: 0}), () => Promise.resolve({}), () => Promise.reject(new Error('Invalid signature'))];
+    for (const getSignatureInfo of malformed) {
+      const fakeVerusId = {getSignatureInfo, verifyHash: async () => true};
+      expect(await checkPacketSignature({details, verusId: fakeVerusId, lookup})).toBe(false);
+      const issuer = verifyIssuer => verifyOffer({offer: readOffer(request), bytes: hostedBytes(f.dataHex), verifyIssuer, ownIdentityIds: [RECIPIENT], now: NOW});
+      const result = await issuer(sd => verifyIssuerWith({signatureData: sd, verusId: fakeVerusId, lookup}));
+      expect(result.problem).toBe(OFFER_PROBLEM.badSignature);
+      // Through the offer with a packet signature: refused, not "could not check".
+      const withPacket = {...readOffer(request), packet: details};
+      const packetResult = await verifyOffer({offer: withPacket, bytes: hostedBytes(f.dataHex), verifyIssuer, verifyPacket: d => checkPacketSignature({details: d, verusId: fakeVerusId, lookup}), ownIdentityIds: [RECIPIENT], now: NOW});
+      expect(packetResult.problem).toBe(OFFER_PROBLEM.badPacketSignature);
+    }
+    expect(lookup).not.toHaveBeenCalled();
+    // A lookup that fails is still "could not check".
+    const goodInfo = {getSignatureInfo: async () => ({height: 4242, version: 1, hashtype: 5}), verifyHash: async () => true};
+    const offline = async () => Promise.reject(new Error('Network Error'));
+    await expect(verifyIssuerWith({signatureData, verusId: goodInfo, lookup: offline})).rejects.toThrow();
+    const unverified = await verifyOffer({offer: readOffer(request), bytes: hostedBytes(f.dataHex), verifyIssuer: sd => verifyIssuerWith({signatureData: sd, verusId: goodInfo, lookup: offline}), ownIdentityIds: [RECIPIENT], now: NOW});
+    expect(unverified.problem).toBe(OFFER_PROBLEM.unverified);
   });
 });

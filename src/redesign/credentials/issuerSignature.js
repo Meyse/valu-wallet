@@ -33,8 +33,10 @@ export const issuerOf = (signatureData, identityRecord) => ({
  * @returns {Promise<{signed: boolean, issuer: {iAddress: string, name: string}}>}
  */
 export async function verifyIssuerWith({signatureData, verusId, lookup}) {
-  const info = await readSignatureInfo(signatureData, verusId);
-  if (!Number.isInteger(Number(info?.height)) || Number(info.height) <= 0) throw new Error('No signature height');
+  // Signature data that does not parse, or has no valid height, is not a valid signature: a refusal,
+  // not "could not check" (readSignatureInfo parses locally; only the lookup below uses the network).
+  const info = await readSignatureInfo(signatureData, verusId).catch(() => null);
+  if (!Number.isInteger(Number(info?.height)) || Number(info.height) <= 0) return {signed: false, issuer: issuerOf(signatureData, null)};
   const identityRecord = await lookup(signatureData.systemID, signatureData.identityID, Number(info.height));
   const signed = await checkIssuerSignature({signatureData, identityRecord, verusId, info});
   return {signed, issuer: issuerOf(signatureData, identityRecord)};
@@ -90,9 +92,10 @@ export async function checkPacketSignature({details, verusId, lookup}) {
   const systemID = signature.systemID?.toIAddress?.();
   if (!identityID || !systemID) return false;
   const base64 = Buffer.from(signature.signatureAsVch).toString('base64');
-  const info = await verusId.getSignatureInfo(identityID, base64, systemID);
+  // A signature that does not parse, or has no valid height, is not valid (a refusal, as for the issuer).
+  const info = await verusId.getSignatureInfo(identityID, base64, systemID).catch(() => null);
   const height = Number(info?.height);
-  if (!Number.isInteger(height) || height <= 0) throw new Error('No signature height');
+  if (!Number.isInteger(height) || height <= 0) return false;
   const identityRecord = await lookup(systemID, identityID, height);
   return !!(await verusId.verifyHash(identityID, base64, signature.getIdentityHash(height, dataHash), identityRecord, systemID));
 }
