@@ -31,6 +31,8 @@ jest.mock('../../../actions/actions/updates/sessionRequests', () => ({captureSes
 jest.mock('../../../utils/CoinData/CoinDirectory', () => ({
   CoinDirectory: {findCoinObj: () => ({system_id: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq'})},
 }));
+const mockGetIdentity = jest.fn(() => Promise.reject(new Error('offline')));
+jest.mock('../../../utils/api/channels/verusid/callCreators', () => ({getIdentity: (...a) => mockGetIdentity(...a)}));
 jest.mock('../../../utils/deeplink/handlers/requestDisplayUtils', () => ({
   getSignedRequestDisplayProps: () => Promise.resolve({signerFqn: 'CredentialLab@'}),
 }));
@@ -218,6 +220,46 @@ describe('Share Request sheet', () => {
     } finally {
       __state.items = saved;
       __resetIdentityNamesForTests();
+    }
+  });
+
+  it('drops a request that no linked ID can answer when the sheet is left by X or Back', async () => {
+    mockLinked.ids = [GYM_ID];
+    const listeners = {};
+    const navigation = {goBack: jest.fn(), addListener: (name, fn) => ((listeners[name] = fn), () => delete listeners[name])};
+    const hex = hexOf(askRequest());
+    let tree;
+    await act(async () => {
+      tree = create(<ShareRequest navigation={navigation} route={{params: {requestHex: hex}}} />);
+    });
+    expect(find(tree, 'share-blocked')).toBeTruthy();
+    expect(mockClose).not.toHaveBeenCalled();
+    await act(async () => listeners.beforeRemove());
+    expect(mockClose).toHaveBeenCalledWith(hex);
+  });
+
+  it('ends a stalled recipient-name lookup within the time limit and offers Try again', async () => {
+    const {__state} = require('../useStoredCredentials');
+    const saved = __state.items;
+    const [item] = saved;
+    __state.items = [{...item, entry: {...item.entry, recipientId: null}, card: {...item.card, recipient: 'testalice@'}}];
+    mockGetIdentity.mockImplementation(() => new Promise(() => {}));
+    jest.useFakeTimers({doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask']});
+    try {
+      const {tree} = await open(hexOf(askRequest()));
+      // Waiting for the lookup: no action yet.
+      expect(find(tree, 'share-continue')).toBeUndefined();
+      expect(find(tree, 'share-lookup-failed')).toBeUndefined();
+      await act(async () => {
+        jest.advanceTimersByTime(20001);
+      });
+      expect(find(tree, 'share-lookup-failed')).toBeTruthy();
+      expect(find(tree, 'share-lookup-retry')).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+      __state.items = saved;
+      mockGetIdentity.mockReset();
+      mockGetIdentity.mockImplementation(() => Promise.reject(new Error('offline')));
     }
   });
 

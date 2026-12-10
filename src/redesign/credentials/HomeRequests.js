@@ -77,10 +77,12 @@ export function HomeRequests({navigation, showEmpty}) {
   );
 }
 
-// Activity rows for accepted credentials and passes, newest first.
+// Activity rows for accepted credentials and passes, newest first. `loaded`: the stored items of the
+// current store text were read and decrypted without an error (before that, an empty list does not
+// mean "none").
 export function useCredentialActivity() {
-  const {items} = useStoredCredentials();
-  return items
+  const {items, loaded, current, error} = useStoredCredentials();
+  const rows = items
     .filter(i => i.receivedAt != null)
     .map(i => ({
       key: `credential-${i.id}`,
@@ -90,6 +92,7 @@ export function useCredentialActivity() {
       body: i.card.kind === 'pass' ? 'Pass Accepted' : 'You accepted a credential',
       tile: {colour: i.card.colour, logo: i.card.logo},
     }));
+  return {rows, loaded: loaded && current && !error};
 }
 
 const styles = StyleSheet.create({

@@ -9,7 +9,7 @@ import Icon from '../components/Icon';
 import ValuButton from '../components/ValuButton';
 import {colors, radius, type} from '../theme/tokens';
 import SheetScreen from './SheetScreen';
-import {assertRequestTimesValid, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, validateIncomingRequest, withTimeLimit} from './credentialRequests';
+import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {
   answeringIdentities,
   buildShareResponse,
@@ -151,6 +151,8 @@ export default function ShareRequest({navigation, route}) {
   // A network lookup that failed (an ID's parent, a recipient name) runs again on Try again.
   const [lookupAttempt, setLookupAttempt] = useState(0);
   const userPicked = useRef(false);
+  // Set when the user leaves the sheet: a check that ends later does not put the request on Home.
+  const leavingRef = useRef(false);
   const mounted = useRef(true);
   useEffect(() => () => (mounted.current = false), []);
 
@@ -169,7 +171,7 @@ export default function ShareRequest({navigation, route}) {
           })(),
         );
         if (!alive) return;
-        rememberRequest(hex, {kind: 'share', title: requester, body: `Asks for ${ask.labels.join(', ')}`});
+        if (!leavingRef.current) rememberRequest(hex, {kind: 'share', title: requester, body: `Asks for ${ask.labels.join(', ')}`});
         setCheck({phase: 'ready', requester});
       } catch (e) {
         if (!alive) return;
@@ -192,7 +194,11 @@ export default function ShareRequest({navigation, route}) {
     if (!linked.loaded || !request) return undefined;
     let alive = true;
     setAnswering(a => ({...a, loaded: false}));
-    answeringIdentities({request, ids: linked.ids, systemOf: systemOfChain, parentOf: parentOfIdentity}).then(
+    // The time limit covers the parent lookups: an ID whose lookup has not finished in time counts
+    // as not checked (the sheet offers Try again).
+    const deadline = Date.now() + CHECK_TIME_LIMIT_MS;
+    const parentInTime = (systemID, iAddress) => withTimeLimit(parentOfIdentity(systemID, iAddress), Math.max(0, deadline - Date.now()));
+    answeringIdentities({request, ids: linked.ids, systemOf: systemOfChain, parentOf: parentInTime}).then(
       ({ids: list, unchecked}) => alive && setAnswering({loaded: true, ids: list, unchecked, error: null}),
       () => alive && setAnswering({loaded: true, ids: [], unchecked: [], error: 'This request limits the answering ID in a way the wallet does not support.'}),
     );
@@ -214,9 +220,12 @@ export default function ShareRequest({navigation, route}) {
     (async () => {
       const map = Object.create(null);
       let failed = false;
+      // The time limit covers all the name lookups: a name not resolved in time counts as failed
+      // (the sheet offers Try again).
+      const deadline = Date.now() + CHECK_TIME_LIMIT_MS;
       for (const {name, systemID, key} of toResolve) {
         try {
-          map[key] = await resolveIdentityName(systemID, name);
+          map[key] = await withTimeLimit(resolveIdentityName(systemID, name), Math.max(0, deadline - Date.now()));
         } catch (e) {
           failed = true;
         }
@@ -278,13 +287,6 @@ export default function ShareRequest({navigation, route}) {
   };
   const kindWord = chosen?.card.kind === 'pass' ? 'pass' : 'credential';
 
-  // Leaving the sheet keeps a checked request on Home; a refused one, or one still being checked,
-  // is dropped.
-  const phaseRef = useRef(check.phase);
-  phaseRef.current = send.phase === 'done' ? 'answered' : check.phase;
-  useEffect(() => () => {
-    if (phaseRef.current !== 'ready') closeRequest(hex);
-  }, [hex]);
   const close = () => navigation.goBack();
   const decline = () => {
     closeRequest(hex);
@@ -351,6 +353,21 @@ export default function ShareRequest({navigation, route}) {
       : stored.loaded && names.loaded && !anyMatch ? 'No credential or pass in this wallet answers this request.'
       : null;
   const loading = check.phase === 'checking' || !linked.loaded || !answering.loaded || !stored.loaded || !names.loaded;
+
+  // Leaving the sheet (X, Back, the footer) keeps a checked request on Home only while it can be
+  // answered. A refused or unanswerable one, one still being checked, or one answered is dropped.
+  // Decided at the moment the user leaves: a check that ends during the closing animation changes
+  // nothing.
+  const keepOnHome = send.phase !== 'done' && ready && !blocked;
+  const leave = () => {
+    if (leavingRef.current) return;
+    leavingRef.current = true;
+    if (!keepOnHome) closeRequest(hex);
+  };
+  const leaveRef = useRef(leave);
+  leaveRef.current = leave;
+  useEffect(() => navigation.addListener?.('beforeRemove', () => leaveRef.current()), [navigation]);
+  useEffect(() => () => leaveRef.current(), []);
   const sendError = send.error ? (
     <Text style={[type.body, styles.error]} accessibilityLiveRegion="polite" testID="share-error">
       {send.error}

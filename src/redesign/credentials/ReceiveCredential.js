@@ -86,6 +86,8 @@ export default function ReceiveCredential({navigation, route}) {
   const [state, setState] = useState({phase: 'checking'});
   const [full, setFull] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // Set when the user leaves the sheet: a check that ends later does not put the request on Home.
+  const leavingRef = useRef(false);
 
   const offer = useMemo(() => {
     try {
@@ -131,7 +133,7 @@ export default function ReceiveCredential({navigation, route}) {
       next => {
         if (!alive) return;
         // Home keeps only a request that passed the check, named by its issuer and item.
-        if (next.phase === 'ready') {
+        if (next.phase === 'ready' && !leavingRef.current) {
           const c = next.result.card;
           // The checked issuer's on-chain name, for the screens that show this issuer later.
           rememberIdentityName(next.result.signatureData?.systemID, c.issuer?.iAddress, c.issuer?.name);
@@ -152,12 +154,19 @@ export default function ReceiveCredential({navigation, route}) {
     linked.ids.find(i => i.iAddress === offer?.requiredRecipient)?.name ?? offer?.requiredRecipient ?? '';
 
   // Leaving the sheet (X, Back) keeps a checked request on Home for later; a refused one, or one
-  // still being checked, is dropped.
+  // still being checked, is dropped. Decided at the moment the user leaves: a check that ends during
+  // the closing animation changes nothing.
   const phaseRef = useRef(state.phase);
   phaseRef.current = state.phase;
-  useEffect(() => () => {
+  const leave = () => {
+    if (leavingRef.current) return;
+    leavingRef.current = true;
     if (phaseRef.current !== 'ready' && phaseRef.current !== 'saving') closeRequest(hex);
-  }, [hex]);
+  };
+  const leaveRef = useRef(leave);
+  leaveRef.current = leave;
+  useEffect(() => navigation.addListener?.('beforeRemove', () => leaveRef.current()), [navigation]);
+  useEffect(() => () => leaveRef.current(), []);
   const close = () => navigation.goBack();
   const decline = () => {
     closeRequest(hex);

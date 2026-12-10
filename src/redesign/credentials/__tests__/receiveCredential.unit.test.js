@@ -140,6 +140,26 @@ describe('Receive Credential sheet', () => {
     expect(JSON.stringify(tree.toJSON())).toContain('Authentication request has expired.');
   });
 
+  it('does not put a request on Home when its check ends after the user left the sheet', async () => {
+    const {openRequests, clearRequests} = require('../credentialRequests');
+    clearRequests();
+    const f = require('./fixtures/gym-membership-none.json');
+    let finish;
+    axios.get.mockImplementation(() => new Promise(resolve => (finish = () => resolve(served(f)))));
+    const listeners = {};
+    const navigation = {goBack: jest.fn(), addListener: (name, fn) => ((listeners[name] = fn), () => delete listeners[name])};
+    let tree;
+    await act(async () => {
+      tree = create(<ReceiveCredential navigation={navigation} route={{params: {requestHex: hexOf(f)}}} />);
+    });
+    expect(tree.root.findAll(n => n.props.testID === 'receive-accept')).toHaveLength(0);
+    // X or Back while it says "Checking"; the check ends during the closing animation.
+    await act(async () => listeners.beforeRemove());
+    await act(async () => finish());
+    expect(openRequests().some(r => r.hex === hexOf(f))).toBe(false);
+    axios.get.mockReset();
+  });
+
   it('keeps reviewing the first request when a second one arrives', async () => {
     const gym = require('./fixtures/gym-membership-none.json');
     const pass = require('./fixtures/humanpass-none.json');
