@@ -229,14 +229,17 @@ export default function ReceiveCredential({navigation, route}) {
     <SheetScreen title={title} onClose={close} footer={footer} testID="receive-credential">
       {recipientName ? <IdentityPill name={recipientName} /> : null}
       {card ? (
+        // The whole card is the one control; its info or close sign (Figma) shows that.
         <Pressable
           onPress={() => setFull(f => !f)}
           accessibilityRole="button"
-          accessibilityHint={full ? 'Shows the card front' : 'Shows every field'}>
+          accessibilityHint={full ? 'Shows the card front' : 'Shows every field'}
+          testID="receive-card-toggle">
           {/* A refused card keeps full contrast (no fade) and carries a mark: EXPIRED, or NOT VALID (not when it could not be checked). */}
           <CredentialCard
             card={card}
             variant={full ? 'full' : 'front'}
+            corner={full ? 'close' : 'info'}
             expired={state.problem === OFFER_PROBLEM.expired || state.problem === OFFER_PROBLEM.badExpiry}
             notValid={refused && !RETRYABLE.has(state.problem)}
             testID="receive-card"

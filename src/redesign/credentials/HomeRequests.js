@@ -2,7 +2,7 @@
 // (issuer, what it is, time, Dismiss and See more), the "Requests & Credentials" empty state, and
 // the activity rows of accepted credentials and passes.
 import React from 'react';
-import {StyleSheet, Text, View} from 'react-native';
+import {Image, StyleSheet, Text, View} from 'react-native';
 import ValuButton from '../components/ValuButton';
 import {colors, radius, type} from '../theme/tokens';
 import {timeAgo} from '../state/welcomeState';
@@ -12,12 +12,21 @@ import {cardTextColour, NEUTRAL_CARD_COLOUR} from './credentialFormat';
 
 const KIND_TAG = {offer: 'Credential', pass: 'Pass', credential: 'Credential', share: 'Request'};
 
-// 40 x 40 tile in the card colour with the logo text (activity avatar, request card); dark or light
-// text, whichever reads better on that colour.
-export function CredentialTile({colour = NEUTRAL_CARD_COLOUR, logo}) {
+// 40 x 40 tile in the card colour with the issuer mark (Figma Home "Activity") or else the logo
+// text; dark or light, whichever reads better on that colour.
+export function CredentialTile({colour = NEUTRAL_CARD_COLOUR, logo, logoImage}) {
+  const ink = cardTextColour(colour);
   return (
     <View style={[styles.tile, {backgroundColor: colour}]}>
-      <Text style={[type.labelSmall, {color: cardTextColour(colour)}]}>{logo || ''}</Text>
+      {logoImage ? (
+        <Image
+          source={{uri: `data:${logoImage.mimetype};base64,${logoImage.base64}`}}
+          style={[styles.tileImage, {tintColor: ink}]}
+          accessibilityIgnoresInvertColors
+        />
+      ) : (
+        <Text style={[type.labelSmall, {color: ink}]}>{logo || ''}</Text>
+      )}
     </View>
   );
 }
@@ -98,7 +107,7 @@ export function useCredentialActivity() {
       at: i.receivedAt,
       title: i.card.name,
       body: i.card.kind === 'pass' ? 'Pass Accepted' : 'You accepted a credential',
-      tile: {colour: i.card.colour, logo: i.card.logo},
+      tile: {colour: i.card.colour, logo: i.card.logo, logoImage: i.card.logoImage},
     }))
     .concat(sharedRows);
   // count: every stored item, also one without a time (it has no activity row but is real content), and each Shared row.
@@ -111,6 +120,7 @@ const styles = StyleSheet.create({
   muted: {color: colors.textSecondary},
   center: {textAlign: 'center'},
   tile: {width: 40, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center'},
+  tileImage: {width: 28, height: 28, resizeMode: 'contain'},
   list: {paddingHorizontal: 16, gap: 12, marginTop: 24},
   card: {padding: 16, gap: 20, borderRadius: radius.lg, backgroundColor: colors.surfaceCard, borderWidth: 1, borderColor: colors.border},
   cardRow: {flexDirection: 'row', gap: 12},

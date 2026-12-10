@@ -23,7 +23,7 @@ function Stack({items, onOpen, testID}) {
             accessibilityLabel={`${item.card.name}${!item.verified ? ', not verified' : item.expired ? ', expired' : ''}`}
             accessibilityHint="Opens the card"
             style={({pressed}) => [i > 0 && styles.overlap, pressed && styles.pressed]}>
-            <CredentialCard card={item.card} variant={last ? 'front' : 'strip'} expired={item.expired} notVerified={!item.verified} testID={`credential-${item.id.slice(0, 8)}`} />
+            <CredentialCard card={item.card} variant={last ? 'front' : 'strip'} corner={last ? 'info' : null} expired={item.expired} notVerified={!item.verified} testID={`credential-${item.id.slice(0, 8)}`} />
           </Pressable>
         );
       })}
