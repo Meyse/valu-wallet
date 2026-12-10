@@ -14,13 +14,15 @@ import {
   readDebugCloudStore,
   setDebugCloudStore,
 } from '../../utils/cloudBackup/debugCloudStore';
+import {sampleChartLabel, setSampleChart, useSampleChart} from '../money/moneyPreview';
 
 const DEV = typeof __DEV__ !== 'undefined' && __DEV__;
 
-// Debug builds only (QA): the cloud store and the backup flow without funds (Home shows the backup
-// card only with funds).
+// Debug builds only (QA): the cloud store, the backup flow without funds (Home shows the backup
+// card only with funds) and sample bars on the Money charts (the wallet keeps no balance history).
 export function DebugRows({navigation}) {
   const [store, setStore] = useState(null);
+  const sampleChart = useSampleChart();
   useEffect(() => {
     readDebugCloudStore().then(setStore);
   }, []);
@@ -39,6 +41,12 @@ export function DebugRows({navigation}) {
         testID="settings-debug-backup"
       />
       <Row title="Cloud store" body={debugStoreLabel(store)} onPress={nextStore} testID="settings-debug-cloud-store" />
+      <Row
+        title="Money chart"
+        body={sampleChartLabel(sampleChart)}
+        onPress={() => setSampleChart(!sampleChart)}
+        testID="settings-debug-money-chart"
+      />
     </View>
   );
 }

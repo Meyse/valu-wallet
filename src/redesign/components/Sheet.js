@@ -75,7 +75,8 @@ function BlurredBackdrop({image}) {
 // flexShrink (a ScrollView) shrinks. The swipe then starts on the grabber and SheetDragArea only.
 // cardStyle: padding and gap of the card content.
 // onDismiss: iOS only, once the Modal is gone (the next Modal may open then).
-export function SheetFrame({visible, onClose, onDismiss, grabber = false, swipe = grabber, fit = false, cardStyle, children, testID}) {
+// onBack: Android Back, when it steps back inside the sheet instead of closing it (default onClose).
+export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false, swipe = grabber, fit = false, cardStyle, children, testID}) {
   const source = useContext(BackdropSourceContext);
   const insets = useSafeAreaInsets();
   const {width: screenW} = useWindowDimensions();
@@ -173,7 +174,7 @@ export function SheetFrame({visible, onClose, onDismiss, grabber = false, swipe 
       animationType="none"
       statusBarTranslucent
       navigationBarTranslucent
-      onRequestClose={onClose}
+      onRequestClose={onBack ?? onClose}
       onDismiss={onDismiss}>
       {visible ? (
         <GestureHandlerRootView style={StyleSheet.absoluteFill} testID={testID}>

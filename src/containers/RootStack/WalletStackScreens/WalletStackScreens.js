@@ -70,12 +70,12 @@ const WalletStackScreens = props => {
       <WalletStack.Screen
         name="VerusToEvmScreen"
         component={VerusToEvmScreen}
-        options={{ title: 'Bridge vUSDC to Polygon', headerBackButtonDisplayMode: 'minimal' }}
+        options={{ title: 'Bridge vUSDC to Ethereum', headerBackButtonDisplayMode: 'minimal' }}
       />
       <WalletStack.Screen
         name="VerusToEvmProgressScreen"
         component={VerusToEvmProgressScreen}
-        options={{ title: 'Bridge to Polygon: Progress', headerBackButtonDisplayMode: 'minimal' }}
+        options={{ title: 'Bridge to Ethereum: Progress', headerBackButtonDisplayMode: 'minimal' }}
       />
       <WalletStack.Screen
         name="EvmToFiatScreen"

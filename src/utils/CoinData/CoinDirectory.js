@@ -23,6 +23,7 @@ import { electrumServers } from './electrum/servers';
 import { ENABLE_VERUS_IDENTITIES } from '../../../env/index'
 import { VerusdRpcInterface } from "verusd-rpc-ts-client";
 import { VERUS_APPS, coinsList } from "./CoinsList";
+import { isHiddenAsset } from "./hiddenAssets";
 import { DEFAULT_DECIMALS, VERUS_BRIDGE_DELEGATOR_GOERLI_CONTRACT, VERUS_BRIDGE_DELEGATOR_MAINNET_CONTRACT } from "../constants/web3Constants";
 import { getStoredCurrencyDefinitions, storeCurrencyDefinitionForCurrencyId } from "../asyncStore/currencyDefinitionStorage";
 import { timeout } from "../promises";
@@ -66,12 +67,14 @@ class _CoinDirectory {
       return this.coins[x];
     });
     
+    // Hidden assets (Polygon) stay in the directory for wallets that hold one, but no add-coin
+    // list offers them.
     this.testCoinList = this.fullCoinList.filter(x => {
-      return this.coins[x].testnet;
+      return this.coins[x].testnet && !isHiddenAsset(this.coins[x]);
     })
     
     this.supportedCoinList = this.fullCoinList.filter(x => {
-      return !this.coins[x].testnet && x !== 'OOT' && x !== 'ZILLA' && x !== 'RFOX'
+      return !this.coins[x].testnet && x !== 'OOT' && x !== 'ZILLA' && x !== 'RFOX' && !isHiddenAsset(this.coins[x])
     });
     
     this.disabledNameList = this.supportedCoinList.filter(x => {
@@ -234,7 +237,8 @@ class _CoinDirectory {
           if (contractAddress === delegatorContractAddr) {
             mappedCurrencyId = isTestnet ? coinsList.GETH.id : coinsList.ETH.id;
           } else {
-            const mappedCoin = Object.values(this.coins).find(x => x.currency_id === contractAddress);
+            // Never a hidden (Polygon) token with the same address: the bridge maps to Ethereum.
+            const mappedCoin = Object.values(this.coins).find(x => x.currency_id === contractAddress && !isHiddenAsset(x));
             if (mappedCoin != null) {
               mappedCurrencyId = mappedCoin.id;
             } else {
