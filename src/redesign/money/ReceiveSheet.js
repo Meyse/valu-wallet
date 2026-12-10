@@ -514,7 +514,7 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
             testID="receive-save"
           />
         )}
-        <ValuButton variant="secondary" label="Done" onPress={toAddress} testID="receive-done" />
+        <ValuButton variant="secondary" label="Done" onPress={onClose} testID="receive-done" />
       </>
     );
   }

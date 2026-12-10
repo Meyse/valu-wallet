@@ -93,8 +93,9 @@ afterEach(() => {
 it('coin detail: "Your address" with the first address, copy, switch, request and share', async () => {
   mockState = stateWith([card('MAIN_WALLET', 'vrpc', {name: 'Main'})]);
   let tree;
+  const onClose = jest.fn();
   act(() => {
-    tree = create(<ReceiveSheet visible onClose={() => {}} coinId="VRSC" />);
+    tree = create(<ReceiveSheet visible onClose={onClose} coinId="VRSC" />);
   });
   expect(texts(tree)).toEqual(expect.arrayContaining(['Your address', R1, 'Copy address', 'Request amount']));
   expect(qr(tree)).toBe(R1);
@@ -127,9 +128,10 @@ it('coin detail: "Your address" with the first address, copy, switch, request an
   androidBack(tree);
   expect(byId(tree, 'receive-amount').props.value).toBe('615');
   press(tree, 'receive-create');
+  expect(onClose).not.toHaveBeenCalled();
   press(tree, 'receive-done');
-  expect(texts(tree)).toContain('Your address');
-  expect(qr(tree)).toBe(R2);
+  // Done closes the whole sheet.
+  expect(onClose).toHaveBeenCalledTimes(1);
   act(() => tree.unmount());
 });
 
