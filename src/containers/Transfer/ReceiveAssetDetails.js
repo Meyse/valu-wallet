@@ -57,6 +57,7 @@ import RNFS from "react-native-fs";
 import NumericKeypad from '../../components/Keypad/NumericKeypad';
 import GradientButton from '../../components/GradientButton';
 import { CoinDirectory } from '../../utils/CoinData/CoinDirectory';
+import { isHiddenAsset } from '../../utils/CoinData/hiddenAssets';
 import { coinsList } from '../../utils/CoinData/CoinsList';
 import { openUrl } from '../../utils/linking';
 import { createAlert } from '../../actions/actions/alert/dispatchers/alert';
@@ -175,7 +176,9 @@ const ReceiveAssetDetails = () => {
       return null;
     }
     try {
-      return CoinDirectory.getBasicCoinObj(coinObj.mapped_to);
+      const mapped = CoinDirectory.getBasicCoinObj(coinObj.mapped_to);
+      // A hidden (Polygon) token is never shown as the mapped contract.
+      return isHiddenAsset(mapped) ? null : mapped;
     } catch (e) {
       console.warn('Failed to get mapped coin:', e);
       return null;

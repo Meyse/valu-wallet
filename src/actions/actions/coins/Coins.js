@@ -27,7 +27,7 @@ import { initGeneralWallet, closeGeneralWallet } from '../channels/general/dispa
 import { closeVrpcWallet, initVrpcWallet } from '../channels/vrpc/dispatchers/VrpcWalletReduxManager';
 import { DISABLED_CHANNELS } from '../../../../env/index'
 import store from '../../../store';
-import {withoutHiddenAssets} from '../../../utils/CoinData/hiddenAssets';
+import {isHiddenAsset, withoutHiddenAssets} from '../../../utils/CoinData/hiddenAssets';
 import {
   closeWyreCoinWallet,
   initWyreCoinChannel
@@ -389,7 +389,11 @@ export const setUserCoins = (activeCoinList, userName) => {
     const entry = activeCoinList[i];
     if (!entry.users.includes(userName)) continue;
 
-    if (entry.proto === 'erc20' && entry.currency_id) {
+    // A hidden asset (Polygon) skips the dedup: kept as stored, never written away, and dropped
+    // from the returned list below.
+    if (isHiddenAsset(entry)) {
+      result.push(entry);
+    } else if (entry.proto === 'erc20' && entry.currency_id) {
       const resolvedNetwork = resolveErc20Network(entry);
 
       if (resolvedNetwork) {

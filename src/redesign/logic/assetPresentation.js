@@ -59,20 +59,21 @@ const MAINNET_OF = Object.fromEntries(Object.entries(TEST_PROFILE_OVERRIDES).map
 
 const hasLogo = id => id != null && Object.prototype.hasOwnProperty.call(CoinLogos, id);
 
-// A mainnet catalogue coin with a logo and the same ticker and protocol: the equivalent of a
-// testnet token or bridged testnet currency that the catalogue does not know (sepolia USDC: USDC,
-// testnet DAI.vETH: DAI). Only used for a testnet coin's logo, never for its identity or name.
+// A mainnet catalogue coin with the same ticker and protocol (one with a logo first): the
+// equivalent of a testnet token or bridged testnet currency that the catalogue does not know
+// (sepolia USDC: USDC, testnet DAI.vETH: DAI, testnet vDEX: the generated logo of mainnet vDEX).
+// Only used for a testnet coin's logo, never for its identity or name.
 const mainnetByTicker = coin => {
   const ticker = String(coin.display_ticker || '').toLowerCase();
   if (!ticker) return null;
-  const match = Object.values(coinsList).find(
+  const matches = Object.values(coinsList).filter(
     candidate =>
       !candidate.testnet &&
       candidate.proto === coin.proto &&
-      String(candidate.display_ticker || '').toLowerCase() === ticker &&
-      hasLogo(candidate.id),
+      candidate.system_id !== '.wyre' &&
+      String(candidate.display_ticker || '').toLowerCase() === ticker,
   );
-  return match?.id ?? null;
+  return (matches.find(candidate => hasLogo(candidate.id)) ?? matches[0])?.id ?? null;
 };
 
 // The logo id of a testnet coin's mainnet equivalent, or null when there is none.

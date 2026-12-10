@@ -28,6 +28,8 @@ describe('asset presentation: icons as the Verus Mobile redesign, mainnet icons 
     expect(look.name).toBe('USD Coin on Sepolia Testnet');
     // A bridged testnet currency named as a mainnet one: the mainnet icon.
     expect(mainnetLogoId({id: 'iTestDai', proto: 'vrsc', testnet: true, display_ticker: 'DAI.vETH'})).toBe(DAI_VETH);
+    // Its mainnet equivalent has only a generated logo: the mainnet id draws it.
+    expect(mainnetLogoId({id: 'iTestDex', proto: 'vrsc', testnet: true, display_ticker: 'vDEX'})).toBe('iHog9UCTrn95qpUBFCZ7kKz7qWdMA8MQ6N');
   });
 
   it('a mapped testnet currency shows the Verus badge, a mapped mainnet one its chain', () => {

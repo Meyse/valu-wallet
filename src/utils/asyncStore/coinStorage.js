@@ -1,5 +1,6 @@
 import { COIN_STORAGE_INTERNAL_KEY } from '../../../env/index'
 import { CoinDirectory } from '../CoinData/CoinDirectory';
+import { isHiddenAsset } from '../CoinData/hiddenAssets';
 import { SecureStorage } from '../keychain/secureStore';
 // react-native's version of local storage
 
@@ -96,6 +97,11 @@ export const updateActiveCoinList = () =>
           }
 
           coinList.forEach((coin) => {
+            // A hidden asset (Polygon) is kept exactly as stored: no lookup can drop or replace it.
+            if (isHiddenAsset(coin)) {
+              newCoinList.push(coin)
+              return
+            }
             try {
               const newCoinObj = CoinDirectory.findCoinObj(coin.id, "")
               newCoinList.push({...newCoinObj, users: [...coin.users]})

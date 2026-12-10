@@ -237,7 +237,8 @@ class _CoinDirectory {
           if (contractAddress === delegatorContractAddr) {
             mappedCurrencyId = isTestnet ? coinsList.GETH.id : coinsList.ETH.id;
           } else {
-            const mappedCoin = Object.values(this.coins).find(x => x.currency_id === contractAddress);
+            // Never a hidden (Polygon) token with the same address: the bridge maps to Ethereum.
+            const mappedCoin = Object.values(this.coins).find(x => x.currency_id === contractAddress && !isHiddenAsset(x));
             if (mappedCoin != null) {
               mappedCurrencyId = mappedCoin.id;
             } else {
