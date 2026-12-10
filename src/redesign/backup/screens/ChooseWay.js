@@ -14,6 +14,7 @@ import Sheet from '../../components/Sheet';
 import Icon from '../../components/Icon';
 import {colors, radius, type} from '../../theme/tokens';
 import {ELECTRUM} from '../../../utils/constants/intervalConstants';
+import {backupLosesPrivateKey} from '../../../utils/cloudBackup/cloudBackup';
 import {BACKUP_ROUTES, useBackup} from '../BackupContext';
 import {secretLane} from '../secretLane';
 import {useWalletAuth} from '../useWalletAuth';
@@ -208,18 +209,22 @@ export default function ChooseWay({navigation, route}) {
   const showWords = () => {
     setSecretSheet(false);
     next.after('secret', async () => {
+      // A blur during the check (a deeplink) drops its result, also when the user is back here
+      // before the check ends.
+      const run = checkRun.current;
       const result = await auth.ask();
       const stored = result?.seeds?.[ELECTRUM];
-      if (!focusedNow.current) return;
-      const {lane, kind} = secretLane(stored);
+      if (!focusedNow.current || run !== checkRun.current) return;
+      const {lane, kind, importable} = secretLane(stored);
       if (lane === 'words') {
         setPhrase(stored.trim().split(/\s+/));
         navigation.navigate(BACKUP_ROUTES.words, {page: 0});
         return;
       }
       if (lane === 'secret') {
-        // Exactly as stored: no trim, no change of case or spaces.
-        setSecret({text: stored, kind});
+        // Exactly as stored: no trim, no change of case or spaces. It counts as a backup only when
+        // the import can restore it and the wallet has no second (private funds) key it leaves out.
+        setSecret({text: stored, kind, importable, losesKey: backupLosesPrivateKey(result.seeds)});
         navigation.navigate(BACKUP_ROUTES.secret);
         return;
       }

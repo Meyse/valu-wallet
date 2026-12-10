@@ -1,7 +1,10 @@
 // Backup: the wallet secret when it is not a 24-word phrase (secretLane.js). The old app took any
 // text as a seed, so this shows a shorter phrase, a private key or free text exactly as stored, in
 // the layout of Write down (WritePhrase), with no word quiz. "Done" records the backup as the words
-// lane does after Verify (method 'words': the user wrote the secret on paper).
+// lane does after Verify (method 'words': the user wrote the secret on paper), but only when the
+// redesign import can restore the secret (a phrase or a key) and the wallet has no second key for
+// private funds that it leaves out. Else a line says why, and "Done" closes with no record: the
+// reminder stays. The text is not selectable: every copy goes through Copy and its clear.
 // The secret lives only in BackupContext while this screen is open: "Done", Back and unmount drop
 // it. Android: the window is secure while the screen is mounted (useSecureScreen).
 import React, {useEffect, useRef, useState} from 'react';
@@ -10,7 +13,7 @@ import ValuButton from '../../components/ValuButton';
 import {DenseScreen, ErrorText, Heading, StepList, TopBar} from '../../components/Layout';
 import StepIcon from '../../components/StepIcons';
 import useSecureScreen from '../../components/useSecureScreen';
-import {colors, radius} from '../../theme/tokens';
+import {colors, radius, type} from '../../theme/tokens';
 import {markBackedUp} from '../../state/backupState';
 import {copyToClipboard} from '../../../utils/clipboard/clipboard';
 import {BACKUP_STEPS, useBackup} from '../BackupContext';
@@ -39,6 +42,13 @@ const copySecret = text => {
 
 const MONO = Platform.select({ios: 'Menlo', default: 'monospace'});
 
+// Why "Done" does not end the backup reminder.
+const NOTE = {
+  secondKey:
+    'This wallet also has a second key for private funds. This screen cannot show it, so the backup reminder stays.',
+  notImportable: 'Valu Wallet cannot import a wallet from this text, so the backup reminder stays.',
+};
+
 const DONE_BODY = {
   phrase: 'If you lose this phone, use your recovery phrase to restore your wallet.',
   key: 'If you lose this phone, use your private key to restore your wallet.',
@@ -50,6 +60,8 @@ export default function ShowSecret({navigation}) {
   const {secret, setSecret, accountHash, finish} = useBackup();
   // The kind is not secret: the title stays while "Done" shows, after the secret is dropped.
   const [kind] = useState(() => secret?.kind ?? 'text');
+  const [counts] = useState(() => secret?.importable === true && secret?.losesKey !== true);
+  const [secondKey] = useState(() => secret?.losesKey === true);
   const copy = secretCopy(kind);
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -77,6 +89,11 @@ export default function ShowSecret({navigation}) {
 
   const onDone = async () => {
     if (saving || done) return;
+    if (!counts) {
+      setSecret(null);
+      finish();
+      return;
+    }
     setSaving(true);
     setSaveFailed(false);
     try {
@@ -109,9 +126,14 @@ export default function ShowSecret({navigation}) {
         <View style={styles.content}>
           <Heading icon={<StepIcon name="write" />} title={copy.title} body={copy.body} />
           {saveFailed ? <ErrorText>The app could not save the backup. Try again.</ErrorText> : null}
+          {counts ? null : (
+            <Text style={[type.body, styles.note]} testID="secret-not-counted">
+              {secondKey ? NOTE.secondKey : NOTE.notImportable}
+            </Text>
+          )}
           {secret?.text ? (
             <View style={styles.block}>
-              <Text selectable style={styles.secret} testID="secret-text">
+              <Text style={styles.secret} testID="secret-text">
                 {secret.text}
               </Text>
             </View>
@@ -135,4 +157,6 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
   },
   secret: {fontFamily: MONO, fontSize: 16, lineHeight: 24, color: colors.text},
+  // The footnote style of the backup password screen (CloudPassword).
+  note: {color: colors.textSecondary, opacity: 0.6},
 });
