@@ -31,7 +31,7 @@ export const userDataDetailOf = request =>
 
 // What the request asks, for the share sheet.
 export function describeAsk(detail) {
-  const keys = (detail.searchDataKey || []).map(entry => Object.keys(entry)[0]);
+  const keys = (detail.searchDataKey || []).map(entry => Object.keys(entry)[0]).filter(k => typeof k === 'string');
   const requested = detail.hasRequestedKeys?.() ? detail.requestedKeys || [] : [];
   const partial = detail.dataType?.eq?.(UserDataRequestDetails.PARTIAL_DATA) ?? false;
   return {

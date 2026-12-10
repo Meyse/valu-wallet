@@ -63,6 +63,14 @@ const META_KEYS = new Set([
 
 export const NEUTRAL_CARD_COLOUR = '#3A3F52';
 
+// Own-property lookup: a key from the data (for example "__proto__" or "constructor") never reads an
+// inherited value. Returns a string or undefined.
+export const ownLabel = (map, key) => {
+  if (typeof key !== 'string' || !Object.prototype.hasOwnProperty.call(map, key)) return undefined;
+  const value = map[key];
+  return typeof value === 'string' ? value : undefined;
+};
+
 const toBuffer = value => {
   if (value == null) return null;
   if (Buffer.isBuffer(value)) return value;
@@ -114,13 +122,14 @@ Object.values(IDENTITY_KEYS).forEach(entry => {
   const parts = name.replace(/^vrsc::identity\./, '').split('.');
   const last = parts[parts.length - 1];
   const label =
-    last === 'idnumber' && DOCUMENT_WORDS[parts[0]]
-      ? `${DOCUMENT_WORDS[parts[0]]} number`
-      : WORDS[last] || last.charAt(0).toUpperCase() + last.slice(1);
+    last === 'idnumber' && ownLabel(DOCUMENT_WORDS, parts[0])
+      ? `${ownLabel(DOCUMENT_WORDS, parts[0])} number`
+      : ownLabel(WORDS, last) || last.charAt(0).toUpperCase() + last.slice(1);
   STANDARD_LABELS[entry.vdxfid] = label;
 });
 
-export const fieldLabel = key => DERIVED_FIELD_LABELS[key] || STANDARD_LABELS[key] || key;
+// Always a string.
+export const fieldLabel = key => ownLabel(DERIVED_FIELD_LABELS, key) || ownLabel(STANDARD_LABELS, key) || String(key ?? '');
 
 const isHexColour = value => typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
 
@@ -191,20 +200,36 @@ const META_LABELS = {
   [DERIVED_KEYS.photo]: 'Photo',
 };
 
-// Every leaf of a credential as {key, label, value}: what a share sends, since it sends the whole
-// credential. Binary leaves show as "Image" or "Data (N bytes)".
+// Every data descriptor of a credential as {key, label, value}: what a share sends, since it sends
+// the whole MMR. One row per descriptor, so the count is the count sent. Binary leaves show as
+// "Image" or "Data (N bytes)"; a descriptor without a label shows as "Unnamed data" with its type
+// and size.
 export function everyLeaf(mmrDescriptor) {
-  return readLeaves(mmrDescriptor).map((l, index) => ({
-    key: `${l.key}-${index}`,
-    label: META_LABELS[l.key] || fieldLabel(l.key),
-    value:
-      typeof l.text === 'string'
-        ? l.text
-        : l.mimetype?.startsWith('image/')
-          ? 'Image'
-          : `Data (${l.bytes?.length ?? 0} bytes)`,
-    labelSigned: l.labelSigned,
-  }));
+  return (mmrDescriptor?.dataDescriptors || []).map((descriptor, index) => {
+    const l = readLeaf(descriptor);
+    if (!l) {
+      const json = typeof descriptor?.toJson === 'function' ? descriptor.toJson() : descriptor;
+      const raw = Buffer.isBuffer(descriptor?.objectdata) ? descriptor.objectdata : toBuffer(json?.objectdata);
+      const mimetype = json?.mimetype || json?.mimeType;
+      return {
+        key: `unnamed-${index}`,
+        label: 'Unnamed data',
+        value: `${typeof mimetype === 'string' && mimetype ? mimetype : 'Data'}, ${raw?.length ?? 0} bytes`,
+        labelSigned: false,
+      };
+    }
+    return {
+      key: `${l.key}-${index}`,
+      label: ownLabel(META_LABELS, l.key) || fieldLabel(l.key),
+      value:
+        typeof l.text === 'string'
+          ? l.text
+          : l.mimetype?.startsWith('image/')
+            ? 'Image'
+            : `Data (${l.bytes?.length ?? 0} bytes)`,
+      labelSigned: l.labelSigned,
+    };
+  });
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

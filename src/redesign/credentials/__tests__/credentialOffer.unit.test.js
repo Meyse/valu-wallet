@@ -209,3 +209,28 @@ describe('scanned and pasted text', () => {
     expect(classifyScan(`verus://${'a'.repeat(MAX_SCAN_TEXT_LENGTH)}`).kind).toBe('tooLong');
   });
 });
+
+describe('Data Packet signature (second review)', () => {
+  const {checkPacketSignature} = require('../issuerSignature');
+  const {DataPacketRequestDetails} = require('verus-typescript-primitives');
+
+  it('checks the packet signature with the signer identity at the signature height', async () => {
+    const request = GenericRequest.fromWalletDeeplinkUri(fixture('gym-membership-none').deeplink);
+    const packet = request.details.find(d => d.data instanceof DataPacketRequestDetails).data;
+    // The request signature stands in for a packet signature: only the identity lookup is checked.
+    const details = Object.assign(Object.create(Object.getPrototypeOf(packet)), packet, {signature: request.signature});
+    const signer = request.signature.identityID.toIAddress();
+    const atHeight = {identity: 'record at 4242'};
+    const lookup = jest.fn(async () => atHeight);
+    const verifyHash = jest.fn(async (...args) => args[3] === atHeight);
+    const fakeVerusId = {getSignatureInfo: jest.fn(async () => ({height: 4242, version: 1, hashtype: 5})), verifyHash};
+    expect(await checkPacketSignature({details, verusId: fakeVerusId, lookup})).toBe(true);
+    expect(lookup).toHaveBeenCalledWith(request.signature.systemID.toIAddress(), signer, 4242);
+    expect(verifyHash.mock.calls[0][0]).toBe(signer);
+    // A signer record from another height (here: none) fails, and a missing height cannot be checked.
+    lookup.mockResolvedValueOnce({identity: 'current record'});
+    expect(await checkPacketSignature({details, verusId: fakeVerusId, lookup})).toBe(false);
+    fakeVerusId.getSignatureInfo.mockResolvedValueOnce({});
+    await expect(checkPacketSignature({details, verusId: fakeVerusId, lookup})).rejects.toThrow();
+  });
+});

@@ -115,3 +115,34 @@ describe('share rules after review', () => {
     expect(shareableBy(item, passFixture.recipient, new Date('2028-01-01T00:00:00Z'))).toBe(false);
   });
 });
+
+describe('share review and label checks (second review)', () => {
+  const {DataDescriptor} = require('verus-typescript-primitives');
+  const {everyLeaf, fieldLabel} = require('../credentialFormat');
+  const {describeAsk} = require('../shareResponse');
+  const passMmr = () => decodeHostedPacket(hostedBytes(passFixture.dataHex)).mmrDescriptor;
+
+  it('lists an unlabeled descriptor as a row and counts every descriptor that is sent', () => {
+    const mmr = passMmr();
+    const unlabeled = new DataDescriptor({version: DataDescriptor.DEFAULT_VERSION, objectdata: Buffer.from('secret', 'utf8')});
+    const image = new DataDescriptor({version: DataDescriptor.DEFAULT_VERSION, mimeType: 'image/png', objectdata: Buffer.from([1, 2, 3])});
+    mmr.dataDescriptors = [...mmr.dataDescriptors, unlabeled, image];
+    const rows = everyLeaf(mmr);
+    expect(rows).toHaveLength(mmr.dataDescriptors.length);
+    const unnamed = rows.filter(r => r.label === 'Unnamed data');
+    expect(unnamed.map(r => r.value)).toEqual(['Data, 6 bytes', 'image/png, 3 bytes']);
+  });
+
+  it('gives a string label for a field named after an inherited key', () => {
+    for (const key of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
+      expect(fieldLabel(key)).toBe(key);
+    }
+    const mmr = passMmr();
+    mmr.dataDescriptors = [{label: '__proto__', objectdata: {message: 'x'}}, {label: 'constructor', objectdata: {message: 'y'}}];
+    expect(everyLeaf(mmr).every(r => typeof r.label === 'string' && typeof r.value === 'string')).toBe(true);
+    const card = describeCredential(mmr);
+    expect(card.fields.map(f => f.label)).toEqual(['__proto__', 'constructor']);
+    const ask = describeAsk({searchDataKey: [JSON.parse('{"__proto__": ""}')]});
+    expect(ask.labels).toEqual(['__proto__']);
+  });
+});
