@@ -65,7 +65,8 @@ export default function MoneyDetailsScreen({navigation}) {
   return (
     <View style={styles.root} testID="money-details">
       <ScrollView
-        contentContainerStyle={{paddingTop: top + BACK_SIZE + (height >= TALL ? 32 : 0), paddingBottom: insets.bottom + 32, paddingHorizontal: 20}}
+        style={{marginTop: insets.top}}
+        contentContainerStyle={{paddingTop: top - insets.top + BACK_SIZE + (height >= TALL ? 32 : 0), paddingBottom: insets.bottom + 32, paddingHorizontal: 20}}
         showsVerticalScrollIndicator={false}
         scrollEnabled={!scrub}>
         <BalanceBlock label="Total Balance" amount={amount} scrubLabel={scrub?.label} testID="money-details-total" />

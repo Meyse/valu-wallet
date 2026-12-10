@@ -211,7 +211,8 @@ export default function CoinDetailScreen({navigation, route}) {
           }
           ListEmptyComponent={<HistoryNote history={detail.history} />}
           initialNumToRender={12}
-          contentContainerStyle={{paddingTop: top + BACK_SIZE + 8, paddingBottom: insets.bottom + 40, paddingHorizontal: 20}}
+          style={{marginTop: insets.top}}
+          contentContainerStyle={{paddingTop: top - insets.top + BACK_SIZE + 8, paddingBottom: insets.bottom + 40, paddingHorizontal: 20}}
           showsVerticalScrollIndicator={false}
           scrollEnabled={!scrub}
         />
