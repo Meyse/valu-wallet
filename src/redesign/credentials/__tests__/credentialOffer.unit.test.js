@@ -259,4 +259,23 @@ describe('Data Packet signature (second review)', () => {
     const unverified = await verifyOffer({offer: readOffer(request), bytes: hostedBytes(f.dataHex), verifyIssuer: sd => verifyIssuerWith({signatureData: sd, verusId: goodInfo, lookup: offline}), ownIdentityIds: [RECIPIENT], now: NOW});
     expect(unverified.problem).toBe(OFFER_PROBLEM.unverified);
   });
+
+  it('refuses a signature with a valid height and no signatures as not valid, not "could not check"', async () => {
+    const f = fixture('gym-membership-none');
+    const request = GenericRequest.fromWalletDeeplinkUri(f.deeplink);
+    const packet = request.details.find(d => d.data instanceof DataPacketRequestDetails).data;
+    // Version, hash type and height stay; the count of signatures is 0.
+    const noSignatures = vch => Buffer.concat([vch.slice(0, vch[0] === 2 ? 6 : 5), Buffer.from([0])]);
+    const withoutSignatures = sig => Object.assign(Object.create(Object.getPrototypeOf(sig)), sig, {signatureAsVch: noSignatures(sig.signatureAsVch)});
+    const {signatureData} = decodeHostedPacket(hostedBytes(f.dataHex));
+    const lookup = jest.fn(async (systemId, id) => identities[id]);
+    const issuerResult = await verifyIssuerWith({signatureData: withoutSignatures(signatureData), verusId, lookup});
+    expect(issuerResult.signed).toBe(false);
+    expect(lookup).toHaveBeenCalled();
+    const details = Object.assign(Object.create(Object.getPrototypeOf(packet)), packet, {signature: withoutSignatures(request.signature)});
+    expect(identities[request.signature.identityID.toIAddress()]).toBeTruthy();
+    const withPacket = {...readOffer(request), packet: details};
+    const result = await verifyOffer({offer: withPacket, bytes: hostedBytes(f.dataHex), verifyIssuer, verifyPacket: d => checkPacketSignature({details: d, verusId, lookup}), ownIdentityIds: [RECIPIENT], now: NOW});
+    expect(result.problem).toBe(OFFER_PROBLEM.badPacketSignature);
+  });
 });

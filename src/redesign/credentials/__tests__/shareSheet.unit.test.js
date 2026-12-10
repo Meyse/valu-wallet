@@ -232,6 +232,34 @@ describe('Share Request sheet', () => {
     }
   });
 
+  it('shows an image field the decoder cannot show as its exact bytes (hex)', async () => {
+    const {decodeHostedPacket, hostedBytes} = require('../credentialOffer');
+    const {DataDescriptor} = require('verus-typescript-primitives');
+    const {serializeStoredAttestation} = require('../../../utils/attestations/serializedAttestation');
+    const {__state} = require('../useStoredCredentials');
+    const NOT_AN_IMAGE = Buffer.from('0badc0ffee0badc0ffee0badc0ffee', 'hex');
+    const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(passFixture.dataHex));
+    mmrDescriptor.dataDescriptors.push(
+      new DataDescriptor({version: DataDescriptor.DEFAULT_VERSION, label: 'iPhotoLeafForTheTestxxxxxxxxxxxxxx', mimeType: 'image/png', objectdata: NOT_AN_IMAGE}),
+    );
+    mmrDescriptor.dataDescriptors.forEach(d => d.SetFlags?.());
+    const data = serializeStoredAttestation(mmrDescriptor, signatureData).toString('hex');
+    const saved = __state.items;
+    __state.items = [{...saved[0], entry: {...saved[0].entry, data}}];
+    try {
+      const {tree} = await open(hexOf(askRequest()));
+      const list = find(tree, 'share-sent-fields');
+      const [image] = list.findAll(n => n.type === 'Image' && n.props.source?.uri);
+      await act(async () => image.props.onError({nativeEvent: {error: 'decode failed'}}));
+      expect(list.findAll(n => n.type === 'Image' && n.props.source?.uri)).toHaveLength(0);
+      const text = JSON.stringify(list.findAll(n => n.type === 'Text').map(n => [].concat(n.props.children).filter(c => typeof c === 'string').join('')));
+      expect(text).toContain(JSON.stringify(`image/png, ${NOT_AN_IMAGE.length} bytes`));
+      expect(text).toContain(JSON.stringify(NOT_AN_IMAGE.toString('hex')));
+    } finally {
+      __state.items = saved;
+    }
+  });
+
   it("names each card's issuer on that card's own chain", async () => {
     const {__state} = require('../useStoredCredentials');
     const {__resetIdentityNamesForTests} = require('../identityNames');
@@ -478,6 +506,23 @@ describe('Share Request sheet', () => {
       expect(find(tree, 'share-lookup-failed')).toBeTruthy();
       await act(async () => failed.listeners.beforeRemove());
       expect(mockClose).not.toHaveBeenCalled();
+    });
+
+    it('refuses a request no linked ID may answer, also when a recipient-name lookup failed', async () => {
+      // The ID check completes with no ID to answer with; the name lookup of the stored item fails.
+      mockLinked.ids = [];
+      const hex = hexOf(askRequest());
+      const {listeners, navigation} = leaveListeners();
+      let tree;
+      await act(async () => {
+        tree = create(<ShareRequest navigation={navigation} route={{params: {requestHex: hex}}} />);
+      });
+      expect(mockGetIdentity).toHaveBeenCalledWith(VRSCTEST, 'testalice@');
+      expect(find(tree, 'share-blocked')).toBeTruthy();
+      expect(find(tree, 'share-lookup-failed')).toBeUndefined();
+      expect(find(tree, 'share-retry')).toBeUndefined();
+      await act(async () => listeners.beforeRemove());
+      expect(mockClose).toHaveBeenCalledWith(hex);
     });
 
     it('says the stored credentials could not be read, reads again on Try again, and keeps the request', async () => {

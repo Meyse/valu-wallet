@@ -157,6 +157,19 @@ describe('share review and label checks (second review)', () => {
     expect(unnamed.map(r => r.value)).toEqual(['Data, 6 bytes', 'image/png, 3 bytes']);
   });
 
+  it('shows the bytes of a labeled field whose value is a structured object, not 0 bytes', () => {
+    const {DataDescriptorKey} = require('verus-typescript-primitives');
+    const {DataStringKey} = require('verus-typescript-primitives/dist/vdxf/vdxfdatakeys');
+    const mmr = passMmr();
+    const inner = {version: 1, label: 'iEjwHpfQNgPGxbTK18YPAMccEbFv98wuxR', objectdata: {[DataStringKey.vdxfid]: 'hello'}};
+    const structured = DataDescriptor.fromJson({version: 1, objectdata: {[DataDescriptorKey.vdxfid]: inner}});
+    mmr.dataDescriptors = [...mmr.dataDescriptors, structured];
+    const row = everyLeaf(mmr).pop();
+    expect(row.label).toBe('Membership number');
+    expect(row.bytes).toEqual(structured.objectdata);
+    expect(row.value).toBe(`Data (${structured.objectdata.length} bytes)`);
+  });
+
   it('gives a string label for a field named after an inherited key', () => {
     for (const key of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
       expect(fieldLabel(key)).toBe(key);

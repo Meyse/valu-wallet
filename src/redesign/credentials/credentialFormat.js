@@ -227,7 +227,12 @@ export const plainTypeWord = value => {
 // and size.
 export function everyLeaf(mmrDescriptor) {
   return (mmrDescriptor?.dataDescriptors || []).map((descriptor, index) => {
-    const l = readLeaf(descriptor);
+    let l = readLeaf(descriptor);
+    // A structured value (for example a cross-chain reference) decodes to an object, not bytes: the
+    // row shows the descriptor's own bytes, which the share sends in full.
+    if (l && typeof l.text !== 'string' && !l.bytes && Buffer.isBuffer(descriptor?.objectdata) && descriptor.objectdata.length) {
+      l = {...l, bytes: descriptor.objectdata};
+    }
     if (!l) {
       const json = typeof descriptor?.toJson === 'function' ? descriptor.toJson() : descriptor;
       const raw = Buffer.isBuffer(descriptor?.objectdata) ? descriptor.objectdata : toBuffer(json?.objectdata);

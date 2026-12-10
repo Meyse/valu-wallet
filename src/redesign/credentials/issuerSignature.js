@@ -17,7 +17,9 @@ export async function checkIssuerSignature({signatureData, identityRecord, verus
   const systemId = signatureData.systemID;
   const sigInfo = info ?? (await readSignatureInfo(signatureData, verusId));
   const hash = signatureData.getIdentityHash({version: sigInfo.version, hash_type: sigInfo.hashtype, height: sigInfo.height});
-  return !!(await verusId.verifyHash(issuer, sigBase64(signatureData), hash, identityRecord, systemId));
+  // verifyHash runs offline here (identity record and system given): an error is signature data it
+  // cannot check (for example no signatures), so not valid, not "could not check".
+  return !!(await verusId.verifyHash(issuer, sigBase64(signatureData), hash, identityRecord, systemId).catch(() => false));
 }
 
 // The checked signer as the wallet shows it: its on-chain name in friendly form.
@@ -97,7 +99,8 @@ export async function checkPacketSignature({details, verusId, lookup}) {
   const height = Number(info?.height);
   if (!Number.isInteger(height) || height <= 0) return false;
   const identityRecord = await lookup(systemID, identityID, height);
-  return !!(await verusId.verifyHash(identityID, base64, signature.getIdentityHash(height, dataHash), identityRecord, systemID));
+  // Offline check, as for the issuer: an error here means the signature is not valid.
+  return !!(await verusId.verifyHash(identityID, base64, signature.getIdentityHash(height, dataHash), identityRecord, systemID).catch(() => false));
 }
 
 // Wallet path of checkPacketSignature: the signer's network, the identity at the signature height.

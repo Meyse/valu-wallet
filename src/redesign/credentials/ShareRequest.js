@@ -105,12 +105,14 @@ function DataRow({label, value, sub}) {
 // A binary field that leaves the wallet: an image as the picture; other data as its type and size,
 // with the exact bytes as hex on a second line (shortened; a tap shows it in full).
 function BinaryRow({label, bytes, mimetype}) {
+  // An image the decoder cannot show: the bytes as hex, as for other data.
+  const [broken, setBroken] = useState(false);
   const size = `${bytes?.length ?? 0} bytes`;
-  if (bytes && typeof mimetype === 'string' && mimetype.startsWith('image/')) {
+  if (!broken && bytes && typeof mimetype === 'string' && mimetype.startsWith('image/')) {
     return (
       <View style={styles.dataRowStacked} testID="share-binary-image">
         <Text style={[type.body, styles.muted]}>{label}</Text>
-        <Image source={{uri: `data:${mimetype};base64,${bytes.toString('base64')}`}} style={styles.binaryImage} accessibilityLabel={label} />
+        <Image source={{uri: `data:${mimetype};base64,${bytes.toString('base64')}`}} style={styles.binaryImage} accessibilityLabel={label} onError={() => setBroken(true)} />
         <Text style={[type.caption, styles.muted]}>{`${mimetype}, ${size}`}</Text>
       </View>
     );
@@ -380,8 +382,9 @@ export default function ShareRequest({navigation, route}) {
     !ready ? check.reason
       : !ask.supported ? 'This request asks for part of a credential. The wallet can send whole credentials only.'
       : answering.error ? answering.error
+      // A finished check that found no ID to answer with refuses, also when a name lookup failed.
+      : answering.loaded && ids.length === 0 && answering.unchecked.length === 0 ? (linked.ids.length ? 'No ID in this account may answer this request.' : 'This account has no VerusID to answer with.')
       : lookupFailed ? null
-      : answering.loaded && ids.length === 0 ? (linked.ids.length ? 'No ID in this account may answer this request.' : 'This account has no VerusID to answer with.')
       : stored.loaded && names.loaded && !stored.error && !anyMatch ? 'No credential or pass in this wallet answers this request.'
       : null;
   const loading = check.phase === 'checking' || !linked.loaded || !answering.loaded || !stored.loaded || !names.loaded;
