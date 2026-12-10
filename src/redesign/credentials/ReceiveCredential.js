@@ -232,9 +232,15 @@ export default function ReceiveCredential({navigation, route}) {
         <Pressable
           onPress={() => setFull(f => !f)}
           accessibilityRole="button"
-          accessibilityHint={full ? 'Shows the card front' : 'Shows every field'}
-          style={refused && styles.refusedCard}>
-          <CredentialCard card={card} variant={full ? 'full' : 'front'} expired={state.problem === OFFER_PROBLEM.expired || state.problem === OFFER_PROBLEM.badExpiry} testID="receive-card" />
+          accessibilityHint={full ? 'Shows the card front' : 'Shows every field'}>
+          {/* A refused card keeps full contrast (no fade) and carries a mark: EXPIRED, or NOT VALID (not when it could not be checked). */}
+          <CredentialCard
+            card={card}
+            variant={full ? 'full' : 'front'}
+            expired={state.problem === OFFER_PROBLEM.expired || state.problem === OFFER_PROBLEM.badExpiry}
+            notValid={refused && !RETRYABLE.has(state.problem)}
+            testID="receive-card"
+          />
         </Pressable>
       ) : null}
       {state.phase === 'checking' ? (
@@ -263,7 +269,6 @@ export default function ReceiveCredential({navigation, route}) {
 const styles = StyleSheet.create({
   status: {flexDirection: 'row', alignItems: 'center', gap: 12, justifyContent: 'center'},
   muted: {color: colors.textSecondary},
-  refusedCard: {opacity: 0.6},
   refusal: {gap: 8, padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle, borderWidth: 1, borderColor: colors.error},
   refusalTitle: {color: colors.text},
   refusalText: {color: colors.textSecondary},

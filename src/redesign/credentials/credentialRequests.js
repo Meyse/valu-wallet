@@ -42,9 +42,30 @@ export function closeRequest(hex) {
   emit();
 }
 
+// Shares answered in this session, for Home activity ({key, title, at}). Memory only, like the open
+// requests: nothing is stored, and the list clears with them (lock, account change).
+let shared = [];
+const sharedListeners = new Set();
+export function rememberShare(hex, requester) {
+  shared = [{key: `share-${hex.slice(-16)}-${Date.now()}`, title: requester || 'The requester', at: Date.now()}, ...shared];
+  sharedListeners.forEach(l => l(shared));
+}
+
+export function useSharedActivity() {
+  const [list, setList] = useState(shared);
+  useEffect(() => {
+    sharedListeners.add(setList);
+    setList(shared);
+    return () => sharedListeners.delete(setList);
+  }, []);
+  return list;
+}
+
 export function clearRequests() {
   open = [];
+  shared = [];
   emit();
+  sharedListeners.forEach(l => l(shared));
 }
 
 export const openRequests = () => open;

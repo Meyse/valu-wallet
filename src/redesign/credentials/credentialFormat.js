@@ -264,6 +264,29 @@ export function everyLeaf(mmrDescriptor) {
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-// Figma card dates: "Mar 27" (month and two-digit year).
-export const shortDate = date =>
-  date ? `${MONTHS[date.getUTCMonth()]} ${String(date.getUTCFullYear()).slice(2)}` : null;
+// Card dates: "Mar 2027" (month and full year; a two-digit year read as a day of the month).
+export const shortDate = date => (date ? `${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}` : null);
+
+// Relative luminance and contrast ratio (WCAG 2.x) of "#RRGGBB" colours.
+const luminance = hex => {
+  const n = parseInt(hex.slice(1), 16);
+  const lin = c => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin(n >> 16) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+};
+export const contrastRatio = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+export const CARD_TEXT_LIGHT = '#FFFFFF';
+export const CARD_TEXT_DARK = '#141414';
+// Text colour for a card: the one of light or dark with the higher worst-case contrast over the
+// card's gradient (from its colour to its darker shade). An unreadable colour gets light text.
+export const cardTextColour = (colour, darkerShade) => {
+  if (typeof colour !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(colour)) return CARD_TEXT_LIGHT;
+  const stops = [colour, darkerShade && /^#[0-9a-fA-F]{6}$/.test(darkerShade) ? darkerShade : colour];
+  const worst = ink => Math.min(...stops.map(s => contrastRatio(ink, s)));
+  return worst(CARD_TEXT_DARK) > worst(CARD_TEXT_LIGHT) ? CARD_TEXT_DARK : CARD_TEXT_LIGHT;
+};

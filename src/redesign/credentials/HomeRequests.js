@@ -6,17 +6,18 @@ import {StyleSheet, Text, View} from 'react-native';
 import ValuButton from '../components/ValuButton';
 import {colors, radius, type} from '../theme/tokens';
 import {timeAgo} from '../state/welcomeState';
-import {closeRequest, useOpenRequests} from './credentialRequests';
+import {closeRequest, useOpenRequests, useSharedActivity} from './credentialRequests';
 import {useStoredCredentials} from './useStoredCredentials';
-import {NEUTRAL_CARD_COLOUR} from './credentialFormat';
+import {cardTextColour, NEUTRAL_CARD_COLOUR} from './credentialFormat';
 
 const KIND_TAG = {offer: 'Credential', pass: 'Pass', credential: 'Credential', share: 'Request'};
 
-// 40 x 40 tile in the card colour with the logo text (activity avatar, request card).
+// 40 x 40 tile in the card colour with the logo text (activity avatar, request card); dark or light
+// text, whichever reads better on that colour.
 export function CredentialTile({colour = NEUTRAL_CARD_COLOUR, logo}) {
   return (
     <View style={[styles.tile, {backgroundColor: colour}]}>
-      <Text style={[type.labelSmall, styles.text]}>{logo || ''}</Text>
+      <Text style={[type.labelSmall, {color: cardTextColour(colour)}]}>{logo || ''}</Text>
     </View>
   );
 }
@@ -77,11 +78,18 @@ export function HomeRequests({navigation, showEmpty}) {
   );
 }
 
-// Activity rows for accepted credentials and passes, newest first. `loaded`: the stored items of the
+// Activity rows for accepted credentials and passes, and for shares answered in this session. `loaded`: the stored items of the
 // current store text were read and decrypted without an error (before that, an empty list does not
 // mean "none").
 export function useCredentialActivity() {
   const {items, loaded, current, error} = useStoredCredentials();
+  const sharedRows = useSharedActivity().map(s => ({
+    key: s.key,
+    at: s.at,
+    title: s.title,
+    body: 'Shared',
+    tile: {logo: s.title.charAt(0).toUpperCase()},
+  }));
   const rows = items
     .filter(i => i.receivedAt != null)
     .map(i => ({
@@ -91,9 +99,10 @@ export function useCredentialActivity() {
       title: i.card.name,
       body: i.card.kind === 'pass' ? 'Pass Accepted' : 'You accepted a credential',
       tile: {colour: i.card.colour, logo: i.card.logo},
-    }));
-  // count: every stored item, also one without a time (it has no activity row but is real content).
-  return {rows, count: items.length, loaded: loaded && current && !error};
+    }))
+    .concat(sharedRows);
+  // count: every stored item, also one without a time (it has no activity row but is real content), and each Shared row.
+  return {rows, count: items.length + sharedRows.length, loaded: loaded && current && !error};
 }
 
 const styles = StyleSheet.create({

@@ -9,7 +9,7 @@ import Icon from '../components/Icon';
 import ValuButton from '../components/ValuButton';
 import {colors, radius, type} from '../theme/tokens';
 import SheetScreen from './SheetScreen';
-import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, validateIncomingRequest, withTimeLimit} from './credentialRequests';
+import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, rememberShare, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {
   answeringIdentities,
   buildShareResponse,
@@ -142,6 +142,14 @@ function Choice({label, detail, selected, onPress, testID}) {
     </Pressable>
   );
 }
+
+// The refusal as the user reads it: the request validator's internal wording for a request type the
+// wallet does not answer becomes plain words. Other reasons show as they are.
+const UNSUPPORTED_REQUEST = /user data requests (are supported|must specify)/i;
+export const plainRefusal = reason =>
+  typeof reason === 'string' && UNSUPPORTED_REQUEST.test(reason)
+    ? {title: 'Request not supported', text: 'This wallet cannot answer this type of request.'}
+    : {title: null, text: reason};
 
 export default function ShareRequest({navigation, route}) {
   // Bound to the request this sheet opened with: a later request never changes an open review, and
@@ -369,6 +377,7 @@ export default function ShareRequest({navigation, route}) {
       setConfirm(false);
       setSend({phase: 'done', delivered});
       closeRequest(hex);
+      rememberShare(hex, check.requester);
     } catch (e) {
       if (!mounted.current || e?.code === 'SESSION_CHANGED') return;
       // The confirm sheet closes so the error shows; the request stays open.
@@ -436,8 +445,9 @@ export default function ShareRequest({navigation, route}) {
       {loading ? <ActivityIndicator color={colors.text} /> : null}
       {ready ? (
         <View style={styles.group}>
+          {/* Each asked item shows once: in the rows below, not again in this header. */}
           <Text style={[type.label, styles.text]} accessibilityRole="header">
-            {ask.labels.length === 1 ? `Request: ${ask.labels[0]}` : 'Request'}
+            Request
           </Text>
           <Text style={[type.caption, styles.muted]}>{check.requester} asks for the details below from this ID.</Text>
         </View>
@@ -445,7 +455,7 @@ export default function ShareRequest({navigation, route}) {
       {ready && !blocked && ids.length === 1 ? <IdentityPill name={ids[0].name} testID="share-answer-id" /> : null}
       {ready ? (
         <View style={styles.rows}>
-          {ask.labels.map((label, index) => (
+          {[...new Set(ask.labels)].map((label, index) => (
             <View key={label} style={[styles.row, index > 0 && styles.rowDivider]}>
               <Text style={[type.label, styles.text, styles.flex]}>{label}</Text>
               <Text style={[type.caption, styles.muted]}>Required</Text>
@@ -542,7 +552,10 @@ export default function ShareRequest({navigation, route}) {
       ) : null}
       {blocked && !loading ? (
         <View style={styles.refusal} testID="share-blocked" accessibilityLiveRegion="polite">
-          <Text style={[type.body, styles.text]}>{blocked}</Text>
+          {plainRefusal(blocked).title ? (
+            <Text style={[type.titleSmall, styles.text]}>{plainRefusal(blocked).title}</Text>
+          ) : null}
+          <Text style={[type.body, styles.refusalText]}>{plainRefusal(blocked).text}</Text>
         </View>
       ) : null}
       {blocked && !loading ? sendError : null}
@@ -632,5 +645,6 @@ const styles = StyleSheet.create({
   destination: {gap: 4, padding: 12, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border},
   notice: {gap: 12, padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle},
   error: {color: colors.error, textAlign: 'center'},
-  refusal: {padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle, borderWidth: 1, borderColor: colors.error},
+  refusalText: {color: colors.textSecondary},
+  refusal: {gap: 8, padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle, borderWidth: 1, borderColor: colors.error},
 });
