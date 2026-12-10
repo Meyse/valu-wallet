@@ -64,8 +64,9 @@ export function ReceiveQr({value, size, testID}) {
   const mark = Math.round(qr * 0.2);
   return (
     <View style={[styles.qrTile, {width: size, height: size}]} accessible accessibilityLabel="QR code" testID={testID}>
-      {/* Error correction Q: the mark covers about 4 % of the code. */}
-      <QRCode value={value} size={qr} ecl="Q" color="#000000" backgroundColor="#FFFFFF" />
+      {/* Error correction M, as Verus Mobile (its request QR carries a larger logo): the mark covers
+          about 4 % of the code. */}
+      <QRCode value={value} size={qr} ecl="M" color="#000000" backgroundColor="#FFFFFF" />
       <View pointerEvents="none" style={[styles.qrMark, {width: mark, height: mark, borderRadius: mark / 4}]}>
         <SvgXml xml={MARK} width={mark * 0.72} height={mark * 0.62} />
       </View>
@@ -136,13 +137,20 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
   const {width: screenW, height: screenH} = useWindowDimensions();
   const coins = useObjectSelector(state => state.coins.activeCoinsForUser ?? []);
   const subWallets = useObjectSelector(state => extractDisplaySubWallets(state));
-  const balances = useObjectSelector(state => extractLedgerData(state, 'balances', API_GET_BALANCES));
-  const activeSubWallets = useObjectSelector(state => state.coinMenus.activeSubWallets ?? {});
-  const activeAccount = useObjectSelector(state => state.authentication.activeAccount);
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
-
   const [step, setStep] = useState(fixedCoinId ? 'address' : 'asset');
   const [coinId, setCoinId] = useState(fixedCoinId);
+  const coinBalances = useObjectSelector(state =>
+    coinId ? extractLedgerData(state, 'balances', API_GET_BALANCES, coinId) : {},
+  );
+  const activeSubWallet = useObjectSelector(state => (coinId ? state.coinMenus.activeSubWallets?.[coinId] ?? null : null));
+  // Only the address lists of the coin's channels: no key material in this component.
+  const coinAddresses = useObjectSelector(state => {
+    const keys = coinId ? state.authentication.activeAccount?.keys?.[coinId] : null;
+    if (!keys) return null;
+    return Object.fromEntries(Object.entries(keys).map(([channel, entry]) => [channel, {addresses: entry?.addresses}]));
+  });
+  const activeAccount = useMemo(() => (coinAddresses ? {keys: {[coinId]: coinAddresses}} : null), [coinAddresses, coinId]);
   const [cardId, setCardId] = useState(null);
   const [addressIndex, setAddressIndex] = useState(0);
   const [amount, setAmount] = useState('');
@@ -165,8 +173,8 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
   const coin = useMemo(() => coins.find(c => c.id === coinId && !isHiddenAsset(c)) ?? null, [coins, coinId]);
   const cards = useMemo(() => receiveCardsFor(coinId, subWallets), [coinId, subWallets]);
   const fallbackCard = useMemo(
-    () => defaultReceiveCard({cards, balances: balances?.[coinId] ?? {}, activeSubWallet: activeSubWallets[coinId]}),
-    [cards, balances, coinId, activeSubWallets],
+    () => defaultReceiveCard({cards, balances: coinBalances ?? {}, activeSubWallet}),
+    [cards, coinBalances, activeSubWallet],
   );
   const card = cards.find(c => c.id === cardId) ?? (step === 'pick' ? null : fallbackCard);
   // The card stays as chosen while the sheet shows, also when balances change.
