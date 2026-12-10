@@ -31,5 +31,6 @@ const styles = StyleSheet.create({
   title: {flex: 1, textAlign: 'center', color: colors.text},
   side: {width: BACK_SIZE},
   content: {paddingHorizontal: 20, paddingTop: 24, paddingBottom: 24, gap: 24},
-  footer: {paddingHorizontal: 40, paddingTop: 12, gap: 16},
+  // Figma: 300 wide buttons, 16 apart.
+  footer: {width: 300, maxWidth: '100%', alignSelf: 'center', paddingTop: 12, gap: 16},
 });

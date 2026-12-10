@@ -6,7 +6,7 @@ import React, {useEffect, useMemo, useState} from 'react';
 import {ActivityIndicator, Pressable, StyleSheet, Text, View} from 'react-native';
 import {useSelector} from 'react-redux';
 import ValuButton from '../components/ValuButton';
-import {colors, radius, type} from '../theme/tokens';
+import {colors, fonts, radius, type} from '../theme/tokens';
 import CredentialCard from './CredentialCard';
 import SheetScreen from './SheetScreen';
 import {hostedBytes, OFFER_PROBLEM, readOffer, verifyOffer} from './credentialOffer';
@@ -44,7 +44,7 @@ async function download(url) {
 function IdentityPill({name}) {
   return (
     <View style={styles.pill} accessibilityLabel={`For ${name}`}>
-      <Text style={[type.body, styles.pillText]} numberOfLines={1} ellipsizeMode="middle">
+      <Text style={styles.pillText} numberOfLines={1} ellipsizeMode="middle">
         {name}
       </Text>
     </View>
@@ -183,16 +183,19 @@ export default function ReceiveCredential({navigation, route}) {
 }
 
 const styles = StyleSheet.create({
+  // Figma 2078:31544: dark fill, 2 px light-green border, radius 32, 13/16 text.
   pill: {
     alignSelf: 'center',
     maxWidth: '90%',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: radius.full,
-    borderWidth: 1.5,
-    borderColor: colors.success,
+    paddingLeft: 12,
+    paddingRight: 12,
+    paddingVertical: 12,
+    borderRadius: 32,
+    borderWidth: 2,
+    borderColor: '#B1FFCAE6',
+    backgroundColor: colors.fillSubtle,
   },
-  pillText: {color: colors.text},
+  pillText: {fontFamily: fonts.regular, fontSize: 13, lineHeight: 16, color: colors.text},
   status: {flexDirection: 'row', alignItems: 'center', gap: 12, justifyContent: 'center'},
   muted: {color: colors.textSecondary},
   refusedCard: {opacity: 0.6},
