@@ -1,4 +1,4 @@
-import { parseStoredAttestationHex } from '../../attestations/serializedAttestation';
+import { findMatchingAttestations } from '../userData/matchAttestations';
 import {
   UserDataRequestOrdinalVDXFObject,
   UserDataRequestDetails,
@@ -17,101 +17,6 @@ import { convertFqnToDisplayFormat } from "../../fullyqualifiedname";
 import { requestAttestationData } from "../../auth/authBox";
 import { ATTESTATIONS_PROVISIONED } from "../../constants/attestations";
 import { BN } from "bn.js";
-import * as VDXF_Data from "verus-typescript-primitives/dist/vdxf/vdxfdatakeys";
-
-/**
- * Extract label and message from a DataDescriptor, handling both nested and
- * flat serialization formats.
- *   Nested: toJson().objectdata[DataDescriptorKey] → { label, objectdata: { message } }
- *   Flat:   toJson() → { label, objectdata: { message } }
- */
-const getDescriptorLabelAndMessage = (descriptor) => {
-  const json = descriptor.toJson();
-  const descriptorKeyId = VDXF_Data.DataDescriptorKey?.vdxfid;
-  const nested = json?.objectdata?.[descriptorKeyId];
-  if (nested?.label) {
-    return { label: nested.label, message: nested?.objectdata?.message };
-  }
-  return { label: json?.label || null, message: json?.objectdata?.message || null };
-};
-
-/**
- * Finds attestations matching the searchDataKey criteria from the stored attestation data.
- *
- * @param {Array<{[key:string]:string}>} searchDataKey
- * @param {string|null} signerIAddress - optional signer i-address filter
- * @param {boolean} isCollection
- * @param {object} attestationData - decrypted attestation store keyed by MMR hash
- * @returns {Array<{id: string, name: string, raw: object, attestationDetails: any, matchingDescriptors: any[]}>}
- */
-const findMatchingAttestations = (searchDataKey, signerIAddress, isCollection, attestationData) => {
-  const matches = [];
-  const attestationDataKeys = Object.keys(attestationData);
-  const attestationDataValues = Object.values(attestationData);
-
-  if (!searchDataKey || searchDataKey.length === 0) return matches;
-
-  for (let i = 0; i < attestationDataKeys.length; i++) {
-    const attestationId = attestationDataKeys[i];
-    const att = attestationDataValues[i];
-    try {
-      const { mmrDescriptor, signatureData } = parseStoredAttestationHex(att.data);
-      if (!mmrDescriptor) continue;
-
-      // Filter by signer if specified (identityID is an i-address string after fromBuffer)
-      if (signerIAddress && signatureData.identityID !== signerIAddress) continue;
-
-      let matchFound = false;
-      let matchingDescriptors = [];
-
-      if (isCollection) {
-        // COLLECTION: match ANY of the searchDataKey entries
-        for (const searchEntry of searchDataKey) {
-          const sdkKey = Object.keys(searchEntry)[0];
-          const sdkValue = searchEntry[sdkKey];
-
-          for (const dataDescriptor of mmrDescriptor.dataDescriptors) {
-            const { label, message } = getDescriptorLabelAndMessage(dataDescriptor);
-            const keyMatches = label === sdkKey;
-            const valueMatches = sdkValue === "" || message === sdkValue;
-
-            if (keyMatches && valueMatches) {
-              matchFound = true;
-              matchingDescriptors.push(dataDescriptor);
-              break;
-            }
-          }
-        }
-      } else {
-        // FULL_DATA / PARTIAL_DATA: match the first searchDataKey entry
-        const sdkKey = Object.keys(searchDataKey[0])[0];
-        const sdkValue = searchDataKey[0][sdkKey];
-
-        for (const dataDescriptor of mmrDescriptor.dataDescriptors) {
-          const { label, message } = getDescriptorLabelAndMessage(dataDescriptor);
-          if (label === sdkKey && (sdkValue === "" || message === sdkValue)) {
-            matchFound = true;
-            break;
-          }
-        }
-      }
-
-      if (!matchFound) continue;
-
-      matches.push({
-        id: attestationId,
-        name: att?.name || "Attestation",
-        raw: att,
-        attestationDetails: { mmrDescriptor, signatureData },
-        matchingDescriptors: isCollection ? matchingDescriptors : undefined,
-      });
-    } catch (e) {
-      console.warn('Error parsing attestation while matching user data request:', e);
-    }
-  }
-
-  return matches;
-};
 
 /**
  * Select best attestation(s) by blockchain height (newest first).

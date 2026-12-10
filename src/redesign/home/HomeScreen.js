@@ -29,6 +29,8 @@ import {colors, type} from '../theme/tokens';
 import {TAB_BAR_CLEARANCE} from './tabBarMetrics';
 import {useAfterDismiss} from '../components/useAfterDismiss';
 import {DEMO_ACTIVITY, DEMO_CREDENTIAL, DEMO_HOME, DemoIcon, DemoTile} from './demoHome';
+import {CredentialTile, HomeRequests, useCredentialActivity} from '../credentials/HomeRequests';
+import {useOpenRequests} from '../credentials/credentialRequests';
 
 const IS_ANDROID = Platform.OS === 'android';
 // false: Home shows no balance and no currency list (Max, 2026-11-26: not in the demo video). The
@@ -101,7 +103,6 @@ export default function HomeScreen({navigation}) {
   const dispatch = useDispatch();
   const store = useStore();
   const [welcome, setWelcome] = useState(undefined); // undefined while loading
-  const [scanInfo, setScanInfo] = useState(false);
   const [backup, setBackup] = useState(null);
   const [fundsSheet, setFundsSheet] = useState(false);
   const [demoInfo, setDemoInfo] = useState(false);
@@ -185,13 +186,21 @@ export default function HomeScreen({navigation}) {
   // (09) has no card. The demo Home (team reference) has no welcome card.
   const showWelcome = !DEMO_HOME && welcome && !welcome.dismissed && !backupCard && !backup?.backedUpAt;
   const showBalances = SHOW_BALANCES && !showWelcome && welcome !== undefined;
-  const real = [];
+  const {rows: credentialActivity, count: credentialCount, loaded: credentialsLoaded} = useCredentialActivity();
+  const openRequests = useOpenRequests().filter(r => r.title);
+  const real = [...credentialActivity];
   if (backup?.backedUpAt) real.push({...BACKUP_ROW, at: backup.backedUpAt, key: 'backup', avatar: 'backup'});
   if (!DEMO_HOME && welcome && ACTIVITY_COPY[welcome.kind]) real.push({...ACTIVITY_COPY[welcome.kind], at: welcome.at, key: 'wallet'});
   real.sort((x, y) => y.at - x.at);
+  // Sample content only for an account with nothing real yet: one real request or activity row
+  // and Home shows only real rows in the request and activity areas. Only once the stored
+  // credentials are read: an empty list while they decrypt is not "nothing real".
+  const hasReal = real.length > 0 || openRequests.length > 0 || credentialCount > 0;
+  const showSamples = DEMO_HOME && credentialsLoaded && !hasReal;
+  const showDemoCredential = showSamples;
   const rows = [
     ...real.map(r => ({avatar: 'valu', ...r, time: timeAgo(r.at)})),
-    ...(DEMO_HOME ? DEMO_ACTIVITY : []),
+    ...(showSamples ? DEMO_ACTIVITY : []),
   ];
 
   const onDismiss = () => {
@@ -208,7 +217,7 @@ export default function HomeScreen({navigation}) {
         contentContainerStyle={{paddingTop: 8, paddingBottom: TAB_BAR_CLEARANCE + insets.bottom}}
         showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <HeaderButton icon="headerScan" label="Scan QR code" onPress={() => setScanInfo(true)} testID="home-scan" />
+          <HeaderButton icon="headerScan" label="Scan QR code" onPress={() => navigation.navigate('RedesignScanRequest')} testID="home-scan" />
           {/* No gear (H1, Max 2026-12-08): the Settings rows are in the Account tab. */}
         </View>
 
@@ -273,7 +282,8 @@ export default function HomeScreen({navigation}) {
           </View>
         ) : null}
 
-        {DEMO_HOME ? (
+        <HomeRequests navigation={navigation} showEmpty={!DEMO_HOME && !showWelcome && !backupCard} />
+        {showDemoCredential ? (
           <View style={[styles.section, {marginTop: backupCard ? 32 : 25}]} testID="home-demo-credentials">
             <View style={styles.sectionHeader}>
               <DemoIcon name="wallet" />
@@ -310,19 +320,24 @@ export default function HomeScreen({navigation}) {
           {rows.length ? (
             <View style={styles.activityGroup}>
               {rows.map((row, i) => (
-                <View key={row.key} testID={`home-activity-${row.key}`}>
+                <Pressable
+                  key={row.key}
+                  testID={`home-activity-${row.key}`}
+                  disabled={!row.id}
+                  accessibilityRole={row.id ? 'button' : undefined}
+                  onPress={() => row.id && navigation.navigate('RedesignCredentialDetail', {id: row.id})}>
                   {i > 0 ? <View style={styles.activityDivider} /> : null}
                   <View style={styles.activityRow}>
-                  {row.avatar === 'valu' ? <ActivityAvatar /> : row.avatar === 'backup' ? <BackupAvatar /> : <DemoTile name={row.avatar} />}
+                  {row.tile ? <CredentialTile {...row.tile} /> : row.avatar === 'valu' ? <ActivityAvatar /> : row.avatar === 'backup' ? <BackupAvatar /> : <DemoTile name={row.avatar} />}
+                  {/* Figma "Activity": title, what happened, and the time under it; a chevron on a row that opens. */}
                   <View style={styles.activityText}>
                     <Text style={[type.label, styles.text]}>{row.title}</Text>
-                    <View style={styles.activityMeta}>
-                      <Text style={[type.caption, {color: colors.textSecondary}]}>{row.body}</Text>
-                      <Text style={[type.caption, {color: colors.textSecondary}]}>{row.time}</Text>
-                    </View>
+                    <Text style={[type.caption, {color: colors.textSecondary}]}>{row.body}</Text>
+                    <Text style={[type.caption, {color: colors.textSecondary}]}>{row.time}</Text>
                   </View>
+                  {row.id ? <Icon name="chevronRightSmall" /> : null}
                   </View>
-                </View>
+                </Pressable>
               ))}
             </View>
           ) : (
@@ -351,14 +366,6 @@ export default function HomeScreen({navigation}) {
         body="This card is sample content for the demo. There is no credential to show."
         testID="home-demo-sheet"
         buttons={[{label: 'Close', onPress: () => setDemoInfo(false), testID: 'home-demo-close'}]}
-      />
-      <Sheet
-        visible={scanInfo}
-        onClose={() => setScanInfo(false)}
-        title="Scan comes later"
-        body="This build has no QR scan on the new Home yet. To scan now, open the old wallet UI in the Account tab."
-        testID="home-scan-sheet"
-        buttons={[{label: 'Close', onPress: () => setScanInfo(false), testID: 'home-scan-close'}]}
       />
     </View>
     </BackdropSourceContext.Provider>
@@ -411,6 +418,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  activityText: {flex: 1},
+  activityText: {flex: 1, gap: 2},
   activityMeta: {flexDirection: 'row', justifyContent: 'space-between', gap: 8},
 });

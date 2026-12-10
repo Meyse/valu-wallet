@@ -1,0 +1,582 @@
+// The Share Request sheet with the credential-lab prove-18 request and a stored HumanPass. Mocked:
+// the request checks that need the network, the linked IDs, the stored items, the store session
+// and the delivery (sign and send).
+import React from 'react';
+import {act, create} from 'react-test-renderer';
+import {GenericRequest, UserDataRequestOrdinalVDXFObject} from 'verus-typescript-primitives';
+
+const passFixture = require('./fixtures/humanpass-none.json');
+const askFixture = require('./fixtures/prove-18-none.json');
+const mockDeliver = jest.fn(() => Promise.resolve('post'));
+const mockClose = jest.fn();
+
+jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null}));
+jest.mock('../../components/Icon', () => () => null);
+jest.mock('../../components/Sheet', () => {
+  const {View} = require('react-native');
+  const ValuButton = require('../../components/ValuButton').default;
+  return ({visible, title, body, children, buttons = [], testID}) =>
+    visible ? (
+      <View testID={testID} title={title} body={body}>
+        {children}
+        {buttons.map(b => (
+          <ValuButton key={b.testID} {...b} />
+        ))}
+      </View>
+    ) : null;
+});
+jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
+jest.mock('../../../store', () => ({__esModule: true, default: {getState: () => ({})}}));
+jest.mock('../../../actions/actions/updates/sessionRequests', () => ({captureSessionScope: () => 'scope', sessionScopeIsCurrent: () => true}));
+jest.mock('../../../utils/CoinData/CoinDirectory', () => ({
+  CoinDirectory: {
+    findCoinObj: () => ({system_id: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq'}),
+    getBasicCoinObj: name => ({system_id: name === 'VRSC' ? 'i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV' : 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq', vrpc_endpoints: ['test']}),
+  },
+}));
+jest.mock('../../../utils/CoinData/CoinData', () => ({
+  getSystemNameFromSystemId: id => ({iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq: 'VRSCTEST', i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV: 'VRSC'})[id] ?? null,
+}));
+jest.mock('../../../utils/vrpc/vrpcInterface', () => ({__esModule: true, default: {initEndpoint: () => {}}}));
+const mockGetIdentity = jest.fn(() => Promise.reject(new Error('offline')));
+jest.mock('../../../utils/api/channels/verusid/callCreators', () => ({getIdentity: (...a) => mockGetIdentity(...a)}));
+jest.mock('../../../utils/deeplink/handlers/requestDisplayUtils', () => ({
+  getSignedRequestDisplayProps: () => Promise.resolve({signerFqn: 'CredentialLab@'}),
+}));
+const ALICE_ID = {iAddress: 'iQjVunnXvHswZhmNnqT4ucbRmvDkr5hBAg', name: 'TestAlice@', chainId: 'VRSCTEST'};
+const GYM_ID = {iAddress: 'i3ZLu4jgD78KBQnPdncBzRJh326GVMjmFC', name: 'TestGym@', chainId: 'VRSCTEST'};
+const mockLinked = {loaded: true, ids: [ALICE_ID, GYM_ID]};
+jest.mock('../useLinkedIdentities', () => ({useLinkedIdentities: () => mockLinked}));
+jest.mock('../useStoredCredentials', () => {
+  const {decodeHostedPacket, hostedBytes} = jest.requireActual('../credentialOffer');
+  const {buildStoreEntry, listCredentials} = jest.requireActual('../credentialStore');
+  const {describeCredential} = jest.requireActual('../credentialFormat');
+  const f = require('./fixtures/humanpass-none.json');
+  const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(f.dataHex));
+  const store = buildStoreEntry({mmrDescriptor, signatureData, card: describeCredential(mmrDescriptor), recipientId: f.recipient, now: 1});
+  const state = {loaded: true, current: true, error: false, retry: jest.fn(), items: listCredentials(store, new Date('2026-12-10T12:00:00Z'))};
+  return {useStoredCredentials: () => state, __state: state};
+});
+jest.mock('../credentialRequests', () => ({
+  ...jest.requireActual('../credentialRequests'),
+  validateIncomingRequest: jest.fn(() => Promise.resolve()),
+  closeRequest: (...a) => mockClose(...a),
+}));
+let mockDestination = null;
+jest.mock('../shareResponse', () => ({
+  ...jest.requireActual('../shareResponse'),
+  describeDestination: request => mockDestination ?? jest.requireActual('../shareResponse').describeDestination(request),
+  deliverShareResponse: (...a) => mockDeliver(...a),
+}));
+import ShareRequest from '../ShareRequest';
+
+const hexOf = request => request.toBuffer().toString('hex');
+const askRequest = () => GenericRequest.fromWalletDeeplinkUri(askFixture.deeplink);
+const find = (tree, id) => tree.root.findAll(n => n.props.testID === id && typeof n.type !== 'string')[0];
+const textOf = tree => JSON.stringify(tree.toJSON());
+const press = async (tree, id) => {
+  await act(async () => {
+    find(tree, id).props.onPress();
+  });
+};
+const ONLY_DATE = {doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'hrtime', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback']};
+
+async function open(hex) {
+  const navigation = {goBack: jest.fn()};
+  let tree;
+  await act(async () => {
+    tree = create(<ShareRequest navigation={navigation} route={{params: {requestHex: hex}}} />);
+  });
+  return {tree, navigation};
+}
+
+describe('Share Request sheet', () => {
+  beforeEach(() => {
+    mockDeliver.mockReset();
+    mockDeliver.mockImplementation(() => Promise.resolve('post'));
+    mockClose.mockClear();
+    mockDestination = null;
+    mockLinked.ids = [ALICE_ID, GYM_ID];
+  });
+
+  it('lists every field that leaves the wallet, and the destination before Send', async () => {
+    const {tree} = await open(hexOf(askRequest()));
+    expect(find(tree, 'share-sent-fields')).toBeTruthy();
+    const text = textOf(tree);
+    expect(text).toContain('The wallet sends the whole pass');
+    for (const label of ['Real human', 'Over 18', 'Over 21', 'Issued to', 'Expiry date', 'Credential name']) {
+      expect(text).toContain(label);
+    }
+    await press(tree, 'share-continue');
+    expect(find(tree, 'share-destination')).toBeTruthy();
+    expect(textOf(tree)).toContain('Signed as ');
+    expect(textOf(tree)).toContain('TestAlice@');
+  });
+
+  it('says Sign when the request gives no response address, and Send when it does', async () => {
+    const confirmProps = tree => tree.root.findAll(n => n.props.testID === 'share-confirm')[0].props;
+    // The prove-18 request has no response address: the wallet only signs.
+    const {tree} = await open(hexOf(askRequest()));
+    await press(tree, 'share-continue');
+    expect(confirmProps(tree).title).toBe('Sign response?');
+    expect(find(tree, 'share-send').props.label).toBe('Sign');
+    expect(textOf(tree)).toContain('nothing is sent');
+    // With an address the wallet sends.
+    mockDestination = {kind: 'post', host: 'example.test'};
+    const withAddress = await open(hexOf(askRequest()));
+    await press(withAddress.tree, 'share-continue');
+    expect(confirmProps(withAddress.tree).title).toBe('Send pass?');
+    expect(find(withAddress.tree, 'share-send').props.label).toBe('Send');
+  });
+
+  it('keeps the request it opened with when another request arrives', async () => {
+    const first = askRequest();
+    const {tree, navigation} = await open(hexOf(first));
+    const other = GenericRequest.fromWalletDeeplinkUri(require('./fixtures/gym-membership-none.json').deeplink);
+    await act(async () => {
+      tree.update(<ShareRequest navigation={navigation} route={{params: {requestHex: hexOf(other)}}} />);
+    });
+    await press(tree, 'share-continue');
+    await press(tree, 'share-send');
+    expect(mockDeliver).toHaveBeenCalledTimes(1);
+    expect(hexOf(mockDeliver.mock.calls[0][0].request)).toBe(hexOf(first));
+    expect(mockClose).toHaveBeenCalledWith(hexOf(first));
+  });
+
+  it('does not send a pass that expired while the sheet was open', async () => {
+    const {tree} = await open(hexOf(askRequest()));
+    await press(tree, 'share-continue');
+    jest.useFakeTimers({...ONLY_DATE, now: new Date('2028-01-01T00:00:00Z')});
+    try {
+      await press(tree, 'share-send');
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(mockDeliver).not.toHaveBeenCalled();
+    expect(mockClose).not.toHaveBeenCalled();
+    expect(textOf(tree)).toContain('Nothing was sent.');
+  });
+
+  it('does not send when the request expired while the sheet was open, and refuses as a new review', async () => {
+    const BN = require('bn.js');
+    const {AuthenticationRequestDetails, AuthenticationRequestOrdinalVDXFObject} = require('verus-typescript-primitives');
+    const request = askRequest();
+    request.details.unshift(
+      new AuthenticationRequestOrdinalVDXFObject({
+        data: new AuthenticationRequestDetails({expiryTime: new BN(Math.floor(new Date('2027-06-01T00:00:00Z').getTime() / 1000))}),
+      }),
+    );
+    request.setFlags();
+    let tree;
+    jest.useFakeTimers({...ONLY_DATE, now: new Date('2026-12-10T12:00:00Z')});
+    try {
+      ({tree} = await open(hexOf(request)));
+      await press(tree, 'share-continue');
+      jest.setSystemTime(new Date('2027-06-02T00:00:00Z'));
+      await press(tree, 'share-send');
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(mockDeliver).not.toHaveBeenCalled();
+    expect(find(tree, 'share-blocked')).toBeTruthy();
+    expect(find(tree, 'share-continue')).toBeUndefined();
+    expect(textOf(tree)).toContain('Authentication request has expired.');
+  });
+
+  it('offers Try again when the check could not reach the network, and only Close when the request was refused', async () => {
+    const {validateIncomingRequest} = require('../credentialRequests');
+    validateIncomingRequest.mockImplementationOnce(() =>
+      Promise.reject(Object.assign(new Error('Request failed with status code 503'), {isAxiosError: true, response: {status: 503}})),
+    );
+    const {tree} = await open(hexOf(askRequest()));
+    expect(find(tree, 'share-blocked')).toBeTruthy();
+    expect(find(tree, 'share-retry')).toBeTruthy();
+    expect(find(tree, 'share-continue')).toBeUndefined();
+    // Try again runs the whole check; it passes now.
+    await press(tree, 'share-retry');
+    expect(find(tree, 'share-blocked')).toBeUndefined();
+    expect(find(tree, 'share-continue')).toBeTruthy();
+
+    validateIncomingRequest.mockImplementationOnce(() => Promise.reject(new Error('Failed to verify request signature')));
+    const refused = (await open(hexOf(askRequest()))).tree;
+    expect(find(refused, 'share-blocked')).toBeTruthy();
+    expect(find(refused, 'share-retry')).toBeUndefined();
+    expect(find(refused, 'share-continue')).toBeUndefined();
+  });
+
+  it('shows the exact value of every sent field, also where the row shows a friendly word', async () => {
+    const {decodeHostedPacket, hostedBytes} = require('../credentialOffer');
+    const {everyLeaf} = require('../credentialFormat');
+    const {ATTESTATION_TYPE, DataDescriptor} = require('verus-typescript-primitives');
+    const {serializeStoredAttestation} = require('../../../utils/attestations/serializedAttestation');
+    const {__state} = require('../useStoredCredentials');
+    // The stored pass with two binary fields added: a picture and other data, with known bytes.
+    const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201a1d9a3c20000000049454e44ae426082', 'hex');
+    const BLOB = Buffer.from('00ff10deadbeef0102030405060708090a0b0c0d0e0f', 'hex');
+    const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(passFixture.dataHex));
+    mmrDescriptor.dataDescriptors.push(
+      new DataDescriptor({version: DataDescriptor.DEFAULT_VERSION, label: 'iPhotoLeafForTheTestxxxxxxxxxxxxxx', mimeType: 'image/png', objectdata: PNG}),
+      new DataDescriptor({version: DataDescriptor.DEFAULT_VERSION, label: 'iBlobLeafForTheTestxxxxxxxxxxxxxxx', mimeType: 'application/octet-stream', objectdata: BLOB}),
+    );
+    mmrDescriptor.dataDescriptors.forEach(d => d.SetFlags?.());
+    const data = serializeStoredAttestation(mmrDescriptor, signatureData).toString('hex');
+    const saved = __state.items;
+    __state.items = [{...saved[0], entry: {...saved[0].entry, data}}];
+    try {
+      const fields = everyLeaf(mmrDescriptor);
+      expect(fields.filter(f => f.bytes)).toHaveLength(2);
+      const {tree} = await open(hexOf(askRequest()));
+      const list = find(tree, 'share-sent-fields');
+      const sentTexts = list.findAll(n => n.type === 'Text').map(n => [].concat(n.props.children).filter(c => typeof c === 'string').join(''));
+      const text = JSON.stringify(sentTexts);
+      const typeField = fields.find(f => f.leafKey === ATTESTATION_TYPE.vdxfid);
+      expect(typeField).toBeTruthy();
+      expect(text).toContain(JSON.stringify(typeField.value));
+      for (const f of fields) {
+        if (f.bytes) continue;
+        expect(text).toContain(JSON.stringify(f.value));
+      }
+      // The picture shows as the image sent; other data as its type, size and exact bytes (hex).
+      const images = list.findAll(n => n.type === 'Image' && n.props.source?.uri);
+      expect(images.map(i => i.props.source.uri)).toEqual([`data:image/png;base64,${PNG.toString('base64')}`]);
+      expect(text).toContain(JSON.stringify(`image/png, ${PNG.length} bytes`));
+      expect(text).toContain(JSON.stringify(`application/octet-stream, ${BLOB.length} bytes`));
+      expect(text).toContain(JSON.stringify('00ff10deadbeef0102030405060708090a0b0c0d0e0f'));
+      // In the list of what is sent, a text value shows as sent, never as "Yes" or "No".
+      expect(fields.some(f => f.value === 'true' || f.value === 'false')).toBe(true);
+      expect(text).not.toContain('"Yes"');
+      expect(text).not.toContain('"No"');
+    } finally {
+      __state.items = saved;
+    }
+  });
+
+  it('shows an image field the decoder cannot show as its exact bytes (hex)', async () => {
+    const {decodeHostedPacket, hostedBytes} = require('../credentialOffer');
+    const {DataDescriptor} = require('verus-typescript-primitives');
+    const {serializeStoredAttestation} = require('../../../utils/attestations/serializedAttestation');
+    const {__state} = require('../useStoredCredentials');
+    const NOT_AN_IMAGE = Buffer.from('0badc0ffee0badc0ffee0badc0ffee', 'hex');
+    const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(passFixture.dataHex));
+    mmrDescriptor.dataDescriptors.push(
+      new DataDescriptor({version: DataDescriptor.DEFAULT_VERSION, label: 'iPhotoLeafForTheTestxxxxxxxxxxxxxx', mimeType: 'image/png', objectdata: NOT_AN_IMAGE}),
+    );
+    mmrDescriptor.dataDescriptors.forEach(d => d.SetFlags?.());
+    const data = serializeStoredAttestation(mmrDescriptor, signatureData).toString('hex');
+    const saved = __state.items;
+    __state.items = [{...saved[0], entry: {...saved[0].entry, data}}];
+    try {
+      const {tree} = await open(hexOf(askRequest()));
+      const list = find(tree, 'share-sent-fields');
+      const [image] = list.findAll(n => n.type === 'Image' && n.props.source?.uri);
+      await act(async () => image.props.onError({nativeEvent: {error: 'decode failed'}}));
+      expect(list.findAll(n => n.type === 'Image' && n.props.source?.uri)).toHaveLength(0);
+      const text = JSON.stringify(list.findAll(n => n.type === 'Text').map(n => [].concat(n.props.children).filter(c => typeof c === 'string').join('')));
+      expect(text).toContain(JSON.stringify(`image/png, ${NOT_AN_IMAGE.length} bytes`));
+      expect(text).toContain(JSON.stringify(NOT_AN_IMAGE.toString('hex')));
+    } finally {
+      __state.items = saved;
+    }
+  });
+
+  it("names each card's issuer on that card's own chain", async () => {
+    const {__state} = require('../useStoredCredentials');
+    const {__resetIdentityNamesForTests} = require('../identityNames');
+    const saved = __state.items;
+    const [onA] = saved;
+    const CHAIN_A = onA.signatureData.systemID;
+    const CHAIN_B = 'i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV';
+    const onB = {...onA, id: `b${onA.id.slice(1)}`, signatureData: {...onA.signatureData, systemID: CHAIN_B}};
+    __state.items = [onA, onB];
+    // No name known yet: each card's issuer must be looked up on that card's own chain.
+    __resetIdentityNamesForTests();
+    const issuer = onA.card.issuer.iAddress;
+    const NAMES = {[CHAIN_A]: 'IssuerOnChainA@', [CHAIN_B]: 'IssuerOnChainB@'};
+    mockGetIdentity.mockImplementation((systemId, id) =>
+      id === issuer ? Promise.resolve({result: {identity: {identityaddress: id}, fullyqualifiedname: NAMES[systemId]}}) : Promise.reject(new Error('offline')),
+    );
+    try {
+      const {tree} = await open(hexOf(askRequest()));
+      await act(async () => {});
+      expect(mockGetIdentity).toHaveBeenCalledWith(CHAIN_A, issuer);
+      expect(mockGetIdentity).toHaveBeenCalledWith(CHAIN_B, issuer);
+      const label = id => find(tree, `share-item-${id.slice(0, 8)}`).props.accessibilityLabel;
+      expect(label(onA.id)).toContain('issued by IssuerOnChainA@');
+      expect(label(onB.id)).toContain('issued by IssuerOnChainB@');
+    } finally {
+      __state.items = saved;
+      __resetIdentityNamesForTests();
+      mockGetIdentity.mockReset();
+      mockGetIdentity.mockImplementation(() => Promise.reject(new Error('offline')));
+    }
+  });
+
+  it('turns the swipe down of the iOS sheet off while the response is sent, and on again after', async () => {
+    let finish;
+    mockDeliver.mockImplementation(() => new Promise(resolve => (finish = () => resolve('post'))));
+    const navigation = {goBack: jest.fn(), setOptions: jest.fn()};
+    let tree;
+    await act(async () => {
+      tree = create(<ShareRequest navigation={navigation} route={{params: {requestHex: hexOf(askRequest())}}} />);
+    });
+    expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: true});
+    await press(tree, 'share-continue');
+    await press(tree, 'share-send');
+    expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: false});
+    await act(async () => finish());
+    expect(find(tree, 'share-done')).toBeTruthy();
+    expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: true});
+  });
+
+  it('drops a request that no linked ID can answer when the sheet is left by X, Back or the swipe down', async () => {
+    mockLinked.ids = [GYM_ID];
+    const listeners = {};
+    const navigation = {goBack: jest.fn(), addListener: (name, fn) => ((listeners[name] = fn), () => delete listeners[name])};
+    const hex = hexOf(askRequest());
+    let tree;
+    await act(async () => {
+      tree = create(<ShareRequest navigation={navigation} route={{params: {requestHex: hex}}} />);
+    });
+    expect(find(tree, 'share-blocked')).toBeTruthy();
+    expect(mockClose).not.toHaveBeenCalled();
+    await act(async () => listeners.beforeRemove());
+    expect(mockClose).toHaveBeenCalledWith(hex);
+  });
+
+  it('ends a stalled recipient-name lookup within the time limit and offers Try again', async () => {
+    const {__state} = require('../useStoredCredentials');
+    const saved = __state.items;
+    const [item] = saved;
+    __state.items = [{...item, entry: {...item.entry, recipientId: null}, card: {...item.card, recipient: 'testalice@'}}];
+    mockGetIdentity.mockImplementation(() => new Promise(() => {}));
+    jest.useFakeTimers({doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask']});
+    try {
+      const {tree} = await open(hexOf(askRequest()));
+      // Waiting for the lookup: no action yet.
+      expect(find(tree, 'share-continue')).toBeUndefined();
+      expect(find(tree, 'share-lookup-failed')).toBeUndefined();
+      await act(async () => {
+        jest.advanceTimersByTime(20001);
+      });
+      expect(find(tree, 'share-lookup-failed')).toBeTruthy();
+      expect(find(tree, 'share-lookup-retry')).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+      __state.items = saved;
+      mockGetIdentity.mockReset();
+      mockGetIdentity.mockImplementation(() => Promise.reject(new Error('offline')));
+    }
+  });
+
+  it('lets an ID that is not the requested issuer answer a request filtered by issuer', async () => {
+    const request = askRequest();
+    const detail = request.details.find(d => d instanceof UserDataRequestOrdinalVDXFObject).data;
+    // The pass issuer (credential-lab verification ID) is not in the account; Alice holds the pass.
+    const {CompactIAddressObject, UserDataRequestDetails} = require('verus-typescript-primitives');
+    detail.signer = CompactIAddressObject.fromAddress(passFixture.issuer);
+    detail.flags = detail.flags.or(UserDataRequestDetails.FLAG_HAS_SIGNER);
+    const {tree} = await open(hexOf(request));
+    expect(find(tree, 'share-blocked')).toBeUndefined();
+    expect(find(tree, 'share-id-iQjVunnXvHswZhmNnqT4ucbRmvDkr5hBAg')).toBeTruthy();
+  });
+
+  it('selects the first ID that holds a match and keeps the ID choice usable', async () => {
+    mockLinked.ids = [GYM_ID, ALICE_ID];
+    const {tree} = await open(hexOf(askRequest()));
+    expect(find(tree, 'share-blocked')).toBeUndefined();
+    expect(find(tree, `share-id-${ALICE_ID.iAddress}`).props.selected).toBe(true);
+    expect(find(tree, 'share-continue').props.disabled).toBe(false);
+    await press(tree, `share-id-${GYM_ID.iAddress}`);
+    expect(find(tree, `share-id-${GYM_ID.iAddress}`).props.selected).toBe(true);
+    expect(find(tree, `share-id-${ALICE_ID.iAddress}`)).toBeTruthy();
+    expect(find(tree, 'share-continue').props.disabled).toBe(true);
+    expect(textOf(tree)).toContain('No matching credential or pass');
+  });
+
+  it('closes the confirm sheet and shows the error when the response app does not open', async () => {
+    mockDeliver.mockImplementation(() => Promise.reject(new Error('No app on this phone opens the response address. Nothing was sent.')));
+    const {tree} = await open(hexOf(askRequest()));
+    await press(tree, 'share-continue');
+    await press(tree, 'share-send');
+    expect(find(tree, 'share-send')).toBeUndefined();
+    expect(find(tree, 'share-error')).toBeTruthy();
+    expect(textOf(tree)).toContain('Nothing was sent.');
+    expect(mockClose).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the stored credentials are read again while the confirm sheet is open', async () => {
+    const {__state} = require('../useStoredCredentials');
+    const hex = hexOf(askRequest());
+    const {tree, navigation} = await open(hex);
+    await press(tree, 'share-continue');
+    // The store text changed (for example the item was removed elsewhere): the old list is not current.
+    __state.current = false;
+    try {
+      await act(async () => {
+        tree.update(<ShareRequest navigation={navigation} route={{params: {requestHex: hex}}} />);
+      });
+      await press(tree, 'share-send');
+    } finally {
+      __state.current = true;
+    }
+    expect(mockDeliver).not.toHaveBeenCalled();
+    expect(find(tree, 'share-send')).toBeUndefined();
+    expect(textOf(tree)).toContain('changed or was removed. Nothing was sent.');
+  });
+
+  describe('lookups of IDs and recipient names', () => {
+    const {__state} = require('../useStoredCredentials');
+    const VRSCTEST = 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq';
+    let saved;
+    beforeEach(() => {
+      saved = {items: __state.items, loaded: __state.loaded};
+      const [item] = saved.items;
+      // A recipient written as a name: the sheet looks it up before it compares.
+      __state.items = [{...item, entry: {...item.entry, recipientId: null}, card: {...item.card, recipient: 'testalice@'}}];
+      jest.useFakeTimers({doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask']});
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+      __state.items = saved.items;
+      __state.loaded = saved.loaded;
+      __state.error = false;
+      __state.retry.mockClear();
+      mockGetIdentity.mockReset();
+      mockGetIdentity.mockImplementation(() => Promise.reject(new Error('offline')));
+    });
+    const leaveListeners = () => {
+      const listeners = {};
+      return {listeners, navigation: {goBack: jest.fn(), addListener: (name, fn) => ((listeners[name] = fn), () => delete listeners[name])}};
+    };
+
+    it('runs the request check and both lookups again on either Try again', async () => {
+      const {validateIncomingRequest} = require('../credentialRequests');
+      const {AuthenticationRequestOrdinalVDXFObject, RecipientConstraint} = require('verus-typescript-primitives');
+      const request = askRequest();
+      const offer = GenericRequest.fromWalletDeeplinkUri(require('./fixtures/gym-membership-none.json').deeplink);
+      const authDetail = offer.details.find(d => d instanceof AuthenticationRequestOrdinalVDXFObject);
+      authDetail.data.recipientConstraints = [RecipientConstraint.requiredParentFromAddress(VRSCTEST)];
+      request.details = [...request.details, authDetail];
+      request.setFlags();
+      const linkedIds = [ALICE_ID.iAddress, GYM_ID.iAddress];
+      // Names already known, so only the parent lookups ask the network for these IDs.
+      const {rememberIdentityName, __resetIdentityNamesForTests} = require('../identityNames');
+      rememberIdentityName(VRSCTEST, ALICE_ID.iAddress, ALICE_ID.name);
+      rememberIdentityName(VRSCTEST, GYM_ID.iAddress, GYM_ID.name);
+      // The parents answer; the name lookup never ends.
+      mockGetIdentity.mockImplementation((systemId, id) =>
+        linkedIds.includes(id) ? Promise.resolve({result: {identity: {parent: VRSCTEST}}}) : new Promise(() => {}),
+      );
+      validateIncomingRequest.mockClear();
+      mockGetIdentity.mockClear();
+      const counts = () => ({
+        check: validateIncomingRequest.mock.calls.length,
+        parents: mockGetIdentity.mock.calls.filter(([, id]) => linkedIds.includes(id)).length,
+        names: mockGetIdentity.mock.calls.filter(([, id]) => id === 'testalice@').length,
+      });
+      const {tree} = await open(hexOf(request));
+      await act(async () => {
+        jest.advanceTimersByTime(20001);
+      });
+      expect(find(tree, 'share-lookup-failed')).toBeTruthy();
+      expect(counts()).toEqual({check: 1, parents: 2, names: 1});
+      // Try again after a lookup time-out: the request check runs again too.
+      await press(tree, 'share-lookup-retry');
+      expect(counts()).toEqual({check: 2, parents: 4, names: 2});
+      await act(async () => {
+        jest.advanceTimersByTime(20001);
+      });
+      // The request check cannot reach the network on the next try; its Try again runs the lookups too.
+      validateIncomingRequest.mockImplementationOnce(() => Promise.reject(Object.assign(new Error('Network Error'), {code: 'ERR_NETWORK'})));
+      await press(tree, 'share-lookup-retry');
+      // The refusal and its Try again show once the lookups of this attempt have ended.
+      await act(async () => {
+        jest.advanceTimersByTime(20001);
+      });
+      expect(find(tree, 'share-retry')).toBeTruthy();
+      const before = counts();
+      await press(tree, 'share-retry');
+      expect(counts()).toEqual({check: before.check + 1, parents: before.parents + 2, names: before.names + 1});
+      __resetIdentityNamesForTests();
+    });
+
+    it('gives a lookup that starts late only the time left of the 20 seconds', async () => {
+      mockGetIdentity.mockImplementation(() => new Promise(() => {}));
+      __state.loaded = false;
+      const hex = hexOf(askRequest());
+      const {tree, navigation} = await open(hex);
+      await act(async () => {
+        jest.advanceTimersByTime(15000);
+      });
+      // The stored items arrive at second 15; the name lookup starts then.
+      __state.loaded = true;
+      await act(async () => {
+        tree.update(<ShareRequest navigation={navigation} route={{params: {requestHex: hex}}} />);
+      });
+      expect(find(tree, 'share-lookup-failed')).toBeUndefined();
+      await act(async () => {
+        jest.advanceTimersByTime(5001);
+      });
+      expect(find(tree, 'share-lookup-failed')).toBeTruthy();
+    });
+
+    it('drops the request on X or Back while a lookup runs, and keeps it when a lookup could not be done', async () => {
+      mockGetIdentity.mockImplementation(() => new Promise(() => {}));
+      const hex = hexOf(askRequest());
+      const pending = leaveListeners();
+      await act(async () => {
+        create(<ShareRequest navigation={pending.navigation} route={{params: {requestHex: hex}}} />);
+      });
+      await act(async () => pending.listeners.beforeRemove());
+      expect(mockClose).toHaveBeenCalledWith(hex);
+
+      mockClose.mockClear();
+      const failed = leaveListeners();
+      let tree;
+      await act(async () => {
+        tree = create(<ShareRequest navigation={failed.navigation} route={{params: {requestHex: hex}}} />);
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(20001);
+      });
+      expect(find(tree, 'share-lookup-failed')).toBeTruthy();
+      await act(async () => failed.listeners.beforeRemove());
+      expect(mockClose).not.toHaveBeenCalled();
+    });
+
+    it('refuses a request no linked ID may answer, also when a recipient-name lookup failed', async () => {
+      // The ID check completes with no ID to answer with; the name lookup of the stored item fails.
+      mockLinked.ids = [];
+      const hex = hexOf(askRequest());
+      const {listeners, navigation} = leaveListeners();
+      let tree;
+      await act(async () => {
+        tree = create(<ShareRequest navigation={navigation} route={{params: {requestHex: hex}}} />);
+      });
+      expect(mockGetIdentity).toHaveBeenCalledWith(VRSCTEST, 'testalice@');
+      expect(find(tree, 'share-blocked')).toBeTruthy();
+      expect(find(tree, 'share-lookup-failed')).toBeUndefined();
+      expect(find(tree, 'share-retry')).toBeUndefined();
+      await act(async () => listeners.beforeRemove());
+      expect(mockClose).toHaveBeenCalledWith(hex);
+    });
+
+    it('says the stored credentials could not be read, reads again on Try again, and keeps the request', async () => {
+      __state.items = [];
+      __state.error = true;
+      const hex = hexOf(askRequest());
+      const {listeners, navigation} = leaveListeners();
+      let tree;
+      await act(async () => {
+        tree = create(<ShareRequest navigation={navigation} route={{params: {requestHex: hex}}} />);
+      });
+      expect(find(tree, 'share-store-failed')).toBeTruthy();
+      expect(find(tree, 'share-blocked')).toBeUndefined();
+      expect(textOf(tree)).not.toContain('No credential or pass in this wallet answers this request.');
+      await press(tree, 'share-store-retry');
+      expect(__state.retry).toHaveBeenCalledTimes(1);
+      await act(async () => listeners.beforeRemove());
+      expect(mockClose).not.toHaveBeenCalled();
+    });
+  });
+});

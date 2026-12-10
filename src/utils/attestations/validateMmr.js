@@ -27,6 +27,11 @@ export const validateMMRfromMmrDatadescriptor = (mmrData) => {
     throw new Error("Invalid MMR descriptor");
   }
 
+  // One hash for each data descriptor: a descriptor without a hash would not be covered by the root.
+  if (!Array.isArray(mmrDescriptor.dataDescriptors) || hashArray.length !== mmrDescriptor.dataDescriptors.length) {
+    throw new Error("MMR hash count differs from the data count");
+  }
+
   // now hash the datadescriptors to check they match the mmr hashes
   for (let i = 0; i < hashArray.length; i++) {
 

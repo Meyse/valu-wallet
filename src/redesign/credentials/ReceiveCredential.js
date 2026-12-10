@@ -1,0 +1,275 @@
+// Receive Credential and Receive Pass (Figma "Screens V3" 2078:31515, 2078:31673, 2078:31550).
+// The wallet downloads the offered data and checks it (credentialOffer.verifyOffer) before it shows
+// Accept. A refused offer shows why and has only Close. Accept stores it in the encrypted
+// attestation store of the open account.
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {ActivityIndicator, Pressable, StyleSheet, Text, View} from 'react-native';
+import {useSelector} from 'react-redux';
+import ValuButton from '../components/ValuButton';
+import {colors, fonts, radius, type} from '../theme/tokens';
+import CredentialCard from './CredentialCard';
+import SheetScreen from './SheetScreen';
+import {hostedBytes, OFFER_PROBLEM, readOffer, verifyOffer} from './credentialOffer';
+import {isExpired} from './credentialFormat';
+import {isTestProfile} from '../../utils/deeplink/requestAccounts';
+import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, validateIncomingRequest, withTimeLimit} from './credentialRequests';
+import {buildStoreEntry, saveCredential} from './credentialStore';
+import {useLinkedIdentities} from './useLinkedIdentities';
+import IdentityPill from './IdentityPill';
+import {rememberIdentityName} from './identityNames';
+
+const PROBLEM_TEXT = {
+  [OFFER_PROBLEM.wrongHash]: 'The downloaded data is not the data the issuer named. Do not accept it.',
+  [OFFER_PROBLEM.invalid]: 'This data is not a valid credential.',
+  [OFFER_PROBLEM.badSignature]: 'The issuer signature is not valid. Do not accept this credential.',
+  [OFFER_PROBLEM.unverified]: 'The wallet could not check the issuer signature. Check your connection and try again.',
+  [OFFER_PROBLEM.wrongRecipient]: 'This credential was made for a different ID than the request names.',
+  [OFFER_PROBLEM.notMine]: 'This credential is for an ID that is not in this account.',
+  [OFFER_PROBLEM.expired]: 'This credential has expired.',
+  [OFFER_PROBLEM.badExpiry]: 'The expiry date of this credential cannot be read. Do not accept it.',
+  [OFFER_PROBLEM.wrongNetwork]: 'This credential is for another network than this request and account.',
+  [OFFER_PROBLEM.badPacketSignature]: 'The signature on this request is not valid. Do not accept this credential.',
+  insecure: 'This request downloads the credential without encryption (http). The wallet allows that only on testnet.',
+  download: 'The wallet could not download the credential. Check your connection and try again.',
+  network: 'The wallet could not check this request. Check your connection and try again.',
+  timeout: `The check did not finish within ${CHECK_TIME_LIMIT_MS / 1000} seconds. Check your connection and try again.`,
+  request: 'This request is not valid.',
+};
+
+// Problems a new attempt can solve: the sheet shows Try again for these.
+const RETRYABLE = new Set([OFFER_PROBLEM.unverified, 'download', 'network', 'timeout']);
+
+const PROBLEM_TITLE = {
+  [OFFER_PROBLEM.expired]: 'Expired',
+  [OFFER_PROBLEM.badExpiry]: 'Expiry date not valid',
+  [OFFER_PROBLEM.wrongNetwork]: 'Wrong network',
+  [OFFER_PROBLEM.badPacketSignature]: 'Signature not valid',
+  insecure: 'Not secure',
+  [OFFER_PROBLEM.wrongRecipient]: 'Wrong recipient',
+  [OFFER_PROBLEM.notMine]: 'Wrong recipient',
+  [OFFER_PROBLEM.badSignature]: 'Signature not valid',
+  [OFFER_PROBLEM.wrongHash]: 'Data changed',
+  [OFFER_PROBLEM.unverified]: 'Not checked',
+  download: 'No connection',
+  network: 'Not checked',
+  timeout: 'Taking too long',
+};
+
+// https only; plain http only when the request and the open account are both on testnet.
+export const downloadAllowed = (url, {testnet}) => /^https:\/\//i.test(url) || (testnet === true && /^http:\/\//i.test(url));
+
+// The exact bytes received (no text decoding). no-store: the HTTP cache of the platform (OkHttp's
+// disk cache on Android honours a no-store request) keeps no copy of the credential.
+// The platform follows redirects: the final address (XMLHttpRequest responseURL) must meet the same
+// rule as the first one, else the data is refused before it is read (error code INSECURE).
+export async function download(url, {testnet} = {}) {
+  const axios = require('axios').default ?? require('axios');
+  const res = await axios.get(url, {
+    timeout: 30000,
+    responseType: 'arraybuffer',
+    transformResponse: r => r,
+    headers: {'Cache-Control': 'no-store, no-cache', Pragma: 'no-cache'},
+  });
+  const finalUrl = res?.request?.responseURL;
+  if (typeof finalUrl !== 'string' || !downloadAllowed(finalUrl, {testnet})) {
+    throw Object.assign(new Error('The download ended at an address that is not allowed.'), {code: 'INSECURE'});
+  }
+  return hostedBytes(res.data);
+}
+
+export default function ReceiveCredential({navigation, route}) {
+  // Bound to the request this sheet opened with: a later request never changes an open review.
+  const [hex] = useState(() => route.params?.requestHex);
+  const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
+  const accountIsTestnet = useSelector(state => isTestProfile(state.authentication.activeAccount));
+  const linked = useLinkedIdentities();
+  const [state, setState] = useState({phase: 'checking'});
+  const [full, setFull] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  // Set when the user leaves the sheet: a check that ends later does not put the request on Home.
+  const leavingRef = useRef(false);
+
+  const offer = useMemo(() => {
+    try {
+      return readOffer(parseRequestHex(hex));
+    } catch (e) {
+      return null;
+    }
+  }, [hex]);
+
+  useEffect(() => {
+    if (!linked.loaded) return undefined;
+    let alive = true;
+    const check = async () => {
+      if (!offer) return {phase: 'refused', problem: 'request'};
+      try {
+        await validateIncomingRequest(parseRequestHex(hex));
+      } catch (e) {
+        if (isNetworkFailure(e)) return {phase: 'refused', problem: 'network'};
+        return {phase: 'refused', problem: 'request', reason: e?.message};
+      }
+      if (!downloadAllowed(offer.url, {testnet: offer.isTestnet && accountIsTestnet})) {
+        return {phase: 'refused', problem: 'insecure'};
+      }
+      let bytes;
+      try {
+        bytes = await download(offer.url, {testnet: offer.isTestnet && accountIsTestnet});
+      } catch (e) {
+        return {phase: 'refused', problem: e?.code === 'INSECURE' ? 'insecure' : 'download'};
+      }
+      const {verifyIssuerSignature, verifyPacketSignature} = require('./issuerSignature');
+      const result = await verifyOffer({
+        offer,
+        bytes,
+        verifyIssuer: verifyIssuerSignature,
+        verifyPacket: verifyPacketSignature,
+        ownIdentityIds: linked.ids.map(i => i.iAddress),
+        accountIsTestnet,
+      });
+      return result.problem ? {phase: 'refused', problem: result.problem, card: result.card} : {phase: 'ready', result};
+    };
+    setState({phase: 'checking'});
+    withTimeLimit(check()).then(
+      next => {
+        if (!alive) return;
+        // Home keeps only a request that passed the check, named by its issuer and item.
+        if (next.phase === 'ready' && !leavingRef.current) {
+          const c = next.result.card;
+          // The checked issuer's on-chain name, for the screens that show this issuer later.
+          rememberIdentityName(next.result.signatureData?.systemID, c.issuer?.iAddress, c.issuer?.name);
+          rememberRequest(hex, {kind: c.kind, title: c.issuer?.name || c.name, body: c.name});
+        }
+        setState(next);
+      },
+      e => alive && setState({phase: 'refused', problem: e?.code === 'TIMEOUT' ? 'timeout' : isNetworkFailure(e) ? 'download' : OFFER_PROBLEM.unverified}),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [offer, linked, hex, attempt, accountIsTestnet]);
+
+  const card = state.result?.card ?? state.card;
+  const isPass = card?.kind === 'pass';
+  const recipientName =
+    linked.ids.find(i => i.iAddress === offer?.requiredRecipient)?.name ?? offer?.requiredRecipient ?? '';
+
+  // Leaving the sheet (X, Back) keeps a checked request on Home for later; a refused one, or one
+  // still being checked, is dropped. Decided at the moment the user leaves: a check that ends during
+  // the closing animation changes nothing.
+  const phaseRef = useRef(state.phase);
+  phaseRef.current = state.phase;
+  const leave = () => {
+    if (leavingRef.current) return;
+    leavingRef.current = true;
+    if (phaseRef.current !== 'ready' && phaseRef.current !== 'saving') closeRequest(hex);
+  };
+  const leaveRef = useRef(leave);
+  leaveRef.current = leave;
+  useEffect(() => navigation.addListener?.('beforeRemove', () => leaveRef.current()), [navigation]);
+  useEffect(() => () => leaveRef.current(), []);
+  const close = () => navigation.goBack();
+  const decline = () => {
+    closeRequest(hex);
+    navigation.goBack();
+  };
+  const accept = async () => {
+    if (state.phase !== 'ready' || !accountHash) return;
+    const {result} = state;
+    // Checked again: the request can expire while the sheet is open. Refused as a new review would.
+    try {
+      assertRequestTimesValid(parseRequestHex(hex));
+    } catch (e) {
+      setState({phase: 'refused', problem: 'request', reason: e?.message});
+      return;
+    }
+    // Checked again: the credential can expire while the sheet is open.
+    if (isExpired(result.card, new Date())) {
+      setState({phase: 'refused', problem: result.card.expiryUnreadable ? OFFER_PROBLEM.badExpiry : OFFER_PROBLEM.expired, card: result.card});
+      return;
+    }
+    setState(s => ({...s, phase: 'saving'}));
+    try {
+      const entry = buildStoreEntry({...result, recipientId: offer.requiredRecipient});
+      await saveCredential(entry, accountHash);
+      closeRequest(hex);
+      navigation.goBack();
+    } catch (e) {
+      const saveError =
+        e?.code === 'ATTESTATIONS_UNREADABLE'
+          ? 'The wallet could not read your saved credentials, so it saved nothing. Your saved credentials are unchanged.'
+          : 'The wallet could not save it. Try again.';
+      setState(s => ({...s, phase: 'ready', saveError}));
+    }
+  };
+
+  const refused = state.phase === 'refused';
+  const title = isPass ? 'Receive Pass' : 'Receive Credential';
+  // No action before the check has finished.
+  const footer = state.phase === 'checking' ? null : refused ? (
+    <>
+      {RETRYABLE.has(state.problem) ? (
+        <ValuButton label="Try again" variant="accent" onPress={() => setAttempt(a => a + 1)} testID="receive-retry" />
+      ) : null}
+      <ValuButton label="Close" variant="secondary" onPress={decline} testID="receive-close-refused" />
+    </>
+  ) : (
+    <>
+      <ValuButton
+        label={isPass ? 'Accept Pass for this ID' : 'Accept for this ID'}
+        variant="accent"
+        onPress={accept}
+        loading={state.phase === 'saving'}
+        testID="receive-accept"
+      />
+      <ValuButton label="Decline" variant="secondary" onPress={decline} disabled={state.phase === 'saving'} testID="receive-decline" />
+    </>
+  );
+
+  return (
+    <SheetScreen title={title} onClose={close} footer={footer} testID="receive-credential">
+      {recipientName ? <IdentityPill name={recipientName} /> : null}
+      {card ? (
+        <Pressable
+          onPress={() => setFull(f => !f)}
+          accessibilityRole="button"
+          accessibilityHint={full ? 'Shows the card front' : 'Shows every field'}>
+          {/* A refused card keeps full contrast (no fade) and carries a mark: EXPIRED, or NOT VALID (not when it could not be checked). */}
+          <CredentialCard
+            card={card}
+            variant={full ? 'full' : 'front'}
+            expired={state.problem === OFFER_PROBLEM.expired || state.problem === OFFER_PROBLEM.badExpiry}
+            notValid={refused && !RETRYABLE.has(state.problem)}
+            testID="receive-card"
+          />
+        </Pressable>
+      ) : null}
+      {state.phase === 'checking' ? (
+        <View style={styles.status} accessibilityLiveRegion="polite">
+          <ActivityIndicator color={colors.text} />
+          <Text style={[type.body, styles.muted]}>Checking the credential</Text>
+        </View>
+      ) : null}
+      {card?.issuer && !refused ? (
+        <Text style={[type.body, styles.muted]} testID="receive-issuer">
+          Issued by {card.issuer.name}. The issuer signature is valid.
+        </Text>
+      ) : null}
+      {refused ? (
+        <View style={styles.refusal} accessibilityLiveRegion="polite" testID="receive-refusal">
+          <Text style={[type.titleSmall, styles.refusalTitle]}>{PROBLEM_TITLE[state.problem] ?? 'Not accepted'}</Text>
+          <Text style={[type.body, styles.refusalText]}>{PROBLEM_TEXT[state.problem]}</Text>
+          {state.reason ? <Text style={[type.caption, styles.refusalText]}>{state.reason}</Text> : null}
+        </View>
+      ) : null}
+      {state.saveError ? <Text style={[type.body, {color: colors.error}]}>{state.saveError}</Text> : null}
+    </SheetScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  status: {flexDirection: 'row', alignItems: 'center', gap: 12, justifyContent: 'center'},
+  muted: {color: colors.textSecondary},
+  refusal: {gap: 8, padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle, borderWidth: 1, borderColor: colors.error},
+  refusalTitle: {color: colors.text},
+  refusalText: {color: colors.textSecondary},
+});
