@@ -7,7 +7,7 @@
 // account". After a recover way, the wallet is first looked up among the accounts on the phone: an
 // account that holds it opens instead, with A5, and the name step is skipped.
 import React, {useEffect, useRef, useState} from 'react';
-import {ActivityIndicator, Platform, StyleSheet, Text, TextInput, View} from 'react-native';
+import {ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
 import {readStoredAccounts} from '../../../utils/asyncStore/authDataStorage';
 import {publicIdsForSecret} from '../../accounts/walletIdentity';
 import {accountHoldingWallet} from '../../accounts/accountList';
@@ -22,6 +22,7 @@ import {biometryName} from '../../logic/biometry';
 import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
 import {colors, radius, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
+import TestnetSheet, {TESTNET_TAPS} from '../TestnetSheet';
 
 const NO_AUTOFILL = Platform.select({
   ios: {textContentType: 'none', autoCorrect: false},
@@ -36,6 +37,16 @@ export default function NameProfile({navigation, route}) {
   // The cut name that Continue found on the phone. The error stays until the name changes.
   const [taken, setTaken] = useState(null);
   const input = useRef(null);
+  // Add account only: the hidden testnet switch, as on Welcome (7 taps on the title).
+  const taps = useRef(0);
+  const [testSheet, setTestSheet] = useState(false);
+  const onTitleTap = () => {
+    taps.current += 1;
+    if (taps.current >= TESTNET_TAPS) {
+      taps.current = 0;
+      setTestSheet(true);
+    }
+  };
   // Creating sends the user back here when the phone already has a profile with this name, also
   // when the store did not list it (a startup that failed before it loaded the accounts).
   const takenParam = route?.params?.taken;
@@ -135,7 +146,14 @@ export default function NameProfile({navigation, route}) {
       }>
       <Steps {...stepProps}>
         <View style={styles.content}>
-          <Heading icon={<StepIcon name="profile" />} title="Name your account" body="This name shows on this phone and in your cloud backup." />
+          <Pressable accessible={false} onPress={add ? onTitleTap : undefined} testID="name-title-tap">
+            <Heading icon={<StepIcon name="profile" />} title="Name your account" body="This name shows on this phone and in your cloud backup." />
+          </Pressable>
+          {add && ob.testProfile ? (
+            <Text style={[type.body, styles.test]} testID="name-testnet-label">
+              Testnet wallet
+            </Text>
+          ) : null}
           {restoredText ? (
             <Text style={[type.body, styles.note]} testID="name-restored">
               {restoredText}
@@ -169,6 +187,15 @@ export default function NameProfile({navigation, route}) {
           </View>
         </View>
       </Steps>
+      {add ? (
+        <TestnetSheet
+          visible={testSheet}
+          onClose={() => setTestSheet(false)}
+          testProfile={ob.testProfile}
+          onConfirm={ob.setTestProfile}
+          testID="name-testnet-confirm"
+        />
+      ) : null}
     </DenseScreen>
   );
 }
@@ -179,6 +206,7 @@ const styles = StyleSheet.create({
   group: {gap: 8},
   label: {color: colors.text},
   note: {color: colors.textSecondary},
+  test: {color: colors.highlight},
   field: {
     height: 56,
     justifyContent: 'center',

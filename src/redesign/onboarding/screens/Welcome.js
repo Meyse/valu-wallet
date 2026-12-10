@@ -16,6 +16,7 @@ import {colors, type} from '../../theme/tokens';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {FadeView, LogoTile, TopBar, useBottomGap, useColumnWidth} from '../../components/Layout';
 import Sheet from '../../components/Sheet';
+import TestnetSheet, {TESTNET_TAPS} from '../TestnetSheet';
 import Icon from '../../components/Icon';
 import {useOnboarding} from '../OnboardingContext';
 import {ROUTES} from '../../logic/steps';
@@ -339,7 +340,7 @@ export default function Welcome({navigation, route}) {
   // Hidden testnet switch, as on the old wallet intro screen (7 taps on the logo).
   const onLogoTap = () => {
     taps.current += 1;
-    if (taps.current >= 7) {
+    if (taps.current >= TESTNET_TAPS) {
       taps.current = 0;
       setTestSheet(true);
     }
@@ -458,27 +459,12 @@ export default function Welcome({navigation, route}) {
               ]
         }
       />
-      <Sheet
+      <TestnetSheet
         visible={testSheet}
         onClose={() => setTestSheet(false)}
-        title={ob.testProfile ? 'Use mainnet?' : 'Use testnet?'}
-        body={
-          ob.testProfile
-            ? 'The wallet will use mainnet currencies.'
-            : 'The wallet will use testnet currencies. Testnet coins have no value.'
-        }
-        buttons={[
-          {
-            label: ob.testProfile ? 'Use mainnet' : 'Use testnet',
-            variant: 'accent',
-            testID: 'welcome-testnet-confirm',
-            onPress: () => {
-              ob.setTestProfile(!ob.testProfile);
-              setTestSheet(false);
-            },
-          },
-          {label: 'Cancel', onPress: () => setTestSheet(false)},
-        ]}>
+        testProfile={ob.testProfile}
+        onConfirm={ob.setTestProfile}
+        testID="welcome-testnet-confirm">
         {DEV ? (
           <TextLink
             label={`Debug cloud store: ${debugStoreLabel(debugStore)}`}
@@ -486,7 +472,7 @@ export default function Welcome({navigation, route}) {
             testID="welcome-debug-cloud-store"
           />
         ) : null}
-      </Sheet>
+      </TestnetSheet>
     </FadeView>
   );
 }
