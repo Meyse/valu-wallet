@@ -58,17 +58,21 @@ export const accountHoldingWallet = (accounts = [], publicIds = []) =>
 
 // The body line of the unlock screen (U1): the account it opens, by name, when the phone holds more
 // than one account (a phone from the old app can hold accounts with different passwords). One
-// account: the app name, as before. A long name ends in "…" so it stays on one line, as the name in
-// the Account tab pill and the account rows does (one line, cut at the end).
+// account: the app name, as before. A long name is cut in the middle ("My savings…for travel"), so
+// two names that start the same stay apart and the line stays short; full: true gives the whole
+// name (screen readers).
 export const UNLOCK_NAME_MAX = 24;
-export const unlockPromptText = (accounts = [], account = null) => {
+const UNLOCK_NAME_TAIL = 9;
+export const unlockPromptText = (accounts = [], account = null, {full = false} = {}) => {
   const chars = Array.from(String(account?.id ?? ''));
   if ((accounts ?? []).length < 2 || chars.length === 0) {
     return 'Enter your password to unlock Valu Wallet.';
   }
-  // A cut name ends the line with "…" (no full stop after it).
-  if (chars.length > UNLOCK_NAME_MAX) {
-    return `Enter your password to unlock ${chars.slice(0, UNLOCK_NAME_MAX - 1).join('').trimEnd()}…`;
+  let name = chars.join('');
+  if (!full && chars.length > UNLOCK_NAME_MAX) {
+    const head = chars.slice(0, UNLOCK_NAME_MAX - UNLOCK_NAME_TAIL - 1).join('').trimEnd();
+    const tail = chars.slice(-UNLOCK_NAME_TAIL).join('').trimStart();
+    name = `${head}…${tail}`;
   }
-  return `Enter your password to unlock ${chars.join('')}.`;
+  return `Enter your password to unlock ${name}.`;
 };

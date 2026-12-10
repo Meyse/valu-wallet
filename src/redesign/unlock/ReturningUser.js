@@ -201,7 +201,10 @@ export default function ReturningUser({navigation}) {
                   <Text style={[type.title, {color: colors.text}]} accessibilityRole="header">
                     Welcome back
                   </Text>
-                  <Text style={[type.bodyLarge, {color: colors.textSecondary}]} testID="unlock-body">
+                  <Text
+                    style={[type.bodyLarge, {color: colors.textSecondary}]}
+                    accessibilityLabel={notice ?? unlockPromptText(accounts, account, {full: true})}
+                    testID="unlock-body">
                     {notice ?? unlockPromptText(accounts, account)}
                   </Text>
                 </View>

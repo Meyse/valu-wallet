@@ -256,14 +256,23 @@ export const isWrongPasswordError = e => {
   return /incorrect password/i.test(m) || /failed to validate and initialize account/i.test(m);
 };
 
-// The first stored account other than `shownHash`, in list order, that the password opens
-// (every stored key, as a switch checks it), or null. One account at a time, never in parallel.
+// The first stored account other than `shownHash`, in list order, whose wallet the password opens
+// (a primary seed, and every stored key opens: accountWalletMatches), or null. One account at a
+// time, never in parallel. An account removed meanwhile is skipped. A check that fails for another
+// reason throws CHECK_FAILED after the scan when no account opened: the password may be right, so
+// the screen must not say "incorrect".
 const otherAccountOpeningWith = async (d, password, shownHash) => {
   const stored = await d.readStoredAccounts();
+  let failed = false;
   for (const account of stored) {
     if (account.accountHash === shownHash) continue;
-    if (await d.accountPasswordMatches(account.accountHash, password)) return account.accountHash;
+    try {
+      if (await d.accountWalletMatches(account.accountHash, password)) return account.accountHash;
+    } catch (e) {
+      if (e?.code !== 'ACCOUNT_NOT_FOUND') failed = true;
+    }
   }
+  if (failed) throw codedError('CHECK_FAILED', 'Could not unlock. Try again.');
   return null;
 };
 
@@ -274,8 +283,13 @@ const otherAccountOpeningWith = async (d, password, shownHash) => {
 // migrated or re-encrypted: the other accounts keep their own passwords until a switch to them.
 // Face ID (typed: false) opens only the shown account. Resolves with the record that opened;
 // when no account opens, throws the error of the shown account (one "incorrect password").
+// Refused while an account is open (ALREADY_OPEN: a late Face ID result after a typed unlock).
+// A lock or another sign-in during the try stops it before a second account loads (SESSION_CHANGED).
 export async function unlockWithPassword(shownHash, password, {typed = true, deps = null} = {}) {
   const d = withDeps(deps);
+  const signedIn = () => d.store.getState().authentication.signedIn === true;
+  if (signedIn()) throw codedError('ALREADY_OPEN', 'An account is open.');
+  const epoch = sessionOf(d);
   const open = async accountHash => {
     // The stored record of this account, never one from before a password change.
     const record = await accountForUnlock(accountHash, {deps: d});
@@ -291,15 +305,22 @@ export async function unlockWithPassword(shownHash, password, {typed = true, dep
     try {
       otherHash = await otherAccountOpeningWith(d, password, shownHash);
     } catch (e) {
-      // The list could not be read: the answer for the shown account stands.
-      throw error;
+      // The list or a check could not be read: not an "incorrect password".
+      throw codedError('CHECK_FAILED', 'Could not unlock. Try again.');
     }
     if (otherHash == null) throw error;
+    if (sessionOf(d) !== epoch || signedIn()) {
+      throw codedError('SESSION_CHANGED', 'The wallet changed. Try again.');
+    }
     record = await open(otherHash);
   }
   // The account that opened is the one the next unlock opens. Best effort: a failed write keeps
   // the account the next unlock showed before.
-  if (d.store.getState().settings?.generalWalletSettings?.defaultAccount !== record.accountHash) {
+  const state = d.store.getState();
+  if (
+    state.authentication.activeAccount?.accountHash === record.accountHash &&
+    state.settings?.generalWalletSettings?.defaultAccount !== record.accountHash
+  ) {
     d.saveGeneralSettings({defaultAccount: record.accountHash})
       .then(action => d.store.dispatch(action))
       .catch(() => {});
