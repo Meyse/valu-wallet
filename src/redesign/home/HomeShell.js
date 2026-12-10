@@ -3,7 +3,7 @@
 // bar, the Account tab and Manage accounts.
 // iOS: the system tab bar (react-native-screens), which is Liquid Glass on iOS 26.
 // Android: the Brand floating pill (A02), drawn in JS over the content.
-import React, {useMemo} from 'react';
+import React, {useEffect, useMemo} from 'react';
 import {Platform, StatusBar} from 'react-native';
 import {TransitionPresets, createStackNavigator} from '@react-navigation/stack';
 import {ThemeProvider, useTheme} from '@react-navigation/native';
@@ -31,6 +31,7 @@ import CredentialDetail from '../credentials/CredentialDetail';
 import ReceiveCredential from '../credentials/ReceiveCredential';
 import ShareRequest from '../credentials/ShareRequest';
 import ScanRequest from '../credentials/ScanRequest';
+import {clearRequests} from '../credentials/credentialRequests';
 
 const IS_IOS = Platform.OS === 'ios';
 const Tab = IS_IOS ? createNativeBottomTabNavigator() : createBottomTabNavigator();
@@ -100,6 +101,8 @@ function Tabs() {
 export default function HomeShell({navigation}) {
   // Credential offers and share requests open the redesigned sheets (credentials/).
   useDeeplinkForward(navigation, {redesignRequests: true});
+  // Open requests are of this session only: a lock or a sign-out ends them.
+  useEffect(() => clearRequests, []);
   const theme = useTheme();
   // Dark navigator theme for the new Home (the app theme is light).
   const darkTheme = useMemo(
