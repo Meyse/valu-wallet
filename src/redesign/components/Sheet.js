@@ -20,9 +20,10 @@ import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import {Blur, Canvas, Image as SkImage, makeImageFromView} from '@shopify/react-native-skia';
 import {colors, radius, type} from '../theme/tokens';
 import ValuButton from './ValuButton';
+import {BackdropSourceContext} from './backdropSource';
 
 // The onboarding root (or any redesigned root) provides the view to blur.
-export const BackdropSourceContext = createContext(null);
+export {BackdropSourceContext};
 // With `fit`, the swipe-down gesture lives on the grabber and on SheetDragArea (the title row), so a
 // swipe that starts on a scroll area inside the sheet scrolls it.
 const SheetPanContext = createContext(null);

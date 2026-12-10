@@ -153,7 +153,7 @@ describe('Receive Credential sheet', () => {
       tree = create(<ReceiveCredential navigation={navigation} route={{params: {requestHex: hexOf(f)}}} />);
     });
     expect(tree.root.findAll(n => n.props.testID === 'receive-accept')).toHaveLength(0);
-    // X or Back while it says "Checking"; the check ends during the closing animation.
+    // X, Back or the iOS swipe down while it says "Checking"; the check ends during the closing animation.
     await act(async () => listeners.beforeRemove());
     await act(async () => finish());
     expect(openRequests().some(r => r.hex === hexOf(f))).toBe(false);

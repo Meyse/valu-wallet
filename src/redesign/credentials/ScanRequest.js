@@ -9,6 +9,7 @@ import {useDispatch} from 'react-redux';
 import {Camera, useCameraDevice, useCameraPermission, useCodeScanner} from 'react-native-vision-camera';
 import Svg, {Path} from 'react-native-svg';
 import {BackButton, BACK_SIZE, useTopBarTop} from '../components/Layout';
+import {NATIVE_SHEET, NATIVE_SHEET_TOP} from '../components/nativeSheet';
 import ValuButton from '../components/ValuButton';
 import {colors, type} from '../theme/tokens';
 import {setDeeplinkUrl} from '../../actions/actionCreators';
@@ -29,13 +30,15 @@ export default function ScanRequest({navigation}) {
   const focused = useIsFocused();
   const device = useCameraDevice('back');
   const {hasPermission, requestPermission} = useCameraPermission();
-  const top = useTopBarTop();
+  // iOS: a system sheet with its own grabber, below the status bar (components/nativeSheet.js).
+  const barTop = useTopBarTop();
+  const top = NATIVE_SHEET ? NATIVE_SHEET_TOP : barTop;
   const dispatch = useDispatch();
   const {width, height} = useWindowDimensions();
   const [error, setError] = useState(null);
   const handled = useRef(false);
-  // One number per visit: leaving the screen (Close, Back, blur, unmount) changes it, so a paste that
-  // resolves later does nothing.
+  // One number per visit: leaving the screen (Close, Back, the swipe down of the iOS sheet, blur,
+  // unmount) changes it, so a paste that resolves later does nothing.
   const visit = useRef(0);
   useEffect(() => {
     visit.current += 1;
@@ -43,6 +46,13 @@ export default function ScanRequest({navigation}) {
       visit.current += 1;
     };
   }, [focused]);
+  useEffect(
+    () =>
+      navigation.addListener?.('beforeRemove', () => {
+        visit.current += 1;
+      }),
+    [navigation],
+  );
 
   useEffect(() => {
     if (focused) {

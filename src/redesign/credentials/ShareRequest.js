@@ -5,6 +5,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {ActivityIndicator, Image, Pressable, StyleSheet, Text, View} from 'react-native';
 import Sheet from '../components/Sheet';
+import {NATIVE_SHEET} from '../components/nativeSheet';
 import Icon from '../components/Icon';
 import ValuButton from '../components/ValuButton';
 import {colors, radius, type} from '../theme/tokens';
@@ -417,6 +418,11 @@ export default function ShareRequest({navigation, route}) {
   leaveRef.current = leave;
   useEffect(() => navigation.addListener?.('beforeRemove', () => leaveRef.current()), [navigation]);
   useEffect(() => () => leaveRef.current(), []);
+  // iOS: no swipe down while the response is signed and sent; the confirm step blocks X then too.
+  const sending = send.phase === 'sending';
+  useEffect(() => {
+    if (NATIVE_SHEET) navigation.setOptions?.({gestureEnabled: !sending});
+  }, [navigation, sending]);
   const sendError = send.error ? (
     <Text style={[type.body, styles.error]} accessibilityLiveRegion="polite" testID="share-error">
       {send.error}

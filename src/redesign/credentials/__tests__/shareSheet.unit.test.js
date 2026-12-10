@@ -311,7 +311,24 @@ describe('Share Request sheet', () => {
     }
   });
 
-  it('drops a request that no linked ID can answer when the sheet is left by X or Back', async () => {
+  it('turns the swipe down of the iOS sheet off while the response is sent, and on again after', async () => {
+    let finish;
+    mockDeliver.mockImplementation(() => new Promise(resolve => (finish = () => resolve('post'))));
+    const navigation = {goBack: jest.fn(), setOptions: jest.fn()};
+    let tree;
+    await act(async () => {
+      tree = create(<ShareRequest navigation={navigation} route={{params: {requestHex: hexOf(askRequest())}}} />);
+    });
+    expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: true});
+    await press(tree, 'share-continue');
+    await press(tree, 'share-send');
+    expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: false});
+    await act(async () => finish());
+    expect(find(tree, 'share-done')).toBeTruthy();
+    expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: true});
+  });
+
+  it('drops a request that no linked ID can answer when the sheet is left by X, Back or the swipe down', async () => {
     mockLinked.ids = [GYM_ID];
     const listeners = {};
     const navigation = {goBack: jest.fn(), addListener: (name, fn) => ((listeners[name] = fn), () => delete listeners[name])};
