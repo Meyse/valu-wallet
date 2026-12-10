@@ -3,8 +3,9 @@
 // "iCloud is off". Without cloud (flag off, or the store is not set up): the screen
 // "Alternative - Backup 04 - Choose a way, without cloud", as before.
 // Words: the warning sheet, then the same wallet check the app makes today before it shows the
-// recovery phrase, then the words. NFC chip: the chip password screen. The NFC way is hidden on a
-// phone without NFC. Cloud: the backup password screen (CloudPassword).
+// recovery phrase, then the words (24 words), or the secret as stored for any other form: a shorter
+// phrase, a private key or free text (ShowSecret, secretLane.js). NFC chip: the chip password
+// screen. The NFC way is hidden on a phone without NFC. Cloud: the backup password screen (CloudPassword).
 import React, {useEffect, useRef, useState} from 'react';
 import {Platform, Pressable, StyleSheet, Text, View} from 'react-native';
 import {useFocusEffect} from '@react-navigation/native';
@@ -12,9 +13,10 @@ import {FadeView, TopBar, useBottomGap, useColumnWidth} from '../../components/L
 import Sheet from '../../components/Sheet';
 import Icon from '../../components/Icon';
 import {colors, radius, type} from '../../theme/tokens';
-import {isValid24WordBip39Mnemonic} from '../../../utils/walletBackup/walletBackup';
 import {ELECTRUM} from '../../../utils/constants/intervalConstants';
+import {backupLosesPrivateKey} from '../../../utils/cloudBackup/cloudBackup';
 import {BACKUP_ROUTES, useBackup} from '../BackupContext';
+import {secretLane} from '../secretLane';
 import {useWalletAuth} from '../useWalletAuth';
 import {phoneHasNfc} from '../chipBackup';
 import BackupWaySheet from '../BackupWaySheet';
@@ -47,7 +49,7 @@ function WayRow({icon, title, body, onPress, testID}) {
 }
 
 export default function ChooseWay({navigation, route}) {
-  const {setPhrase, cloud, finish, entered} = useBackup();
+  const {setPhrase, setSecret, cloud, finish, entered} = useBackup();
   // null while the store loads; then the sheet (cloud) or the screen without cloud.
   const sheetMode = cloud.mode == null ? null : cloud.mode !== 'none';
   const [waySheet, setWaySheet] = useState(false);
@@ -58,7 +60,6 @@ export default function ChooseWay({navigation, route}) {
   const bottomGap = useBottomGap();
   const [nfc, setNfc] = useState(false);
   const [secretSheet, setSecretSheet] = useState(false);
-  const [noPhrase, setNoPhrase] = useState(false);
   const later = useRef(null);
   const opened = useRef(false);
   const checkRun = useRef(0);
@@ -78,12 +79,13 @@ export default function ChooseWay({navigation, route}) {
     };
   }, []);
 
-  // Back on this screen: the words of the run are not needed any more. On blur (a lane, or a
-  // deeplink over the flow): a cloud check that runs is dropped, and no queued sheet or navigation
-  // runs over the new route.
+  // Back on this screen: the words (or the secret) of the run are not needed any more. On blur (a
+  // lane, or a deeplink over the flow): a cloud check that runs is dropped, and no queued sheet or
+  // navigation runs over the new route.
   useFocusEffect(
     React.useCallback(() => {
       setPhrase(null);
+      setSecret(null);
       focusedNow.current = true;
       setFocused(true);
       return () => {
@@ -94,7 +96,7 @@ export default function ChooseWay({navigation, route}) {
         next.cancel();
         setFocused(false);
       };
-    }, [setPhrase, next]),
+    }, [setPhrase, setSecret, next]),
   );
 
   // With cloud, this screen is only the sheet: it opens each time the screen shows (also Back
@@ -195,28 +197,38 @@ export default function ChooseWay({navigation, route}) {
     if (sheetMode) reopenAfterSheet('secret');
   };
 
-  // After the wallet check, the next sheet opens once the password sheet is gone (iOS). Android:
-  // "No recovery phrase" at once and "Choose a way" after the wait, as before. Holds no seed.
-  const afterAuth = sheet =>
+  // No secret after the wallet check (cancelled, or a wallet with no seed): "Choose a way" again
+  // once the password sheet is gone (iOS), or after the wait (Android). Holds no seed.
+  const afterAuth = () =>
     auth.gone().then(() => {
       // A deeplink took the screen during the wallet check: no sheet over the new route.
       if (!focusedNow.current) return;
-      if (sheet === 'noPhrase') setNoPhrase(true);
-      else if (sheetMode) (IS_IOS ? () => setWaySheet(true) : reopen)();
+      if (sheetMode) (IS_IOS ? () => setWaySheet(true) : reopen)();
     });
 
   const showWords = () => {
     setSecretSheet(false);
     next.after('secret', async () => {
+      // A blur during the check (a deeplink) drops its result, also when the user is back here
+      // before the check ends.
+      const run = checkRun.current;
       const result = await auth.ask();
-      const mnemonic = result?.seeds?.[ELECTRUM];
-      if (!focusedNow.current) return;
-      if (result && isValid24WordBip39Mnemonic(mnemonic)) {
-        setPhrase(mnemonic.trim().split(/\s+/));
+      const stored = result?.seeds?.[ELECTRUM];
+      if (!focusedNow.current || run !== checkRun.current) return;
+      const {lane, kind, importable} = secretLane(stored);
+      if (lane === 'words') {
+        setPhrase(stored.trim().split(/\s+/));
         navigation.navigate(BACKUP_ROUTES.words, {page: 0});
         return;
       }
-      afterAuth(result ? 'noPhrase' : 'way');
+      if (lane === 'secret') {
+        // Exactly as stored: no trim, no change of case or spaces. It counts as a backup only when
+        // the import can restore it and the wallet has no second (private funds) key it leaves out.
+        setSecret({text: stored, kind, importable, losesKey: backupLosesPrivateKey(result.seeds)});
+        navigation.navigate(BACKUP_ROUTES.secret);
+        return;
+      }
+      afterAuth();
     }, AFTER_SHEET_MS);
   };
 
@@ -311,28 +323,6 @@ export default function ChooseWay({navigation, route}) {
         buttons={[
           {label: 'I understand', variant: 'accent', onPress: showWords, testID: 'backup-secret-ok'},
           {label: 'Not now', onPress: closeSecret, testID: 'backup-secret-later'},
-        ]}
-      />
-      <Sheet
-        visible={noPhrase}
-        onClose={() => {
-          setNoPhrase(false);
-          if (sheetMode) reopenAfterSheet('noPhrase');
-        }}
-        onDismiss={() => next.dismissed('noPhrase')}
-        icon={<Icon name="shieldAlert" />}
-        title="No recovery phrase to show"
-        body="This wallet was not made from 24 words. Keep the key or phrase you imported it from in a safe place."
-        testID="backup-no-phrase-sheet"
-        buttons={[
-          {
-            label: 'Close',
-            onPress: () => {
-              setNoPhrase(false);
-              if (sheetMode) reopenAfterSheet('noPhrase');
-            },
-            testID: 'backup-no-phrase-close',
-          },
         ]}
       />
       {auth.element}

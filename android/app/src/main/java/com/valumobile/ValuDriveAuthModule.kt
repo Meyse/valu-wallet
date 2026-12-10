@@ -16,6 +16,7 @@ import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
 
 // Access token for the Google Drive app data folder (cloud backup). It uses the Identity
@@ -25,7 +26,9 @@ import com.google.android.gms.common.api.Scope
 // (src/utils/cloudBackup/config.js lists what the project needs).
 //
 // The token is returned to JS and is never logged or stored here. Reject codes:
-// CANCELLED (the user closed the picker or the consent screen), UNAVAILABLE (anything else).
+// CANCELLED (the Google screen ended without OK: the user closed the picker or the consent screen,
+// or Google refused, e.g. a signing SHA-1 that the Cloud project does not list), UNAVAILABLE
+// (anything else). JS shows one neutral line for CANCELLED on Android.
 // JS (libraryStore.js) shares one request between its callers. Log lines (tag ValuDriveAuth) say
 // when a request opens and how it ends, never the token or the account.
 class ValuDriveAuthModule(reactContext: ReactApplicationContext) :
@@ -61,8 +64,10 @@ class ValuDriveAuthModule(reactContext: ReactApplicationContext) :
         if (requestCode != REQUEST_CODE) return
         val promise = releaseAny() ?: return
         if (resultCode != Activity.RESULT_OK || data == null) {
-          Log.i(TAG, "token request cancelled")
-          promise.reject(CANCELLED, "The user closed the Google consent screen")
+          // Codes only (never the token or the account). Without a device it is not known whether
+          // Google puts a status on a refusal that tells it from a user cancel; this line shows it.
+          Log.i(TAG, "token request cancelled: result $resultCode, status ${statusOf(activity, data)}")
+          promise.reject(CANCELLED, "The Google screen ended without access")
           return
         }
         try {
@@ -149,6 +154,19 @@ class ValuDriveAuthModule(reactContext: ReactApplicationContext) :
           promise.reject(UNAVAILABLE, "Google did not give access")
         }
       }
+  }
+
+  // The status code that Google put in a non-OK result, or "none". Reads no token or account.
+  private fun statusOf(activity: Activity, data: Intent?): String {
+    if (data == null) return "none"
+    return try {
+      Identity.getAuthorizationClient(activity).getAuthorizationResultFromIntent(data)
+      "ok"
+    } catch (e: ApiException) {
+      e.statusCode.toString()
+    } catch (e: Exception) {
+      "unreadable"
+    }
   }
 
   private fun finish(result: AuthorizationResult, promise: Promise) {

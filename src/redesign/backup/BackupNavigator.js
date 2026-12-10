@@ -20,6 +20,7 @@ import {BACKUP_ROUTES, BackupProvider} from './BackupContext';
 import ChooseWay from './screens/ChooseWay';
 import WritePhrase from './screens/WritePhrase';
 import VerifyPhrase from './screens/VerifyPhrase';
+import ShowSecret from './screens/ShowSecret';
 import ChipPassword from './screens/ChipPassword';
 import CloudPassword from './screens/CloudPassword';
 import CloudSaving from './screens/CloudSaving';
@@ -40,6 +41,7 @@ const SCENE_FOR = {
   [BACKUP_ROUTES.choose]: SCENES.hero,
   [BACKUP_ROUTES.words]: SCENES.dense,
   [BACKUP_ROUTES.verify]: SCENES.dense,
+  [BACKUP_ROUTES.secret]: SCENES.dense,
   [BACKUP_ROUTES.chip]: SCENES.dense,
   [BACKUP_ROUTES.cloudPassword]: SCENES.dense,
   [BACKUP_ROUTES.cloudSaving]: SCENES.hero,
@@ -142,6 +144,7 @@ export default function BackupNavigator({navigation}) {
                 <Stack.Screen name={BACKUP_ROUTES.choose} component={ChooseWay} />
                 <Stack.Screen name={BACKUP_ROUTES.words} component={WritePhrase} />
                 <Stack.Screen name={BACKUP_ROUTES.verify} component={VerifyPhrase} />
+                <Stack.Screen name={BACKUP_ROUTES.secret} component={ShowSecret} />
                 <Stack.Screen name={BACKUP_ROUTES.chip} component={ChipPassword} />
                 <Stack.Screen name={BACKUP_ROUTES.cloudPassword} component={CloudPassword} />
                 <Stack.Screen
