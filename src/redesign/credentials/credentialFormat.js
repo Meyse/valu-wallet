@@ -173,6 +173,40 @@ export function describeCredential(mmrDescriptor) {
   };
 }
 
+// Labels of the leaves that describe the card or the attestation, for the list of what a share sends.
+const META_LABELS = {
+  [ATTESTATION_NAME.vdxfid]: 'Credential name',
+  [ATTESTATION_TYPE.vdxfid]: 'Credential type',
+  [ATTESTATION_ID.vdxfid]: 'Credential ID',
+  [IDENTITY_ATTESTOR.vdxfid]: 'Issuer ID in the data',
+  [IDENTITY_ATTESTATION_RECIPIENT.vdxfid]: 'Issued to',
+  receiving_identity: 'Issued to',
+  [DERIVED_KEYS.issueDate]: 'Issue date',
+  [DERIVED_KEYS.expiryDate]: 'Expiry date',
+  [DERIVED_KEYS.issuerName]: 'Issuer name in the data',
+  [DERIVED_KEYS.templateId]: 'Template',
+  [DERIVED_KEYS.passKind]: 'Pass type',
+  [DERIVED_KEYS.cardColour]: 'Card colour',
+  [DERIVED_KEYS.issuerLogo]: 'Logo text',
+  [DERIVED_KEYS.photo]: 'Photo',
+};
+
+// Every leaf of a credential as {key, label, value}: what a share sends, since it sends the whole
+// credential. Binary leaves show as "Image" or "Data (N bytes)".
+export function everyLeaf(mmrDescriptor) {
+  return readLeaves(mmrDescriptor).map((l, index) => ({
+    key: `${l.key}-${index}`,
+    label: META_LABELS[l.key] || fieldLabel(l.key),
+    value:
+      typeof l.text === 'string'
+        ? l.text
+        : l.mimetype?.startsWith('image/')
+          ? 'Image'
+          : `Data (${l.bytes?.length ?? 0} bytes)`,
+    labelSigned: l.labelSigned,
+  }));
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 // Figma card dates: "Mar 27" (month and two-digit year).
 export const shortDate = date =>

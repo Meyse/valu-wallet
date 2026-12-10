@@ -20,7 +20,11 @@ import {
 } from 'verus-typescript-primitives';
 import {parseStoredAttestationHex} from '../../utils/attestations/serializedAttestation';
 import {findMatchingAttestations} from '../../utils/deeplink/userData/matchAttestations';
-import {fieldLabel} from './credentialFormat';
+import {
+  appEncryptionIdentityMatchesConstraints,
+  getAppEncryptionIdentityConstraints,
+} from '../../utils/deeplink/validator/appEncryptionIdentityConstraints';
+import {fieldLabel, isExpired} from './credentialFormat';
 
 export const userDataDetailOf = request =>
   (request?.details || []).find(d => d instanceof UserDataRequestOrdinalVDXFObject)?.data ?? null;
@@ -35,19 +39,62 @@ export function describeAsk(detail) {
     labels: [...new Set([...keys, ...requested])].map(fieldLabel),
     partial,
     supported: !partial,
-    signerID: detail.hasSigner?.() && detail.signer ? detail.signer.toIAddress() : null,
+    // The User Data `signer`: the issuer the credential must be signed by. It filters credentials,
+    // not the answering ID.
+    issuerID: detail.hasSigner?.() && detail.signer ? detail.signer.toIAddress() : null,
   };
 }
 
-// Stored items that answer the request: matched on its first search key (the old matcher), only
-// for the chosen ID when the store knows the recipient, newest first.
-export function shareCandidates({detail, storeData, items, identityID}) {
+/**
+ * The linked IDs that may answer: the Authentication detail's recipient constraints (required ID,
+ * system, parent), the same rules as the old screens (appEncryptionIdentityConstraints.js).
+ * systemOf(chainId) -> system i-address; parentOf(systemID, iAddress) -> parent i-address (only
+ * called when the request names a required parent; it may use the network).
+ * Throws when the request has constraints the wallet does not support.
+ */
+export async function answeringIdentities({request, ids, systemOf, parentOf}) {
+  const constraints = getAppEncryptionIdentityConstraints(request);
+  const out = [];
+  for (const id of ids) {
+    const systemID = systemOf(id.chainId);
+    if (!systemID) continue;
+    let parentID = null;
+    if (constraints.parentIDs.size) {
+      try {
+        parentID = await parentOf(systemID, id.iAddress);
+      } catch (e) {
+        continue;
+      }
+    }
+    if (appEncryptionIdentityMatchesConstraints(constraints, {identityID: id.iAddress, systemID, parentID})) out.push(id);
+  }
+  return out;
+}
+
+// The ID a stored item was issued to: the entry's recipient, else the recipient signed in the data.
+export const recipientOf = item => item?.entry?.recipientId || item?.card?.recipient || null;
+
+// A stored item may go out under an ID only when it was issued to that ID and has not expired (an
+// unreadable expiry counts as expired). Checked for the list and again at Send.
+export const shareableBy = (item, identityID, now = new Date()) =>
+  !!identityID && recipientOf(item) === identityID && !isExpired(item.card, now);
+
+// Stored items that answer the request: matched on its first search key (the old matcher) and the
+// requested issuer, issued to the chosen ID, newest first.
+export function shareCandidates({detail, storeData, items, identityID, now = new Date()}) {
   const ask = describeAsk(detail);
   const isCollection = detail.dataType?.eq?.(UserDataRequestDetails.COLLECTION) ?? false;
-  const matchIds = new Set(findMatchingAttestations(detail.searchDataKey, ask.signerID, isCollection, storeData).map(m => m.id));
-  return items.filter(
-    item => matchIds.has(item.id) && !item.expired && (!identityID || item.entry.recipientId == null || item.entry.recipientId === identityID),
-  );
+  const matchIds = new Set(findMatchingAttestations(detail.searchDataKey, ask.issuerID, isCollection, storeData).map(m => m.id));
+  return items.filter(item => matchIds.has(item.id) && shareableBy(item, identityID, now));
+}
+
+// Where the response goes, for the review: {kind: 'post' | 'redirect' | 'none', host}.
+export function describeDestination(request) {
+  const uri = responseUriOf(request);
+  if (!uri) return {kind: 'none', host: null};
+  const text = uri.getUriString();
+  const host = (/^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i.exec(text) || [])[1] || text;
+  return {kind: uriIs(uri, ResponseURI.TYPE_POST) ? 'post' : 'redirect', host};
 }
 
 // The DataResponse detail with one stored credential, whole.
@@ -72,12 +119,13 @@ export function buildShareResponse({request, storedHex, systemID, identityID}) {
   return response;
 }
 
-const uriIs = (uri, type) => uri?.type != null && (uri.type.eq ? uri.type.eq(type) : Number(uri.type) === type.toNumber());
-
-export const responseUriOf = request => {
+function uriIs(uri, type) {
+  return uri?.type != null && (uri.type.eq ? uri.type.eq(type) : Number(uri.type) === type.toNumber());
+}
+export function responseUriOf(request) {
   const uris = request.responseURIs || [];
   return uris.find(u => uriIs(u, ResponseURI.TYPE_POST)) || uris.find(u => uriIs(u, ResponseURI.TYPE_REDIRECT)) || null;
-};
+}
 
 // Signs and delivers. Returns 'post', 'redirect' or 'none' (the request names no response URI:
 // the response is signed, but there is nowhere to send it).
@@ -96,7 +144,7 @@ export async function deliverShareResponse({request, response, sessionScope, ass
     performAfterAuthenticationExpiryCheck,
     signAfterAuthenticationExpiryCheck,
   } = require('../../utils/deeplink/validator/authenticationRequestValidator');
-  const {openUrl} = require('../../utils/linking');
+  const {Linking} = require('react-native');
 
   await encryptGenericResponseDetails({request, response});
   assertActive();
@@ -123,7 +171,11 @@ export async function deliverShareResponse({request, response, sessionScope, ass
     }
     const url = new URL(uri.getUriString());
     url.searchParams.set(GENERIC_RESPONSE_DEEPLINK_VDXF_KEY.vdxfid, base64url(signed.toBuffer()));
-    openUrl(url.toString());
+    try {
+      await Linking.openURL(url.toString());
+    } catch (e) {
+      throw new Error('No app on this phone opens the response address. Nothing was sent.');
+    }
     return 'redirect';
   });
 }

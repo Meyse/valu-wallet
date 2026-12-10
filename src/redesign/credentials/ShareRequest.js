@@ -1,6 +1,7 @@
 // Share Pass & Credentials (Figma "Screens V3" 2078:31607, 2078:31784, 2078:32133): who asks, what
 // they ask, the ID that answers, the credential to send, a confirm sheet, and the result.
-// Supported: what shareResponse.js says (one whole credential; no partial data).
+// Supported: what shareResponse.js says (one whole credential; no partial data). Before Send the
+// sheet lists every field that leaves the wallet, the answering ID, and where the response goes.
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {ActivityIndicator, Pressable, StyleSheet, Text, View} from 'react-native';
 import Sheet from '../components/Sheet';
@@ -9,7 +10,18 @@ import ValuButton from '../components/ValuButton';
 import {colors, radius, type} from '../theme/tokens';
 import SheetScreen from './SheetScreen';
 import {closeRequest, parseRequestHex, rememberRequest, validateIncomingRequest} from './credentialRequests';
-import {buildShareResponse, deliverShareResponse, describeAsk, shareCandidates, userDataDetailOf} from './shareResponse';
+import {
+  answeringIdentities,
+  buildShareResponse,
+  deliverShareResponse,
+  describeAsk,
+  describeDestination,
+  shareableBy,
+  shareCandidates,
+  userDataDetailOf,
+} from './shareResponse';
+import {everyLeaf} from './credentialFormat';
+import {parseStoredAttestationHex} from '../../utils/attestations/serializedAttestation';
 import {useLinkedIdentities} from './useLinkedIdentities';
 import {useStoredCredentials} from './useStoredCredentials';
 
@@ -21,6 +33,34 @@ function Requester({name}) {
       </View>
       <Text style={[type.label, styles.text, styles.flex]} numberOfLines={1} ellipsizeMode="middle">
         {name}
+      </Text>
+    </View>
+  );
+}
+
+// The response address of the open account's network: system ID of a linked ID's chain, and the
+// parent of an ID (only when the request names a required parent).
+const systemOfChain = chainId => {
+  const {CoinDirectory} = require('../../utils/CoinData/CoinDirectory');
+  try {
+    return CoinDirectory.findCoinObj(chainId)?.system_id ?? null;
+  } catch (e) {
+    return null;
+  }
+};
+const parentOfIdentity = async (systemID, iAddress) => {
+  const {getIdentity} = require('../../utils/api/channels/verusid/callCreators');
+  const res = await getIdentity(systemID, iAddress);
+  if (res?.error || !res?.result?.identity?.parent) throw new Error('No identity');
+  return res.result.identity.parent;
+};
+
+function DataRow({label, value}) {
+  return (
+    <View style={styles.dataRow}>
+      <Text style={[type.body, styles.muted, styles.dataLabel]}>{label}</Text>
+      <Text style={[type.bodyStrong, styles.text, styles.dataValue]} numberOfLines={3} ellipsizeMode="middle">
+        {value}
       </Text>
     </View>
   );
@@ -50,7 +90,9 @@ function Choice({label, detail, selected, onPress, testID}) {
 }
 
 export default function ShareRequest({navigation, route}) {
-  const hex = route.params?.requestHex;
+  // Bound to the request this sheet opened with: a later request never changes an open review, and
+  // Send acts only on the request that was checked and shown.
+  const [hex] = useState(() => route.params?.requestHex);
   const request = useMemo(() => {
     try {
       return parseRequestHex(hex);
@@ -67,6 +109,7 @@ export default function ShareRequest({navigation, route}) {
   const [chosenId, setChosenId] = useState(null);
   const [confirm, setConfirm] = useState(false);
   const [send, setSend] = useState({phase: 'idle'});
+  const [answering, setAnswering] = useState({loaded: false, ids: [], error: null});
   const mounted = useRef(true);
   useEffect(() => () => (mounted.current = false), []);
 
@@ -91,10 +134,21 @@ export default function ShareRequest({navigation, route}) {
     };
   }, [request, detail, ask, hex]);
 
-  // The answering ID: the request's signer when it names one, else the first linked ID.
-  const ids = linked.ids.filter(i => !ask?.signerID || i.iAddress === ask.signerID);
+  // The answering IDs: the linked IDs the request's recipient constraints allow.
   useEffect(() => {
-    if (!identityID && ids.length > 0) setIdentityID(ids[0].iAddress);
+    if (!linked.loaded || !request) return undefined;
+    let alive = true;
+    answeringIdentities({request, ids: linked.ids, systemOf: systemOfChain, parentOf: parentOfIdentity}).then(
+      list => alive && setAnswering({loaded: true, ids: list, error: null}),
+      () => alive && setAnswering({loaded: true, ids: [], error: 'This request limits the answering ID in a way the wallet does not support.'}),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [linked, request]);
+  const ids = answering.ids;
+  useEffect(() => {
+    if (!ids.some(i => i.iAddress === identityID) && ids.length > 0) setIdentityID(ids[0].iAddress);
   }, [ids, identityID]);
   const identity = ids.find(i => i.iAddress === identityID) ?? null;
 
@@ -107,6 +161,15 @@ export default function ShareRequest({navigation, route}) {
     if (!candidates.some(c => c.id === chosenId)) setChosenId(candidates[0]?.id ?? null);
   }, [candidates, chosenId]);
   const chosen = candidates.find(c => c.id === chosenId) ?? null;
+  const sentFields = useMemo(() => {
+    try {
+      return chosen ? everyLeaf(parseStoredAttestationHex(chosen.entry.data).mmrDescriptor) : [];
+    } catch (e) {
+      return [];
+    }
+  }, [chosen]);
+  const destination = useMemo(() => (request ? describeDestination(request) : null), [request]);
+  const kindWord = chosen?.card.kind === 'pass' ? 'pass' : 'credential';
 
   const close = () => navigation.goBack();
   const decline = () => {
@@ -116,6 +179,13 @@ export default function ShareRequest({navigation, route}) {
 
   const doSend = async () => {
     if (!chosen || !identity) return;
+    // Checked again at Send: the item can expire while the sheet is open, and it goes out only under
+    // the ID it was issued to.
+    if (!shareableBy(chosen, identity.iAddress, new Date())) {
+      setConfirm(false);
+      setSend({phase: 'idle', error: `This ${kindWord} has expired or is not for ${identity.name}. Nothing was sent.`});
+      return;
+    }
     setSend({phase: 'sending'});
     const store = require('../../store').default;
     const {captureSessionScope, sessionScopeIsCurrent} = require('../../actions/actions/updates/sessionRequests');
@@ -150,10 +220,11 @@ export default function ShareRequest({navigation, route}) {
   const blocked =
     !ready ? check.reason
       : !ask.supported ? 'This request asks for part of a credential. The wallet can send whole credentials only.'
-      : linked.loaded && ids.length === 0 ? (ask.signerID ? `This request must be answered by ${ask.signerID}. That ID is not in this account.` : 'This account has no VerusID to answer with.')
+      : answering.error ? answering.error
+      : answering.loaded && ids.length === 0 ? (linked.ids.length ? 'No ID in this account may answer this request.' : 'This account has no VerusID to answer with.')
       : stored.loaded && candidates.length === 0 ? 'No credential or pass in this wallet answers this request.'
       : null;
-  const loading = check.phase === 'checking' || !linked.loaded || !stored.loaded;
+  const loading = check.phase === 'checking' || !linked.loaded || !answering.loaded || !stored.loaded;
 
   const footer = blocked && !loading ? (
     <ValuButton label="Close" variant="secondary" onPress={decline} testID="share-close-blocked" />
@@ -199,13 +270,27 @@ export default function ShareRequest({navigation, route}) {
             <Choice
               key={c.id}
               label={c.card.name}
-              detail={c.card.issuerName ? `Issued by ${c.card.issuerName}` : null}
+              detail={c.card.issuer?.name ? `Issued by ${c.card.issuer.name}` : null}
               selected={c.id === chosenId}
               onPress={() => setChosenId(c.id)}
               testID={`share-item-${c.id.slice(0, 8)}`}
             />
           ))}
-          <Text style={[type.caption, styles.muted]}>The whole {chosen?.card.kind === 'pass' ? 'pass' : 'credential'} is sent, with every field on it.</Text>
+        </View>
+      ) : null}
+      {ready && !blocked && chosen ? (
+        <View style={styles.group} testID="share-sent-fields">
+          <Text style={[type.label, styles.text]} accessibilityRole="header">
+            What is sent
+          </Text>
+          <Text style={[type.body, styles.muted]}>
+            {`The wallet sends the whole ${kindWord}, not only what is asked for. Every field below leaves the wallet.`}
+          </Text>
+          <View style={styles.rows}>
+            {sentFields.map(f => (
+              <DataRow key={f.key} label={f.label} value={f.value} />
+            ))}
+          </View>
         </View>
       ) : null}
       {blocked && !loading ? (
@@ -219,23 +304,38 @@ export default function ShareRequest({navigation, route}) {
         visible={confirm}
         onClose={() => send.phase !== 'sending' && setConfirm(false)}
         icon={<Icon name="shieldCheck" />}
-        title="Send selected attributes?"
-        body={`Are you sure you want to send ${chosen?.card.name ?? 'this credential'} to ${check.requester}?`}
+        title={`Send ${kindWord}?`}
+        body={`You send ${chosen?.card.name ?? `this ${kindWord}`} with all ${sentFields.length} fields to:`}
         testID="share-confirm"
         buttons={[
           {label: 'Send', variant: 'accent', onPress: doSend, loading: send.phase === 'sending', testID: 'share-send'},
           {label: 'Cancel', onPress: () => setConfirm(false), disabled: send.phase === 'sending', testID: 'share-cancel'},
-        ]}
-      />
+        ]}>
+        <View style={styles.destination} testID="share-destination">
+          <Text style={[type.label, styles.text]} numberOfLines={1} ellipsizeMode="middle">
+            {check.requester}
+          </Text>
+          <Text style={[type.caption, styles.muted]}>
+            {destination?.kind === 'post'
+              ? `Sent to ${destination.host}`
+              : destination?.kind === 'redirect'
+                ? `Opened at ${destination.host}`
+                : 'Signed only. This request gives no address, so nothing is sent.'}
+          </Text>
+          <Text style={[type.caption, styles.muted]} numberOfLines={1} ellipsizeMode="middle">
+            {`Signed as ${identity?.name ?? ''}`}
+          </Text>
+        </View>
+      </Sheet>
       <Sheet
         visible={send.phase === 'done'}
         onClose={close}
         icon={<Icon name="personCheckWhite" />}
-        title={send.delivered === 'none' ? 'Response signed' : 'Attributes shared'}
+        title={send.delivered === 'none' ? 'Response signed' : kindWord === 'pass' ? 'Pass sent' : 'Credential sent'}
         body={
           send.delivered === 'none'
             ? 'The response is signed, but this request gives no address to send it to.'
-            : `${ask?.labels.length ?? 0} ${ask?.labels.length === 1 ? 'attribute was' : 'attributes were'} shared with ${check.requester}.`
+            : `${chosen?.card.name ?? `The ${kindWord}`} was sent to ${check.requester}.`
         }
         testID="share-done"
         buttons={[{label: 'Done', onPress: close, testID: 'share-done-button'}]}
@@ -271,5 +371,9 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   choiceSelected: {backgroundColor: '#1F89FA1F', borderColor: colors.accent},
+  dataRow: {flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingVertical: 12},
+  dataLabel: {flexShrink: 0, maxWidth: '45%'},
+  dataValue: {flex: 1, textAlign: 'right'},
+  destination: {gap: 4, padding: 12, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border},
   refusal: {padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle, borderWidth: 1, borderColor: colors.error},
 });
