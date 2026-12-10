@@ -7,7 +7,7 @@ import React, {useState} from 'react';
 import {Image, StyleSheet, Text, View} from 'react-native';
 import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import {colors, fonts, radius, type} from '../theme/tokens';
-import {shortDate} from './credentialFormat';
+import {shortDate, shownValue} from './credentialFormat';
 
 export const STRIP_HEIGHT = 52;
 
@@ -40,8 +40,8 @@ function Field({label, value, wide}) {
   return (
     <View style={wide ? styles.fieldWide : styles.field}>
       <Text style={[type.caption, styles.fieldLabel]}>{label}</Text>
-      <Text style={[type.label, styles.fieldValue]} selectable={false}>
-        {value}
+      <Text style={[wide ? type.label : type.bodyStrong, styles.fieldValue]} selectable={false}>
+        {shownValue(value)}
       </Text>
     </View>
   );
@@ -69,8 +69,21 @@ function Dates({card}) {
   );
 }
 
+function DateFields({card}) {
+  const issued = shortDate(card.issueDate);
+  const expires = shortDate(card.expiryDate);
+  if (!issued && !expires) return null;
+  return (
+    <View style={styles.fieldGrid}>
+      {issued ? <Field label="Issued" value={issued} /> : null}
+      {expires ? <Field label="Expires" value={expires} /> : null}
+    </View>
+  );
+}
+
 // notVerified: a stored card whose data no longer matches its MMR (credentialStore.listCredentials).
-export default function CredentialCard({card, variant = 'front', expired = false, notVerified = false, style, testID}) {
+// showDates: false where the screen lists the dates itself (the detail screen's rows).
+export default function CredentialCard({card, variant = 'front', expired = false, notVerified = false, showDates = true, style, testID}) {
   const isPass = card.kind === 'pass';
   const id = `card-${testID ?? card.attestationId ?? card.name}`.replace(/[^A-Za-z0-9_-]/g, '');
   const strip = variant === 'strip';
@@ -100,17 +113,12 @@ export default function CredentialCard({card, variant = 'front', expired = false
           </View>
         ) : null}
       </View>
-      {variant === 'full' && card.issuer?.name ? (
-        <Text style={[type.labelSmall, styles.issuer]} numberOfLines={1} ellipsizeMode="middle">
-          {card.issuer.name}
-        </Text>
-      ) : null}
       {strip ? null : (
         <View style={styles.body}>
           {card.photo && (variant === 'full' || !isPass) ? (
             <Image
               source={{uri: `data:${card.photo.mimetype};base64,${card.photo.base64}`}}
-              style={styles.photo}
+              style={[styles.photo, variant === 'full' && styles.photoLarge]}
               accessibilityLabel="Photo"
             />
           ) : null}
@@ -121,7 +129,8 @@ export default function CredentialCard({card, variant = 'front', expired = false
               ))}
             </View>
           ) : null}
-          <Dates card={card} />
+          {/* A pass shows its dates as two fields (Figma "Receive Pass"); a credential as one line. */}
+          {!showDates ? null : isPass && variant !== 'full' ? <DateFields card={card} /> : <Dates card={card} />}
         </View>
       )}
       {mark && !strip ? (
@@ -148,7 +157,6 @@ const styles = StyleSheet.create({
   strip: {minHeight: STRIP_HEIGHT + 16},
   header: {flexDirection: 'row', alignItems: 'flex-start', gap: 8, minHeight: 32},
   title: {flex: 1, color: colors.text},
-  issuer: {color: colors.text, opacity: 0.8, marginTop: 4},
   logo: {
     minWidth: 32,
     height: 32,
@@ -160,7 +168,9 @@ const styles = StyleSheet.create({
   },
   logoText: {color: colors.text},
   body: {flex: 1, marginTop: 12, gap: 16},
-  photo: {width: 80, height: 80, opacity: 0.8, resizeMode: 'cover'},
+  // Figma photo: about 80 on the card front, 112 on the full card, corner radius 8.
+  photo: {width: 80, height: 80, borderRadius: 8, overflow: 'hidden', resizeMode: 'cover'},
+  photoLarge: {width: 112, height: 112},
   fieldGrid: {flexDirection: 'row', flexWrap: 'wrap', rowGap: 16},
   fieldList: {gap: 16},
   field: {width: '50%', gap: 2},

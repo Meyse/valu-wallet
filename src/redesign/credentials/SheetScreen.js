@@ -18,11 +18,16 @@ export default function SheetScreen({title, onClose, children, footer, testID}) 
         </Text>
         <View style={styles.side} />
       </View>
-      {/* Figma: the buttons follow the content, so nothing hides behind a fixed button panel. */}
-      <ScrollView style={styles.scroll} contentContainerStyle={[styles.content, {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
+      {/* Figma: the buttons sit at the bottom of the sheet; the content scrolls above them and
+          nothing is drawn behind them. */}
+      <ScrollView style={styles.scroll} contentContainerStyle={[styles.content, !footer && {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
         {children}
-        {footer ? <View style={styles.footer}>{footer}</View> : null}
       </ScrollView>
+      {footer ? (
+        <View style={[styles.footerBar, {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
+          <View style={styles.footer}>{footer}</View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -34,7 +39,8 @@ const styles = StyleSheet.create({
   title: {flex: 1, textAlign: 'center', color: colors.text},
   side: {width: BACK_SIZE},
   scroll: {flex: 1},
-  content: {paddingHorizontal: 20, paddingTop: 24, gap: 24},
+  content: {paddingHorizontal: 20, paddingTop: 24, paddingBottom: 24, gap: 24},
+  footerBar: {paddingTop: 16, paddingHorizontal: 20},
   // Figma: 300 wide buttons, 16 apart, 32 under the card.
-  footer: {width: 300, maxWidth: '100%', alignSelf: 'center', paddingTop: 8, gap: 16},
+  footer: {width: 300, maxWidth: '100%', alignSelf: 'center', gap: 16},
 });

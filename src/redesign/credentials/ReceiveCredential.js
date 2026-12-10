@@ -15,6 +15,8 @@ import {isTestProfile} from '../../utils/deeplink/requestAccounts';
 import {CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {buildStoreEntry, saveCredential} from './credentialStore';
 import {useLinkedIdentities} from './useLinkedIdentities';
+import IdentityPill from './IdentityPill';
+import {rememberIdentityName} from './identityNames';
 
 const PROBLEM_TEXT = {
   [OFFER_PROBLEM.wrongHash]: 'The downloaded data is not the data the issuer named. Do not accept it.',
@@ -73,16 +75,6 @@ export async function download(url, {testnet} = {}) {
   return hostedBytes(res.data);
 }
 
-function IdentityPill({name}) {
-  return (
-    <View style={styles.pill} accessibilityLabel={`For ${name}`}>
-      <Text style={styles.pillText} numberOfLines={1} ellipsizeMode="middle">
-        {name}
-      </Text>
-    </View>
-  );
-}
-
 export default function ReceiveCredential({navigation, route}) {
   // Bound to the request this sheet opened with: a later request never changes an open review.
   const [hex] = useState(() => route.params?.requestHex);
@@ -139,6 +131,8 @@ export default function ReceiveCredential({navigation, route}) {
         // Home keeps only a request that passed the check, named by its issuer and item.
         if (next.phase === 'ready') {
           const c = next.result.card;
+          // The checked issuer's on-chain name, for the screens that show this issuer later.
+          rememberIdentityName(next.result.signatureData?.systemID, c.issuer?.iAddress, c.issuer?.name);
           rememberRequest(hex, {kind: c.kind, title: c.issuer?.name || c.name, body: c.name});
         }
         setState(next);
@@ -249,19 +243,6 @@ export default function ReceiveCredential({navigation, route}) {
 }
 
 const styles = StyleSheet.create({
-  // Figma 2078:31544: dark fill, 2 px light-green border, radius 32, 13/16 text.
-  pill: {
-    alignSelf: 'center',
-    maxWidth: '90%',
-    paddingLeft: 12,
-    paddingRight: 12,
-    paddingVertical: 12,
-    borderRadius: 32,
-    borderWidth: 2,
-    borderColor: '#B1FFCAE6',
-    backgroundColor: colors.fillSubtle,
-  },
-  pillText: {fontFamily: fonts.regular, fontSize: 13, lineHeight: 16, color: colors.text},
   status: {flexDirection: 'row', alignItems: 'center', gap: 12, justifyContent: 'center'},
   muted: {color: colors.textSecondary},
   refusedCard: {opacity: 0.6},

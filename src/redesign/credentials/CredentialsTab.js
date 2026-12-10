@@ -40,45 +40,50 @@ export default function CredentialsTab({navigation}) {
   const scan = () => navigation.navigate('RedesignScanRequest');
 
   return (
-    <ScrollView
-      style={styles.root}
-      contentContainerStyle={[styles.content, {paddingTop: insets.top + 24, paddingBottom: TAB_BAR_CLEARANCE + insets.bottom + 48}]}
-      testID="credentials-tab">
-      {!loaded ? <ActivityIndicator color={colors.text} /> : null}
-      {loaded && error ? (
-        <Text style={[type.body, styles.muted]}>The wallet could not read your credentials. Lock and open the account, then try again.</Text>
-      ) : null}
-      {loaded && !error && items.length === 0 ? (
-        <View style={styles.empty} testID="credentials-empty">
-          <Text style={[type.title, styles.text]} accessibilityRole="header">
-            No credentials yet
-          </Text>
-          <Text style={[type.body, styles.muted]}>Scan the QR code of an issuer to add a credential or a pass.</Text>
-          <ValuButton label="Scan QR code" variant="accent" onPress={scan} testID="credentials-scan" />
-        </View>
-      ) : null}
-      {credentials.length > 0 ? (
-        <View style={styles.section}>
-          <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
-            My Credentials
-          </Text>
-          <Stack items={[...credentials].reverse()} onOpen={open} testID="credentials-list" />
-        </View>
-      ) : null}
-      {passes.length > 0 ? (
-        <View style={styles.section}>
-          <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
-            My Passes
-          </Text>
-          <Stack items={[...passes].reverse()} onOpen={open} testID="passes-list" />
-        </View>
-      ) : null}
-    </ScrollView>
+    <View style={styles.root}>
+      <ScrollView
+        style={styles.root}
+        contentContainerStyle={[styles.content, {paddingTop: insets.top + 24, paddingBottom: TAB_BAR_CLEARANCE + insets.bottom + 48}]}
+        testID="credentials-tab">
+        {!loaded ? <ActivityIndicator color={colors.text} /> : null}
+        {loaded && error ? (
+          <Text style={[type.body, styles.muted]}>The wallet could not read your credentials. Lock and open the account, then try again.</Text>
+        ) : null}
+        {loaded && !error && items.length === 0 ? (
+          <View style={styles.empty} testID="credentials-empty">
+            <Text style={[type.title, styles.text]} accessibilityRole="header">
+              No credentials yet
+            </Text>
+            <Text style={[type.body, styles.muted]}>Scan the QR code of an issuer to add a credential or a pass.</Text>
+            <ValuButton label="Scan QR code" variant="accent" onPress={scan} testID="credentials-scan" />
+          </View>
+        ) : null}
+        {credentials.length > 0 ? (
+          <View style={styles.section}>
+            <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
+              My Credentials
+            </Text>
+            <Stack items={[...credentials].reverse()} onOpen={open} testID="credentials-list" />
+          </View>
+        ) : null}
+        {passes.length > 0 ? (
+          <View style={styles.section}>
+            <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
+              My Passes
+            </Text>
+            <Stack items={[...passes].reverse()} onOpen={open} testID="passes-list" />
+          </View>
+        ) : null}
+      </ScrollView>
+      {/* The cards scroll under the status bar: a backdrop keeps the clock readable. */}
+      <View pointerEvents="none" style={[styles.statusBackdrop, {height: insets.top}]} />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   root: {flex: 1, backgroundColor: colors.surface},
+  statusBackdrop: {position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: colors.surface},
   content: {paddingHorizontal: 16, gap: 40},
   section: {gap: 16},
   overlap: {marginTop: -16},

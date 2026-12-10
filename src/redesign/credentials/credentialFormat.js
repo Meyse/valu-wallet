@@ -203,6 +203,24 @@ const META_LABELS = {
   [DERIVED_KEYS.photo]: 'Photo',
 };
 
+// How the share list shows a leaf value: 'type' (the attestation type, as a plain word), 'identity'
+// (an i-address, shown by its on-chain name) or 'plain'.
+export const leafValueKind = leafKey =>
+  leafKey === ATTESTATION_TYPE.vdxfid
+    ? 'type'
+    : leafKey === IDENTITY_ATTESTATION_RECIPIENT.vdxfid || leafKey === IDENTITY_ATTESTOR.vdxfid || leafKey === 'receiving_identity'
+      ? 'identity'
+      : 'plain';
+
+// A signed yes/no value as the wallet shows it (the data itself is not changed).
+export const shownValue = value => (value === 'true' ? 'Yes' : value === 'false' ? 'No' : value);
+
+// "pass/humanpass" -> "Pass", "credential/..." -> "Credential"; anything else as it is.
+export const plainTypeWord = value => {
+  const head = typeof value === 'string' ? value.split('/')[0].trim() : '';
+  return /^[a-z][a-z ]*$/i.test(head) ? head.charAt(0).toUpperCase() + head.slice(1).toLowerCase() : value;
+};
+
 // Every data descriptor of a credential as {key, label, value}: what a share sends, since it sends
 // the whole MMR. One row per descriptor, so the count is the count sent. Binary leaves show as
 // "Image" or "Data (N bytes)"; a descriptor without a label shows as "Unnamed data" with its type
@@ -224,6 +242,7 @@ export function everyLeaf(mmrDescriptor) {
     return {
       key: `${l.key}-${index}`,
       label: ownLabel(META_LABELS, l.key) || fieldLabel(l.key),
+      leafKey: l.key,
       value:
         typeof l.text === 'string'
           ? l.text

@@ -21,14 +21,18 @@ import {
   shareCandidates,
   userDataDetailOf,
 } from './shareResponse';
-import {everyLeaf} from './credentialFormat';
+import {everyLeaf, leafValueKind, plainTypeWord, shownValue} from './credentialFormat';
+import IdentityPill from './IdentityPill';
+import CredentialCard from './CredentialCard';
+import {useIdentityNames} from './identityNames';
 import {parseStoredAttestationHex} from '../../utils/attestations/serializedAttestation';
 import {useLinkedIdentities} from './useLinkedIdentities';
 import {useStoredCredentials} from './useStoredCredentials';
 
-function Requester({name}) {
+// bare: inside another box (the confirm sheet's destination), without its own frame.
+function Requester({name, bare}) {
   return (
-    <View style={styles.requester}>
+    <View style={bare ? styles.requesterBare : styles.requester}>
       <View style={styles.requesterTile}>
         <Text style={[type.label, styles.text]}>{(name || '?').charAt(0).toUpperCase()}</Text>
       </View>
@@ -63,14 +67,38 @@ const resolveIdentityName = async (systemID, name) => {
   return res.result.identity.identityaddress;
 };
 
-function DataRow({label, value}) {
+// One field that leaves the wallet. A long value with no spaces (a hex ID, an i-address, an ID name) shows on its
+// own line under the label, shortened in the middle; a tap shows it in full. `sub` is a second line
+// (the i-address under an identity's name).
+const LONG_TOKEN = /\S{18,}/;
+function DataRow({label, value, sub}) {
+  const [open, setOpen] = useState(false);
+  const long = LONG_TOKEN.test(value) || (!!sub && LONG_TOKEN.test(sub));
+  if (!long && !sub) {
+    return (
+      <View style={styles.dataRow}>
+        <Text style={[type.body, styles.muted, styles.dataLabel]}>{label}</Text>
+        <Text style={[type.bodyStrong, styles.text, styles.dataValue]}>{value}</Text>
+      </View>
+    );
+  }
   return (
-    <View style={styles.dataRow}>
-      <Text style={[type.body, styles.muted, styles.dataLabel]}>{label}</Text>
-      <Text style={[type.bodyStrong, styles.text, styles.dataValue]} numberOfLines={3} ellipsizeMode="middle">
+    <Pressable
+      onPress={() => long && setOpen(o => !o)}
+      disabled={!long}
+      accessibilityRole={long ? 'button' : undefined}
+      accessibilityHint={long ? (open ? 'Shortens the value' : 'Shows the full value') : undefined}
+      style={styles.dataRowStacked}>
+      <Text style={[type.body, styles.muted]}>{label}</Text>
+      <Text style={[type.bodyStrong, styles.text]} numberOfLines={open ? undefined : 1} ellipsizeMode="middle">
         {value}
       </Text>
-    </View>
+      {sub ? (
+        <Text style={[type.caption, styles.muted]} numberOfLines={open ? undefined : 1} ellipsizeMode="middle">
+          {sub}
+        </Text>
+      ) : null}
+    </Pressable>
   );
 }
 
@@ -235,6 +263,19 @@ export default function ShareRequest({navigation, route}) {
     }
   }, [chosen]);
   const destination = useMemo(() => (request ? describeDestination(request) : null), [request]);
+  // Issuers and recipients by their on-chain names (the i-address while the lookup runs or fails).
+  const nameSystem = chosen?.signatureData?.systemID ?? candidates[0]?.signatureData?.systemID ?? null;
+  const shownIds = [
+    ...candidates.map(c => c.card.issuer?.iAddress),
+    ...sentFields.filter(f => leafValueKind(f.leafKey) === 'identity').map(f => f.value),
+  ];
+  const lookupName = useIdentityNames(shownIds, nameSystem);
+  // The lookup, else a name the wallet checked when it accepted the item, else the i-address.
+  const nameOf = (iAddress, checkedName) => {
+    const looked = lookupName(iAddress);
+    if (looked !== iAddress) return looked;
+    return checkedName && checkedName !== iAddress ? checkedName : iAddress;
+  };
   const kindWord = chosen?.card.kind === 'pass' ? 'pass' : 'credential';
 
   // Leaving the sheet keeps a checked request on Home; a refused one, or one still being checked,
@@ -331,21 +372,24 @@ export default function ShareRequest({navigation, route}) {
       {loading ? <ActivityIndicator color={colors.text} /> : null}
       {ready ? (
         <View style={styles.group}>
-          <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
+          <Text style={[type.label, styles.text]} accessibilityRole="header">
             {ask.labels.length === 1 ? `Request: ${ask.labels[0]}` : 'Request'}
           </Text>
-          <Text style={[type.body, styles.muted]}>{check.requester} asks for the details below.</Text>
-          <View style={styles.rows}>
-            {ask.labels.map(label => (
-              <View key={label} style={styles.row}>
-                <Text style={[type.label, styles.text, styles.flex]}>{label}</Text>
-                <Text style={[type.caption, styles.muted]}>Required</Text>
-              </View>
-            ))}
-          </View>
+          <Text style={[type.caption, styles.muted]}>{check.requester} asks for the details below from this ID.</Text>
         </View>
       ) : null}
-      {ready && !blocked && ids.length > 0 ? (
+      {ready && !blocked && ids.length === 1 ? <IdentityPill name={ids[0].name} testID="share-answer-id" /> : null}
+      {ready ? (
+        <View style={styles.rows}>
+          {ask.labels.map((label, index) => (
+            <View key={label} style={[styles.row, index > 0 && styles.rowDivider]}>
+              <Text style={[type.label, styles.text, styles.flex]}>{label}</Text>
+              <Text style={[type.caption, styles.muted]}>Required</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {ready && !blocked && ids.length > 1 ? (
         <View style={styles.group}>
           <Text style={[type.label, styles.text]}>Answer as</Text>
           {ids.map(i => (
@@ -369,16 +413,29 @@ export default function ShareRequest({navigation, route}) {
       {ready && !blocked && candidates.length > 0 ? (
         <View style={styles.group}>
           <Text style={[type.label, styles.text]}>Send</Text>
-          {candidates.map(c => (
-            <Choice
-              key={c.id}
-              label={c.card.name}
-              detail={c.card.issuer?.name ? `Issued by ${c.card.issuer.name}` : null}
-              selected={c.id === chosenId}
-              onPress={() => setChosenId(c.id)}
-              testID={`share-item-${c.id.slice(0, 8)}`}
-            />
-          ))}
+          {/* Figma "Select Attributes": the items as their cards. The wallet sends a whole item, so
+              the pick is per card; the selected one has a soft fill and a full outline. */}
+          {candidates.map(c => {
+            const selected = c.id === chosenId;
+            return (
+              <Pressable
+                key={c.id}
+                onPress={() => setChosenId(c.id)}
+                accessibilityRole="radio"
+                accessibilityState={{checked: selected}}
+                accessibilityLabel={`${c.card.name}${c.card.issuer ? `, issued by ${nameOf(c.card.issuer.iAddress, c.card.issuer.name)}` : ''}`}
+                testID={`share-item-${c.id.slice(0, 8)}`}
+                style={[styles.pick, selected && styles.pickSelected]}>
+                <CredentialCard card={c.card} variant="front" style={styles.pickCard} />
+                <View style={styles.pickFoot}>
+                  <Text style={[type.caption, styles.muted, styles.flex]} numberOfLines={1} ellipsizeMode="middle">
+                    {c.card.issuer ? `Issued by ${nameOf(c.card.issuer.iAddress, c.card.issuer.name)}` : ''}
+                  </Text>
+                  {selected ? <Icon name="checkDisc" /> : <View style={styles.pickEmpty} />}
+                </View>
+              </Pressable>
+            );
+          })}
         </View>
       ) : null}
       {ready && !blocked && chosen ? (
@@ -390,9 +447,16 @@ export default function ShareRequest({navigation, route}) {
             {`The wallet sends the whole ${kindWord}, not only what is asked for. Every field below leaves the wallet.`}
           </Text>
           <View style={styles.rows}>
-            {sentFields.map(f => (
-              <DataRow key={f.key} label={f.label} value={f.value} />
-            ))}
+            {sentFields.map((f, index) => {
+              const kind = leafValueKind(f.leafKey);
+              const name = kind === 'identity' ? nameOf(f.value) : null;
+              const named = !!name && name !== f.value;
+              return (
+                <View key={f.key} style={index > 0 && styles.rowDivider}>
+                  <DataRow label={f.label} value={kind === 'type' ? plainTypeWord(f.value) : named ? name : shownValue(f.value)} sub={named ? f.value : null} />
+                </View>
+              );
+            })}
           </View>
         </View>
       ) : null}
@@ -415,9 +479,7 @@ export default function ShareRequest({navigation, route}) {
           {label: 'Cancel', onPress: () => setConfirm(false), disabled: send.phase === 'sending', testID: 'share-cancel'},
         ]}>
         <View style={styles.destination} testID="share-destination">
-          <Text style={[type.label, styles.text]} numberOfLines={1} ellipsizeMode="middle">
-            {check.requester}
-          </Text>
+          <Requester name={check.requester} bare />
           <Text style={[type.caption, styles.muted]}>
             {destination?.kind === 'post'
               ? `Sent to ${destination.host}`
@@ -459,10 +521,14 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
+    backgroundColor: colors.fillSubtle,
   },
+  requesterBare: {flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4},
   requesterTile: {width: 40, height: 40, borderRadius: 10, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center'},
   group: {gap: 12},
   rows: {borderRadius: radius.lg, backgroundColor: colors.fillSubtle, paddingHorizontal: 16},
+  rowDivider: {borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border},
+  dataRowStacked: {gap: 4, paddingVertical: 12},
   row: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14},
   choice: {
     flexDirection: 'row',
@@ -473,6 +539,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  pick: {padding: 4, gap: 8, borderRadius: 16, borderWidth: 1, borderColor: colors.border},
+  pickSelected: {backgroundColor: '#1F89FA1F', borderColor: colors.accent},
+  pickCard: {minHeight: 180},
+  pickFoot: {flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8, paddingBottom: 6},
+  pickEmpty: {width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, borderColor: colors.textMuted},
   choiceSelected: {backgroundColor: '#1F89FA1F', borderColor: colors.accent},
   dataRow: {flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingVertical: 12},
   dataLabel: {flexShrink: 0, maxWidth: '45%'},

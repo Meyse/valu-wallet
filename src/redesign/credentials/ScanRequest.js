@@ -8,7 +8,7 @@ import {useIsFocused} from '@react-navigation/native';
 import {useDispatch} from 'react-redux';
 import {Camera, useCameraDevice, useCameraPermission, useCodeScanner} from 'react-native-vision-camera';
 import Svg, {Path} from 'react-native-svg';
-import {BackButton, useTopBarTop} from '../components/Layout';
+import {BackButton, BACK_SIZE, useTopBarTop} from '../components/Layout';
 import ValuButton from '../components/ValuButton';
 import {colors, type} from '../theme/tokens';
 import {setDeeplinkUrl} from '../../actions/actionCreators';
@@ -99,7 +99,9 @@ export default function ScanRequest({navigation}) {
   };
 
   const left = (width - WINDOW) / 2;
-  const winTop = Math.round(height * (328 / 874));
+  // The frame stays below the top band (on a small screen the band is a larger part of the height).
+  const [bandHeight, setBandHeight] = useState(0);
+  const winTop = Math.max(Math.round(height * (328 / 874)), bandHeight + 32);
   const hint = error ?? (!device ? 'No camera found on this device.' : !hasPermission ? 'Allow the camera to scan a QR code.' : 'Hold the QR code inside the frame.');
 
   return (
@@ -119,17 +121,24 @@ export default function ScanRequest({navigation}) {
       <Corner style={{left: left + WINDOW - 18, top: winTop}} rotate="90deg" />
       <Corner style={{left: left + WINDOW - 18, top: winTop + WINDOW - 18}} rotate="180deg" />
       <Corner style={{left, top: winTop + WINDOW - 18}} rotate="270deg" />
-      <Text
-        style={[type.bodyLarge, styles.hint, {top: winTop + WINDOW + 54}, error && {color: colors.error}]}
-        accessibilityLiveRegion="polite"
-        testID="scan-request-hint">
-        {hint}
-      </Text>
       <View style={styles.paste}>
         <ValuButton label="Paste a request" variant="subtle" onPress={paste} testID="scan-request-paste" />
       </View>
-      <View style={[styles.close, {top}]}>
-        <BackButton onPress={leave} icon="close" label="Close" testID="scan-request-close" ownGlass />
+      {/* Figma "Scan QR code": a dark band on top with the close mark, the title and the hint. */}
+      <View style={[styles.band, {paddingTop: top}]} onLayout={e => setBandHeight(Math.round(e.nativeEvent.layout.height))}>
+        <View style={styles.bandRow}>
+          <BackButton onPress={leave} icon="close" label="Close" testID="scan-request-close" ownGlass />
+          <Text style={[type.label, styles.title]} accessibilityRole="header" numberOfLines={1}>
+            Scan QR code
+          </Text>
+          <View style={styles.bandSide} />
+        </View>
+        <Text
+          style={[type.body, styles.hint, error && {color: colors.error}]}
+          accessibilityLiveRegion="polite"
+          testID="scan-request-hint">
+          {hint}
+        </Text>
       </View>
     </View>
   );
@@ -138,7 +147,10 @@ export default function ScanRequest({navigation}) {
 const styles = StyleSheet.create({
   root: {flex: 1, backgroundColor: colors.surfaceRaised},
   corner: {position: 'absolute'},
-  hint: {position: 'absolute', left: 36, right: 36, textAlign: 'center', color: colors.textSecondary},
+  band: {position: 'absolute', left: 0, right: 0, top: 0, paddingHorizontal: 20, paddingBottom: 24, gap: 16, backgroundColor: colors.surfaceCard},
+  bandRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
+  bandSide: {width: BACK_SIZE},
+  title: {flex: 1, textAlign: 'center', color: colors.text},
+  hint: {textAlign: 'center', color: colors.textSecondary, paddingHorizontal: 40},
   paste: {position: 'absolute', left: 40, right: 40, bottom: 56},
-  close: {position: 'absolute', left: 20},
 });

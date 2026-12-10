@@ -334,13 +334,13 @@ export default function HomeScreen({navigation}) {
                   {i > 0 ? <View style={styles.activityDivider} /> : null}
                   <View style={styles.activityRow}>
                   {row.tile ? <CredentialTile {...row.tile} /> : row.avatar === 'valu' ? <ActivityAvatar /> : row.avatar === 'backup' ? <BackupAvatar /> : <DemoTile name={row.avatar} />}
+                  {/* Figma "Activity": title, what happened, and the time under it; a chevron on a row that opens. */}
                   <View style={styles.activityText}>
                     <Text style={[type.label, styles.text]}>{row.title}</Text>
-                    <View style={styles.activityMeta}>
-                      <Text style={[type.caption, {color: colors.textSecondary}]}>{row.body}</Text>
-                      <Text style={[type.caption, {color: colors.textSecondary}]}>{row.time}</Text>
-                    </View>
+                    <Text style={[type.caption, {color: colors.textSecondary}]}>{row.body}</Text>
+                    <Text style={[type.caption, {color: colors.textSecondary}]}>{row.time}</Text>
                   </View>
+                  {row.id ? <Icon name="chevronRightSmall" /> : null}
                   </View>
                 </Pressable>
               ))}
@@ -424,6 +424,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  activityText: {flex: 1},
+  activityText: {flex: 1, gap: 2},
   activityMeta: {flexDirection: 'row', justifyContent: 'space-between', gap: 8},
 });

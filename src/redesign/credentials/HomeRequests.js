@@ -26,7 +26,7 @@ function RequestCard({item, onOpen}) {
   return (
     <View style={styles.card} testID={`home-request-${item.hex.slice(-8)}`}>
       <View style={styles.cardRow}>
-        <CredentialTile />
+        <CredentialTile logo={(item.title || '').charAt(0).toUpperCase()} />
         <View style={styles.cardText}>
           <View style={styles.titleRow}>
             <Text style={[type.label, styles.text, styles.flex]} numberOfLines={1} ellipsizeMode="middle">
