@@ -49,6 +49,9 @@ export const cloudCopy = (kind = IS_ANDROID ? 'gdrive' : 'icloud') => {
     doneBody: android
       ? 'To restore, you need the same Google account and your backup password.'
       : 'To restore, you need the same iCloud account and your backup password.',
+    // The Google screen ended without access ('cancelled': the user closed it, or Google refused).
+    // The save comes back to the password screen with this line. Google Drive only.
+    noAccessLine: android ? 'Google did not give access to Google Drive. Try again.' : null,
     notSavedTitle: 'Backup not saved',
     notSavedBody: android
       ? 'Your phone could not reach Google Drive. Check your connection, then try again.'

@@ -7,6 +7,8 @@
 // When the account already has a cloud backup, the body adds "This replaces your iCloud backup."
 // (Max, 2026-12-09; no Paper state for it, the line uses the body style of the heading). Save stays
 // off until the backup record is read; a failed read shows an error line instead.
+// Google Drive: a save that comes back from a Google screen with no access shows one line
+// (noAccessLine) until the user types or taps Save again.
 import React, {useEffect, useRef, useState} from 'react';
 import {StyleSheet, Text, View} from 'react-native';
 import ValuButton from '../../components/ValuButton';
@@ -22,7 +24,7 @@ import {colors, type} from '../../theme/tokens';
 import {BACKUP_ROUTES, useBackup} from '../BackupContext';
 import {useWalletAuth} from '../useWalletAuth';
 
-export default function CloudPassword({navigation}) {
+export default function CloudPassword({navigation, route}) {
   const {accountHash, cloud, cloudJob} = useBackup();
   const copy = cloud.copy;
   // A second save: say that it replaces the backup (and its password) before the save. Save stays
@@ -42,6 +44,20 @@ export default function CloudPassword({navigation}) {
   }, [accountHash]);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  // Set by the Saving screen (a time, so each return shows the line again).
+  const noAccessAt = route?.params?.noAccessAt;
+  const [noAccess, setNoAccess] = useState(false);
+  useEffect(() => {
+    if (noAccessAt) setNoAccess(true);
+  }, [noAccessAt]);
+  const typePassword = text => {
+    setNoAccess(false);
+    setPassword(text);
+  };
+  const typeConfirm = text => {
+    setNoAccess(false);
+    setConfirm(text);
+  };
   // Blocks a second tap while the wallet check runs. A ref, not a spinner on the button: the check
   // waits for the user on a sheet or the system prompt, and on Android a spinner state cleared
   // after Back on that sheet stayed on screen until the next touch.
@@ -66,6 +82,7 @@ export default function CloudPassword({navigation}) {
   const save = async () => {
     if (!gate.canContinue || existing === 'reading' || existing === 'failed' || busy.current) return;
     busy.current = true;
+    setNoAccess(false);
     try {
       const result = await auth.ask();
       const seed = result?.seeds?.[ELECTRUM];
@@ -109,7 +126,7 @@ export default function CloudPassword({navigation}) {
               <PasswordField
                 label="Password"
                 value={password}
-                onChangeText={setPassword}
+                onChangeText={typePassword}
                 inputRef={first}
                 returnKeyType="next"
                 onSubmit={() => second.current?.focus()}
@@ -123,7 +140,7 @@ export default function CloudPassword({navigation}) {
               <PasswordField
                 label="Confirm password"
                 value={confirm}
-                onChangeText={setConfirm}
+                onChangeText={typeConfirm}
                 inputRef={second}
                 placeholder="Repeat password"
                 returnKeyType="done"
@@ -140,7 +157,9 @@ export default function CloudPassword({navigation}) {
               ? 'This wallet has a second key for private funds. A cloud backup cannot hold it, so nothing was saved.'
               : existing === 'failed'
                 ? 'Could not check this wallet for an earlier backup. Go back and try again.'
-                : null}
+                : noAccess
+                  ? copy.noAccessLine
+                  : null}
           </ErrorText>
         </View>
       </StepList>

@@ -22,7 +22,7 @@ import Icon from '../../components/Icon';
 import {colors, type} from '../../theme/tokens';
 import {cloudErrorKind} from '../../../utils/cloudBackup/cloudErrors';
 import {removeStaleCloudBackups, saveToCloud} from '../cloudSave';
-import {useBackup} from '../BackupContext';
+import {BACKUP_ROUTES, useBackup} from '../BackupContext';
 import BackupDone from './BackupDone';
 
 function Spinner({label}) {
@@ -88,10 +88,11 @@ export default function CloudSaving({navigation}) {
       await removeStaleCloudBackups({accountHash, store: cloudStore});
     } catch (e) {
       job = null;
-      // A closed Google consent screen: back to the password screen, nothing to report.
+      // The Google screen ended without access (closed, or Google refused): back to the password
+      // screen, which says so in one line (noAccessLine).
       if (cloudErrorKind(e) === 'cancelled') {
         cloudJob.current = null;
-        leave(() => navigation.goBack());
+        leave(() => navigation.popTo(BACKUP_ROUTES.cloudPassword, {noAccessAt: Date.now()}));
         return;
       }
       setPhase('failed');

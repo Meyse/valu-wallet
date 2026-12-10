@@ -30,7 +30,8 @@ export const isCloudError = (error, code) =>
 // 'update-app'      unknown version or KDF: a newer app made it
 // 'no-backup'       Import 02 state - No backup found
 // 'off'             iCloud Drive is off (Backup 04 state), or no Google account access
-// 'cancelled'       the user closed the Google consent screen: back to the sheet, no message
+// 'cancelled'       the Google screen ended without access (closed by the user, or a refusal):
+//                   restore goes back to the sheet; the save shows noAccessLine (cloudCopy)
 // 'unreachable'     Backup 06 state - Not saved (or the read failed on restore)
 export const cloudErrorKind = error => {
   if (isCryptoError(error, CRYPTO_ERROR.WRONG_PASSWORD)) return 'wrong-password';
