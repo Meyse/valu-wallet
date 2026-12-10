@@ -7,6 +7,7 @@ import BigNumber from 'bignumber.js';
 import {primitives} from 'verusid-ts-client';
 import {fromBase58Check} from 'verus-typescript-primitives';
 import {coinsList} from '../../utils/CoinData/CoinsList';
+import {CoinDirectory} from '../../utils/CoinData/CoinDirectory';
 import {I_ADDRESS_VERSION, R_ADDRESS_VERSION} from '../../utils/constants/constants';
 import {WALLET_APP_RECEIVE} from '../../utils/constants/apps';
 import {API_GET_ADDRESSES} from '../../utils/constants/intervalConstants';
@@ -74,6 +75,24 @@ export function cardLabel(card, address) {
   return {title: 'Transparent', sub: shortAddress(address)};
 }
 
+// The chain a Verus card receives on, as Verus Mobile names it: "Verus", "Verus Testnet", or the
+// chain's ticker (a PBaaS chain). null when the card names no system.
+export function chainName(card) {
+  const system = card?.network;
+  if (typeof system !== 'string' || !system) return null;
+  if (system === coinsList.VRSC.system_id) return 'Verus';
+  if (system === coinsList.VRSCTEST.system_id) return 'Verus Testnet';
+  try {
+    return coinsList[system]?.display_ticker ?? CoinDirectory.findCoinObj(system)?.display_ticker ?? null;
+  } catch (_) {
+    return null;
+  }
+}
+
+// The cards of one coin can sit on more than one chain (a PBaaS currency): the list then names the
+// chain of each card, as Verus Mobile ("on vDEX").
+export const cardsOnSeveralChains = cards => new Set(cards.map(c => c?.network ?? null)).size > 1;
+
 // The friendly name of a VerusID card, or null.
 export const verusIdName = card => (isIdWallet(card) ? card.name : null);
 
@@ -85,13 +104,15 @@ const PLAIN_AMOUNT = /^\d*[.,]?\d*$/;
 
 export const normalizeAmount = value => (value == null ? '' : String(value).replace(/,/g, '.'));
 
-// null when the amount can be requested, else the message Verus Mobile shows.
-export function amountError(value) {
+// null when the amount can be requested, else the message Verus Mobile shows. decimals: the coin's
+// smallest unit; a finer amount would round to another value in the request.
+export function amountError(value, decimals = 8) {
   if (typeof value !== 'string' || !PLAIN_AMOUNT.test(value)) return 'Please enter a valid number.';
   const amount = normalizeAmount(value);
   if (!amount) return 'Enter an amount.';
   if (!isNumber(amount)) return 'Please enter a valid number.';
   if (Number(amount) <= 0) return 'Enter an amount greater than 0.';
+  if ((amount.split('.')[1] ?? '').length > decimals) return `Use at most ${decimals} decimal places.`;
   return null;
 }
 

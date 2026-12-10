@@ -6,6 +6,7 @@ import {
   addressChoice,
   addressRecords,
   amountError,
+  chainName,
   buildPaymentRequest,
   defaultReceiveCard,
   qrTileSize,
@@ -44,6 +45,9 @@ it('requires a plain amount above zero', () => {
   expect(amountError('.')).toBe('Please enter a valid number.');
   expect(amountError('615')).toBeNull();
   expect(amountError('0,5')).toBeNull();
+  // Finer than the coin's smallest unit would be requested as another amount.
+  expect(amountError('0.000000001')).toBe('Use at most 8 decimal places.');
+  expect(amountError('0.00000001')).toBeNull();
 });
 
 it('a Verus request is the unsigned VerusPay invoice deeplink of Verus Mobile', () => {
@@ -75,4 +79,10 @@ it('shares the Verus Mobile text; the QR tile keeps 200 on a 360 x 640 phone', (
   expect(qrTileSize(640, 280)).toBe(200);
   expect(qrTileSize(852, 295)).toBe(240);
   expect(qrTileSize(560, 280)).toBe(168);
+});
+
+it('names the chain of a card as Verus Mobile', () => {
+  expect(chainName({network: coinsList.VRSC.system_id})).toBe('Verus');
+  expect(chainName({network: coinsList.VRSCTEST.system_id})).toBe('Verus Testnet');
+  expect(chainName({})).toBeNull();
 });

@@ -20,6 +20,8 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
+import RNFS from 'react-native-fs';
+import {CameraRoll} from '@react-native-camera-roll/camera-roll';
 import {SvgXml} from 'react-native-svg';
 import {useSelector} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
@@ -43,6 +45,8 @@ import {
   amountError,
   buildPaymentRequest,
   cardLabel,
+  cardsOnSeveralChains,
+  chainName,
   defaultReceiveCard,
   normalizeAmount,
   qrTileSize,
@@ -59,14 +63,21 @@ const contentWidth = screenW => Math.min(343, screenW - 32) - 48;
 const MARK = ICONS.valuMark.replace(/fill="white"/g, 'fill="#000000"');
 
 // The white QR tile with the Valu mark (Figma 240 x 240, radius 24, 16 inside).
-export function ReceiveQr({value, size, testID}) {
+export function ReceiveQr({value, size, qrRef, testID}) {
   const qr = size - 32;
   const mark = Math.round(qr * 0.2);
   return (
     <View style={[styles.qrTile, {width: size, height: size}]} accessible accessibilityLabel="QR code" testID={testID}>
       {/* Error correction M, as Verus Mobile (its request QR carries a larger logo): the mark covers
           about 4 % of the code. */}
-      <QRCode value={value} size={qr} ecl="M" color="#000000" backgroundColor="#FFFFFF" />
+      <QRCode
+        value={value}
+        size={qr}
+        ecl="M"
+        color="#000000"
+        backgroundColor="#FFFFFF"
+        getRef={qrRef ? ref => (qrRef.current = ref) : undefined}
+      />
       <View pointerEvents="none" style={[styles.qrMark, {width: mark, height: mark, borderRadius: mark / 4}]}>
         <SvgXml xml={MARK} width={mark * 0.72} height={mark * 0.62} />
       </View>
@@ -156,7 +167,14 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
   const [amount, setAmount] = useState('');
   const [focused, setFocused] = useState(false);
   const [request, setRequest] = useState(null);
+  const [saved, setSaved] = useState(false);
   const [error, setError] = useState(null);
+  const qrRef = useRef(null);
+  const saving = useRef(false);
+  const requestRef = useRef(request);
+  requestRef.current = request;
+  const stepRef = useRef(step);
+  stepRef.current = step;
 
   // Each opening starts again; so does another account.
   useEffect(() => {
@@ -167,6 +185,7 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
     setAddressIndex(0);
     setAmount('');
     setRequest(null);
+    setSaved(false);
     setError(null);
   }, [visible, fixedCoinId, accountHash]);
 
@@ -190,6 +209,23 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
   const {copied, copy} = useCopy(address);
   const look = coin ? assetPresentation(coin) : null;
   const ticker = look?.ticker ?? coin?.display_ticker ?? '';
+  const decimals = Number.isInteger(coin?.decimals) ? Math.min(coin.decimals, 8) : 8;
+
+  // A request belongs to one coin, card and address (Verus Mobile contextKey): when any of them
+  // changes under the amount or the request (cards rebuilt, keys reloaded), it goes back to the
+  // address so nothing is requested for, or shared from, another address.
+  const context = `${coinId}|${card?.id}|${address}`;
+  const lastContext = useRef(context);
+  useEffect(() => {
+    if (lastContext.current === context) return;
+    lastContext.current = context;
+    if (stepRef.current !== 'amount' && stepRef.current !== 'request') return;
+    setRequest(null);
+    setAmount('');
+    setSaved(false);
+    setError(null);
+    setStep('address');
+  }, [context]);
 
   const receivable = useMemo(
     () => assets.filter(a => !isHiddenAsset(a.coin) && receiveCardsFor(a.coin.id, subWallets).length > 0),
@@ -215,18 +251,25 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
   const toAddress = () => {
     setRequest(null);
     setAmount('');
+    setSaved(false);
     setError(null);
     setStep('address');
   };
-  // Android Back steps back inside the sheet; on its first step it closes it.
+  // Android Back steps back inside the sheet; on its first step it closes it. From a request it
+  // goes back to the amount, which keeps its value (Verus Mobile).
   const back = () => {
-    if (step === 'amount' || step === 'request') toAddress();
+    if (step === 'request') {
+      setRequest(null);
+      setSaved(false);
+      setError(null);
+      setStep('amount');
+    } else if (step === 'amount') toAddress();
     else if (step === 'pick') setStep(cardId == null && !fixedCoinId ? 'asset' : 'address');
     else if (step === 'address' && !fixedCoinId) setStep('asset');
     else onClose();
   };
 
-  const amountProblem = amountError(amount);
+  const amountProblem = amountError(amount, decimals);
   const createRequest = () => {
     if (amountProblem) {
       setError(amountProblem);
@@ -234,13 +277,39 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
     }
     try {
       const value = normalizeAmount(amount);
-      const {qrString} = buildPaymentRequest({coin, card, address, amount: value});
-      setRequest({qrString, amount: value, ticker, shown: name ?? address});
+      const {qrString, invoice} = buildPaymentRequest({coin, card, address, amount: value});
+      setRequest({qrString, invoice, amount: value, ticker, shown: name ?? address});
+      setSaved(false);
       setError(null);
       setStep('request');
     } catch (e) {
       setError(requestErrorMessage(e));
     }
+  };
+  // A VerusPay v0 request is not a link: Verus Mobile saves its QR as an image instead of sharing
+  // the text. The file is removed from the cache again (it holds the address and the amount).
+  const saveQr = () => {
+    if (!qrRef.current || saving.current || saved) return;
+    saving.current = true;
+    const forRequest = request;
+    qrRef.current.toDataURL(async data => {
+      const path = `${RNFS.CachesDirectoryPath}/ValuRequest_${Date.now()}.png`;
+      try {
+        await RNFS.writeFile(path, data, 'base64');
+        await CameraRoll.save(path, {type: 'photo'});
+        if (requestRef.current === forRequest) {
+          setSaved(true);
+          setError(null);
+        }
+      } catch (_) {
+        if (requestRef.current === forRequest) setError('The QR image could not be saved. Try again.');
+      } finally {
+        saving.current = false;
+        try {
+          if (await RNFS.exists(path)) await RNFS.unlink(path);
+        } catch (_) {}
+      }
+    });
   };
   const share = async () => {
     try {
@@ -291,11 +360,12 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
           ))
         : cards.map(c => {
             const label = cardLabel(c, addressRecords(activeAccount, coinId, c)[0]?.address);
+            const chain = cardsOnSeveralChains(cards) ? chainName(c) : null;
             return (
               <ChoiceRow
                 key={c.id}
                 title={label.title}
-                sub={label.sub}
+                sub={[label.sub, chain ? `on ${chain}` : null].filter(Boolean).join(' · ')}
                 selected={cardId != null && c.id === cardId}
                 onPress={() => pickCard(c.id)}
                 testID={`receive-card-${c.id}`}
@@ -326,11 +396,11 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
     );
     body = (
       <>
-        {address && choice ? (
+        {choice ? (
           <Pressable
             onPress={() => setStep('pick')}
             accessibilityRole="button"
-            accessibilityLabel={`Change address. Current: ${name ?? address}`}
+            accessibilityLabel={`Change address. Current: ${name ?? address ?? 'none'}`}
             testID="receive-change"
             style={({pressed}) => [styles.addressButton, pressed && styles.pressed]}>
             {lines}
@@ -426,14 +496,24 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
           {request.shown}
         </Text>
         <View style={styles.qrWrap}>
-          <ReceiveQr value={request.qrString} size={tile} testID="receive-request-qr" />
+          <ReceiveQr value={request.qrString} size={tile} qrRef={qrRef} testID="receive-request-qr" />
         </View>
         <ErrorText style={styles.center}>{error}</ErrorText>
       </>
     );
     buttons = (
       <>
-        <ValuButton variant="accent" label="Share" onPress={share} testID="receive-share" />
+        {request.invoice ? (
+          <ValuButton variant="accent" label="Share" onPress={share} testID="receive-share" />
+        ) : (
+          <ValuButton
+            variant="accent"
+            label={saved ? 'QR image saved' : 'Save QR image'}
+            onPress={saveQr}
+            disabled={saved}
+            testID="receive-save"
+          />
+        )}
         <ValuButton variant="secondary" label="Done" onPress={toAddress} testID="receive-done" />
       </>
     );
@@ -457,7 +537,7 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
         bounces={false}>
         {body}
       </ScrollView>
-      {buttons ? <View style={styles.buttons}>{buttons}</View> : null}
+      {buttons ? <View style={[styles.buttons, step === 'amount' && styles.buttonsNear]}>{buttons}</View> : null}
     </SheetFrame>
   );
 }
@@ -481,6 +561,8 @@ const styles = StyleSheet.create({
   qrTile: {backgroundColor: '#FFFFFF', borderRadius: 24, alignItems: 'center', justifyContent: 'center'},
   qrMark: {position: 'absolute', backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center'},
   buttons: {gap: 8, marginTop: 48},
+  // The amount sheet rides the keyboard: closer buttons keep it under the status bar at 360 x 640.
+  buttonsNear: {marginTop: 24},
   // Select account row look.
   row: {
     minHeight: 56,

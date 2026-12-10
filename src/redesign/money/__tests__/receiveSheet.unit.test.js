@@ -5,6 +5,7 @@ import React from 'react';
 import {Clipboard, Share, Text} from 'react-native';
 import {act, create} from 'react-test-renderer';
 import BigNumber from 'bignumber.js';
+import {primitives} from 'verusid-ts-client';
 import {coinsList} from '../../../utils/CoinData/CoinsList';
 import ReceiveSheet from '../ReceiveSheet';
 
@@ -17,12 +18,22 @@ jest.mock('react-native-svg', () => {
 });
 jest.mock('react-native-qrcode-svg', () => {
   const {View} = require('react-native');
-  return ({value}) => <View testID="qr" value={value} />;
+  return ({value, getRef}) => {
+    getRef?.({toDataURL: cb => cb('cG5n')});
+    return <View testID="qr" value={value} />;
+  };
 });
+jest.mock('react-native-fs', () => ({
+  CachesDirectoryPath: '/cache',
+  writeFile: jest.fn(() => Promise.resolve()),
+  exists: jest.fn(() => Promise.resolve(true)),
+  unlink: jest.fn(() => Promise.resolve()),
+}));
+jest.mock('@react-native-camera-roll/camera-roll', () => ({CameraRoll: {save: jest.fn(() => Promise.resolve('ok'))}}));
 jest.mock('../../components/Sheet', () => {
   const {View} = require('react-native');
   return {
-    SheetFrame: ({visible, children, testID}) => (visible ? <View testID={testID}>{children}</View> : null),
+    SheetFrame: ({visible, children, testID, onBack}) => (visible ? <View testID={testID} onBack={onBack}>{children}</View> : null),
     SheetDragArea: ({children}) => <View>{children}</View>,
   };
 });
@@ -66,6 +77,8 @@ const byId = (tree, id) => tree.root.findAllByProps({testID: id}).pop();
 const press = (tree, id) =>
   act(() => tree.root.findAll(n => n.props.testID === id && typeof n.props.onPress === 'function')[0].props.onPress());
 const qr = tree => byId(tree, 'qr').props.value;
+const androidBack = tree => act(() => tree.root.findAll(n => n.props.testID === 'receive-sheet' && n.props.onBack)[0].props.onBack());
+const destinationOf = uri => primitives.GenericRequest.fromWalletDeeplinkUri(uri).details[0].data.destination.getAddressString();
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -104,11 +117,16 @@ it('coin detail: "Your address" with the first address, copy, switch, request an
   act(() => byId(tree, 'receive-amount').props.onChangeText('615'));
   press(tree, 'receive-create');
   expect(texts(tree)).toEqual(expect.arrayContaining(['615', 'VRSC', R2, 'Share', 'Done']));
-  expect(qr(tree)).toMatch(/^verus:\/\/1\//);
+  // The request pays the address that was chosen, not the first one.
+  expect(destinationOf(qr(tree))).toBe(R2);
 
   await act(async () => tree.root.findAll(n => n.props.testID === 'receive-share' && n.props.onPress)[0].props.onPress());
   expect(Share.share).toHaveBeenCalledWith({message: `Please pay me 615 VRSC with ${qr(tree)}`});
 
+  // Android Back from the request returns to the amount, which keeps its value.
+  androidBack(tree);
+  expect(byId(tree, 'receive-amount').props.value).toBe('615');
+  press(tree, 'receive-create');
   press(tree, 'receive-done');
   expect(texts(tree)).toContain('Your address');
   expect(qr(tree)).toBe(R2);
@@ -148,5 +166,49 @@ it('no address: says so, and offers neither copy nor a request', () => {
   expect(texts(tree)).toContain('No address is available.');
   expect(tree.root.findAllByProps({testID: 'receive-copy'})).toHaveLength(0);
   expect(tree.root.findAllByProps({testID: 'receive-request'})).toHaveLength(0);
+  act(() => tree.unmount());
+});
+
+it('a card that goes away under the amount sends the sheet back to the address', () => {
+  mockState = stateWith([card('MAIN_WALLET', 'vrpc', {name: 'Main'}), card('ID_1', `vrpc.${I1}.x`, {name: 'alice@'})]);
+  let tree;
+  act(() => {
+    tree = create(<ReceiveSheet visible onClose={() => {}} coinId="VRSC" />);
+  });
+  press(tree, 'receive-change');
+  press(tree, 'receive-card-ID_1');
+  press(tree, 'receive-request');
+  act(() => byId(tree, 'receive-amount').props.onChangeText('2'));
+  // The identity is unlinked while the amount is typed.
+  mockState = stateWith([card('MAIN_WALLET', 'vrpc', {name: 'Main'})]);
+  act(() => tree.update(<ReceiveSheet visible onClose={() => {}} coinId="VRSC" />));
+  expect(texts(tree)).toContain('Your address');
+  expect(qr(tree)).toBe(R1);
+  act(() => tree.unmount());
+});
+
+it('a coin without VerusPay invoices saves the request QR as an image instead of sharing text', async () => {
+  const {CameraRoll} = require('@react-native-camera-roll/camera-roll');
+  const RNFS = require('react-native-fs');
+  const kmd = coinsList.KMD;
+  mockState = {
+    ...stateWith([]),
+    coins: {activeCoinsForUser: [kmd]},
+    coinMenus: {allSubWallets: {KMD: [card('MAIN_WALLET', 'electrum', {network: undefined})]}, activeSubWallets: {}},
+    authentication: {activeAccount: {accountHash: 'h', keys: {KMD: {electrum: {addresses: ['RKmdAddress111111111111111111111111']}}}}},
+  };
+  let tree;
+  act(() => {
+    tree = create(<ReceiveSheet visible onClose={() => {}} coinId="KMD" />);
+  });
+  press(tree, 'receive-request');
+  act(() => byId(tree, 'receive-amount').props.onChangeText('1'));
+  press(tree, 'receive-create');
+  expect(tree.root.findAllByProps({testID: 'receive-share'})).toHaveLength(0);
+  await act(async () => tree.root.findAll(n => n.props.testID === 'receive-save' && n.props.onPress)[0].props.onPress());
+  expect(CameraRoll.save).toHaveBeenCalledWith(expect.stringMatching(/^\/cache\/ValuRequest_\d+\.png$/), {type: 'photo'});
+  expect(RNFS.unlink).toHaveBeenCalled();
+  expect(texts(tree)).toContain('QR image saved');
+  expect(Share.share).not.toHaveBeenCalled();
   act(() => tree.unmount());
 });
