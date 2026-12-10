@@ -1,6 +1,9 @@
 // U1 "Welcome back" (Paper page "Accounts - switcher and Add account", draft 2026-12-08). One password
 // and one Face ID entry open all accounts. No account chooser: the app opens the account that was
-// open last (defaultAccount, saved on every switch), else the first in the list.
+// open last (defaultAccount, saved on every switch), else the first in the list, and names it when
+// the phone holds more than one. A phone updated from the old app can hold accounts with different
+// passwords: a typed password that does not open the shown account opens the first other account
+// that it opens, which then becomes the default (unlockWithPassword).
 // Face ID reads the one entry (a phone from before: the entry of that account, which then becomes
 // the one entry). A typed password that opens the account after Face ID gave a wrong one replaces
 // the one entry.
@@ -19,18 +22,19 @@ import {
 } from 'react-native';
 import {useDispatch, useSelector} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
-import {initializeAccountData} from '../../actions/actions/account/dispatchers/account';
-import {saveGeneralSettings, setSuppressUnlockAutoBiometrics} from '../../actions/actionCreators';
+import {setSuppressUnlockAutoBiometrics} from '../../actions/actionCreators';
 import {getSupportedBiometryType} from '../../utils/keychain/keychain';
 import {getUnlockBiometricPassword} from '../../utils/keychain/biometrics';
 import {isBiometricPasswordNotFoundError} from '../../utils/keychain/keychain';
 import {
-  accountForUnlock,
   adoptUnlockPassword,
   clearUnlockNotice,
+  isWrongPasswordError,
   peekUnlockNotice,
   subscribeUnlockNotice,
+  unlockWithPassword,
 } from '../accounts/accountActions';
+import {unlockPromptText} from '../accounts/accountList';
 import OnboardingBackground, {useBackgroundControls} from '../components/OnboardingBackground';
 import {BackdropSourceContext} from '../components/Sheet';
 import ValuButton, {TextLink} from '../components/ValuButton';
@@ -43,10 +47,6 @@ import {colors, type} from '../theme/tokens';
 
 const PROMPT = 'Authenticate to unlock Valu Wallet';
 
-const isWrongPassword = e => {
-  const m = String(e?.message ?? e ?? '');
-  return /incorrect password/i.test(m) || /failed to validate and initialize account/i.test(m);
-};
 // Same patterns as the old Unlock screen (classifyBiometricError).
 const BIO_STORAGE = [
   'no biometric credential found',
@@ -121,18 +121,14 @@ export default function ReturningUser({navigation}) {
       setError(null);
       Keyboard.dismiss();
       try {
-        // The stored record of this account, never one from before a password change.
-        const record = await accountForUnlock(account.accountHash);
-        await initializeAccountData(record, key, false, undefined, {alertOnFail: false});
+        // A typed password that does not open this account may open another one (the record that
+        // opened). It becomes the default account; Face ID opens only this account.
+        const opened = await unlockWithPassword(account.accountHash, key, {typed: !fromBiometrics});
         dispatch(setSuppressUnlockAutoBiometrics(false));
         clearUnlockNotice();
-        // The account that opened is the one the next unlock opens (also the first-row fallback).
-        if (account.accountHash !== defaultHash) {
-          saveGeneralSettings({defaultAccount: account.accountHash})
-            .then(action => dispatch(action))
-            .catch(() => {});
-        }
-        if (!fromBiometrics && bioStale.current && account.biometry) {
+        // The same rule for the account that opened: a typed password that opened an account with
+        // Face ID on, after Face ID gave a wrong password, becomes the one entry.
+        if (!fromBiometrics && bioStale.current && opened.biometry) {
           bioStale.current = false;
           adoptUnlockPassword(key).catch(() => {});
         }
@@ -142,7 +138,7 @@ export default function ReturningUser({navigation}) {
           setError(e.message);
           return false;
         }
-        const wrong = isWrongPassword(e);
+        const wrong = isWrongPasswordError(e);
         if (wrong && fromBiometrics) bioStale.current = true;
         setError(wrong ? 'Incorrect password. Try again.' : 'Could not unlock. Try again.');
         return false;
@@ -151,7 +147,7 @@ export default function ReturningUser({navigation}) {
         setBusy(false);
       }
     },
-    [account, dispatch, defaultHash],
+    [account, dispatch],
   );
 
   const canBio = !!account?.biometry && !!biometry?.biometry;
@@ -206,7 +202,7 @@ export default function ReturningUser({navigation}) {
                     Welcome back
                   </Text>
                   <Text style={[type.bodyLarge, {color: colors.textSecondary}]} testID="unlock-body">
-                    {notice ?? 'Enter your password to unlock Valu Wallet.'}
+                    {notice ?? unlockPromptText(accounts, account)}
                   </Text>
                 </View>
               </View>

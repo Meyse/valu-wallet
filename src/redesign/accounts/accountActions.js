@@ -72,6 +72,7 @@ export const defaultDeps = () => ({
   clearBackupRecord,
   removeWelcome,
   clearAccountLeftovers,
+  saveGeneralSettings,
 });
 
 // Contacts and attestations stored under an account hash that has no account (a removed one, or a
@@ -247,6 +248,63 @@ export async function accountForUnlock(accountHash, {deps = null} = {}) {
   );
   if (account == null) throw codedError('ACCOUNT_NOT_FOUND', 'Could not unlock. Try again.');
   return account;
+}
+
+// The error of an unlock whose password does not open the account (checkPinForUser, validateLogin).
+export const isWrongPasswordError = e => {
+  const m = String(e?.message ?? e ?? '');
+  return /incorrect password/i.test(m) || /failed to validate and initialize account/i.test(m);
+};
+
+// The first stored account other than `shownHash`, in list order, that the password opens
+// (every stored key, as a switch checks it), or null. One account at a time, never in parallel.
+const otherAccountOpeningWith = async (d, password, shownHash) => {
+  const stored = await d.readStoredAccounts();
+  for (const account of stored) {
+    if (account.accountHash === shownHash) continue;
+    if (await d.accountPasswordMatches(account.accountHash, password)) return account.accountHash;
+  }
+  return null;
+};
+
+// U1 unlock. A phone updated from the old app can hold accounts with different passwords: the
+// screen shows one account (shownHash), and a TYPED password that does not open it (a wrong
+// password, not a storage or load error) opens the first other account in list order that it
+// opens. That account becomes the default account (the next unlock shows it). Nothing is
+// migrated or re-encrypted: the other accounts keep their own passwords until a switch to them.
+// Face ID (typed: false) opens only the shown account. Resolves with the record that opened;
+// when no account opens, throws the error of the shown account (one "incorrect password").
+export async function unlockWithPassword(shownHash, password, {typed = true, deps = null} = {}) {
+  const d = withDeps(deps);
+  const open = async accountHash => {
+    // The stored record of this account, never one from before a password change.
+    const record = await accountForUnlock(accountHash, {deps: d});
+    await d.initializeAccountData(record, password, false, undefined, {alertOnFail: false});
+    return record;
+  };
+  let record = null;
+  try {
+    record = await open(shownHash);
+  } catch (error) {
+    if (!typed || !isWrongPasswordError(error)) throw error;
+    let otherHash = null;
+    try {
+      otherHash = await otherAccountOpeningWith(d, password, shownHash);
+    } catch (e) {
+      // The list could not be read: the answer for the shown account stands.
+      throw error;
+    }
+    if (otherHash == null) throw error;
+    record = await open(otherHash);
+  }
+  // The account that opened is the one the next unlock opens. Best effort: a failed write keeps
+  // the account the next unlock showed before.
+  if (d.store.getState().settings?.generalWalletSettings?.defaultAccount !== record.accountHash) {
+    d.saveGeneralSettings({defaultAccount: record.accountHash})
+      .then(action => d.store.dispatch(action))
+      .catch(() => {});
+  }
+  return record;
 }
 
 // Opens `account` (a stored record) after the open account was closed. `epoch`: the session the

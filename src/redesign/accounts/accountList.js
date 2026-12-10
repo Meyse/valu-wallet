@@ -55,3 +55,20 @@ export const moveAccount = (hashes, from, to) => {
 export const accountHoldingWallet = (accounts = [], publicIds = []) =>
   accounts.find(account => account.publicId != null && publicIds.includes(account.publicId)) ??
   null;
+
+// The body line of the unlock screen (U1): the account it opens, by name, when the phone holds more
+// than one account (a phone from the old app can hold accounts with different passwords). One
+// account: the app name, as before. A long name ends in "…" so it stays on one line, as the name in
+// the Account tab pill and the account rows does (one line, cut at the end).
+export const UNLOCK_NAME_MAX = 24;
+export const unlockPromptText = (accounts = [], account = null) => {
+  const chars = Array.from(String(account?.id ?? ''));
+  if ((accounts ?? []).length < 2 || chars.length === 0) {
+    return 'Enter your password to unlock Valu Wallet.';
+  }
+  // A cut name ends the line with "…" (no full stop after it).
+  if (chars.length > UNLOCK_NAME_MAX) {
+    return `Enter your password to unlock ${chars.slice(0, UNLOCK_NAME_MAX - 1).join('').trimEnd()}…`;
+  }
+  return `Enter your password to unlock ${chars.join('')}.`;
+};
