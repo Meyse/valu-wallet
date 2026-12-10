@@ -31,7 +31,10 @@ export const clearEncryptedAttestationDataForUser = async (accountHash) => {
 // the password is read there, so a password change (which holds the same lock until the new
 // session password is in place) either re-encrypts this write or runs before it. When the account
 // is not the open one at that moment, nothing is written. build(existingTypeData) returns the data.
-const writeAttestationType = async (accountHash, dataType, build) => {
+// merge: build gets the existing data. When that data does not decrypt or parse, nothing is
+// written: a merge must never replace stored data it could not read (code ATTESTATIONS_UNREADABLE).
+// A replace (merge false) sets the whole type and does not need the old data.
+const writeAttestationType = async (accountHash, dataType, build, {merge = false} = {}) => {
   const scope = scopeOf(accountHash)
   let result
   const entry = await updateAttestationDataForUser(accountHash, async current => {
@@ -41,14 +44,24 @@ const writeAttestationType = async (accountHash, dataType, build) => {
     }
     const password = await requestPassword(captureSessionScope(store.getState(), accountHash))
     let existingTypeData = {}
-    if (current[dataType]) {
+    if (merge && current[dataType]) {
+      let readable = false
       try {
         const decryptedExisting = decryptkey(password, current[dataType])
-        if (decryptedExisting !== false) existingTypeData = JSON.parse(decryptedExisting)
+        if (decryptedExisting !== false) {
+          const parsed = JSON.parse(decryptedExisting)
+          if (parsed === null || typeof parsed === 'object') {
+            existingTypeData = parsed || {}
+            readable = true
+          }
+        }
       } catch (decryptError) {
+        readable = false
+      }
+      if (!readable) {
         // No parser text: it can quote the decrypted data.
-        console.warn(`Failed to decrypt/parse existing ${dataType} data, starting fresh`)
-        existingTypeData = {}
+        console.warn(`Existing ${dataType} data could not be read; nothing written`)
+        throw Object.assign(new Error('The stored credentials could not be read, so nothing was saved'), {code: 'ATTESTATIONS_UNREADABLE'})
       }
     }
     result = build(existingTypeData)
@@ -81,10 +94,10 @@ export const modifyAttestationDataForUser = async (data = {}, dataType, accountH
     }
     
     // Merge new data with existing data (new data takes precedence for duplicate keys)
-    return await writeAttestationType(accountHash, dataType, existingTypeData => ({ ...existingTypeData, ...data }))
+    return await writeAttestationType(accountHash, dataType, existingTypeData => ({ ...existingTypeData, ...data }), { merge: true })
   } catch (error) {
     console.error('Error in modifyAttestationDataForUser:', error.message);
-    throw new Error(`Failed to modify attestation data: ${error.message}`);
+    throw Object.assign(new Error(`Failed to modify attestation data: ${error.message}`), {code: error.code});
   }
 }
 

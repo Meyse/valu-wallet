@@ -43,8 +43,14 @@ export default function ScanRequest({navigation}) {
     }
   }, [focused, hasPermission, requestPermission]);
 
+  // One request per visit: a paste that resolves after a scan closed the screen does nothing.
   const take = (text, unknownMessage) => {
+    if (handled.current) return;
     const found = classifyScan(text);
+    if (found.kind === 'tooLong') {
+      setError('This text is too long to be a Verus request.');
+      return;
+    }
     if (found.kind !== 'deeplink') {
       setError(unknownMessage);
       return;

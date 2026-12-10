@@ -200,3 +200,12 @@ describe('credential checks after review', () => {
     expect(isExpired(unreadable, NOW)).toBe(true);
   });
 });
+
+describe('scanned and pasted text', () => {
+  const {classifyScan, MAX_SCAN_TEXT_LENGTH} = require('../credentialRequests');
+  it('takes a request link and refuses a text longer than any QR code before parsing', () => {
+    const link = fixture('prove-18-none').deeplink;
+    expect(classifyScan(link).kind).toBe('deeplink');
+    expect(classifyScan(`verus://${'a'.repeat(MAX_SCAN_TEXT_LENGTH)}`).kind).toBe('tooLong');
+  });
+});

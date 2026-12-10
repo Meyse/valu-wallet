@@ -59,8 +59,14 @@ export function useOpenRequests() {
   return list;
 }
 
-// What a scanned or pasted text is: a wallet deeplink the parser takes, or something else.
+// The longest text a QR code holds (version 40, alphanumeric). A scan cannot be longer, and Paste
+// takes no more than a scan: a longer text is refused before any parsing. (The deeplink saga's
+// MAX_DEEPLINK_STRING_LENGTH of 2046 is disabled there because real requests can be longer.)
+export const MAX_SCAN_TEXT_LENGTH = 4296;
+
+// What a scanned or pasted text is: a wallet deeplink the parser takes, too long, or something else.
 export function classifyScan(text) {
+  if (typeof text === 'string' && text.length > MAX_SCAN_TEXT_LENGTH) return {kind: 'tooLong'};
   const value = String(text ?? '').trim();
   // verus:// requests and the older verus://x-callback-url links; the deeplink saga parses both.
   // (verus1:// and other handler schemes are not taken here.)

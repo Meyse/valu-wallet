@@ -154,7 +154,11 @@ export default function ReceiveCredential({navigation, route}) {
       closeRequest(hex);
       close();
     } catch (e) {
-      setState(s => ({...s, phase: 'ready', saveError: 'The wallet could not save it. Try again.'}));
+      const saveError =
+        e?.code === 'ATTESTATIONS_UNREADABLE'
+          ? 'The wallet could not read your saved credentials, so it saved nothing. Your saved credentials are unchanged.'
+          : 'The wallet could not save it. Try again.';
+      setState(s => ({...s, phase: 'ready', saveError}));
     }
   };
 
