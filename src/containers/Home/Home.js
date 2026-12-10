@@ -13,11 +13,7 @@
 */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import {AppState, View} from 'react-native';
-import {Portal, List} from 'react-native-paper';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import SemiModal from '../../components/SemiModal';
-import {RenderSquareCoinLogo} from '../../utils/CoinData/Graphics';
+import {AppState} from 'react-native';
 import {
   setActiveCoin,
   setActiveApp,
@@ -105,10 +101,7 @@ const Home = () => {
   const [transferSheetVisible, setTransferSheetVisible] = useState(false);
   const [manageVisible, setManageVisible] = useState(false);
   const [hasValuProofOfPersonhood, setHasValuProofOfPersonhood] = useState(false);
-  const [networkPickerVisible, setNetworkPickerVisible] = useState(false);
-  const [networkPickerCoins, setNetworkPickerCoins] = useState({ eth: null, matic: null });
 
-  const insets = useSafeAreaInsets();
   useUsdcBridgeWatcher();
 
   const isTestnetProfile = testnetOverrides && Object.keys(testnetOverrides).length > 0;
@@ -120,8 +113,9 @@ const Home = () => {
   // Verus vUSDC coins that can be bridged back to EVM (Part A).
   // Uses multiple signals because the testnet PBaaS ticker ("vUSDC") differs
   // from the mainnet one ("vUSDC.vETH"), and mapped_to is the most reliable.
+  // Testnet bridges to Polygon Amoy USDC, which the app no longer shows: mainnet only.
   const offrampableVerusCoinIds = useMemo(
-    () => new Set(
+    () => new Set(isTestnetProfile ? [] :
       activeCoinsForUser
         .filter(c => {
           if (c.proto !== 'vrsc') return false;
@@ -136,7 +130,7 @@ const Home = () => {
         })
         .map(c => c.id),
     ),
-    [activeCoinsForUser],
+    [activeCoinsForUser, isTestnetProfile],
   );
 
   useEffect(() => {
@@ -342,15 +336,9 @@ const Home = () => {
     );
   };
 
+  // Tokens by contract address on Ethereum only: no Polygon network (Max, 2026-12-10).
   const _addErc20Token = () => {
-    const isTestnet = testnetOverrides && Object.keys(testnetOverrides).length > 0;
-    const ethCoinId = testnetOverrides.ETH ? testnetOverrides.ETH : 'ETH';
-    const maticCoinId = isTestnet ? 'MATIC_AMOY' : 'MATIC';
-    setNetworkPickerCoins({
-      eth: CoinDirectory.findCoinObj(ethCoinId),
-      matic: CoinDirectory.findCoinObj(maticCoinId),
-    });
-    setNetworkPickerVisible(true);
+    openAddErc20TokenModal(CoinDirectory.findCoinObj(testnetOverrides.ETH ? testnetOverrides.ETH : 'ETH'));
   };
 
   const _openOnOffRamp = () => {
@@ -440,63 +428,6 @@ const Home = () => {
         setManageVisible={setManageVisible}
         hasValuProofOfPersonhood={hasValuProofOfPersonhood}
       />
-      {networkPickerVisible && networkPickerCoins.eth && networkPickerCoins.matic && (
-        <Portal>
-          <SemiModal
-            animationType="slide"
-            transparent={true}
-            visible={true}
-            onRequestClose={() => setNetworkPickerVisible(false)}
-            title="Select network"
-            flexHeight={0.01}
-            contentContainerStyle={{
-              borderTopLeftRadius: 16,
-              borderTopRightRadius: 16,
-              flex: 0,
-              alignSelf: 'flex-end',
-              width: '100%',
-              paddingBottom: 12 + insets.bottom,
-            }}
-          >
-            <View style={{ paddingHorizontal: 12 }}>
-              <List.Item
-                title={networkPickerCoins.eth.display_name}
-                description="Add a token by contract address on Ethereum"
-                onPress={() => {
-                  setNetworkPickerVisible(false);
-                  setTimeout(() => openAddErc20TokenModal(networkPickerCoins.eth), 0);
-                }}
-                left={() => (
-                  <View style={{ width: 40, alignItems: 'center', justifyContent: 'center' }}>
-                    {RenderSquareCoinLogo(networkPickerCoins.eth.id, {}, 32, 32, { disableBadge: true })}
-                  </View>
-                )}
-                right={(props) => <List.Icon {...props} icon="chevron-right" />}
-                titleStyle={{ fontSize: 18, fontWeight: '600', color: 'black' }}
-                descriptionStyle={{ fontSize: 14, color: '#666', marginTop: 4 }}
-                style={{ backgroundColor: 'white', borderRadius: 12, marginBottom: 12, paddingVertical: 8 }}
-              />
-              <List.Item
-                title={networkPickerCoins.matic.display_name}
-                description="Add a token by contract address on Polygon"
-                onPress={() => {
-                  setNetworkPickerVisible(false);
-                  setTimeout(() => openAddErc20TokenModal(networkPickerCoins.matic), 0);
-                }}
-                left={() => (
-                  <View style={{ width: 40, alignItems: 'center', justifyContent: 'center' }}>
-                    {RenderSquareCoinLogo(networkPickerCoins.matic.id, {}, 32, 32, { disableBadge: true })}
-                  </View>
-                )}
-                right={(props) => <List.Icon {...props} icon="chevron-right" />}
-                titleStyle={{ fontSize: 18, fontWeight: '600', color: 'black' }}
-                descriptionStyle={{ fontSize: 14, color: '#666', marginTop: 4 }}
-                style={{ backgroundColor: 'white', borderRadius: 12, paddingVertical: 8 }}
-              />
-            </View>
-          </SemiModal>
-        </Portal>
-      )}
     </>
   );
 };

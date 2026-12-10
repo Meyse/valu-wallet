@@ -27,6 +27,7 @@ import { initGeneralWallet, closeGeneralWallet } from '../channels/general/dispa
 import { closeVrpcWallet, initVrpcWallet } from '../channels/vrpc/dispatchers/VrpcWalletReduxManager';
 import { DISABLED_CHANNELS } from '../../../../env/index'
 import store from '../../../store';
+import {withoutHiddenAssets} from '../../../utils/CoinData/hiddenAssets';
 import {
   closeWyreCoinWallet,
   initWyreCoinChannel
@@ -424,5 +425,8 @@ export const setUserCoins = (activeCoinList, userName) => {
     storeCoins(cleanedList).catch(e => console.warn('Failed to persist ERC20 deduplication', e));
   }
 
-  return setCurrentUserCoins(result);
+  // Hidden assets (Polygon) stay in storage but never reach the user's list, so no screen shows
+  // them, no total counts them and no update loop calls their network. After the dedup above, so
+  // the stored list keeps them.
+  return setCurrentUserCoins(withoutHiddenAssets(result));
 }

@@ -106,7 +106,7 @@ const Row = ({ item, displayCurrency, showBalance, onPress, onBridgePress, onCas
                 activeOpacity={0.7}
                 hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
               >
-                <Text style={styles.offrampChipText}>Send to Polygon</Text>
+                <Text style={styles.offrampChipText}>Send to Ethereum</Text>
               </TouchableOpacity>
             ) : null}
           </View>

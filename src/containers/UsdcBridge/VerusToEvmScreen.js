@@ -223,7 +223,7 @@ const VerusToEvmScreen = () => {
         {loading ? (
           <ActivityIndicator color="#fff" />
         ) : (
-          <Text style={styles.buttonText}>Send to Polygon</Text>
+          <Text style={styles.buttonText}>{`Send to ${evmNetworkLabel}`}</Text>
         )}
       </TouchableOpacity>
     </ScrollView>
