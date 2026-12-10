@@ -47,6 +47,7 @@ jest.mock('../../logic/assetPresentation', () => ({
   assetPresentation: coin => ({name: coin.display_name, ticker: coin.display_ticker, logoId: coin.id, badgeTicker: null}),
 }));
 
+import {shortAddress} from '../moneyLogic';
 const R1 = 'RDCr3h5wYGoMh2QF7akoZy2GNsjCeSqgpu';
 const R2 = 'RTqQe58LSj2yr5CrwYFwcsAQ1edQwmrkUU';
 const I1 = 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq';
@@ -108,7 +109,8 @@ it('coin detail: "Your address" with the first address, copy, switch, request an
 
   // One card with two addresses: the address opens "Choose an address".
   press(tree, 'receive-change');
-  expect(texts(tree)).toEqual(expect.arrayContaining(['Choose an address', 'Address', 'Address 2', R2]));
+  expect(texts(tree)).toEqual(expect.arrayContaining(['Choose an address', shortAddress(R1), shortAddress(R2)]));
+  expect(texts(tree)).not.toContain('Address 2');
   press(tree, 'receive-address-1');
   expect(qr(tree)).toBe(R2);
 
@@ -144,12 +146,16 @@ it('Money tab: asset first; a coin with two cards asks which; a VerusID shows it
   });
   expect(texts(tree)).toEqual(expect.arrayContaining(['Receive', 'Verus', '3 VRSC']));
   press(tree, 'receive-asset-VRSC');
-  expect(texts(tree)).toEqual(expect.arrayContaining(['Choose an address', 'Transparent', 'alice@']));
+  expect(texts(tree)).toEqual(expect.arrayContaining(['Choose an address', shortAddress(R1), 'alice@']));
+  expect(texts(tree)).not.toContain('Transparent');
+  expect(texts(tree).join('|')).not.toContain(I1);
   press(tree, 'receive-card-ID_1');
-  expect(texts(tree)).toEqual(expect.arrayContaining(['Your address', 'alice@', I1]));
+  expect(texts(tree)).toEqual(expect.arrayContaining(['Your address', 'alice@']));
+  // The i-address is not shown; the QR still encodes it.
+  expect(texts(tree).join('|')).not.toContain(I1);
   expect(qr(tree)).toBe(I1);
   press(tree, 'receive-copy');
-  expect(Clipboard.setString).toHaveBeenCalledWith(I1);
+  expect(Clipboard.setString).toHaveBeenCalledWith('alice@');
 
   // The request names the VerusID, as Verus Mobile's slip.
   press(tree, 'receive-request');
@@ -168,6 +174,30 @@ it('no address: says so, and offers neither copy nor a request', () => {
   expect(texts(tree)).toContain('No address is available.');
   expect(tree.root.findAllByProps({testID: 'receive-copy'})).toHaveLength(0);
   expect(tree.root.findAllByProps({testID: 'receive-request'})).toHaveLength(0);
+  act(() => tree.unmount());
+});
+
+it('the typed amount is kept when leaving the amount step; it resets for another card', () => {
+  mockState = stateWith([card('MAIN_WALLET', 'vrpc', {name: 'Main'}), card('ID_1', `vrpc.${I1}.x`, {name: 'alice@'})]);
+  let tree;
+  act(() => {
+    tree = create(<ReceiveSheet visible onClose={() => {}} coinId="VRSC" />);
+  });
+  press(tree, 'receive-request');
+  act(() => byId(tree, 'receive-amount').props.onChangeText('2.5'));
+  androidBack(tree);
+  expect(texts(tree)).toContain('Your address');
+  press(tree, 'receive-request');
+  expect(byId(tree, 'receive-amount').props.value).toBe('2.5');
+  press(tree, 'receive-amount-back');
+  press(tree, 'receive-request');
+  expect(byId(tree, 'receive-amount').props.value).toBe('2.5');
+  // Another card: the amount is gone.
+  press(tree, 'receive-amount-back');
+  press(tree, 'receive-change');
+  press(tree, 'receive-card-ID_1');
+  press(tree, 'receive-request');
+  expect(byId(tree, 'receive-amount').props.value).toBe('');
   act(() => tree.unmount());
 });
 

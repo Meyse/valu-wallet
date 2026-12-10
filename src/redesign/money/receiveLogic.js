@@ -67,12 +67,27 @@ export function addressChoice(cards = [], records = []) {
   return null;
 }
 
-// A card as the choice list and the sheet name it (same names as the coin's "Where your … is"
-// sheet): {title, sub}. A VerusID shows its friendly name.
-export function cardLabel(card, address) {
-  if (isPrivateWallet(card)) return {title: 'Private', sub: shortAddress(address)};
-  if (isIdWallet(card)) return {title: card.name, sub: shortAddress(address)};
-  return {title: 'Transparent', sub: shortAddress(address)};
+// Width of one character of the 16 pt row title (semibold), for the one-line "Private" row.
+const ROW_CHAR_WIDTH = 9;
+// The row of a card in "Choose an address", on ONE line: an address card shows its short address,
+// a VerusID its name (never the i-address), the private card "Private" and, when it fits in
+// textWidth, its short z-address. A card without an address shows "Transparent".
+export function cardRowText(card, address, textWidth = Infinity) {
+  if (isPrivateWallet(card)) {
+    const short = shortAddress(address);
+    const both = short ? `Private · ${short}` : null;
+    return both && both.length * ROW_CHAR_WIDTH <= textWidth ? both : 'Private';
+  }
+  if (isIdWallet(card)) return card.name;
+  return shortAddress(address) ?? 'Transparent';
+}
+
+// The row of one address of a card, on one line: its short address; a label the card names itself
+// (not the generic "Address", "Address 2") goes in front.
+export function addressRowText(record) {
+  const short = shortAddress(record?.address);
+  const custom = record?.label && !/^Address( \d+)?$/.test(record.label) ? record.label : null;
+  return [custom, short].filter(Boolean).join(' · ');
 }
 
 // The chain a Verus card receives on, as Verus Mobile names it: "Verus", "Verus Testnet", or the

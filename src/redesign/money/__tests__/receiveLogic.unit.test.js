@@ -86,3 +86,25 @@ it('names the chain of a card as Verus Mobile', () => {
   expect(chainName({network: coinsList.VRSCTEST.system_id})).toBe('Verus Testnet');
   expect(chainName({})).toBeNull();
 });
+
+describe('one-line rows of "Choose an address"', () => {
+  const {cardRowText, addressRowText} = require('../receiveLogic');
+  const long = 'RTvMu6hAbCdEfGhJkLmNpQrStUvWxYzvgrSXZx';
+  it('an address card shows its short address only', () => {
+    expect(cardRowText({id: 'MAIN_WALLET', name: 'Main'}, long)).toBe('RTvMu6…vgrSXZx');
+  });
+  it('a VerusID shows its name only, in full', () => {
+    expect(cardRowText({id: 'ID_1', name: 'subid.dudecoin.VRSCTEST@'}, 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq')).toBe('subid.dudecoin.VRSCTEST@');
+  });
+  it('the private card keeps "Private", with its short address only when it fits', () => {
+    const z = 'zs1' + 'q'.repeat(70);
+    const priv = {id: 'PRIVATE_WALLET', name: 'Private'};
+    expect(cardRowText(priv, z, 400)).toBe('Private · zs1qqq…qqqqqqq');
+    expect(cardRowText(priv, z, 150)).toBe('Private');
+    expect(cardRowText(priv, null)).toBe('Private');
+  });
+  it('an address row is its short address; a custom label goes in front', () => {
+    expect(addressRowText({address: long, label: 'Address 2'})).toBe('RTvMu6…vgrSXZx');
+    expect(addressRowText({address: long, label: 'Change address'})).toBe('Change address · RTvMu6…vgrSXZx');
+  });
+});

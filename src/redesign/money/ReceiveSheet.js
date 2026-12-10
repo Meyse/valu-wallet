@@ -42,9 +42,10 @@ import {
   MAX_AMOUNT_LENGTH,
   addressChoice,
   addressRecords,
+  addressRowText,
   amountError,
   buildPaymentRequest,
-  cardLabel,
+  cardRowText,
   cardsOnSeveralChains,
   chainName,
   defaultReceiveCard,
@@ -87,7 +88,7 @@ export function ReceiveQr({value, size, qrRef, testID}) {
 
 // A row of a choice list (Select account look): the selected row has the soft fill, the full
 // gradient outline and the blue check.
-function ChoiceRow({title, sub, leading, selected, chevron, onPress, testID}) {
+function ChoiceRow({title, sub, leading, selected, chevron, ellipsize = 'tail', onPress, testID}) {
   return (
     <Pressable
       onPress={onPress}
@@ -98,7 +99,12 @@ function ChoiceRow({title, sub, leading, selected, chevron, onPress, testID}) {
       style={({pressed}) => [styles.row, pressed && styles.pressed]}>
       {leading}
       <View style={styles.rowTexts}>
-        <Text style={[type.label, styles.white]} numberOfLines={1}>
+        <Text
+          style={[type.label, styles.white]}
+          numberOfLines={1}
+          ellipsizeMode={ellipsize}
+          adjustsFontSizeToFit
+          minimumFontScale={0.75}>
           {title}
         </Text>
         {sub ? (
@@ -206,7 +212,8 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
   const address = record?.address ?? null;
   const name = verusIdName(card);
   const choice = addressChoice(cards, records);
-  const {copied, copy} = useCopy(address);
+  // A VerusID card copies and shows its name; the i-address stays out of sight.
+  const {copied, copy} = useCopy(name ?? address);
   const look = coin ? assetPresentation(coin) : null;
   const ticker = look?.ticker ?? coin?.display_ticker ?? '';
   const decimals = Number.isInteger(coin?.decimals) ? Math.min(coin.decimals, 8) : 8;
@@ -219,12 +226,11 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
   useEffect(() => {
     if (lastContext.current === context) return;
     lastContext.current = context;
-    if (stepRef.current !== 'amount' && stepRef.current !== 'request') return;
     setRequest(null);
     setAmount('');
     setSaved(false);
     setError(null);
-    setStep('address');
+    if (stepRef.current === 'amount' || stepRef.current === 'request') setStep('address');
   }, [context]);
 
   const receivable = useMemo(
@@ -248,9 +254,10 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
     setAddressIndex(i);
     setStep('address');
   };
+  // Leaving the amount keeps what was typed while the sheet stays open; it resets when the sheet
+  // closes or the coin, card or address changes (context effect).
   const toAddress = () => {
     setRequest(null);
-    setAmount('');
     setSaved(false);
     setError(null);
     setStep('address');
@@ -351,21 +358,21 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
         ? records.map((r, i) => (
             <ChoiceRow
               key={`${r.address}-${i}`}
-              title={r.label}
-              sub={r.address}
+              title={addressRowText(r)}
+              ellipsize="middle"
               selected={i === addressIndex}
               onPress={() => pickAddress(i)}
               testID={`receive-address-${i}`}
             />
           ))
         : cards.map(c => {
-            const label = cardLabel(c, addressRecords(activeAccount, coinId, c)[0]?.address);
+            const text = cardRowText(c, addressRecords(activeAccount, coinId, c)[0]?.address, contentWidth(screenW) - 60);
             const chain = cardsOnSeveralChains(cards) ? chainName(c) : null;
             return (
               <ChoiceRow
                 key={c.id}
-                title={label.title}
-                sub={[label.sub, chain ? `on ${chain}` : null].filter(Boolean).join(' · ')}
+                title={chain ? `${text} · on ${chain}` : text}
+                ellipsize="middle"
                 selected={cardId != null && c.id === cardId}
                 onPress={() => pickCard(c.id)}
                 testID={`receive-card-${c.id}`}
@@ -383,13 +390,20 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
     const lines = address ? (
       <View style={styles.addressTexts}>
         {name ? (
-          <Text style={[type.label, styles.white]} numberOfLines={1} testID="receive-name">
+          <Text
+            style={[type.label, styles.white]}
+            numberOfLines={1}
+            ellipsizeMode="middle"
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+            testID="receive-name">
             {name}
           </Text>
-        ) : null}
-        <Text style={[name ? type.caption : type.labelSmall, name ? styles.secondary : styles.white]} testID="receive-address">
-          {address}
-        </Text>
+        ) : (
+          <Text style={[type.labelSmall, styles.white]} testID="receive-address">
+            {address}
+          </Text>
+        )}
       </View>
     ) : (
       <Text style={[type.body, styles.secondary]}>No address is available.</Text>
@@ -492,7 +506,7 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
     );
     body = (
       <>
-        <Text style={[type.labelSmall, styles.white, styles.center]} numberOfLines={2} testID="receive-request-address">
+        <Text style={[type.labelSmall, styles.white, styles.center]} numberOfLines={2} ellipsizeMode="middle" testID="receive-request-address">
           {request.shown}
         </Text>
         <View style={styles.qrWrap}>

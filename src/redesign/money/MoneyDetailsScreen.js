@@ -31,7 +31,7 @@ function AssetRow({asset, symbol, showBalance, divider, onPress}) {
       </View>
       <View style={[styles.rowBody, divider && styles.divider]}>
         <View style={styles.rowTop}>
-          <Text style={[type.label, styles.white, styles.shrink]} numberOfLines={1}>
+          <Text style={[type.label, styles.white, styles.shrink]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
             {asset.name}
           </Text>
           <View style={styles.rowRight}>
