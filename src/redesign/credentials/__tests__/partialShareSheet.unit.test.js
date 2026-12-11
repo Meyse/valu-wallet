@@ -142,11 +142,14 @@ describe('Share Request sheet, partial data', () => {
     const saved = __state.items;
     __state.items = saved.map(i => ({...i, entry: {...i.entry, recipientId: null}, card: {...i.card, recipient: 'gamemaxnormal@'}}));
     validateIncomingRequest.mockImplementationOnce(() => new Promise(() => {}));
+    let tree;
     try {
-      await open(hexOf(askRequest()));
+      ({tree} = await open(hexOf(askRequest())));
       expect(mockGetIdentity.mock.calls.some(call => call[1] === 'gamemaxnormal@')).toBe(false);
     } finally {
       __state.items = saved;
+      // The check never ends here: unmount so its time limit does not update the sheet after the test.
+      if (tree) await act(async () => tree.unmount());
     }
   });
 
