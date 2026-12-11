@@ -1,7 +1,8 @@
 // Share Pass & Credentials (Figma "Screens V3" 2078:31607, 2078:31784, 2078:32133): who asks, what
 // they ask, the ID that answers, the credential to send, a confirm sheet, and the result.
-// Supported: what shareResponse.js says (one whole credential; no partial data). Before Send the
-// sheet lists every field that leaves the wallet, the answering ID, and where the response goes.
+// Supported: what shareResponse.js says (one credential, whole or only the asked fields). Before Send
+// the sheet lists every field that leaves the wallet (from the same function that builds the
+// response), the answering ID, and where the response goes.
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {ActivityIndicator, Image, Pressable, StyleSheet, Text, View} from 'react-native';
 import Sheet from '../components/Sheet';
@@ -20,16 +21,21 @@ import {
   recipientNamesToResolve,
   shareableBy,
   shareCandidates,
+  sharedFields,
   userDataDetailOf,
 } from './shareResponse';
-import {everyLeaf, leafValueKind, plainTypeWord} from './credentialFormat';
+import {leafValueKind, plainTypeWord} from './credentialFormat';
 import IdentityPill from './IdentityPill';
+import {NETWORK_SYSTEM} from './credentialOffer';
 import CredentialCard from './CredentialCard';
 import {useIdentityNamesOn} from './identityNames';
-import {parseStoredAttestationHex} from '../../utils/attestations/serializedAttestation';
 import {useLinkedIdentities} from './useLinkedIdentities';
 import {useStoredCredentials} from './useStoredCredentials';
 import {RIPPLE, rippleClip} from '../components/press';
+
+// The requested issuer's name is looked up on the request's network.
+const MAINNET_SYSTEM = NETWORK_SYSTEM.mainnet;
+const TESTNET_SYSTEM = NETWORK_SYSTEM.testnet;
 
 // bare: inside another box (the confirm sheet's destination), without its own frame.
 function Requester({name, bare}) {
@@ -300,11 +306,11 @@ export default function ShareRequest({navigation, route}) {
   const chosen = candidates.find(c => c.id === chosenId) ?? null;
   const sentFields = useMemo(() => {
     try {
-      return chosen ? everyLeaf(parseStoredAttestationHex(chosen.entry.data).mmrDescriptor) : [];
+      return chosen && detail ? sharedFields(detail, chosen.entry.data) : [];
     } catch (e) {
       return [];
     }
-  }, [chosen]);
+  }, [chosen, detail]);
   const destination = useMemo(() => (request ? describeDestination(request) : null), [request]);
   // A request without a response address: the wallet only signs, nothing is sent.
   const signOnly = destination?.kind === 'none';
@@ -313,6 +319,7 @@ export default function ShareRequest({navigation, route}) {
   const chosenSystem = chosen?.signatureData?.systemID ?? null;
   const lookupName = useIdentityNamesOn([
     ...candidates.map(c => ({iAddress: c.card.issuer?.iAddress, systemId: c.signatureData?.systemID})),
+    ...(ask?.issuerID ? [{iAddress: ask.issuerID, systemId: request?.isTestnet?.() ? TESTNET_SYSTEM : MAINNET_SYSTEM}] : []),
     ...sentFields.filter(f => leafValueKind(f.leafKey) === 'identity').map(f => ({iAddress: f.value, systemId: chosenSystem})),
   ]);
   // The lookup, else a name the wallet checked when it accepted the item, else the i-address.
@@ -322,6 +329,8 @@ export default function ShareRequest({navigation, route}) {
     return checkedName && checkedName !== iAddress ? checkedName : iAddress;
   };
   const kindWord = chosen?.card.kind === 'pass' ? 'pass' : 'credential';
+  const partial = !!ask?.partial;
+  const fieldCount = `${sentFields.length} ${sentFields.length === 1 ? 'field' : 'fields'}`;
   // The item the user reviews: the chosen one until the confirm sheet opens, then fixed.
   const reviewedRef = useRef(null);
   if (!confirm) reviewedRef.current = chosen ? {id: chosen.id, data: chosen.entry?.data} : null;
@@ -395,12 +404,15 @@ export default function ShareRequest({navigation, route}) {
   const ready = check.phase === 'ready';
   const blocked =
     !ready ? check.reason
-      : !ask.supported ? 'This request asks for part of a credential. The wallet can send whole credentials only.'
+      : !ask.supported ? 'This wallet cannot answer this type of request.'
       : answering.error ? answering.error
       // A finished check that found no ID to answer with refuses, also when a name lookup failed.
       : answering.loaded && ids.length === 0 && answering.unchecked.length === 0 ? (linked.ids.length ? 'No ID in this account may answer this request.' : 'This account has no VerusID to answer with.')
       : lookupFailed ? null
-      : stored.loaded && names.loaded && !stored.error && !anyMatch ? 'No credential or pass in this wallet answers this request.'
+      : stored.loaded && names.loaded && !stored.error && !anyMatch
+        ? partial
+          ? 'No credential or pass in this wallet has all the fields this request asks for.'
+          : 'No credential or pass in this wallet answers this request.'
       : null;
   const loading = check.phase === 'checking' || !linked.loaded || !answering.loaded || !stored.loaded || !names.loaded;
 
@@ -461,6 +473,17 @@ export default function ShareRequest({navigation, route}) {
             Request
           </Text>
           <Text style={[type.caption, styles.muted]}>{check.requester} asks for the details below from this ID.</Text>
+          {/* What chooses the credential: a value it must hold (for example its name) and its issuer. */}
+          {ask.criteria.map((c, i) => (
+            <Text key={`criterion-${i}`} style={[type.caption, styles.muted]} testID="share-criterion">
+              {c.text != null ? `Only from a credential with ${c.label} “${c.text}”` : `Only from a credential with a set ${c.label}`}
+            </Text>
+          ))}
+          {ask.issuerID ? (
+            <Text style={[type.caption, styles.muted]} numberOfLines={1} ellipsizeMode="middle" testID="share-criterion-issuer">
+              {`Only from a credential signed by ${lookupName(ask.issuerID, request?.isTestnet?.() ? TESTNET_SYSTEM : MAINNET_SYSTEM)}`}
+            </Text>
+          ) : null}
         </View>
       ) : null}
       {ready && !blocked && ids.length === 1 ? <IdentityPill name={ids[0].name} testID="share-answer-id" /> : null}
@@ -535,7 +558,9 @@ export default function ShareRequest({navigation, route}) {
             What is sent
           </Text>
           <Text style={[type.body, styles.muted]}>
-            {`The wallet sends the whole ${kindWord}, not only what is asked for. Every field below leaves the wallet.`}
+            {partial
+              ? `Only the fields below leave the wallet, with the issuer's proof. The other fields of this ${kindWord} stay on this phone.`
+              : `The wallet sends the whole ${kindWord}, not only what is asked for. Every field below leaves the wallet.`}
           </Text>
           <View style={styles.rows}>
             {sentFields.map((f, index) => {
@@ -575,8 +600,12 @@ export default function ShareRequest({navigation, route}) {
         visible={confirm}
         onClose={() => send.phase !== 'sending' && setConfirm(false)}
         icon={<Icon name="shieldCheck" />}
-        title={signOnly ? 'Sign response?' : `Send ${kindWord}?`}
-        body={`You send ${chosen?.card.name ?? `this ${kindWord}`} with all ${sentFields.length} fields to:`}
+        title={signOnly ? 'Sign response?' : partial ? `Send ${fieldCount}?` : `Send ${kindWord}?`}
+        body={
+          partial
+            ? `You send ${fieldCount} of ${chosen?.card.name ?? `this ${kindWord}`} to:`
+            : `You send ${chosen?.card.name ?? `this ${kindWord}`} with all ${sentFields.length} fields to:`
+        }
         testID="share-confirm"
         buttons={[
           {label: signOnly ? 'Sign' : 'Send', variant: 'accent', onPress: doSend, loading: send.phase === 'sending', testID: 'share-send'},
@@ -600,11 +629,13 @@ export default function ShareRequest({navigation, route}) {
         visible={send.phase === 'done'}
         onClose={close}
         icon={<Icon name="personCheckWhite" />}
-        title={send.delivered === 'none' ? 'Response signed' : kindWord === 'pass' ? 'Pass sent' : 'Credential sent'}
+        title={send.delivered === 'none' ? 'Response signed' : partial ? 'Fields shared' : kindWord === 'pass' ? 'Pass sent' : 'Credential sent'}
         body={
           send.delivered === 'none'
             ? 'The response is signed, but this request gives no address to send it to.'
-            : `${chosen?.card.name ?? `The ${kindWord}`} was sent to ${check.requester}.`
+            : partial
+              ? `${fieldCount} of ${chosen?.card.name ?? `the ${kindWord}`} went to ${check.requester}.`
+              : `${chosen?.card.name ?? `The ${kindWord}`} was sent to ${check.requester}.`
         }
         testID="share-done"
         buttons={[{label: 'Done', onPress: close, testID: 'share-done-button'}]}

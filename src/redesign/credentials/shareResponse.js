@@ -1,9 +1,12 @@
-// Share pass and credentials (UserDataRequest). What the wallet supports today:
-//  - the request type and data type the request validator accepts (CREDENTIAL + FULL_DATA);
-//  - one stored credential or pass, sent whole: the stored MMR descriptor and issuer signature,
-//    the same [MMRDescriptor, SignatureData] value an issuer hosts. No partial data (one field with
-//    its proof): createAttestationResponseBuffer can drop leaves, but no verifier format for a
-//    partial proof is agreed, so the wallet does not offer it.
+// Share pass and credentials (UserDataRequest), as the partial sharing contract sets it:
+//  - ATTESTATION or CREDENTIAL requests, FULL_DATA or PARTIAL_DATA (the request validator);
+//  - one stored credential or pass, as [MMRDescriptor, SignatureData] (the shape an issuer hosts).
+//    FULL_DATA: the stored descriptor unchanged. PARTIAL_DATA: the same root and the full vector of
+//    salted leaf hashes (the proof), with only the leaves of the requested keys; the issuer signature
+//    unchanged. This is Monkins's format (docs/userdatatestmobile.md section 6, and
+//    createAttestationResponseBuffer of the old Valu screens). Contract: docs/partial-sharing-contract.md.
+//  - The sheet lists the leaves of sharedMmrDescriptor(), and the response is built from the same
+//    function: what the user reviews is what is sent.
 // Delivery uses the old complete screen's steps: encrypt to the request's address, sign with the
 // chosen ID, verify, then POST or redirect to the request's response URI.
 import {
@@ -11,6 +14,7 @@ import {
   DataResponseDetails,
   DataResponseOrdinalVDXFObject,
   GenericResponse,
+  MMRDescriptor,
   MMRDescriptorKey,
   ResponseURI,
   SignatureDataKey,
@@ -24,26 +28,101 @@ import {
   appEncryptionIdentityMatchesConstraints,
   getAppEncryptionIdentityConstraints,
 } from '../../utils/deeplink/validator/appEncryptionIdentityConstraints';
-import {fieldLabel, isExpired} from './credentialFormat';
+import {everyLeaf, fieldLabel, isExpired, readLeaf} from './credentialFormat';
 
 export const userDataDetailOf = request =>
   (request?.details || []).find(d => d instanceof UserDataRequestOrdinalVDXFObject)?.data ?? null;
 
-// What the request asks, for the share sheet.
+export const isPartialAsk = detail => detail?.dataType?.eq?.(UserDataRequestDetails.PARTIAL_DATA) ?? false;
+const isCollectionAsk = detail => detail?.dataType?.eq?.(UserDataRequestDetails.COLLECTION) ?? false;
+// ATTESTATION, or CREDENTIAL with the same meaning (the request validator); CLAIM is not answered.
+const answerableType = detail =>
+  !!(detail?.requestType?.eq?.(UserDataRequestDetails.ATTESTATION) || detail?.requestType?.eq?.(UserDataRequestDetails.CREDENTIAL));
+export const requestedKeysOf = detail =>
+  isPartialAsk(detail) && detail.hasRequestedKeys?.() && Array.isArray(detail.requestedKeys) ? [...detail.requestedKeys] : [];
+
+// A search value the user can read: UTF-8 text without control characters. A hash shows as null.
+const readableSearchText = value => {
+  if (!Buffer.isBuffer(value) && !(value instanceof Uint8Array)) return null;
+  const bytes = Buffer.from(value);
+  if (!bytes.length) return null;
+  const text = bytes.toString('utf8');
+  return Buffer.from(text, 'utf8').equals(bytes) && !/[\u0000-\u001f\u007f\ufffd]/.test(text) ? text : null;
+};
+
+// What the request asks, for the share sheet. `labels`: the fields asked for (PARTIAL_DATA: the
+// requested keys, the only fields sent; FULL_DATA: the search keys). `criteria`: search entries with
+// a value ({label, text}; text null for a hashed value), which only choose the credential.
 export function describeAsk(detail) {
   const keys = (detail.searchDataKey || []).map(entry => Object.keys(entry)[0]).filter(k => typeof k === 'string');
-  const requested = detail.hasRequestedKeys?.() ? detail.requestedKeys || [] : [];
-  const partial = detail.dataType?.eq?.(UserDataRequestDetails.PARTIAL_DATA) ?? false;
+  const requested = requestedKeysOf(detail);
+  const partial = isPartialAsk(detail);
+  const criteria = (detail.searchDataKey || [])
+    .map(entry => {
+      const key = Object.keys(entry || {})[0];
+      const value = key ? entry[key] : null;
+      if (!value || !value.length) return null;
+      return {label: fieldLabel(key), text: readableSearchText(value)};
+    })
+    .filter(Boolean);
   return {
     keys,
-    labels: [...new Set([...keys, ...requested])].map(fieldLabel),
+    requested,
+    labels: [...new Set(partial ? requested : keys)].map(fieldLabel),
+    criteria,
     partial,
-    supported: !partial,
+    supported: answerableType(detail) && !isCollectionAsk(detail) && (!partial || requested.length > 0),
     // The User Data `signer`: the issuer the credential must be signed by. It filters credentials,
     // not the answering ID.
     issuerID: detail.hasSigner?.() && detail.signer ? detail.signer.toIAddress() : null,
   };
 }
+
+/**
+ * The MMR descriptor that leaves the wallet for this request. FULL_DATA: the stored one. PARTIAL_DATA:
+ * the stored root, hash types and leaf-hash vector, with only the leaves of the requested keys,
+ * unchanged and in their stored order. Throws when the credential cannot answer: a requested key
+ * that it lacks or holds more than once.
+ */
+export function sharedMmrDescriptor(detail, mmrDescriptor) {
+  if (!isPartialAsk(detail)) return mmrDescriptor;
+  const requested = requestedKeysOf(detail);
+  if (!requested.length) throw new Error('This request names no fields.');
+  const leaves = Array.isArray(mmrDescriptor?.dataDescriptors) ? mmrDescriptor.dataDescriptors : [];
+  const keyAt = leaves.map(d => {
+    try {
+      return readLeaf(d)?.key ?? null;
+    } catch (e) {
+      return null;
+    }
+  });
+  const count = key => keyAt.filter(k => k === key).length;
+  for (const key of requested) {
+    if (count(key) !== 1) throw new Error(count(key) ? 'This credential holds an asked field more than once.' : 'This credential does not hold every asked field.');
+  }
+  const keep = new Set(requested);
+  return new MMRDescriptor({
+    version: mmrDescriptor.version,
+    objectHashType: mmrDescriptor.objectHashType,
+    mmrHashType: mmrDescriptor.mmrHashType,
+    mmrRoot: mmrDescriptor.mmrRoot,
+    mmrHashes: mmrDescriptor.mmrHashes,
+    dataDescriptors: leaves.filter((_, i) => keep.has(keyAt[i])),
+  });
+}
+
+// True when the stored item can answer this request (PARTIAL_DATA: it holds each asked field once).
+const answersRequest = (detail, storedHex) => {
+  try {
+    sharedMmrDescriptor(detail, parseStoredAttestationHex(storedHex).mmrDescriptor);
+    return true;
+  } catch (e) {
+    return false;
+  }
+};
+
+// The fields that leave the wallet for this request, as the sheet lists them.
+export const sharedFields = (detail, storedHex) => everyLeaf(sharedMmrDescriptor(detail, parseStoredAttestationHex(storedHex).mmrDescriptor));
 
 /**
  * The linked IDs that may answer: the Authentication detail's recipient constraints (required ID,
@@ -126,13 +205,13 @@ export const recipientNamesToResolve = items => {
 export const shareableBy = (item, identityID, now = new Date(), names) =>
   !!identityID && item?.verified === true && recipientOf(item, names) === identityID && !isExpired(item.card, now);
 
-// Stored items that answer the request: matched on its first search key (the old matcher) and the
-// requested issuer, issued to the chosen ID, newest first.
+// Stored items that answer the request: every search entry matches, the requested issuer signed it,
+// it was issued to the chosen ID, and (PARTIAL_DATA) it holds each asked field once.
 export function shareCandidates({detail, storeData, items, identityID, names, now = new Date()}) {
   const ask = describeAsk(detail);
-  const isCollection = detail.dataType?.eq?.(UserDataRequestDetails.COLLECTION) ?? false;
-  const matchIds = new Set(findMatchingAttestations(detail.searchDataKey, ask.issuerID, isCollection, storeData).map(m => m.id));
-  return items.filter(item => matchIds.has(item.id) && shareableBy(item, identityID, now, names));
+  if (!ask.supported) return [];
+  const matchIds = new Set(findMatchingAttestations(detail.searchDataKey, ask.issuerID, false, storeData, detail.searchDataKeyHashType).map(m => m.id));
+  return items.filter(item => matchIds.has(item.id) && shareableBy(item, identityID, now, names) && answersRequest(detail, item.entry?.data));
 }
 
 // Where the response goes, for the review: {kind: 'post' | 'redirect' | 'none', host}.
@@ -144,9 +223,12 @@ export function describeDestination(request) {
   return {kind: uriIs(uri, ResponseURI.TYPE_POST) ? 'post' : 'redirect', host};
 }
 
-// The DataResponse detail with one stored credential, whole.
+// The DataResponse detail with one stored credential: whole, or (PARTIAL_DATA) the asked fields.
 export function buildShareDetail({detail, storedHex}) {
-  const {mmrDescriptor, signatureData} = parseStoredAttestationHex(storedHex);
+  if (!detail || !describeAsk(detail).supported) throw new Error('The wallet cannot answer this request.');
+  const stored = parseStoredAttestationHex(storedHex);
+  const signatureData = stored.signatureData;
+  const mmrDescriptor = sharedMmrDescriptor(detail, stored.mmrDescriptor);
   const data = new DataDescriptor({
     version: DataDescriptor.DEFAULT_VERSION,
     objectdata: new VdxfUniValue({

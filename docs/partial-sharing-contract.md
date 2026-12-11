@@ -1,0 +1,108 @@
+# Partial sharing contract (wallet and credential lab), v1.2, 2026-12-11
+
+v1.2: Monkins's spec `valu-wallet/docs/userdatatestmobile.md` (2026-02-23, tag **[spec]**) found; it confirms the
+partial format and UTF-8 search values. Change: a partial share holds ONLY the requested keys (no automatic
+recipient leaf). v1.1: `requestID` is optional (as the library has it). The old wallet screens keep answering only
+CREDENTIAL + FULL_DATA (with login credentials); ATTESTATION and PARTIAL_DATA go to the redesigned share sheet.
+
+Sources: `verus-typescript-primitives` d5e3068 (wallet pin), upstream Verus Mobile `redesign` 78f16f81,
+valu-wallet `main` 7b90be21 (old Valu code by Monkins: `createAttestationResponse.js`, `valuCompatibility.js`),
+credential lab `a7b7442`. Tags: **[lib]** from the library, **[VM]** from upstream Verus Mobile,
+**[Valu]** from Monkins's old Valu code in this wallet, **[spec]** Monkins's user data spec, **[ours]** our choice.
+
+## 1. The request (all variants)
+
+One signed `GenericRequest` (testnet flag on VRSCTEST), optionally with an Authentication detail (recipient
+constraints), plus exactly one `UserDataRequestDetails`:
+
+| Field | Value |
+|---|---|
+| `requestType` | `ATTESTATION` (1) for a stored signed credential/pass **[lib, spec 9.1]**. `CREDENTIAL` (3) is accepted with the same meaning **[spec 9.2, PR #1]**. `CLAIM` (2): refused **[ours]**: the wallet stores no claims (the spec allows it). |
+| `dataType` | `FULL_DATA` (1) or `PARTIAL_DATA` (2) **[lib]**. `COLLECTION` (3): refused for now **[ours]**. |
+| `searchDataKey` | 1 or more `{<VDXF key i-address>: Buffer}` **[lib]**. Empty Buffer = the credential has this key, any value. Non-empty = the UTF-8 leaf text, e.g. `{ATTESTATION_NAME: "Valu Proof of Humanity"}` **[spec 5, 9.1]** (see 2). |
+| `searchDataKeyHashType` | Default SHA256 (5) **[lib]**. Used only for hashed search values (see 2). |
+| `requestedKeys` | `PARTIAL_DATA`: 1 or more key i-addresses, no duplicates, required **[lib: FLAG_HAS_REQUESTED_KEYS]**. `FULL_DATA`: must be absent **[ours]**. |
+| `signer` | Optional i-address: the issuer that must have signed the credential **[lib]**, **[VM: requestedSigner.js]**. It is not the answering ID. |
+| `requestID` | Should be set **[lib: optional]**: the DataResponse copies it. Without it the response's requestHash still binds the answer. |
+| `encryptResponseToAddress` (envelope) | Required Sapling address **[VM: userDataRequestValidator.js]**. |
+| `responseURIs` (envelope) | Optional POST or redirect. None = the wallet signs and sends nothing. |
+
+Variants the lab must make and the wallet must accept:
+
+- **A. Whole credential**: `ATTESTATION`, `FULL_DATA`, search `{IDENTITY_DRIVINGLICENCE_IDNUMBER: ""}`.
+- **B. Selected fields**: `ATTESTATION`, `PARTIAL_DATA`, search `{ATTESTATION_NAME: ""}` or a field key,
+  `requestedKeys [IDENTITY_FIRSTNAME, IDENTITY_LASTNAME]`.
+- **C. Search by title**: `PARTIAL_DATA`, search `{ATTESTATION_NAME: utf8("Proof of personhood")}`,
+  `requestedKeys [ATTESTATION_NAME, IDENTITY_FIRSTNAME]` (Monkins's example; put `ATTESTATION_NAME` in
+  `requestedKeys` when the verifier wants proof of the title, see 3).
+- **D. Limit to an issuer**: any of A to C plus `signer = <issuer i-address>`.
+- Spec 7 and 10.2 also want an Authentication detail first and `responseURIs`; the wallet does not require
+  them yet **[ours]** (the lab's requests have neither). The lab should add both to its new variants.
+- **E. Legacy type**: A or B with `requestType CREDENTIAL` (same result as ATTESTATION).
+
+## 2. How the wallet finds the credential [ours unless tagged]
+
+A stored item answers when **all** of these hold (upstream matched only the first search entry **[VM]**; we
+require every entry, which is stricter):
+1. it passed the wallet's own checks at receive time (issuer signature, every leaf hash in the MMR, root);
+2. **every** search entry matches a leaf with the same key (nested key, or flat label), and the value matches:
+   empty = any; else the UTF-8 bytes of the leaf text equal the value; or, when the value has 32 bytes and the
+   hash type is SHA256 or SHA256D, the value equals that hash of the leaf text's UTF-8 bytes;
+3. `signer` (if set) equals the i-address of the credential's signature `identityID`;
+4. `PARTIAL_DATA`: the credential holds **each** requested key exactly once (missing or duplicate key = it does
+   not fit; no half answer);
+5. it was issued to the answering ID, and it has not expired (existing rules from PR #1).
+Several fit: the user picks one; none fit: the sheet says "No matching credential" and sends nothing.
+
+## 3. The response
+
+`GenericResponse` (requestID and requestHash of the request, signed by the answering ID, details encrypted to
+`encryptResponseToAddress`) **[VM]** with one `DataResponseDetails` **[lib]**: `requestID` = the
+UserDataRequest's `requestID`; `data` = `DataDescriptor{objectdata: VdxfUniValue[{MMRDescriptor},{SignatureData}]}`
+(the same shape PR #1 sends for FULL_DATA).
+
+- **FULL_DATA**: the stored `MMRDescriptor` unchanged (all leaves) and the issuer's `SignatureData`.
+- **PARTIAL_DATA** **[Valu: createAttestationResponseBuffer, "particular leaf + proof + signature"]**: a new
+  `MMRDescriptor` with the same `version`, hash types, `mmrRoot` and `mmrHashes` (the full vector of salted leaf
+  hashes, which is the proof), and `dataDescriptors` = only the shared leaves, unchanged (with their salts), in
+  their original order **[spec 6, 8.2]**. Shared leaves = exactly the requested keys. A verifier that wants to
+  bind the credential to the responder asks for `IDENTITY_ATTESTATION_RECIPIENT` (its value is then the
+  answering ID). The issuer's `SignatureData` unchanged.
+- Never: a leaf that was not requested, a search-key leaf that was not requested, the stored item's cached
+  display data, or a second credential.
+
+## 4. How the verifier checks a partial response
+
+1. Response: signature by the answering ID at its height; requestID and requestHash equal the request **[VM]**.
+2. Decrypt the details; find the one DataResponse whose `requestID` equals the UserDataRequest `requestID`.
+3. Issuer: `SignatureData.signatureHash` = `mmrRoot` (byte-reversed hex, as the lab checks now);
+   `verifysignature` of the root by `SignatureData.identityID`; that ID equals `signer` when the request set one.
+4. Root: parse `mmrHashes` (VectorUint256), build the MMR over **all** hashes, compare with `mmrRoot`.
+5. Each shared leaf: SHA256(objectdata + salt) equals a hash in the vector, each at a different index.
+   The count check of the full check (hashes = leaves) does **not** apply to PARTIAL_DATA.
+6. Keys: the set of shared keys equals `requestedKeys`. A missing or extra key fails the check. "Issued to
+   the signer" can be checked only when the request asked for the recipient key (else: not checked). Nested leaves prove the key; flat leaves do not
+   (the label is outside the hash): report "key not signed" (same rule as today).
+7. Revealed beyond the values: the issuer, the number of leaves and their salted hashes (no values).
+
+## 5. What the wallet refuses (sheet shows the reason, nothing is signed)
+
+Unsigned request; request signature that does not verify (existing envelope validator); wrong network;
+`CLAIM`; `COLLECTION`; `PARTIAL_DATA` without requested keys; `FULL_DATA` with requested keys; duplicate or
+invalid requested keys; a search value that is not a Buffer; no encryption address; more than
+one UserDataRequest or other details mixed in (PR #1 rule). Not a refusal: no stored item fits (sheet says so).
+
+## 6. Questions for Monkins (provisional answer in use)
+
+1. Which `requestType` for a stored signed credential: ATTESTATION or CREDENTIAL? Upstream Verus Mobile uses
+   CREDENTIAL for login credentials in the identity. *Provisional: ATTESTATION; CREDENTIAL also accepted.*
+2. Are non-empty search values plain UTF-8 or hashes (`searchDataKeyHashType` suggests hashes)?
+   *Provisional: both, as in 2.2.*
+3. Is the full hash vector the agreed proof, or do you want MMR inclusion proofs per leaf?
+   *Provisional: the full vector (your spec section 6 and createAttestationResponseBuffer).*
+4. Should a partial share always include the recipient leaf (it binds the credential to the responder)?
+   *Provisional: no, only when asked; your spec says only the requested keys.*
+5. Must all search entries match, or only the first (Verus Mobile)? *Provisional: all.*
+6. Should a partial share of flat (key-not-signed) leaves be refused? *Provisional: allowed and listed as today.*
+7. Must the wallet refuse a user data request without an Authentication detail or without responseURIs
+   (spec 10.2)? *Provisional: not yet; the sheet says "signed only" when there is no response address.*

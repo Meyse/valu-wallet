@@ -1,0 +1,148 @@
+// The Share Request sheet with the credential-lab "first-last-name" PARTIAL_DATA request and a stored
+// UK passport (test) issued to HOLDER. Mocked like shareSheet.unit.test.js: the network checks, the
+// linked IDs, the stored items, the store session and the delivery (sign and send).
+import React from 'react';
+import {act, create} from 'react-test-renderer';
+import {GenericRequest, UserDataRequestOrdinalVDXFObject} from 'verus-typescript-primitives';
+
+const askFixture = require('./fixtures/first-last-name-attestation-partial.json');
+const mockDeliver = jest.fn(() => Promise.resolve('post'));
+const mockClose = jest.fn();
+
+jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null}));
+jest.mock('../../components/Icon', () => () => null);
+jest.mock('../../components/Sheet', () => {
+  const {View} = require('react-native');
+  const ValuButton = require('../../components/ValuButton').default;
+  return ({visible, title, body, children, buttons = [], testID}) =>
+    visible ? (
+      <View testID={testID} title={title} body={body}>
+        {children}
+        {buttons.map(b => (
+          <ValuButton key={b.testID} {...b} />
+        ))}
+      </View>
+    ) : null;
+});
+jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
+jest.mock('../../../store', () => ({__esModule: true, default: {getState: () => ({})}}));
+jest.mock('../../../actions/actions/updates/sessionRequests', () => ({captureSessionScope: () => 'scope', sessionScopeIsCurrent: () => true}));
+jest.mock('../../../utils/CoinData/CoinDirectory', () => ({
+  CoinDirectory: {
+    findCoinObj: () => ({system_id: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq'}),
+    getBasicCoinObj: name => ({system_id: name === 'VRSC' ? 'i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV' : 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq', vrpc_endpoints: ['test']}),
+  },
+}));
+jest.mock('../../../utils/CoinData/CoinData', () => ({
+  getSystemNameFromSystemId: id => ({iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq: 'VRSCTEST', i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV: 'VRSC'})[id] ?? null,
+}));
+jest.mock('../../../utils/vrpc/vrpcInterface', () => ({__esModule: true, default: {initEndpoint: () => {}}}));
+const mockGetIdentity = jest.fn(() => Promise.reject(new Error('offline')));
+jest.mock('../../../utils/api/channels/verusid/callCreators', () => ({getIdentity: (...a) => mockGetIdentity(...a)}));
+jest.mock('../../../utils/deeplink/handlers/requestDisplayUtils', () => ({
+  getSignedRequestDisplayProps: () => Promise.resolve({signerFqn: 'CredentialLab@'}),
+}));
+const HOLDER_ID = {iAddress: 'i9yEitSmjtq13ESeuqaP4KeS4kMNHkUjcc', name: 'gamemaxnormal@', chainId: 'VRSCTEST'};
+const mockLinked = {loaded: true, ids: [HOLDER_ID]};
+jest.mock('../useLinkedIdentities', () => ({useLinkedIdentities: () => mockLinked}));
+jest.mock('../useStoredCredentials', () => {
+  const {decodeHostedPacket, hostedBytes} = jest.requireActual('../credentialOffer');
+  const {buildStoreEntry, listCredentials} = jest.requireActual('../credentialStore');
+  const {describeCredential} = jest.requireActual('../credentialFormat');
+  const f = require('./fixtures/uk-passport-none.json');
+  const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(f.dataHex));
+  const store = buildStoreEntry({mmrDescriptor, signatureData, card: describeCredential(mmrDescriptor), recipientId: f.recipient, now: 1});
+  const state = {loaded: true, current: true, error: false, retry: jest.fn(), items: listCredentials(store, new Date('2026-12-11T12:00:00Z'))};
+  return {useStoredCredentials: () => state, __state: state};
+});
+jest.mock('../credentialRequests', () => ({
+  ...jest.requireActual('../credentialRequests'),
+  validateIncomingRequest: jest.fn(() => Promise.resolve()),
+  closeRequest: (...a) => mockClose(...a),
+}));
+let mockDestination = null;
+jest.mock('../shareResponse', () => ({
+  ...jest.requireActual('../shareResponse'),
+  describeDestination: request => mockDestination ?? jest.requireActual('../shareResponse').describeDestination(request),
+  deliverShareResponse: (...a) => mockDeliver(...a),
+}));
+import ShareRequest from '../ShareRequest';
+import {MMRDescriptorKey, UserDataRequestDetails, VdxfUniValue} from 'verus-typescript-primitives';
+import {IDENTITY_FIRSTNAME, IDENTITY_NATIONALITY} from 'verus-typescript-primitives/dist/vdxf/identitydatakeys';
+
+const hexOf = request => request.toBuffer().toString('hex');
+const askRequest = () => GenericRequest.fromWalletDeeplinkUri(askFixture.deeplink);
+// The lab request with other requested keys.
+const askFor = keys => {
+  const request = askRequest();
+  const detail = request.details.find(d => d instanceof UserDataRequestOrdinalVDXFObject).data;
+  request.details = [new UserDataRequestOrdinalVDXFObject({data: new UserDataRequestDetails({...detail, flags: detail.flags, requestedKeys: keys})})];
+  return request;
+};
+const find = (tree, id) => tree.root.findAll(n => n.props.testID === id && typeof n.type !== 'string')[0];
+const textOf = tree => JSON.stringify(tree.toJSON());
+const press = async (tree, id) => {
+  await act(async () => {
+    find(tree, id).props.onPress();
+  });
+};
+
+async function open(hex) {
+  const navigation = {goBack: jest.fn()};
+  let tree;
+  await act(async () => {
+    tree = create(<ShareRequest navigation={navigation} route={{params: {requestHex: hex}}} />);
+  });
+  return {tree, navigation};
+}
+
+describe('Share Request sheet, partial data', () => {
+  beforeEach(() => {
+    mockDeliver.mockReset();
+    mockDeliver.mockImplementation(() => Promise.resolve('post'));
+    mockClose.mockClear();
+    mockDestination = null;
+  });
+
+  it('lists only the asked fields with their values, and sends only those', async () => {
+    const {tree} = await open(hexOf(askRequest()));
+    const text = textOf(tree);
+    expect(text).toContain('Only the fields below leave the wallet');
+    for (const shown of ['First name', 'Alex', 'Last name', 'Sample']) expect(text).toContain(shown);
+    for (const hidden of ['Passport number', '000000001', 'Date of birth', '1990-04-12', 'Testford', 'Issued to']) expect(text).not.toContain(hidden);
+
+    mockDestination = {kind: 'post', host: 'example.test'};
+    await press(tree, 'share-continue');
+    const confirm = tree.root.findAll(n => n.props.testID === 'share-confirm')[0].props;
+    expect(confirm.title).toBe('Send 2 fields?');
+    expect(confirm.body).toBe('You send 2 fields of UK passport (test) to:');
+    await press(tree, 'share-send');
+
+    expect(mockDeliver).toHaveBeenCalledTimes(1);
+    const {response} = mockDeliver.mock.calls[0][0];
+    const uni = new VdxfUniValue();
+    uni.fromBuffer(Buffer.from(response.details[0].data.data.objectdata));
+    const mmr = uni.values.find(v => v[MMRDescriptorKey.vdxfid])[MMRDescriptorKey.vdxfid];
+    expect(mmr.dataDescriptors).toHaveLength(2);
+    expect(response.toBuffer().includes(Buffer.from('000000001'))).toBe(false);
+    expect(tree.root.findAll(n => n.props.testID === 'share-done')[0].props.title).toBe('Fields shared');
+  });
+
+  it('says so and offers no Continue when no stored credential has every asked field', async () => {
+    // The passport has a first name and a nationality, but not a Railcard number.
+    const {tree} = await open(hexOf(askFor([IDENTITY_FIRSTNAME.vdxfid, IDENTITY_NATIONALITY.vdxfid, 'iHczT8r35abEJpJe21NVXD714YDK9EV38v'])));
+    expect(find(tree, 'share-blocked')).toBeTruthy();
+    expect(textOf(tree)).toContain('No credential or pass in this wallet has all the fields this request asks for.');
+    expect(find(tree, 'share-continue')).toBeUndefined();
+    expect(mockDeliver).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the user declines', async () => {
+    const request = askRequest();
+    const {tree, navigation} = await open(hexOf(request));
+    await press(tree, 'share-decline');
+    expect(mockDeliver).not.toHaveBeenCalled();
+    expect(mockClose).toHaveBeenCalledWith(hexOf(request));
+    expect(navigation.goBack).toHaveBeenCalled();
+  });
+});

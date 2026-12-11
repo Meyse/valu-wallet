@@ -5,6 +5,8 @@ import {
 } from "verus-typescript-primitives";
 import { getUserDataRequestedSignerID } from "../userData/requestedSigner";
 
+const I_ADDRESS = /^i[1-9A-HJ-NP-Za-km-z]{33}$/;
+
 /**
  * @param {GenericRequest} request
  * @param {number} detailIndex
@@ -26,7 +28,13 @@ export const validateUserDataRequestVDXFObject = (request, detailIndex) => {
     throw new Error("Invalid user data request details.");
   }
 
-  if (!details.requestType.eq(UserDataRequestDetails.CREDENTIAL)) {
+  // ATTESTATION asks for a stored signed credential or pass (library meaning). CREDENTIAL is accepted
+  // with the same meaning: the first Valu share requests use it. The old screens answer CREDENTIAL +
+  // FULL_DATA only (userDataRequestHandler.js); see the partial sharing contract.
+  if (
+    !details.requestType.eq(UserDataRequestDetails.ATTESTATION) &&
+    !details.requestType.eq(UserDataRequestDetails.CREDENTIAL)
+  ) {
     throw new Error("Only credential user data requests are supported on mobile.");
   }
 
@@ -40,8 +48,26 @@ export const validateUserDataRequestVDXFObject = (request, detailIndex) => {
     throw new Error("Invalid encryptResponseToAddress for credential user data request.");
   }
 
-  if (!details.dataType.eq(UserDataRequestDetails.FULL_DATA)) {
-    throw new Error("Only full credential data requests are supported on mobile.");
+  const partial = details.dataType.eq(UserDataRequestDetails.PARTIAL_DATA);
+  if (!details.dataType.eq(UserDataRequestDetails.FULL_DATA) && !partial) {
+    throw new Error("Only full or partial credential data requests are supported on mobile.");
+  }
+
+  // PARTIAL_DATA names the fields that may leave the wallet; FULL_DATA names none. A request that
+  // mixes the two is refused, so the wallet never has to guess what to send.
+  const requestedKeys = details.hasRequestedKeys() ? details.requestedKeys : null;
+  if (partial) {
+    if (!Array.isArray(requestedKeys) || requestedKeys.length === 0) {
+      throw new Error("A partial data request must name the fields it asks for.");
+    }
+    if (requestedKeys.some(key => typeof key !== "string" || !I_ADDRESS.test(key))) {
+      throw new Error("A partial data request names a field that is not valid.");
+    }
+    if (new Set(requestedKeys).size !== requestedKeys.length) {
+      throw new Error("A partial data request names the same field twice.");
+    }
+  } else if (requestedKeys != null && requestedKeys.length > 0) {
+    throw new Error("A full data request must not name single fields.");
   }
 
   getUserDataRequestedSignerID(details);

@@ -142,18 +142,22 @@ describe('generic data request validators', () => {
     ).toThrow('invalid requested signer');
   });
 
+  // Partial sharing contract: PARTIAL_DATA is accepted when it names its fields; COLLECTION is not.
   it('rejects unsupported user data request modes', () => {
-    const detail = new UserDataRequestOrdinalVDXFObject({
+    const detailOf = dataType => new UserDataRequestOrdinalVDXFObject({
       data: new UserDataRequestDetails({
         searchDataKey: [{iHh1FFVvcNb2mcBudD11umfKJXHbBbH6Sj: SEARCH_DATA_HASH}],
-        dataType: UserDataRequestDetails.PARTIAL_DATA,
+        dataType,
         requestType: UserDataRequestDetails.CREDENTIAL,
       }),
     });
 
     expect(() =>
-      validateUserDataRequestVDXFObject(requestForDetail(detail), 0),
-    ).toThrow('Only full credential data requests');
+      validateUserDataRequestVDXFObject(requestForDetail(detailOf(UserDataRequestDetails.PARTIAL_DATA)), 0),
+    ).toThrow('must name the fields');
+    expect(() =>
+      validateUserDataRequestVDXFObject(requestForDetail(detailOf(UserDataRequestDetails.COLLECTION)), 0),
+    ).toThrow('Only full or partial credential data requests');
   });
 
   it('rejects credential user data requests without encrypted responses', () => {
