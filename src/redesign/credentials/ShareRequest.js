@@ -416,10 +416,15 @@ export default function ShareRequest({navigation, route}) {
   };
   const leaveRef = useRef(leave);
   leaveRef.current = leave;
-  useEffect(() => navigation.addListener?.('beforeRemove', () => leaveRef.current()), [navigation]);
+  // While the response is signed and sent the screen stays (Android: the locked confirm sheet
+  // refuses the removal, components/Sheet.js), so a removal request then decides nothing. If the
+  // screen still goes (the wallet locks), the unmount below decides.
+  const sending = send.phase === 'sending';
+  const sendingRef = useRef(sending);
+  sendingRef.current = sending;
+  useEffect(() => navigation.addListener?.('beforeRemove', () => !sendingRef.current && leaveRef.current()), [navigation]);
   useEffect(() => () => leaveRef.current(), []);
   // iOS: no swipe down while the response is signed and sent; the confirm step blocks X then too.
-  const sending = send.phase === 'sending';
   useEffect(() => {
     if (NATIVE_SHEET) navigation.setOptions?.({gestureEnabled: !sending});
   }, [navigation, sending]);
