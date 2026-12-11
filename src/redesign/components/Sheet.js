@@ -20,15 +20,13 @@ export function SheetDragArea({children, style}) {
   return <View style={style}>{children}</View>;
 }
 
-// A sheet that the user closed while the app still shows it (its onClose did not close it) opens
-// again after this time: a sheet in the middle of an action does not go away.
-const REOPEN_WAIT_MS = 250;
 let sheetCount = 0;
 
 // visible: the sheet is open. onClose: a drag down, a tap outside, the handle (screen readers), the
 // escape gesture (iOS) and Back (Android) call it.
 // swipe: false while the sheet is in the middle of an action: then nothing but the sheet's own
 // buttons closes it (no drag, no tap outside, Back calls onBack or onClose, which ignore it).
+// A caller whose onClose can refuse to close passes swipe={false} for that time.
 // grabber: kept for the callers; a sheet that can close by a drag always shows its handle.
 // fit: the sheet is at most as high as the screen leaves room for; a child with flexShrink (a
 // ScrollView, with nestedScrollEnabled on Android) shrinks and scrolls.
@@ -43,8 +41,11 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   const [id] = useState(() => `valu-sheet-${++sheetCount}`);
   // Each presentation gets its own screen id.
   const [round, setRound] = useState(0);
-  // The user closed the sheet (drag, tap outside); `visible` may still be true.
+  // The user closed the sheet (drag, tap outside); `visible` may still be true until the parent
+  // handles onClose. The sheet opens again the next time `visible` turns true.
   const [gone, setGone] = useState(false);
+  // Android: the height of the content, for the layer that blocks the tap outside.
+  const [height, setHeight] = useState(0);
   const latest = useRef({});
   latest.current = {onClose, onBack, onDismiss};
   const dismissible = swipe !== false && !!onClose;
@@ -55,14 +56,6 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
     setGone(false);
     setRound(n => n + 1);
   }, [visible]);
-  useEffect(() => {
-    if (!visible || !gone) return undefined;
-    const timer = setTimeout(() => {
-      setGone(false);
-      setRound(n => n + 1);
-    }, REOPEN_WAIT_MS);
-    return () => clearTimeout(timer);
-  }, [visible, gone]);
 
   // Android Back: steps back inside the sheet or closes it, before the screen behind gets it.
   useEffect(() => {
@@ -93,12 +86,20 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   ) : (
     <View style={styles.handleRow} />
   );
+  // Android, in the middle of an action: the content takes every touch that no button takes, so the
+  // bottom sheet does not start a drag (react-native-screens has no Android option for this).
+  const holdDrag =
+    !IOS && !dismissible
+      ? {onStartShouldSetResponder: () => true, onResponderTerminationRequest: () => false, onResponderGrant: () => true}
+      : null;
   const content = (
     // collapsable={false}: a list inside the sheet must not become a direct child of the system
     // sheet; react-native-screens would take it for the sheet's own scroll view and resize it.
     <View
       collapsable={false}
       style={[IOS ? styles.bodyIos : {paddingBottom: Math.max(16, insets.bottom)}, fit && {maxHeight: screenH - insets.top - 16}]}
+      onLayout={IOS ? undefined : e => setHeight(Math.round(e.nativeEvent.layout.height))}
+      {...holdDrag}
       testID={testID}>
       {IOS ? <View style={styles.grabberSpace} /> : handle}
       <View collapsable={false} style={[cardStyle, fit && styles.fitBody]}>
@@ -109,6 +110,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   const sheet = {
     screenId: `${id}-${round}`,
     dismissible,
+    height,
     onNativeDismiss: () => {
       setGone(true);
       close();

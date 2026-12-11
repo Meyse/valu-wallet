@@ -12,49 +12,76 @@
 // SheetHost, at each redesigned root (the new Home, onboarding, the unlock screen), draws the stack
 // over everything. The content gets the React contexts of the screen that opens it through a bridge
 // (useContextBridge).
-import React, {Component, createContext, use, useContext, useEffect, useMemo, useRef, useState} from 'react';
-import {Platform, StyleSheet, View} from 'react-native';
+import React, {Component, createContext, use, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
+import {Keyboard, Platform, StyleSheet, View} from 'react-native';
 import {ScreenStack, ScreenStackItem} from 'react-native-screens';
 import {colors} from '../theme/tokens';
 
 export const IOS = Platform.OS === 'ios';
+const IOS_MAJOR = IOS ? parseInt(String(Platform.Version), 10) : 0;
 // The version check is in app code: the same build runs on iOS 15.1 to 26.
-export const HAS_GLASS = IOS && parseInt(String(Platform.Version), 10) >= 26;
+export const HAS_GLASS = IOS && IOS_MAJOR >= 26;
 const SHEET_BACKGROUND = HAS_GLASS ? 'transparent' : colors.surface;
-// A sheet that closes from the app (not by a drag) reports that it is gone after this time at the
-// latest, also when the system reports nothing.
+// A sheet that fits its content needs iOS 16. iOS 15 gets the large detent: content is never cut.
+const DETENTS = IOS && IOS_MAJOR < 16 ? [1.0] : 'fitToContents';
+// A sheet that leaves reports that it is gone after this time at the latest, also when the system
+// reports nothing.
 const GONE_FALLBACK_MS = IOS ? 700 : 450;
 const HIDDEN_HEADER = {hidden: true};
 
-// sheets: the open sheets, bottom to top: [{screenId, dismissible, content, onNativeDismiss, onGone}].
+// The sheets that leave now, over all stacks. A new sheet waits until none leaves: iOS drops a sheet
+// that is presented while another one is dismissed, and two sheets in one moment can leave a dim.
+const gate = {leaving: 0, subs: new Set()};
+const moveGate = n => {
+  gate.leaving += n;
+  gate.subs.forEach(fn => fn());
+};
+const subscribeGate = fn => {
+  gate.subs.add(fn);
+  return () => gate.subs.delete(fn);
+};
+const readGate = () => gate.leaving;
+
+// sheets: the open sheets, bottom to top: [{screenId, dismissible, height, content, onNativeDismiss, onGone}].
 // screenId: new for each presentation. dismissible: a drag down and a tap outside close it (iOS; on
-// Android a clear layer blocks them). onNativeDismiss: the user closed it (drag, tap outside); it is gone.
-// onGone: it is gone after the app closed it (removed from `sheets`).
-// The stack is mounted only while a sheet is open or leaves: on Android its empty root screen would
-// take the touches of the screen behind.
+// Android a clear layer over the scrim blocks the tap, and Sheet.js blocks the drag). height: the
+// height of the content (Android, for that layer). onNativeDismiss: the user closed it (drag, tap
+// outside). onGone: it is gone, after either close.
+// The stack stays mounted from the first sheet until the last one is gone: on Android its empty root
+// screen would take the touches of the screen behind, and the stack that presented a sheet must
+// also dismiss it.
 export function SheetStackView({sheets, style}) {
   // Sheets that left `sheets` and still slide out: {screenId, onGone}.
   const [leaving, setLeaving] = useState([]);
   const leavingRef = useRef(leaving);
   leavingRef.current = leaving;
+  // The sheets of the last commit, by screen id.
   const shown = useRef(new Map());
+  // iOS: sheets the user closed. iOS reports that when the sheet is gone; Android reports the request.
   const nativeGone = useRef(new Set());
   // Sheets that are in the stack now (a sheet that waits is not).
   const presented = useRef(new Set());
+  const othersLeaving = useSyncExternalStore(subscribeGate, readGate);
+  const keyboard = useKeyboardHeight();
+
+  const ids = new Set(sheets.map(s => s.screenId));
+  // A sheet that left in this render; the effect below records it. Until then the stack stays.
+  const removing = [...shown.current.keys()].some(id => !ids.has(id));
 
   useEffect(() => {
-    const ids = new Set(sheets.map(s => s.screenId));
     const left = [];
     shown.current.forEach((sheet, id) => {
       if (ids.has(id)) return;
       shown.current.delete(id);
       presented.current.delete(id);
-      // Closed by the user: it is already gone.
       if (nativeGone.current.delete(id)) sheet.onGone?.();
       else left.push({screenId: id, onGone: sheet.onGone});
     });
     sheets.forEach(s => shown.current.set(s.screenId, s));
-    if (left.length) setLeaving(list => [...list, ...left]);
+    if (left.length) {
+      moveGate(left.length);
+      setLeaving(list => [...list, ...left]);
+    }
   });
 
   // The leaving sheets are gone when the stack reports the end of its transition, or after the fallback.
@@ -63,6 +90,7 @@ export function SheetStackView({sheets, style}) {
     if (!done.length) return;
     leavingRef.current = [];
     setLeaving([]);
+    moveGate(-done.length);
     done.forEach(s => s.onGone?.());
   };
   useEffect(() => {
@@ -70,14 +98,14 @@ export function SheetStackView({sheets, style}) {
     const timer = setTimeout(finishLeaving, GONE_FALLBACK_MS);
     return () => clearTimeout(timer);
   }, [leaving.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Unmounted while a sheet leaves (the screen closed): release the gate.
+  useEffect(() => () => finishLeaving(), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (sheets.length === 0 && leaving.length === 0) return null;
-  // A new sheet waits until the one before it is gone: two sheets in one moment can leave a dim.
-  const waiting = leaving.length > 0;
+  if (sheets.length === 0 && leaving.length === 0 && !removing) return null;
+  const waiting = leaving.length > 0 || removing || othersLeaving > 0;
   const list = waiting ? sheets.filter(s => presented.current.has(s.screenId)) : sheets;
   // Android: a sheet in the middle of an action must not close. RN Screens has no Android option to
-  // turn off the drag and the tap outside, so a clear layer over the sheet and the scrim takes the
-  // touches. (Sheet.js handles Back.)
+  // turn off the tap outside, so a clear layer over the scrim (not over the sheet) takes the touches.
   const top = list[list.length - 1];
   const locked = !IOS && !!top && !top.dismissible;
   return (
@@ -86,15 +114,35 @@ export function SheetStackView({sheets, style}) {
         style={style}
         sheets={list}
         onPresent={id => presented.current.add(id)}
-        onFinishTransitioning={() => waiting && finishLeaving()}
+        onFinishTransitioning={() => leavingRef.current.length && finishLeaving()}
         onNativeDismiss={sheet => {
-          nativeGone.current.add(sheet.screenId);
+          if (IOS) nativeGone.current.add(sheet.screenId);
           sheet.onNativeDismiss?.();
         }}
       />
-      {locked ? <View style={StyleSheet.absoluteFill} importantForAccessibility="no-hide-descendants" testID="sheet-lock" /> : null}
+      {locked ? (
+        <View
+          style={[styles.lock, {bottom: (top.height || 0) + keyboard}]}
+          importantForAccessibility="no-hide-descendants"
+          testID="sheet-lock"
+        />
+      ) : null}
     </>
   );
+}
+
+// Android: the height of the keyboard (the sheet sits on it).
+function useKeyboardHeight() {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (IOS) return undefined;
+    const subs = [
+      Keyboard.addListener('keyboardDidShow', e => setHeight(e.endCoordinates?.height ?? 0)),
+      Keyboard.addListener('keyboardDidHide', () => setHeight(0)),
+    ];
+    return () => subs.forEach(sub => sub.remove());
+  }, []);
+  return height;
 }
 
 // The sheets are added two frames after the stack: a screen that comes with the stack shows without
@@ -128,7 +176,7 @@ function ActiveStack({style, sheets, onPresent, onFinishTransitioning, onNativeD
           screenId={sheet.screenId}
           activityState={2}
           stackPresentation="formSheet"
-          sheetAllowedDetents="fitToContents"
+          sheetAllowedDetents={DETENTS}
           sheetGrabberVisible={IOS && sheet.dismissible}
           sheetCornerRadius={IOS ? -1 : 28}
           sheetExpandsWhenScrolledToEdge={false}
@@ -178,7 +226,11 @@ export function SheetHost({children}) {
   return (
     <SheetHostContext.Provider value={api}>
       <View style={styles.fill}>
-        {children}
+        {/* While a sheet is open, screen readers reach only the sheet (the system hides the screen
+            behind only inside its own stack). */}
+        <View style={styles.fill} importantForAccessibility={sheets.size ? 'no-hide-descendants' : 'auto'}>
+          {children}
+        </View>
         <SheetStackView sheets={[...sheets.values()]} style={StyleSheet.absoluteFill} />
       </View>
     </SheetHostContext.Provider>
@@ -220,6 +272,7 @@ export function ContextBridge({children}) {
 
 const styles = StyleSheet.create({
   fill: {flex: 1},
+  lock: {position: 'absolute', top: 0, left: 0, right: 0},
   clear: {backgroundColor: 'transparent'},
   sheet: {backgroundColor: SHEET_BACKGROUND},
 });

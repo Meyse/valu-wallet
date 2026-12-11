@@ -86,17 +86,18 @@ it('iOS: the system sheet keeps its gestures off in the middle of an action, and
   expect(sheetScreens(tree)[0].props.sheetGrabberVisible).toBe(true);
 });
 
-it('the user closes a sheet whose onClose keeps it open: it opens again; onDismiss reports each time it is gone', () => {
+it('the user closes a sheet: onClose and onDismiss run; it opens again only the next time it is shown', () => {
   const {React, Text, renderer, SheetFrame} = load('ios');
-  const onClose = jest.fn(); // does not close: the action is not done
+  const onClose = jest.fn();
   const onDismiss = jest.fn();
+  const render = visible => (
+    <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss}>
+      <Text>Body</Text>
+    </SheetFrame>
+  );
   let tree;
   renderer.act(() => {
-    tree = renderer.create(
-      <SheetFrame visible onClose={onClose} onDismiss={onDismiss}>
-        <Text>Body</Text>
-      </SheetFrame>,
-    );
+    tree = renderer.create(render(true));
   });
   renderer.act(() => jest.runOnlyPendingTimers());
   renderer.act(() => jest.runOnlyPendingTimers());
@@ -107,12 +108,47 @@ it('the user closes a sheet whose onClose keeps it open: it opens again; onDismi
   expect(sheetScreens(tree)).toHaveLength(0);
   renderer.act(() => jest.advanceTimersByTime(10));
   expect(onDismiss).toHaveBeenCalledTimes(1);
-  // Still visible after the wait: the sheet opens again as a new screen.
-  renderer.act(() => jest.advanceTimersByTime(300));
+  // The parent did not close it yet: it stays closed.
+  renderer.act(() => jest.advanceTimersByTime(1000));
+  expect(sheetScreens(tree)).toHaveLength(0);
+  // Closed and shown again: a new presentation.
+  renderer.act(() => tree.update(render(false)));
+  renderer.act(() => tree.update(render(true)));
   renderer.act(() => jest.runOnlyPendingTimers());
   renderer.act(() => jest.runOnlyPendingTimers());
   expect(sheetScreens(tree)).toHaveLength(1);
   expect(sheetScreens(tree)[0].props.testID).not.toBe(first);
+});
+
+it('one sheet closes and the next opens in the same moment: the next waits until the first is gone', () => {
+  const {React, Text, renderer, SheetFrame} = load('ios');
+  const render = step => (
+    <>
+      <SheetFrame visible={step === 'confirm'} onClose={jest.fn()}>
+        <Text>Confirm</Text>
+      </SheetFrame>
+      <SheetFrame visible={step === 'done'} onClose={jest.fn()}>
+        <Text>Done</Text>
+      </SheetFrame>
+    </>
+  );
+  let tree;
+  renderer.act(() => {
+    tree = renderer.create(render('confirm'));
+  });
+  renderer.act(() => jest.runOnlyPendingTimers());
+  renderer.act(() => jest.runOnlyPendingTimers());
+  expect(sheetScreens(tree)).toHaveLength(1);
+  renderer.act(() => tree.update(render('done')));
+  renderer.act(() => jest.advanceTimersByTime(100));
+  // The first stack is still mounted (it dismisses its sheet); the second sheet is not presented yet.
+  expect(tree.root.findAll(n => typeof n.type === 'string' && n.props?.testID === 'sheet-stack')).toHaveLength(2);
+  expect(sheetScreens(tree)).toHaveLength(0);
+  // The first sheet is gone (fallback): the second one is presented.
+  renderer.act(() => jest.advanceTimersByTime(1000));
+  renderer.act(() => jest.runOnlyPendingTimers());
+  expect(sheetScreens(tree)).toHaveLength(1);
+  expect(tree.root.findAll(n => typeof n.type === 'string' && n.props?.testID === 'sheet-stack')).toHaveLength(1);
 });
 
 it('the app closes a sheet: onDismiss reports once it is gone, not before', () => {
