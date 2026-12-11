@@ -620,6 +620,12 @@ with `fitToContents`).
   (decision of 2026-12-09); on iOS that is the system grabber.
 - A sheet in the middle of an action (`swipe={false}`) shows no handle and
   does not close by a drag, a tap outside or Back.
+- A sheet that holds an action that must finish (Sign, Send, a password
+  check), and the sheet that shows its result, passes `holdsAction`. On
+  Android that sheet is drawn by the app from open to close, because the
+  system sheet cannot refuse a drag. It looks the same as the system sheet.
+  iOS: no change (the system sheet refuses the drag). See
+  [Platform: Android](#platform-android).
 - One sheet at a time: the next sheet opens once the one before is gone
   (`onDismiss`, `src/redesign/components/useAfterDismiss.js`).
 - A sheet can open over a full-height system sheet (Share Request, then the
@@ -881,22 +887,30 @@ A screen that takes the whole display for one task (Scan QR code).
 
 Every sheet on Android is the Material 3 system bottom sheet of
 react-native-screens (`BottomSheetBehavior`). Decision of 2026-12-11 (Max):
-the system sheet, not a sheet drawn in JS.
+the system sheet, not a sheet drawn in JS. One exception: a sheet that holds
+an action that must finish is drawn by the app, with the same look (see
+below).
 
 - Attached to the bottom edge, full width. Top corners 28, bottom corners 0.
   The sheet colour continues under the system navigation area.
 - Scrim: the system scrim over the whole window. No blur, no gradient border.
 - Drag handle: 32 × 4, radius 2, white at 40 %, centred on top (the app
   draws it; react-native-screens has none on Android).
-- Close: a drag down, a tap on the scrim, and Back. A sheet in the middle
-  of an action turns them off (`swipe={false}`): react-native-screens has no
-  Android option for this, so a clear layer over the scrim and the sheet
-  content take the touches while the action runs. If a drag still closes
-  it (a drag that starts on a button), the sheet comes back up. The lock
+- Close: a drag down, a tap on the scrim, and Back. A sheet that is not on
+  the screen yet (it waits for the sheet before it to go) ignores Back.
+- A sheet that holds an action that must finish (`holdsAction`: the Share
+  Request confirm step and its result, the old-wallet password sheet) is
+  drawn by the app (`src/redesign/components/drawnSheet.js`, an RN `Modal`)
+  from open to close. Why: the drag of the system bottom sheet is in native
+  code, and it hid the confirm sheet during Sign (26 of 27 fast drags). The
+  drawn sheet looks the same: bottom edge, full width up to 640, top corners
+  28, fill `#292929` under the navigation area, the 32 × 4 handle, black
+  scrim at 30 % (the dim of the system sheet). While the action runs
+  (`swipe={false}`) a drag, a tap on the scrim and Back do nothing; the lock
   starts with the tap on the action button, and the screen of the sheet
-  does not go back while it holds. A sheet that is not on the screen yet
-  (the result sheet that waits for the confirm sheet to go) ignores Back,
-  so a Back pressed during the action never closes the result.
+  does not go back. The `Modal` covers the whole window, also a full-height
+  sheet behind it. Any other sheet stays the system sheet. A sheet with
+  `swipe={false}` must pass `holdsAction` on Android.
 - Keyboard: while a sheet is open the window does not pan
   (`windowPan.js`); the sheet sits on the keyboard by itself.
 - The partial sheets (`Sheet`, `SheetFrame` in

@@ -577,6 +577,8 @@ export default function ShareRequest({navigation, route}) {
         visible={confirm}
         onClose={() => send.phase !== 'sending' && setConfirm(false)}
         swipe={send.phase !== 'sending'}
+        // Android: drawn by the app, so no drag hides it while the response is signed and sent.
+        holdsAction
         icon={<Icon name="shieldCheck" />}
         title={signOnly ? 'Sign response?' : `Send ${kindWord}?`}
         body={`You send ${chosen?.card.name ?? `this ${kindWord}`} with all ${sentFields.length} fields to:`}
@@ -602,6 +604,8 @@ export default function ShareRequest({navigation, route}) {
       <Sheet
         visible={send.phase === 'done'}
         onClose={close}
+        // The result of the action: drawn like the confirm sheet before it (Android).
+        holdsAction
         icon={<Icon name="personCheckWhite" />}
         title={send.delivered === 'none' ? 'Response signed' : kindWord === 'pass' ? 'Pass sent' : 'Credential sent'}
         body={

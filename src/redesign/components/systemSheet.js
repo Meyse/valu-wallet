@@ -13,7 +13,7 @@
 // over everything. The content gets the React contexts of the screen that opens it through a bridge
 // (useContextBridge).
 import React, {Component, createContext, use, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
-import {Keyboard, Platform, StyleSheet, View} from 'react-native';
+import {Platform, StyleSheet, View} from 'react-native';
 import {ScreenStack, ScreenStackItem} from 'react-native-screens';
 import {colors} from '../theme/tokens';
 
@@ -42,14 +42,12 @@ const subscribeGate = fn => {
 };
 const readGate = () => gate.leaving;
 
-// sheets: the open sheets, bottom to top: [{screenId, dismissible, height, content, onNativeDismiss, onHidden,
-// onShown, onGone}].
-// screenId: new for each presentation. dismissible: a drag down and a tap outside close it (iOS; on
-// Android a clear layer over the scrim blocks the tap, and Sheet.js blocks the drag). height: the
-// height of the content (Android, for that layer). onNativeDismiss: the system asks to close it (drag,
-// tap outside; on Android a tap outside does not hide the sheet, the app decides). onHidden (Android): a drag took it
-// off the screen. onShown: the stack presents it (it starts to slide in). onGone: it is gone, after
-// either close.
+// sheets: the open sheets, bottom to top: [{screenId, dismissible, content, onNativeDismiss, onShown,
+// onGone}].
+// screenId: new for each presentation. dismissible: a drag down and a tap outside close it (iOS only:
+// the Android system sheet cannot refuse a drag, so a sheet that must not close is drawn by the app
+// there, components/drawnSheet.js). onNativeDismiss: the system closed it (drag, tap outside).
+// onShown: the stack presents it (it starts to slide in). onGone: it is gone, after either close.
 // The stack stays mounted from the first sheet until the last one is gone: on Android its empty root
 // screen would take the touches of the screen behind, and the stack that presented a sheet must
 // also dismiss it.
@@ -68,7 +66,6 @@ export function SheetStackView({sheets, style}) {
   // with the same event; a sheet that leaves during its slide in gets both, the slide in first.
   const opening = useRef(new Set());
   const othersLeaving = useSyncExternalStore(subscribeGate, readGate);
-  const keyboard = useKeyboardHeight();
 
   const ids = new Set(sheets.map(s => s.screenId));
   // A sheet that left in this render; the effect below records it. Until then the stack stays.
@@ -125,56 +122,28 @@ export function SheetStackView({sheets, style}) {
   if (sheets.length === 0 && leaving.length === 0 && !removing) return null;
   const waiting = leaving.length > 0 || removing || othersLeaving > 0;
   const list = waiting ? sheets.filter(s => presented.current.has(s.screenId)) : sheets;
-  // Android: a sheet in the middle of an action must not close. RN Screens has no Android option to
-  // turn off the tap outside, so a clear layer over the scrim (not over the sheet) takes the touches.
-  const top = list[list.length - 1];
-  const locked = !IOS && !!top && !top.dismissible;
   return (
-    <>
-      <ActiveStack
-        style={style}
-        sheets={list}
-        onPresent={sheet => {
-          const id = sheet.screenId;
-          if (IOS && !presented.current.has(id)) opening.current.add(id);
-          if (!presented.current.has(id)) sheet.onShown?.();
-          presented.current.add(id);
-        }}
-        onFinishTransitioning={onFinishTransitioning}
-        onNativeDismiss={sheet => {
-          if (IOS) nativeGone.current.add(sheet.screenId);
-          sheet.onNativeDismiss?.();
-        }}
-        onHidden={sheet => sheet.onHidden?.()}
-      />
-      {locked ? (
-        <View
-          style={[styles.lock, {bottom: (top.height || 0) + keyboard}]}
-          importantForAccessibility="no-hide-descendants"
-          testID="sheet-lock"
-        />
-      ) : null}
-    </>
+    <ActiveStack
+      style={style}
+      sheets={list}
+      onPresent={sheet => {
+        const id = sheet.screenId;
+        if (IOS && !presented.current.has(id)) opening.current.add(id);
+        if (!presented.current.has(id)) sheet.onShown?.();
+        presented.current.add(id);
+      }}
+      onFinishTransitioning={onFinishTransitioning}
+      onNativeDismiss={sheet => {
+        if (IOS) nativeGone.current.add(sheet.screenId);
+        sheet.onNativeDismiss?.();
+      }}
+    />
   );
-}
-
-// Android: the height of the keyboard (the sheet sits on it).
-function useKeyboardHeight() {
-  const [height, setHeight] = useState(0);
-  useEffect(() => {
-    if (IOS) return undefined;
-    const subs = [
-      Keyboard.addListener('keyboardDidShow', e => setHeight(e.endCoordinates?.height ?? 0)),
-      Keyboard.addListener('keyboardDidHide', () => setHeight(0)),
-    ];
-    return () => subs.forEach(sub => sub.remove());
-  }, []);
-  return height;
 }
 
 // The sheets are added two frames after the stack: a screen that comes with the stack shows without
 // the slide.
-function ActiveStack({style, sheets, onPresent, onFinishTransitioning, onNativeDismiss, onHidden}) {
+function ActiveStack({style, sheets, onPresent, onFinishTransitioning, onNativeDismiss}) {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     let second;
@@ -215,9 +184,7 @@ function ActiveStack({style, sheets, onPresent, onFinishTransitioning, onNativeD
           headerConfig={HIDDEN_HEADER}
           style={StyleSheet.absoluteFill}
           contentStyle={styles.sheet}
-          onDismissed={() => onNativeDismiss(sheet)}
-          // Android: index -1 is the hidden state (a drag took the sheet off the screen).
-          onSheetDetentChanged={IOS ? undefined : e => e.nativeEvent?.isStable && e.nativeEvent.index === -1 && onHidden(sheet)}>
+          onDismissed={() => onNativeDismiss(sheet)}>
           {sheet.content}
         </ScreenStackItem>
       ))}
@@ -301,7 +268,6 @@ export function ContextBridge({children}) {
 
 const styles = StyleSheet.create({
   fill: {flex: 1},
-  lock: {position: 'absolute', top: 0, left: 0, right: 0},
   clear: {backgroundColor: 'transparent'},
   sheet: {backgroundColor: SHEET_BACKGROUND},
 });

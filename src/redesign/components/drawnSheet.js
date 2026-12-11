@@ -1,0 +1,127 @@
+// Android: the Material 3 modal bottom sheet drawn by the app, for a sheet that holds an action that
+// must finish (Sheet.js, `holdsAction`; DESIGN.md, Platform: Android > Sheet). The system bottom sheet
+// (react-native-screens) cannot refuse a drag: its drag is in native code and hides the sheet during
+// the action. This sheet is an RN Modal (its own window over the whole app, also over a full-height
+// system sheet), so nothing behind it gets a touch, and the app decides every close.
+// The look is the one of the system sheet: bottom edge, full width up to 640, 28 top corners, fill
+// #292929 under the navigation area, black scrim at 30 % (the dim of react-native-screens).
+// Sheet.js gives the content (handle row, padding) and decides each close; this file draws the chrome.
+import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {Keyboard, Modal, Pressable, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import Animated, {FadeIn, FadeOut, SlideInDown, SlideOutDown, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming} from 'react-native-reanimated';
+import {Gesture, GestureDetector, GestureHandlerRootView} from 'react-native-gesture-handler';
+import {colors} from '../theme/tokens';
+
+const MAX_WIDTH = 640;
+const RADIUS = 28;
+const SCRIM = '#0000004D';
+
+// open: the sheet is on the screen. free: a drag may move the sheet (not during an action). A touch
+// that ends on the sheet stops the drag until the next commit: the touch can start the action, and
+// its lock comes with that commit (Sheet.js forces one). onBack: Back. onScrim: a tap on the scrim.
+// onDragClose: a drag down far or fast enough; it returns false when the sheet stays (it then
+// springs back). onGone: the sheet left. content: the sheet's content, with its handle row.
+export function DrawnSheet({open, free, onBack, onScrim, onDragClose, onGone, fit, content, testID}) {
+  const insets = useSafeAreaInsets();
+  const {width: screenW, height: screenH} = useWindowDimensions();
+  const drag = useSharedValue(0);
+  const lift = useSharedValue(0);
+  const [height, setHeight] = useState(0);
+  const [keyboard, setKeyboard] = useState(0);
+  const canDrag = useSharedValue(free);
+  useLayoutEffect(() => {
+    canDrag.value = free;
+  });
+
+  // The drag is set back for each presentation.
+  useEffect(() => {
+    if (open) drag.value = 0;
+  }, [open, drag]);
+
+  // onGone after the sheet left (the Modal window is gone in the same frame).
+  const wasOpen = useRef(false);
+  const goneRef = useRef(onGone);
+  goneRef.current = onGone;
+  useEffect(() => {
+    if (open) wasOpen.current = true;
+    else if (wasOpen.current) {
+      wasOpen.current = false;
+      const timer = setTimeout(() => goneRef.current?.(), 0);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [open]);
+
+  // The Modal window is edge to edge and does not resize or pan for the keyboard: the sheet rises by
+  // the reported height (already without the navigation area, which the sheet has as padding), and
+  // never under the status bar.
+  useEffect(() => {
+    if (!open) return undefined;
+    const subs = [
+      Keyboard.addListener('keyboardDidShow', e => setKeyboard(e.endCoordinates?.height ?? 0)),
+      Keyboard.addListener('keyboardDidHide', () => setKeyboard(0)),
+    ];
+    return () => subs.forEach(sub => sub.remove());
+  }, [open]);
+  const room = screenH - insets.top - 8;
+  const rise = height ? Math.min(keyboard, Math.max(0, room - height)) : keyboard;
+  useEffect(() => {
+    lift.value = withTiming(rise, {duration: 180});
+  }, [rise, lift]);
+
+  const springBack = () => {
+    drag.value = withSpring(0, {damping: 20, stiffness: 260});
+  };
+  const release = () => {
+    if (onDragClose() === false) springBack();
+  };
+  // Down follows the finger; the sheet does not move up. Far enough or fast enough closes.
+  const pan = Gesture.Pan()
+    .activeOffsetY([-10, 10])
+    .failOffsetX([-24, 24])
+    .onUpdate(e => {
+      drag.value = canDrag.value && e.translationY > 0 ? e.translationY : 0;
+    })
+    .onEnd(e => {
+      if (canDrag.value && (e.translationY > 80 || e.velocityY > 800)) runOnJS(release)();
+      else drag.value = withSpring(0, {damping: 20, stiffness: 260});
+    });
+  const moved = useAnimatedStyle(() => ({transform: [{translateY: drag.value - lift.value}]}));
+  const maxH = fit ? screenH - insets.top - 16 : undefined;
+
+  return (
+    <Modal visible={open} transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onBack}>
+      {open ? (
+        <GestureHandlerRootView style={StyleSheet.absoluteFill}>
+          <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(180)} style={[StyleSheet.absoluteFill, styles.scrim]}>
+            {/* Hidden from accessibility: the handle or a sheet button is the one "Close". */}
+            <Pressable style={StyleSheet.absoluteFill} onPress={onScrim} accessible={false} importantForAccessibility="no-hide-descendants" testID="sheet-scrim" />
+          </Animated.View>
+          <Animated.View
+            entering={SlideInDown.duration(320)}
+            exiting={SlideOutDown.duration(220)}
+            style={[styles.wrap, {width: Math.min(MAX_WIDTH, screenW)}, fit && {maxHeight: maxH}]}
+            onLayout={e => setHeight(Math.round(e.nativeEvent.layout.height))}>
+            <GestureDetector gesture={pan}>
+              <Animated.View
+                style={[styles.card, moved, fit && {maxHeight: maxH}]}
+                onTouchEndCapture={() => {
+                  canDrag.value = false;
+                }}
+                testID={testID ? `${testID}-drawn` : undefined}>
+                {content}
+              </Animated.View>
+            </GestureDetector>
+          </Animated.View>
+        </GestureHandlerRootView>
+      ) : null}
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  scrim: {backgroundColor: SCRIM},
+  wrap: {position: 'absolute', bottom: 0, alignSelf: 'center'},
+  card: {backgroundColor: colors.surface, borderTopLeftRadius: RADIUS, borderTopRightRadius: RADIUS, elevation: 24},
+});

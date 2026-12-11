@@ -5,6 +5,8 @@
 // Android: the Material 3 bottom sheet (BottomSheetBehavior): 28 top corners, the system scrim, the
 // drag handle drawn here.
 // The system draws the dim, the slide, the drag down and the tap outside that close the sheet.
+// Android, a sheet that holds an action that must finish (`holdsAction`): the same Material 3 sheet,
+// drawn by the app (components/drawnSheet.js), because the system sheet cannot refuse a drag.
 import React, {useContext, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {NavigationContext} from '@react-navigation/native';
 import {BackHandler, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
@@ -13,6 +15,7 @@ import {colors, type} from '../theme/tokens';
 import ValuButton from './ValuButton';
 import {BackdropSourceContext} from './backdropSource';
 import {ContextBridge, IOS, SheetStackView, useSheetHost} from './systemSheet';
+import {DrawnSheet} from './drawnSheet';
 import {holdNoWindowPan} from './windowPan';
 
 // Kept for the screens that provide it; the system sheet needs no picture of the screen.
@@ -29,7 +32,10 @@ let sheetCount = 0;
 // swipe: false while the sheet is in the middle of an action: then nothing but the sheet's own
 // buttons closes it: no drag, no tap outside, no Back (Android: Back does nothing, and the screen of
 // the sheet does not go back). A caller whose onClose can refuse to close passes swipe={false} for
-// that time.
+// that time, and on Android must also pass holdsAction.
+// holdsAction: the sheet holds an action that must finish (Sign, a password check), or shows its
+// result. Android: the sheet is drawn by the app from open to close (drawnSheet.js), as the system
+// sheet's drag is native and hides it during the action. The look is the same. iOS: no change.
 // grabber: kept for the callers; a sheet that can close by a drag always shows its handle.
 // fit: the sheet is at most as high as the screen leaves room for; a child with flexShrink (a
 // ScrollView, with nestedScrollEnabled on Android) shrinks and scrolls.
@@ -37,7 +43,8 @@ let sheetCount = 0;
 // onDismiss: once the sheet is gone (the next sheet may open then; components/useAfterDismiss.js).
 // onBack: Android Back, when it steps back inside the sheet instead of closing it (default onClose).
 // eslint-disable-next-line no-unused-vars
-export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe = true, fit = false, cardStyle, children, testID}) {
+export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe = true, holdsAction = false, fit = false, cardStyle, children, testID}) {
+  const drawn = !IOS && holdsAction;
   const host = useSheetHost();
   const navigation = useContext(NavigationContext);
   const insets = useSafeAreaInsets();
@@ -48,31 +55,38 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   // The user closed the sheet (drag, tap outside); `visible` may still be true until the parent
   // handles onClose. The sheet opens again the next time `visible` turns true.
   const [gone, setGone] = useState(false);
-  // Android: the height of the content, for the layer that blocks the tap outside.
-  const [height, setHeight] = useState(0);
-  // Presentations that a new one replaced (shown again): their end is no dismissal.
+  // iOS: presentations that a new one replaced (shown again): their end is no dismissal.
   const replaced = useRef(new Set());
   const dismissible = swipe !== false && !!onClose;
   const open = !!visible && !gone;
   const screenId = `${id}-${round}`;
   const latest = useRef({});
-  latest.current = {onClose, onBack, onDismiss, dismissible, screenId};
-  // Android: the presentation that the stack shows (it is on the screen or slides in).
+  latest.current = {onClose, onBack, onDismiss, dismissible, screenId, drawn};
+  // Android system sheet: the presentation that the stack shows (it is on the screen or slides in).
   const shown = useRef(null);
-  // Android: a touch ended on the sheet and its commit has not come yet. The touch can start an
-  // action (Sign, Send) whose lock (swipe={false}) the caller sets in that commit; until then nothing
-  // closes the sheet.
+  // Android drawn sheet: a touch ended on the sheet and its commit has not come yet. The touch can
+  // start an action (Sign, Send) whose lock (swipe={false}) the caller sets in that commit; until
+  // then nothing closes the sheet.
   const settling = useRef(false);
   const [, setTouches] = useState(0);
   useLayoutEffect(() => {
     settling.current = false;
   });
-  // Android: an action runs, or may just have started.
-  const locked = () => !IOS && (settling.current || !latest.current.dismissible);
-  // Android: nothing but the sheet's own buttons may close it now: it is locked, or it is not on the
-  // screen yet (a Back of the time before it came, for example during the action of the sheet
+  // Android drawn sheet: an action runs, or may just have started.
+  const locked = () => latest.current.drawn && (settling.current || !latest.current.dismissible);
+  // Android: nothing but the sheet's own buttons may close it now: it is locked, or (system sheet) it
+  // is not on the screen yet (a Back of the time before it came, during the slide out of the sheet
   // before it).
-  const held = () => locked() || (!IOS && shown.current !== latest.current.screenId);
+  const held = () => !IOS && (latest.current.drawn ? locked() : shown.current !== latest.current.screenId);
+  if (__DEV__ && !IOS && !holdsAction && swipe === false) {
+    console.warn('Sheet: swipe={false} on Android needs holdsAction (the system sheet cannot refuse a drag).');
+  }
+
+  const back = () => {
+    if (held()) return;
+    const {onBack: stepBack, onClose: closeSheet} = latest.current;
+    (stepBack ?? closeSheet)?.();
+  };
 
   useEffect(() => {
     if (visible) return;
@@ -80,30 +94,29 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
     setRound(n => n + 1);
   }, [visible]);
 
-  // Android Back: steps back inside the sheet or closes it, before the screen behind gets it.
+  // Android Back (system sheet; the drawn sheet gets Back from its Modal): steps back inside the
+  // sheet or closes it, before the screen behind gets it.
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open || drawn) return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (held()) return true;
-      const {onBack: back, onClose: close} = latest.current;
-      (back ?? close)?.();
+      back();
       return true;
     });
     return () => sub.remove();
-  }, [open]);
+  }, [open, drawn]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Android: while the sheet is locked, its screen does not go back (Back that reaches the navigator, or
-  // the system sheet of the screen closed by a drag). A reset (the wallet locks) still goes through.
+  // Android drawn sheet: while it is locked, its screen does not go back (a GO_BACK from elsewhere;
+  // the Modal takes Back and every touch). A reset (the wallet locks) still goes through.
   useEffect(() => {
-    if (IOS || !open || !navigation?.addListener) return undefined;
+    if (!drawn || !open || !navigation?.addListener) return undefined;
     return navigation.addListener('beforeRemove', e => {
       const kind = e.data?.action?.type;
       if ((kind === 'GO_BACK' || kind === 'POP' || kind === 'POP_TO_TOP') && locked()) e.preventDefault();
     });
-  }, [open, navigation]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, navigation, drawn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Android: the system sheet lifts itself above the keyboard; the window must not pan as well.
-  useEffect(() => (open && !IOS ? holdNoWindowPan() : undefined), [open]);
+  useEffect(() => (open && !IOS && !drawn ? holdNoWindowPan() : undefined), [open, drawn]);
 
   const close = () => !held() && latest.current.onClose?.();
   // The handle is the one "Close" element for screen readers (Max, 2026-12-09: no close button).
@@ -123,28 +136,20 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   ) : (
     <View style={styles.handleRow} />
   );
-  // Android, in the middle of an action: the content takes every touch that no button takes, so the
-  // bottom sheet does not start a drag (react-native-screens has no Android option for this).
-  const holdDrag =
-    !IOS && !dismissible
-      ? {onStartShouldSetResponder: () => true, onResponderTerminationRequest: () => false, onResponderGrant: () => true}
-      : null;
   const content = (
     // collapsable={false}: a list inside the sheet must not become a direct child of the system
     // sheet; react-native-screens would take it for the sheet's own scroll view and resize it.
     <View
       collapsable={false}
       style={[IOS ? styles.bodyIos : {paddingBottom: Math.max(16, insets.bottom)}, fit && {maxHeight: screenH - insets.top - 16}]}
-      onLayout={IOS ? undefined : e => setHeight(Math.round(e.nativeEvent.layout.height))}
       onTouchEndCapture={
-        IOS
-          ? undefined
-          : () => {
+        drawn
+          ? () => {
               settling.current = true;
               setTouches(n => n + 1);
             }
+          : undefined
       }
-      {...holdDrag}
       testID={testID}>
       {IOS ? <View style={styles.grabberSpace} /> : handle}
       <View collapsable={false} style={[cardStyle, fit && styles.fitBody]}>
@@ -152,7 +157,28 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
       </View>
     </View>
   );
-  // Show the sheet again, as a new presentation (the system took the current one off the screen).
+  if (drawn) {
+    return (
+      <DrawnSheet
+        open={open}
+        free={dismissible}
+        fit={fit}
+        content={content}
+        testID={testID}
+        onBack={back}
+        onScrim={close}
+        onDragClose={() => {
+          if (held()) return false;
+          setGone(true);
+          latest.current.onClose?.();
+          return true;
+        }}
+        onGone={() => latest.current.onDismiss?.()}
+      />
+    );
+  }
+
+  // iOS: show the sheet again, as a new presentation (the system took the current one off the screen).
   const presentAgain = () => {
     if (latest.current.screenId !== screenId || replaced.current.has(screenId)) return;
     replaced.current.add(screenId);
@@ -161,26 +187,17 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   const sheet = {
     screenId,
     dismissible,
-    height,
     onShown: () => {
       shown.current = screenId;
     },
+    // A drag or a tap outside closed the sheet. iOS: a sheet that must not close comes back.
     onNativeDismiss: () => {
-      // Android: a tap outside or a drag asks to close; the sheet is still up after a tap. A held
-      // sheet stays. If a drag took it off the screen, onHidden shows it again.
-      if (!IOS) {
-        if (held()) return;
-      } else if (!dismissible) {
+      if (IOS && !dismissible) {
         presentAgain();
         return;
       }
       setGone(true);
       latest.current.onClose?.();
-    },
-    // Android: a drag took the sheet off the screen (a drag that starts on a button gets past the
-    // content). A held sheet comes back.
-    onHidden: () => {
-      if (held()) presentAgain();
     },
     // After the parent's own effects of the same commit (a hand-over that waits for this sheet).
     onGone: () => {
@@ -208,10 +225,10 @@ function HostedSheet({host, id, sheet}) {
 }
 
 // One question: icon (48 x 48 outline), title, body, then up to two buttons [{label, onPress, variant}].
-// swipe: false while the sheet is in the middle of an action (see SheetFrame).
-export default function Sheet({visible, onClose, onDismiss, icon, title, body, children, buttons = [], testID, grabber, swipe = true}) {
+// swipe: false while the sheet is in the middle of an action; holdsAction: see SheetFrame.
+export default function Sheet({visible, onClose, onDismiss, icon, title, body, children, buttons = [], testID, grabber, swipe = true, holdsAction = false}) {
   return (
-    <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss} testID={testID} grabber={grabber} swipe={swipe} cardStyle={styles.question}>
+    <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss} testID={testID} grabber={grabber} swipe={swipe} holdsAction={holdsAction} cardStyle={styles.question}>
       <View style={styles.top}>
         {icon ? <View style={styles.icon}>{icon}</View> : null}
         <View style={styles.texts}>

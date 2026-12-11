@@ -13,6 +13,10 @@ jest.mock('react-native-screens', () => {
   };
 });
 
+// The drawn sheet (Android, holdsAction) needs these; this file tests the system sheet.
+jest.mock('react-native-reanimated', () => ({__esModule: true, default: {View: require('react-native').View}}));
+jest.mock('react-native-gesture-handler', () => ({}));
+
 // Each test loads the modules again: the platform is read when the module loads.
 function load(os) {
   jest.resetModules();
@@ -50,49 +54,8 @@ it('Android: closes through the accessibility activation of the handle', () => {
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
-it('Android: a sheet in the middle of an action has no handle, and a clear layer takes the drag and the tap outside', () => {
-  const {React, Text, renderer, SheetFrame} = load('android');
-  let tree;
-  renderer.act(() => {
-    tree = renderer.create(
-      <SheetFrame visible swipe={false} onClose={jest.fn()}>
-        <Text>Opening</Text>
-      </SheetFrame>,
-    );
-  });
-  renderer.act(() => jest.runOnlyPendingTimers());
-  renderer.act(() => jest.runOnlyPendingTimers());
-  expect(tree.root.findAllByProps({testID: 'sheet-grabber'})).toHaveLength(0);
-  expect(tree.root.findAllByProps({testID: 'sheet-lock'}).length).toBeGreaterThan(0);
-});
-
-it('Android: a sheet in the middle of an action that a drag still takes off the screen (a drag from a button) comes back', () => {
-  const {React, Text, renderer, SheetFrame} = load('android');
-  const onClose = jest.fn();
-  const onDismiss = jest.fn();
-  let tree;
-  renderer.act(() => {
-    tree = renderer.create(
-      <SheetFrame visible swipe={false} onClose={onClose} onDismiss={onDismiss}>
-        <Text>Opening</Text>
-      </SheetFrame>,
-    );
-  });
-  renderer.act(() => jest.runOnlyPendingTimers());
-  renderer.act(() => jest.runOnlyPendingTimers());
-  const first = sheetScreens(tree)[0].props.testID;
-  // The system: hidden (index -1), then the request to close.
-  renderer.act(() => {
-    sheetScreens(tree)[0].props.onSheetDetentChanged({nativeEvent: {index: -1, isStable: true}});
-    sheetScreens(tree)[0].props.onDismissed();
-  });
-  expect(onClose).not.toHaveBeenCalled();
-  renderer.act(() => jest.advanceTimersByTime(1000));
-  renderer.act(() => jest.runOnlyPendingTimers());
-  expect(sheetScreens(tree)).toHaveLength(1);
-  expect(sheetScreens(tree)[0].props.testID).not.toBe(first);
-  expect(onDismiss).not.toHaveBeenCalled();
-});
+// A sheet in the middle of an action on Android: see sheetLock.unit.test.js (it is drawn by the app,
+// `holdsAction`; the system sheet cannot refuse a drag).
 
 it('Android: the window does not pan for the keyboard while a sheet is open (the sheet lifts itself)', () => {
   const {React, Text, renderer, SheetFrame} = load('android');

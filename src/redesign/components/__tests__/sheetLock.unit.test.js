@@ -1,10 +1,11 @@
 // Android: a sheet in the middle of an action (Sign, Send) stays until the action ends, and the
-// result always shows (DESIGN.md, Sheet and alert). The flow is the one of Share Request: a confirm
-// sheet whose Sign button locks it while the response is signed, then a result sheet.
-// The system part (react-native-screens) is mocked: each screen renders as a View with its props, so
-// the test can send what the system sends: onDismissed (a tap outside, a drag) and
-// onSheetDetentChanged (index -1: a drag took the sheet off the screen). Back is the Android
-// hardwareBackPress. What the system sheet does with a fast drag can only be seen on a device.
+// result always shows (DESIGN.md, Sheet and alert; Platform: Android > Sheet). The flow is the one of
+// Share Request: a confirm sheet whose Sign button locks it while the response is signed, then a
+// result sheet. Both hold an action (`holdsAction`), so on Android they are drawn by the app
+// (components/drawnSheet.js: an RN Modal), not system sheets.
+// The parts at the system boundary are mocked: the Modal (React Native's jest mock: Back is its
+// onRequestClose), Reanimated (no animation), and the pan gesture (the test calls its onUpdate and
+// onEnd as the gesture handler would). What a real finger does can only be seen on a device.
 /* eslint-disable global-require */
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 jest.mock('react-native-screens', () => {
@@ -15,7 +16,48 @@ jest.mock('react-native-screens', () => {
     ScreenStackItem: ({children, screenId, ...props}) => React.createElement(View, {...props, testID: `screen-${screenId}`}, children),
   };
 });
-// Android Back: the handlers in order; the last one added gets Back first (as in React Native).
+jest.mock('react-native-reanimated', () => {
+  const React = require('react');
+  const {View} = require('react-native');
+  const anim = {duration: () => anim};
+  return {
+    __esModule: true,
+    default: {View},
+    FadeIn: anim,
+    FadeOut: anim,
+    SlideInDown: anim,
+    SlideOutDown: anim,
+    runOnJS: fn => fn,
+    useSharedValue: value => React.useRef({value}).current,
+    useAnimatedStyle: () => ({}),
+    withSpring: v => v,
+    withTiming: v => v,
+  };
+});
+jest.mock('react-native-gesture-handler', () => {
+  const React = require('react');
+  const {View} = require('react-native');
+  const Pan = () => {
+    const g = {handlers: {}};
+    g.activeOffsetY = () => g;
+    g.failOffsetX = () => g;
+    g.onUpdate = fn => {
+      g.handlers.update = fn;
+      return g;
+    };
+    g.onEnd = fn => {
+      g.handlers.end = fn;
+      return g;
+    };
+    return g;
+  };
+  return {
+    Gesture: {Pan},
+    GestureDetector: ({gesture, children}) => React.createElement(View, {testID: 'sheet-pan', gesture}, children),
+    GestureHandlerRootView: View,
+  };
+});
+// Android Back with no Modal open goes to the BackHandler handlers; the last one added gets it first.
 const mockBack = [];
 jest.mock('react-native/Libraries/Utilities/BackHandler', () => {
   const BackHandler = {
@@ -27,10 +69,6 @@ jest.mock('react-native/Libraries/Utilities/BackHandler', () => {
   };
   return {__esModule: true, default: BackHandler};
 });
-const pressBack = () => {
-  for (let i = mockBack.length - 1; i >= 0; i--) if (mockBack[i]()) return true;
-  return false;
-};
 
 // Each test loads the modules again: the platform is read when the module loads.
 function load(os) {
@@ -45,8 +83,27 @@ function load(os) {
   };
 }
 
-const sheetScreens = tree => tree.root.findAll(n => typeof n.type === 'string' && typeof n.props.testID === 'string' && n.props.testID.startsWith('screen-valu-sheet') && n.props.onDismissed);
-const screenOf = (tree, testID) => sheetScreens(tree).find(s => s.findAll(n => n.props.testID === testID).length > 0);
+// The open drawn sheets (Modal windows), bottom to top.
+const modals = tree => tree.root.findAll(n => typeof n.type === 'string' && typeof n.props.onRequestClose === 'function' && n.props.visible);
+const sheetOf = (tree, testID) => modals(tree).find(m => m.findAll(n => n.props.testID === testID).length > 0);
+const systemSheets = tree => tree.root.findAll(n => typeof n.type === 'string' && typeof n.props.testID === 'string' && n.props.testID.startsWith('screen-valu-sheet'));
+// Back goes to the top Modal window; with none open, to the BackHandler handlers.
+const pressBack = tree => {
+  const open = modals(tree);
+  if (open.length) {
+    open[open.length - 1].props.onRequestClose();
+    return true;
+  }
+  for (let i = mockBack.length - 1; i >= 0; i--) if (mockBack[i]()) return true;
+  return false;
+};
+const tapScrim = (tree, testID) => sheetOf(tree, testID).findByProps({testID: 'sheet-scrim'}).props.onPress();
+// A fast drag down on the sheet: the gesture handler sends updates, then the end.
+const dragDown = (tree, testID) => {
+  const {gesture} = sheetOf(tree, testID).findAll(n => n.props.testID === 'sheet-pan' && n.props.gesture)[0].props;
+  gesture.handlers.update({translationY: 200});
+  gesture.handlers.end({translationY: 200, velocityY: 2000});
+};
 const settle = renderer => {
   for (let i = 0; i < 6; i++) renderer.act(() => jest.advanceTimersByTime(500));
 };
@@ -65,9 +122,13 @@ function makeFlow({React, Sheet, NavigationContext}) {
     },
     // What the navigator does before it removes the screen: true if a listener prevents it.
     tryRemove(type) {
-      const e = {data: {action: {type}}, defaultPrevented: false, preventDefault() {
-        this.defaultPrevented = true;
-      }};
+      const e = {
+        data: {action: {type}},
+        defaultPrevented: false,
+        preventDefault() {
+          this.defaultPrevented = true;
+        },
+      };
       this.listeners.forEach(fn => fn(e));
       return e.defaultPrevented;
     },
@@ -77,12 +138,19 @@ function makeFlow({React, Sheet, NavigationContext}) {
     const [phase, setPhase] = React.useState('idle');
     const doSign = () => {
       setPhase('sending');
-      new Promise(resolve => {
+      new Promise((resolve, reject) => {
         sign.finish = resolve;
-      }).then(() => {
-        setConfirm(false);
-        setPhase('done');
-      });
+        sign.fail = reject;
+      }).then(
+        () => {
+          setConfirm(false);
+          setPhase('done');
+        },
+        () => {
+          setConfirm(false);
+          setPhase('failed');
+        },
+      );
     };
     return (
       <NavigationContext.Provider value={navigation}>
@@ -90,6 +158,7 @@ function makeFlow({React, Sheet, NavigationContext}) {
           visible={confirm}
           onClose={() => phase !== 'sending' && setConfirm(false)}
           swipe={phase !== 'sending'}
+          holdsAction
           title="Sign response?"
           testID="confirm"
           buttons={[
@@ -97,7 +166,7 @@ function makeFlow({React, Sheet, NavigationContext}) {
             {label: 'Cancel', onPress: () => setConfirm(false), disabled: phase === 'sending', testID: 'cancel'},
           ]}
         />
-        <Sheet visible={phase === 'done'} onClose={navigation.goBack} title="Response signed" testID="done" buttons={[{label: 'Done', onPress: navigation.goBack}]} />
+        <Sheet visible={phase === 'done'} onClose={navigation.goBack} holdsAction title="Response signed" testID="done" buttons={[{label: 'Done', onPress: navigation.goBack}]} />
       </NavigationContext.Provider>
     );
   }
@@ -107,25 +176,34 @@ function makeFlow({React, Sheet, NavigationContext}) {
 // The tap on Sign: the touch ends on the sheet (React Native sends the touch end to the sheet's
 // content and the press to the button in one event).
 const tapSign = tree => {
-  tree.root.findAll(n => typeof n.type === 'string' && typeof n.props.onTouchEndCapture === 'function').forEach(n => n.props.onTouchEndCapture());
+  sheetOf(tree, 'confirm')
+    .findAll(n => typeof n.type === 'string' && typeof n.props.onTouchEndCapture === 'function')
+    .forEach(n => n.props.onTouchEndCapture());
   tree.root.findAll(n => n.props.testID === 'sign' && typeof n.props.onPress === 'function')[0].props.onPress();
 };
+
+function start(mods) {
+  const {React, renderer} = mods;
+  const flow = makeFlow(mods);
+  const {Flow} = flow;
+  let tree;
+  renderer.act(() => {
+    tree = renderer.create(<Flow />);
+  });
+  settle(renderer);
+  return {...flow, tree};
+}
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
-async function finishSign(renderer, sign) {
-  await renderer.act(async () => {
-    sign.finish();
-  });
-}
-
 describe('Android: Sign locks the confirm sheet until the result shows', () => {
   const cases = [
-    ['Back', (tree, navigation) => expect(pressBack()).toBe(true)],
-    ['a tap outside (the system asks to close, the sheet stays up)', tree => screenOf(tree, 'confirm').props.onDismissed()],
+    ['Back', tree => expect(pressBack(tree)).toBe(true)],
+    ['a tap on the scrim', tree => tapScrim(tree, 'confirm')],
+    ['a fast drag down on the sheet', tree => dragDown(tree, 'confirm')],
     [
-      'Back that reaches the navigator, or the drag that closes the screen sheet',
+      'a removal of the screen from elsewhere (GO_BACK, POP)',
       (tree, navigation) => {
         expect(navigation.tryRemove('GO_BACK')).toBe(true);
         expect(navigation.tryRemove('POP')).toBe(true);
@@ -136,14 +214,12 @@ describe('Android: Sign locks the confirm sheet until the result shows', () => {
     for (const when of ['in the same event as the tap (before the lock is set)', 'after the lock is set']) {
       it(`${what}, ${when}: nothing closes, and the result shows`, async () => {
         const mods = load('android');
-        const {React, renderer} = mods;
-        const {Flow, sign, navigation} = makeFlow(mods);
-        let tree;
-        renderer.act(() => {
-          tree = renderer.create(<Flow />);
-        });
-        settle(renderer);
-        const first = screenOf(tree, 'confirm').props.testID;
+        const {renderer} = mods;
+        const {tree, sign, navigation} = start(mods);
+        // Drawn by the app, not a system sheet.
+        expect(systemSheets(tree)).toHaveLength(0);
+        const first = sheetOf(tree, 'confirm');
+        expect(first).toBeDefined();
         if (when.startsWith('in the same')) {
           renderer.act(() => {
             tapSign(tree);
@@ -154,76 +230,74 @@ describe('Android: Sign locks the confirm sheet until the result shows', () => {
           renderer.act(() => act(tree, navigation));
         }
         settle(renderer);
-        // The confirm sheet is still up, as the same presentation, and busy.
-        expect(screenOf(tree, 'confirm')?.props.testID).toBe(first);
+        // The confirm sheet is still up, busy, with no handle.
+        expect(sheetOf(tree, 'confirm')).toBeDefined();
+        expect(sheetOf(tree, 'confirm').findAllByProps({testID: 'sheet-grabber'})).toHaveLength(0);
         expect(navigation.goBack).not.toHaveBeenCalled();
-        await finishSign(renderer, sign);
+        await renderer.act(async () => sign.finish());
         settle(renderer);
-        expect(screenOf(tree, 'confirm')).toBeUndefined();
-        expect(screenOf(tree, 'done')).toBeDefined();
+        expect(sheetOf(tree, 'confirm')).toBeUndefined();
+        expect(sheetOf(tree, 'done')).toBeDefined();
         expect(navigation.goBack).not.toHaveBeenCalled();
       });
     }
   }
 
-  it('a drag that takes the confirm sheet off the screen: it comes back; the result shows', async () => {
+  it('Back during the action does not close the result; on the result, Back closes it', async () => {
     const mods = load('android');
-    const {React, renderer} = mods;
-    const {Flow, sign, navigation} = makeFlow(mods);
-    let tree;
-    renderer.act(() => {
-      tree = renderer.create(<Flow />);
-    });
-    settle(renderer);
-    const first = screenOf(tree, 'confirm').props.testID;
+    const {renderer} = mods;
+    const {tree, sign, navigation} = start(mods);
     renderer.act(() => tapSign(tree));
-    // The system: the sheet is hidden (index -1), then it asks to close it.
-    renderer.act(() => {
-      screenOf(tree, 'confirm').props.onSheetDetentChanged({nativeEvent: {index: -1, isStable: true}});
-      screenOf(tree, 'confirm').props.onDismissed();
-    });
+    renderer.act(() => pressBack(tree));
+    await renderer.act(async () => sign.finish());
     settle(renderer);
-    expect(screenOf(tree, 'confirm')).toBeDefined();
-    expect(screenOf(tree, 'confirm').props.testID).not.toBe(first);
-    await finishSign(renderer, sign);
-    settle(renderer);
-    expect(screenOf(tree, 'done')).toBeDefined();
     expect(navigation.goBack).not.toHaveBeenCalled();
+    expect(sheetOf(tree, 'done')).toBeDefined();
+    renderer.act(() => pressBack(tree));
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
   });
 
-  it('a Back of the time before the result is on the screen does not close the result', async () => {
+  it('the action ends with an error: the lock opens and the user can close the sheet', async () => {
     const mods = load('android');
-    const {React, renderer} = mods;
-    const {Flow, sign, navigation} = makeFlow(mods);
+    const {React, renderer, Sheet} = mods;
+    const sign = {};
+    const onClose = jest.fn();
+    function Flow() {
+      const [busy, setBusy] = React.useState(false);
+      const submit = () => {
+        setBusy(true);
+        new Promise((resolve, reject) => {
+          sign.fail = reject;
+        }).catch(() => setBusy(false));
+      };
+      return (
+        <Sheet
+          visible
+          onClose={() => !busy && onClose()}
+          swipe={!busy}
+          holdsAction
+          title="Enter the password"
+          testID="password"
+          buttons={[{label: 'Open account', onPress: submit, loading: busy, testID: 'open'}]}
+        />
+      );
+    }
     let tree;
     renderer.act(() => {
       tree = renderer.create(<Flow />);
     });
-    settle(renderer);
-    renderer.act(() => tapSign(tree));
-    await finishSign(renderer, sign);
-    // The result waits until the confirm sheet is gone; Back now (pressed during the action, or in
-    // that time) does not close it.
-    renderer.act(() => {
-      expect(pressBack()).toBe(true);
-    });
-    settle(renderer);
-    expect(navigation.goBack).not.toHaveBeenCalled();
-    expect(screenOf(tree, 'done')).toBeDefined();
-    // On the screen, Back closes it as before.
-    renderer.act(() => pressBack());
-    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+    renderer.act(() => tree.root.findAll(n => n.props.testID === 'open' && typeof n.props.onPress === 'function')[0].props.onPress());
+    renderer.act(() => pressBack(tree));
+    expect(onClose).not.toHaveBeenCalled();
+    await renderer.act(async () => sign.fail(new Error('wrong')));
+    renderer.act(() => pressBack(tree));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('a reset (the wallet locks) still removes the screen during the action', () => {
     const mods = load('android');
-    const {React, renderer} = mods;
-    const {Flow, navigation} = makeFlow(mods);
-    let tree;
-    renderer.act(() => {
-      tree = renderer.create(<Flow />);
-    });
-    settle(renderer);
+    const {renderer} = mods;
+    const {tree, navigation} = start(mods);
     renderer.act(() => tapSign(tree));
     expect(navigation.tryRemove('RESET')).toBe(false);
   });
@@ -231,29 +305,41 @@ describe('Android: Sign locks the confirm sheet until the result shows', () => {
 
 describe('Android: with no action running, the confirm sheet closes as before', () => {
   const closes = [
-    ['Back', () => pressBack()],
-    ['a tap outside', tree => screenOf(tree, 'confirm').props.onDismissed()],
-    ['a drag', tree => {
-      screenOf(tree, 'confirm').props.onSheetDetentChanged({nativeEvent: {index: -1, isStable: true}});
-      screenOf(tree, 'confirm').props.onDismissed();
-    }],
-    ['the handle (screen readers)', tree => tree.root.findByProps({testID: 'sheet-grabber'}).props.onAccessibilityAction({nativeEvent: {actionName: 'activate'}})],
+    ['Back', tree => pressBack(tree)],
+    ['a tap on the scrim', tree => tapScrim(tree, 'confirm')],
+    ['a drag down', tree => dragDown(tree, 'confirm')],
+    ['the handle (screen readers)', tree => sheetOf(tree, 'confirm').findByProps({testID: 'sheet-grabber'}).props.onAccessibilityAction({nativeEvent: {actionName: 'activate'}})],
     ['Cancel', tree => tree.root.findAll(n => n.props.testID === 'cancel' && typeof n.props.onPress === 'function')[0].props.onPress()],
   ];
   for (const [what, act] of closes) {
     it(what, () => {
       const mods = load('android');
-      const {React, renderer} = mods;
-      const {Flow, navigation} = makeFlow(mods);
-      let tree;
-      renderer.act(() => {
-        tree = renderer.create(<Flow />);
-      });
-      settle(renderer);
+      const {renderer} = mods;
+      const {tree, navigation} = start(mods);
       renderer.act(() => act(tree));
       settle(renderer);
-      expect(screenOf(tree, 'confirm')).toBeUndefined();
+      expect(sheetOf(tree, 'confirm')).toBeUndefined();
       expect(navigation.tryRemove('GO_BACK')).toBe(false);
     });
   }
+});
+
+it('Android: a sheet that holds no action stays a system sheet', () => {
+  const mods = load('android');
+  const {React, renderer, Sheet} = mods;
+  let tree;
+  renderer.act(() => {
+    tree = renderer.create(<Sheet visible onClose={jest.fn()} grabber title="Select account" testID="select" />);
+  });
+  settle(renderer);
+  expect(modals(tree)).toHaveLength(0);
+  expect(systemSheets(tree).length).toBeGreaterThan(0);
+});
+
+it('iOS: a sheet that holds an action stays the system sheet', () => {
+  const mods = load('ios');
+  const {renderer} = mods;
+  const {tree} = start(mods);
+  expect(modals(tree)).toHaveLength(0);
+  expect(systemSheets(tree).length).toBeGreaterThan(0);
 });
