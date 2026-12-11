@@ -21,7 +21,7 @@ import Reanimated, {useAnimatedKeyboard, useAnimatedStyle} from 'react-native-re
 import {colors, radius, type} from '../theme/tokens';
 import GlassSurface, {GLASS_SUPPORTED} from './GlassSurface';
 import Icon from './Icon';
-import {RIPPLE, pressedStyle} from './press';
+import {RIPPLE, pressedStyle, rippleClip} from './press';
 
 const IS_ANDROID = Platform.OS === 'android';
 // iOS: 44 pt glass circle (R03 to R13). Android: a Material 3 icon button, a plain icon in a
@@ -270,7 +270,7 @@ export function PillButton({icon, label, onPress, testID}) {
       accessibilityRole="button"
       testID={testID}
       android_ripple={RIPPLE}
-      style={({pressed}) => [styles.pill, pressedStyle(pressed, {opacity: 0.8})]}>
+      style={({pressed}) => [rippleClip, styles.pill, pressedStyle(pressed, {opacity: 0.8})]}>
       {icon ? <Icon name={icon} /> : null}
       <Text style={[type.bodyStrong, {color: colors.text}]}>{label}</Text>
     </Pressable>

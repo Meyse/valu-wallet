@@ -15,7 +15,7 @@ import {colors, type} from '../theme/tokens';
 import {AccountRow} from './AccountUi';
 import {moveAccount} from './accountList';
 import {useAccountRows, useAccounts} from './AccountsContext';
-import {RIPPLE, pressedStyle} from '../components/press';
+import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
 
 const ROW = 60;
 const GAP = 12;
@@ -161,7 +161,7 @@ export default function ManageAccounts({navigation}) {
             accessibilityLabel="Add an account"
             testID="manage-add"
             android_ripple={RIPPLE}
-            style={({pressed}) => [styles.add, pressedStyle(pressed, {opacity: 0.8})]}>
+            style={({pressed}) => [rippleClip, styles.add, pressedStyle(pressed, {opacity: 0.8})]}>
             <Text style={[type.label, {color: colors.accent}]}>Add an account</Text>
             <Icon name="plusAccent" />
           </Pressable>

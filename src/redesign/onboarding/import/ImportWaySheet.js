@@ -10,7 +10,7 @@ import {ActivityIndicator, Pressable, StyleSheet, Text, View} from 'react-native
 import {SheetFrame} from '../../components/Sheet';
 import Icon from '../../components/Icon';
 import {colors, radius, type} from '../../theme/tokens';
-import {RIPPLE, pressedStyle} from '../../components/press';
+import {RIPPLE, RIPPLE_ON_LIGHT, pressedStyle, rippleClip} from '../../components/press';
 
 export function SmallTile({icon, label, onPress, testID}) {
   return (
@@ -20,7 +20,7 @@ export function SmallTile({icon, label, onPress, testID}) {
       accessibilityLabel={label}
       testID={testID}
       android_ripple={RIPPLE}
-      style={({pressed}) => [styles.small, pressedStyle(pressed, styles.smallPressed)]}>
+      style={({pressed}) => [rippleClip, styles.small, pressedStyle(pressed, styles.smallPressed)]}>
       <Icon name={icon} />
       <Text style={[type.label, styles.smallLabel]}>{label}</Text>
     </Pressable>
@@ -37,8 +37,8 @@ export function BigTile({icon, title, body, onPress, testID, pending = false}) {
       accessibilityLabel={`${title}. ${body}`}
       accessibilityState={{busy: pending}}
       testID={testID}
-      android_ripple={RIPPLE}
-      style={({pressed}) => [styles.big, pending && styles.bigPressed, pressedStyle(pressed, styles.bigPressed)]}>
+      android_ripple={RIPPLE_ON_LIGHT}
+      style={({pressed}) => [rippleClip, styles.big, pending && styles.bigPressed, pressedStyle(pressed, styles.bigPressed)]}>
       <View style={styles.bigTop}>
         <Icon name={icon} />
         {pending ? <ActivityIndicator color={colors.textOnPrimary} testID={`${testID}-pending`} /> : <Icon name="chevronDark" />}
@@ -60,7 +60,7 @@ export function RowTile({icon, title, body, onPress, testID}) {
       accessibilityLabel={`${title}. ${body}`}
       testID={testID}
       android_ripple={RIPPLE}
-      style={({pressed}) => [styles.rowTile, pressedStyle(pressed, styles.smallPressed)]}>
+      style={({pressed}) => [rippleClip, styles.rowTile, pressedStyle(pressed, styles.smallPressed)]}>
       <Icon name={icon} />
       <View style={styles.rowTexts}>
         <Text style={[type.label, styles.smallLabel]}>{title}</Text>

@@ -11,7 +11,7 @@ import {biometryName} from '../logic/biometry';
 import {colors, type} from '../theme/tokens';
 import {accountsWithOwnPassword, setFaceIdForAllAccounts} from './accountActions';
 import {securityCopy} from './changePasswordCopy';
-import {RIPPLE, pressedStyle} from '../components/press';
+import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
 
 const RETRY_MS = 1500;
 
@@ -24,7 +24,7 @@ function Row({title, body, value, onPress, busy, testID}) {
       accessibilityState={{busy: !!busy}}
       testID={testID}
       android_ripple={RIPPLE}
-      style={({pressed}) => [styles.row, pressedStyle(pressed, {opacity: 0.8})]}>
+      style={({pressed}) => [rippleClip, styles.row, pressedStyle(pressed, {opacity: 0.8})]}>
       <View style={{flex: 1, gap: 4}}>
         <Text style={[type.label, {color: colors.text}]}>{title}</Text>
         {body ? <Text style={[type.body, {color: colors.textSecondary}]}>{body}</Text> : null}

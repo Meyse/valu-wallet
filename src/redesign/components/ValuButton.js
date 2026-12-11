@@ -2,7 +2,7 @@
 import React from 'react';
 import {ActivityIndicator, Pressable, StyleSheet, Text, View} from 'react-native';
 import {colors, radius, type} from '../theme/tokens';
-import {RIPPLE, RIPPLE_ON_LIGHT, pressedStyle} from './press';
+import {RIPPLE, RIPPLE_ON_LIGHT, pressedStyle, rippleClip} from './press';
 
 // variant: 'primary' (white, screen level), 'accent' (blue, sheet confirm), 'secondary' (white in a sheet, no border),
 // 'subtle' (dark fill, thin light outline, white label: the second button on Welcome, Paper V01-A),
@@ -34,6 +34,7 @@ export default function ValuButton({
       accessibilityHint={accessibilityHint}
       android_ripple={off ? undefined : isAccent || isSubtle ? RIPPLE : RIPPLE_ON_LIGHT}
       style={({pressed}) => [
+        rippleClip,
         styles.base,
         isAccent ? styles.accent : isSubtle ? styles.subtle : isDanger ? styles.danger : styles.primary,
         variant === 'primary' && styles.primaryBorder,
@@ -66,7 +67,7 @@ export function TextLink({label, onPress, style, testID, align = 'center'}) {
       accessibilityLabel={label}
       hitSlop={4}
       android_ripple={RIPPLE}
-      style={({pressed}) => [styles.link, {alignItems: align === 'center' ? 'center' : 'flex-start'}, pressedStyle(pressed, styles.pressed), style]}>
+      style={({pressed}) => [rippleClip, styles.link, {alignItems: align === 'center' ? 'center' : 'flex-start'}, pressedStyle(pressed, styles.pressed), style]}>
       <Text style={[type.body, styles.linkText]}>{label}</Text>
     </Pressable>
   );

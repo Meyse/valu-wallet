@@ -11,7 +11,7 @@ import {BalanceBlock, BarChart, CoinAvatar, MoneyIcon, RangeRow, chartWidth} fro
 import {fiatText, flatSeries, sampleSeries, scrubLabel} from './moneyLogic';
 import {useSampleChart} from './moneyPreview';
 import {useMoneyOverview} from './useMoneyData';
-import {RIPPLE, pressedStyle} from '../components/press';
+import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
 
 // Mockup: the balance block starts 27 under the back button; a small phone keeps that room.
 const TALL = 740;
@@ -27,7 +27,7 @@ function AssetRow({asset, symbol, showBalance, divider, onPress}) {
       accessibilityLabel={showBalance ? `${asset.name}, ${amount}, ${fiat}` : asset.name}
       testID={`money-asset-${asset.key}`}
       android_ripple={RIPPLE}
-      style={({pressed}) => [styles.row, pressedStyle(pressed, {opacity: 0.8})]}>
+      style={({pressed}) => [rippleClip, styles.row, pressedStyle(pressed, {opacity: 0.8})]}>
       <View style={styles.rowIcon}>
         <CoinAvatar coin={asset.coin} />
       </View>

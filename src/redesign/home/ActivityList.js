@@ -9,7 +9,7 @@ import {CredentialTile} from '../credentials/HomeRequests';
 import {colors, radius, type} from '../theme/tokens';
 import {DemoTile} from './demoHome';
 import {HOME_SVG} from './homeArt';
-import {RIPPLE, pressedStyle} from '../components/press';
+import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
 
 // Home shows at most this many rows (Max, 2026-12-11). The Activity page has no limit.
 export const HOME_ACTIVITY_MAX = 3;
@@ -62,7 +62,7 @@ export default function ActivityList({rows, onOpen, onSeeAll, testID = 'home-act
           accessibilityRole={row.id ? 'button' : undefined}
           onPress={() => onOpen(row)}
           android_ripple={RIPPLE}
-          style={({pressed}) => [styles.row, pressedStyle(pressed, {opacity: 0.7})]}>
+          style={({pressed}) => [rippleClip, styles.row, pressedStyle(pressed, {opacity: 0.7})]}>
           <View style={styles.avatarSlot}>
             <RowAvatar row={row} />
           </View>
@@ -90,7 +90,7 @@ export default function ActivityList({rows, onOpen, onSeeAll, testID = 'home-act
           accessibilityRole="button"
           testID={`${testID}-see-all`}
           android_ripple={RIPPLE}
-          style={({pressed}) => [styles.seeAll, pressedStyle(pressed, {opacity: 0.7})]}>
+          style={({pressed}) => [rippleClip, styles.seeAll, pressedStyle(pressed, {opacity: 0.7})]}>
           <Text style={[type.labelSmall, {color: colors.accent}]}>See all</Text>
         </Pressable>
       ) : null}

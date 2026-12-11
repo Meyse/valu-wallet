@@ -19,7 +19,7 @@ import {AccountTile, GradientOutline, useShownAccountName} from './AccountUi';
 import {accountInitial} from './accountList';
 import {lockWallet} from './accountActions';
 import {useAccounts} from './AccountsContext';
-import {RIPPLE, pressedStyle} from '../components/press';
+import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
 
 const DEV = typeof __DEV__ !== 'undefined' && __DEV__;
 
@@ -32,7 +32,7 @@ function Row({title, value, valueIcon, valueColor, chevron = true, onPress, disa
       accessibilityState={{disabled: !!disabled, busy: !!busy}}
       testID={testID}
       android_ripple={disabled || busy ? undefined : RIPPLE}
-      style={({pressed}) => [styles.row, !disabled && pressedStyle(pressed, styles.pressed)]}>
+      style={({pressed}) => [rippleClip, styles.row, !disabled && pressedStyle(pressed, styles.pressed)]}>
       <Text style={[type.label, {color: danger ? colors.error : colors.text}, disabled && styles.dim]} numberOfLines={1}>
         {title}
       </Text>
@@ -104,7 +104,7 @@ export default function AccountTab({navigation}) {
             accessibilityLabel={`Account ${name}. Select account`}
             testID="account-pill"
             android_ripple={RIPPLE}
-            style={({pressed}) => [styles.pill, pressedStyle(pressed, styles.pressed)]}>
+            style={({pressed}) => [rippleClip, styles.pill, pressedStyle(pressed, styles.pressed)]}>
             <Text style={[type.bodyStrong, {color: colors.text}]} numberOfLines={1}>
               {name}
             </Text>
