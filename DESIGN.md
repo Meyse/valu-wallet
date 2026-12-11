@@ -50,6 +50,7 @@ same subject.
 | 2026-11-25 | Platform look: the iOS designs use liquid glass for the tab bar and the back button. An Android version of those parts, in the newest Android visual style, is being designed on a new Paper page by another thread. See [Platform: Android](#platform-android). |
 | 2026-12-09 | Sheet backdrop: the real screen blurred 20, under #1C1C1F at 60 % (Max's choice; 94 % with blur 40 looked black). |
 | 2026-12-09 | Sheet close: a sheet with a drag handle has no close button. It closes by a swipe down, a tap outside the sheet, and Back on Android. The handle is the "Close" element for screen readers (Max's decision; the Paper artboards of "Select account" still show the button). |
+| 2026-12-11 | Full-height sheets on iOS: the credential sheets (Scan QR code, Receive Credential, Share Request) are system sheets and stay native. They keep the system grabber. The new Home runs in the dark system style, so iOS draws its dark dim behind the sheet and the sheet stands apart from the screen behind. No dim or blur of our own, and no change to the sheet colour. Android is not decided: native Material 3 or the look of iOS. See [Full-height system sheet (iOS)](#full-height-system-sheet-ios). |
 
 ### Artboards
 
@@ -657,6 +658,33 @@ Rules:
   The light alert on 05 and 07 copies the iOS look; its values are in
   [Alert and overlay colours](#alert-and-overlay-colours) for reference only.
 
+### Full-height system sheet (iOS)
+
+Decision of 2026-12-11. The credential sheets (Scan QR code, Receive
+Credential, Share Request) are iOS system sheets at full height. Every new
+full-height sheet on iOS uses the same setup (`NATIVE_SHEET_OPTIONS` in
+`src/redesign/home/HomeShell.js`).
+
+- Do: keep the sheet native. iOS draws the rounded top, the grabber, the dim
+  behind and the swipe down that closes.
+- Do: keep the system grabber. Apple's own sheets on iOS 26 show it.
+- Do: run the new Home in the dark system style on iOS
+  (`useDarkSystemStyle`). iOS then draws its dark dim behind the sheet. With
+  the light style, the screen behind (`#292929`) stayed as bright as the
+  sheet (`#1F1F1F`) and the two did not read as layers. The same style makes
+  the system keyboard and the system alerts dark.
+- Do: keep the sheet colour of the design (`#1F1F1F`).
+- Do not: add a dim, a blur or a scale of our own behind a system sheet.
+- Do not: expect the screen behind to move back. iOS 26 only dims it (seen
+  on 2026-12-11, also in Apple Contacts). iOS 18 and earlier moved it back.
+- The old wallet UI stays in the light system style.
+
+This section is about system sheets. The in-app question sheet is
+[Sheet and alert](#sheet-and-alert).
+
+Android: not decided (native Material 3 or the look of iOS). Until then the
+same screens are full-screen cards that slide up, with X and Back to close.
+
 ### Card (welcome card)
 
 - Anatomy: 48 px icon, title, body, primary button.
@@ -767,6 +795,11 @@ Until then:
 - Do not copy iOS liquid glass to Android.
 - Do not invent Android values for the tab bar or the back button.
 - All other tokens in this document apply to both platforms.
+
+Open decision (2026-12-11): whether Android follows native Material 3 or
+keeps the look of iOS for the bottom tab bar, the full-screen pages and the
+sheets. The designer decides from a comparison page with videos. Until
+then, do not change these parts on Android.
 
 ## Token table (Tailwind v4 theme proposal)
 
