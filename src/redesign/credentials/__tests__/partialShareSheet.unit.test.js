@@ -183,8 +183,15 @@ describe('Share Request sheet, partial data', () => {
   it('lists only the asked fields with their values, and sends only those', async () => {
     const {tree} = await open(hexOf(askRequest()));
     const text = textOf(tree);
-    expect(text).toContain('Only the fields below leave the wallet');
+    // Compact: who asks and how many fields in one box, the credential as one row, then each field
+    // once with its value (no second list of asked fields, no full card, no ID chip of its own).
+    expect(text).toContain('Asks gamemaxnormal@ for 2 fields.');
+    expect(text).toContain('Only these fields leave the wallet.');
+    expect(text).not.toContain('Required');
+    expect(find(tree, 'share-answer-id')).toBeUndefined();
+    expect(tree.root.findAllByType(require('../CredentialCard').default)).toHaveLength(0);
     for (const shown of ['First name', 'Alex', 'Last name', 'Sample']) expect(text).toContain(shown);
+    expect(text.split('"First name"').length - 1).toBe(1);
     for (const hidden of ['Passport number', '000000001', 'Date of birth', '1990-04-12', 'Testford', 'Issued to']) expect(text).not.toContain(hidden);
 
     mockDestination = {kind: 'post', host: 'example.test'};
@@ -246,8 +253,11 @@ describe('Share Request sheet, partial data', () => {
     ];
     const {tree} = await open(hexOf(request));
     const text = textOf(tree);
-    expect(text).toContain('“UK passport (test)”');
-    expect(text).toContain('From a credential signed by iLDXrgGXHxQRaQ9x7AAWKortf7T98YZ1Tn');
+    // The matching credential's row says its name and issuer once; the search lines show only when
+    // nothing matches.
+    expect(text).toContain('UK passport (test)');
+    expect(text).toContain('Issued by iLDXrgGXHxQRaQ9x7AAWKortf7T98YZ1Tn');
+    expect(text).not.toContain('From a credential');
     expect(find(tree, 'share-continue')).toBeTruthy();
   });
 

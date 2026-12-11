@@ -31,9 +31,8 @@ import {
   userDataDetailOf,
 } from './shareResponse';
 import {leafValueKind, plainTypeWord} from './credentialFormat';
-import IdentityPill from './IdentityPill';
 import {NETWORK_SYSTEM} from './credentialOffer';
-import CredentialCard from './CredentialCard';
+import {CredentialTile} from './HomeRequests';
 import {useIdentityNamesOn} from './identityNames';
 import {verifyIssuerSignature} from './issuerSignature';
 import {jpegHasLocationData} from './photoMetadata';
@@ -45,16 +44,24 @@ import {RIPPLE, rippleClip} from '../components/press';
 const MAINNET_SYSTEM = NETWORK_SYSTEM.mainnet;
 const TESTNET_SYSTEM = NETWORK_SYSTEM.testnet;
 
-// bare: inside another box (the confirm sheet's destination), without its own frame.
-function Requester({name, bare}) {
+// bare: inside another box (the confirm sheet's destination), without its own frame. `sub`: one
+// line under the name (what the request asks).
+function Requester({name, bare, sub}) {
   return (
     <View style={bare ? styles.requesterBare : styles.requester}>
       <View style={styles.requesterTile}>
         <Text style={[type.label, styles.text]}>{(name || '?').charAt(0).toUpperCase()}</Text>
       </View>
-      <Text style={[type.label, styles.text, styles.flex]} numberOfLines={1} ellipsizeMode="middle">
-        {name}
-      </Text>
+      <View style={styles.flex}>
+        <Text style={[type.label, styles.text]} numberOfLines={1} ellipsizeMode="middle">
+          {name}
+        </Text>
+        {sub ? (
+          <Text style={[type.caption, styles.muted]} testID="share-summary">
+            {sub}
+          </Text>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -485,6 +492,11 @@ export default function ShareRequest({navigation, route}) {
     </Text>
   ) : null;
 
+  // One line under the requester: what it asks, and of which ID when only one may answer (with more,
+  // the "Answer as" choice says it).
+  const askedCount = ask?.requested?.length ?? 0;
+  const askedWhat = partial ? `${askedCount} ${askedCount === 1 ? 'field' : 'fields'}` : `a whole ${kindWord}`;
+  const summary = ready && !blocked && ask ? (ids.length === 1 ? `Asks ${ids[0].name} for ${askedWhat}.` : `Asks for ${askedWhat}.`) : null;
   // No action before the check and the lookups have finished.
   const footer = loading ? null : blocked ? (
     <>
@@ -505,16 +517,12 @@ export default function ShareRequest({navigation, route}) {
 
   return (
     <SheetScreen title="Share Request" onClose={close} footer={footer} testID="share-request">
-      {ready ? <Requester name={check.requester} /> : null}
+      {ready ? <Requester name={check.requester} sub={summary} /> : null}
       {loading ? <ActivityIndicator color={colors.text} /> : null}
-      {ready ? (
+      {/* Nothing matches (or the request is refused): what the request searched for and asked. With a
+          match, the credential row and the field rows below say it once. */}
+      {ready && !chosen && !loading ? (
         <View style={styles.group}>
-          {/* Each asked item shows once: in the rows below, not again in this header. */}
-          <Text style={[type.label, styles.text]} accessibilityRole="header">
-            Request
-          </Text>
-          <Text style={[type.caption, styles.muted]}>{check.requester} asks for the details below from this ID.</Text>
-          {/* What chooses the credential: a value it must hold (for example its name) and its issuer. */}
           {ask.criteria
             .filter(c => c.text != null)
             .map((c, i) => (
@@ -527,17 +535,13 @@ export default function ShareRequest({navigation, route}) {
               {`From a credential signed by ${lookupName(ask.issuerID, request?.isTestnet?.() ? TESTNET_SYSTEM : MAINNET_SYSTEM)}`}
             </Text>
           ) : null}
-        </View>
-      ) : null}
-      {ready && !blocked && ids.length === 1 ? <IdentityPill name={ids[0].name} testID="share-answer-id" /> : null}
-      {ready ? (
-        <View style={styles.rows}>
-          {[...new Set(ask.labels)].map((label, index) => (
-            <View key={label} style={[styles.row, index > 0 && styles.rowDivider]}>
-              <Text style={[type.label, styles.text, styles.flex]}>{label}</Text>
-              <Text style={[type.caption, styles.muted]}>Required</Text>
-            </View>
-          ))}
+          <View style={styles.rows}>
+            {[...new Set(ask.labels)].map((label, index) => (
+              <View key={label} style={[styles.row, index > 0 && styles.rowDivider]}>
+                <Text style={[type.body, styles.text, styles.flex]}>{label}</Text>
+              </View>
+            ))}
+          </View>
         </View>
       ) : null}
       {ready && !blocked && ids.length > 1 ? (
@@ -567,73 +571,74 @@ export default function ShareRequest({navigation, route}) {
           <ValuButton label="Try again" variant="subtle" onPress={stored.retry} testID="share-store-retry" />
         </View>
       ) : null}
-      {ready && !blocked && candidates.length > 0 ? (
+      {ready && !blocked && chosen ? (
         <View style={styles.group}>
-          <Text style={[type.label, styles.text]}>Send</Text>
-          {/* Figma "Select Attributes": the items as their cards. The wallet sends a whole item, so
-              the pick is per card; the selected one has a soft fill and a full outline. */}
+          {/* Figma "Select Attributes": the credential, then its fields with their values. One row per
+              matching item; with more than one, the selected row has a soft fill and a full outline. */}
           {candidates.map(c => {
             const selected = c.id === chosenId;
+            const pickable = candidates.length > 1;
+            const issuer = c.card.issuer ? `Issued by ${nameOf(c.card.issuer.iAddress, c.signatureData?.systemID, c.card.issuer.name)}` : '';
             return (
               <Pressable
                 key={c.id}
                 onPress={() => setChosenId(c.id)}
-                accessibilityRole="radio"
-                accessibilityState={{checked: selected}}
-                accessibilityLabel={`${c.card.name}${c.card.issuer ? `, issued by ${nameOf(c.card.issuer.iAddress, c.signatureData?.systemID, c.card.issuer.name)}` : ''}`}
+                disabled={!pickable}
+                accessibilityRole={pickable ? 'radio' : undefined}
+                accessibilityState={pickable ? {checked: selected} : undefined}
+                accessibilityLabel={`${c.card.name}${issuer ? `, ${issuer.charAt(0).toLowerCase()}${issuer.slice(1)}` : ''}`}
                 testID={`share-item-${c.id.slice(0, 8)}`}
-                style={[styles.pick, selected && styles.pickSelected]}>
-                <CredentialCard card={c.card} variant="front" style={styles.pickCard} />
-                <View style={styles.pickFoot}>
-                  <Text style={[type.caption, styles.muted, styles.flex]} numberOfLines={1} ellipsizeMode="middle">
-                    {c.card.issuer ? `Issued by ${nameOf(c.card.issuer.iAddress, c.signatureData?.systemID, c.card.issuer.name)}` : ''}
+                android_ripple={pickable ? RIPPLE : undefined}
+                style={[rippleClip, styles.choice, pickable && selected && styles.choiceSelected]}>
+                <CredentialTile colour={c.card.colour} logo={c.card.logo} />
+                <View style={styles.flex}>
+                  <Text style={[type.label, styles.text]} numberOfLines={1}>
+                    {c.card.name}
                   </Text>
-                  {selected ? <Icon name="checkDisc" /> : <View style={styles.pickEmpty} />}
+                  {issuer ? (
+                    <Text style={[type.caption, styles.muted]} numberOfLines={1} ellipsizeMode="middle">
+                      {issuer}
+                    </Text>
+                  ) : null}
                 </View>
+                {pickable ? selected ? <Icon name="checkDisc" /> : <View style={styles.pickEmpty} /> : null}
               </Pressable>
             );
           })}
-        </View>
-      ) : null}
-      {ready && !blocked && chosen ? (
-        <View style={styles.group} testID="share-sent-fields">
-          <Text style={[type.label, styles.text]} accessibilityRole="header">
-            What is sent
-          </Text>
-          <Text style={[type.body, styles.muted]}>
-            {partial
-              ? `Only the fields below leave the wallet, with the issuer's proof. The other fields of this ${kindWord} stay on this phone.`
-              : `The wallet sends the whole ${kindWord}, not only what is asked for. Every field below leaves the wallet.`}
-          </Text>
-          {/* A search key that is not sent still tells the requester something when the credential matches. */}
-          {ask.criteria
-            .filter(c => !c.shared)
-            .map((c, i) => (
-              <Text key={`confirms-${i}`} style={[type.body, styles.text]} testID="share-confirms">
-                {confirmSentence(c, kindWord)}
-              </Text>
-            ))}
-          <View style={styles.rows}>
-            {sentFields.map((f, index) => {
-              if (f.bytes !== undefined) {
+          <View style={styles.fields} testID="share-sent-fields">
+            <Text style={[type.caption, styles.muted]}>
+              {partial ? 'Only these fields leave the wallet.' : `The wallet sends the whole ${kindWord}, with every field below.`}
+            </Text>
+            {/* A search key that is not sent still tells the requester something when the credential matches. */}
+            {ask.criteria
+              .filter(c => !c.shared)
+              .map((c, i) => (
+                <Text key={`confirms-${i}`} style={[type.caption, styles.text]} testID="share-confirms">
+                  {confirmSentence(c, kindWord)}
+                </Text>
+              ))}
+            <View style={styles.rows}>
+              {sentFields.map((f, index) => {
+                if (f.bytes !== undefined) {
+                  return (
+                    <View key={f.key} style={index > 0 && styles.rowDivider}>
+                      <BinaryRow label={f.label} bytes={f.bytes} mimetype={f.mimetype} />
+                    </View>
+                  );
+                }
+                // A friendly word (an ID's name, the type's plain word) shows with the exact value sent
+                // on a second line. Other values show exactly as sent: the leaves have no boolean data
+                // type, so the text "false" is not shown as "No".
+                const kind = leafValueKind(f.leafKey);
+                const friendly = kind === 'identity' ? nameOf(f.value, chosenSystem) : kind === 'type' ? plainTypeWord(f.value) : f.value;
+                const differs = friendly !== f.value;
                 return (
                   <View key={f.key} style={index > 0 && styles.rowDivider}>
-                    <BinaryRow label={f.label} bytes={f.bytes} mimetype={f.mimetype} />
+                    <DataRow label={f.label} value={friendly} sub={differs ? f.value : null} />
                   </View>
                 );
-              }
-              // A friendly word (an ID's name, the type's plain word) shows with the exact value sent
-              // on a second line. Other values show exactly as sent: the leaves have no boolean data
-              // type, so the text "false" is not shown as "No".
-              const kind = leafValueKind(f.leafKey);
-              const friendly = kind === 'identity' ? nameOf(f.value, chosenSystem) : kind === 'type' ? plainTypeWord(f.value) : f.value;
-              const differs = friendly !== f.value;
-              return (
-                <View key={f.key} style={index > 0 && styles.rowDivider}>
-                  <DataRow label={f.label} value={friendly} sub={differs ? f.value : null} />
-                </View>
-              );
-            })}
+              })}
+            </View>
           </View>
         </View>
       ) : null}
@@ -726,10 +731,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  pick: {padding: 4, gap: 8, borderRadius: 16, borderWidth: 1, borderColor: colors.border},
-  pickSelected: {backgroundColor: '#1F89FA1F', borderColor: colors.accent},
-  pickCard: {minHeight: 180},
-  pickFoot: {flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8, paddingBottom: 6},
+  fields: {gap: 8},
   pickEmpty: {width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, borderColor: colors.textMuted},
   choiceSelected: {backgroundColor: '#1F89FA1F', borderColor: colors.accent},
   dataRow: {flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingVertical: 12},
