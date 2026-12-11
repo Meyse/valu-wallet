@@ -22,7 +22,7 @@ import {validateUserDataRequestVDXFObject} from '../../../utils/deeplink/validat
 import {decodeHostedPacket, hostedBytes} from '../credentialOffer';
 import {buildStoreEntry, listCredentials} from '../credentialStore';
 import {describeCredential, RECIPIENT_KEY} from '../credentialFormat';
-import {buildShareResponse, describeAsk, sharedFields, shareCandidates} from '../shareResponse';
+import {buildShareResponse, describeAsk, sharedFields, sharedMmrDescriptor, shareCandidates} from '../shareResponse';
 
 const passport = require('./fixtures/uk-passport-none.json');
 const partialAsk = require('./fixtures/first-last-name-attestation-partial.json');
@@ -109,6 +109,10 @@ describe('partial share request validation', () => {
     expect(() => validate(requestWith({requestedKeys: []}))).toThrow('must name the fields');
     expect(() => validate(requestWith({requestedKeys: [IDENTITY_FIRSTNAME.vdxfid, IDENTITY_FIRSTNAME.vdxfid]}))).toThrow('same field twice');
     expect(() => validate(requestWith({dataType: UserDataRequestDetails.FULL_DATA}))).toThrow('must not name single fields');
+    // The requested-keys flag with no keys on a full request (review finding).
+    const flagOnly = requestWith({dataType: UserDataRequestDetails.FULL_DATA, requestedKeys: [], flags: UserDataRequestDetails.FLAG_HAS_REQUESTED_KEYS});
+    expect(detailOf(flagOnly).hasRequestedKeys()).toBe(true);
+    expect(() => validate(flagOnly)).toThrow('must not name single fields');
   });
 
   it('refuses an unsigned request', () => {
@@ -128,16 +132,16 @@ describe('finding the credential', () => {
     expect(candidates(detailOf(labRequest())).map(c => c.card.name)).toEqual([TITLE]);
   });
 
-  it('finds it by its title as text or as a SHA-256 hash, and not by another title', () => {
+  it('finds it by its title as text, not by another title, and not by a hash the user cannot read', () => {
     const byTitle = value => candidates(detailOf(requestWith({searchDataKey: [{[ATTESTATION_NAME.vdxfid]: value}]})));
     expect(byTitle(Buffer.from(TITLE, 'utf8'))).toHaveLength(1);
-    expect(byTitle(crypto.createHash('sha256').update(TITLE, 'utf8').digest())).toHaveLength(1);
     expect(byTitle(Buffer.from('Proof of personhood', 'utf8'))).toHaveLength(0);
+    expect(byTitle(crypto.createHash('sha256').update(TITLE, 'utf8').digest())).toHaveLength(0);
   });
 
   it('needs every search entry to match, not only the first', () => {
     const detail = detailOf(requestWith({searchDataKey: [{[ATTESTATION_NAME.vdxfid]: Buffer.alloc(0)}, {[ATTESTATION_NAME.vdxfid]: Buffer.from('Proof of personhood')}]}));
-    expect(findMatchingAttestations(detail.searchDataKey, null, false, store(), detail.searchDataKeyHashType)).toHaveLength(0);
+    expect(findMatchingAttestations(detail.searchDataKey, null, false, store())).toHaveLength(0);
   });
 
   it('limits the match to the requested issuer', () => {
@@ -152,12 +156,10 @@ describe('finding the credential', () => {
     expect(candidates(detail)).toHaveLength(0);
   });
 
-  it('compares a binary search value with the leaf text, and a hash only for a hash type', () => {
+  it('compares a binary search value with the leaf text', () => {
     expect(searchValueMatches(Buffer.from('Alex'), 'Alex')).toBe(true);
     expect(searchValueMatches(Buffer.from('Alex'), 'Alexa')).toBe(false);
-    const hash = crypto.createHash('sha256').update('Alex').digest();
-    expect(searchValueMatches(hash, 'Alex', null)).toBe(false);
-    expect(searchValueMatches(hash, 'Alex', new BigNumber(5))).toBe(true);
+    expect(searchValueMatches(Buffer.alloc(0), 'Alex')).toBe(true);
   });
 });
 
@@ -208,6 +210,35 @@ describe('the partial response', () => {
     const listed = sharedFields(detailOf(request), candidate.entry.data).map(f => [f.leafKey, f.value]);
     const sent = decodeShared(response).mmr.dataDescriptors.map(leafOf).map(l => [l.key, l.text]);
     expect(listed).toEqual(sent);
+  });
+
+  it('sends no label or other data outside the hashed bytes of the root, the hash vector and the leaves', () => {
+    const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(passport.dataHex));
+    mmrDescriptor.mmrRoot.label = 'iDocNumberInRootLabe1';
+    mmrDescriptor.mmrRoot.setFlags();
+    mmrDescriptor.mmrHashes.mimeType = 'text/doc-number-in-hashes';
+    mmrDescriptor.mmrHashes.setFlags();
+    const shared = sharedMmrDescriptor(detailOf(labRequest()), mmrDescriptor);
+    const bytes = shared.toBuffer();
+    expect(bytes.includes(Buffer.from('doc-number-in-hashes'))).toBe(false);
+    expect(shared.mmrRoot.label).toBeUndefined();
+    expect(Buffer.from(shared.mmrRoot.objectdata).equals(Buffer.from(mmrDescriptor.mmrRoot.objectdata))).toBe(true);
+    // The verifier still finds every shared leaf in the vector.
+    const hashes = leafHashes(shared);
+    expect(shared.dataDescriptors.every(d => hashes.includes(leafHash(d)))).toBe(true);
+    expect(signatureData.identityID).toBe(ISSUER);
+  });
+
+  it('refuses a partial share when a leaf has no salt or two leaves share a salt', () => {
+    const fresh = () => decodeHostedPacket(hostedBytes(passport.dataHex)).mmrDescriptor;
+    const detail = detailOf(labRequest());
+    const reused = fresh();
+    reused.dataDescriptors[12].salt = Buffer.from(reused.dataDescriptors[10].salt);
+    expect(() => sharedMmrDescriptor(detail, reused)).toThrow('cannot share single fields safely');
+    const unsalted = fresh();
+    unsalted.dataDescriptors[15].salt = Buffer.alloc(0);
+    expect(() => sharedMmrDescriptor(detail, unsalted)).toThrow('cannot share single fields safely');
+    expect(() => sharedMmrDescriptor(detail, fresh())).not.toThrow();
   });
 
   it('sends the recipient leaf only when the request asks for it', () => {

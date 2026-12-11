@@ -66,7 +66,7 @@ export const validateUserDataRequestVDXFObject = (request, detailIndex) => {
     if (new Set(requestedKeys).size !== requestedKeys.length) {
       throw new Error("A partial data request names the same field twice.");
     }
-  } else if (requestedKeys != null && requestedKeys.length > 0) {
+  } else if (details.hasRequestedKeys()) {
     throw new Error("A full data request must not name single fields.");
   }
 

@@ -41,7 +41,7 @@ const answerableType = detail =>
 export const requestedKeysOf = detail =>
   isPartialAsk(detail) && detail.hasRequestedKeys?.() && Array.isArray(detail.requestedKeys) ? [...detail.requestedKeys] : [];
 
-// A search value the user can read: UTF-8 text without control characters. A hash shows as null.
+// A search value the user can read: UTF-8 text without control characters, else null.
 const readableSearchText = value => {
   if (!Buffer.isBuffer(value) && !(value instanceof Uint8Array)) return null;
   const bytes = Buffer.from(value);
@@ -52,7 +52,7 @@ const readableSearchText = value => {
 
 // What the request asks, for the share sheet. `labels`: the fields asked for (PARTIAL_DATA: the
 // requested keys, the only fields sent; FULL_DATA: the search keys). `criteria`: search entries with
-// a value ({label, text}; text null for a hashed value), which only choose the credential.
+// a value ({label, text}; text null when it is not readable), which only choose the credential.
 export function describeAsk(detail) {
   const keys = (detail.searchDataKey || []).map(entry => Object.keys(entry)[0]).filter(k => typeof k === 'string');
   const requested = requestedKeysOf(detail);
@@ -78,24 +78,46 @@ export function describeAsk(detail) {
   };
 }
 
+// The smallest salt that keeps a hidden leaf's hash from being guessed (the daemon writes 32 bytes).
+const MIN_SALT_BYTES = 16;
+const saltOf = d => (d?.salt ? Buffer.from(d.salt) : Buffer.alloc(0));
+
+// Only the bytes a verifier needs. A root or hash vector: its object data. A leaf: object data and salt
+// (the hashed bytes), and for a flat leaf its label and mimetype (the field name the verifier reads).
+// Labels, mimetypes and keys outside the hashed bytes of the stored descriptors never go out.
+const bareDescriptor = d => new DataDescriptor({version: d.version, objectdata: Buffer.from(d.objectdata)});
+const sharedLeaf = (d, labelSigned) =>
+  new DataDescriptor({
+    version: d.version,
+    objectdata: Buffer.from(d.objectdata),
+    salt: saltOf(d),
+    ...(labelSigned ? {} : {label: d.label, ...(d.mimeType ? {mimeType: d.mimeType} : {})}),
+  });
+
 /**
  * The MMR descriptor that leaves the wallet for this request. FULL_DATA: the stored one. PARTIAL_DATA:
- * the stored root, hash types and leaf-hash vector, with only the leaves of the requested keys,
- * unchanged and in their stored order. Throws when the credential cannot answer: a requested key
- * that it lacks or holds more than once.
+ * the stored root and leaf-hash vector (their object data only), with only the leaves of the requested
+ * keys, in their stored order. Throws when the credential cannot answer: a requested key that it lacks
+ * or holds more than once, or a leaf without its own salt (the hash of a hidden leaf would then show
+ * its value, or let a verifier compare two leaves).
  */
 export function sharedMmrDescriptor(detail, mmrDescriptor) {
   if (!isPartialAsk(detail)) return mmrDescriptor;
   const requested = requestedKeysOf(detail);
   if (!requested.length) throw new Error('This request names no fields.');
   const leaves = Array.isArray(mmrDescriptor?.dataDescriptors) ? mmrDescriptor.dataDescriptors : [];
-  const keyAt = leaves.map(d => {
+  const read = leaves.map(d => {
     try {
-      return readLeaf(d)?.key ?? null;
+      return readLeaf(d);
     } catch (e) {
       return null;
     }
   });
+  const keyAt = read.map(l => l?.key ?? null);
+  const salts = leaves.map(d => saltOf(d).toString('hex'));
+  if (salts.some(salt => salt.length < MIN_SALT_BYTES * 2) || new Set(salts).size !== salts.length) {
+    throw new Error('This credential cannot share single fields safely.');
+  }
   const count = key => keyAt.filter(k => k === key).length;
   for (const key of requested) {
     if (count(key) !== 1) throw new Error(count(key) ? 'This credential holds an asked field more than once.' : 'This credential does not hold every asked field.');
@@ -105,9 +127,9 @@ export function sharedMmrDescriptor(detail, mmrDescriptor) {
     version: mmrDescriptor.version,
     objectHashType: mmrDescriptor.objectHashType,
     mmrHashType: mmrDescriptor.mmrHashType,
-    mmrRoot: mmrDescriptor.mmrRoot,
-    mmrHashes: mmrDescriptor.mmrHashes,
-    dataDescriptors: leaves.filter((_, i) => keep.has(keyAt[i])),
+    mmrRoot: bareDescriptor(mmrDescriptor.mmrRoot),
+    mmrHashes: bareDescriptor(mmrDescriptor.mmrHashes),
+    dataDescriptors: leaves.map((d, i) => (keep.has(keyAt[i]) ? sharedLeaf(d, read[i].labelSigned) : null)).filter(Boolean),
   });
 }
 
@@ -210,7 +232,7 @@ export const shareableBy = (item, identityID, now = new Date(), names) =>
 export function shareCandidates({detail, storeData, items, identityID, names, now = new Date()}) {
   const ask = describeAsk(detail);
   if (!ask.supported) return [];
-  const matchIds = new Set(findMatchingAttestations(detail.searchDataKey, ask.issuerID, false, storeData, detail.searchDataKeyHashType).map(m => m.id));
+  const matchIds = new Set(findMatchingAttestations(detail.searchDataKey, ask.issuerID, false, storeData).map(m => m.id));
   return items.filter(item => matchIds.has(item.id) && shareableBy(item, identityID, now, names) && answersRequest(detail, item.entry?.data));
 }
 
