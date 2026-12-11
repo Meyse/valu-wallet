@@ -136,6 +136,25 @@ describe('Share Request sheet, partial data', () => {
     expect(find(tree, 'share-continue')).toBeUndefined();
   });
 
+  it('looks up no parent of a linked ID before the request is checked', async () => {
+    const {AuthenticationRequestOrdinalVDXFObject, RecipientConstraint} = require('verus-typescript-primitives');
+    const {validateIncomingRequest} = require('../credentialRequests');
+    const request = askRequest();
+    const offer = GenericRequest.fromWalletDeeplinkUri(require('./fixtures/gym-membership-none.json').deeplink);
+    const authDetail = offer.details.find(d => d instanceof AuthenticationRequestOrdinalVDXFObject);
+    authDetail.data.recipientConstraints = [RecipientConstraint.requiredParentFromAddress('iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq')];
+    request.details = [...request.details, authDetail];
+    request.setFlags();
+    validateIncomingRequest.mockImplementationOnce(() => new Promise(() => {}));
+    let tree;
+    try {
+      ({tree} = await open(hexOf(request)));
+      expect(mockGetIdentity.mock.calls.some(call => call[1] === HOLDER_ID.iAddress)).toBe(false);
+    } finally {
+      if (tree) await act(async () => tree.unmount());
+    }
+  });
+
   it('looks up no recipient name before the request is checked', async () => {
     const {__state} = require('../useStoredCredentials');
     const {validateIncomingRequest} = require('../credentialRequests');

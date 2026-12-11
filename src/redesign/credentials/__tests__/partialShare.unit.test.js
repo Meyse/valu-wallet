@@ -366,3 +366,83 @@ describe('a partial share carries no data past what the sheet shows', () => {
     expect(() => validateUserDataRequestVDXFObject(requestWith({requestID}), 0)).toThrow('request ID');
   });
 });
+
+// Last fix round (review 4): the signature record, the salt bound, photo location data and the
+// items whose recipient names are looked up.
+describe('hardening after review 4', () => {
+  const {itemsAnsweringAsk} = require('../shareResponse');
+  const {jpegHasLocationData} = require('../photoMetadata');
+  const detail = () => detailOf(labRequest());
+  const fresh = () => decodeHostedPacket(hostedBytes(passport.dataHex));
+
+  it('refuses to split a record with more than one signature entry (an extra entry may not verify)', () => {
+    const {mmrDescriptor, signatureData} = fresh();
+    const vch = Buffer.from(signatureData.signatureAsVch);
+    // Version 2: version, hash type, height (4 bytes), count, then each entry as length 65 + bytes.
+    expect([vch[0], vch[6], vch.length]).toEqual([2, 1, 73]);
+    const entry = vch.subarray(7);
+    const two = Buffer.concat([vch.subarray(0, 6), Buffer.from([2]), entry, Buffer.concat([Buffer.from([65]), Buffer.alloc(65, 0x31)])]);
+    signatureData.signatureAsVch = two;
+    expect(() => sharedMmrDescriptor(detail(), mmrDescriptor, signatureData)).toThrow('cannot share single fields safely');
+  });
+
+  it('accepts only the contract values of hashType (1 or 5) and sigType (1) in the signature record', () => {
+    const {BN} = require('bn.js');
+    const {mmrDescriptor, signatureData} = fresh();
+    expect([Number(signatureData.hashType), Number(signatureData.sigType)]).toEqual([1, 1]);
+    expect(() => sharedMmrDescriptor(detail(), mmrDescriptor, signatureData)).not.toThrow();
+    const odd = fresh();
+    odd.signatureData.sigType = new BN(7);
+    expect(() => sharedMmrDescriptor(detail(), odd.mmrDescriptor, odd.signatureData)).toThrow('cannot share single fields safely');
+    const oddHash = fresh();
+    oddHash.signatureData.hashType = new BN(3);
+    expect(() => sharedMmrDescriptor(detail(), oddHash.mmrDescriptor, oddHash.signatureData)).toThrow('cannot share single fields safely');
+  });
+
+  it('refuses a salt longer than the 32 bytes the daemon writes', () => {
+    const {mmrDescriptor, signatureData} = fresh();
+    expect(new Set(mmrDescriptor.dataDescriptors.map(d => d.salt.length))).toEqual(new Set([32]));
+    mmrDescriptor.dataDescriptors[3].salt = Buffer.concat([Buffer.from(mmrDescriptor.dataDescriptors[3].salt), Buffer.from('000000001')]);
+    expect(() => sharedMmrDescriptor(detail(), mmrDescriptor, signatureData)).toThrow('cannot share single fields safely');
+  });
+
+  it('finds GPS data in a JPEG EXIF block, and nothing in other or broken bytes', () => {
+    // A big-endian TIFF block: IFD0 with one entry, then (for GPS) a GPS IFD with one entry.
+    const tiff = tag => {
+      const t = Buffer.alloc(8 + 2 + 12 + 4 + 2 + 12 + 4);
+      t.write('MM', 0, 'latin1');
+      t.writeUInt16BE(42, 2);
+      t.writeUInt32BE(8, 4);
+      t.writeUInt16BE(1, 8);
+      t.writeUInt16BE(tag, 10);
+      t.writeUInt16BE(4, 12);
+      t.writeUInt32BE(1, 14);
+      t.writeUInt32BE(26, 18); // GPS IFD offset (tag 0x8825), or a value for another tag
+      t.writeUInt16BE(1, 26); // GPS IFD: one entry (GPSLatitudeRef "N")
+      t.writeUInt16BE(1, 28);
+      t.writeUInt16BE(2, 30);
+      t.writeUInt32BE(2, 32);
+      t.write('N', 36, 'latin1');
+      return t;
+    };
+    const jpeg = body => {
+      const app1 = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), body]);
+      const len = Buffer.alloc(2);
+      len.writeUInt16BE(app1.length + 2);
+      return Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe1]), len, app1, Buffer.from([0xff, 0xda, 0, 2, 0xff, 0xd9])]);
+    };
+    expect(jpegHasLocationData(jpeg(tiff(0x8825)))).toBe(true);
+    expect(jpegHasLocationData(jpeg(tiff(0x010f)))).toBe(false);
+    expect(jpegHasLocationData(jpeg(tiff(0x8825)).subarray(0, 30))).toBe(false);
+    expect(jpegHasLocationData(Buffer.from('89504e470d0a1a0a', 'hex'))).toBe(false);
+    expect(jpegHasLocationData(null)).toBe(false);
+  });
+
+  it('looks up recipient names only of items the user could pick (MMR check holds, not expired)', () => {
+    const s = store();
+    const items = listCredentials(s, NOW);
+    expect(itemsAnsweringAsk({detail: detail(), storeData: s, items, now: NOW})).toHaveLength(1);
+    expect(itemsAnsweringAsk({detail: detail(), storeData: s, items: items.map(i => ({...i, verified: false})), now: NOW})).toHaveLength(0);
+    expect(itemsAnsweringAsk({detail: detail(), storeData: s, items, now: new Date('2100-01-01T00:00:00Z')})).toHaveLength(0);
+  });
+});

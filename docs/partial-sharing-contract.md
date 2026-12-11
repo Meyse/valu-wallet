@@ -1,4 +1,14 @@
-# Partial sharing contract (wallet and credential lab), v1.4, 2026-12-11
+# Partial sharing contract (wallet and credential lab), v1.5, 2026-12-11
+
+v1.5 (after the fourth Codex review): to split a credential, the issuer signature record must have exactly one
+65-byte signature entry (the record cannot drop an entry; the wallet checks that entry at Send), `hashType` 1
+(BLAKE2b, what the daemon writes for every lab credential) or 5 (SHA-256), and `sigType` 1. Each salt is 16 to
+32 bytes: 32 is what the daemon writes for every lab credential; Monkins's spec gives no size. When a requested
+JPEG photo holds EXIF location data, the sheet says "This photo contains location data." in that row (the photo
+is signed, so the wallet cannot remove it). The wallet looks up the parents of linked IDs and recipient names
+only after the request passed its checks, and recipient names only of items whose MMR check holds and that
+have not expired. Known and accepted: the library's parser ignores bytes after the end of the outer signature
+record; the wallet compares the re-encoded record, so those bytes never leave the wallet.
 
 v1.4 (after the third Codex review): one rule for a partial share: every byte that leaves is a value the sheet
 shows, or one of a fixed, known set of values. So the wallet refuses to split a credential when the issuer
@@ -86,8 +96,9 @@ UserDataRequest's `requestID`; `data` = `DataDescriptor{objectdata: VdxfUniValue
   16 bytes, or a salt another leaf has **[ours]**: the hash of a hidden leaf would then show its value. Shared leaves = exactly the requested keys. A verifier that wants to
   bind the credential to the responder asks for `IDENTITY_ATTESTATION_RECIPIENT` (its value is then the
   answering ID). The issuer's `SignatureData` unchanged in its bytes: the wallet rebuilds it from its parsed
-  parts and refuses the split when the rebuilt record differs (bytes past the declared 65-byte signatures,
-  key names, bound hashes, a `signatureHash` that is not the root).
+  parts and refuses the split when the rebuilt record differs (bytes past the declared 65-byte signature,
+  key names, bound hashes, a `signatureHash` that is not the root), when it has more than one signature entry,
+  or when `hashType` is not 1 or 5 or `sigType` is not 1 (v1.5). Salts: 16 to 32 bytes (v1.5).
 - **Issuer requirement (salts)** **[ours, question 8]**: each leaf's salt is at least 16 bytes from a secure
   random source, independent for each leaf and each credential, and never derived from public data (the field
   position, the key, the credential, the recipient). The wallet cannot check this. If an issuer derives salts

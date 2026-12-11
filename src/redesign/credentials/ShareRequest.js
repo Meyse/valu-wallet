@@ -33,6 +33,7 @@ import {NETWORK_SYSTEM} from './credentialOffer';
 import CredentialCard from './CredentialCard';
 import {useIdentityNamesOn} from './identityNames';
 import {verifyIssuerSignature} from './issuerSignature';
+import {jpegHasLocationData} from './photoMetadata';
 import {useLinkedIdentities} from './useLinkedIdentities';
 import {useStoredCredentials} from './useStoredCredentials';
 import {RIPPLE, rippleClip} from '../components/press';
@@ -127,6 +128,12 @@ function BinaryRow({label, bytes, mimetype}) {
         <Text style={[type.body, styles.muted]}>{label}</Text>
         <Image source={{uri: `data:${mimetype};base64,${bytes.toString('base64')}`}} style={styles.binaryImage} accessibilityLabel={label} onError={() => setBroken(true)} />
         <Text style={[type.caption, styles.muted]}>{`${mimetype}, ${size}`}</Text>
+        {/* The photo is signed, so its metadata cannot be removed: say what it holds. */}
+        {mimetype === 'image/jpeg' && jpegHasLocationData(bytes) ? (
+          <Text style={[type.caption, styles.muted]} testID="share-photo-location">
+            This photo contains location data.
+          </Text>
+        ) : null}
       </View>
     );
   }
@@ -235,9 +242,15 @@ export default function ShareRequest({navigation, route}) {
     };
   }, [request, detail, ask, hex, checkAttempt]);
 
-  // The answering IDs: the linked IDs the request's recipient constraints allow.
+  const storeData = useMemo(() => Object.fromEntries(stored.items.map(i => [i.id, i.entry])), [stored.items]);
+  // Recipients written as friendly names, resolved before they are compared: only after the request
+  // passed its checks, and only of the items that answer it (no lookup tells the network what else
+  // the wallet holds).
+  const ready = check.phase === 'ready';
+  // The answering IDs: the linked IDs the request's recipient constraints allow. The parent lookups
+  // run only after the request passed its checks (they show the network the wallet's IDs).
   useEffect(() => {
-    if (!linked.loaded || !request) return undefined;
+    if (!linked.loaded || !request || !ready) return undefined;
     let alive = true;
     setAnswering(a => ({...a, loaded: false}));
     // The time limit covers the parent lookups: an ID whose lookup has not finished in time counts
@@ -251,13 +264,9 @@ export default function ShareRequest({navigation, route}) {
     return () => {
       alive = false;
     };
-  }, [linked, request, checkAttempt]);
+    // No checkAttempt: Try again runs the request check, and its new `ready` runs this again.
+  }, [linked, request, ready]);
 
-  const storeData = useMemo(() => Object.fromEntries(stored.items.map(i => [i.id, i.entry])), [stored.items]);
-  // Recipients written as friendly names, resolved before they are compared: only after the request
-  // passed its checks, and only of the items that answer it (no lookup tells the network what else
-  // the wallet holds).
-  const ready = check.phase === 'ready';
   useEffect(() => {
     if (!stored.loaded || !ready || !detail) return undefined;
     let alive = true;
@@ -433,8 +442,8 @@ export default function ShareRequest({navigation, route}) {
           ? 'No credential or pass in this wallet has all the fields this request asks for.'
           : 'No credential or pass in this wallet answers this request.'
       : null;
-  // The names wait for the request check: a refused request does not wait for them.
-  const loading = check.phase === 'checking' || !linked.loaded || !answering.loaded || !stored.loaded || (ready && !names.loaded);
+  // The lookups wait for the request check: a refused request does not wait for them.
+  const loading = check.phase === 'checking' || !linked.loaded || !stored.loaded || (ready && (!answering.loaded || !names.loaded));
 
   // Leaving the sheet (X, Back, the footer) keeps a checked request on Home only while it can be
   // answered. A refused or unanswerable one, one still being checked (also its lookups), or one

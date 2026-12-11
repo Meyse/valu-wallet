@@ -96,6 +96,8 @@ const CANNOT_SPLIT = 'This credential cannot share single fields safely.';
 
 // The smallest salt that keeps a hidden leaf's hash from being guessed (the daemon writes 32 bytes).
 const MIN_SALT_BYTES = 16;
+// The largest: the 32 bytes the daemon writes (every lab credential). A longer salt could carry data.
+const MAX_SALT_BYTES = 32;
 const saltOf = d => (d?.salt ? Buffer.from(d.salt) : Buffer.alloc(0));
 
 // The mimetypes a shared leaf may carry: the sheet shows text as text and an image as an image. Any
@@ -148,7 +150,8 @@ const leafHasHiddenData = descriptor => {
 };
 
 // The signature bytes of an identity signature (version, hash type in version 2, block height, then
-// each 65-byte signature). null when a byte is left over or a part is malformed.
+// one 65-byte signature). null when a byte is left over, a part is malformed, or there is not exactly
+// one signature.
 const SIGNATURE_BYTES = 65;
 const identitySignatureParts = vch => {
   try {
@@ -158,8 +161,10 @@ const identitySignatureParts = vch => {
     if (version !== 1 && version !== 2) return null;
     if (version === 2) at += 1;
     at += 4;
+    // One entry only: the check at Send proves that entry; with more, one could be data that does
+    // not verify, and the record cannot drop it.
     const count = bytes.readUInt8(at++);
-    if (count < 1) return null;
+    if (count !== 1) return null;
     for (let i = 0; i < count; i++) {
       if (bytes.readUInt8(at++) !== SIGNATURE_BYTES) return null;
       at += SIGNATURE_BYTES;
@@ -181,6 +186,11 @@ const signatureCoversRoot = (signatureData, mmrDescriptor) => {
 // declared signatures, a signature hash that is not the root). Returns the record rebuilt from its
 // parsed parts.
 const SHA256_HASH_TYPE = 5;
+// The record values the contract permits: hash type 1 (BLAKE2b, what the daemon writes for the lab
+// credentials) or 5 (SHA-256), signature type 1 (the default). They are not signed, so any other
+// value could carry data.
+const SIGNATURE_HASH_TYPES = new Set([1, SHA256_HASH_TYPE]);
+const SIGNATURE_TYPE = 1;
 const sharedSignatureData = (signatureData, mmrDescriptor) => {
   if (!signatureData) throw new Error(CANNOT_SPLIT);
   if (['vdxfKeys', 'vdxfKeyNames', 'boundHashes'].some(f => Array.isArray(signatureData[f]) && signatureData[f].length > 0)) {
@@ -188,6 +198,9 @@ const sharedSignatureData = (signatureData, mmrDescriptor) => {
   }
   const vch = identitySignatureParts(signatureData.signatureAsVch);
   if (!vch || !signatureCoversRoot(signatureData, mmrDescriptor)) throw new Error(CANNOT_SPLIT);
+  if (!SIGNATURE_HASH_TYPES.has(Number(signatureData.hashType)) || Number(signatureData.sigType) !== SIGNATURE_TYPE) {
+    throw new Error(CANNOT_SPLIT);
+  }
   const rebuilt = new SignatureData({
     version: signatureData.version,
     systemID: signatureData.systemID,
@@ -247,7 +260,7 @@ export function sharedMmrDescriptor(detail, mmrDescriptor, signatureData = null)
   });
   const keyAt = read.map(l => l?.key ?? null);
   const salts = leaves.map(d => saltOf(d).toString('hex'));
-  if (salts.some(salt => salt.length < MIN_SALT_BYTES * 2) || new Set(salts).size !== salts.length) {
+  if (salts.some(salt => salt.length < MIN_SALT_BYTES * 2 || salt.length > MAX_SALT_BYTES * 2) || new Set(salts).size !== salts.length) {
     throw new Error(CANNOT_SPLIT);
   }
   // The hash vector exactly as declared (no trailing bytes), one hash per leaf.
@@ -377,17 +390,20 @@ export const shareableBy = (item, identityID, now = new Date(), names) =>
 // Stored items that answer the request: every search entry matches, the requested issuer signed it,
 // it was issued to the chosen ID, and (PARTIAL_DATA) it holds each asked field once.
 export function shareCandidates({detail, storeData, items, identityID, names, now = new Date()}) {
-  return itemsAnsweringAsk({detail, storeData, items}).filter(item => shareableBy(item, identityID, now, names));
+  return itemsAnsweringAsk({detail, storeData, items, now}).filter(item => shareableBy(item, identityID, now, names));
 }
 
 // Stored items that answer the request whatever ID answers: every search entry matches, the
-// requested issuer signed it, and (PARTIAL_DATA) it holds each asked field once. The sheet looks up
+// requested issuer signed it, its MMR check holds, it has not expired, and (PARTIAL_DATA) it holds each
+// asked field once. The sheet looks up
 // recipient names of these items only.
-export function itemsAnsweringAsk({detail, storeData, items}) {
+export function itemsAnsweringAsk({detail, storeData, items, now = new Date()}) {
   const ask = describeAsk(detail);
   if (!ask.supported) return [];
   const matchIds = new Set(findMatchingAttestations(detail.searchDataKey, ask.issuerID, false, storeData).map(m => m.id));
-  return items.filter(item => matchIds.has(item.id) && answersRequest(detail, item.entry?.data));
+  return items.filter(
+    item => matchIds.has(item.id) && item.verified === true && !isExpired(item.card, now) && answersRequest(detail, item.entry?.data),
+  );
 }
 
 // Before Send: the issuer signature of the stored item that is about to go out. verify(signatureData)
