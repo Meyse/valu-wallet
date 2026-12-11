@@ -571,6 +571,7 @@ export default function ShareRequest({navigation, route}) {
       <Sheet
         visible={confirm}
         onClose={() => send.phase !== 'sending' && setConfirm(false)}
+        swipe={send.phase !== 'sending'}
         icon={<Icon name="shieldCheck" />}
         title={signOnly ? 'Sign response?' : `Send ${kindWord}?`}
         body={`You send ${chosen?.card.name ?? `this ${kindWord}`} with all ${sentFields.length} fields to:`}

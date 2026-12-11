@@ -7,7 +7,7 @@
 // around the JS stack (components/nativeSheet.js). Scan QR: a system sheet on iOS, a full-screen
 // page of the JS stack on Android (DESIGN.md, Platform: Android).
 import React, {useEffect, useMemo} from 'react';
-import {Appearance, Platform, StatusBar} from 'react-native';
+import {Platform, StatusBar} from 'react-native';
 import {TransitionPresets, createStackNavigator} from '@react-navigation/stack';
 import {ThemeProvider, useTheme} from '@react-navigation/native';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
@@ -16,6 +16,8 @@ import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {useDeeplinkForward} from '../state/useDeeplinkForward';
 import {colors} from '../theme/tokens';
 import {NATIVE_SHEET} from '../components/nativeSheet';
+import {useDarkSystemStyle} from '../components/darkSystemStyle';
+import {SheetHost} from '../components/systemSheet';
 import BackupNavigator from '../backup/BackupNavigator';
 import AndroidTabBar from './AndroidTabBar';
 import HomeScreen from './HomeScreen';
@@ -122,18 +124,6 @@ function credentialSheets() {
   );
 }
 
-// iOS: the new Home runs in the dark system style; the rest of the app stays in the light style of
-// Info.plist. The system then draws its own parts for a dark screen: the dim behind a system sheet
-// (the light dim left the screen behind as bright as the sheet), the keyboard and the alerts.
-// Android: no change (there the call can restart the activity).
-function useDarkSystemStyle() {
-  useEffect(() => {
-    if (!IS_IOS) return undefined;
-    Appearance.setColorScheme('dark');
-    return () => Appearance.setColorScheme('unspecified');
-  }, []);
-}
-
 function Tabs() {
   const initial = accountInitial(useShownAccountName());
   return (
@@ -161,6 +151,8 @@ export default function HomeShell({navigation}) {
   useDeeplinkForward(navigation, {redesignRequests: true});
   // Open requests are of this session only: a lock or a sign-out ends them.
   useEffect(() => clearRequests, []);
+  // iOS: the dark system style (components/darkSystemStyle.js). The light dim left the screen
+  // behind a system sheet as bright as the sheet.
   useDarkSystemStyle();
   const theme = useTheme();
   // Dark navigator theme for the new Home (the app theme is light).
@@ -175,10 +167,13 @@ export default function HomeShell({navigation}) {
   return (
     <ThemeProvider value={darkTheme}>
       <StatusBar barStyle="light-content" />
-      <SheetStack.Navigator screenOptions={{headerShown: false}}>
-        <SheetStack.Screen name="RedesignMain" component={MainStack} />
-        {credentialSheets()}
-      </SheetStack.Navigator>
+      {/* Android: the in-app sheets of every screen of the new Home (components/systemSheet.js). */}
+      <SheetHost>
+        <SheetStack.Navigator screenOptions={{headerShown: false}}>
+          <SheetStack.Screen name="RedesignMain" component={MainStack} />
+          {credentialSheets()}
+        </SheetStack.Navigator>
+      </SheetHost>
     </ThemeProvider>
   );
 }

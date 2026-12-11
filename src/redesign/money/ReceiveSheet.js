@@ -548,7 +548,8 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
         style={styles.shrink}
         contentContainerStyle={list ? styles.list : styles.content}
         keyboardShouldPersistTaps="handled"
-        bounces={false}>
+        bounces={false}
+        nestedScrollEnabled>
         {body}
       </ScrollView>
       {buttons ? <View style={[styles.buttons, step === 'amount' && styles.buttonsNear]}>{buttons}</View> : null}
