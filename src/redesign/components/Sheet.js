@@ -3,7 +3,7 @@
 // rebuilt 1 px gradient border, floating 24 above the bottom edge.
 // Android: a Material 3 modal bottom sheet (DESIGN.md, Platform: Android). Full width (640 at
 // most), attached to the bottom edge, 28 top corners, a black scrim at 32 %, no blur, no border.
-import React, {createContext, useContext, useEffect, useMemo, useRef, useState} from 'react';
+import React, {createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Keyboard, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Animated, {
@@ -150,16 +150,45 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
     ];
     return () => subs.forEach(sub => sub.remove());
   }, [bottom]);
+  // Android Back with the keyboard open closes the keyboard only. (The system gave Back to the
+  // sheet and to the keyboard at the same time: one press closed both.)
+  const back = () => {
+    if (MATERIAL && (keyboard.rise > 0 || Keyboard.isVisible())) {
+      Keyboard.dismiss();
+      return;
+    }
+    (onBack ?? onClose)?.();
+  };
   // A short phone (360 x 640): the sheet and the keyboard are higher than the screen. The content
   // then takes its tight form (SheetTightContext), and the sheet never rises under the status bar.
   // The height of the normal form decides, so the form does not switch back and forth.
   const fullHeight = useRef(0);
   const room = screenH - insets.top - 8 - bottom;
   const tight = !fit && keyboard.rise > 0 && fullHeight.current > 0 && fullHeight.current + keyboard.rise > room;
-  const rise = fit || cardSize.height === 0 ? keyboard.rise : Math.min(keyboard.rise, Math.max(0, room - cardSize.height));
+  // The limit uses the height of the form that is on screen now. Right after a switch of form the
+  // measured height is still that of the other form: then there is no limit until the new layout.
+  const measuredTight = useRef(false);
+  const measured = cardSize.height > 0 && measuredTight.current === tight;
+  const rise = fit || !measured ? keyboard.rise : Math.min(keyboard.rise, Math.max(0, room - cardSize.height));
+  // Android: the tight form does not rise by the animated value. Its place is part of the layout
+  // (`bottom` of the card), so the form and the place change in the same frame, both ways. With an
+  // animated or a later move, the tight form was behind the keyboard for some frames when the
+  // keyboard opened, and the normal form was under the status bar for some frames when it closed.
+  const placed = MATERIAL && tight ? rise : 0;
+  const wasTight = useRef(false);
+  // iOS, back from the tight form: the normal form is higher. It starts its way down from the
+  // highest place where its top is still below the status bar, not from the tight position. A
+  // layout effect, so the move is in the same frame as the change of form.
+  useLayoutEffect(() => {
+    if (!MATERIAL && wasTight.current && !tight && fullHeight.current > 0) {
+      lift.value = Math.min(lift.value, Math.max(0, room - fullHeight.current));
+    }
+  }, [tight, lift, room]);
   useEffect(() => {
-    lift.value = withTiming(rise, {duration: keyboard.duration});
-  }, [rise, keyboard.duration, lift]);
+    const still = MATERIAL && (tight || wasTight.current);
+    wasTight.current = tight;
+    lift.value = still ? 0 : withTiming(rise, {duration: keyboard.duration});
+  }, [rise, tight, keyboard.duration, lift]);
   const dragStyle = useAnimatedStyle(() => ({transform: [{translateY: drag.value - lift.value}]}));
 
   // The handle is the one "Close" element for screen readers (Max, 2026-12-09: no close button).
@@ -205,7 +234,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
       animationType="none"
       statusBarTranslucent
       navigationBarTranslucent
-      onRequestClose={onBack ?? onClose}
+      onRequestClose={back}
       onDismiss={onDismiss}>
       {visible ? (
         <GestureHandlerRootView style={StyleSheet.absoluteFill} testID={testID}>
@@ -224,11 +253,12 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
           <Animated.View
             entering={SlideInDown.duration(320)}
             exiting={SlideOutDown.duration(220)}
-            style={[styles.cardWrap, MATERIAL && styles.cardWrapMaterial, {width, bottom}, fit && {maxHeight: maxH}]}
+            style={[styles.cardWrap, MATERIAL && styles.cardWrapMaterial, {width, bottom: bottom + placed}, fit && {maxHeight: maxH}]}
             accessibilityViewIsModal
             onAccessibilityEscape={onClose}
             onLayout={e => {
               if (!tight) fullHeight.current = e.nativeEvent.layout.height;
+              measuredTight.current = tight;
               setCardSize(e.nativeEvent.layout);
             }}>
             <SheetTightContext.Provider value={tight}>
