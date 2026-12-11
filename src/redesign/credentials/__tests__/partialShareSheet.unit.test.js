@@ -60,6 +60,12 @@ jest.mock('../credentialRequests', () => ({
   validateIncomingRequest: jest.fn(() => Promise.resolve()),
   closeRequest: (...a) => mockClose(...a),
 }));
+// The issuer signature check at Send (a network check): it verifies unless a test says otherwise.
+const mockVerifyIssuer = jest.fn(() => Promise.resolve({signed: true}));
+jest.mock('../issuerSignature', () => ({
+  ...jest.requireActual('../issuerSignature'),
+  verifyIssuerSignature: (...a) => mockVerifyIssuer(...a),
+}));
 let mockDestination = null;
 jest.mock('../shareResponse', () => ({
   ...jest.requireActual('../shareResponse'),
@@ -67,11 +73,17 @@ jest.mock('../shareResponse', () => ({
   deliverShareResponse: (...a) => mockDeliver(...a),
 }));
 import ShareRequest from '../ShareRequest';
-import {MMRDescriptorKey, UserDataRequestDetails, VdxfUniValue} from 'verus-typescript-primitives';
+import {MMRDescriptorKey, ResponseURI, UserDataRequestDetails, VdxfUniValue} from 'verus-typescript-primitives';
 import {IDENTITY_FIRSTNAME, IDENTITY_NATIONALITY} from 'verus-typescript-primitives/dist/vdxf/identitydatakeys';
 
 const hexOf = request => request.toBuffer().toString('hex');
-const askRequest = () => GenericRequest.fromWalletDeeplinkUri(askFixture.deeplink);
+// The lab posts to http://127.0.0.1, which the app refuses (POST needs HTTPS): the sheet tests use an
+// HTTPS address. withPost: another POST address.
+const withPost = (request, uri) => {
+  request.responseURIs = [ResponseURI.fromUriString(uri, ResponseURI.TYPE_POST)];
+  return request;
+};
+const askRequest = () => withPost(GenericRequest.fromWalletDeeplinkUri(askFixture.deeplink), 'https://lab.example.test/response');
 // The lab request with other requested keys.
 const askFor = keys => {
   const request = askRequest();
@@ -102,6 +114,40 @@ describe('Share Request sheet, partial data', () => {
     mockDeliver.mockImplementation(() => Promise.resolve('post'));
     mockClose.mockClear();
     mockDestination = null;
+    mockVerifyIssuer.mockReset();
+    mockVerifyIssuer.mockImplementation(() => Promise.resolve({signed: true}));
+    mockGetIdentity.mockClear();
+  });
+
+  it('sends nothing when the issuer signature of the credential does not verify', async () => {
+    mockVerifyIssuer.mockImplementation(() => Promise.resolve({signed: false}));
+    const {tree} = await open(hexOf(askRequest()));
+    await press(tree, 'share-continue');
+    await press(tree, 'share-send');
+    expect(mockVerifyIssuer).toHaveBeenCalledTimes(1);
+    expect(mockDeliver).not.toHaveBeenCalled();
+    expect(textOf(tree)).toContain('The issuer signature of this credential does not verify. Nothing was sent.');
+  });
+
+  it('refuses a POST address the wallet cannot send to before the user confirms', async () => {
+    const {tree} = await open(hexOf(withPost(askRequest(), 'http://lab.example.test/response')));
+    expect(find(tree, 'share-blocked')).toBeTruthy();
+    expect(textOf(tree)).toContain('Response POST URLs must use HTTPS.');
+    expect(find(tree, 'share-continue')).toBeUndefined();
+  });
+
+  it('looks up no recipient name before the request is checked', async () => {
+    const {__state} = require('../useStoredCredentials');
+    const {validateIncomingRequest} = require('../credentialRequests');
+    const saved = __state.items;
+    __state.items = saved.map(i => ({...i, entry: {...i.entry, recipientId: null}, card: {...i.card, recipient: 'gamemaxnormal@'}}));
+    validateIncomingRequest.mockImplementationOnce(() => new Promise(() => {}));
+    try {
+      await open(hexOf(askRequest()));
+      expect(mockGetIdentity.mock.calls.some(call => call[1] === 'gamemaxnormal@')).toBe(false);
+    } finally {
+      __state.items = saved;
+    }
   });
 
   it('lists only the asked fields with their values, and sends only those', async () => {

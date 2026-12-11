@@ -298,3 +298,71 @@ describe('the partial response', () => {
     expect(ask.criteria).toEqual([{key: ATTESTATION_NAME.vdxfid, label: expect.any(String), text: 'Proof of personhood', shared: false}]);
   });
 });
+
+// Fix round 4 (review 3). The rule (contract, "What a partial share holds"): every byte that leaves in
+// a partial share is a value the sheet shows, or one of a fixed, known set of values.
+describe('a partial share carries no data past what the sheet shows', () => {
+  const {CompactIAddressObject, DataDescriptor} = require('verus-typescript-primitives');
+  const {CompactAddressObject} = require('verus-typescript-primitives/dist/vdxf/classes/CompactAddressObject');
+  const {toBase58Check} = require('verus-typescript-primitives/dist/utils/address');
+  const {everyLeaf} = require('../credentialFormat');
+  const detail = () => detailOf(labRequest());
+  const fresh = () => decodeHostedPacket(hostedBytes(passport.dataHex));
+  const firstNameAt = mmr => mmr.dataDescriptors.findIndex(d => leafOf(d).key === IDENTITY_FIRSTNAME.vdxfid);
+
+  it('refuses an issuer signature with bytes past its declared signatures, and sends the stored record otherwise', () => {
+    const {mmrDescriptor, signatureData} = fresh();
+    const clean = sharedMmrDescriptor(detail(), mmrDescriptor, signatureData);
+    expect(clean.dataDescriptors).toHaveLength(2);
+    const padded = fresh();
+    padded.signatureData.signatureAsVch = Buffer.concat([Buffer.from(padded.signatureData.signatureAsVch), Buffer.from('000000001')]);
+    expect(() => sharedMmrDescriptor(detail(), padded.mmrDescriptor, padded.signatureData)).toThrow('cannot share single fields safely');
+    // A signature hash that is not the root's hash.
+    const otherHash = fresh();
+    otherHash.signatureData.signatureHash = Buffer.from('000000001'.padEnd(32, '0'));
+    expect(() => sharedMmrDescriptor(detail(), otherHash.mmrDescriptor, otherHash.signatureData)).toThrow('cannot share single fields safely');
+    // The response holds the issuer's record byte for byte.
+    const request = labRequest();
+    const [candidate] = candidates(detailOf(request));
+    const response = buildShareResponse({request, storedHex: candidate.entry.data, systemID: TESTNET, identityID: HOLDER});
+    expect(decodeShared(response).signature.toBuffer().equals(signatureData.toBuffer())).toBe(true);
+  });
+
+  it('refuses an asked nested leaf whose mimetype is not a known type', () => {
+    const {mmrDescriptor, signatureData} = fresh();
+    const index = firstNameAt(mmrDescriptor);
+    const json = mmrDescriptor.dataDescriptors[index].toJson();
+    json.objectdata['i4GC1YGEVD21afWudGoFJVdnfjJ5XWnCQv'].mimetype = 'text/x-000000001';
+    mmrDescriptor.dataDescriptors[index] = DataDescriptor.fromJson(json);
+    expect(() => sharedMmrDescriptor(detail(), mmrDescriptor, signatureData)).toThrow('cannot share single fields safely');
+  });
+
+  it('shows a flat text leaf as its text, and sends no mimetype the wallet does not know', () => {
+    const flat = mimeType => {
+      const {mmrDescriptor, signatureData} = fresh();
+      const index = firstNameAt(mmrDescriptor);
+      const salt = Buffer.from(mmrDescriptor.dataDescriptors[index].salt);
+      mmrDescriptor.dataDescriptors[index] = new DataDescriptor({version: 1, label: IDENTITY_FIRSTNAME.vdxfid, mimeType, objectdata: Buffer.from('Alex'), salt});
+      return sharedMmrDescriptor(detail(), mmrDescriptor, signatureData);
+    };
+    const plain = flat('text/plain');
+    expect(everyLeaf(plain).find(f => f.leafKey === IDENTITY_FIRSTNAME.vdxfid).value).toBe('Alex');
+    const odd = flat('text/plain;doc=000000001');
+    expect(odd.toBuffer().includes(Buffer.from('000000001'))).toBe(false);
+  });
+
+  it('refuses a hash vector wrapper of another version', () => {
+    const {mmrDescriptor, signatureData} = fresh();
+    const bytes = Buffer.from(mmrDescriptor.mmrHashes.objectdata);
+    expect(bytes[20]).toBe(1);
+    bytes[20] = 2;
+    mmrDescriptor.mmrHashes.objectdata = bytes;
+    expect(() => sharedMmrDescriptor(detail(), mmrDescriptor, signatureData)).toThrow('cannot share single fields safely');
+  });
+
+  it('refuses a request whose request ID is not an i-address', () => {
+    const xAddress = toBase58Check(Buffer.alloc(20, 7), 137);
+    const requestID = new CompactIAddressObject({address: xAddress, type: CompactAddressObject.TYPE_X_ADDRESS});
+    expect(() => validateUserDataRequestVDXFObject(requestWith({requestID}), 0)).toThrow('request ID');
+  });
+});

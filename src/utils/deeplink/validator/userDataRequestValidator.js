@@ -70,6 +70,14 @@ export const validateUserDataRequestVDXFObject = (request, detailIndex) => {
     throw new Error("A full data request must not name single fields.");
   }
 
+  // The request ID is copied into the response: only an i-address, as the contract sets it.
+  if (details.requestID != null) {
+    const id = details.requestID;
+    if (typeof id.isIaddress !== "function" || !id.isIaddress() || typeof id.address !== "string" || !I_ADDRESS.test(id.address)) {
+      throw new Error("The request ID of a credential user data request must be an i-address.");
+    }
+  }
+
   getUserDataRequestedSignerID(details);
 
   if (!Array.isArray(details.searchDataKey) || details.searchDataKey.length === 0) {

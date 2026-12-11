@@ -3,7 +3,8 @@
 //  - one stored credential or pass, as [MMRDescriptor, SignatureData] (the shape an issuer hosts).
 //    FULL_DATA: the stored descriptor unchanged. PARTIAL_DATA: the same root and the full vector of
 //    salted leaf hashes (the proof), with only the leaves of the requested keys; the issuer signature
-//    unchanged. This is Monkins's format (docs/userdatatestmobile.md section 6, and
+//    record rebuilt from its parsed parts, which must equal the stored bytes. Rule: every byte that
+//    leaves is a value the sheet shows or one of a fixed, known set of values. This is Monkins's format (docs/userdatatestmobile.md section 6, and
 //    createAttestationResponseBuffer of the old Valu screens). Contract: docs/partial-sharing-contract.md.
 //  - The sheet lists the leaves of sharedMmrDescriptor(), and the response is built from the same
 //    function: what the user reviews is what is sent.
@@ -18,6 +19,7 @@ import {
   MMRDescriptor,
   MMRDescriptorKey,
   ResponseURI,
+  SignatureData,
   SignatureDataKey,
   UserDataRequestDetails,
   UserDataRequestOrdinalVDXFObject,
@@ -90,43 +92,122 @@ export function describeAsk(detail) {
   };
 }
 
+const CANNOT_SPLIT = 'This credential cannot share single fields safely.';
+
 // The smallest salt that keeps a hidden leaf's hash from being guessed (the daemon writes 32 bytes).
 const MIN_SALT_BYTES = 16;
 const saltOf = d => (d?.salt ? Buffer.from(d.salt) : Buffer.alloc(0));
 
-// Only the bytes a verifier needs. The root: its object data. The hash vector: rebuilt from the parsed
-// hashes. A leaf: object data and salt (the hashed bytes), and for a flat leaf its label (the field
-// name the verifier reads). Labels, mimetypes and keys outside the hashed bytes never go out.
-const bareDescriptor = d => new DataDescriptor({version: d.version, objectdata: Buffer.from(d.objectdata)});
+// The mimetypes a shared leaf may carry: the sheet shows text as text and an image as an image. Any
+// other mimetype is data the user does not see.
+export const SHAREABLE_MIMETYPES = ['text/plain', 'image/png', 'image/jpeg'];
+const knownMimetype = m => typeof m === 'string' && SHAREABLE_MIMETYPES.includes(m);
+
+// Only the bytes a verifier needs, each one shown or of a known set. The root: its object data. The
+// hash vector: rebuilt from the parsed hashes. A leaf: object data and salt (the hashed bytes), and
+// for a flat leaf its label (the field name the verifier reads) and a known mimetype (so text shows as
+// text). Descriptor versions are the default one; other labels and mimetypes never go out.
+const bareDescriptor = d => new DataDescriptor({version: DataDescriptor.DEFAULT_VERSION, objectdata: Buffer.from(d.objectdata)});
 const sharedLeaf = (d, labelSigned) =>
   new DataDescriptor({
-    version: d.version,
+    version: DataDescriptor.DEFAULT_VERSION,
     objectdata: Buffer.from(d.objectdata),
     salt: saltOf(d),
-    ...(labelSigned ? {} : {label: d.label}),
+    ...(labelSigned ? {} : {label: d.label, ...(knownMimetype(d.mimeType) ? {mimeType: d.mimeType} : {})}),
   });
 
-// A plain mimetype ("text/plain", "image/png"): no parameters that could carry data.
-const PLAIN_MIMETYPE = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i;
-const NESTED_FIELDS = new Set(['version', 'flags', 'label', 'mimetype', 'objectdata']);
-// True when the signed bytes of a leaf hold more than its key, a plain mimetype and its value (which the
-// sheet shows). Such a leaf cannot be cut down without breaking its proof, so it is not shared alone.
+// True when the signed bytes of a leaf hold more than its key, a known mimetype and its value (which
+// the sheet shows). Nested leaf: its object data must be exactly the bytes rebuilt from that key,
+// mimetype and value. Such a leaf cannot be cut down without breaking its proof, so it is not shared
+// alone.
+const valueHasExtra = data => data != null && typeof data === 'object' && Object.keys(data).some(k => k !== 'message');
 const leafHasHiddenData = descriptor => {
   const json = descriptor.toJson();
   const nested = json?.objectdata?.[DataDescriptorKey.vdxfid];
-  const valueHasExtra = data => data != null && typeof data === 'object' && Object.keys(data).some(k => k !== 'message');
   if (!nested) return valueHasExtra(json?.objectdata);
-  if (Object.keys(json.objectdata).length !== 1) return true;
-  if (Object.keys(nested).some(k => !NESTED_FIELDS.has(k))) return true;
-  if (nested.mimetype != null && !PLAIN_MIMETYPE.test(nested.mimetype)) return true;
-  return valueHasExtra(nested.objectdata);
+  if (Object.keys(json.objectdata).length !== 1 || !knownMimetype(nested.mimetype)) return true;
+  if (nested.mimetype.startsWith('text/') && typeof nested.objectdata?.message !== 'string') return true;
+  if (valueHasExtra(nested.objectdata)) return true;
+  try {
+    const rebuilt = new VdxfUniValue({
+      values: [
+        {
+          [DataDescriptorKey.vdxfid]: DataDescriptor.fromJson({
+            version: DataDescriptor.DEFAULT_VERSION.toNumber(),
+            label: nested.label,
+            mimetype: nested.mimetype,
+            objectdata: nested.objectdata,
+          }),
+        },
+      ],
+    }).toBuffer();
+    return !rebuilt.equals(Buffer.from(descriptor.objectdata));
+  } catch (e) {
+    return true;
+  }
 };
-// True when the issuer signature carries data beyond the signature itself (key names, bound hashes).
-// It is signed, so it cannot be dropped; a partial share is refused instead.
-const signatureHasExtraData = signatureData =>
-  ['vdxfKeys', 'vdxfKeyNames', 'boundHashes'].some(f => Array.isArray(signatureData?.[f]) && signatureData[f].length > 0);
+
+// The signature bytes of an identity signature (version, hash type in version 2, block height, then
+// each 65-byte signature). null when a byte is left over or a part is malformed.
+const SIGNATURE_BYTES = 65;
+const identitySignatureParts = vch => {
+  try {
+    const bytes = Buffer.from(vch);
+    let at = 0;
+    const version = bytes.readUInt8(at++);
+    if (version !== 1 && version !== 2) return null;
+    if (version === 2) at += 1;
+    at += 4;
+    const count = bytes.readUInt8(at++);
+    if (count < 1) return null;
+    for (let i = 0; i < count; i++) {
+      if (bytes.readUInt8(at++) !== SIGNATURE_BYTES) return null;
+      at += SIGNATURE_BYTES;
+    }
+    return at === bytes.length ? bytes : null;
+  } catch (e) {
+    return null;
+  }
+};
+
+// The issuer signs the MMR root: the signed hash must be this root (as the offer check requires).
+const signatureCoversRoot = (signatureData, mmrDescriptor) => {
+  const root = Buffer.from(mmrDescriptor?.mmrRoot?.objectdata ?? []);
+  return root.length === 32 && Buffer.from(signatureData?.signatureHash ?? []).equals(root);
+};
+
+// The issuer signature record of a partial share. It is signed, so nothing in it can be dropped:
+// refused when it carries data beyond the signature itself (key names, bound hashes, bytes past the
+// declared signatures, a signature hash that is not the root). Returns the record rebuilt from its
+// parsed parts.
+const SHA256_HASH_TYPE = 5;
+const sharedSignatureData = (signatureData, mmrDescriptor) => {
+  if (!signatureData) throw new Error(CANNOT_SPLIT);
+  if (['vdxfKeys', 'vdxfKeyNames', 'boundHashes'].some(f => Array.isArray(signatureData[f]) && signatureData[f].length > 0)) {
+    throw new Error(CANNOT_SPLIT);
+  }
+  const vch = identitySignatureParts(signatureData.signatureAsVch);
+  if (!vch || !signatureCoversRoot(signatureData, mmrDescriptor)) throw new Error(CANNOT_SPLIT);
+  const rebuilt = new SignatureData({
+    version: signatureData.version,
+    systemID: signatureData.systemID,
+    hashType: signatureData.hashType,
+    signatureHash: Buffer.from(signatureData.signatureHash),
+    identityID: signatureData.identityID,
+    sigType: signatureData.sigType,
+    signatureAsVch: vch,
+  });
+  if (!rebuilt.toBuffer().equals(signatureData.toBuffer())) throw new Error(CANNOT_SPLIT);
+  return rebuilt;
+};
 const {BufferWriter} = bufferutils;
-const CANNOT_SPLIT = 'This credential cannot share single fields safely.';
+
+// The MMR descriptor numbers a partial share keeps (the verifier needs them): version 1, SHA-256 leaf
+// hashes (the contract), and an MMR hash type the library knows.
+const MMR_VERSION = 1;
+const KNOWN_HASH_TYPES = new Set([1, 2, 3, 4, 5]);
+const knownMmrTypes = m =>
+  Number(m?.version) === MMR_VERSION && Number(m?.objectHashType) === SHA256_HASH_TYPE && KNOWN_HASH_TYPES.has(Number(m?.mmrHashType));
 
 // The VDXF VectorUint256 the daemon writes for the leaf hashes (key, version 1, then the hashes), built
 // from the parsed hashes only.
@@ -152,7 +233,8 @@ const hashVectorBytes = hashes => {
  */
 export function sharedMmrDescriptor(detail, mmrDescriptor, signatureData = null) {
   if (!isPartialAsk(detail)) return mmrDescriptor;
-  if (signatureHasExtraData(signatureData)) throw new Error(CANNOT_SPLIT);
+  if (signatureData) sharedSignatureData(signatureData, mmrDescriptor);
+  if (!knownMmrTypes(mmrDescriptor)) throw new Error(CANNOT_SPLIT);
   const requested = requestedKeysOf(detail);
   if (!requested.length) throw new Error('This request names no fields.');
   const leaves = Array.isArray(mmrDescriptor?.dataDescriptors) ? mmrDescriptor.dataDescriptors : [];
@@ -176,6 +258,8 @@ export function sharedMmrDescriptor(detail, mmrDescriptor, signatureData = null)
     throw new Error(CANNOT_SPLIT);
   }
   if (hashes.length !== leaves.length) throw new Error(CANNOT_SPLIT);
+  // The stored vector must be exactly the daemon's bytes for these hashes (wrapper version 1).
+  if (!hashVectorBytes(hashes).equals(Buffer.from(mmrDescriptor.mmrHashes.objectdata))) throw new Error(CANNOT_SPLIT);
   const count = key => keyAt.filter(k => k === key).length;
   for (const key of requested) {
     if (count(key) !== 1) throw new Error(count(key) ? 'This credential holds an asked field more than once.' : 'This credential does not hold every asked field.');
@@ -187,7 +271,7 @@ export function sharedMmrDescriptor(detail, mmrDescriptor, signatureData = null)
     objectHashType: mmrDescriptor.objectHashType,
     mmrHashType: mmrDescriptor.mmrHashType,
     mmrRoot: bareDescriptor(mmrDescriptor.mmrRoot),
-    mmrHashes: new DataDescriptor({version: mmrDescriptor.mmrHashes.version, objectdata: hashVectorBytes(hashes)}),
+    mmrHashes: new DataDescriptor({version: DataDescriptor.DEFAULT_VERSION, objectdata: hashVectorBytes(hashes)}),
     dataDescriptors: leaves.map((d, i) => (keep.has(keyAt[i]) ? sharedLeaf(d, read[i].labelSigned) : null)).filter(Boolean),
   });
 }
@@ -293,10 +377,35 @@ export const shareableBy = (item, identityID, now = new Date(), names) =>
 // Stored items that answer the request: every search entry matches, the requested issuer signed it,
 // it was issued to the chosen ID, and (PARTIAL_DATA) it holds each asked field once.
 export function shareCandidates({detail, storeData, items, identityID, names, now = new Date()}) {
+  return itemsAnsweringAsk({detail, storeData, items}).filter(item => shareableBy(item, identityID, now, names));
+}
+
+// Stored items that answer the request whatever ID answers: every search entry matches, the
+// requested issuer signed it, and (PARTIAL_DATA) it holds each asked field once. The sheet looks up
+// recipient names of these items only.
+export function itemsAnsweringAsk({detail, storeData, items}) {
   const ask = describeAsk(detail);
   if (!ask.supported) return [];
   const matchIds = new Set(findMatchingAttestations(detail.searchDataKey, ask.issuerID, false, storeData).map(m => m.id));
-  return items.filter(item => matchIds.has(item.id) && shareableBy(item, identityID, now, names) && answersRequest(detail, item.entry?.data));
+  return items.filter(item => matchIds.has(item.id) && answersRequest(detail, item.entry?.data));
+}
+
+// Before Send: the issuer signature of the stored item that is about to go out. verify(signatureData)
+// is the network check (issuerSignature.js); it throws when it cannot run. False when the signed hash
+// is not the item's MMR root or the signature does not hold.
+export async function issuerSignsStoredItem(storedHex, verify) {
+  const {mmrDescriptor, signatureData} = parseStoredAttestationHex(storedHex);
+  if (!signatureCoversRoot(signatureData, mmrDescriptor)) return false;
+  return (await verify(signatureData))?.signed === true;
+}
+
+// Before the confirm step: a POST address the wallet cannot send to refuses the request.
+export function assertResponseDestination(request) {
+  const uri = responseUriOf(request);
+  if (uri && uriIs(uri, ResponseURI.TYPE_POST)) {
+    const {assertSecurePostResponseUri} = require('../../utils/deeplink/genericResponse/responseDeliverySecurity');
+    assertSecurePostResponseUri(uri.getUriString());
+  }
 }
 
 // Where the response goes, for the review: {kind: 'post' | 'redirect' | 'none', host}.
@@ -312,8 +421,9 @@ export function describeDestination(request) {
 export function buildShareDetail({detail, storedHex}) {
   if (!detail || !describeAsk(detail).supported) throw new Error('The wallet cannot answer this request.');
   const stored = parseStoredAttestationHex(storedHex);
-  const signatureData = stored.signatureData;
-  const mmrDescriptor = sharedMmrDescriptor(detail, stored.mmrDescriptor, signatureData);
+  const mmrDescriptor = sharedMmrDescriptor(detail, stored.mmrDescriptor, stored.signatureData);
+  // PARTIAL_DATA: the issuer record rebuilt from its parsed parts (refused when it holds more).
+  const signatureData = isPartialAsk(detail) ? sharedSignatureData(stored.signatureData, stored.mmrDescriptor) : stored.signatureData;
   const data = new DataDescriptor({
     version: DataDescriptor.DEFAULT_VERSION,
     objectdata: new VdxfUniValue({

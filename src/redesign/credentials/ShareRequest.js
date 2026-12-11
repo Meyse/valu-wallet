@@ -14,10 +14,13 @@ import SheetScreen from './SheetScreen';
 import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, rememberShare, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {
   answeringIdentities,
+  assertResponseDestination,
   buildShareResponse,
   deliverShareResponse,
   describeAsk,
   describeDestination,
+  issuerSignsStoredItem,
+  itemsAnsweringAsk,
   recipientNamesToResolve,
   shareableBy,
   shareCandidates,
@@ -29,6 +32,7 @@ import IdentityPill from './IdentityPill';
 import {NETWORK_SYSTEM} from './credentialOffer';
 import CredentialCard from './CredentialCard';
 import {useIdentityNamesOn} from './identityNames';
+import {verifyIssuerSignature} from './issuerSignature';
 import {useLinkedIdentities} from './useLinkedIdentities';
 import {useStoredCredentials} from './useStoredCredentials';
 import {RIPPLE, rippleClip} from '../components/press';
@@ -205,6 +209,8 @@ export default function ShareRequest({navigation, route}) {
         const requester = await withTimeLimit(
           (async () => {
             await validateIncomingRequest(request);
+            // A POST address the wallet cannot send to: refused now, not after the user signs.
+            assertResponseDestination(request);
             const {getSignedRequestDisplayProps} = require('../../utils/deeplink/handlers/requestDisplayUtils');
             const props = await getSignedRequestDisplayProps(request);
             return props.signerFqn || props.signerIdentityID || 'The requester';
@@ -247,11 +253,15 @@ export default function ShareRequest({navigation, route}) {
     };
   }, [linked, request, checkAttempt]);
 
-  // Recipients written as friendly names in stored items, resolved before they are compared.
+  const storeData = useMemo(() => Object.fromEntries(stored.items.map(i => [i.id, i.entry])), [stored.items]);
+  // Recipients written as friendly names, resolved before they are compared: only after the request
+  // passed its checks, and only of the items that answer it (no lookup tells the network what else
+  // the wallet holds).
+  const ready = check.phase === 'ready';
   useEffect(() => {
-    if (!stored.loaded) return undefined;
+    if (!stored.loaded || !ready || !detail) return undefined;
     let alive = true;
-    const toResolve = recipientNamesToResolve(stored.items);
+    const toResolve = recipientNamesToResolve(itemsAnsweringAsk({detail, storeData, items: stored.items}));
     if (!toResolve.length) {
       setNames({loaded: true, map: null, failed: false});
       return undefined;
@@ -275,10 +285,10 @@ export default function ShareRequest({navigation, route}) {
     return () => {
       alive = false;
     };
-  }, [stored.loaded, stored.items, checkAttempt]);
+    // No checkAttempt: Try again runs the request check, and its new `ready` runs this again.
+  }, [stored.loaded, stored.items, storeData, detail, ready]);
 
   const ids = answering.ids;
-  const storeData = useMemo(() => Object.fromEntries(stored.items.map(i => [i.id, i.entry])), [stored.items]);
   // The matching items of each answering ID.
   const matchesByID = useMemo(() => {
     const out = new Map();
@@ -381,6 +391,16 @@ export default function ShareRequest({navigation, route}) {
       const {CoinDirectory} = require('../../utils/CoinData/CoinDirectory');
       const coinObj = CoinDirectory.findCoinObj(identity.chainId);
       if (!coinObj) throw new Error('The network of this ID is not supported.');
+      // The issuer signature of the item that goes out, checked now: an item stored by the old
+      // screens may never have had it checked.
+      let signed;
+      try {
+        signed = await withTimeLimit(issuerSignsStoredItem(item.entry.data, verifyIssuerSignature));
+      } catch (e) {
+        throw new Error(`The wallet could not check the issuer signature of this ${kindWord}. Check your connection and try again. Nothing was sent.`);
+      }
+      assertActive();
+      if (!signed) throw new Error(`The issuer signature of this ${kindWord} does not verify. Nothing was sent.`);
       const response = buildShareResponse({
         request,
         storedHex: item.entry.data,
@@ -401,7 +421,6 @@ export default function ShareRequest({navigation, route}) {
     }
   };
 
-  const ready = check.phase === 'ready';
   const blocked =
     !ready ? check.reason
       : !ask.supported ? 'This wallet cannot answer this type of request.'
@@ -414,7 +433,8 @@ export default function ShareRequest({navigation, route}) {
           ? 'No credential or pass in this wallet has all the fields this request asks for.'
           : 'No credential or pass in this wallet answers this request.'
       : null;
-  const loading = check.phase === 'checking' || !linked.loaded || !answering.loaded || !stored.loaded || !names.loaded;
+  // The names wait for the request check: a refused request does not wait for them.
+  const loading = check.phase === 'checking' || !linked.loaded || !answering.loaded || !stored.loaded || (ready && !names.loaded);
 
   // Leaving the sheet (X, Back, the footer) keeps a checked request on Home only while it can be
   // answered. A refused or unanswerable one, one still being checked (also its lookups), or one

@@ -1,4 +1,14 @@
-# Partial sharing contract (wallet and credential lab), v1.3, 2026-12-11
+# Partial sharing contract (wallet and credential lab), v1.4, 2026-12-11
+
+v1.4 (after the third Codex review): one rule for a partial share: every byte that leaves is a value the sheet
+shows, or one of a fixed, known set of values. So the wallet refuses to split a credential when the issuer
+signature record holds bytes past its declared signatures, key names or bound hashes, or a signed hash that is
+not the root; when an asked leaf has a mimetype outside `text/plain`, `image/png`, `image/jpeg`, or signed
+bytes other than its key, mimetype and value; when the hash vector is not exactly the daemon's bytes (wrapper
+version 1); or when the MMR descriptor has another version or an unknown hash type. A flat leaf keeps a known
+mimetype (so text shows as text). The wallet also checks the issuer signature of the item just before it
+sends it, refuses a `requestID` that is not an i-address, and refuses a POST address it cannot send to before
+the confirm step. New: issuer requirement on salts (section 3) and question 8.
 
 v1.3 (after the Codex review): search values match as UTF-8 text only (no hashes); a partial share sends the
 root and hash vector as object data only and each leaf as its hashed bytes; it is refused when a leaf has no
@@ -70,11 +80,20 @@ UserDataRequest's `requestID`; `data` = `DataDescriptor{objectdata: VdxfUniValue
 - **PARTIAL_DATA** **[Valu: createAttestationResponseBuffer, "particular leaf + proof + signature"]**: a new
   `MMRDescriptor` with the same `version` and hash types, `mmrRoot` and `mmrHashes` (the full vector of salted
   leaf hashes, which is the proof) as object data only, and `dataDescriptors` = only the shared leaves in their
-  original order **[spec 6, 8.2]**, each as its object data and salt (a flat leaf also keeps its label and
-  mimetype, the field name) **[ours]**. Refused when any leaf of the credential has no salt, a salt under
+  original order **[spec 6, 8.2]**, each as its object data and salt (a flat leaf also keeps its label, the
+  field name, and its mimetype when it is `text/plain`, `image/png` or `image/jpeg`) **[ours]**. Descriptor
+  versions are the default (1); the MMR descriptor keeps version 1, SHA-256 leaf hashes and its MMR hash type. Refused when any leaf of the credential has no salt, a salt under
   16 bytes, or a salt another leaf has **[ours]**: the hash of a hidden leaf would then show its value. Shared leaves = exactly the requested keys. A verifier that wants to
   bind the credential to the responder asks for `IDENTITY_ATTESTATION_RECIPIENT` (its value is then the
-  answering ID). The issuer's `SignatureData` unchanged.
+  answering ID). The issuer's `SignatureData` unchanged in its bytes: the wallet rebuilds it from its parsed
+  parts and refuses the split when the rebuilt record differs (bytes past the declared 65-byte signatures,
+  key names, bound hashes, a `signatureHash` that is not the root).
+- **Issuer requirement (salts)** **[ours, question 8]**: each leaf's salt is at least 16 bytes from a secure
+  random source, independent for each leaf and each credential, and never derived from public data (the field
+  position, the key, the credential, the recipient). The wallet cannot check this. If an issuer derives salts
+  from public data, a verifier who gets a partial share can compute the salted hash of each possible value of a
+  hidden field with few values (for example `over18`: "true" or "false") and find it in the vector: the hidden
+  value leaks. The wallet refuses only what it can see: a missing, short or reused salt.
 - Never: a leaf that was not requested, a search-key leaf that was not requested, the stored item's cached
   display data, or a second credential.
 
@@ -96,8 +115,10 @@ UserDataRequest's `requestID`; `data` = `DataDescriptor{objectdata: VdxfUniValue
 
 Unsigned request; request signature that does not verify (existing envelope validator); wrong network;
 `CLAIM`; `COLLECTION`; `PARTIAL_DATA` without requested keys; `FULL_DATA` with requested keys; duplicate or
-invalid requested keys; a search value that is not a Buffer; no encryption address; more than
-one UserDataRequest or other details mixed in (PR #1 rule). Not a refusal: no stored item fits (sheet says so).
+invalid requested keys; a search value that is not readable UTF-8 text; a `requestID` that is not an
+i-address; a POST response address that is not HTTPS (before the confirm step); no encryption address; more
+than one UserDataRequest or other details mixed in (PR #1 rule). At Send: an issuer signature that does not
+verify (also for items the old screens stored without that check), or that cannot be checked now. Not a refusal: no stored item fits (sheet says so).
 
 ## 6. Questions for Monkins (provisional answer in use)
 
@@ -113,3 +134,8 @@ one UserDataRequest or other details mixed in (PR #1 rule). Not a refusal: no st
 6. Should a partial share of flat (key-not-signed) leaves be refused? *Provisional: allowed and listed as today.*
 7. Must the wallet refuse a user data request without an Authentication detail or without responseURIs
    (spec 10.2)? *Provisional: not yet; the sheet says "signed only" when there is no response address.*
+8. Do Valu issuers make each leaf salt with a secure random generator, independent for each leaf and each
+   credential? A salt derived from public data (for example from the field position) lets a verifier test
+   the possible values of a hidden field with few values. *Provisional: the wallet assumes yes (section 3,
+   issuer requirement) and refuses only missing, short and reused salts. A wallet-side check for salts that
+   look patterned would catch only crude cases, so it is not built.*
