@@ -170,15 +170,16 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
   const measuredTight = useRef(false);
   const measured = cardSize.height > 0 && measuredTight.current === tight;
   const rise = fit || !measured ? keyboard.rise : Math.min(keyboard.rise, Math.max(0, room - cardSize.height));
-  // Android: a switch of form moves at once. The tight form is lower than the keyboard: with a timed rise it
-  // was fully behind the keyboard for 0.2 s (the screen behind showed). And the normal form, on its
-  // way down from the tight position, would pass under the status bar.
+  // Android: the tight form does not rise by the animated value. Its place is part of the layout
+  // (`bottom` of the card), so the form and the place change in the same frame, both ways. With an
+  // animated or a later move, the tight form was behind the keyboard for some frames when the
+  // keyboard opened, and the normal form was under the status bar for some frames when it closed.
+  const placed = MATERIAL && tight ? rise : 0;
   const wasTight = useRef(false);
   useEffect(() => {
-    // Android only: iOS reports the keyboard before it moves, so the sheet rises with it.
-    const jump = MATERIAL && (tight || wasTight.current);
+    const still = MATERIAL && (tight || wasTight.current);
     wasTight.current = tight;
-    lift.value = jump ? rise : withTiming(rise, {duration: keyboard.duration});
+    lift.value = still ? 0 : withTiming(rise, {duration: keyboard.duration});
   }, [rise, tight, keyboard.duration, lift]);
   const dragStyle = useAnimatedStyle(() => ({transform: [{translateY: drag.value - lift.value}]}));
 
@@ -244,7 +245,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
           <Animated.View
             entering={SlideInDown.duration(320)}
             exiting={SlideOutDown.duration(220)}
-            style={[styles.cardWrap, MATERIAL && styles.cardWrapMaterial, {width, bottom}, fit && {maxHeight: maxH}]}
+            style={[styles.cardWrap, MATERIAL && styles.cardWrapMaterial, {width, bottom: bottom + placed}, fit && {maxHeight: maxH}]}
             accessibilityViewIsModal
             onAccessibilityEscape={onClose}
             onLayout={e => {
