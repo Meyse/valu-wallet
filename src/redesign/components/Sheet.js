@@ -7,6 +7,7 @@ import React, {createContext, useContext, useEffect, useMemo, useRef, useState} 
 import {Keyboard, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Animated, {
+  Easing,
   FadeIn,
   FadeOut,
   SlideInDown,
@@ -23,6 +24,7 @@ import {Blur, Canvas, Image as SkImage, makeImageFromView} from '@shopify/react-
 import {colors, radius, type} from '../theme/tokens';
 import ValuButton from './ValuButton';
 import {BackdropSourceContext} from './backdropSource';
+import {knownKeyboardHeight} from './knownKeyboard';
 
 // The onboarding root (or any redesigned root) provides the view to blur.
 export {BackdropSourceContext};
@@ -82,11 +84,10 @@ function BlurredBackdrop({image}) {
 // cardStyle: padding and gap of the card content.
 // onDismiss: iOS only, once the Modal is gone (the next Modal may open then).
 // onBack: Android Back, when it steps back inside the sheet instead of closing it (default onClose).
-// Android reports the keyboard only when it is fully up (keyboardDidShow), so a sheet stood behind
-// the keyboard for a moment and then jumped. The last rise is kept here: a sheet starts to rise when
-// one of its fields gets focus, together with the keyboard. The report then sets the exact value.
-let knownRise = 0;
-const PREDICT_MS = 220;
+// Android: a sheet starts to rise when one of its fields gets focus, by the keyboard height of
+// knownKeyboard.js, so it moves together with the keyboard. The keyboard report then sets the exact
+// value. The rise is short and fast at the start: the sheet must stay ahead of the keyboard.
+const PREDICT_MS = 160;
 // No keyboard came after a focus (a hardware keyboard): the sheet goes back down.
 const PREDICT_GIVE_UP_MS = 900;
 
@@ -149,7 +150,6 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
     const move = to => e => {
       clearTimeout(predicted.current);
       const rise = to(e);
-      if (MATERIAL && rise > 0) knownRise = rise;
       setKeyboard({rise, duration: e?.duration || (ios ? 250 : 180)});
     };
     const subs = [
@@ -169,8 +169,12 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
   }, [bottom]);
   // Android: a field of this sheet got focus, so the keyboard comes. Rise with it.
   const onFieldFocus = () => {
-    if (!MATERIAL || knownRise === 0 || keyboard.rise > 0 || Keyboard.isVisible()) return;
-    setKeyboard({rise: knownRise, duration: PREDICT_MS});
+    const known = knownKeyboardHeight();
+    if (!MATERIAL || known === 0 || keyboard.rise > 0 || Keyboard.isVisible()) return;
+    // The move starts here, not after the next render.
+    const first = fit || cardSize.height === 0 ? known : Math.min(known, Math.max(0, room - cardSize.height));
+    lift.value = withTiming(first, {duration: PREDICT_MS, easing: Easing.out(Easing.cubic)});
+    setKeyboard({rise: known, duration: PREDICT_MS});
     clearTimeout(predicted.current);
     predicted.current = setTimeout(() => setKeyboard({rise: 0, duration: 180}), PREDICT_GIVE_UP_MS);
   };
@@ -191,7 +195,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
   const tight = !fit && keyboard.rise > 0 && fullHeight.current > 0 && fullHeight.current + keyboard.rise > room;
   const rise = fit || cardSize.height === 0 ? keyboard.rise : Math.min(keyboard.rise, Math.max(0, room - cardSize.height));
   useEffect(() => {
-    lift.value = withTiming(rise, {duration: keyboard.duration});
+    lift.value = withTiming(rise, MATERIAL ? {duration: keyboard.duration, easing: Easing.out(Easing.cubic)} : {duration: keyboard.duration});
   }, [rise, keyboard.duration, lift]);
   const dragStyle = useAnimatedStyle(() => ({transform: [{translateY: drag.value - lift.value}]}));
 

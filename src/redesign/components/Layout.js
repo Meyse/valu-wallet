@@ -21,6 +21,8 @@ import Reanimated, {useAnimatedKeyboard, useAnimatedStyle} from 'react-native-re
 import {colors, radius, type} from '../theme/tokens';
 import GlassSurface, {GLASS_SUPPORTED} from './GlassSurface';
 import Icon from './Icon';
+// Loaded with the first screen, so the first keyboard of the run is recorded.
+import './knownKeyboard';
 import {RIPPLE, pressedStyle, rippleClip} from './press';
 
 const IS_ANDROID = Platform.OS === 'android';
