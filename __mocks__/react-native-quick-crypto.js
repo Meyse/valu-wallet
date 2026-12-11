@@ -1,5 +1,6 @@
 // Jest stand-in for the native module: the same argon2 / pbkdf2 callback API,
-// backed by Node (or @noble/hashes on Node versions without crypto.argon2).
+// backed by Node. Without crypto.argon2 (Node 22) it runs the real parameters
+// in a plain Node child process (argon2idExact), so known-answer checks stay real.
 const backend = require('../src/tests/helpers/nodeKdfBackend');
 const { Buffer } = require('buffer');
 
@@ -15,7 +16,7 @@ module.exports = {
       return;
     }
     backend
-      .argon2id({
+      .argon2idExact({
         password: Buffer.from(p.message),
         salt: Buffer.from(p.nonce),
         memoryKiB: p.memory,

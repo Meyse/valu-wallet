@@ -62,6 +62,11 @@ describe('AES-256-GCM', () => {
 });
 
 describe('backup golden files', () => {
+  // The golden file uses the real parameters, so these tests need the exact
+  // backend (a plain Node child process on Node 22).
+  beforeAll(() => setKdfBackend({ ...countingBackend, argon2id: args => nodeBackend.argon2idExact(args) }));
+  afterAll(() => setKdfBackend(countingBackend));
+
   // Built by scripts/make-backup-golden.js with Node crypto only.
   it('opens an Argon2id (m=64 MiB, t=3, p=1) backup file written to the documented format', async () => {
     const { header, plaintext } = await openBackupFile(golden.backupArgon2id, golden.password);

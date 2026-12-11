@@ -21,7 +21,7 @@ describe('KDF backend known answers', () => {
   const { KDF_KNOWN_ANSWERS } = require('../../crypto/kdfKnownAnswers');
 
   it.each(KDF_KNOWN_ANSWERS.argon2id.map(v => [v.name, v]))('argon2id: %s', async (_name, v) => {
-    const out = await nodeBackend.argon2id({
+    const out = await nodeBackend.argon2idExact({
       password: hex(v.password),
       salt: hex(v.salt),
       memoryKiB: v.m,
