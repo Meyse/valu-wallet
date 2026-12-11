@@ -165,10 +165,20 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
   const fullHeight = useRef(0);
   const room = screenH - insets.top - 8 - bottom;
   const tight = !fit && keyboard.rise > 0 && fullHeight.current > 0 && fullHeight.current + keyboard.rise > room;
-  const rise = fit || cardSize.height === 0 ? keyboard.rise : Math.min(keyboard.rise, Math.max(0, room - cardSize.height));
+  // The limit uses the height of the form that is on screen now. Right after a switch of form the
+  // measured height is still that of the other form: then there is no limit until the new layout.
+  const measuredTight = useRef(false);
+  const measured = cardSize.height > 0 && measuredTight.current === tight;
+  const rise = fit || !measured ? keyboard.rise : Math.min(keyboard.rise, Math.max(0, room - cardSize.height));
+  // A switch of form moves at once. The tight form is lower than the keyboard: with a timed rise it
+  // was fully behind the keyboard for 0.2 s (the screen behind showed). And the normal form, on its
+  // way down from the tight position, would pass under the status bar.
+  const wasTight = useRef(false);
   useEffect(() => {
-    lift.value = withTiming(rise, {duration: keyboard.duration});
-  }, [rise, keyboard.duration, lift]);
+    const jump = tight || wasTight.current;
+    wasTight.current = tight;
+    lift.value = jump ? rise : withTiming(rise, {duration: keyboard.duration});
+  }, [rise, tight, keyboard.duration, lift]);
   const dragStyle = useAnimatedStyle(() => ({transform: [{translateY: drag.value - lift.value}]}));
 
   // The handle is the one "Close" element for screen readers (Max, 2026-12-09: no close button).
@@ -238,6 +248,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
             onAccessibilityEscape={onClose}
             onLayout={e => {
               if (!tight) fullHeight.current = e.nativeEvent.layout.height;
+              measuredTight.current = tight;
               setCardSize(e.nativeEvent.layout);
             }}>
             <SheetTightContext.Provider value={tight}>
