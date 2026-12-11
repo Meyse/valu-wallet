@@ -82,6 +82,14 @@ function BlurredBackdrop({image}) {
 // cardStyle: padding and gap of the card content.
 // onDismiss: iOS only, once the Modal is gone (the next Modal may open then).
 // onBack: Android Back, when it steps back inside the sheet instead of closing it (default onClose).
+// Android reports the keyboard only when it is fully up (keyboardDidShow), so a sheet stood behind
+// the keyboard for a moment and then jumped. The last rise is kept here: a sheet starts to rise when
+// one of its fields gets focus, together with the keyboard. The report then sets the exact value.
+let knownRise = 0;
+const PREDICT_MS = 220;
+// No keyboard came after a focus (a hardware keyboard): the sheet goes back down.
+const PREDICT_GIVE_UP_MS = 900;
+
 // true while the sheet and the keyboard do not fit on the screen: the content takes its tight form.
 export const SheetTightContext = createContext(false);
 
@@ -135,9 +143,15 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
   // window is edge to edge and does not resize or pan for the keyboard (seen on Android 16).
   const lift = useSharedValue(0);
   const [keyboard, setKeyboard] = useState({rise: 0, duration: 180});
+  const predicted = useRef(null);
   useEffect(() => {
     const ios = Platform.OS === 'ios';
-    const move = to => e => setKeyboard({rise: to(e), duration: e?.duration || (ios ? 250 : 180)});
+    const move = to => e => {
+      clearTimeout(predicted.current);
+      const rise = to(e);
+      if (MATERIAL && rise > 0) knownRise = rise;
+      setKeyboard({rise, duration: e?.duration || (ios ? 250 : 180)});
+    };
     const subs = [
       Keyboard.addListener(
         ios ? 'keyboardWillShow' : 'keyboardDidShow',
@@ -148,8 +162,27 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
       ),
       Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', move(() => 0)),
     ];
-    return () => subs.forEach(sub => sub.remove());
+    return () => {
+      clearTimeout(predicted.current);
+      subs.forEach(sub => sub.remove());
+    };
   }, [bottom]);
+  // Android: a field of this sheet got focus, so the keyboard comes. Rise with it.
+  const onFieldFocus = () => {
+    if (!MATERIAL || knownRise === 0 || keyboard.rise > 0 || Keyboard.isVisible()) return;
+    setKeyboard({rise: knownRise, duration: PREDICT_MS});
+    clearTimeout(predicted.current);
+    predicted.current = setTimeout(() => setKeyboard({rise: 0, duration: 180}), PREDICT_GIVE_UP_MS);
+  };
+  // Android Back with the keyboard open closes the keyboard only. (The system gave Back to the
+  // sheet and to the keyboard at the same time: one press closed both.)
+  const back = () => {
+    if (MATERIAL && (keyboard.rise > 0 || Keyboard.isVisible())) {
+      Keyboard.dismiss();
+      return;
+    }
+    (onBack ?? onClose)?.();
+  };
   // A short phone (360 x 640): the sheet and the keyboard are higher than the screen. The content
   // then takes its tight form (SheetTightContext), and the sheet never rises under the status bar.
   // The height of the normal form decides, so the form does not switch back and forth.
@@ -205,7 +238,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
       animationType="none"
       statusBarTranslucent
       navigationBarTranslucent
-      onRequestClose={onBack ?? onClose}
+      onRequestClose={back}
       onDismiss={onDismiss}>
       {visible ? (
         <GestureHandlerRootView style={StyleSheet.absoluteFill} testID={testID}>
@@ -227,6 +260,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
             style={[styles.cardWrap, MATERIAL && styles.cardWrapMaterial, {width, bottom}, fit && {maxHeight: maxH}]}
             accessibilityViewIsModal
             onAccessibilityEscape={onClose}
+            onFocus={onFieldFocus}
             onLayout={e => {
               if (!tight) fullHeight.current = e.nativeEvent.layout.height;
               setCardSize(e.nativeEvent.layout);
