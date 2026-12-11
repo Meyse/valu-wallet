@@ -3,7 +3,7 @@
 // rebuilt 1 px gradient border, floating 24 above the bottom edge.
 // Android: a Material 3 modal bottom sheet (DESIGN.md, Platform: Android). Full width (640 at
 // most), attached to the bottom edge, 28 top corners, a black scrim at 32 %, no blur, no border.
-import React, {createContext, useContext, useEffect, useMemo, useState} from 'react';
+import React, {createContext, useContext, useEffect, useMemo, useRef, useState} from 'react';
 import {Keyboard, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Animated, {
@@ -82,7 +82,10 @@ function BlurredBackdrop({image}) {
 // cardStyle: padding and gap of the card content.
 // onDismiss: iOS only, once the Modal is gone (the next Modal may open then).
 // onBack: Android Back, when it steps back inside the sheet instead of closing it (default onClose).
-export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false, swipe = grabber, fit = false, cardStyle, children, testID}) {
+// true while the sheet and the keyboard do not fit on the screen: the content takes its tight form.
+export const SheetTightContext = createContext(false);
+
+export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false, swipe = grabber, fit = false, cardStyle, tightCardStyle, children, testID}) {
   const source = useContext(BackdropSourceContext);
   const insets = useSafeAreaInsets();
   const {width: screenW} = useWindowDimensions();
@@ -131,20 +134,32 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
   // A sheet with a text field rises with the keyboard and stays 12 above it (Android: on it). Android too: the modal
   // window is edge to edge and does not resize or pan for the keyboard (seen on Android 16).
   const lift = useSharedValue(0);
+  const [keyboard, setKeyboard] = useState({rise: 0, duration: 180});
   useEffect(() => {
     const ios = Platform.OS === 'ios';
-    const move = to => e => {
-      lift.value = withTiming(to(e), {duration: e?.duration || (ios ? 250 : 180)});
-    };
+    const move = to => e => setKeyboard({rise: to(e), duration: e?.duration || (ios ? 250 : 180)});
     const subs = [
       Keyboard.addListener(
         ios ? 'keyboardWillShow' : 'keyboardDidShow',
-        move(e => Math.max(0, e.endCoordinates.height + (MATERIAL ? -under : 12 - bottom))),
+        // Android: the height that React Native reports is already without the system navigation
+        // area (ime inset minus bar inset), and the sheet has that area as padding. So the rise is
+        // the reported height: the padding goes behind the keyboard, the content stays above it.
+        move(e => Math.max(0, e.endCoordinates.height + (MATERIAL ? 0 : 12 - bottom))),
       ),
       Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', move(() => 0)),
     ];
     return () => subs.forEach(sub => sub.remove());
-  }, [bottom, lift]);
+  }, [bottom]);
+  // A short phone (360 x 640): the sheet and the keyboard are higher than the screen. The content
+  // then takes its tight form (SheetTightContext), and the sheet never rises under the status bar.
+  // The height of the normal form decides, so the form does not switch back and forth.
+  const fullHeight = useRef(0);
+  const room = screenH - insets.top - 8 - bottom;
+  const tight = !fit && keyboard.rise > 0 && fullHeight.current > 0 && fullHeight.current + keyboard.rise > room;
+  const rise = fit || cardSize.height === 0 ? keyboard.rise : Math.min(keyboard.rise, Math.max(0, room - cardSize.height));
+  useEffect(() => {
+    lift.value = withTiming(rise, {duration: keyboard.duration});
+  }, [rise, keyboard.duration, lift]);
   const dragStyle = useAnimatedStyle(() => ({transform: [{translateY: drag.value - lift.value}]}));
 
   // The handle is the one "Close" element for screen readers (Max, 2026-12-09: no close button).
@@ -174,12 +189,12 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
   );
   const cardBody = MATERIAL ? (
     <View style={[styles.cardMaterial, {paddingBottom: under}, fit && {maxHeight: maxH - 2}]}>
-      <View style={[cardStyle, fit && styles.fitBody]}>{content}</View>
+      <View style={[cardStyle, tight && tightCardStyle, fit && styles.fitBody]}>{content}</View>
     </View>
   ) : (
     <>
       <GradientBorder width={cardSize.width} height={cardSize.height} />
-      <View style={[styles.card, cardStyle, fit && {maxHeight: maxH - 2}]}>{content}</View>
+      <View style={[styles.card, cardStyle, tight && tightCardStyle, fit && {maxHeight: maxH - 2}]}>{content}</View>
     </>
   );
 
@@ -212,7 +227,11 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
             style={[styles.cardWrap, MATERIAL && styles.cardWrapMaterial, {width, bottom}, fit && {maxHeight: maxH}]}
             accessibilityViewIsModal
             onAccessibilityEscape={onClose}
-            onLayout={e => setCardSize(e.nativeEvent.layout)}>
+            onLayout={e => {
+              if (!tight) fullHeight.current = e.nativeEvent.layout.height;
+              setCardSize(e.nativeEvent.layout);
+            }}>
+            <SheetTightContext.Provider value={tight}>
             <SheetPanContext.Provider value={fit ? panFactory : null}>
               {fit ? (
                 <Animated.View style={[dragStyle, {maxHeight: maxH - 2}]}>{cardBody}</Animated.View>
@@ -222,6 +241,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
                 </GestureDetector>
               )}
             </SheetPanContext.Provider>
+            </SheetTightContext.Provider>
           </Animated.View>
         </GestureHandlerRootView>
       ) : null}
@@ -231,21 +251,26 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
 
 // One question: icon (48 x 48 outline), title, body, then up to two buttons [{label, onPress, variant}].
 // grabber: the handle and the swipe down (an informing or cancellable sheet); swipe: the swipe alone.
-export default function Sheet({visible, onClose, onDismiss, icon, title, body, children, buttons = [], testID, grabber = false, swipe = grabber}) {
+// The question content. Tight (keyboard open on a short phone): no icon, no body text, less space,
+// and the two buttons in one row (the confirm button on the right), so the title, the field and
+// both buttons stay on the screen, also with an error line under the field. The user read the body
+// before the keyboard opened; it comes back when the keyboard closes.
+function Question({icon, title, body, children, buttons}) {
+  const tight = useContext(SheetTightContext);
   return (
-    <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss} testID={testID} grabber={grabber} swipe={swipe} cardStyle={styles.question}>
+    <>
       <View style={styles.top}>
-        {icon ? <View style={styles.icon}>{icon}</View> : null}
+        {icon && !tight ? <View style={styles.icon}>{icon}</View> : null}
         <View style={styles.texts}>
           <Text style={[type.titleCard, styles.title]} accessibilityRole="header">
             {title}
           </Text>
-          {body ? <Text style={[type.body, styles.body]}>{body}</Text> : null}
+          {body && !tight ? <Text style={[type.body, styles.body]}>{body}</Text> : null}
         </View>
         {children}
       </View>
       {buttons.length > 0 ? (
-        <View style={styles.buttons}>
+        <View style={[styles.buttons, tight && buttons.length === 2 && styles.buttonsTight]}>
           {buttons.map(b => (
             <ValuButton
               key={b.label}
@@ -255,10 +280,21 @@ export default function Sheet({visible, onClose, onDismiss, icon, title, body, c
               testID={b.testID}
               loading={b.loading}
               disabled={b.disabled}
+              style={tight && buttons.length === 2 ? styles.buttonTight : undefined}
             />
           ))}
         </View>
       ) : null}
+    </>
+  );
+}
+
+export default function Sheet({visible, onClose, onDismiss, icon, title, body, children, buttons = [], testID, grabber = false, swipe = grabber}) {
+  return (
+    <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss} testID={testID} grabber={grabber} swipe={swipe} cardStyle={styles.question} tightCardStyle={styles.questionTight}>
+      <Question icon={icon} title={title} body={body} buttons={buttons}>
+        {children}
+      </Question>
     </SheetFrame>
   );
 }
@@ -281,6 +317,9 @@ const styles = StyleSheet.create({
   // Material 3 drag handle: 32 x 4.
   grabberMaterial: {width: 32, height: 4, borderRadius: 2, backgroundColor: '#FFFFFF66'},
   question: {padding: 24, gap: 48},
+  questionTight: {paddingTop: 16, paddingBottom: 16, gap: 16},
+  buttonsTight: {flexDirection: 'row-reverse'},
+  buttonTight: {flex: 1},
   // Paper: an 11 high row with a 36 x 5 handle at its top.
   grabberRow: {height: 24, alignItems: 'center', marginBottom: -13},
   grabber: {width: 36, height: 5, borderRadius: 3, backgroundColor: '#FFFFFF52'},
