@@ -66,6 +66,24 @@ it('Android: a sheet in the middle of an action has no handle, and a clear layer
   expect(tree.root.findAllByProps({testID: 'sheet-lock'}).length).toBeGreaterThan(0);
 });
 
+it('Android: the window does not pan for the keyboard while a sheet is open (the sheet lifts itself)', () => {
+  const {React, Text, renderer, SheetFrame} = load('android');
+  const setAdjustNothing = jest.fn();
+  require('react-native').NativeModules.VerusSecureWindow = {setAdjustNothing};
+  const render = visible => (
+    <SheetFrame visible={visible} onClose={jest.fn()}>
+      <Text>Amount</Text>
+    </SheetFrame>
+  );
+  let tree;
+  renderer.act(() => {
+    tree = renderer.create(render(true));
+  });
+  expect(setAdjustNothing.mock.calls).toEqual([[true]]);
+  renderer.act(() => tree.update(render(false)));
+  expect(setAdjustNothing.mock.calls).toEqual([[true], [false]]);
+});
+
 it('iOS: the system sheet keeps its gestures off in the middle of an action, and on when it can close', () => {
   const {React, Text, renderer, SheetFrame} = load('ios');
   const render = swipe => (

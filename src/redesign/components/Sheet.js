@@ -12,6 +12,7 @@ import {colors, type} from '../theme/tokens';
 import ValuButton from './ValuButton';
 import {BackdropSourceContext} from './backdropSource';
 import {ContextBridge, IOS, SheetStackView, useSheetHost} from './systemSheet';
+import {holdNoWindowPan} from './windowPan';
 
 // Kept for the screens that provide it; the system sheet needs no picture of the screen.
 export {BackdropSourceContext};
@@ -67,6 +68,9 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
     });
     return () => sub.remove();
   }, [open]);
+
+  // Android: the system sheet lifts itself above the keyboard; the window must not pan as well.
+  useEffect(() => (open && !IOS ? holdNoWindowPan() : undefined), [open]);
 
   const close = () => latest.current.onClose?.();
   // The handle is the one "Close" element for screen readers (Max, 2026-12-09: no close button).

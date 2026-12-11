@@ -6,7 +6,6 @@ import {
   Animated,
   Keyboard,
   KeyboardAvoidingView,
-  NativeModules,
   Platform,
   Pressable,
   ScrollView,
@@ -21,6 +20,7 @@ import Reanimated, {useAnimatedKeyboard, useAnimatedStyle} from 'react-native-re
 import {colors, radius, type} from '../theme/tokens';
 import GlassSurface from './GlassSurface';
 import Icon from './Icon';
+import {holdNoWindowPan} from './windowPan';
 
 const IS_ANDROID = Platform.OS === 'android';
 // iOS: 44 pt glass circle (R03 to R13). Android: a Material 3 icon button, a plain icon in a
@@ -397,33 +397,18 @@ function useAndroidKeyboardOpen() {
 }
 
 // Android: the window does not pan for the keyboard while a dense screen has navigation focus
-// (native VerusSecureWindow.setAdjustNothing, API 30 and later). The manifest keeps adjustPan for
-// the old UI, also for an old screen that opens over a dense screen that stays mounted (a deep
-// link). A count, not a flag: the next dense screen can gain focus before the last one loses it.
-const windowModule = IS_ANDROID ? NativeModules.VerusSecureWindow : null;
-let noPanHolders = 0;
-const setAdjustNothing = on => {
-  try {
-    windowModule?.setAdjustNothing?.(on);
-  } catch (e) {
-    // A stale native build without the method: the window pans as before.
-  }
-};
+// (windowPan.js). Also for an old screen that opens over a dense screen that stays mounted (a deep
+// link), the manifest keeps adjustPan.
 function useNoWindowPan() {
   const navigation = useContext(NavigationContext);
   useEffect(() => {
-    let held = false;
+    let stop = null;
     const hold = () => {
-      if (held) return;
-      held = true;
-      noPanHolders += 1;
-      if (noPanHolders === 1) setAdjustNothing(true);
+      if (!stop) stop = holdNoWindowPan();
     };
     const release = () => {
-      if (!held) return;
-      held = false;
-      noPanHolders = Math.max(0, noPanHolders - 1);
-      if (noPanHolders === 0) setAdjustNothing(false);
+      stop?.();
+      stop = null;
     };
     if (!navigation) {
       hold();
