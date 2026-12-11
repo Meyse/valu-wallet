@@ -890,8 +890,11 @@ the system sheet, not a sheet drawn in JS.
   draws it; react-native-screens has none on Android).
 - Close: a drag down, a tap on the scrim, and Back. A sheet in the middle
   of an action turns them off (`swipe={false}`): react-native-screens has no
-  Android option for this, so a clear layer takes the touches while the
-  action runs.
+  Android option for this, so a clear layer over the scrim and the sheet
+  content take the touches while the action runs. If a drag still closes
+  it (a drag that starts on a button), the sheet comes back up.
+- Keyboard: while a sheet is open the window does not pan
+  (`windowPan.js`); the sheet sits on the keyboard by itself.
 - The partial sheets (`Sheet`, `SheetFrame` in
   `src/redesign/components/Sheet.js`) fit their content. Fill `#292929`.
   An Android system sheet is drawn inside its stack, so `SheetHost`

@@ -66,6 +66,30 @@ it('Android: a sheet in the middle of an action has no handle, and a clear layer
   expect(tree.root.findAllByProps({testID: 'sheet-lock'}).length).toBeGreaterThan(0);
 });
 
+it('Android: a sheet in the middle of an action that the system still closes (a drag from a button) comes back', () => {
+  const {React, Text, renderer, SheetFrame} = load('android');
+  const onClose = jest.fn();
+  const onDismiss = jest.fn();
+  let tree;
+  renderer.act(() => {
+    tree = renderer.create(
+      <SheetFrame visible swipe={false} onClose={onClose} onDismiss={onDismiss}>
+        <Text>Opening</Text>
+      </SheetFrame>,
+    );
+  });
+  renderer.act(() => jest.runOnlyPendingTimers());
+  renderer.act(() => jest.runOnlyPendingTimers());
+  const first = sheetScreens(tree)[0].props.testID;
+  renderer.act(() => sheetScreens(tree)[0].props.onDismissed());
+  expect(onClose).not.toHaveBeenCalled();
+  renderer.act(() => jest.advanceTimersByTime(1000));
+  renderer.act(() => jest.runOnlyPendingTimers());
+  expect(sheetScreens(tree)).toHaveLength(1);
+  expect(sheetScreens(tree)[0].props.testID).not.toBe(first);
+  expect(onDismiss).not.toHaveBeenCalled();
+});
+
 it('Android: the window does not pan for the keyboard while a sheet is open (the sheet lifts itself)', () => {
   const {React, Text, renderer, SheetFrame} = load('android');
   const setAdjustNothing = jest.fn();
@@ -169,6 +193,47 @@ it('one sheet closes and the next opens in the same moment: the next waits until
   expect(tree.root.findAll(n => typeof n.type === 'string' && n.props?.testID === 'sheet-stack')).toHaveLength(1);
 });
 
+it('a screen that closes its sheet and leaves in the same moment does not block the next sheet', () => {
+  const {React, Text, renderer, SheetFrame} = load('ios');
+  const onDismiss = jest.fn();
+  // The screen removes itself in its own effect, right after it closed its sheet.
+  function Screen({open}) {
+    const [mounted, setMounted] = React.useState(true);
+    React.useEffect(() => {
+      if (!open) setMounted(false);
+    }, [open]);
+    if (!mounted) return null;
+    return (
+      <SheetFrame visible={open} onClose={jest.fn()} onDismiss={onDismiss}>
+        <Text>First</Text>
+      </SheetFrame>
+    );
+  }
+  const render = (open, next) => (
+    <>
+      <Screen open={open} />
+      <SheetFrame visible={next} onClose={jest.fn()}>
+        <Text>Next</Text>
+      </SheetFrame>
+    </>
+  );
+  let tree;
+  renderer.act(() => {
+    tree = renderer.create(render(true, false));
+  });
+  renderer.act(() => jest.runOnlyPendingTimers());
+  renderer.act(() => jest.runOnlyPendingTimers());
+  expect(sheetScreens(tree)).toHaveLength(1);
+  renderer.act(() => tree.update(render(false, false)));
+  renderer.act(() => jest.advanceTimersByTime(10));
+  expect(onDismiss).toHaveBeenCalledTimes(1);
+  renderer.act(() => tree.update(render(false, true)));
+  renderer.act(() => jest.runOnlyPendingTimers());
+  renderer.act(() => jest.runOnlyPendingTimers());
+  renderer.act(() => jest.advanceTimersByTime(1000));
+  expect(sheetScreens(tree)).toHaveLength(1);
+});
+
 it('the app closes a sheet: onDismiss reports once it is gone, not before', () => {
   const {React, Text, renderer, SheetFrame} = load('ios');
   const onDismiss = jest.fn();
@@ -183,11 +248,27 @@ it('the app closes a sheet: onDismiss reports once it is gone, not before', () =
   });
   renderer.act(() => jest.runOnlyPendingTimers());
   renderer.act(() => jest.runOnlyPendingTimers());
+  // iOS reports the end of each transition with the same event: first the slide in.
+  const transitionEnds = () => renderer.act(() => tree.root.findByProps({testID: 'sheet-stack'}).parent.props.onFinishTransitioning());
+  transitionEnds();
   renderer.act(() => tree.update(render(false)));
   expect(sheetScreens(tree)).toHaveLength(0);
   expect(onDismiss).not.toHaveBeenCalled();
-  // The stack reports the end of the dismissal.
-  renderer.act(() => tree.root.findByProps({testID: 'sheet-stack'}).parent.props.onFinishTransitioning());
+  // The end of the dismissal.
+  transitionEnds();
   renderer.act(() => jest.advanceTimersByTime(10));
   expect(onDismiss).toHaveBeenCalledTimes(1);
+
+  // Closed again during its slide in: the end of the slide in does not count as gone.
+  renderer.act(() => tree.update(render(true)));
+  renderer.act(() => jest.runOnlyPendingTimers());
+  renderer.act(() => jest.runOnlyPendingTimers());
+  expect(sheetScreens(tree)).toHaveLength(1);
+  renderer.act(() => tree.update(render(false)));
+  transitionEnds();
+  renderer.act(() => jest.advanceTimersByTime(10));
+  expect(onDismiss).toHaveBeenCalledTimes(1);
+  transitionEnds();
+  renderer.act(() => jest.advanceTimersByTime(10));
+  expect(onDismiss).toHaveBeenCalledTimes(2);
 });

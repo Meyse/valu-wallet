@@ -47,6 +47,8 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   const [gone, setGone] = useState(false);
   // Android: the height of the content, for the layer that blocks the tap outside.
   const [height, setHeight] = useState(0);
+  // Presentations that a new one replaced (shown again): their end is no dismissal.
+  const replaced = useRef(new Set());
   const latest = useRef({});
   latest.current = {onClose, onBack, onDismiss};
   const dismissible = swipe !== false && !!onClose;
@@ -111,16 +113,27 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
       </View>
     </View>
   );
+  const screenId = `${id}-${round}`;
   const sheet = {
-    screenId: `${id}-${round}`,
+    screenId,
     dismissible,
     height,
     onNativeDismiss: () => {
+      // A sheet that must not close (Android: a drag that starts on a button gets past the layer and
+      // the content): show it again, as a new presentation.
+      if (!dismissible) {
+        replaced.current.add(screenId);
+        setRound(n => n + 1);
+        return;
+      }
       setGone(true);
       close();
     },
     // After the parent's own effects of the same commit (a hand-over that waits for this sheet).
-    onGone: () => setTimeout(() => latest.current.onDismiss?.(), 0),
+    onGone: () => {
+      if (replaced.current.delete(screenId)) return;
+      setTimeout(() => latest.current.onDismiss?.(), 0);
+    },
   };
 
   if (IOS) return <SheetStackView sheets={open ? [{...sheet, content}] : []} style={styles.inline} />;

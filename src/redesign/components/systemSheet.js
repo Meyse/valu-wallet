@@ -52,15 +52,18 @@ const readGate = () => gate.leaving;
 // also dismiss it.
 export function SheetStackView({sheets, style}) {
   // Sheets that left `sheets` and still slide out: {screenId, onGone}.
+  // The ref is the record (the unmount cleanup reads it); the state only renders it.
   const [leaving, setLeaving] = useState([]);
-  const leavingRef = useRef(leaving);
-  leavingRef.current = leaving;
+  const leavingRef = useRef([]);
   // The sheets of the last commit, by screen id.
   const shown = useRef(new Map());
   // iOS: sheets the user closed. iOS reports that when the sheet is gone; Android reports the request.
   const nativeGone = useRef(new Set());
   // Sheets that are in the stack now (a sheet that waits is not).
   const presented = useRef(new Set());
+  // iOS: sheets whose slide in has not ended. iOS reports the end of the slide in and of the slide out
+  // with the same event; a sheet that leaves during its slide in gets both, the slide in first.
+  const opening = useRef(new Set());
   const othersLeaving = useSyncExternalStore(subscribeGate, readGate);
   const keyboard = useKeyboardHeight();
 
@@ -74,13 +77,16 @@ export function SheetStackView({sheets, style}) {
       if (ids.has(id)) return;
       shown.current.delete(id);
       presented.current.delete(id);
+      const wasOpening = opening.current.delete(id);
       if (nativeGone.current.delete(id)) sheet.onGone?.();
-      else left.push({screenId: id, onGone: sheet.onGone});
+      else left.push({screenId: id, onGone: sheet.onGone, wasOpening});
     });
     sheets.forEach(s => shown.current.set(s.screenId, s));
     if (left.length) {
+      // The record first: the screen can unmount this stack before the state update renders.
+      leavingRef.current = [...leavingRef.current, ...left];
       moveGate(left.length);
-      setLeaving(list => [...list, ...left]);
+      setLeaving(leavingRef.current);
     }
   });
 
@@ -95,9 +101,21 @@ export function SheetStackView({sheets, style}) {
   };
   useEffect(() => {
     if (!leaving.length) return undefined;
-    const timer = setTimeout(finishLeaving, GONE_FALLBACK_MS);
+    const slow = leaving.some(s => s.wasOpening);
+    const timer = setTimeout(finishLeaving, slow ? 2 * GONE_FALLBACK_MS : GONE_FALLBACK_MS);
     return () => clearTimeout(timer);
   }, [leaving.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onFinishTransitioning = () => {
+    opening.current.clear();
+    const list = leavingRef.current;
+    if (!list.length) return;
+    // The end of the slide in of a sheet that already leaves: its slide out comes next.
+    if (list.some(s => s.wasOpening)) {
+      leavingRef.current = list.map(s => ({...s, wasOpening: false}));
+      return;
+    }
+    finishLeaving();
+  };
   // Unmounted while a sheet leaves (the screen closed): release the gate.
   useEffect(() => () => finishLeaving(), []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -113,8 +131,11 @@ export function SheetStackView({sheets, style}) {
       <ActiveStack
         style={style}
         sheets={list}
-        onPresent={id => presented.current.add(id)}
-        onFinishTransitioning={() => leavingRef.current.length && finishLeaving()}
+        onPresent={id => {
+          if (IOS && !presented.current.has(id)) opening.current.add(id);
+          presented.current.add(id);
+        }}
+        onFinishTransitioning={onFinishTransitioning}
         onNativeDismiss={sheet => {
           if (IOS) nativeGone.current.add(sheet.screenId);
           sheet.onNativeDismiss?.();
