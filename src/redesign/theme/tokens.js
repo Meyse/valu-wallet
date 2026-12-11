@@ -62,6 +62,7 @@ export const type = {
   body: t(fonts.regular, 14, 18),
   bodyStrong: t(fonts.semibold, 14, 18),
   labelSmall: t(fonts.semibold, 13, 16),
+  bodySmall: t(fonts.regular, 13, 16),
   caption: t(fonts.regular, 12, 15),
   tab: t(fonts.semibold, 10, 12),
 };

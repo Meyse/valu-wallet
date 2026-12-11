@@ -35,6 +35,7 @@ import {useShownAccountName} from '../accounts/AccountUi';
 import OnboardingNavigator from '../onboarding/OnboardingNavigator';
 import CredentialsTab from '../credentials/CredentialsTab';
 import CredentialDetail from '../credentials/CredentialDetail';
+import ActivityScreen from './ActivityScreen';
 import ReceiveCredential from '../credentials/ReceiveCredential';
 import ShareRequest from '../credentials/ShareRequest';
 import ScanRequest from '../credentials/ScanRequest';
@@ -192,6 +193,7 @@ function MainStack() {
       <Stack.Screen name="RedesignAddAccount" component={AddAccount} options={{gestureEnabled: false}} />
       {NATIVE_SHEET ? null : credentialSheets(Stack, SHEET_OPTIONS)}
       <Stack.Screen name="RedesignCredentialDetail" component={CredentialDetail} />
+      <Stack.Screen name="RedesignActivity" component={ActivityScreen} />
     </Stack.Navigator>
   );
 }

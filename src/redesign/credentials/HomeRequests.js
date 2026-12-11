@@ -3,12 +3,14 @@
 // the activity rows of accepted credentials and passes.
 import React from 'react';
 import {StyleSheet, Text, View} from 'react-native';
+import {SvgXml} from 'react-native-svg';
 import ValuButton from '../components/ValuButton';
 import {colors, radius, type} from '../theme/tokens';
 import {timeAgo} from '../state/welcomeState';
 import {closeRequest, useOpenRequests, useSharedActivity} from './credentialRequests';
 import {useStoredCredentials} from './useStoredCredentials';
 import {cardTextColour, NEUTRAL_CARD_COLOUR} from './credentialFormat';
+import {HOME_SVG} from '../home/homeArt';
 
 const KIND_TAG = {offer: 'Credential', pass: 'Pass', credential: 'Credential', share: 'Request'};
 
@@ -51,7 +53,9 @@ function RequestCard({item, onOpen}) {
   );
 }
 
-// Open requests, or the empty state when there are none (and no demo card takes the place).
+// Open requests, or the empty state when there are none. showEmpty: no other card is on Home, so
+// this area has the Figma height (header to "Activity") and Activity stays in place when a request
+// card takes the place of the empty state.
 export function HomeRequests({navigation, showEmpty}) {
   // Only checked requests: the sheet names them (issuer or requester, and the item) once the check
   // has passed. A request still being checked or refused has no title and is not shown.
@@ -59,18 +63,19 @@ export function HomeRequests({navigation, showEmpty}) {
   const open = item => navigation.navigate(item.route, {requestHex: item.hex});
   if (requests.length === 0) {
     return showEmpty ? (
-      <View style={styles.empty} testID="home-requests-empty">
-        <Text style={[type.titleSmall, styles.text, styles.center]} accessibilityRole="header">
+      <View style={[styles.area, styles.empty]} testID="home-requests-empty">
+        <SvgXml xml={HOME_SVG.requestsHero} />
+        <Text style={[type.titleSmall, styles.muted, styles.center]} accessibilityRole="header">
           Requests & Credentials
         </Text>
         <Text style={[type.body, styles.muted, styles.center]}>
-          New requests, credentials and passes show here for you to accept or decline.
+          All new requests, credentials & Passes will appear here for you to approve or deny.
         </Text>
       </View>
     ) : null;
   }
   return (
-    <View style={styles.list} testID="home-requests">
+    <View style={[styles.list, showEmpty && styles.area]} testID="home-requests">
       {requests.map(item => (
         <RequestCard key={item.hex} item={item} onOpen={open} />
       ))}
@@ -118,5 +123,8 @@ const styles = StyleSheet.create({
   titleRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
   buttons: {flexDirection: 'row', gap: 8},
   button: {flex: 1, height: 40, borderRadius: 20},
-  empty: {paddingHorizontal: 40, paddingTop: 80, paddingBottom: 40, gap: 12},
+  // Figma Home 2078:34913: header bottom at 111, "Activity" at 486, with 32 above it in HomeScreen.
+  area: {minHeight: 343},
+  // Icon at top 221 (110 under the header), text column 323 wide on 393.
+  empty: {alignItems: 'center', paddingHorizontal: 35, paddingTop: 110, gap: 16},
 });
