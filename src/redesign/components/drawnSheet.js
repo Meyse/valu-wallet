@@ -57,7 +57,11 @@ export function DrawnSheet({open, free, onBack, onScrim, onDragClose, onGone, fi
   // the reported height (already without the navigation area, which the sheet has as padding), and
   // never under the status bar.
   useEffect(() => {
-    if (!open) return undefined;
+    // A closed sheet does not hear the keyboard: it opens again without a rise.
+    if (!open) {
+      setKeyboard(0);
+      return undefined;
+    }
     const subs = [
       Keyboard.addListener('keyboardDidShow', e => setKeyboard(e.endCoordinates?.height ?? 0)),
       Keyboard.addListener('keyboardDidHide', () => setKeyboard(0)),
@@ -83,8 +87,9 @@ export function DrawnSheet({open, free, onBack, onScrim, onDragClose, onGone, fi
     .onUpdate(e => {
       drag.value = canDrag.value && e.translationY > 0 ? e.translationY : 0;
     })
-    .onEnd(e => {
-      if (canDrag.value && (e.translationY > 80 || e.velocityY > 800)) runOnJS(release)();
+    // success is false when the system cancelled the drag: the sheet springs back.
+    .onEnd((e, success) => {
+      if (success !== false && canDrag.value && (e.translationY > 80 || e.velocityY > 800)) runOnJS(release)();
       else drag.value = withSpring(0, {damping: 20, stiffness: 260});
     });
   const moved = useAnimatedStyle(() => ({transform: [{translateY: drag.value - lift.value}]}));

@@ -29,7 +29,12 @@ jest.mock('react-native-reanimated', () => {
     SlideOutDown: anim,
     runOnJS: fn => fn,
     useSharedValue: value => React.useRef({value}).current,
-    useAnimatedStyle: () => ({}),
+    // Read when the test looks: the card's offset after the gesture handler moved it.
+    useAnimatedStyle: fn => ({
+      get transform() {
+        return fn().transform;
+      },
+    }),
     withSpring: v => v,
     withTiming: v => v,
   };
@@ -99,10 +104,17 @@ const pressBack = tree => {
 };
 const tapScrim = (tree, testID) => sheetOf(tree, testID).findByProps({testID: 'sheet-scrim'}).props.onPress();
 // A fast drag down on the sheet: the gesture handler sends updates, then the end.
+const panOf = (tree, testID) => sheetOf(tree, testID).findAll(n => n.props.testID === 'sheet-pan' && n.props.gesture)[0].props.gesture;
+// How far the card follows the finger now.
+const cardOffset = (tree, testID) => {
+  const card = sheetOf(tree, testID).findAll(n => n.props.testID === `${testID}-drawn`)[0];
+  const moved = [card.props.style].flat(3).find(st => st && 'transform' in st);
+  return moved.transform[0].translateY;
+};
 const dragDown = (tree, testID) => {
-  const {gesture} = sheetOf(tree, testID).findAll(n => n.props.testID === 'sheet-pan' && n.props.gesture)[0].props;
+  const gesture = panOf(tree, testID);
   gesture.handlers.update({translationY: 200});
-  gesture.handlers.end({translationY: 200, velocityY: 2000});
+  gesture.handlers.end({translationY: 200, velocityY: 2000}, true);
 };
 const settle = renderer => {
   for (let i = 0; i < 6; i++) renderer.act(() => jest.advanceTimersByTime(500));
@@ -243,6 +255,18 @@ describe('Android: Sign locks the confirm sheet until the result shows', () => {
     }
   }
 
+  it('during the action the card does not follow a drag', () => {
+    const mods = load('android');
+    const {renderer} = mods;
+    const {tree} = start(mods);
+    panOf(tree, 'confirm').handlers.update({translationY: 120});
+    expect(cardOffset(tree, 'confirm')).toBe(120);
+    panOf(tree, 'confirm').handlers.end({translationY: 20, velocityY: 0}, true);
+    renderer.act(() => tapSign(tree));
+    panOf(tree, 'confirm').handlers.update({translationY: 200});
+    expect(cardOffset(tree, 'confirm')).toBe(0);
+  });
+
   it('Back during the action does not close the result; on the result, Back closes it', async () => {
     const mods = load('android');
     const {renderer} = mods;
@@ -322,6 +346,39 @@ describe('Android: with no action running, the confirm sheet closes as before', 
       expect(navigation.tryRemove('GO_BACK')).toBe(false);
     });
   }
+
+  it('a drag that the system cancels does not close it', () => {
+    const mods = load('android');
+    const {renderer} = mods;
+    const {tree} = start(mods);
+    renderer.act(() => {
+      panOf(tree, 'confirm').handlers.update({translationY: 200});
+      panOf(tree, 'confirm').handlers.end({translationY: 200, velocityY: 2000}, false);
+    });
+    expect(sheetOf(tree, 'confirm')).toBeDefined();
+  });
+});
+
+it('Android: a closed sheet opens again without the rise of a keyboard that hid after it closed', () => {
+  const mods = load('android');
+  const {React, renderer, Sheet} = mods;
+  const {Keyboard} = require('react-native');
+  const listeners = {};
+  jest.spyOn(Keyboard, 'addListener').mockImplementation((name, fn) => {
+    listeners[name] = fn;
+    return {remove: () => delete listeners[name]};
+  });
+  const render = visible => <Sheet visible={visible} onClose={jest.fn()} holdsAction title="Enter the password" testID="password" />;
+  let tree;
+  renderer.act(() => {
+    tree = renderer.create(render(true));
+  });
+  renderer.act(() => listeners.keyboardDidShow({endCoordinates: {height: 300}}));
+  expect(cardOffset(tree, 'password')).toBe(-300);
+  renderer.act(() => tree.update(render(false)));
+  expect(listeners.keyboardDidHide).toBeUndefined();
+  renderer.act(() => tree.update(render(true)));
+  expect(cardOffset(tree, 'password')).toBe(0);
 });
 
 it('Android: a sheet that holds no action stays a system sheet', () => {
