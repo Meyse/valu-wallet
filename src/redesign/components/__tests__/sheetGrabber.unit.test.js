@@ -66,7 +66,7 @@ it('Android: a sheet in the middle of an action has no handle, and a clear layer
   expect(tree.root.findAllByProps({testID: 'sheet-lock'}).length).toBeGreaterThan(0);
 });
 
-it('Android: a sheet in the middle of an action that the system still closes (a drag from a button) comes back', () => {
+it('Android: a sheet in the middle of an action that a drag still takes off the screen (a drag from a button) comes back', () => {
   const {React, Text, renderer, SheetFrame} = load('android');
   const onClose = jest.fn();
   const onDismiss = jest.fn();
@@ -81,7 +81,11 @@ it('Android: a sheet in the middle of an action that the system still closes (a 
   renderer.act(() => jest.runOnlyPendingTimers());
   renderer.act(() => jest.runOnlyPendingTimers());
   const first = sheetScreens(tree)[0].props.testID;
-  renderer.act(() => sheetScreens(tree)[0].props.onDismissed());
+  // The system: hidden (index -1), then the request to close.
+  renderer.act(() => {
+    sheetScreens(tree)[0].props.onSheetDetentChanged({nativeEvent: {index: -1, isStable: true}});
+    sheetScreens(tree)[0].props.onDismissed();
+  });
   expect(onClose).not.toHaveBeenCalled();
   renderer.act(() => jest.advanceTimersByTime(1000));
   renderer.act(() => jest.runOnlyPendingTimers());

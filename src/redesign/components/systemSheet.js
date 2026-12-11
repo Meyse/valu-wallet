@@ -42,11 +42,14 @@ const subscribeGate = fn => {
 };
 const readGate = () => gate.leaving;
 
-// sheets: the open sheets, bottom to top: [{screenId, dismissible, height, content, onNativeDismiss, onGone}].
+// sheets: the open sheets, bottom to top: [{screenId, dismissible, height, content, onNativeDismiss, onHidden,
+// onShown, onGone}].
 // screenId: new for each presentation. dismissible: a drag down and a tap outside close it (iOS; on
 // Android a clear layer over the scrim blocks the tap, and Sheet.js blocks the drag). height: the
-// height of the content (Android, for that layer). onNativeDismiss: the user closed it (drag, tap
-// outside). onGone: it is gone, after either close.
+// height of the content (Android, for that layer). onNativeDismiss: the system asks to close it (drag,
+// tap outside; on Android a tap outside does not hide the sheet, the app decides). onHidden (Android): a drag took it
+// off the screen. onShown: the stack presents it (it starts to slide in). onGone: it is gone, after
+// either close.
 // The stack stays mounted from the first sheet until the last one is gone: on Android its empty root
 // screen would take the touches of the screen behind, and the stack that presented a sheet must
 // also dismiss it.
@@ -131,8 +134,10 @@ export function SheetStackView({sheets, style}) {
       <ActiveStack
         style={style}
         sheets={list}
-        onPresent={id => {
+        onPresent={sheet => {
+          const id = sheet.screenId;
           if (IOS && !presented.current.has(id)) opening.current.add(id);
+          if (!presented.current.has(id)) sheet.onShown?.();
           presented.current.add(id);
         }}
         onFinishTransitioning={onFinishTransitioning}
@@ -140,6 +145,7 @@ export function SheetStackView({sheets, style}) {
           if (IOS) nativeGone.current.add(sheet.screenId);
           sheet.onNativeDismiss?.();
         }}
+        onHidden={sheet => sheet.onHidden?.()}
       />
       {locked ? (
         <View
@@ -168,7 +174,7 @@ function useKeyboardHeight() {
 
 // The sheets are added two frames after the stack: a screen that comes with the stack shows without
 // the slide.
-function ActiveStack({style, sheets, onPresent, onFinishTransitioning, onNativeDismiss}) {
+function ActiveStack({style, sheets, onPresent, onFinishTransitioning, onNativeDismiss, onHidden}) {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     let second;
@@ -181,7 +187,7 @@ function ActiveStack({style, sheets, onPresent, onFinishTransitioning, onNativeD
     };
   }, []);
   const list = ready ? sheets : [];
-  useEffect(() => list.forEach(sheet => onPresent(sheet.screenId)));
+  useEffect(() => list.forEach(sheet => onPresent(sheet)));
   return (
     <ScreenStack style={style} onFinishTransitioning={onFinishTransitioning}>
       <ScreenStackItem
@@ -209,7 +215,9 @@ function ActiveStack({style, sheets, onPresent, onFinishTransitioning, onNativeD
           headerConfig={HIDDEN_HEADER}
           style={StyleSheet.absoluteFill}
           contentStyle={styles.sheet}
-          onDismissed={() => onNativeDismiss(sheet)}>
+          onDismissed={() => onNativeDismiss(sheet)}
+          // Android: index -1 is the hidden state (a drag took the sheet off the screen).
+          onSheetDetentChanged={IOS ? undefined : e => e.nativeEvent?.isStable && e.nativeEvent.index === -1 && onHidden(sheet)}>
           {sheet.content}
         </ScreenStackItem>
       ))}

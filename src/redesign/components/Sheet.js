@@ -5,7 +5,8 @@
 // Android: the Material 3 bottom sheet (BottomSheetBehavior): 28 top corners, the system scrim, the
 // drag handle drawn here.
 // The system draws the dim, the slide, the drag down and the tap outside that close the sheet.
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useContext, useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {NavigationContext} from '@react-navigation/native';
 import {BackHandler, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {colors, type} from '../theme/tokens';
@@ -26,8 +27,9 @@ let sheetCount = 0;
 // visible: the sheet is open. onClose: a drag down, a tap outside, the handle (screen readers), the
 // escape gesture (iOS) and Back (Android) call it.
 // swipe: false while the sheet is in the middle of an action: then nothing but the sheet's own
-// buttons closes it (no drag, no tap outside, Back calls onBack or onClose, which ignore it).
-// A caller whose onClose can refuse to close passes swipe={false} for that time.
+// buttons closes it: no drag, no tap outside, no Back (Android: Back does nothing, and the screen of
+// the sheet does not go back). A caller whose onClose can refuse to close passes swipe={false} for
+// that time.
 // grabber: kept for the callers; a sheet that can close by a drag always shows its handle.
 // fit: the sheet is at most as high as the screen leaves room for; a child with flexShrink (a
 // ScrollView, with nestedScrollEnabled on Android) shrinks and scrolls.
@@ -37,6 +39,7 @@ let sheetCount = 0;
 // eslint-disable-next-line no-unused-vars
 export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe = true, fit = false, cardStyle, children, testID}) {
   const host = useSheetHost();
+  const navigation = useContext(NavigationContext);
   const insets = useSafeAreaInsets();
   const {height: screenH} = useWindowDimensions();
   const [id] = useState(() => `valu-sheet-${++sheetCount}`);
@@ -49,10 +52,27 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   const [height, setHeight] = useState(0);
   // Presentations that a new one replaced (shown again): their end is no dismissal.
   const replaced = useRef(new Set());
-  const latest = useRef({});
-  latest.current = {onClose, onBack, onDismiss};
   const dismissible = swipe !== false && !!onClose;
   const open = !!visible && !gone;
+  const screenId = `${id}-${round}`;
+  const latest = useRef({});
+  latest.current = {onClose, onBack, onDismiss, dismissible, screenId};
+  // Android: the presentation that the stack shows (it is on the screen or slides in).
+  const shown = useRef(null);
+  // Android: a touch ended on the sheet and its commit has not come yet. The touch can start an
+  // action (Sign, Send) whose lock (swipe={false}) the caller sets in that commit; until then nothing
+  // closes the sheet.
+  const settling = useRef(false);
+  const [, setTouches] = useState(0);
+  useLayoutEffect(() => {
+    settling.current = false;
+  });
+  // Android: an action runs, or may just have started.
+  const locked = () => !IOS && (settling.current || !latest.current.dismissible);
+  // Android: nothing but the sheet's own buttons may close it now: it is locked, or it is not on the
+  // screen yet (a Back of the time before it came, for example during the action of the sheet
+  // before it).
+  const held = () => locked() || (!IOS && shown.current !== latest.current.screenId);
 
   useEffect(() => {
     if (visible) return;
@@ -64,6 +84,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   useEffect(() => {
     if (!open) return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (held()) return true;
       const {onBack: back, onClose: close} = latest.current;
       (back ?? close)?.();
       return true;
@@ -71,10 +92,20 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
     return () => sub.remove();
   }, [open]);
 
+  // Android: while the sheet is locked, its screen does not go back (Back that reaches the navigator, or
+  // the system sheet of the screen closed by a drag). A reset (the wallet locks) still goes through.
+  useEffect(() => {
+    if (IOS || !open || !navigation?.addListener) return undefined;
+    return navigation.addListener('beforeRemove', e => {
+      const kind = e.data?.action?.type;
+      if ((kind === 'GO_BACK' || kind === 'POP' || kind === 'POP_TO_TOP') && locked()) e.preventDefault();
+    });
+  }, [open, navigation]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Android: the system sheet lifts itself above the keyboard; the window must not pan as well.
   useEffect(() => (open && !IOS ? holdNoWindowPan() : undefined), [open]);
 
-  const close = () => latest.current.onClose?.();
+  const close = () => !held() && latest.current.onClose?.();
   // The handle is the one "Close" element for screen readers (Max, 2026-12-09: no close button).
   // Android draws it; it has no touch handler, only the accessibility activation closes. iOS: the
   // system grabber.
@@ -105,6 +136,14 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
       collapsable={false}
       style={[IOS ? styles.bodyIos : {paddingBottom: Math.max(16, insets.bottom)}, fit && {maxHeight: screenH - insets.top - 16}]}
       onLayout={IOS ? undefined : e => setHeight(Math.round(e.nativeEvent.layout.height))}
+      onTouchEndCapture={
+        IOS
+          ? undefined
+          : () => {
+              settling.current = true;
+              setTouches(n => n + 1);
+            }
+      }
       {...holdDrag}
       testID={testID}>
       {IOS ? <View style={styles.grabberSpace} /> : handle}
@@ -113,21 +152,35 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
       </View>
     </View>
   );
-  const screenId = `${id}-${round}`;
+  // Show the sheet again, as a new presentation (the system took the current one off the screen).
+  const presentAgain = () => {
+    if (latest.current.screenId !== screenId || replaced.current.has(screenId)) return;
+    replaced.current.add(screenId);
+    setRound(n => n + 1);
+  };
   const sheet = {
     screenId,
     dismissible,
     height,
+    onShown: () => {
+      shown.current = screenId;
+    },
     onNativeDismiss: () => {
-      // A sheet that must not close (Android: a drag that starts on a button gets past the layer and
-      // the content): show it again, as a new presentation.
-      if (!dismissible) {
-        replaced.current.add(screenId);
-        setRound(n => n + 1);
+      // Android: a tap outside or a drag asks to close; the sheet is still up after a tap. A held
+      // sheet stays. If a drag took it off the screen, onHidden shows it again.
+      if (!IOS) {
+        if (held()) return;
+      } else if (!dismissible) {
+        presentAgain();
         return;
       }
       setGone(true);
-      close();
+      latest.current.onClose?.();
+    },
+    // Android: a drag took the sheet off the screen (a drag that starts on a button gets past the
+    // content). A held sheet comes back.
+    onHidden: () => {
+      if (held()) presentAgain();
     },
     // After the parent's own effects of the same commit (a hand-over that waits for this sheet).
     onGone: () => {

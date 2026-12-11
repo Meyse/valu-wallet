@@ -892,7 +892,11 @@ the system sheet, not a sheet drawn in JS.
   of an action turns them off (`swipe={false}`): react-native-screens has no
   Android option for this, so a clear layer over the scrim and the sheet
   content take the touches while the action runs. If a drag still closes
-  it (a drag that starts on a button), the sheet comes back up.
+  it (a drag that starts on a button), the sheet comes back up. The lock
+  starts with the tap on the action button, and the screen of the sheet
+  does not go back while it holds. A sheet that is not on the screen yet
+  (the result sheet that waits for the confirm sheet to go) ignores Back,
+  so a Back pressed during the action never closes the result.
 - Keyboard: while a sheet is open the window does not pan
   (`windowPan.js`); the sheet sits on the keyboard by itself.
 - The partial sheets (`Sheet`, `SheetFrame` in
