@@ -10,7 +10,7 @@ import OnboardingBackground, {useBackgroundControls} from '../components/Onboard
 import {SCENES} from '../components/gradientMorph';
 import {glassStackOptions} from '../components/stackMotion';
 import {BackdropSourceContext} from '../components/Sheet';
-import {ContentFadeContext, SharedBackGlass, SharedBackGlassContext} from '../components/Layout';
+import {ContentFadeContext, SharedBack} from '../components/Layout';
 import {ROUTES} from '../logic/steps';
 import {getSupportedBiometryType} from '../../utils/keychain/keychain';
 import {OnboardingProvider, useOnboarding} from './OnboardingContext';
@@ -152,11 +152,10 @@ export default function OnboardingNavigator({navigation, route: shellRoute, mode
         <View ref={root} collapsable={false} style={styles.root}>
           <OnboardingBackground scene={background.scene} opacity={background.opacity} />
           <ThemeProvider value={clearTheme}>
-            <SharedBackGlass visible={!NO_BACK.includes(route) || (add && route === ROUTES.welcome)} />
             <ContentFadeContext.Provider value={true}>
-              <SharedBackGlassContext.Provider value={true}>
+              <SharedBack visible={!NO_BACK.includes(route) || (add && route === ROUTES.welcome)}>
                 <Screens background={background} onRoute={setRoute} add={add} path={addPath} />
-              </SharedBackGlassContext.Provider>
+              </SharedBack>
             </ContentFadeContext.Provider>
           </ThemeProvider>
         </View>
