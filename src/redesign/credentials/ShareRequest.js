@@ -474,13 +474,13 @@ export default function ShareRequest({navigation, route}) {
           </Text>
           <Text style={[type.caption, styles.muted]}>{check.requester} asks for the details below from this ID.</Text>
           {/* What chooses the credential: a value it must hold (for example its name) and its issuer. */}
-          {ask.criteria.map((c, i) => (
-            <Text key={`criterion-${i}`} style={[type.caption, styles.muted]} testID="share-criterion">
-              {c.text != null
-                ? `From a credential where the ${c.label.toLowerCase()} is “${c.text}”`
-                : `From a credential with a matching ${c.label.toLowerCase()}`}
-            </Text>
-          ))}
+          {ask.criteria
+            .filter(c => c.shared && c.text != null)
+            .map((c, i) => (
+              <Text key={`criterion-${i}`} style={[type.caption, styles.muted]} testID="share-criterion">
+                {`From a credential where the ${c.label.toLowerCase()} is “${c.text}”`}
+              </Text>
+            ))}
           {ask.issuerID ? (
             <Text style={[type.caption, styles.muted]} numberOfLines={1} ellipsizeMode="middle" testID="share-criterion-issuer">
               {`From a credential signed by ${lookupName(ask.issuerID, request?.isTestnet?.() ? TESTNET_SYSTEM : MAINNET_SYSTEM)}`}
@@ -564,6 +564,16 @@ export default function ShareRequest({navigation, route}) {
               ? `Only the fields below leave the wallet, with the issuer's proof. The other fields of this ${kindWord} stay on this phone.`
               : `The wallet sends the whole ${kindWord}, not only what is asked for. Every field below leaves the wallet.`}
           </Text>
+          {/* A search key that is not sent still tells the requester something when the credential matches. */}
+          {ask.criteria
+            .filter(c => !c.shared)
+            .map((c, i) => (
+              <Text key={`confirms-${i}`} style={[type.body, styles.text]} testID="share-confirms">
+                {c.text != null
+                  ? `Sending also confirms that the ${c.label.toLowerCase()} is “${c.text}”.`
+                  : `Sending also confirms that this ${kindWord} has a ${c.label.toLowerCase()}.`}
+              </Text>
+            ))}
           <View style={styles.rows}>
             {sentFields.map((f, index) => {
               if (f.bytes !== undefined) {

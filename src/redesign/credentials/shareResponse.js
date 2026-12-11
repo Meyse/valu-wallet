@@ -11,6 +11,7 @@
 // chosen ID, verify, then POST or redirect to the request's response URI.
 import {
   DataDescriptor,
+  DataDescriptorKey,
   DataResponseDetails,
   DataResponseOrdinalVDXFObject,
   GenericResponse,
@@ -21,7 +22,11 @@ import {
   UserDataRequestDetails,
   UserDataRequestOrdinalVDXFObject,
   VdxfUniValue,
+  VectorUint256Key,
+  fromBase58Check,
 } from 'verus-typescript-primitives';
+import bufferutils from 'verus-typescript-primitives/dist/utils/bufferutils';
+import varuint from 'verus-typescript-primitives/dist/utils/varuint';
 import {parseStoredAttestationHex} from '../../utils/attestations/serializedAttestation';
 import {findMatchingAttestations} from '../../utils/deeplink/userData/matchAttestations';
 import {
@@ -51,18 +56,25 @@ const readableSearchText = value => {
 };
 
 // What the request asks, for the share sheet. `labels`: the fields asked for (PARTIAL_DATA: the
-// requested keys, the only fields sent; FULL_DATA: the search keys). `criteria`: search entries with
-// a value ({label, text}; text null when it is not readable), which only choose the credential.
+// requested keys, the only fields sent; FULL_DATA: the search keys). `criteria`: the search entries
+// ({key, label, text, shared}): text is the value the credential must hold (null: any value); shared
+// is false for a PARTIAL_DATA search key that is not sent. A match on such a key still tells the
+// requester something (the value, or that the field exists): the sheet says so before Send.
+// A search value that is not readable text makes the request unsupported: the user could not see
+// what a match confirms.
 export function describeAsk(detail) {
   const keys = (detail.searchDataKey || []).map(entry => Object.keys(entry)[0]).filter(k => typeof k === 'string');
   const requested = requestedKeysOf(detail);
   const partial = isPartialAsk(detail);
+  let unreadable = false;
   const criteria = (detail.searchDataKey || [])
     .map(entry => {
       const key = Object.keys(entry || {})[0];
-      const value = key ? entry[key] : null;
-      if (!value || !value.length) return null;
-      return {label: fieldLabel(key), text: readableSearchText(value)};
+      if (!key) return null;
+      const value = entry[key];
+      const text = value && value.length ? readableSearchText(value) : null;
+      if (value && value.length && text == null) unreadable = true;
+      return {key, label: fieldLabel(key), text, shared: !partial || requested.includes(key)};
     })
     .filter(Boolean);
   return {
@@ -71,7 +83,7 @@ export function describeAsk(detail) {
     labels: [...new Set(partial ? requested : keys)].map(fieldLabel),
     criteria,
     partial,
-    supported: answerableType(detail) && !isCollectionAsk(detail) && (!partial || requested.length > 0),
+    supported: !unreadable && answerableType(detail) && !isCollectionAsk(detail) && (!partial || requested.length > 0),
     // The User Data `signer`: the issuer the credential must be signed by. It filters credentials,
     // not the answering ID.
     issuerID: detail.hasSigner?.() && detail.signer ? detail.signer.toIAddress() : null,
@@ -82,17 +94,54 @@ export function describeAsk(detail) {
 const MIN_SALT_BYTES = 16;
 const saltOf = d => (d?.salt ? Buffer.from(d.salt) : Buffer.alloc(0));
 
-// Only the bytes a verifier needs. A root or hash vector: its object data. A leaf: object data and salt
-// (the hashed bytes), and for a flat leaf its label and mimetype (the field name the verifier reads).
-// Labels, mimetypes and keys outside the hashed bytes of the stored descriptors never go out.
+// Only the bytes a verifier needs. The root: its object data. The hash vector: rebuilt from the parsed
+// hashes. A leaf: object data and salt (the hashed bytes), and for a flat leaf its label (the field
+// name the verifier reads). Labels, mimetypes and keys outside the hashed bytes never go out.
 const bareDescriptor = d => new DataDescriptor({version: d.version, objectdata: Buffer.from(d.objectdata)});
 const sharedLeaf = (d, labelSigned) =>
   new DataDescriptor({
     version: d.version,
     objectdata: Buffer.from(d.objectdata),
     salt: saltOf(d),
-    ...(labelSigned ? {} : {label: d.label, ...(d.mimeType ? {mimeType: d.mimeType} : {})}),
+    ...(labelSigned ? {} : {label: d.label}),
   });
+
+// A plain mimetype ("text/plain", "image/png"): no parameters that could carry data.
+const PLAIN_MIMETYPE = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i;
+const NESTED_FIELDS = new Set(['version', 'flags', 'label', 'mimetype', 'objectdata']);
+// True when the signed bytes of a leaf hold more than its key, a plain mimetype and its value (which the
+// sheet shows). Such a leaf cannot be cut down without breaking its proof, so it is not shared alone.
+const leafHasHiddenData = descriptor => {
+  const json = descriptor.toJson();
+  const nested = json?.objectdata?.[DataDescriptorKey.vdxfid];
+  const valueHasExtra = data => data != null && typeof data === 'object' && Object.keys(data).some(k => k !== 'message');
+  if (!nested) return valueHasExtra(json?.objectdata);
+  if (Object.keys(json.objectdata).length !== 1) return true;
+  if (Object.keys(nested).some(k => !NESTED_FIELDS.has(k))) return true;
+  if (nested.mimetype != null && !PLAIN_MIMETYPE.test(nested.mimetype)) return true;
+  return valueHasExtra(nested.objectdata);
+};
+// True when the issuer signature carries data beyond the signature itself (key names, bound hashes).
+// It is signed, so it cannot be dropped; a partial share is refused instead.
+const signatureHasExtraData = signatureData =>
+  ['vdxfKeys', 'vdxfKeyNames', 'boundHashes'].some(f => Array.isArray(signatureData?.[f]) && signatureData[f].length > 0);
+const {BufferWriter} = bufferutils;
+const CANNOT_SPLIT = 'This credential cannot share single fields safely.';
+
+// The VDXF VectorUint256 the daemon writes for the leaf hashes (key, version 1, then the hashes), built
+// from the parsed hashes only.
+const hashVectorBytes = hashes => {
+  const payload = new BufferWriter(Buffer.alloc(varuint.encodingLength(hashes.length) + 32 * hashes.length));
+  payload.writeCompactSize(hashes.length);
+  hashes.forEach(h => payload.writeSlice(h));
+  const body = payload.buffer;
+  const out = new BufferWriter(Buffer.alloc(20 + 1 + varuint.encodingLength(body.length) + body.length));
+  out.writeSlice(fromBase58Check(VectorUint256Key.vdxfid).hash);
+  out.writeUInt8(1);
+  out.writeVarSlice(body);
+  return out.buffer;
+};
+
 
 /**
  * The MMR descriptor that leaves the wallet for this request. FULL_DATA: the stored one. PARTIAL_DATA:
@@ -101,8 +150,9 @@ const sharedLeaf = (d, labelSigned) =>
  * or holds more than once, or a leaf without its own salt (the hash of a hidden leaf would then show
  * its value, or let a verifier compare two leaves).
  */
-export function sharedMmrDescriptor(detail, mmrDescriptor) {
+export function sharedMmrDescriptor(detail, mmrDescriptor, signatureData = null) {
   if (!isPartialAsk(detail)) return mmrDescriptor;
+  if (signatureHasExtraData(signatureData)) throw new Error(CANNOT_SPLIT);
   const requested = requestedKeysOf(detail);
   if (!requested.length) throw new Error('This request names no fields.');
   const leaves = Array.isArray(mmrDescriptor?.dataDescriptors) ? mmrDescriptor.dataDescriptors : [];
@@ -116,19 +166,28 @@ export function sharedMmrDescriptor(detail, mmrDescriptor) {
   const keyAt = read.map(l => l?.key ?? null);
   const salts = leaves.map(d => saltOf(d).toString('hex'));
   if (salts.some(salt => salt.length < MIN_SALT_BYTES * 2) || new Set(salts).size !== salts.length) {
-    throw new Error('This credential cannot share single fields safely.');
+    throw new Error(CANNOT_SPLIT);
   }
+  // The hash vector exactly as declared (no trailing bytes), one hash per leaf.
+  let hashes;
+  try {
+    hashes = mmrDescriptor.mmrHashes.decodeHashVector(true);
+  } catch (e) {
+    throw new Error(CANNOT_SPLIT);
+  }
+  if (hashes.length !== leaves.length) throw new Error(CANNOT_SPLIT);
   const count = key => keyAt.filter(k => k === key).length;
   for (const key of requested) {
     if (count(key) !== 1) throw new Error(count(key) ? 'This credential holds an asked field more than once.' : 'This credential does not hold every asked field.');
   }
   const keep = new Set(requested);
+  if (leaves.some((d, i) => keep.has(keyAt[i]) && leafHasHiddenData(d))) throw new Error(CANNOT_SPLIT);
   return new MMRDescriptor({
     version: mmrDescriptor.version,
     objectHashType: mmrDescriptor.objectHashType,
     mmrHashType: mmrDescriptor.mmrHashType,
     mmrRoot: bareDescriptor(mmrDescriptor.mmrRoot),
-    mmrHashes: bareDescriptor(mmrDescriptor.mmrHashes),
+    mmrHashes: new DataDescriptor({version: mmrDescriptor.mmrHashes.version, objectdata: hashVectorBytes(hashes)}),
     dataDescriptors: leaves.map((d, i) => (keep.has(keyAt[i]) ? sharedLeaf(d, read[i].labelSigned) : null)).filter(Boolean),
   });
 }
@@ -136,7 +195,8 @@ export function sharedMmrDescriptor(detail, mmrDescriptor) {
 // True when the stored item can answer this request (PARTIAL_DATA: it holds each asked field once).
 const answersRequest = (detail, storedHex) => {
   try {
-    sharedMmrDescriptor(detail, parseStoredAttestationHex(storedHex).mmrDescriptor);
+    const stored = parseStoredAttestationHex(storedHex);
+    sharedMmrDescriptor(detail, stored.mmrDescriptor, stored.signatureData);
     return true;
   } catch (e) {
     return false;
@@ -144,7 +204,10 @@ const answersRequest = (detail, storedHex) => {
 };
 
 // The fields that leave the wallet for this request, as the sheet lists them.
-export const sharedFields = (detail, storedHex) => everyLeaf(sharedMmrDescriptor(detail, parseStoredAttestationHex(storedHex).mmrDescriptor));
+export const sharedFields = (detail, storedHex) => {
+  const stored = parseStoredAttestationHex(storedHex);
+  return everyLeaf(sharedMmrDescriptor(detail, stored.mmrDescriptor, stored.signatureData));
+};
 
 /**
  * The linked IDs that may answer: the Authentication detail's recipient constraints (required ID,
@@ -250,7 +313,7 @@ export function buildShareDetail({detail, storedHex}) {
   if (!detail || !describeAsk(detail).supported) throw new Error('The wallet cannot answer this request.');
   const stored = parseStoredAttestationHex(storedHex);
   const signatureData = stored.signatureData;
-  const mmrDescriptor = sharedMmrDescriptor(detail, stored.mmrDescriptor);
+  const mmrDescriptor = sharedMmrDescriptor(detail, stored.mmrDescriptor, signatureData);
   const data = new DataDescriptor({
     version: DataDescriptor.DEFAULT_VERSION,
     objectdata: new VdxfUniValue({

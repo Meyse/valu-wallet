@@ -241,6 +241,44 @@ describe('the partial response', () => {
     expect(() => sharedMmrDescriptor(detail, fresh())).not.toThrow();
   });
 
+  it('rebuilds the hash vector from its hashes and refuses one with trailing bytes', () => {
+    const fresh = () => decodeHostedPacket(hostedBytes(passport.dataHex)).mmrDescriptor;
+    const detail = detailOf(labRequest());
+    const clean = fresh();
+    // The rebuilt vector has the daemon's own bytes.
+    expect(Buffer.from(sharedMmrDescriptor(detail, clean).mmrHashes.objectdata).equals(Buffer.from(clean.mmrHashes.objectdata))).toBe(true);
+    const padded = fresh();
+    padded.mmrHashes.objectdata = Buffer.concat([Buffer.from(padded.mmrHashes.objectdata), Buffer.from('000000001')]);
+    expect(() => sharedMmrDescriptor(detail, padded)).toThrow('cannot share single fields safely');
+  });
+
+  it('refuses to split a credential whose asked leaf or issuer signature carries more than the value', () => {
+    const {DataDescriptor, DataDescriptorKey} = require('verus-typescript-primitives');
+    const detail = detailOf(labRequest());
+    const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(passport.dataHex));
+    expect(() => sharedMmrDescriptor(detail, mmrDescriptor, signatureData)).not.toThrow();
+    // A mimetype with a parameter on the first-name leaf.
+    const index = mmrDescriptor.dataDescriptors.findIndex(d => leafOf(d).key === IDENTITY_FIRSTNAME.vdxfid);
+    const json = mmrDescriptor.dataDescriptors[index].toJson();
+    json.objectdata[DataDescriptorKey.vdxfid].mimetype = 'text/plain;doc=000000001';
+    const withParameter = decodeHostedPacket(hostedBytes(passport.dataHex)).mmrDescriptor;
+    withParameter.dataDescriptors[index] = DataDescriptor.fromJson(json);
+    expect(() => sharedMmrDescriptor(detail, withParameter, signatureData)).toThrow('cannot share single fields safely');
+    // Key names in the issuer signature.
+    signatureData.vdxfKeyNames = ['000000001'];
+    expect(() => sharedMmrDescriptor(detail, mmrDescriptor, signatureData)).toThrow('cannot share single fields safely');
+  });
+
+  it('refuses a search value the user cannot read, and marks a search key that is not sent', () => {
+    expect(describeAsk(detailOf(requestWith({searchDataKey: [{[ATTESTATION_NAME.vdxfid]: Buffer.from([0, 1, 2])}]}))).supported).toBe(false);
+    const ask = describeAsk(detailOf(requestWith({searchDataKey: [{[ATTESTATION_NAME.vdxfid]: Buffer.from(TITLE)}, {[IDENTITY_FIRSTNAME.vdxfid]: Buffer.alloc(0)}]})));
+    expect(ask.supported).toBe(true);
+    expect(ask.criteria).toEqual([
+      {key: ATTESTATION_NAME.vdxfid, label: expect.any(String), text: TITLE, shared: false},
+      {key: IDENTITY_FIRSTNAME.vdxfid, label: 'First name', text: null, shared: true},
+    ]);
+  });
+
   it('sends the recipient leaf only when the request asks for it', () => {
     const {response} = build(requestWith({requestedKeys: [IDENTITY_FIRSTNAME.vdxfid, RECIPIENT_KEY]}));
     expect(decodeShared(response).mmr.dataDescriptors.map(leafOf)).toEqual(
@@ -257,6 +295,6 @@ describe('the partial response', () => {
   it('describes a partial ask by its fields and by its title criterion', () => {
     const ask = describeAsk(detailOf(requestWith({searchDataKey: [{[ATTESTATION_NAME.vdxfid]: Buffer.from('Proof of personhood')}], requestedKeys: [IDENTITY_FIRSTNAME.vdxfid, IDENTITY_LASTNAME.vdxfid]})));
     expect(ask).toMatchObject({partial: true, supported: true, labels: ['First name', 'Last name']});
-    expect(ask.criteria).toEqual([{label: expect.any(String), text: 'Proof of personhood'}]);
+    expect(ask.criteria).toEqual([{key: ATTESTATION_NAME.vdxfid, label: expect.any(String), text: 'Proof of personhood', shared: false}]);
   });
 });

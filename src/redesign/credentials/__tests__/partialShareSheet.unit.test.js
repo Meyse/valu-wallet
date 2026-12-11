@@ -158,6 +158,28 @@ describe('Share Request sheet, partial data', () => {
     expect(find(tree, 'share-continue')).toBeTruthy();
   });
 
+  it('says before Send what a search on a field that is not sent confirms', async () => {
+    const {IDENTITY_PASSPORT_DATEOFBIRTH} = require('verus-typescript-primitives/dist/vdxf/identitydatakeys');
+    const request = askRequest();
+    const detail = request.details.find(d => d instanceof UserDataRequestOrdinalVDXFObject).data;
+    request.details = [
+      new UserDataRequestOrdinalVDXFObject({
+        data: new UserDataRequestDetails({
+          ...detail,
+          flags: detail.flags,
+          searchDataKey: [{[IDENTITY_PASSPORT_DATEOFBIRTH.vdxfid]: Buffer.from('1990-04-12')}],
+          requestedKeys: [IDENTITY_FIRSTNAME.vdxfid],
+        }),
+      }),
+    ];
+    const {tree} = await open(hexOf(request));
+    expect(textOf(tree)).toContain('Sending also confirms that the date of birth is “1990-04-12”.');
+    await press(tree, 'share-continue');
+    await press(tree, 'share-send');
+    const {response} = mockDeliver.mock.calls[0][0];
+    expect(response.toBuffer().includes(Buffer.from('1990-04-12'))).toBe(false);
+  });
+
   it('sends nothing when the user declines', async () => {
     const request = askRequest();
     const {tree, navigation} = await open(hexOf(request));
