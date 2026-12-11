@@ -248,8 +248,9 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
 
 // One question: icon (48 x 48 outline), title, body, then up to two buttons [{label, onPress, variant}].
 // grabber: the handle and the swipe down (an informing or cancellable sheet); swipe: the swipe alone.
-// The question content. Tight (keyboard open on a short phone): no icon, and 24 between the text
-// block and the buttons, so the title, the field and both buttons stay on the screen.
+// The question content. Tight (keyboard open on a short phone): no icon, less space, and the two
+// buttons in one row (the confirm button on the right), so the title, the field and both buttons
+// stay on the screen, also with an error line under the field.
 function Question({icon, title, body, children, buttons}) {
   const tight = useContext(SheetTightContext);
   return (
@@ -265,7 +266,7 @@ function Question({icon, title, body, children, buttons}) {
         {children}
       </View>
       {buttons.length > 0 ? (
-        <View style={styles.buttons}>
+        <View style={[styles.buttons, tight && buttons.length === 2 && styles.buttonsTight]}>
           {buttons.map(b => (
             <ValuButton
               key={b.label}
@@ -275,6 +276,7 @@ function Question({icon, title, body, children, buttons}) {
               testID={b.testID}
               loading={b.loading}
               disabled={b.disabled}
+              style={tight && buttons.length === 2 ? styles.buttonTight : undefined}
             />
           ))}
         </View>
@@ -311,7 +313,9 @@ const styles = StyleSheet.create({
   // Material 3 drag handle: 32 x 4.
   grabberMaterial: {width: 32, height: 4, borderRadius: 2, backgroundColor: '#FFFFFF66'},
   question: {padding: 24, gap: 48},
-  questionTight: {paddingTop: 16, paddingBottom: 16, gap: 24},
+  questionTight: {paddingTop: 16, paddingBottom: 16, gap: 16},
+  buttonsTight: {flexDirection: 'row-reverse'},
+  buttonTight: {flex: 1},
   // Paper: an 11 high row with a 36 x 5 handle at its top.
   grabberRow: {height: 24, alignItems: 'center', marginBottom: -13},
   grabber: {width: 36, height: 5, borderRadius: 3, backgroundColor: '#FFFFFF52'},
