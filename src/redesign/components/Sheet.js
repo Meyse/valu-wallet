@@ -3,7 +3,7 @@
 // rebuilt 1 px gradient border, floating 24 above the bottom edge.
 // Android: a Material 3 modal bottom sheet (DESIGN.md, Platform: Android). Full width (640 at
 // most), attached to the bottom edge, 28 top corners, a black scrim at 32 %, no blur, no border.
-import React, {createContext, useContext, useEffect, useMemo, useRef, useState} from 'react';
+import React, {createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Keyboard, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Animated, {
@@ -176,6 +176,14 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
   // keyboard opened, and the normal form was under the status bar for some frames when it closed.
   const placed = MATERIAL && tight ? rise : 0;
   const wasTight = useRef(false);
+  // iOS, back from the tight form: the normal form is higher. It starts its way down from the
+  // highest place where its top is still below the status bar, not from the tight position. A
+  // layout effect, so the move is in the same frame as the change of form.
+  useLayoutEffect(() => {
+    if (!MATERIAL && wasTight.current && !tight && fullHeight.current > 0) {
+      lift.value = Math.min(lift.value, Math.max(0, room - fullHeight.current));
+    }
+  }, [tight, lift, room]);
   useEffect(() => {
     const still = MATERIAL && (tight || wasTight.current);
     wasTight.current = tight;
