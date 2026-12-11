@@ -274,8 +274,8 @@ describe('the partial response', () => {
     const ask = describeAsk(detailOf(requestWith({searchDataKey: [{[ATTESTATION_NAME.vdxfid]: Buffer.from(TITLE)}, {[IDENTITY_FIRSTNAME.vdxfid]: Buffer.alloc(0)}]})));
     expect(ask.supported).toBe(true);
     expect(ask.criteria).toEqual([
-      {key: ATTESTATION_NAME.vdxfid, label: expect.any(String), text: TITLE, shared: false},
-      {key: IDENTITY_FIRSTNAME.vdxfid, label: 'First name', text: null, shared: true},
+      {key: ATTESTATION_NAME.vdxfid, label: 'Credential name', known: true, text: TITLE, shared: false},
+      {key: IDENTITY_FIRSTNAME.vdxfid, label: 'First name', known: true, text: null, shared: true},
     ]);
   });
 
@@ -295,7 +295,7 @@ describe('the partial response', () => {
   it('describes a partial ask by its fields and by its title criterion', () => {
     const ask = describeAsk(detailOf(requestWith({searchDataKey: [{[ATTESTATION_NAME.vdxfid]: Buffer.from('Proof of personhood')}], requestedKeys: [IDENTITY_FIRSTNAME.vdxfid, IDENTITY_LASTNAME.vdxfid]})));
     expect(ask).toMatchObject({partial: true, supported: true, labels: ['First name', 'Last name']});
-    expect(ask.criteria).toEqual([{key: ATTESTATION_NAME.vdxfid, label: expect.any(String), text: 'Proof of personhood', shared: false}]);
+    expect(ask.criteria).toEqual([{key: ATTESTATION_NAME.vdxfid, label: 'Credential name', known: true, text: 'Proof of personhood', shared: false}]);
   });
 });
 
@@ -446,5 +446,41 @@ describe('hardening after review 4', () => {
     expect(itemsAnsweringAsk({detail: detail(), storeData: s, items, now: NOW})).toHaveLength(1);
     expect(itemsAnsweringAsk({detail: detail(), storeData: s, items: items.map(i => ({...i, verified: false})), now: NOW})).toHaveLength(0);
     expect(itemsAnsweringAsk({detail: detail(), storeData: s, items, now: new Date('2100-01-01T00:00:00Z')})).toHaveLength(0);
+  });
+});
+
+// Device findings on the Android check (004658e9): labels, delivery errors and test ids.
+describe('share sheet words', () => {
+  const {criterionSentence, confirmSentence, deliveryErrorMessage} = require('../shareResponse');
+  const {requestTestId} = require('../HomeRequests');
+
+  it('names the credential title key "Credential name" wherever the request is shown', () => {
+    const ask = describeAsk(detailOf(requestWith({
+      searchDataKey: [{[ATTESTATION_NAME.vdxfid]: Buffer.from('Proof of personhood')}],
+      requestedKeys: [ATTESTATION_NAME.vdxfid, IDENTITY_FIRSTNAME.vdxfid],
+    })));
+    expect(ask.labels).toEqual(['Credential name', 'First name']);
+    expect(criterionSentence(ask.criteria[0])).toBe('From a credential named “Proof of personhood”');
+    const first = describeAsk(detailOf(requestWith({searchDataKey: [{[IDENTITY_FIRSTNAME.vdxfid]: Buffer.from('Alex')}]}))).criteria[0];
+    expect(criterionSentence(first)).toBe('From a credential where the first name is “Alex”');
+    // An unknown key shows as it is, with its case kept.
+    const unknown = describeAsk(detailOf(requestWith({searchDataKey: [{[OTHER]: Buffer.from('x')}]}))).criteria[0];
+    expect(criterionSentence(unknown)).toBe(`From a credential where ${OTHER} is “x”`);
+    expect(confirmSentence({...unknown, text: null}, 'credential')).toBe(`Sending also confirms that this credential has the field ${OTHER}.`);
+    expect(confirmSentence(ask.criteria[0], 'credential')).toBe('Sending also confirms that this credential is named “Proof of personhood”.');
+  });
+
+  it('says a request was already answered for HTTP 409, and never shows the library text', () => {
+    expect(deliveryErrorMessage({message: 'Request failed with status code 409', response: {status: 409}})).toBe('This request was already answered.');
+    expect(deliveryErrorMessage({message: 'Request failed with status code 500', response: {status: 500}})).toBe('The answer was not delivered. Try again.');
+    expect(deliveryErrorMessage({message: 'Network Error', isAxiosError: true})).toBe('The answer was not delivered. Try again.');
+    expect(deliveryErrorMessage({message: 'Response POST URLs must use HTTPS.', isResponsePostError: true})).toBe('Response POST URLs must use HTTPS.');
+  });
+
+  it('gives two requests that end with the same bytes different Home test ids', () => {
+    const a = `aa${'00'.repeat(40)}12345678`;
+    const b = `bb${'00'.repeat(40)}12345678`;
+    expect(requestTestId(a)).not.toBe(requestTestId(b));
+    expect(requestTestId(a)).toBe(requestTestId(a));
   });
 });

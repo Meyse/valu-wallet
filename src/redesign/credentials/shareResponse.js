@@ -11,6 +11,7 @@
 // Delivery uses the old complete screen's steps: encrypt to the request's address, sign with the
 // chosen ID, verify, then POST or redirect to the request's response URI.
 import {
+  ATTESTATION_NAME,
   DataDescriptor,
   DataDescriptorKey,
   DataResponseDetails,
@@ -35,7 +36,7 @@ import {
   appEncryptionIdentityMatchesConstraints,
   getAppEncryptionIdentityConstraints,
 } from '../../utils/deeplink/validator/appEncryptionIdentityConstraints';
-import {everyLeaf, fieldLabel, isExpired, readLeaf} from './credentialFormat';
+import {everyLeaf, isExpired, readLeaf, shareLabel} from './credentialFormat';
 
 export const userDataDetailOf = request =>
   (request?.details || []).find(d => d instanceof UserDataRequestOrdinalVDXFObject)?.data ?? null;
@@ -76,13 +77,14 @@ export function describeAsk(detail) {
       const value = entry[key];
       const text = value && value.length ? readableSearchText(value) : null;
       if (value && value.length && text == null) unreadable = true;
-      return {key, label: fieldLabel(key), text, shared: !partial || requested.includes(key)};
+      const label = shareLabel(key);
+      return {key, label, known: label !== key, text, shared: !partial || requested.includes(key)};
     })
     .filter(Boolean);
   return {
     keys,
     requested,
-    labels: [...new Set(partial ? requested : keys)].map(fieldLabel),
+    labels: [...new Set(partial ? requested : keys)].map(shareLabel),
     criteria,
     partial,
     supported: !unreadable && answerableType(detail) && !isCollectionAsk(detail) && (!partial || requested.length > 0),
@@ -91,6 +93,27 @@ export function describeAsk(detail) {
     issuerID: detail.hasSigner?.() && detail.signer ? detail.signer.toIAddress() : null,
   };
 }
+
+// The sheet's sentences for a search entry ({key, label, known, text}). The credential title reads
+// "named"; a known key by its label in lower case; an unknown key as it is.
+const isTitleKey = c => c.key === ATTESTATION_NAME.vdxfid;
+const fieldWords = c => (c.known ? `the ${c.label.toLowerCase()}` : c.label);
+export const criterionSentence = c =>
+  isTitleKey(c) ? `From a credential named “${c.text}”` : `From a credential where ${fieldWords(c)} is “${c.text}”`;
+export const confirmSentence = (c, kindWord) => {
+  if (c.text != null) {
+    return isTitleKey(c) ? `Sending also confirms that this ${kindWord} is named “${c.text}”.` : `Sending also confirms that ${fieldWords(c)} is “${c.text}”.`;
+  }
+  return `Sending also confirms that this ${kindWord} has ${c.known ? `a ${c.label.toLowerCase()}` : `the field ${c.label}`}.`;
+};
+
+// A delivery error as the sheet shows it: plain words, never the library's text. HTTP 409 from the
+// response address: the request has an answer already. A refused address keeps its own sentence.
+export const deliveryErrorMessage = e => {
+  if (e?.isResponsePostError && typeof e.message === 'string') return e.message;
+  if (e?.response?.status === 409) return 'This request was already answered.';
+  return 'The answer was not delivered. Try again.';
+};
 
 const CANNOT_SPLIT = 'This credential cannot share single fields safely.';
 
@@ -406,6 +429,13 @@ export function itemsAnsweringAsk({detail, storeData, items, now = new Date()}) 
   );
 }
 
+// True when a stored item matches the request's search and issuer, whatever fields it holds (the sheet
+// then says "no match" or "a field is missing").
+export const anyItemMatchesSearch = ({detail, storeData}) => {
+  const ask = describeAsk(detail);
+  return ask.supported && findMatchingAttestations(detail.searchDataKey, ask.issuerID, false, storeData).length > 0;
+};
+
 // Before Send: the issuer signature of the stored item that is about to go out. verify(signatureData)
 // is the network check (issuerSignature.js); it throws when it cannot run. False when the signed hash
 // is not the item's MMR root or the signature does not hold.
@@ -504,9 +534,12 @@ export async function deliverShareResponse({request, response, sessionScope, ass
   return performAfterAuthenticationExpiryCheck(request, async () => {
     assertActive();
     if (uriIs(uri, ResponseURI.TYPE_POST)) {
-      await axios.post(assertSecurePostResponseUri(uri.getUriString()), signed.toBuffer(), {
-        headers: {'Content-Type': 'application/octet-stream'},
-      });
+      const target = assertSecurePostResponseUri(uri.getUriString());
+      try {
+        await axios.post(target, signed.toBuffer(), {headers: {'Content-Type': 'application/octet-stream'}});
+      } catch (e) {
+        throw new Error(deliveryErrorMessage(e));
+      }
       return 'post';
     }
     const url = new URL(uri.getUriString());

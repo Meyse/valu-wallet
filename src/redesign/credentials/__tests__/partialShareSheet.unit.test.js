@@ -213,6 +213,23 @@ describe('Share Request sheet, partial data', () => {
     expect(mockDeliver).not.toHaveBeenCalled();
   });
 
+  it('says no credential matches when the searched title is not in the wallet', async () => {
+    const {ATTESTATION_NAME} = require('verus-typescript-primitives');
+    const request = askRequest();
+    const detail = request.details.find(d => d instanceof UserDataRequestOrdinalVDXFObject).data;
+    request.details = [
+      new UserDataRequestOrdinalVDXFObject({
+        data: new UserDataRequestDetails({...detail, flags: detail.flags, searchDataKey: [{[ATTESTATION_NAME.vdxfid]: Buffer.from('Proof of residence')}]}),
+      }),
+    ];
+    const {tree} = await open(hexOf(request));
+    const text = textOf(tree);
+    expect(text).toContain('From a credential named “Proof of residence”');
+    expect(text).toContain('No credential in this wallet matches this request.');
+    expect(text).not.toContain('has all the fields');
+    expect(find(tree, 'share-continue')).toBeUndefined();
+  });
+
   it('names the title and the issuer that choose the credential', async () => {
     const {ATTESTATION_NAME, CompactIAddressObject} = require('verus-typescript-primitives');
     const request = askRequest();

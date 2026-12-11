@@ -14,8 +14,11 @@ import SheetScreen from './SheetScreen';
 import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, rememberShare, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {
   answeringIdentities,
+  anyItemMatchesSearch,
   assertResponseDestination,
   buildShareResponse,
+  confirmSentence,
+  criterionSentence,
   deliverShareResponse,
   describeAsk,
   describeDestination,
@@ -445,8 +448,10 @@ export default function ShareRequest({navigation, route}) {
       : answering.loaded && ids.length === 0 && answering.unchecked.length === 0 ? (linked.ids.length ? 'No ID in this account may answer this request.' : 'This account has no VerusID to answer with.')
       : lookupFailed ? null
       : stored.loaded && names.loaded && !stored.error && !anyMatch
-        ? partial
+        ? partial && anyItemMatchesSearch({detail, storeData})
           ? 'No credential or pass in this wallet has all the fields this request asks for.'
+          : partial
+          ? 'No credential in this wallet matches this request.'
           : 'No credential or pass in this wallet answers this request.'
       : null;
   // The lookups wait for the request check: a refused request does not wait for them.
@@ -511,10 +516,10 @@ export default function ShareRequest({navigation, route}) {
           <Text style={[type.caption, styles.muted]}>{check.requester} asks for the details below from this ID.</Text>
           {/* What chooses the credential: a value it must hold (for example its name) and its issuer. */}
           {ask.criteria
-            .filter(c => c.shared && c.text != null)
+            .filter(c => c.text != null)
             .map((c, i) => (
               <Text key={`criterion-${i}`} style={[type.caption, styles.muted]} testID="share-criterion">
-                {`From a credential where the ${c.label.toLowerCase()} is “${c.text}”`}
+                {criterionSentence(c)}
               </Text>
             ))}
           {ask.issuerID ? (
@@ -605,9 +610,7 @@ export default function ShareRequest({navigation, route}) {
             .filter(c => !c.shared)
             .map((c, i) => (
               <Text key={`confirms-${i}`} style={[type.body, styles.text]} testID="share-confirms">
-                {c.text != null
-                  ? `Sending also confirms that the ${c.label.toLowerCase()} is “${c.text}”.`
-                  : `Sending also confirms that this ${kindWord} has a ${c.label.toLowerCase()}.`}
+                {confirmSentence(c, kindWord)}
               </Text>
             ))}
           <View style={styles.rows}>

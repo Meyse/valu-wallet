@@ -203,6 +203,10 @@ const META_LABELS = {
   [DERIVED_KEYS.photo]: 'Photo',
 };
 
+// The label of a key wherever a share names it (the request, the Home card, the sent fields): a known
+// key by its label, an unknown key as it is.
+export const shareLabel = key => ownLabel(META_LABELS, key) || fieldLabel(key);
+
 // How the share list shows a leaf value: 'type' (the attestation type, as a plain word), 'identity'
 // (an i-address, shown by its on-chain name) or 'plain'.
 export const leafValueKind = leafKey =>
