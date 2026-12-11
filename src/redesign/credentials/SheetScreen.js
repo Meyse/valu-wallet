@@ -1,7 +1,7 @@
 // Full-height sheet screen of the credential flows (Figma "Receive Credential", "Share Request"):
 // close mark on the left, the title in the middle, the content, and the buttons at the bottom.
-// iOS: a system sheet (components/nativeSheet.js) that draws its own grabber and starts below the
-// status bar. Android: a full-screen card with a drawn handle.
+// A system sheet on both platforms (components/nativeSheet.js); it starts below the status bar.
+// iOS draws its own grabber. Android: this screen draws the Material 3 drag handle.
 import React, {useRef} from 'react';
 import {ScrollView, StyleSheet, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -16,8 +16,12 @@ export default function SheetScreen({title, onClose, children, footer, testID}) 
   // separate system view: a screen behind it is not part of the image.
   const root = useRef(null);
   const body = (
-    <View ref={root} collapsable={false} style={[styles.root, {paddingTop: NATIVE_SHEET ? NATIVE_SHEET_TOP : insets.top + 12}]} testID={testID}>
-      {NATIVE_SHEET ? null : <View style={styles.grabber} />}
+    <View ref={root} collapsable={false} style={[styles.root, NATIVE_SHEET && {paddingTop: NATIVE_SHEET_TOP}]} testID={testID}>
+      {NATIVE_SHEET ? null : (
+        <View style={styles.handleRow}>
+          <View style={styles.handle} />
+        </View>
+      )}
       <View style={styles.top}>
         <BackButton onPress={onClose} icon="close" label="Close" testID={`${testID}-close`} ownGlass />
         <Text style={[type.label, styles.title]} accessibilityRole="header" numberOfLines={1}>
@@ -27,7 +31,9 @@ export default function SheetScreen({title, onClose, children, footer, testID}) 
       </View>
       {/* Figma: the buttons sit at the bottom of the sheet; the content scrolls above them and
           nothing is drawn behind them. */}
-      <ScrollView style={styles.scroll} contentContainerStyle={[styles.content, !footer && {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
+      {/* Android: nestedScrollEnabled lets the system bottom sheet see this scroll. Without it, a
+          swipe down inside scrolled content closed the sheet (seen on 2026-12-11). */}
+      <ScrollView nestedScrollEnabled style={styles.scroll} contentContainerStyle={[styles.content, !footer && {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
         {children}
       </ScrollView>
       {footer ? (
@@ -37,12 +43,14 @@ export default function SheetScreen({title, onClose, children, footer, testID}) 
       ) : null}
     </View>
   );
-  return NATIVE_SHEET ? <BackdropSourceContext.Provider value={root}>{body}</BackdropSourceContext.Provider> : body;
+  return <BackdropSourceContext.Provider value={root}>{body}</BackdropSourceContext.Provider>;
 }
 
 const styles = StyleSheet.create({
   root: {flex: 1, backgroundColor: colors.surfaceCard},
-  grabber: {alignSelf: 'center', width: 36, height: 5, borderRadius: 3, backgroundColor: '#FFFFFF52', marginBottom: 8},
+  // Material 3 drag handle: 32 x 4, in a row that is 36 high.
+  handleRow: {height: 36, alignItems: 'center', justifyContent: 'center'},
+  handle: {width: 32, height: 4, borderRadius: 2, backgroundColor: '#FFFFFF66'},
   top: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 8},
   title: {flex: 1, textAlign: 'center', color: colors.text},
   side: {width: BACK_SIZE},

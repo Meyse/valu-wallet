@@ -3,7 +3,7 @@
 // opened deeplink; the parsed request then opens its sheet (state/useDeeplinkForward.js).
 // Paste takes a copied request the same way. Anything else gives one plain line.
 import React, {useEffect, useRef, useState} from 'react';
-import {Clipboard, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
+import {Clipboard, Platform, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
 import {useIsFocused} from '@react-navigation/native';
 import {useDispatch} from 'react-redux';
 import {Camera, useCameraDevice, useCameraPermission, useCodeScanner} from 'react-native-vision-camera';
@@ -16,6 +16,7 @@ import {setDeeplinkUrl} from '../../actions/actionCreators';
 import {classifyScan} from './credentialRequests';
 
 const WINDOW = 218;
+const TITLE_LEFT = Platform.OS === 'android';
 const UNKNOWN = 'This QR code has no Verus request.';
 
 function Corner({style, rotate}) {
@@ -31,6 +32,7 @@ export default function ScanRequest({navigation}) {
   const device = useCameraDevice('back');
   const {hasPermission, requestPermission} = useCameraPermission();
   // iOS: a system sheet with its own grabber, below the status bar (components/nativeSheet.js).
+  // Android: a full-screen page; the title sits next to the close mark, on the left (Material 3).
   const barTop = useTopBarTop();
   const top = NATIVE_SHEET ? NATIVE_SHEET_TOP : barTop;
   const dispatch = useDispatch();
@@ -138,13 +140,13 @@ export default function ScanRequest({navigation}) {
       <View style={[styles.band, {paddingTop: top}]} onLayout={e => setBandHeight(Math.round(e.nativeEvent.layout.height))}>
         <View style={styles.bandRow}>
           <BackButton onPress={leave} icon="close" label="Close" testID="scan-request-close" ownGlass />
-          <Text style={[type.label, styles.title]} accessibilityRole="header" numberOfLines={1}>
+          <Text style={[type.label, styles.title, TITLE_LEFT && styles.titleLeft]} accessibilityRole="header" numberOfLines={1}>
             Scan QR code
           </Text>
-          <View style={styles.bandSide} />
+          {TITLE_LEFT ? null : <View style={styles.bandSide} />}
         </View>
         <Text
-          style={[type.body, styles.hint, error && {color: colors.error}]}
+          style={[type.body, styles.hint, TITLE_LEFT && styles.hintLeft, error && {color: colors.error}]}
           accessibilityLiveRegion="polite"
           testID="scan-request-hint">
           {hint}
@@ -161,6 +163,8 @@ const styles = StyleSheet.create({
   bandRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
   bandSide: {width: BACK_SIZE},
   title: {flex: 1, textAlign: 'center', color: colors.text},
+  titleLeft: {textAlign: 'left', fontSize: 22, lineHeight: 28, marginLeft: 8},
+  hintLeft: {textAlign: 'left', paddingHorizontal: 4},
   hint: {textAlign: 'center', color: colors.textSecondary, paddingHorizontal: 40},
   paste: {position: 'absolute', left: 40, right: 40, bottom: 56},
 });

@@ -36,6 +36,11 @@ export const colors = {
   assetVrsc: '#3165D4',
   // Android Brand take (Paper p-3-0, A02-A09)
   androidActive: '#6DB4FF',
+  // Material 3 navigation bar: one step lighter than the page; the pill is the accent at 26 %.
+  androidBar: '#333333',
+  androidActivePill: '#1F89FA42',
+  // Material 3 scrim behind a bottom sheet: black at 32 %.
+  androidScrim: '#00000052',
 };
 
 export const fonts = {

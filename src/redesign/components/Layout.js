@@ -23,7 +23,8 @@ import GlassSurface from './GlassSurface';
 import Icon from './Icon';
 
 const IS_ANDROID = Platform.OS === 'android';
-// iOS: 44 pt glass circle (R03 to R13). Android Brand: 48 dp circle (A04, A06, A08).
+// iOS: 44 pt glass circle (R03 to R13). Android: a Material 3 icon button, a plain icon in a
+// 48 dp touch area with a round ripple and no circle (DESIGN.md, Platform: Android).
 export const BACK_SIZE = IS_ANDROID ? 48 : 44;
 const SIDE = IS_ANDROID ? 16 : 20;
 
@@ -172,10 +173,11 @@ export function BackButton({onPress, icon = 'back', label = 'Back', testID = 're
       accessibilityLabel={label}
       hitSlop={4}
       testID={testID}
-      style={({pressed}) => [styles.backHit, pressed && {opacity: 0.7}]}>
+      android_ripple={{color: '#FFFFFF29', borderless: true, radius: 20}}
+      style={({pressed}) => [styles.backHit, pressed && !IS_ANDROID && {opacity: 0.7}]}>
       {glass ? <GlassSurface interactive={false} style={[styles.back, StyleSheet.absoluteFill]} /> : null}
       <FadeView style={[styles.back, fill]}>
-        <Icon name={icon} />
+        <Icon name={IS_ANDROID && icon === 'back' ? 'backAndroid' : icon} />
       </FadeView>
     </Pressable>
   );
@@ -624,7 +626,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  backAndroid: {width: 48, height: 48, borderRadius: 24, backgroundColor: colors.fillIconButton},
+  // Android: the icon alone, centred in the 48 dp touch area.
+  backAndroid: {width: 48, height: 48},
   // Shown on iOS while cards move, in place of the glass.
   backPlain: {backgroundColor: colors.fillIconButton},
   sharedGlass: {position: 'absolute', left: SIDE, width: 44, height: 44},

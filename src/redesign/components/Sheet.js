@@ -1,6 +1,8 @@
 // One sheet for every in-app question (DESIGN.md, Sheet and alert; Figma CSS of the team sheet).
-// Backdrop: the real screen, blurred, under #1C1C1F at 60 % (blur 20). Card: #292929 with the rebuilt
-// 1 px gradient border, floating 24 above the bottom edge.
+// iOS: backdrop: the real screen, blurred, under #1C1C1F at 60 % (blur 20). Card: #292929 with the
+// rebuilt 1 px gradient border, floating 24 above the bottom edge.
+// Android: a Material 3 modal bottom sheet (DESIGN.md, Platform: Android). Full width (640 at
+// most), attached to the bottom edge, 28 top corners, a black scrim at 32 %, no blur, no border.
 import React, {createContext, useContext, useEffect, useMemo, useState} from 'react';
 import {Keyboard, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -36,6 +38,9 @@ export function SheetDragArea({children, style}) {
 }
 
 const CARD_WIDTH = 343;
+const MATERIAL = Platform.OS === 'android';
+const MATERIAL_MAX_WIDTH = 640;
+const MATERIAL_RADIUS = 28;
 
 function GradientBorder({width, height}) {
   if (!width || !height) return null;
@@ -57,14 +62,14 @@ function BlurredBackdrop({image}) {
   const {width, height} = useWindowDimensions();
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      {image ? (
+      {image && !MATERIAL ? (
         <Canvas style={StyleSheet.absoluteFill}>
           <SkImage image={image} x={0} y={0} width={width} height={height} fit="cover">
             <Blur blur={20} mode="clamp" />
           </SkImage>
         </Canvas>
       ) : null}
-      <View style={[StyleSheet.absoluteFill, {backgroundColor: colors.sheetBackdrop}]} />
+      <View style={[StyleSheet.absoluteFill, {backgroundColor: MATERIAL ? colors.androidScrim : colors.sheetBackdrop}]} />
     </View>
   );
 }
@@ -88,7 +93,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
   useEffect(() => {
     let alive = true;
     if (visible) drag.value = 0;
-    if (visible && source?.current) {
+    if (visible && source?.current && !MATERIAL) {
       makeImageFromView(source)
         .then(img => alive && setImage(img))
         .catch(() => alive && setImage(null));
@@ -107,7 +112,8 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
       .activeOffsetY([-10, 10])
       .failOffsetX([-24, 24])
       .onUpdate(e => {
-        drag.value = e.translationY > 0 ? e.translationY : e.translationY / 6;
+        // Android: the sheet is attached to the bottom edge and does not move up.
+        drag.value = e.translationY > 0 ? e.translationY : MATERIAL ? 0 : e.translationY / 6;
       })
       .onEnd(e => {
         if (e.translationY > 80 || e.velocityY > 800) runOnJS(close)();
@@ -115,12 +121,14 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
       });
   const pan = makePan();
   const panFactory = useMemo(() => makePan, [swipe, drag, onClose]); // eslint-disable-line react-hooks/exhaustive-deps
-  const width = Math.min(CARD_WIDTH, screenW - 32);
-  const bottom = Math.max(24, insets.bottom + 8);
+  const width = MATERIAL ? Math.min(MATERIAL_MAX_WIDTH, screenW) : Math.min(CARD_WIDTH, screenW - 32);
+  const bottom = MATERIAL ? 0 : Math.max(24, insets.bottom + 8);
+  // Android: the sheet colour goes under the system navigation area.
+  const under = MATERIAL ? insets.bottom : 0;
   const {height: screenH} = useWindowDimensions();
   const maxH = fit ? Math.max(200, screenH - insets.top - bottom - 16) : undefined;
 
-  // A sheet with a text field rises with the keyboard and stays 12 above it. Android too: the modal
+  // A sheet with a text field rises with the keyboard and stays 12 above it (Android: on it). Android too: the modal
   // window is edge to edge and does not resize or pan for the keyboard (seen on Android 16).
   const lift = useSharedValue(0);
   useEffect(() => {
@@ -131,7 +139,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
     const subs = [
       Keyboard.addListener(
         ios ? 'keyboardWillShow' : 'keyboardDidShow',
-        move(e => Math.max(0, e.endCoordinates.height + 12 - bottom)),
+        move(e => Math.max(0, e.endCoordinates.height + (MATERIAL ? -under : 12 - bottom))),
       ),
       Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', move(() => 0)),
     ];
@@ -155,16 +163,23 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
       : null;
   const grabberRow = (
     <View style={styles.grabberRow} {...grabberA11y}>
-      <View style={styles.grabber} />
+      <View style={[styles.grabber, MATERIAL && styles.grabberMaterial]} />
     </View>
   );
-  const cardBody = (
+  const content = (
+    <>
+      {grabber ? (fit ? <GestureDetector gesture={makePan()}>{grabberRow}</GestureDetector> : grabberRow) : null}
+      {children}
+    </>
+  );
+  const cardBody = MATERIAL ? (
+    <View style={[styles.cardMaterial, {paddingBottom: under}, fit && {maxHeight: maxH - 2}]}>
+      <View style={[cardStyle, fit && styles.fitBody]}>{content}</View>
+    </View>
+  ) : (
     <>
       <GradientBorder width={cardSize.width} height={cardSize.height} />
-      <View style={[styles.card, cardStyle, fit && {maxHeight: maxH - 2}]}>
-        {grabber ? (fit ? <GestureDetector gesture={makePan()}>{grabberRow}</GestureDetector> : grabberRow) : null}
-        {children}
-      </View>
+      <View style={[styles.card, cardStyle, fit && {maxHeight: maxH - 2}]}>{content}</View>
     </>
   );
 
@@ -194,7 +209,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
           <Animated.View
             entering={SlideInDown.duration(320)}
             exiting={SlideOutDown.duration(220)}
-            style={[styles.cardWrap, {width, bottom}, fit && {maxHeight: maxH}]}
+            style={[styles.cardWrap, MATERIAL && styles.cardWrapMaterial, {width, bottom}, fit && {maxHeight: maxH}]}
             accessibilityViewIsModal
             onAccessibilityEscape={onClose}
             onLayout={e => setCardSize(e.nativeEvent.layout)}>
@@ -259,6 +274,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: radius.lg - 1,
   },
+  cardWrapMaterial: {padding: 0, borderRadius: 0},
+  cardMaterial: {backgroundColor: colors.surface, borderTopLeftRadius: MATERIAL_RADIUS, borderTopRightRadius: MATERIAL_RADIUS},
+  // With `fit`, the content shrinks inside the card.
+  fitBody: {flexShrink: 1},
+  // Material 3 drag handle: 32 x 4.
+  grabberMaterial: {width: 32, height: 4, borderRadius: 2, backgroundColor: '#FFFFFF66'},
   question: {padding: 24, gap: 48},
   // Paper: an 11 high row with a 36 x 5 handle at its top.
   grabberRow: {height: 24, alignItems: 'center', marginBottom: -13},
