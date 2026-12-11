@@ -7,7 +7,6 @@ import React, {createContext, useContext, useEffect, useMemo, useRef, useState} 
 import {Keyboard, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Animated, {
-  Easing,
   FadeIn,
   FadeOut,
   SlideInDown,
@@ -24,7 +23,6 @@ import {Blur, Canvas, Image as SkImage, makeImageFromView} from '@shopify/react-
 import {colors, radius, type} from '../theme/tokens';
 import ValuButton from './ValuButton';
 import {BackdropSourceContext} from './backdropSource';
-import {knownKeyboardHeight} from './knownKeyboard';
 
 // The onboarding root (or any redesigned root) provides the view to blur.
 export {BackdropSourceContext};
@@ -84,13 +82,6 @@ function BlurredBackdrop({image}) {
 // cardStyle: padding and gap of the card content.
 // onDismiss: iOS only, once the Modal is gone (the next Modal may open then).
 // onBack: Android Back, when it steps back inside the sheet instead of closing it (default onClose).
-// Android: a sheet starts to rise when one of its fields gets focus, by the keyboard height of
-// knownKeyboard.js, so it moves together with the keyboard. The keyboard report then sets the exact
-// value. The rise is short and fast at the start: the sheet must stay ahead of the keyboard.
-const PREDICT_MS = 160;
-// No keyboard came after a focus (a hardware keyboard): the sheet goes back down.
-const PREDICT_GIVE_UP_MS = 900;
-
 // true while the sheet and the keyboard do not fit on the screen: the content takes its tight form.
 export const SheetTightContext = createContext(false);
 
@@ -144,14 +135,9 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
   // window is edge to edge and does not resize or pan for the keyboard (seen on Android 16).
   const lift = useSharedValue(0);
   const [keyboard, setKeyboard] = useState({rise: 0, duration: 180});
-  const predicted = useRef(null);
   useEffect(() => {
     const ios = Platform.OS === 'ios';
-    const move = to => e => {
-      clearTimeout(predicted.current);
-      const rise = to(e);
-      setKeyboard({rise, duration: e?.duration || (ios ? 250 : 180)});
-    };
+    const move = to => e => setKeyboard({rise: to(e), duration: e?.duration || (ios ? 250 : 180)});
     const subs = [
       Keyboard.addListener(
         ios ? 'keyboardWillShow' : 'keyboardDidShow',
@@ -162,22 +148,8 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
       ),
       Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', move(() => 0)),
     ];
-    return () => {
-      clearTimeout(predicted.current);
-      subs.forEach(sub => sub.remove());
-    };
+    return () => subs.forEach(sub => sub.remove());
   }, [bottom]);
-  // Android: a field of this sheet got focus, so the keyboard comes. Rise with it.
-  const onFieldFocus = () => {
-    const known = knownKeyboardHeight();
-    if (!MATERIAL || known === 0 || keyboard.rise > 0 || Keyboard.isVisible()) return;
-    // The move starts here, not after the next render.
-    const first = fit || cardSize.height === 0 ? known : Math.min(known, Math.max(0, room - cardSize.height));
-    lift.value = withTiming(first, {duration: PREDICT_MS, easing: Easing.out(Easing.cubic)});
-    setKeyboard({rise: known, duration: PREDICT_MS});
-    clearTimeout(predicted.current);
-    predicted.current = setTimeout(() => setKeyboard({rise: 0, duration: 180}), PREDICT_GIVE_UP_MS);
-  };
   // Android Back with the keyboard open closes the keyboard only. (The system gave Back to the
   // sheet and to the keyboard at the same time: one press closed both.)
   const back = () => {
@@ -195,7 +167,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
   const tight = !fit && keyboard.rise > 0 && fullHeight.current > 0 && fullHeight.current + keyboard.rise > room;
   const rise = fit || cardSize.height === 0 ? keyboard.rise : Math.min(keyboard.rise, Math.max(0, room - cardSize.height));
   useEffect(() => {
-    lift.value = withTiming(rise, MATERIAL ? {duration: keyboard.duration, easing: Easing.out(Easing.cubic)} : {duration: keyboard.duration});
+    lift.value = withTiming(rise, {duration: keyboard.duration});
   }, [rise, keyboard.duration, lift]);
   const dragStyle = useAnimatedStyle(() => ({transform: [{translateY: drag.value - lift.value}]}));
 
@@ -264,7 +236,6 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
             style={[styles.cardWrap, MATERIAL && styles.cardWrapMaterial, {width, bottom}, fit && {maxHeight: maxH}]}
             accessibilityViewIsModal
             onAccessibilityEscape={onClose}
-            onFocus={onFieldFocus}
             onLayout={e => {
               if (!tight) fullHeight.current = e.nativeEvent.layout.height;
               setCardSize(e.nativeEvent.layout);
