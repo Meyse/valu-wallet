@@ -6,7 +6,7 @@
 // The credential sheets (Scan QR, Receive Credential, Share Request): on iOS system sheets from a
 // native stack around the JS stack (components/nativeSheet.js); on Android cards of the JS stack.
 import React, {useEffect, useMemo} from 'react';
-import {Platform, StatusBar} from 'react-native';
+import {Appearance, Platform, StatusBar} from 'react-native';
 import {TransitionPresets, createStackNavigator} from '@react-navigation/stack';
 import {ThemeProvider, useTheme} from '@react-navigation/native';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
@@ -85,9 +85,11 @@ const BACKUP_OPTIONS = {
 // Credential sheets slide up from the bottom (Figma: sheets over Home).
 // Android: a JS card, no swipe (X and Back close it).
 const SHEET_OPTIONS = {...TransitionPresets.ModalSlideFromBottomIOS, gestureEnabled: false};
-// iOS: the system page sheet at the large detent, with the system grabber; a swipe down closes it
-// and runs the same leave logic as X and Back (the screens' beforeRemove listeners). The dark sheet
-// colour of the design (the app runs in the light system style, so the system colour is white).
+// iOS: the system sheet at full height, with the system grabber; a swipe down closes it and runs
+// the same leave logic as X and Back (the screens' beforeRemove listeners). The dark sheet colour
+// of the design. iOS 26 dims the screen behind a sheet and does not move it back; the dark system
+// style (useDarkSystemStyle) makes that dim dark enough to set the sheet apart (DESIGN.md,
+// decision of 2026-12-11).
 const NATIVE_SHEET_OPTIONS = {
   headerShown: false,
   presentation: 'formSheet',
@@ -106,6 +108,18 @@ function credentialSheets(Navigator, options) {
       <Navigator.Screen name="RedesignShareRequest" component={ShareRequest} getId={requestIdOf} />
     </Navigator.Group>
   );
+}
+
+// iOS: the new Home runs in the dark system style; the rest of the app stays in the light style of
+// Info.plist. The system then draws its own parts for a dark screen: the dim behind a system sheet
+// (the light dim left the screen behind as bright as the sheet), the keyboard and the alerts.
+// Android: no change (there the call can restart the activity).
+function useDarkSystemStyle() {
+  useEffect(() => {
+    if (!IS_IOS) return undefined;
+    Appearance.setColorScheme('dark');
+    return () => Appearance.setColorScheme('unspecified');
+  }, []);
 }
 
 function Tabs() {
@@ -135,6 +149,7 @@ export default function HomeShell({navigation}) {
   useDeeplinkForward(navigation, {redesignRequests: true});
   // Open requests are of this session only: a lock or a sign-out ends them.
   useEffect(() => clearRequests, []);
+  useDarkSystemStyle();
   const theme = useTheme();
   // Dark navigator theme for the new Home (the app theme is light).
   const darkTheme = useMemo(
