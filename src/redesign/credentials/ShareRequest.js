@@ -84,7 +84,7 @@ const resolveIdentityName = async (systemID, name) => {
 // own line under the label, shortened in the middle; a tap shows it in full. `sub` is a second line
 // (the i-address under an identity's name).
 const LONG_TOKEN = /\S{18,}/;
-function DataRow({label, value, sub}) {
+function DataRow({label, value, sub, note}) {
   const [open, setOpen] = useState(false);
   const long = LONG_TOKEN.test(value) || (!!sub && LONG_TOKEN.test(sub));
   if (!long && !sub) {
@@ -112,6 +112,11 @@ function DataRow({label, value, sub}) {
           {sub}
         </Text>
       ) : null}
+      {note ? (
+        <Text style={[type.caption, styles.muted]} testID="share-photo-location">
+          {note}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -122,22 +127,24 @@ function BinaryRow({label, bytes, mimetype}) {
   // An image the decoder cannot show: the bytes as hex, as for other data.
   const [broken, setBroken] = useState(false);
   const size = `${bytes?.length ?? 0} bytes`;
+  // The photo is signed, so its metadata cannot be removed: say what it holds (also when it cannot be
+  // shown).
+  const location = mimetype === 'image/jpeg' && jpegHasLocationData(bytes) ? 'This photo contains location data.' : null;
   if (!broken && bytes && typeof mimetype === 'string' && mimetype.startsWith('image/')) {
     return (
       <View style={styles.dataRowStacked} testID="share-binary-image">
         <Text style={[type.body, styles.muted]}>{label}</Text>
         <Image source={{uri: `data:${mimetype};base64,${bytes.toString('base64')}`}} style={styles.binaryImage} accessibilityLabel={label} onError={() => setBroken(true)} />
         <Text style={[type.caption, styles.muted]}>{`${mimetype}, ${size}`}</Text>
-        {/* The photo is signed, so its metadata cannot be removed: say what it holds. */}
-        {mimetype === 'image/jpeg' && jpegHasLocationData(bytes) ? (
+        {location ? (
           <Text style={[type.caption, styles.muted]} testID="share-photo-location">
-            This photo contains location data.
+            {location}
           </Text>
         ) : null}
       </View>
     );
   }
-  return <DataRow label={label} value={`${mimetype || 'Data'}, ${size}`} sub={bytes ? bytes.toString('hex') || '(empty)' : null} />;
+  return <DataRow label={label} value={`${mimetype || 'Data'}, ${size}`} sub={bytes ? bytes.toString('hex') || '(empty)' : null} note={location} />;
 }
 
 function Choice({label, detail, selected, onPress, testID}) {

@@ -146,12 +146,16 @@ describe('Share Request sheet, partial data', () => {
     request.details = [...request.details, authDetail];
     request.setFlags();
     validateIncomingRequest.mockImplementationOnce(() => new Promise(() => {}));
+    // Fake timers: the check's 20-second limit is cleared after the test, so Jest exits at once.
+    jest.useFakeTimers({doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask']});
     let tree;
     try {
       ({tree} = await open(hexOf(request)));
       expect(mockGetIdentity.mock.calls.some(call => call[1] === HOLDER_ID.iAddress)).toBe(false);
     } finally {
       if (tree) await act(async () => tree.unmount());
+      jest.clearAllTimers();
+      jest.useRealTimers();
     }
   });
 
@@ -161,6 +165,8 @@ describe('Share Request sheet, partial data', () => {
     const saved = __state.items;
     __state.items = saved.map(i => ({...i, entry: {...i.entry, recipientId: null}, card: {...i.card, recipient: 'gamemaxnormal@'}}));
     validateIncomingRequest.mockImplementationOnce(() => new Promise(() => {}));
+    // Fake timers: the check's 20-second limit is cleared after the test, so Jest exits at once.
+    jest.useFakeTimers({doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask']});
     let tree;
     try {
       ({tree} = await open(hexOf(askRequest())));
@@ -169,6 +175,8 @@ describe('Share Request sheet, partial data', () => {
       __state.items = saved;
       // The check never ends here: unmount so its time limit does not update the sheet after the test.
       if (tree) await act(async () => tree.unmount());
+      jest.clearAllTimers();
+      jest.useRealTimers();
     }
   });
 

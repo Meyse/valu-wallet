@@ -16,7 +16,12 @@ const tiffHasGps = t => {
   const count = Math.min(u16(ifd0), MAX_ENTRIES);
   for (let i = 0; i < count; i++) {
     const entry = ifd0 + 2 + 12 * i;
-    if (u16(entry) === GPS_POINTER_TAG) return u16(u32(entry + 8)) > 0;
+    if (u16(entry) === GPS_POINTER_TAG) {
+      // The GPS directory must hold its entries in full: a cut-off directory is not counted.
+      const gps = u32(entry + 8);
+      const entries = u16(gps);
+      return entries > 0 && gps + 2 + 12 * entries <= t.length;
+    }
   }
   return false;
 };

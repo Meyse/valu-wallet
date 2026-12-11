@@ -434,6 +434,8 @@ describe('hardening after review 4', () => {
     expect(jpegHasLocationData(jpeg(tiff(0x8825)))).toBe(true);
     expect(jpegHasLocationData(jpeg(tiff(0x010f)))).toBe(false);
     expect(jpegHasLocationData(jpeg(tiff(0x8825)).subarray(0, 30))).toBe(false);
+    // A GPS directory that says it has an entry, cut off before that entry ends.
+    expect(jpegHasLocationData(jpeg(tiff(0x8825).subarray(0, 30)))).toBe(false);
     expect(jpegHasLocationData(Buffer.from('89504e470d0a1a0a', 'hex'))).toBe(false);
     expect(jpegHasLocationData(null)).toBe(false);
   });
