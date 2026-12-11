@@ -7,6 +7,7 @@ import {useSelector} from 'react-redux';
 import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import Icon from '../components/Icon';
 import {colors, fonts, type} from '../theme/tokens';
+import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
 
 // The Figma stroke of the open account: blue on the left to green on the right (brand stops).
 const OUTLINE_STOPS = ['#51A4FD', '#21CBFF', '#45FC7E'];
@@ -132,7 +133,8 @@ export function AccountRow({row, onPress, onLongPress, leading, trailing, showBa
       accessibilityLabel={label}
       accessibilityState={{selected: !!row.open, disabled: !!disabled}}
       testID={testID}
-      style={({pressed}) => [styles.row, style, pressed && styles.pressed]}>
+      android_ripple={RIPPLE}
+      style={({pressed}) => [rippleClip, styles.row, style, pressedStyle(pressed, styles.pressed)]}>
       {Body}
     </Pressable>
   );

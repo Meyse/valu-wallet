@@ -6,6 +6,7 @@ import {getSimpleLogo} from '../../utils/CoinData/Graphics';
 import {assetPresentation} from '../logic/assetPresentation';
 import {colors, fonts, type} from '../theme/tokens';
 import {BAR_COUNT, BAR_MAX, CHART_RANGES} from './moneyLogic';
+import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
 
 // ---------- icons (mockup source; Figma "Screens V3") ----------
 const ROUND = 'stroke-linecap="round" stroke-linejoin="round" stroke="white"';
@@ -189,7 +190,8 @@ function CardShell({onPress, style, testID, label, children}) {
       accessibilityRole="button"
       accessibilityLabel={label}
       testID={testID}
-      style={({pressed}) => [style, pressed && styles.pressed]}>
+      android_ripple={RIPPLE}
+      style={({pressed}) => [rippleClip, style, pressedStyle(pressed, styles.pressed)]}>
       {children}
     </Pressable>
   );
@@ -352,7 +354,8 @@ export function RangeRow({value, onChange, testID}) {
             accessibilityRole="radio"
             accessibilityState={{selected: on}}
             testID={testID ? `${testID}-${r}` : undefined}
-            style={styles.range}>
+            android_ripple={RIPPLE}
+            style={[rippleClip, styles.range]}>
             <Text style={[type.caption, styles.rangeText, on && {color: colors.accent}]}>{r}</Text>
           </Pressable>
         );

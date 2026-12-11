@@ -44,6 +44,7 @@ import {biometryName} from '../logic/biometry';
 import {setRedesignEnabled} from '../state/redesignState';
 import {useDeeplinkForward} from '../state/useDeeplinkForward';
 import {colors, type} from '../theme/tokens';
+import {RIPPLE_ICON} from '../components/press';
 
 const PROMPT = 'Authenticate to unlock Valu Wallet';
 
@@ -236,6 +237,7 @@ export default function ReturningUser({navigation}) {
                   <Pressable
                     onPress={() => setVisible(v => !v)}
                     hitSlop={12}
+                    android_ripple={RIPPLE_ICON}
                     accessibilityRole="button"
                     accessibilityLabel={visible ? 'Hide password' : 'Show password'}
                     testID="unlock-password-visibility">

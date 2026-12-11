@@ -22,6 +22,7 @@ import {phoneHasNfc} from '../chipBackup';
 import BackupWaySheet from '../BackupWaySheet';
 import {openSettingsThen} from '../../cloud/openSettingsThen';
 import {useAfterDismiss} from '../../components/useAfterDismiss';
+import {RIPPLE, pressedStyle, rippleClip} from '../../components/press';
 
 // Android: the wait between one sheet and the next (it reports no dismiss). iOS opens the next
 // sheet from the closing sheet's onDismiss (useAfterDismiss).
@@ -35,7 +36,8 @@ function WayRow({icon, title, body, onPress, testID}) {
       accessibilityRole="button"
       accessibilityLabel={`${title}. ${body}`}
       testID={testID}
-      style={({pressed}) => [styles.row, pressed && styles.rowPressed]}>
+      android_ripple={RIPPLE}
+      style={({pressed}) => [rippleClip, styles.row, pressedStyle(pressed, styles.rowPressed)]}>
       <View style={styles.rowTile}>
         <Icon name={icon} />
       </View>

@@ -828,7 +828,7 @@ Decision of 2026-12-11 (Max): Android is native. Each platform uses its own
 system patterns: iOS its system sheets and liquid glass, Android
 Material 3. Do not copy an iOS pattern to Android, and do not copy an
 Android pattern to iOS. Colours, type, spacing and content are the same on
-both platforms; only the three patterns below differ.
+both platforms; only the patterns below differ.
 
 Apply this to every new screen. Before you build a part that the system
 draws differently on the two platforms (a bar, a sheet, a page transition, a
@@ -906,6 +906,26 @@ Component: `BackButton` in `src/redesign/components/Layout.js`. Decision of
 - Back is the Material 3 arrow; close is the X.
 - Press: a round ripple, radius 20. No opacity change.
 - Do not: draw the iOS glass circle or the chevron on Android.
+
+### Press feedback (Material ripple)
+
+Helper: `src/redesign/components/press.js`. Decision of 2026-12-11 (Max).
+
+- Each part that the user can press shows the Material ripple on Android:
+  buttons, text links, rows, tiles, pills, chips and segments.
+- The ripple stays inside the part and follows its corner radius: the
+  ripple is the foreground of the `Pressable`, and `rippleClip` in its
+  style cuts it to the rounded shape. Use the two together. Colour:
+  white at 16 % on a dark fill (`RIPPLE`), black at 16 % on a light fill
+  such as the white primary button (`RIPPLE_ON_LIGHT`).
+- An icon with no fill (the eye in a password field, the Home scan button)
+  has a round ripple, radius 20 (`RIPPLE_ICON`).
+- No opacity or fill change on a press on Android. Write the iOS pressed
+  style with `pressedStyle(pressed, style)`; it does nothing on Android.
+- A part that is off shows no ripple.
+- New `Pressable`: give it `android_ripple` from the helper.
+- Not changed: the credential cards (in the stack, in Receive Credential
+  and in Share Request). A card is a drawn picture with its own corners.
 
 ### Not changed yet
 

@@ -31,6 +31,7 @@ import ActivityList, {HOME_ACTIVITY_MAX} from './ActivityList';
 import {HEX_BACKGROUND} from './homeArt';
 import {HomeRequests, useCredentialActivity} from '../credentials/HomeRequests';
 import {useOpenRequests} from '../credentials/credentialRequests';
+import {RIPPLE_ICON} from '../components/press';
 
 const IS_ANDROID = Platform.OS === 'android';
 // false: Home shows no balance and no currency list (Max, 2026-11-26: not in the demo video). The
@@ -39,7 +40,13 @@ const SHOW_BALANCES = false;
 
 function HeaderButton({icon, label, onPress, testID}) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={4} testID={testID}>
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={4}
+      testID={testID}
+      android_ripple={RIPPLE_ICON}>
       <GlassSurface style={styles.headerButton}>
         <Icon name={icon} />
       </GlassSurface>
