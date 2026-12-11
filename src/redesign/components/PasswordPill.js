@@ -5,6 +5,7 @@ import {Platform, Pressable, StyleSheet, TextInput, View} from 'react-native';
 import Icon from './Icon';
 import {useRevealOnFocus} from './Layout';
 import {colors, type} from '../theme/tokens';
+import {RIPPLE_ICON} from './press';
 
 const PASSWORD_PROPS = Platform.select({
   ios: {textContentType: 'oneTimeCode', spellCheck: false, autoCorrect: false},
@@ -48,6 +49,7 @@ const PasswordPill = forwardRef(function PasswordPill(
       <Pressable
         onPress={() => setVisible(v => !v)}
         hitSlop={12}
+        android_ripple={RIPPLE_ICON}
         accessibilityRole="button"
         accessibilityLabel={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}>
         <Icon name="eye" />

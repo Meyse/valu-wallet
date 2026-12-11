@@ -11,6 +11,7 @@ import {ActionGrid, BalanceBlock, GradientStroke, MoneyIcon} from './parts';
 import ReceiveSheet from './ReceiveSheet';
 import {fiatText} from './moneyLogic';
 import {useMoneyOverview} from './useMoneyData';
+import {RIPPLE, pressedStyle} from '../components/press';
 
 // Mockup heights at 393 x 852: balance block 180, gap 26, two card rows 151 + 16 + 151.
 const CONTENT = 180 + 26 + 318;
@@ -42,7 +43,8 @@ export default function MoneyScreen({navigation}) {
             accessibilityRole="button"
             accessibilityLabel={`Total Balance ${amount}. See details`}
             testID="money-see-details"
-            style={({pressed}) => [styles.totalButton, pressed && {opacity: 0.8}]}>
+            android_ripple={RIPPLE}
+            style={({pressed}) => [styles.totalButton, pressedStyle(pressed, {opacity: 0.8})]}>
             <BalanceBlock label="Total Balance" amount={amount} testID="money-total">
               <View style={styles.pill}>
                 <Text style={[type.caption, styles.pillText]}>See details</Text>

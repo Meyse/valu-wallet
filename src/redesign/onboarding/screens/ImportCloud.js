@@ -16,6 +16,7 @@ import {backupDateText, openCloudBackup} from '../../../utils/cloudBackup/cloudB
 import {cloudErrorKind} from '../../../utils/cloudBackup/cloudErrors';
 import {cloudCopy} from '../../cloud/useCloudStore';
 import {useOnboarding} from '../OnboardingContext';
+import {RIPPLE_ICON} from '../../components/press';
 
 const PASSWORD_PROPS = Platform.select({
   ios: {textContentType: 'oneTimeCode', spellCheck: false, autoCorrect: false},
@@ -145,6 +146,7 @@ export default function ImportCloud({navigation}) {
               <Pressable
                 onPress={() => setVisible(v => !v)}
                 hitSlop={12}
+                android_ripple={RIPPLE_ICON}
                 accessibilityRole="button"
                 accessibilityLabel={visible ? 'Hide password' : 'Show password'}>
                 <Icon name="eye" />

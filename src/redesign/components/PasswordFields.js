@@ -5,6 +5,7 @@ import {Platform, Pressable, StyleSheet, Text, TextInput, View} from 'react-nati
 import {useRevealOnFocus} from './Layout';
 import Icon from './Icon';
 import {colors, type} from '../theme/tokens';
+import {RIPPLE_ICON} from './press';
 
 const PASSWORD_PROPS = Platform.select({
   ios: {textContentType: 'oneTimeCode', spellCheck: false, autoCorrect: false},
@@ -77,6 +78,7 @@ export function PasswordField({label, value, onChangeText, error, inputRef, onSu
         <Pressable
           onPress={() => setVisible(v => !v)}
           hitSlop={12}
+          android_ripple={RIPPLE_ICON}
           accessibilityRole="button"
           accessibilityLabel={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}>
           <Icon name="eye" />

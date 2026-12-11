@@ -2,6 +2,7 @@
 import React, {forwardRef} from 'react';
 import {Platform, Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
 import {colors, radius, type} from '../theme/tokens';
+import {RIPPLE} from './press';
 
 const NO_AUTOFILL = Platform.select({
   ios: {textContentType: 'none', spellCheck: false, autoCorrect: false},
@@ -88,6 +89,7 @@ export function Segmented({options, value, onChange}) {
             accessibilityRole="radio"
             accessibilityState={{selected: on}}
             testID={`segment-${o.value}`}
+            android_ripple={RIPPLE}
             style={[styles.segItem, on && styles.segOn]}>
             <Text style={[on ? type.bodyStrong : type.body, {color: on ? colors.text : colors.textSecondary}]}>
               {o.label}
