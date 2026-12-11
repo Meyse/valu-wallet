@@ -137,6 +137,27 @@ describe('Share Request sheet, partial data', () => {
     expect(mockDeliver).not.toHaveBeenCalled();
   });
 
+  it('names the title and the issuer that choose the credential', async () => {
+    const {ATTESTATION_NAME, CompactIAddressObject} = require('verus-typescript-primitives');
+    const request = askRequest();
+    const detail = request.details.find(d => d instanceof UserDataRequestOrdinalVDXFObject).data;
+    request.details = [
+      new UserDataRequestOrdinalVDXFObject({
+        data: new UserDataRequestDetails({
+          ...detail,
+          flags: detail.flags,
+          searchDataKey: [{[ATTESTATION_NAME.vdxfid]: Buffer.from('UK passport (test)')}],
+          signer: CompactIAddressObject.fromAddress('iLDXrgGXHxQRaQ9x7AAWKortf7T98YZ1Tn', 'VRSCTEST'),
+        }),
+      }),
+    ];
+    const {tree} = await open(hexOf(request));
+    const text = textOf(tree);
+    expect(text).toContain('“UK passport (test)”');
+    expect(text).toContain('From a credential signed by iLDXrgGXHxQRaQ9x7AAWKortf7T98YZ1Tn');
+    expect(find(tree, 'share-continue')).toBeTruthy();
+  });
+
   it('sends nothing when the user declines', async () => {
     const request = askRequest();
     const {tree, navigation} = await open(hexOf(request));

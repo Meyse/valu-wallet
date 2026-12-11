@@ -476,12 +476,14 @@ export default function ShareRequest({navigation, route}) {
           {/* What chooses the credential: a value it must hold (for example its name) and its issuer. */}
           {ask.criteria.map((c, i) => (
             <Text key={`criterion-${i}`} style={[type.caption, styles.muted]} testID="share-criterion">
-              {c.text != null ? `Only from a credential with ${c.label} “${c.text}”` : `Only from a credential with a set ${c.label}`}
+              {c.text != null
+                ? `From a credential where the ${c.label.toLowerCase()} is “${c.text}”`
+                : `From a credential with a matching ${c.label.toLowerCase()}`}
             </Text>
           ))}
           {ask.issuerID ? (
             <Text style={[type.caption, styles.muted]} numberOfLines={1} ellipsizeMode="middle" testID="share-criterion-issuer">
-              {`Only from a credential signed by ${lookupName(ask.issuerID, request?.isTestnet?.() ? TESTNET_SYSTEM : MAINNET_SYSTEM)}`}
+              {`From a credential signed by ${lookupName(ask.issuerID, request?.isTestnet?.() ? TESTNET_SYSTEM : MAINNET_SYSTEM)}`}
             </Text>
           ) : null}
         </View>
