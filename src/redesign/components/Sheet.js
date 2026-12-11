@@ -141,12 +141,15 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
     const subs = [
       Keyboard.addListener(
         ios ? 'keyboardWillShow' : 'keyboardDidShow',
-        move(e => Math.max(0, e.endCoordinates.height + (MATERIAL ? -under : 12 - bottom))),
+        // Android: the height that React Native reports is already without the system navigation
+        // area (ime inset minus bar inset), and the sheet has that area as padding. So the rise is
+        // the reported height: the padding goes behind the keyboard, the content stays above it.
+        move(e => Math.max(0, e.endCoordinates.height + (MATERIAL ? 0 : 12 - bottom))),
       ),
       Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', move(() => 0)),
     ];
     return () => subs.forEach(sub => sub.remove());
-  }, [bottom, under]);
+  }, [bottom]);
   // A short phone (360 x 640): the sheet and the keyboard are higher than the screen. The content
   // then takes its tight form (SheetTightContext), and the sheet never rises under the status bar.
   // The height of the normal form decides, so the form does not switch back and forth.
@@ -248,9 +251,10 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber = false
 
 // One question: icon (48 x 48 outline), title, body, then up to two buttons [{label, onPress, variant}].
 // grabber: the handle and the swipe down (an informing or cancellable sheet); swipe: the swipe alone.
-// The question content. Tight (keyboard open on a short phone): no icon, less space, and the two
-// buttons in one row (the confirm button on the right), so the title, the field and both buttons
-// stay on the screen, also with an error line under the field.
+// The question content. Tight (keyboard open on a short phone): no icon, no body text, less space,
+// and the two buttons in one row (the confirm button on the right), so the title, the field and
+// both buttons stay on the screen, also with an error line under the field. The user read the body
+// before the keyboard opened; it comes back when the keyboard closes.
 function Question({icon, title, body, children, buttons}) {
   const tight = useContext(SheetTightContext);
   return (
@@ -261,7 +265,7 @@ function Question({icon, title, body, children, buttons}) {
           <Text style={[type.titleCard, styles.title]} accessibilityRole="header">
             {title}
           </Text>
-          {body ? <Text style={[type.body, styles.body]}>{body}</Text> : null}
+          {body && !tight ? <Text style={[type.body, styles.body]}>{body}</Text> : null}
         </View>
         {children}
       </View>
