@@ -1,4 +1,8 @@
-# Partial sharing contract (wallet and credential lab), v1.2, 2026-12-11
+# Partial sharing contract (wallet and credential lab), v1.3, 2026-12-11
+
+v1.3 (after the Codex review): search values match as UTF-8 text only (no hashes); a partial share sends the
+root and hash vector as object data only and each leaf as its hashed bytes; it is refused when a leaf has no
+salt, a salt under 16 bytes, or a salt that another leaf also has.
 
 v1.2: Monkins's spec `valu-wallet/docs/userdatatestmobile.md` (2026-02-23, tag **[spec]**) found; it confirms the
 partial format and UTF-8 search values. Change: a partial share holds ONLY the requested keys (no automatic
@@ -46,8 +50,9 @@ A stored item answers when **all** of these hold (upstream matched only the firs
 require every entry, which is stricter):
 1. it passed the wallet's own checks at receive time (issuer signature, every leaf hash in the MMR, root);
 2. **every** search entry matches a leaf with the same key (nested key, or flat label), and the value matches:
-   empty = any; else the UTF-8 bytes of the leaf text equal the value; or, when the value has 32 bytes and the
-   hash type is SHA256 or SHA256D, the value equals that hash of the leaf text's UTF-8 bytes;
+   empty = any; else the UTF-8 bytes of the leaf text equal the value **[spec 5]**. Hashed values are not
+   matched **[ours]**: the sheet could not show the user which value a match confirms. The sheet shows each
+   text value ("From a credential where the date of birth is ...") before Send;
 3. `signer` (if set) equals the i-address of the credential's signature `identityID`;
 4. `PARTIAL_DATA`: the credential holds **each** requested key exactly once (missing or duplicate key = it does
    not fit; no half answer);
@@ -63,9 +68,11 @@ UserDataRequest's `requestID`; `data` = `DataDescriptor{objectdata: VdxfUniValue
 
 - **FULL_DATA**: the stored `MMRDescriptor` unchanged (all leaves) and the issuer's `SignatureData`.
 - **PARTIAL_DATA** **[Valu: createAttestationResponseBuffer, "particular leaf + proof + signature"]**: a new
-  `MMRDescriptor` with the same `version`, hash types, `mmrRoot` and `mmrHashes` (the full vector of salted leaf
-  hashes, which is the proof), and `dataDescriptors` = only the shared leaves, unchanged (with their salts), in
-  their original order **[spec 6, 8.2]**. Shared leaves = exactly the requested keys. A verifier that wants to
+  `MMRDescriptor` with the same `version` and hash types, `mmrRoot` and `mmrHashes` (the full vector of salted
+  leaf hashes, which is the proof) as object data only, and `dataDescriptors` = only the shared leaves in their
+  original order **[spec 6, 8.2]**, each as its object data and salt (a flat leaf also keeps its label and
+  mimetype, the field name) **[ours]**. Refused when any leaf of the credential has no salt, a salt under
+  16 bytes, or a salt another leaf has **[ours]**: the hash of a hidden leaf would then show its value. Shared leaves = exactly the requested keys. A verifier that wants to
   bind the credential to the responder asks for `IDENTITY_ATTESTATION_RECIPIENT` (its value is then the
   answering ID). The issuer's `SignatureData` unchanged.
 - Never: a leaf that was not requested, a search-key leaf that was not requested, the stored item's cached
@@ -97,7 +104,7 @@ one UserDataRequest or other details mixed in (PR #1 rule). Not a refusal: no st
 1. Which `requestType` for a stored signed credential: ATTESTATION or CREDENTIAL? Upstream Verus Mobile uses
    CREDENTIAL for login credentials in the identity. *Provisional: ATTESTATION; CREDENTIAL also accepted.*
 2. Are non-empty search values plain UTF-8 or hashes (`searchDataKeyHashType` suggests hashes)?
-   *Provisional: both, as in 2.2.*
+   *Provisional: UTF-8 only (your spec section 5); hashes are not matched.*
 3. Is the full hash vector the agreed proof, or do you want MMR inclusion proofs per leaf?
    *Provisional: the full vector (your spec section 6 and createAttestationResponseBuffer).*
 4. Should a partial share always include the recipient leaf (it binds the credential to the responder)?
