@@ -52,6 +52,7 @@ same subject.
 | 2026-12-09 | Sheet close: a sheet with a drag handle has no close button. It closes by a swipe down, a tap outside the sheet, and Back on Android. The handle is the "Close" element for screen readers (Max's decision; the Paper artboards of "Select account" still show the button). |
 | 2026-12-11 | Full-height sheets on iOS: the credential sheets (Scan QR code, Receive Credential, Share Request) are system sheets and stay native. They keep the system grabber. The new Home runs in the dark system style, so iOS draws its dark dim behind the sheet and the sheet stands apart from the screen behind. No dim or blur of our own, and no change to the sheet colour. See [Full-height system sheet (iOS)](#full-height-system-sheet-ios). |
 | 2026-12-11 | Android is native: each platform uses its own system patterns. On Android the tab bar is the Material 3 navigation bar, a full-screen page opens with the platform motion and has its title on the left, and a sheet is a Material 3 modal bottom sheet. This applies to every new screen. It replaces the Android Brand floating pill and the placeholder rule of 2026-11-25. See [Platform: Android](#platform-android). |
+| 2026-12-11 | iOS glass buttons are interactive (Max): each round glass icon button (back, close, the Home scan button) uses the system press effect of Liquid Glass. See [Platform: iOS](#platform-ios). |
 
 ### Artboards
 
@@ -788,6 +789,38 @@ See Open points for back navigation.
 - Four corner marks: 18 × 18, 3 px white, radius 4, at (92, 328), (292, 328),
   (92, 528), (292, 528). The marked square is 218 × 218.
 - No title, no hint text, no close button in the design.
+
+## Platform: iOS
+
+Decision of 2026-12-11 (Max): iOS controls are native too. A control that
+iOS draws in Liquid Glass also takes its press effect from iOS.
+
+### Glass icon button (back, close, Home scan)
+
+Components: `GlassIconButton`, `BackButton` and `SharedBack` in
+`src/redesign/components/Layout.js`; `GlassSurface` in
+`src/redesign/components/GlassSurface.ios.js`.
+
+- A 44 × 44 circle of Liquid Glass with one icon.
+- The glass is interactive (`interactive`, the default of `GlassSurface`),
+  and the icon is a child of the glass. The touch must land on the glass:
+  then iOS plays its press effect (the glass grows, lights up and springs
+  back).
+- No press effect of our own on the glass: no opacity change, no scale.
+- Below iOS 26 there is no glass. The button is a plain circle
+  (`--color-fill-icon-button`) and dims to 70 % on a press.
+- Onboarding and Backup have one shared back button above the step cards
+  (`SharedBack`). A step gives it the icon and the action through
+  `BackButton`. Do not put a glass view on a card that fades: the glass
+  stops (iOS 26.5).
+- A screen outside those two flows uses `BackButton` (or `TopBar`). Its
+  glass shows when the card is at rest; a plain circle stands in while the
+  card moves.
+- New round glass button: use `GlassIconButton` or `BackButton`. Do not
+  set `interactive={false}` on a glass that the user can press, and do not
+  draw the icon in a layer above the glass.
+- The tab bar and the full-height sheets are system parts; iOS gives them
+  their press and drag behaviour.
 
 ## Platform: Android
 
