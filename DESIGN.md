@@ -47,10 +47,11 @@ same subject.
 | 2026-11-25 | Onboarding flow: the real flow is Paper page `p-2-0` "Onboarding - real flow" with its flow note. It adds one colour that the design team does not have: error red `#FF6B6B`. This colour is an addition by Max's side, not by the design team. |
 | 2026-11-25 | Sheet source: the Figma CSS export of the design team's sheet ("Send selected attributes?"), pasted by Max, is the source for [Sheet and alert](#sheet-and-alert). File: `~/.claude/orchestrator/notes/valu-wallet-redesign-figma-sheet-css.md`. Where the Paper import differs, the Figma CSS wins. |
 | 2026-11-25 | Import order (Max's leaning): on import, the recovery phrase comes before the password. A technical check runs in the Paper flow thread. Not final until that check is done. |
-| 2026-11-25 | Platform look: the iOS designs use liquid glass for the tab bar and the back button. An Android version of those parts, in the newest Android visual style, is being designed on a new Paper page by another thread. See [Platform: Android](#platform-android). |
+| 2026-11-25 | Platform look: the iOS designs use liquid glass for the tab bar and the back button. An Android version of those parts, in the newest Android visual style, is being designed on a new Paper page by another thread. Replaced on 2026-12-11 by the native Android decision. See [Platform: Android](#platform-android). |
 | 2026-12-09 | Sheet backdrop: the real screen blurred 20, under #1C1C1F at 60 % (Max's choice; 94 % with blur 40 looked black). |
 | 2026-12-09 | Sheet close: a sheet with a drag handle has no close button. It closes by a swipe down, a tap outside the sheet, and Back on Android. The handle is the "Close" element for screen readers (Max's decision; the Paper artboards of "Select account" still show the button). |
-| 2026-12-11 | Full-height sheets on iOS: the credential sheets (Scan QR code, Receive Credential, Share Request) are system sheets and stay native. They keep the system grabber. The new Home runs in the dark system style, so iOS draws its dark dim behind the sheet and the sheet stands apart from the screen behind. No dim or blur of our own, and no change to the sheet colour. Android is not decided: native Material 3 or the look of iOS. See [Full-height system sheet (iOS)](#full-height-system-sheet-ios). |
+| 2026-12-11 | Full-height sheets on iOS: the credential sheets (Scan QR code, Receive Credential, Share Request) are system sheets and stay native. They keep the system grabber. The new Home runs in the dark system style, so iOS draws its dark dim behind the sheet and the sheet stands apart from the screen behind. No dim or blur of our own, and no change to the sheet colour. See [Full-height system sheet (iOS)](#full-height-system-sheet-ios). |
+| 2026-12-11 | Android is native: each platform uses its own system patterns. On Android the tab bar is the Material 3 navigation bar, a full-screen page opens with the platform motion and has its title on the left, and a sheet is a Material 3 modal bottom sheet. This applies to every new screen. It replaces the Android Brand floating pill and the placeholder rule of 2026-11-25. See [Platform: Android](#platform-android). |
 
 ### Artboards
 
@@ -592,7 +593,10 @@ bar.
 
 One component for every in-app sheet and in-app alert. Decision of
 2026-11-25: the screen behind is completely blurred and darkened, and the
-card stands apart with a thin gradient border.
+card stands apart with a thin gradient border. That is the iOS form. On
+Android the same component draws a Material 3 modal bottom sheet (decision
+of 2026-12-11, see [Platform: Android](#platform-android)); the content
+rules below apply to both.
 
 Source: the design team's Figma CSS export of the "Send selected
 attributes?" sheet (`~/.claude/orchestrator/notes/valu-wallet-redesign-figma-sheet-css.md`)
@@ -682,8 +686,9 @@ full-height sheet on iOS uses the same setup (`NATIVE_SHEET_OPTIONS` in
 This section is about system sheets. The in-app question sheet is
 [Sheet and alert](#sheet-and-alert).
 
-Android: not decided (native Material 3 or the look of iOS). Until then the
-same screens are full-screen cards that slide up, with X and Back to close.
+Android: Receive Credential and Share Request are Material 3 modal bottom
+sheets, and Scan QR code is a full-screen page. See
+[Platform: Android](#platform-android).
 
 ### Card (welcome card)
 
@@ -773,7 +778,8 @@ See Open points for back navigation.
 - iOS: the tab bar uses liquid glass (decision of 2026-11-25). The fill and
   border above are the flat Paper import; the iOS system material replaces
   them. Android: see [Platform: Android](#platform-android).
-- Do not: add a top border line or a solid full-width bar.
+- Do not (iOS): add a top border line or a solid full-width bar. Android
+  uses the Material 3 navigation bar, which is a solid full-width bar.
 
 ### Camera scanner
 
@@ -785,21 +791,92 @@ See Open points for back navigation.
 
 ## Platform: Android
 
-Placeholder. Decision of 2026-11-25: the iOS designs use liquid glass for
-the tab bar and the back button. An Android version of those parts, in the
-newest Android visual style, is being designed on a new Paper page by
-another thread. This section will hold its values when that page is ready.
+Decision of 2026-12-11 (Max): Android is native. Each platform uses its own
+system patterns: iOS its system sheets and liquid glass, Android
+Material 3. Do not copy an iOS pattern to Android, and do not copy an
+Android pattern to iOS. Colours, type, spacing and content are the same on
+both platforms; only the three patterns below differ.
 
-Until then:
+Apply this to every new screen. Before you build a part that the system
+draws differently on the two platforms (a bar, a sheet, a page transition, a
+menu, a picker), find the Material 3 pattern and use it on Android.
 
-- Do not copy iOS liquid glass to Android.
-- Do not invent Android values for the tab bar or the back button.
-- All other tokens in this document apply to both platforms.
+The Material 3 sizes below are from the Material 3 specification. The
+colours are Valu colours chosen to fit them; the designer has not drawn
+these parts yet. When a design exists, it wins.
 
-Open decision (2026-12-11): whether Android follows native Material 3 or
-keeps the look of iOS for the bottom tab bar, the full-screen pages and the
-sheets. The designer decides from a comparison page with videos. Until
-then, do not change these parts on Android.
+### Tab bar (Material 3 navigation bar)
+
+Component: `src/redesign/home/AndroidTabBar.js`.
+
+- Full width, attached to the bottom edge. Its colour continues under the
+  system navigation area.
+- The bar is part of the layout: the content ends above it. A tab screen
+  keeps a 32 gap under its last row (`TAB_BAR_CLEARANCE`).
+- Size: 80 high. Icon 24. Label 12 / 16 / 600 (11 below a 400 dp width),
+  always shown.
+- Selected tab: a 64 × 32 pill behind the icon, radius 16, fill accent at
+  26 % (`#1F89FA42`); icon and label `#6DB4FF`. The ripple stays inside the
+  pill.
+- Motion (Max, 2026-12-11), in `src/redesign/home/AndroidTabIcon.js`: when
+  a tab becomes selected, the pill fades in and grows from its centre in
+  100 ms, and the icon makes one small move of its own in 340 ms (the door
+  opens, the star turns, the coin lands, the sparks twinkle, the account
+  tile pops). The colour changes at once. No motion when the system asks
+  for reduced motion.
+- One icon shape for both states. Only the colour shows the selected state.
+- Fill `#333333`, one step lighter than the page. No outline, no shadow, no
+  blur.
+- Do not: float the bar, round its corners, or give the selected tab a pill
+  around icon and label.
+
+### Full-screen page
+
+A screen that takes the whole display for one task (Scan QR code).
+
+- It is a normal screen of the stack and opens with the platform motion.
+  Back and the close mark close it.
+- Top row: the close mark (X) or the back arrow on the left, the title next
+  to it on the left, 22 / 28 / 600. An action, when there is one, on the
+  right.
+- A hint under the top row is left-aligned.
+- Do not: slide it up from the bottom like an iOS sheet, and do not centre
+  the title.
+
+### Sheet (Material 3 modal bottom sheet)
+
+Android has two sheet components. Both follow the same rules.
+
+- Attached to the bottom edge, full width (640 at most). Top corners 28,
+  bottom corners 0. The sheet colour continues under the system navigation
+  area.
+- Scrim: black at 32 % over the screen behind. No blur, no gradient border.
+- Drag handle: 32 × 4, radius 2, white at 40 %, centred on top.
+- Close: a drag down, a tap on the scrim, and Back. A sheet in the middle
+  of an action turns the first two off.
+- The full-height sheets (Receive Credential, Share Request) are system
+  sheets of the native stack (`ANDROID_SHEET_OPTIONS` in
+  `src/redesign/home/HomeShell.js`, screen `credentials/SheetScreen.js`).
+  They stop at 93 % of the height, so the screen behind stays in view.
+  Fill `#1F1F1F`.
+- The in-app question sheet ([Sheet and alert](#sheet-and-alert)) uses
+  `src/redesign/components/Sheet.js`, which draws the Material 3 form on
+  Android. Fill `#292929`. Content, buttons and copy are as on iOS.
+- New sheet: use one of these two components. Do not build a third.
+
+### Back button and close mark (Material 3 icon button)
+
+Component: `BackButton` in `src/redesign/components/Layout.js`. Decision of
+2026-12-11 (Max).
+
+- A plain white icon in a 48 dp touch area. No circle, no fill, no glass.
+- Back is the Material 3 arrow; close is the X.
+- Press: a round ripple, radius 20. No opacity change.
+- Do not: draw the iOS glass circle or the chevron on Android.
+
+### Not changed yet
+
+- Android alerts copy the iOS look (see Open points).
 
 ## Token table (Tailwind v4 theme proposal)
 

@@ -5,7 +5,7 @@ import React, {useRef, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {colors, type} from '../theme/tokens';
-import {TAB_BAR_CLEARANCE} from '../home/tabBarMetrics';
+import {TAB_BAR_CLEARANCE, TAB_BAR_IN_LAYOUT} from '../home/tabBarMetrics';
 import {BackdropSourceContext} from '../components/Sheet';
 import {ActionGrid, BalanceBlock, GradientStroke, MoneyIcon} from './parts';
 import ReceiveSheet from './ReceiveSheet';
@@ -25,7 +25,7 @@ export default function MoneyScreen({navigation}) {
   const [receiveOpen, setReceiveOpen] = useState(false);
   const root = useRef(null);
   // A small phone (iPhone SE, 360 x 640) moves the balance up; what still does not fit scrolls.
-  const room = height - insets.top - insets.bottom - TAB_BAR_CLEARANCE - CONTENT;
+  const room = height - insets.top - insets.bottom - TAB_BAR_IN_LAYOUT - TAB_BAR_CLEARANCE - CONTENT;
   const top = Math.max(TOP_MIN, Math.min(TOP_MAX, room));
   const amount = showBalance ? fiatText(symbol, total) : '***';
   const openDetails = () => navigation.navigate('RedesignMoneyDetails');
