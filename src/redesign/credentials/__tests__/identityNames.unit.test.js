@@ -190,6 +190,28 @@ describe('stored issuer names after review', () => {
     expect(lookup).toHaveBeenCalledTimes(1);
     expect(await AsyncStorage.getItem(keyFor('accountA'))).toBeNull();
   });
+
+  it('a name remembered under one account is checked live again when the next account has it stored', async () => {
+    await names.loadStoredIdentityNames('accountA');
+    names.rememberIdentityName(SYS, ID, 'a@');
+    await AsyncStorage.setItem(keyFor('accountB'), JSON.stringify({[KEY]: {name: 'a@', at: 1}}));
+    await names.loadStoredIdentityNames('accountB');
+    const lookup = jest.fn(async () => ({name: 'a@', revoked: true}));
+    await names.lookupIdentityName(SYS, ID, lookup, {persist: true});
+    await settle();
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(await AsyncStorage.getItem(keyFor('accountB'))).toBeNull();
+  });
+
+  it('an issuer first looked up for display only is kept when an issuer screen asks', async () => {
+    await names.loadStoredIdentityNames('accountA');
+    await names.lookupIdentityName(SYS, ID, async () => ({name: 'a@', revoked: false}));
+    await settle();
+    expect(await AsyncStorage.getItem(keyFor('accountA'))).toBeNull();
+    await names.lookupIdentityName(SYS, ID, jest.fn(), {persist: true});
+    await settle();
+    expect(JSON.parse(await AsyncStorage.getItem(keyFor('accountA')))[KEY].name).toBe('a@');
+  });
 });
 
 jest.mock('../../../utils/vrpc/vrpcInterface', () => ({__esModule: true, default: {initEndpoint: () => {}}}));
@@ -211,8 +233,11 @@ describe('the wallet lookup (getidentity)', () => {
     await names.loadStoredIdentityNames('accountA');
   });
 
-  it('"identity not found" (-5) drops the stored name; a network error keeps it', async () => {
+  it('"identity not found" (-5) drops the stored name; a network error or an unbound reply keeps it', async () => {
     mockGetIdentity.mockResolvedValueOnce({error: {code: -8, message: 'timeout'}});
+    await names.lookupIdentityName(SYS, ID, undefined, {persist: true});
+    expect(names.knownIdentityName(SYS, ID)).toBe('a@');
+    mockGetIdentity.mockResolvedValueOnce({error: {code: -1, message: 'Response is missing a identity address.'}});
     await names.lookupIdentityName(SYS, ID, undefined, {persist: true});
     expect(names.knownIdentityName(SYS, ID)).toBe('a@');
     mockGetIdentity.mockResolvedValueOnce({error: {code: -5, message: 'Identity not found'}});

@@ -58,6 +58,8 @@ export async function loadStoredIdentityNames(accountHash) {
   if (token !== loadToken) return;
   for (const [key, e] of Object.entries(entries)) {
     stored.set(key, e.name);
+    // A name only remembered from a signature check (no live lookup in this run): check it live.
+    if (live.has(key) && !looked.has(key)) live.delete(key);
     // A live answer of this run wins over the store.
     if (!live.has(key) && !dropped.has(key) && !names.has(key)) {
       names.set(key, e.name);
@@ -112,9 +114,9 @@ async function defaultLookup(systemId, iAddress) {
   const coin = CoinDirectory.getBasicCoinObj(systemName);
   VrpcProvider.initEndpoint(coin.system_id, coin.vrpc_endpoints[0]);
   const res = await getIdentity(coin.system_id, iAddress);
-  // -5: the daemon has no such identity; -1: the answer was for another identity (lookupBinding.js).
-  // Both are answers, not failures: the stored name goes.
-  if (res?.error && (res.error.code === -5 || res.error.code === -1)) return {name: null, revoked: false};
+  // -5: the daemon has no such identity. An answer, not a failure: the stored name goes. Other
+  // errors (also a reply getIdentity could not bind, -1) count as failures and keep it.
+  if (res?.error?.code === -5) return {name: null, revoked: false};
   if (!res || res.error) return null;
   // getIdentity checks that the answer is for the identity asked for (validateLookupBinding).
   if (res.result?.identity?.identityaddress !== iAddress) return {name: null, revoked: false};
@@ -193,13 +195,18 @@ export function lookupIdentityName(systemId, iAddress, lookup = defaultLookup, {
 }
 
 const needsCheck = (systemId, iAddress) => !!systemId && isIAddress(iAddress) && !live.has(keyOf(systemId, iAddress));
+// An issuer looked up live in this run (for example as a signer filter) but not stored yet.
+const needsStore = (systemId, iAddress) => {
+  const key = keyOf(systemId, iAddress);
+  return !!scope && live.has(key) && looked.get(key)?.revoked === false && !stored.has(key);
+};
 
 // The friendly name of iAddress on systemId, or iAddress until (or unless) the lookup gives one.
 // A value that is not an i-address (already a name) is returned as it is. A stored name shows at
 // once and is looked up again in the background.
 export function useIdentityName(iAddress, systemId, {persist = false} = {}) {
   useNamesVersion();
-  const check = needsCheck(systemId, iAddress);
+  const check = needsCheck(systemId, iAddress) || (persist && !!systemId && isIAddress(iAddress) && needsStore(systemId, iAddress));
   useEffect(() => {
     if (check) lookupIdentityName(systemId, iAddress, undefined, {persist});
   }, [iAddress, systemId, check, persist]);
@@ -223,7 +230,8 @@ export function useIdentityNamesOn(entries) {
   useNamesVersion();
   const missing = new Map(); // key -> persist
   for (const e of entries || []) {
-    if (needsCheck(e?.systemId, e?.iAddress)) {
+    const valid = !!e?.systemId && isIAddress(e?.iAddress);
+    if (valid && (needsCheck(e.systemId, e.iAddress) || (e.persist === true && needsStore(e.systemId, e.iAddress)))) {
       const key = keyOf(e.systemId, e.iAddress);
       missing.set(key, missing.get(key) === true || e.persist === true);
     }
