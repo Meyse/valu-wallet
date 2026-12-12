@@ -48,6 +48,8 @@ import { recoverPasswordMigration } from "./utils/asyncStore/authDataStorage";
 import { VerusLogo, ValuLogo, ValuSeperator } from "./images/customIcons";
 import Styles from "./styles/index";
 import { getRedesignState, loadRedesignFlag } from "./redesign/state/redesignState";
+import { preloadWelcome } from "./redesign/state/welcomeState";
+import { preloadBackup } from "./redesign/state/backupState";
 import RedesignSplash, { useSplashIsRedesigned } from "./redesign/onboarding/RedesignSplash";
 export class VerusMobile extends React.Component {
   constructor(props) {
@@ -136,7 +138,15 @@ export class VerusMobile extends React.Component {
       await updateActiveCoinList()
 
       // Load in users from storage
-      this.props.dispatch(await fetchUsers())
+      const usersAction = await fetchUsers()
+      this.props.dispatch(usersAction)
+
+      // Redesign: the Home records (welcome and backup card) of every account, so Home has them
+      // in its first frame. One small read, done while the reads below run.
+      const accountHashes = (usersAction?.payload?.accounts ?? []).map(account => account?.accountHash)
+      const homeRecords = getRedesignState().enabled
+        ? Promise.all([preloadWelcome(accountHashes), preloadBackup(accountHashes)])
+        : null
 
       // Load in in-app notification from storage
       this.props.dispatch(await initNotifications())
@@ -152,6 +162,8 @@ export class VerusMobile extends React.Component {
 
       // Load cached eth tx receipts from eth tx receipt cache
       await loadEthTxReceipts(this.props.dispatch)
+
+      await homeRecords
 
       this.setLoading(false)
     } catch (err) {

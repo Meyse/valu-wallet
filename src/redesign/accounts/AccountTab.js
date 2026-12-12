@@ -2,15 +2,15 @@
 // Add account", draft 2026-12-08). The pill opens "Select account". The Settings rows live here
 // (Max, 2026-12-08): Recovery, Security, Lock wallet, Old wallet UI. Remove account: the open
 // account only, never the last one ("Only account").
-import React, {useCallback, useEffect, useState} from 'react';
+import React, {useCallback, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {useFocusEffect} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {useSelector} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
 import Icon from '../components/Icon';
-import {getSupportedBiometryType} from '../../utils/keychain/keychain';
 import {biometryName} from '../logic/biometry';
+import {useBiometry} from '../logic/biometryCache';
 import {setRedesignEnabled} from '../state/redesignState';
 import {TAB_BAR_CLEARANCE} from '../home/tabBarMetrics';
 import {DebugRows} from '../home/SettingsScreen';
@@ -58,14 +58,9 @@ export default function AccountTab({navigation}) {
   const open = useSelector(state => state.authentication.activeAccount);
   const accounts = useObjectSelector(state => state.authentication.accounts) ?? [];
   const record = accounts.find(a => a.accountHash === open?.accountHash);
-  const [biometry, setBiometry] = useState(null);
+  // The cached OS answer (logic/biometryCache.js): the Security row's state is in the first frame.
+  const biometry = useBiometry(navigation);
   const [locking, setLocking] = useState(false);
-
-  useEffect(() => {
-    getSupportedBiometryType()
-      .then(setBiometry)
-      .catch(() => setBiometry({biometry: false}));
-  }, []);
 
   const refreshBackups = ctx?.refreshBackups;
   useFocusEffect(

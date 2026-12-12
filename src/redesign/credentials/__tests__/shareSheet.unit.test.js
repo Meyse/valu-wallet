@@ -100,11 +100,33 @@ const press = async (tree, id) => {
 };
 const ONLY_DATE = {doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'hrtime', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback']};
 
+// Every sheet a test opens is closed after it: a sheet left open would still follow the shared
+// name store (identityNames.js) and look names up during the next test.
+const openTrees = [];
+afterEach(async () => {
+  while (openTrees.length) {
+    const tree = openTrees.pop();
+    await act(async () => {
+      try {
+        tree.unmount();
+      } catch (e) {
+        // Already closed by the test.
+      }
+    });
+  }
+});
+
+const mount = element => {
+  const tree = create(element);
+  openTrees.push(tree);
+  return tree;
+};
+
 async function open(hex) {
   const navigation = {goBack: jest.fn()};
   let tree;
   await act(async () => {
-    tree = create(<ShareRequest navigation={navigation} route={{params: {requestHex: hex}}} />);
+    tree = mount(<ShareRequest navigation={navigation} route={{params: {requestHex: hex}}} />);
   });
   return {tree, navigation};
 }
@@ -339,7 +361,7 @@ describe('Share Request sheet', () => {
     const navigation = {goBack: jest.fn(), setOptions: jest.fn()};
     let tree;
     await act(async () => {
-      tree = create(<ShareRequest navigation={navigation} route={{params: {requestHex: hexOf(askRequest())}}} />);
+      tree = mount(<ShareRequest navigation={navigation} route={{params: {requestHex: hexOf(askRequest())}}} />);
     });
     expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: true});
     await press(tree, 'share-continue');
@@ -363,7 +385,7 @@ describe('Share Request sheet', () => {
     const hex = hexOf(askRequest());
     let tree;
     await act(async () => {
-      tree = create(<ShareRequest navigation={navigation} route={{params: {requestHex: hex}}} />);
+      tree = mount(<ShareRequest navigation={navigation} route={{params: {requestHex: hex}}} />);
     });
     expect(find(tree, 'share-blocked')).toBeTruthy();
     expect(mockClose).not.toHaveBeenCalled();
@@ -456,7 +478,7 @@ describe('Share Request sheet', () => {
       const navigation = {goBack: jest.fn(), setOptions: jest.fn()};
       let tree;
       await act(async () => {
-        tree = create(<ShareRequest navigation={navigation} route={{params: {requestHex: hexOf(postRequest())}}} />);
+        tree = mount(<ShareRequest navigation={navigation} route={{params: {requestHex: hexOf(postRequest())}}} />);
       });
       return {tree, navigation};
     };
@@ -596,7 +618,7 @@ describe('Share Request sheet', () => {
     const navigation = {goBack: jest.fn(), setOptions: jest.fn()};
     let tree;
     await act(async () => {
-      tree = create(<ShareRequest navigation={navigation} route={{params: {requestHex: hexOf(askRequest())}}} />);
+      tree = mount(<ShareRequest navigation={navigation} route={{params: {requestHex: hexOf(askRequest())}}} />);
     });
     await press(tree, 'share-continue');
     await press(tree, 'share-send');
@@ -731,7 +753,7 @@ describe('Share Request sheet', () => {
       const hex = hexOf(askRequest());
       const pending = leaveListeners();
       await act(async () => {
-        create(<ShareRequest navigation={pending.navigation} route={{params: {requestHex: hex}}} />);
+        mount(<ShareRequest navigation={pending.navigation} route={{params: {requestHex: hex}}} />);
       });
       await act(async () => pending.listeners.beforeRemove());
       expect(mockClose).toHaveBeenCalledWith(hex);
@@ -740,7 +762,7 @@ describe('Share Request sheet', () => {
       const failed = leaveListeners();
       let tree;
       await act(async () => {
-        tree = create(<ShareRequest navigation={failed.navigation} route={{params: {requestHex: hex}}} />);
+        tree = mount(<ShareRequest navigation={failed.navigation} route={{params: {requestHex: hex}}} />);
       });
       await act(async () => {
         jest.advanceTimersByTime(20001);
@@ -757,7 +779,7 @@ describe('Share Request sheet', () => {
       const {listeners, navigation} = leaveListeners();
       let tree;
       await act(async () => {
-        tree = create(<ShareRequest navigation={navigation} route={{params: {requestHex: hex}}} />);
+        tree = mount(<ShareRequest navigation={navigation} route={{params: {requestHex: hex}}} />);
       });
       expect(mockGetIdentity).toHaveBeenCalledWith(VRSCTEST, 'testalice@');
       expect(find(tree, 'share-blocked')).toBeTruthy();
@@ -774,7 +796,7 @@ describe('Share Request sheet', () => {
       const {listeners, navigation} = leaveListeners();
       let tree;
       await act(async () => {
-        tree = create(<ShareRequest navigation={navigation} route={{params: {requestHex: hex}}} />);
+        tree = mount(<ShareRequest navigation={navigation} route={{params: {requestHex: hex}}} />);
       });
       expect(find(tree, 'share-store-failed')).toBeTruthy();
       expect(find(tree, 'share-blocked')).toBeUndefined();

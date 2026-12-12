@@ -355,7 +355,8 @@ export default function ShareRequest({navigation, route}) {
   // Each item's issuer is looked up on that item's own chain; the sent fields on the chosen item's.
   const chosenSystem = chosen?.signatureData?.systemID ?? null;
   const lookupName = useIdentityNamesOn([
-    ...candidates.map(c => ({iAddress: c.card.issuer?.iAddress, systemId: c.signatureData?.systemID})),
+    // persist: an issuer's name is kept on the device for display (identityNames.js).
+    ...candidates.map(c => ({iAddress: c.card.issuer?.iAddress, systemId: c.signatureData?.systemID, persist: true})),
     ...(ask?.issuerID ? [{iAddress: ask.issuerID, systemId: request?.isTestnet?.() ? TESTNET_SYSTEM : MAINNET_SYSTEM}] : []),
     ...sentFields.filter(f => leafValueKind(f.leafKey) === 'identity').map(f => ({iAddress: f.value, systemId: chosenSystem})),
   ]);

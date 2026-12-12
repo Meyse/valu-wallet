@@ -21,8 +21,8 @@ import Sheet, {BackdropSourceContext} from '../components/Sheet';
 import {formatCrypto, formatFiat, rateFor, summarizeBalances} from '../logic/balances';
 import {assetPresentation} from '../logic/assetPresentation';
 import {CoinAvatar} from '../money/parts';
-import {dismissWelcome, readWelcome, timeAgo} from '../state/welcomeState';
-import {backupPrompt, markFundsSheetShown, readBackup} from '../state/backupState';
+import {dismissWelcome, peekWelcome, readWelcome, timeAgo} from '../state/welcomeState';
+import {backupPrompt, markFundsSheetShown, peekBackup, readBackup} from '../state/backupState';
 import {colors, type} from '../theme/tokens';
 import {TAB_BAR_CLEARANCE} from './tabBarMetrics';
 import {useAfterDismiss} from '../components/useAfterDismiss';
@@ -81,12 +81,14 @@ export default function HomeScreen({navigation}) {
   const insets = useSafeAreaInsets();
   const dispatch = useDispatch();
   const store = useStore();
-  const [welcome, setWelcome] = useState(undefined); // undefined while loading
-  const [backup, setBackup] = useState(null);
+  const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
+  // The welcome and backup records from memory (read at app start, kept by every write), so the
+  // card or its absence is right in the first frame. Read again below; not known yet: as before.
+  const [welcome, setWelcome] = useState(() => peekWelcome(accountHash)); // undefined while loading
+  const [backup, setBackup] = useState(() => peekBackup(accountHash) ?? null);
   const [fundsSheet, setFundsSheet] = useState(false);
   const root = useRef(null);
 
-  const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
   const coins = useObjectSelector(state => state.coins.activeCoinsForUser);
   const balances = useObjectSelector(state => extractLedgerData(state, 'balances', API_GET_BALANCES));
   // All sub-wallets, not only the ones that started: a sub-wallet that failed has no balance, and

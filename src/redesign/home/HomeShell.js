@@ -36,6 +36,7 @@ import SecurityScreen from '../accounts/SecurityScreen';
 import ChangePassword from '../accounts/ChangePassword';
 import {accountInitial} from '../accounts/accountList';
 import {useShownAccountName} from '../accounts/AccountUi';
+import {loadStoredIdentityNames} from '../credentials/identityNames';
 import OnboardingNavigator from '../onboarding/OnboardingNavigator';
 import CredentialsTab from '../credentials/CredentialsTab';
 import CredentialDetail from '../credentials/CredentialDetail';
@@ -65,6 +66,10 @@ const iosOptions = (name, initial) => ({
 // while the next one loads.
 function HomeOfOpenAccount(props) {
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
+  // The open account's stored issuer names, ready before a credential screen opens.
+  useEffect(() => {
+    loadStoredIdentityNames(accountHash);
+  }, [accountHash]);
   return <HomeScreen key={accountHash ?? 'none'} {...props} />;
 }
 

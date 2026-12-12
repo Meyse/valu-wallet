@@ -25,8 +25,9 @@ function Row({label, value, first}) {
 export default function CredentialDetail({navigation, route}) {
   const {loaded, items} = useStoredCredentials();
   const item = items.find(i => i.id === route.params?.id);
-  // The issuer by its on-chain name (the i-address while the lookup runs or when it fails).
-  const issuerName = useIdentityName(item?.card.issuer?.name || item?.card.issuer?.iAddress, item?.signatureData?.systemID);
+  // The issuer by its on-chain name (the i-address while the lookup runs or when it fails). The name
+  // is kept on the device, so the next time it shows at once (display only, looked up again).
+  const issuerName = useIdentityName(item?.card.issuer?.name || item?.card.issuer?.iAddress, item?.signatureData?.systemID, {persist: true});
 
   return (
     <SheetScreen title={item?.card.kind === 'pass' ? 'Pass' : 'Credential'} onClose={() => navigation.goBack()} testID="credential-detail">

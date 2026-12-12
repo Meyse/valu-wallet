@@ -4,10 +4,10 @@ import React, {useEffect, useState} from 'react';
 import {ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {useSelector} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
-import {getSupportedBiometryType} from '../../utils/keychain/keychain';
 import {BACK_SIZE, TopBar, useTopBarTop} from '../components/Layout';
 import Icon from '../components/Icon';
 import {biometryName} from '../logic/biometry';
+import {refreshBiometry, useBiometry} from '../logic/biometryCache';
 import {colors, type} from '../theme/tokens';
 import {accountsWithOwnPassword, setFaceIdForAllAccounts} from './accountActions';
 import {securityCopy} from './changePasswordCopy';
@@ -42,7 +42,9 @@ export default function SecurityScreen({navigation}) {
   const storedAccounts = useObjectSelector(state => state.authentication.accounts);
   const accounts = storedAccounts ?? [];
   const on = accounts.find(a => a.accountHash === openHash)?.biometry === true;
-  const [biometry, setBiometry] = useState(null);
+  // The cached OS answer (read at unlock), so the row is in the first frame; read again on focus and
+  // when the app comes back from the background (a change in the OS settings).
+  const biometry = useBiometry(navigation);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   // Names of the accounts that keep their own password (null: not known yet). The copy says "all
@@ -70,12 +72,6 @@ export default function SecurityScreen({navigation}) {
     };
   }, [hashes]);
 
-  useEffect(() => {
-    getSupportedBiometryType()
-      .then(setBiometry)
-      .catch(() => setBiometry({biometry: false}));
-  }, []);
-
   const name = biometryName(biometry);
   const title = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
   const copy = securityCopy({kept, biometryName: name});
@@ -84,6 +80,9 @@ export default function SecurityScreen({navigation}) {
     setBusy(true);
     setError(null);
     try {
+      // Turning it on asks the OS first: the row may show a cached state from before a change in the
+      // OS settings.
+      if (!on && !(await refreshBiometry())?.biometry) throw new Error('Biometry not available');
       await setFaceIdForAllAccounts(!on);
     } catch (e) {
       setError(`${title} did not change. Try again.`);

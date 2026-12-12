@@ -2,24 +2,103 @@
 // identity lookup (getidentity on the identity's own network) and kept in memory for this run of the
 // app. The name never comes from the credential data. While the lookup runs, or when it fails, the
 // caller shows the i-address.
-import {useEffect, useState} from 'react';
+// Issuer names are also kept on the device (identityNameStore.js, per account), so from the second
+// time on the name shows in the first frame. A stored name is for display only, and it is checked
+// again: the first screen in a run that shows it looks it up in the background, and the live answer
+// replaces it (another name, no identity: the i-address, revoked: dropped from the store).
+import {useEffect, useSyncExternalStore} from 'react';
 import {convertFqnToDisplayFormat} from '../../utils/fullyqualifiedname';
+import {changeStoredNames, readStoredNames, removeStoredNames} from './identityNameStore';
 
-const names = new Map(); // `${systemId}:${iAddress}` -> friendly name
-const pending = new Map(); // same key -> Promise<string|null>
+const names = new Map(); // `${systemId}:${iAddress}` -> friendly name shown
+const live = new Set(); // keys whose name a live lookup (or a live check) gave in this run
+const dropped = new Set(); // keys a live lookup found no name for in this run
+const pending = new Map(); // key -> Promise<string|null>
+const persistWanted = new Set(); // keys a caller asked to keep on the device (issuers)
+let scope = null; // account hash whose stored names are loaded
+let stored = new Map(); // key -> name, as the store of `scope` holds it
+let loadToken = 0;
+
+let version = 0;
+const listeners = new Set();
+const emit = () => {
+  version += 1;
+  listeners.forEach(l => l());
+};
+const subscribe = l => {
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+const useNamesVersion = () => useSyncExternalStore(subscribe, () => version);
 
 const keyOf = (systemId, iAddress) => `${systemId}:${iAddress}`;
 const isIAddress = v => typeof v === 'string' && /^i[1-9A-HJ-NP-Za-km-z]{33}$/.test(v);
+const REVOKED = 0x8000; // identity flag (buildIdentityStateChange.js)
+
+const store = changes => {
+  if (scope) changeStoredNames(scope, changes);
+};
+
+// The open account's stored issuer names, read at sign-in and at an account switch (HomeShell).
+// Stored names of the account before that no live lookup confirmed are no longer shown.
+export async function loadStoredIdentityNames(accountHash) {
+  const token = ++loadToken;
+  let changed = false;
+  for (const key of stored.keys()) {
+    if (!live.has(key) && names.delete(key)) changed = true;
+  }
+  stored = new Map();
+  scope = accountHash || null;
+  if (changed) emit();
+  if (!scope) return;
+  const entries = await readStoredNames(scope);
+  if (token !== loadToken) return;
+  for (const [key, e] of Object.entries(entries)) {
+    stored.set(key, e.name);
+    // A live answer of this run wins over the store.
+    if (!live.has(key) && !dropped.has(key) && !names.has(key)) {
+      names.set(key, e.name);
+      changed = true;
+    }
+  }
+  if (changed) emit();
+}
+
+// Account removed (or its hash about to be reused): its stored names go, and nothing more is
+// written for it. Called where the account's stored credentials are removed (clearAccountLeftovers).
+export function forgetStoredIdentityNames(accountHash) {
+  if (accountHash && accountHash === scope) {
+    loadToken += 1;
+    let changed = false;
+    for (const key of stored.keys()) {
+      if (!live.has(key) && names.delete(key)) changed = true;
+    }
+    stored = new Map();
+    scope = null;
+    if (changed) emit();
+  }
+  return removeStoredNames(accountHash);
+}
 
 // A name the wallet already checked on chain (for example the issuer of a verified signature).
 export function rememberIdentityName(systemId, iAddress, name) {
   if (systemId && isIAddress(iAddress) && typeof name === 'string' && name && name !== iAddress) {
-    names.set(keyOf(systemId, iAddress), name);
+    const key = keyOf(systemId, iAddress);
+    names.set(key, name);
+    live.add(key);
+    dropped.delete(key);
+    if (stored.has(key) && stored.get(key) !== name) {
+      stored.set(key, name);
+      store({[key]: {name, at: Date.now()}});
+    }
+    emit();
   }
 }
 
 export const knownIdentityName = (systemId, iAddress) => names.get(keyOf(systemId, iAddress)) ?? null;
 
+// Resolves to {name, revoked} (name null: the network has no identity with this address), or to
+// null when the lookup failed (try again later).
 async function defaultLookup(systemId, iAddress) {
   // Late imports: these modules pull in the Redux store and native modules.
   const VrpcProvider = require('../../utils/vrpc/vrpcInterface').default;
@@ -31,31 +110,61 @@ async function defaultLookup(systemId, iAddress) {
   const coin = CoinDirectory.getBasicCoinObj(systemName);
   VrpcProvider.initEndpoint(coin.system_id, coin.vrpc_endpoints[0]);
   const res = await getIdentity(coin.system_id, iAddress);
+  if (!res || res.error) return null;
   // getIdentity checks that the answer is for the identity asked for (validateLookupBinding).
-  if (res?.error || res?.result?.identity?.identityaddress !== iAddress) return null;
-  return convertFqnToDisplayFormat(res.result.fullyqualifiedname || res.result.friendlyname) || null;
+  if (res.result?.identity?.identityaddress !== iAddress) return {name: null, revoked: false};
+  const name = convertFqnToDisplayFormat(res.result.fullyqualifiedname || res.result.friendlyname) || null;
+  const revoked = res.result.status === 'revoked' || (Number(res.result.identity.flags) & REVOKED) !== 0;
+  return {name, revoked};
+}
+
+// The live answer for key: it replaces what memory and the store hold.
+function applyLive(key, answer) {
+  const result = typeof answer === 'string' ? {name: answer, revoked: false} : answer;
+  const keep = persistWanted.delete(key);
+  if (!result || typeof result !== 'object') return names.get(key) ?? null; // failed: keep the stored name
+  const name = typeof result.name === 'string' && result.name ? result.name : null;
+  if (!name) {
+    // No identity with this address: the screen shows the i-address, the store forgets the name.
+    dropped.add(key);
+    if (names.delete(key)) emit();
+    if (stored.delete(key)) store({[key]: null});
+    return null;
+  }
+  names.set(key, name);
+  live.add(key);
+  dropped.delete(key);
+  if (result.revoked) {
+    // Shown as the live lookup gives it (as before), never kept on the device.
+    if (stored.delete(key)) store({[key]: null});
+  } else if (stored.has(key) ? stored.get(key) !== name : keep && scope) {
+    stored.set(key, name);
+    store({[key]: {name, at: Date.now()}});
+  }
+  emit();
+  return name;
 }
 
 // Resolves to the friendly name, or null when the lookup fails (a failure is not kept, so a later
-// screen tries again).
-export function lookupIdentityName(systemId, iAddress, lookup = defaultLookup) {
+// screen tries again). persist: keep the name on the device for the open account (issuers only).
+export function lookupIdentityName(systemId, iAddress, lookup = defaultLookup, {persist = false} = {}) {
   if (!systemId || !isIAddress(iAddress)) return Promise.resolve(null);
   const key = keyOf(systemId, iAddress);
-  if (names.has(key)) return Promise.resolve(names.get(key));
+  if (live.has(key)) return Promise.resolve(names.get(key) ?? null);
+  if (persist) persistWanted.add(key);
   if (!pending.has(key)) {
     pending.set(
       key,
       Promise.resolve()
         .then(() => lookup(systemId, iAddress))
         .then(
-          name => {
+          answer => {
             pending.delete(key);
-            if (typeof name === 'string' && name) names.set(key, name);
-            return name || null;
+            return applyLive(key, answer);
           },
           () => {
             pending.delete(key);
-            return null;
+            return applyLive(key, null);
           },
         ),
     );
@@ -63,71 +172,62 @@ export function lookupIdentityName(systemId, iAddress, lookup = defaultLookup) {
   return pending.get(key);
 }
 
+const needsCheck = (systemId, iAddress) => !!systemId && isIAddress(iAddress) && !live.has(keyOf(systemId, iAddress));
+
 // The friendly name of iAddress on systemId, or iAddress until (or unless) the lookup gives one.
-// A value that is not an i-address (already a name) is returned as it is.
-export function useIdentityName(iAddress, systemId) {
-  const [, setTick] = useState(0);
-  const known = isIAddress(iAddress) ? knownIdentityName(systemId, iAddress) : null;
+// A value that is not an i-address (already a name) is returned as it is. A stored name shows at
+// once and is looked up again in the background.
+export function useIdentityName(iAddress, systemId, {persist = false} = {}) {
+  useNamesVersion();
+  const check = needsCheck(systemId, iAddress);
   useEffect(() => {
-    if (known || !isIAddress(iAddress) || !systemId) return undefined;
-    let alive = true;
-    lookupIdentityName(systemId, iAddress).then(name => {
-      if (alive && name) setTick(t => t + 1);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [iAddress, systemId, known]);
-  return known ?? iAddress;
+    if (check) lookupIdentityName(systemId, iAddress, undefined, {persist});
+  }, [iAddress, systemId, check, persist]);
+  return (isIAddress(iAddress) && knownIdentityName(systemId, iAddress)) || iAddress;
 }
 
 // The same for a list of i-addresses: returns a function iAddress -> shown name.
 export function useIdentityNames(iAddresses, systemId) {
-  const [, setTick] = useState(0);
-  const list = (iAddresses || []).filter(isIAddress);
-  const missing = list.filter(a => !knownIdentityName(systemId, a));
-  const missingKey = missing.join(',');
+  useNamesVersion();
+  const missingKey = (iAddresses || []).filter(a => needsCheck(systemId, a)).join(',');
   useEffect(() => {
-    if (!systemId || !missingKey) return undefined;
-    let alive = true;
-    missingKey.split(',').forEach(a =>
-      lookupIdentityName(systemId, a).then(name => {
-        if (alive && name) setTick(t => t + 1);
-      }),
-    );
-    return () => {
-      alive = false;
-    };
+    if (missingKey) missingKey.split(',').forEach(a => lookupIdentityName(systemId, a));
   }, [missingKey, systemId]);
   return a => (isIAddress(a) ? knownIdentityName(systemId, a) ?? a : a);
 }
 
-// The same for identities on several networks: entries [{iAddress, systemId}], each looked up on
-// its own system. Returns (iAddress, systemId) -> shown name.
+// The same for identities on several networks: entries [{iAddress, systemId, persist}], each looked
+// up on its own system (persist: an issuer, kept on the device). Returns (iAddress, systemId) ->
+// shown name.
 export function useIdentityNamesOn(entries) {
-  const [, setTick] = useState(0);
-  const missing = new Set();
+  useNamesVersion();
+  const missing = new Map(); // key -> persist
   for (const e of entries || []) {
-    if (e?.systemId && isIAddress(e.iAddress) && !knownIdentityName(e.systemId, e.iAddress)) missing.add(keyOf(e.systemId, e.iAddress));
+    if (needsCheck(e?.systemId, e?.iAddress)) {
+      const key = keyOf(e.systemId, e.iAddress);
+      missing.set(key, missing.get(key) === true || e.persist === true);
+    }
   }
-  const missingKey = [...missing].join(',');
+  const missingKey = [...missing].map(([key, keep]) => `${key}${keep ? '+' : ''}`).join(',');
   useEffect(() => {
-    if (!missingKey) return undefined;
-    let alive = true;
-    missingKey.split(',').forEach(key => {
+    if (!missingKey) return;
+    missingKey.split(',').forEach(item => {
+      const persist = item.endsWith('+');
+      const key = persist ? item.slice(0, -1) : item;
       const at = key.lastIndexOf(':');
-      lookupIdentityName(key.slice(0, at), key.slice(at + 1)).then(name => {
-        if (alive && name) setTick(t => t + 1);
-      });
+      lookupIdentityName(key.slice(0, at), key.slice(at + 1), undefined, {persist});
     });
-    return () => {
-      alive = false;
-    };
   }, [missingKey]);
   return (a, systemId) => (isIAddress(a) && systemId ? knownIdentityName(systemId, a) ?? a : a);
 }
 
 export const __resetIdentityNamesForTests = () => {
   names.clear();
+  live.clear();
+  dropped.clear();
   pending.clear();
+  persistWanted.clear();
+  stored = new Map();
+  scope = null;
+  loadToken += 1;
 };

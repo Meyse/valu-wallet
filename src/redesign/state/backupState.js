@@ -7,22 +7,55 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const keyFor = accountHash => `valu.redesign.backup.${accountHash}`;
 
+// The record as last read or written in this run (null: none), so Home has it in its first frame.
+// Filled at app start for every stored account (preloadBackup) and by every read and write here.
+const known = new Map();
+export const peekBackup = accountHash => (known.has(accountHash) ? known.get(accountHash) : undefined);
+const write = async (accountHash, record) => {
+  await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify(record));
+  known.set(accountHash, record);
+};
+const parse = (accountHash, raw) => {
+  const record = raw ? JSON.parse(raw) : null;
+  known.set(accountHash, record);
+  return record;
+};
+
+// One read of every account's record, at app start (VerusMobile, with the other start-up reads).
+// A record that does not parse stays unknown: Home then reads it as before.
+export async function preloadBackup(accountHashes) {
+  const hashes = (accountHashes || []).filter(Boolean);
+  if (hashes.length === 0) return;
+  try {
+    for (const [key, raw] of await AsyncStorage.multiGet(hashes.map(keyFor))) {
+      const hash = key.slice(keyFor('').length);
+      if (known.has(hash)) continue;
+      try {
+        parse(hash, raw);
+      } catch (e) {}
+    }
+  } catch (e) {
+    // Home reads the record itself.
+  }
+}
+
 // Written BEFORE a new wallet is created. It throws on a failed write, so creation stops: a wallet
 // must never exist without the record that reminds the user to back it up.
 export async function recordNeedsBackup(accountHash) {
-  await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify({needsBackup: true, fundsSheetShown: false}));
+  await write(accountHash, {needsBackup: true, fundsSheetShown: false});
 }
 
 // An imported wallet already has a backup (the words, key, QR code or chip it came from). Written
 // BEFORE the wallet is made; it throws on a failed delete, so creation stops.
 export async function clearBackupRecord(accountHash) {
+  known.delete(accountHash);
   await AsyncStorage.removeItem(keyFor(accountHash));
+  known.set(accountHash, null);
 }
 
 export async function readBackup(accountHash) {
   try {
-    const raw = await AsyncStorage.getItem(keyFor(accountHash));
-    return raw ? JSON.parse(raw) : null;
+    return parse(accountHash, await AsyncStorage.getItem(keyFor(accountHash)));
   } catch (e) {
     return null;
   }
@@ -31,8 +64,7 @@ export async function readBackup(accountHash) {
 // The cloud save reads with this one: a read error must not look like "no file id yet" (a new id
 // then makes a second backup file).
 export async function readBackupStrict(accountHash) {
-  const raw = await AsyncStorage.getItem(keyFor(accountHash));
-  return raw ? JSON.parse(raw) : null;
+  return parse(accountHash, await AsyncStorage.getItem(keyFor(accountHash)));
 }
 
 // A read error throws and writes nothing: a partial record would drop needsBackup and end the
@@ -40,7 +72,7 @@ export async function readBackupStrict(accountHash) {
 async function update(accountHash, change) {
   const raw = await AsyncStorage.getItem(keyFor(accountHash));
   const current = raw ? JSON.parse(raw) : {};
-  await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify({...current, ...change}));
+  await write(accountHash, {...current, ...change});
 }
 
 export const markFundsSheetShown = accountHash => update(accountHash, {fundsSheetShown: true}).catch(() => {});
@@ -76,7 +108,7 @@ export async function adoptCloudBackupIds(accountHash, {cloudBackupId, cloudWall
   const change = {};
   if (!current.cloudBackupId && WALLET_ID_RE.test(cloudBackupId ?? '')) change.cloudBackupId = cloudBackupId;
   if (!current.cloudWalletId && WALLET_ID_RE.test(cloudWalletId ?? '')) change.cloudWalletId = cloudWalletId;
-  if (Object.keys(change).length > 0) await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify({...current, ...change}));
+  if (Object.keys(change).length > 0) await write(accountHash, {...current, ...change});
 }
 
 // A wallet restored from the cloud: it has a backup, and a later save replaces it (plan B4, safe
@@ -85,8 +117,10 @@ export async function adoptCloudBackupIds(accountHash, {cloudBackupId, cloudWall
 export async function recordRestoredCloudBackup(accountHash, cloudBackupId, cloudWalletId = null) {
   const record = {needsBackup: false, fundsSheetShown: true, cloudBackupId, cloudBackedUp: true};
   if (typeof cloudWalletId === 'string' && WALLET_ID_RE.test(cloudWalletId)) record.cloudWalletId = cloudWalletId;
-  await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify(record));
+  await write(accountHash, record);
 }
+
+export const __resetBackupForTests = () => known.clear();
 
 // The cloud file ids that the records of the OTHER accounts on this phone name as their backup. A
 // stale id of one account can be the backup of another (Add account restored that file before its
