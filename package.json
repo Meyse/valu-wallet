@@ -18,6 +18,7 @@
     "test": "jest",
     "test:identity-upload-daemon": "node debug/runIdentityUploadDaemonTests.cjs",
     "lint": "eslint .",
+    "a11y": "node scripts/a11y/run.js",
     "update-verus-libs": "node tools/update-verus-libs.cjs"
   },
   "dependencies": {
@@ -167,6 +168,7 @@
     "eslint-plugin-jsx-a11y": "6.2.3",
     "eslint-plugin-react": "7.19.0",
     "eslint-plugin-react-hooks": "2.5.1",
+    "eslint-plugin-react-native-a11y": "3.5.1",
     "jest": "29.7.0",
     "jest-environment-node": "29.7.0",
     "jetifier": "1.6.4",

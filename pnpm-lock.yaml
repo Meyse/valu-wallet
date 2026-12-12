@@ -697,6 +697,9 @@ importers:
       eslint-plugin-react-hooks:
         specifier: 2.5.1
         version: 2.5.1(eslint@8.19.0(supports-color@8.1.1))
+      eslint-plugin-react-native-a11y:
+        specifier: 3.5.1
+        version: 3.5.1(eslint@8.19.0(supports-color@8.1.1))
       jest:
         specifier: 29.7.0
         version: 29.7.0(@types/node@22.7.5)(supports-color@8.1.1)
@@ -3028,6 +3031,12 @@ packages:
     engines: {node: '>=18'}
     peerDependencies:
       eslint: ^3.0.0 || ^4.0.0 || ^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0-0 || ^9.0.0 || ^10.0.0
+
+  eslint-plugin-react-native-a11y@3.5.1:
+    resolution: {integrity: sha512-vqnXZpAiov0lxYNfEYgwABpkiBYRrt0dbtOafPkw6QaFeA0uZ+s3w9opeEMoFmV36WFxLiCxHb9fvOJ+EUc2xQ==}
+    engines: {node: '>=12.0'}
+    peerDependencies:
+      eslint: ^3 || ^4 || ^5 || ^6 || ^7 || ^8
 
   eslint-plugin-react-native-globals@0.1.2:
     resolution: {integrity: sha512-9aEPf1JEpiTjcFAmmyw8eiIXmcNZOqaZyHO77wgm0/dWfT/oxC1SrIq8ET38pMxHYrcB6Uew+TzUVsBeczF88g==}
@@ -9101,6 +9110,13 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  eslint-plugin-react-native-a11y@3.5.1(eslint@8.19.0(supports-color@8.1.1)):
+    dependencies:
+      '@babel/runtime': 7.29.7
+      ast-types-flow: 0.0.7
+      eslint: 8.19.0(supports-color@8.1.1)
+      jsx-ast-utils: 3.3.3
+
   eslint-plugin-react-native-globals@0.1.2: {}
 
   eslint-plugin-react-native@5.0.0(eslint@8.19.0(supports-color@8.1.1)):
@@ -10307,8 +10323,8 @@ snapshots:
 
   jsx-ast-utils@3.3.3:
     dependencies:
-      array-includes: 3.1.6
-      object.assign: 4.1.4
+      array-includes: 3.2.0
+      object.assign: 4.1.7
 
   keccak@1.4.0:
     dependencies:
@@ -10801,10 +10817,10 @@ snapshots:
 
   object.assign@4.1.7:
     dependencies:
-      call-bind: 1.0.8
+      call-bind: 1.0.9
       call-bound: 1.0.4
       define-properties: 1.2.1
-      es-object-atoms: 1.1.1
+      es-object-atoms: 1.1.2
       has-symbols: 1.1.0
       object-keys: 1.1.1
 

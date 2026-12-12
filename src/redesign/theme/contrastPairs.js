@@ -1,0 +1,74 @@
+// Every real text/background and icon/background pair of the redesign, with its WCAG 2.2 minimum.
+// This table is the one place for the contrast numbers: the contrast test
+// (theme/__tests__/contrast.test.js) and `corepack pnpm a11y` read it, and the accessibility skill
+// points here.
+//
+// fg: one colour (a token name or a hex value), optionally {color, opacity} for a node opacity.
+// bg: the background, bottom layer first; a layer with alpha is painted over the ones below it.
+// kind: 'text' (rule 1, below 24 px or 18.5 px bold), 'large' (rule 1, 24 px and up, or 18.5 px
+//   bold and up), 'graphic' (rule 2: an icon that carries meaning, a field border, a control outline).
+// where: the screen and the element, so a failure says what to look at.
+//
+// Add a pair when a screen puts a colour on a background that is not in this table yet.
+// Not in the table (a person checks them, see the accessibility skill): text on the onboarding
+// gradient, on a credential card colour (issuer colours), on iOS Liquid Glass (system material),
+// and decorative icons next to a text that names them (Money action card discs, the balance mark).
+
+export const MINIMUM = {text: 4.5, large: 3, graphic: 3}; // Level AA: the gate (a test fails)
+export const TARGET = {text: 7, large: 4.5}; // Level AAA: a warning in `corepack pnpm a11y`
+
+// Backgrounds as layer stacks.
+const SCREEN = ['surface'];
+const CARD = ['surfaceCard'];
+const ROW = ['surface', 'fillSubtle']; // activity rows, action cards, lists, money cards
+const FIELD = ['surface', 'fillField']; // text fields
+const RAISED = ['surfaceRaised']; // scanner screen, tiles
+const ANDROID_BAR = ['androidBar'];
+const ANDROID_PILL = ['androidBar', 'androidActivePill'];
+
+export const PAIRS = [
+  // Text, rule 1
+  {fg: 'text', bg: SCREEN, kind: 'text', where: 'All screens: titles, body, row titles'},
+  {fg: 'text', bg: CARD, kind: 'text', where: 'Home: welcome card, request cards; Account card'},
+  {fg: 'text', bg: ROW, kind: 'text', where: 'Home: activity rows; Money: action cards, coin list'},
+  {fg: 'text', bg: RAISED, kind: 'text', where: 'Scan QR: hint text on the scanner'},
+  {fg: 'textSecondary', bg: SCREEN, kind: 'text', where: 'All screens: subtitles, body under titles'},
+  {fg: 'textSecondary', bg: CARD, kind: 'text', where: 'Home: request card meta; Account: card lines'},
+  {fg: 'textSecondary', bg: ROW, kind: 'text', where: 'Home: activity row body and time'},
+  {fg: {color: 'textSecondary', opacity: 0.6}, bg: SCREEN, kind: 'text', where: 'Onboarding: done and next step labels; Create password footnote'},
+  {fg: {color: 'textSecondary', opacity: 0.8}, bg: ROW, kind: 'text', where: 'Money details, Coin detail: quiet captions'},
+  {fg: {color: 'textSecondary', opacity: 0.4}, bg: SCREEN, kind: 'text', where: 'Home: zero crypto amount caption'},
+  {fg: {color: 'text', opacity: 0.8}, bg: ROW, kind: 'text', where: 'Money: action card description'},
+  {fg: 'textPlaceholder', bg: FIELD, kind: 'text', where: 'Sign in, Name profile, Receive amount: field placeholder'},
+  {fg: 'textPlaceholder', bg: SCREEN, kind: 'large', where: 'Home: zero balance "0.00" (48 px)'},
+  {fg: 'accent', bg: SCREEN, kind: 'text', where: 'Manage accounts: "Add an account"; Money: selected range'},
+  {fg: 'accent', bg: ROW, kind: 'text', where: 'Home: "See all" under the activity rows'},
+  {fg: 'text', bg: ['accent'], kind: 'text', where: 'Sheets: accent button label ("Send")'},
+  {fg: 'textOnPrimary', bg: ['primary'], kind: 'text', where: 'All screens: primary button label; Money: "See details" pill'},
+  {fg: '#525252', bg: ['primary'], kind: 'text', where: 'Import way sheet: big option body'},
+  {fg: 'surface', bg: ['error'], kind: 'text', where: 'Account: danger button label'},
+  {fg: 'error', bg: SCREEN, kind: 'text', where: 'All forms: error text under a field'},
+  {fg: 'error', bg: ROW, kind: 'text', where: 'Account: "Remove" row; refusal box'},
+  {fg: 'highlight', bg: SCREEN, kind: 'text', where: 'Welcome, Name profile: "Test network" label'},
+  {fg: 'highlight', bg: ROW, kind: 'text', where: 'Coin detail: "Pending"; Account: "Not backed up"'},
+  {fg: 'highlight', bg: CARD, kind: 'text', where: 'Home: credential offer tag'},
+  {fg: 'androidActive', bg: CARD, kind: 'text', where: 'Home: share request tag'},
+  {fg: 'successSoft', bg: ROW, kind: 'text', where: 'Coin detail: incoming amount'},
+  {fg: 'androidActive', bg: ANDROID_BAR, kind: 'text', where: 'Android tab bar: selected label'},
+  {fg: 'textSecondary', bg: ANDROID_BAR, kind: 'text', where: 'Android tab bar: label'},
+  // Icons, borders, outlines, rule 2
+  {fg: 'text', bg: ANDROID_BAR, kind: 'graphic', where: 'Android tab bar: icon'},
+  {fg: 'androidActive', bg: ANDROID_PILL, kind: 'graphic', where: 'Android tab bar: selected icon on the pill'},
+  {fg: 'accent', bg: FIELD, kind: 'graphic', where: 'All forms: focused field border'},
+  {fg: 'error', bg: FIELD, kind: 'graphic', where: 'All forms: field border with an error'},
+  {fg: 'text', bg: FIELD, kind: 'graphic', where: 'Sign in, passwords, Receive amount: field border'},
+  {fg: 'border', bg: FIELD, kind: 'graphic', where: 'Import cloud, NFC password, phrase grid: field border'},
+  {fg: 'accent', bg: SCREEN, kind: 'graphic', where: 'Share request: selected choice outline; Account tile outline'},
+  {fg: 'textMuted', bg: SCREEN, kind: 'graphic', where: 'Share request: empty choice circle'},
+  {fg: 'error', bg: SCREEN, kind: 'graphic', where: 'Create password: weak strength segment'},
+  {fg: 'highlight', bg: SCREEN, kind: 'graphic', where: 'Create password: fair strength segment'},
+  {fg: 'success', bg: SCREEN, kind: 'graphic', where: 'Create password: strong strength segment'},
+  {fg: 'primary', bg: ['surface', 'progressTrack'], kind: 'graphic', where: 'Onboarding, Backup: progress bar fill on its track'},
+  {fg: '#FFFFFF66', bg: SCREEN, kind: 'graphic', where: 'Sheets: drag handle (the Close element for screen readers)'},
+  {fg: 'text', bg: ['surface', 'fillIconButton'], kind: 'graphic', where: 'Home: scan and settings icon buttons'},
+];
