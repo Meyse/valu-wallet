@@ -141,6 +141,8 @@ function OtherPasswordSheet({request, visible, onDismiss, onDone}) {
       onClose={() => !busy && onDone(null)}
       grabber
       swipe={!busy}
+      // Android: drawn by the app, so no drag closes it while the password is checked.
+      holdsAction
       icon={<Icon name="lock48" />}
       title={request ? `Enter the password of ${request.name}` : ''}
       body="This account still has its own password from the old wallet. Enter it once. After that, your wallet password opens it."

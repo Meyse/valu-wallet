@@ -37,6 +37,7 @@ import {
 import {unlockPromptText} from '../accounts/accountList';
 import OnboardingBackground, {useBackgroundControls} from '../components/OnboardingBackground';
 import {BackdropSourceContext} from '../components/Sheet';
+import {useDarkSystemStyle} from '../components/darkSystemStyle';
 import ValuButton, {TextLink} from '../components/ValuButton';
 import {ErrorText, useBottomGap, useColumnWidth, useTopBarTop} from '../components/Layout';
 import Icon from '../components/Icon';
@@ -184,6 +185,9 @@ export default function ReturningUser({navigation}) {
     if (canBio && !suppressAuto) unlockWithBiometrics();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [account?.accountHash, canBio]);
+
+  // iOS: the dark system style (dark keyboard and system parts on this dark screen).
+  useDarkSystemStyle();
 
   return (
     <BackdropSourceContext.Provider value={root}>

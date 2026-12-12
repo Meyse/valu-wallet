@@ -419,10 +419,15 @@ export default function ShareRequest({navigation, route}) {
   };
   const leaveRef = useRef(leave);
   leaveRef.current = leave;
-  useEffect(() => navigation.addListener?.('beforeRemove', () => leaveRef.current()), [navigation]);
+  // While the response is signed and sent the screen stays (Android: the locked confirm sheet
+  // refuses the removal, components/Sheet.js), so a removal request then decides nothing. If the
+  // screen still goes (the wallet locks), the unmount below decides.
+  const sending = send.phase === 'sending';
+  const sendingRef = useRef(sending);
+  sendingRef.current = sending;
+  useEffect(() => navigation.addListener?.('beforeRemove', () => !sendingRef.current && leaveRef.current()), [navigation]);
   useEffect(() => () => leaveRef.current(), []);
   // iOS: no swipe down while the response is signed and sent; the confirm step blocks X then too.
-  const sending = send.phase === 'sending';
   useEffect(() => {
     if (NATIVE_SHEET) navigation.setOptions?.({gestureEnabled: !sending});
   }, [navigation, sending]);
@@ -574,6 +579,9 @@ export default function ShareRequest({navigation, route}) {
       <Sheet
         visible={confirm}
         onClose={() => send.phase !== 'sending' && setConfirm(false)}
+        swipe={send.phase !== 'sending'}
+        // Android: drawn by the app, so no drag hides it while the response is signed and sent.
+        holdsAction
         icon={<Icon name="shieldCheck" />}
         title={signOnly ? 'Sign response?' : `Send ${kindWord}?`}
         body={`You send ${chosen?.card.name ?? `this ${kindWord}`} with all ${sentFields.length} fields to:`}
@@ -599,6 +607,8 @@ export default function ShareRequest({navigation, route}) {
       <Sheet
         visible={send.phase === 'done'}
         onClose={close}
+        // The result of the action: drawn like the confirm sheet before it (Android).
+        holdsAction
         icon={<Icon name="personCheckWhite" />}
         title={send.delivered === 'none' ? 'Response signed' : kindWord === 'pass' ? 'Pass sent' : 'Credential sent'}
         body={
