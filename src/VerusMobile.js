@@ -97,6 +97,9 @@ export class VerusMobile extends React.Component {
   }
 
   async initializeStorage(secureStorageInitialization = SecureStorage.initializeWithKeychain()) {
+    // A test build kept issuer names in plain AsyncStorage: removed first, also when the start fails
+    // or the wallet stays locked. Never throws.
+    dropPlainStoredNames()
     try {
       // Load secret credential from keychain to decrypt data storage, and if loaded successfully, 
       // cycle secret credential with a newly generated one
@@ -137,9 +140,6 @@ export class VerusMobile extends React.Component {
 
       // Update coin list to new style introduced in earlier version
       await updateActiveCoinList()
-
-      // A test build kept issuer names in plain AsyncStorage: removed at start, also while locked.
-      dropPlainStoredNames()
 
       // Load in users from storage
       const usersAction = await fetchUsers()
