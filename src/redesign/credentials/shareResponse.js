@@ -174,6 +174,16 @@ export function responseUriOf(request) {
   return uris.find(u => uriIs(u, ResponseURI.TYPE_POST)) || uris.find(u => uriIs(u, ResponseURI.TYPE_REDIRECT)) || null;
 }
 
+// The requester as a time-out message names it: the host name of the response address only, never
+// the user information of the address or the full address. null when the address has no host.
+export function requesterHostOf(request) {
+  const text = responseUriOf(request)?.getUriString?.() ?? '';
+  const authority = (/^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(text) || [])[1] || '';
+  const hostPort = authority.slice(authority.lastIndexOf('@') + 1);
+  const host = hostPort.startsWith('[') ? hostPort.slice(0, hostPort.indexOf(']') + 1) : hostPort.split(':')[0];
+  return host || null;
+}
+
 // The wait after Sign. A normal run takes about 4 s; on Android some runs took 31-32 s and still
 // signed, and some never ended (an RPC call has no time limit of its own). 45 s lets the slow runs
 // end and stops the ones that hang.
@@ -187,12 +197,15 @@ const TOO_LONG = 'This took too long. Nothing was sent. Try again.';
 // At the limit: before the send starts, the run stops at its next step (it never sends) and the
 // error says nothing was sent. After the send started, the POST is cancelled, but it may have
 // arrived, so the error says the result is not known. A late result of a run is always dropped.
+// Each step also checks the clock against the deadline set at Sign: a timer can fire late (a busy or
+// paused JS thread), and a run that resumes after the deadline must not send before it fires.
 export function deliverShareResponse({request, response, sessionScope, assertActive}) {
+  const deadline = Date.now() + SEND_TIME_LIMIT_MS;
   let timedOut = false;
   let sendStarted = false;
   const abort = new AbortController();
   const assertInTime = () => {
-    if (timedOut) throw sendFailure(TOO_LONG, 'SEND_TIMEOUT');
+    if (timedOut || Date.now() >= deadline) throw sendFailure(TOO_LONG, 'SEND_TIMEOUT');
     assertActive();
   };
   const run = signAndDeliver({
@@ -208,8 +221,7 @@ export function deliverShareResponse({request, response, sessionScope, assertAct
       timedOut = true;
       if (!sendStarted) return reject(sendFailure(TOO_LONG, 'SEND_TIMEOUT'));
       abort.abort();
-      const {host} = describeDestination(request);
-      reject(sendFailure(`${host || 'The requester'} did not answer in time. The response may have arrived. Send it again only if it did not arrive.`, 'SEND_RESULT_UNKNOWN'));
+      reject(sendFailure(`${requesterHostOf(request) || 'The requester'} did not answer in time. The response may have arrived. Send it again only if it did not arrive.`, 'SEND_RESULT_UNKNOWN'));
     }, SEND_TIME_LIMIT_MS);
     run.then(
       value => {

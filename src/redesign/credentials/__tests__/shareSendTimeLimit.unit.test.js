@@ -28,12 +28,14 @@ import {buildShareResponse, deliverShareResponse, SEND_TIME_LIMIT_MS} from '../s
 const SYSTEM = 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq';
 const TOO_LONG = 'This took too long. Nothing was sent. Try again.';
 
-const postRequest = () => {
+const requestTo = (uri, type) => {
   const request = GenericRequest.fromWalletDeeplinkUri(askFixture.deeplink);
-  request.responseURIs = [ResponseURI.fromUriString('https://example.test/answer', ResponseURI.TYPE_POST)];
+  request.responseURIs = [ResponseURI.fromUriString(uri, type)];
   request.setFlags();
   return request;
 };
+const postRequest = () => requestTo('https://example.test/answer', ResponseURI.TYPE_POST);
+const UNKNOWN = ' did not answer in time. The response may have arrived. Send it again only if it did not arrive.';
 const run = request => {
   const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(passFixture.dataHex));
   const [item] = listCredentials(buildStoreEntry({mmrDescriptor, signatureData, card: describeCredential(mmrDescriptor), now: 1}));
@@ -75,6 +77,7 @@ describe('the wait after Sign has a time limit', () => {
     const signing = later();
     mockSign.mockImplementation(() => signing.promise);
     const request = postRequest();
+    const timersBefore = jest.getTimerCount();
     const state = watch(run(request));
     await flush();
     jest.advanceTimersByTime(32000);
@@ -83,10 +86,79 @@ describe('the wait after Sign has a time limit', () => {
     expect(state).toMatchObject({settled: true, value: 'post'});
     expect(mockPost).toHaveBeenCalledTimes(1);
     expect(mockPost.mock.calls[0][0]).toBe('https://example.test/answer');
+    // The limit's timer is cleared at the end, at once: no timer is left waiting.
+    expect(jest.getTimerCount()).toBe(timersBefore);
     // A timer that fires after the end changes nothing.
     jest.advanceTimersByTime(60000);
     await flush();
     expect(state).toMatchObject({settled: true, value: 'post'});
+  });
+
+  it('clears the limit at once when the run fails in time', async () => {
+    mockVerify.mockImplementation(() => Promise.resolve(false));
+    const timersBefore = jest.getTimerCount();
+    const state = watch(run(postRequest()));
+    await flush();
+    expect(state.error.message).toMatch(/did not verify/);
+    expect(jest.getTimerCount()).toBe(timersBefore);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the run resumes after the limit before the late timer fired (POST)', async () => {
+    const signing = later();
+    mockSign.mockImplementation(() => signing.promise);
+    const state = watch(run(postRequest()));
+    await flush();
+    // The clock passes the limit, but the timer has not fired (a busy or paused JS thread).
+    jest.setSystemTime(Date.now() + SEND_TIME_LIMIT_MS + 1);
+    signing.resolve(mockSign.mock.calls[0][1]);
+    await flush();
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(state.settled).toBe(true);
+    expect(state.error.message).toBe(TOO_LONG);
+  });
+
+  it('sends nothing when the run resumes after the limit before the late timer fired (redirect)', async () => {
+    const {Linking} = require('react-native');
+    const openURL = jest.spyOn(Linking, 'openURL').mockImplementation(() => Promise.resolve());
+    try {
+      const verifying = later();
+      mockVerify.mockImplementation(() => verifying.promise);
+      const state = watch(run(requestTo('https://example.test/back', ResponseURI.TYPE_REDIRECT)));
+      await flush();
+      jest.setSystemTime(Date.now() + SEND_TIME_LIMIT_MS + 1);
+      verifying.resolve(true);
+      await flush();
+      expect(openURL).not.toHaveBeenCalled();
+      expect(state.error.message).toBe(TOO_LONG);
+    } finally {
+      openURL.mockRestore();
+    }
+  });
+
+  it('names only the host name when the POST address holds user information', async () => {
+    mockPost.mockImplementation(() => new Promise(() => {}));
+    const state = watch(run(requestTo('https://alice:secret@example.test:8443/answer?token=t1', ResponseURI.TYPE_POST)));
+    await flush();
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(SEND_TIME_LIMIT_MS);
+    await flush();
+    expect(state.error.message).toBe(`example.test${UNKNOWN}`);
+  });
+
+  it('says "The requester" when the redirect address has no host, never the address', async () => {
+    const {Linking} = require('react-native');
+    const openURL = jest.spyOn(Linking, 'openURL').mockImplementation(() => new Promise(() => {}));
+    try {
+      const state = watch(run(requestTo('requesterapp:answer/alice', ResponseURI.TYPE_REDIRECT)));
+      await flush();
+      expect(openURL).toHaveBeenCalledTimes(1);
+      jest.advanceTimersByTime(SEND_TIME_LIMIT_MS);
+      await flush();
+      expect(state.error.message).toBe(`The requester${UNKNOWN}`);
+    } finally {
+      openURL.mockRestore();
+    }
   });
 
   it('fails at the limit when signing does not end, and nothing is sent', async () => {
@@ -142,7 +214,7 @@ describe('the wait after Sign has a time limit', () => {
     jest.advanceTimersByTime(SEND_TIME_LIMIT_MS);
     await flush();
     expect(signal.aborted).toBe(true);
-    expect(state.error.message).toBe('example.test did not answer in time. The response may have arrived. Send it again only if it did not arrive.');
+    expect(state.error.message).toBe(`example.test${UNKNOWN}`);
     expect(state.error.message).not.toMatch(/Nothing was sent/);
   });
 

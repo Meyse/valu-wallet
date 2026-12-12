@@ -385,9 +385,12 @@ export default function ShareRequest({navigation, route}) {
       closeRequest(hex);
       rememberShare(hex, check.requester, delivered === 'none');
     } catch (e) {
-      if (!mounted.current || e?.code === 'SESSION_CHANGED') return;
+      if (!mounted.current) return;
       // The confirm sheet closes so the error shows; the request stays open.
       setConfirm(false);
+      // The account changed while the sheet stays open: the lock ends too. The check runs before the
+      // send starts, so nothing was sent.
+      if (e?.code === 'SESSION_CHANGED') return setSend({phase: 'idle', error: 'The account changed. Nothing was sent.'});
       setSend({phase: 'idle', error: e?.message || 'The wallet could not send the response.'});
     }
   };

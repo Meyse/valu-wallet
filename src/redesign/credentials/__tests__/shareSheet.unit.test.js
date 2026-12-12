@@ -27,7 +27,19 @@ jest.mock('../../components/Sheet', () => {
 });
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 jest.mock('../../../store', () => ({__esModule: true, default: {getState: () => ({})}}));
-jest.mock('../../../actions/actions/updates/sessionRequests', () => ({captureSessionScope: () => 'scope', sessionScopeIsCurrent: () => true}));
+let mockScopeCurrent = true;
+jest.mock('../../../actions/actions/updates/sessionRequests', () => ({captureSessionScope: () => 'scope', sessionScopeIsCurrent: () => mockScopeCurrent}));
+// The boundary of the real delivery (one test runs it): signing and verify (network and keys), the
+// encryption (native module) and the POST.
+const mockSign = jest.fn();
+const mockVerify = jest.fn(() => Promise.resolve(true));
+const mockPost = jest.fn(() => Promise.resolve({status: 200}));
+jest.mock('../../../utils/api/channels/vrpc/callCreators', () => ({signGenericResponse: (...a) => mockSign(...a)}));
+jest.mock('../../../utils/api/channels/vrpc/requests/verifyGenericResponse', () => ({verifyGenericResponse: (...a) => mockVerify(...a)}));
+jest.mock('axios', () => ({__esModule: true, default: {post: (...a) => mockPost(...a)}}));
+jest.mock('react-native-verus', () => ({
+  Tools: {encryptVerusData: (address, hex) => Promise.resolve({encryptedData: 'ab'.repeat(hex.length / 2 + 16), ephemeralPublicKey: 'cd'.repeat(32)})},
+}));
 jest.mock('../../../utils/CoinData/CoinDirectory', () => ({
   CoinDirectory: {
     findCoinObj: () => ({system_id: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq'}),
@@ -96,6 +108,7 @@ describe('Share Request sheet', () => {
     mockDeliver.mockImplementation(() => Promise.resolve('post'));
     mockClose.mockClear();
     mockDestination = null;
+    mockScopeCurrent = true;
     mockLinked.ids = [ALICE_ID, GYM_ID];
   });
 
@@ -410,9 +423,95 @@ describe('Share Request sheet', () => {
     expect(mockClose).not.toHaveBeenCalled();
   });
 
-  it('ends the lock and shows the failure when the wait passes its time limit, and Send works again', async () => {
-    let fail;
-    mockDeliver.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+  describe('the real delivery, with signing held at the network', () => {
+    const {ResponseURI} = require('verus-typescript-primitives');
+    const postRequest = () => {
+      const request = askRequest();
+      request.responseURIs = [ResponseURI.fromUriString('https://example.test/answer', ResponseURI.TYPE_POST)];
+      request.setFlags();
+      return request;
+    };
+    // Each signing call waits until the test releases it.
+    let signings;
+    beforeEach(() => {
+      signings = [];
+      mockSign.mockReset();
+      mockSign.mockImplementation((coin, response) => new Promise(resolve => signings.push(() => resolve(response))));
+      mockVerify.mockClear();
+      mockPost.mockClear();
+      mockDeliver.mockImplementation((...a) => jest.requireActual('../shareResponse').deliverShareResponse(...a));
+      jest.useFakeTimers({doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask']});
+    });
+    afterEach(() => jest.useRealTimers());
+    const openPost = async () => {
+      const navigation = {goBack: jest.fn(), setOptions: jest.fn()};
+      let tree;
+      await act(async () => {
+        tree = create(<ShareRequest navigation={navigation} route={{params: {requestHex: hexOf(postRequest())}}} />);
+      });
+      return {tree, navigation};
+    };
+
+    it('ends the lock at the time limit, and the late signature of that run sends nothing after Try again', async () => {
+      const {tree, navigation} = await openPost();
+      await press(tree, 'share-continue');
+      await press(tree, 'share-send');
+      expect(signings).toHaveLength(1);
+      expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: false});
+      await act(async () => {
+        jest.advanceTimersByTime(45000);
+      });
+      expect(find(tree, 'share-send')).toBeUndefined();
+      expect(find(tree, 'share-error')).toBeTruthy();
+      expect(textOf(tree)).toContain('This took too long. Nothing was sent. Try again.');
+      expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: true});
+      // Try again: a new Send, the user's own choice. Its signing waits too.
+      await press(tree, 'share-continue');
+      await press(tree, 'share-send');
+      expect(signings).toHaveLength(2);
+      const before = textOf(tree);
+      // The first run's signature arrives late: dropped, and the new run stays as it is.
+      await act(async () => signings[0]());
+      expect(mockVerify).not.toHaveBeenCalled();
+      expect(mockPost).not.toHaveBeenCalled();
+      expect(textOf(tree)).toBe(before);
+      expect(find(tree, 'share-done').props.visible).toBe(false);
+      expect(mockClose).not.toHaveBeenCalled();
+      // The new run signs and sends once.
+      await act(async () => signings[1]());
+      expect(mockPost).toHaveBeenCalledTimes(1);
+      expect(find(tree, 'share-done').props.visible).toBe(true);
+    });
+
+    it('sends nothing when the signature arrives after the sheet is gone, before the time limit', async () => {
+      const {tree} = await openPost();
+      await press(tree, 'share-continue');
+      await press(tree, 'share-send');
+      expect(signings).toHaveLength(1);
+      const errors = jest.spyOn(console, 'error');
+      try {
+        await act(async () => tree.unmount());
+        const closes = mockClose.mock.calls.length;
+        await act(async () => signings[0]());
+        await act(async () => {
+          jest.advanceTimersByTime(45000);
+        });
+        expect(mockVerify).not.toHaveBeenCalled();
+        expect(mockPost).not.toHaveBeenCalled();
+        expect(mockClose).toHaveBeenCalledTimes(closes);
+        expect(errors).not.toHaveBeenCalled();
+      } finally {
+        errors.mockRestore();
+      }
+    });
+  });
+
+  it('ends the lock when the account changes while the sheet stays open, and sends nothing', async () => {
+    let resume;
+    mockDeliver.mockImplementationOnce(({assertActive}) => new Promise(r => (resume = r)).then(() => {
+      assertActive();
+      return 'post';
+    }));
     const navigation = {goBack: jest.fn(), setOptions: jest.fn()};
     let tree;
     await act(async () => {
@@ -421,19 +520,13 @@ describe('Share Request sheet', () => {
     await press(tree, 'share-continue');
     await press(tree, 'share-send');
     expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: false});
-    // shareResponse.js rejects at the limit with this error.
-    await act(async () => fail(Object.assign(new Error('This took too long. Nothing was sent. Try again.'), {code: 'SEND_TIMEOUT'})));
+    mockScopeCurrent = false;
+    await act(async () => resume());
     expect(find(tree, 'share-send')).toBeUndefined();
     expect(find(tree, 'share-done').props.visible).toBe(false);
-    expect(find(tree, 'share-error')).toBeTruthy();
-    expect(textOf(tree)).toContain('This took too long. Nothing was sent. Try again.');
+    expect(textOf(tree)).toContain('The account changed. Nothing was sent.');
     expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: true});
     expect(mockClose).not.toHaveBeenCalled();
-    // Try again: a new Send, the user's own choice.
-    await press(tree, 'share-continue');
-    await press(tree, 'share-send');
-    expect(mockDeliver).toHaveBeenCalledTimes(2);
-    expect(find(tree, 'share-done').props.visible).toBe(true);
   });
 
   it('sends nothing when the stored credentials are read again while the confirm sheet is open', async () => {
