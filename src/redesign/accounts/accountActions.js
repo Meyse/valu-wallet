@@ -93,8 +93,8 @@ export async function clearAccountLeftovers(accountHash, userName = null) {
   if (attestations != null && attestations[accountHash] != null) {
     await deleteAttestationDataForUser(accountHash);
   }
-  // The issuer names kept for display go with the account's credentials. Last, so a failure here
-  // skips no other cleanup; it throws, as for the attestations (a new account never gets them).
+  // The issuer names kept for display were in that same encrypted entry; nothing more is written
+  // for this hash, and they leave memory.
   await forgetStoredIdentityNames(accountHash);
 }
 

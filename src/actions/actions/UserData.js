@@ -364,8 +364,9 @@ export const deleteProfile = async (account, dispatch, options = {}) => {
     }
   }
 
-  // The account is gone: the redesign's issuer names kept for display go with it (also when the old
-  // wallet screens delete it). Best effort; a new account with this name clears them again.
+  // The account is gone: the redesign stops writing its issuer names and drops them from memory
+  // (also when the old wallet screens delete it). The stored names are in the account's encrypted
+  // attestation entry, with its credentials; a new account with this name clears that entry.
   try {
     await require('../../redesign/credentials/identityNames').forgetStoredIdentityNames(account.accountHash);
   } catch (error) {

@@ -2,13 +2,14 @@
 // identity lookup (getidentity on the identity's own network) and kept in memory for this run of the
 // app. The name never comes from the credential data. While the lookup runs, or when it fails, the
 // caller shows the i-address.
-// Issuer names are also kept on the device (identityNameStore.js, per account), so from the second
-// time on the name shows in the first frame. A stored name is for display only, and it is checked
+// Issuer names are also kept on the device (identityNameStore.js: encrypted per account next to the
+// credentials, readable only after unlock), so from the second time on the name shows in the first
+// frame. A stored name is for display only, and it is checked
 // again: the first screen in a run that shows it looks it up in the background, and the live answer
 // replaces it (another name, no identity: the i-address, revoked: dropped from the store).
 import {useEffect, useSyncExternalStore} from 'react';
 import {convertFqnToDisplayFormat} from '../../utils/fullyqualifiedname';
-import {changeStoredNames, readStoredNames, removeStoredNames} from './identityNameStore';
+import {__resetPlainCleanupForTests, changeStoredNames, dropPlainStoredNames, readStoredNames} from './identityNameStore';
 
 const names = new Map(); // `${systemId}:${iAddress}` -> friendly name shown
 const live = new Set(); // keys whose name a live lookup (or a live check) gave in this run
@@ -46,6 +47,7 @@ const store = (changes, token = loadToken) => {
 // Stored names of the account before that no live lookup confirmed are no longer shown.
 export async function loadStoredIdentityNames(accountHash) {
   const token = ++loadToken;
+  dropPlainStoredNames();
   let changed = false;
   for (const key of stored.keys()) {
     if (!live.has(key) && names.delete(key)) changed = true;
@@ -69,8 +71,9 @@ export async function loadStoredIdentityNames(accountHash) {
   if (changed) emit();
 }
 
-// Account removed (or its hash about to be reused): its stored names go, and nothing more is
-// written for it. Called where the account's stored credentials are removed (clearAccountLeftovers).
+// Account removed (or its hash about to be reused): nothing more is written for it, and its names
+// leave memory. The stored record is in the account's encrypted attestation entry and goes with it
+// (clearAccountLeftovers). Called where the account's stored credentials are removed.
 export function forgetStoredIdentityNames(accountHash) {
   if (accountHash && accountHash === scope) {
     loadToken += 1;
@@ -82,7 +85,7 @@ export function forgetStoredIdentityNames(accountHash) {
     scope = null;
     if (changed) emit();
   }
-  return removeStoredNames(accountHash);
+  return dropPlainStoredNames();
 }
 
 // A name the wallet already checked on chain (for example the issuer of a verified signature).
@@ -259,4 +262,5 @@ export const __resetIdentityNamesForTests = () => {
   stored = new Map();
   scope = null;
   loadToken += 1;
+  __resetPlainCleanupForTests();
 };

@@ -5,6 +5,25 @@ import {__resetIdentityNamesForTests, knownIdentityName, lookupIdentityName, rem
 import {leafValueKind, plainTypeWord} from '../credentialFormat';
 
 jest.mock('../../../utils/fullyqualifiedname', () => ({convertFqnToDisplayFormat: v => v}));
+// The rules of the names (when a name is kept, changed, dropped) against an in-memory store per
+// account hash. The real store (encrypted next to the credentials) is tested in
+// issuerNamesEncrypted.unit.test.js.
+const mockStored = new Map(); // account hash -> {key: {name, at}}
+jest.mock('../identityNameStore', () => ({
+  readStoredNames: async hash => ({...(mockStored.get(hash) || {})}),
+  changeStoredNames: async (hash, changes) => {
+    const next = {...(mockStored.get(hash) || {})};
+    for (const [key, e] of Object.entries(changes)) {
+      if (e === null) delete next[key];
+      else next[key] = e;
+    }
+    mockStored.set(hash, next);
+  },
+  dropPlainStoredNames: async () => {},
+  __resetPlainCleanupForTests: () => {},
+}));
+// The account's record, or null when it holds no name.
+const storedRecord = hash => (Object.keys(mockStored.get(hash) || {}).length ? mockStored.get(hash) : null);
 
 const SYS = 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq';
 const ID = 'iQa13cLx5a4bB9nnd8EZPigrqLTsn75VrF';
@@ -60,18 +79,16 @@ describe('share list values', () => {
 
 // Issuer names kept on the device (identityNameStore.js): display only, per account, checked again.
 describe('stored issuer names', () => {
-  const AsyncStorage = require('@react-native-async-storage/async-storage/jest/async-storage-mock');
-  const {keyFor} = require('../identityNameStore');
   const names = require('../identityNames');
   const ACCOUNT = 'accountA';
   const OTHER = 'accountB';
   const KEY = `${SYS}:${ID}`;
-  const storedOf = async account => JSON.parse((await AsyncStorage.getItem(keyFor(account))) || 'null');
+  const storedOf = async account => storedRecord(account);
   const settle = () => new Promise(r => setImmediate(r));
 
   beforeEach(async () => {
     names.__resetIdentityNamesForTests();
-    await AsyncStorage.clear();
+    mockStored.clear();
   });
 
   it('miss: nothing shown but the i-address until the lookup; then the name is kept for the account', async () => {
@@ -83,7 +100,7 @@ describe('stored issuer names', () => {
   });
 
   it('hit: after a restart the stored name is there before any lookup, and is still looked up again', async () => {
-    await AsyncStorage.setItem(keyFor(ACCOUNT), JSON.stringify({[KEY]: {name: 'test2.VRSCTEST@', at: 1}}));
+    mockStored.set(ACCOUNT, {[KEY]: {name: 'test2.VRSCTEST@', at: 1}});
     await names.loadStoredIdentityNames(ACCOUNT);
     expect(names.knownIdentityName(SYS, ID)).toBe('test2.VRSCTEST@');
     const lookup = jest.fn(async () => ({name: 'test2.VRSCTEST@', revoked: false}));
@@ -97,7 +114,7 @@ describe('stored issuer names', () => {
   });
 
   it('changed name: the live answer is shown and replaces the stored one', async () => {
-    await AsyncStorage.setItem(keyFor(ACCOUNT), JSON.stringify({[KEY]: {name: 'old@', at: 1}}));
+    mockStored.set(ACCOUNT, {[KEY]: {name: 'old@', at: 1}});
     await names.loadStoredIdentityNames(ACCOUNT);
     await names.lookupIdentityName(SYS, ID, async () => ({name: 'new@', revoked: false}));
     await settle();
@@ -106,7 +123,7 @@ describe('stored issuer names', () => {
   });
 
   it('no such identity: the i-address is shown and the stored name goes', async () => {
-    await AsyncStorage.setItem(keyFor(ACCOUNT), JSON.stringify({[KEY]: {name: 'old@', at: 1}}));
+    mockStored.set(ACCOUNT, {[KEY]: {name: 'old@', at: 1}});
     await names.loadStoredIdentityNames(ACCOUNT);
     expect(await names.lookupIdentityName(SYS, ID, async () => ({name: null}))).toBeNull();
     await settle();
@@ -115,7 +132,7 @@ describe('stored issuer names', () => {
   });
 
   it('revoked: shown as the live lookup gives it, never kept, and dropped from the store', async () => {
-    await AsyncStorage.setItem(keyFor(ACCOUNT), JSON.stringify({[KEY]: {name: 'test2.VRSCTEST@', at: 1}}));
+    mockStored.set(ACCOUNT, {[KEY]: {name: 'test2.VRSCTEST@', at: 1}});
     await names.loadStoredIdentityNames(ACCOUNT);
     await names.lookupIdentityName(SYS, ID, async () => ({name: 'test2.VRSCTEST@', revoked: true}), {persist: true});
     await settle();
@@ -128,9 +145,9 @@ describe('stored issuer names', () => {
     expect(await storedOf(ACCOUNT)).toBeNull();
   });
 
-  it('per account: another account does not show the names, and a removal takes only that account', async () => {
-    await AsyncStorage.setItem(keyFor(ACCOUNT), JSON.stringify({[KEY]: {name: 'a@', at: 1}}));
-    await AsyncStorage.setItem(keyFor(OTHER), JSON.stringify({}));
+  it('per account: another account does not show the names, and nothing is written after a removal', async () => {
+    mockStored.set(ACCOUNT, {[KEY]: {name: 'a@', at: 1}});
+    mockStored.set(OTHER, {[`${SYS}:${SYS}`]: {name: 'b@', at: 1}});
     await names.loadStoredIdentityNames(ACCOUNT);
     expect(names.knownIdentityName(SYS, ID)).toBe('a@');
     await names.loadStoredIdentityNames(OTHER);
@@ -138,33 +155,22 @@ describe('stored issuer names', () => {
     await names.loadStoredIdentityNames(ACCOUNT);
     await names.forgetStoredIdentityNames(ACCOUNT);
     expect(names.knownIdentityName(SYS, ID)).toBeNull();
-    expect(await AsyncStorage.getItem(keyFor(ACCOUNT))).toBeNull();
-    expect(await AsyncStorage.getItem(keyFor(OTHER))).not.toBeNull();
-    // Nothing is written for the removed account afterwards.
+    // The record goes with the account's attestation entry (clearAccountLeftovers).
+    mockStored.delete(ACCOUNT);
     await names.lookupIdentityName(SYS, ID, async () => ({name: 'a@', revoked: false}), {persist: true});
     await settle();
-    expect(await AsyncStorage.getItem(keyFor(ACCOUNT))).toBeNull();
-  });
-
-  it('keeps only the public pair: anything else in a record is dropped on read', async () => {
-    await AsyncStorage.setItem(
-      keyFor(ACCOUNT),
-      JSON.stringify({[KEY]: {name: 'a@', at: 1, extra: 'x'}, notAKey: {name: 'b@', at: 1}, [`${SYS}:${SYS}`]: {name: SYS, at: 1}}),
-    );
-    const {readStoredNames} = require('../identityNameStore');
-    expect(await readStoredNames(ACCOUNT)).toEqual({[KEY]: {name: 'a@', at: 1}});
+    expect(storedRecord(ACCOUNT)).toBeNull();
+    expect(storedRecord(OTHER)).toEqual({[`${SYS}:${SYS}`]: {name: 'b@', at: 1}});
   });
 });
 
 describe('stored issuer names after review', () => {
-  const AsyncStorage = require('@react-native-async-storage/async-storage/jest/async-storage-mock');
-  const {keyFor} = require('../identityNameStore');
   const names = require('../identityNames');
   const KEY = `${SYS}:${ID}`;
   const settle = () => new Promise(r => setImmediate(r));
   beforeEach(async () => {
     names.__resetIdentityNamesForTests();
-    await AsyncStorage.clear();
+    mockStored.clear();
   });
 
   it('a lookup that ends after an account switch writes nothing into the other account', async () => {
@@ -176,41 +182,41 @@ describe('stored issuer names after review', () => {
     answer({name: 'a@', revoked: false});
     await slow;
     await settle();
-    expect(await AsyncStorage.getItem(keyFor('accountA'))).toBeNull();
-    expect(await AsyncStorage.getItem(keyFor('accountB'))).toBeNull();
+    expect(storedRecord('accountA')).toBeNull();
+    expect(storedRecord('accountB')).toBeNull();
   });
 
   it('a name remembered from a signature check does not stop the live check of a stored name', async () => {
-    await AsyncStorage.setItem(keyFor('accountA'), JSON.stringify({[KEY]: {name: 'a@', at: 1}}));
+    mockStored.set('accountA', {[KEY]: {name: 'a@', at: 1}});
     await names.loadStoredIdentityNames('accountA');
     names.rememberIdentityName(SYS, ID, 'a@');
     const lookup = jest.fn(async () => ({name: 'a@', revoked: true}));
     await names.lookupIdentityName(SYS, ID, lookup, {persist: true});
     await settle();
     expect(lookup).toHaveBeenCalledTimes(1);
-    expect(await AsyncStorage.getItem(keyFor('accountA'))).toBeNull();
+    expect(storedRecord('accountA')).toBeNull();
   });
 
   it('a name remembered under one account is checked live again when the next account has it stored', async () => {
     await names.loadStoredIdentityNames('accountA');
     names.rememberIdentityName(SYS, ID, 'a@');
-    await AsyncStorage.setItem(keyFor('accountB'), JSON.stringify({[KEY]: {name: 'a@', at: 1}}));
+    mockStored.set('accountB', {[KEY]: {name: 'a@', at: 1}});
     await names.loadStoredIdentityNames('accountB');
     const lookup = jest.fn(async () => ({name: 'a@', revoked: true}));
     await names.lookupIdentityName(SYS, ID, lookup, {persist: true});
     await settle();
     expect(lookup).toHaveBeenCalledTimes(1);
-    expect(await AsyncStorage.getItem(keyFor('accountB'))).toBeNull();
+    expect(storedRecord('accountB')).toBeNull();
   });
 
   it('an issuer first looked up for display only is kept when an issuer screen asks', async () => {
     await names.loadStoredIdentityNames('accountA');
     await names.lookupIdentityName(SYS, ID, async () => ({name: 'a@', revoked: false}));
     await settle();
-    expect(await AsyncStorage.getItem(keyFor('accountA'))).toBeNull();
+    expect(storedRecord('accountA')).toBeNull();
     await names.lookupIdentityName(SYS, ID, jest.fn(), {persist: true});
     await settle();
-    expect(JSON.parse(await AsyncStorage.getItem(keyFor('accountA')))[KEY].name).toBe('a@');
+    expect(storedRecord('accountA')[KEY].name).toBe('a@');
   });
 });
 
@@ -221,15 +227,13 @@ const mockGetIdentity = jest.fn();
 jest.mock('../../../utils/api/channels/verusid/callCreators', () => ({getIdentity: (...a) => mockGetIdentity(...a)}));
 
 describe('the wallet lookup (getidentity)', () => {
-  const AsyncStorage = require('@react-native-async-storage/async-storage/jest/async-storage-mock');
-  const {keyFor} = require('../identityNameStore');
   const names = require('../identityNames');
   const KEY = `${SYS}:${ID}`;
   const settle = () => new Promise(r => setImmediate(r));
   beforeEach(async () => {
     names.__resetIdentityNamesForTests();
-    await AsyncStorage.clear();
-    await AsyncStorage.setItem(keyFor('accountA'), JSON.stringify({[KEY]: {name: 'a@', at: 1}}));
+    mockStored.clear();
+    mockStored.set('accountA', {[KEY]: {name: 'a@', at: 1}});
     await names.loadStoredIdentityNames('accountA');
   });
 
@@ -244,13 +248,13 @@ describe('the wallet lookup (getidentity)', () => {
     expect(await names.lookupIdentityName(SYS, ID, undefined, {persist: true})).toBeNull();
     await settle();
     expect(names.knownIdentityName(SYS, ID)).toBeNull();
-    expect(await AsyncStorage.getItem(keyFor('accountA'))).toBeNull();
+    expect(storedRecord('accountA')).toBeNull();
   });
 
   it('a revoked identity (flag) is not kept', async () => {
     mockGetIdentity.mockResolvedValueOnce({result: {identity: {identityaddress: ID, flags: 0x8000}, fullyqualifiedname: 'a@', status: 'active'}});
     await names.lookupIdentityName(SYS, ID, undefined, {persist: true});
     await settle();
-    expect(await AsyncStorage.getItem(keyFor('accountA'))).toBeNull();
+    expect(storedRecord('accountA')).toBeNull();
   });
 });

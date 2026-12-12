@@ -4,6 +4,7 @@ import { requestPassword } from "../../../../utils/auth/authBox"
 import { encryptkey, decryptkey } from "../../../../utils/seedCrypt"
 import { setAttestationData } from "../creators/attestations"
 import { captureSessionScope, sessionScopeIsCurrent } from "../../updates/sessionRequests"
+import { ATTESTATIONS_PROVISIONED } from "../../../../utils/constants/attestations"
 
 // The session of this account when a save starts. Its result reaches the store only while that
 // session is still the open one: a save that ends after a switch, a lock or a password change
@@ -98,6 +99,22 @@ export const modifyAttestationDataForUser = async (data = {}, dataType, accountH
   } catch (error) {
     console.error('Error in modifyAttestationDataForUser:', error.message);
     throw Object.assign(new Error(`Failed to modify attestation data: ${error.message}`), {code: error.code});
+  }
+}
+
+// Rewrites one data type of the open account that is NOT the credentials (ATTESTATIONS_PROVISIONED
+// is refused): change(existing) returns the new data. Written as the credentials are (same file
+// lock, session password, cipher and file write); every other type of the entry, the credentials
+// among them, is kept as it is stored. When the stored value of this type does not open, change
+// gets {} and the type is replaced (display data such as the redesign's issuer names).
+export const rewriteAttestationTypeForUser = async (dataType, accountHash, change) => {
+  if (!accountHash) throw new Error('Account hash is required')
+  if (!dataType || dataType === ATTESTATIONS_PROVISIONED) throw new Error('Not for the stored credentials')
+  try {
+    return await writeAttestationType(accountHash, dataType, existing => change(existing), { merge: true })
+  } catch (error) {
+    if (error?.code !== 'ATTESTATIONS_UNREADABLE') throw error
+    return writeAttestationType(accountHash, dataType, () => change({}))
   }
 }
 
