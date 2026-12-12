@@ -143,6 +143,11 @@ export function DrawnSheet({open, free, onBack, onScrim, onDragClose, onGone, fi
                 }}
                 testID={testID ? `${testID}-drawn` : undefined}>
                 {render(tight)}
+                {/* The sheet colour goes on below the sheet to the bottom edge. keyboardDidShow comes
+                    when the keyboard starts to slide up (and keyboardDidHide after it is gone), so the
+                    raised sheet waits above the keyboard for a moment: the gap shows the sheet, not
+                    the screen behind. The keyboard covers it; with no keyboard it is off the screen. */}
+                <View style={[styles.below, {height: screenH}]} pointerEvents="none" importantForAccessibility="no-hide-descendants" />
               </Animated.View>
             </GestureDetector>
           </Animated.View>
@@ -156,4 +161,5 @@ const styles = StyleSheet.create({
   scrim: {backgroundColor: SCRIM},
   wrap: {position: 'absolute', bottom: 0, alignSelf: 'center'},
   card: {backgroundColor: colors.surface, borderTopLeftRadius: RADIUS, borderTopRightRadius: RADIUS, elevation: 24},
+  below: {position: 'absolute', left: 0, right: 0, top: '100%', backgroundColor: colors.surface},
 });

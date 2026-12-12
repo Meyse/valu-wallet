@@ -431,6 +431,47 @@ describe.each(['drawn', 'system'])('Android, %s sheet: Back with the keyboard op
   });
 });
 
+// Device (small phone, drawn password sheet): one Back closed the keyboard and the sheet. The keyboard
+// closes on the press, and its keyboardDidHide can reach the app before the Modal's Back.
+it('Android drawn sheet: a Back that comes after the keyboard it closed is gone does not close the sheet', () => {
+  const mods = load('android');
+  const {React, renderer, Sheet} = mods;
+  const {Keyboard} = require('react-native');
+  const subs = {};
+  jest.spyOn(Keyboard, 'addListener').mockImplementation((name, fn) => {
+    (subs[name] = subs[name] || []).push(fn);
+    return {remove: () => subs[name].splice(subs[name].indexOf(fn), 1)};
+  });
+  const emit = (name, e) => [...(subs[name] || [])].forEach(fn => fn(e));
+  let keyboardOpen = false;
+  jest.spyOn(Keyboard, 'isVisible').mockImplementation(() => keyboardOpen);
+  jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+  const onClose = jest.fn();
+  let tree;
+  renderer.act(() => {
+    tree = renderer.create(<Sheet visible onClose={onClose} holdsAction title="Enter the password" testID="password" />);
+  });
+  renderer.act(() => {
+    keyboardOpen = true;
+    emit('keyboardDidShow', {endCoordinates: {height: 300}});
+  });
+  // The press: the keyboard goes first, then the Modal gets Back.
+  renderer.act(() => {
+    keyboardOpen = false;
+    emit('keyboardDidHide');
+  });
+  renderer.act(() => {
+    pressBack(tree);
+  });
+  expect(onClose).not.toHaveBeenCalled();
+  // The next press, a moment later, closes the sheet.
+  renderer.act(() => jest.advanceTimersByTime(1000));
+  renderer.act(() => {
+    pressBack(tree);
+  });
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
 // A short phone: the question sheet (normal form 900 high) and the keyboard (500) are higher than the
 // screen (the jest window is 1334 high, no insets). The values come from DESIGN.md: no icon, no body,
 // the two buttons in one row.
@@ -453,10 +494,13 @@ const bodyShown = tree => tree.root.findAll(n => typeof n.type === 'string' && n
 const buttonRow = tree => tree.root.findAll(n => typeof n.type === 'string' && [n.props.style].flat(3).some(st => st && st.flexDirection === 'row-reverse')).length > 0;
 const keyboardListeners = () => {
   const {Keyboard} = require('react-native');
+  // listeners[name](e) calls every listener of that event, as the emitter does.
+  const subs = {};
   const listeners = {};
   jest.spyOn(Keyboard, 'addListener').mockImplementation((name, fn) => {
-    listeners[name] = fn;
-    return {remove: () => delete listeners[name]};
+    subs[name] = [...(subs[name] || []), fn];
+    listeners[name] = e => subs[name].forEach(f => f(e));
+    return {remove: () => (subs[name] = subs[name].filter(f => f !== fn))};
   });
   return listeners;
 };
@@ -504,5 +548,11 @@ it.each(['ios', 'android'])('%s system sheet: a question that does not fit above
   expect(bodyShown(tree)).toBe(false);
   expect(buttonRow(tree)).toBe(true);
   renderer.act(() => listeners[hide]());
+  if (os === 'android') {
+    // keyboardDidHide comes while the keyboard still slides down and raises the system sheet: a
+    // sheet that grows then stays cut (react-native-screens). The tight form waits until it is gone.
+    expect(bodyShown(tree)).toBe(false);
+    renderer.act(() => jest.advanceTimersByTime(450));
+  }
   expect(bodyShown(tree)).toBe(true);
 });

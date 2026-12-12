@@ -31,6 +31,10 @@ export function SheetDragArea({children, style}) {
 }
 
 let sheetCount = 0;
+// Android: a Back this soon after the keyboard closed is the press that closed it.
+const KEYBOARD_BACK_MS = 600;
+// Android: the keyboard slides down in 0.34 s at most (system default) after keyboardDidHide.
+const KEYBOARD_LEAVE_MS = 450;
 
 // visible: the sheet is open. onClose: a drag down, a tap outside, the handle (screen readers), the
 // escape gesture (iOS) and Back (Android) call it.
@@ -88,10 +92,14 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
     console.warn('Sheet: swipe={false} on Android needs holdsAction (the system sheet cannot refuse a drag).');
   }
 
+  // Android: when the keyboard last closed. One press of Back can close the keyboard and also
+  // reach the sheet, and its keyboardDidHide can come first (drawn sheet, small phone: one press
+  // closed both). A Back that soon after the keyboard closed belongs to the keyboard.
+  const keyboardGoneAt = useRef(-Infinity);
   const back = () => {
     // Android Back with the keyboard open closes the keyboard only. (The system can give Back to
     // the sheet and to the keyboard at the same time: one press closed both.)
-    if (!IOS && Keyboard.isVisible()) {
+    if (!IOS && (Keyboard.isVisible() || Date.now() - keyboardGoneAt.current < KEYBOARD_BACK_MS)) {
       Keyboard.dismiss();
       return;
     }
@@ -111,21 +119,45 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   // buttons go behind the keyboard). The content then takes its tight form. The height of the
   // normal form decides, so the form does not switch back and forth. (The drawn sheet does the same
   // in drawnSheet.js, where it also places itself above the keyboard.)
+  // Android: the tight form stays until the keyboard has left. keyboardDidHide comes while the
+  // keyboard still slides down, and the system sheet is still raised by it then: react-native-screens
+  // cuts a sheet that grows at that moment to the room above that raised place, and it stays that
+  // short (device, small phone: Cancel off the screen after the keyboard closed).
   const [keyboard, setKeyboard] = useState(0);
+  const tightNow = useRef(false);
   useEffect(() => {
     // A closed sheet does not hear the keyboard: it opens again in its normal form.
     if (!open || drawn) {
       setKeyboard(0);
       return undefined;
     }
+    let later = null;
     const subs = [
-      Keyboard.addListener(IOS ? 'keyboardWillShow' : 'keyboardDidShow', e => setKeyboard(e.endCoordinates?.height ?? 0)),
-      Keyboard.addListener(IOS ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboard(0)),
+      Keyboard.addListener(IOS ? 'keyboardWillShow' : 'keyboardDidShow', e => {
+        clearTimeout(later);
+        setKeyboard(e.endCoordinates?.height ?? 0);
+      }),
+      Keyboard.addListener(IOS ? 'keyboardWillHide' : 'keyboardDidHide', () => {
+        clearTimeout(later);
+        if (IOS || !tightNow.current) setKeyboard(0);
+        else later = setTimeout(() => setKeyboard(0), KEYBOARD_LEAVE_MS);
+      }),
     ];
-    return () => subs.forEach(sub => sub.remove());
+    return () => {
+      clearTimeout(later);
+      subs.forEach(sub => sub.remove());
+    };
   }, [open, drawn]);
+  useEffect(() => {
+    if (IOS || !open) return undefined;
+    const sub = Keyboard.addListener('keyboardDidHide', () => {
+      keyboardGoneAt.current = Date.now();
+    });
+    return () => sub.remove();
+  }, [open]);
   const fullHeight = useRef(0);
   const tight = isTight({keyboard, fit, full: fullHeight.current, room: screenH - insets.top - 8});
+  tightNow.current = tight;
 
   // Android Back (system sheet; the drawn sheet gets Back from its Modal): steps back inside the
   // sheet or closes it, before the screen behind gets it.
