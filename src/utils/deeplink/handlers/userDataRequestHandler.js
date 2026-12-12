@@ -1,4 +1,5 @@
 import {
+  UserDataRequestDetails,
   UserDataRequestOrdinalVDXFObject,
 } from "verus-typescript-primitives";
 import {
@@ -15,6 +16,15 @@ export const handleUserDataRequestVDXFObject = async (request, response, detailI
   }
 
   const requestDetail = detail.data;
+  // The old screens answer with login credentials from the identity (CREDENTIAL + FULL_DATA). The
+  // request validator also accepts ATTESTATION and PARTIAL_DATA for the redesigned share sheet;
+  // those never reach this answer.
+  if (
+    !requestDetail.requestType.eq(UserDataRequestDetails.CREDENTIAL) ||
+    !requestDetail.dataType.eq(UserDataRequestDetails.FULL_DATA)
+  ) {
+    throw new Error("This screen answers full credential requests only.");
+  }
   const displayProps = await getSignedRequestDisplayProps(request);
   const credentialRequests = requestDetail.searchDataKey.map(item => {
     const key = Object.keys(item)[0];

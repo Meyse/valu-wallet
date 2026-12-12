@@ -75,6 +75,11 @@ jest.mock('../credentialRequests', () => ({
   closeRequest: (...a) => mockClose(...a),
 }));
 let mockDestination = null;
+// The issuer signature check at Send (a network check): it verifies in these tests.
+jest.mock('../issuerSignature', () => ({
+  ...jest.requireActual('../issuerSignature'),
+  verifyIssuerSignature: () => Promise.resolve({signed: true}),
+}));
 jest.mock('../shareResponse', () => ({
   ...jest.requireActual('../shareResponse'),
   describeDestination: request => mockDestination ?? jest.requireActual('../shareResponse').describeDestination(request),
