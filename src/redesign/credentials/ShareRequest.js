@@ -25,6 +25,7 @@ import {
   issuerSignsStoredItem,
   itemsAnsweringAsk,
   recipientNamesToResolve,
+  sendDeadlineFromNow,
   shareableBy,
   shareCandidates,
   sharedFields,
@@ -405,6 +406,9 @@ export default function ShareRequest({navigation, route}) {
       return;
     }
     setSend({phase: 'sending'});
+    // One deadline for the whole wait after Sign (SEND_TIME_LIMIT_MS): the issuer check below and the
+    // delivery share it, so the lock never lasts longer than the limit.
+    const deadline = sendDeadlineFromNow();
     const store = require('../../store').default;
     const {captureSessionScope, sessionScopeIsCurrent} = require('../../actions/actions/updates/sessionRequests');
     const sessionScope = captureSessionScope(store.getState());
@@ -418,7 +422,8 @@ export default function ShareRequest({navigation, route}) {
       const coinObj = CoinDirectory.findCoinObj(identity.chainId);
       if (!coinObj) throw new Error('The network of this ID is not supported.');
       // The issuer signature of the item that goes out, checked now: an item stored by the old
-      // screens may never have had it checked.
+      // screens may never have had it checked. Its own limit (CHECK_TIME_LIMIT_MS, 20 s) ends inside
+      // the deadline of the Send; a late result of the check is ignored.
       let signed;
       try {
         signed = await withTimeLimit(issuerSignsStoredItem(item.entry.data, verifyIssuerSignature));
@@ -433,16 +438,19 @@ export default function ShareRequest({navigation, route}) {
         systemID: coinObj.system_id,
         identityID: identity.iAddress,
       });
-      const delivered = await deliverShareResponse({request, response, sessionScope, assertActive});
+      const delivered = await deliverShareResponse({request, response, sessionScope, assertActive, deadline});
       if (!mounted.current) return;
       setConfirm(false);
       setSend({phase: 'done', delivered});
       closeRequest(hex);
       rememberShare(hex, check.requester, delivered === 'none');
     } catch (e) {
-      if (!mounted.current || e?.code === 'SESSION_CHANGED') return;
+      if (!mounted.current) return;
       // The confirm sheet closes so the error shows; the request stays open.
       setConfirm(false);
+      // The account changed while the sheet stays open: the lock ends too. The check runs before the
+      // send starts, so nothing was sent.
+      if (e?.code === 'SESSION_CHANGED') return setSend({phase: 'idle', error: 'The account changed. Nothing was sent.'});
       setSend({phase: 'idle', error: e?.message || 'The wallet could not send the response.'});
     }
   };
@@ -481,7 +489,8 @@ export default function ShareRequest({navigation, route}) {
   leaveRef.current = leave;
   // While the response is signed and sent the screen stays (Android: the locked confirm sheet
   // refuses the removal, components/Sheet.js), so a removal request then decides nothing. If the
-  // screen still goes (the wallet locks), the unmount below decides.
+  // screen still goes (the wallet locks), the unmount below decides. The wait has a time limit
+  // (shareResponse.js, SEND_TIME_LIMIT_MS): at the limit the lock ends and the error shows.
   const sending = send.phase === 'sending';
   const sendingRef = useRef(sending);
   sendingRef.current = sending;

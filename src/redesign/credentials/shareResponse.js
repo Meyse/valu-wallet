@@ -497,9 +497,74 @@ export function responseUriOf(request) {
   return uris.find(u => uriIs(u, ResponseURI.TYPE_POST)) || uris.find(u => uriIs(u, ResponseURI.TYPE_REDIRECT)) || null;
 }
 
-// Signs and delivers. Returns 'post', 'redirect' or 'none' (the request names no response URI:
-// the response is signed, but there is nowhere to send it).
-export async function deliverShareResponse({request, response, sessionScope, assertActive}) {
+// The requester as a time-out message names it: the host name of the response address only, never
+// the user information of the address or the full address. null when the address has no host.
+export function requesterHostOf(request) {
+  const text = responseUriOf(request)?.getUriString?.() ?? '';
+  const authority = (/^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(text) || [])[1] || '';
+  const hostPort = authority.slice(authority.lastIndexOf('@') + 1);
+  const host = hostPort.startsWith('[') ? hostPort.slice(0, hostPort.indexOf(']') + 1) : hostPort.split(':')[0];
+  return host || null;
+}
+
+// The wait after Sign. A normal run takes about 4 s; on Android some runs took 31-32 s and still
+// signed, and some never ended (an RPC call has no time limit of its own). 45 s lets the slow runs
+// end and stops the ones that hang.
+export const SEND_TIME_LIMIT_MS = 45000;
+
+const sendFailure = (message, code) => Object.assign(new Error(message), {code});
+const TOO_LONG = 'This took too long. Nothing was sent. Try again.';
+
+// The deadline of one Send, set at Sign. Every step after Sign shares it: the issuer signature check
+// of the sheet (which has its own, shorter limit, CHECK_TIME_LIMIT_MS) and the delivery below.
+export const sendDeadlineFromNow = () => Date.now() + SEND_TIME_LIMIT_MS;
+
+// Signs and delivers, within SEND_TIME_LIMIT_MS. Returns 'post', 'redirect' or 'none' (the request
+// names no response URI: the response is signed, but there is nowhere to send it).
+// At the limit: before the send starts, the run stops at its next step (it never sends) and the
+// error says nothing was sent. After the send started, the POST is cancelled, but it may have
+// arrived, so the error says the result is not known. A late result of a run is always dropped.
+// Each step also checks the clock against the deadline set at Sign: a timer can fire late (a busy or
+// paused JS thread), and a run that resumes after the deadline must not send before it fires.
+// `deadline`: the one set at Sign (sendDeadlineFromNow), when steps ran before this one; the delivery
+// gets only the time that is left.
+export function deliverShareResponse({request, response, sessionScope, assertActive, deadline = sendDeadlineFromNow()}) {
+  let timedOut = false;
+  let sendStarted = false;
+  const abort = new AbortController();
+  const assertInTime = () => {
+    if (timedOut || Date.now() >= deadline) throw sendFailure(TOO_LONG, 'SEND_TIMEOUT');
+    assertActive();
+  };
+  const run = signAndDeliver({
+    request,
+    response,
+    sessionScope,
+    assertActive: assertInTime,
+    signal: abort.signal,
+    onSendStart: () => (sendStarted = true),
+  });
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      timedOut = true;
+      if (!sendStarted) return reject(sendFailure(TOO_LONG, 'SEND_TIMEOUT'));
+      abort.abort();
+      reject(sendFailure(`${requesterHostOf(request) || 'The requester'} did not answer in time. The response may have arrived. Send it again only if it did not arrive.`, 'SEND_RESULT_UNKNOWN'));
+    }, Math.max(0, deadline - Date.now()));
+    run.then(
+      value => {
+        clearTimeout(timer);
+        if (!timedOut) resolve(value);
+      },
+      error => {
+        clearTimeout(timer);
+        if (!timedOut) reject(error);
+      },
+    );
+  });
+}
+
+async function signAndDeliver({request, response, sessionScope, assertActive, signal, onSendStart}) {
   const axios = require('axios').default ?? require('axios');
   const base64url = require('base64url').default ?? require('base64url');
   const {URL} = require('react-native-url-polyfill');
@@ -516,6 +581,8 @@ export async function deliverShareResponse({request, response, sessionScope, ass
   } = require('../../utils/deeplink/validator/authenticationRequestValidator');
   const {Linking} = require('react-native');
 
+  // A run that starts after the deadline (the steps before it took the time) does no work.
+  assertActive();
   await encryptGenericResponseDetails({request, response});
   assertActive();
   prepareGenericResponseForSigning({request, response, handledBy: VERUS_MOBILE_GENERIC_REQUEST_HANDLER_ID});
@@ -535,8 +602,13 @@ export async function deliverShareResponse({request, response, sessionScope, ass
     assertActive();
     if (uriIs(uri, ResponseURI.TYPE_POST)) {
       const target = assertSecurePostResponseUri(uri.getUriString());
+      const body = signed.toBuffer();
+      // The last check and the start of the send are in one synchronous turn: the time limit
+      // cannot pass between them.
+      assertActive();
+      onSendStart();
       try {
-        await axios.post(target, signed.toBuffer(), {headers: {'Content-Type': 'application/octet-stream'}});
+        await axios.post(target, body, {headers: {'Content-Type': 'application/octet-stream'}, signal});
       } catch (e) {
         throw new Error(deliveryErrorMessage(e));
       }
@@ -544,6 +616,8 @@ export async function deliverShareResponse({request, response, sessionScope, ass
     }
     const url = new URL(uri.getUriString());
     url.searchParams.set(GENERIC_RESPONSE_DEEPLINK_VDXF_KEY.vdxfid, base64url(signed.toBuffer()));
+    assertActive();
+    onSendStart();
     try {
       await Linking.openURL(url.toString());
     } catch (e) {
