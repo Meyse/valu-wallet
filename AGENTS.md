@@ -41,6 +41,7 @@ Follow these steps each time Max asks for a pull request into upstream. Max agre
 - Source shows what the app does. The Figma design from the Valu team shows what the redesign must look like. Report disagreements; do not change one to match the other without a decision from Max.
 - `DESIGN.md` is the redesign design authority next to the Figma file (and its Paper import "Valu Wallet"). Read it before you design or build a redesigned screen.
 - Each platform is native (`DESIGN.md`, "Platform: Android"): iOS uses its system sheets and liquid glass, Android uses Material 3 (navigation bar, full-screen page, modal bottom sheet). Build every new bar, sheet and full-screen page in the form of its platform, with the existing components. Press feedback is native too: on iOS a round glass button is interactive Liquid Glass (`GlassIconButton`, `BackButton`; `DESIGN.md`, "Platform: iOS"), on Android each pressable part has the Material ripple from `src/redesign/components/press.js` (`DESIGN.md`, "Press feedback").
+- Accessibility: for any visible UI work in `src/redesign/`, follow `.claude/skills/accessibility/SKILL.md` and run `corepack pnpm a11y` (must exit 0) before you call the work done.
 - Treat keys, seeds, addresses, identity records, balances, and QR or deeplink payloads as sensitive.
 - Keep changes scoped. Do not refactor unrelated wallet code.
 - Put agent working notes in `*.local.md` files. Do not commit them.
