@@ -112,9 +112,14 @@ describe('createWallet that loses to another creation with the same name', () =>
 
   it('leaves the backup record of the other account as it was', async () => {
     const hash = hashAccountId(NAME);
-    const removeItem = AsyncStorage.removeItem.bind(AsyncStorage);
-    jest.spyOn(AsyncStorage, 'removeItem').mockImplementationOnce(async key => {
+    // The storage mock's own delete (removeItem is itself a mock: spyOn changes that same mock).
+    const removeItem = AsyncStorage.removeItem.getMockImplementation?.() ?? AsyncStorage.removeItem.bind(AsyncStorage);
+    // At the delete of this name's backup record (other records, such as its issuer names, pass).
+    let raced = false;
+    jest.spyOn(AsyncStorage, 'removeItem').mockImplementation(async key => {
       await removeItem(key);
+      if (raced || key !== `valu.redesign.backup.${hash}`) return;
+      raced = true;
       // The other creation finishes here: its account, restored from the cloud file "file-A".
       await storeUser({userName: NAME, password: 'other password', seeds: {electrum: 'other seed'}}, []);
       await recordNeedsBackup(hash);

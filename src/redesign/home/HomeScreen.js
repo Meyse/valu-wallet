@@ -110,6 +110,9 @@ export default function HomeScreen({navigation}) {
   useFocusEffect(
     useCallback(() => {
       let alive = true;
+      // What this run last read or wrote (the backup flow writes through it) at once, then the read.
+      const known = peekBackup(accountHash);
+      if (known !== undefined) setBackup(known);
       if (accountHash) readBackup(accountHash).then(r => alive && setBackup(r));
       return () => {
         alive = false;

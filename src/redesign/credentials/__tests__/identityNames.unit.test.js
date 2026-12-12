@@ -155,3 +155,77 @@ describe('stored issuer names', () => {
     expect(await readStoredNames(ACCOUNT)).toEqual({[KEY]: {name: 'a@', at: 1}});
   });
 });
+
+describe('stored issuer names after review', () => {
+  const AsyncStorage = require('@react-native-async-storage/async-storage/jest/async-storage-mock');
+  const {keyFor} = require('../identityNameStore');
+  const names = require('../identityNames');
+  const KEY = `${SYS}:${ID}`;
+  const settle = () => new Promise(r => setImmediate(r));
+  beforeEach(async () => {
+    names.__resetIdentityNamesForTests();
+    await AsyncStorage.clear();
+  });
+
+  it('a lookup that ends after an account switch writes nothing into the other account', async () => {
+    await names.loadStoredIdentityNames('accountA');
+    let answer;
+    const slow = names.lookupIdentityName(SYS, ID, () => new Promise(r => (answer = r)), {persist: true});
+    await settle();
+    await names.loadStoredIdentityNames('accountB');
+    answer({name: 'a@', revoked: false});
+    await slow;
+    await settle();
+    expect(await AsyncStorage.getItem(keyFor('accountA'))).toBeNull();
+    expect(await AsyncStorage.getItem(keyFor('accountB'))).toBeNull();
+  });
+
+  it('a name remembered from a signature check does not stop the live check of a stored name', async () => {
+    await AsyncStorage.setItem(keyFor('accountA'), JSON.stringify({[KEY]: {name: 'a@', at: 1}}));
+    await names.loadStoredIdentityNames('accountA');
+    names.rememberIdentityName(SYS, ID, 'a@');
+    const lookup = jest.fn(async () => ({name: 'a@', revoked: true}));
+    await names.lookupIdentityName(SYS, ID, lookup, {persist: true});
+    await settle();
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(await AsyncStorage.getItem(keyFor('accountA'))).toBeNull();
+  });
+});
+
+jest.mock('../../../utils/vrpc/vrpcInterface', () => ({__esModule: true, default: {initEndpoint: () => {}}}));
+jest.mock('../../../utils/CoinData/CoinDirectory', () => ({CoinDirectory: {getBasicCoinObj: () => ({system_id: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq', vrpc_endpoints: ['x']})}}));
+jest.mock('../../../utils/CoinData/CoinData', () => ({getSystemNameFromSystemId: () => 'VRSCTEST'}));
+const mockGetIdentity = jest.fn();
+jest.mock('../../../utils/api/channels/verusid/callCreators', () => ({getIdentity: (...a) => mockGetIdentity(...a)}));
+
+describe('the wallet lookup (getidentity)', () => {
+  const AsyncStorage = require('@react-native-async-storage/async-storage/jest/async-storage-mock');
+  const {keyFor} = require('../identityNameStore');
+  const names = require('../identityNames');
+  const KEY = `${SYS}:${ID}`;
+  const settle = () => new Promise(r => setImmediate(r));
+  beforeEach(async () => {
+    names.__resetIdentityNamesForTests();
+    await AsyncStorage.clear();
+    await AsyncStorage.setItem(keyFor('accountA'), JSON.stringify({[KEY]: {name: 'a@', at: 1}}));
+    await names.loadStoredIdentityNames('accountA');
+  });
+
+  it('"identity not found" (-5) drops the stored name; a network error keeps it', async () => {
+    mockGetIdentity.mockResolvedValueOnce({error: {code: -8, message: 'timeout'}});
+    await names.lookupIdentityName(SYS, ID, undefined, {persist: true});
+    expect(names.knownIdentityName(SYS, ID)).toBe('a@');
+    mockGetIdentity.mockResolvedValueOnce({error: {code: -5, message: 'Identity not found'}});
+    expect(await names.lookupIdentityName(SYS, ID, undefined, {persist: true})).toBeNull();
+    await settle();
+    expect(names.knownIdentityName(SYS, ID)).toBeNull();
+    expect(await AsyncStorage.getItem(keyFor('accountA'))).toBeNull();
+  });
+
+  it('a revoked identity (flag) is not kept', async () => {
+    mockGetIdentity.mockResolvedValueOnce({result: {identity: {identityaddress: ID, flags: 0x8000}, fullyqualifiedname: 'a@', status: 'active'}});
+    await names.lookupIdentityName(SYS, ID, undefined, {persist: true});
+    await settle();
+    expect(await AsyncStorage.getItem(keyFor('accountA'))).toBeNull();
+  });
+});

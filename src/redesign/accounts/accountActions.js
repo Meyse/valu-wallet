@@ -81,8 +81,9 @@ export const defaultDeps = () => ({
 // there could not be removed, or when the file could not be read (then no account takes this name
 // now). A file that is not JSON at all holds nothing that could be read for this hash either.
 export async function clearAccountLeftovers(accountHash, userName = null) {
-  // The issuer names kept for display go with the account's credentials (best effort).
-  await forgetStoredIdentityNames(accountHash).catch(() => {});
+  // The issuer names kept for display go with the account's credentials. A failed removal throws,
+  // as for the attestations below (a new account never gets them).
+  await forgetStoredIdentityNames(accountHash);
   if (typeof userName === 'string' && userName.length > 0) await deleteUserFromCoin(userName, null);
   await deleteAddressBookForUser(accountHash);
   let attestations = null;

@@ -15,8 +15,11 @@ const live = new Set(); // keys whose name a live lookup (or a live check) gave 
 const dropped = new Set(); // keys a live lookup found no name for in this run
 const pending = new Map(); // key -> Promise<string|null>
 const persistWanted = new Set(); // keys a caller asked to keep on the device (issuers)
+const looked = new Map(); // key -> {revoked}: what a live lookup of this run said
 let scope = null; // account hash whose stored names are loaded
 let stored = new Map(); // key -> name, as the store of `scope` holds it
+// Counts loads and removals: a lookup writes to the store only when no account switch or removal
+// came while it ran (a slow lookup of account A never writes into account B or a reused hash).
 let loadToken = 0;
 
 let version = 0;
@@ -35,8 +38,8 @@ const keyOf = (systemId, iAddress) => `${systemId}:${iAddress}`;
 const isIAddress = v => typeof v === 'string' && /^i[1-9A-HJ-NP-Za-km-z]{33}$/.test(v);
 const REVOKED = 0x8000; // identity flag (buildIdentityStateChange.js)
 
-const store = changes => {
-  if (scope) changeStoredNames(scope, changes);
+const store = (changes, token = loadToken) => {
+  if (scope && token === loadToken) changeStoredNames(scope, changes);
 };
 
 // The open account's stored issuer names, read at sign-in and at an account switch (HomeShell).
@@ -84,13 +87,12 @@ export function forgetStoredIdentityNames(accountHash) {
 export function rememberIdentityName(systemId, iAddress, name) {
   if (systemId && isIAddress(iAddress) && typeof name === 'string' && name && name !== iAddress) {
     const key = keyOf(systemId, iAddress);
+    if (live.has(key)) return;
+    // The name at the signature height: shown, never stored. A stored name of this identity is still
+    // looked up live (it may be revoked now).
     names.set(key, name);
-    live.add(key);
+    if (!stored.has(key)) live.add(key);
     dropped.delete(key);
-    if (stored.has(key) && stored.get(key) !== name) {
-      stored.set(key, name);
-      store({[key]: {name, at: Date.now()}});
-    }
     emit();
   }
 }
@@ -110,6 +112,9 @@ async function defaultLookup(systemId, iAddress) {
   const coin = CoinDirectory.getBasicCoinObj(systemName);
   VrpcProvider.initEndpoint(coin.system_id, coin.vrpc_endpoints[0]);
   const res = await getIdentity(coin.system_id, iAddress);
+  // -5: the daemon has no such identity; -1: the answer was for another identity (lookupBinding.js).
+  // Both are answers, not failures: the stored name goes.
+  if (res?.error && (res.error.code === -5 || res.error.code === -1)) return {name: null, revoked: false};
   if (!res || res.error) return null;
   // getIdentity checks that the answer is for the identity asked for (validateLookupBinding).
   if (res.result?.identity?.identityaddress !== iAddress) return {name: null, revoked: false};
@@ -119,27 +124,33 @@ async function defaultLookup(systemId, iAddress) {
 }
 
 // The live answer for key: it replaces what memory and the store hold.
-function applyLive(key, answer) {
+// token: loadToken when the lookup started; the store is changed only if it is still the same.
+function applyLive(key, answer, token) {
   const result = typeof answer === 'string' ? {name: answer, revoked: false} : answer;
   const keep = persistWanted.delete(key);
   if (!result || typeof result !== 'object') return names.get(key) ?? null; // failed: keep the stored name
   const name = typeof result.name === 'string' && result.name ? result.name : null;
+  const sameScope = token === loadToken;
   if (!name) {
     // No identity with this address: the screen shows the i-address, the store forgets the name.
     dropped.add(key);
+    looked.delete(key);
     if (names.delete(key)) emit();
-    if (stored.delete(key)) store({[key]: null});
+    if (sameScope && stored.delete(key)) store({[key]: null}, token);
     return null;
   }
   names.set(key, name);
   live.add(key);
+  looked.set(key, {revoked: !!result.revoked});
   dropped.delete(key);
-  if (result.revoked) {
+  if (!sameScope) {
+    // Another account (or none) is open now: its store is not this lookup's.
+  } else if (result.revoked) {
     // Shown as the live lookup gives it (as before), never kept on the device.
-    if (stored.delete(key)) store({[key]: null});
+    if (stored.delete(key)) store({[key]: null}, token);
   } else if (stored.has(key) ? stored.get(key) !== name : keep && scope) {
     stored.set(key, name);
-    store({[key]: {name, at: Date.now()}});
+    store({[key]: {name, at: Date.now()}}, token);
   }
   emit();
   return name;
@@ -150,9 +161,18 @@ function applyLive(key, answer) {
 export function lookupIdentityName(systemId, iAddress, lookup = defaultLookup, {persist = false} = {}) {
   if (!systemId || !isIAddress(iAddress)) return Promise.resolve(null);
   const key = keyOf(systemId, iAddress);
-  if (live.has(key)) return Promise.resolve(names.get(key) ?? null);
+  if (live.has(key)) {
+    // Looked up live already in this run (for example as a signer filter): an issuer is kept now.
+    const name = names.get(key);
+    if (persist && name && looked.get(key)?.revoked === false && scope && !stored.has(key)) {
+      stored.set(key, name);
+      store({[key]: {name, at: Date.now()}});
+    }
+    return Promise.resolve(name ?? null);
+  }
   if (persist) persistWanted.add(key);
   if (!pending.has(key)) {
+    const token = loadToken;
     pending.set(
       key,
       Promise.resolve()
@@ -160,11 +180,11 @@ export function lookupIdentityName(systemId, iAddress, lookup = defaultLookup, {
         .then(
           answer => {
             pending.delete(key);
-            return applyLive(key, answer);
+            return applyLive(key, answer, token);
           },
           () => {
             pending.delete(key);
-            return applyLive(key, null);
+            return applyLive(key, null, token);
           },
         ),
     );
@@ -227,6 +247,7 @@ export const __resetIdentityNamesForTests = () => {
   dropped.clear();
   pending.clear();
   persistWanted.clear();
+  looked.clear();
   stored = new Map();
   scope = null;
   loadToken += 1;
