@@ -19,17 +19,40 @@ const getDescriptorLabelAndMessage = (descriptor) => {
   return { label: json?.label || null, message: json?.objectdata?.message || null };
 };
 
+// The issuer i-address of a stored signature: a string after SignatureData.fromBuffer, an address
+// object in other library versions.
+const signerIDOf = signatureData => {
+  const id = signatureData?.identityID;
+  if (typeof id === "string") return id;
+  if (id && typeof id.toIAddress === "function") return id.toIAddress();
+  if (id && typeof id.toAddress === "function") return id.toAddress();
+  return null;
+};
+
 /**
  * A search value matches any leaf value when it is empty ("" or an empty Buffer). The request
- * validator requires a Buffer: a non-empty Buffer matches the leaf text of the same UTF-8 bytes.
+ * validator requires a Buffer: a non-empty Buffer matches the leaf text of the same UTF-8 bytes
+ * (Monkins's spec, docs/userdatatestmobile.md section 5). Hashed values are not matched: the share
+ * sheet could not show the user which value a match confirms to the requester.
  */
 export const searchValueMatches = (sdkValue, message) => {
   if (sdkValue == null || sdkValue === "") return true;
   if (Buffer.isBuffer(sdkValue) || sdkValue instanceof Uint8Array) {
     const bytes = Buffer.from(sdkValue);
-    return bytes.length === 0 || (typeof message === "string" && bytes.toString("utf8") === message);
+    return bytes.length === 0 || (typeof message === "string" && bytes.equals(Buffer.from(message, "utf8")));
   }
   return message === sdkValue;
+};
+
+const entryMatches = (searchEntry, descriptors) => {
+  if (searchEntry == null || typeof searchEntry !== "object") return null;
+  const keys = Object.keys(searchEntry);
+  if (keys.length !== 1) return null;
+  const sdkValue = searchEntry[keys[0]];
+  return descriptors.find(d => {
+    const { label, message } = getDescriptorLabelAndMessage(d);
+    return label === keys[0] && searchValueMatches(sdkValue, message);
+  }) || null;
 };
 
 /**
@@ -56,7 +79,7 @@ export const findMatchingAttestations = (searchDataKey, signerIAddress, isCollec
       if (!mmrDescriptor) continue;
 
       // Filter by signer if specified (identityID is an i-address string after fromBuffer)
-      if (signerIAddress && signatureData.identityID !== signerIAddress) continue;
+      if (signerIAddress && signerIDOf(signatureData) !== signerIAddress) continue;
 
       let matchFound = false;
       let matchingDescriptors = [];
@@ -64,33 +87,17 @@ export const findMatchingAttestations = (searchDataKey, signerIAddress, isCollec
       if (isCollection) {
         // COLLECTION: match ANY of the searchDataKey entries
         for (const searchEntry of searchDataKey) {
-          const sdkKey = Object.keys(searchEntry)[0];
-          const sdkValue = searchEntry[sdkKey];
-
-          for (const dataDescriptor of mmrDescriptor.dataDescriptors) {
-            const { label, message } = getDescriptorLabelAndMessage(dataDescriptor);
-            const keyMatches = label === sdkKey;
-            const valueMatches = searchValueMatches(sdkValue, message);
-
-            if (keyMatches && valueMatches) {
-              matchFound = true;
-              matchingDescriptors.push(dataDescriptor);
-              break;
-            }
+          const hit = entryMatches(searchEntry, mmrDescriptor.dataDescriptors);
+          if (hit) {
+            matchFound = true;
+            matchingDescriptors.push(hit);
           }
         }
       } else {
-        // FULL_DATA / PARTIAL_DATA: match the first searchDataKey entry
-        const sdkKey = Object.keys(searchDataKey[0])[0];
-        const sdkValue = searchDataKey[0][sdkKey];
-
-        for (const dataDescriptor of mmrDescriptor.dataDescriptors) {
-          const { label, message } = getDescriptorLabelAndMessage(dataDescriptor);
-          if (label === sdkKey && searchValueMatches(sdkValue, message)) {
-            matchFound = true;
-            break;
-          }
-        }
+        // FULL_DATA / PARTIAL_DATA: EVERY searchDataKey entry must match a leaf (Verus Mobile
+        // matched only the first entry; a request for "name from Proof of personhood" must not
+        // find a credential that has the name but another title).
+        matchFound = searchDataKey.every(entry => entryMatches(entry, mmrDescriptor.dataDescriptors) != null);
       }
 
       if (!matchFound) continue;

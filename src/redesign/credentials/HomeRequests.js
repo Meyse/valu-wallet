@@ -24,10 +24,17 @@ export function CredentialTile({colour = NEUTRAL_CARD_COLOUR, logo}) {
   );
 }
 
+// A short test id of a request: a hash of its whole text (two requests can end with the same bytes).
+export const requestTestId = hex => {
+  let h = 0;
+  for (let i = 0; i < hex.length; i++) h = (Math.imul(h, 31) + hex.charCodeAt(i)) >>> 0;
+  return `home-request-${h.toString(16).padStart(8, '0')}`;
+};
+
 function RequestCard({item, onOpen}) {
   const tag = KIND_TAG[item.kind] ?? 'Request';
   return (
-    <View style={styles.card} testID={`home-request-${item.hex.slice(-8)}`}>
+    <View style={styles.card} testID={requestTestId(item.hex)}>
       <View style={styles.cardRow}>
         <CredentialTile logo={(item.title || '').charAt(0).toUpperCase()} />
         <View style={styles.cardText}>

@@ -228,21 +228,7 @@ export default function ReceiveCredential({navigation, route}) {
   return (
     <SheetScreen title={title} onClose={close} footer={footer} testID="receive-credential">
       {recipientName ? <IdentityPill name={recipientName} /> : null}
-      {card ? (
-        <Pressable
-          onPress={() => setFull(f => !f)}
-          accessibilityRole="button"
-          accessibilityHint={full ? 'Shows the card front' : 'Shows every field'}>
-          {/* A refused card keeps full contrast (no fade) and carries a mark: EXPIRED, or NOT VALID (not when it could not be checked). */}
-          <CredentialCard
-            card={card}
-            variant={full ? 'full' : 'front'}
-            expired={state.problem === OFFER_PROBLEM.expired || state.problem === OFFER_PROBLEM.badExpiry}
-            notValid={refused && !RETRYABLE.has(state.problem)}
-            testID="receive-card"
-          />
-        </Pressable>
-      ) : null}
+      {/* The verdict before the card: on a small phone it shows above Accept without scrolling. */}
       {state.phase === 'checking' ? (
         <View style={styles.status} accessibilityLiveRegion="polite">
           <ActivityIndicator color={colors.text} />
@@ -262,6 +248,21 @@ export default function ReceiveCredential({navigation, route}) {
         </View>
       ) : null}
       {state.saveError ? <Text style={[type.body, {color: colors.error}]}>{state.saveError}</Text> : null}
+      {card ? (
+        <Pressable
+          onPress={() => setFull(f => !f)}
+          accessibilityRole="button"
+          accessibilityHint={full ? 'Shows the card front' : 'Shows every field'}>
+          {/* A refused card keeps full contrast (no fade) and carries a mark: EXPIRED, or NOT VALID (not when it could not be checked). */}
+          <CredentialCard
+            card={card}
+            variant={full ? 'full' : 'front'}
+            expired={state.problem === OFFER_PROBLEM.expired || state.problem === OFFER_PROBLEM.badExpiry}
+            notValid={refused && !RETRYABLE.has(state.problem)}
+            testID="receive-card"
+          />
+        </Pressable>
+      ) : null}
     </SheetScreen>
   );
 }

@@ -1,7 +1,8 @@
 // Share Pass & Credentials (Figma "Screens V3" 2078:31607, 2078:31784, 2078:32133): who asks, what
 // they ask, the ID that answers, the credential to send, a confirm sheet, and the result.
-// Supported: what shareResponse.js says (one whole credential; no partial data). Before Send the
-// sheet lists every field that leaves the wallet, the answering ID, and where the response goes.
+// Supported: what shareResponse.js says (one credential, whole or only the asked fields). Before Send
+// the sheet lists every field that leaves the wallet (from the same function that builds the
+// response), the answering ID, and where the response goes.
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {ActivityIndicator, Image, Pressable, StyleSheet, Text, View} from 'react-native';
 import Sheet from '../components/Sheet';
@@ -13,34 +14,54 @@ import SheetScreen from './SheetScreen';
 import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, rememberShare, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {
   answeringIdentities,
+  anyItemMatchesSearch,
+  assertResponseDestination,
   buildShareResponse,
+  confirmSentence,
+  criterionSentence,
   deliverShareResponse,
   describeAsk,
   describeDestination,
+  issuerSignsStoredItem,
+  itemsAnsweringAsk,
   recipientNamesToResolve,
   shareableBy,
   shareCandidates,
+  sharedFields,
   userDataDetailOf,
 } from './shareResponse';
-import {everyLeaf, leafValueKind, plainTypeWord} from './credentialFormat';
-import IdentityPill from './IdentityPill';
-import CredentialCard from './CredentialCard';
+import {leafValueKind, plainTypeWord} from './credentialFormat';
+import {NETWORK_SYSTEM} from './credentialOffer';
+import {CredentialTile} from './HomeRequests';
 import {useIdentityNamesOn} from './identityNames';
-import {parseStoredAttestationHex} from '../../utils/attestations/serializedAttestation';
+import {verifyIssuerSignature} from './issuerSignature';
+import {jpegHasLocationData} from './photoMetadata';
 import {useLinkedIdentities} from './useLinkedIdentities';
 import {useStoredCredentials} from './useStoredCredentials';
 import {RIPPLE, rippleClip} from '../components/press';
 
-// bare: inside another box (the confirm sheet's destination), without its own frame.
-function Requester({name, bare}) {
+// The requested issuer's name is looked up on the request's network.
+const MAINNET_SYSTEM = NETWORK_SYSTEM.mainnet;
+const TESTNET_SYSTEM = NETWORK_SYSTEM.testnet;
+
+// bare: inside another box (the confirm sheet's destination), without its own frame. `sub`: one
+// line under the name (what the request asks).
+function Requester({name, bare, sub}) {
   return (
     <View style={bare ? styles.requesterBare : styles.requester}>
       <View style={styles.requesterTile}>
         <Text style={[type.label, styles.text]}>{(name || '?').charAt(0).toUpperCase()}</Text>
       </View>
-      <Text style={[type.label, styles.text, styles.flex]} numberOfLines={1} ellipsizeMode="middle">
-        {name}
-      </Text>
+      <View style={styles.flex}>
+        <Text style={[type.label, styles.text]} numberOfLines={1} ellipsizeMode="middle">
+          {name}
+        </Text>
+        {sub ? (
+          <Text style={[type.caption, styles.muted]} testID="share-summary">
+            {sub}
+          </Text>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -73,7 +94,7 @@ const resolveIdentityName = async (systemID, name) => {
 // own line under the label, shortened in the middle; a tap shows it in full. `sub` is a second line
 // (the i-address under an identity's name).
 const LONG_TOKEN = /\S{18,}/;
-function DataRow({label, value, sub}) {
+function DataRow({label, value, sub, note}) {
   const [open, setOpen] = useState(false);
   const long = LONG_TOKEN.test(value) || (!!sub && LONG_TOKEN.test(sub));
   if (!long && !sub) {
@@ -101,6 +122,11 @@ function DataRow({label, value, sub}) {
           {sub}
         </Text>
       ) : null}
+      {note ? (
+        <Text style={[type.caption, styles.muted]} testID="share-photo-location">
+          {note}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -111,16 +137,24 @@ function BinaryRow({label, bytes, mimetype}) {
   // An image the decoder cannot show: the bytes as hex, as for other data.
   const [broken, setBroken] = useState(false);
   const size = `${bytes?.length ?? 0} bytes`;
+  // The photo is signed, so its metadata cannot be removed: say what it holds (also when it cannot be
+  // shown).
+  const location = mimetype === 'image/jpeg' && jpegHasLocationData(bytes) ? 'This photo contains location data.' : null;
   if (!broken && bytes && typeof mimetype === 'string' && mimetype.startsWith('image/')) {
     return (
       <View style={styles.dataRowStacked} testID="share-binary-image">
         <Text style={[type.body, styles.muted]}>{label}</Text>
         <Image source={{uri: `data:${mimetype};base64,${bytes.toString('base64')}`}} style={styles.binaryImage} accessibilityLabel={label} onError={() => setBroken(true)} />
         <Text style={[type.caption, styles.muted]}>{`${mimetype}, ${size}`}</Text>
+        {location ? (
+          <Text style={[type.caption, styles.muted]} testID="share-photo-location">
+            {location}
+          </Text>
+        ) : null}
       </View>
     );
   }
-  return <DataRow label={label} value={`${mimetype || 'Data'}, ${size}`} sub={bytes ? bytes.toString('hex') || '(empty)' : null} />;
+  return <DataRow label={label} value={`${mimetype || 'Data'}, ${size}`} sub={bytes ? bytes.toString('hex') || '(empty)' : null} note={location} />;
 }
 
 function Choice({label, detail, selected, onPress, testID}) {
@@ -199,6 +233,8 @@ export default function ShareRequest({navigation, route}) {
         const requester = await withTimeLimit(
           (async () => {
             await validateIncomingRequest(request);
+            // A POST address the wallet cannot send to: refused now, not after the user signs.
+            assertResponseDestination(request);
             const {getSignedRequestDisplayProps} = require('../../utils/deeplink/handlers/requestDisplayUtils');
             const props = await getSignedRequestDisplayProps(request);
             return props.signerFqn || props.signerIdentityID || 'The requester';
@@ -223,9 +259,15 @@ export default function ShareRequest({navigation, route}) {
     };
   }, [request, detail, ask, hex, checkAttempt]);
 
-  // The answering IDs: the linked IDs the request's recipient constraints allow.
+  const storeData = useMemo(() => Object.fromEntries(stored.items.map(i => [i.id, i.entry])), [stored.items]);
+  // Recipients written as friendly names, resolved before they are compared: only after the request
+  // passed its checks, and only of the items that answer it (no lookup tells the network what else
+  // the wallet holds).
+  const ready = check.phase === 'ready';
+  // The answering IDs: the linked IDs the request's recipient constraints allow. The parent lookups
+  // run only after the request passed its checks (they show the network the wallet's IDs).
   useEffect(() => {
-    if (!linked.loaded || !request) return undefined;
+    if (!linked.loaded || !request || !ready) return undefined;
     let alive = true;
     setAnswering(a => ({...a, loaded: false}));
     // The time limit covers the parent lookups: an ID whose lookup has not finished in time counts
@@ -239,13 +281,13 @@ export default function ShareRequest({navigation, route}) {
     return () => {
       alive = false;
     };
-  }, [linked, request, checkAttempt]);
+    // No checkAttempt: Try again runs the request check, and its new `ready` runs this again.
+  }, [linked, request, ready]);
 
-  // Recipients written as friendly names in stored items, resolved before they are compared.
   useEffect(() => {
-    if (!stored.loaded) return undefined;
+    if (!stored.loaded || !ready || !detail) return undefined;
     let alive = true;
-    const toResolve = recipientNamesToResolve(stored.items);
+    const toResolve = recipientNamesToResolve(itemsAnsweringAsk({detail, storeData, items: stored.items}));
     if (!toResolve.length) {
       setNames({loaded: true, map: null, failed: false});
       return undefined;
@@ -269,10 +311,10 @@ export default function ShareRequest({navigation, route}) {
     return () => {
       alive = false;
     };
-  }, [stored.loaded, stored.items, checkAttempt]);
+    // No checkAttempt: Try again runs the request check, and its new `ready` runs this again.
+  }, [stored.loaded, stored.items, storeData, detail, ready]);
 
   const ids = answering.ids;
-  const storeData = useMemo(() => Object.fromEntries(stored.items.map(i => [i.id, i.entry])), [stored.items]);
   // The matching items of each answering ID.
   const matchesByID = useMemo(() => {
     const out = new Map();
@@ -300,11 +342,11 @@ export default function ShareRequest({navigation, route}) {
   const chosen = candidates.find(c => c.id === chosenId) ?? null;
   const sentFields = useMemo(() => {
     try {
-      return chosen ? everyLeaf(parseStoredAttestationHex(chosen.entry.data).mmrDescriptor) : [];
+      return chosen && detail ? sharedFields(detail, chosen.entry.data) : [];
     } catch (e) {
       return [];
     }
-  }, [chosen]);
+  }, [chosen, detail]);
   const destination = useMemo(() => (request ? describeDestination(request) : null), [request]);
   // A request without a response address: the wallet only signs, nothing is sent.
   const signOnly = destination?.kind === 'none';
@@ -313,6 +355,7 @@ export default function ShareRequest({navigation, route}) {
   const chosenSystem = chosen?.signatureData?.systemID ?? null;
   const lookupName = useIdentityNamesOn([
     ...candidates.map(c => ({iAddress: c.card.issuer?.iAddress, systemId: c.signatureData?.systemID})),
+    ...(ask?.issuerID ? [{iAddress: ask.issuerID, systemId: request?.isTestnet?.() ? TESTNET_SYSTEM : MAINNET_SYSTEM}] : []),
     ...sentFields.filter(f => leafValueKind(f.leafKey) === 'identity').map(f => ({iAddress: f.value, systemId: chosenSystem})),
   ]);
   // The lookup, else a name the wallet checked when it accepted the item, else the i-address.
@@ -322,6 +365,8 @@ export default function ShareRequest({navigation, route}) {
     return checkedName && checkedName !== iAddress ? checkedName : iAddress;
   };
   const kindWord = chosen?.card.kind === 'pass' ? 'pass' : 'credential';
+  const partial = !!ask?.partial;
+  const fieldCount = `${sentFields.length} ${sentFields.length === 1 ? 'field' : 'fields'}`;
   // The item the user reviews: the chosen one until the confirm sheet opens, then fixed.
   const reviewedRef = useRef(null);
   if (!confirm) reviewedRef.current = chosen ? {id: chosen.id, data: chosen.entry?.data} : null;
@@ -372,6 +417,16 @@ export default function ShareRequest({navigation, route}) {
       const {CoinDirectory} = require('../../utils/CoinData/CoinDirectory');
       const coinObj = CoinDirectory.findCoinObj(identity.chainId);
       if (!coinObj) throw new Error('The network of this ID is not supported.');
+      // The issuer signature of the item that goes out, checked now: an item stored by the old
+      // screens may never have had it checked.
+      let signed;
+      try {
+        signed = await withTimeLimit(issuerSignsStoredItem(item.entry.data, verifyIssuerSignature));
+      } catch (e) {
+        throw new Error(`The wallet could not check the issuer signature of this ${kindWord}. Check your connection and try again. Nothing was sent.`);
+      }
+      assertActive();
+      if (!signed) throw new Error(`The issuer signature of this ${kindWord} does not verify. Nothing was sent.`);
       const response = buildShareResponse({
         request,
         storedHex: item.entry.data,
@@ -392,17 +447,22 @@ export default function ShareRequest({navigation, route}) {
     }
   };
 
-  const ready = check.phase === 'ready';
   const blocked =
     !ready ? check.reason
-      : !ask.supported ? 'This request asks for part of a credential. The wallet can send whole credentials only.'
+      : !ask.supported ? 'This wallet cannot answer this type of request.'
       : answering.error ? answering.error
       // A finished check that found no ID to answer with refuses, also when a name lookup failed.
       : answering.loaded && ids.length === 0 && answering.unchecked.length === 0 ? (linked.ids.length ? 'No ID in this account may answer this request.' : 'This account has no VerusID to answer with.')
       : lookupFailed ? null
-      : stored.loaded && names.loaded && !stored.error && !anyMatch ? 'No credential or pass in this wallet answers this request.'
+      : stored.loaded && names.loaded && !stored.error && !anyMatch
+        ? partial && anyItemMatchesSearch({detail, storeData})
+          ? 'No credential or pass in this wallet has all the fields this request asks for.'
+          : partial
+          ? 'No credential in this wallet matches this request.'
+          : 'No credential or pass in this wallet answers this request.'
       : null;
-  const loading = check.phase === 'checking' || !linked.loaded || !answering.loaded || !stored.loaded || !names.loaded;
+  // The lookups wait for the request check: a refused request does not wait for them.
+  const loading = check.phase === 'checking' || !linked.loaded || !stored.loaded || (ready && (!answering.loaded || !names.loaded));
 
   // Leaving the sheet (X, Back, the footer) keeps a checked request on Home only while it can be
   // answered. A refused or unanswerable one, one still being checked (also its lookups), or one
@@ -437,6 +497,11 @@ export default function ShareRequest({navigation, route}) {
     </Text>
   ) : null;
 
+  // One line under the requester: what it asks, and of which ID when only one may answer (with more,
+  // the "Answer as" choice says it).
+  const askedCount = ask?.requested?.length ?? 0;
+  const askedWhat = partial ? `${askedCount} ${askedCount === 1 ? 'field' : 'fields'}` : `a whole ${kindWord}`;
+  const summary = ready && !blocked && ask ? (ids.length === 1 ? `Asks ${ids[0].name} for ${askedWhat}.` : `Asks for ${askedWhat}.`) : null;
   // No action before the check and the lookups have finished.
   const footer = loading ? null : blocked ? (
     <>
@@ -457,26 +522,31 @@ export default function ShareRequest({navigation, route}) {
 
   return (
     <SheetScreen title="Share Request" onClose={close} footer={footer} testID="share-request">
-      {ready ? <Requester name={check.requester} /> : null}
+      {ready ? <Requester name={check.requester} sub={summary} /> : null}
       {loading ? <ActivityIndicator color={colors.text} /> : null}
-      {ready ? (
+      {/* Nothing matches (or the request is refused): what the request searched for and asked. With a
+          match, the credential row and the field rows below say it once. */}
+      {ready && !chosen && !loading ? (
         <View style={styles.group}>
-          {/* Each asked item shows once: in the rows below, not again in this header. */}
-          <Text style={[type.label, styles.text]} accessibilityRole="header">
-            Request
-          </Text>
-          <Text style={[type.caption, styles.muted]}>{check.requester} asks for the details below from this ID.</Text>
-        </View>
-      ) : null}
-      {ready && !blocked && ids.length === 1 ? <IdentityPill name={ids[0].name} testID="share-answer-id" /> : null}
-      {ready ? (
-        <View style={styles.rows}>
-          {[...new Set(ask.labels)].map((label, index) => (
-            <View key={label} style={[styles.row, index > 0 && styles.rowDivider]}>
-              <Text style={[type.label, styles.text, styles.flex]}>{label}</Text>
-              <Text style={[type.caption, styles.muted]}>Required</Text>
-            </View>
-          ))}
+          {ask.criteria
+            .filter(c => c.text != null)
+            .map((c, i) => (
+              <Text key={`criterion-${i}`} style={[type.caption, styles.muted]} testID="share-criterion">
+                {criterionSentence(c)}
+              </Text>
+            ))}
+          {ask.issuerID ? (
+            <Text style={[type.caption, styles.muted]} numberOfLines={1} ellipsizeMode="middle" testID="share-criterion-issuer">
+              {`From a credential signed by ${lookupName(ask.issuerID, request?.isTestnet?.() ? TESTNET_SYSTEM : MAINNET_SYSTEM)}`}
+            </Text>
+          ) : null}
+          <View style={styles.rows}>
+            {[...new Set(ask.labels)].map((label, index) => (
+              <View key={label} style={[styles.row, index > 0 && styles.rowDivider]}>
+                <Text style={[type.body, styles.text, styles.flex]}>{label}</Text>
+              </View>
+            ))}
+          </View>
         </View>
       ) : null}
       {ready && !blocked && ids.length > 1 ? (
@@ -506,63 +576,74 @@ export default function ShareRequest({navigation, route}) {
           <ValuButton label="Try again" variant="subtle" onPress={stored.retry} testID="share-store-retry" />
         </View>
       ) : null}
-      {ready && !blocked && candidates.length > 0 ? (
+      {ready && !blocked && chosen ? (
         <View style={styles.group}>
-          <Text style={[type.label, styles.text]}>Send</Text>
-          {/* Figma "Select Attributes": the items as their cards. The wallet sends a whole item, so
-              the pick is per card; the selected one has a soft fill and a full outline. */}
+          {/* Figma "Select Attributes": the credential, then its fields with their values. One row per
+              matching item; with more than one, the selected row has a soft fill and a full outline. */}
           {candidates.map(c => {
             const selected = c.id === chosenId;
+            const pickable = candidates.length > 1;
+            const issuer = c.card.issuer ? `Issued by ${nameOf(c.card.issuer.iAddress, c.signatureData?.systemID, c.card.issuer.name)}` : '';
             return (
               <Pressable
                 key={c.id}
                 onPress={() => setChosenId(c.id)}
-                accessibilityRole="radio"
-                accessibilityState={{checked: selected}}
-                accessibilityLabel={`${c.card.name}${c.card.issuer ? `, issued by ${nameOf(c.card.issuer.iAddress, c.signatureData?.systemID, c.card.issuer.name)}` : ''}`}
+                disabled={!pickable}
+                accessibilityRole={pickable ? 'radio' : undefined}
+                accessibilityState={pickable ? {checked: selected} : undefined}
+                accessibilityLabel={`${c.card.name}${issuer ? `, ${issuer.charAt(0).toLowerCase()}${issuer.slice(1)}` : ''}`}
                 testID={`share-item-${c.id.slice(0, 8)}`}
-                style={[styles.pick, selected && styles.pickSelected]}>
-                <CredentialCard card={c.card} variant="front" style={styles.pickCard} />
-                <View style={styles.pickFoot}>
-                  <Text style={[type.caption, styles.muted, styles.flex]} numberOfLines={1} ellipsizeMode="middle">
-                    {c.card.issuer ? `Issued by ${nameOf(c.card.issuer.iAddress, c.signatureData?.systemID, c.card.issuer.name)}` : ''}
+                android_ripple={pickable ? RIPPLE : undefined}
+                style={[rippleClip, styles.choice, pickable && selected && styles.choiceSelected]}>
+                <CredentialTile colour={c.card.colour} logo={c.card.logo} />
+                <View style={styles.flex}>
+                  <Text style={[type.label, styles.text]} numberOfLines={1}>
+                    {c.card.name}
                   </Text>
-                  {selected ? <Icon name="checkDisc" /> : <View style={styles.pickEmpty} />}
+                  {issuer ? (
+                    <Text style={[type.caption, styles.muted]} numberOfLines={1} ellipsizeMode="middle">
+                      {issuer}
+                    </Text>
+                  ) : null}
                 </View>
+                {pickable ? selected ? <Icon name="checkDisc" /> : <View style={styles.pickEmpty} /> : null}
               </Pressable>
             );
           })}
-        </View>
-      ) : null}
-      {ready && !blocked && chosen ? (
-        <View style={styles.group} testID="share-sent-fields">
-          <Text style={[type.label, styles.text]} accessibilityRole="header">
-            What is sent
-          </Text>
-          <Text style={[type.body, styles.muted]}>
-            {`The wallet sends the whole ${kindWord}, not only what is asked for. Every field below leaves the wallet.`}
-          </Text>
-          <View style={styles.rows}>
-            {sentFields.map((f, index) => {
-              if (f.bytes !== undefined) {
+          <View style={styles.fields} testID="share-sent-fields">
+            <Text style={[type.caption, styles.muted]}>
+              {partial ? 'Only these fields leave the wallet.' : `The wallet sends the whole ${kindWord}, with every field below.`}
+            </Text>
+            {/* A search key that is not sent still tells the requester something when the credential matches. */}
+            {ask.criteria
+              .filter(c => !c.shared)
+              .map((c, i) => (
+                <Text key={`confirms-${i}`} style={[type.caption, styles.text]} testID="share-confirms">
+                  {confirmSentence(c, kindWord)}
+                </Text>
+              ))}
+            <View style={styles.rows}>
+              {sentFields.map((f, index) => {
+                if (f.bytes !== undefined) {
+                  return (
+                    <View key={f.key} style={index > 0 && styles.rowDivider}>
+                      <BinaryRow label={f.label} bytes={f.bytes} mimetype={f.mimetype} />
+                    </View>
+                  );
+                }
+                // A friendly word (an ID's name, the type's plain word) shows with the exact value sent
+                // on a second line. Other values show exactly as sent: the leaves have no boolean data
+                // type, so the text "false" is not shown as "No".
+                const kind = leafValueKind(f.leafKey);
+                const friendly = kind === 'identity' ? nameOf(f.value, chosenSystem) : kind === 'type' ? plainTypeWord(f.value) : f.value;
+                const differs = friendly !== f.value;
                 return (
                   <View key={f.key} style={index > 0 && styles.rowDivider}>
-                    <BinaryRow label={f.label} bytes={f.bytes} mimetype={f.mimetype} />
+                    <DataRow label={f.label} value={friendly} sub={differs ? f.value : null} />
                   </View>
                 );
-              }
-              // A friendly word (an ID's name, the type's plain word) shows with the exact value sent
-              // on a second line. Other values show exactly as sent: the leaves have no boolean data
-              // type, so the text "false" is not shown as "No".
-              const kind = leafValueKind(f.leafKey);
-              const friendly = kind === 'identity' ? nameOf(f.value, chosenSystem) : kind === 'type' ? plainTypeWord(f.value) : f.value;
-              const differs = friendly !== f.value;
-              return (
-                <View key={f.key} style={index > 0 && styles.rowDivider}>
-                  <DataRow label={f.label} value={friendly} sub={differs ? f.value : null} />
-                </View>
-              );
-            })}
+              })}
+            </View>
           </View>
         </View>
       ) : null}
@@ -583,8 +664,12 @@ export default function ShareRequest({navigation, route}) {
         // Android: drawn by the app, so no drag hides it while the response is signed and sent.
         holdsAction
         icon={<Icon name="shieldCheck" />}
-        title={signOnly ? 'Sign response?' : `Send ${kindWord}?`}
-        body={`You send ${chosen?.card.name ?? `this ${kindWord}`} with all ${sentFields.length} fields to:`}
+        title={signOnly ? 'Sign response?' : partial ? `Send ${fieldCount}?` : `Send ${kindWord}?`}
+        body={
+          partial
+            ? `You send ${fieldCount} of ${chosen?.card.name ?? `this ${kindWord}`} to:`
+            : `You send ${chosen?.card.name ?? `this ${kindWord}`} with all ${sentFields.length} fields to:`
+        }
         testID="share-confirm"
         buttons={[
           {label: signOnly ? 'Sign' : 'Send', variant: 'accent', onPress: doSend, loading: send.phase === 'sending', testID: 'share-send'},
@@ -610,11 +695,13 @@ export default function ShareRequest({navigation, route}) {
         // The result of the action: drawn like the confirm sheet before it (Android).
         holdsAction
         icon={<Icon name="personCheckWhite" />}
-        title={send.delivered === 'none' ? 'Response signed' : kindWord === 'pass' ? 'Pass sent' : 'Credential sent'}
+        title={send.delivered === 'none' ? 'Response signed' : partial ? 'Fields shared' : kindWord === 'pass' ? 'Pass sent' : 'Credential sent'}
         body={
           send.delivered === 'none'
             ? 'The response is signed, but this request gives no address to send it to.'
-            : `${chosen?.card.name ?? `The ${kindWord}`} was sent to ${check.requester}.`
+            : partial
+              ? `${fieldCount} of ${chosen?.card.name ?? `the ${kindWord}`} went to ${check.requester}.`
+              : `${chosen?.card.name ?? `The ${kindWord}`} was sent to ${check.requester}.`
         }
         testID="share-done"
         buttons={[{label: 'Done', onPress: close, testID: 'share-done-button'}]}
@@ -654,10 +741,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  pick: {padding: 4, gap: 8, borderRadius: 16, borderWidth: 1, borderColor: colors.border},
-  pickSelected: {backgroundColor: '#1F89FA1F', borderColor: colors.accent},
-  pickCard: {minHeight: 180},
-  pickFoot: {flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 8, paddingBottom: 6},
+  fields: {gap: 8},
   pickEmpty: {width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, borderColor: colors.textMuted},
   choiceSelected: {backgroundColor: '#1F89FA1F', borderColor: colors.accent},
   dataRow: {flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingVertical: 12},
