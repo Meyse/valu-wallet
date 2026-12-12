@@ -12,8 +12,10 @@ const mockStored = new Map(); // account hash -> {key: {name, at}}
 const mockRead = {gate: null}; // a promise: the read of the record waits for it
 jest.mock('../identityNameStore', () => ({
   readStoredNames: async hash => {
+    // The record as it was when the read started; the answer comes when the gate opens.
+    const snapshot = {...(mockStored.get(hash) || {})};
     if (mockRead.gate) await mockRead.gate;
-    return {...(mockStored.get(hash) || {})};
+    return snapshot;
   },
   changeStoredNames: async (hash, changes) => {
     const next = {...(mockStored.get(hash) || {})};
@@ -204,6 +206,21 @@ describe('stored issuer names after review', () => {
       await settle();
       expect(storedRecord('accountA')).toBeNull();
     }
+    // The older read does not bring the name back: a later live answer of the same name is kept.
+    names.__resetIdentityNamesForTests();
+    mockStored.set('accountA', {[KEY]: {name: 'a@', at: 1}});
+    let open;
+    mockRead.gate = new Promise(r => (open = r));
+    const load = names.loadStoredIdentityNames('accountA');
+    await names.lookupIdentityName(SYS, ID, async () => ({name: null}), {persist: true});
+    open();
+    await load;
+    mockRead.gate = null;
+    await settle();
+    expect(storedRecord('accountA')).toBeNull();
+    await names.lookupIdentityName(SYS, ID, async () => ({name: 'a@', revoked: false}), {persist: true});
+    await settle();
+    expect(storedRecord('accountA')).toEqual({[KEY]: {name: 'a@', at: expect.any(Number)}});
   });
 
   it('a name remembered from a signature check does not stop the live check of a stored name', async () => {

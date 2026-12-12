@@ -188,6 +188,14 @@ describe('a failed or interrupted name update leaves the credentials readable', 
     });
     await nameWrite();
     expect(await credentialsReadable(MAIN)).toEqual(CREDENTIALS);
+    // The next write puts the complete copy in place first: a stop while it writes its own
+    // temporary file leaves a complete live file.
+    RNFS.writeFile.mockImplementationOnce(async () => {
+      throw Object.assign(new Error('disk full'), {code: 'ENOSPC'});
+    });
+    await changeStoredNames(hashOf(MAIN), {[`${SYS}:${SYS}`]: {name: 'other@', at: 2}});
+    expect(JSON.parse(await RNFS.readFile(liveFile(), 'utf8'))[hashOf(MAIN)][ATTESTATIONS_PROVISIONED]).toEqual(expect.any(String));
+    expect(await credentialsReadable(MAIN)).toEqual(CREDENTIALS);
     // The next write starts from the complete copy and keeps the credentials and the name.
     await changeStoredNames(hashOf(MAIN), {[`${SYS}:${SYS}`]: {name: 'other@', at: 2}});
     expect(await RNFS.readFile(liveFile(), 'utf8')).not.toBe('');
@@ -205,6 +213,21 @@ describe('a failed or interrupted name update leaves the credentials readable', 
     expect(await credentialsReadable(MAIN)).toEqual(CREDENTIALS);
     await modifyAttestationDataForUser({root2: {name: 'Pass'}}, ATTESTATIONS_PROVISIONED, hashOf(MAIN));
     expect(await credentialsReadable(MAIN)).toEqual({...CREDENTIALS, root2: {name: 'Pass'}});
+  });
+
+  it('a damaged live file that is not the start of the temporary one is never replaced by it', async () => {
+    await twoAccountsWithCredentials();
+    // An older complete temporary file, and a live file with newer data that is cut off.
+    const older = await RNFS.readFile(liveFile(), 'utf8');
+    await modifyAttestationDataForUser({root2: {name: 'Pass'}}, ATTESTATIONS_PROVISIONED, hashOf(MAIN));
+    const newer = await RNFS.readFile(liveFile(), 'utf8');
+    await RNFS.writeFile(liveFile().replace(/\.txt$/, '.tmp'), older, 'utf8');
+    await RNFS.writeFile(liveFile(), newer.slice(0, newer.length - 5), 'utf8');
+    await nameWrite();
+    // Nothing written: both files are as they were (the newer data can still be recovered by hand).
+    expect(await RNFS.readFile(liveFile(), 'utf8')).toBe(newer.slice(0, newer.length - 5));
+    expect(await RNFS.readFile(liveFile().replace(/\.txt$/, '.tmp'), 'utf8')).toBe(older);
+    await expect(loadAttestationData()).rejects.toMatchObject({code: 'ATTESTATION_PARSE_ERROR'});
   });
 
   it('the temporary file write fails', async () => {

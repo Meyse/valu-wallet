@@ -78,7 +78,12 @@ const writeAttestationType = async (accountHash, dataType, build, {merge = false
     if (!jsonString || jsonString === 'undefined' || jsonString === 'null') {
       throw new Error('Failed to stringify attestation data or resulted in invalid JSON')
     }
-    return {...current, [dataType]: await encryptkey(password, jsonString)}
+    const sealed = await encryptkey(password, jsonString)
+    // A session change while the encryption ran: still nothing written (sessionScope callers).
+    if (sessionScope && !sessionScopeIsCurrent(store.getState(), sessionScope)) {
+      throw new Error('The session changed')
+    }
+    return {...current, [dataType]: sealed}
   })
   // Stored for its account. A caller of a closed account (or an older session) is told, so it does
   // not go on with its result (for example into the deeplink state of the next account).

@@ -22,6 +22,7 @@ let stored = new Map(); // key -> name, as the store of `scope` holds it
 // Whether `stored` is read for `scope`. Until then a live "no identity" or "revoked" answer removes
 // the key from the store anyway (the record may hold it).
 let storedLoaded = false;
+const changedWhileLoading = new Set(); // keys a live answer changed before the read ended
 // Counts loads and removals: a lookup writes to the store only when no account switch or removal
 // came while it ran (a slow lookup of account A never writes into account B or a reused hash).
 let loadToken = 0;
@@ -57,6 +58,7 @@ export async function loadStoredIdentityNames(accountHash) {
   }
   stored = new Map();
   storedLoaded = false;
+  changedWhileLoading.clear();
   scope = accountHash || null;
   if (changed) emit();
   if (!scope) return;
@@ -64,6 +66,8 @@ export async function loadStoredIdentityNames(accountHash) {
   if (token !== loadToken) return;
   storedLoaded = true;
   for (const [key, e] of Object.entries(entries)) {
+    // The read may be older than a live answer of this load: that answer already set the store.
+    if (changedWhileLoading.has(key)) continue;
     stored.set(key, e.name);
     // A name only remembered from a signature check (no live lookup in this run): check it live.
     if (live.has(key) && !looked.has(key)) live.delete(key);
@@ -142,6 +146,7 @@ function applyLive(key, answer, token) {
   if (!result || typeof result !== 'object') return names.get(key) ?? null; // failed: keep the stored name
   const name = typeof result.name === 'string' && result.name ? result.name : null;
   const sameScope = token === loadToken;
+  if (sameScope && !storedLoaded) changedWhileLoading.add(key);
   if (!name) {
     // No identity with this address: the screen shows the i-address, the store forgets the name.
     dropped.add(key);
