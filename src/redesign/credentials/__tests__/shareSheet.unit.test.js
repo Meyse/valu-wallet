@@ -410,6 +410,32 @@ describe('Share Request sheet', () => {
     expect(mockClose).not.toHaveBeenCalled();
   });
 
+  it('ends the lock and shows the failure when the wait passes its time limit, and Send works again', async () => {
+    let fail;
+    mockDeliver.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+    const navigation = {goBack: jest.fn(), setOptions: jest.fn()};
+    let tree;
+    await act(async () => {
+      tree = create(<ShareRequest navigation={navigation} route={{params: {requestHex: hexOf(askRequest())}}} />);
+    });
+    await press(tree, 'share-continue');
+    await press(tree, 'share-send');
+    expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: false});
+    // shareResponse.js rejects at the limit with this error.
+    await act(async () => fail(Object.assign(new Error('This took too long. Nothing was sent. Try again.'), {code: 'SEND_TIMEOUT'})));
+    expect(find(tree, 'share-send')).toBeUndefined();
+    expect(find(tree, 'share-done').props.visible).toBe(false);
+    expect(find(tree, 'share-error')).toBeTruthy();
+    expect(textOf(tree)).toContain('This took too long. Nothing was sent. Try again.');
+    expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: true});
+    expect(mockClose).not.toHaveBeenCalled();
+    // Try again: a new Send, the user's own choice.
+    await press(tree, 'share-continue');
+    await press(tree, 'share-send');
+    expect(mockDeliver).toHaveBeenCalledTimes(2);
+    expect(find(tree, 'share-done').props.visible).toBe(true);
+  });
+
   it('sends nothing when the stored credentials are read again while the confirm sheet is open', async () => {
     const {__state} = require('../useStoredCredentials');
     const hex = hexOf(askRequest());

@@ -1,0 +1,168 @@
+// The time limit of the wait after Sign (deliverShareResponse): the credential-lab prove-18 request
+// with a POST response address and a stored HumanPass. Mocked at the boundary only: the signing and
+// verify calls (network and keys), the encryption (native module), the POST (axios) and the clock.
+import {GenericRequest, ResponseURI} from 'verus-typescript-primitives';
+import {decodeHostedPacket, hostedBytes} from '../credentialOffer';
+import {buildStoreEntry, listCredentials} from '../credentialStore';
+import {describeCredential} from '../credentialFormat';
+
+const passFixture = require('./fixtures/humanpass-none.json');
+const askFixture = require('./fixtures/prove-18-none.json');
+
+const mockSign = jest.fn();
+const mockVerify = jest.fn();
+const mockPost = jest.fn();
+jest.mock('../../../utils/api/channels/vrpc/callCreators', () => ({signGenericResponse: (...a) => mockSign(...a)}));
+jest.mock('../../../utils/api/channels/vrpc/requests/verifyGenericResponse', () => ({verifyGenericResponse: (...a) => mockVerify(...a)}));
+jest.mock('axios', () => ({__esModule: true, default: {post: (...a) => mockPost(...a)}}));
+jest.mock('react-native-verus', () => ({
+  // The request asks for an encrypted response: a ciphertext of the right length.
+  Tools: {encryptVerusData: (address, hex) => Promise.resolve({encryptedData: 'ab'.repeat(hex.length / 2 + 16), ephemeralPublicKey: 'cd'.repeat(32)})},
+}));
+jest.mock('../../../utils/CoinData/CoinDirectory', () => ({
+  CoinDirectory: {getBasicCoinObj: () => ({id: 'VRSCTEST', system_id: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq'})},
+}));
+
+import {buildShareResponse, deliverShareResponse, SEND_TIME_LIMIT_MS} from '../shareResponse';
+
+const SYSTEM = 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq';
+const TOO_LONG = 'This took too long. Nothing was sent. Try again.';
+
+const postRequest = () => {
+  const request = GenericRequest.fromWalletDeeplinkUri(askFixture.deeplink);
+  request.responseURIs = [ResponseURI.fromUriString('https://example.test/answer', ResponseURI.TYPE_POST)];
+  request.setFlags();
+  return request;
+};
+const run = request => {
+  const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(passFixture.dataHex));
+  const [item] = listCredentials(buildStoreEntry({mmrDescriptor, signatureData, card: describeCredential(mmrDescriptor), now: 1}));
+  const response = buildShareResponse({request, storedHex: item.entry.data, systemID: SYSTEM, identityID: passFixture.recipient});
+  return deliverShareResponse({request, response, sessionScope: 'scope', assertActive: () => {}});
+};
+// A promise and the function that settles it, for a step that ends when the test says so.
+const later = () => {
+  let resolve;
+  const promise = new Promise(r => (resolve = r));
+  return {promise, resolve};
+};
+// The outcome of a run so far: pending, or what it settled with.
+const watch = promise => {
+  const state = {settled: false};
+  promise.then(
+    value => Object.assign(state, {settled: true, value}),
+    error => Object.assign(state, {settled: true, error}),
+  );
+  return state;
+};
+const flush = async () => {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+};
+
+describe('the wait after Sign has a time limit', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask']});
+    mockSign.mockReset();
+    mockSign.mockImplementation((coin, response) => Promise.resolve(response));
+    mockVerify.mockReset();
+    mockVerify.mockImplementation(() => Promise.resolve(true));
+    mockPost.mockReset();
+    mockPost.mockImplementation(() => Promise.resolve({status: 200}));
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('sends once when the run ends in time, also a slow run of 32 s (seen in a device test)', async () => {
+    const signing = later();
+    mockSign.mockImplementation(() => signing.promise);
+    const request = postRequest();
+    const state = watch(run(request));
+    await flush();
+    jest.advanceTimersByTime(32000);
+    signing.resolve(mockSign.mock.calls[0][1]);
+    await flush();
+    expect(state).toMatchObject({settled: true, value: 'post'});
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockPost.mock.calls[0][0]).toBe('https://example.test/answer');
+    // A timer that fires after the end changes nothing.
+    jest.advanceTimersByTime(60000);
+    await flush();
+    expect(state).toMatchObject({settled: true, value: 'post'});
+  });
+
+  it('fails at the limit when signing does not end, and nothing is sent', async () => {
+    mockSign.mockImplementation(() => new Promise(() => {}));
+    const state = watch(run(postRequest()));
+    await flush();
+    // The limit is 45 s.
+    jest.advanceTimersByTime(44999);
+    await flush();
+    expect(state.settled).toBe(false);
+    jest.advanceTimersByTime(1);
+    await flush();
+    expect(state.settled).toBe(true);
+    expect(state.error.message).toBe(TOO_LONG);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it('drops a late signature: the late run sends nothing and the result stays the failure', async () => {
+    const signing = later();
+    mockSign.mockImplementation(() => signing.promise);
+    const state = watch(run(postRequest()));
+    await flush();
+    jest.advanceTimersByTime(SEND_TIME_LIMIT_MS);
+    await flush();
+    expect(state.error.message).toBe(TOO_LONG);
+    signing.resolve(mockSign.mock.calls[0][1]);
+    await flush();
+    expect(mockVerify).not.toHaveBeenCalled();
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(state.error.message).toBe(TOO_LONG);
+    expect(state.value).toBeUndefined();
+  });
+
+  it('drops a late verify result: nothing is sent', async () => {
+    const verifying = later();
+    mockVerify.mockImplementation(() => verifying.promise);
+    const state = watch(run(postRequest()));
+    await flush();
+    jest.advanceTimersByTime(SEND_TIME_LIMIT_MS);
+    verifying.resolve(true);
+    await flush();
+    expect(state.error.message).toBe(TOO_LONG);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it('does not say failed when the POST had started: it cancels the POST and says the result is not known', async () => {
+    mockPost.mockImplementation(() => new Promise(() => {}));
+    const state = watch(run(postRequest()));
+    await flush();
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    const {signal} = mockPost.mock.calls[0][2];
+    expect(signal.aborted).toBe(false);
+    jest.advanceTimersByTime(SEND_TIME_LIMIT_MS);
+    await flush();
+    expect(signal.aborted).toBe(true);
+    expect(state.error.message).toBe('example.test did not answer in time. The response may have arrived. Send it again only if it did not arrive.');
+    expect(state.error.message).not.toMatch(/Nothing was sent/);
+  });
+
+  it('sends once on Try again after a time-out, and the timed-out run still sends nothing', async () => {
+    const first = later();
+    mockSign.mockImplementationOnce(() => first.promise);
+    const request = postRequest();
+    const failed = watch(run(request));
+    await flush();
+    jest.advanceTimersByTime(SEND_TIME_LIMIT_MS);
+    await flush();
+    expect(failed.error.message).toBe(TOO_LONG);
+    // Try again: this run signs at once and sends.
+    const retried = watch(run(request));
+    await flush();
+    expect(retried).toMatchObject({settled: true, value: 'post'});
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    // The first run's signature arrives late: it is dropped, no second send.
+    first.resolve(mockSign.mock.calls[0][1]);
+    await flush();
+    expect(mockPost).toHaveBeenCalledTimes(1);
+  });
+});

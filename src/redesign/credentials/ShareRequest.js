@@ -421,7 +421,8 @@ export default function ShareRequest({navigation, route}) {
   leaveRef.current = leave;
   // While the response is signed and sent the screen stays (Android: the locked confirm sheet
   // refuses the removal, components/Sheet.js), so a removal request then decides nothing. If the
-  // screen still goes (the wallet locks), the unmount below decides.
+  // screen still goes (the wallet locks), the unmount below decides. The wait has a time limit
+  // (shareResponse.js, SEND_TIME_LIMIT_MS): at the limit the lock ends and the error shows.
   const sending = send.phase === 'sending';
   const sendingRef = useRef(sending);
   sendingRef.current = sending;

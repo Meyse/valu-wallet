@@ -174,9 +174,57 @@ export function responseUriOf(request) {
   return uris.find(u => uriIs(u, ResponseURI.TYPE_POST)) || uris.find(u => uriIs(u, ResponseURI.TYPE_REDIRECT)) || null;
 }
 
-// Signs and delivers. Returns 'post', 'redirect' or 'none' (the request names no response URI:
-// the response is signed, but there is nowhere to send it).
-export async function deliverShareResponse({request, response, sessionScope, assertActive}) {
+// The wait after Sign. A normal run takes about 4 s; on Android some runs took 31-32 s and still
+// signed, and some never ended (an RPC call has no time limit of its own). 45 s lets the slow runs
+// end and stops the ones that hang.
+export const SEND_TIME_LIMIT_MS = 45000;
+
+const sendFailure = (message, code) => Object.assign(new Error(message), {code});
+const TOO_LONG = 'This took too long. Nothing was sent. Try again.';
+
+// Signs and delivers, within SEND_TIME_LIMIT_MS. Returns 'post', 'redirect' or 'none' (the request
+// names no response URI: the response is signed, but there is nowhere to send it).
+// At the limit: before the send starts, the run stops at its next step (it never sends) and the
+// error says nothing was sent. After the send started, the POST is cancelled, but it may have
+// arrived, so the error says the result is not known. A late result of a run is always dropped.
+export function deliverShareResponse({request, response, sessionScope, assertActive}) {
+  let timedOut = false;
+  let sendStarted = false;
+  const abort = new AbortController();
+  const assertInTime = () => {
+    if (timedOut) throw sendFailure(TOO_LONG, 'SEND_TIMEOUT');
+    assertActive();
+  };
+  const run = signAndDeliver({
+    request,
+    response,
+    sessionScope,
+    assertActive: assertInTime,
+    signal: abort.signal,
+    onSendStart: () => (sendStarted = true),
+  });
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      timedOut = true;
+      if (!sendStarted) return reject(sendFailure(TOO_LONG, 'SEND_TIMEOUT'));
+      abort.abort();
+      const {host} = describeDestination(request);
+      reject(sendFailure(`${host || 'The requester'} did not answer in time. The response may have arrived. Send it again only if it did not arrive.`, 'SEND_RESULT_UNKNOWN'));
+    }, SEND_TIME_LIMIT_MS);
+    run.then(
+      value => {
+        clearTimeout(timer);
+        if (!timedOut) resolve(value);
+      },
+      error => {
+        clearTimeout(timer);
+        if (!timedOut) reject(error);
+      },
+    );
+  });
+}
+
+async function signAndDeliver({request, response, sessionScope, assertActive, signal, onSendStart}) {
   const axios = require('axios').default ?? require('axios');
   const base64url = require('base64url').default ?? require('base64url');
   const {URL} = require('react-native-url-polyfill');
@@ -211,13 +259,19 @@ export async function deliverShareResponse({request, response, sessionScope, ass
   return performAfterAuthenticationExpiryCheck(request, async () => {
     assertActive();
     if (uriIs(uri, ResponseURI.TYPE_POST)) {
-      await axios.post(assertSecurePostResponseUri(uri.getUriString()), signed.toBuffer(), {
-        headers: {'Content-Type': 'application/octet-stream'},
-      });
+      const target = assertSecurePostResponseUri(uri.getUriString());
+      const body = signed.toBuffer();
+      // The last check and the start of the send are in one synchronous turn: the time limit
+      // cannot pass between them.
+      assertActive();
+      onSendStart();
+      await axios.post(target, body, {headers: {'Content-Type': 'application/octet-stream'}, signal});
       return 'post';
     }
     const url = new URL(uri.getUriString());
     url.searchParams.set(GENERIC_RESPONSE_DEEPLINK_VDXF_KEY.vdxfid, base64url(signed.toBuffer()));
+    assertActive();
+    onSendStart();
     try {
       await Linking.openURL(url.toString());
     } catch (e) {
