@@ -14,9 +14,9 @@ jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => {
   const {View} = require('react-native');
   const ValuButton = require('../../components/ValuButton').default;
-  return ({visible, title, body, children, buttons = [], testID}) =>
+  return ({visible, title, body, children, buttons = [], testID, swipe, holdsAction}) =>
     visible ? (
-      <View testID={testID} title={title} body={body}>
+      <View testID={testID} title={title} body={body} swipe={swipe} holdsAction={holdsAction}>
         {children}
         {buttons.map(b => (
           <ValuButton key={b.testID} {...b} />
@@ -198,6 +198,8 @@ describe('Share Request sheet, partial data', () => {
     await press(tree, 'share-continue');
     const confirm = tree.root.findAll(n => n.props.testID === 'share-confirm')[0].props;
     expect(confirm.title).toBe('Send 2 fields?');
+    // main's sheet rule: the confirm and result sheets hold an action (Android: drawn by the app).
+    expect(confirm.holdsAction).toBe(true);
     expect(confirm.body).toBe('You send 2 fields of UK passport (test) to:');
     await press(tree, 'share-send');
 
@@ -209,6 +211,7 @@ describe('Share Request sheet, partial data', () => {
     expect(mmr.dataDescriptors).toHaveLength(2);
     expect(response.toBuffer().includes(Buffer.from('000000001'))).toBe(false);
     expect(tree.root.findAll(n => n.props.testID === 'share-done')[0].props.title).toBe('Fields shared');
+    expect(tree.root.findAll(n => n.props.testID === 'share-done')[0].props.holdsAction).toBe(true);
   });
 
   it('says so and offers no Continue when no stored credential has every asked field', async () => {
