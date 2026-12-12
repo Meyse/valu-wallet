@@ -120,6 +120,8 @@ function credentialSheets() {
       {NATIVE_SHEET ? <SheetStack.Screen name="RedesignScanRequest" component={ScanRequest} /> : null}
       <SheetStack.Screen name="RedesignReceiveCredential" component={ReceiveCredential} getId={requestIdOf} />
       <SheetStack.Screen name="RedesignShareRequest" component={ShareRequest} getId={requestIdOf} />
+      {/* The credential view: the user looks at one card and goes back. */}
+      <SheetStack.Screen name="RedesignCredentialDetail" component={CredentialDetail} />
     </SheetStack.Group>
   );
 }
@@ -194,7 +196,6 @@ function MainStack() {
       <Stack.Screen name="RedesignChangePassword" component={ChangePassword} />
       <Stack.Screen name="RedesignAddAccount" component={AddAccount} options={{gestureEnabled: false}} />
       {NATIVE_SHEET ? null : <Stack.Screen name="RedesignScanRequest" component={ScanRequest} />}
-      <Stack.Screen name="RedesignCredentialDetail" component={CredentialDetail} />
       <Stack.Screen name="RedesignActivity" component={ActivityScreen} />
     </Stack.Navigator>
   );
