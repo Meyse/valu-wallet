@@ -54,6 +54,7 @@ same subject.
 | 2026-12-11 | Android is native: each platform uses its own system patterns. On Android the tab bar is the Material 3 navigation bar, a full-screen page opens with the platform motion and has its title on the left, and a sheet is a Material 3 modal bottom sheet. This applies to every new screen. It replaces the Android Brand floating pill and the placeholder rule of 2026-11-25. See [Platform: Android](#platform-android). |
 | 2026-12-11 | In-app sheets are system sheets (Max: everything is native). Every partial sheet (`Sheet`, `SheetFrame` in `src/redesign/components/Sheet.js`) is the system sheet of its platform and fits its content. iOS 26 and later: the system sheet with dark Liquid Glass (a clear background, the dark system style, no tint of our own). iOS 15.1 to 18: the same sheet with the Valu colour `#292929`. Android: the Material 3 system bottom sheet. No half or full height detents (they cut content). The blur, the tint and the gradient border of our own are gone. See [Sheet and alert](#sheet-and-alert). |
 | 2026-12-11 | iOS glass buttons are interactive (Max): each round glass icon button (back, close, the Home scan button) uses the system press effect of Liquid Glass. See [Platform: iOS](#platform-ios). |
+| 2026-12-12 | The credential view is a sheet, not a page from the right: the user looks at one card and goes back. A page from the right is for a step deeper. It opens from Home, from the Activity list and from the Credentials tab, in the same system sheet as Receive Credential and Share Request (iOS Liquid Glass with the grabber; Android Material 3 with the handle). It closes with the X, a swipe down, and Back on Android. The content scrolls inside the sheet. |
 
 ### Artboards
 
@@ -716,7 +717,8 @@ Rules:
 ### Full-height system sheet (iOS)
 
 Decision of 2026-12-11. The credential sheets (Scan QR code, Receive
-Credential, Share Request) are iOS system sheets at full height. Every new
+Credential, Share Request) and the credential view (`RedesignCredentialDetail`)
+are iOS system sheets at full height. Every new
 full-height sheet on iOS uses the same setup (`NATIVE_SHEET_OPTIONS` in
 `src/redesign/home/HomeShell.js`).
 
@@ -738,8 +740,8 @@ This section is about the full-height sheets. The partial sheets (in-app
 questions and choices) are system sheets too since 2026-12-11; see
 [Sheet and alert](#sheet-and-alert).
 
-Android: Receive Credential and Share Request are Material 3 modal bottom
-sheets, and Scan QR code is a full-screen page. See
+Android: Receive Credential, Share Request and the credential view are
+Material 3 modal bottom sheets, and Scan QR code is a full-screen page. See
 [Platform: Android](#platform-android).
 
 ### Card (welcome card)
@@ -968,7 +970,7 @@ below).
   (`src/redesign/components/systemSheet.js`) at each redesigned root (the
   new Home, onboarding) draws it over the window. A new redesigned root
   that opens sheets must have a `SheetHost`.
-- The full-height sheets (Receive Credential, Share Request) are system
+- The full-height sheets (Receive Credential, Share Request, the credential view) are system
   sheets of the native stack (`ANDROID_SHEET_OPTIONS` in
   `src/redesign/home/HomeShell.js`, screen `credentials/SheetScreen.js`).
   They stop at 93 % of the height, so the screen behind stays in view.
