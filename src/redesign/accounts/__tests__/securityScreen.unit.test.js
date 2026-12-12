@@ -3,15 +3,18 @@ import React from 'react';
 import {act, create} from 'react-test-renderer';
 
 const mockOwn = jest.fn();
+let mockFaceIdOn = true;
 jest.mock('react-redux', () => ({
-  useSelector: (fn, eq) => fn({authentication: {activeAccount: {accountHash: 'a'}, accounts: [{accountHash: 'a', id: 'Main', biometry: true}, {accountHash: 'b', id: 'Old'}]}}),
+  useSelector: (fn, eq) => fn({authentication: {activeAccount: {accountHash: 'a'}, accounts: [{accountHash: 'a', id: 'Main', biometry: mockFaceIdOn}, {accountHash: 'b', id: 'Old'}]}}),
 }));
-jest.mock('../../../utils/keychain/keychain', () => ({getSupportedBiometryType: jest.fn(() => Promise.resolve({biometry: false}))}));
+const mockBiometry = jest.fn(() => Promise.resolve({biometry: false}));
+jest.mock('../../../utils/keychain/keychain', () => ({getSupportedBiometryType: (...a) => mockBiometry(...a)}));
 jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, TopBar: () => null, useTopBarTop: () => 40}));
 jest.mock('../../components/Icon', () => () => null);
+const mockSetFaceId = jest.fn(() => Promise.resolve());
 jest.mock('../accountActions', () => ({
   accountsWithOwnPassword: (...a) => mockOwn(...a),
-  setFaceIdForAllAccounts: jest.fn(),
+  setFaceIdForAllAccounts: (...a) => mockSetFaceId(...a),
 }));
 import SecurityScreen from '../SecurityScreen';
 
@@ -41,5 +44,74 @@ describe('Security screen', () => {
     expect(texts(tree)).toContain('Old keeps its own password until you open it once.');
     expect(mockOwn).toHaveBeenCalledTimes(2);
     jest.useRealTimers();
+  });
+
+  // The Face ID row is in the first frame: the OS answer is cached (logic/biometryCache.js) and read
+  // again in the background on focus.
+  describe('Face ID row', () => {
+    const {refreshBiometry, __resetBiometryForTests} = require('../../logic/biometryCache');
+    const FACE_ID = {display_name: 'Face ID', biometry: true};
+    const focusable = () => {
+      const listeners = {};
+      return {
+        listeners,
+        navigation: {goBack: jest.fn(), navigate: jest.fn(), addListener: (name, fn) => ((listeners[name] = fn), () => delete listeners[name])},
+      };
+    };
+    beforeEach(() => {
+      __resetBiometryForTests();
+      mockOwn.mockReset();
+      mockOwn.mockResolvedValue([]);
+      mockBiometry.mockReset();
+      mockSetFaceId.mockClear();
+    });
+
+    it('is in the first frame once the wallet has read the biometry (at unlock)', async () => {
+      mockBiometry.mockResolvedValue(FACE_ID);
+      await refreshBiometry();
+      // The read on open never ends: the row must come from the cache.
+      mockBiometry.mockImplementation(() => new Promise(() => {}));
+      let tree;
+      act(() => {
+        tree = create(<SecurityScreen navigation={focusable().navigation} />);
+      });
+      expect(tree.root.findAllByProps({testID: 'security-biometric'}).length).toBeGreaterThan(0);
+      expect(texts(tree)).toContain('Face ID');
+    });
+
+    it('reads again on focus and shows a change from the OS settings', async () => {
+      mockBiometry.mockResolvedValue(FACE_ID);
+      await refreshBiometry();
+      const {navigation, listeners} = focusable();
+      let tree;
+      await act(async () => {
+        tree = create(<SecurityScreen navigation={navigation} />);
+      });
+      expect(tree.root.findAllByProps({testID: 'security-biometric'}).length).toBeGreaterThan(0);
+      // Face ID turned off in the OS settings, then back to this screen.
+      mockBiometry.mockResolvedValue({display_name: 'Face ID', biometry: false});
+      await act(async () => {
+        listeners.focus();
+      });
+      expect(tree.root.findAllByProps({testID: 'security-biometric'})).toHaveLength(0);
+    });
+
+    it('turning it on asks the OS again: a cached "available" that is no longer true changes nothing', async () => {
+      mockFaceIdOn = false;
+      mockBiometry.mockResolvedValue(FACE_ID);
+      await refreshBiometry();
+      let tree;
+      await act(async () => {
+        tree = create(<SecurityScreen navigation={focusable().navigation} />);
+      });
+      mockBiometry.mockResolvedValue({display_name: 'Face ID', biometry: false});
+      const row = tree.root.findAllByProps({testID: 'security-biometric'})[0];
+      await act(async () => {
+        row.props.onPress();
+      });
+      expect(mockSetFaceId).not.toHaveBeenCalled();
+      expect(texts(tree)).toContain('Face ID did not change. Try again.');
+      mockFaceIdOn = true;
+    });
   });
 });
