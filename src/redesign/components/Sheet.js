@@ -7,19 +7,24 @@
 // The system draws the dim, the slide, the drag down and the tap outside that close the sheet.
 // Android, a sheet that holds an action that must finish (`holdsAction`): the same Material 3 sheet,
 // drawn by the app (components/drawnSheet.js), because the system sheet cannot refuse a drag.
+// Keyboard: the system sheet (and the drawn sheet) rises above the keyboard. On a short phone, when
+// the sheet and the keyboard do not fit on the screen, the content takes its tight form
+// (SheetTightContext; Question below).
 import React, {useContext, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {NavigationContext} from '@react-navigation/native';
-import {BackHandler, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
+import {BackHandler, Keyboard, StyleSheet, Text, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {colors, type} from '../theme/tokens';
 import ValuButton from './ValuButton';
 import {BackdropSourceContext} from './backdropSource';
 import {ContextBridge, IOS, SheetStackView, useSheetHost} from './systemSheet';
-import {DrawnSheet} from './drawnSheet';
+import {DrawnSheet, SheetTightContext, isTight} from './drawnSheet';
 import {holdNoWindowPan} from './windowPan';
 
 // Kept for the screens that provide it; the system sheet needs no picture of the screen.
 export {BackdropSourceContext};
+// true while the sheet and the keyboard do not fit on the screen: the content takes its tight form.
+export {SheetTightContext};
 // The title row of a sheet. The system sheet drags as a whole, so this is a plain row now.
 export function SheetDragArea({children, style}) {
   return <View style={style}>{children}</View>;
@@ -42,8 +47,9 @@ let sheetCount = 0;
 // cardStyle: padding and gap of the content.
 // onDismiss: once the sheet is gone (the next sheet may open then; components/useAfterDismiss.js).
 // onBack: Android Back, when it steps back inside the sheet instead of closing it (default onClose).
+// tightCardStyle: added to cardStyle while the content has its tight form (keyboard open, short phone).
 // eslint-disable-next-line no-unused-vars
-export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe = true, holdsAction = false, fit = false, cardStyle, children, testID}) {
+export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe = true, holdsAction = false, fit = false, cardStyle, tightCardStyle, children, testID}) {
   const drawn = !IOS && holdsAction;
   const host = useSheetHost();
   const navigation = useContext(NavigationContext);
@@ -83,6 +89,12 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   }
 
   const back = () => {
+    // Android Back with the keyboard open closes the keyboard only. (The system can give Back to
+    // the sheet and to the keyboard at the same time: one press closed both.)
+    if (!IOS && Keyboard.isVisible()) {
+      Keyboard.dismiss();
+      return;
+    }
     if (held()) return;
     const {onBack: stepBack, onClose: closeSheet} = latest.current;
     (stepBack ?? closeSheet)?.();
@@ -93,6 +105,27 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
     setGone(false);
     setRound(n => n + 1);
   }, [visible]);
+
+  // System sheet: the system lifts it above the keyboard. A short phone (iPhone SE, 360 x 640): the
+  // sheet and the keyboard are higher than the screen, and the system would cut the content (the
+  // buttons go behind the keyboard). The content then takes its tight form. The height of the
+  // normal form decides, so the form does not switch back and forth. (The drawn sheet does the same
+  // in drawnSheet.js, where it also places itself above the keyboard.)
+  const [keyboard, setKeyboard] = useState(0);
+  useEffect(() => {
+    // A closed sheet does not hear the keyboard: it opens again in its normal form.
+    if (!open || drawn) {
+      setKeyboard(0);
+      return undefined;
+    }
+    const subs = [
+      Keyboard.addListener(IOS ? 'keyboardWillShow' : 'keyboardDidShow', e => setKeyboard(e.endCoordinates?.height ?? 0)),
+      Keyboard.addListener(IOS ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboard(0)),
+    ];
+    return () => subs.forEach(sub => sub.remove());
+  }, [open, drawn]);
+  const fullHeight = useRef(0);
+  const tight = isTight({keyboard, fit, full: fullHeight.current, room: screenH - insets.top - 8});
 
   // Android Back (system sheet; the drawn sheet gets Back from its Modal): steps back inside the
   // sheet or closes it, before the screen behind gets it.
@@ -136,7 +169,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   ) : (
     <View style={styles.handleRow} />
   );
-  const content = (
+  const renderContent = tightForm => (
     // collapsable={false}: a list inside the sheet must not become a direct child of the system
     // sheet; react-native-screens would take it for the sheet's own scroll view and resize it.
     <View
@@ -150,10 +183,17 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
             }
           : undefined
       }
+      onLayout={
+        drawn
+          ? undefined
+          : e => {
+              if (!tight) fullHeight.current = e.nativeEvent.layout.height;
+            }
+      }
       testID={testID}>
       {IOS ? <View style={styles.grabberSpace} /> : handle}
-      <View collapsable={false} style={[cardStyle, fit && styles.fitBody]}>
-        {children}
+      <View collapsable={false} style={[cardStyle, tightForm && tightCardStyle, fit && styles.fitBody]}>
+        <SheetTightContext.Provider value={tightForm}>{children}</SheetTightContext.Provider>
       </View>
     </View>
   );
@@ -163,7 +203,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
         open={open}
         free={dismissible}
         fit={fit}
-        content={content}
+        render={renderContent}
         testID={testID}
         onBack={back}
         onScrim={close}
@@ -206,6 +246,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
     },
   };
 
+  const content = renderContent(tight);
   if (IOS) return <SheetStackView sheets={open ? [{...sheet, content}] : []} style={styles.inline} />;
   return (
     <ContextBridge>
@@ -225,22 +266,26 @@ function HostedSheet({host, id, sheet}) {
 }
 
 // One question: icon (48 x 48 outline), title, body, then up to two buttons [{label, onPress, variant}].
-// swipe: false while the sheet is in the middle of an action; holdsAction: see SheetFrame.
-export default function Sheet({visible, onClose, onDismiss, icon, title, body, children, buttons = [], testID, grabber, swipe = true, holdsAction = false}) {
+// The question content. Tight (keyboard open on a short phone): no icon, no body text, less space,
+// and the two buttons in one row (the confirm button on the right), so the title, the field and
+// both buttons stay on the screen, also with an error line under the field. The user read the body
+// before the keyboard opened; it comes back when the keyboard closes.
+function Question({icon, title, body, children, buttons}) {
+  const tight = useContext(SheetTightContext);
   return (
-    <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss} testID={testID} grabber={grabber} swipe={swipe} holdsAction={holdsAction} cardStyle={styles.question}>
+    <>
       <View style={styles.top}>
-        {icon ? <View style={styles.icon}>{icon}</View> : null}
+        {icon && !tight ? <View style={styles.icon}>{icon}</View> : null}
         <View style={styles.texts}>
           <Text style={[type.titleCard, styles.title]} accessibilityRole="header">
             {title}
           </Text>
-          {body ? <Text style={[type.body, styles.body]}>{body}</Text> : null}
+          {body && !tight ? <Text style={[type.body, styles.body]}>{body}</Text> : null}
         </View>
         {children}
       </View>
       {buttons.length > 0 ? (
-        <View style={styles.buttons}>
+        <View style={[styles.buttons, tight && buttons.length === 2 && styles.buttonsTight]}>
           {buttons.map(b => (
             <ValuButton
               key={b.label}
@@ -250,10 +295,22 @@ export default function Sheet({visible, onClose, onDismiss, icon, title, body, c
               testID={b.testID}
               loading={b.loading}
               disabled={b.disabled}
+              style={tight && buttons.length === 2 ? styles.buttonTight : undefined}
             />
           ))}
         </View>
       ) : null}
+    </>
+  );
+}
+
+// swipe: false while the sheet is in the middle of an action; holdsAction: see SheetFrame.
+export default function Sheet({visible, onClose, onDismiss, icon, title, body, children, buttons = [], testID, grabber, swipe = true, holdsAction = false}) {
+  return (
+    <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss} testID={testID} grabber={grabber} swipe={swipe} holdsAction={holdsAction} cardStyle={styles.question} tightCardStyle={styles.questionTight}>
+      <Question icon={icon} title={title} body={body} buttons={buttons}>
+        {children}
+      </Question>
     </SheetFrame>
   );
 }
@@ -270,6 +327,9 @@ const styles = StyleSheet.create({
   // With `fit`, the content shrinks inside the sheet.
   fitBody: {flexShrink: 1},
   question: {padding: 24, gap: 48},
+  questionTight: {paddingTop: 16, paddingBottom: 16, gap: 16},
+  buttonsTight: {flexDirection: 'row-reverse'},
+  buttonTight: {flex: 1},
   top: {gap: 16},
   icon: {width: 48, height: 48, alignItems: 'center', justifyContent: 'center'},
   texts: {gap: 16},

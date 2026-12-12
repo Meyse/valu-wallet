@@ -53,6 +53,7 @@ same subject.
 | 2026-12-11 | Full-height sheets on iOS: the credential sheets (Scan QR code, Receive Credential, Share Request) are system sheets and stay native. They keep the system grabber. The new Home runs in the dark system style, so iOS draws its dark dim behind the sheet and the sheet stands apart from the screen behind. No dim or blur of our own, and no change to the sheet colour. See [Full-height system sheet (iOS)](#full-height-system-sheet-ios). |
 | 2026-12-11 | Android is native: each platform uses its own system patterns. On Android the tab bar is the Material 3 navigation bar, a full-screen page opens with the platform motion and has its title on the left, and a sheet is a Material 3 modal bottom sheet. This applies to every new screen. It replaces the Android Brand floating pill and the placeholder rule of 2026-11-25. See [Platform: Android](#platform-android). |
 | 2026-12-11 | In-app sheets are system sheets (Max: everything is native). Every partial sheet (`Sheet`, `SheetFrame` in `src/redesign/components/Sheet.js`) is the system sheet of its platform and fits its content. iOS 26 and later: the system sheet with dark Liquid Glass (a clear background, the dark system style, no tint of our own). iOS 15.1 to 18: the same sheet with the Valu colour `#292929`. Android: the Material 3 system bottom sheet. No half or full height detents (they cut content). The blur, the tint and the gradient border of our own are gone. See [Sheet and alert](#sheet-and-alert). |
+| 2026-12-11 | iOS glass buttons are interactive (Max): each round glass icon button (back, close, the Home scan button) uses the system press effect of Liquid Glass. See [Platform: iOS](#platform-ios). |
 
 ### Artboards
 
@@ -630,6 +631,17 @@ with `fitToContents`).
   (`onDismiss`, `src/redesign/components/useAfterDismiss.js`).
 - A sheet can open over a full-height system sheet (Share Request, then the
   confirm step).
+- Keyboard: the sheet rises above the keyboard (the system sheet by itself,
+  the drawn Android sheet by its own code). On a short phone (iPhone SE,
+  360 × 640) the sheet and the keyboard can be higher than the screen. Then
+  the content takes its tight form (`SheetTightContext`): a question sheet
+  shows no icon and no body text, the gaps are 16, and its two buttons share
+  one row with the confirm button on the right. The title, the field and
+  both buttons stay above the keyboard, also with an error line. The body
+  comes back when the keyboard closes. The sheet never goes under the
+  status bar.
+- Android Back with the keyboard open closes the keyboard only. The next
+  Back closes the sheet.
 
 The decisions of 2026-11-25 and 2026-12-09 (blurred screen behind, tint
 `#1C1C1F99`, floating card with a gradient border) are replaced. The content
@@ -829,13 +841,46 @@ See Open points for back navigation.
   (92, 528), (292, 528). The marked square is 218 × 218.
 - No title, no hint text, no close button in the design.
 
+## Platform: iOS
+
+Decision of 2026-12-11 (Max): iOS controls are native too. A control that
+iOS draws in Liquid Glass also takes its press effect from iOS.
+
+### Glass icon button (back, close, Home scan)
+
+Components: `GlassIconButton`, `BackButton` and `SharedBack` in
+`src/redesign/components/Layout.js`; `GlassSurface` in
+`src/redesign/components/GlassSurface.ios.js`.
+
+- A 44 × 44 circle of Liquid Glass with one icon.
+- The glass is interactive (`interactive`, the default of `GlassSurface`),
+  and the icon is a child of the glass. The touch must land on the glass:
+  then iOS plays its press effect (the glass grows, lights up and springs
+  back).
+- No press effect of our own on the glass: no opacity change, no scale.
+- Below iOS 26 there is no glass. The button is a plain circle
+  (`--color-fill-icon-button`) and dims to 70 % on a press.
+- Onboarding and Backup have one shared back button above the step cards
+  (`SharedBack`). A step gives it the icon and the action through
+  `BackButton`. Do not put a glass view on a card that fades: the glass
+  stops (iOS 26.5).
+- A screen outside those two flows uses `BackButton` (or `TopBar`). Its
+  glass shows when the card is at rest; a plain circle stands in while the
+  card moves.
+- New round glass button: use `GlassIconButton` or `BackButton`. Do not
+  set `interactive={false}` on a glass that the user can press, and do not
+  draw the icon in a layer above the glass.
+- The tab bar and the sheets (partial and full-height) are system parts;
+  iOS gives them their press and drag behaviour. A button inside a sheet
+  keeps its own press feedback.
+
 ## Platform: Android
 
 Decision of 2026-12-11 (Max): Android is native. Each platform uses its own
 system patterns: iOS its system sheets and liquid glass, Android
 Material 3. Do not copy an iOS pattern to Android, and do not copy an
 Android pattern to iOS. Colours, type, spacing and content are the same on
-both platforms; only the three patterns below differ.
+both platforms; only the patterns below differ.
 
 Apply this to every new screen. Before you build a part that the system
 draws differently on the two platforms (a bar, a sheet, a page transition, a
@@ -911,8 +956,12 @@ below).
   does not go back. The `Modal` covers the whole window, also a full-height
   sheet behind it. Any other sheet stays the system sheet. A sheet with
   `swipe={false}` must pass `holdsAction` on Android.
-- Keyboard: while a sheet is open the window does not pan
-  (`windowPan.js`); the sheet sits on the keyboard by itself.
+- Keyboard: while a system sheet is open the window does not pan
+  (`windowPan.js`); the sheet sits on the keyboard by itself. The drawn
+  sheet rises by the keyboard height; in its tight form its place above
+  the keyboard is part of the layout, so the form and the place change in
+  the same frame. Tight form and Back: see
+  [Sheet and alert](#sheet-and-alert).
 - The partial sheets (`Sheet`, `SheetFrame` in
   `src/redesign/components/Sheet.js`) fit their content. Fill `#292929`.
   An Android system sheet is drawn inside its stack, so `SheetHost`
@@ -935,6 +984,26 @@ Component: `BackButton` in `src/redesign/components/Layout.js`. Decision of
 - Back is the Material 3 arrow; close is the X.
 - Press: a round ripple, radius 20. No opacity change.
 - Do not: draw the iOS glass circle or the chevron on Android.
+
+### Press feedback (Material ripple)
+
+Helper: `src/redesign/components/press.js`. Decision of 2026-12-11 (Max).
+
+- Each part that the user can press shows the Material ripple on Android:
+  buttons, text links, rows, tiles, pills, chips and segments.
+- The ripple stays inside the part and follows its corner radius: the
+  ripple is the foreground of the `Pressable`, and `rippleClip` in its
+  style cuts it to the rounded shape. Use the two together. Colour:
+  white at 16 % on a dark fill (`RIPPLE`), black at 16 % on a light fill
+  such as the white primary button (`RIPPLE_ON_LIGHT`).
+- An icon with no fill (the eye in a password field, the Home scan button)
+  has a round ripple, radius 20 (`RIPPLE_ICON`).
+- No opacity or fill change on a press on Android. Write the iOS pressed
+  style with `pressedStyle(pressed, style)`; it does nothing on Android.
+- A part that is off shows no ripple.
+- New `Pressable`: give it `android_ripple` from the helper.
+- Not changed: the credential cards (in the stack, in Receive Credential
+  and in Share Request). A card is a drawn picture with its own corners.
 
 ### Not changed yet
 

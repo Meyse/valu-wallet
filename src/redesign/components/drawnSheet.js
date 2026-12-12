@@ -6,7 +6,7 @@
 // The look is the one of the system sheet: bottom edge, full width up to 640, 28 top corners, fill
 // #292929 under the navigation area, black scrim at 30 % (the dim of react-native-screens).
 // Sheet.js gives the content (handle row, padding) and decides each close; this file draws the chrome.
-import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import React, {createContext, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {Keyboard, Modal, Pressable, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Animated, {FadeIn, FadeOut, SlideInDown, SlideOutDown, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming} from 'react-native-reanimated';
@@ -17,12 +17,20 @@ const MAX_WIDTH = 640;
 const RADIUS = 28;
 const SCRIM = '#0000004D';
 
+// true while the sheet and the keyboard do not fit on the screen (a short phone, 360 x 640): the
+// content takes its tight form (Sheet.js, Question). Sheet.js gives it to the content.
+export const SheetTightContext = createContext(false);
+// keyboard: its height (0: closed). full: the measured height of the sheet in its normal form (0:
+// not measured yet). room: the height from the bottom edge to 8 below the status bar. The height of
+// the normal form decides, so the form does not switch back and forth.
+export const isTight = ({keyboard, fit, full, room}) => !fit && keyboard > 0 && full > 0 && full + keyboard > room;
+
 // open: the sheet is on the screen. free: a drag may move the sheet (not during an action). A touch
 // that ends on the sheet stops the drag until the next commit: the touch can start the action, and
 // its lock comes with that commit (Sheet.js forces one). onBack: Back. onScrim: a tap on the scrim.
 // onDragClose: a drag down far or fast enough; it returns false when the sheet stays (it then
-// springs back). onGone: the sheet left. content: the sheet's content, with its handle row.
-export function DrawnSheet({open, free, onBack, onScrim, onDragClose, onGone, fit, content, testID}) {
+// springs back). onGone: the sheet left. render: tight => the sheet's content, with its handle row.
+export function DrawnSheet({open, free, onBack, onScrim, onDragClose, onGone, fit, render, testID}) {
   const insets = useSafeAreaInsets();
   const {width: screenW, height: screenH} = useWindowDimensions();
   const drag = useSharedValue(0);
@@ -69,10 +77,24 @@ export function DrawnSheet({open, free, onBack, onScrim, onDragClose, onGone, fi
     return () => subs.forEach(sub => sub.remove());
   }, [open]);
   const room = screenH - insets.top - 8;
-  const rise = height ? Math.min(keyboard, Math.max(0, room - height)) : keyboard;
+  const fullHeight = useRef(0);
+  const tight = isTight({keyboard, fit, full: fullHeight.current, room});
+  // The limit uses the height of the form that is on screen now. Right after a switch of form the
+  // measured height is still that of the other form: then there is no limit until the new layout.
+  const measuredTight = useRef(false);
+  const measured = height > 0 && measuredTight.current === tight;
+  const rise = measured ? Math.min(keyboard, Math.max(0, room - height)) : keyboard;
+  // The tight form does not rise by the animated value. Its place is part of the layout (`bottom`
+  // of the sheet), so the form and the place change in the same frame, both ways. With an animated
+  // or a later move, the tight form was behind the keyboard for some frames when the keyboard
+  // opened, and the normal form was under the status bar for some frames when it closed.
+  const placed = tight ? rise : 0;
+  const wasTight = useRef(false);
   useEffect(() => {
-    lift.value = withTiming(rise, {duration: 180});
-  }, [rise, lift]);
+    const still = tight || wasTight.current;
+    wasTight.current = tight;
+    lift.value = still ? 0 : withTiming(rise, {duration: 180});
+  }, [rise, tight, lift]);
 
   const springBack = () => {
     drag.value = withSpring(0, {damping: 20, stiffness: 260});
@@ -106,8 +128,13 @@ export function DrawnSheet({open, free, onBack, onScrim, onDragClose, onGone, fi
           <Animated.View
             entering={SlideInDown.duration(320)}
             exiting={SlideOutDown.duration(220)}
-            style={[styles.wrap, {width: Math.min(MAX_WIDTH, screenW)}, fit && {maxHeight: maxH}]}
-            onLayout={e => setHeight(Math.round(e.nativeEvent.layout.height))}>
+            style={[styles.wrap, {width: Math.min(MAX_WIDTH, screenW), bottom: placed}, fit && {maxHeight: maxH}]}
+            onLayout={e => {
+              const h = Math.round(e.nativeEvent.layout.height);
+              if (!tight) fullHeight.current = h;
+              measuredTight.current = tight;
+              setHeight(h);
+            }}>
             <GestureDetector gesture={pan}>
               <Animated.View
                 style={[styles.card, moved, fit && {maxHeight: maxH}]}
@@ -115,7 +142,7 @@ export function DrawnSheet({open, free, onBack, onScrim, onDragClose, onGone, fi
                   canDrag.value = false;
                 }}
                 testID={testID ? `${testID}-drawn` : undefined}>
-                {content}
+                {render(tight)}
               </Animated.View>
             </GestureDetector>
           </Animated.View>

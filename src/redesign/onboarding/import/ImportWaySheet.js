@@ -10,6 +10,7 @@ import {ActivityIndicator, Pressable, StyleSheet, Text, View} from 'react-native
 import {SheetFrame} from '../../components/Sheet';
 import Icon from '../../components/Icon';
 import {colors, radius, type} from '../../theme/tokens';
+import {RIPPLE, RIPPLE_ON_LIGHT, pressedStyle, rippleClip} from '../../components/press';
 
 export function SmallTile({icon, label, onPress, testID}) {
   return (
@@ -18,7 +19,8 @@ export function SmallTile({icon, label, onPress, testID}) {
       accessibilityRole="button"
       accessibilityLabel={label}
       testID={testID}
-      style={({pressed}) => [styles.small, pressed && styles.smallPressed]}>
+      android_ripple={RIPPLE}
+      style={({pressed}) => [rippleClip, styles.small, pressedStyle(pressed, styles.smallPressed)]}>
       <Icon name={icon} />
       <Text style={[type.label, styles.smallLabel]}>{label}</Text>
     </Pressable>
@@ -35,7 +37,8 @@ export function BigTile({icon, title, body, onPress, testID, pending = false}) {
       accessibilityLabel={`${title}. ${body}`}
       accessibilityState={{busy: pending}}
       testID={testID}
-      style={({pressed}) => [styles.big, (pressed || pending) && styles.bigPressed]}>
+      android_ripple={RIPPLE_ON_LIGHT}
+      style={({pressed}) => [rippleClip, styles.big, pending && styles.bigPressed, pressedStyle(pressed, styles.bigPressed)]}>
       <View style={styles.bigTop}>
         <Icon name={icon} />
         {pending ? <ActivityIndicator color={colors.textOnPrimary} testID={`${testID}-pending`} /> : <Icon name="chevronDark" />}
@@ -56,7 +59,8 @@ export function RowTile({icon, title, body, onPress, testID}) {
       accessibilityRole="button"
       accessibilityLabel={`${title}. ${body}`}
       testID={testID}
-      style={({pressed}) => [styles.rowTile, pressed && styles.smallPressed]}>
+      android_ripple={RIPPLE}
+      style={({pressed}) => [rippleClip, styles.rowTile, pressedStyle(pressed, styles.smallPressed)]}>
       <Icon name={icon} />
       <View style={styles.rowTexts}>
         <Text style={[type.label, styles.smallLabel]}>{title}</Text>

@@ -15,6 +15,7 @@ import {fiatText, flatSeries, fundedPlaces, sampleSeries, scrubLabel, txTime} fr
 import {useSampleChart} from './moneyPreview';
 import {useCoinDetail} from './useMoneyData';
 import ReceiveSheet from './ReceiveSheet';
+import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
 
 // Sell exists for USDC on Verus only (the Valu off-ramp sells vUSDC.vETH).
 const SELLS = new Set(['vUSDC.vETH']);
@@ -182,7 +183,8 @@ export default function CoinDetailScreen({navigation, route}) {
                     onPress={() => setPlacesOpen(true)}
                     accessibilityRole="button"
                     testID="money-coin-places"
-                    style={({pressed}) => [styles.placesLine, pressed && {backgroundColor: colors.borderSubtle}]}>
+                    android_ripple={RIPPLE}
+                    style={({pressed}) => [rippleClip, styles.placesLine, pressedStyle(pressed, {backgroundColor: colors.borderSubtle})]}>
                     <Text style={[styles.small, {color: colors.textSecondary}]}>{placesLabel(places.length)}</Text>
                     <MoneyIcon name="smallChevron" />
                   </Pressable>

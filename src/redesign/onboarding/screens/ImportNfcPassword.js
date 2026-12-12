@@ -12,6 +12,7 @@ import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
 import {colors, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
 import {openChipBackup} from '../import/nfcImport';
+import {RIPPLE_ICON} from '../../components/press';
 
 const PASSWORD_PROPS = Platform.select({
   ios: {textContentType: 'oneTimeCode', spellCheck: false, autoCorrect: false},
@@ -105,6 +106,7 @@ export default function ImportNfcPassword({navigation}) {
               <Pressable
                 onPress={() => setVisible(v => !v)}
                 hitSlop={12}
+                android_ripple={RIPPLE_ICON}
                 accessibilityRole="button"
                 accessibilityLabel={visible ? 'Hide password' : 'Show password'}>
                 <Icon name="eye" />

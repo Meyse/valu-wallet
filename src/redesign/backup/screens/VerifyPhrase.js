@@ -12,6 +12,7 @@ import {colors, type} from '../../theme/tokens';
 import {BACKUP_ROUTES, BACKUP_STEPS, useBackup} from '../BackupContext';
 import BackupDone from './BackupDone';
 import useSecureScreen from '../../components/useSecureScreen';
+import {RIPPLE, rippleClip} from '../../components/press';
 
 // true: the step list with the done steps and the icon; the screen scrolls ("Alternative - Backup
 // words 07 - step list, scrolls", the default). false: the title only ("Backup words 07 - Verify
@@ -25,7 +26,8 @@ function Chip({word, selected, wrong, onPress, disabled}) {
       accessibilityRole="radio"
       accessibilityState={{selected, disabled}}
       testID={`verify-chip-${word}`}
-      style={[styles.chip, selected && styles.chipOn, wrong && styles.chipWrong]}>
+      android_ripple={disabled ? undefined : RIPPLE}
+      style={[rippleClip, styles.chip, selected && styles.chipOn, wrong && styles.chipWrong]}>
       <Text style={[selected || wrong ? type.label : type.bodyLarge, {color: colors.text}]}>{word}</Text>
     </Pressable>
   );

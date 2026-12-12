@@ -29,6 +29,7 @@ import {useIdentityNamesOn} from './identityNames';
 import {parseStoredAttestationHex} from '../../utils/attestations/serializedAttestation';
 import {useLinkedIdentities} from './useLinkedIdentities';
 import {useStoredCredentials} from './useStoredCredentials';
+import {RIPPLE, rippleClip} from '../components/press';
 
 // bare: inside another box (the confirm sheet's destination), without its own frame.
 function Requester({name, bare}) {
@@ -89,7 +90,8 @@ function DataRow({label, value, sub}) {
       disabled={!long}
       accessibilityRole={long ? 'button' : undefined}
       accessibilityHint={long ? (open ? 'Shortens the value' : 'Shows the full value') : undefined}
-      style={styles.dataRowStacked}>
+      android_ripple={RIPPLE}
+      style={[rippleClip, styles.dataRowStacked]}>
       <Text style={[type.body, styles.muted]}>{label}</Text>
       <Text style={[type.bodyStrong, styles.text]} numberOfLines={open ? undefined : 1} ellipsizeMode="middle">
         {value}
@@ -128,7 +130,8 @@ function Choice({label, detail, selected, onPress, testID}) {
       accessibilityRole="radio"
       accessibilityState={{checked: selected}}
       testID={testID}
-      style={[styles.choice, selected && styles.choiceSelected]}>
+      android_ripple={RIPPLE}
+      style={[rippleClip, styles.choice, selected && styles.choiceSelected]}>
       <View style={styles.flex}>
         <Text style={[type.label, styles.text]} numberOfLines={1} ellipsizeMode="middle">
           {label}

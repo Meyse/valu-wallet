@@ -56,6 +56,7 @@ import {
   requestShareMessage,
   verusIdName,
 } from './receiveLogic';
+import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
 
 const COPIED_MS = 1400;
 // Sheet content width: card 343 (or the screen less 32) less 2 x 24 padding.
@@ -96,7 +97,8 @@ function ChoiceRow({title, sub, leading, selected, chevron, ellipsize = 'tail', 
       accessibilityLabel={[title, sub].filter(Boolean).join(', ')}
       accessibilityState={{selected: !!selected}}
       testID={testID}
-      style={({pressed}) => [styles.row, pressed && styles.pressed]}>
+      android_ripple={RIPPLE}
+      style={({pressed}) => [rippleClip, styles.row, pressedStyle(pressed, styles.pressed)]}>
       {leading}
       <View style={styles.rowTexts}>
         <Text
@@ -416,7 +418,8 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
             accessibilityRole="button"
             accessibilityLabel={`Change address. Current: ${name ?? address ?? 'none'}`}
             testID="receive-change"
-            style={({pressed}) => [styles.addressButton, pressed && styles.pressed]}>
+            android_ripple={RIPPLE}
+            style={({pressed}) => [rippleClip, styles.addressButton, pressedStyle(pressed, styles.pressed)]}>
             {lines}
             <MoneyIcon name="chevronDown" />
           </Pressable>

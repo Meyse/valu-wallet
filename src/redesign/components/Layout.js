@@ -18,8 +18,9 @@ import {
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Reanimated, {useAnimatedKeyboard, useAnimatedStyle} from 'react-native-reanimated';
 import {colors, radius, type} from '../theme/tokens';
-import GlassSurface from './GlassSurface';
+import GlassSurface, {GLASS_SUPPORTED} from './GlassSurface';
 import Icon from './Icon';
+import {RIPPLE, pressedStyle, rippleClip} from './press';
 import {holdNoWindowPan} from './windowPan';
 
 const IS_ANDROID = Platform.OS === 'android';
@@ -82,24 +83,75 @@ export function FadeView({style, children, pointerEvents}) {
   );
 }
 
-// Onboarding draws ONE glass circle for the back button, under the cards (SharedBackGlass in the
-// navigator). It never moves or fades between steps; each step draws only the icon above it.
+// iOS: the round glass icon button (back, close, the Home scan button). The icon is inside the
+// glass and the glass is interactive, so iOS plays its own press effect (DESIGN.md, Platform: iOS).
+// Below iOS 26 there is no glass: the plain circle dims on a press.
+export function GlassIconButton({onPress, onPressIn, icon, label, testID, disabled}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      onPressIn={onPressIn}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={4}
+      testID={testID}
+      style={({pressed}) => [styles.backHit, pressed && !GLASS_SUPPORTED && {opacity: 0.7}]}>
+      <GlassSurface style={styles.back}>{icon ? <Icon name={icon} /> : null}</GlassSurface>
+    </Pressable>
+  );
+}
+
+// Onboarding and Backup draw ONE glass back button, above the cards (SharedBack in the navigator).
+// It never moves or fades between steps. The BackButton of the step in focus gives it the icon and
+// the action, and keeps its place in the step's top bar empty. Each press closes the keyboard
+// while the finger is down: closing it costs the UI thread a few frames, and during the move that
+// shows as a stop.
 // A glass view on a card cannot do this: a faded card stops its glass, and a removed glass fades
 // out slowly over the next screen (iOS 26.5).
-export const SharedBackGlassContext = createContext(false);
+const SharedBackContext = createContext(null);
 
-export function SharedBackGlass({visible}) {
+export function SharedBack({visible, children}) {
   const top = useTopBarTop();
-  if (IS_ANDROID || !visible) return null;
+  const [entry, setEntry] = useState(null);
+  const owner = useRef(null);
+  const api = useMemo(
+    () => ({
+      set: (id, next) => {
+        owner.current = id;
+        setEntry(next);
+      },
+      clear: id => {
+        if (owner.current !== id) return;
+        owner.current = null;
+        setEntry(null);
+      },
+    }),
+    [],
+  );
+  if (IS_ANDROID) return children;
   return (
-    <View pointerEvents="none" style={[styles.sharedGlass, {top}]}>
-      <GlassSurface interactive={false} style={styles.back} />
-    </View>
+    <SharedBackContext.Provider value={api}>
+      {children}
+      {visible ? (
+        <View pointerEvents="box-none" style={[styles.sharedGlass, {top}]}>
+          <GlassIconButton
+            onPress={() => entry?.press()}
+            onPressIn={Keyboard.dismiss}
+            icon={entry?.icon}
+            label={entry?.label}
+            testID={entry?.testID}
+            disabled={!entry}
+          />
+        </View>
+      ) : null}
+    </SharedBackContext.Provider>
   );
 }
 
 // Outside onboarding (Home settings) and on the camera screen the button has its own glass. It
-// shows once the card stops, so two glass buttons never overlap during a transition.
+// shows once the card stops, so two glass buttons never overlap during a transition. While the
+// card moves, a plain circle stands in.
 function useAtRest(navigation) {
   // A new card is not at rest yet: its transition starts right after the mount.
   const [rest, setRest] = useState(!navigation);
@@ -157,26 +209,40 @@ export function useFocusOnArrival(focus) {
 
 export function BackButton({onPress, icon = 'back', label = 'Back', testID = 'redesign-back', ownGlass = false}) {
   const navigation = useContext(NavigationContext);
-  const shared = useContext(SharedBackGlassContext) && !ownGlass;
+  const sharedBack = useContext(SharedBackContext);
+  const shared = !ownGlass && sharedBack;
   const rest = useAtRest(navigation);
-  const glass = !IS_ANDROID && !shared && rest;
-  const fill = IS_ANDROID ? styles.backAndroid : !shared && !glass && styles.backPlain;
+  const press = useRef(onPress);
+  press.current = onPress;
+  // The shared button shows this step's icon and runs its action while the step has focus.
+  useEffect(() => {
+    if (!shared) return undefined;
+    const id = press;
+    const claim = () => shared.set(id, {icon, label, testID, press: () => press.current?.()});
+    if (!navigation || navigation.isFocused()) claim();
+    const offs = navigation
+      ? [navigation.addListener('focus', claim), navigation.addListener('blur', () => shared.clear(id))]
+      : [];
+    return () => {
+      offs.forEach(off => off());
+      shared.clear(id);
+    };
+  }, [shared, navigation, icon, label, testID]);
+  if (shared) return <View style={styles.backHit} />;
+  if (!IS_ANDROID && rest) {
+    return <GlassIconButton onPress={onPress} onPressIn={Keyboard.dismiss} icon={icon} label={label} testID={testID} />;
+  }
   return (
     <Pressable
       onPress={onPress}
-      onPressIn={() => {
-        // The keyboard goes while the finger is down: closing it costs the UI thread a few
-        // frames, and during the move that shows as a stop.
-        Keyboard.dismiss();
-      }}
+      onPressIn={Keyboard.dismiss}
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={4}
       testID={testID}
       android_ripple={{color: '#FFFFFF29', borderless: true, radius: 20}}
       style={({pressed}) => [styles.backHit, pressed && !IS_ANDROID && {opacity: 0.7}]}>
-      {glass ? <GlassSurface interactive={false} style={[styles.back, StyleSheet.absoluteFill]} /> : null}
-      <FadeView style={[styles.back, fill]}>
+      <FadeView style={[styles.back, IS_ANDROID ? styles.backAndroid : styles.backPlain]}>
         <Icon name={IS_ANDROID && icon === 'back' ? 'backAndroid' : icon} />
       </FadeView>
     </Pressable>
@@ -203,7 +269,8 @@ export function PillButton({icon, label, onPress, testID}) {
       onPress={onPress}
       accessibilityRole="button"
       testID={testID}
-      style={({pressed}) => [styles.pill, pressed && {opacity: 0.8}]}>
+      android_ripple={RIPPLE}
+      style={({pressed}) => [rippleClip, styles.pill, pressedStyle(pressed, {opacity: 0.8})]}>
       {icon ? <Icon name={icon} /> : null}
       <Text style={[type.bodyStrong, {color: colors.text}]}>{label}</Text>
     </Pressable>
