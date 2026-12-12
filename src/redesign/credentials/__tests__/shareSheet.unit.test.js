@@ -15,9 +15,9 @@ jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => {
   const {View} = require('react-native');
   const ValuButton = require('../../components/ValuButton').default;
-  return ({visible, title, body, children, buttons = [], testID}) =>
+  return ({visible, title, body, children, buttons = [], testID, swipe, holdsAction}) =>
     visible ? (
-      <View testID={testID} title={title} body={body}>
+      <View testID={testID} title={title} body={body} swipe={swipe} holdsAction={holdsAction}>
         {children}
         {buttons.map(b => (
           <ValuButton key={b.testID} {...b} />
@@ -328,8 +328,14 @@ describe('Share Request sheet', () => {
     await press(tree, 'share-continue');
     await press(tree, 'share-send');
     expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: false});
+    // The confirm sheet is locked, and holds an action (Android: drawn by the app, so no drag hides it).
+    const confirm = tree.root.findAll(n => n.props.testID === 'share-confirm')[0].props;
+    expect(confirm.swipe).toBe(false);
+    expect(confirm.holdsAction).toBe(true);
     await act(async () => finish());
     expect(find(tree, 'share-done')).toBeTruthy();
+    // The result is drawn the same way as the confirm sheet before it.
+    expect(tree.root.findAll(n => n.props.testID === 'share-done')[0].props.holdsAction).toBe(true);
     expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: true});
   });
 

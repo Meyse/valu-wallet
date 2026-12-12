@@ -54,7 +54,7 @@ function PlacesSheet({visible, onClose, detail, places}) {
           {`Where your ${detail.name} is`}
         </Text>
       </SheetDragArea>
-      <ScrollView style={styles.shrink} contentContainerStyle={styles.placeList}>
+      <ScrollView style={styles.shrink} contentContainerStyle={styles.placeList} nestedScrollEnabled>
         {places.map(place => (
           <PlaceRow key={place.key} place={place} detail={detail} />
         ))}
