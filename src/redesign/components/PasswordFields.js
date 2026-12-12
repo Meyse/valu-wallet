@@ -77,7 +77,7 @@ export function PasswordField({label, value, onChangeText, error, inputRef, onSu
         />
         <Pressable
           onPress={() => setVisible(v => !v)}
-          hitSlop={12}
+          hitSlop={14}
           android_ripple={RIPPLE_ICON}
           accessibilityRole="button"
           accessibilityLabel={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}>

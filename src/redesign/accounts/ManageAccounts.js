@@ -156,6 +156,7 @@ export default function ManageAccounts({navigation}) {
             ))}
           </View>
           <Pressable
+            hitSlop={2}
             onPress={() => ctx?.openAdd()}
             accessibilityRole="button"
             accessibilityLabel="Add an account"

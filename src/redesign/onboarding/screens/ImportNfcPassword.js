@@ -80,7 +80,8 @@ export default function ImportNfcPassword({navigation}) {
             body="Enter the password you used when you wrote the chip."
           />
           <View style={styles.group}>
-            <View style={[styles.field, {borderColor: wrong ? colors.error : focused ? colors.accent : colors.border}]}>
+            <Text style={[type.bodyStrong, styles.label]}>Chip password</Text>
+            <View style={[styles.field, {borderColor: wrong ? colors.error : focused ? colors.accent : colors.borderField}]}>
               <TextInput
                 ref={input}
                 value={password}
@@ -105,7 +106,7 @@ export default function ImportNfcPassword({navigation}) {
               />
               <Pressable
                 onPress={() => setVisible(v => !v)}
-                hitSlop={12}
+                hitSlop={14}
                 android_ripple={RIPPLE_ICON}
                 accessibilityRole="button"
                 accessibilityLabel={visible ? 'Hide password' : 'Show password'}>
@@ -127,6 +128,7 @@ export default function ImportNfcPassword({navigation}) {
 const styles = StyleSheet.create({
   content: {gap: 24},
   group: {gap: 8},
+  label: {color: colors.textSecondary},
   field: {
     flexDirection: 'row',
     alignItems: 'center',

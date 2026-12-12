@@ -65,9 +65,11 @@ export function AccountTile({initial, size = 32, active = false, style}) {
         active && styles.tileActive,
         style,
       ]}>
+      {/* a11y-reason: the letter is a picture of the account in a fixed circle; the account name
+          next to it (or the tab label) carries the information and follows the system text size. */}
       <Text
         style={{fontFamily: fonts.semibold, fontSize, lineHeight: Math.round(fontSize * 1.2), color: colors.text}}
-        allowFontScaling={false}>
+        maxFontSizeMultiplier={1}>
         {initial}
       </Text>
     </View>

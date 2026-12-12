@@ -190,7 +190,7 @@ export default function HomeScreen({navigation}) {
     <BackdropSourceContext.Provider value={root}>
     <View ref={root} collapsable={false} style={styles.root}>
       {/* Figma Home: the hexagon pattern stays behind the top of the screen, also behind the status bar. */}
-      <Image source={HEX_BACKGROUND.source} style={styles.hex} resizeMode="cover" accessible={false} />
+      <Image source={HEX_BACKGROUND.source} style={styles.hex} resizeMode="cover" accessible={false} accessibilityIgnoresInvertColors />
       {/* The scroll area starts under the status bar, so the balance never scrolls under the clock. */}
       <ScrollView
         style={{marginTop: insets.top}}
@@ -251,7 +251,7 @@ export default function HomeScreen({navigation}) {
                     <Text style={[type.label, styles.text]} numberOfLines={1}>
                       {look.name}
                     </Text>
-                    <Text style={[type.caption, {color: colors.textSecondary, opacity: crypto.isZero() ? 0.4 : 1}]}>
+                    <Text style={[type.caption, {color: colors.textSecondary, opacity: crypto.isZero() ? 0.53 : 1}]}>
                       {showBalance ? `${known ? formatCrypto(crypto) : '—'} ${look.ticker}` : '***'}
                     </Text>
                   </View>

@@ -133,6 +133,7 @@ export default function CredentialCard({card, variant = 'front', expired = false
             <Image
               source={{uri: `data:${card.photo.mimetype};base64,${card.photo.base64}`}}
               style={[styles.photo, variant === 'full' && styles.photoLarge]}
+              accessibilityIgnoresInvertColors
               accessibilityLabel="Photo"
             />
           ) : null}

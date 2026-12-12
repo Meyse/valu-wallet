@@ -414,6 +414,7 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
       <>
         {choice ? (
           <Pressable
+            hitSlop={2}
             onPress={() => setStep('pick')}
             accessibilityRole="button"
             accessibilityLabel={`Change address. Current: ${name ?? address ?? 'none'}`}
@@ -456,6 +457,7 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
     const border = error ? colors.error : focused ? colors.accent : colors.text;
     body = (
       <View style={styles.amountGroup}>
+        <Text style={[type.bodyStrong, styles.secondary]}>Amount</Text>
         <View style={[styles.field, {borderColor: border}]}>
           <TextInput
             value={amount}

@@ -116,10 +116,11 @@ export default function ImportCloud({navigation}) {
             body={copy.unlockBody(backupDateText(found?.createdAt), found?.name)}
           />
           <View style={styles.group}>
+            <Text style={[type.bodyStrong, styles.label]}>Backup password</Text>
             <View
               style={[
                 styles.field,
-                {borderColor: error === 'wrong' ? colors.error : focused ? colors.accent : colors.border},
+                {borderColor: error === 'wrong' ? colors.error : focused ? colors.accent : colors.borderField},
               ]}>
               <TextInput
                 ref={input}
@@ -145,7 +146,7 @@ export default function ImportCloud({navigation}) {
               />
               <Pressable
                 onPress={() => setVisible(v => !v)}
-                hitSlop={12}
+                hitSlop={14}
                 android_ripple={RIPPLE_ICON}
                 accessibilityRole="button"
                 accessibilityLabel={visible ? 'Hide password' : 'Show password'}>
@@ -164,6 +165,7 @@ export default function ImportCloud({navigation}) {
 const styles = StyleSheet.create({
   content: {gap: 24},
   group: {gap: 8},
+  label: {color: colors.textSecondary},
   field: {
     flexDirection: 'row',
     alignItems: 'center',

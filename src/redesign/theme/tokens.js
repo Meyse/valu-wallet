@@ -15,12 +15,18 @@ export const colors = {
   textSecondary: '#EBEBEB',
   textMuted: '#737373',
   textOnPrimary: '#3D3D3D',
-  textPlaceholder: '#FFFFFF66',
+  // Placeholder and zero amount: white at 45 % (design 40 %), the least that reaches 4.5:1 on a field.
+  textPlaceholder: '#FFFFFF74',
   border: '#FFFFFF1A',
   borderOnLight: '#0000001A',
   borderSubtle: '#FFFFFF14',
+  // Outline of a text field that has no other edge: white at 33 %, the least that reaches 3:1.
+  borderField: '#FFFFFF54',
   primary: '#FAFAFA',
-  accent: '#1F89FA',
+  // Accent text, icons and outlines on dark: #1F89FA (design) lightened to reach 4.5:1 on surface.
+  accent: '#2E91FA',
+  // Fill of the accent button under white text: the same blue darkened to reach 4.5:1.
+  accentFill: '#0573E9',
   success: '#42DF5E',
   successSoft: '#90F993',
   highlight: '#FFD56F',
@@ -69,7 +75,7 @@ export const type = {
   labelSmall: t(fonts.semibold, 13, 16),
   bodySmall: t(fonts.regular, 13, 16),
   caption: t(fonts.regular, 12, 15),
-  tab: t(fonts.semibold, 10, 12),
+  tab: t(fonts.semibold, 11, 13), // design 10 / 12; 11 is the smallest text size (accessibility rule 5)
 };
 
 export const space = {

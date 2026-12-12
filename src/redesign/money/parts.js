@@ -349,10 +349,11 @@ export function RangeRow({value, onChange, testID}) {
         const on = r === value;
         return (
           <Pressable
+            hitSlop={{top: 2, bottom: 2}}
             key={r}
             onPress={() => onChange(r)}
             accessibilityRole="radio"
-            accessibilityState={{selected: on}}
+            accessibilityState={{checked: on}}
             testID={testID ? `${testID}-${r}` : undefined}
             android_ripple={RIPPLE}
             style={[rippleClip, styles.range]}>

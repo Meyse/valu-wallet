@@ -144,7 +144,7 @@ export default function ChangePassword({navigation}) {
                 error={gate.error === 'mismatch'}
                 testID="change-password-confirm"
               />
-              <ErrorText>{gate.error === 'mismatch' ? 'Passwords do not match.' : null}</ErrorText>
+              <ErrorText>{gate.error === 'mismatch' ? 'Passwords do not match. Enter the same password in both fields.' : null}</ErrorText>
             </View>
           </View>
         </View>

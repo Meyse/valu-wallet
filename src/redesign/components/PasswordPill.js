@@ -1,7 +1,7 @@
 // One password field: the pill of Paper p-5-0 "Lock the chip backup" (56 high, #00000052, radius 24,
 // blue outline when focused, red on an error), with a show/hide eye.
 import React, {forwardRef, useState} from 'react';
-import {Platform, Pressable, StyleSheet, TextInput, View} from 'react-native';
+import {Platform, Pressable, StyleSheet, Text, TextInput, View} from 'react-native';
 import Icon from './Icon';
 import {useRevealOnFocus} from './Layout';
 import {colors, type} from '../theme/tokens';
@@ -19,41 +19,44 @@ const PasswordPill = forwardRef(function PasswordPill(
   const [focused, setFocused] = useState(false);
   const [visible, setVisible] = useState(false);
   const reveal = useRevealOnFocus();
-  const border = error ? colors.error : focused ? colors.accent : 'transparent';
+  const border = error ? colors.error : focused ? colors.accent : colors.borderField;
   return (
-    <View style={[styles.field, {borderColor: border}]}>
-      <TextInput
-        ref={ref}
-        value={value}
-        onChangeText={onChangeText}
-        editable={editable}
-        secureTextEntry={!visible}
-        placeholder={placeholder}
-        placeholderTextColor={colors.textPlaceholder}
-        onFocus={() => {
-          setFocused(true);
-          reveal();
-        }}
-        onBlur={() => setFocused(false)}
-        onSubmitEditing={onSubmitEditing}
-        submitBehavior={returnKeyType === 'next' ? 'submit' : 'blurAndSubmit'}
-        returnKeyType={returnKeyType}
-        autoCapitalize="none"
-        selectionColor={colors.accent}
-        cursorColor={colors.accent}
-        accessibilityLabel={label}
-        style={[type.label, styles.input, !visible && value.length > 0 && styles.bullets]}
-        testID={testID}
-        {...PASSWORD_PROPS}
-      />
-      <Pressable
-        onPress={() => setVisible(v => !v)}
-        hitSlop={12}
-        android_ripple={RIPPLE_ICON}
-        accessibilityRole="button"
-        accessibilityLabel={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}>
-        <Icon name="eye" />
-      </Pressable>
+    <View style={styles.group}>
+      <Text style={[type.bodyStrong, styles.label]}>{label}</Text>
+      <View style={[styles.field, {borderColor: border}]}>
+        <TextInput
+          ref={ref}
+          value={value}
+          onChangeText={onChangeText}
+          editable={editable}
+          secureTextEntry={!visible}
+          placeholder={placeholder}
+          placeholderTextColor={colors.textPlaceholder}
+          onFocus={() => {
+            setFocused(true);
+            reveal();
+          }}
+          onBlur={() => setFocused(false)}
+          onSubmitEditing={onSubmitEditing}
+          submitBehavior={returnKeyType === 'next' ? 'submit' : 'blurAndSubmit'}
+          returnKeyType={returnKeyType}
+          autoCapitalize="none"
+          selectionColor={colors.accent}
+          cursorColor={colors.accent}
+          accessibilityLabel={label}
+          style={[type.label, styles.input, !visible && value.length > 0 && styles.bullets]}
+          testID={testID}
+          {...PASSWORD_PROPS}
+        />
+        <Pressable
+          onPress={() => setVisible(v => !v)}
+          hitSlop={14}
+          android_ripple={RIPPLE_ICON}
+          accessibilityRole="button"
+          accessibilityLabel={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}>
+          <Icon name="eye" />
+        </Pressable>
+      </View>
     </View>
   );
 });
@@ -61,6 +64,8 @@ const PasswordPill = forwardRef(function PasswordPill(
 export default PasswordPill;
 
 const styles = StyleSheet.create({
+  group: {gap: 8},
+  label: {color: colors.textSecondary},
   field: {
     height: 56,
     flexDirection: 'row',

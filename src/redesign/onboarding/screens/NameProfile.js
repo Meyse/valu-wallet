@@ -183,7 +183,7 @@ export default function NameProfile({navigation, route}) {
                 {...NO_AUTOFILL}
               />
             </View>
-            <ErrorText>{duplicate ? 'An account with this name already exists.' : null}</ErrorText>
+            <ErrorText>{duplicate ? 'An account with this name already exists. Choose a different name.' : null}</ErrorText>
           </View>
         </View>
       </Steps>
@@ -214,7 +214,8 @@ const styles = StyleSheet.create({
     borderRadius: radius.field,
     backgroundColor: colors.fillField,
     borderWidth: 1,
-    borderColor: 'transparent',
+    // A field needs an edge of 3:1 (accessibility rule 2).
+    borderColor: colors.borderField,
   },
   focused: {borderColor: colors.accent},
   error: {borderColor: colors.error},

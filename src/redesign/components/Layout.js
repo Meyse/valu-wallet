@@ -266,6 +266,7 @@ export function ProgressBar({done, total, style}) {
 export function PillButton({icon, label, onPress, testID}) {
   return (
     <Pressable
+      hitSlop={2}
       onPress={onPress}
       accessibilityRole="button"
       testID={testID}

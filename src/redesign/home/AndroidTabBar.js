@@ -80,12 +80,12 @@ function Tab({route, focused, label, labelSize, navigation, accounts, openName})
               <AccountTile initial={accountInitial(openName)} size={24} active={focused} />
             </Animated.View>
           ) : (
-            <AndroidTabIcon route={route.name} color={focused ? colors.androidActive : colors.text} motion={motion} />
+            <AndroidTabIcon route={route.name} color={focused ? colors.androidActive : colors.text} motion={motion} selected={focused} />
           )}
         </Pressable>
       </View>
       <Text
-        style={[styles.label, {fontSize: labelSize, color: focused ? colors.androidActive : colors.textSecondary}]}
+        style={[styles.label, {fontFamily: focused ? fonts.semibold : fonts.regular, fontSize: labelSize, color: focused ? colors.androidActive : colors.textSecondary}]}
         numberOfLines={1}>
         {label}
       </Text>

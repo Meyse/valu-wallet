@@ -6,7 +6,7 @@
 //   rule 5  font size below 11                                                     fail
 //   rule 5  body text token below 16 (target)                                      warn
 //   rule 6  allowFontScaling={false}; maxFontSizeMultiplier below 2 without
-//           a comment "a11y-reason: ..." on the line before                        fail
+//           a comment "a11y-reason: ..." just above the element                    fail
 //   rule 7  line height below 1.5 x font size on text of 17 or less (AAA target)   warn
 //   rule 8  a touchable with no screen reader name (no label, no text inside)      fail
 const fs = require('fs');
@@ -224,8 +224,10 @@ function checkFile(file, icons) {
     });
   }
 
-  function hasReason(line) {
-    return [line - 1, line - 2, line].some((l) => /a11y-reason:/.test(lines[l - 1] ?? ''));
+  // A written reason: "a11y-reason:" in a comment from 3 lines above the element to the prop.
+  function hasReason(from, to) {
+    for (let l = Math.max(1, from - 3); l <= to; l++) if (/a11y-reason:/.test(lines[l - 1])) return true;
+    return false;
   }
 
   traverse(ast, {
@@ -265,7 +267,7 @@ function checkFile(file, icons) {
       }
       const maxScale = attr(el, 'maxFontSizeMultiplier');
       const ms = maxScale && num(attrExpr(maxScale));
-      if (ms && ms.ios !== 0 && ms.ios < MIN_SCALE && !hasReason(maxScale.loc.start.line)) {
+      if (ms && ms.ios !== 0 && ms.ios < MIN_SCALE && !hasReason(el.loc.start.line, maxScale.loc.start.line)) {
         add('fail', 6, maxScale, `${ms.ios}`, `maxFontSizeMultiplier below ${MIN_SCALE} with no "a11y-reason:" comment`);
       }
       if (!TOUCHABLES.has(name)) return;

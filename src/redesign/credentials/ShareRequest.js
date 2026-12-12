@@ -144,7 +144,7 @@ function BinaryRow({label, bytes, mimetype}) {
     return (
       <View style={styles.dataRowStacked} testID="share-binary-image">
         <Text style={[type.body, styles.muted]}>{label}</Text>
-        <Image source={{uri: `data:${mimetype};base64,${bytes.toString('base64')}`}} style={styles.binaryImage} accessibilityLabel={label} onError={() => setBroken(true)} />
+        <Image source={{uri: `data:${mimetype};base64,${bytes.toString('base64')}`}} style={styles.binaryImage} accessibilityIgnoresInvertColors accessibilityLabel={label} onError={() => setBroken(true)} />
         <Text style={[type.caption, styles.muted]}>{`${mimetype}, ${size}`}</Text>
         {location ? (
           <Text style={[type.caption, styles.muted]} testID="share-photo-location">

@@ -66,7 +66,7 @@ function TextFieldWarmup() {
   if (Platform.OS !== 'ios') return null;
   return (
     <View style={styles.warmup} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <TextInput editable={false} secureTextEntry textContentType="oneTimeCode" style={styles.warmup} />
+      <TextInput accessible={false} editable={false} secureTextEntry textContentType="oneTimeCode" style={styles.warmup} />
     </View>
   );
 }

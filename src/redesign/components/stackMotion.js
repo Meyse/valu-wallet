@@ -4,7 +4,20 @@
 // not on the card: a faded card stops Liquid Glass on it.
 // The card moves on the glow box spring (critically damped, W_BOX rad/s), so the content and the
 // glow travel over the same time with the same curve. The stack animates in screen points.
+import {AccessibilityInfo} from 'react-native';
 import {W_BOX} from './gradientMorph';
+
+// Reduce Motion (accessibility rule 11): the slide stops and only the content fade stays. The
+// interpolator runs outside React, so it reads the system setting kept here.
+let reduceMotion = false;
+AccessibilityInfo.isReduceMotionEnabled?.()
+  .then(on => {
+    reduceMotion = on;
+  })
+  .catch(() => {});
+AccessibilityInfo.addEventListener?.('reduceMotionChanged', on => {
+  reduceMotion = on;
+});
 
 export const CARD_SPRING = {
   animation: 'spring',
@@ -18,7 +31,7 @@ export const CARD_SPRING = {
   },
 };
 
-export const fadeSlide = ({current, next, layouts}) => ({
+export const fadeSlide = ({current, next, layouts}) => reduceMotion ? {cardStyle: {}} : ({
   cardStyle: {
     transform: [
       {

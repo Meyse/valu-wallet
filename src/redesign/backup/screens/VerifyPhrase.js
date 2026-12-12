@@ -22,9 +22,10 @@ const SHOW_STEP_LIST = true;
 function Chip({word, selected, wrong, onPress, disabled}) {
   return (
     <Pressable
+      hitSlop={2}
       onPress={disabled ? undefined : onPress}
       accessibilityRole="radio"
-      accessibilityState={{selected, disabled}}
+      accessibilityState={{checked: selected, disabled}}
       testID={`verify-chip-${word}`}
       android_ripple={disabled ? undefined : RIPPLE}
       style={[rippleClip, styles.chip, selected && styles.chipOn, wrong && styles.chipWrong]}>

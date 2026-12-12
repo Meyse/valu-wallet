@@ -99,6 +99,7 @@ export default function AccountTab({navigation}) {
         <View style={styles.head}>
           <AccountTile initial={accountInitial(name)} size={124} />
           <Pressable
+            hitSlop={4}
             onPress={() => ctx?.openSelect()}
             accessibilityRole="button"
             accessibilityLabel={`Account ${name}. Select account`}
@@ -168,7 +169,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    height: 40,
+    minHeight: 40,
     paddingHorizontal: 18,
     borderRadius: 20,
     backgroundColor: colors.surfaceCard,

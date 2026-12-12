@@ -84,7 +84,7 @@ const styles = StyleSheet.create({
   inner: {flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8},
   primary: {backgroundColor: colors.primary},
   primaryBorder: {borderWidth: 1, borderColor: colors.borderOnLight},
-  accent: {backgroundColor: colors.accent},
+  accent: {backgroundColor: colors.accentFill},
   danger: {backgroundColor: colors.error},
   subtle: {backgroundColor: colors.fillSubtle, borderWidth: 1, borderColor: colors.border},
   pressed: {opacity: 0.85},

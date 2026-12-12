@@ -132,7 +132,7 @@ export default function ChipPassword({navigation}) {
   const errorText = {
     wrong: 'This password is not right. Try again.',
     weak: 'Make it longer. Try 3 or 4 unrelated words.',
-    mismatch: 'The passwords do not match.',
+    mismatch: 'The passwords do not match. Enter the same password in both fields.',
   }[error];
 
   return (

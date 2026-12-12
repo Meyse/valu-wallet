@@ -180,6 +180,7 @@ export default function CoinDetailScreen({navigation, route}) {
                 </Text>
                 {places.length > 0 && showBalance ? (
                   <Pressable
+                    hitSlop={8}
                     onPress={() => setPlacesOpen(true)}
                     accessibilityRole="button"
                     testID="money-coin-places"

@@ -240,7 +240,7 @@ export default function ReturningUser({navigation}) {
                   />
                   <Pressable
                     onPress={() => setVisible(v => !v)}
-                    hitSlop={12}
+                    hitSlop={14}
                     android_ripple={RIPPLE_ICON}
                     accessibilityRole="button"
                     accessibilityLabel={visible ? 'Hide password' : 'Show password'}

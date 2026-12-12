@@ -24,7 +24,7 @@ export const WordSlot = forwardRef(function WordSlot(
   return (
     <Pressable
       onPress={() => ref?.current?.focus()}
-      style={[styles.slot, focused && styles.focused, error && styles.error]}
+      style={[styles.slot, styles.field, focused && styles.focused, error && styles.error]}
       accessible={false}>
       <Number n={index + 1} />
       <TextInput
@@ -84,10 +84,11 @@ export function Segmented({options, value, onChange}) {
         const on = o.value === value;
         return (
           <Pressable
+            hitSlop={2}
             key={o.value}
             onPress={() => onChange(o.value)}
             accessibilityRole="radio"
-            accessibilityState={{selected: on}}
+            accessibilityState={{checked: on}}
             testID={`segment-${o.value}`}
             android_ripple={RIPPLE}
             style={[rippleClip, styles.segItem, on && styles.segOn]}>
@@ -116,6 +117,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'transparent',
   },
+  // A word field needs an edge of 3:1 (rule 2); a shown word does not.
+  field: {borderColor: colors.borderField},
   focused: {borderColor: colors.accent},
   error: {borderColor: colors.error, backgroundColor: '#FF6B6B1A'},
   number: {width: 20, color: colors.textSecondary, opacity: 0.6, fontVariant: ['tabular-nums']},

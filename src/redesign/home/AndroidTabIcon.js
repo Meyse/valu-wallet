@@ -1,10 +1,10 @@
 // Android tab icons with motion (Max, 2026-12-11, option 5 "Icon motion"). When a tab becomes
 // selected, the Material 3 pill grows from its centre (100 ms) and the icon makes one small move
 // of its own (340 ms): the door opens, the star turns, the coin lands, the sparks twinkle, the
-// account tile pops. One shape for both states; only the colour changes.
+// account tile pops. One shape for both states; the selected one has a heavier line and its own colour.
 // Each moving part is its own view layer with a static SVG, so the motion is a view transform.
 // Reanimated skips the motion when the system asks for reduced motion (its default).
-import React, {useEffect, useRef} from 'react';
+import React, {createContext, useContext, useEffect, useRef} from 'react';
 import {StyleSheet} from 'react-native';
 import Animated, {
   Easing,
@@ -61,8 +61,11 @@ export function usePopStyle(motion) {
   }));
 }
 
+// The selected tab has a heavier line (2.25 instead of 1.5): a second sign besides the colour.
+const SelectedContext = createContext(false);
+
 const Part = ({color, children}) => (
-  <Svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+  <Svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={useContext(SelectedContext) ? 2.25 : 1.5} strokeLinecap="round" strokeLinejoin="round">
     {children}
   </Svg>
 );
@@ -166,9 +169,13 @@ function AgentsIcon({color, motion}) {
 const ICONS = {Home: HomeIcon, Credentials: CredentialsIcon, Money: MoneyIcon, Agents: AgentsIcon};
 
 // route: the tab route name. color: the stroke colour of the current state.
-export default function AndroidTabIcon({route, color, motion}) {
+export default function AndroidTabIcon({route, color, motion, selected = false}) {
   const Shape = ICONS[route];
-  return Shape ? <Shape color={color} motion={motion} /> : null;
+  return Shape ? (
+    <SelectedContext.Provider value={selected}>
+      <Shape color={color} motion={motion} />
+    </SelectedContext.Provider>
+  ) : null;
 }
 
 const styles = StyleSheet.create({

@@ -152,6 +152,7 @@ function OtherPasswordSheet({request, visible, onDismiss, onDone}) {
         {label: 'Cancel', onPress: () => onDone(null), testID: 'account-other-password-cancel'},
       ]}>
       <View style={{gap: 8}}>
+        <Text style={[type.bodyStrong, {color: colors.textSecondary}]}>Password</Text>
         <View style={[styles.field, {borderColor: error ? colors.error : colors.text}]}>
           <TextInput
             value={value}
