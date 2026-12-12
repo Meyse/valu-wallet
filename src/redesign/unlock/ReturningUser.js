@@ -26,6 +26,7 @@ import {setSuppressUnlockAutoBiometrics} from '../../actions/actionCreators';
 import {getUnlockBiometricPassword} from '../../utils/keychain/biometrics';
 import {isBiometricPasswordNotFoundError} from '../../utils/keychain/keychain';
 import {
+  accountsWithOwnPassword,
   adoptUnlockPassword,
   clearUnlockNotice,
   isWrongPasswordError,
@@ -41,7 +42,7 @@ import ValuButton, {TextLink} from '../components/ValuButton';
 import {ErrorText, useBottomGap, useColumnWidth, useTopBarTop} from '../components/Layout';
 import Icon from '../components/Icon';
 import {biometryName} from '../logic/biometry';
-import {refreshBiometry} from '../logic/biometryCache';
+import {clearKept, refreshBiometry, refreshKept} from '../logic/biometryCache';
 import {setRedesignEnabled} from '../state/redesignState';
 import {useDeeplinkForward} from '../state/useDeeplinkForward';
 import {colors, type} from '../theme/tokens';
@@ -129,6 +130,9 @@ export default function ReturningUser({navigation}) {
         const opened = await unlockWithPassword(account.accountHash, key, {typed: !fromBiometrics});
         dispatch(setSuppressUnlockAutoBiometrics(false));
         clearUnlockNotice();
+        // Fills the cache of "which accounts keep their own password" for the Security screen.
+        clearKept();
+        refreshKept((accounts ?? []).map(a => a.accountHash).join(','), accountsWithOwnPassword).catch(() => {});
         // The same rule for the account that opened: a typed password that opened an account with
         // Face ID on, after Face ID gave a wrong password, becomes the one entry.
         if (!fromBiometrics && bioStale.current && opened.biometry) {
@@ -150,7 +154,7 @@ export default function ReturningUser({navigation}) {
         setBusy(false);
       }
     },
-    [account, dispatch],
+    [account, accounts, dispatch],
   );
 
   const canBio = !!account?.biometry && !!biometry?.biometry;

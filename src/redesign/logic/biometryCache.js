@@ -66,7 +66,56 @@ export function useBiometry(navigation) {
   return value;
 }
 
+// Which accounts keep their own password (names, [] for none), the second value that picks the
+// body line of the Face ID row. It needs the open session, so it is read after unlock and kept
+// here with the list of accounts it was read for; a different list is "not known".
+let keptCached = null; // {key, names}
+let keptPending = null;
+const keptListeners = new Set();
+
+export const peekKept = key => (keptCached && keptCached.key === key ? keptCached.names : null);
+
+export const clearKept = () => {
+  if (!keptCached) return;
+  keptCached = null;
+  keptListeners.forEach(l => l());
+};
+
+// read: () => Promise<names[]>. A failed read keeps what is cached and rejects.
+export function refreshKept(key, read) {
+  if (keptPending?.key === key) return keptPending.promise;
+  const entry = {key};
+  entry.promise = Promise.resolve()
+    .then(read)
+    .then(names => {
+      if (keptPending === entry) keptPending = null;
+      if (!Array.isArray(names)) return null;
+      const same = keptCached && keptCached.key === key && JSON.stringify(keptCached.names) === JSON.stringify(names);
+      if (!same) {
+        keptCached = {key, names};
+        keptListeners.forEach(l => l());
+      }
+      return names;
+    })
+    .catch(e => {
+      if (keptPending === entry) keptPending = null;
+      throw e;
+    });
+  keptPending = entry;
+  return entry.promise;
+}
+
+export function useKept(key) {
+  return useSyncExternalStore(
+    l => (keptListeners.add(l), () => keptListeners.delete(l)),
+    () => peekKept(key),
+  );
+}
+
 export const __resetBiometryForTests = () => {
+  keptCached = null;
+  keptPending = null;
+  keptListeners.clear();
   cached = null;
   pending = null;
   listeners.clear();

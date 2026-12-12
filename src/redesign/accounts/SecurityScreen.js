@@ -7,7 +7,7 @@ import {useObjectSelector} from '../../hooks/useObjectSelector';
 import {BACK_SIZE, TopBar, useTopBarTop} from '../components/Layout';
 import Icon from '../components/Icon';
 import {biometryName} from '../logic/biometry';
-import {refreshBiometry, useBiometry} from '../logic/biometryCache';
+import {refreshBiometry, refreshKept, useBiometry, useKept} from '../logic/biometryCache';
 import {colors, type} from '../theme/tokens';
 import {accountsWithOwnPassword, setFaceIdForAllAccounts} from './accountActions';
 import {securityCopy} from './changePasswordCopy';
@@ -51,20 +51,18 @@ export default function SecurityScreen({navigation}) {
   // accounts" only when there are none. Read again when the list of accounts changes (not for a
   // flag or a public id on an account: each read opens every key and is slow, and a read that is
   // replaced before it ends shows nothing). A failed read is tried once more.
-  const [kept, setKept] = useState(null);
+  // The cached answer (logic/biometryCache.js, read at unlock) is in the first frame; the read below
+  // only refreshes it. Not known yet (first run): the neutral line, as before.
   const hashes = accounts.map(a => a.accountHash).join(',');
+  const kept = useKept(hashes);
 
   useEffect(() => {
     let live = true;
     let timer = null;
     const read = retry =>
-      accountsWithOwnPassword()
-        .then(names => live && setKept(names))
-        .catch(() => {
-          if (!live) return;
-          if (retry) timer = setTimeout(() => read(false), RETRY_MS);
-          else setKept(null);
-        });
+      refreshKept(hashes, accountsWithOwnPassword).catch(() => {
+        if (live && retry) timer = setTimeout(() => read(false), RETRY_MS);
+      });
     read(true);
     return () => {
       live = false;
@@ -84,6 +82,7 @@ export default function SecurityScreen({navigation}) {
       // OS settings.
       if (!on && !(await refreshBiometry())?.biometry) throw new Error('Biometry not available');
       await setFaceIdForAllAccounts(!on);
+      refreshKept(hashes, accountsWithOwnPassword).catch(() => {});
     } catch (e) {
       setError(`${title} did not change. Try again.`);
     } finally {

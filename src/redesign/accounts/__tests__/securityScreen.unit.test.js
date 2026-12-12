@@ -20,6 +20,7 @@ import SecurityScreen from '../SecurityScreen';
 
 const texts = tree => JSON.stringify(tree.toJSON());
 describe('Security screen', () => {
+  beforeEach(() => require('../../logic/biometryCache').__resetBiometryForTests());
   it('shows the names once they are read', async () => {
     mockOwn.mockResolvedValue(['Old']);
     let tree;
@@ -77,6 +78,22 @@ describe('Security screen', () => {
       });
       expect(tree.root.findAllByProps({testID: 'security-biometric'}).length).toBeGreaterThan(0);
       expect(texts(tree)).toContain('Face ID');
+    });
+
+    it('has the final body line in the first frame once the kept names are cached (at unlock)', async () => {
+      const {refreshKept} = require('../../logic/biometryCache');
+      mockBiometry.mockResolvedValue(FACE_ID);
+      await refreshBiometry();
+      await refreshKept('a,b', () => Promise.resolve([]));
+      // The read on open never ends: the line must come from the cache.
+      mockBiometry.mockImplementation(() => new Promise(() => {}));
+      mockOwn.mockImplementation(() => new Promise(() => {}));
+      let tree;
+      act(() => {
+        tree = create(<SecurityScreen navigation={focusable().navigation} />);
+      });
+      expect(texts(tree)).toContain('One Face ID unlock opens all accounts on this phone.');
+      expect(texts(tree)).not.toContain('every account that uses your password');
     });
 
     it('reads again on focus and shows a change from the OS settings', async () => {
