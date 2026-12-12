@@ -14,10 +14,14 @@ const isJsonObjectText = text => {
   }
 };
 
+// A live file that is there but empty or cut off (Android moves by copying when the rename fails;
+// a stop during that copy leaves such a file next to the complete temporary one) counts as missing
+// when the temporary file is complete: the temporary file is put in place, never written over.
 const restoreTemporaryAttestationFile = async (tempFilePath, finalFilePath) => {
+  let liveDamaged = false;
   try {
-    await RNFS.readFile(finalFilePath, 'utf8');
-    return;
+    liveDamaged = !isJsonObjectText(await RNFS.readFile(finalFilePath, 'utf8'));
+    if (!liveDamaged) return;
   } catch (err) {
     if (err?.code !== 'ENOENT') throw err;
   }
@@ -28,7 +32,9 @@ const restoreTemporaryAttestationFile = async (tempFilePath, finalFilePath) => {
     if (err?.code === 'ENOENT') return;
     throw err;
   }
-  if (isJsonObjectText(temporary)) await RNFS.moveFile(tempFilePath, finalFilePath);
+  if (!isJsonObjectText(temporary)) return;
+  if (liveDamaged) await RNFS.unlink(finalFilePath);
+  await RNFS.moveFile(tempFilePath, finalFilePath);
 };
 
 const processWriteQueue = async () => {
@@ -120,25 +126,33 @@ const attestationFilePath = extension =>
 // the complete new file under the temporary name. Read it, so that no save starts from an empty
 // file and writes over it; the next save moves it into place. A temporary file that is not a JSON
 // object is the rest of a first write that stopped: no file then.
-const readTemporaryAttestationFile = async () => {
+// orNull: give null instead of {} when there is no complete temporary file.
+const readTemporaryAttestationFile = async (orNull = false) => {
   let res;
   try {
     res = await RNFS.readFile(attestationFilePath('tmp'), 'utf8');
   } catch (err) {
-    if (err?.code === 'ENOENT') return {};
+    if (err?.code === 'ENOENT') return orNull ? null : {};
     throw err;
   }
   try {
     const parsed = typeof res === 'string' && res.trim() !== '' ? JSON.parse(res.trim()) : null;
     if (parsed != null && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
   } catch (parseError) {}
-  return {};
+  return orNull ? null : {};
 };
 
 export const loadAttestationData = () => {
   return new Promise((resolve, reject) => {
     Promise.resolve()
       .then(() => RNFS.readFile(attestationFilePath('txt'), "utf8"))
+      // An empty or cut-off live file next to a complete temporary file (a move by copy that
+      // stopped): the temporary file is the data (restoreTemporaryAttestationFile puts it in place).
+      .then(async res => {
+        if (isJsonObjectText(res)) return res;
+        const temporary = await readTemporaryAttestationFile(true);
+        return temporary ? JSON.stringify(temporary) : res;
+      })
       .then(res => {
         if (!res || res.trim() === '') {
           resolve({});

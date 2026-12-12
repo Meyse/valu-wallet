@@ -9,8 +9,12 @@ jest.mock('../../../utils/fullyqualifiedname', () => ({convertFqnToDisplayFormat
 // account hash. The real store (encrypted next to the credentials) is tested in
 // issuerNamesEncrypted.unit.test.js.
 const mockStored = new Map(); // account hash -> {key: {name, at}}
+const mockRead = {gate: null}; // a promise: the read of the record waits for it
 jest.mock('../identityNameStore', () => ({
-  readStoredNames: async hash => ({...(mockStored.get(hash) || {})}),
+  readStoredNames: async hash => {
+    if (mockRead.gate) await mockRead.gate;
+    return {...(mockStored.get(hash) || {})};
+  },
   changeStoredNames: async (hash, changes) => {
     const next = {...(mockStored.get(hash) || {})};
     for (const [key, e] of Object.entries(changes)) {
@@ -184,6 +188,22 @@ describe('stored issuer names after review', () => {
     await settle();
     expect(storedRecord('accountA')).toBeNull();
     expect(storedRecord('accountB')).toBeNull();
+  });
+
+  it('"no identity" or "revoked" before the stored names are read still removes the stored name', async () => {
+    for (const answer of [{name: null}, {name: 'a@', revoked: true}]) {
+      names.__resetIdentityNamesForTests();
+      mockStored.set('accountA', {[KEY]: {name: 'a@', at: 1}});
+      let open;
+      mockRead.gate = new Promise(r => (open = r));
+      const load = names.loadStoredIdentityNames('accountA');
+      await names.lookupIdentityName(SYS, ID, async () => answer, {persist: true});
+      open();
+      await load;
+      mockRead.gate = null;
+      await settle();
+      expect(storedRecord('accountA')).toBeNull();
+    }
   });
 
   it('a name remembered from a signature check does not stop the live check of a stored name', async () => {

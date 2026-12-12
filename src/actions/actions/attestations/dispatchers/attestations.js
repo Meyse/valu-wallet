@@ -35,13 +35,19 @@ export const clearEncryptedAttestationDataForUser = async (accountHash) => {
 // merge: build gets the existing data. When that data does not decrypt or parse, nothing is
 // written: a merge must never replace stored data it could not read (code ATTESTATIONS_UNREADABLE).
 // A replace (merge false) sets the whole type and does not need the old data.
-const writeAttestationType = async (accountHash, dataType, build, {merge = false} = {}) => {
-  const scope = scopeOf(accountHash)
+// unreadableAsEmpty (never for the credentials, see rewriteAttestationTypeForUser): an unreadable
+// value of this type counts as {} (decided inside the lock). sessionScope: the session the caller
+// started in; nothing is written once another session (also of the same account) is open.
+const writeAttestationType = async (accountHash, dataType, build, {merge = false, unreadableAsEmpty = false, sessionScope = null} = {}) => {
+  const scope = sessionScope ?? scopeOf(accountHash)
   let result
   const entry = await updateAttestationDataForUser(accountHash, async current => {
     const now = store.getState().authentication
     if (now.activeAccount?.accountHash !== accountHash || now.signedIn !== true) {
       throw new Error('The account is not open')
+    }
+    if (sessionScope && !sessionScopeIsCurrent(store.getState(), sessionScope)) {
+      throw new Error('The session changed')
     }
     const password = await requestPassword(captureSessionScope(store.getState(), accountHash))
     let existingTypeData = {}
@@ -59,7 +65,9 @@ const writeAttestationType = async (accountHash, dataType, build, {merge = false
       } catch (decryptError) {
         readable = false
       }
-      if (!readable) {
+      if (!readable && unreadableAsEmpty) {
+        existingTypeData = {}
+      } else if (!readable) {
         // No parser text: it can quote the decrypted data.
         console.warn(`Existing ${dataType} data could not be read; nothing written`)
         throw Object.assign(new Error('The stored credentials could not be read, so nothing was saved'), {code: 'ATTESTATIONS_UNREADABLE'})
@@ -107,15 +115,11 @@ export const modifyAttestationDataForUser = async (data = {}, dataType, accountH
 // lock, session password, cipher and file write); every other type of the entry, the credentials
 // among them, is kept as it is stored. When the stored value of this type does not open, change
 // gets {} and the type is replaced (display data such as the redesign's issuer names).
-export const rewriteAttestationTypeForUser = async (dataType, accountHash, change) => {
+// sessionScope (captureSessionScope): nothing is written once another session is open.
+export const rewriteAttestationTypeForUser = async (dataType, accountHash, change, {sessionScope = null} = {}) => {
   if (!accountHash) throw new Error('Account hash is required')
   if (!dataType || dataType === ATTESTATIONS_PROVISIONED) throw new Error('Not for the stored credentials')
-  try {
-    return await writeAttestationType(accountHash, dataType, existing => change(existing), { merge: true })
-  } catch (error) {
-    if (error?.code !== 'ATTESTATIONS_UNREADABLE') throw error
-    return writeAttestationType(accountHash, dataType, () => change({}))
-  }
+  return writeAttestationType(accountHash, dataType, existing => change(existing), { merge: true, unreadableAsEmpty: true, sessionScope })
 }
 
 export const replaceAttestationDataForUser = async (data = {}, dataType, accountHash) => {

@@ -19,6 +19,9 @@ const persistWanted = new Set(); // keys a caller asked to keep on the device (i
 const looked = new Map(); // key -> {revoked}: what a live lookup of this run said
 let scope = null; // account hash whose stored names are loaded
 let stored = new Map(); // key -> name, as the store of `scope` holds it
+// Whether `stored` is read for `scope`. Until then a live "no identity" or "revoked" answer removes
+// the key from the store anyway (the record may hold it).
+let storedLoaded = false;
 // Counts loads and removals: a lookup writes to the store only when no account switch or removal
 // came while it ran (a slow lookup of account A never writes into account B or a reused hash).
 let loadToken = 0;
@@ -53,11 +56,13 @@ export async function loadStoredIdentityNames(accountHash) {
     if (!live.has(key) && names.delete(key)) changed = true;
   }
   stored = new Map();
+  storedLoaded = false;
   scope = accountHash || null;
   if (changed) emit();
   if (!scope) return;
   const entries = await readStoredNames(scope);
   if (token !== loadToken) return;
+  storedLoaded = true;
   for (const [key, e] of Object.entries(entries)) {
     stored.set(key, e.name);
     // A name only remembered from a signature check (no live lookup in this run): check it live.
@@ -82,6 +87,7 @@ export function forgetStoredIdentityNames(accountHash) {
       if (!live.has(key) && names.delete(key)) changed = true;
     }
     stored = new Map();
+    storedLoaded = false;
     scope = null;
     if (changed) emit();
   }
@@ -141,7 +147,7 @@ function applyLive(key, answer, token) {
     dropped.add(key);
     looked.delete(key);
     if (names.delete(key)) emit();
-    if (sameScope && stored.delete(key)) store({[key]: null}, token);
+    if (sameScope && (stored.delete(key) || !storedLoaded)) store({[key]: null}, token);
     return null;
   }
   names.set(key, name);
@@ -152,7 +158,7 @@ function applyLive(key, answer, token) {
     // Another account (or none) is open now: its store is not this lookup's.
   } else if (result.revoked) {
     // Shown as the live lookup gives it (as before), never kept on the device.
-    if (stored.delete(key)) store({[key]: null}, token);
+    if (stored.delete(key) || !storedLoaded) store({[key]: null}, token);
   } else if (stored.has(key) ? stored.get(key) !== name : keep && scope) {
     stored.set(key, name);
     store({[key]: {name, at: Date.now()}}, token);
@@ -260,6 +266,7 @@ export const __resetIdentityNamesForTests = () => {
   persistWanted.clear();
   looked.clear();
   stored = new Map();
+  storedLoaded = false;
   scope = null;
   loadToken += 1;
   __resetPlainCleanupForTests();

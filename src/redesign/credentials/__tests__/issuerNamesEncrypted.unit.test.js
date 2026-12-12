@@ -5,7 +5,7 @@ jest.setTimeout(60000);
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {P1, P2, hashOf, seedAccounts, signInAs, store} from '../../../tests/helpers/accountFixtures';
-import {loadAttestationData} from '../../../utils/nativeStore/attestationDataStorage';
+import {loadAttestationData, withAttestationLock} from '../../../utils/nativeStore/attestationDataStorage';
 import {
   modifyAttestationDataForUser,
   rewriteAttestationTypeForUser,
@@ -122,6 +122,21 @@ describe('stored issuer names: encrypted next to the credentials', () => {
     expect(await readStoredNames(hashOf(MAIN))).toEqual({[KEY]: {name: 'a@', at: 1}});
   });
 
+  it('a name write still queued after a lock and unlock of the same account writes nothing', async () => {
+    await twoAccountsWithCredentials();
+    let release;
+    const held = withAttestationLock(() => new Promise(r => (release = r)));
+    const write = changeStoredNames(hashOf(MAIN), {[KEY]: {name: NAME, at: 1}});
+    const epoch = store.getState().authentication.sessionEpoch;
+    await signInAs(MAIN, P1);
+    expect(store.getState().authentication.sessionEpoch).not.toBe(epoch);
+    release();
+    await held;
+    await write;
+    expect((await entryOf(MAIN))[REDESIGN_ISSUER_NAMES]).toBeUndefined();
+    expect(await credentialsReadable(MAIN)).toEqual(CREDENTIALS);
+  });
+
   it('removes the plain record of the earlier test build at the first load', async () => {
     await twoAccountsWithCredentials();
     const plain = `valu.redesign.issuerNames.${hashOf(MAIN)}`;
@@ -164,6 +179,34 @@ describe('a failed or interrupted name update leaves the credentials readable', 
     expect(await credentialsReadable(MAIN)).toEqual({...CREDENTIALS, root2: {name: 'Pass'}});
   });
 
+  it('the move stops while it copies (Android): an empty live file next to the complete temporary one', async () => {
+    await twoAccountsWithCredentials();
+    RNFS.moveFile.mockImplementationOnce(async (from, to) => {
+      // The rename failed; the copy created the destination and stopped before any byte.
+      await RNFS.writeFile(to, '', 'utf8');
+      throw Object.assign(new Error('copy stopped'), {code: 'EIO'});
+    });
+    await nameWrite();
+    expect(await credentialsReadable(MAIN)).toEqual(CREDENTIALS);
+    // The next write starts from the complete copy and keeps the credentials and the name.
+    await changeStoredNames(hashOf(MAIN), {[`${SYS}:${SYS}`]: {name: 'other@', at: 2}});
+    expect(await RNFS.readFile(liveFile(), 'utf8')).not.toBe('');
+    expect(await credentialsReadable(MAIN)).toEqual(CREDENTIALS);
+    expect(Object.keys(await readStoredNames(hashOf(MAIN))).sort()).toEqual([KEY, `${SYS}:${SYS}`].sort());
+  });
+
+  it('a cut-off live file next to the complete temporary one', async () => {
+    await twoAccountsWithCredentials();
+    RNFS.moveFile.mockImplementationOnce(async (from, to) => {
+      await RNFS.writeFile(to, (await RNFS.readFile(from, 'utf8')).slice(0, 20), 'utf8');
+      throw Object.assign(new Error('copy stopped'), {code: 'EIO'});
+    });
+    await nameWrite();
+    expect(await credentialsReadable(MAIN)).toEqual(CREDENTIALS);
+    await modifyAttestationDataForUser({root2: {name: 'Pass'}}, ATTESTATIONS_PROVISIONED, hashOf(MAIN));
+    expect(await credentialsReadable(MAIN)).toEqual({...CREDENTIALS, root2: {name: 'Pass'}});
+  });
+
   it('the temporary file write fails', async () => {
     await twoAccountsWithCredentials();
     const before = await entryOf(MAIN);
@@ -195,6 +238,19 @@ describe('a failed or interrupted name update leaves the credentials readable', 
     const after = await entryOf(MAIN);
     expect(after[ATTESTATIONS_PROVISIONED]).toBe(credentialsBefore);
     expect(JSON.parse(seedCrypt.decryptkey(P1, after[REDESIGN_ISSUER_NAMES]))).toEqual({[KEY]: {name: NAME, at: 1}});
+    expect(await credentialsReadable(MAIN)).toEqual(CREDENTIALS);
+  });
+
+  it('two name writes over a names record that does not open both keep their name', async () => {
+    await twoAccountsWithCredentials();
+    const all = await loadAttestationData();
+    all[hashOf(MAIN)] = {...all[hashOf(MAIN)], [REDESIGN_ISSUER_NAMES]: 'not a cipher text'};
+    await RNFS.writeFile(liveFile(), JSON.stringify(all), 'utf8');
+    await Promise.all([
+      changeStoredNames(hashOf(MAIN), {[KEY]: {name: NAME, at: 1}}),
+      changeStoredNames(hashOf(MAIN), {[`${SYS}:${SYS}`]: {name: 'other@', at: 2}}),
+    ]);
+    expect(Object.keys(await readStoredNames(hashOf(MAIN))).sort()).toEqual([KEY, `${SYS}:${SYS}`].sort());
     expect(await credentialsReadable(MAIN)).toEqual(CREDENTIALS);
   });
 

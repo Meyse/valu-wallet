@@ -67,7 +67,11 @@ export async function readStoredNames(accountHash) {
 export async function changeStoredNames(accountHash, changes) {
   if (!accountHash) return;
   try {
+    const store = require('../../store').default;
+    const {captureSessionScope} = require('../../actions/actions/updates/sessionRequests');
     const {rewriteAttestationTypeForUser} = require('../../actions/actions/attestations/dispatchers/attestations');
+    // The session open now: a write still queued after a lock and unlock (or a switch) is dropped.
+    const sessionScope = captureSessionScope(store.getState(), accountHash);
     await rewriteAttestationTypeForUser(REDESIGN_ISSUER_NAMES, accountHash, existing => {
       const current = validNames(existing);
       for (const [key, e] of Object.entries(changes)) {
@@ -80,7 +84,7 @@ export async function changeStoredNames(accountHash, changes) {
           .sort((a, b) => b[1].at - a[1].at)
           .slice(0, MAX_ENTRIES),
       );
-    });
+    }, {sessionScope});
   } catch (e) {
     // Display cache only.
   }
