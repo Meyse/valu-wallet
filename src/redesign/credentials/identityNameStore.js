@@ -72,6 +72,7 @@ const passwordOf = async scope => {
 // session is not open (nothing is known, nothing deleted). A record that does not decrypt or parse
 // is deleted and counts as empty.
 const readRecord = async scope => {
+  if (!sessions().sessionScopeIsCurrent(reduxStore().getState(), scope)) return null;
   const key = cacheKeyFor(scope.accountHash);
   const sealed = await storage().getItem(key);
   if (sealed == null) return {names: {}};
@@ -142,18 +143,14 @@ export function changeStoredNames(accountHash, changes) {
 }
 
 // Deletes the account's record (account removal, password change). Queued after every write that
-// started before, so no older write lands after it. Never throws.
+// started before, so no older write lands after it. Rejects when the delete fails.
 export function removeStoredNames(accountHash) {
   if (!accountHash) return Promise.resolve();
-  return serial(async () => {
-    try {
-      await storage().removeItem(cacheKeyFor(accountHash));
-    } catch (e) {}
-  });
+  return serial(() => storage().removeItem(cacheKeyFor(accountHash)));
 }
 
 // A test build of this branch (afc404e3) kept the names in plain AsyncStorage under this prefix.
-// Removed once per run; a failure tries again at the next load.
+// Removed once per run at app start (and at the first load); a failure tries again later.
 const PLAIN_PREFIX = 'valu.redesign.issuerNames.';
 let plainDropped = null;
 export function dropPlainStoredNames() {

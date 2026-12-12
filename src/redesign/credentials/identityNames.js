@@ -88,7 +88,8 @@ export async function loadStoredIdentityNames(accountHash) {
 
 // Account removed (or its hash about to be reused): nothing more is written for it, its names leave
 // memory, and its cache record is deleted. Called where the account's stored credentials are
-// removed (redesign and old screens).
+// removed (redesign and old screens). A failed delete rejects, so clearAccountLeftovers stops the
+// creation of a new account with this hash (as for its attestations).
 export function forgetStoredIdentityNames(accountHash) {
   if (accountHash && accountHash === scope) {
     loadToken += 1;
@@ -111,18 +112,25 @@ export function dropStoredIdentityNames(accountHashes) {
   const hashes = (accountHashes || []).filter(Boolean);
   if (scope && hashes.includes(scope)) {
     loadToken += 1; // a lookup or read of the old record writes nothing
+    // Stored names no live lookup confirmed leave memory too: with `stored` empty, the next
+    // account switch could no longer tell them apart, and would show them to that account.
+    for (const key of stored.keys()) {
+      if (!live.has(key)) names.delete(key);
+    }
     stored = new Map();
     storedLoaded = true;
     emit();
   }
-  return Promise.all(hashes.map(removeStoredNames)).then(() => {});
+  // A failed delete is left: the old record no longer decrypts and is deleted at its next read.
+  return Promise.all(hashes.map(hash => removeStoredNames(hash).catch(() => {}))).then(() => {});
 }
 
 // A name the wallet already checked on chain (for example the issuer of a verified signature).
 export function rememberIdentityName(systemId, iAddress, name) {
   if (systemId && isIAddress(iAddress) && typeof name === 'string' && name && name !== iAddress) {
     const key = keyOf(systemId, iAddress);
-    if (live.has(key)) return;
+    // A live answer of this run wins, also "no identity" (-5).
+    if (live.has(key) || dropped.has(key)) return;
     // The name at the signature height: shown, never stored. A stored name of this identity is still
     // looked up live (it may be revoked now).
     names.set(key, name);

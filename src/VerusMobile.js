@@ -50,6 +50,7 @@ import Styles from "./styles/index";
 import { getRedesignState, loadRedesignFlag } from "./redesign/state/redesignState";
 import { preloadWelcome } from "./redesign/state/welcomeState";
 import { preloadBackup } from "./redesign/state/backupState";
+import { dropPlainStoredNames } from "./redesign/credentials/identityNameStore";
 import RedesignSplash, { useSplashIsRedesigned } from "./redesign/onboarding/RedesignSplash";
 export class VerusMobile extends React.Component {
   constructor(props) {
@@ -136,6 +137,9 @@ export class VerusMobile extends React.Component {
 
       // Update coin list to new style introduced in earlier version
       await updateActiveCoinList()
+
+      // A test build kept issuer names in plain AsyncStorage: removed at start, also while locked.
+      dropPlainStoredNames()
 
       // Load in users from storage
       const usersAction = await fetchUsers()

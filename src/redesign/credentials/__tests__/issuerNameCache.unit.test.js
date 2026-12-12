@@ -193,16 +193,20 @@ describe('issuer name cache', () => {
     expect(await sealedOf(MAIN)).toBeNull();
   });
 
-  it('a write still queued after a lock and unlock of the same account writes nothing', async () => {
+  it('a write whose encryption ends after a lock and unlock of the same account writes nothing', async () => {
     await twoAccounts();
     let release;
+    let entered;
+    const inEncrypt = new Promise(r => (entered = r));
     const gate = new Promise(r => (release = r));
-    const realGet = AsyncStorage.getItem.bind(AsyncStorage);
-    jest.spyOn(AsyncStorage, 'getItem').mockImplementationOnce(async key => {
+    const realEncrypt = seedCrypt.encryptkey;
+    jest.spyOn(seedCrypt, 'encryptkey').mockImplementationOnce(async (...args) => {
+      entered();
       await gate;
-      return realGet(key);
+      return realEncrypt(...args);
     });
     const write = changeStoredNames(hashOf(MAIN), {[KEY]: {name: NAME, at: 1}});
+    await inEncrypt;
     await signInAs(MAIN, P1);
     release();
     await write;
@@ -235,6 +239,58 @@ describe('issuer name cache', () => {
     await names.forgetStoredIdentityNames(hashOf(MAIN));
     await names.dropStoredIdentityNames([hashOf(MAIN)]);
     for (const spy of calls) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('a password change also drops from memory the stored names no live lookup confirmed (no carry-over to the next account)', async () => {
+    await twoAccounts();
+    await lookUp();
+    await restart(); // the name is only stored, not checked live yet
+    expect(names.knownIdentityName(SYS, ID)).toBe(NAME);
+    await names.dropStoredIdentityNames([hashOf(MAIN)]);
+    expect(names.knownIdentityName(SYS, ID)).toBeNull();
+    await signInAs(DAILY, P2);
+    await names.loadStoredIdentityNames(hashOf(DAILY));
+    expect(names.knownIdentityName(SYS, ID)).toBeNull();
+  });
+
+  it('a name from a signature check does not undo a live "not found"', async () => {
+    await twoAccounts();
+    await lookUp(answer(null));
+    names.rememberIdentityName(SYS, ID, 'old.signature.name@');
+    expect(names.knownIdentityName(SYS, ID)).toBeNull();
+  });
+
+  it('a failed delete at account removal stops clearAccountLeftovers (so account creation stops)', async () => {
+    await twoAccounts();
+    await lookUp();
+    jest.spyOn(AsyncStorage, 'removeItem').mockRejectedValueOnce(new Error('disk error'));
+    await expect(clearAccountLeftovers(hashOf(MAIN), MAIN)).rejects.toThrow('disk error');
+  });
+
+  it('a queued read for a session that is no longer open does not even fetch the record', async () => {
+    await twoAccounts();
+    await lookUp();
+    // A write holds the queue (in its encryption) while the read waits behind it.
+    let release;
+    let entered;
+    const inEncrypt = new Promise(r => (entered = r));
+    const gate = new Promise(r => (release = r));
+    const realEncrypt = seedCrypt.encryptkey;
+    jest.spyOn(seedCrypt, 'encryptkey').mockImplementationOnce(async (...args) => {
+      entered();
+      await gate;
+      return realEncrypt(...args);
+    });
+    const write = changeStoredNames(hashOf(MAIN), {[KEY]: {name: 'other@', at: 2}});
+    await inEncrypt;
+    const read = jest.spyOn(AsyncStorage, 'getItem');
+    const before = read.mock.calls.length; // the storage mock's own jest.fn keeps older calls
+    const pending = readStoredNames(hashOf(MAIN));
+    await signInAs(DAILY, P2);
+    release();
+    await write;
+    expect(await pending).toEqual({});
+    expect(read.mock.calls.slice(before).filter(([key]) => key === cacheKeyFor(hashOf(MAIN)))).toEqual([]);
   });
 
   it('removes the plain record of the earlier test build at the first load', async () => {

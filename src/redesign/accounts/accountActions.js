@@ -654,6 +654,8 @@ async function runChangePassword(oldPassword, newPassword, d) {
       changed = null;
     }
     if (changed === false) throw codedError('CHANGE_FAILED', 'The password was not changed.');
+    // Changed, or not known: the issuer-name caches may be sealed with the old password.
+    await dropStoredIdentityNames(stored.map(account => account.accountHash));
     // Changed, or not known: one state, locked. Never "failed" while the new password is in force.
     setUnlockNotice(PASSWORD_CHANGED_NOTICE);
     if (d.store.getState().authentication.signedIn) await lockWallet(d);
