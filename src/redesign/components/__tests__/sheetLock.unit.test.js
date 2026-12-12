@@ -400,3 +400,109 @@ it('iOS: a sheet that holds an action stays the system sheet', () => {
   expect(modals(tree)).toHaveLength(0);
   expect(systemSheets(tree).length).toBeGreaterThan(0);
 });
+
+// The keyboard rules of the sheet (DESIGN.md, Sheet and alert): they apply to the drawn sheet and to
+// the system sheet.
+describe.each(['drawn', 'system'])('Android, %s sheet: Back with the keyboard open', kind => {
+  it('closes the keyboard only; the next Back closes the sheet', () => {
+    const mods = load('android');
+    const {React, renderer, Sheet} = mods;
+    const {Keyboard} = require('react-native');
+    let keyboardOpen = true;
+    jest.spyOn(Keyboard, 'isVisible').mockImplementation(() => keyboardOpen);
+    const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {
+      keyboardOpen = false;
+    });
+    const onClose = jest.fn();
+    let tree;
+    renderer.act(() => {
+      tree = renderer.create(<Sheet visible onClose={onClose} holdsAction={kind === 'drawn'} title="Enter the password" testID="password" />);
+    });
+    settle(renderer);
+    renderer.act(() => {
+      pressBack(tree);
+    });
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    renderer.act(() => {
+      pressBack(tree);
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A short phone: the question sheet (normal form 900 high) and the keyboard (500) are higher than the
+// screen (the jest window is 1334 high, no insets). The values come from DESIGN.md: no icon, no body,
+// the two buttons in one row.
+const question = (React, Sheet, holdsAction) => (
+  <Sheet
+    visible
+    onClose={jest.fn()}
+    holdsAction={holdsAction}
+    icon={<React.Fragment />}
+    title="Enter the password"
+    body="The old wallet asks for its password."
+    testID="password"
+    buttons={[
+      {label: 'Unlock', variant: 'accent', onPress: jest.fn()},
+      {label: 'Cancel', onPress: jest.fn()},
+    ]}
+  />
+);
+const bodyShown = tree => tree.root.findAll(n => typeof n.type === 'string' && n.props.children === 'The old wallet asks for its password.').length > 0;
+const buttonRow = tree => tree.root.findAll(n => typeof n.type === 'string' && [n.props.style].flat(3).some(st => st && st.flexDirection === 'row-reverse')).length > 0;
+const keyboardListeners = () => {
+  const {Keyboard} = require('react-native');
+  const listeners = {};
+  jest.spyOn(Keyboard, 'addListener').mockImplementation((name, fn) => {
+    listeners[name] = fn;
+    return {remove: () => delete listeners[name]};
+  });
+  return listeners;
+};
+const layout = (node, height) => node.props.onLayout({nativeEvent: {layout: {x: 0, y: 0, width: 400, height}}});
+
+it('Android drawn sheet: a question that does not fit above the keyboard takes its tight form, placed above the keyboard by layout', () => {
+  const mods = load('android');
+  const {React, renderer, Sheet} = mods;
+  const listeners = keyboardListeners();
+  let tree;
+  renderer.act(() => {
+    tree = renderer.create(question(React, Sheet, true));
+  });
+  const wrap = () => sheetOf(tree, 'password').findAll(n => typeof n.type === 'string' && typeof n.props.onLayout === 'function')[0];
+  const wrapBottom = () => Object.assign({}, ...[wrap().props.style].flat(3).filter(Boolean)).bottom;
+  renderer.act(() => layout(wrap(), 900));
+  renderer.act(() => listeners.keyboardDidShow({endCoordinates: {height: 500}}));
+  renderer.act(() => layout(wrap(), 400));
+  expect(bodyShown(tree)).toBe(false);
+  expect(buttonRow(tree)).toBe(true);
+  expect(wrapBottom()).toBe(500);
+  expect(cardOffset(tree, 'password')).toBe(0);
+  renderer.act(() => listeners.keyboardDidHide());
+  expect(bodyShown(tree)).toBe(true);
+  expect(buttonRow(tree)).toBe(false);
+  expect(wrapBottom()).toBe(0);
+});
+
+it.each(['ios', 'android'])('%s system sheet: a question that does not fit above the keyboard takes its tight form', os => {
+  const mods = load(os);
+  const {React, renderer, Sheet} = mods;
+  const listeners = keyboardListeners();
+  const [show, hide] = os === 'ios' ? ['keyboardWillShow', 'keyboardWillHide'] : ['keyboardDidShow', 'keyboardDidHide'];
+  let tree;
+  renderer.act(() => {
+    tree = renderer.create(question(React, Sheet, false));
+  });
+  settle(renderer);
+  const content = tree.root.findAll(n => typeof n.type === 'string' && n.props.testID === 'password' && typeof n.props.onLayout === 'function')[0];
+  renderer.act(() => layout(content, 900));
+  renderer.act(() => listeners[show]({endCoordinates: {height: 300}}));
+  expect(bodyShown(tree)).toBe(true);
+  renderer.act(() => listeners[hide]());
+  renderer.act(() => listeners[show]({endCoordinates: {height: 500}}));
+  expect(bodyShown(tree)).toBe(false);
+  expect(buttonRow(tree)).toBe(true);
+  renderer.act(() => listeners[hide]());
+  expect(bodyShown(tree)).toBe(true);
+});
