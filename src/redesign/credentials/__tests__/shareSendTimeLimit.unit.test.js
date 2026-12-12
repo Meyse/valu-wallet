@@ -15,10 +15,9 @@ const mockPost = jest.fn();
 jest.mock('../../../utils/api/channels/vrpc/callCreators', () => ({signGenericResponse: (...a) => mockSign(...a)}));
 jest.mock('../../../utils/api/channels/vrpc/requests/verifyGenericResponse', () => ({verifyGenericResponse: (...a) => mockVerify(...a)}));
 jest.mock('axios', () => ({__esModule: true, default: {post: (...a) => mockPost(...a)}}));
-jest.mock('react-native-verus', () => ({
-  // The request asks for an encrypted response: a ciphertext of the right length.
-  Tools: {encryptVerusData: (address, hex) => Promise.resolve({encryptedData: 'ab'.repeat(hex.length / 2 + 16), ephemeralPublicKey: 'cd'.repeat(32)})},
-}));
+// The request asks for an encrypted response: a ciphertext of the right length.
+const mockEncrypt = jest.fn((address, hex) => Promise.resolve({encryptedData: 'ab'.repeat(hex.length / 2 + 16), ephemeralPublicKey: 'cd'.repeat(32)}));
+jest.mock('react-native-verus', () => ({Tools: {encryptVerusData: (...a) => mockEncrypt(...a)}}));
 jest.mock('../../../utils/CoinData/CoinDirectory', () => ({
   CoinDirectory: {getBasicCoinObj: () => ({id: 'VRSCTEST', system_id: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq'})},
 }));
@@ -36,11 +35,12 @@ const requestTo = (uri, type) => {
 };
 const postRequest = () => requestTo('https://example.test/answer', ResponseURI.TYPE_POST);
 const UNKNOWN = ' did not answer in time. The response may have arrived. Send it again only if it did not arrive.';
-const run = request => {
+// deadline: the one set at Sign, when steps ran before the delivery (the sheet's issuer check).
+const run = (request, deadline) => {
   const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(passFixture.dataHex));
   const [item] = listCredentials(buildStoreEntry({mmrDescriptor, signatureData, card: describeCredential(mmrDescriptor), now: 1}));
   const response = buildShareResponse({request, storedHex: item.entry.data, systemID: SYSTEM, identityID: passFixture.recipient});
-  return deliverShareResponse({request, response, sessionScope: 'scope', assertActive: () => {}});
+  return deliverShareResponse({request, response, sessionScope: 'scope', assertActive: () => {}, ...(deadline ? {deadline} : {})});
 };
 // A promise and the function that settles it, for a step that ends when the test says so.
 const later = () => {
@@ -70,8 +70,37 @@ describe('the wait after Sign has a time limit', () => {
     mockVerify.mockImplementation(() => Promise.resolve(true));
     mockPost.mockReset();
     mockPost.mockImplementation(() => Promise.resolve({status: 200}));
+    mockEncrypt.mockClear();
   });
   afterEach(() => jest.useRealTimers());
+
+  it('gives the delivery only the time left of the deadline set at Sign', async () => {
+    const signing = later();
+    mockSign.mockImplementation(() => signing.promise);
+    // 35 s of the limit went to the steps before the delivery.
+    const state = watch(run(postRequest(), Date.now() + 10000));
+    await flush();
+    jest.advanceTimersByTime(9999);
+    await flush();
+    expect(state.settled).toBe(false);
+    jest.advanceTimersByTime(1);
+    await flush();
+    expect(state.error.message).toBe(TOO_LONG);
+    signing.resolve(mockSign.mock.calls[0][1]);
+    await flush();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it('does no work when the delivery starts after the deadline set at Sign', async () => {
+    const timersBefore = jest.getTimerCount();
+    const state = watch(run(postRequest(), Date.now()));
+    await flush();
+    expect(state.error.message).toBe(TOO_LONG);
+    expect(mockEncrypt).not.toHaveBeenCalled();
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(timersBefore);
+  });
 
   it('sends once when the run ends in time, also a slow run of 32 s (seen in a device test)', async () => {
     const signing = later();

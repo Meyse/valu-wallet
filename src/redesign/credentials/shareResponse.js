@@ -515,6 +515,10 @@ export const SEND_TIME_LIMIT_MS = 45000;
 const sendFailure = (message, code) => Object.assign(new Error(message), {code});
 const TOO_LONG = 'This took too long. Nothing was sent. Try again.';
 
+// The deadline of one Send, set at Sign. Every step after Sign shares it: the issuer signature check
+// of the sheet (which has its own, shorter limit, CHECK_TIME_LIMIT_MS) and the delivery below.
+export const sendDeadlineFromNow = () => Date.now() + SEND_TIME_LIMIT_MS;
+
 // Signs and delivers, within SEND_TIME_LIMIT_MS. Returns 'post', 'redirect' or 'none' (the request
 // names no response URI: the response is signed, but there is nowhere to send it).
 // At the limit: before the send starts, the run stops at its next step (it never sends) and the
@@ -522,8 +526,9 @@ const TOO_LONG = 'This took too long. Nothing was sent. Try again.';
 // arrived, so the error says the result is not known. A late result of a run is always dropped.
 // Each step also checks the clock against the deadline set at Sign: a timer can fire late (a busy or
 // paused JS thread), and a run that resumes after the deadline must not send before it fires.
-export function deliverShareResponse({request, response, sessionScope, assertActive}) {
-  const deadline = Date.now() + SEND_TIME_LIMIT_MS;
+// `deadline`: the one set at Sign (sendDeadlineFromNow), when steps ran before this one; the delivery
+// gets only the time that is left.
+export function deliverShareResponse({request, response, sessionScope, assertActive, deadline = sendDeadlineFromNow()}) {
   let timedOut = false;
   let sendStarted = false;
   const abort = new AbortController();
@@ -545,7 +550,7 @@ export function deliverShareResponse({request, response, sessionScope, assertAct
       if (!sendStarted) return reject(sendFailure(TOO_LONG, 'SEND_TIMEOUT'));
       abort.abort();
       reject(sendFailure(`${requesterHostOf(request) || 'The requester'} did not answer in time. The response may have arrived. Send it again only if it did not arrive.`, 'SEND_RESULT_UNKNOWN'));
-    }, SEND_TIME_LIMIT_MS);
+    }, Math.max(0, deadline - Date.now()));
     run.then(
       value => {
         clearTimeout(timer);
@@ -576,6 +581,8 @@ async function signAndDeliver({request, response, sessionScope, assertActive, si
   } = require('../../utils/deeplink/validator/authenticationRequestValidator');
   const {Linking} = require('react-native');
 
+  // A run that starts after the deadline (the steps before it took the time) does no work.
+  assertActive();
   await encryptGenericResponseDetails({request, response});
   assertActive();
   prepareGenericResponseForSigning({request, response, handledBy: VERUS_MOBILE_GENERIC_REQUEST_HANDLER_ID});

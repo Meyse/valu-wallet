@@ -75,10 +75,12 @@ jest.mock('../credentialRequests', () => ({
   closeRequest: (...a) => mockClose(...a),
 }));
 let mockDestination = null;
-// The issuer signature check at Send (a network check): it verifies in these tests.
+// The issuer signature check at Send (a network check): it verifies in these tests, at once unless a
+// test holds it.
+const mockVerifyIssuer = jest.fn(() => Promise.resolve({signed: true}));
 jest.mock('../issuerSignature', () => ({
   ...jest.requireActual('../issuerSignature'),
-  verifyIssuerSignature: () => Promise.resolve({signed: true}),
+  verifyIssuerSignature: (...a) => mockVerifyIssuer(...a),
 }));
 jest.mock('../shareResponse', () => ({
   ...jest.requireActual('../shareResponse'),
@@ -115,6 +117,8 @@ describe('Share Request sheet', () => {
     mockDestination = null;
     mockScopeCurrent = true;
     mockLinked.ids = [ALICE_ID, GYM_ID];
+    mockVerifyIssuer.mockReset();
+    mockVerifyIssuer.mockImplementation(() => Promise.resolve({signed: true}));
   });
 
   it('lists every field that leaves the wallet, and the destination before Send', async () => {
@@ -508,6 +512,78 @@ describe('Share Request sheet', () => {
       } finally {
         errors.mockRestore();
       }
+    });
+
+    // The issuer signature check runs after Sign, before the delivery: it waits until the test
+    // releases it.
+    const holdIssuerCheck = () => {
+      let release;
+      mockVerifyIssuer.mockImplementation(() => new Promise(resolve => (release = () => resolve({signed: true}))));
+      return () => release();
+    };
+    const TOO_LONG = 'This took too long. Nothing was sent. Try again.';
+
+    it('counts the issuer check in the time limit: the lock ends 45 s after Sign, not 45 s after the check', async () => {
+      const releaseCheck = holdIssuerCheck();
+      const {tree, navigation} = await openPost();
+      await press(tree, 'share-continue');
+      await press(tree, 'share-send');
+      await act(async () => {
+        jest.advanceTimersByTime(15000);
+      });
+      await act(async () => releaseCheck());
+      expect(signings).toHaveLength(1);
+      await act(async () => {
+        jest.advanceTimersByTime(29999);
+      });
+      expect(find(tree, 'share-error')).toBeUndefined();
+      expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: false});
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(textOf(tree)).toContain(TOO_LONG);
+      expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: true});
+      // The late signature of that run sends nothing.
+      await act(async () => signings[0]());
+      expect(mockVerify).not.toHaveBeenCalled();
+      expect(mockPost).not.toHaveBeenCalled();
+      expect(mockClose).not.toHaveBeenCalled();
+    });
+
+    it('signs and sends nothing when the issuer check ends after the time limit, before a late timer fired', async () => {
+      const releaseCheck = holdIssuerCheck();
+      const {tree} = await openPost();
+      await press(tree, 'share-continue');
+      await press(tree, 'share-send');
+      // The clock passes the limit, but no timer has fired (a busy or paused JS thread).
+      jest.setSystemTime(Date.now() + 45001);
+      await act(async () => releaseCheck());
+      expect(signings).toHaveLength(0);
+      expect(mockPost).not.toHaveBeenCalled();
+      expect(textOf(tree)).toContain(TOO_LONG);
+      expect(find(tree, 'share-done').props.visible).toBe(false);
+      expect(mockClose).not.toHaveBeenCalled();
+    });
+
+    it('drops a late issuer check result after its own 20 s limit: nothing is signed or sent, the sheet stays as it is', async () => {
+      const releaseCheck = holdIssuerCheck();
+      const {tree, navigation} = await openPost();
+      await press(tree, 'share-continue');
+      await press(tree, 'share-send');
+      await act(async () => {
+        jest.advanceTimersByTime(20000);
+      });
+      expect(textOf(tree)).toContain('could not check the issuer signature');
+      expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: true});
+      const before = textOf(tree);
+      await act(async () => releaseCheck());
+      await act(async () => {
+        jest.advanceTimersByTime(45000);
+      });
+      expect(signings).toHaveLength(0);
+      expect(mockPost).not.toHaveBeenCalled();
+      expect(textOf(tree)).toBe(before);
+      expect(mockClose).not.toHaveBeenCalled();
     });
   });
 
