@@ -2,14 +2,20 @@
 // identity lookup (getidentity on the identity's own network) and kept in memory for this run of the
 // app. The name never comes from the credential data. While the lookup runs, or when it fails, the
 // caller shows the i-address.
-// Issuer names are also kept on the device (identityNameStore.js: encrypted per account next to the
-// credentials, readable only after unlock), so from the second time on the name shows in the first
+// Issuer names are also kept on the device (identityNameStore.js: an encrypted cache record per
+// account, readable only after unlock), so from the second time on the name shows in the first
 // frame. A stored name is for display only, and it is checked
 // again: the first screen in a run that shows it looks it up in the background, and the live answer
 // replaces it (another name, no identity: the i-address, revoked: dropped from the store).
 import {useEffect, useSyncExternalStore} from 'react';
 import {convertFqnToDisplayFormat} from '../../utils/fullyqualifiedname';
-import {__resetPlainCleanupForTests, changeStoredNames, dropPlainStoredNames, readStoredNames} from './identityNameStore';
+import {
+  __resetPlainCleanupForTests,
+  changeStoredNames,
+  dropPlainStoredNames,
+  readStoredNames,
+  removeStoredNames,
+} from './identityNameStore';
 
 const names = new Map(); // `${systemId}:${iAddress}` -> friendly name shown
 const live = new Set(); // keys whose name a live lookup (or a live check) gave in this run
@@ -80,9 +86,9 @@ export async function loadStoredIdentityNames(accountHash) {
   if (changed) emit();
 }
 
-// Account removed (or its hash about to be reused): nothing more is written for it, and its names
-// leave memory. The stored record is in the account's encrypted attestation entry and goes with it
-// (clearAccountLeftovers). Called where the account's stored credentials are removed.
+// Account removed (or its hash about to be reused): nothing more is written for it, its names leave
+// memory, and its cache record is deleted. Called where the account's stored credentials are
+// removed (redesign and old screens).
 export function forgetStoredIdentityNames(accountHash) {
   if (accountHash && accountHash === scope) {
     loadToken += 1;
@@ -95,7 +101,21 @@ export function forgetStoredIdentityNames(accountHash) {
     scope = null;
     if (changed) emit();
   }
-  return dropPlainStoredNames();
+  return Promise.all([removeStoredNames(accountHash), dropPlainStoredNames()]).then(() => {});
+}
+
+// The password of these accounts changed: their cache records (sealed with the old password) are
+// deleted, not re-encrypted. The open account keeps its names in memory; an issuer screen stores
+// them again under the new password.
+export function dropStoredIdentityNames(accountHashes) {
+  const hashes = (accountHashes || []).filter(Boolean);
+  if (scope && hashes.includes(scope)) {
+    loadToken += 1; // a lookup or read of the old record writes nothing
+    stored = new Map();
+    storedLoaded = true;
+    emit();
+  }
+  return Promise.all(hashes.map(removeStoredNames)).then(() => {});
 }
 
 // A name the wallet already checked on chain (for example the issuer of a verified signature).

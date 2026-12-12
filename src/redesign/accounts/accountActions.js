@@ -42,7 +42,7 @@ import {
 } from '../../utils/nativeStore/attestationDataStorage';
 import {clearBackupRecord} from '../state/backupState';
 import {removeWelcome} from '../state/welcomeState';
-import {forgetStoredIdentityNames} from '../credentials/identityNames';
+import {dropStoredIdentityNames, forgetStoredIdentityNames} from '../credentials/identityNames';
 import {accountAfterRemoval, canRemoveAccount} from './accountList';
 
 const PREVIOUS_KEY = 'valu.redesign.accounts.previous';
@@ -93,8 +93,8 @@ export async function clearAccountLeftovers(accountHash, userName = null) {
   if (attestations != null && attestations[accountHash] != null) {
     await deleteAttestationDataForUser(accountHash);
   }
-  // The issuer names kept for display were in that same encrypted entry; nothing more is written
-  // for this hash, and they leave memory.
+  // The issuer names cached for display: nothing more is written for this hash, they leave memory
+  // and their record is deleted.
   await forgetStoredIdentityNames(accountHash);
 }
 
@@ -410,6 +410,8 @@ async function runSwitch(targetHash, askPassword, d) {
     // One journal. A wrong password (INCORRECT_PASSWORD) or a session password that no longer
     // opens the open account (STALE_PASSWORD, a password change in between) changes nothing.
     await d.reencryptAccountPassword(targetHash, typed, password, {passwordOf: open.accountHash});
+    // Its issuer-name cache was sealed with its old password: deleted, not re-encrypted.
+    await dropStoredIdentityNames([targetHash]);
     if (openRecord?.biometry === true) {
       try {
         await d.setBiometryForAccounts([targetHash], true);
@@ -660,6 +662,9 @@ async function runChangePassword(oldPassword, newPassword, d) {
   // The session of the new password (the transaction stepped the epoch once). Anything newer, after
   // the Face ID prompt below, is another session and is left alone.
   const epoch = sessionOf(d);
+  // The issuer-name caches were sealed with the old password: deleted, not re-encrypted (they
+  // refill from the network). All accounts: simpler than the changed ones only.
+  await dropStoredIdentityNames(stored.map(account => account.accountHash));
   const stillOpen = () =>
     d.store.getState().authentication.activeAccount?.accountHash === open.accountHash;
 

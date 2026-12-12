@@ -1,20 +1,29 @@
 // Issuer names kept on the device, so a credential screen shows the issuer's on-chain name in its
-// first frame from the second time on (also after an app restart). For DISPLAY only: no trust or
-// signature decision reads it (they use the i-address and the live check). Each entry is the pair
-// `${systemId}:${iAddress}` -> {name, at}: the on-chain name a live lookup gave, and when. A revoked
-// identity is never kept.
-// The record shows which issuers an account holds credentials from, so it has the protection of the
-// credentials: it is a second type (REDESIGN_ISSUER_NAMES) in the account's entry of the encrypted
-// attestation file, encrypted with the same session password and cipher, written under the same
-// file lock (rewriteAttestationTypeForUser, which never touches the credentials type). It is read
-// only after unlock, re-encrypted by a password change, and removed with the account's entry
-// (clearAccountLeftovers). Nothing of it is in plain storage.
-import {REDESIGN_ISSUER_NAMES} from '../../utils/constants/attestations';
-
+// first frame from the second time on (also after an app restart). A CACHE for DISPLAY only: no
+// trust or signature decision reads it (they use the i-address and the live check), and losing it
+// only means the names are looked up again. Each entry is `${systemId}:${iAddress}` -> {name, at}:
+// the on-chain name a live lookup gave, and when. A revoked identity is never kept.
+// The record shows which issuers an account holds credentials from, so it is encrypted: one
+// AsyncStorage key per account, its value sealed with the account's session password and the
+// wallet's cipher (encryptkey / decryptkey, as the credentials). It is its own record: it never
+// reads or writes the credential (attestation) file.
+// Rules: read only for the open, unlocked account; a record that is missing, does not decrypt or
+// does not parse counts as empty and is deleted; a failed write is ignored. A password change and
+// an account removal delete it (it refills from the network). No recovery, journal or temp file.
+const PREFIX = 'valu.redesign.issuerNameCache.';
 const MAX_ENTRIES = 200;
 const MAX_NAME = 256;
 
 const I_ADDRESS = /^i[1-9A-HJ-NP-Za-km-z]{33}$/;
+export const cacheKeyFor = accountHash => `${PREFIX}${accountHash}`;
+
+// Late imports: these modules pull in the Redux store and native modules.
+const storage = () => {
+  const m = require('@react-native-async-storage/async-storage');
+  return m.default ?? m;
+};
+const reduxStore = () => require('../../store').default;
+const sessions = () => require('../../actions/actions/updates/sessionRequests');
 
 const validKey = key => {
   const at = typeof key === 'string' ? key.indexOf(':') : -1;
@@ -39,55 +48,108 @@ const validNames = parsed => {
   return out;
 };
 
-// The account's stored names, {key: {name, at}}, decrypted with the account's session password.
-// Only for the open, unlocked account: otherwise, and on any read or decrypt error, {} (the screens
-// then look the names up as the first time).
-export async function readStoredNames(accountHash) {
-  if (!accountHash) return {};
+// Reads, writes and deletes run one after another, so a read never deletes a record a write just
+// replaced, and two writes do not drop each other's entry.
+let queue = Promise.resolve();
+const serial = job => {
+  const run = queue.then(job, job);
+  queue = run.catch(() => {});
+  return run;
+};
+
+// The session password of scope, or null when that session is no longer the open one.
+const passwordOf = async scope => {
+  const {sessionScopeIsCurrent} = sessions();
+  if (!sessionScopeIsCurrent(reduxStore().getState(), scope)) return null;
   try {
-    // Late imports: these modules pull in the Redux store and native modules.
-    const store = require('../../store').default;
-    const {captureSessionScope} = require('../../actions/actions/updates/sessionRequests');
-    const {requestPassword} = require('../../utils/auth/authBox');
-    const {decryptkey} = require('../../utils/seedCrypt');
-    const {loadAttestationDataForUser} = require('../../utils/nativeStore/attestationDataStorage');
-    const sealed = (await loadAttestationDataForUser(accountHash))?.[REDESIGN_ISSUER_NAMES];
-    if (typeof sealed !== 'string') return {};
-    const password = await requestPassword(captureSessionScope(store.getState(), accountHash));
-    const text = decryptkey(password, sealed);
-    return text === false ? {} : validNames(JSON.parse(text));
+    return await require('../../utils/auth/authBox').requestPassword(scope);
   } catch (e) {
-    return {};
+    return null;
   }
+};
+
+// The record of scope's account, decrypted: {names} (empty when there is none), or null when the
+// session is not open (nothing is known, nothing deleted). A record that does not decrypt or parse
+// is deleted and counts as empty.
+const readRecord = async scope => {
+  const key = cacheKeyFor(scope.accountHash);
+  const sealed = await storage().getItem(key);
+  if (sealed == null) return {names: {}};
+  const password = await passwordOf(scope);
+  if (password == null) return null;
+  let parsed = null;
+  try {
+    const text = require('../../utils/seedCrypt').decryptkey(password, sealed);
+    parsed = typeof text === 'string' ? JSON.parse(text) : null;
+  } catch (e) {
+    parsed = null;
+  }
+  if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    await storage().removeItem(key);
+    return {names: {}};
+  }
+  return {names: validNames(parsed)};
+};
+
+// The open account's stored names, {key: {name, at}}. Only for the open, unlocked account:
+// otherwise, and on any error, {} (the screens then look the names up as the first time).
+export function readStoredNames(accountHash) {
+  if (!accountHash) return Promise.resolve({});
+  const scope = sessions().captureSessionScope(reduxStore().getState(), accountHash);
+  return serial(async () => {
+    try {
+      return (await readRecord(scope))?.names ?? {};
+    } catch (e) {
+      return {};
+    }
+  });
 }
 
-// changes: {key: {name, at}} to set, or {key: null} to remove. Read, changed and written in one step
-// under the attestation file lock, only while this account is the open one (the dispatcher refuses
-// a write for another account). Best effort: a failed write only means the name is looked up again.
-export async function changeStoredNames(accountHash, changes) {
-  if (!accountHash) return;
-  try {
-    const store = require('../../store').default;
-    const {captureSessionScope} = require('../../actions/actions/updates/sessionRequests');
-    const {rewriteAttestationTypeForUser} = require('../../actions/actions/attestations/dispatchers/attestations');
-    // The session open now: a write still queued after a lock and unlock (or a switch) is dropped.
-    const sessionScope = captureSessionScope(store.getState(), accountHash);
-    await rewriteAttestationTypeForUser(REDESIGN_ISSUER_NAMES, accountHash, existing => {
-      const current = validNames(existing);
-      for (const [key, e] of Object.entries(changes)) {
+// changes: {key: {name, at}} to set, or {key: null} to remove. Written only while the session open
+// at the call is still the open one (also after the encryption): a write never lands in another
+// account or under another password. Best effort: a failed write only means a later lookup.
+export function changeStoredNames(accountHash, changes) {
+  if (!accountHash) return Promise.resolve();
+  const {captureSessionScope, sessionScopeIsCurrent} = sessions();
+  const scope = captureSessionScope(reduxStore().getState(), accountHash);
+  return serial(async () => {
+    try {
+      const record = await readRecord(scope);
+      if (record == null) return;
+      const current = record.names;
+      for (const [key, e] of Object.entries(changes || {})) {
         if (e === null) delete current[key];
         else if (validEntry(key, e)) current[key] = {name: e.name, at: e.at};
       }
       // Bounded: the oldest entries go first.
-      return Object.fromEntries(
-        Object.entries(current)
-          .sort((a, b) => b[1].at - a[1].at)
-          .slice(0, MAX_ENTRIES),
-      );
-    }, {sessionScope});
-  } catch (e) {
-    // Display cache only.
-  }
+      const kept = Object.entries(current)
+        .sort((a, b) => b[1].at - a[1].at)
+        .slice(0, MAX_ENTRIES);
+      const key = cacheKeyFor(accountHash);
+      if (kept.length === 0) {
+        await storage().removeItem(key);
+        return;
+      }
+      const password = await passwordOf(scope);
+      if (password == null) return;
+      const sealed = await require('../../utils/seedCrypt').encryptkey(password, JSON.stringify(Object.fromEntries(kept)));
+      if (typeof sealed !== 'string' || !sessionScopeIsCurrent(reduxStore().getState(), scope)) return;
+      await storage().setItem(key, sealed);
+    } catch (e) {
+      // Display cache only.
+    }
+  });
+}
+
+// Deletes the account's record (account removal, password change). Queued after every write that
+// started before, so no older write lands after it. Never throws.
+export function removeStoredNames(accountHash) {
+  if (!accountHash) return Promise.resolve();
+  return serial(async () => {
+    try {
+      await storage().removeItem(cacheKeyFor(accountHash));
+    } catch (e) {}
+  });
 }
 
 // A test build of this branch (afc404e3) kept the names in plain AsyncStorage under this prefix.
@@ -98,10 +160,8 @@ export function dropPlainStoredNames() {
   if (!plainDropped) {
     plainDropped = (async () => {
       try {
-        const m = require('@react-native-async-storage/async-storage');
-        const storage = m.default ?? m;
-        const keys = ((await storage.getAllKeys()) || []).filter(k => typeof k === 'string' && k.startsWith(PLAIN_PREFIX));
-        if (keys.length > 0) await storage.multiRemove(keys);
+        const keys = ((await storage().getAllKeys()) || []).filter(k => typeof k === 'string' && k.startsWith(PLAIN_PREFIX));
+        if (keys.length > 0) await storage().multiRemove(keys);
       } catch (e) {
         plainDropped = null;
       }

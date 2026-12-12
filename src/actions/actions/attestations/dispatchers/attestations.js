@@ -4,7 +4,6 @@ import { requestPassword } from "../../../../utils/auth/authBox"
 import { encryptkey, decryptkey } from "../../../../utils/seedCrypt"
 import { setAttestationData } from "../creators/attestations"
 import { captureSessionScope, sessionScopeIsCurrent } from "../../updates/sessionRequests"
-import { ATTESTATIONS_PROVISIONED } from "../../../../utils/constants/attestations"
 
 // The session of this account when a save starts. Its result reaches the store only while that
 // session is still the open one: a save that ends after a switch, a lock or a password change
@@ -35,19 +34,13 @@ export const clearEncryptedAttestationDataForUser = async (accountHash) => {
 // merge: build gets the existing data. When that data does not decrypt or parse, nothing is
 // written: a merge must never replace stored data it could not read (code ATTESTATIONS_UNREADABLE).
 // A replace (merge false) sets the whole type and does not need the old data.
-// unreadableAsEmpty (never for the credentials, see rewriteAttestationTypeForUser): an unreadable
-// value of this type counts as {} (decided inside the lock). sessionScope: the session the caller
-// started in; nothing is written once another session (also of the same account) is open.
-const writeAttestationType = async (accountHash, dataType, build, {merge = false, unreadableAsEmpty = false, sessionScope = null} = {}) => {
-  const scope = sessionScope ?? scopeOf(accountHash)
+const writeAttestationType = async (accountHash, dataType, build, {merge = false} = {}) => {
+  const scope = scopeOf(accountHash)
   let result
   const entry = await updateAttestationDataForUser(accountHash, async current => {
     const now = store.getState().authentication
     if (now.activeAccount?.accountHash !== accountHash || now.signedIn !== true) {
       throw new Error('The account is not open')
-    }
-    if (sessionScope && !sessionScopeIsCurrent(store.getState(), sessionScope)) {
-      throw new Error('The session changed')
     }
     const password = await requestPassword(captureSessionScope(store.getState(), accountHash))
     let existingTypeData = {}
@@ -65,9 +58,7 @@ const writeAttestationType = async (accountHash, dataType, build, {merge = false
       } catch (decryptError) {
         readable = false
       }
-      if (!readable && unreadableAsEmpty) {
-        existingTypeData = {}
-      } else if (!readable) {
+      if (!readable) {
         // No parser text: it can quote the decrypted data.
         console.warn(`Existing ${dataType} data could not be read; nothing written`)
         throw Object.assign(new Error('The stored credentials could not be read, so nothing was saved'), {code: 'ATTESTATIONS_UNREADABLE'})
@@ -78,12 +69,7 @@ const writeAttestationType = async (accountHash, dataType, build, {merge = false
     if (!jsonString || jsonString === 'undefined' || jsonString === 'null') {
       throw new Error('Failed to stringify attestation data or resulted in invalid JSON')
     }
-    const sealed = await encryptkey(password, jsonString)
-    // A session change while the encryption ran: still nothing written (sessionScope callers).
-    if (sessionScope && !sessionScopeIsCurrent(store.getState(), sessionScope)) {
-      throw new Error('The session changed')
-    }
-    return {...current, [dataType]: sealed}
+    return {...current, [dataType]: await encryptkey(password, jsonString)}
   })
   // Stored for its account. A caller of a closed account (or an older session) is told, so it does
   // not go on with its result (for example into the deeplink state of the next account).
@@ -113,18 +99,6 @@ export const modifyAttestationDataForUser = async (data = {}, dataType, accountH
     console.error('Error in modifyAttestationDataForUser:', error.message);
     throw Object.assign(new Error(`Failed to modify attestation data: ${error.message}`), {code: error.code});
   }
-}
-
-// Rewrites one data type of the open account that is NOT the credentials (ATTESTATIONS_PROVISIONED
-// is refused): change(existing) returns the new data. Written as the credentials are (same file
-// lock, session password, cipher and file write); every other type of the entry, the credentials
-// among them, is kept as it is stored. When the stored value of this type does not open, change
-// gets {} and the type is replaced (display data such as the redesign's issuer names).
-// sessionScope (captureSessionScope): nothing is written once another session is open.
-export const rewriteAttestationTypeForUser = async (dataType, accountHash, change, {sessionScope = null} = {}) => {
-  if (!accountHash) throw new Error('Account hash is required')
-  if (!dataType || dataType === ATTESTATIONS_PROVISIONED) throw new Error('Not for the stored credentials')
-  return writeAttestationType(accountHash, dataType, existing => change(existing), { merge: true, unreadableAsEmpty: true, sessionScope })
 }
 
 export const replaceAttestationDataForUser = async (data = {}, dataType, accountHash) => {

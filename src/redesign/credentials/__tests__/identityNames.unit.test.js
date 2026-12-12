@@ -6,8 +6,8 @@ import {leafValueKind, plainTypeWord} from '../credentialFormat';
 
 jest.mock('../../../utils/fullyqualifiedname', () => ({convertFqnToDisplayFormat: v => v}));
 // The rules of the names (when a name is kept, changed, dropped) against an in-memory store per
-// account hash. The real store (encrypted next to the credentials) is tested in
-// issuerNamesEncrypted.unit.test.js.
+// account hash. The real store (an encrypted AsyncStorage record per account) is tested in
+// issuerNameCache.unit.test.js.
 const mockStored = new Map(); // account hash -> {key: {name, at}}
 const mockRead = {gate: null}; // a promise: the read of the record waits for it
 jest.mock('../identityNameStore', () => ({
@@ -24,6 +24,9 @@ jest.mock('../identityNameStore', () => ({
       else next[key] = e;
     }
     mockStored.set(hash, next);
+  },
+  removeStoredNames: async hash => {
+    mockStored.delete(hash);
   },
   dropPlainStoredNames: async () => {},
   __resetPlainCleanupForTests: () => {},
@@ -161,8 +164,8 @@ describe('stored issuer names', () => {
     await names.loadStoredIdentityNames(ACCOUNT);
     await names.forgetStoredIdentityNames(ACCOUNT);
     expect(names.knownIdentityName(SYS, ID)).toBeNull();
-    // The record goes with the account's attestation entry (clearAccountLeftovers).
-    mockStored.delete(ACCOUNT);
+    // The record is deleted with the account.
+    expect(storedRecord(ACCOUNT)).toBeNull();
     await names.lookupIdentityName(SYS, ID, async () => ({name: 'a@', revoked: false}), {persist: true});
     await settle();
     expect(storedRecord(ACCOUNT)).toBeNull();

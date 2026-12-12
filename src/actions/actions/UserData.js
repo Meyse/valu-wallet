@@ -120,6 +120,11 @@ export const resetPwd = (accountHash, newPwd, oldPwd) => {
     resetUserPwd(accountHash, newPwd, oldPwd, sessionScope)
       .then(res => {
         if (res) {
+          // The redesign's issuer-name cache of this account was sealed with the old password:
+          // deleted, not re-encrypted (it refills from the network).
+          try {
+            require('../../redesign/credentials/identityNames').dropStoredIdentityNames([accountHash]);
+          } catch (error) {}
           const postResetSessionScope = captureSessionScope(
             store.getState(),
             accountHash,
@@ -364,9 +369,8 @@ export const deleteProfile = async (account, dispatch, options = {}) => {
     }
   }
 
-  // The account is gone: the redesign stops writing its issuer names and drops them from memory
-  // (also when the old wallet screens delete it). The stored names are in the account's encrypted
-  // attestation entry, with its credentials; a new account with this name clears that entry.
+  // The account is gone: the redesign stops writing its issuer names, drops them from memory and
+  // deletes their cache record (also when the old wallet screens delete it).
   try {
     await require('../../redesign/credentials/identityNames').forgetStoredIdentityNames(account.accountHash);
   } catch (error) {
