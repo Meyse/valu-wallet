@@ -1,4 +1,4 @@
-import React, {useEffect} from 'react';
+import React, {useEffect, useState} from 'react';
 import {createStackNavigator} from '@react-navigation/stack';
 import LoadingStackScreens from './LoadingStackScreens/LoadingStackScreens';
 import SignedInStackScreens from './SignedInStackScreens/SignedInStackScreens';
@@ -21,19 +21,32 @@ const RootStack = createStackNavigator();
 // Switch off: the routes below are the app as it is on `main`.
 // The new screens use the old route names: deep-link and service screens reset the root stack to
 // 'SignedInStack', 'SignedOutStack' or 'SignedOutNoKeyStack' when they finish.
-const redesignRoute = ({loading, hasAccount, signedIn, holdOnboarding}) => {
+const redesignRouteName = ({loading, hasAccount, signedIn, holdOnboarding}) => {
   // The dark splash, not the old blue loading screen: it shows for a frame under the splash cover.
-  if (loading) return <RootStack.Screen name="LoadingStack" component={RedesignSplash} />;
-  if (!hasAccount || holdOnboarding) {
-    return <RootStack.Screen name="SignedOutNoKeyStack" component={RedesignOnboarding} />;
-  }
-  if (signedIn) return <RootStack.Screen name="SignedInStack" component={RedesignHome} />;
-  return <RootStack.Screen name="SignedOutStack" component={RedesignUnlock} />;
+  if (loading) return 'LoadingStack';
+  if (!hasAccount || holdOnboarding) return 'SignedOutNoKeyStack';
+  return signedIn ? 'SignedInStack' : 'SignedOutStack';
 };
+const REDESIGN_SCREENS = {
+  LoadingStack: RedesignSplash,
+  SignedOutNoKeyStack: RedesignOnboarding,
+  SignedInStack: RedesignHome,
+  SignedOutStack: RedesignUnlock,
+};
+// A change of the app state (loaded, unlocked, locked, onboarding done) replaces the root route.
+// The stack animates a replaced route like a push (from the right on iOS); the new root shows at
+// once instead. Only for the render in which the route changes: a reset from a deep link or a
+// service screen to a root route keeps the stack animation.
+const NO_ANIMATION = {animation: 'none'};
 
 const RootStackScreens = props => {
   const redesign = useRedesignEnabled();
   const holdOnboarding = useHoldOnboarding();
+  const rootName = redesign ? redesignRouteName({...props, holdOnboarding}) : null;
+  const [shownRoot, setShownRoot] = useState(rootName);
+  useEffect(() => {
+    if (shownRoot !== rootName) setShownRoot(rootName);
+  }, [rootName, shownRoot]);
 
   return (
     <RootStack.Navigator
@@ -44,7 +57,13 @@ const RootStackScreens = props => {
       {/* The old and the new UI share route names, but not nested state. A new navigationKey
           removes the screens of the other UI and their nested state when the switch changes. */}
       <RootStack.Group navigationKey={redesign ? 'redesign' : 'classic'}>
-        {redesign ? redesignRoute({...props, holdOnboarding}) : props.loading ? (
+        {redesign ? (
+          <RootStack.Screen
+            name={rootName}
+            component={REDESIGN_SCREENS[rootName]}
+            options={shownRoot !== rootName ? NO_ANIMATION : undefined}
+          />
+        ) : props.loading ? (
           <RootStack.Screen name="LoadingStack" component={LoadingStackScreens} />
         ) : props.hasAccount ? (
           props.signedIn ? (
