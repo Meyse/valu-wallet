@@ -359,24 +359,43 @@ describe('Android: with no action running, the confirm sheet closes as before', 
   });
 });
 
+// The keyboard events at the system boundary. Keyboard.isVisible() stays false, as in the app: the old
+// UI's keyboard listener (activateKeyboardListener) removes the listeners React Native keeps it with.
+const mockKeyboard = () => {
+  const {Keyboard} = require('react-native');
+  const subs = {};
+  jest.spyOn(Keyboard, 'addListener').mockImplementation((name, fn) => {
+    (subs[name] = subs[name] || []).push(fn);
+    const sub = {
+      removed: false,
+      remove: () => {
+        sub.removed = true;
+        subs[name].splice(subs[name].indexOf(fn), 1);
+      },
+    };
+    return sub;
+  });
+  jest.spyOn(Keyboard, 'isVisible').mockImplementation(() => false);
+  const emit = (name, e) => [...(subs[name] || [])].forEach(fn => fn(e));
+  const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+  return {emit, dismiss};
+};
+
 it('Android: a closed sheet opens again without the rise of a keyboard that hid after it closed', () => {
   const mods = load('android');
   const {React, renderer, Sheet} = mods;
+  const {emit} = mockKeyboard();
   const {Keyboard} = require('react-native');
-  const listeners = {};
-  jest.spyOn(Keyboard, 'addListener').mockImplementation((name, fn) => {
-    listeners[name] = fn;
-    return {remove: () => delete listeners[name]};
-  });
   const render = visible => <Sheet visible={visible} onClose={jest.fn()} holdsAction title="Enter the password" testID="password" />;
   let tree;
   renderer.act(() => {
     tree = renderer.create(render(true));
   });
-  renderer.act(() => listeners.keyboardDidShow({endCoordinates: {height: 300}}));
+  renderer.act(() => emit('keyboardDidShow', {endCoordinates: {height: 300}}));
   expect(cardOffset(tree, 'password')).toBe(-300);
   renderer.act(() => tree.update(render(false)));
-  expect(listeners.keyboardDidHide).toBeUndefined();
+  // No sheet listens to the keyboard any more.
+  expect(Keyboard.addListener.mock.results.every(r => r.value.removed)).toBe(true);
   renderer.act(() => tree.update(render(true)));
   expect(cardOffset(tree, 'password')).toBe(0);
 });
@@ -402,74 +421,54 @@ it('iOS: a sheet that holds an action stays the system sheet', () => {
 });
 
 // The keyboard rules of the sheet (DESIGN.md, Sheet and alert): they apply to the drawn sheet and to
-// the system sheet.
+// the system sheet. Device log (drawn password sheet, both phones): Back reached the Modal while the
+// keyboard was open, before any keyboardDidHide; the sheet closed, and the keyboard with it.
 describe.each(['drawn', 'system'])('Android, %s sheet: Back with the keyboard open', kind => {
   it('closes the keyboard only; the next Back closes the sheet', () => {
     const mods = load('android');
     const {React, renderer, Sheet} = mods;
-    const {Keyboard} = require('react-native');
-    let keyboardOpen = true;
-    jest.spyOn(Keyboard, 'isVisible').mockImplementation(() => keyboardOpen);
-    const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {
-      keyboardOpen = false;
-    });
+    const {emit, dismiss} = mockKeyboard();
     const onClose = jest.fn();
     let tree;
     renderer.act(() => {
       tree = renderer.create(<Sheet visible onClose={onClose} holdsAction={kind === 'drawn'} title="Enter the password" testID="password" />);
     });
     settle(renderer);
+    renderer.act(() => emit('keyboardDidShow', {endCoordinates: {height: 300}}));
     renderer.act(() => {
       pressBack(tree);
     });
     expect(dismiss).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
+    // keyboardDidHide comes after the keyboard was dismissed.
+    renderer.act(() => emit('keyboardDidHide'));
+    renderer.act(() => jest.advanceTimersByTime(1000));
     renderer.act(() => {
       pressBack(tree);
     });
+    expect(dismiss).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
-});
 
-// Device (small phone, drawn password sheet): one Back closed the keyboard and the sheet. The keyboard
-// closes on the press, and its keyboardDidHide can reach the app before the Modal's Back.
-it('Android drawn sheet: a Back that comes after the keyboard it closed is gone does not close the sheet', () => {
-  const mods = load('android');
-  const {React, renderer, Sheet} = mods;
-  const {Keyboard} = require('react-native');
-  const subs = {};
-  jest.spyOn(Keyboard, 'addListener').mockImplementation((name, fn) => {
-    (subs[name] = subs[name] || []).push(fn);
-    return {remove: () => subs[name].splice(subs[name].indexOf(fn), 1)};
+  it('with no keyboard, Back closes the sheet at once', () => {
+    const mods = load('android');
+    const {React, renderer, Sheet} = mods;
+    const {emit, dismiss} = mockKeyboard();
+    const onClose = jest.fn();
+    let tree;
+    renderer.act(() => {
+      tree = renderer.create(<Sheet visible onClose={onClose} holdsAction={kind === 'drawn'} title="Enter the password" testID="password" />);
+    });
+    settle(renderer);
+    // A keyboard that closed before (its own Back, Done) does not hold the next Back, also right after.
+    renderer.act(() => emit('keyboardDidShow', {endCoordinates: {height: 300}}));
+    renderer.act(() => emit('keyboardDidHide'));
+    renderer.act(() => {
+      pressBack(tree);
+    });
+    expect(dismiss).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
-  const emit = (name, e) => [...(subs[name] || [])].forEach(fn => fn(e));
-  let keyboardOpen = false;
-  jest.spyOn(Keyboard, 'isVisible').mockImplementation(() => keyboardOpen);
-  jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
-  const onClose = jest.fn();
-  let tree;
-  renderer.act(() => {
-    tree = renderer.create(<Sheet visible onClose={onClose} holdsAction title="Enter the password" testID="password" />);
-  });
-  renderer.act(() => {
-    keyboardOpen = true;
-    emit('keyboardDidShow', {endCoordinates: {height: 300}});
-  });
-  // The press: the keyboard goes first, then the Modal gets Back.
-  renderer.act(() => {
-    keyboardOpen = false;
-    emit('keyboardDidHide');
-  });
-  renderer.act(() => {
-    pressBack(tree);
-  });
-  expect(onClose).not.toHaveBeenCalled();
-  // The next press, a moment later, closes the sheet.
-  renderer.act(() => jest.advanceTimersByTime(1000));
-  renderer.act(() => {
-    pressBack(tree);
-  });
-  expect(onClose).toHaveBeenCalledTimes(1);
 });
 
 // A short phone: the question sheet (normal form 900 high) and the keyboard (500) are higher than the

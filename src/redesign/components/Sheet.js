@@ -31,8 +31,6 @@ export function SheetDragArea({children, style}) {
 }
 
 let sheetCount = 0;
-// Android: a Back this soon after the keyboard closed is the press that closed it.
-const KEYBOARD_BACK_MS = 600;
 // Android: the keyboard slides down in 0.34 s at most (system default) after keyboardDidHide.
 const KEYBOARD_LEAVE_MS = 450;
 
@@ -92,14 +90,16 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
     console.warn('Sheet: swipe={false} on Android needs holdsAction (the system sheet cannot refuse a drag).');
   }
 
-  // Android: when the keyboard last closed. One press of Back can close the keyboard and also
-  // reach the sheet, and its keyboardDidHide can come first (drawn sheet, small phone: one press
-  // closed both). A Back that soon after the keyboard closed belongs to the keyboard.
-  const keyboardGoneAt = useRef(-Infinity);
+  // Android: the keyboard is open (keyboardDidShow came, keyboardDidHide not yet). Keyboard.isVisible()
+  // does not tell: the old UI's keyboard listener (activateKeyboardListener) removes all listeners of
+  // these events, also the ones React Native keeps it with, so it is always false (device log, drawn
+  // password sheet: one Back closed the keyboard and the sheet).
+  const keyboardUp = useRef(false);
   const back = () => {
-    // Android Back with the keyboard open closes the keyboard only. (The system can give Back to
-    // the sheet and to the keyboard at the same time: one press closed both.)
-    if (!IOS && (Keyboard.isVisible() || Date.now() - keyboardGoneAt.current < KEYBOARD_BACK_MS)) {
+    // Android Back with the keyboard open closes the keyboard only. (Device log: a Back key can go to
+    // the drawn sheet's Modal while the keyboard is open, not to the keyboard; keyboardDidHide comes
+    // only after Keyboard.dismiss() here.)
+    if (!IOS && keyboardUp.current) {
       Keyboard.dismiss();
       return;
     }
@@ -150,10 +150,18 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   }, [open, drawn]);
   useEffect(() => {
     if (IOS || !open) return undefined;
-    const sub = Keyboard.addListener('keyboardDidHide', () => {
-      keyboardGoneAt.current = Date.now();
-    });
-    return () => sub.remove();
+    const subs = [
+      Keyboard.addListener('keyboardDidShow', () => {
+        keyboardUp.current = true;
+      }),
+      Keyboard.addListener('keyboardDidHide', () => {
+        keyboardUp.current = false;
+      }),
+    ];
+    return () => {
+      keyboardUp.current = false;
+      subs.forEach(sub => sub.remove());
+    };
   }, [open]);
   const fullHeight = useRef(0);
   const tight = isTight({keyboard, fit, full: fullHeight.current, room: screenH - insets.top - 8});
