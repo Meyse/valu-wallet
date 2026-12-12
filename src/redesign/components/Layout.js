@@ -3,6 +3,7 @@ import React, {createContext, useCallback, useContext, useEffect, useMemo, useRe
 import {NavigationContext} from '@react-navigation/native';
 import {CardAnimationContext} from '@react-navigation/stack';
 import {
+  AccessibilityInfo,
   Animated,
   Keyboard,
   KeyboardAvoidingView,
@@ -652,6 +653,11 @@ export function StepList({done = [], next = [], children}) {
 }
 
 export function ErrorText({children, style}) {
+  // Android reads a new error through the live region. iOS has none: announce it once, so it is
+  // heard while the focus stays in the field (accessibility rule 10).
+  useEffect(() => {
+    if (Platform.OS === 'ios' && typeof children === 'string' && children) AccessibilityInfo.announceForAccessibility?.(children);
+  }, [children]);
   if (!children) return null;
   return (
     <Text style={[type.body, styles.error, style]} accessibilityLiveRegion="polite" accessibilityRole="alert">

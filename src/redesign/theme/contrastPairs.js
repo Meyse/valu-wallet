@@ -22,6 +22,7 @@ const SCREEN = ['surface'];
 const CARD = ['surfaceCard'];
 const ROW = ['surface', 'fillSubtle']; // activity rows, action cards, lists, money cards
 const FIELD = ['surface', 'fillField']; // text fields
+const FIELD_LIGHT = ['surface', '#0000000F']; // password, unlock, Receive amount, old-wallet password fields
 const RAISED = ['surfaceRaised']; // scanner screen, tiles
 const ANDROID_BAR = ['androidBar'];
 const ANDROID_PILL = ['androidBar', 'androidActivePill'];
@@ -31,7 +32,10 @@ export const PAIRS = [
   {fg: 'text', bg: SCREEN, kind: 'text', where: 'All screens: titles, body, row titles'},
   {fg: 'text', bg: CARD, kind: 'text', where: 'Home: welcome card, request cards; Account card'},
   {fg: 'text', bg: ROW, kind: 'text', where: 'Home: activity rows; Money: action cards, coin list'},
-  {fg: 'text', bg: RAISED, kind: 'text', where: 'Scan QR: hint text on the scanner'},
+  {fg: 'text', bg: RAISED, kind: 'text', where: 'Scan QR: text on the scanner screen before the camera starts'},
+  {fg: 'textSecondary', bg: SCREEN, kind: 'text', where: 'Onboarding Scan QR: hint on its backing over the camera'},
+  {fg: 'error', bg: SCREEN, kind: 'text', where: 'Onboarding Scan QR: error on the hint backing over the camera'},
+  {fg: 'error', bg: CARD, kind: 'text', where: 'Home Scan QR: error in the top band'},
   {fg: 'textSecondary', bg: SCREEN, kind: 'text', where: 'All screens: subtitles, body under titles'},
   {fg: 'textSecondary', bg: CARD, kind: 'text', where: 'Home: request card meta; Account: card lines'},
   {fg: 'textSecondary', bg: ROW, kind: 'text', where: 'Home: activity row body and time'},
@@ -39,7 +43,8 @@ export const PAIRS = [
   {fg: {color: 'textSecondary', opacity: 0.8}, bg: ROW, kind: 'text', where: 'Money details, Coin detail: quiet captions'},
   {fg: {color: 'textSecondary', opacity: 0.53}, bg: SCREEN, kind: 'text', where: 'Home: zero crypto amount caption'},
   {fg: {color: 'text', opacity: 0.8}, bg: ROW, kind: 'text', where: 'Money: action card description'},
-  {fg: 'textPlaceholder', bg: FIELD, kind: 'text', where: 'Sign in, Name profile, Receive amount: field placeholder'},
+  {fg: 'textPlaceholder', bg: FIELD, kind: 'text', where: 'Name profile: field placeholder'},
+  {fg: 'textPlaceholder', bg: FIELD_LIGHT, kind: 'text', where: 'Receive amount, old-wallet password: field placeholder'},
   {fg: 'textPlaceholder', bg: SCREEN, kind: 'large', where: 'Home: zero balance "0.00" (48 px)'},
   {fg: 'accent', bg: SCREEN, kind: 'text', where: 'Manage accounts: "Add an account"; Money: selected range'},
   {fg: 'accent', bg: ROW, kind: 'text', where: 'Home: "See all" under the activity rows'},
@@ -62,6 +67,7 @@ export const PAIRS = [
   {fg: 'accent', bg: FIELD, kind: 'graphic', where: 'All forms: focused field border'},
   {fg: 'error', bg: FIELD, kind: 'graphic', where: 'All forms: field border with an error'},
   {fg: 'text', bg: FIELD, kind: 'graphic', where: 'Sign in, passwords, Receive amount: field border'},
+  {fg: 'borderField', bg: CARD, kind: 'graphic', where: 'Import cloud, NFC password: field outline on surfaceCard'},
   {fg: 'borderField', bg: FIELD, kind: 'graphic', where: 'Name profile, Import key, Import cloud, NFC password, password pill, phrase words: field outline'},
   {fg: 'text', bg: ['accent'], kind: 'graphic', where: 'Manage accounts: icon on the accent badge'},
   {fg: 'accent', bg: SCREEN, kind: 'graphic', where: 'Share request: selected choice outline; Account tile outline'},

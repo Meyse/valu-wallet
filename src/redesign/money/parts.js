@@ -357,7 +357,7 @@ export function RangeRow({value, onChange, testID}) {
             testID={testID ? `${testID}-${r}` : undefined}
             android_ripple={RIPPLE}
             style={[rippleClip, styles.range]}>
-            <Text style={[type.caption, styles.rangeText, on && {color: colors.accent}]}>{r}</Text>
+            <Text style={[type.caption, styles.rangeText, on && styles.rangeOn]}>{r}</Text>
           </Pressable>
         );
       })}
@@ -401,4 +401,6 @@ const styles = StyleSheet.create({
   ranges: {flexDirection: 'row', justifyContent: 'center'},
   range: {width: 57, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12},
   rangeText: {fontFamily: fonts.semibold, color: colors.textSecondary},
+  // The selected range: the accent colour and an underline, a second sign (accessibility rule 3).
+  rangeOn: {color: colors.accent, textDecorationLine: 'underline'},
 });

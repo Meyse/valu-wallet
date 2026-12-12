@@ -288,12 +288,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 16,
+    minHeight: 52,
     paddingLeft: 20,
     paddingRight: 16,
     borderRadius: 30,
     borderWidth: 1,
     backgroundColor: '#0000000F',
   },
-  input: {flex: 1, color: colors.text, padding: 0, lineHeight: 18, height: 18},
+  // The input fills the field (52 high, grows with the system text size), so a tap anywhere on the
+  // pill focuses it and large text is not cut (accessibility rules 4 and 6).
+  input: {flex: 1, alignSelf: 'stretch', minHeight: 50, color: colors.text, padding: 0, lineHeight: 18},
 });

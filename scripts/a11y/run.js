@@ -64,7 +64,9 @@ function contrastTest() {
   });
   if (!fs.existsSync(outFile)) return [{level: 'fail', rule: 1, file: 'jest', line: 0, value: '', message: `contrast test did not run: ${res.stderr?.slice(-500)}`}];
   const json = JSON.parse(fs.readFileSync(outFile, 'utf8'));
-  return json.success ? [] : [{level: 'fail', rule: 1, file: 'src/redesign/theme/__tests__/contrast.test.js', line: 0, value: `${json.numFailedTests} failed`, message: 'contrast test fails'}];
+  // Passing means: Jest exited 0 and ran every test of the suite (none skipped, none failed).
+  const ran = res.status === 0 && json.numTotalTests > 0 && json.numPassedTests === json.numTotalTests;
+  return ran ? [] : [{level: 'fail', rule: 1, file: 'src/redesign/theme/__tests__/contrast.test.js', line: 0, value: `${json.numPassedTests}/${json.numTotalTests} passed`, message: 'contrast test failed or did not run every test'}];
 }
 
 function lint() {

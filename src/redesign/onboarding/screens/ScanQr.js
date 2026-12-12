@@ -8,7 +8,7 @@ import Svg, {Path} from 'react-native-svg';
 import {BackButton, FadeView, useTopBarTop} from '../../components/Layout';
 import {classifyScannedText} from '../../logic/importValidation';
 import {ROUTES, nextRoute} from '../../logic/steps';
-import {colors, type} from '../../theme/tokens';
+import {colors, radius, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
 
 const WINDOW = 218;
@@ -99,6 +99,19 @@ const styles = StyleSheet.create({
   flex: {flex: 1},
   root: {...StyleSheet.absoluteFill, backgroundColor: colors.surfaceRaised},
   corner: {position: 'absolute'},
-  hint: {position: 'absolute', left: 36, right: 36, textAlign: 'center', color: colors.textSecondary},
+  // The hint and the errors sit on an opaque backing: over live camera video a scrim alone cannot
+  // keep 4.5:1 (a white frame gave 3.3:1 for the hint, 1.4:1 for an error; accessibility rule 1).
+  hint: {
+    position: 'absolute',
+    left: 36,
+    right: 36,
+    textAlign: 'center',
+    color: colors.textSecondary,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
   close: {position: 'absolute', left: 20},
 });

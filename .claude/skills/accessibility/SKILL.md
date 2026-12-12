@@ -23,7 +23,7 @@ Use this skill for any work on visible UI in `src/redesign/`. Level: WCAG 2.2. T
 | 9 | Each field has a visible label that stays; the placeholder is not the label | you |
 | 10 | Errors say what is wrong and how to correct it, in words, next to the field, announced (`ErrorText` in `components/Layout.js`) | you |
 | 11 | Motion stops with Reduce Motion (Reanimated follows it by default; else `useReducedMotion`); a time limit can be extended | you |
-| 12 | Each gesture (swipe, drag, long press, camera scan) has a button or a screen reader action that does the same | you |
+| 12 | Each gesture (swipe, drag, long press, camera scan) has a visible button that does the same; a screen reader action alone is not enough | you |
 
 The contrast numbers live in one place: `src/redesign/theme/contrastPairs.js` (`MINIMUM`,
 `TARGET`, and the table of every real colour pair). The static limits are at the top of
@@ -35,8 +35,10 @@ The contrast numbers live in one place: `src/redesign/theme/contrastPairs.js` (`
    the files you touched.
 2. Do the hand checks below for what you changed.
 3. Never pass the gate by lowering a rule number, removing a pair from the table, or adding
-   `a11y-reason:` without a real reason. If a rule cannot pass without a design decision, make the
-   smallest change that passes and report it to Max.
+   `a11y-reason:` without a real reason. If a rule cannot pass without a visible design change
+   (a colour, a size, a new control), do not decide it yourself: report the measured value and the
+   smallest correction to Max (`AGENTS.md`, "Working rules"), unless your task already says to
+   make it.
 
 ## Hand checks (no tool can do these)
 
@@ -60,6 +62,6 @@ When a screen puts a token (or a literal colour) on a background that is not in 
    `fg` is a token name or a hex, or `{color, opacity}` for a node opacity; `bg` is the layer stack,
    bottom first (a layer with alpha paints over the ones below); `kind` is `text`, `large` or
    `graphic`.
-2. Run `corepack pnpm a11y`. If it fails, change the colour (keep the hue, move only as far as the
-   minimum needs, prefer one token over many screens) and record it in
+2. Run `corepack pnpm a11y`. If it fails, propose the colour change (keep the hue, move only as far
+   as the minimum needs, prefer one token over many screens); once it is agreed, record it in
    `docs/accessibility/changes.md`.

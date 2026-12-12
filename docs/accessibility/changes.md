@@ -13,9 +13,9 @@ Colour changes keep the hue and move only as far as the AA minimum needs.
 | --- | --- | --- | --- | --- | --- |
 | Account tab > Manage accounts: "Add an account"; Money > a coin > chart range row (selected range); Home: "See all" under Activity; every focused text field outline; Share request: selected choice outline; iOS tab bar: selected tint | token `accent` (`theme/tokens.js`) | `#1F89FA`, 4.16:1 on `surface` | `#2E91FA`, 4.53:1 | 1 | Accent text was below 4.5:1 on the screen colour |
 | Money > Receive > "Create request", "Share"; Onboarding > Creating > "Go to wallet"; Home > back-up sheet "Back up now"; Scan > camera sheet "Allow camera"; Welcome > test network sheet; Backup > wallet password "Continue" | accent button fill, new token `accentFill` (`components/ValuButton.js`) | `#1F89FA`, white label 3.49:1 | `#0573E9`, white label 4.53:1 | 1 | White text on the accent blue was below 4.5:1 |
-| Onboarding > Create > Name your account (placeholder); Money > Receive > Request amount (placeholder "0"); Account > open an old-wallet account (password placeholder); Home of an empty wallet: balance "0.00" | token `textPlaceholder` | `#FFFFFF66` (40 %), 3.79:1 on a field | `#FFFFFF74` (45 %), 4.51:1 | 1 | Placeholder text was below 4.5:1 |
+| Onboarding > Create > Name your account (placeholder); Money > Receive > Request amount (placeholder "0"); Account > open an old-wallet account (password placeholder); Home of an empty wallet: balance "0.00" | token `textPlaceholder` | `#FFFFFF66` (40 %), 3.79:1 on the dark field fill, 3.6:1 on the light one (`#0000000F`) | `#FFFFFF79` (47.5 %), 4.79:1 and 4.54:1 | 1 | Placeholder text was below 4.5:1 |
 | Home of a wallet with a zero coin: the coin amount caption under the coin name | `HomeScreen.js` asset row | `textSecondary` at opacity 0.4, 3.23:1 | opacity 0.53, 4.54:1 | 1 | Caption was below 4.5:1 |
-| Onboarding > Create > Name your account; Onboarding > Import > Private key; Import > Cloud backup > password; Import > Chip > password; Backup > Chip backup > Lock (password pills); wallet password sheet; Import > Recovery phrase (word fields) | field outline, new token `borderField` (`NameProfile.js`, `ImportKey.js`, `ImportCloud.js`, `ImportNfcPassword.js`, `components/PasswordPill.js`, `components/PhraseGrid.js` word fields only) | none (`transparent`) or `border` `#FFFFFF1A`, 1.35:1 | `#FFFFFF54` (white 33 %), 3.0:1 | 2 | A text field with only a dark fill had no visible edge |
+| Onboarding > Create > Name your account; Onboarding > Import > Private key; Import > Cloud backup > password; Import > Chip > password; Backup > Chip backup > Lock (password pills); wallet password sheet; Import > Recovery phrase (word fields) | field outline, new token `borderField` (`NameProfile.js`, `ImportKey.js`, `ImportCloud.js`, `ImportNfcPassword.js`, `components/PasswordPill.js`, `components/PhraseGrid.js` word fields only) | none (`transparent`) or `border` `#FFFFFF1A`, 1.35:1 | `#FFFFFF55` (white 33 %), 3.04:1 on the field fill, 3.03:1 on `surfaceCard` | 2 | A text field with only a dark fill had no visible edge |
 
 ## Size and layout
 
@@ -36,6 +36,10 @@ Colour changes keep the hue and move only as far as the AA minimum needs.
 | Import > Cloud backup > password; Import > Chip > password; Import > Private key; Account > old-wallet account password; Money > Receive > Request amount | `ImportCloud.js`, `ImportNfcPassword.js`, `ImportKey.js`, `AccountsContext.js`, `ReceiveSheet.js` | no label, or placeholder only | visible label above the field ("Backup password", "Chip password", "Private key", "Password", "Amount") | 9 | Each field has a visible label that stays |
 | Name your account (name taken) | `NameProfile.js` | "An account with this name already exists." | "... Choose a different name." | 10 | The error says how to correct it |
 | Create password, Change password, Cloud password, Chip password (passwords differ) | `CreatePassword.js`, `ChangePassword.js`, `CloudPassword.js`, `ChipPassword.js` | "Passwords do not match." | "... Enter the same password in both fields." | 10 | The error says how to correct it |
+| Onboarding > Connect account (or Import > Recovery phrase) > Scan QR | hint and error under the frame (`onboarding/screens/ScanQr.js`) | text straight on the camera image under a 50 % black scrim (white frame: hint 3.3:1, error 1.4:1) | the text on a rounded `surface` backing (radius 20, padding 8 / 12), 5.24:1 or more | 1 | Text over live video cannot keep 4.5:1 without a backing |
+| Onboarding > Create password; Unlock (sign in); Money > Receive > Request amount; Account > old-wallet account password | text field (`PasswordFields.js`, `ReturningUser.js`, `ReceiveSheet.js`, `AccountsContext.js`) | input 18 (19) high inside a field padded 16 top and bottom; fixed height | the input fills the field: field `minHeight` 52 (53), input `minHeight` 50 (51), no fixed height; same look | 4, 6 | A tap on the padding did not focus the field; large text was cut |
+| Money > a coin > chart range row | selected range (`money/parts.js`) | accent colour only | accent colour and underline | 3 | A second sign for the selected range |
+| All forms with an error under a field (iOS) | `ErrorText` (`components/Layout.js`) | live region (Android only) and alert role | also announced once on iOS when it appears or changes | 10 | VoiceOver did not read a new error while the focus stayed in the field |
 | Onboarding and Backup: moving between steps | `components/stackMotion.js` | 8 % slide with the fade, also with Reduce Motion | with Reduce Motion: fade only | 11 | Motion stops with Reduce Motion |
 
 Screen reader only (no visible change): the "12 words / 24 words" switch, the chart ranges and the
@@ -50,7 +54,8 @@ handle is a "Close" button for screen readers; Manage accounts has "Move up" / "
 actions for the drag reorder; the Account tab long press has a "Select account" action; Scan QR
 (onboarding and Home) has an instruction line and a Close button, and the Home scanner also has
 "Paste a request" (the handoff point is outdated); Unlock, Create password and Name your account already had visible labels; the
-error texts are announced (`ErrorText`: live region and alert role). No user time limit found.
+error texts are announced on Android (`ErrorText` live region; iOS now announces them, see above). No user time limit found.
+The Home scanner shows its hint and errors in an opaque top band (`surfaceCard`).
 
 ## Needs Max's eye
 
@@ -61,12 +66,19 @@ error texts are announced (`ErrorText`: live region and alert role). No user tim
 - Field outlines: the fields that had only a dark fill now have a 1 px white-33 % outline.
 - Visible field labels where the Figma field has none (password pills, Import cloud, Import chip,
   Import key, Receive amount, old-wallet password).
-- Placeholder and the zero balance "0.00" are 45 % white instead of 40 %.
+- Placeholder and the zero balance "0.00" are 47.5 % white instead of 40 %.
+- Onboarding Scan QR: the hint now sits on a dark rounded backing.
 - Android tab bar: heavier selected icon and Regular unselected labels.
 - iOS tab bar: the selected tab is the system tab bar (tint plus, on iOS 26, the system selection
   capsule). A filled selected icon would need new PNG assets; check in greyscale on a device.
 - `DESIGN.md` still lists the old values (`accent`, `textPlaceholder`, no `accentFill`,
   `borderField`); it was out of this task's scope.
+
+- Rule 12, not met: Manage accounts reorders accounts by drag only; screen readers have "Move up" /
+  "Move down", but a sighted user who cannot drag has no button. The Money chart shows a value only
+  by touching the chart. Both need a visible control: a design decision.
+- Reduce Motion in Onboarding and Backup is read when a step opens: a change of the setting while a
+  flow is open applies from the next step.
 
 ## Hand checks still open (device)
 

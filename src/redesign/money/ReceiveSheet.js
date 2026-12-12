@@ -604,14 +604,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 16,
+    minHeight: 53,
     paddingLeft: 20,
     paddingRight: 20,
     borderRadius: 30,
     borderWidth: 1,
     backgroundColor: '#0000000F',
   },
-  input: {flex: 1, color: colors.text, padding: 0, lineHeight: 19, minHeight: 19},
+  // The input fills the field (53 high, grows with the system text size), so a tap anywhere on the
+  // pill focuses it and large text is not cut (accessibility rules 4 and 6).
+  input: {flex: 1, alignSelf: 'stretch', minHeight: 51, color: colors.text, padding: 0, lineHeight: 19},
   // Figma 3: the logo, "615" (about 40 SemiBold) and the small ticker on its baseline.
   requestHead: {flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 8, marginTop: 8, marginBottom: 16},
   requestAmount: {fontFamily: fonts.semibold, fontSize: 40, lineHeight: 48, color: colors.text},

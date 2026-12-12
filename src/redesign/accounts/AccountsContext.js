@@ -508,6 +508,8 @@ const styles = StyleSheet.create({
   buttons: {gap: 8},
   itemRow: {backgroundColor: 'transparent'},
   opening: {flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, backgroundColor: colors.openingBackdrop},
-  field: {paddingVertical: 16, paddingHorizontal: 20, borderRadius: 30, borderWidth: 1, backgroundColor: '#0000000F'},
-  input: {color: colors.text, padding: 0, lineHeight: 18, height: 18},
+  // The input fills the field (52 high, grows with the system text size), so a tap anywhere on the
+  // pill focuses it and large text is not cut (accessibility rules 4 and 6).
+  field: {minHeight: 52, justifyContent: 'center', paddingHorizontal: 20, borderRadius: 30, borderWidth: 1, backgroundColor: '#0000000F'},
+  input: {minHeight: 50, color: colors.text, padding: 0, lineHeight: 18},
 });
