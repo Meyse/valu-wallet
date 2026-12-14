@@ -519,7 +519,10 @@ const question = (React, Sheet, holdsAction) => (
   />
 );
 const bodyShown = tree => tree.root.findAll(n => typeof n.type === 'string' && n.props.children === 'The old wallet asks for its password.').length > 0;
-const buttonRow = tree => tree.root.findAll(n => typeof n.type === 'string' && [n.props.style].flat(3).some(st => st && st.flexDirection === 'row-reverse')).length > 0;
+// The tight row: two equal buttons that never wrap. Since 2026-12-15 an Android pair is also a row
+// when the sheet is not tight (ValuButton pairRow); that row wraps, so it is not counted here.
+const buttonRow = tree =>
+  tree.root.findAll(n => typeof n.type === 'string' && [n.props.style].flat(3).some(st => st && st.flexDirection === 'row-reverse' && !st.flexWrap)).length > 0;
 const keyboardListeners = () => {
   const {Keyboard} = require('react-native');
   // listeners[name](e) calls every listener of that event, as the emitter does.

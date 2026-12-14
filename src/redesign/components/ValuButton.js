@@ -1,6 +1,6 @@
 // Buttons of the design language (DESIGN.md, Primary button, Text button, Sheet buttons).
 import React from 'react';
-import {ActivityIndicator, Pressable, StyleSheet, View} from 'react-native';
+import {ActivityIndicator, Platform, Pressable, StyleSheet, View} from 'react-native';
 import {Text} from './Text';
 import {colors, radius, type} from '../theme/tokens';
 import {RIPPLE, RIPPLE_ON_LIGHT, pressedStyle, rippleClip} from './press';
@@ -62,6 +62,15 @@ export default function ValuButton({
     </Pressable>
   );
 }
+
+// A pair of buttons in a sheet (DESIGN.md, "Platform: Android", decision of 2026-12-15).
+// Android: one row, as in the Android system panels. The first child (the confirm button) is at the
+// right, the second action at the left, each as wide as its label. With a very large text size, or
+// two long labels on a narrow phone, the row wraps to two lines.
+// iOS: null. The pair stays a column, the confirm button above the second button.
+const PAIR_ROW = Platform.OS === 'android';
+export const pairRow = PAIR_ROW ? {flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8} : null;
+export const pairButton = PAIR_ROW ? {minHeight: 48, minWidth: 104, paddingHorizontal: 28, maxWidth: '100%'} : null;
 
 export function TextLink({label, onPress, style, testID, align = 'center'}) {
   return (

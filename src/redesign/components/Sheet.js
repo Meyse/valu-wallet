@@ -16,7 +16,7 @@ import {AccessibilityInfo, BackHandler, Keyboard, ScrollView, StyleSheet, View, 
 import {HeaderRegisterContext, Text} from './Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {colors, type} from '../theme/tokens';
-import ValuButton from './ValuButton';
+import ValuButton, {pairButton, pairRow} from './ValuButton';
 import {BackdropSourceContext} from './backdropSource';
 import {ContextBridge, IOS, SheetStackView, useSheetHost} from './systemSheet';
 import {DrawnSheet, SheetScrollsContext, SheetTightContext, isTight} from './drawnSheet';
@@ -425,7 +425,7 @@ function Question({icon, title, body, children, buttons}) {
         {children}
       </SheetScroll>
       {buttons.length > 0 ? (
-        <View style={[styles.buttons, tight && buttons.length === 2 && styles.buttonsTight]}>
+        <View style={[styles.buttons, buttons.length === 2 && (tight ? styles.buttonsTight : pairRow)]}>
           {buttons.map(b => (
             <ValuButton
               key={b.label}
@@ -435,7 +435,7 @@ function Question({icon, title, body, children, buttons}) {
               testID={b.testID}
               loading={b.loading}
               disabled={b.disabled}
-              style={tight && buttons.length === 2 ? styles.buttonTight : undefined}
+              style={buttons.length === 2 ? (tight ? styles.buttonTight : pairButton) : undefined}
             />
           ))}
         </View>

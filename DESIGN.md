@@ -62,7 +62,7 @@ same subject.
 | 2026-12-14 | Sheets of choices have a visible title (Max, 2026-12-14): backup "Back up your wallet", import "Recover your wallet", first start "Create or recover a wallet" (`WaySheetTitle` in `onboarding/import/ImportWaySheet.js`). The Paper artboards show these sheets with no title. |
 | 2026-12-14 | iOS, every version: the selected tab has a filled icon (Max, 2026-12-14), so colour is not the only sign. First built for iOS 15 to 18 only; Max asked for it on iOS 26 (Liquid Glass) also, the same day. Android is unchanged. See [Tab bar](#tab-bar). |
 | 2026-12-14 | Money chart: a tap pins a bar; two round buttons step one bar (Max's idea round, accessibility rule 12). |
-| 2026-12-15 | Button pairs (Max, "use the existing dark button everywhere, small sheets too"): in every pair of buttons only the confirm button has a fill of its own (blue in a sheet). The second button is the dark button with a thin outline (`ValuButton` `subtle`), on iOS and Android, in the small sheets and the full-height sheets. A button that stands alone stays white. Replaces the white second button of the Figma sheet. Android, full-height credential sheets (Max, "one row A"): the two buttons share one row, the second action at the left and the confirm action at the right, and the button bar has a lighter fill and a thin line while content is under it. See [Sheet and alert](#sheet-and-alert) and [Platform: Android](#platform-android). |
+| 2026-12-15 | Button pairs (Max, "use the existing dark button everywhere, small sheets too"): in every pair of buttons only the confirm button has a fill of its own (blue in a sheet). The second button is the dark button with a thin outline (`ValuButton` `subtle`), on iOS and Android, in the small sheets and the full-height sheets. A button that stands alone stays white. Replaces the white second button of the Figma sheet. Android, every sheet (Max, "one row A", then "one row on the Android small sheets too"): the two buttons of a pair share one row, the second action at the left and the confirm action at the right, and the button bar of a full-height sheet has a lighter fill and a thin line while content is under it. See [Sheet and alert](#sheet-and-alert) and [Platform: Android](#platform-android). |
 
 ### Artboards
 
@@ -1083,6 +1083,11 @@ below).
   line. No fade: Material 3 cuts content with a hard edge at a bar. The top
   row keeps the sheet fill when content scrolls under it. The accept label
   is "Accept" ("Accept Pass"); the ID is in the pill at the top.
+- Buttons of a partial sheet (Max, 2026-12-15, "one row on the Android
+  small sheets too"): a pair is the same row, the second action at the left
+  and the confirm action at the right (`pairRow`, `pairButton` in
+  `src/redesign/components/ValuButton.js`). A single button keeps the full
+  width. iOS keeps the Figma column.
 - The full-height sheets (Receive Credential, Share Request, the credential view) are system
   sheets of the native stack (`ANDROID_SHEET_OPTIONS` in
   `src/redesign/home/HomeShell.js`, screen `credentials/SheetScreen.js`).

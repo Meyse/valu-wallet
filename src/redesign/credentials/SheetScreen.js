@@ -7,7 +7,7 @@ import {Platform, ScrollView, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BACK_LEFT_ANDROID, BackButton, BACK_SIZE} from '../components/Layout';
-import ValuButton from '../components/ValuButton';
+import ValuButton, {pairButton, pairRow} from '../components/ValuButton';
 import {BackdropSourceContext} from '../components/backdropSource';
 import {FULL_SHEET_FILL, NATIVE_SHEET, NATIVE_SHEET_TOP} from '../components/nativeSheet';
 import {colors, type} from '../theme/tokens';
@@ -25,7 +25,7 @@ const FOOTER_ROW = Platform.OS === 'android';
 // action of a pair (Decline, Close), the dark button. `alone`: the one button of a footer with a
 // single action, the white button.
 export function SheetButton({second = false, alone = false, ...props}) {
-  return <ValuButton variant={alone ? 'secondary' : second ? 'subtle' : 'accent'} style={FOOTER_ROW ? styles.rowButton : null} {...props} />;
+  return <ValuButton variant={alone ? 'secondary' : second ? 'subtle' : 'accent'} style={pairButton} {...props} />;
 }
 
 export default function SheetScreen({title, onClose, children, footer, testID}) {
@@ -73,7 +73,7 @@ export default function SheetScreen({title, onClose, children, footer, testID}) 
       </ScrollView>
       {footer ? (
         <View style={[styles.footerBar, FOOTER_ROW && styles.footerBarRow, FOOTER_ROW && covered && styles.footerBarCovered, {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
-          <View style={FOOTER_ROW ? styles.footerRow : styles.footer}>{footer}</View>
+          <View style={pairRow ?? styles.footer}>{footer}</View>
         </View>
       ) : null}
     </View>
@@ -96,10 +96,7 @@ const styles = StyleSheet.create({
   footerBar: {paddingTop: 16, paddingHorizontal: 20},
   // Figma: 300 wide buttons, 16 apart, 32 under the card.
   footer: {width: 300, maxWidth: '100%', alignSelf: 'center', gap: 16},
-  // Android. The first child (the confirm button) is at the right. With a very large text size the
-  // buttons wrap to two lines.
+  // Android: the bar shows when content is under it.
   footerBarRow: {borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'transparent'},
   footerBarCovered: {backgroundColor: colors.surfaceRaised, borderTopColor: colors.border},
-  footerRow: {flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8},
-  rowButton: {minHeight: 48, minWidth: 104, paddingHorizontal: 28, maxWidth: '100%'},
 });
