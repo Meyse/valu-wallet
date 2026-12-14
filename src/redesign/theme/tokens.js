@@ -28,9 +28,6 @@ export const colors = {
   // Outline of a text field that has no other edge: white at 33 %, the least that reaches 3:1 on
   // the field fill and on surfaceCard.
   borderField: '#FFFFFF55',
-  // Outline of a button that has no fill (Android sheet, second button): white at 45 %, 4:1 on
-  // surface and 3.4:1 on surfaceRaised.
-  borderOutline: '#FFFFFF73',
   primary: '#FAFAFA',
   // Accent text, icons and outlines on dark: #1F89FA (design) lightened to reach 4.5:1 on surface.
   accent: '#2E91FA',

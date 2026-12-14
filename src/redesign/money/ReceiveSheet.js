@@ -424,7 +424,7 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
           onPress={copy}
           testID="receive-copy"
         />
-        <ValuButton variant="secondary" label="Request amount" onPress={() => setStep('amount')} testID="receive-request" />
+        <ValuButton variant="subtle" label="Request amount" onPress={() => setStep('amount')} testID="receive-request" />
       </>
     ) : null;
   } else if (step === 'amount') {
@@ -471,7 +471,7 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
     buttons = (
       <>
         <ValuButton variant="accent" label="Create request" onPress={createRequest} disabled={amountProblem != null} testID="receive-create" />
-        <ValuButton variant="secondary" label="Back" onPress={toAddress} testID="receive-amount-back" />
+        <ValuButton variant="subtle" label="Back" onPress={toAddress} testID="receive-amount-back" />
       </>
     );
   } else if (step === 'request' && request) {
@@ -515,7 +515,7 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
             testID="receive-save"
           />
         )}
-        <ValuButton variant="secondary" label="Done" onPress={onClose} testID="receive-done" />
+        <ValuButton variant="subtle" label="Done" onPress={onClose} testID="receive-done" />
       </>
     );
   }

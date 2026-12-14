@@ -5,11 +5,11 @@ import {Text} from './Text';
 import {colors, radius, type} from '../theme/tokens';
 import {RIPPLE, RIPPLE_ON_LIGHT, pressedStyle, rippleClip} from './press';
 
-// variant: 'primary' (white, screen level), 'accent' (blue, sheet confirm), 'secondary' (white in a sheet, no border),
-// 'subtle' (dark fill, thin light outline, white label: the second button on Welcome, Paper V01-A),
-// 'danger' (red #FF6B6B fill, dark label: "Remove account", Paper R1),
-// 'outline' (no fill, light outline, white label: the second button next to the accent button in an
-// Android sheet, DESIGN.md "Platform: Android")
+// variant: 'primary' (white, screen level), 'accent' (blue, the confirm button of a sheet),
+// 'secondary' (white, no border: the one button of a sheet that has a single action),
+// 'subtle' (dark fill, thin light outline, white label: the second button of every pair, in a sheet
+// and on Welcome; DESIGN.md "Sheet and alert"),
+// 'danger' (red #FF6B6B fill, dark label: "Remove account", Paper R1)
 export default function ValuButton({
   label,
   onPress,
@@ -25,8 +25,7 @@ export default function ValuButton({
   const isAccent = variant === 'accent';
   const isSubtle = variant === 'subtle';
   const isDanger = variant === 'danger';
-  const isOutline = variant === 'outline';
-  const textColor = isAccent || isSubtle || isOutline ? colors.text : isDanger ? colors.surface : colors.textOnPrimary;
+  const textColor = isAccent || isSubtle ? colors.text : isDanger ? colors.surface : colors.textOnPrimary;
   const off = disabled || loading;
 
   return (
@@ -38,11 +37,11 @@ export default function ValuButton({
       accessibilityState={{disabled: off, busy: loading}}
       accessibilityHint={accessibilityHint}
       hitSlop={hitSlop}
-      android_ripple={off ? undefined : isAccent || isSubtle || isOutline ? RIPPLE : RIPPLE_ON_LIGHT}
+      android_ripple={off ? undefined : isAccent || isSubtle ? RIPPLE : RIPPLE_ON_LIGHT}
       style={({pressed}) => [
         rippleClip,
         styles.base,
-        isAccent ? styles.accent : isSubtle ? styles.subtle : isOutline ? styles.outline : isDanger ? styles.danger : styles.primary,
+        isAccent ? styles.accent : isSubtle ? styles.subtle : isDanger ? styles.danger : styles.primary,
         variant === 'primary' && styles.primaryBorder,
         !off && pressedStyle(pressed, styles.pressed),
         disabled && styles.disabled,
@@ -95,8 +94,6 @@ const styles = StyleSheet.create({
   accent: {backgroundColor: colors.accentFill},
   danger: {backgroundColor: colors.error},
   subtle: {backgroundColor: colors.fillSubtle, borderWidth: 1, borderColor: colors.border},
-  // The outline is the edge of the control: white at 45 % reaches 3:1 on the sheet fill.
-  outline: {borderWidth: 1, borderColor: colors.borderOutline},
   pressed: {opacity: 0.85},
   // The designs define no disabled style (DESIGN.md, Open points). The flow note keeps
   // Continue "off" on error screens; this build dims it to 40 %.

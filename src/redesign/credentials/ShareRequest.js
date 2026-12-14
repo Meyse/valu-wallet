@@ -516,7 +516,7 @@ export default function ShareRequest({navigation, route}) {
   const footer = loading ? null : blocked ? (
     <>
       {check.retry ? <SheetButton label="Try again" onPress={() => setCheckAttempt(a => a + 1)} testID="share-retry" /> : null}
-      <SheetButton second label="Close" onPress={decline} testID="share-close-blocked" />
+      <SheetButton second alone={!check.retry} label="Close" onPress={decline} testID="share-close-blocked" />
     </>
   ) : (
     <>

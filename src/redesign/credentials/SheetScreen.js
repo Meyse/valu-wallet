@@ -17,14 +17,15 @@ import {contentEndInView} from './sheetScroll';
 // title (ScanRequest). iOS: centred, with an empty spacer on the right.
 const TITLE_LEFT = Platform.OS === 'android';
 
-// Android: the two buttons are one row, as in the Android system panels: the second action outlined
-// at the left, the confirm action filled at the right. Only one button has a fill.
-// iOS: the Figma column, the confirm button above the second button.
+// Android: the two buttons are one row, as in the Android system panels: the second action at the
+// left, the confirm action at the right. iOS: the Figma column, the confirm button above the second.
 const FOOTER_ROW = Platform.OS === 'android';
 
-// A button of the sheet footer. `second`: the action that is not the confirm action (Decline, Close).
-export function SheetButton({second = false, ...props}) {
-  return <ValuButton variant={second ? (FOOTER_ROW ? 'outline' : 'secondary') : 'accent'} style={FOOTER_ROW ? styles.rowButton : null} {...props} />;
+// A button of the sheet footer. Only the confirm button has the blue fill. `second`: the other
+// action of a pair (Decline, Close), the dark button. `alone`: the one button of a footer with a
+// single action, the white button.
+export function SheetButton({second = false, alone = false, ...props}) {
+  return <ValuButton variant={alone ? 'secondary' : second ? 'subtle' : 'accent'} style={FOOTER_ROW ? styles.rowButton : null} {...props} />;
 }
 
 export default function SheetScreen({title, onClose, children, footer, testID}) {

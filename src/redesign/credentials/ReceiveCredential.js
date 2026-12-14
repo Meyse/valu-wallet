@@ -211,7 +211,7 @@ export default function ReceiveCredential({navigation, route}) {
   const footer = state.phase === 'checking' ? null : refused ? (
     <>
       {RETRYABLE.has(state.problem) ? <SheetButton label="Try again" onPress={() => setAttempt(a => a + 1)} testID="receive-retry" /> : null}
-      <SheetButton second label="Close" onPress={decline} testID="receive-close-refused" />
+      <SheetButton second alone={!RETRYABLE.has(state.problem)} label="Close" onPress={decline} testID="receive-close-refused" />
     </>
   ) : (
     <>

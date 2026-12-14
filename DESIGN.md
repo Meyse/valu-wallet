@@ -62,6 +62,7 @@ same subject.
 | 2026-12-14 | Sheets of choices have a visible title (Max, 2026-12-14): backup "Back up your wallet", import "Recover your wallet", first start "Create or recover a wallet" (`WaySheetTitle` in `onboarding/import/ImportWaySheet.js`). The Paper artboards show these sheets with no title. |
 | 2026-12-14 | iOS, every version: the selected tab has a filled icon (Max, 2026-12-14), so colour is not the only sign. First built for iOS 15 to 18 only; Max asked for it on iOS 26 (Liquid Glass) also, the same day. Android is unchanged. See [Tab bar](#tab-bar). |
 | 2026-12-14 | Money chart: a tap pins a bar; two round buttons step one bar (Max's idea round, accessibility rule 12). |
+| 2026-12-15 | Button pairs (Max, "use the existing dark button everywhere, small sheets too"): in every pair of buttons only the confirm button has a fill of its own (blue in a sheet). The second button is the dark button with a thin outline (`ValuButton` `subtle`), on iOS and Android, in the small sheets and the full-height sheets. A button that stands alone stays white. Replaces the white second button of the Figma sheet. Android, full-height credential sheets (Max, "one row A"): the two buttons share one row, the second action at the left and the confirm action at the right, and the button bar has a lighter fill and a thin line while content is under it. See [Sheet and alert](#sheet-and-alert) and [Platform: Android](#platform-android). |
 
 ### Artboards
 
@@ -711,9 +712,9 @@ Anatomy, back to front:
 | Item row: trailing icon | 24 × 24 frame, outline, stroke 1 px `#EBEBEB` (a lock in the screenshot) | `--color-text-secondary` |
 | Button (both) | Height 50 (min height 48); padding 12; gap 6; radius 24; content centred; label wrapper padding-right 4; width 293. No border in the CSS. | `--radius-lg` |
 | Primary button | Fill `#1F89FA`; label Inter 600 16 / 19 `#FFFFFF` ("Send") | `--color-accent`, `--text-label` |
-| Secondary button | Fill `#FAFAFA`; label Inter 600 16 / 19 `#3D3D3D` ("Cancel") | `--color-primary`, `--color-text-on-primary` |
+| Second button of a pair | Decision of 2026-12-15 (Max): the dark button that Welcome already has. Fill `#00000052`, border 1 px `#FFFFFF1A`, label Inter 600 16 / 19 `#FFFFFF` ("Cancel", "Decline", "Not now"). Code: `ValuButton` variant `subtle`. Was (Figma CSS): fill `#FAFAFA`, label `#3D3D3D`. Why: the white button was the brightest part of the sheet (13.9 : 1 on `#292929`, the blue confirm button 4.2 : 1), so the second action looked more important than the confirm action. Apple and Google give a pair one filled button. | `colors.fillSubtle`, `colors.border` |
 | Button sub-label | Figma style `font/size/title/100` = Inter 500, 10 / 12. Hidden in this sheet. | — (only use of weight 500) |
-| Single button | A sheet with one action uses one white button ("Close" on 10 in Paper) | as Secondary button |
+| Single button | A sheet with one action uses one white button ("Close" on 10 in Paper): fill `#FAFAFA`, label `#3D3D3D`. Code: `ValuButton` variant `secondary`. | `--color-primary`, `--color-text-on-primary` |
 
 Figma type style names seen in the export:
 
@@ -1071,6 +1072,17 @@ below).
   (`src/redesign/components/systemSheet.js`) at each redesigned root (the
   new Home, onboarding) draws it over the window. A new redesigned root
   that opens sheets must have a `SheetHost`.
+- Buttons of a full-height sheet (Receive Credential, Receive Pass, Share
+  Request; decision of 2026-12-15): one row, as in the Android system panels
+  (Internet, volume). The second action ("Decline", "Close") is at the left,
+  the confirm action ("Accept", "Continue") at the right, each as wide as its
+  label, at least 48 dp high. With a very large text size the row wraps to
+  two lines. The button bar is opaque. While content is under it, it has the
+  fill `#3D3D3D` (`colors.surfaceRaised`) and a hairline on top; at the end
+  of the content, and when all content fits, it has the sheet fill and no
+  line. No fade: Material 3 cuts content with a hard edge at a bar. The top
+  row keeps the sheet fill when content scrolls under it. The accept label
+  is "Accept" ("Accept Pass"); the ID is in the pill at the top.
 - The full-height sheets (Receive Credential, Share Request, the credential view) are system
   sheets of the native stack (`ANDROID_SHEET_OPTIONS` in
   `src/redesign/home/HomeShell.js`, screen `credentials/SheetScreen.js`).

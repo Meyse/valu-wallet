@@ -437,7 +437,7 @@ export function AccountsProvider({navigation, children}) {
           </Text>
           <View style={styles.buttons}>
             <ValuButton label="Recover a wallet" variant="accent" onPress={() => startAdd('import')} testID="account-add-recover" />
-            <ValuButton label="Create a new wallet" variant="secondary" onPress={() => startAdd('create')} testID="account-add-create" />
+            <ValuButton label="Create a new wallet" variant="subtle" onPress={() => startAdd('create')} testID="account-add-create" />
           </View>
         </SheetFrame>
         <Sheet
