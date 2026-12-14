@@ -436,8 +436,8 @@ export function AccountsProvider({navigation, children}) {
             Add account
           </Text>
           <View style={[styles.buttons, pairRow]}>
-            <ValuButton label="Recover a wallet" variant="accent" onPress={() => startAdd('import')} style={pairButton} testID="account-add-recover" />
-            <ValuButton label="Create a new wallet" variant="subtle" onPress={() => startAdd('create')} style={pairButton} testID="account-add-create" />
+            <ValuButton label="Create a new wallet" variant="accent" onPress={() => startAdd('create')} style={pairButton} testID="account-add-create" />
+            <ValuButton label="Recover a wallet" variant="subtle" onPress={() => startAdd('import')} style={pairButton} testID="account-add-recover" />
           </View>
         </SheetFrame>
         <Sheet
