@@ -11,7 +11,7 @@ import {NATIVE_SHEET} from '../components/nativeSheet';
 import Icon from '../components/Icon';
 import ValuButton from '../components/ValuButton';
 import {colors, radius, type} from '../theme/tokens';
-import SheetScreen from './SheetScreen';
+import SheetScreen, {SheetButton} from './SheetScreen';
 import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, rememberShare, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {
   answeringIdentities,
@@ -515,14 +515,14 @@ export default function ShareRequest({navigation, route}) {
   // No action before the check and the lookups have finished.
   const footer = loading ? null : blocked ? (
     <>
-      {check.retry ? <ValuButton label="Try again" variant="accent" onPress={() => setCheckAttempt(a => a + 1)} testID="share-retry" /> : null}
-      <ValuButton label="Close" variant="secondary" onPress={decline} testID="share-close-blocked" />
+      {check.retry ? <SheetButton label="Try again" onPress={() => setCheckAttempt(a => a + 1)} testID="share-retry" /> : null}
+      <SheetButton second label="Close" onPress={decline} testID="share-close-blocked" />
     </>
   ) : (
     <>
       {sendError}
-      <ValuButton label="Continue" variant="accent" onPress={() => setConfirm(true)} disabled={!chosen || !identity} testID="share-continue" />
-      <ValuButton label="Decline" variant="secondary" onPress={decline} testID="share-decline" />
+      <SheetButton label="Continue" onPress={() => setConfirm(true)} disabled={!chosen || !identity} testID="share-continue" />
+      <SheetButton second label="Decline" onPress={decline} testID="share-decline" />
     </>
   );
   const pickIdentity = iAddress => {
@@ -761,7 +761,8 @@ const styles = StyleSheet.create({
   dataValue: {flex: 1, textAlign: 'right'},
   destination: {gap: 4, padding: 12, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border},
   notice: {gap: 12, padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle},
-  error: {color: colors.error, textAlign: 'center'},
+  // width: in the Android button row the message keeps a line of its own, above the buttons.
+  error: {color: colors.error, textAlign: 'center', width: '100%'},
   refusalText: {color: colors.textSecondary},
   refusal: {gap: 8, padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle, borderWidth: 1, borderColor: colors.error},
 });

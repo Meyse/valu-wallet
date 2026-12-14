@@ -2,24 +2,53 @@
 // close mark on the left, the title in the middle, the content, and the buttons at the bottom.
 // A system sheet on both platforms (components/nativeSheet.js); it starts below the status bar.
 // iOS draws its own grabber. Android: this screen draws the Material 3 drag handle.
-import React, {useRef} from 'react';
+import React, {useRef, useState} from 'react';
 import {Platform, ScrollView, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BACK_LEFT_ANDROID, BackButton, BACK_SIZE} from '../components/Layout';
+import ValuButton from '../components/ValuButton';
 import {BackdropSourceContext} from '../components/backdropSource';
 import {FULL_SHEET_FILL, NATIVE_SHEET, NATIVE_SHEET_TOP} from '../components/nativeSheet';
 import {colors, type} from '../theme/tokens';
+import {contentEndInView} from './sheetScroll';
 
 // Android: the title sits next to the close button, on the left, in the type of a full-screen page
 // title (ScanRequest). iOS: centred, with an empty spacer on the right.
 const TITLE_LEFT = Platform.OS === 'android';
+
+// Android: the two buttons are one row, as in the Android system panels: the second action outlined
+// at the left, the confirm action filled at the right. Only one button has a fill.
+// iOS: the Figma column, the confirm button above the second button.
+const FOOTER_ROW = Platform.OS === 'android';
+
+// A button of the sheet footer. `second`: the action that is not the confirm action (Decline, Close).
+export function SheetButton({second = false, ...props}) {
+  return <ValuButton variant={second ? (FOOTER_ROW ? 'outline' : 'secondary') : 'accent'} style={FOOTER_ROW ? styles.rowButton : null} {...props} />;
+}
 
 export default function SheetScreen({title, onClose, children, footer, testID}) {
   const insets = useSafeAreaInsets();
   // An in-app sheet over this one (the Share confirm step) blurs this sheet. On iOS this sheet is a
   // separate system view: a screen behind it is not part of the image.
   const root = useRef(null);
+  // Android: the button bar shows when content is under it (a lighter fill and a line), and loses
+  // both at the end of the content. Material 3 has no fade at a bar.
+  const metrics = useRef({offset: 0, viewport: 0, content: 0});
+  const [covered, setCovered] = useState(false);
+  const measure = part => {
+    Object.assign(metrics.current, part);
+    const {viewport, content} = metrics.current;
+    if (viewport > 0 && content > 0) setCovered(!contentEndInView(metrics.current));
+  };
+  const watch = FOOTER_ROW && footer
+    ? {
+        onScroll: e => measure({offset: e.nativeEvent.contentOffset.y}),
+        scrollEventThrottle: 16,
+        onLayout: e => measure({viewport: e.nativeEvent.layout.height}),
+        onContentSizeChange: (w, h) => measure({content: h}),
+      }
+    : null;
   const body = (
     <View ref={root} collapsable={false} style={[styles.root, NATIVE_SHEET && {paddingTop: NATIVE_SHEET_TOP}]} testID={testID}>
       {NATIVE_SHEET ? null : (
@@ -38,12 +67,12 @@ export default function SheetScreen({title, onClose, children, footer, testID}) 
           nothing is drawn behind them. */}
       {/* Android: nestedScrollEnabled lets the system bottom sheet see this scroll. Without it, a
           swipe down inside scrolled content closed the sheet (seen on 2026-12-11). */}
-      <ScrollView nestedScrollEnabled style={styles.scroll} contentContainerStyle={[styles.content, !footer && {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
+      <ScrollView nestedScrollEnabled {...watch} style={styles.scroll} contentContainerStyle={[styles.content, !footer && {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
         {children}
       </ScrollView>
       {footer ? (
-        <View style={[styles.footerBar, {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
-          <View style={styles.footer}>{footer}</View>
+        <View style={[styles.footerBar, FOOTER_ROW && styles.footerBarRow, FOOTER_ROW && covered && styles.footerBarCovered, {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
+          <View style={FOOTER_ROW ? styles.footerRow : styles.footer}>{footer}</View>
         </View>
       ) : null}
     </View>
@@ -66,4 +95,10 @@ const styles = StyleSheet.create({
   footerBar: {paddingTop: 16, paddingHorizontal: 20},
   // Figma: 300 wide buttons, 16 apart, 32 under the card.
   footer: {width: 300, maxWidth: '100%', alignSelf: 'center', gap: 16},
+  // Android. The first child (the confirm button) is at the right. With a very large text size the
+  // buttons wrap to two lines.
+  footerBarRow: {borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'transparent'},
+  footerBarCovered: {backgroundColor: colors.surfaceRaised, borderTopColor: colors.border},
+  footerRow: {flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8},
+  rowButton: {minHeight: 48, minWidth: 104, paddingHorizontal: 28, maxWidth: '100%'},
 });

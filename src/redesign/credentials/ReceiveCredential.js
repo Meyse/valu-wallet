@@ -3,13 +3,12 @@
 // Accept. A refused offer shows why and has only Close. Accept stores it in the encrypted
 // attestation store of the open account.
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {ActivityIndicator, Pressable, StyleSheet, View} from 'react-native';
+import {ActivityIndicator, Pressable, StyleSheet, View, Platform} from 'react-native';
 import {Text} from '../components/Text';
 import {useSelector} from 'react-redux';
-import ValuButton from '../components/ValuButton';
 import {colors, fonts, radius, type} from '../theme/tokens';
 import CredentialCard from './CredentialCard';
-import SheetScreen from './SheetScreen';
+import SheetScreen, {SheetButton} from './SheetScreen';
 import {hostedBytes, OFFER_PROBLEM, readOffer, verifyOffer} from './credentialOffer';
 import {isExpired} from './credentialFormat';
 import {isTestProfile} from '../../utils/deeplink/requestAccounts';
@@ -207,23 +206,17 @@ export default function ReceiveCredential({navigation, route}) {
   const refused = state.phase === 'refused';
   const title = isPass ? 'Receive Pass' : 'Receive Credential';
   // No action before the check has finished.
+  // Android: the short label, the two buttons share one row. The ID is in the pill at the top.
+  const acceptLabel = Platform.OS === 'android' ? (isPass ? 'Accept Pass' : 'Accept') : isPass ? 'Accept Pass for this ID' : 'Accept for this ID';
   const footer = state.phase === 'checking' ? null : refused ? (
     <>
-      {RETRYABLE.has(state.problem) ? (
-        <ValuButton label="Try again" variant="accent" onPress={() => setAttempt(a => a + 1)} testID="receive-retry" />
-      ) : null}
-      <ValuButton label="Close" variant="secondary" onPress={decline} testID="receive-close-refused" />
+      {RETRYABLE.has(state.problem) ? <SheetButton label="Try again" onPress={() => setAttempt(a => a + 1)} testID="receive-retry" /> : null}
+      <SheetButton second label="Close" onPress={decline} testID="receive-close-refused" />
     </>
   ) : (
     <>
-      <ValuButton
-        label={isPass ? 'Accept Pass for this ID' : 'Accept for this ID'}
-        variant="accent"
-        onPress={accept}
-        loading={state.phase === 'saving'}
-        testID="receive-accept"
-      />
-      <ValuButton label="Decline" variant="secondary" onPress={decline} disabled={state.phase === 'saving'} testID="receive-decline" />
+      <SheetButton label={acceptLabel} onPress={accept} loading={state.phase === 'saving'} testID="receive-accept" />
+      <SheetButton second label="Decline" onPress={decline} disabled={state.phase === 'saving'} testID="receive-decline" />
     </>
   );
 
