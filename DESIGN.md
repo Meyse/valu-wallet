@@ -66,8 +66,9 @@ same subject.
 | 2026-12-14 | iOS, every version: the selected tab has a filled icon (Max, 2026-12-14), so colour is not the only sign. First built for iOS 15 to 18 only; Max asked for it on iOS 26 (Liquid Glass) also, the same day. Android is unchanged. See [Tab bar](#tab-bar). |
 | 2026-12-14 | Money chart: a tap pins a bar; two round buttons step one bar (Max's idea round, accessibility rule 12). |
 | 2026-12-15 | "Your ID" header and profile rows with placeholders (Max): the Profile tab top follows the Figma "Your ID" frame (Screens V4): a 124 photo in a 140 ring with the 4 px blue-to-green gradient stroke, the 28 blue Valu badge at the lower right, then the profile icon (40, emoji on a colour circle), the name (20 semibold) and a chevron, which open "Select profile", then the Valu ID (14). It replaces the letter tile and the gradient pill. "Select profile" and "Manage profiles" rows show the photo (40), the Valu ID as the second line and the icon (32) on the right; "Select profile" keeps the check on the open profile. Until the onboarding gives real ones, the photo is a grey dithered figure of a woman (clearly a placeholder; `scripts/placeholder-face.py`), the Valu ID is made from the profile name ("Profile QA" → `profile_qa.valu@`; a real Valu ID wins), and the icon and colour are picked from five by the profile key. |
-| 2026-12-15 | One filled button per view (Max): a view never shows a blue button and a white button together. Each screen and each sheet has at most one filled button: the white primary button (`#FAFAFA`, dark label). The other action is quiet: the text button (underlined label, 48 px touch area) or, where a sheet needs a second full-width control, the dark quiet button (`ValuButton` variant `subtle`: dark fill, thin light outline, white label). Blue `#1F89FA` stays for focus, selection, the active tab, links and the blue step. It is no longer a button fill. This replaces the sheet rule "put the positive action on top (blue `#1F89FA`) and the cancel action under it (white)". Reason: a Figma V4 audit found 24 blue and white pairs; with two filled buttons the user cannot see the main action. The Figma sheet still shows blue and white; the Figma differs and this rule wins. See [Sheet and alert](#sheet-and-alert) and [Primary button](#primary-button). |
+| 2026-12-15 | One filled button per view (Max): a view never shows a blue button and a white button together. Each screen and each sheet has at most one filled button: the white primary button (`#FAFAFA`, dark label). The other action is quiet: the text button (label with no underline since the later decision of the same day, 48 px touch area) or, where a sheet needs a second full-width control, the dark quiet button (`ValuButton` variant `subtle`: dark fill, thin light outline, white label). Blue `#1F89FA` stays for focus, selection, the active tab, links and the blue step. It is no longer a button fill. This replaces the sheet rule "put the positive action on top (blue `#1F89FA`) and the cancel action under it (white)". Reason: a Figma V4 audit found 24 blue and white pairs; with two filled buttons the user cannot see the main action. The Figma sheet still shows blue and white; the Figma differs and this rule wins. See [Sheet and alert](#sheet-and-alert) and [Primary button](#primary-button). |
 | 2026-12-15 | Identity check, design A3 (approved by Max): on Home one row in the card slot (the Activity row form, the pass-card fan as its 40 px tile); one tap opens the system sheet with the fan, the title, the text and at most two buttons (one white, the other quiet; no blue). The pass-card graphic is "8 Gradient line art": three outline cards in a fan with the blue-to-green stroke of the "Your ID" ring, a dashed HumanPass before the pass exists, a decorative badge per state. The onboarding intro shows the fan large with the "Fan out" entry motion (`credentials/passFanMotion.js`, one place for its values). The app signs in to Valu for the check only after the user pressed Verify now for that profile. See [Identity check row and pass cards](#identity-check-row-and-pass-cards). |
+| 2026-12-15 | Native text buttons, no underline (Max, review of "I'm new to Valu"): the text button has no underline anywhere in the app. iOS: a plain borderless button (the label alone, dimmed to 30 % while pressed). Android: the Material 3 text button (the label in a full-radius pill with the ripple, no fill). One shared component (`TextLink` in `src/redesign/components/ValuButton.js`) for every use: "Wallet recovery", "Do it later", "Change photo", "Skip" and the second action of a sheet. Label 14 / 18 / 400 `#FAFAFA`; touch area 44 pt / 48 dp. This replaces "underline 1 px" from the Figma "Recover vault" text button; the Figma differs and this rule wins. See [Text button](#text-button). |
 
 ### Artboards
 
@@ -365,8 +366,8 @@ Mixed sizes inside one line:
   "." at 28 px `#737373`, then "valuid@" at 16 px `#737373`. Same baseline.
 - Zero balance (Crypto): "$" at `#FFFFFF`, then "0.00" at `#FFFFFF66`.
 
-Text button: 14 / 18 / 400, `#FAFAFA`, `text-decoration: underline 1px`,
-underline position from the font ("Recover vault" on 02).
+Text button: 14 / 18 / 400, `#FAFAFA`, no underline (decision 2026-12-15,
+Max; the Figma "Recover vault" on 02 is underlined, the rule wins).
 
 Rules:
 
@@ -521,13 +522,22 @@ Sizes are in px (pt/dp). Tokens refer to the tables above.
 
 ### Text button
 
-- Anatomy: an underlined label in a 48 px high touch area.
-- Size: height 48, width of the column (362 on 02).
-- Tokens: `--text-body` 14 / 18 / 400, colour `--color-primary` (`#FAFAFA`),
-  underline 1 px.
-- Use: a secondary path under the primary button ("Recover vault"). It is the
-  quiet second action in a view that already has a filled button (decision
-  2026-12-15).
+- Anatomy: a label with no underline, no fill and no border, in a 44 pt
+  (iOS) / 48 dp (Android) touch area. Native per platform (decision
+  2026-12-15, Max): iOS draws a plain borderless button (the label dims to
+  30 % while pressed); Android draws the Material 3 text button (a
+  full-radius pill around the label, padding 12 at the sides, with the
+  ripple, no fill).
+- Size: minimum height 44 plus a 4 px hit slop; the width hugs the label
+  (the pill of the ripple on Android), centred in the column.
+- Tokens: `--text-body` 14 / 18 / 400, colour `--color-primary` (`#FAFAFA`).
+  No underline (the Figma "Recover vault" on 02 is underlined; the rule
+  wins).
+- Use: a secondary path under the primary button ("Wallet recovery", "Skip",
+  "Change photo", "Do it later"). It is the quiet second action in a view
+  that already has a filled button (decision 2026-12-15).
+- Component: `TextLink` in `src/redesign/components/ValuButton.js`, one for
+  every use (a sheet's `variant: 'text'` button too). Do not draw another.
 - Do: place it directly under the primary button, 6 px below it (735 + 50 to
   791 on 02).
 - Do not: use it for a destructive action.
@@ -732,7 +742,7 @@ Anatomy, back to front:
 | Button (both) | Height 50 (min height 48); padding 12; gap 6; radius 24; content centred; label wrapper padding-right 4; width 293. No border in the CSS. | `--radius-lg` |
 | Primary button (Figma) | Fill `#1F89FA`; label Inter 600 16 / 19 `#FFFFFF` ("Send"). **The Figma differs; the rule of 2026-12-15 wins.** The app draws the positive action as the white primary button (below). | — |
 | Primary button (app) | Fill `#FAFAFA`; label Inter 600 16 / 19 `#3D3D3D`. The only filled button in the sheet. | `--color-primary`, `--color-text-on-primary` |
-| Second action | Figma: white "Cancel" (`#FAFAFA`). **The Figma differs; the rule wins.** The app draws a text button (underlined label, 48 px touch area). Where the sheet needs a second full-width control: the dark quiet button (`ValuButton` variant `subtle`: fill `--color-fill-subtle`, 1 px light outline, label `#FFFFFF`). | `--color-fill-subtle`, `--color-text` |
+| Second action | Figma: white "Cancel" (`#FAFAFA`). **The Figma differs; the rule wins.** The app draws a text button (no underline, 48 px touch area). Where the sheet needs a second full-width control: the dark quiet button (`ValuButton` variant `subtle`: fill `--color-fill-subtle`, 1 px light outline, label `#FFFFFF`). | `--color-fill-subtle`, `--color-text` |
 | Button sub-label | Figma style `font/size/title/100` = Inter 500, 10 / 12. Hidden in this sheet. | — (only use of weight 500) |
 | Single button | A sheet with one action uses one white button ("Close" on 10 in Paper) | as Secondary button |
 
