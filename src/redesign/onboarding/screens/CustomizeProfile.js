@@ -17,7 +17,7 @@ import {useSelector} from 'react-redux';
 import Svg, {Path} from 'react-native-svg';
 import {TEXT_FIELD_LABEL, Text, TextInput} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
-import {DenseScreen, ErrorText, TopBar} from '../../components/Layout';
+import {DenseScreen, ErrorText, TopBar, useRevealOnFocus} from '../../components/Layout';
 import Sheet, {SheetFrame} from '../../components/Sheet';
 import Icon from '../../components/Icon';
 import {AFTER_DISMISS, useAfterDismiss} from '../../components/useAfterDismiss';
@@ -66,6 +66,16 @@ function Pencil() {
   );
 }
 
+// Inside the DenseScreen: while the name is edited, the status line under it ("Registering") shows
+// above the button too (iOS QA: its bottom was cut under Choose photo).
+function NameReveal({extra, active}) {
+  const reveal = useRevealOnFocus(extra);
+  useEffect(() => {
+    if (active) reveal();
+  }, [active, reveal]);
+  return null;
+}
+
 export default function CustomizeProfile({navigation}) {
   const account = useSelector(state => state.authentication.activeAccount);
   const accountHash = account?.accountHash ?? null;
@@ -81,6 +91,7 @@ export default function CustomizeProfile({navigation}) {
   // 'save' (the look did not save) | null
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [under, setUnder] = useState(0);
   const [photoSheet, setPhotoSheet] = useState(false);
   const [photoError, setPhotoError] = useState(null);
   const lastPhotoError = useRef(null);
@@ -202,6 +213,7 @@ export default function CustomizeProfile({navigation}) {
           )}
         </View>
       }>
+      <NameReveal extra={IS_IOS ? under + 4 : 0} active={editing} />
       <View style={styles.content}>
         <CenteredTitle>Customize your profile</CenteredTitle>
         <View style={styles.avatar}>
@@ -248,16 +260,18 @@ export default function CustomizeProfile({navigation}) {
               <Pencil />
             </Pressable>
           )}
-          <ValuIdLine valuId={valuId} />
-          {refused ? (
-            <View style={styles.refused}>
-              <ErrorText style={styles.center}>{ID_REFUSALS[valuId.refusal] ?? ID_REFUSALS.failed}</ErrorText>
-              <TextLink label="Choose another Valu ID" onPress={chooseOtherId} testID="profile-other-id" />
-            </View>
-          ) : null}
-          <ErrorText reveal style={styles.center}>
-            {error === 'save' ? 'Your profile was not saved. Try again.' : null}
-          </ErrorText>
+          <View style={styles.underName} onLayout={e => setUnder(Math.ceil(e.nativeEvent.layout.height))}>
+            <ValuIdLine valuId={valuId} />
+            {refused ? (
+              <View style={styles.refused}>
+                <ErrorText style={styles.center}>{ID_REFUSALS[valuId.refusal] ?? ID_REFUSALS.failed}</ErrorText>
+                <TextLink label="Choose another Valu ID" onPress={chooseOtherId} testID="profile-other-id" />
+              </View>
+            ) : null}
+            <ErrorText reveal style={styles.center}>
+              {error === 'save' ? 'Your profile was not saved. Try again.' : null}
+            </ErrorText>
+          </View>
         </View>
       </View>
       {IS_IOS ? null : (
@@ -305,6 +319,7 @@ const styles = StyleSheet.create({
   content: {gap: 24, alignItems: 'stretch'},
   avatar: {alignItems: 'center', paddingTop: 8},
   nameBlock: {alignItems: 'center', gap: 4},
+  underName: {alignItems: 'center', gap: 4, alignSelf: 'stretch'},
   nameRow: {
     flexDirection: 'row',
     alignItems: 'center',

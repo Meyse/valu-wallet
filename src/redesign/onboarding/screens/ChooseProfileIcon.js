@@ -11,10 +11,10 @@
 // A short phone (QA 2, 360 x 640): a smaller preview and smaller gaps, so both rows show above
 // "Choose"; with more text the screen scrolls and its scroll bar shows.
 import React, {useState} from 'react';
-import {Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {useSelector} from 'react-redux';
 import Svg, {Path} from 'react-native-svg';
-import {Text} from '../../components/Text';
+import {Text, useStacked} from '../../components/Text';
 import ValuButton from '../../components/ValuButton';
 import {TopBar, useBottomGap, useColumnWidth, useTopBarTop, BACK_SIZE, FadeView} from '../../components/Layout';
 import Icon from '../../components/Icon';
@@ -81,6 +81,10 @@ export default function ChooseProfileIcon({navigation, route}) {
   const bottomGap = useBottomGap();
   const column = useColumnWidth();
   const short = isShortScreen(useWindowDimensions().height);
+  // iOS, large text: the Choose button ends the scrolling content instead of cutting the colour row
+  // at its top edge (iOS QA, SE at the largest text). Android keeps the pinned button.
+  const stacked = useStacked();
+  const inlineButton = Platform.OS === 'ios' && stacked;
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash ?? null);
   const look = useProfileLook(accountHash);
   const start = validProfileIcon(look?.icon);
@@ -105,12 +109,14 @@ export default function ChooseProfileIcon({navigation, route}) {
     navigation.replace(ROUTES.welcomeDone);
   };
 
+  const chooseButton = <ValuButton label="Choose" onPress={choose} disabled={!ready} loading={busy} testID="icon-choose" />;
+
   return (
     <View style={styles.root}>
       <FadeView style={styles.root}>
         <ScrollView
-          contentContainerStyle={[styles.scroll, short && styles.scrollShort, {paddingTop: top + BACK_SIZE + 8}]}
-          showsVerticalScrollIndicator={short}>
+          contentContainerStyle={[styles.scroll, short && styles.scrollShort, {paddingTop: top + BACK_SIZE + 8}, inlineButton && {paddingBottom: bottomGap}]}
+          showsVerticalScrollIndicator={short || inlineButton}>
           <View style={[styles.column, short && styles.columnShort, {width: column}]}>
             <CenteredTitle>Customize your profile</CenteredTitle>
             <View style={styles.nameBlock}>
@@ -175,12 +181,13 @@ export default function ChooseProfileIcon({navigation, route}) {
           <View style={{width: column}}>
             <ErrorText reveal>{failed ? 'Your profile was not saved. Try again.' : null}</ErrorText>
           </View>
+          {inlineButton ? <View style={{width: column}}>{chooseButton}</View> : null}
         </ScrollView>
-        <View style={[styles.footer, {paddingBottom: bottomGap}]}>
-          <View style={{width: column}}>
-            <ValuButton label="Choose" onPress={choose} disabled={!ready} loading={busy} testID="icon-choose" />
+        {inlineButton ? null : (
+          <View style={[styles.footer, {paddingBottom: bottomGap}]}>
+            <View style={{width: column}}>{chooseButton}</View>
           </View>
-        </View>
+        )}
       </FadeView>
       <TopBar onBack={() => navigation.goBack()} />
     </View>

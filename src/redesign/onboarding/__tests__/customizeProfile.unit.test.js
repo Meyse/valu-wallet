@@ -29,6 +29,7 @@ jest.mock('../../components/Layout', () => {
     ),
     FadeView: ({children}) => <View>{children}</View>,
     TopBar: () => null,
+    useRevealOnFocus: () => () => {},
     BACK_SIZE: 44,
     useTopBarTop: () => 0,
     useBottomGap: () => 0,
@@ -62,7 +63,8 @@ const pressable = (tree, id) => tree.root.findAll(n => n.props.testID === id && 
 const textOf = (tree, id) => {
   const node = tree.root.findAll(n => n.props.testID === id)[0];
   const flat = c => (Array.isArray(c) ? c.map(flat).join('') : typeof c === 'string' ? c : c?.props ? flat(c.props.children) : '');
-  return node ? flat(node.props.children) : null;
+  // The ID has invisible break points (credentials/breakableId.js).
+  return node ? flat(node.props.children).replace(/\u200B/g, '') : null;
 };
 const nameInput = tree => tree.root.findAll(n => n.props.testID === 'profile-name-input' && typeof n.props.onChangeText === 'function')[0];
 

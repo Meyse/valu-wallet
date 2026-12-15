@@ -38,6 +38,9 @@ export default function UseFaceId({navigation}) {
       onBack={() => navigation.goBack()}
       done={steps.done}
       next={steps.next}
+      // A short phone (iOS QA, 375 x 667): the buttons are pinned and the logo tile is left out, so "Skip for now" shows.
+      pinActions
+      compact
       icon={<Icon name={biometryIcon(ob.biometry)} />}
       title={`Use ${name}`}
       body={

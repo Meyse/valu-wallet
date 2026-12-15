@@ -49,6 +49,7 @@ import {useValuIdRecheck} from '../state/valuIdClaim';
 import {useProfileLook, writeValuId} from '../state/profileLook';
 import {VALU_ID_ROW, valuIdRowFor} from '../credentials/valuIdRow';
 import ValuIdHex from '../credentials/ValuIdHex';
+import {breakableId} from '../credentials/breakableId';
 
 const IS_ANDROID = Platform.OS === 'android';
 // false: Home shows no balance and no currency list (Max, 2026-11-26: not in the demo video). The
@@ -523,7 +524,7 @@ export default function HomeScreen({navigation}) {
         testID="home-valu-id-sheet">
         {shownValu.current ? (
           <Text style={[type.bodyLarge, styles.text]} testID="home-valu-id-sheet-id">
-            {shownValu.current.fqn}
+            {breakableId(shownValu.current.fqn)}
           </Text>
         ) : null}
       </Sheet>

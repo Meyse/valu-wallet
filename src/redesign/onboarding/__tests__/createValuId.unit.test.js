@@ -49,7 +49,8 @@ const input = tree => tree.root.findAll(n => n.props.testID === 'valu-id-input' 
 const flat = c => (Array.isArray(c) ? c.map(flat).join('') : typeof c === 'string' ? c : c?.props ? flat(c.props.children) : '');
 const textOf = (tree, id) => {
   const node = tree.root.findAll(n => n.props.testID === id && n.props.children != null)[0];
-  return node ? flat(node.props.children) : null;
+  // The ID has invisible break points (credentials/breakableId.js): the text is compared without them.
+  return node ? flat(node.props.children).replace(/\u200B/g, '') : null;
 };
 
 describe('Create your Valu ID', () => {

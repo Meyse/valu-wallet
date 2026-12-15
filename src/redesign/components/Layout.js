@@ -729,6 +729,8 @@ const TITLE_TOP = 8;
 const CONTENT_TOP = 32;
 // Room under the focused text input: the rest of its pill (about 14) and a one-line error (22).
 const REVEAL_MARGIN = 40;
+// The label above a field: its top shows with the field.
+const FIELD_LABEL_ROOM = 40;
 
 // Scrolls the focused field into view above the button (a screen calls it when a field gets focus
 // while the keyboard is open). Both DenseScreen versions give it.
@@ -736,6 +738,10 @@ const RevealFocusedContext = createContext(null);
 // Scrolls a view (an error that appears under a field) into view above the button or the keyboard,
 // when its end is out of view. Both DenseScreen versions give it; ErrorText uses it.
 const RevealViewContext = createContext(null);
+// iOS, large text with the keyboard open: the button ends the scrolling content. The next steps (a
+// list nobody reads while typing) leave, so the button follows the fields at once (iOS QA: on a
+// 375 x 667 phone the button sat a whole screen below the field, behind the keyboard).
+const InlineFooterContext = createContext(false);
 // Room under a revealed view.
 const VIEW_MARGIN = 16;
 
@@ -791,7 +797,9 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
     if (!input || !content.current) return go(base);
     input.measureLayout(
       content.current,
-      (x, y, w, h) => go(Math.max(base, CONTENT_TOP + y + h + REVEAL_MARGIN + extraRoom.current - visible)),
+      (x, y, w, h) =>
+        // The room under the field, but never so far that the field's own top (and its label) leaves the view.
+        go(Math.max(base, Math.min(CONTENT_TOP + y + h + REVEAL_MARGIN + extraRoom.current - visible, CONTENT_TOP + y - FIELD_LABEL_ROOM))),
       () => go(base),
     );
   }, []);
@@ -851,7 +859,9 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
       <FadeView style={styles.flex}>
         <ScrollView
           ref={setScroll}
-          style={[styles.flex, {marginTop: top + BACK_SIZE + 8, marginBottom: margin}]}
+          // overflow hidden: the scrolled title is cut at the scroll area's top edge, never drawn up beside the back button (iOS QA, SE).
+          style={[styles.flex, {marginTop: top + BACK_SIZE + 8, marginBottom: margin, overflow: 'hidden'}]}
+          contentInsetAdjustmentBehavior="never"
           contentContainerStyle={{paddingTop: CONTENT_TOP, paddingBottom: 24, alignItems: 'center'}}
           onLayout={e => (size.current.full = e.nativeEvent.layout.height + marginNow.current)}
           onContentSizeChange={(w, h) => (size.current.content = h)}
@@ -866,7 +876,9 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
           <View ref={content} style={{width: column}}>
             <TitleAnchorContext.Provider value={title}>
               <RevealViewContext.Provider value={revealView}>
-                <RevealFocusedContext.Provider value={reveal}>{children}</RevealFocusedContext.Provider>
+                <RevealFocusedContext.Provider value={reveal}>
+                  <InlineFooterContext.Provider value={inline}>{children}</InlineFooterContext.Provider>
+                </RevealFocusedContext.Provider>
               </RevealViewContext.Provider>
             </TitleAnchorContext.Provider>
             {inline ? <View style={styles.inlineFooter}>{footer}</View> : null}
@@ -1099,7 +1111,8 @@ export function NextSteps({steps}) {
 // block (children: step icon, title, body, fields) 40 below them, next steps 40 below the block
 // (Paper "Create 03": block ends 587, next steps at 627). It is screen content, so it fades and
 // slides with the card.
-export function StepList({done = [], next = [], children}) {
+export function StepList({done = [], next: nextSteps = [], children}) {
+  const next = useContext(InlineFooterContext) ? [] : nextSteps;
   return (
     <View>
       <DoneSteps steps={done} />

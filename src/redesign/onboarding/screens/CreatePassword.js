@@ -1,6 +1,6 @@
 // R04 Create password, R05 too weak, R06 no match. Gate: logic/password.js (8 characters, zxcvbn score 2) and a match.
 import React, {useEffect, useRef, useState} from 'react';
-import {StyleSheet, View} from 'react-native';
+import {Platform, StyleSheet, View} from 'react-native';
 import {Text} from '../../components/Text';
 import ValuButton from '../../components/ValuButton';
 import {
@@ -19,10 +19,14 @@ import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
 import {colors, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
 
+const FIELDS_GAP = 24;
+
 export default function CreatePassword({navigation}) {
   const ob = useOnboarding();
   const [password, setPassword] = useState(ob.password ?? '');
   const [confirm, setConfirm] = useState(ob.password ?? '');
+  // With Password focused, the Confirm password field shows whole above Continue (iOS QA: half hidden).
+  const [confirmHeight, setConfirmHeight] = useState(0);
   const first = useRef(null);
   const second = useRef(null);
   const gate = getPasswordGate(password, confirm);
@@ -64,13 +68,13 @@ export default function CreatePassword({navigation}) {
                 inputRef={first}
                 returnKeyType="next"
                 onSubmit={() => second.current?.focus()}
-                revealExtra={METER_ROOM}
+                revealExtra={Platform.OS === 'ios' ? METER_ROOM + FIELDS_GAP + confirmHeight : METER_ROOM}
                 testID="password-new"
               />
               <Meter strength={gate.strength} />
               <ErrorText>{gate.error === 'weak' ? 'Make it longer. Try 3 or 4 unrelated words.' : null}</ErrorText>
             </View>
-            <View>
+            <View onLayout={e => setConfirmHeight(Math.ceil(e.nativeEvent.layout.height))}>
               <PasswordField
                 label="Confirm password"
                 value={confirm}
@@ -96,6 +100,6 @@ export default function CreatePassword({navigation}) {
 
 const styles = StyleSheet.create({
   content: {gap: 32},
-  fields: {gap: 24},
+  fields: {gap: FIELDS_GAP},
   footnote: {color: colors.textSecondary, opacity: 0.6},
 });

@@ -12,6 +12,7 @@ import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
 import {colors, radius, type} from '../theme/tokens';
 import {HOME_SVG} from './homeArt';
 import PassFan from '../credentials/PassFan';
+import {breakableId} from '../credentials/breakableId';
 import {identityRowLabel} from '../credentials/identityRow';
 
 // row: identityRowFor(...) (or valuIdRowFor(...), credentials/valuIdRow.js: the Valu ID row in the
@@ -46,7 +47,7 @@ export default function IdentityRow({row, loadError, busy = false, onPress, art,
               </View>
             )}
           </View>
-          <Text style={[type.bodySmall, styles.muted]}>{row.line}</Text>
+          <Text style={[type.bodySmall, styles.muted]}>{row.fqn && row.line === row.fqn ? breakableId(row.line) : row.line}</Text>
         </View>
       </Pressable>
     </View>

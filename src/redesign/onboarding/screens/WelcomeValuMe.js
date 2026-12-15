@@ -10,7 +10,7 @@
 // (down to HEX_SCALE_MIN) so the text and "Get started" show with them; the texts keep their size
 // (never under the accessibility minimum). Below that the screen scrolls (the scroll bar shows).
 import React, {useRef, useState} from 'react';
-import {ScrollView, StyleSheet, View} from 'react-native';
+import {Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import Svg, {ClipPath, Defs, G, Path} from 'react-native-svg';
 import {Text, useStacked} from '../../components/Text';
 import {useSelector} from 'react-redux';
@@ -31,6 +31,11 @@ import {CenteredTitle, ValuIdLine, useNoWayBack} from '../profileParts';
 import {colors, type} from '../../theme/tokens';
 
 const AVATAR = 112;
+const IS_IOS = Platform.OS === 'ios';
+// iOS, larger text (QA, SE at the largest standard size): the hexagon stays, at full size (the texts
+// do not shrink, so the card keeps its room and the screen scrolls). From the accessibility sizes on
+// the card is wider than any hexagon, so the frame is left out as before.
+export const HEX_TEXT_MAX = 1.5;
 
 // The hexagon: the fill, and the stroke drawn 8 wide inside a clip of the shape (4 pt inside).
 export function Hexagon({color, scale = 1}) {
@@ -55,6 +60,11 @@ export default function WelcomeValuMe({navigation}) {
   const bottomGap = useBottomGap();
   const column = useColumnWidth();
   const stacked = useStacked();
+  const fontScale = useWindowDimensions().fontScale;
+  // The frame: always on iOS up to HEX_TEXT_MAX; Android as before (left out with large text).
+  const framed = IS_IOS ? fontScale <= HEX_TEXT_MAX : !stacked;
+  // The icon once (iOS): the large one is the icon when there is no photo, so the small chip comes only with a photo.
+  const chip = IS_IOS ? !!photo && !stacked : true;
   const {name, icon, photo, valuId} = useShownProfile();
   // A claim refused after Customize your profile (it runs in the background): say so here, with
   // the way to another Valu ID (Create your Valu ID in retry mode, then back here).
@@ -101,7 +111,7 @@ export default function WelcomeValuMe({navigation}) {
         <ValuIdLine valuId={valuId} testID="welcome-done-id" />
       </View>
       {refused ? <ErrorText style={styles.center}>{ID_REFUSALS[stored.refusal] ?? ID_REFUSALS.failed}</ErrorText> : null}
-      <ProfileIcon icon={icon} size={Math.round(48 * shown)} />
+      {chip ? <ProfileIcon icon={icon} size={Math.round(48 * shown)} /> : null}
     </View>
   );
 
@@ -121,7 +131,7 @@ export default function WelcomeValuMe({navigation}) {
             fit();
           }}>
           <CenteredTitle>Welcome to ValuMe</CenteredTitle>
-          {stacked ? (
+          {!framed ? (
             card
           ) : (
             <View style={[styles.hex, {width: HEX_W * scale, height: HEX_H * scale}]} testID="welcome-done-hexagon">

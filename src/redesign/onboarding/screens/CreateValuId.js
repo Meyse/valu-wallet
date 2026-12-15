@@ -35,6 +35,7 @@ import {
   randomIdDigits,
 } from '../../credentials/freeValuId';
 import {DEV_MAINNET_BLOCK, blocksNetworkInDev, valuNetworkOf} from '../../credentials/devNetworkGuard';
+import {breakableId} from '../../credentials/breakableId';
 import {startValuIdClaim} from '../../state/valuIdClaim';
 import {biometryName} from '../../logic/biometry';
 import {isShortScreen} from '../../components/shortScreen';
@@ -85,8 +86,8 @@ export function LiveId({label, style, testID}) {
   const added = `${label.slice(namePart.length)}.${FREE_ID.namespace}`;
   return (
     <Text style={[type.bodyLarge, styles.liveId, style]} testID={testID} accessibilityLabel={`Your Valu ID: ${freeIdFqn(label)}`}>
-      {namePart}
-      <Text style={[type.bodyLarge, styles.idSuffix]}>{added}</Text>
+      {breakableId(namePart)}
+      <Text style={[type.bodyLarge, styles.idSuffix]}>{breakableId(added)}</Text>
     </Text>
   );
 }
@@ -253,7 +254,7 @@ export default function CreateValuId({navigation, route}) {
           <View style={styles.tag} testID="valu-id-available">
             <UserCheck />
             <Text style={[type.bodyLarge, styles.tagText]} accessibilityLabel={`Available: ${freeIdFqn(checked)}`}>
-              {freeIdFqn(checked)}
+              {breakableId(freeIdFqn(checked))}
             </Text>
             <Pressable
               onPress={change}

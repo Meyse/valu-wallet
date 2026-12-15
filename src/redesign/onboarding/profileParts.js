@@ -1,6 +1,7 @@
 // Parts of Customize your profile, the icon picker and Welcome to ValuMe (Figma B1 to B5, C).
 import React, {useEffect} from 'react';
-import {BackHandler, StyleSheet, View} from 'react-native';
+import {BackHandler, Platform, StyleSheet, View} from 'react-native';
+import {breakableId} from '../credentials/breakableId';
 import Icon from '../components/Icon';
 import {Text} from '../components/Text';
 import {GradientOutline, ProfilePhoto} from '../accounts/AccountUi';
@@ -33,8 +34,8 @@ export function ValuIdLine({valuId, style, testID = 'profile-valu-id'}) {
   const pending = valuId.status !== 'registered';
   return (
     <View style={[styles.idLine, style]} accessible accessibilityLabel={`Valu ID ${valuId.fqn}${pending ? ', registering' : ''}`} testID={testID}>
-      <Text style={[type.body, styles.idText]} numberOfLines={2}>
-        {valuId.fqn}
+      <Text style={[type.body, styles.idText]} numberOfLines={Platform.OS === 'ios' ? 3 : 2}>
+        {breakableId(valuId.fqn)}
       </Text>
       {pending ? (
         <Text style={[type.caption, styles.idPending]} accessibilityLiveRegion="polite" testID={`${testID}-status`}>
