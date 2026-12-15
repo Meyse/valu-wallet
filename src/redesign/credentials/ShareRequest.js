@@ -13,7 +13,7 @@ import React, {createContext, useContext, useEffect, useMemo, useRef, useState} 
 import {ActivityIndicator, Image, Pressable, StyleSheet, View} from 'react-native';
 import {NavigationContext} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
-import {Text} from '../components/Text';
+import {Text, useStacked} from '../components/Text';
 import Sheet from '../components/Sheet';
 import {FULL_SHEET_FILL, NATIVE_SHEET, SYSTEM_BAR} from '../components/nativeSheet';
 import Icon from '../components/Icon';
@@ -160,15 +160,19 @@ const resolveIdentityName = async (systemID, name) => {
 // One field that leaves the wallet. A long value with no spaces (a hex ID, an i-address, an ID name) shows on its
 // own line under the label, shortened in the middle; a tap shows it in full. `sub` is a second line
 // (the i-address under an identity's name).
+// Large system text (useStacked, 130 % and up): a short value goes on its own line under the label,
+// at full width, and wraps only when it is longer than that line. Side by side, the value had less
+// than half the row and broke inside a word ("1990-04-1" / "2" at 200 % on a small phone).
 const LONG_TOKEN = /\S{18,}/;
 function DataRow({label, value, sub, note}) {
   const [open, setOpen] = useState(false);
+  const stacked = useStacked();
   const long = LONG_TOKEN.test(value) || (!!sub && LONG_TOKEN.test(sub));
   if (!long && !sub) {
     return (
-      <View style={styles.dataRow}>
-        <Text style={[type.body, styles.muted, styles.dataLabel]}>{label}</Text>
-        <Text style={[type.bodyStrong, styles.text, styles.dataValue]}>{value}</Text>
+      <View style={stacked ? styles.dataRowStacked : styles.dataRow}>
+        <Text style={[type.body, styles.muted, !stacked && styles.dataLabel]}>{label}</Text>
+        <Text style={[type.bodyStrong, styles.text, !stacked && styles.dataValue]}>{value}</Text>
       </View>
     );
   }
@@ -396,21 +400,24 @@ export default function ShareRequest({navigation, route}) {
     return out;
   }, [detail, stored.loaded, stored.items, storeData, ids, names]);
   // Default: the first ID that holds a match, else the first ID. A choice of the user stays while
-  // that ID may answer.
+  // that ID may answer. Worked out in the render, not only in an effect: the frame in which the
+  // lookups end already shows the ID and its credential. (Through an effect alone, one painted frame
+  // had no credential: the headline "Asks for a credential or pass" and Continue off, then the real
+  // ones; QA 2026-12-15, Android at 200 %.)
+  const preferredID = ids.length ? (ids.find(i => (matchesByID.get(i.iAddress) || []).length > 0) ?? ids[0]).iAddress : null;
+  const shownID = userPicked.current && ids.some(i => i.iAddress === identityID) ? identityID : preferredID;
   useEffect(() => {
-    if (!ids.length) return;
-    if (userPicked.current && ids.some(i => i.iAddress === identityID)) return;
-    const preferred = ids.find(i => (matchesByID.get(i.iAddress) || []).length > 0) ?? ids[0];
-    if (preferred.iAddress !== identityID) setIdentityID(preferred.iAddress);
-  }, [ids, matchesByID, identityID]);
-  const identity = ids.find(i => i.iAddress === identityID) ?? null;
-  const candidates = useMemo(() => matchesByID.get(identityID) ?? [], [matchesByID, identityID]);
+    if (shownID && shownID !== identityID) setIdentityID(shownID);
+  }, [shownID, identityID]);
+  const identity = ids.find(i => i.iAddress === shownID) ?? null;
+  const candidates = useMemo(() => matchesByID.get(shownID) ?? [], [matchesByID, shownID]);
   const anyMatch = useMemo(() => [...matchesByID.values()].some(list => list.length > 0), [matchesByID]);
   const lookupFailed = answering.unchecked.length > 0 || names.failed;
   useEffect(() => {
     if (!candidates.some(c => c.id === chosenId)) setChosenId(candidates[0]?.id ?? null);
   }, [candidates, chosenId]);
-  const chosen = candidates.find(c => c.id === chosenId) ?? null;
+  // The same in the render: the first match until the effect above has stored it.
+  const chosen = candidates.find(c => c.id === chosenId) ?? candidates[0] ?? null;
   const sentFields = useMemo(() => {
     try {
       return chosen && detail ? sharedFields(detail, chosen.entry.data) : [];
@@ -669,7 +676,7 @@ export default function ShareRequest({navigation, route}) {
               key={i.iAddress}
               label={i.name}
               detail={!loading && !stored.error && (matchesByID.get(i.iAddress) || []).length === 0 ? 'No matching credential or pass' : null}
-              selected={i.iAddress === identityID}
+              selected={i.iAddress === shownID}
               onPress={() => pickIdentity(i.iAddress)}
               testID={`share-id-${i.iAddress}`}
             />
@@ -718,7 +725,7 @@ export default function ShareRequest({navigation, route}) {
           {/* The credential as a small row (the thing that leaves the phone). One row per matching
               item; with more than one, the selected row has a soft fill and a full outline. */}
           {candidates.map(c => {
-            const selected = c.id === chosenId;
+            const selected = c.id === chosen?.id;
             const pickable = candidates.length > 1;
             const issuer = c.card.issuer ? `Issued by ${nameOf(c.card.issuer.iAddress, c.signatureData?.systemID, c.card.issuer.name)}` : '';
             return (

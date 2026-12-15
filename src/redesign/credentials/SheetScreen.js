@@ -214,7 +214,12 @@ const styles = StyleSheet.create({
   handle: {width: 32, height: 4, borderRadius: 2, backgroundColor: '#FFFFFF66'},
   // Android: the close circle's left edge is BACK_LEFT_ANDROID (20, as the cards below).
   top: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: TITLE_LEFT ? BACK_LEFT_ANDROID : 16, gap: 8, ...(TITLE_LEFT ? {minHeight: BACK_SIZE} : null)},
-  title: {flex: 1, textAlign: 'center', color: colors.text},
+  // marginVertical: at large text the title is higher than the close button and sets the row height
+  // alone; with no room under it, its descenders reached the edge where the scroll view cuts the
+  // content, so the content scrolled up against the title (Android, font size 200 %, QA 2026-12-15).
+  // 8 above and below keep it clear. At the default size the row stays as high as the close button
+  // (Android 28 + 16 < 48, iOS 19 + 16 < 44): no change there.
+  title: {flex: 1, textAlign: 'center', color: colors.text, marginVertical: 8},
   titleLeft: {...type.titlePage, textAlign: 'left', marginLeft: 8},
   side: {width: BACK_SIZE},
   scroll: {flex: 1},
