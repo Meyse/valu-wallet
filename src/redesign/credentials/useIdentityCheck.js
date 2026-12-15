@@ -11,6 +11,7 @@ import {useStore} from 'react-redux';
 import ValuProvider from '../../utils/services/ValuProvider';
 import {SUMSUB_OUTCOME, isPhoneOffline, isSumsubOffline, launchSumsubSdk} from '../../utils/sumsub/sumsubSdk';
 import {AFTER_DISMISS, useAfterDismiss} from '../components/useAfterDismiss';
+import {DEV_MAINNET_BLOCK, blocksMainnetInDev} from './devNetworkGuard';
 import {CAN_VERIFY, IDENTITY, loadIdentityStatus, loadLocalIdentityStatus, stateAfterOutcome} from './proofOfPersonhoodStatus';
 import {markIdentityStarted, mayReadIdentityStatus, rememberOutcome, resetIdentityHidden, withOutcome} from '../state/identityState';
 
@@ -195,6 +196,12 @@ export function useIdentityCheck({navigation, canLaunch} = {}) {
     const latest = raw.current ? withOutcome(account, raw.current.state) : IDENTITY.NOT_STARTED;
     if (!CAN_VERIFY.includes(latest)) {
       setBusyBoth(false);
+      return latest;
+    }
+    // A dev or QA build opens no mainnet identity check (devNetworkGuard.js); release builds do.
+    if (blocksMainnetInDev(store.getState().authentication.activeAccount)) {
+      setBusyBoth(false);
+      if (stillHere(session)) showError(DEV_MAINNET_BLOCK);
       return latest;
     }
     // Also the SDK's later token refreshes: never a token of another account or session.

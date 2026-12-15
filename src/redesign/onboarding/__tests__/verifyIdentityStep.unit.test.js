@@ -16,6 +16,9 @@ const mockState = {
   authentication: {signedIn: true, sessionEpoch: 1, activeAccount: {accountHash: 'new', testnetOverrides: {}}, accounts: []},
 };
 
+// The dev-build mainnet guard (devNetworkGuard.js) is tested on its own; these tests use mainnet profiles.
+let mockBlockMainnet = false;
+jest.mock('../../credentials/devNetworkGuard', () => ({...jest.requireActual('../../credentials/devNetworkGuard'), blocksMainnetInDev: () => mockBlockMainnet}));
 jest.mock('react-redux', () => ({
   useSelector: fn => fn(mockState),
   useStore: () => ({getState: () => mockState}),
@@ -273,6 +276,18 @@ describe('Verify your identity step', () => {
     expect(await readIdentityStarted('new')).toBe(true);
     // The read before the SDK (a check started elsewhere would show instead) and the one after it.
     expect(mockStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('a dev build on a mainnet profile: Verify now opens no Sumsub screens and says to use a testnet profile', async () => {
+    mockBlockMainnet = true;
+    try {
+      await openStep();
+      await act(async () => primary().props.onPress());
+      expect(mockLaunch).not.toHaveBeenCalled();
+      expect(mockSheets.some(p => p.visible && p.title === 'Testnet only in this build')).toBe(true);
+    } finally {
+      mockBlockMainnet = false;
+    }
   });
 
   it('Android back does nothing on the step (it is the only route; the wallet is made)', async () => {

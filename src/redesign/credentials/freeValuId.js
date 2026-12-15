@@ -43,6 +43,7 @@ import {updatePendingVerusIds} from '../../actions/actions/channels/verusid/disp
 import {captureSessionScope, sessionScopeIsCurrent} from '../../actions/actions/updates/sessionRequests';
 import {NOTIFICATION_TYPE_VERUSID_PENDING} from '../../utils/constants/services';
 import {randomBytes} from '../../utils/crypto/randomBytes';
+import {DEV_MAINNET_BLOCK, blocksMainnetInDev, valuNetworkOf} from './devNetworkGuard';
 
 export const FREE_ID = {
   // The namespace text after the label (the old UI shows ".valuid@").
@@ -91,6 +92,7 @@ export async function randomIdDigits(bytes = randomBytes) {
 export const ID_REFUSALS = {
   unavailable: 'This name is not available. Try another name.',
   offline: 'You are offline. Connect to the internet and try again.',
+  devMainnet: DEV_MAINNET_BLOCK.body,
   busy: 'The ID service is busy, or an ID for this profile is already being made. Try again in a few minutes, or skip.',
   failed: 'Your ID was not made. Try again, or skip and get an ID later.',
 };
@@ -135,7 +137,7 @@ const refused = (kind, step = null, cause = null) => {
   return e;
 };
 
-const networkOf = account => (Object.keys(account?.testnetOverrides ?? {}).length > 0 ? 'VRSCTEST' : 'VRSC');
+const networkOf = valuNetworkOf;
 
 // Checks the label the user sees. No new digits here: the screen shows the exact ID it claims.
 // Throws an error with `refusal` ('unavailable' | 'offline' | 'failed').
@@ -167,6 +169,8 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
   }
   const account = state.authentication.activeAccount;
   const network = networkOf(account);
+  // A dev or QA build sends no mainnet claim (devNetworkGuard.js).
+  if (blocksMainnetInDev(account, deps.dev)) throw refused('devMainnet', 'network', {reason: 'mainnet profile in a dev build'});
   const coinObj = (deps.findCoin ?? (id => CoinDirectory.findCoinObj(id)))(network);
   const requestContext = {sessionScope};
   const assertCurrent = () => {

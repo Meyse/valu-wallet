@@ -33,6 +33,7 @@ jest.mock('verusid-ts-client', () => {
 });
 
 import {nameAndParentAddrToIAddr} from 'verus-typescript-primitives';
+import {blocksMainnetInDev} from '../devNetworkGuard';
 import {checkFreeId, claimFreeValuId, freeIdFqn, freeIdLabel, ID_REFUSALS, isIdRegistered, randomIdDigits, refusalOf} from '../freeValuId';
 
 const PENDING = 'i4MTVaYamSYTSEMRJaaHxKypmmCMack2LZ';
@@ -181,11 +182,25 @@ describe('availability and claim', () => {
     const deps = valu => ({valu, sign: async () => ({}), verify: async () => false, setRequested: jest.fn(), updatePending: async () => {}, findCoin: id => ({id})});
     const derived = nameAndParentAddrToIAddr('bob_4821', VALUID_TESTNET);
     const mainnet = {authentication: {...state.authentication, activeAccount: {...state.authentication.activeAccount, testnetOverrides: {}, keys: {VRSC: {vrpc: {addresses: ['RAddressOfProfile']}}}}}};
-    await expect(claimFreeValuId('bob_4821', {getState: () => mainnet}, deps(replyWith(derived)))).rejects.toMatchObject({refusal: 'failed'});
+    await expect(claimFreeValuId('bob_4821', {getState: () => mainnet}, {...deps(replyWith(derived)), dev: false})).rejects.toMatchObject({refusal: 'failed'});
     await expect(claimFreeValuId('bob_4821', {getState: () => state}, deps(replyWith('iSomeOtherId')))).rejects.toMatchObject({refusal: 'failed'});
     // Needs more information (or an unknown state): no registration runs.
     const more = deps(replyWith(derived, 'iKPocacGnQePtXEfcqBadmmrQA35pbLPhT'));
     await expect(claimFreeValuId('bob_4821', {getState: () => state}, {...more, verify: async () => true})).rejects.toMatchObject({refusal: 'failed'});
+    warn.mockRestore();
+  });
+
+  it('a dev build sends no claim for a mainnet profile; a release build does', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const mainnet = {authentication: {...state.authentication, activeAccount: {accountHash: 'h1', testnetOverrides: {}, keys: {VRSC: {vrpc: {addresses: ['RMain']}}}}}};
+    const valu = {getValuIdDeepLink: jest.fn(async () => ({success: false, error: 'stop here'})), provisionIdentityRequest: jest.fn()};
+    await expect(claimFreeValuId('bob_4821', {getState: () => mainnet}, {valu, dev: true, findCoin: id => ({id})})).rejects.toMatchObject({refusal: 'devMainnet'});
+    expect(valu.getValuIdDeepLink).not.toHaveBeenCalled();
+    await expect(claimFreeValuId('bob_4821', {getState: () => mainnet}, {valu, dev: false, findCoin: id => ({id})})).rejects.toMatchObject({refusal: 'failed'});
+    expect(valu.getValuIdDeepLink).toHaveBeenCalledTimes(1);
+    // A testnet profile in a dev build claims as before.
+    expect(blocksMainnetInDev(state.authentication.activeAccount, true)).toBe(false);
+    expect(blocksMainnetInDev(mainnet.authentication.activeAccount, false)).toBe(false);
     warn.mockRestore();
   });
 
