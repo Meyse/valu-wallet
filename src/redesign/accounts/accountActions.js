@@ -40,6 +40,7 @@ import {clearRequests} from '../credentials/credentialRequests';
 import {clearBackupRecord} from '../state/backupState';
 import {removeWelcome} from '../state/welcomeState';
 import {accountAfterRemoval, canRemoveAccount} from './accountList';
+import {clearIdentityRecord} from '../state/identityState';
 
 const PREVIOUS_KEY = 'valu.redesign.accounts.previous';
 
@@ -83,6 +84,8 @@ export async function clearAccountLeftovers(accountHash, userName = null) {
   // counts as "no entry". A damaged file with no complete copy reads as empty (no entry), and
   // nothing is written; a file that could not be read throws.
   await deleteAttestationDataForUser(accountHash);
+  // The identity check memory of a removed account with this name (a hidden card, an SDK outcome).
+  await clearIdentityRecord(accountHash);
 }
 
 const withDeps = deps => ({...defaultDeps(), ...(deps || {})});

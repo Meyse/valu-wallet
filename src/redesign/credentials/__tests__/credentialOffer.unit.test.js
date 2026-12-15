@@ -2,13 +2,16 @@
 // each bad case for its own reason. The network is the only mock: the issuer's identity record is a
 // recorded `getidentity` answer, and the signature check itself runs in verusid-ts-client.
 import {
+  CrossChainDataRefKey,
   DataDescriptor,
   GenericRequest,
   IdentityUpdateRequestOrdinalVDXFObject,
   MMRDescriptorKey,
   SignatureDataKey,
+  URLRef,
   VdxfUniValue,
 } from 'verus-typescript-primitives';
+import {BN} from 'bn.js';
 import {VerusIdInterface} from 'verusid-ts-client';
 import createHash from 'create-hash';
 import {
@@ -85,6 +88,31 @@ describe('credential offer', () => {
     ['uk-driving-licence-expired', OFFER_PROBLEM.expired],
   ])('refuses %s', async (name, problem) => {
     expect((await check(name).result).problem).toBe(problem);
+  });
+
+  // Device round 2026-12-14: the old page showed "Hash verified" for an offer the new sheet
+  // refused as "Data changed". The old page skips the hash check when the URLRef has no
+  // FLAG_HAS_HASH; the parser then leaves dataHash at 32 zero bytes. Such an offer is refused,
+  // with its own reason (not "Data changed").
+  it('refuses an offer whose issuer named no data hash, as "no hash"', async () => {
+    const f = fixture('gym-membership-none');
+    const request = GenericRequest.fromWalletDeeplinkUri(f.deeplink);
+    const descriptor = request.details.find(d => d.data?.signableObjects).data.signableObjects[0];
+    const uni = new VdxfUniValue();
+    uni.fromBuffer(Buffer.from(descriptor.objectdata));
+    const ref = uni.values.find(v => v[CrossChainDataRefKey.vdxfid])[CrossChainDataRefKey.vdxfid].ref;
+    expect(ref.flags.and(URLRef.FLAG_HAS_HASH).isZero()).toBe(false);
+    ref.flags = new BN(0);
+    descriptor.objectdata = uni.toBuffer();
+    const reparsed = new URLRef();
+    reparsed.fromBuffer(ref.toBuffer());
+    expect(reparsed.dataHash.equals(Buffer.alloc(32))).toBe(true);
+
+    const offer = readOffer(request);
+    expect(offer.dataHash).toBeNull();
+    const result = await verifyOffer({offer, bytes: hostedBytes(f.dataHex), verifyIssuer, ownIdentityIds: [RECIPIENT], now: NOW});
+    expect(result.problem).toBe('no-hash');
+    expect(OFFER_PROBLEM.noHash).toBe('no-hash');
   });
 
   it('refuses an offer for an identity that is not in this wallet', async () => {
@@ -277,5 +305,36 @@ describe('Data Packet signature (second review)', () => {
     const withPacket = {...readOffer(request), packet: details};
     const result = await verifyOffer({offer: withPacket, bytes: hostedBytes(f.dataHex), verifyIssuer, verifyPacket: d => checkPacketSignature({details: d, verusId, lookup}), ownIdentityIds: [RECIPIENT], now: NOW});
     expect(result.problem).toBe(OFFER_PROBLEM.badPacketSignature);
+  });
+});
+
+// Valu's GET /attestations/dl/:id answers with res.json(hex): the body is one JSON string, so the
+// hex text comes with its double quotes.
+describe('hosted data body', () => {
+  // Worked example: 0a 1b ff 00 7e.
+  const EXPECTED = Buffer.from([0x0a, 0x1b, 0xff, 0x00, 0x7e]);
+
+  it('decodes bare hex, and one quoted JSON string of hex, to the same bytes', () => {
+    expect(hostedBytes('0a1bff007e').equals(EXPECTED)).toBe(true);
+    expect(hostedBytes('0A1BFF007E').equals(EXPECTED)).toBe(true);
+    expect(hostedBytes('"0a1bff007e"').equals(EXPECTED)).toBe(true);
+    expect(hostedBytes('  "0a1bff007e"\n').equals(EXPECTED)).toBe(true);
+    expect(hostedBytes(Buffer.from('"0A1BFF007E"', 'utf8')).equals(EXPECTED)).toBe(true);
+  });
+
+  it('keeps any other body as the raw bytes', () => {
+    for (const body of ['"not hex"', '"0a1bff007"', '""', '{"data":"0a1bff007e"}', '"0a1bff007e" extra', 'x"0a1bff007e"', '"0a1b""ff"', '""0a1bff007e""']) {
+      expect(hostedBytes(body).equals(Buffer.from(body, 'utf8'))).toBe(true);
+    }
+  });
+
+  it('passes the hash check for the quoted body, and still fails for a changed one', async () => {
+    const f = fixture('gym-membership-none');
+    const offer = readOffer(GenericRequest.fromWalletDeeplinkUri(f.deeplink));
+    const run = body => verifyOffer({offer, bytes: hostedBytes(body), verifyIssuer, ownIdentityIds: [RECIPIENT], now: NOW});
+    expect((await run(`"${f.dataHex}"`)).problem).toBeNull();
+    expect((await run(`"${f.dataHex}" `)).problem).toBeNull();
+    expect((await run(`"${f.dataHex}" extra`)).problem).toBe(OFFER_PROBLEM.wrongHash);
+    expect((await run(JSON.stringify({data: f.dataHex}))).problem).toBe(OFFER_PROBLEM.wrongHash);
   });
 });

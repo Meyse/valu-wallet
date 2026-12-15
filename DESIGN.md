@@ -67,6 +67,7 @@ same subject.
 | 2026-12-14 | Money chart: a tap pins a bar; two round buttons step one bar (Max's idea round, accessibility rule 12). |
 | 2026-12-15 | "Your ID" header and profile rows with placeholders (Max): the Profile tab top follows the Figma "Your ID" frame (Screens V4): a 124 photo in a 140 ring with the 4 px blue-to-green gradient stroke, the 28 blue Valu badge at the lower right, then the profile icon (40, emoji on a colour circle), the name (20 semibold) and a chevron, which open "Select profile", then the Valu ID (14). It replaces the letter tile and the gradient pill. "Select profile" and "Manage profiles" rows show the photo (40), the Valu ID as the second line and the icon (32) on the right; "Select profile" keeps the check on the open profile. Until the onboarding gives real ones, the photo is a grey dithered figure of a woman (clearly a placeholder; `scripts/placeholder-face.py`), the Valu ID is made from the profile name ("Profile QA" → `profile_qa.valu@`; a real Valu ID wins), and the icon and colour are picked from five by the profile key. |
 | 2026-12-15 | One filled button per view (Max): a view never shows a blue button and a white button together. Each screen and each sheet has at most one filled button: the white primary button (`#FAFAFA`, dark label). The other action is quiet: the text button (underlined label, 48 px touch area) or, where a sheet needs a second full-width control, the dark quiet button (`ValuButton` variant `subtle`: dark fill, thin light outline, white label). Blue `#1F89FA` stays for focus, selection, the active tab, links and the blue step. It is no longer a button fill. This replaces the sheet rule "put the positive action on top (blue `#1F89FA`) and the cancel action under it (white)". Reason: a Figma V4 audit found 24 blue and white pairs; with two filled buttons the user cannot see the main action. The Figma sheet still shows blue and white; the Figma differs and this rule wins. See [Sheet and alert](#sheet-and-alert) and [Primary button](#primary-button). |
+| 2026-12-15 | Identity check, design A3 (approved by Max): on Home one row in the card slot (the Activity row form, the pass-card fan as its 40 px tile); one tap opens the system sheet with the fan, the title, the text and at most two buttons (one white, the other quiet; no blue). The pass-card graphic is "8 Gradient line art": three outline cards in a fan with the blue-to-green stroke of the "Your ID" ring, a dashed HumanPass before the pass exists, a decorative badge per state. The onboarding intro shows the fan large with the "Fan out" entry motion (`credentials/passFanMotion.js`, one place for its values). The app signs in to Valu for the check only after the user pressed Verify now for that profile. See [Identity check row and pass cards](#identity-check-row-and-pass-cards). |
 
 ### Artboards
 
@@ -707,6 +708,12 @@ Anatomy, back to front:
    second action (decision 2026-12-15: text button, or the dark quiet button
    where the sheet needs a second full-width control). Gap 48 between the top
    group and the button group.
+5. Bottom (2026-12-15): the last text ends the same distance above the end
+   of the content in every question: the 24 padding plus 16 (where the label
+   of a filled button sits inside its box). A sheet with no button adds 16
+   under its text. A sheet whose only button is a [Text button](#text-button)
+   puts the label's top where a filled button's top would be (48 under the
+   top group) and ends 16 under the label.
 
 | Part | Values (Figma CSS unless marked) | Token |
 | --- | --- | --- |
@@ -826,6 +833,55 @@ Material 3 modal bottom sheets, and Scan QR code is a full-screen page. See
 - Section header above the list: 24 px icon, gap 8, label 16 / 19 / 600 white
   ("Activity" at top 510, row at top 542, so 8 px below the header).
 - Seen on: 11 Home. Only one row exists. Row-to-row spacing is not defined.
+
+### Identity check row and pass cards
+
+- Home row: the [List row](#list-row-activity-row) form in its own card (fill
+  `--color-fill-subtle`, radius 24) in the Home card slot, one thing at a
+  time (the backup card first). 40 px tile (`#3D3D3D`, radius 12) with the
+  pass-card fan, title 16 / 19 / 600, one status line 13 / 16, chevron. The
+  title and the status line wrap; they are never cut off (a 360 dp phone,
+  larger text). One
+  screen reader element: title and status line, hint "Opens details".
+  (`src/redesign/home/IdentityRow.js`, texts in
+  `src/redesign/credentials/identityRow.js`.)
+- Sheet: the [Sheet](#sheet-and-alert) with the fan (150 wide) in place of
+  the 48 icon, title, text, then Verify now / Continue (white) with "Not
+  now" (quiet), or one white "Try again", or no button (the app reads the
+  status by itself). S5 (rejected for good) has one quiet "Hide"
+  [Text button](#text-button) and no filled button: it hides the row for
+  that profile for good (stored per profile; it goes with the profile's
+  identity memory when the profile is removed or its name is used again).
+- While the check starts (Verify now pressed, until the Sumsub screens
+  close) the row does not open its sheet: the small system spinner takes
+  the place of the chevron, and screen readers hear the row as busy (it
+  stays focusable). The Sumsub screens open only once the sheet is gone, on
+  both platforms, and no other Home sheet opens meanwhile.
+- Verify now on S0 reads the status from Valu first: a check started in the
+  old UI or before this build shows its state, and the Sumsub screens do
+  not open.
+- Pass-card fan (`src/redesign/credentials/PassFan.js`): three outline
+  cards (viewBox 150 × 112, each 118.4 × 74, radius 5.4; back cards at
+  −9° and 8°), stroke `#51A4FD` → `#21CBFF` → `#45FC7E` (1.8 px, the
+  HumanPass 2.4 px). Until the pass is ready the HumanPass is dashed (S0 to
+  S6 and S9); it is solid from S7 on. The same rule in every size: the row
+  tile and the sheet of a state show the same pass. Badge:
+  S1 arrow, S2/S3/S6 clock, S4/S5/S9 "!", S7 check; decorative only.
+  Sizes: row tile 36, sheet 150, onboarding intro 300 (less on a narrow
+  phone).
+- S9 (the status read failed): row title "Status not available", status
+  line "We could not read the status.", sheet text "Check your connection
+  and try again." with one white "Try again".
+- Offline: one sheet for every way the check finds the phone offline (the
+  Valu read before Verify now, the Sumsub launch): "No internet
+  connection", "Check your connection and try again.", one "Try again".
+- Intro motion ("Fan out", `credentials/passFanMotion.js`): the three cards
+  start as one stack on the HumanPass (back cards at its place, not turned)
+  and open into the fan with a spring (damping 15, stiffness 190, mass 1;
+  delays 0 / 80 / 120 ms), once, after the screen's transition in has ended
+  (before that the screen is still fading in). The stack shows from the
+  first frame; the screen's content fade is its fade in. Reduce Motion /
+  Remove animations: the fan from the first frame, no motion.
 
 ### Asset row
 

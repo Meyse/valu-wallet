@@ -10,7 +10,7 @@
 // - a new target during a move keeps the current speed (Back, two fast taps: no jump).
 // Reduce Motion: no drift, and a screen change dissolves from the old place to the new one.
 // Drawn with Skia: one SkPicture per frame, built on the UI thread.
-import React from 'react';
+import React, {useState} from 'react';
 import {StyleSheet, useWindowDimensions} from 'react-native';
 import {
   BlendMode,
@@ -58,7 +58,10 @@ export default function OnboardingBackground({scene, opacity, debugSpeed = 1}) {
 
   // Wall-clock seconds, so a remount never restarts the colour cycle.
   const time = useSharedValue((Date.now() / 1000) % CYCLE);
-  const motion = useSharedValue(initialMotion(scene ? scene.value : SCENES.hero));
+  // The start scene is read once, in the first render (a lazy state): a shared value read in a later
+  // render warns ("Reading from `value` during component render", Reanimated 4).
+  const [firstMotion] = useState(() => initialMotion(scene ? scene.value : SCENES.hero));
+  const motion = useSharedValue(firstMotion);
 
   useFrameCallback(frame => {
     'worklet';

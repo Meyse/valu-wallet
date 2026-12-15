@@ -38,6 +38,7 @@
     "@react-navigation/native-stack": "7.21.1",
     "@react-navigation/stack": "7.12.2",
     "@shopify/react-native-skia": "2.14.0",
+    "@sumsub/react-native-mobilesdk-module": "1.47.1",
     "@tradle/react-native-http": "2.0.0",
     "@xmldom/xmldom": "0.8.15",
     "@zxcvbn-ts/core": "4.3.0",

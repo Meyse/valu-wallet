@@ -257,6 +257,24 @@ describe('D: account removal and a new account with the same name', () => {
     expect(await credentialOfMain()).toEqual(CREDENTIAL);
   });
 
+  it('old screens: a new account never gets the identity check memory left under its name', async () => {
+    const identity = require('../../state/identityState');
+    await seedAccounts([{name: 'Main wallet', password: P1}]);
+    await signInAs('Main wallet', P1);
+    installMemoryFiles();
+    // A removed Bob pressed Verify now and hid his rejected check (stored under his name's hash).
+    await identity.markIdentityStarted(hashOf('Bob'));
+    await identity.dismissIdentityCard(hashOf('Bob'), 'rejected');
+    await identity.markIdentityStarted(hashOf('Main wallet'));
+
+    await addUser('Bob', {electrum: seedOf('Bob')}, P1, await storedUsers());
+    expect(await identity.readIdentityStarted(hashOf('Bob'))).toBe(false);
+    expect(await identity.readIdentityDismissed(hashOf('Bob'))).toEqual([]);
+    // A taken name changes nothing.
+    await expect(addUser('Main wallet', {electrum: seedOf('Main wallet')}, P1, await storedUsers())).rejects.toThrow();
+    expect(await identity.readIdentityStarted(hashOf('Main wallet'))).toBe(true);
+  });
+
   it('old screens: when the entry cannot be removed, the account is not made', async () => {
     await seedAccounts([{name: 'Main wallet', password: P1}]);
     await signInAs('Main wallet', P1);

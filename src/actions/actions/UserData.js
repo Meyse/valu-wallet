@@ -20,6 +20,7 @@ import {
   assertProfileNameFree,
 } from '../../utils/asyncStore/asyncStore';
 import {deleteAttestationDataForUser} from '../../utils/nativeStore/attestationDataStorage';
+import {clearIdentityRecord} from '../../redesign/state/identityState';
 import {deriveKeyPair} from '../../utils/keys';
 import {decryptkey, encryptkey} from '../../utils/seedCrypt';
 import {hashAccountId} from '../../utils/crypto/hash';
@@ -84,13 +85,19 @@ const assertRequestSessionCurrent = (sessionScope, requestContext) => {
   }
 };
 
-// After the account record is gone: its attestations go too. A failure is logged; the account
-// stays removed, and addUser removes them before an account with this name is made again.
+// After the account record is gone: its attestations and its identity check memory (the Verify now
+// flag, a hidden row, a kept SDK outcome) go too. A failure is logged; the account stays removed,
+// and addUser removes them before an account with this name is made again.
 const removeAttestationsOfDeletedAccount = async accountHash => {
   try {
     await deleteAttestationDataForUser(accountHash);
   } catch (error) {
     console.warn('The attestations of the removed account could not be removed');
+  }
+  try {
+    await clearIdentityRecord(accountHash);
+  } catch (error) {
+    console.warn('The identity check memory of the removed account could not be removed');
   }
 };
 
@@ -113,6 +120,9 @@ export const addUser = async (
   // reads as empty (no entry), and nothing is written.
   await assertProfileNameFree(userName);
   await deleteAttestationDataForUser(hashAccountId(userName));
+  // The same for the identity check memory of a removed account with this name (the Verify now
+  // flag would sign the new profile in to Valu; a hidden row would stay hidden).
+  await clearIdentityRecord(hashAccountId(userName));
   const res = await storeUser(
     {
       seeds,

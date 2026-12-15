@@ -1,0 +1,83 @@
+diff --git a/node_modules/@sumsub/react-native-mobilesdk-module/android/src/main/java/com/sumsub/msdk/plugins/reactnative/SNSMobileSdkReactNativeModule.java b/node_modules/@sumsub/react-native-mobilesdk-module/android/src/main/java/com/sumsub/msdk/plugins/reactnative/SNSMobileSdkReactNativeModule.java
+--- a/node_modules/@sumsub/react-native-mobilesdk-module/android/src/main/java/com/sumsub/msdk/plugins/reactnative/SNSMobileSdkReactNativeModule.java
++++ b/node_modules/@sumsub/react-native-mobilesdk-module/android/src/main/java/com/sumsub/msdk/plugins/reactnative/SNSMobileSdkReactNativeModule.java
+@@ -26,6 +26,7 @@
+ import com.sumsub.sns.core.data.listener.SNSEventHandler;
+ import com.sumsub.sns.core.data.listener.SNSStateChangedHandler;
+ import com.sumsub.sns.core.data.listener.TokenExpirationHandler;
++import com.sumsub.sns.core.data.model.DayNightMode;
+ import com.sumsub.sns.core.data.model.SNSCompletionResult;
+ import com.sumsub.sns.core.data.model.SNSDocumentDefinition;
+ import com.sumsub.sns.core.data.model.SNSException;
+@@ -46,6 +47,8 @@
+ 
+     private final ReactApplicationContext reactContext;
+     private volatile static String newAccessToken;
++    // Set when JS answers a token request with null (the refresh failed): ends the wait at once
++    private volatile static boolean accessTokenRefreshFailed;
+     @Nullable
+     private volatile static SNSMobileSDK.SDK sdk;
+ 
+@@ -58,8 +61,9 @@
+ 
+     @ReactMethod
+     public void updateAccessToken(String accessToken) {
+-        Log.d(LOG_TAG, "Sumsub: updateAccessToken " + accessToken + " " + this);
++        Log.d(LOG_TAG, "Sumsub: updateAccessToken " + (accessToken != null ? "<token>" : "null") + " " + this);
+         newAccessToken = accessToken;
++        accessTokenRefreshFailed = accessToken == null;
+     }
+ 
+     private void sendEvent(ReactContext reactContext,
+@@ -137,6 +141,7 @@
+                         public String onTokenExpired() {
+                             Log.d(LOG_TAG, "Calling onTokenExpired()! " + this + " @ " + Thread.currentThread().getName());
+                             newAccessToken = null;
++                            accessTokenRefreshFailed = false;
+ 
+                             sendEvent(reactContext, "onTokenExpired", null);
+ 
+@@ -145,6 +150,10 @@
+                             int checkDelay = 100;
+                             int timeSpentOnWaiting = 0;
+                             while (newAccessToken == null) {
++                                if (accessTokenRefreshFailed) {
++                                    Log.d(LOG_TAG, "Token refresh failed, not waiting any longer");
++                                    return null;
++                                }
+                                 try {
+                                     if (timeSpentOnWaiting % 1000 == 0) {
+                                         Log.d(LOG_TAG, "Waiting for token... " + timeSpentOnWaiting + "ms @ " + Thread.currentThread().getName());
+@@ -160,7 +169,7 @@
+                                     return newAccessToken;
+                                 }
+                             }
+-                            Log.d(LOG_TAG, "Sumsub: Received new token: " + newAccessToken + ' ' + Thread.currentThread().getName());
++                            Log.d(LOG_TAG, "Sumsub: Received new token @ " + Thread.currentThread().getName());
+                             return newAccessToken;
+                         }
+                     };
+@@ -218,6 +227,9 @@
+                     List<SNSModule> modules = new ArrayList<>();
+                     modules.add(new SNSProoface());
+                     builder.withModules(modules);
++                    // Valu: the SDK screens are dark whatever the system mode (the redesign is
++                    // dark only). The SDK sets this as the local night mode of its own activity.
++                    builder.withForcedDayNightMode(DayNightMode.NIGHT);
+ 
+                     builder.withAutoCloseOnApprove(autoCloseOnApprove.intValue());
+                     sdk = builder.build();
+diff --git a/node_modules/@sumsub/react-native-mobilesdk-module/ios/MobilesdkModule.m b/node_modules/@sumsub/react-native-mobilesdk-module/ios/MobilesdkModule.m
+--- a/node_modules/@sumsub/react-native-mobilesdk-module/ios/MobilesdkModule.m
++++ b/node_modules/@sumsub/react-native-mobilesdk-module/ios/MobilesdkModule.m
+@@ -149,6 +149,10 @@
+             topViewController = topViewController.presentedViewController;
+         }
+ 
++        // Valu: the app runs in Light (Info.plist, for the old UI); the SDK screens, their
++        // keyboard and system parts are dark like the redesign.
++        sdk.mainVC.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
++
+         [sdk presentFrom:topViewController];
+     });
+ }

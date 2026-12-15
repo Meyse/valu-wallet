@@ -29,6 +29,7 @@ import NameProfile from './screens/NameProfile';
 import CreatePassword from './screens/CreatePassword';
 import UseFaceId from './screens/UseFaceId';
 import Creating from './screens/Creating';
+import VerifyIdentity from './screens/VerifyIdentity';
 
 const Stack = createStackNavigator();
 
@@ -43,6 +44,7 @@ export const SCENE_FOR = {
   [ROUTES.password]: SCENES.dense,
   [ROUTES.faceId]: SCENES.icon,
   [ROUTES.creating]: SCENES.hero,
+  [ROUTES.verifyIdentity]: SCENES.icon,
 };
 
 function BiometryProbe() {
@@ -73,8 +75,9 @@ function TextFieldWarmup() {
   );
 }
 
-// Steps without the back button: the shared glass circle hides there.
-const NO_BACK = [ROUTES.welcome, ROUTES.creating];
+// Steps without the back button: the shared glass circle hides there. The identity check step
+// comes after the wallet is made: no way back.
+const NO_BACK = [ROUTES.welcome, ROUTES.creating, ROUTES.verifyIdentity];
 
 function Screens({background, onRoute, add, path}) {
   const stackOptions = useGlassStackOptions();
@@ -118,6 +121,7 @@ function Screens({background, onRoute, add, path}) {
       {add ? null : <Stack.Screen name={ROUTES.password} component={CreatePassword} />}
       {add ? null : <Stack.Screen name={ROUTES.faceId} component={UseFaceId} />}
       <Stack.Screen name={ROUTES.creating} component={Creating} options={{gestureEnabled: false}} />
+      {add ? null : <Stack.Screen name={ROUTES.verifyIdentity} component={VerifyIdentity} options={{gestureEnabled: false}} />}
     </Stack.Navigator>
   );
 }

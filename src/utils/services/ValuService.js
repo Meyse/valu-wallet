@@ -5,6 +5,9 @@ import { Platform } from 'react-native'
 import { VALU_URL } from '../constants/constants';
 import { randomBytes } from '../crypto/randomBytes';
 
+// Shown when a call still fails with a sign-in code after the one wallet login and retry
+const WALLET_LOGIN_FAILED_MESSAGE = "Valu could not confirm your wallet sign-in. Please try again later.";
+
 // Turns an axios error into a user-facing message. The server's own message is shown for
 // 4xx responses; 500s carry generic text by design, so they are not parsed.
 const parseError = (error) => {
@@ -14,6 +17,7 @@ const parseError = (error) => {
   if (status === 429) return "Too many requests to the Valu server. Please wait a moment and try again.";
   if (status === 503) return "The Valu service is temporarily unavailable. Please try again later.";
   if (status >= 500) return "The Valu server could not complete the request. Please try again later.";
+  if (WALLET_LOGIN_CODES.includes(data?.code)) return WALLET_LOGIN_FAILED_MESSAGE;
   if (data && typeof data === 'object') {
     return data.error || data.message || error.toString();
   }
@@ -37,6 +41,7 @@ export const VALU_EVM_NETWORK_HEADER = "x-valu-evm-network";
 // 401 codes from the server's request signer (see docs/audit_api_va_mobile.md, section 4)
 export const VALU_AUTH_CODES = Object.freeze({
   UPGRADE_REQUIRED: 'AUTH_UPGRADE_REQUIRED',
+  V2_REQUIRED: 'AUTH_V2_REQUIRED',
   TIMESTAMP_REQUIRED: 'AUTH_TIMESTAMP_REQUIRED',
   STALE: 'AUTH_STALE',
   NONCE_INVALID: 'AUTH_NONCE_INVALID',
@@ -45,9 +50,21 @@ export const VALU_AUTH_CODES = Object.freeze({
   MISSING: 'AUTH_MISSING',
   CHALLENGE_INVALID: 'CHALLENGE_INVALID',
   NETWORK_MISMATCH: 'NETWORK_MISMATCH',
+  NETWORK_UNBOUND: 'NETWORK_UNBOUND',
+  ACCOUNT_CHANGED: 'ACCOUNT_CHANGED',
   LEGACY_AUTH_DISABLED: 'LEGACY_AUTH_DISABLED',
   RATE_LIMITED: 'RATE_LIMITED',
 });
+
+// Codes whose recovery is one fresh wallet login, then the call once more. A fresh login also
+// binds an unbound account to its network on the server.
+const WALLET_LOGIN_CODES = Object.freeze([
+  VALU_AUTH_CODES.UPGRADE_REQUIRED,
+  VALU_AUTH_CODES.V2_REQUIRED,
+  VALU_AUTH_CODES.NETWORK_MISMATCH,
+  VALU_AUTH_CODES.NETWORK_UNBOUND,
+  VALU_AUTH_CODES.ACCOUNT_CHANGED,
+]);
 
 // Server time minus device time, in seconds. Learned from AUTH_STALE responses.
 let clockOffsetSeconds = 0;
@@ -101,9 +118,12 @@ class ValuService {
    * @param {import('axios').AxiosInstance} service
    * @param {() => {network: string, evmNetwork: string}} getNetworkContext
    * @param {{
-   *   getCredentials: (network: string) => Promise<{apiKey: string, apiSecret: string}>,
-   *   onCredentialsRejected: (network: string, code: string) => Promise<void>,
+   *   sessionScope?: () => object,
+   *   getCredentials: (network: string, sessionScope?: object) => Promise<{apiKey: string, apiSecret: string}>,
+   *   onCredentialsRejected: (network: string, code: string, sessionScope?: object) => Promise<void>,
    * }} auth
+   * sessionScope (optional): the profile and session active now. A request keeps the one it was
+   * first signed for through credential lookup, wallet login, recovery and the retry.
    */
   constructor(url, service, getNetworkContext = null, auth = null) {
     this.url = url;
@@ -171,8 +191,14 @@ class ValuService {
   async signConfig(config) {
     if (this.auth == null) throw new Error("Valu API client has no credential provider");
 
+    // valuGuard (optional, a request option): throws when the request must not go out any more
+    // (another profile became active). Checked before and after the credentials are read, and
+    // after signing, so a request never goes out signed for another profile or after a sign-out.
+    config.valuGuard?.();
     const network = this.currentNetwork();
-    const { apiKey, apiSecret } = await this.auth.getCredentials(network);
+    const sessionScope = config.valuSessionScope ?? this.auth.sessionScope?.() ?? null;
+    const { apiKey, apiSecret } = await this.auth.getCredentials(network, sessionScope);
+    config.valuGuard?.();
 
     // Serialise once, sign that string, and send the same string
     const bodyString = serializeBody(config.method, config.data);
@@ -185,7 +211,10 @@ class ValuService {
       ...this.networkHeaders(),
       ...await signValuRequest(config.method, this.fullUrl(config), bodyString, apiKey, apiSecret),
     };
+    // Signing waits for native random bytes: check once more right before the request leaves
+    config.valuGuard?.();
     config.valuNetwork = network;
+    config.valuSessionScope = sessionScope;
 
     return config;
   }
@@ -202,6 +231,7 @@ class ValuService {
 
     const network = config.valuNetwork || this.currentNetwork();
     let retry = false;
+    let login = false;
 
     if (response.status === 401) {
       switch (code) {
@@ -217,25 +247,36 @@ class ValuService {
           retry = true;
           break;
         case VALU_AUTH_CODES.UPGRADE_REQUIRED:
+        case VALU_AUTH_CODES.V2_REQUIRED:
         case VALU_AUTH_CODES.INVALID:
           // Stored credentials are stale or were never upgraded: run the wallet login again
-          await this.auth.onCredentialsRejected(network, code);
+          login = true;
           retry = true;
           break;
         default:
           // AUTH_TIMESTAMP_REQUIRED / AUTH_NONCE_INVALID / AUTH_MISSING are signer bugs
           console.warn(`Valu API rejected a signed request: ${code || 'unknown'}`);
       }
-    } else if (response.status === 409 && code === VALU_AUTH_CODES.NETWORK_MISMATCH) {
-      // The stored key belongs to the other network; get credentials for this one
-      await this.auth.onCredentialsRejected(network, code);
+    } else if (response.status === 409 && [
+      VALU_AUTH_CODES.NETWORK_MISMATCH,
+      VALU_AUTH_CODES.NETWORK_UNBOUND,
+      VALU_AUTH_CODES.ACCOUNT_CHANGED,
+    ].includes(code)) {
+      // NETWORK_MISMATCH / NETWORK_UNBOUND / ACCOUNT_CHANGED: the stored key does not fit this
+      // network or account; a fresh wallet login gets (and binds) credentials for this one
+      login = true;
       retry = true;
     } else if (response.status === 410 && code === VALU_AUTH_CODES.LEGACY_AUTH_DISABLED) {
-      await this.auth.onCredentialsRejected(network, code);
+      login = true;
       retry = true;
     }
 
     if (!retry) return Promise.reject(error);
+
+    // A late reply: no login and no retry once the request's guard fails. The login is for the
+    // profile and session the request was signed for, never the one active now.
+    config.valuGuard?.();
+    if (login) await this.auth.onCredentialsRejected(network, code, config.valuSessionScope ?? null);
 
     // Re-runs the request interceptor: new timestamp, new nonce, current credentials
     return this.service.request({ ...config, valuRetried: true });
@@ -246,6 +287,8 @@ class ValuService {
       const { data } = await call();
       return data;
     } catch (error) {
+      // A request stopped by its valuGuard (profile changed) keeps its code: it was never sent.
+      if (error?.code === 'SESSION_CHANGED' && error.response == null) throw error;
       throw toValuError(error);
     }
   };
@@ -275,9 +318,10 @@ class ValuService {
   };
 
   // Challenge for /attestation-status, tied to the api key, reusable for 10 minutes
-  getAuthChallenge = async (purpose) => {
+  // options: request options (valuGuard, see signConfig).
+  getAuthChallenge = async (purpose, options = undefined) => {
     return await ValuService.formatCall(() => {
-      return this.service.post(`${this.url}/auth/challenge`, { purpose });
+      return this.service.post(`${this.url}/auth/challenge`, { purpose }, options);
     });
   };
 
@@ -300,10 +344,11 @@ class ValuService {
     });
   };
 
-  getAttestationPaymentStatus = async (signedRequest) => {
+  // options: request options (valuGuard, see signConfig).
+  getAttestationPaymentStatus = async (signedRequest, options = undefined) => {
     
     return await ValuService.formatCall(() => {
-      return this.service.post(`${this.url}/attestation-status`,signedRequest);
+      return this.service.post(`${this.url}/attestation-status`,signedRequest, options);
     });
   };
 
@@ -490,6 +535,15 @@ class ValuService {
   startSumsubSession = async (payload) => {
     return await ValuService.formatCall(() => {
       return this.service.post(`${this.url}/start-sumsub-session`, payload);
+    });
+  }
+
+  // Access token for the native Sumsub SDK (identity check). Body { identityName?, isNew? },
+  // as for /start-sumsub-session. Reply data: { token, userId, levelName, network }; the token
+  // lives 600 s. The server picks the Sumsub environment from the network.
+  getSumsubSdkToken = async (payload) => {
+    return await ValuService.formatCall(() => {
+      return this.service.post(`${this.url}/sumsub-sdk-token`, payload);
     });
   }
 

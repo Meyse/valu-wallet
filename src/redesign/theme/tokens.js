@@ -55,6 +55,10 @@ export const colors = {
   androidScrim: '#00000052',
 };
 
+// The blue-to-green stroke of the "Your ID" header ring (accounts/AccountUi.js, GradientOutline)
+// and of the identity check pass cards (credentials/PassFan.js): left to right.
+export const OUTLINE_GRADIENT = ['#51A4FD', '#21CBFF', '#45FC7E'];
+
 export const fonts = {
   regular: 'Inter18pt-Regular',
   semibold: 'Inter18pt-SemiBold',

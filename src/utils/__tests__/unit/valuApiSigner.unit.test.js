@@ -119,9 +119,46 @@ describe('Valu API v2 signer', () => {
     });
 
     expect((await service.getOnRampOptions({ a: 1 })).success).toBe(true);
-    expect(onCredentialsRejected).toHaveBeenCalledWith('VRSCTEST', 'AUTH_UPGRADE_REQUIRED');
+    expect(onCredentialsRejected).toHaveBeenCalledWith('VRSCTEST', 'AUTH_UPGRADE_REQUIRED', null);
     const nonce = c => header(c.headers.toJSON ? c.headers.toJSON() : c.headers, 'x-api-nonce');
     expect(nonce(calls[1])).not.toBe(nonce(calls[0]));
+  });
+
+  it.each([
+    [401, 'AUTH_V2_REQUIRED'],
+    [409, 'NETWORK_MISMATCH'],
+    [409, 'NETWORK_UNBOUND'],
+    [409, 'ACCOUNT_CHANGED'],
+  ])('%i %s runs the wallet login once, then the retry succeeds', async (status, code) => {
+    const onCredentialsRejected = jest.fn(async () => {});
+    const { service, calls } = buildService({
+      onCredentialsRejected,
+      respond: (config, n) => (n === 1 ? { status, data: { success: false, code, error: 'raw server text' } } : null),
+    });
+
+    expect((await service.getSumsubSdkToken({ identityName: 'x@' })).success).toBe(true);
+    expect(onCredentialsRejected).toHaveBeenCalledTimes(1);
+    expect(onCredentialsRejected).toHaveBeenCalledWith('VRSCTEST', code, null);
+    expect(calls).toHaveLength(2);
+  });
+
+  it.each([
+    [401, 'AUTH_UPGRADE_REQUIRED'],
+    [401, 'AUTH_V2_REQUIRED'],
+    [409, 'NETWORK_UNBOUND'],
+    [409, 'ACCOUNT_CHANGED'],
+  ])('%i %s twice: one wallet login, no loop, a fixed message', async (status, code) => {
+    const onCredentialsRejected = jest.fn(async () => {});
+    const { service, calls } = buildService({
+      onCredentialsRejected,
+      respond: () => ({ status, data: { success: false, code, error: 'raw server text' } }),
+    });
+
+    const error = await service.getSumsubSdkToken({ identityName: 'x@' }).catch(e => e);
+    expect(error).toMatchObject({ status, code });
+    expect(error.message).toBe('Valu could not confirm your wallet sign-in. Please try again later.');
+    expect(onCredentialsRejected).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(2);
   });
 
   it('AUTH_STALE learns the clock offset from the Date header and retries', async () => {

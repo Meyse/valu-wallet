@@ -137,4 +137,32 @@ describe('useAfterDismiss', () => {
     jest.runAllTimers();
     expect(later).not.toHaveBeenCalled();
   });
+
+  // Identity check review (2026-12-15): the Sumsub screens must not open while the Home sheet still
+  // slides out on Android either.
+  it('Android, AFTER_DISMISS: runs the step on the dismiss of its sheet, not before', () => {
+    const {api} = mount('android');
+    const {AFTER_DISMISS} = require('../useAfterDismiss');
+    const step = jest.fn();
+    api.current.after('a', step, AFTER_DISMISS);
+    expect(step).not.toHaveBeenCalled();
+    api.current.dismissed('b');
+    expect(step).not.toHaveBeenCalled();
+    api.current.dismissed('a');
+    expect(step).toHaveBeenCalledTimes(1);
+    jest.runAllTimers();
+    expect(step).toHaveBeenCalledTimes(1);
+  });
+
+  it('Android, AFTER_DISMISS: a dismiss that never reports runs the step after the fallback', () => {
+    const {api} = mount('android');
+    const {AFTER_DISMISS, ANDROID_DISMISS_FALLBACK_MS} = require('../useAfterDismiss');
+    const step = jest.fn();
+    api.current.after('a', step, AFTER_DISMISS);
+    jest.advanceTimersByTime(ANDROID_DISMISS_FALLBACK_MS - 1);
+    expect(step).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(step).toHaveBeenCalledTimes(1);
+  });
 });
+
