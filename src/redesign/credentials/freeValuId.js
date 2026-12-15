@@ -20,7 +20,15 @@
 //   4. the response is verified (Valu's signature and signer) and the ID is kept as pending in the
 //      wallet (setRequestedVerusId, as the old UI) until the chain has it (about 4.5 min on
 //      VRSCTEST). The chain is then read with getidentity (isIdRegistered).
-// Never shows a server text: refusals map to fixed plain texts (ID_REFUSALS).
+// Never shows a server text: refusals map to fixed plain texts (ID_REFUSALS). In a dev build each
+// failed step logs the server's reason (step, HTTP status, code, the server's error text; never a
+// token, key or signed body), so QA can see why a claim failed.
+// The reply's signature (Android QA 2026-12-15, reproduced from Node the same day): the VRSCTEST
+// server accepts the claim and starts the registration, but its signature on the reply does not
+// verify (verifyIdProvisioningResponse false; the daemon's verifyhash false too). The old UI never
+// checks it. So a reply that fails the check does not refuse the claim (the server is making the
+// ID, and a second claim is refused as "already running"): the ID stays "registering" until the
+// chain has it at that address, with this name, controlled by this profile (isIdRegistered).
 import {primitives} from 'verusid-ts-client';
 import ValuProvider from '../../utils/services/ValuProvider';
 import {CoinDirectory} from '../../utils/CoinData/CoinDirectory';
@@ -73,9 +81,11 @@ export async function randomIdDigits(bytes = randomBytes) {
 }
 
 // Fixed plain texts. 'unavailable': banned and taken (the server says the same for both).
+// 'busy': the service is busy, or this profile has an ID being made already.
 export const ID_REFUSALS = {
   unavailable: 'This name is not available. Try another name.',
   offline: 'You are offline. Connect to the internet and try again.',
+  busy: 'The ID service is busy, or an ID for this profile is already being made. Try again in a few minutes, or skip.',
   failed: 'Your ID was not made. Try again, or skip and get an ID later.',
 };
 export const ID_NAME_HINT = 'Use letters or numbers in your name to get a free ID.';
@@ -86,12 +96,30 @@ export const refusalOf = errorOrReply => {
   const status = Number(errorOrReply?.status ?? 0);
   if (status >= 500) return 'failed';
   const text = `${errorOrReply?.code ?? ''} ${errorOrReply?.message ?? ''} ${errorOrReply?.error ?? ''}`.toLowerCase();
-  if (/not available|unavailable|taken|already exists|banned|not allowed/.test(text)) return 'unavailable';
+  if (/already running|already registered|busy|try again in a minute/.test(text)) return 'busy';
+  if (/not available|unavailable|taken|already exists|banned|not allowed|being registered|choose a different name/.test(text)) return 'unavailable';
   if (/network error|offline|timeout|econn/.test(text)) return 'offline';
   return 'failed';
 };
 
-const refused = kind => {
+// The server's reason of a failed step, for the dev log: no token, key, signature or body.
+export const reasonOf = errorOrReply => {
+  if (errorOrReply == null) return {reason: 'no reply'};
+  const text = errorOrReply.error ?? errorOrReply.message ?? errorOrReply.error_desc ?? null;
+  return {
+    status: errorOrReply.status ?? null,
+    code: errorOrReply.code ?? null,
+    reason: typeof text === 'string' ? text.slice(0, 200) : null,
+  };
+};
+
+// Dev builds only.
+export const devLog = (step, errorOrReply, log = console.warn) => {
+  if (typeof __DEV__ !== 'undefined' && __DEV__) log(`[free ValuID] ${step}`, JSON.stringify(reasonOf(errorOrReply)));
+};
+
+const refused = (kind, step = null, cause = null) => {
+  if (step) devLog(`${step}: ${kind}`, cause);
   const e = new Error(ID_REFUSALS[kind] ?? ID_REFUSALS.failed);
   e.refusal = kind;
   return e;
@@ -107,10 +135,10 @@ export async function checkFreeId(label, deps = {}) {
   try {
     reply = await check(label);
   } catch (e) {
-    throw refused(refusalOf(e));
+    throw refused(refusalOf(e), 'check-identity-available', e);
   }
-  if (!reply?.success) throw refused(refusalOf(reply));
-  if (reply.data?.available !== true) throw refused('unavailable');
+  if (!reply?.success) throw refused(refusalOf(reply), 'check-identity-available', reply);
+  if (reply.data?.available !== true) throw refused('unavailable', 'check-identity-available', {reason: 'available: false'});
 }
 
 // Claims the ID of `label` for the open profile (checkFreeId first). Returns {fqn, label,
@@ -139,20 +167,20 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
     }
   };
   const signingAddress = account?.keys?.[network]?.vrpc?.addresses?.[0];
-  if (!signingAddress) throw refused('failed');
+  if (!signingAddress) throw refused('failed', 'signing address', {reason: `no ${network} address`});
 
-  const call = async fn => {
+  const call = async (step, fn) => {
     try {
       return await fn();
     } catch (e) {
       if (e?.code === 'SESSION_CHANGED') throw e;
-      throw refused(refusalOf(e));
+      throw refused(refusalOf(e), step, e);
     }
   };
 
-  const link = await call(() => valu.getValuIdDeepLink({identityName: label, isNew: true}));
+  const link = await call('valu-id-deeplink', () => valu.getValuIdDeepLink({identityName: label, isNew: true}));
   assertCurrent();
-  if (link?.success === false || !link?.data) throw refused(refusalOf(link));
+  if (link?.success === false || !link?.data) throw refused(refusalOf(link), 'valu-id-deeplink', link);
   const loginRequest = primitives.LoginConsentRequest.fromWalletDeeplinkUri(link.data);
   const provisionRequest = new primitives.LoginConsentProvisioningRequest({
     signing_address: signingAddress,
@@ -168,30 +196,42 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
   const signed = await (deps.sign ?? signIdProvisioningRequest)(coinObj, provisionRequest, requestContext);
   // The claim is the one step that cannot be taken back: the check stays next to it.
   assertCurrent();
-  const reply = await call(() => valu.provisionIdentityRequest(signed));
+  const reply = await call('provision-identity-request', () => valu.provisionIdentityRequest(signed));
   assertCurrent();
-  if (!reply || reply.error || reply.success === false) throw refused(refusalOf(reply));
+  if (!reply || reply.error || reply.success === false) throw refused(refusalOf(reply), 'provision-identity-request', reply);
 
-  // Only a reply that Valu signed counts (as handleProvisioningResponse of the deep link flow).
-  const verified = await call(() => (deps.verify ?? verifyIdProvisioningResponse)(coinObj, reply));
-  assertCurrent();
-  if (!verified) throw refused('failed');
-  const response = new primitives.LoginConsentProvisioningResponse(reply);
-  if (response.signing_id !== loginRequest.signing_id) throw refused('failed');
-  const {result, request: answered} = response.decision;
+  let response;
+  try {
+    response = new primitives.LoginConsentProvisioningResponse(reply);
+  } catch (e) {
+    throw refused('failed', 'reply', {reason: 'not a provisioning response'});
+  }
+  if (response.signing_id !== loginRequest.signing_id) throw refused('failed', 'reply', {reason: 'signer is not the deep link signer'});
+  const {result, request: answered} = response.decision ?? {};
   // The reply must answer this request: this challenge, this profile's address, this name.
   if (answered && (answered.signing_address !== signingAddress || answered.challenge?.challenge_id !== loginRequest.challenge.challenge_id)) {
-    throw refused('failed');
+    throw refused('failed', 'reply', {reason: 'answers another request'});
   }
   if (result?.fully_qualified_name && !result.fully_qualified_name.toLowerCase().startsWith(`${label.toLowerCase()}.`)) {
-    throw refused('failed');
+    throw refused('failed', 'reply', {reason: 'another name'});
   }
-  if (!result) throw refused('failed');
+  if (!result) throw refused('failed', 'reply', {reason: 'no result'});
   if (result.state === primitives.LOGIN_CONSENT_PROVISIONING_RESULT_STATE_FAILED.vdxfid) {
-    throw refused(refusalOf({message: result.error_desc}));
+    throw refused(refusalOf({message: result.error_desc}), 'reply', {reason: result.error_desc ?? 'state failed'});
   }
   const identityAddress = result.identity_address;
-  if (!identityAddress) throw refused('failed');
+  if (!identityAddress) throw refused('failed', 'reply', {reason: 'no identity address'});
+
+  // Valu's signature on the reply: logged when it fails, never a refusal (see the top of the file).
+  // The chain check decides whether the ID is made.
+  let verified = false;
+  try {
+    verified = await (deps.verify ?? verifyIdProvisioningResponse)(coinObj, reply);
+  } catch (e) {
+    devLog('reply signature: check failed', e);
+  }
+  assertCurrent();
+  if (!verified) devLog('reply signature: does not verify; the chain check decides', {reason: `signer ${response.signing_id}`});
 
   // Pending in the wallet, as the old UI keeps it (the old ID screens show it and link it).
   await (deps.setRequested ?? setRequestedVerusId)(
@@ -209,7 +249,7 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
   );
   assertCurrent();
   await (deps.updatePending ?? updatePendingVerusIds)(requestContext).catch(() => {});
-  return {fqn, label, identityAddress, network};
+  return {fqn, label, identityAddress, network, signatureVerified: verified === true};
 }
 
 // Whether the chain has the ID now (the registration ended): an ID at that address with the

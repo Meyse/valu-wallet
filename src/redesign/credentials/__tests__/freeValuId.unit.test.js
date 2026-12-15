@@ -118,7 +118,7 @@ describe('availability and claim', () => {
       {getState: () => state},
       {valu, sign, setRequested, verify: async () => true, updatePending: async () => {}, findCoin: id => ({id, system_id: 'iSystem'})},
     );
-    expect(result).toEqual({fqn: 'bob_stones_4821.valuid@', label: 'bob_stones_4821', identityAddress: 'iNewId', network: 'VRSCTEST'});
+    expect(result).toEqual({fqn: 'bob_stones_4821.valuid@', label: 'bob_stones_4821', identityAddress: 'iNewId', network: 'VRSCTEST', signatureVerified: true});
     expect(calls.map(c => c[0])).toEqual(['/valu-id-deeplink', '/provision-identity-request']);
     expect(calls[0][1]).toEqual({identityName: 'bob_stones_4821', isNew: true});
     const request = sign.mock.calls[0][1];
@@ -127,7 +127,7 @@ describe('availability and claim', () => {
     expect(setRequested).toHaveBeenCalledWith('iNewId', expect.objectContaining({fqn: 'bob_stones_4821.valuid@'}), 'VRSCTEST', expect.anything());
   });
 
-  it('a reply that Valu did not sign, or from another signer, is no ID', async () => {
+  it('a reply from another signer is no ID', async () => {
     const valu = {
       getValuIdDeepLink: async () => ({success: true, data: 'deeplink'}),
       provisionIdentityRequest: async () => ({signing_id: 'iSomeoneElse', decision: {result: {state: 'iPending', identity_address: 'iNewId'}}}),
@@ -136,6 +136,50 @@ describe('availability and claim', () => {
     await expect(claimFreeValuId('bob_4821', {getState: () => state}, {...deps, verify: async () => false})).rejects.toMatchObject({refusal: 'failed'});
     await expect(claimFreeValuId('bob_4821', {getState: () => state}, {...deps, verify: async () => true})).rejects.toMatchObject({refusal: 'failed'});
     expect(deps.setRequested).not.toHaveBeenCalled();
+  });
+
+  // Android QA 2026-12-15: the VRSCTEST server accepted the claim (and made the ID) but its reply
+  // signature did not verify; the app said "Your ID was not made" and a second try was refused.
+  it('an accepted reply whose signature does not verify (or whose check throws) stays a pending claim', async () => {
+    const valu = {
+      getValuIdDeepLink: async () => ({success: true, data: 'deeplink'}),
+      provisionIdentityRequest: async () => ({
+        signing_id: 'iValuSigner',
+        decision: {
+          request: {signing_address: 'RAddressOfProfile', challenge: {challenge_id: 'challenge-of-deeplink'}},
+          result: {state: 'iPending', identity_address: 'iNewId', fully_qualified_name: 'bob_4821.ValuID.VRSCTEST@'},
+        },
+      }),
+    };
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    for (const verify of [async () => false, async () => Promise.reject(new Error('rpc down'))]) {
+      const setRequested = jest.fn(async () => {});
+      const result = await claimFreeValuId(
+        'bob_4821',
+        {getState: () => state},
+        {valu, sign: async () => ({}), verify, setRequested, updatePending: async () => {}, findCoin: id => ({id})},
+      );
+      expect(result).toMatchObject({identityAddress: 'iNewId', signatureVerified: false});
+      expect(setRequested).toHaveBeenCalledWith('iNewId', expect.objectContaining({fqn: 'bob_4821.valuid@'}), 'VRSCTEST', expect.anything());
+    }
+    // The dev log names the step, never a token or the signed body.
+    expect(warn.mock.calls.some(c => String(c[0]).includes('reply signature'))).toBe(true);
+    warn.mockRestore();
+  });
+
+  it('the dev log keeps the server reason of a refused step (status, code, text), nothing else', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const valu = {
+      getValuIdDeepLink: async () => ({success: true, data: 'deeplink'}),
+      provisionIdentityRequest: async () => ({success: false, error: 'A VerusID registration for this account is already running. Wait a few minutes.', apiSecret: 'never'}),
+    };
+    await expect(
+      claimFreeValuId('bob_4821', {getState: () => state}, {valu, sign: async () => ({}), setRequested: jest.fn(), findCoin: id => ({id})}),
+    ).rejects.toMatchObject({refusal: 'busy', message: ID_REFUSALS.busy});
+    const line = warn.mock.calls.map(c => c.join(' ')).find(l => l.includes('provision-identity-request'));
+    expect(line).toContain('already running');
+    expect(line).not.toContain('never');
+    warn.mockRestore();
   });
 
   it('a profile change before the claim sends nothing more', async () => {
@@ -181,6 +225,11 @@ describe('availability and claim', () => {
   it('a server outage (HTTP 503) is not a refusal of the name', () => {
     expect(refusalOf({status: 503, message: 'Service temporarily unavailable'})).toBe('failed');
     expect(refusalOf({message: 'Name not available'})).toBe('unavailable');
+    // The VRSCTEST refusals (server facts, testnetProvisioning.js).
+    expect(refusalOf({error: 'This name is being registered right now. Choose a different name.'})).toBe('unavailable');
+    expect(refusalOf({error: 'The VerusID bob.ValuID.VRSCTEST@ is already taken. Choose a different name.'})).toBe('unavailable');
+    expect(refusalOf({error: 'The VerusID service is busy. Try again in a minute.'})).toBe('busy');
+    expect(refusalOf({error: 'This account already registered the VerusID bob.ValuID.VRSCTEST@.'})).toBe('busy');
   });
 
   it('registered only when the chain has that name at that address, controlled by the profile', async () => {
