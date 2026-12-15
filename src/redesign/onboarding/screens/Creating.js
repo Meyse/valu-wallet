@@ -29,6 +29,11 @@ import {useOnboarding} from '../OnboardingContext';
 import {useReduceMotion} from '../../components/stackMotion';
 import {afterSecureScreens} from '../../components/useSecureScreen';
 import {lockWallet} from '../../accounts/accountActions';
+import {defaultProfileName} from '../../logic/profileName';
+
+// "I'm new to Valu": how many default names Creating tries when the phone already holds one that
+// the store did not list.
+const NAME_TRIES = 20;
 
 export function Spinner() {
   const r = useSharedValue(0);
@@ -61,6 +66,8 @@ export default function Creating({navigation}) {
   // 'creating' | 'error' (no wallet saved) | 'saved' (wallet saved, but it did not open)
   const [phase, setPhase] = useState('creating');
   const leaving = useRef(false);
+  // "I'm new to Valu": default names that a stored profile holds (refused as a duplicate).
+  const takenNames = useRef([]);
   // Add account (A3): the account opens at once and Home shows it (A4); no identity check step and
   // no "ready" sheet (the Home card asks for the check).
   const add = ob.mode === 'add';
@@ -93,7 +100,12 @@ export default function Creating({navigation}) {
     // Keep the onboarding on screen while the new account signs in behind it.
     if (!add) setHoldOnboarding(true);
     // The name from V11 (already cut). The profile, its records and its backup file use it.
-    const profileName = ob.profileName;
+    // "I'm new to Valu" has no name step: a default name, which the user changes on Customize your
+    // profile (the shown name; the stored one stays).
+    const generated = !add && ob.path === 'create' && !ob.profileName;
+    const profileName = generated
+      ? defaultProfileName(store.getState().authentication.accounts, takenNames.current)
+      : ob.profileName;
     try {
       await createWallet(
         {
@@ -132,6 +144,16 @@ export default function Creating({navigation}) {
       // A profile on the phone has this name (the store can miss it after a failed startup). No
       // record was changed: back to the name step, which shows "An account with this name already
       // exists." The phrase or key and the password stay for the next try.
+      // A default name: try the next one (nothing was written for the refused name).
+      if (e?.code === 'DUPLICATE_ACCOUNT' && generated) {
+        takenNames.current.push(profileName);
+        if (takenNames.current.length < NAME_TRIES) {
+          create();
+          return;
+        }
+        setPhase('error');
+        return;
+      }
       if (e?.code === 'DUPLICATE_ACCOUNT') {
         leaving.current = true;
         if (!add) setHoldOnboarding(false);

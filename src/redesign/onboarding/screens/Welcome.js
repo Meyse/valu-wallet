@@ -1,8 +1,10 @@
 // R02 Welcome, entered from the R01 splash: the logo moves up into its tile, the copy and
 // the buttons fade in, and the shared background fades in (mockup intro).
-// Layout and copy: V01-A "Welcome - two buttons" (Paper page "Onboarding - Valu login (draft
-// 2026-12-08)"). Title only; the old body line is gone. "Continue with Valu" is route 1 (not built:
-// shown off, see onboardingConfig.js). "Set up or recover a crypto account" opens V10 (ChooseSheet).
+// Start screen (Figma na-01 "Take control of your identity"; Max, 2026-12-15): the title, then three
+// choices. "I'm new to Valu" (the one filled button) starts the create path at Create password.
+// "I have a Valu account" is not built yet: shown off, with no action and no press feedback (see
+// onboardingConfig.js). "Wallet recovery" (text button) opens the import sheet, as "Recover a
+// wallet" did before.
 import React, {useEffect, useRef, useState} from 'react';
 import {Platform, ScrollView, StyleSheet, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -23,7 +25,6 @@ import Icon from '../../components/Icon';
 import {useOnboarding} from '../OnboardingContext';
 import {ROUTES} from '../../logic/steps';
 import ImportWaySheet from '../import/ImportWaySheet';
-import ChooseSheet from '../import/ChooseSheet';
 import {VALU_LOGIN_ENABLED} from '../onboardingConfig';
 import {returnAction, useReturnFocus} from '../returnFocus';
 import {useCameraGate} from '../import/cameraGate';
@@ -99,7 +100,6 @@ export default function Welcome({navigation, route}) {
   const [play] = useState(() => !introPlayed && !reduce);
   const p = useSharedValue(play ? 0 : 1);
   const [testSheet, setTestSheet] = useState(false);
-  const [chooseSheet, setChooseSheet] = useState(false);
   const [waySheet, setWaySheet] = useState(false);
   const [nfcError, setNfcError] = useState(null);
   const cloud = useCloudStore();
@@ -139,8 +139,9 @@ export default function Welcome({navigation, route}) {
   });
 
   // Back from the first screen of an import lane: Welcome shows the import sheet again; Back from
-  // the name step of the create path: Welcome shows V10 again (Add account: leaves it). Both once
-  // the screen has come back; the first focus of the screen is not a return (returnFocus.js).
+  // Create password ("I'm new to Valu"): Welcome only drops the password of that run; Back from the
+  // name step of Add account leaves Add account. Each once the screen has come back; the first focus
+  // of the screen is not a return (returnFocus.js).
   useReturnFocus(navigation, () => {
     const which = ob.sheetReturn.current;
     const action = returnAction({add, which});
@@ -151,13 +152,12 @@ export default function Welcome({navigation, route}) {
       exitAdd();
       return;
     }
+    if (action === 'start') return;
     // The lane was left: drop what it had (a phrase, an opened cloud backup, a name) before the sheet.
     clearTimeout(later.current);
     later.current = setTimeout(() => {
       waitSecure.current = afterSecureScreens(() =>
-        action === 'choose'
-          ? setChooseSheet(true)
-          : action === 'backups' && backupList
+        action === 'backups' && backupList
             ? setListSheet(true)
             : setWaySheet(true),
       );
@@ -200,19 +200,21 @@ export default function Welcome({navigation, route}) {
     opacity: Math.max(0, Math.min(1, (p.value * 1800 - 1000) / 800)),
   }));
 
-  // V10: "Create a new wallet" opens the name step; "Recover a wallet" opens the import sheet once
-  // V10 is gone.
+  // "I'm new to Valu" opens Create password (Add profile: the name step); "Wallet recovery" opens
+  // the import sheet.
   const start = path => {
-    setChooseSheet(false);
     ob.reset();
     ob.setPath(path);
     clearTimeout(later.current);
     if (path === 'import') {
       ob.sheetReturn.current = null;
-      later.current = setTimeout(() => setWaySheet(true), AFTER_SHEET_MS);
-    } else {
+      later.current = setTimeout(() => setWaySheet(true), add ? AFTER_SHEET_MS : 0);
+    } else if (add) {
       ob.sheetReturn.current = 'choose';
       navigation.navigate(ROUTES.name);
+    } else {
+      ob.sheetReturn.current = 'start';
+      navigation.navigate(ROUTES.password);
     }
   };
 
@@ -393,28 +395,26 @@ export default function Welcome({navigation, route}) {
             </View>
           }
           actions={
-            /* Paper V01-A: two 50 high buttons, 12 apart, the lower one 32 above the screen edge. */
+            /* Figma na-01 with the button rule (DESIGN.md, 2026-12-15: one filled button per view):
+               two 50 high buttons, 12 apart, then the text button 6 under them. */
             <Animated.View style={[stacked ? styles.actionsFlow : styles.actions, {paddingBottom: bottomGap}, buttonStyle]}>
-              <View style={{width: Math.min(362, column + 32), gap: 12}}>
-                {/* Route 1 is not built: the button shows, off, with no action, until VALU_LOGIN_ENABLED. */}
-                <ValuButton label="Continue with Valu" disabled={!VALU_LOGIN_ENABLED} testID="welcome-valu" />
-                <ValuButton
-                  label="Set up or recover a crypto account"
-                  variant="subtle"
-                  onPress={() => setChooseSheet(true)}
-                  testID="welcome-setup"
-                />
+              <View style={{width: Math.min(362, column + 32)}}>
+                <View style={styles.buttons}>
+                  <ValuButton label="I'm new to Valu" onPress={() => start('create')} testID="welcome-new" />
+                  {/* Not built yet: the button shows, off, with no action, until VALU_LOGIN_ENABLED. */}
+                  <ValuButton
+                    label="I have a Valu account"
+                    variant="subtle"
+                    disabled={!VALU_LOGIN_ENABLED}
+                    testID="welcome-valu"
+                  />
+                </View>
+                <TextLink label="Wallet recovery" onPress={() => start('import')} style={styles.recovery} testID="welcome-recovery" />
               </View>
             </Animated.View>
           }
         />
       )}
-      <ChooseSheet
-        visible={chooseSheet}
-        onClose={() => setChooseSheet(false)}
-        onCreate={() => start('create')}
-        onRecover={() => start('import')}
-      />
       <ImportWaySheet
         visible={waySheet}
         onClose={() => {
@@ -521,4 +521,6 @@ const styles = StyleSheet.create({
   title: {color: colors.text, textAlign: 'center'},
   test: {color: colors.highlight, textAlign: 'center'},
   actions: {position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center'},
+  buttons: {gap: 12},
+  recovery: {marginTop: 6},
 });

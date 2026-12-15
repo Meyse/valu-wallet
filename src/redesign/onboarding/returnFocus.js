@@ -5,9 +5,10 @@
 // path closed itself before the name step showed (QA 2026-12-08, D1).
 import {useEffect, useRef} from 'react';
 
-// What a return to Welcome does. which: the marker the lane left ('choose' | 'ways' | 'backups' |
-// null). 'exit': leave Add account (Back from the name step of the create path). 'choose' | 'ways'
-// | 'backups' (the cloud backup list, Back from its password step): show that sheet again. null: nothing.
+// What a return to Welcome does. which: the marker the lane left ('choose' | 'start' | 'ways' |
+// 'backups' | null). 'exit': leave Add account (Back from its name step, marker 'choose'). 'start':
+// Back from Create password of "I'm new to Valu": no sheet, the run is dropped. 'ways' | 'backups'
+// (the cloud backup list, Back from its password step): show that sheet again. null: nothing.
 export const returnAction = ({add, which}) => {
   if (!which) return null;
   if (add && which === 'choose') return 'exit';

@@ -44,19 +44,73 @@ export const placeholderIcon = key => {
 export const profileValuId = account =>
   typeof account?.publicId === 'string' && account.publicId.includes('@') ? account.publicId : placeholderValuId(account?.id);
 
+// The icons and colours of the icon picker (Figma "Your ID" d and e, ap-21 and ap-22). label: what a
+// screen reader says for the choice. The first five icons and colours are the placeholder ones.
+export const PROFILE_EMOJIS = [
+  {emoji: '☕', label: 'Coffee'},
+  {emoji: '🎮', label: 'Game controller'},
+  {emoji: '🌿', label: 'Leaf'},
+  {emoji: '🎧', label: 'Headphones'},
+  {emoji: '🌙', label: 'Moon'},
+  {emoji: '🚀', label: 'Rocket'},
+  {emoji: '⚽', label: 'Football'},
+  {emoji: '🧁', label: 'Cupcake'},
+  {emoji: '🧵', label: 'Thread'},
+  {emoji: '🎨', label: 'Paint palette'},
+  {emoji: '🐾', label: 'Paw prints'},
+  {emoji: '⭐', label: 'Star'},
+];
+export const PROFILE_COLORS = [
+  {color: '#5DB9BA', label: 'Teal'},
+  {color: '#F0803C', label: 'Orange'},
+  {color: '#5FA86B', label: 'Green'},
+  {color: '#8A72E8', label: 'Purple'},
+  {color: '#4C6FD8', label: 'Blue'},
+  {color: '#FF2D55', label: 'Red'},
+  {color: '#FFD56F', label: 'Yellow'},
+  {color: '#5BC8E6', label: 'Light blue'},
+];
+
+// A stored icon only when both parts are choices of the picker (a damaged record shows the
+// placeholder).
+export const validProfileIcon = icon =>
+  icon != null &&
+  PROFILE_EMOJIS.some(e => e.emoji === icon.emoji) &&
+  PROFILE_COLORS.some(c => c.color === icon.color)
+    ? {emoji: icon.emoji, color: icon.color}
+    : null;
+
+// What the app shows for a profile: the name, icon and photo of its look (state/profileLook.js,
+// set on Customize your profile) or, without one, the stored name and the placeholder icon. The
+// stored name (account.id) stays the key of the profile's records; the look changes only what shows.
+// photo: a file URI, or null (the placeholder photo).
+export const profileShown = (account, look = null) => {
+  const name = typeof look?.name === 'string' && look.name.trim().length > 0 ? look.name : account?.id ?? '';
+  return {
+    name,
+    icon: validProfileIcon(look?.icon) ?? placeholderIcon(account?.accountHash),
+    photo: typeof look?.photo === 'string' ? look.photo : null,
+  };
+};
+
 // Rows of the sheet (S1, S2) and of Manage (M1), in the stored order.
 // backups: {[accountHash]: backup record or null} (state/backupState.js).
-export const accountRows = (accounts = [], openHash = null, backups = {}) =>
-  accounts.map(account => ({
-    accountHash: account.accountHash,
-    name: account.id,
-    initial: accountInitial(account.id),
-    line: shortPublicId(account.publicId),
-    valuId: profileValuId(account),
-    icon: placeholderIcon(account.accountHash),
-    open: account.accountHash === openHash,
-    notBackedUp: backups?.[account.accountHash]?.needsBackup === true,
-  }));
+// looks: {[accountHash]: look} (state/profileLook.js): the name, icon and photo the user chose.
+export const accountRows = (accounts = [], openHash = null, backups = {}, looks = {}) =>
+  accounts.map(account => {
+    const shown = profileShown(account, looks?.[account.accountHash]);
+    return {
+      accountHash: account.accountHash,
+      name: shown.name,
+      initial: accountInitial(shown.name),
+      line: shortPublicId(account.publicId),
+      valuId: profileValuId({...account, id: shown.name}),
+      icon: shown.icon,
+      photo: shown.photo,
+      open: account.accountHash === openHash,
+      notBackedUp: backups?.[account.accountHash]?.needsBackup === true,
+    };
+  });
 
 // R1: only the open account, never the last one.
 export const canRemoveAccount = (accounts = [], accountHash, openHash) =>

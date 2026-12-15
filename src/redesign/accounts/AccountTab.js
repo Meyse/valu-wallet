@@ -16,8 +16,8 @@ import {setRedesignEnabled} from '../state/redesignState';
 import {TAB_BAR_CLEARANCE} from '../home/tabBarMetrics';
 import {DebugRows} from '../home/SettingsScreen';
 import {colors, type} from '../theme/tokens';
-import {GradientOutline, ProfileIcon, ProfilePhoto, useShownAccountName} from './AccountUi';
-import {placeholderIcon, profileValuId} from './accountList';
+import {GradientOutline, ProfileIcon, ProfilePhoto, useShownProfile} from './AccountUi';
+import {profileValuId} from './accountList';
 import {lockWallet} from './accountActions';
 import {useAccounts} from './AccountsContext';
 import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
@@ -72,9 +72,9 @@ export default function AccountTab({navigation}) {
     }, [refreshBackups]),
   );
 
-  const name = useShownAccountName();
-  const valuId = profileValuId(record ?? {id: name});
-  const icon = placeholderIcon(open?.accountHash ?? record?.accountHash);
+  // The name, icon and photo the user chose on Customize your profile, else the placeholders.
+  const {name, icon, photo} = useShownProfile();
+  const valuId = profileValuId({...(record ?? {}), id: name});
   // undefined: not read yet, or the read failed. Then the row shows no state, never "Backed up".
   const backup = ctx?.backups?.[open?.accountHash];
   const known = backup !== undefined;
@@ -101,7 +101,7 @@ export default function AccountTab({navigation}) {
             Valu ID are placeholders for now (Max, 2026-12-15). */}
         <View style={styles.head}>
           <View style={styles.photoRing}>
-            <ProfilePhoto size={124} />
+            <ProfilePhoto size={124} uri={photo} />
             <GradientOutline radius={70} width={4} />
             <View style={styles.badge} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
               <Icon name="valuMark" size={15} />

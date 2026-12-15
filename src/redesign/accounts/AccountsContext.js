@@ -22,6 +22,7 @@ import {colors, type} from '../theme/tokens';
 import {readBackupStrict} from '../state/backupState';
 import {AccountRow, ProfileIcon, ProfilePhoto} from './AccountUi';
 import {accountAfterRemoval, accountRows} from './accountList';
+import {useProfileLooks} from '../state/profileLook';
 import {useModalHandover} from './modalHandover';
 import {
   fillOpenAccountPublicId,
@@ -46,9 +47,10 @@ export function useAccountRows() {
   const ctx = useAccounts();
   const accounts = useObjectSelector(state => state.authentication.accounts);
   const openHash = useSelector(state => state.authentication.activeAccount?.accountHash);
+  const looks = useProfileLooks((accounts ?? []).map(a => a.accountHash));
   return useMemo(
-    () => accountRows(accounts ?? [], openHash, ctx?.backups ?? {}),
-    [accounts, openHash, ctx?.backups],
+    () => accountRows(accounts ?? [], openHash, ctx?.backups ?? {}, looks),
+    [accounts, openHash, ctx?.backups, looks],
   );
 }
 
@@ -79,7 +81,7 @@ function SelectAccountSheet({visible, onClose, onDismiss, onPick, onAdd}) {
               }>
               <AccountRow
                 row={{...row, line: row.valuId}}
-                leading={<ProfilePhoto size={40} />}
+                leading={<ProfilePhoto size={40} uri={row.photo} />}
                 trailing={
                   <View style={styles.rowEnd}>
                     <ProfileIcon icon={row.icon} size={32} />

@@ -18,7 +18,7 @@ jest.mock('../AndroidTabIcon', () => ({
   usePopStyle: () => ({}),
   useTabMotion: () => ({}),
 }));
-jest.mock('../../accounts/AccountUi', () => ({AccountTile: () => null, useShownAccountName: () => 'Main'}));
+jest.mock('../../accounts/AccountUi', () => ({AccountTile: () => null, useShownProfile: () => ({name: 'Main'})}));
 jest.mock('../../accounts/AccountsContext', () => ({useAccounts: () => null}));
 jest.mock('react-native-reanimated', () => {
   const {View} = require('react-native');

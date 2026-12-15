@@ -30,6 +30,9 @@ import CreatePassword from './screens/CreatePassword';
 import UseFaceId from './screens/UseFaceId';
 import Creating from './screens/Creating';
 import VerifyIdentity from './screens/VerifyIdentity';
+import CustomizeProfile from './screens/CustomizeProfile';
+import ChooseProfileIcon from './screens/ChooseProfileIcon';
+import WelcomeValuMe from './screens/WelcomeValuMe';
 
 const Stack = createStackNavigator();
 
@@ -45,6 +48,9 @@ export const SCENE_FOR = {
   [ROUTES.faceId]: SCENES.icon,
   [ROUTES.creating]: SCENES.hero,
   [ROUTES.verifyIdentity]: SCENES.icon,
+  [ROUTES.profile]: SCENES.dense,
+  [ROUTES.profileIcon]: SCENES.dense,
+  [ROUTES.welcomeDone]: SCENES.hero,
 };
 
 function BiometryProbe() {
@@ -75,9 +81,10 @@ function TextFieldWarmup() {
   );
 }
 
-// Steps without the back button: the shared glass circle hides there. The identity check step
-// comes after the wallet is made: no way back.
-const NO_BACK = [ROUTES.welcome, ROUTES.creating, ROUTES.verifyIdentity];
+// Steps without the back button: the shared glass circle hides there. The identity check step and
+// the profile steps after it come after the wallet is made: no way back. The icon picker has Back
+// (to Customize your profile).
+const NO_BACK = [ROUTES.welcome, ROUTES.creating, ROUTES.verifyIdentity, ROUTES.profile, ROUTES.welcomeDone];
 
 function Screens({background, onRoute, add, path}) {
   const stackOptions = useGlassStackOptions();
@@ -122,6 +129,9 @@ function Screens({background, onRoute, add, path}) {
       {add ? null : <Stack.Screen name={ROUTES.faceId} component={UseFaceId} />}
       <Stack.Screen name={ROUTES.creating} component={Creating} options={{gestureEnabled: false}} />
       {add ? null : <Stack.Screen name={ROUTES.verifyIdentity} component={VerifyIdentity} options={{gestureEnabled: false}} />}
+      {add ? null : <Stack.Screen name={ROUTES.profile} component={CustomizeProfile} options={{gestureEnabled: false}} />}
+      {add ? null : <Stack.Screen name={ROUTES.profileIcon} component={ChooseProfileIcon} />}
+      {add ? null : <Stack.Screen name={ROUTES.welcomeDone} component={WelcomeValuMe} options={{gestureEnabled: false}} />}
     </Stack.Navigator>
   );
 }

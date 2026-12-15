@@ -21,6 +21,7 @@ import {
 } from '../../utils/asyncStore/asyncStore';
 import {deleteAttestationDataForUser} from '../../utils/nativeStore/attestationDataStorage';
 import {clearIdentityRecord} from '../../redesign/state/identityState';
+import {clearProfileLook} from '../../redesign/state/profileLook';
 import {deriveKeyPair} from '../../utils/keys';
 import {decryptkey, encryptkey} from '../../utils/seedCrypt';
 import {hashAccountId} from '../../utils/crypto/hash';
@@ -99,6 +100,11 @@ const removeAttestationsOfDeletedAccount = async accountHash => {
   } catch (error) {
     console.warn('The identity check memory of the removed account could not be removed');
   }
+  try {
+    await clearProfileLook(accountHash);
+  } catch (error) {
+    console.warn('The profile look of the removed account could not be removed');
+  }
 };
 
 export const addUser = async (
@@ -123,6 +129,8 @@ export const addUser = async (
   // The same for the identity check memory of a removed account with this name (the Verify now
   // flag would sign the new profile in to Valu; a hidden row would stay hidden).
   await clearIdentityRecord(hashAccountId(userName));
+  // The look (shown name, icon, photo) of a removed account with this name.
+  await clearProfileLook(hashAccountId(userName));
   const res = await storeUser(
     {
       seeds,

@@ -190,8 +190,8 @@ describe('Creating -> identity check', () => {
 });
 
 describe('Verify your identity step', () => {
-  it('S0: the intro, Verify now and Do it later; Do it later ends onboarding through the ready sheet', async () => {
-    await openStep();
+  it('S0: the intro, Verify now and Do it later; Do it later goes on to Customize your profile ("I\'m new to Valu")', async () => {
+    const navigation = await openStep();
     // The intro has no step rows (design "A Fan").
     expect(mockStep.title).toBe('Get your HumanPass');
     expect(mockStep.body).toBe('Check your ID once. Then prove you are a real person without showing it. It is free.');
@@ -200,15 +200,26 @@ describe('Verify your identity step', () => {
     expect(primary().props.label).toBe('Verify now');
     expect(later().props.label).toBe('Do it later');
     await act(async () => later().props.onPress());
+    // The wallet is made: the next step replaces this one (no way back), and onboarding goes on.
+    expect(navigation.replace).toHaveBeenCalledWith('CustomizeProfile');
+    expect(sheet('ready-sheet').visible).toBe(false);
+    expect(mockHold).not.toHaveBeenCalled();
+    expect(mockLaunch).not.toHaveBeenCalled();
+  });
+
+  it('recover: Do it later ends onboarding through the ready sheet, as before', async () => {
+    mockOb.path = 'import';
+    const navigation = await openStep();
+    await act(async () => later().props.onPress());
+    expect(navigation.replace).not.toHaveBeenCalled();
     expect(sheet('ready-sheet').visible).toBe(true);
     expect(mockHold).not.toHaveBeenCalled();
     await act(async () => sheet('ready-sheet').buttons[0].onPress());
     expect(mockHold).toHaveBeenCalledWith(false);
-    expect(mockLaunch).not.toHaveBeenCalled();
   });
 
   it('Do it later while the token loads: the SDK screens do not open', async () => {
-    await openStep();
+    const navigation = await openStep();
     let shouldLaunch;
     let finish;
     mockLaunch.mockImplementation((get, payload, options) => {
@@ -223,11 +234,11 @@ describe('Verify your identity step', () => {
     await act(async () => later().props.onPress());
     expect(shouldLaunch()).toBe(false);
     await act(async () => finish({outcome: 'incomplete'}));
-    expect(sheet('ready-sheet').visible).toBe(true);
+    expect(navigation.replace).toHaveBeenCalledWith('CustomizeProfile');
   });
 
   it('Do it later while the token loads: a failed token opens no sheet, a late token records nothing', async () => {
-    await openStep();
+    const navigation = await openStep();
     let fail;
     mockLaunch.mockImplementationOnce(() => new Promise((resolve, reject) => (fail = reject)));
     await act(async () => {
@@ -236,7 +247,7 @@ describe('Verify your identity step', () => {
     await act(async () => later().props.onPress());
     await act(async () => fail(new Error('Payment not received')));
     expect(sheet('identity-error-sheet').visible).toBe(false);
-    expect(sheet('ready-sheet').visible).toBe(true);
+    expect(navigation.replace).toHaveBeenCalledWith('CustomizeProfile');
     // The token came after "Do it later": launchSumsubSdk skips the SDK and says incomplete.
     let done;
     mockLaunch.mockImplementationOnce(() => new Promise(resolve => (done = resolve)));
@@ -277,14 +288,14 @@ describe('Verify your identity step', () => {
   });
 
   it('S2: submitted, the step says so and goes on at once (no wait for the review)', async () => {
-    await openStep();
+    const navigation = await openStep();
     mockLaunch.mockResolvedValue({outcome: 'pending', status: 'Pending'});
     await act(async () => primary().props.onPress());
     expect(mockStep.body).toBe('We are checking your ID. This takes a few minutes. You can go on.');
     expect(primary().props.label).toBe('Continue');
     const reads = mockStatus.mock.calls.length;
     await act(async () => primary().props.onPress());
-    expect(sheet('ready-sheet').visible).toBe(true);
+    expect(navigation.replace).toHaveBeenCalledWith('CustomizeProfile');
     // No polling: no read after the one when the SDK closed.
     await act(async () => new Promise(r => setTimeout(r, 50)));
     expect(mockStatus.mock.calls.length).toBe(reads);
@@ -304,7 +315,7 @@ describe('Verify your identity step', () => {
   });
 
   it('S10: the check could not start: the error sheet, and the step can still go on', async () => {
-    await openStep();
+    const navigation = await openStep();
     mockLaunch.mockRejectedValue(new Error('Payment not received'));
     await act(async () => primary().props.onPress());
     const error = sheet('identity-error-sheet');
@@ -315,7 +326,7 @@ describe('Verify your identity step', () => {
     await act(async () => error.onClose());
     expect(sheet('identity-error-sheet').visible).toBe(false);
     await act(async () => later().props.onPress());
-    expect(sheet('ready-sheet').visible).toBe(true);
+    expect(navigation.replace).toHaveBeenCalledWith('CustomizeProfile');
   });
 
   // Changed with the sign-in gate: an imported wallet is not read from Valu on open any more (a

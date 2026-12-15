@@ -1,8 +1,9 @@
 // Onboarding step "Verify your identity" (identity check with the native Sumsub screens, plan F
 // Phase 1). It comes after Creating: the wallet is saved and signed in, so a failed or skipped check
 // never loses it. The check is free. "Do it later" and every outcome go on: onboarding never waits
-// for the review (plan C.5 option 1); Home shows the state afterwards. The step ends with Create 07
-// Wallet ready (sheet), then Home. States here: S0 ready, S1 not finished, S2/S3 submitted, S4 try
+// for the review (plan C.5 option 1); Home shows the state afterwards. "I'm new to Valu" (create
+// path) goes on to Customize your profile; recover ends with Create 07 Wallet ready (sheet), then
+// Home. States here: S0 ready, S1 not finished, S2/S3 submitted, S4 try
 // again, S5 rejected, approved, and the S10 error sheet (useIdentityCheck).
 // S0 is the intro (design "A Fan", approved 2026-12-15): the pass-card fan, "Get your HumanPass",
 // one sentence, Verify now and Do it later; no step rows. The fan opens once, when the screen has
@@ -16,6 +17,7 @@ import Sheet from '../../components/Sheet';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {setHoldOnboarding} from '../../state/redesignState';
 import {useOnboarding} from '../OnboardingContext';
+import {ROUTES, nextRoute} from '../../logic/steps';
 import {useIdentityCheck} from '../../credentials/useIdentityCheck';
 import {IDENTITY, reasonText} from '../../credentials/proofOfPersonhoodStatus';
 import {identityRowFor} from '../../credentials/identityRow';
@@ -96,10 +98,16 @@ export default function VerifyIdentity({navigation}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // "Do it later" and every outcome: the wallet is ready, onboarding ends. The check result does
-  // not block it.
+  // "Do it later" and every outcome: the wallet is ready. Create path: Customize your profile next;
+  // recover: onboarding ends. The check result does not block it.
+  const after = nextRoute(ob.path, ROUTES.verifyIdentity);
   const finish = () => {
     went.current = true;
+    if (after) {
+      leaving.current = true;
+      navigation.replace(after);
+      return;
+    }
     setReady(true);
   };
   const goToWallet = () => {

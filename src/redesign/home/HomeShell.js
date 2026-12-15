@@ -37,7 +37,7 @@ import ManageAccounts from '../accounts/ManageAccounts';
 import SecurityScreen from '../accounts/SecurityScreen';
 import ChangePassword from '../accounts/ChangePassword';
 import {accountInitial} from '../accounts/accountList';
-import {useShownAccountName} from '../accounts/AccountUi';
+import {useShownProfile} from '../accounts/AccountUi';
 import OnboardingNavigator from '../onboarding/OnboardingNavigator';
 import CredentialsTab from '../credentials/CredentialsTab';
 import CredentialDetail from '../credentials/CredentialDetail';
@@ -140,7 +140,7 @@ function credentialSheets() {
 }
 
 function Tabs() {
-  const initial = accountInitial(useShownAccountName());
+  const initial = accountInitial(useShownProfile().name);
   return (
     <Tab.Navigator
       screenOptions={
