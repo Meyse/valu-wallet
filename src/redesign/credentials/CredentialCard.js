@@ -25,8 +25,8 @@ const GRADIENT_FROM = 0.33;
 const GRADIENT_TO = 0.915;
 
 // Sized from the card's own layout: percent sizes left the gradient short of the right and bottom
-// edges on Android once the card grew past its first layout.
-function Background({palette, id, size}) {
+// edges on Android once the card grew past its first layout. Also the card chip of a Credentials tab row.
+export function CardGradient({palette, id, size}) {
   if (!size) return <View style={[StyleSheet.absoluteFill, {backgroundColor: palette.start}]} />;
   const {width, height} = size;
   // The CSS gradient line: through the centre at the angle, long enough to reach both corners.
@@ -258,7 +258,7 @@ export default function CredentialCard({
       accessible={strip}
       accessibilityLabel={strip ? label : undefined}>
       <View style={[StyleSheet.absoluteFill, styles.clip]}>
-        <Background palette={palette} id={id} size={size} />
+        <CardGradient palette={palette} id={id} size={size} />
       </View>
       <View style={[StyleSheet.absoluteFill, styles.edge]} pointerEvents="none" />
       {full ? stamp : null}

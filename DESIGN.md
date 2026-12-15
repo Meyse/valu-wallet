@@ -72,6 +72,7 @@ same subject.
 | 2026-12-15 | Identity check, design A3 (approved by Max): on Home one row in the card slot (the Activity row form, the pass-card fan as its 40 px tile); one tap opens the system sheet with the fan, the title, the text and at most two buttons (one white, the other quiet; no blue). The pass-card graphic is "8 Gradient line art": three outline cards in a fan with the blue-to-green stroke of the "Your ID" ring, a dashed HumanPass before the pass exists, a decorative badge per state. The onboarding intro shows the fan large with the "Fan out" entry motion (`credentials/passFanMotion.js`, one place for its values). The app signs in to Valu for the check only after the user pressed Verify now for that profile. See [Identity check row and pass cards](#identity-check-row-and-pass-cards). |
 | 2026-12-15 | Sheet exception to "one filled button per view" (Max, at the merge of Share Request into `main`): in a sheet (a small sheet or a full-height sheet), the confirm button is blue (`ValuButton` variant `accent`), when it is alone and when it is in a pair. The second button of a pair is the dark button (`subtle`). On a full screen the primary button stays white, as the rule of the same day says. A view never shows a blue button and a white filled button together. The rest of "one filled button per view" stays: blue is a button fill only for the confirm button of a sheet. Where this differs from the rows above, this row wins. See [Sheet and alert](#sheet-and-alert). |
 | 2026-12-15 | Credentials tab, native (Max, "build it", from the prototype "Credentials tab plan"): "My Passes" comes first, "My Credentials" under it (the Figma order is the other way; this wins). The stacked cards stay. An expired pass leaves the passes stack: one collapsed "Expired" row with the count at the end of the Passes section expands in place and lists the expired passes; a tap opens one. An expired credential stays in its stack with the EXPIRED mark. A tap on a card opens that one card in the system sheet: no pager, no dots, no peek, no sideways swipe. An open pass shows a large QR first (dimmed under the EXPIRED mark when the pass has expired), then the pass facts, then Issuer, Issued, Expires and Type; the QR payload is provisional. An open credential shows the full card and the same rows. The iOS credential sheet has no title (grabber and the glass X; the title stays the sheet's screen reader name); Android keeps "Pass" or "Credential" next to the X. See [Credentials tab and credential view](#credentials-tab-and-credential-view). |
+| 2026-12-15 | Credentials tab rows and empty state (Max, from his mockup and the empty-state option A): "My Credentials" is one list of rows, no stacked cards (the passes keep their stack and the Expired row). A row: the card colour chip, the name, "Expires Mar 2027" or "Expired Mar 2026", an EXPIRED or NOT VERIFIED pill, a chevron; a tap opens the card in its sheet. Empty (no pass, no credential): the Home hexagon pattern behind the top of the screen and the status bar with a soft fade at its lower edge, a small credential-card icon, "No credentials yet" and "Credentials and passes you accept appear here." No button and no Scan link: Scan is on Home. Home does not change. See [Credentials tab and credential view](#credentials-tab-and-credential-view). |
 
 ### Artboards
 
@@ -979,22 +980,43 @@ sections in `credentials/credentialSections.js`, sheet
 `credentials/CredentialDetail.js`.
 
 - Order: "My Passes" first, then "My Credentials" (titles 20 / 24 / 600).
-  Each section is a stack of the cards (`CredentialCard`): every card but
-  the front one shows only its header strip, 16 under the card before it;
-  the newest card is the open front card.
+- My Passes is a stack of the cards (`CredentialCard`): every card but the
+  front one shows only its header strip, 16 under the card before it; the
+  newest card is the open front card.
+- My Credentials is one list of rows (Max's mockup, 2026-12-15), in the
+  [List row](#list-row-activity-row) form of the Expired row (one card, fill
+  `--color-fill-subtle`, radius 24, a line between rows), oldest first as
+  the stack stood. A row: the card colour chip (the card's own gradient,
+  46 × 30, radius 7, 1 px `#FFFFFF24` edge; decorative), the name (16 / 19
+  / 600, one line, wraps at large text), "Expires Mar 2027" or "Expired Mar
+  2026" (13 / 16 `#EBEBEB`; "Expired" alone when the date does not read; no
+  line without an expiry date), a pill when the card has a mark, a chevron.
+  The pill says the card's own word: NOT VERIFIED before EXPIRED (13 / 16 /
+  600 white, 1 px `--color-border-field` outline, full radius); from 130 %
+  system text it goes under the name. Screen readers hear one button: the
+  name, the expiry line, "not verified" when so; hint "Opens the card".
+- Empty (no pass, no credential): the Home hexagon pattern
+  (`HEX_BACKGROUND`) behind the top of the screen and the status bar, faded
+  into the surface over its lower half; in the middle of the upper half a
+  48 credential-card outline icon (decorative), "No credentials yet" (20 /
+  24 / 600, a header) and "Credentials and passes you accept appear here."
+  (14 / 18 `#EBEBEB`), centred. No button and no Scan link (Scan is on
+  Home). Loading and the read error stay as they were.
 - Expired passes: not in the stack. One row at the end of the Passes
   section in the [List row](#list-row-activity-row) form (one card, fill
   `--color-fill-subtle`, radius 24): a decorative clock, "Expired", the
   count, a chevron that points down when the row is open. A tap expands it
   in place (no motion) and lists the expired passes, newest expiry first:
-  the 40 px card tile, the name, "Expired Mar 2026"; a tap opens that pass.
+  in the credential row form (the chip, the name, "Expired Mar 2026"; no
+  EXPIRED pill, the group says it; NOT VERIFIED stays); a tap opens that pass.
   Screen readers hear "Expired passes, N" as a button with its expanded
   state. When every pass has expired the section shows only this row.
-- Expired credentials stay in their stack with the EXPIRED mark.
-- Press: the cards keep their own press look (see
-  [Press feedback](#press-feedback-material-ripple)); the Expired rows
-  have the ripple on Android and a darker fill while pressed on iOS.
-- A tap on a card opens that one card in the credential sheet
+- Expired credentials keep their row, with the EXPIRED pill (NOT VERIFIED
+  when the card is also not verified; the line still says "Expired").
+- Press: the pass cards keep their own press look (see
+  [Press feedback](#press-feedback-material-ripple)); the rows (credentials,
+  Expired) have the ripple on Android and a darker fill while pressed on iOS.
+- A tap on a card or a row opens that one card in the credential sheet
   ([Full-height system sheet (iOS)](#full-height-system-sheet-ios); Android
   [Sheet](#sheet-material-3-modal-bottom-sheet)). One card per sheet: no
   pager, no dots, no peek, no sideways swipe.
@@ -1403,8 +1425,8 @@ Helper: `src/redesign/components/press.js`. Decision of 2026-12-11 (Max).
 - A part that is off shows no ripple.
 - New `Pressable`: give it `android_ripple` from the helper.
 - Not changed: the credential cards (in the stack, in Receive Credential,
-  in Share Request and in the credential view). The Expired rows of the
-  Credentials tab are rows and have the ripple. A card is a drawn picture with its own corners.
+  in Share Request and in the credential view). The credential and Expired
+  rows of the Credentials tab are rows and have the ripple. A card is a drawn picture with its own corners.
 
 ### Not changed yet
 
