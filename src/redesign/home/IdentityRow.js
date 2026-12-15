@@ -56,7 +56,7 @@ export default function IdentityRow({row, loadError, busy = false, onPress, art,
 // The Activity row measures (ActivityList.js); the card has the row radius on all sides, so the
 // ripple is cut to it.
 const styles = StyleSheet.create({
-  card: {marginTop: 33, marginHorizontal: 16, borderRadius: radius.lg, backgroundColor: colors.fillSubtle, overflow: 'hidden'},
+  card: {marginTop: 33, marginHorizontal: 16, borderRadius: radius.lg, backgroundColor: colors.surfaceCard, overflow: 'hidden'},
   row: {flexDirection: 'row', gap: 16, paddingTop: 16, paddingHorizontal: 16},
   tileSlot: {paddingBottom: 16},
   text: {flex: 1, paddingBottom: 16, gap: 4},

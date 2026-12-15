@@ -100,7 +100,7 @@ export default function ActivityList({rows, onOpen, onSeeAll, testID = 'home-act
 }
 
 const styles = StyleSheet.create({
-  card: {borderRadius: radius.lg, backgroundColor: colors.fillSubtle, paddingHorizontal: 16},
+  card: {borderRadius: radius.lg, backgroundColor: colors.surfaceCard, paddingHorizontal: 16},
   row: {flexDirection: 'row', gap: 16, paddingTop: 16},
   avatarSlot: {paddingBottom: 16},
   avatar: {width: 40, height: 40, borderRadius: 12, overflow: 'hidden', alignItems: 'center', justifyContent: 'center'},
