@@ -22,6 +22,7 @@ function render(os, fontScale, fit = false) {
   jest.resetModules();
   const RN = require('react-native');
   RN.Platform.OS = os;
+  Object.defineProperty(RN.Platform, 'Version', {value: 35, configurable: true}); // Android 15: system sheet (sheetKind.js)
   jest.spyOn(RN, 'useWindowDimensions').mockReturnValue({width: 390, height: 800, scale: 3, fontScale});
   const React = require('react');
   const renderer = require('react-test-renderer');

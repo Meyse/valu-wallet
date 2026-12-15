@@ -634,6 +634,7 @@ sheet of the platform, and it fits its content
 (`src/redesign/components/systemSheet.js`, react-native-screens `formSheet`
 with `fitToContents`).
 Android 14 and older: both Android sheet paths set `sheetShouldOverflowTopInset`, only below API 35; without it react-native-screens never starts the enter transition there.
+Android 14 and older, keyboard: the window is not edge to edge, so no IME inset reaches a system sheet and it would stay under the keyboard. Below API 35 every in-app sheet is therefore the drawn sheet (`drawnSheet.js`, chosen by `sheetKind.js`), which rises by the Keyboard events; it has the same 28 dp corners, dim and Back. The tall credential sheets (detent 1.0) keep the system sheet and add the status bar height to their top padding below API 35.
 
 - iOS 26 and later: `UISheetPresentationController` with the system grabber
   and a clear background, so the system Liquid Glass shows. Every redesigned

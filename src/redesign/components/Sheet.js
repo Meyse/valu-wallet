@@ -7,12 +7,14 @@
 // The system draws the dim, the slide, the drag down and the tap outside that close the sheet.
 // Android, a sheet that holds an action that must finish (`holdsAction`): the same Material 3 sheet,
 // drawn by the app (components/drawnSheet.js), because the system sheet cannot refuse a drag.
+// Android below API 35 (14 and older): every sheet is drawn that way, because the system sheet does
+// not rise above the keyboard in a window that is not edge to edge (components/sheetKind.js).
 // Keyboard: the system sheet (and the drawn sheet) rises above the keyboard. On a short phone, when
 // the sheet and the keyboard do not fit on the screen, the content takes its tight form
 // (SheetTightContext; Question below).
 import React, {useCallback, useContext, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {NavigationContext} from '@react-navigation/native';
-import {AccessibilityInfo, BackHandler, Keyboard, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {AccessibilityInfo, BackHandler, Keyboard, Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {HeaderRegisterContext, Text} from './Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {colors, type} from '../theme/tokens';
@@ -21,6 +23,7 @@ import {BackdropSourceContext} from './backdropSource';
 import {ContextBridge, IOS, SheetStackView, useSheetHost} from './systemSheet';
 import {DrawnSheet, SheetScrollsContext, SheetTightContext, isTight} from './drawnSheet';
 import {holdNoWindowPan} from './windowPan';
+import {isDrawnSheet} from './sheetKind';
 
 // Kept for the screens that provide it; the system sheet needs no picture of the screen.
 export {BackdropSourceContext};
@@ -97,7 +100,9 @@ const KEYBOARD_LEAVE_MS = 450;
 // readers only, the first element of the sheet. Not with `fit` (iOS: see grabberSpace below).
 const SHEET_MIN_CONTENT = 72;
 export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe = true, holdsAction = false, fit = false, ownScroll = false, cardStyle, tightCardStyle, title, children, testID}) {
-  const drawn = !IOS && holdsAction;
+  // Android below API 35 (not edge to edge): every sheet is drawn, the system sheet would not rise
+  // above the keyboard there (sheetKind.js).
+  const drawn = isDrawnSheet({ios: IOS, holdsAction, apiLevel: Platform.Version});
   const host = useSheetHost();
   const navigation = useContext(NavigationContext);
   const insets = useSafeAreaInsets();

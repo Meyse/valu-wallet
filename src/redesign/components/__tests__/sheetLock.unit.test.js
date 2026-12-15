@@ -84,6 +84,7 @@ function load(os) {
   jest.resetModules();
   mockBack.length = 0;
   require('react-native').Platform.OS = os;
+  Object.defineProperty(require('react-native').Platform, 'Version', {value: 35, configurable: true}); // Android 15: system sheet (sheetKind.js)
   return {
     React: require('react'),
     renderer: require('react-test-renderer'),

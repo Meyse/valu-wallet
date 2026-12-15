@@ -8,6 +8,7 @@ import {Text} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BACK_LEFT_ANDROID, BackButton, BACK_SIZE} from '../components/Layout';
 import {BackdropSourceContext} from '../components/backdropSource';
+import {tallSheetTopInset} from '../components/sheetKind';
 import {FULL_SHEET_FILL, NATIVE_SHEET, NATIVE_SHEET_TOP} from '../components/nativeSheet';
 import {colors, type} from '../theme/tokens';
 
@@ -21,7 +22,7 @@ export default function SheetScreen({title, onClose, children, footer, testID}) 
   // separate system view: a screen behind it is not part of the image.
   const root = useRef(null);
   const body = (
-    <View ref={root} collapsable={false} style={[styles.root, NATIVE_SHEET && {paddingTop: NATIVE_SHEET_TOP}]} testID={testID}>
+    <View ref={root} collapsable={false} style={[styles.root, NATIVE_SHEET && {paddingTop: NATIVE_SHEET_TOP + tallSheetTopInset({ios: Platform.OS === 'ios', apiLevel: Platform.Version, topInset: insets.top})}]} testID={testID}>
       {NATIVE_SHEET ? null : (
         <View style={styles.handleRow}>
           <View style={styles.handle} />
