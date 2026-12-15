@@ -1,7 +1,7 @@
 // Credentials tab (approved 2026-12-15): expired passes leave the passes stack for the one
 // "Expired" row; expired credentials stay. And the PROVISIONAL QR payload of an open pass.
 import {credentialSections} from '../credentialSections';
-import {describeCredential, passQrPayload} from '../credentialFormat';
+import {describeCredential, passQrPayload, qrModuleCount} from '../credentialFormat';
 import {decodeHostedPacket, hostedBytes} from '../credentialOffer';
 
 const mmrOf = name => decodeHostedPacket(hostedBytes(require(`./fixtures/${name}.json`).dataHex)).mmrDescriptor;
@@ -28,14 +28,27 @@ describe('credentialSections', () => {
     expect(credentials.map(i => i.id)).toEqual(['cred-old', 'cred-live']);
   });
 
-  it('lists the newest expiry first, an unreadable expiry last, and the newest stored first on a tie', () => {
+  it('lists the newest expiry first, an unreadable expiry last, and keeps the store order (newest received first) on a tie', () => {
+    // Store order: newest received first (credentialStore.listCredentials).
     const items = [
-      item('a-2024', 'pass', {expired: true, expiry: '2024-05-01'}),
+      item('a-2024-newer', 'pass', {expired: true, expiry: '2024-05-01'}),
       item('b-unreadable', 'pass', {expired: true, unreadable: true}),
       item('c-2026', 'pass', {expired: true, expiry: '2026-03-01'}),
-      item('d-2024', 'pass', {expired: true, expiry: '2024-05-01'}),
+      item('d-2024-older', 'pass', {expired: true, expiry: '2024-05-01'}),
     ];
-    expect(credentialSections(items).expiredPasses.map(i => i.id)).toEqual(['c-2026', 'd-2024', 'a-2024', 'b-unreadable']);
+    expect(credentialSections(items).expiredPasses.map(i => i.id)).toEqual(['c-2026', 'a-2024-newer', 'd-2024-older', 'b-unreadable']);
+  });
+
+  it('checks the expiry again at the given time: a pass that expired after the store read moves to Expired', () => {
+    const items = [item('pass', 'pass', {expiry: '2026-12-15T12:00:00Z'}), item('cred', 'credential', {expiry: '2026-12-15T12:00:00Z'})];
+    const before = credentialSections(items, new Date('2026-12-15T11:59:59Z'));
+    expect(before.passes.map(i => i.id)).toEqual(['pass']);
+    const after = credentialSections(items, new Date('2026-12-15T12:00:01Z'));
+    expect(after.passes).toEqual([]);
+    expect(after.expiredPasses.map(i => [i.id, i.expired])).toEqual([['pass', true]]);
+    expect(after.credentials.map(i => [i.id, i.expired])).toEqual([['cred', true]]);
+    // The store item itself is not changed.
+    expect(items[0].expired).toBe(false);
   });
 
   it('does not change the store items', () => {
@@ -59,16 +72,16 @@ describe('passQrPayload (PROVISIONAL)', () => {
     expect(passQrPayload(card)).toEqual({value: 'GYM-000123', field: number});
   });
 
-  it('takes any field labelled as a number, but never a phone or issue number', () => {
+  it('never takes another field that only has "number" in its label (a passport or bank number)', () => {
     const card = {
       attestationId: 'abc',
-      fields: [field('p', 'Phone number', '+44 1'), field('i', 'Issue number', '3'), field('t', 'Ticket number', 'T-9')],
+      fields: [field('iPass', 'Passport number', 'P1234567'), field('iBank', 'Number', '12345678'), field('p', 'Phone number', '+44 1')],
     };
-    expect(passQrPayload(card).value).toBe('T-9');
+    expect(passQrPayload(card)).toEqual({value: 'abc', field: null});
   });
 
   it('falls back to the attestation id, then to nothing', () => {
-    expect(passQrPayload({attestationId: 'f0b9', fields: [field('p', 'Phone number', '+44 1'), field('n', 'Ticket number', ' ')]})).toEqual({value: 'f0b9', field: null});
+    expect(passQrPayload({attestationId: 'f0b9', fields: [field('iEjwHpfQNgPGxbTK18YPAMccEbFv98wuxR', 'Membership number', ' ')]})).toEqual({value: 'f0b9', field: null});
     expect(passQrPayload({attestationId: null, fields: []})).toBeNull();
     expect(passQrPayload(undefined)).toBeNull();
   });
@@ -77,5 +90,13 @@ describe('passQrPayload (PROVISIONAL)', () => {
     const card = describeCredential(mmrOf('humanpass-none'));
     expect(card.kind).toBe('pass');
     expect(passQrPayload(card)).toEqual({value: card.attestationId, field: null});
+  });
+});
+
+describe('qrModuleCount', () => {
+  it('gives the symbol side for a short code and null for a value no QR code holds', () => {
+    expect(qrModuleCount('GYM-000123')).toBe(21);
+    expect(qrModuleCount('x'.repeat(5000))).toBeNull();
+    expect(qrModuleCount('')).toBeNull();
   });
 });

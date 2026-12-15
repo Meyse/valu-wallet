@@ -19,6 +19,7 @@ import {CredentialTile} from './HomeRequests';
 import {credentialSections} from './credentialSections';
 import {shortDate} from './credentialFormat';
 import {useStoredCredentials} from './useStoredCredentials';
+import {useExpiryClock} from './useExpiryClock';
 import {TAB_BAR_CLEARANCE} from '../home/tabBarMetrics';
 
 const cardLabel = item => `${item.card.name}${!item.verified ? ', not verified' : item.expired ? ', expired' : ''}`;
@@ -114,7 +115,9 @@ function ExpiredPasses({items, onOpen}) {
 export default function CredentialsTab({navigation}) {
   const insets = useSafeAreaInsets();
   const {loaded, items, error} = useStoredCredentials();
-  const {passes, expiredPasses, credentials} = credentialSections(items);
+  // A pass that expires while the tab is open moves to the Expired row then.
+  const now = useExpiryClock(items.map(i => i.card.expiryDate?.getTime()));
+  const {passes, expiredPasses, credentials} = credentialSections(items, now);
   const open = item => navigation.navigate('RedesignCredentialDetail', {id: item.id});
   const scan = () => navigation.navigate('RedesignScanRequest');
 

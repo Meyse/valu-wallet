@@ -11,10 +11,10 @@
 import React, {useState} from 'react';
 import QRCode from 'react-native-qrcode-svg';
 import {Image, StyleSheet, View} from 'react-native';
-import {Text} from '../components/Text';
+import {Text, useStacked} from '../components/Text';
 import Svg, {Circle, Defs, LinearGradient, Path, Rect, Stop} from 'react-native-svg';
 import {fonts, radius, type} from '../theme/tokens';
-import {cardPalette, CARD_TEXT_DARK, passQrPayload, shortDate, shownValue} from './credentialFormat';
+import {cardPalette, CARD_TEXT_DARK, PASS_QR_ECL, PASS_QR_QUIET_MODULES, passQrPayload, qrModuleCount, shortDate, shownValue} from './credentialFormat';
 
 export const STRIP_HEIGHT = 52;
 
@@ -145,12 +145,16 @@ function DateFields({card, ink}) {
 }
 
 // The QR of an open pass on a white tile (a code reads only dark on light), 75 % of the card
-// width. The payload is PROVISIONAL (passQrPayload). The pass number shows under the code.
+// width. The payload is PROVISIONAL (passQrPayload). The tile is the quiet zone: 4 modules of white
+// around the symbol. Expired: the tile is dimmed and "Expired" shows next to it (the card's mark can
+// land below the code on a long pass). The pass number shows under the code. A value too long for
+// a QR code shows a line instead (the facts stay readable).
 const QR_SHARE = 0.75;
 const QR_MAX = 320;
-const QR_PAD = 12;
 function PassCode({card, width, expired, notVerified, ink}) {
   const payload = passQrPayload(card);
+  const modules = payload ? qrModuleCount(payload.value) : null;
+  const [failed, setFailed] = useState(null);
   if (notVerified) {
     return (
       <Text style={[type.body, {color: ink}]} testID="pass-code-not-verified">
@@ -159,7 +163,15 @@ function PassCode({card, width, expired, notVerified, ink}) {
     );
   }
   if (!payload) return null;
+  if (!modules || failed === payload.value) {
+    return (
+      <Text style={[type.body, {color: ink}]} testID="pass-code-unavailable">
+        The code of this pass cannot be shown.
+      </Text>
+    );
+  }
   const tile = Math.min(Math.round(width * QR_SHARE), QR_MAX);
+  const unit = tile / (modules + PASS_QR_QUIET_MODULES * 2);
   return (
     <View style={styles.code}>
       <View
@@ -168,8 +180,21 @@ function PassCode({card, width, expired, notVerified, ink}) {
         accessibilityRole="image"
         accessibilityLabel={expired ? 'QR code of the pass, expired' : 'QR code of the pass'}
         testID="pass-code">
-        {tile > QR_PAD * 2 ? <QRCode value={payload.value} size={tile - QR_PAD * 2} ecl="M" color="#000000" backgroundColor="#FFFFFF" /> : null}
+        <QRCode
+          value={payload.value}
+          size={unit * modules}
+          quietZone={unit * PASS_QR_QUIET_MODULES}
+          ecl={PASS_QR_ECL}
+          color="#000000"
+          backgroundColor="#FFFFFF"
+          onError={() => setFailed(payload.value)}
+        />
       </View>
+      {expired ? (
+        <Text style={[type.label, styles.codeText, {color: ink}]} importantForAccessibility="no" accessibilityElementsHidden testID="pass-code-expired">
+          Expired
+        </Text>
+      ) : null}
       {payload.field ? (
         <Text style={[type.label, styles.codeText, {color: ink}]} accessibilityLabel={`${payload.field.label}: ${payload.field.value}`} testID="pass-code-number">
           {payload.field.value}
@@ -206,6 +231,8 @@ export default function CredentialCard({
   const palette = cardPalette(card.colour);
   const {ink} = palette;
   const [size, setSize] = useState(null);
+  // Large system text: the fields of an open pass take one row each (accessibility rule 6).
+  const stacked = useStacked();
   const onLayout = e => {
     const {width, height} = e.nativeEvent.layout;
     setSize(s => (s && s.width === width && s.height === height ? s : {width, height}));
@@ -243,9 +270,9 @@ export default function CredentialCard({
             />
           ) : null}
           {shownFields.length > 0 ? (
-            <View style={full && !openPass ? styles.fieldList : styles.fieldGrid}>
+            <View style={full && (!openPass || stacked) ? styles.fieldList : styles.fieldGrid}>
               {shownFields.map(f => (
-                <Field key={f.key} label={f.label} value={f.value} wide={full && !openPass} ink={ink} />
+                <Field key={f.key} label={f.label} value={f.value} wide={full && (!openPass || stacked)} ink={ink} />
               ))}
             </View>
           ) : null}
@@ -317,8 +344,8 @@ const styles = StyleSheet.create({
   dates: {flexShrink: 1, flexDirection: 'row', flexWrap: 'wrap', columnGap: 24, rowGap: 4},
   dateLabel: {fontFamily: fonts.semibold},
   code: {alignItems: 'center', gap: 8},
-  // The QR tile: white, radius 14, 12 inside (the prototype of 2026-12-15).
-  qrTile: {backgroundColor: '#FFFFFF', borderRadius: 14, padding: QR_PAD, alignItems: 'center', justifyContent: 'center'},
+  // The QR tile: white, radius 14 (the prototype of 2026-12-15); the quiet zone is inside it.
+  qrTile: {backgroundColor: '#FFFFFF', borderRadius: 14, alignItems: 'center', justifyContent: 'center', overflow: 'hidden'},
   qrExpired: {opacity: 0.28},
   codeText: {textAlign: 'center'},
   // marginStart auto: the sign stays at the trailing edge also when there are no dates.

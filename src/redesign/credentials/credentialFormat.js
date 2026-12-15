@@ -370,21 +370,34 @@ export function cardPalette(colour) {
 
 // PROVISIONAL: what the QR of an open pass carries. Monkins has not decided between a fixed number
 // and a fresh signed code, so this is the one place to swap it. Today: the pass's own number field
-// (a known number key first, then any field whose label ends in "number"; never a phone number or
-// a document issue number), else the attestation id. Returns {value, field} (field: the number
-// field shown under the code, or null) or null when the pass has neither.
+// (only the keys below: a field that only has "number" in its label can be a passport or a bank
+// number, which a gate must never scan), else the attestation id. Returns {value, field} (field:
+// the number field shown under the code, or null) or null when the pass has neither.
 const PASS_NUMBER_KEYS = [
   'iEjwHpfQNgPGxbTK18YPAMccEbFv98wuxR', // Membership number
   'iHczT8r35abEJpJe21NVXD714YDK9EV38v', // Railcard number
   'iFstmU5ZoLqy3kZAJck4Fzvc7Hg6UGtnot', // Student number
 ];
-const NOT_A_PASS_NUMBER = /^(phone|issue) number$/i;
 export function passQrPayload(card) {
   const usable = (card?.fields || []).filter(f => typeof f.value === 'string' && f.value.trim() !== '');
-  const number =
-    PASS_NUMBER_KEYS.map(key => usable.find(f => f.key === key)).find(Boolean) ||
-    usable.find(f => typeof f.label === 'string' && /\bnumber$/i.test(f.label.trim()) && !NOT_A_PASS_NUMBER.test(f.label.trim()));
+  const number = PASS_NUMBER_KEYS.map(key => usable.find(f => f.key === key)).find(Boolean);
   if (number) return {value: number.value, field: number};
   if (typeof card?.attestationId === 'string' && card.attestationId) return {value: card.attestationId, field: null};
   return null;
+}
+
+// The QR error correction of a pass code, and the side of its symbol in modules (21 for version 1),
+// or null when the value does not fit a QR code (too long). The tile keeps 4 modules of white
+// around the symbol (the QR quiet zone).
+export const PASS_QR_ECL = 'M';
+export const PASS_QR_QUIET_MODULES = 4;
+export function qrModuleCount(value) {
+  if (typeof value !== 'string' || value === '') return null;
+  try {
+    // The matrix maker of react-native-qrcode-svg, so the count is the one the code draws.
+    const genMatrix = require('react-native-qrcode-svg/src/genMatrix').default;
+    return genMatrix(value, PASS_QR_ECL).length || null;
+  } catch (e) {
+    return null;
+  }
 }

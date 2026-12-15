@@ -915,13 +915,20 @@ sections in `credentials/credentialSections.js`, sheet
   [Sheet](#sheet-material-3-modal-bottom-sheet)). One card per sheet: no
   pager, no dots, no peek, no sideways swipe.
 - Open pass (`CredentialCard` variant `pass`): the card header, the QR on a
-  white tile (75 % of the card width, at most 320, radius 14, 12 inside),
-  the pass number under it when the pass has one, then every other field
-  in two columns. Expired: the QR tile at 28 % under the EXPIRED mark. Not
-  verified: no QR, a line says so. The QR payload is PROVISIONAL (Monkins
-  has not chosen between a fixed number and a fresh signed code):
-  `passQrPayload` in `credentials/credentialFormat.js`, the one place to
-  change it. No screen brightness change yet.
+  white tile (75 % of the card width, at most 320, radius 14; 4 modules of
+  white around the symbol, the QR quiet zone), the pass number under it
+  when the pass has one, then every other field in two columns (one column
+  from 130 % system text, `useStacked`). Expired: the QR tile at 28 %,
+  "Expired" under it, and the EXPIRED mark on the card. A pass that expires
+  while the tab or its sheet is open changes at its expiry time
+  (`credentials/useExpiryClock.js`). Not verified: no QR, a line says so. A
+  value too long for a QR code: a line says the code cannot be shown. The
+  QR payload is PROVISIONAL (Monkins has not chosen between a fixed number
+  and a fresh signed code): `passQrPayload` in
+  `credentials/credentialFormat.js`, the one place to change it. Today: the
+  membership, railcard or student number leaf, else the attestation id;
+  never any other field with "number" in its label (a passport or bank
+  number). No screen brightness change yet.
 - Open credential: the full card (every field), as before.
 - Under the card: Issuer, Issued, Expires (Expired), Type.
 - Sheet top: iOS the system grabber and the glass X only, no title; the

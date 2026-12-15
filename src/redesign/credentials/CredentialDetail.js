@@ -10,6 +10,8 @@ import {colors, radius, type} from '../theme/tokens';
 import CredentialCard from './CredentialCard';
 import {useStoredCredentials} from './useStoredCredentials';
 import {useIdentityName} from './identityNames';
+import {isExpired} from './credentialFormat';
+import {useExpiryClock} from './useExpiryClock';
 
 const longDate = date =>
   date ? date.toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC'}) : null;
@@ -27,7 +29,10 @@ function Row({label, value, first}) {
 
 export default function CredentialDetail({navigation, route}) {
   const {loaded, items} = useStoredCredentials();
-  const item = items.find(i => i.id === route.params?.id);
+  const stored = items.find(i => i.id === route.params?.id);
+  // A pass that expires while the sheet is open dims its code and shows the mark then.
+  const now = useExpiryClock([stored?.card.expiryDate?.getTime()]);
+  const item = stored && !stored.expired && isExpired(stored.card, now) ? {...stored, expired: true} : stored;
   // The issuer by its on-chain name (the i-address while the lookup runs or when it fails).
   const issuerName = useIdentityName(item?.card.issuer?.name || item?.card.issuer?.iAddress, item?.signatureData?.systemID);
 
