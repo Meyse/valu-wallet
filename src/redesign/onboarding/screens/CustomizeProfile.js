@@ -1,40 +1,39 @@
-// Customize your profile ("I'm new to Valu", Figma "Your ID" a to c, ap-18 to ap-20; Max 2026-12-15).
-// After the identity check step: the wallet is made and signed in, under the default name that
-// Creating gave it (logic/profileName.js). Here the user sets the name, a photo (take or choose; the
-// sheet of ap-19 without "Generate with ValuGuru") and the icon and color (ap-21, ap-22,
-// ChooseProfileIcon). The free ValuID is made from the name (credentials/freeValuId.js,
-// freeIdLabel: "Bob Stones" -> bob_stones_4821.valuid@): the full ID with its four digits shows
-// live under the field (Max: the exact ID the user registers). The digits stay while the user
-// types; new ones only after a refusal. Continue claims the ID (a refusal shows at the field) and
-// goes on while the chain registers it; Continue is off while no ID can be made from the name.
-// Skip goes on with no ID. Both keep the name, photo and icon (state/profileLook.js), which show on
-// the Profile tab, in "Select profile" and in "Manage profiles".
-// Buttons (DESIGN.md, one filled button per view; Figma has "Choose photo" blue and "Skip" white):
-// "Continue" is the filled button, "Skip" the text button, and the photo has its own text button
-// under the picture. No way back: the wallet is made.
+// Customize your profile ("I'm new to Valu"; Figma B1 2224:10888, B2 10928, B3 10909; Max's review
+// 2026-12-15). After the identity check step: the wallet is made and signed in, under the name of
+// its Valu ID in readable form (Creating, logic/profileName.js). The Valu ID is not the profile
+// name: the profile name (an edit control, "Edit name") shows first, the Valu ID under it, read-only,
+// with "Registering" until the chain has it (state/valuIdClaim.js claims it in the background). A
+// refused claim shows here, with "Choose another Valu ID" (Create your Valu ID in retry mode).
+// Then the photo: "Choose photo" opens the platform's photo sheet (iOS: the system action sheet;
+// Android: the Material 3 bottom sheet) with Take photo and Choose photo (Figma's "Generate with
+// ValuGuru" is left out). With a photo the buttons are "Continue" and "Change photo". "Continue" and
+// "Skip" (no photo) open the icon and colour step (ChooseProfileIcon, Figma B4, B5), which ends with
+// Welcome to ValuMe. DESIGN.md, one filled button per view: Figma's blue "Choose photo" and
+// "Continue" are the white filled button here, "Skip" and "Change photo" the text button.
+// No way back: the wallet is made.
 import React, {useEffect, useRef, useState} from 'react';
-import {Platform, Pressable, StyleSheet, View} from 'react-native';
-import {useSelector, useStore} from 'react-redux';
-import {captureSessionScope} from '../../../actions/actions/updates/sessionRequests';
+import {ActionSheetIOS, Platform, Pressable, StyleSheet, View} from 'react-native';
+import {useSelector} from 'react-redux';
+import Svg, {Path} from 'react-native-svg';
 import {TEXT_FIELD_LABEL, Text, TextInput} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {DenseScreen, ErrorText, TopBar} from '../../components/Layout';
-import {SheetFrame} from '../../components/Sheet';
-import Sheet from '../../components/Sheet';
+import Sheet, {SheetFrame} from '../../components/Sheet';
 import Icon from '../../components/Icon';
 import {AFTER_DISMISS, useAfterDismiss} from '../../components/useAfterDismiss';
 import {RIPPLE, pressedStyle, rippleClip} from '../../components/press';
-import {ProfileIcon} from '../../accounts/AccountUi';
-import {placeholderIcon, validProfileIcon} from '../../accounts/accountList';
+import {useShownProfile} from '../../accounts/AccountUi';
 import {PROFILE_NAME_MAX} from '../../logic/profileName';
-import {ID_NAME_HINT, ID_REFUSALS, checkFreeId, claimFreeValuId, freeIdFqn, freeIdLabel, randomIdDigits} from '../../credentials/freeValuId';
+import {ID_REFUSALS} from '../../credentials/freeValuId';
 import {ROUTES} from '../../logic/steps';
-import {discardPhoto, keepPickedPhoto, saveProfileLook} from '../../state/profileLook';
+import {discardPhoto, keepPickedPhoto, saveProfileLook, useProfileLook} from '../../state/profileLook';
 import {RowTile, WaySheetTitle, sheetStyles} from '../import/ImportWaySheet';
 import {pickProfilePhoto} from '../profilePhoto';
-import {CenteredTitle, ProfileAvatar, useNoWayBack} from '../profileParts';
+import {CenteredTitle, ProfileAvatar, ValuIdLine, useNoWayBack} from '../profileParts';
 import {colors, radius, type} from '../../theme/tokens';
 import {openSettingsThen} from '../../cloud/openSettingsThen';
+
+const IS_IOS = Platform.OS === 'ios';
 
 const NO_AUTOFILL = Platform.select({
   ios: {textContentType: 'none', autoCorrect: false},
@@ -47,35 +46,39 @@ const PHOTO_ERRORS = {
   failed: {title: 'Photo not added', body: 'Something went wrong. Try again.'},
 };
 
-export default function CustomizeProfile({navigation, route}) {
+// The photo sheet's actions (Figma B2 without "Generate with ValuGuru").
+export const PHOTO_ACTIONS = [
+  {source: 'camera', title: 'Take photo', body: 'Use the camera', icon: 'camera28'},
+  {source: 'library', title: 'Choose photo', body: 'From your photos', icon: 'photo28'},
+];
+
+function Pencil() {
+  return (
+    <Svg width={20} height={20} viewBox="0 0 24 24" fill="none" accessible={false}>
+      <Path
+        d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5Z"
+        stroke={colors.text}
+        strokeWidth={1.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+export default function CustomizeProfile({navigation}) {
   const account = useSelector(state => state.authentication.activeAccount);
-  const store = useStore();
   const accountHash = account?.accountHash ?? null;
-  const [name, setName] = useState(account?.id ?? '');
-  // The four digits of the free ID (secure random, 1000 to 9999), shown before the claim; new ones
-  // only after a refusal.
-  const [digits, setDigits] = useState(null);
-  const alive = useRef(true);
-  const reroll = () =>
-    randomIdDigits()
-      .then(d => alive.current && setDigits(d))
-      .catch(() => {});
-  useEffect(() => {
-    alive.current = true;
-    reroll();
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-  // A plain text from freeValuId.js (ID_REFUSALS), at the field.
-  const [idError, setIdError] = useState(null);
-  // The ID claimed by this screen: a second Continue (after a failed save) does not claim again.
-  const claimed = useRef(null);
-  const [icon, setIcon] = useState(null);
+  const shown = useShownProfile();
+  const look = useProfileLook(accountHash);
+  // The profile name: the look's name, else the stored one (the ID name in readable form).
+  const [name, setName] = useState(shown.name || account?.id || '');
+  const [draft, setDraft] = useState('');
+  const [editing, setEditing] = useState(false);
+  const field = useRef(null);
   const [photo, setPhoto] = useState(null);
   const photoRef = useRef(null);
-  const [focused, setFocused] = useState(false);
-  // 'empty' (no name) | 'save' (the look did not save) | null
+  // 'save' (the look did not save) | null
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [photoSheet, setPhotoSheet] = useState(false);
@@ -86,14 +89,14 @@ export default function CustomizeProfile({navigation, route}) {
   const next = useAfterDismiss();
   useNoWayBack(navigation, leaving);
 
-  // The icon picker gives its choice back in the params (popTo).
-  const picked = route?.params?.icon;
+  // The look loads after the first frame: its name wins until the user edits it.
+  const edited = useRef(false);
   useEffect(() => {
-    const valid = validProfileIcon(picked);
-    if (valid) setIcon(valid);
-  }, [picked]);
+    if (!edited.current && look?.name) setName(look.name);
+  }, [look?.name]);
 
-  const shownIcon = icon ?? placeholderIcon(accountHash);
+  const valuId = look?.valuId ?? null;
+  const refused = valuId?.status === 'refused';
 
   // The copy of a picked photo that runs now: a save waits for it.
   const copying = useRef(Promise.resolve());
@@ -119,162 +122,158 @@ export default function CustomizeProfile({navigation, route}) {
     }
   };
 
-  // The picker is a screen of the system: it opens once the sheet is gone (useAfterDismiss).
+  // iOS: the system action sheet (dark). Android: the Material 3 bottom sheet; the picker is a
+  // screen of the system and opens once the sheet is gone (useAfterDismiss).
+  const openPhotoSheet = () => {
+    if (busy) return;
+    if (IS_IOS) {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          options: [...PHOTO_ACTIONS.map(a => a.title), 'Cancel'],
+          cancelButtonIndex: PHOTO_ACTIONS.length,
+          userInterfaceStyle: 'dark',
+        },
+        index => {
+          const action = PHOTO_ACTIONS[index];
+          if (action) runPick(action.source);
+        },
+      );
+      return;
+    }
+    setPhotoSheet(true);
+  };
   const choose = source => {
     setPhotoSheet(false);
     next.after('photo', () => runPick(source), AFTER_DISMISS);
   };
 
-  // withId: Continue (claim the free ID first); Skip goes on with no ID. An ID that this screen
-  // claimed already is kept by both (a save that failed after the claim never drops it, and never
-  // claims a second one).
-  const finish = async ({withId}) => {
+  const startEdit = () => {
     if (busy) return;
-    const shownName = name.trim();
-    if (shownName.length === 0) {
-      setError('empty');
-      return;
+    setDraft(name);
+    setEditing(true);
+    requestAnimationFrame(() => field.current?.focus());
+  };
+  // An empty name keeps the one before.
+  const endEdit = () => {
+    const cut = draft.trim().slice(0, PROFILE_NAME_MAX);
+    if (cut) {
+      edited.current = true;
+      setName(cut);
     }
-    // The profile this screen is for: the claim and the save belong to it, or nothing happens.
-    const scope = captureSessionScope(store.getState());
-    if (!accountHash || scope.accountHash !== accountHash) return;
+    setEditing(false);
+  };
+
+  // Continue (with a photo) and Skip (without): keep the name and the photo, then the icon step.
+  const goOn = async () => {
+    if (busy) return;
+    if (editing) endEdit();
+    const shownName = (editing ? draft.trim() || name : name).trim().slice(0, PROFILE_NAME_MAX) || account?.id || '';
     setError(null);
-    setIdError(null);
     setBusy(true);
     await copying.current.catch(() => {});
-    let valuId = claimed.current ? {...claimed.current, status: 'registering'} : null;
-    if (withId && !claimed.current) {
-      const label = freeIdLabel(shownName, digits);
-      if (!label) {
-        setBusy(false);
-        return;
-      }
-      try {
-        await checkFreeId(label);
-        claimed.current = await claimFreeValuId(label, {getState: store.getState, sessionScope: scope});
-        valuId = {...claimed.current, status: 'registering'};
-      } catch (e) {
-        setBusy(false);
-        if (e?.code === 'SESSION_CHANGED') return;
-        // A refused name: new digits too (the same name can be free with other digits).
-        if (e?.refusal === 'unavailable') reroll();
-        setIdError(ID_REFUSALS[e?.refusal] ?? ID_REFUSALS.failed);
-        return;
-      }
-    }
     try {
-      await saveProfileLook(scope.accountHash, {name: shownName, icon, photo: photoRef.current, valuId});
+      await saveProfileLook(accountHash, {name: shownName, icon: look?.icon ?? null, photo: photoRef.current});
     } catch (e) {
       setBusy(false);
       setError('save');
       return;
     }
-    leaving.current = true;
-    navigation.replace(ROUTES.welcomeDone);
+    setBusy(false);
+    navigation.navigate(ROUTES.profileIcon, {name: shownName});
   };
 
-  const openIcons = () => !busy && navigation.navigate(ROUTES.profileIcon, {name: name.trim() || account?.id, icon: shownIcon});
-  // After a claim the ID is fixed (the name field too): the claimed ID shows.
-  const done = claimed.current;
-  const label = done?.label ?? freeIdLabel(name, digits);
-  const fullId = done?.fqn ?? (label ? freeIdFqn(label) : null);
-  // A name with no letter or number: no ID (Skip still goes on).
-  const noId = name.trim().length > 0 && digits != null && !label;
-
-  const errorText =
-    error === 'empty'
-      ? 'Enter a name for your profile.'
-      : error === 'save'
-        ? 'Your profile was not saved. Try again.'
-        : null;
+  const chooseOtherId = () => !busy && navigation.navigate(ROUTES.valuId, {retry: true});
 
   return (
     <DenseScreen
       topBar={<TopBar />}
       footer={
         <View style={styles.footer}>
-          <ValuButton label="Continue" onPress={() => finish({withId: true})} loading={busy} disabled={!label} testID="profile-continue" />
-          <TextLink label="Skip" onPress={() => finish({withId: false})} testID="profile-skip" />
+          {photo ? (
+            <>
+              <ValuButton label="Continue" onPress={goOn} loading={busy} testID="profile-continue" />
+              <TextLink label="Change photo" onPress={openPhotoSheet} testID="profile-change-photo" />
+            </>
+          ) : (
+            <>
+              <ValuButton label="Choose photo" onPress={openPhotoSheet} disabled={busy} testID="profile-choose-photo" />
+              <TextLink label="Skip" onPress={goOn} testID="profile-skip" />
+            </>
+          )}
         </View>
       }>
       <View style={styles.content}>
         <CenteredTitle>Customize your profile</CenteredTitle>
         <View style={styles.avatar}>
           <ProfileAvatar photo={photo} />
-          <TextLink
-            label={photo ? 'Change photo' : 'Add photo'}
-            onPress={() => !busy && setPhotoSheet(true)}
-            testID={photo ? 'profile-change-photo' : 'profile-choose-photo'}
-          />
         </View>
-        <View style={styles.group}>
-          <Text {...TEXT_FIELD_LABEL} style={[type.labelSmall, styles.label]}>
-            Your name
-          </Text>
-          <View style={[styles.field, focused && styles.focused, error === 'empty' && styles.error]}>
-            <TextInput
-              value={name}
-              editable={!busy && !done}
-              onChangeText={text => {
-                setName(text);
-                if (error === 'empty') setError(null);
-                setIdError(null);
-              }}
-              onFocus={() => setFocused(true)}
-              onBlur={() => setFocused(false)}
-              maxLength={PROFILE_NAME_MAX}
-              placeholder="For example, Alex"
-              placeholderTextColor={colors.textPlaceholder}
-              autoCapitalize="words"
-              returnKeyType="done"
-              submitBehavior="blurAndSubmit"
-              selectionColor={colors.accent}
-              cursorColor={colors.accent}
-              accessibilityLabel="Your name"
-              style={[type.bodyLarge, styles.input]}
-              testID="profile-name-input"
-              {...NO_AUTOFILL}
-            />
-          </View>
-          <ErrorText reveal>{idError ?? errorText}</ErrorText>
-          {noId ? (
-            <Text style={[type.body, styles.idLabel]} testID="profile-free-id-hint">
-              {ID_NAME_HINT}
-            </Text>
-          ) : null}
-          {fullId ? (
-            <View style={styles.idBox} testID="profile-free-id">
-              <Text style={[type.body, styles.idLabel]}>Your free ID</Text>
-              <Text style={[type.label, styles.idText]} testID="profile-free-id-text">
-                {fullId}
+        <View style={styles.nameBlock}>
+          {editing ? (
+            <View style={styles.editGroup}>
+              <Text {...TEXT_FIELD_LABEL} style={[type.labelSmall, styles.fieldLabel]}>
+                Profile name
               </Text>
+              <View style={[styles.field, styles.focused]}>
+                <TextInput
+                  ref={field}
+                  value={draft}
+                  onChangeText={setDraft}
+                  onBlur={endEdit}
+                  onSubmitEditing={endEdit}
+                  maxLength={PROFILE_NAME_MAX}
+                  autoCapitalize="words"
+                  returnKeyType="done"
+                  submitBehavior="blurAndSubmit"
+                  selectionColor={colors.accent}
+                  cursorColor={colors.accent}
+                  accessibilityLabel="Profile name"
+                  style={[type.bodyLarge, styles.input]}
+                  testID="profile-name-input"
+                  {...NO_AUTOFILL}
+                />
+              </View>
+            </View>
+          ) : (
+            <Pressable
+              onPress={startEdit}
+              accessibilityRole="button"
+              accessibilityLabel={`Profile name ${name}. Edit name`}
+              hitSlop={4}
+              android_ripple={RIPPLE}
+              testID="profile-name-edit"
+              style={({pressed}) => [rippleClip, styles.nameRow, pressedStyle(pressed, styles.pressed)]}>
+              <Text style={[type.titleSmall, styles.name]} numberOfLines={2} testID="profile-name">
+                {name}
+              </Text>
+              <Pencil />
+            </Pressable>
+          )}
+          <ValuIdLine valuId={valuId} />
+          {refused ? (
+            <View style={styles.refused}>
+              <ErrorText style={styles.center}>{ID_REFUSALS[valuId.refusal] ?? ID_REFUSALS.failed}</ErrorText>
+              <TextLink label="Choose another Valu ID" onPress={chooseOtherId} testID="profile-other-id" />
             </View>
           ) : null}
+          <ErrorText reveal style={styles.center}>
+            {error === 'save' ? 'Your profile was not saved. Try again.' : null}
+          </ErrorText>
         </View>
-        <Pressable
-          onPress={openIcons}
-          accessibilityRole="button"
-          accessibilityLabel="Icon and color"
-          accessibilityHint="Opens the icon and color choice."
-          android_ripple={RIPPLE}
-          testID="profile-icon-row"
-          style={({pressed}) => [rippleClip, styles.row, pressedStyle(pressed, styles.pressed)]}>
-          <ProfileIcon icon={shownIcon} size={40} />
-          <Text style={[type.label, styles.rowText]}>Icon and color</Text>
-          <Icon name="chevronRightSmall" />
-        </Pressable>
       </View>
-      <SheetFrame
-        visible={photoSheet}
-        onClose={() => setPhotoSheet(false)}
-        onDismiss={() => next.dismissed('photo')}
-        grabber
-        cardStyle={sheetStyles.card}
-        testID="profile-photo-sheet">
-        <WaySheetTitle>Add a photo</WaySheetTitle>
-        <RowTile icon="camera28" title="Take photo" body="Use the camera" onPress={() => choose('camera')} testID="profile-photo-camera" />
-        <RowTile icon="photo28" title="Choose photo" body="From your photos" onPress={() => choose('library')} testID="profile-photo-library" />
-      </SheetFrame>
+      {IS_IOS ? null : (
+        <SheetFrame
+          visible={photoSheet}
+          onClose={() => setPhotoSheet(false)}
+          onDismiss={() => next.dismissed('photo')}
+          grabber
+          cardStyle={sheetStyles.card}
+          testID="profile-photo-sheet">
+          <WaySheetTitle>Profile photo</WaySheetTitle>
+          {PHOTO_ACTIONS.map(a => (
+            <RowTile key={a.source} icon={a.icon} title={a.title} body={a.body} onPress={() => choose(a.source)} testID={`profile-photo-${a.source}`} />
+          ))}
+        </SheetFrame>
+      )}
       <Sheet
         visible={photoError != null}
         onClose={() => setPhotoError(null)}
@@ -303,38 +302,35 @@ export default function CustomizeProfile({navigation, route}) {
 }
 
 const styles = StyleSheet.create({
-  content: {gap: 24},
-  avatar: {alignItems: 'center', paddingTop: 8, gap: 4},
-  idBox: {gap: 4, paddingHorizontal: 4},
-  idLabel: {color: colors.textSecondary},
-  idText: {color: colors.text},
-  group: {gap: 8},
-  label: {color: colors.text},
-  field: {
-    minHeight: 56,
+  content: {gap: 24, alignItems: 'stretch'},
+  avatar: {alignItems: 'center', paddingTop: 8},
+  nameBlock: {alignItems: 'center', gap: 4},
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 20,
+    gap: 8,
+    minHeight: 48,
+    paddingHorizontal: 12,
+    borderRadius: radius.lg,
+    maxWidth: '100%',
+  },
+  name: {color: colors.text, textAlign: 'center', flexShrink: 1},
+  editGroup: {alignSelf: 'stretch', gap: 8},
+  fieldLabel: {color: colors.text},
+  field: {
+    minHeight: 50,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
     borderRadius: radius.field,
     backgroundColor: colors.fillField,
     borderWidth: 1,
-    // A field needs an edge of 3:1 (accessibility rule 2).
     borderColor: colors.borderField,
   },
   focused: {borderColor: colors.accent},
-  error: {borderColor: colors.error},
-  input: {color: colors.text, padding: 0},
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    minHeight: 56,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-  },
-  rowText: {flex: 1, color: colors.text},
+  input: {color: colors.text, paddingVertical: 12, paddingHorizontal: 0},
+  refused: {alignItems: 'center', gap: 0, paddingTop: 8},
+  center: {textAlign: 'center'},
   pressed: {opacity: 0.7},
   footer: {gap: 6},
 });

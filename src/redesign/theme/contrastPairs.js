@@ -28,6 +28,10 @@ const ANDROID_BAR = ['androidBar'];
 const ANDROID_PILL = ['androidBar', 'androidActivePill'];
 
 export const PAIRS = [
+  // Create your Valu ID: the added part of the live ID, and the "available" tag.
+  {fg: 'idSuffix', bg: SCREEN, kind: 'text', where: 'Create your Valu ID: "_4821.valuid@" after the name'},
+  {fg: 'textOnPrimary', bg: ['idTag'], kind: 'text', where: 'Create your Valu ID: the full ID in the available tag'},
+  {fg: 'textOnPrimary', bg: ['idTag'], kind: 'graphic', where: 'Create your Valu ID: check and close icons of the available tag'},
   // Text, rule 1
   {fg: 'text', bg: SCREEN, kind: 'text', where: 'All screens: titles, body, row titles'},
   {fg: 'text', bg: CARD, kind: 'text', where: 'Home: welcome card, request cards; Account card'},

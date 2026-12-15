@@ -1,4 +1,4 @@
-// Parts of Customize your profile, the icon picker and Welcome to ValuMe (Figma ap-18 to ap-23).
+// Parts of Customize your profile, the icon picker and Welcome to ValuMe (Figma B1 to B5, C).
 import React, {useEffect} from 'react';
 import {BackHandler, StyleSheet, View} from 'react-native';
 import Icon from '../components/Icon';
@@ -18,6 +18,29 @@ export function ProfileAvatar({photo, size = 124}) {
       testID="profile-avatar-empty">
       <Icon name="camera" />
       <GradientOutline radius={size / 2} width={3} />
+    </View>
+  );
+}
+
+// The status word of a free Valu ID that is not on chain yet (a word, not only a colour: rule 3).
+export const idStatusWord = status => (status === 'claiming' || status === 'registering' ? 'Registering' : status === 'registered' ? 'Registered' : null);
+
+// The Valu ID under the profile name (Figma B: "randomname.valu@" 14/18): read-only, with
+// "Registering" until the chain has it. Nothing when the profile has no ID (Skip, refused, failed).
+export function ValuIdLine({valuId, style, testID = 'profile-valu-id'}) {
+  if (!valuId?.fqn || !['claiming', 'registering', 'registered'].includes(valuId.status)) return null;
+  const word = idStatusWord(valuId.status);
+  const pending = valuId.status !== 'registered';
+  return (
+    <View style={[styles.idLine, style]} accessible accessibilityLabel={`Valu ID ${valuId.fqn}${pending ? ', registering' : ''}`} testID={testID}>
+      <Text style={[type.body, styles.idText]} numberOfLines={2}>
+        {valuId.fqn}
+      </Text>
+      {pending ? (
+        <Text style={[type.caption, styles.idPending]} accessibilityLiveRegion="polite" testID={`${testID}-status`}>
+          {word}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -51,4 +74,7 @@ export function useNoWayBack(navigation, leaving) {
 const styles = StyleSheet.create({
   empty: {alignItems: 'center', justifyContent: 'center', backgroundColor: colors.fillSubtle},
   title: {color: colors.text, textAlign: 'center'},
+  idLine: {alignItems: 'center', gap: 2},
+  idText: {color: colors.text, textAlign: 'center'},
+  idPending: {color: colors.highlight, textAlign: 'center'},
 });

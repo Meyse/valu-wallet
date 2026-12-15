@@ -8,7 +8,7 @@ import {
   parsePastedPhrase,
 } from '../importValidation';
 import {nextRoute, ROUTES, stepListFor} from '../steps';
-import {checkProfileName, defaultProfileName, PROFILE_NAME_MAX} from '../profileName';
+import {checkProfileName, defaultProfileName, PROFILE_NAME_MAX, readableIdName} from '../profileName';
 
 // Public BIP39 test vectors (trezor/python-mnemonic vectors.json). Not wallets of anyone.
 const VECTOR_12 =
@@ -163,9 +163,10 @@ describe('step order ("I\'m new to Valu", Max 2026-12-15; recover: name before p
     return order;
   };
 
-  it("I'm new to Valu: password, Face ID, creating, the identity check, Customize your profile, Welcome to ValuMe; no name step and no recovery phrase step", () => {
+  it("I'm new to Valu (Max's review 2026-12-15): Create your Valu ID first, then password, Face ID, creating, the identity check, Customize your profile, Welcome to ValuMe; no name step and no recovery phrase step", () => {
     expect(walk('create')).toEqual([
       'Welcome',
+      'CreateValuId',
       'CreatePassword',
       'UseFaceId',
       'Creating',
@@ -190,12 +191,20 @@ describe('step order ("I\'m new to Valu", Max 2026-12-15; recover: name before p
     ]);
     expect(walk('create', {biometry: false})).toEqual([
       'Welcome',
+      'CreateValuId',
       'CreatePassword',
       'Creating',
       'VerifyIdentity',
       'CustomizeProfile',
       'WelcomeValuMe',
     ]);
+    // The Valu ID is chosen before the wallet exists; the claim runs at Creating (after the keys).
+    expect(nextRoute('create', ROUTES.welcome)).toBe('CreateValuId');
+    expect(nextRoute('create', ROUTES.valuId)).toBe('CreatePassword');
+    expect(nextRoute('create', ROUTES.valuId, {biometry: false})).toBe('CreatePassword');
+    expect(walk('create').indexOf('CreateValuId')).toBeLessThan(walk('create').indexOf('Creating'));
+    // Recover and Add account have no Valu ID step.
+    expect(walk('import')).not.toContain('CreateValuId');
     expect(nextRoute('create', ROUTES.creating)).toBe('VerifyIdentity');
     expect(nextRoute('create', ROUTES.verifyIdentity)).toBe('CustomizeProfile');
     expect(nextRoute('create', ROUTES.welcomeDone)).toBeNull();
@@ -225,21 +234,26 @@ describe('step order ("I\'m new to Valu", Max 2026-12-15; recover: name before p
 });
 
 describe('step list (round 8; "I\'m new to Valu" has no name step)', () => {
-  it("I'm new to Valu: Create password, Use Face ID, Verify your identity, Customize your profile", () => {
-    expect(stepListFor('create', ROUTES.password)).toEqual({
+  it("I'm new to Valu: Create your Valu ID, Create password, Use Face ID, Verify your identity, Customize your profile", () => {
+    expect(stepListFor('create', ROUTES.valuId)).toEqual({
       done: [],
+      current: 'Create your Valu ID',
+      next: ['Create password', 'Use Face ID', 'Verify your identity', 'Customize your profile'],
+    });
+    expect(stepListFor('create', ROUTES.password)).toEqual({
+      done: ['Create your Valu ID'],
       current: 'Create password',
       next: ['Use Face ID', 'Verify your identity', 'Customize your profile'],
     });
-    expect(stepListFor('create', ROUTES.faceId).done).toEqual(['Create password']);
+    expect(stepListFor('create', ROUTES.faceId).done).toEqual(['Create your Valu ID', 'Create password']);
     // The identity check step follows Face ID in the list (Figma: Device key, then the check).
     expect(stepListFor('create', ROUTES.verifyIdentity, {bioName: 'Touch ID'})).toEqual({
-      done: ['Create password', 'Use Touch ID'],
+      done: ['Create your Valu ID', 'Create password', 'Use Touch ID'],
       current: 'Verify your identity',
       next: ['Customize your profile'],
     });
     expect(stepListFor('create', ROUTES.profile, {biometry: false})).toEqual({
-      done: ['Create password', 'Verify your identity'],
+      done: ['Create your Valu ID', 'Create password', 'Verify your identity'],
       current: 'Customize your profile',
       next: [],
     });
@@ -297,6 +311,20 @@ describe("default profile name (I'm new to Valu: no name step)", () => {
     expect(defaultProfileName([{id: 'My profile'}], ['My profile 2'])).toBe('My profile 3');
     const name = defaultProfileName([{id: 'Main wallet'}]);
     expect(checkProfileName(name, [{id: 'Main wallet'}]).status).toBe('valid');
+  });
+
+  it('the Valu ID is not the profile name: the default name is the ID name in readable form (Max 2026-12-15)', () => {
+    expect(readableIdName('penelope_kourias')).toBe('Penelope Kourias');
+    expect(readableIdName('Bob Stones')).toBe('Bob Stones');
+    expect(readableIdName('  mcKay-o  ')).toBe('mcKay O');
+    expect(readableIdName('___')).toBeNull();
+    expect(defaultProfileName([], [], readableIdName('penelope_kourias'))).toBe('Penelope Kourias');
+    expect(defaultProfileName([{id: 'Penelope Kourias'}], [], 'Penelope Kourias')).toBe('Penelope Kourias 2');
+    // With no ID (Skip): "My profile".
+    expect(defaultProfileName([], [], null)).toBe('My profile');
+    // A long name stays a valid profile name with its number.
+    const long = defaultProfileName([{id: 'a'.repeat(47)}], [], 'a'.repeat(60));
+    expect(checkProfileName(long, [{id: 'a'.repeat(47)}]).status).toBe('valid');
   });
 });
 

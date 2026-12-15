@@ -16,3 +16,7 @@ export const DEV_MAINNET_BLOCK = Object.freeze({
   title: 'Testnet only in this build',
   body: 'This test build does not use mainnet for your ID or the identity check. Make a testnet profile: tap the logo on the start screen 7 times.',
 });
+
+// The same rule for a profile that is not made yet ("I'm new to Valu", Create your Valu ID): the
+// network it will have.
+export const blocksNetworkInDev = (network, dev = isDev()) => dev && network !== 'VRSCTEST';

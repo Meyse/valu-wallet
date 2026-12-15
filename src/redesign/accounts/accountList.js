@@ -27,6 +27,9 @@ const PLACEHOLDER_ICONS = [
   {emoji: '🌙', color: '#4C6FD8'},
 ];
 
+// state/profileLook.js VALU_ID_SHOWN (kept here: this file has no storage import).
+const SHOWN_ID_STATUSES = ['claiming', 'registering', 'registered'];
+
 export const placeholderIcon = key => {
   let sum = 0;
   for (const ch of String(key ?? '')) sum = (sum * 31 + ch.codePointAt(0)) >>> 0;
@@ -37,39 +40,45 @@ export const placeholderIcon = key => {
 export const profileValuId = account =>
   typeof account?.publicId === 'string' && account.publicId.includes('@') ? account.publicId : null;
 
-// The icons and colours of the icon picker (Figma "Your ID" d and e, ap-21 and ap-22). label: what a
-// screen reader says for the choice. The first five icons and colours are the placeholder ones.
+// The icons and colours of the icon picker (Figma B4, B5 "Customize your profile"): the six of
+// Figma first, in their order, then the rest of the app's set. label: what a screen reader says for
+// the choice. The placeholder icons are in these sets.
 export const PROFILE_EMOJIS = [
-  {emoji: '☕', label: 'Coffee'},
   {emoji: '🎮', label: 'Game controller'},
+  {emoji: '🚀', label: 'Rocket'},
+  {emoji: '⚽', label: 'Football'},
+  {emoji: '☕', label: 'Coffee'},
+  {emoji: '🧁', label: 'Cupcake'},
+  {emoji: '🧵', label: 'Thread'},
   {emoji: '🌿', label: 'Leaf'},
   {emoji: '🎧', label: 'Headphones'},
   {emoji: '🌙', label: 'Moon'},
-  {emoji: '🚀', label: 'Rocket'},
-  {emoji: '⚽', label: 'Football'},
-  {emoji: '🧁', label: 'Cupcake'},
-  {emoji: '🧵', label: 'Thread'},
   {emoji: '🎨', label: 'Paint palette'},
   {emoji: '🐾', label: 'Paw prints'},
   {emoji: '⭐', label: 'Star'},
 ];
+// Two colours of the earlier set look the same as a Figma colour (#FF2D55 as #FF2651, #5BC8E6 as
+// #5DCFE6): not offered, still valid for an icon chosen before (LEGACY_PROFILE_COLORS).
 export const PROFILE_COLORS = [
+  {color: '#FF2651', label: 'Red'},
+  {color: '#FF6B1B', label: 'Orange'},
+  {color: '#FFD56F', label: 'Yellow'},
+  {color: '#899BFF', label: 'Lavender'},
   {color: '#5DB9BA', label: 'Teal'},
-  {color: '#F0803C', label: 'Orange'},
+  {color: '#5DCFE6', label: 'Light blue'},
+  {color: '#F0803C', label: 'Amber'},
   {color: '#5FA86B', label: 'Green'},
   {color: '#8A72E8', label: 'Purple'},
   {color: '#4C6FD8', label: 'Blue'},
-  {color: '#FF2D55', label: 'Red'},
-  {color: '#FFD56F', label: 'Yellow'},
-  {color: '#5BC8E6', label: 'Light blue'},
 ];
+const LEGACY_PROFILE_COLORS = ['#FF2D55', '#5BC8E6'];
 
 // A stored icon only when both parts are choices of the picker (a damaged record shows the
 // placeholder).
 export const validProfileIcon = icon =>
   icon != null &&
   PROFILE_EMOJIS.some(e => e.emoji === icon.emoji) &&
-  PROFILE_COLORS.some(c => c.color === icon.color)
+  (PROFILE_COLORS.some(c => c.color === icon.color) || LEGACY_PROFILE_COLORS.includes(icon.color))
     ? {emoji: icon.emoji, color: icon.color}
     : null;
 
@@ -83,8 +92,9 @@ export const profileShown = (account, look = null) => {
     name,
     icon: validProfileIcon(look?.icon) ?? placeholderIcon(account?.accountHash),
     photo: typeof look?.photo === 'string' ? look.photo : null,
-    // The free ValuID claimed on Customize your profile ({fqn, status}), or null.
-    valuId: look?.valuId?.fqn ? look.valuId : null,
+    // The free ValuID chosen on Create your Valu ID ({fqn, status}) while it is or may become the
+    // profile's (claiming, registering, registered); null after a refusal or a failure.
+    valuId: look?.valuId?.fqn && SHOWN_ID_STATUSES.includes(look.valuId.status) ? look.valuId : null,
   };
 };
 

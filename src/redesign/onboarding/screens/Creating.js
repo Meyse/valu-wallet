@@ -29,7 +29,8 @@ import {useOnboarding} from '../OnboardingContext';
 import {useReduceMotion} from '../../components/stackMotion';
 import {afterSecureScreens} from '../../components/useSecureScreen';
 import {lockWallet} from '../../accounts/accountActions';
-import {defaultProfileName} from '../../logic/profileName';
+import {defaultProfileName, readableIdName} from '../../logic/profileName';
+import {startValuIdClaim} from '../../state/valuIdClaim';
 
 // "I'm new to Valu": how many default names Creating tries when the phone already holds one that
 // the store did not list.
@@ -100,11 +101,13 @@ export default function Creating({navigation}) {
     // Keep the onboarding on screen while the new account signs in behind it.
     if (!add) setHoldOnboarding(true);
     // The name from V11 (already cut). The profile, its records and its backup file use it.
-    // "I'm new to Valu" has no name step: a default name, which the user changes on Customize your
-    // profile (the shown name; the stored one stays).
+    // "I'm new to Valu" has no name step: the name of the Valu ID in readable form (or "My profile"
+    // with no ID), which the user can change on Customize your profile (the shown name; the stored
+    // one stays).
     const generated = !add && ob.path === 'create' && !ob.profileName;
+    const choice = generated ? ob.valuIdChoice : null;
     const profileName = generated
-      ? defaultProfileName(store.getState().authentication.accounts, takenNames.current)
+      ? defaultProfileName(store.getState().authentication.accounts, takenNames.current, readableIdName(choice?.name))
       : ob.profileName;
     try {
       await createWallet(
@@ -126,6 +129,9 @@ export default function Creating({navigation}) {
       // reminder. Its record was written or deleted above, before the wallet was made.
       // The phrase and the password are encrypted and stored now: drop the plain copies.
       dropSecrets();
+      // The Valu ID chosen on Create your Valu ID: the keys exist now, so the claim starts, in the
+      // background (state/valuIdClaim.js; Customize your profile shows a refusal).
+      if (choice?.label) startValuIdClaim(choice.label, {getState: store.getState});
       if (add) {
         leaving.current = true;
         leaveAdd();

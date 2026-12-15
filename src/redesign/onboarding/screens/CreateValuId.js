@@ -1,0 +1,321 @@
+// Create your Valu ID ("I'm new to Valu", Max's review 2026-12-15; Figma "Create a Valu@ address",
+// 2224:10175, 10242, 10308, and the V4 panel 2185:27705 to 27989). The first step after the start
+// screen: the Valu ID is not the profile name. The user types a name; the full ID with its four
+// digits shows live under the field (credentials/freeValuId.js: "Bob Stones" ->
+// bob_stones_4821.valuid@). "Check availability" asks the public name check (no account needed:
+// the wallet does not exist yet). A free name shows the "Valu@ address available" state with the ID
+// in a tag (X: change the name). "Claim this address" keeps the choice in the onboarding run: the
+// claim itself runs at Creating, once the keys exist (state/valuIdClaim.js). A refused name shows
+// next to the field and gets new digits.
+// Skip: no ID (the name check needs the internet; the wallet must not depend on it).
+// retry (route param): opened from Customize your profile after the claim was refused. The wallet
+// exists: "Claim this address" starts the claim at once and goes back. No step list, no Skip.
+// DESIGN.md wins over Figma: one white filled button (Figma's "Claim this address" is blue), the
+// text button under it, the platform's back button and text field.
+import React, {useEffect, useRef, useState} from 'react';
+import {Platform, Pressable, StyleSheet, View} from 'react-native';
+import {useSelector, useStore} from 'react-redux';
+import Svg, {Path} from 'react-native-svg';
+import {TEXT_FIELD_LABEL, Text, TextInput} from '../../components/Text';
+import ValuButton, {TextLink} from '../../components/ValuButton';
+import {DenseScreen, ErrorText, Heading, StepList, TopBar, useFocusOnArrival} from '../../components/Layout';
+import Sheet from '../../components/Sheet';
+import Icon from '../../components/Icon';
+import StepIcon from '../../components/StepIcons';
+import {RIPPLE_ICON, pressedStyle} from '../../components/press';
+import {
+  FREE_ID,
+  ID_REFUSALS,
+  checkFreeIdPublic,
+  freeIdFqn,
+  freeIdLabel,
+  freeIdNameLongEnough,
+  freeIdNamePart,
+  randomIdDigits,
+} from '../../credentials/freeValuId';
+import {DEV_MAINNET_BLOCK, blocksNetworkInDev, valuNetworkOf} from '../../credentials/devNetworkGuard';
+import {startValuIdClaim} from '../../state/valuIdClaim';
+import {biometryName} from '../../logic/biometry';
+import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
+import {useOnboarding} from '../OnboardingContext';
+import {colors, radius, type} from '../../theme/tokens';
+
+const NO_AUTOFILL = Platform.select({
+  ios: {textContentType: 'none', autoCorrect: false, spellCheck: false},
+  default: {autoComplete: 'off', importantForAutofill: 'no', autoCorrect: false},
+});
+
+// The hint under the field (Figma: "Minimum 3 characters" / "Use Letters, numbers, and emojis
+// only (no spaces or special charcters)"). The server takes letters, numbers, _ and - only (no
+// emoji); a space becomes _ and other characters are left out, so the hint says that.
+export const VALU_ID_HINT = `At least ${FREE_ID.nameMin} letters or numbers. Spaces become _. Other characters are left out.`;
+export const VALU_ID_SHORT = `Use at least ${FREE_ID.nameMin} letters or numbers.`;
+
+// Figma icons user-check (16) and close X, in the tag's dark colour.
+function UserCheck() {
+  return (
+    <Svg width={24} height={24} viewBox="0 0 24 24" fill="none" accessible={false}>
+      <Path
+        d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM16 11l2 2 4-4"
+        stroke={colors.textOnPrimary}
+        strokeWidth={1.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+function CloseX() {
+  return (
+    <Svg width={20} height={20} viewBox="0 0 24 24" fill="none" accessible={false}>
+      <Path d="M18 6 6 18M6 6l12 12" stroke={colors.textOnPrimary} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
+// The live ID: the name part as typed (cleaned), then the part the app adds, in the ID colour.
+export function LiveId({label, style, testID}) {
+  const namePart = freeIdNamePart(label);
+  const added = `${label.slice(namePart.length)}.${FREE_ID.namespace}`;
+  return (
+    <Text style={[type.bodyLarge, styles.liveId, style]} testID={testID} accessibilityLabel={`Your Valu ID: ${freeIdFqn(label)}`}>
+      {namePart}
+      <Text style={[type.bodyLarge, styles.idSuffix]}>{added}</Text>
+    </Text>
+  );
+}
+
+export default function CreateValuId({navigation, route}) {
+  const ob = useOnboarding();
+  const store = useStore();
+  const retry = route?.params?.retry === true;
+  const openAccount = useSelector(state => state.authentication.activeAccount);
+  // The network of the profile: the one that will be made (the hidden testnet switch on the start
+  // screen), or after the wallet exists, its own.
+  const network = retry ? valuNetworkOf(openAccount) : ob.testProfile ? 'VRSCTEST' : 'VRSC';
+  const kept = retry ? null : ob.valuIdChoice;
+  const [name, setName] = useState(kept?.name ?? '');
+  const [digits, setDigits] = useState(kept ? kept.label.slice(-FREE_ID.digits) : null);
+  // 'edit' | 'checking' | 'available'
+  const [phase, setPhase] = useState(kept ? 'available' : 'edit');
+  const [error, setError] = useState(null);
+  const [focused, setFocused] = useState(false);
+  const [devBlock, setDevBlock] = useState(false);
+  const field = useRef(null);
+  const alive = useRef(true);
+  // Each check answers only the name it was asked for.
+  const asked = useRef(0);
+  const steps = stepListFor('create', ROUTES.valuId, {
+    biometry: ob.biometry?.biometry === true,
+    bioName: biometryName(ob.biometry),
+  });
+
+  const reroll = () =>
+    randomIdDigits()
+      .then(d => alive.current && setDigits(d))
+      .catch(() => {});
+  useEffect(() => {
+    alive.current = true;
+    if (!digits) reroll();
+    return () => {
+      alive.current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useFocusOnArrival(() => phase === 'edit' && field.current?.focus());
+
+  const label = freeIdLabel(name, digits);
+  const longEnough = freeIdNameLongEnough(name);
+
+  const edit = text => {
+    setName(text);
+    setError(null);
+    asked.current += 1;
+    if (phase !== 'edit') setPhase('edit');
+  };
+
+  const check = async () => {
+    if (phase !== 'edit') return;
+    if (!longEnough || !label) {
+      setError(VALU_ID_SHORT);
+      return;
+    }
+    if (blocksNetworkInDev(network)) {
+      setDevBlock(true);
+      return;
+    }
+    const ask = (asked.current += 1);
+    setError(null);
+    setPhase('checking');
+    try {
+      await checkFreeIdPublic(label, network);
+      if (!alive.current || ask !== asked.current) return;
+      setPhase('available');
+    } catch (e) {
+      if (!alive.current || ask !== asked.current) return;
+      setPhase('edit');
+      // A refused name: new digits too (the same name can be free with other digits).
+      if (e?.refusal === 'unavailable') reroll();
+      setError(ID_REFUSALS[e?.refusal] ?? ID_REFUSALS.failed);
+    }
+  };
+
+  const change = () => {
+    asked.current += 1;
+    setPhase('edit');
+    requestAnimationFrame(() => field.current?.focus());
+  };
+
+  const claim = () => {
+    if (phase !== 'available' || !label) return;
+    if (retry) {
+      startValuIdClaim(label, {getState: store.getState});
+      navigation.goBack();
+      return;
+    }
+    ob.setValuIdChoice({label, name: name.trim()});
+    navigation.navigate(nextRoute('create', ROUTES.valuId, {biometry: ob.biometry?.biometry === true}));
+  };
+
+  const skip = () => {
+    ob.setValuIdChoice(null);
+    navigation.navigate(nextRoute('create', ROUTES.valuId, {biometry: ob.biometry?.biometry === true}));
+  };
+
+  const available = phase === 'available';
+  const content = (
+    <View style={styles.content}>
+      <Heading
+        icon={retry ? null : <StepIcon name="profile" />}
+        title={available ? 'Valu@ address available' : retry ? 'Choose another Valu ID' : 'Create your Valu ID'}
+        body="This will be your unique address across Valu and Verus platforms."
+      />
+      <View style={styles.group}>
+        <Text {...TEXT_FIELD_LABEL} style={[type.label, styles.label]}>
+          Your Valu ID will be
+        </Text>
+        {available && label ? (
+          <View style={styles.tag} testID="valu-id-available">
+            <UserCheck />
+            <Text style={[type.bodyLarge, styles.tagText]} accessibilityLabel={`Available: ${freeIdFqn(label)}`}>
+              {freeIdFqn(label)}
+            </Text>
+            <Pressable
+              onPress={change}
+              accessibilityRole="button"
+              accessibilityLabel="Change name"
+              hitSlop={12}
+              android_ripple={RIPPLE_ICON}
+              testID="valu-id-change"
+              style={({pressed}) => [styles.tagClose, pressedStyle(pressed, styles.pressed)]}>
+              <CloseX />
+            </Pressable>
+          </View>
+        ) : (
+          <>
+            <View style={[styles.field, focused && styles.focused, error && styles.fieldError]}>
+              <TextInput
+                ref={field}
+                value={name}
+                editable={phase === 'edit'}
+                onChangeText={edit}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                onSubmitEditing={check}
+                maxLength={60}
+                placeholder="For example, Alex Stone"
+                placeholderTextColor={colors.textPlaceholder}
+                autoCapitalize="none"
+                returnKeyType="done"
+                submitBehavior="blurAndSubmit"
+                selectionColor={colors.accent}
+                cursorColor={colors.accent}
+                accessibilityLabel="Your Valu ID will be"
+                accessibilityHint={VALU_ID_HINT}
+                style={[type.bodyLarge, styles.input]}
+                testID="valu-id-input"
+                {...NO_AUTOFILL}
+              />
+            </View>
+            {label ? <LiveId label={label} testID="valu-id-live" /> : null}
+            <ErrorText reveal>{error}</ErrorText>
+            <Text style={[type.caption, styles.hint]} testID="valu-id-hint">
+              {VALU_ID_HINT}
+            </Text>
+          </>
+        )}
+      </View>
+    </View>
+  );
+
+  return (
+    <DenseScreen
+      topBar={<TopBar onBack={() => navigation.goBack()} />}
+      footer={
+        <View style={styles.footer}>
+          {available ? (
+            <ValuButton label="Claim this address" onPress={claim} testID="valu-id-claim" />
+          ) : (
+            <ValuButton
+              label="Check availability"
+              onPress={check}
+              loading={phase === 'checking'}
+              disabled={!label || !longEnough}
+              testID="valu-id-check"
+            />
+          )}
+          {retry ? null : <TextLink label="Skip" onPress={skip} testID="valu-id-skip" />}
+        </View>
+      }>
+      {retry ? content : <StepList done={steps.done} next={steps.next}>{content}</StepList>}
+      <Sheet
+        visible={devBlock}
+        onClose={() => setDevBlock(false)}
+        icon={<Icon name="shieldAlert" />}
+        title={DEV_MAINNET_BLOCK.title}
+        body={DEV_MAINNET_BLOCK.body}
+        testID="valu-id-dev-block"
+        buttons={[{label: 'Close', onPress: () => setDevBlock(false), testID: 'valu-id-dev-block-close'}]}
+      />
+    </DenseScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: {gap: 32},
+  group: {gap: 12},
+  label: {color: colors.text},
+  field: {
+    minHeight: 50,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    borderRadius: radius.field,
+    backgroundColor: colors.fillField,
+    borderWidth: 1,
+    // A field needs an edge of 3:1 (accessibility rule 2).
+    borderColor: colors.borderField,
+  },
+  focused: {borderColor: colors.accent},
+  fieldError: {borderColor: colors.error},
+  input: {color: colors.text, paddingVertical: 12, paddingHorizontal: 0},
+  liveId: {color: colors.text},
+  idSuffix: {color: colors.idSuffix},
+  hint: {color: colors.textSecondary},
+  tag: {
+    minHeight: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingLeft: 16,
+    paddingRight: 12,
+    paddingVertical: 6,
+    borderRadius: radius.full,
+    backgroundColor: colors.idTag,
+  },
+  tagText: {flex: 1, color: colors.textOnPrimary},
+  tagClose: {width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center'},
+  pressed: {opacity: 0.6},
+  footer: {gap: 6},
+});

@@ -1,5 +1,5 @@
 // Start screen (Figma na-01 "Take control of your identity"; Max 2026-12-15): three choices. "I'm new
-// to Valu" is the one filled button and opens Create password; "I have a Valu account" shows off and
+// to Valu" is the one filled button and opens Create your Valu ID; "I have a Valu account" shows off and
 // cannot be pressed (no action, no press feedback, read as disabled); "Wallet recovery" opens the
 // import sheet, as "Recover a wallet" did.
 import React from 'react';
@@ -121,11 +121,12 @@ describe('start screen: I am new to Valu, I have a Valu account, Wallet recovery
     expect(navigation.navigate).not.toHaveBeenCalled();
   });
 
-  it('"I\'m new to Valu" starts the create path at Create password (no name step)', () => {
+  it('"I\'m new to Valu" starts the create path at Create your Valu ID (no name step; Max 2026-12-15)', () => {
     act(() => pressable(tree, 'welcome-new').props.onPress());
     expect(mockOb.reset).toHaveBeenCalled();
     expect(mockOb.setPath).toHaveBeenCalledWith('create');
-    expect(navigation.navigate).toHaveBeenCalledWith('CreatePassword');
+    expect(navigation.navigate).toHaveBeenCalledWith('CreateValuId');
+    expect(navigation.navigate).not.toHaveBeenCalledWith('CreatePassword');
     expect(navigation.navigate).not.toHaveBeenCalledWith('NameProfile');
   });
 

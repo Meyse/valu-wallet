@@ -1,38 +1,47 @@
-// Welcome to ValuMe (Figma ap-23; Max 2026-12-15): the end of "I'm new to Valu". The photo, the name,
-// the free ValuID claimed on Customize your profile (with "Registering" until the chain has it,
-// read every 20 s while this screen shows) and the icon, in a hexagon drawn in the icon's color, a
-// short text and "Get started", which ends onboarding (Home opens). No ID line after Skip. No way
-// back.
+// Welcome to ValuMe (Figma C 2224:10985 and V4 2185:39957, 2185:40256; Max's review 2026-12-15):
+// the end of "I'm new to Valu". The V4 hexagon card (293 x 326, hexagon.svg of the spec): fill black
+// at 32 %, a 4 pt stroke inside the edge in the chosen profile colour. In it the photo (or, with no
+// photo, the emoji on its colour), the profile name, the Valu ID with "Registering" until the chain
+// has it, and the emoji chip. A short text and "Get started", which ends onboarding (Home opens).
+// The chain is checked while this screen shows (state/valuIdClaim.js useValuIdRecheck); after the
+// user leaves, Home and the Profile tab keep checking. No way back.
 // Large system text: the hexagon frame is left out, so the name and the photo are never cut.
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useRef, useState} from 'react';
 import {ScrollView, StyleSheet, View} from 'react-native';
-import Svg, {Polygon} from 'react-native-svg';
+import Svg, {ClipPath, Defs, G, Path} from 'react-native-svg';
 import {Text, useStacked} from '../../components/Text';
 import ValuButton from '../../components/ValuButton';
 import {FadeView, useBottomGap, useColumnWidth, useTopBarTop} from '../../components/Layout';
-import {ProfileIcon, useShownProfile} from '../../accounts/AccountUi';
+import {ProfileIcon, ProfilePhoto, useShownProfile} from '../../accounts/AccountUi';
 import {setHoldOnboarding} from '../../state/redesignState';
-import {markValuIdRegistered} from '../../state/profileLook';
-import {isIdRegistered} from '../../credentials/freeValuId';
-import {useSelector} from 'react-redux';
+import {useValuIdRecheck} from '../../state/valuIdClaim';
 import {useOnboarding} from '../OnboardingContext';
-import {CenteredTitle, ProfileAvatar, useNoWayBack} from '../profileParts';
+import {CenteredTitle, ValuIdLine, useNoWayBack} from '../profileParts';
 import {colors, type} from '../../theme/tokens';
 
-// How often the screen asks the chain whether the ID is registered.
-const ID_READ_MS = 20000;
-const HEX_W = 290;
-const HEX_H = 324;
-// A hexagon with flat sides left and right and a point at the top and the bottom.
-const hexPoints = (w, h, inset) => {
-  const x0 = inset;
-  const x1 = w - inset;
-  const cx = w / 2;
-  const y0 = inset;
-  const y1 = h - inset;
-  const q = (h - 2 * inset) / 4;
-  return `${cx},${y0} ${x1},${y0 + q} ${x1},${y1 - q} ${cx},${y1} ${x0},${y1 - q} ${x0},${y0 + q}`;
-};
+export const HEX_W = 293;
+export const HEX_H = 326;
+// The Figma "Hex" node (2185:39963), a pointy-top hexagon with rounded corners, in a 293 x 326 box.
+const HEX_PATH =
+  'M119.011 10.5005C129.025 4.7486 134.033 1.8727 139.356 0.747C144.066 -0.249 148.934 -0.249 153.644 0.747C158.967 1.8727 163.975 4.7486 173.989 10.5005L265.511 63.0672C275.525 68.8191 280.533 71.695 284.174 75.7185C287.396 79.2785 289.83 83.4725 291.318 88.028C293 93.178 293 98.93 293 110.433V215.567C293 227.07 293 232.822 291.318 237.972C289.83 242.527 287.396 246.721 284.174 250.281C280.533 254.305 275.525 257.181 265.511 262.933L173.989 315.5C163.975 321.251 158.967 324.127 153.644 325.253C148.934 326.249 144.066 326.249 139.356 325.253C134.033 324.127 129.025 321.251 119.011 315.5L27.4891 262.933C17.4747 257.181 12.4675 254.305 8.8259 250.281C5.6038 246.721 3.1698 242.527 1.6818 237.972C0 232.822 0 227.07 0 215.567V110.433C0 98.93 0 93.178 1.6818 88.028C3.1698 83.4725 5.6038 79.2785 8.8259 75.7185C12.4675 71.695 17.4747 68.8191 27.4891 63.0672L119.011 10.5005Z';
+const AVATAR = 112;
+
+// The hexagon: the fill, and the stroke drawn 8 wide inside a clip of the shape (4 pt inside).
+export function Hexagon({color}) {
+  return (
+    <Svg width={HEX_W} height={HEX_H} viewBox={`0 0 ${HEX_W} ${HEX_H}`} style={StyleSheet.absoluteFill} accessible={false}>
+      <Defs>
+        <ClipPath id="hexClip">
+          <Path d={HEX_PATH} />
+        </ClipPath>
+      </Defs>
+      <G clipPath="url(#hexClip)">
+        <Path d={HEX_PATH} fill="#000000" fillOpacity={0.32} />
+        <Path d={HEX_PATH} fill="none" stroke={color} strokeWidth={8} />
+      </G>
+    </Svg>
+  );
+}
 
 export default function WelcomeValuMe({navigation}) {
   const ob = useOnboarding();
@@ -41,30 +50,7 @@ export default function WelcomeValuMe({navigation}) {
   const column = useColumnWidth();
   const stacked = useStacked();
   const {name, icon, photo, valuId} = useShownProfile();
-  const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
-  const ownerAddress = useSelector(state => {
-    const account = state.authentication.activeAccount;
-    return account?.keys?.[valuId?.network]?.vrpc?.addresses?.[0] ?? null;
-  });
-  const registering = valuId?.status === 'registering';
-  useEffect(() => {
-    if (!registering || !accountHash || !ownerAddress) return undefined;
-    let alive = true;
-    let timer = null;
-    const read = async () => {
-      const done = await isIdRegistered(valuId, ownerAddress);
-      if (!alive) return;
-      if (done) markValuIdRegistered(accountHash, valuId.identityAddress);
-      else timer = setTimeout(read, ID_READ_MS);
-    };
-    timer = setTimeout(read, ID_READ_MS);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-    // valuId: a new object on each read of the look; its fields are the deps.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [registering, accountHash, ownerAddress, valuId?.identityAddress, valuId?.network, valuId?.label]);
+  useValuIdRecheck();
   const leaving = useRef(false);
   const [going, setGoing] = useState(false);
   useNoWayBack(navigation, leaving);
@@ -80,47 +66,35 @@ export default function WelcomeValuMe({navigation}) {
 
   const card = (
     <View style={styles.card}>
-      <ProfileAvatar photo={photo} size={112} />
-      <Text style={[type.label, styles.name]} numberOfLines={2} testID="welcome-done-name">
-        {name}
-      </Text>
-      {valuId ? (
-        <View style={styles.id} accessible accessibilityLabel={`Your ID ${valuId.fqn}, ${registering ? 'registering' : 'registered'}`} testID="welcome-done-id">
-          <Text style={[type.body, styles.idText]} numberOfLines={2}>
-            {valuId.fqn}
-          </Text>
-          <Text style={[type.bodySmall, registering ? styles.idPending : styles.idDone]} accessibilityLiveRegion="polite">
-            {registering ? 'Registering' : 'Registered'}
-          </Text>
-        </View>
-      ) : null}
+      <View style={styles.avatar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        {photo ? <ProfilePhoto size={AVATAR} uri={photo} /> : <ProfileIcon icon={icon} size={AVATAR} />}
+      </View>
+      <View style={styles.texts}>
+        <Text style={[type.label, styles.name]} numberOfLines={2} testID="welcome-done-name">
+          {name}
+        </Text>
+        <ValuIdLine valuId={valuId} testID="welcome-done-id" />
+      </View>
       <ProfileIcon icon={icon} size={48} />
     </View>
   );
 
   return (
     <FadeView style={styles.root}>
-      <ScrollView
-        contentContainerStyle={[styles.scroll, {paddingTop: top + 24}]}
-        showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.scroll, {paddingTop: top + 24}]} showsVerticalScrollIndicator={false}>
         <View style={[styles.column, {width: column}]}>
           <CenteredTitle>Welcome to ValuMe</CenteredTitle>
           {stacked ? (
             card
           ) : (
-            <View style={styles.hex}>
-              <Svg width={HEX_W} height={HEX_H} style={StyleSheet.absoluteFill} accessible={false}>
-                <Polygon points={hexPoints(HEX_W, HEX_H, 3)} fill={colors.surfaceCard} stroke={icon?.color ?? colors.border} strokeWidth={4} strokeLinejoin="round" />
-              </Svg>
+            <View style={styles.hex} testID="welcome-done-hexagon">
+              <Hexagon color={icon?.color ?? colors.textMuted} />
               {card}
             </View>
           )}
-          <View style={styles.texts}>
-            <Text style={[type.bodyLarge, styles.body]}>ValuMe is the home of your digital identity. You control it.</Text>
-            {registering ? (
-              <Text style={[type.bodyLarge, styles.body]}>We are registering your ID. This takes about 5 minutes. You can use your wallet now.</Text>
-            ) : null}
-            <Text style={[type.bodyLarge, styles.body]}>You can add another profile at any time.</Text>
+          <View style={styles.body}>
+            <Text style={[type.body, styles.bodyText]}>Welcome to ValuMe, the home of your digital identity and self sovereignty.</Text>
+            <Text style={[type.body, styles.bodyText]}>You can add or create a new ID at any time.</Text>
           </View>
         </View>
       </ScrollView>
@@ -138,13 +112,12 @@ const styles = StyleSheet.create({
   scroll: {flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 24},
   column: {alignItems: 'center', gap: 32},
   hex: {width: HEX_W, height: HEX_H, alignItems: 'center', justifyContent: 'center'},
-  card: {alignItems: 'center', gap: 12, maxWidth: HEX_W - 56},
+  // Figma: content 269 wide, top padding 16, gap 16; kept inside the flat sides of the hexagon.
+  card: {alignItems: 'center', gap: 16, maxWidth: HEX_W - 64, paddingTop: 16},
+  avatar: {width: 120, height: 120, alignItems: 'center', justifyContent: 'center'},
+  texts: {alignItems: 'center', gap: 4},
   name: {color: colors.text, textAlign: 'center'},
-  id: {alignItems: 'center', gap: 2},
-  idText: {color: colors.text, textAlign: 'center'},
-  idPending: {color: colors.highlight, textAlign: 'center'},
-  idDone: {color: colors.successSoft, textAlign: 'center'},
-  texts: {gap: 16},
-  body: {color: colors.textSecondary, textAlign: 'center'},
+  body: {gap: 18, maxWidth: HEX_W},
+  bodyText: {color: colors.text, textAlign: 'center'},
   footer: {alignItems: 'center', paddingTop: 12},
 });

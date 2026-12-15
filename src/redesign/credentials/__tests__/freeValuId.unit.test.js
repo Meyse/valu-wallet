@@ -34,7 +34,21 @@ jest.mock('verusid-ts-client', () => {
 
 import {nameAndParentAddrToIAddr} from 'verus-typescript-primitives';
 import {blocksMainnetInDev} from '../devNetworkGuard';
-import {checkFreeId, claimFreeValuId, freeIdFqn, freeIdLabel, ID_REFUSALS, isIdRegistered, randomIdDigits, refusalOf} from '../freeValuId';
+import {
+  ACCEPT_UNSIGNED_VRSCTEST_REPLY,
+  checkFreeId,
+  checkFreeIdPublic,
+  claimFreeValuId,
+  freeIdAddress,
+  freeIdFqn,
+  freeIdLabel,
+  freeIdNameLongEnough,
+  freeIdNamePart,
+  ID_REFUSALS,
+  isIdRegistered,
+  randomIdDigits,
+  refusalOf,
+} from '../freeValuId';
 
 const PENDING = 'i4MTVaYamSYTSEMRJaaHxKypmmCMack2LZ';
 const VALUID_TESTNET = 'iBAkjbAzw9ruR4nRbud9UGzrPftmkpU4GQ';
@@ -285,5 +299,36 @@ describe('availability and claim', () => {
     expect(await isIdRegistered(id, 'RMine', chain({...good, name: 'other'}))).toBe(false);
     expect(await isIdRegistered(id, 'RMine', chain({...good, primaryaddresses: ['RNotMine']}))).toBe(false);
     expect(await isIdRegistered(id, 'RMine', {findCoin: () => ({}), getIdentity: async () => ({error: {message: 'not found'}})})).toBe(false);
+  });
+});
+
+describe('Create your Valu ID, before the wallet exists (Max 2026-12-15)', () => {
+  it('the public name check needs no account: allowed goes on, disallowed is "not available"', async () => {
+    const get = jest.fn().mockResolvedValue({success: true, data: {name: 'bob_4821', status: 'ALLOWED', allowed: true}});
+    await expect(checkFreeIdPublic('bob_4821', 'VRSCTEST', {get})).resolves.toBeUndefined();
+    expect(get).toHaveBeenCalledWith('bob_4821');
+    const no = jest.fn().mockResolvedValue({success: true, data: {status: 'DISALLOWED', allowed: false, message: 'banned words'}});
+    await expect(checkFreeIdPublic('admin_4821', 'VRSCTEST', {get: no})).rejects.toMatchObject({refusal: 'unavailable', message: ID_REFUSALS.unavailable});
+  });
+
+  it('no reply is "offline"; a server error is "failed", never "not available"', async () => {
+    const offline = jest.fn().mockRejectedValue(new Error('Network Error'));
+    await expect(checkFreeIdPublic('bob_4821', 'VRSCTEST', {get: offline})).rejects.toMatchObject({refusal: 'offline'});
+    const down = jest.fn().mockRejectedValue(Object.assign(new Error('x'), {response: {status: 503, data: {error: 'unavailable'}}}));
+    await expect(checkFreeIdPublic('bob_4821', 'VRSCTEST', {get: down})).rejects.toMatchObject({refusal: 'failed'});
+  });
+
+  it('the name part needs 3 characters; the ID address is known before the claim', () => {
+    expect(freeIdNameLongEnough('Al')).toBe(false);
+    expect(freeIdNameLongEnough('A l')).toBe(false);
+    expect(freeIdNameLongEnough('Ali')).toBe(true);
+    expect(freeIdNameLongEnough('!!!')).toBe(false);
+    expect(freeIdNamePart('bob_stones_4821')).toBe('bob_stones');
+    expect(freeIdAddress('bob_4821', 'VRSCTEST')).toBe(nameAndParentAddrToIAddr('bob_4821', VALUID_TESTNET));
+    expect(freeIdAddress('bob_4821', 'NOPE')).toBeNull();
+  });
+
+  it('the VRSCTEST unsigned-reply stopgap is one flag (server fix valuapi cff4cef not deployed yet)', () => {
+    expect(ACCEPT_UNSIGNED_VRSCTEST_REPLY).toBe(true);
   });
 });

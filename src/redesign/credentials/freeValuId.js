@@ -31,6 +31,15 @@
 // is the one the app derives itself from the label and the ValuID@ parent: the reply then decides
 // nothing the app did not know. Its status URL (info_uri) is not kept. The ID stays "registering"
 // until the chain has it (isIdRegistered). On VRSC the reply must verify.
+// Cause (server team 2026-12-15): the server put `parent` in decision.result, and
+// verus-typescript-primitives drops result.parent when it rebuilds the reply from JSON, so the
+// signed hash differs. Fixed in valuapi cff4cef, not deployed yet. After the deploy, set
+// ACCEPT_UNSIGNED_VRSCTEST_REPLY to false (one place). The app never reads result.parent: the fully
+// qualified name carries the parent.
+// Before the wallet exists ("I'm new to Valu", Create your Valu ID): the public name check
+// (GET /checkvaluname, no account; ban list and a chain lookup of the name). The signed check and
+// the claim run at Creating, once the keys exist (state/valuIdClaim.js).
+import axios from 'axios';
 import {primitives} from 'verusid-ts-client';
 import {nameAndParentAddrToIAddr} from 'verus-typescript-primitives';
 import ValuProvider from '../../utils/services/ValuProvider';
@@ -43,7 +52,12 @@ import {updatePendingVerusIds} from '../../actions/actions/channels/verusid/disp
 import {captureSessionScope, sessionScopeIsCurrent} from '../../actions/actions/updates/sessionRequests';
 import {NOTIFICATION_TYPE_VERUSID_PENDING} from '../../utils/constants/services';
 import {randomBytes} from '../../utils/crypto/randomBytes';
+import {VALU_URL} from '../../utils/constants/constants';
+import {VALU_NETWORK_HEADER} from '../../utils/services/ValuService';
 import {DEV_MAINNET_BLOCK, blocksMainnetInDev, valuNetworkOf} from './devNetworkGuard';
+
+// The VRSCTEST stopgap above. false once valuapi cff4cef is live.
+export const ACCEPT_UNSIGNED_VRSCTEST_REPLY = true;
 
 export const FREE_ID = {
   // The namespace text after the label (the old UI shows ".valuid@").
@@ -56,6 +70,9 @@ export const FREE_ID = {
   digits: 4,
   // The whole label, digits included.
   labelMax: 33,
+  // The name part (before "_<digits>"): at least 3 letters or numbers (Figma hint "Minimum 3
+  // characters").
+  nameMin: 3,
 };
 
 // The ID label of a name: spaces become "_", other characters outside [A-Za-z0-9_-] are left out,
@@ -76,6 +93,23 @@ export const freeIdLabel = (name, digits) => {
 
 // "bob_stones_4821" -> "bob_stones_4821.valuid@"
 export const freeIdFqn = label => `${label}.${FREE_ID.namespace}`;
+
+// The name part of a label ("bob_stones_4821" -> "bob_stones").
+export const freeIdNamePart = label => String(label ?? '').replace(/_[1-9][0-9]{3}$/, '');
+
+// Whether a name gives a label whose name part has at least FREE_ID.nameMin letters or numbers.
+export const freeIdNameLongEnough = name => freeIdNamePart(freeIdLabel(name, '1000') ?? '').replace(/[_-]/g, '').length >= FREE_ID.nameMin;
+
+// The ID address of a label in the ValuID@ namespace of a network (the address the server
+// registers; the chain check reads it before the claim's reply is known). null on an error.
+export const freeIdAddress = (label, network) => {
+  try {
+    const parent = FREE_ID.parents[network];
+    return parent ? nameAndParentAddrToIAddr(label, parent) : null;
+  } catch (e) {
+    return null;
+  }
+};
 
 // Four random digits, 1000 to 9999, from the phone's secure random source.
 export async function randomIdDigits(bytes = randomBytes) {
@@ -151,6 +185,32 @@ export async function checkFreeId(label, deps = {}) {
   }
   if (!reply?.success) throw refused(refusalOf(reply), 'check-identity-available', reply);
   if (reply.data?.available !== true) throw refused('unavailable', 'check-identity-available', {reason: 'available: false'});
+}
+
+// The public name check (no account, before the wallet exists): GET /checkvaluname?name=<label>,
+// with the network of the profile that will be made. Ban list and a chain lookup; the claim at
+// Creating asks again with the signed check. Throws an error with `refusal` ('unavailable' |
+// 'offline' | 'failed').
+export async function checkFreeIdPublic(label, network, deps = {}) {
+  const get =
+    deps.get ??
+    (name =>
+      axios
+        .get(`${VALU_URL}/checkvaluname`, {
+          params: {name},
+          headers: {[VALU_NETWORK_HEADER]: network === 'VRSCTEST' ? 'VRSCTEST' : 'VRSC'},
+          timeout: 15000,
+        })
+        .then(r => r.data));
+  let reply;
+  try {
+    reply = await get(label);
+  } catch (e) {
+    const status = e?.response?.status;
+    throw refused(status ? refusalOf({status, message: e?.response?.data?.error}) : 'offline', 'checkvaluname', {status, reason: e?.message});
+  }
+  if (!reply?.success) throw refused(refusalOf(reply), 'checkvaluname', reply);
+  if (reply.data?.allowed !== true) throw refused('unavailable', 'checkvaluname', {reason: 'allowed: false'});
 }
 
 // Claims the ID of `label` for the open profile (checkFreeId first). Returns {fqn, label,
@@ -252,7 +312,7 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
   }
   assertCurrent();
   if (!verified) {
-    if (network !== 'VRSCTEST') throw refused('failed', 'reply', {reason: 'signature does not verify'});
+    if (network !== 'VRSCTEST' || !ACCEPT_UNSIGNED_VRSCTEST_REPLY) throw refused('failed', 'reply', {reason: 'signature does not verify'});
     let expected = null;
     try {
       expected = nameAndParentAddrToIAddr(label, FREE_ID.parents.VRSCTEST);

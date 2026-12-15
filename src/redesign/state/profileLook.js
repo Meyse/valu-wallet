@@ -1,7 +1,8 @@
 // The look of a profile, set on Customize your profile ("I'm new to Valu", Max 2026-12-15): the
-// shown name, the icon (emoji and colour), the photo and the free ValuID claimed there
-// (credentials/freeValuId.js: {fqn, identityAddress, network, status 'registering' | 'registered'}). One record per account hash. It holds no
-// key material. The stored profile name (account.id) stays the key of the wallet records; the look
+// shown name, the icon (emoji and colour) and the photo, and, in a record of its own, the free
+// ValuID chosen on Create your Valu ID (credentials/freeValuId.js; claimed at Creating by
+// state/valuIdClaim.js: {fqn, label, identityAddress, network, status, refusal, claimedAt}). One
+// record of each per account hash. They hold no key material. The stored profile name (account.id) stays the key of the wallet records; the look
 // changes only what the app shows (accounts/accountList.js profileShown).
 // The photo is a copy of the picked image in the app's Documents folder. The record keeps only the
 // file name: on iOS the path of the app folder changes with an app update.
@@ -12,6 +13,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import RNFS from 'react-native-fs';
 
 const keyFor = accountHash => `valu.redesign.profile.${accountHash}`;
+// The free ValuID of the profile has its own record (state/valuIdClaim.js writes it in the
+// background while the user is on the onboarding screens): a save of the look never overwrites it.
+const idKeyFor = accountHash => `valu.redesign.valuid.${accountHash}`;
 const photoDir = () => `${RNFS.DocumentDirectoryPath}/profilePhotos`;
 const FILE_RE = /^[0-9a-f]{8,128}-\d+\.jpg$/;
 
@@ -30,39 +34,104 @@ const fileOfUri = uri => {
   return FILE_RE.test(file) ? file : null;
 };
 
-const valuIdOf = id =>
+// Status of a free ValuID: 'claiming' (the claim runs, or the app stopped during it: the chain
+// check decides), 'registering' (the server accepted it), 'registered' (on chain), 'refused' (the
+// claim was refused: `refusal` says why, freeValuId.js ID_REFUSALS), 'failed' (not on chain in
+// time, valuIdClaim.js).
+export const VALU_ID_STATUSES = ['claiming', 'registering', 'registered', 'refused', 'failed'];
+// The statuses that show the ID (it is or may become the profile's).
+export const VALU_ID_SHOWN = ['claiming', 'registering', 'registered'];
+// The statuses that the app keeps checking on the chain.
+export const VALU_ID_PENDING = ['claiming', 'registering'];
+
+export const valuIdOf = id =>
   id && typeof id === 'object' && typeof id.fqn === 'string' && typeof id.identityAddress === 'string'
     ? {
         fqn: id.fqn,
         label: typeof id.label === 'string' ? id.label : null,
         identityAddress: id.identityAddress,
         network: id.network === 'VRSCTEST' ? 'VRSCTEST' : 'VRSC',
-        status: id.status === 'registered' ? 'registered' : 'registering',
+        status: VALU_ID_STATUSES.includes(id.status) ? id.status : 'registering',
+        refusal: id.status === 'refused' && typeof id.refusal === 'string' ? id.refusal : null,
+        // When the claim started (ms): a pending ID that the chain never shows fails after a time.
+        claimedAt: Number.isFinite(id.claimedAt) ? id.claimedAt : null,
       }
     : null;
 
-const lookOf = record =>
-  record && typeof record === 'object'
-    ? {
-        name: typeof record.name === 'string' ? record.name : null,
-        icon: record.icon && typeof record.icon === 'object' ? record.icon : null,
-        photo: photoUriOf(record.photo),
-        valuId: valuIdOf(record.valuId),
-      }
-    : null;
+// idRecord: the ID record (its own key), or undefined to use an ID kept in the look record (a
+// record of round 1 kept it there).
+const lookOf = (record, idRecord) => {
+  const valuId = valuIdOf(idRecord !== undefined ? idRecord : record?.valuId);
+  if (!(record && typeof record === 'object') && !valuId) return null;
+  const r = record && typeof record === 'object' ? record : {};
+  return {
+    name: typeof r.name === 'string' ? r.name : null,
+    icon: r.icon && typeof r.icon === 'object' ? r.icon : null,
+    photo: photoUriOf(r.photo),
+    valuId,
+  };
+};
+
+const readJson = async key => {
+  const raw = await AsyncStorage.getItem(key);
+  return raw ? JSON.parse(raw) : null;
+};
+
+// The ID record, or undefined when there is none (then the look record's ID counts).
+const readIdRecord = async accountHash => {
+  const id = await readJson(idKeyFor(accountHash));
+  return id == null ? undefined : id;
+};
 
 // null when there is no record or it does not read (the app then shows the stored name and the
 // placeholders).
 export async function readProfileLook(accountHash) {
   if (!accountHash) return null;
   try {
-    const raw = await AsyncStorage.getItem(keyFor(accountHash));
-    const look = lookOf(raw ? JSON.parse(raw) : null);
+    const look = lookOf(await readJson(keyFor(accountHash)), await readIdRecord(accountHash));
     cache.set(accountHash, look);
     return look;
   } catch (e) {
     return null;
   }
+}
+
+// The free ValuID of a profile (valuIdOf form) or null.
+export async function readValuId(accountHash) {
+  if (!accountHash) return null;
+  try {
+    const id = await readIdRecord(accountHash);
+    if (id !== undefined) return valuIdOf(id);
+    return valuIdOf((await readJson(keyFor(accountHash)))?.valuId);
+  } catch (e) {
+    return null;
+  }
+}
+
+// Writes of the ID record run one after the other (a claim and a chain check can end together).
+let idQueue = Promise.resolve();
+const queued = fn => {
+  const run = idQueue.then(fn, fn);
+  idQueue = run.catch(() => {});
+  return run;
+};
+
+// Sets the free ValuID of a profile. change: the new ID record, or a function of the current one
+// (valuIdOf form or null) that returns the new one, or undefined for no change. Throws on a failed
+// write.
+export function writeValuId(accountHash, change) {
+  return queued(async () => {
+    const before = await readValuId(accountHash);
+    const next = typeof change === 'function' ? change(before) : change;
+    if (next === undefined) return before;
+    const id = valuIdOf(next);
+    if (id) await AsyncStorage.setItem(idKeyFor(accountHash), JSON.stringify(id));
+    else await AsyncStorage.removeItem(idKeyFor(accountHash));
+    const record = await readJson(keyFor(accountHash)).catch(() => null);
+    cache.set(accountHash, lookOf(record, id ?? null));
+    notify();
+    return id;
+  });
 }
 
 // Copies a picked image (a file URI of the image picker, in a temporary folder) into the photo
@@ -103,32 +172,31 @@ async function removeOtherPhotos(accountHash, keep) {
   }
 }
 
-// look: {name, icon, photo (URI or null), valuId (or null)}. Throws on a failed write: the caller
-// says it and keeps the screen, so the user's choice is not lost without a word.
+// look: {name, icon, photo (URI or null)}. The free ValuID is not part of it (writeValuId).
+// Throws on a failed write: the caller says it and keeps the screen, so the user's choice is not
+// lost without a word.
 export async function saveProfileLook(accountHash, look) {
   const photo = look?.photo ? fileOfUri(look.photo) : null;
   const record = {
     name: typeof look?.name === 'string' ? look.name : null,
     icon: look?.icon ? {emoji: look.icon.emoji, color: look.icon.color} : null,
     photo,
-    valuId: valuIdOf(look?.valuId),
   };
+  // A record of round 1 kept the ID inside the look: move it to its own record first.
+  const id = await readValuId(accountHash);
+  if (id && (await readIdRecord(accountHash)) === undefined) await AsyncStorage.setItem(idKeyFor(accountHash), JSON.stringify(id));
   await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify(record));
-  cache.set(accountHash, lookOf(record));
+  cache.set(accountHash, lookOf(record, id));
   notify();
   await removeOtherPhotos(accountHash, photo);
 }
 
-// The ID of the look is on the chain now. Never throws (the next check asks again).
+// The ID of the profile is on the chain now. Never throws (the next check asks again).
 export async function markValuIdRegistered(accountHash, identityAddress) {
   try {
-    const raw = await AsyncStorage.getItem(keyFor(accountHash));
-    const record = raw ? JSON.parse(raw) : null;
-    if (!record?.valuId || record.valuId.identityAddress !== identityAddress) return;
-    const next = {...record, valuId: {...record.valuId, status: 'registered'}};
-    await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify(next));
-    cache.set(accountHash, lookOf(next));
-    notify();
+    await writeValuId(accountHash, id =>
+      id && id.identityAddress === identityAddress && VALU_ID_PENDING.includes(id.status) ? {...id, status: 'registered'} : undefined,
+    );
   } catch (e) {
     // Shown as registering until the next check.
   }
@@ -140,6 +208,7 @@ export async function clearProfileLook(accountHash) {
   if (!accountHash) return;
   cache.delete(accountHash);
   if ((await AsyncStorage.getItem(keyFor(accountHash))) != null) await AsyncStorage.removeItem(keyFor(accountHash));
+  if ((await AsyncStorage.getItem(idKeyFor(accountHash))) != null) await AsyncStorage.removeItem(idKeyFor(accountHash));
   notify();
   await removeOtherPhotos(accountHash, null);
 }

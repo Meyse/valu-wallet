@@ -26,6 +26,7 @@ jest.mock('../../components/Layout', () => ({FadeView: () => null, LogoTile: () 
 jest.mock('../../components/Sheet', () => ({__esModule: true, default: () => null}));
 jest.mock('../../components/ValuButton', () => ({__esModule: true, default: () => null, TextLink: () => null}));
 jest.mock('../createWallet', () => ({createWallet: jest.fn()}));
+jest.mock('../../state/valuIdClaim', () => ({startValuIdClaim: jest.fn()}));
 jest.mock('../OnboardingContext', () => ({useOnboarding: () => ({})}));
 jest.mock('../../components/useSecureScreen', () => ({afterSecureScreens: () => {}}));
 jest.mock('../../accounts/accountActions', () => ({lockWallet: () => {}}));

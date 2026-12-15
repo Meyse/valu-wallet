@@ -20,6 +20,7 @@ import {OnboardingProvider, useOnboarding} from './OnboardingContext';
 import {useDeeplinkForward} from '../state/useDeeplinkForward';
 import {useHoldOnboarding} from '../state/redesignState';
 import Welcome from './screens/Welcome';
+import CreateValuId from './screens/CreateValuId';
 import ImportPhrase from './screens/ImportPhrase';
 import ImportKey from './screens/ImportKey';
 import ImportNfcPassword from './screens/ImportNfcPassword';
@@ -39,6 +40,7 @@ const Stack = createStackNavigator();
 // The background scene of each screen, from its Paper artboard (see gradientMorph.js).
 export const SCENE_FOR = {
   [ROUTES.welcome]: SCENES.hero,
+  [ROUTES.valuId]: SCENES.dense,
   [ROUTES.importPhrase]: SCENES.dense,
   [ROUTES.importKey]: SCENES.dense,
   [ROUTES.importNfcPassword]: SCENES.dense,
@@ -119,6 +121,7 @@ function Screens({background, onRoute, add, path}) {
         transitionStart: applyScene,
       })}>
       <Stack.Screen name={ROUTES.welcome} component={Welcome} initialParams={add ? {path} : undefined} />
+      {add ? null : <Stack.Screen name={ROUTES.valuId} component={CreateValuId} />}
       <Stack.Screen name={ROUTES.importPhrase} component={ImportPhrase} />
       <Stack.Screen name={ROUTES.importKey} component={ImportKey} />
       <Stack.Screen name={ROUTES.importNfcPassword} component={ImportNfcPassword} />

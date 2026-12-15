@@ -44,6 +44,7 @@ import PassFan from '../credentials/PassFan';
 import IdentityRow from './IdentityRow';
 import {useIdentityPreview} from '../credentials/identityPreview';
 import {dismissIdentityCard, readIdentityDismissed} from '../state/identityState';
+import {useValuIdRecheck} from '../state/valuIdClaim';
 
 const IS_ANDROID = Platform.OS === 'android';
 // false: Home shows no balance and no currency list (Max, 2026-11-26: not in the demo video). The
@@ -96,6 +97,10 @@ function HomeCard({icon, title, body, button, onPress, link, onLink, testID}) {
 }
 
 export default function HomeScreen({navigation}) {
+  // A free Valu ID still registering (the user left Welcome to ValuMe early): checked on the chain
+  // at app start and on each focus of Home until it is registered or failed (state/valuIdClaim.js).
+  // No Home UI for it yet (a separate design round).
+  useValuIdRecheck();
   const insets = useSafeAreaInsets();
   const dispatch = useDispatch();
   const store = useStore();
