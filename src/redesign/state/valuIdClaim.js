@@ -34,7 +34,7 @@ import {deleteProvisionedIds, linkVerusId} from '../../actions/actions/services/
 import {updatePendingVerusIds, updateVerusIdWallet} from '../../actions/actions/channels/verusid/dispatchers/VerusidWalletReduxManager';
 import {dispatchRemoveNotification} from '../../actions/actions/notifications/dispatchers/notifications';
 import {requestServiceStoredData} from '../../utils/auth/authBox';
-import {VERUSID_SERVICE_ID} from '../../utils/constants/services';
+import {NOTIFICATION_TYPE_VERUSID_FAILED, VERUSID_SERVICE_ID} from '../../utils/constants/services';
 import {VALU_ID_PENDING, markValuIdRegistered, readValuId, readValuIdStrict, useProfileLook, writeValuId} from './profileLook';
 
 // A claim the server never confirmed ("claiming") that the chain does not show after a day is
@@ -56,8 +56,10 @@ export const recheckDelay = (id, now = Date.now()) => {
 const running = new Set();
 export const claimRunning = accountHash => running.has(accountHash);
 
-// The statuses that block a new claim for the profile (one ID per profile).
+// The statuses that block a new claim for the profile (one ID per profile). A "claiming" record that
+// never sent its request holds nothing once no claim runs (the app stopped during it).
 const HELD = ['claiming', 'registering', 'registered'];
+const holds = id => !!id && HELD.includes(id.status) && !(id.status === 'claiming' && id.sent === false);
 
 // Claims `label` for the open profile. Resolves to the final status ('registering' | 'refused' |
 // 'claiming' when the outcome is not known: the profile changed after the request went out, the
@@ -79,7 +81,7 @@ export async function startValuIdClaim(label, {getState, now = Date.now}, deps =
     } catch (e) {
       return null;
     }
-    if (before && HELD.includes(before.status)) return null;
+    if (holds(before)) return null;
     const network = valuNetworkOf(account);
     const claimedAt = now();
     const pending = {
@@ -92,7 +94,7 @@ export async function startValuIdClaim(label, {getState, now = Date.now}, deps =
       sent: false,
     };
     try {
-      await writeValuId(accountHash, cur => (cur && HELD.includes(cur.status) ? undefined : pending));
+      await writeValuId(accountHash, cur => (holds(cur) ? undefined : pending));
     } catch (e) {
       return null;
     }
@@ -125,6 +127,8 @@ export async function startValuIdClaim(label, {getState, now = Date.now}, deps =
     } catch (e) {
       // The request may have gone out: the chain decides (the derived address is in the record).
       // If it never went out, the claim can be tried again.
+      // A stop before the request left (notSent): nothing went out, as without the sent mark.
+      if (e?.notSent) return releaseClaim(accountHash, label);
       if (e?.code === 'SESSION_CHANGED' || e?.outcomeUnknown) return releaseUnsent(accountHash, label);
       return refuse(e?.refusal ?? 'failed');
     }
@@ -154,6 +158,13 @@ const releaseUnsent = (accountHash, label = null) =>
   writeValuId(accountHash, id =>
     id && id.status === 'claiming' && id.sent === false && (label == null || id.label === label) ? {...id, status: 'refused', refusal: 'failed'} : undefined,
   )
+    .then(id => id?.status ?? 'claiming')
+    .catch(() => 'claiming');
+
+// A claim of `label` whose request never left (stopped before it went out): refused ('failed'),
+// whatever its sent mark says.
+const releaseClaim = (accountHash, label) =>
+  writeValuId(accountHash, id => (id && id.status === 'claiming' && id.label === label ? {...id, status: 'refused', refusal: 'failed'} : undefined))
     .then(id => id?.status ?? 'claiming')
     .catch(() => 'claiming');
 
@@ -191,26 +202,31 @@ async function finishLink(id, context, deps) {
   } catch (e) {
     notificationUid = null;
   }
-  try {
-    await (deps.deletePending ?? deleteProvisionedIds)(id.identityAddress, id.network, context);
-    await (deps.updatePending ?? updatePendingVerusIds)(context);
-  } catch (e) {
-    // The pending entry stays: done again at the next check.
-    return false;
-  }
+  let done = true;
+  // The notification first: its uid is kept only in the pending entry.
   if (notificationUid != null) {
     try {
-      (deps.removeNotification ?? dispatchRemoveNotification)(notificationUid);
+      await (deps.removeNotification ?? dispatchRemoveNotification)(notificationUid);
     } catch (e) {
-      // Only a stale notification stays.
+      done = false;
     }
   }
+  if (done) {
+    try {
+      await (deps.deletePending ?? deleteProvisionedIds)(id.identityAddress, id.network, context);
+      await (deps.updatePending ?? updatePendingVerusIds)(context);
+    } catch (e) {
+      // The pending entry stays: done again at the next check.
+      done = false;
+    }
+  }
+  // The linked ID reaches the wallet (Receive pass, Share request) even when the cleanup failed.
   try {
     await (deps.refreshWallet ?? refreshVerusIdWallet)(id.network, context);
   } catch (e) {
-    return false;
+    done = false;
   }
-  return true;
+  return done;
 }
 
 // Links a registered ID to the open profile (the old UI's Link step), then removes its pending
@@ -228,6 +244,17 @@ export async function linkToProfile(id, sessionScope, deps = {}) {
 
 // The owner address of the open profile on a network (the profile's one key), or null.
 const ownerOf = (state, network) => state.authentication.activeAccount?.keys?.[network]?.vrpc?.addresses?.[0] ?? null;
+
+// Whether the pending entry of the ID says the service failed it (verified by the old poller,
+// verusid.js checkVerusIdNotificationsForUpdates). false on any error.
+async function serviceSaysFailed(id, deps) {
+  try {
+    const data = await (deps.readService ?? (() => requestServiceStoredData(VERUSID_SERVICE_ID)))();
+    return data?.pending_ids?.[id.network]?.[id.identityAddress]?.status === NOTIFICATION_TYPE_VERUSID_FAILED;
+  } catch (e) {
+    return false;
+  }
+}
 
 // The check running per profile (account hash): a second caller gets it, so an ID is never linked
 // twice by two checks at once.
@@ -269,6 +296,16 @@ async function recheckOnce(accountHash, {getState, now = Date.now}, deps) {
       const seen = now();
       id = (await writeValuId(accountHash, cur => (cur && cur.identityAddress === id.identityAddress && cur.claimedAt == null ? {...cur, claimedAt: seen} : undefined))) ?? id;
     }
+    // A record of an earlier version can hold an address that the server named and that is not
+    // the label's own: the derived address is tracked instead, as a claim not confirmed.
+    const derived = id.label ? freeIdAddress(id.label, id.network) : null;
+    if (derived && derived !== id.identityAddress && VALU_ID_PENDING.includes(id.status)) {
+      const stored = id.identityAddress;
+      id =
+        (await writeValuId(accountHash, cur =>
+          cur && cur.identityAddress === stored && VALU_ID_PENDING.includes(cur.status) ? {...cur, identityAddress: derived, status: 'claiming', sent: true} : undefined,
+        )) ?? id;
+    }
     const owner = ownerOf(state, id.network);
     if (!owner || !id.identityAddress) return id.status;
     const answer = await (deps.registration ?? idRegistration)(id, owner);
@@ -278,6 +315,12 @@ async function recheckOnce(accountHash, {getState, now = Date.now}, deps) {
       const {linked, cleaned} = await linkToProfile(id, captureSessionScope(state), deps);
       await markValuIdRegistered(accountHash, id.identityAddress, {linked, cleanup: linked && !cleaned});
       return 'registered';
+    }
+    // A job the service reports as failed (a verified reply, saved on the pending entry by the old
+    // provisioning poller) and that the chain does not have: failed, so another name can be tried.
+    if (answer === 'absent' && (await serviceSaysFailed(id, deps))) {
+      await writeValuId(accountHash, cur => (cur && cur.identityAddress === id.identityAddress && VALU_ID_PENDING.includes(cur.status) ? {...cur, status: 'failed'} : undefined));
+      return 'failed';
     }
     if (answer === 'absent' && id.status === 'claiming' && id.claimedAt != null && now() - id.claimedAt > PENDING_LIMIT_MS) {
       await writeValuId(accountHash, cur => (cur && cur.identityAddress === id.identityAddress && cur.status === 'claiming' ? {...cur, status: 'failed'} : undefined));

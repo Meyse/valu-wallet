@@ -139,16 +139,16 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
 
   // Auto-link (Max 2026-12-15): the registered ID becomes one of the profile's VerusIDs, no tap.
   it('auto-link: registered -> linked once with the old Link step, its pending entry and notification removed', async () => {
-    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iBob', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
     const link = jest.fn().mockResolvedValue(undefined);
     const deletePending = jest.fn().mockResolvedValue(undefined);
     const removeNotification = jest.fn();
-    const readService = async () => ({pending_ids: {VRSCTEST: {iBob: {notificationUid: 77}}}});
+    const readService = async () => ({pending_ids: {VRSCTEST: {'iDerived-bob_4821': {notificationUid: 77}}}});
     const deps = {registration: async () => 'registered', link, deletePending, removeNotification, readService, updatePending: async () => {}, refreshWallet: async () => {}};
     expect(await recheckValuId({getState, now: () => NOW + 1000}, deps)).toBe('registered');
     expect(link).toHaveBeenCalledTimes(1);
-    expect(link).toHaveBeenCalledWith('iBob', 'bob_4821.valuid@', 'VRSCTEST', {sessionScope: expect.objectContaining({accountHash: HASH})});
-    expect(deletePending).toHaveBeenCalledWith('iBob', 'VRSCTEST', expect.anything());
+    expect(link).toHaveBeenCalledWith('iDerived-bob_4821', 'bob_4821.valuid@', 'VRSCTEST', {sessionScope: expect.objectContaining({accountHash: HASH})});
+    expect(deletePending).toHaveBeenCalledWith('iDerived-bob_4821', 'VRSCTEST', expect.anything());
     expect(removeNotification).toHaveBeenCalledWith(77);
     expect(await readValuId(HASH)).toMatchObject({status: 'registered', linked: true});
     // Once: later checks (Home, Profile) do not link again.
@@ -157,7 +157,7 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
   });
 
   it('auto-link: not registered, or registered to another owner (the chain says absent) -> not linked', async () => {
-    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iBob', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
     const link = jest.fn();
     expect(await recheckValuId({getState, now: () => NOW + 1000}, {registration: async () => 'unknown', link})).toBe('registering');
     expect(await recheckValuId({getState, now: () => NOW + 1000}, {registration: async () => 'absent', link})).toBe('registering');
@@ -166,7 +166,7 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
     const {idRegistration} = jest.requireActual('../../credentials/freeValuId');
     const other = {
       findCoin: () => ({system_id: 'iSystem'}),
-      getIdentity: async () => ({result: {status: 'active', identity: {name: 'bob_4821', identityaddress: 'iBob', parent: 'iBAkjbAzw9ruR4nRbud9UGzrPftmkpU4GQ', minimumsignatures: 1, primaryaddresses: ['RSomeoneElse']}}}),
+      getIdentity: async () => ({result: {status: 'active', identity: {name: 'bob_4821', identityaddress: 'iDerived-bob_4821', parent: 'iBAkjbAzw9ruR4nRbud9UGzrPftmkpU4GQ', minimumsignatures: 1, primaryaddresses: ['RSomeoneElse']}}}),
     };
     const registration = (id, owner) => idRegistration(id, owner, other);
     expect(await recheckValuId({getState, now: () => NOW + 1000}, {registration, link})).toBe('registering');
@@ -174,7 +174,7 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
   });
 
   it('auto-link: a link that fails keeps the ID registered and tries again at the next check', async () => {
-    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iBob', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
     const link = jest.fn().mockRejectedValueOnce(new Error('storage')).mockResolvedValue(undefined);
     const deps = {registration: async () => 'registered', link, readService: async () => ({}), updatePending: async () => {}, deletePending: async () => {}, refreshWallet: async () => {}};
     expect(await recheckValuId({getState, now: () => NOW}, deps)).toBe('registered');
@@ -185,7 +185,7 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
   });
 
   it('re-check: only a conclusive "absent" after the time limit fails an unconfirmed claim; no answer (offline) or no key never does', async () => {
-    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'claiming', claimedAt: NOW, sent: true});
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST', status: 'claiming', claimedAt: NOW, sent: true});
     const late = () => NOW + PENDING_LIMIT_MS + 1;
     expect(await recheckValuId({getState, now: () => NOW + PENDING_LIMIT_MS - 1}, {registration: async () => 'absent'})).toBe('claiming');
     expect(await recheckValuId({getState, now: late}, {registration: async () => 'unknown'})).toBe('claiming');
@@ -196,7 +196,7 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
   });
 
   it('re-check: a pending ID of round 1 (no claim time) gets one at its first check, so it can expire', async () => {
-    await writeValuId(HASH, {fqn: 'old_1234.valuid@', label: 'old_1234', identityAddress: 'iOld', network: 'VRSCTEST', status: 'claiming'});
+    await writeValuId(HASH, {fqn: 'old_1234.valuid@', label: 'old_1234', identityAddress: 'iDerived-old_1234', network: 'VRSCTEST', status: 'claiming'});
     expect(await recheckValuId({getState, now: () => NOW}, {registration: async () => 'absent'})).toBe('claiming');
     expect((await readValuId(HASH)).claimedAt).toBe(NOW);
     expect(await recheckValuId({getState, now: () => NOW + PENDING_LIMIT_MS + 1}, {registration: async () => 'absent'})).toBe('failed');
@@ -204,7 +204,7 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
 
   // Codex re-review of 216b79a3, findings 5, 7, 8, 9 and 10.
   it('finding 5: a server-confirmed "registering" claim never expires; its checks back off', async () => {
-    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'registering', claimedAt: NOW, sent: true});
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST', status: 'registering', claimedAt: NOW, sent: true});
     const registration = jest.fn(async () => 'absent');
     expect(await recheckValuId({getState, now: () => NOW + 10 * PENDING_LIMIT_MS}, {registration})).toBe('registering');
     expect(registration).toHaveBeenCalledTimes(1);
@@ -215,7 +215,7 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
   });
 
   it('finding 7: linked but the pending entry did not delete -> cleanup kept and done at the next check, no second link', async () => {
-    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iBob', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
     const link = jest.fn().mockResolvedValue(undefined);
     const deletePending = jest.fn().mockRejectedValueOnce(new Error('storage')).mockResolvedValue(undefined);
     const registration = jest.fn(async () => 'registered');
@@ -230,7 +230,7 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
   });
 
   it('finding 8: after the auto-link the VerusID wallet is refreshed as the old Link step does; a failed refresh is done again', async () => {
-    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iBob', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
     const refreshWallet = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
     const deps = {registration: async () => 'registered', link: async () => {}, deletePending: async () => {}, readService: async () => ({}), updatePending: async () => {}, refreshWallet};
     await recheckValuId({getState, now: () => NOW}, deps);
@@ -260,12 +260,64 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
   });
 
   it('finding 10: two checks at the same time link once', async () => {
-    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iBob', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
     const link = jest.fn().mockResolvedValue(undefined);
     const deps = {registration: async () => 'registered', link, deletePending: async () => {}, readService: async () => ({}), updatePending: async () => {}, refreshWallet: async () => {}};
     const both = await Promise.all([recheckValuId({getState, now: () => NOW}, deps), recheckValuId({getState, now: () => NOW}, deps)]);
     expect(both).toEqual(['registered', 'registered']);
     expect(link).toHaveBeenCalledTimes(1);
+  });
+
+  // Codex re-review of ec5ee369.
+  it('a claim stopped before its request left (notSent) is retryable even after the sent mark', async () => {
+    const stopped = jest.fn(async (label, {onSend}) => {
+      await onSend();
+      throw Object.assign(new Error('changed'), {code: 'SESSION_CHANGED', notSent: true});
+    });
+    expect(await startValuIdClaim('bob_4821', {getState}, {check: jest.fn(), claim: stopped})).toBe('refused');
+    expect(await readValuId(HASH)).toMatchObject({status: 'refused', refusal: 'failed'});
+  });
+
+  it('after a restart an unsent "claiming" record does not block a new claim', async () => {
+    await writeValuId(HASH, {fqn: 'c_1234.valuid@', label: 'c_1234', identityAddress: 'iDerived-c_1234', network: 'VRSCTEST', status: 'claiming', claimedAt: NOW, sent: false});
+    const claim = jest.fn(async (label, {onSend}) => {
+      await onSend();
+      return {fqn: `${label}.valuid@`, label, identityAddress: `iDerived-${label}`, network: 'VRSCTEST'};
+    });
+    expect(await startValuIdClaim('d_1234', {getState}, {check: jest.fn(), claim})).toBe('registering');
+    expect(await readValuId(HASH)).toMatchObject({label: 'd_1234', status: 'registering'});
+  });
+
+  it('a pending record with an address that is not the label\'s own is tracked at the derived address, unconfirmed', async () => {
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iServerNamed', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+    const registration = jest.fn(async () => 'unknown');
+    expect(await recheckValuId({getState, now: () => NOW}, {registration})).toBe('claiming');
+    expect(registration).toHaveBeenCalledWith(expect.objectContaining({identityAddress: 'iDerived-bob_4821'}), 'RBob');
+    expect(await readValuId(HASH)).toMatchObject({identityAddress: 'iDerived-bob_4821', status: 'claiming', sent: true});
+  });
+
+  it('a job the service failed (verified, on the pending entry) and that the chain does not have is failed, so a retry is offered', async () => {
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+    const readService = async () => ({pending_ids: {VRSCTEST: {'iDerived-bob_4821': {status: 'NOTIFICATION_TYPE_VERUSID_FAILED'}}}});
+    expect(await recheckValuId({getState, now: () => NOW + 1000}, {registration: async () => 'unknown', readService})).toBe('registering');
+    expect(await recheckValuId({getState, now: () => NOW + 1000}, {registration: async () => 'absent', readService})).toBe('failed');
+  });
+
+  it('cleanup that fails still refreshes the wallet; the notification goes before the pending entry that holds its uid', async () => {
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+    const order = [];
+    const deps = {
+      registration: async () => 'registered',
+      link: async () => {},
+      readService: async () => ({pending_ids: {VRSCTEST: {'iDerived-bob_4821': {notificationUid: 9}}}}),
+      removeNotification: async () => order.push('notification'),
+      deletePending: async () => order.push('delete'),
+      updatePending: async () => Promise.reject(new Error('storage')),
+      refreshWallet: jest.fn(async () => order.push('refresh')),
+    };
+    await recheckValuId({getState, now: () => NOW}, deps);
+    expect(order).toEqual(['notification', 'delete', 'refresh']);
+    expect((await readValuId(HASH)).cleanup).toBe(true);
   });
 
   it('a save of the look and an ID write at the same time: the cache and the storage agree', async () => {
@@ -281,7 +333,7 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
   });
 
   it('the profile name is separate from the ID: saving the look never drops or changes the ID', async () => {
-    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'registering'});
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST', status: 'registering'});
     await saveProfileLook(HASH, {name: 'Robert', icon: null, photo: null});
     const look = await readProfileLook(HASH);
     expect(look.name).toBe('Robert');
@@ -294,7 +346,7 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
   it('a look record of round 1 with the ID inside keeps the ID after a save', async () => {
     await AsyncStorage.setItem(
       `valu.redesign.profile.${HASH}`,
-      JSON.stringify({name: 'Old', valuId: {fqn: 'old_1234.valuid@', identityAddress: 'iOld', network: 'VRSCTEST', status: 'registering'}}),
+      JSON.stringify({name: 'Old', valuId: {fqn: 'old_1234.valuid@', identityAddress: 'iDerived-old_1234', network: 'VRSCTEST', status: 'registering'}}),
     );
     expect((await readProfileLook(HASH)).valuId.fqn).toBe('old_1234.valuid@');
     await saveProfileLook(HASH, {name: 'New', icon: null, photo: null});

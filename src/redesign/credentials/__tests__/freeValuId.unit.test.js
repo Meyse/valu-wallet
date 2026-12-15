@@ -366,14 +366,14 @@ describe('claim reply and chain check after the re-review', () => {
     // 1-of-2 where one primary address is the profile's.
     expect(await idRegistration(id, 'RMine', chain({identity: {...good, primaryaddresses: ['RMine', 'ROther']}, status: 'active'}))).toBe('absent');
     expect(await idRegistration(id, 'RMine', chain({identity: {...good, primaryaddresses: ['ROther', 'RMine']}, status: 'active'}))).toBe('absent');
-    // Missing status, minimumsignatures or parent.
-    expect(await idRegistration(id, 'RMine', chain({identity: good}))).toBe('absent');
+    // Missing status, minimumsignatures or parent: never registered (an incomplete answer is unknown).
+    expect(await idRegistration(id, 'RMine', chain({identity: good}))).toBe('unknown');
     const {minimumsignatures, ...noMin} = good;
     expect(minimumsignatures).toBe(1);
-    expect(await idRegistration(id, 'RMine', chain({identity: noMin, status: 'active'}))).toBe('absent');
+    expect(await idRegistration(id, 'RMine', chain({identity: noMin, status: 'active'}))).toBe('unknown');
     const {parent, ...noParent} = good;
     expect(parent).toBe(VALUID_TESTNET);
-    expect(await idRegistration(id, 'RMine', chain({identity: noParent, status: 'active'}))).toBe('absent');
+    expect(await idRegistration(id, 'RMine', chain({identity: noParent, status: 'active'}))).toBe('unknown');
     // The mainnet ValuID@ parent on a testnet ID.
     expect(await idRegistration(id, 'RMine', chain({identity: {...good, parent: 'iQ2TqQot9W7mLrcCRJKnAZmaPTTY6sx4S4'}, status: 'active'}))).toBe('absent');
   });
@@ -431,6 +431,57 @@ describe('claim reply and chain check after the re-review', () => {
     expect(e).toMatchObject({refusal: 'failed'});
     expect(e.outcomeUnknown).toBeUndefined();
     expect(b.valu.provisionIdentityRequest).not.toHaveBeenCalled();
+  });
+});
+
+// Codex re-review of ec5ee369 (the fixes above).
+describe('claim reply and chain check, second re-review', () => {
+  const state = {
+    authentication: {
+      sessionEpoch: 3,
+      activeAccount: {accountHash: 'h1', testnetOverrides: {VRSC: 'VRSCTEST'}, keys: {VRSCTEST: {vrpc: {addresses: ['RAddressOfProfile']}}}},
+    },
+  };
+  const derived = nameAndParentAddrToIAddr('bob_4821', VALUID_TESTNET);
+  const claimWith = (reply, extra = {}) => {
+    const setRequested = extra.setRequested ?? jest.fn(async () => {});
+    const valu = {getValuIdDeepLink: async () => ({success: true, data: 'deeplink'}), provisionIdentityRequest: jest.fn(async () => reply)};
+    const run = claimFreeValuId('bob_4821', {getState: () => state, ...(extra.ctx ?? {})}, {valu, sign: async () => ({}), setRequested, updatePending: async () => {}, findCoin: id => ({id}), verify: async () => true, ...extra.deps});
+    return {run, setRequested, valu};
+  };
+  let warn;
+  beforeEach(() => {
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => warn.mockRestore());
+
+  it('a decision that also carries error or success: false is verified first: unverified is an unknown outcome', async () => {
+    const reply = {signing_id: 'iValuSigner', success: false, error: 'Name not available', decision: {result: {state: 'iFailed'}}};
+    await expect(claimWith(reply, {deps: {verify: async () => false}}).run).rejects.toMatchObject({outcomeUnknown: true});
+    // A plain API refusal (no decision) is still a refusal.
+    const plain = await claimWith({success: false, error: 'Name not available'}).run.catch(e => e);
+    expect(plain).toMatchObject({refusal: 'unavailable'});
+    expect(plain.outcomeUnknown).toBeUndefined();
+  });
+
+  it('a stop by the session guard before the request leaves is marked notSent', async () => {
+    const stopped = Object.assign(new Error('The profile changed.'), {code: 'SESSION_CHANGED'});
+    const a = claimWith(null);
+    a.valu.provisionIdentityRequest.mockRejectedValue(stopped);
+    await expect(a.run).rejects.toMatchObject({code: 'SESSION_CHANGED', notSent: true});
+  });
+
+  it('a verified acceptance whose wallet pending entry does not save is still a confirmed claim', async () => {
+    const reply = {signing_id: 'iValuSigner', decision: {result: {state: PENDING, identity_address: derived}}};
+    const setRequested = jest.fn(async () => Promise.reject(new Error('disk full')));
+    await expect(claimWith(reply, {setRequested}).run).resolves.toMatchObject({identityAddress: derived, label: 'bob_4821'});
+  });
+
+  it('"Method getidentity not found" is not an absence', async () => {
+    const id = {identityAddress: 'iNewId', network: 'VRSCTEST', label: 'bob_4821'};
+    const with_ = getIdentity => ({findCoin: () => ({system_id: 'iSystem'}), getIdentity});
+    expect(await idRegistration(id, 'RMine', with_(async () => ({error: {code: -32601, message: 'Method getidentity not found'}})))).toBe('unknown');
+    expect(await idRegistration(id, 'RMine', with_(async () => ({error: {code: -5, message: 'Identity not found'}})))).toBe('absent');
   });
 });
 

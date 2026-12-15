@@ -36,7 +36,9 @@
 // either (unknown outcome). A signed reply whose ID address is not the derived address of the
 // label (freeIdAddress) is not used (unknown outcome: the derived address stays tracked).
 // onSend (optional): called and awaited right before the provisioning request goes out; the caller
-// records that the request was sent (a claim stopped before it can be retried).
+// records that the request was sent (a claim stopped before it can be retried). A stop by the
+// session guard after it (SESSION_CHANGED with no reply: ValuService checks it before the request
+// leaves) has `notSent`: nothing went out.
 // Signed requests go out only for the profile and session the claim started for (valuGuard).
 // Before the wallet exists ("I'm new to Valu", Create your Valu ID): the public name check
 // (GET /checkvaluname, no account; ban list and a chain lookup of the name). The signed check and
@@ -289,13 +291,21 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
       if (e?.code === 'SESSION_CHANGED') throw e;
       throw refused('failed', 'record sent', {local: 'sent mark not saved'});
     }
-    assertCurrent();
+    try {
+      assertCurrent();
+    } catch (e) {
+      e.notSent = true;
+      throw e;
+    }
   }
   let reply;
   try {
     reply = await valu.provisionIdentityRequest(signed, options);
   } catch (e) {
-    if (e?.code === 'SESSION_CHANGED') throw e;
+    if (e?.code === 'SESSION_CHANGED') {
+      if (e.response == null) e.notSent = true;
+      throw e;
+    }
     // A 4xx answer is the server's refusal; no answer or a server error leaves the outcome open.
     const status = Number(e?.status ?? 0);
     const answer = refused(refusalOf(e), 'provision-identity-request', e);
@@ -306,7 +316,10 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
   const unusable = local => unknownOutcome(refused('failed', 'reply', {local}));
   // An empty answer (no body) is no refusal: the server may be registering the ID.
   if (reply == null || typeof reply !== 'object' || Object.keys(reply).length === 0) throw unusable('empty reply');
-  if (reply.error || reply.success === false) throw refused(refusalOf(reply), 'provision-identity-request', reply);
+  // A plain API refusal (no provisioning decision in it). A reply that carries a decision is
+  // verified first, whatever else it says.
+  const isDecision = reply.decision != null || reply.signing_id != null || reply.signature != null;
+  if (!isDecision && (reply.error || reply.success === false)) throw refused(refusalOf(reply), 'provision-identity-request', reply);
 
   // Valu's signature on the reply, required on every network, before any part of it is used (a
   // FAILED state included): an unverified reply changes nothing.
@@ -351,7 +364,9 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
   if (!derived || identityAddress !== derived) throw unusable('another identity address');
 
   // Pending in the wallet, as the old UI keeps it (the old ID screens show it and link it), with
-  // the uid of its notification (the "ready" notification and its removal use it).
+  // the uid of its notification (the "ready" notification and its removal use it). The server has
+  // confirmed the claim with a verified reply: a pending entry that does not save does not undo
+  // that (the claim is still registering; the chain check links it).
   try {
     await (deps.setRequested ?? setRequestedVerusId)(
       identityAddress,
@@ -368,10 +383,9 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
       requestContext,
     );
   } catch (e) {
-    if (e?.code === 'SESSION_CHANGED') throw e;
-    throw unusable('pending record not saved');
+    devLog('pending record not saved', {local: e?.code === 'SESSION_CHANGED' ? 'profile changed' : 'write failed'});
+    return {fqn, label, identityAddress, network};
   }
-  assertCurrent();
   await (deps.updatePending ?? updatePendingVerusIds)(requestContext).catch(() => {});
   return {fqn, label, identityAddress, network};
 }
@@ -380,18 +394,24 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
 // with the claimed name, parent the ValuID@ namespace of the network, minimumsignatures 1 and the
 // profile's address its only primary address: every field present), 'absent' (a conclusive
 // answer: the daemon's "Identity not found", or an ID that is not the profile's), or 'unknown' (no
-// answer: any other RPC error, offline, a reply without an identity). Only 'absent' counts toward
+// answer: any other RPC error, offline, a reply without an identity or without one of the fields
+// above). Only 'registered' links; only 'absent' counts toward
 // the time limit of a pending ID.
 export async function idRegistration({identityAddress, network, label}, ownerAddress, deps = {}) {
   try {
     const coinObj = (deps.findCoin ?? (id => CoinDirectory.findCoinObj(id)))(network);
     const res = await (deps.getIdentity ?? getIdentity)(coinObj.system_id, identityAddress);
     if (res?.error) {
-      // Only the daemon's explicit "Identity not found" is a conclusive absence.
-      return /identity not found/i.test(String(res.error.message ?? '')) ? 'absent' : 'unknown';
+      // Only the daemon's explicit "Identity not found" is a conclusive absence (not, say,
+      // "Method getidentity not found").
+      return /^\s*identity not found\b/i.test(String(res.error.message ?? '')) ? 'absent' : 'unknown';
     }
     const identity = res?.result?.identity;
     if (!identity || typeof identity !== 'object') return 'unknown';
+    // An incomplete answer proves nothing either way: never linked, never expired.
+    if (res.result.status == null || identity.identityaddress == null || identity.minimumsignatures == null || identity.parent == null || !Array.isArray(identity.primaryaddresses)) {
+      return 'unknown';
+    }
     if (res.result.status !== 'active') return 'absent';
     if (identity.identityaddress !== identityAddress) return 'absent';
     if (label && String(identity.name ?? '').toLowerCase() !== label.toLowerCase()) return 'absent';
