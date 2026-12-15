@@ -39,6 +39,7 @@ import {
   sendDeadlineFromNow,
   shareableBy,
   shareCandidates,
+  sentLeavesCarrySalts,
   sharedFields,
   userDataDetailOf,
 } from './shareResponse';
@@ -417,6 +418,8 @@ export default function ShareRequest({navigation, route}) {
       return [];
     }
   }, [chosen, detail]);
+  // "All fields": the salt row shows only when every field of the answer carries its own salt.
+  const saltNote = useMemo(() => !!chosen && !!detail && sentLeavesCarrySalts(detail, chosen.entry.data), [chosen, detail]);
   const destination = useMemo(() => (request ? describeDestination(request) : null), [request]);
   // A request without a response address: the wallet only signs, nothing is sent.
   const signOnly = destination?.kind === 'none';
@@ -627,7 +630,7 @@ export default function ShareRequest({navigation, route}) {
     );
   };
   const firstFields = useMemo(() => (chosen && !partial ? firstPageFields(sentFields, chosen.card) : sentFields), [chosen, partial, sentFields]);
-  const fieldGroups = useMemo(() => groupSentFields(sentFields), [sentFields]);
+  const fieldGroups = useMemo(() => groupSentFields(sentFields, {saltNote}), [sentFields, saltNote]);
 
   // A page one level down needs what it shows: the request checked (Requester), an item chosen (All
   // fields). Else the first page shows.
@@ -786,7 +789,14 @@ export default function ShareRequest({navigation, route}) {
           <Text style={[type.label, styles.text]} accessibilityRole="header">
             {g.title}
           </Text>
-          <View style={styles.rows}>{g.fields.map(fieldRow)}</View>
+          <View style={styles.rows}>
+            {g.fields.map(fieldRow)}
+            {g.note ? (
+              <View style={g.fields.length > 0 && styles.rowDivider} testID="share-salt-note">
+                <Text style={[type.body, styles.muted, styles.noteRow]}>{g.note}</Text>
+              </View>
+            ) : null}
+          </View>
         </View>
       ))}
     </View>
@@ -960,6 +970,8 @@ const styles = StyleSheet.create({
   rows: {borderRadius: radius.lg, backgroundColor: colors.fillSubtle, paddingHorizontal: 16},
   rowDivider: {borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border},
   dataRowStacked: {gap: 4, paddingVertical: 12},
+  // A row of "All fields" that is a sentence, not a field (the salt row).
+  noteRow: {paddingVertical: 12},
   binaryImage: {width: 112, height: 112, borderRadius: 8, resizeMode: 'contain'},
   row: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14},
   choice: {

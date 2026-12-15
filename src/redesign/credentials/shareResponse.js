@@ -379,6 +379,29 @@ export const sharedFields = (detail, storedHex) => {
   return [...everyLeaf(sent), ...(isPartialAsk(detail) ? [] : wholeCredentialExtras(sent))];
 };
 
+// Display only: reads the descriptor that will be sent, changes nothing in it.
+// True when every leaf (field) of the sent MMR descriptor carries its own salt that looks random by
+// the rule a partial share already enforces (sharedMmrDescriptor): 16 to 32 bytes, no two leaves the
+// same. A partial share always passes (it is refused otherwise); a whole credential is sent as
+// stored, so its leaves are checked here. False for no leaves, or any leaf without such a salt.
+export const leavesCarrySalts = mmrDescriptor => {
+  const leaves = Array.isArray(mmrDescriptor?.dataDescriptors) ? mmrDescriptor.dataDescriptors : [];
+  if (!leaves.length) return false;
+  const salts = leaves.map(d => saltOf(d));
+  if (salts.some(s => s.length < MIN_SALT_BYTES || s.length > MAX_SALT_BYTES)) return false;
+  return new Set(salts.map(s => s.toString('hex'))).size === salts.length;
+};
+// The same for the answer to this request ("All fields": the salt row). False when the wallet cannot
+// build the answer.
+export const sentLeavesCarrySalts = (detail, storedHex) => {
+  try {
+    const stored = parseStoredAttestationHex(storedHex);
+    return leavesCarrySalts(sharedMmrDescriptor(detail, stored.mmrDescriptor, stored.signatureData));
+  } catch (e) {
+    return false;
+  }
+};
+
 /**
  * The linked IDs that may answer: the Authentication detail's recipient constraints (required ID,
  * system, parent), the same rules as the old screens (appEncryptionIdentityConstraints.js).

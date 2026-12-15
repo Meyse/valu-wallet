@@ -138,6 +138,9 @@ describe('Share Request sheet', () => {
     await press(tree, 'share-all-fields');
     expect(find(tree, 'share-sent-fields')).toBeTruthy();
     const text = textOf(tree);
+    // Every leaf of the pass has its own salt: the salt row shows under Technical data.
+    expect(find(tree, 'share-salt-note')).toBeTruthy();
+    expect(text).toContain('Each field also carries a random salt');
     for (const label of ['Real human', 'Over 18', 'Over 21', 'Issued to', 'Expiry date', 'Credential name']) {
       expect(text).toContain(label);
     }
@@ -332,6 +335,8 @@ describe('Share Request sheet', () => {
       const {tree} = await open(hexOf(askRequest()));
       await press(tree, 'share-all-fields');
       const list = find(tree, 'share-sent-fields');
+      // Two leaves without a salt: no salt row.
+      expect(find(tree, 'share-salt-note')).toBeUndefined();
       const sentTexts = list.findAll(n => n.type === 'Text').map(n => [].concat(n.props.children).filter(c => typeof c === 'string').join(''));
       const text = JSON.stringify(sentTexts);
       const typeField = fields.find(f => f.leafKey === ATTESTATION_TYPE.vdxfid);

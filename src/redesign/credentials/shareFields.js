@@ -64,9 +64,15 @@ const TECHNICAL = new Set([
 ]);
 const isTechnical = key => !key || TECHNICAL.has(key) || ['account', 'verification'].includes(partsOf(key)?.[0]) || (partsOf(key)?.[0] === 'email' && partsOf(key).length > 1);
 
+// The row under "Technical data" when every sent field carries its own salt (sentLeavesCarrySalts in
+// shareResponse.js). Not a field: it is not counted.
+export const SALT_NOTE = 'Each field also carries a random salt';
+
 // Every sent field in exactly one group: personal data, the document, technical data (the long IDs
 // and the type at the end). Empty groups are left out. Within a group the fields keep their order.
-export function groupSentFields(sentFields) {
+// saltNote: the sent fields carry salts; "Technical data" then ends with SALT_NOTE as `note` (the
+// group shows for the note alone when it has no field).
+export function groupSentFields(sentFields, {saltNote = false} = {}) {
   const personal = [];
   const document = [];
   const technical = [];
@@ -80,8 +86,8 @@ export function groupSentFields(sentFields) {
   return [
     {title: 'Personal data', fields: personal},
     {title: 'Document', fields: document},
-    {title: 'Technical data', fields: technicalOrdered},
-  ].filter(g => g.fields.length > 0);
+    {title: 'Technical data', fields: technicalOrdered, ...(saltNote ? {note: SALT_NOTE} : null)},
+  ].filter(g => g.fields.length > 0 || g.note);
 }
 
 // What happens after Send, from the request's real response address (describeDestination).

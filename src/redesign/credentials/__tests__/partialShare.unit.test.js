@@ -22,7 +22,7 @@ import {validateUserDataRequestVDXFObject} from '../../../utils/deeplink/validat
 import {decodeHostedPacket, hostedBytes} from '../credentialOffer';
 import {buildStoreEntry, listCredentials} from '../credentialStore';
 import {describeCredential, RECIPIENT_KEY} from '../credentialFormat';
-import {buildShareResponse, describeAsk, sharedFields, sharedMmrDescriptor, shareCandidates} from '../shareResponse';
+import {buildShareResponse, describeAsk, sentLeavesCarrySalts, sharedFields, sharedMmrDescriptor, shareCandidates} from '../shareResponse';
 
 const passport = require('./fixtures/uk-passport-none.json');
 const partialAsk = require('./fixtures/first-last-name-attestation-partial.json');
@@ -376,6 +376,52 @@ describe('the whole-credential response lists the metadata it carries', () => {
       m.mmrRoot.setFlags();
     });
     expect(sharedFields(detailOf(labRequest()), hex)).toHaveLength(2);
+  });
+});
+
+// "All fields", Technical data: the row "Each field also carries a random salt" shows only when every
+// field of the answer carries its own salt (16 to 32 bytes, no two the same). The lab passport: 20
+// leaves, each with its own 32-byte salt.
+describe('the salt row of All fields', () => {
+  const {serializeStoredAttestation} = require('../../../utils/attestations/serializedAttestation');
+  const {groupSentFields} = require('../shareFields');
+  const fullDetail = () => detailOf(requestWith({dataType: UserDataRequestDetails.FULL_DATA, requestedKeys: undefined}));
+  const storedWith = change => {
+    const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(passport.dataHex));
+    change(mmrDescriptor);
+    mmrDescriptor.dataDescriptors.forEach(d => d.setFlags());
+    return serializeStoredAttestation(mmrDescriptor, signatureData).toString('hex');
+  };
+  const noteOf = groups => groups.find(g => g.title === 'Technical data')?.note;
+
+  it('shows for a whole credential whose every field has its own salt', () => {
+    const hex = storedWith(() => {});
+    expect(sentLeavesCarrySalts(fullDetail(), hex)).toBe(true);
+    expect(noteOf(groupSentFields(sharedFields(fullDetail(), hex), {saltNote: true}))).toBe('Each field also carries a random salt');
+  });
+
+  it('shows for a partial share (every shared field carries its salt)', () => {
+    expect(sentLeavesCarrySalts(detailOf(labRequest()), storedWith(() => {}))).toBe(true);
+  });
+
+  it('does not show when one field of a whole credential has no salt, a short one, or the salt of another', () => {
+    expect(sentLeavesCarrySalts(fullDetail(), storedWith(m => (m.dataDescriptors[4].salt = Buffer.alloc(0))))).toBe(false);
+    expect(sentLeavesCarrySalts(fullDetail(), storedWith(m => (m.dataDescriptors[4].salt = Buffer.alloc(8, 7))))).toBe(false);
+    expect(sentLeavesCarrySalts(fullDetail(), storedWith(m => (m.dataDescriptors[4].salt = Buffer.from(m.dataDescriptors[5].salt))))).toBe(false);
+  });
+
+  it('does not show when the wallet cannot build the answer', () => {
+    expect(sentLeavesCarrySalts(fullDetail(), 'not hex')).toBe(false);
+  });
+
+  it('is a row of Technical data, not a field: the groups and counts stay the same without it', () => {
+    const fields = sharedFields(fullDetail(), storedWith(() => {}));
+    const without = groupSentFields(fields);
+    const withNote = groupSentFields(fields, {saltNote: true});
+    expect(noteOf(without)).toBeUndefined();
+    expect(withNote.map(g => [g.title, g.fields.length])).toEqual(without.map(g => [g.title, g.fields.length]));
+    // No technical field: the group shows for the row alone.
+    expect(groupSentFields([], {saltNote: true})).toEqual([{title: 'Technical data', fields: [], note: 'Each field also carries a random salt'}]);
   });
 });
 
