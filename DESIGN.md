@@ -893,6 +893,29 @@ Material 3 modal bottom sheets, and Scan QR code is a full-screen page. See
   first frame; the screen's content fade is its fade in. Reduce Motion /
   Remove animations: the fan from the first frame, no motion.
 
+### Valu ID row
+
+- Home (direction A of `valuid-status.html`, Max 2026-12-15): while the
+  free Valu ID is made, the Valu ID row sits above the identity check row,
+  in the same form (the [Identity check row](#identity-check-row-and-pass-cards):
+  own card, 40 tile, title, one status line, chevron, one screen reader
+  element, hint "Opens details"); the identity row then sits 12 under it.
+  The tile is the hexagon of Welcome to ValuMe with the blue-to-green
+  outline, dashed until the ID is ready, with a small decorative mark
+  (`src/redesign/credentials/ValuIdHex.js`; texts in
+  `src/redesign/credentials/valuIdRow.js`).
+- States: Registering ("Making your Valu ID" / "Usually about 5
+  minutes."), Taking longer after 10 minutes or when Valu has no job for
+  it ("Your Valu ID is taking longer" / "No action needed."), Ready ("Your
+  Valu ID is ready" / the ID; the row goes once its sheet was opened; one
+  white "Done"), Not made ("Your Valu ID was not made" / "Something went
+  wrong."; one white "Choose another Valu ID", which opens Create your
+  Valu ID in retry mode). Registering and Taking longer have no button.
+- Sheet: the [Sheet](#sheet-and-alert) with the hexagon (96 wide) as its
+  picture, the title, the text with the start time, and the ID.
+- Not built yet: the slow dash motion and the success motion of the
+  mockup, the "Name not available" and "Skipped" rows.
+
 ### Asset row
 
 - Anatomy: 32 × 32 asset disc, gap 12, asset name on the left, amount on the

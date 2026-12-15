@@ -8,7 +8,8 @@
 // claim itself runs at Creating, once the keys exist (state/valuIdClaim.js). A refused name shows
 // next to the field and gets new digits.
 // Skip: no ID (the name check needs the internet; the wallet must not depend on it).
-// retry (route param): opened from Customize your profile after the claim was refused. The wallet
+// retry (route param): opened from Customize your profile after the claim was refused, or from the
+// Home Valu ID row after the ID was not made (outside onboarding: no onboarding context). The wallet
 // exists: "Claim this address" starts the claim at once and goes back. No step list, no Skip.
 // DESIGN.md wins over Figma: one white filled button (Figma's "Claim this address" is blue), the
 // text button under it, the platform's back button and text field.
@@ -89,8 +90,11 @@ export function LiveId({label, style, testID}) {
   );
 }
 
+// Outside onboarding (the Home stack, retry mode): nothing kept, no biometry step.
+const NO_ONBOARDING = Object.freeze({valuIdChoice: null, testProfile: false, biometry: null, setValuIdChoice: () => {}});
+
 export default function CreateValuId({navigation, route}) {
-  const ob = useOnboarding();
+  const ob = useOnboarding() ?? NO_ONBOARDING;
   const store = useStore();
   const retry = route?.params?.retry === true;
   const openAccount = useSelector(state => state.authentication.activeAccount);

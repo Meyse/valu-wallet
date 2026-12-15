@@ -46,6 +46,7 @@ import ReceiveCredential from '../credentials/ReceiveCredential';
 import ShareRequest from '../credentials/ShareRequest';
 import ScanRequest from '../credentials/ScanRequest';
 import {clearRequests} from '../credentials/credentialRequests';
+import CreateValuId from '../onboarding/screens/CreateValuId';
 import IdentityCheck from '../credentials/IdentityCheck';
 
 const IS_IOS = Platform.OS === 'ios';
@@ -251,6 +252,9 @@ function MainStack() {
         {NATIVE_SHEET ? null : <Stack.Screen name="RedesignScanRequest" component={ScanRequest} />}
         <Stack.Screen name="RedesignActivity" component={ActivityScreen} />
         <Stack.Screen name="RedesignIdentityCheck" component={IdentityCheck} />
+        {/* "Choose another Valu ID" of the Home Valu ID row (the ID was not made): Create your Valu
+            ID in retry mode; the claim starts there and the page goes back to Home. */}
+        <Stack.Screen name="RedesignChooseValuId" component={CreateValuId} initialParams={{retry: true}} />
       </Stack.Navigator>
     </SharedBack>
   );

@@ -14,10 +14,12 @@ import {HOME_SVG} from './homeArt';
 import PassFan from '../credentials/PassFan';
 import {identityRowLabel} from '../credentials/identityRow';
 
-// row: identityRowFor(...). loadError: S9 (the badge).
-export default function IdentityRow({row, loadError, busy = false, onPress, testID = 'home-identity-row'}) {
+// row: identityRowFor(...) (or valuIdRowFor(...), credentials/valuIdRow.js: the Valu ID row in the
+// same form). loadError: S9 (the badge). art (optional): the tile in place of the pass-card fan.
+// style (optional): the card's place (the second of two rows sits closer).
+export default function IdentityRow({row, loadError, busy = false, onPress, art, style, testID = 'home-identity-row'}) {
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, style]}>
       <Pressable
         testID={testID}
         onPress={busy ? undefined : onPress}
@@ -28,7 +30,7 @@ export default function IdentityRow({row, loadError, busy = false, onPress, test
         android_ripple={busy ? undefined : RIPPLE}
         style={({pressed}) => [rippleClip, styles.row, !busy && pressedStyle(pressed, {opacity: 0.7})]}>
         <View style={styles.tileSlot}>
-          <PassFan state={row.state} loadError={loadError} size="tile" testID={`${testID}-art`} />
+          {art ?? <PassFan state={row.state} loadError={loadError} size="tile" testID={`${testID}-art`} />}
         </View>
         <View style={styles.text}>
           <View style={styles.titleRow}>

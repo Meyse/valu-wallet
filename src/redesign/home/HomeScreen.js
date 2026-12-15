@@ -45,6 +45,9 @@ import IdentityRow from './IdentityRow';
 import {useIdentityPreview} from '../credentials/identityPreview';
 import {dismissIdentityCard, readIdentityDismissed} from '../state/identityState';
 import {useValuIdRecheck} from '../state/valuIdClaim';
+import {useProfileLook, writeValuId} from '../state/profileLook';
+import {VALU_ID_ROW, valuIdRowFor} from '../credentials/valuIdRow';
+import ValuIdHex from '../credentials/ValuIdHex';
 
 const IS_ANDROID = Platform.OS === 'android';
 // false: Home shows no balance and no currency list (Max, 2026-11-26: not in the demo video). The
@@ -99,7 +102,7 @@ function HomeCard({icon, title, body, button, onPress, link, onLink, testID}) {
 export default function HomeScreen({navigation}) {
   // A free Valu ID still registering (the user left Welcome to ValuMe early): checked on the chain
   // at app start and on each focus of Home until it is registered or failed (state/valuIdClaim.js).
-  // No Home UI for it yet (a separate design round).
+  // Its row (direction A, credentials/valuIdRow.js) sits above the identity check row.
   useValuIdRecheck();
   const insets = useSafeAreaInsets();
   const dispatch = useDispatch();
@@ -118,6 +121,19 @@ export default function HomeScreen({navigation}) {
   const identityStarting = identityTapped || identity.busy;
 
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
+  // The Valu ID row: the profile's ID record, and the time (Registering turns into Taking longer
+  // after 10 minutes, and the sheet says when the claim started).
+  const valuId = useProfileLook(accountHash)?.valuId ?? null;
+  const [now, setNow] = useState(() => Date.now());
+  const valuPending = valuId?.status === 'claiming' || valuId?.status === 'registering';
+  useEffect(() => {
+    if (!valuPending) return undefined;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, [valuPending]);
+  const valuRow = valuIdRowFor(valuId, now);
+  const [valuSheet, setValuSheet] = useState(false);
   const coins = useObjectSelector(state => state.coins.activeCoinsForUser);
   const balances = useObjectSelector(state => extractLedgerData(state, 'balances', API_GET_BALANCES));
   // All sub-wallets, not only the ones that started: a sub-wallet that failed has no balance, and
@@ -285,10 +301,45 @@ export default function HomeScreen({navigation}) {
     }
     return list;
   })();
+  // The Valu ID sheet: follows the row while open, keeps its last text while it closes. A "ready"
+  // row goes once the user has opened it (seen). "Choose another Valu ID" opens Create your Valu ID
+  // (retry mode) once the sheet is gone.
+  const valuOpen = valuSheet && !!valuRow;
+  useEffect(() => {
+    if (valuSheet && !valuRow) setValuSheet(false);
+  }, [valuSheet, valuRow]);
+  const shownValu = useRef(null);
+  if (valuOpen) shownValu.current = valuRow;
+  const valuNext = useAfterDismiss();
+  const closeValu = () => {
+    setValuSheet(false);
+    const row = shownValu.current;
+    if (row?.state === VALU_ID_ROW.READY && accountHash) {
+      writeValuId(accountHash, cur => (cur && cur.status === 'registered' && cur.fqn === row.fqn ? {...cur, seen: true} : undefined)).catch(() => {});
+    }
+  };
+  const onValuAction = action => {
+    if (action === 'choose') {
+      setValuSheet(false);
+      valuNext.after('valu', () => navigation.navigate('RedesignChooseValuId', {retry: true}), AFTER_DISMISS);
+    } else {
+      closeValu();
+    }
+  };
+  const valuButtons = shownValu.current?.sheet?.primary
+    ? [
+        {
+          label: shownValu.current.sheet.primary.label,
+          variant: 'secondary',
+          onPress: () => onValuAction(shownValu.current.sheet.primary.action),
+          testID: 'home-valu-id-sheet-primary',
+        },
+      ]
+    : [];
   // Paper p-5-0: the backup card takes the place of the welcome card, and Home after the backup
-  // (09) has no card. The identity card takes it too (one card at a time). The demo Home (team
-  // reference) has no welcome card.
-  const showWelcome = !DEMO_HOME && welcome && !welcome.dismissed && !slot && !backup?.backedUpAt;
+  // (09) has no card. The identity card takes it too (one card at a time), and so does the Valu ID
+  // row. The demo Home (team reference) has no welcome card.
+  const showWelcome = !DEMO_HOME && welcome && !welcome.dismissed && !slot && !valuRow && !backup?.backedUpAt;
   const showBalances = SHOW_BALANCES && !showWelcome && welcome !== undefined;
   const {rows: credentialActivity, count: credentialCount, loaded: credentialsLoaded} = useCredentialActivity();
   const openRequests = useOpenRequests().filter(r => r.title);
@@ -328,6 +379,16 @@ export default function HomeScreen({navigation}) {
           {/* No gear (H1, Max 2026-12-08): the Settings rows are in the Account tab. */}
         </View>
 
+        {valuRow ? (
+          <IdentityRow
+            row={valuRow}
+            art={<ValuIdHex state={valuRow.state} size="tile" testID="home-valu-id-row-art" />}
+            onPress={() => {
+              if (!identityStarting) setValuSheet(true);
+            }}
+            testID="home-valu-id-row"
+          />
+        ) : null}
         {slot === 'backup' ? (
           <HomeCard
             icon="shieldAlertYellow"
@@ -341,6 +402,7 @@ export default function HomeScreen({navigation}) {
         {slot === 'identity' ? (
           <IdentityRow
             row={identityRow}
+            style={valuRow ? styles.secondRow : null}
             loadError={identityError}
             busy={identityStarting}
             onPress={() => {
@@ -400,7 +462,7 @@ export default function HomeScreen({navigation}) {
           </View>
         ) : null}
 
-        <HomeRequests navigation={navigation} showEmpty={!showWelcome && !slot} />
+        <HomeRequests navigation={navigation} showEmpty={!showWelcome && !slot && !valuRow} />
 
         <View style={styles.section}>
           <Text style={[type.titleSmall, styles.sectionTitle]} accessibilityRole="header">
@@ -430,6 +492,22 @@ export default function HomeScreen({navigation}) {
         buttons={identitySheetButtons}
         testID="home-identity-sheet"
       />
+      {/* The Valu ID sheet: closes by the handle, a drag down, a tap outside and Android Back. */}
+      <Sheet
+        visible={valuOpen}
+        onClose={closeValu}
+        onDismiss={() => valuNext.dismissed('valu')}
+        art={shownValu.current ? <ValuIdHex state={shownValu.current.state} size="sheet" testID="home-valu-id-sheet-art" /> : null}
+        title={shownValu.current?.sheet.title ?? ''}
+        body={shownValu.current?.sheet.body}
+        buttons={valuButtons}
+        testID="home-valu-id-sheet">
+        {shownValu.current ? (
+          <Text style={[type.bodyLarge, styles.text]} testID="home-valu-id-sheet-id">
+            {shownValu.current.fqn}
+          </Text>
+        ) : null}
+      </Sheet>
       {/* S10: the check could not start (useIdentityCheck). */}
       <Sheet {...identity.sheetProps} icon={<Icon name="shieldAlert" />} />
       <Sheet
@@ -482,4 +560,6 @@ const styles = StyleSheet.create({
   section: {marginTop: 32, paddingHorizontal: 16, gap: 12},
   sectionTitle: {color: colors.textSecondary, paddingHorizontal: 16},
   hex: {position: 'absolute', top: 0, left: 0, width: '100%', aspectRatio: HEX_BACKGROUND.aspectRatio},
+  // The identity check row under the Valu ID row (valuid-status.html A: two rows, 12 apart).
+  secondRow: {marginTop: 12},
 });
