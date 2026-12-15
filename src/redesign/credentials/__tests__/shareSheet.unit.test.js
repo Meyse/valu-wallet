@@ -142,6 +142,8 @@ describe('Share Request sheet', () => {
     // Every leaf of the pass has its own salt: the salt row shows under Technical data.
     expect(find(tree, 'share-salt-note')).toBeTruthy();
     expect(text).toContain('Each field also carries a random salt');
+    // No field carries key data: no key data row.
+    expect(find(tree, 'share-key-note')).toBeUndefined();
     for (const label of ['Real human', 'Over 18', 'Over 21', 'Issued to', 'Expiry date', 'Credential name']) {
       expect(text).toContain(label);
     }
@@ -310,6 +312,38 @@ describe('Share Request sheet', () => {
     expect(find(refused, 'share-blocked')).toBeTruthy();
     expect(find(refused, 'share-retry')).toBeUndefined();
     expect(find(refused, 'share-continue')).toBeUndefined();
+  });
+
+  it('says under Technical data, after the salt row, how many fields carry key data and which kinds, as one element', async () => {
+    const {decodeHostedPacket, hostedBytes} = require('../credentialOffer');
+    const {serializeStoredAttestation} = require('../../../utils/attestations/serializedAttestation');
+    const {__state} = require('../useStoredCredentials');
+    const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(passFixture.dataHex));
+    const KEY = Buffer.alloc(32, 7);
+    mmrDescriptor.dataDescriptors[0].ssk = KEY;
+    mmrDescriptor.dataDescriptors[1].epk = KEY;
+    mmrDescriptor.dataDescriptors.forEach(d => d.setFlags());
+    const data = serializeStoredAttestation(mmrDescriptor, signatureData).toString('hex');
+    const saved = __state.items;
+    __state.items = [{...saved[0], entry: {...saved[0].entry, data}}];
+    try {
+      const {tree} = await open(hexOf(askRequest()));
+      await press(tree, 'share-all-fields');
+      const row = find(tree, 'share-key-note');
+      expect(row).toBeTruthy();
+      expect(row.props.accessible).toBe(true);
+      expect(row.props.accessibilityLabel).toBe('2 fields also carry key data from the issuer. Public key, Secret key');
+      const text = JSON.stringify(row.findAll(n => n.type === 'Text').map(n => n.props.children));
+      expect(text).toContain('2 fields also carry key data from the issuer');
+      expect(text).toContain('Public key, Secret key');
+      // The key values are not shown.
+      expect(textOf(tree)).not.toContain(KEY.toString('hex'));
+      // Right after the salt row.
+      const ids = find(tree, 'share-sent-fields').findAll(n => typeof n.type !== 'string' && ['share-salt-note', 'share-key-note'].includes(n.props.testID)).map(n => n.props.testID);
+      expect([...new Set(ids)]).toEqual(['share-salt-note', 'share-key-note']);
+    } finally {
+      __state.items = saved;
+    }
   });
 
   it('shows the exact value of every sent field, also where the row shows a friendly word', async () => {
