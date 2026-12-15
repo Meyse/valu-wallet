@@ -150,6 +150,13 @@ export function useIdentityCheck({navigation, canLaunch} = {}) {
     const scope = scopeOf();
     const account = accountOf();
     let before = raw.current?.state ?? IDENTITY.NOT_STARTED;
+    // A dev or QA build opens no mainnet identity check (devNetworkGuard.js); release builds do.
+    // Before anything is marked or read: no signed mainnet request either.
+    if (blocksMainnetInDev(store.getState().authentication.activeAccount)) {
+      setBusyBoth(false);
+      if (stillHere(session)) showError(DEV_MAINNET_BLOCK);
+      return null;
+    }
     // From now on Home and onboarding may sign in to Valu for this profile.
     markIdentityStarted(account);
     // S0 can be local only (no read before Verify now): a check started in the old UI, before this
@@ -196,12 +203,6 @@ export function useIdentityCheck({navigation, canLaunch} = {}) {
     const latest = raw.current ? withOutcome(account, raw.current.state) : IDENTITY.NOT_STARTED;
     if (!CAN_VERIFY.includes(latest)) {
       setBusyBoth(false);
-      return latest;
-    }
-    // A dev or QA build opens no mainnet identity check (devNetworkGuard.js); release builds do.
-    if (blocksMainnetInDev(store.getState().authentication.activeAccount)) {
-      setBusyBoth(false);
-      if (stillHere(session)) showError(DEV_MAINNET_BLOCK);
       return latest;
     }
     // Also the SDK's later token refreshes: never a token of another account or session.

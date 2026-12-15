@@ -285,6 +285,9 @@ describe('Verify your identity step', () => {
       await act(async () => primary().props.onPress());
       expect(mockLaunch).not.toHaveBeenCalled();
       expect(mockSheets.some(p => p.visible && p.title === 'Testnet only in this build')).toBe(true);
+      // Nothing signed on mainnet: no status read and the check is not marked started (Codex review).
+      expect(mockStatus).not.toHaveBeenCalled();
+      expect(await require('../../state/identityState').readIdentityStarted('new')).toBe(false);
     } finally {
       mockBlockMainnet = false;
     }

@@ -21,21 +21,17 @@
 //      wallet (setRequestedVerusId, as the old UI) until the chain has it (about 4.5 min on
 //      VRSCTEST). The chain is then read with getidentity (isIdRegistered).
 // Never shows a server text: refusals map to fixed plain texts (ID_REFUSALS). In a dev build each
-// failed step logs the server's reason (step, HTTP status, code, the server's error text; never a
-// token, key or signed body), so QA can see why a claim failed.
-// The reply's signature (Android QA 2026-12-15, reproduced from Node the same day): the VRSCTEST
-// server accepts the claim and starts the registration, but its signature on the reply does not
-// verify (verifyIdProvisioningResponse false; the daemon's verifyhash false too). The old UI never
-// checks it. So on VRSCTEST only, a reply that fails the check does not refuse the claim (the
-// server is making the ID, and a second claim is refused as "already running"), when its ID address
-// is the one the app derives itself from the label and the ValuID@ parent: the reply then decides
-// nothing the app did not know. Its status URL (info_uri) is not kept. The ID stays "registering"
-// until the chain has it (isIdRegistered). On VRSC the reply must verify.
-// Cause (server team 2026-12-15): the server put `parent` in decision.result, and
-// verus-typescript-primitives drops result.parent when it rebuilds the reply from JSON, so the
-// signed hash differs. Fixed in valuapi cff4cef, not deployed yet. After the deploy, set
-// ACCEPT_UNSIGNED_VRSCTEST_REPLY to false (one place). The app never reads result.parent: the fully
-// qualified name carries the parent.
+// failed step logs its step, the HTTP status, an error code and a local reason (reasonOf; never a
+// server text, token, key or signed body), so QA can see where a claim failed.
+// The reply's signature: every network requires a valid signature of Valu on the reply (the
+// VRSCTEST server bug that made it fail, decision.result.parent, is fixed and deployed: valuapi
+// cff4cef, verified 2026-12-15). The app never reads result.parent: the fully qualified name
+// carries the parent.
+// After the provisioning request has gone out, an answer the app cannot use (no reply, a server
+// error, a reply that does not verify) is no refusal: the server may be registering the ID. Such an
+// error has `outcomeUnknown`; the caller keeps the ID pending and the chain decides (its address
+// is known before the claim, freeIdAddress).
+// Signed requests go out only for the profile and session the claim started for (valuGuard).
 // Before the wallet exists ("I'm new to Valu", Create your Valu ID): the public name check
 // (GET /checkvaluname, no account; ban list and a chain lookup of the name). The signed check and
 // the claim run at Creating, once the keys exist (state/valuIdClaim.js).
@@ -55,9 +51,7 @@ import {randomBytes} from '../../utils/crypto/randomBytes';
 import {VALU_URL} from '../../utils/constants/constants';
 import {VALU_NETWORK_HEADER} from '../../utils/services/ValuService';
 import {DEV_MAINNET_BLOCK, blocksMainnetInDev, valuNetworkOf} from './devNetworkGuard';
-
-// The VRSCTEST stopgap above. false once valuapi cff4cef is live.
-export const ACCEPT_UNSIGNED_VRSCTEST_REPLY = true;
+import getUid from '../../utils/uid';
 
 export const FREE_ID = {
   // The namespace text after the label (the old UI shows ".valuid@").
@@ -144,18 +138,17 @@ export const refusalOf = errorOrReply => {
   return 'failed';
 };
 
-// The server's reason of a failed step, for the dev log: no token, key, signature or body.
-// Long runs of base64 or hex (a token or a signature a server text might echo) are cut out.
-const scrub = text => (typeof text === 'string' ? text.replace(/[A-Za-z0-9+/=_-]{24,}/g, '[…]').slice(0, 200) : null);
+// What a failed step logs in a dev build: the HTTP status, an error code of the allowed form and
+// a local reason that this file wrote ({local}). Never a server text (it could echo a token), a
+// key, a signature or a body.
 export const reasonOf = errorOrReply => {
-  if (errorOrReply == null) return {reason: 'no reply'};
-  const text = errorOrReply.reason ?? errorOrReply.error ?? errorOrReply.message ?? errorOrReply.error_desc ?? null;
+  if (errorOrReply == null) return {local: 'no reply'};
   const status = Number(errorOrReply.status);
   const code = errorOrReply.code;
   return {
     status: Number.isInteger(status) ? status : null,
     code: typeof code === 'string' && /^[A-Z_]{2,40}$/.test(code) ? code : null,
-    reason: scrub(text),
+    local: typeof errorOrReply.local === 'string' ? errorOrReply.local.slice(0, 120) : null,
   };
 };
 
@@ -171,20 +164,28 @@ const refused = (kind, step = null, cause = null) => {
   return e;
 };
 
+// After the provisioning request went out: the outcome is not known (see the top of the file).
+const unknownOutcome = e => {
+  e.outcomeUnknown = true;
+  return e;
+};
+
 const networkOf = valuNetworkOf;
 
 // Checks the label the user sees. No new digits here: the screen shows the exact ID it claims.
 // Throws an error with `refusal` ('unavailable' | 'offline' | 'failed').
-export async function checkFreeId(label, deps = {}) {
-  const check = deps.checkAvailable ?? (name => ValuProvider.checkIdentityAvailable(name));
+// options (optional): request options of the signed check ({valuSessionScope, valuGuard}).
+export async function checkFreeId(label, deps = {}, options = undefined) {
+  const check = deps.checkAvailable ?? (name => ValuProvider.checkIdentityAvailable(name, options));
   let reply;
   try {
     reply = await check(label);
   } catch (e) {
+    if (e?.code === 'SESSION_CHANGED') throw e;
     throw refused(refusalOf(e), 'check-identity-available', e);
   }
   if (!reply?.success) throw refused(refusalOf(reply), 'check-identity-available', reply);
-  if (reply.data?.available !== true) throw refused('unavailable', 'check-identity-available', {reason: 'available: false'});
+  if (reply.data?.available !== true) throw refused('unavailable', 'check-identity-available', {local: 'available: false'});
 }
 
 // The public name check (no account, before the wallet exists): GET /checkvaluname?name=<label>,
@@ -207,10 +208,10 @@ export async function checkFreeIdPublic(label, network, deps = {}) {
     reply = await get(label);
   } catch (e) {
     const status = e?.response?.status;
-    throw refused(status ? refusalOf({status, message: e?.response?.data?.error}) : 'offline', 'checkvaluname', {status, reason: e?.message});
+    throw refused(status ? refusalOf({status, message: e?.response?.data?.error}) : 'offline', 'checkvaluname', {status});
   }
   if (!reply?.success) throw refused(refusalOf(reply), 'checkvaluname', reply);
-  if (reply.data?.allowed !== true) throw refused('unavailable', 'checkvaluname', {reason: 'allowed: false'});
+  if (reply.data?.allowed !== true) throw refused('unavailable', 'checkvaluname', {local: 'allowed: false'});
 }
 
 // Claims the ID of `label` for the open profile (checkFreeId first). Returns {fqn, label,
@@ -230,7 +231,7 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
   const account = state.authentication.activeAccount;
   const network = networkOf(account);
   // A dev or QA build sends no mainnet claim (devNetworkGuard.js).
-  if (blocksMainnetInDev(account, deps.dev)) throw refused('devMainnet', 'network', {reason: 'mainnet profile in a dev build'});
+  if (blocksMainnetInDev(account, deps.dev)) throw refused('devMainnet', 'network', {local: 'mainnet profile in a dev build'});
   const coinObj = (deps.findCoin ?? (id => CoinDirectory.findCoinObj(id)))(network);
   const requestContext = {sessionScope};
   const assertCurrent = () => {
@@ -241,7 +242,11 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
     }
   };
   const signingAddress = account?.keys?.[network]?.vrpc?.addresses?.[0];
-  if (!signingAddress) throw refused('failed', 'signing address', {reason: `no ${network} address`});
+  if (!signingAddress) throw refused('failed', 'signing address', {local: `no ${network} address`});
+
+  // Request options of every signed request of the claim: signed for this profile and session,
+  // and stopped before it leaves when another one is open (ValuService.signConfig).
+  const options = {valuSessionScope: sessionScope, valuGuard: assertCurrent};
 
   const call = async (step, fn) => {
     try {
@@ -252,7 +257,7 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
     }
   };
 
-  const link = await call('valu-id-deeplink', () => valu.getValuIdDeepLink({identityName: label, isNew: true}));
+  const link = await call('valu-id-deeplink', () => valu.getValuIdDeepLink({identityName: label, isNew: true}, options));
   assertCurrent();
   if (link?.success === false || !link?.data) throw refused(refusalOf(link), 'valu-id-deeplink', link);
   const loginRequest = primitives.LoginConsentRequest.fromWalletDeeplinkUri(link.data);
@@ -268,100 +273,117 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
   });
   assertCurrent();
   const signed = await (deps.sign ?? signIdProvisioningRequest)(coinObj, provisionRequest, requestContext);
-  // The claim is the one step that cannot be taken back: the check stays next to it.
+  // The claim is the one step that cannot be taken back: the check stays next to it, and the guard
+  // runs again after the HTTP signing.
   assertCurrent();
-  const reply = await call('provision-identity-request', () => valu.provisionIdentityRequest(signed));
+  let reply;
+  try {
+    reply = await valu.provisionIdentityRequest(signed, options);
+  } catch (e) {
+    if (e?.code === 'SESSION_CHANGED') throw e;
+    // A 4xx answer is the server's refusal; no answer or a server error leaves the outcome open.
+    const status = Number(e?.status ?? 0);
+    const answer = refused(refusalOf(e), 'provision-identity-request', e);
+    throw status >= 400 && status < 500 ? answer : unknownOutcome(answer);
+  }
   assertCurrent();
   if (!reply || reply.error || reply.success === false) throw refused(refusalOf(reply), 'provision-identity-request', reply);
 
+  // From here the server has answered without a refusal: a reply the app cannot use leaves the
+  // outcome open (the chain decides).
+  const unusable = local => unknownOutcome(refused('failed', 'reply', {local}));
   let response;
   try {
     response = new primitives.LoginConsentProvisioningResponse(reply);
   } catch (e) {
-    throw refused('failed', 'reply', {reason: 'not a provisioning response'});
+    throw unusable('not a provisioning response');
   }
-  if (response.signing_id !== loginRequest.signing_id) throw refused('failed', 'reply', {reason: 'signer is not the deep link signer'});
+  if (response.signing_id !== loginRequest.signing_id) throw unusable('signer is not the deep link signer');
   const {result, request: answered} = response.decision ?? {};
   // The reply must answer this request: this challenge, this profile's address, this name.
   if (answered && (answered.signing_address !== signingAddress || answered.challenge?.challenge_id !== loginRequest.challenge.challenge_id)) {
-    throw refused('failed', 'reply', {reason: 'answers another request'});
+    throw unusable('answers another request');
   }
   if (result?.fully_qualified_name && !result.fully_qualified_name.toLowerCase().startsWith(`${label.toLowerCase()}.`)) {
-    throw refused('failed', 'reply', {reason: 'another name'});
+    throw unusable('another name');
   }
-  if (!result) throw refused('failed', 'reply', {reason: 'no result'});
+  if (!result) throw unusable('no result');
   if (result.state === primitives.LOGIN_CONSENT_PROVISIONING_RESULT_STATE_FAILED.vdxfid) {
-    throw refused(refusalOf({message: result.error_desc}), 'reply', {reason: result.error_desc ?? 'state failed'});
+    throw refused(refusalOf({message: result.error_desc}), 'reply', {local: 'state failed'});
   }
   // Only a registration that runs or is done (as handleProvisioningResponse).
   const STARTED = [
     primitives.LOGIN_CONSENT_PROVISIONING_RESULT_STATE_PENDINGAPPROVAL?.vdxfid,
     primitives.LOGIN_CONSENT_PROVISIONING_RESULT_STATE_COMPLETE?.vdxfid,
   ];
-  if (!STARTED.includes(result.state)) throw refused('failed', 'reply', {reason: 'state not pending or complete'});
+  if (!STARTED.includes(result.state)) throw unusable('state not pending or complete');
   const identityAddress = result.identity_address;
-  if (!identityAddress) throw refused('failed', 'reply', {reason: 'no identity address'});
+  if (!identityAddress) throw unusable('no identity address');
 
-  // Valu's signature on the reply: logged when it fails, never a refusal (see the top of the file).
-  // The chain check decides whether the ID is made.
+  // Valu's signature on the reply: required on every network.
   let verified = false;
   try {
     verified = (await (deps.verify ?? verifyIdProvisioningResponse)(coinObj, reply)) === true;
   } catch (e) {
-    devLog('reply signature: check failed', e);
+    verified = false;
   }
   assertCurrent();
-  if (!verified) {
-    if (network !== 'VRSCTEST' || !ACCEPT_UNSIGNED_VRSCTEST_REPLY) throw refused('failed', 'reply', {reason: 'signature does not verify'});
-    let expected = null;
-    try {
-      expected = nameAndParentAddrToIAddr(label, FREE_ID.parents.VRSCTEST);
-    } catch (e) {
-      expected = null;
-    }
-    if (!expected || expected !== identityAddress) throw refused('failed', 'reply', {reason: 'unsigned reply names another ID address'});
-    devLog('reply signature: does not verify (VRSCTEST); the ID address is the derived one, the chain check decides', {reason: 'unverified'});
-  }
+  if (!verified) throw unusable('signature does not verify');
 
-  // Pending in the wallet, as the old UI keeps it (the old ID screens show it and link it).
-  await (deps.setRequested ?? setRequestedVerusId)(
-    identityAddress,
-    {
-      status: NOTIFICATION_TYPE_VERUSID_PENDING,
-      fqn,
-      signingId: loginRequest.signing_id,
-      createdAt: Number((Date.now() / 1000).toFixed(0)),
-      // An unverified reply's URL is never fetched (the notification worker reads it later).
-      infoUri: verified ? result.info_uri : undefined,
-      provisioningName: label,
-    },
-    coinObj.id,
-    requestContext,
-  );
+  // Pending in the wallet, as the old UI keeps it (the old ID screens show it and link it), with
+  // the uid of its notification (the "ready" notification and its removal use it).
+  try {
+    await (deps.setRequested ?? setRequestedVerusId)(
+      identityAddress,
+      {
+        status: NOTIFICATION_TYPE_VERUSID_PENDING,
+        fqn,
+        signingId: loginRequest.signing_id,
+        createdAt: Number((Date.now() / 1000).toFixed(0)),
+        infoUri: result.info_uri,
+        provisioningName: label,
+        notificationUid: (deps.uid ?? getUid)(),
+      },
+      coinObj.id,
+      requestContext,
+    );
+  } catch (e) {
+    if (e?.code === 'SESSION_CHANGED') throw e;
+    throw unusable('pending record not saved');
+  }
   assertCurrent();
   await (deps.updatePending ?? updatePendingVerusIds)(requestContext).catch(() => {});
-  return {fqn, label, identityAddress, network, signatureVerified: verified === true};
+  return {fqn, label, identityAddress, network};
 }
 
-// Whether the chain has the ID now (the registration ended): an ID at that address with the
-// claimed name, which the profile's address controls. false on any error or mismatch: the caller
-// asks again later.
-export async function isIdRegistered({identityAddress, network, label}, ownerAddress, deps = {}) {
+// What the chain says about the claimed ID: 'registered' (an active ID at that address with the
+// claimed name, in the ValuID@ namespace, that the profile's one key controls), 'absent' (a
+// conclusive answer: no such ID, or one that is not the profile's), or 'unknown' (no answer: an
+// RPC error, offline). Only 'absent' counts toward the time limit of a pending ID.
+export async function idRegistration({identityAddress, network, label}, ownerAddress, deps = {}) {
   try {
     const coinObj = (deps.findCoin ?? (id => CoinDirectory.findCoinObj(id)))(network);
     const res = await (deps.getIdentity ?? getIdentity)(coinObj.system_id, identityAddress);
+    if (res?.error) {
+      // The daemon's "Identity not found" (RPC_INVALID_ADDRESS_OR_KEY, -5).
+      const notFound = Number(res.error.code) === -5 || /not found/i.test(String(res.error.message ?? ''));
+      return notFound ? 'absent' : 'unknown';
+    }
     const identity = res?.result?.identity;
-    if (res?.error || !identity) return false;
-    if (res.result.status != null && res.result.status !== 'active') return false;
-    if (identity.identityaddress != null && identity.identityaddress !== identityAddress) return false;
-    if (label && String(identity.name ?? '').toLowerCase() !== label.toLowerCase()) return false;
+    if (!identity) return res?.result ? 'absent' : 'unknown';
+    if (res.result.status != null && res.result.status !== 'active') return 'absent';
+    if (identity.identityaddress != null && identity.identityaddress !== identityAddress) return 'absent';
+    if (label && String(identity.name ?? '').toLowerCase() !== label.toLowerCase()) return 'absent';
     // In the ValuID@ namespace of the network.
     const parent = FREE_ID.parents[network];
-    if (parent && identity.parent !== parent) return false;
+    if (parent && identity.parent !== parent) return 'absent';
     // The profile's one key alone can sign for it.
-    if (Number(identity.minimumsignatures ?? 1) !== 1) return false;
-    return Array.isArray(identity.primaryaddresses) && identity.primaryaddresses.includes(ownerAddress);
+    if (Number(identity.minimumsignatures ?? 1) !== 1) return 'absent';
+    return Array.isArray(identity.primaryaddresses) && identity.primaryaddresses.includes(ownerAddress) ? 'registered' : 'absent';
   } catch (e) {
-    return false;
+    return 'unknown';
   }
 }
+
+// Whether the chain has the ID now. false on any error or mismatch: the caller asks again later.
+export const isIdRegistered = async (id, ownerAddress, deps = {}) => (await idRegistration(id, ownerAddress, deps)) === 'registered';

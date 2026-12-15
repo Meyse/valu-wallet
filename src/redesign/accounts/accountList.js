@@ -73,6 +73,20 @@ export const PROFILE_COLORS = [
 ];
 const LEGACY_PROFILE_COLORS = ['#FF2D55', '#5BC8E6'];
 
+// The check on a chosen colour (Figma B5: white): white or the dark label colour, whichever has
+// more contrast on that colour (accessibility rule 2, 3:1; theme/contrastPairs.js lists each pair).
+const CHECK_LIGHT = '#FFFFFF';
+const CHECK_DARK = '#3D3D3D';
+const luminance = hex => {
+  const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+};
+const ratio = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+export const checkColorOn = hex => (ratio(CHECK_LIGHT, hex) >= ratio(CHECK_DARK, hex) ? CHECK_LIGHT : CHECK_DARK);
+
 // A stored icon only when both parts are choices of the picker (a damaged record shows the
 // placeholder).
 export const validProfileIcon = icon =>

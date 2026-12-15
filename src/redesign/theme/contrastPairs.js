@@ -17,6 +17,8 @@
 export const MINIMUM = {text: 4.5, large: 3, graphic: 3}; // Level AA: the gate (a test fails)
 export const TARGET = {text: 7, large: 4.5}; // Level AAA: a warning in `corepack pnpm a11y`
 
+import {PROFILE_COLORS, checkColorOn} from '../accounts/accountList';
+
 // Backgrounds as layer stacks.
 const SCREEN = ['surface'];
 const CARD = ['surfaceCard'];
@@ -32,6 +34,9 @@ export const PAIRS = [
   {fg: 'idSuffix', bg: SCREEN, kind: 'text', where: 'Create your Valu ID: "_4821.valuid@" after the name'},
   {fg: 'textOnPrimary', bg: ['idTag'], kind: 'text', where: 'Create your Valu ID: the full ID in the available tag'},
   {fg: 'textOnPrimary', bg: ['idTag'], kind: 'graphic', where: 'Create your Valu ID: check and close icons of the available tag'},
+  // Customize your profile, icon step: the check on a chosen emoji (dimmed item) and on each colour.
+  {fg: 'text', bg: ['surface', '#737373A3', '#00000052'], kind: 'graphic', where: 'Customize your profile: check on the chosen emoji'},
+  ...PROFILE_COLORS.map(c => ({fg: checkColorOn(c.color), bg: [c.color], kind: 'graphic', where: `Customize your profile: check on the chosen colour ${c.label}`})),
   // Text, rule 1
   {fg: 'text', bg: SCREEN, kind: 'text', where: 'All screens: titles, body, row titles'},
   {fg: 'text', bg: CARD, kind: 'text', where: 'Home: welcome card, request cards; Account card'},

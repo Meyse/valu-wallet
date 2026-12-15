@@ -6,17 +6,18 @@
 // The ID record (state/profileLook.js writeValuId) holds the status:
 //   claiming -> registering -> registered      (the chain has it)
 //            -> refused {refusal}              (Customize your profile offers another name)
-//   claiming | registering -> failed           (not on chain PENDING_LIMIT_MS after the claim)
-// A claim that the app could not finish (closed, or another profile opened) stays "claiming": its
-// ID address is known before the claim (freeIdAddress), so the chain check decides it as well.
+//   claiming | registering -> failed           (the chain says "absent" PENDING_LIMIT_MS after the claim)
+// A claim whose outcome the app does not know (closed, another profile opened after the request
+// went out, the answer lost or unusable) stays "claiming": its ID address is known before the claim
+// (freeIdAddress), so the chain check decides it as well. No second claim while one is pending.
 // Never shows or logs a key, a signature or a token.
 import {useCallback, useRef} from 'react';
 import {useFocusEffect} from '@react-navigation/native';
 import {useSelector, useStore} from 'react-redux';
-import {checkFreeId, claimFreeValuId, freeIdAddress, freeIdFqn, isIdRegistered} from '../credentials/freeValuId';
+import {checkFreeId, claimFreeValuId, freeIdAddress, freeIdFqn, idRegistration} from '../credentials/freeValuId';
 import {valuNetworkOf} from '../credentials/devNetworkGuard';
-import {captureSessionScope} from '../../actions/actions/updates/sessionRequests';
-import {VALU_ID_PENDING, markValuIdRegistered, readValuId, useProfileLook, writeValuId} from './profileLook';
+import {captureSessionScope, sessionScopeIsCurrent} from '../../actions/actions/updates/sessionRequests';
+import {VALU_ID_PENDING, markValuIdRegistered, readValuId, readValuIdStrict, useProfileLook, writeValuId} from './profileLook';
 
 // A pending ID that the chain does not show after a day is failed (VRSCTEST registers in about 5
 // minutes; a mainnet registration takes longer, never a day).
@@ -32,31 +33,68 @@ export const claimRunning = accountHash => running.has(accountHash);
 const HELD = ['claiming', 'registering', 'registered'];
 
 // Claims `label` for the open profile. Resolves to the final status ('registering' | 'refused' |
-// 'claiming' when the profile changed during the claim) or null when nothing was started (no
-// profile, a claim running, or the profile has an ID already). Never throws.
+// 'claiming' when the outcome is not known: the profile changed after the request went out, the
+// server's answer was lost or unusable, or the result did not save) or null when nothing was
+// started (no profile, a claim running, the profile has an ID already, or the storage did not
+// read). Never throws.
 export async function startValuIdClaim(label, {getState, now = Date.now}, deps = {}) {
   const state = getState();
   const account = state.authentication.activeAccount;
   const accountHash = account?.accountHash;
   if (!accountHash || !label || running.has(accountHash)) return null;
+  // The profile and session the claim is for: every signed request is bound to them.
+  const sessionScope = captureSessionScope(state);
   running.add(accountHash);
   try {
-    const before = await readValuId(accountHash);
+    let before;
+    try {
+      before = await readValuIdStrict(accountHash);
+    } catch (e) {
+      return null;
+    }
     if (before && HELD.includes(before.status)) return null;
     const network = valuNetworkOf(account);
-    const sessionScope = captureSessionScope(state);
     const claimedAt = now();
-    await writeValuId(accountHash, {
+    const pending = {
       fqn: freeIdFqn(label),
       label,
       identityAddress: freeIdAddress(label, network) ?? '',
       network,
       status: 'claiming',
       claimedAt,
-    });
+    };
     try {
-      await (deps.check ?? checkFreeId)(label);
-      const claimed = await (deps.claim ?? claimFreeValuId)(label, {getState, sessionScope});
+      await writeValuId(accountHash, cur => (cur && HELD.includes(cur.status) ? undefined : pending));
+    } catch (e) {
+      return null;
+    }
+    // Nothing was sent yet: a refusal here is final ('failed' when the profile changed).
+    const refuse = refusal =>
+      writeValuId(accountHash, id => (id?.label === label && id.status === 'claiming' ? {...id, status: 'refused', refusal} : undefined))
+        .then(() => 'refused')
+        .catch(() => 'claiming');
+    const guard = () => {
+      if (!sessionScopeIsCurrent(getState(), sessionScope)) {
+        const e = new Error('The profile changed.');
+        e.code = 'SESSION_CHANGED';
+        throw e;
+      }
+    };
+    try {
+      guard();
+      await (deps.check ?? checkFreeId)(label, {}, {valuSessionScope: sessionScope, valuGuard: guard});
+    } catch (e) {
+      return refuse(e?.code === 'SESSION_CHANGED' ? 'failed' : e?.refusal ?? 'failed');
+    }
+    let claimed;
+    try {
+      claimed = await (deps.claim ?? claimFreeValuId)(label, {getState, sessionScope});
+    } catch (e) {
+      // The request may have gone out: the chain decides (the derived address is in the record).
+      if (e?.code === 'SESSION_CHANGED' || e?.outcomeUnknown) return 'claiming';
+      return refuse(e?.refusal ?? 'failed');
+    }
+    try {
       await writeValuId(accountHash, {
         fqn: claimed.fqn,
         label: claimed.label,
@@ -67,13 +105,9 @@ export async function startValuIdClaim(label, {getState, now = Date.now}, deps =
       });
       return 'registering';
     } catch (e) {
-      // The profile changed: the request may have gone out. The chain check decides.
-      if (e?.code === 'SESSION_CHANGED') return 'claiming';
-      await writeValuId(accountHash, id => (id?.label === label && id.status === 'claiming' ? {...id, status: 'refused', refusal: e?.refusal ?? 'failed'} : undefined));
-      return 'refused';
+      // Still "claiming" with the same ID address: the chain check finds it.
+      return 'claiming';
     }
-  } catch (e) {
-    return null;
   } finally {
     running.delete(accountHash);
   }
@@ -83,22 +117,30 @@ export async function startValuIdClaim(label, {getState, now = Date.now}, deps =
 const ownerOf = (state, network) => state.authentication.activeAccount?.keys?.[network]?.vrpc?.addresses?.[0] ?? null;
 
 // One chain check of the open profile's pending ID. Resolves to its status after the check (or null
-// with no ID). Never throws.
+// with no ID). Expires a pending ID only on a conclusive answer of the chain ("absent"), never when
+// the chain did not answer or the key is not there. A pending ID with no claim time (round 1) gets
+// one now. Never throws.
 export async function recheckValuId({getState, now = Date.now}, deps = {}) {
   try {
     const state = getState();
     const accountHash = state.authentication.activeAccount?.accountHash;
     if (!accountHash) return null;
-    const id = await readValuId(accountHash);
+    let id = await readValuId(accountHash);
     if (!id || !VALU_ID_PENDING.includes(id.status) || running.has(accountHash)) return id?.status ?? null;
+    if (id.claimedAt == null) {
+      const seen = now();
+      id = (await writeValuId(accountHash, cur => (cur && cur.identityAddress === id.identityAddress && cur.claimedAt == null ? {...cur, claimedAt: seen} : undefined))) ?? id;
+    }
     const owner = ownerOf(state, id.network);
-    if (owner && id.identityAddress && (await (deps.isRegistered ?? isIdRegistered)(id, owner))) {
-      // Only for the profile that was asked about.
-      if (getState().authentication.activeAccount?.accountHash !== accountHash) return id.status;
+    if (!owner || !id.identityAddress) return id.status;
+    const answer = await (deps.registration ?? idRegistration)(id, owner);
+    // Only for the profile that was asked about.
+    if (getState().authentication.activeAccount?.accountHash !== accountHash) return id.status;
+    if (answer === 'registered') {
       await markValuIdRegistered(accountHash, id.identityAddress);
       return 'registered';
     }
-    if (id.claimedAt != null && now() - id.claimedAt > PENDING_LIMIT_MS) {
+    if (answer === 'absent' && id.claimedAt != null && now() - id.claimedAt > PENDING_LIMIT_MS) {
       await writeValuId(accountHash, cur =>
         cur && cur.identityAddress === id.identityAddress && VALU_ID_PENDING.includes(cur.status) ? {...cur, status: 'failed'} : undefined,
       );

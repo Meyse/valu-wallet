@@ -87,6 +87,10 @@ const readIdRecord = async accountHash => {
 // placeholders).
 export async function readProfileLook(accountHash) {
   if (!accountHash) return null;
+  return queued(() => readLookNow(accountHash));
+}
+
+async function readLookNow(accountHash) {
   try {
     const look = lookOf(await readJson(keyFor(accountHash)), await readIdRecord(accountHash));
     cache.set(accountHash, look);
@@ -96,23 +100,31 @@ export async function readProfileLook(accountHash) {
   }
 }
 
-// The free ValuID of a profile (valuIdOf form) or null.
-export async function readValuId(accountHash) {
+// The free ValuID of a profile (valuIdOf form) or null. Throws when the storage does not read (a
+// claim must not start on a guess).
+export async function readValuIdStrict(accountHash) {
   if (!accountHash) return null;
+  const id = await readIdRecord(accountHash);
+  if (id !== undefined) return valuIdOf(id);
+  return valuIdOf((await readJson(keyFor(accountHash)))?.valuId);
+}
+
+// As readValuIdStrict, null when the storage does not read.
+export async function readValuId(accountHash) {
   try {
-    const id = await readIdRecord(accountHash);
-    if (id !== undefined) return valuIdOf(id);
-    return valuIdOf((await readJson(keyFor(accountHash)))?.valuId);
+    return await readValuIdStrict(accountHash);
   } catch (e) {
     return null;
   }
 }
 
-// Writes of the ID record run one after the other (a claim and a chain check can end together).
-let idQueue = Promise.resolve();
+// Writes of the look and of the ID record, and the reads that fill the cache, run one after the
+// other: a claim, a chain check and a save of the look can end together, and the cache must show
+// what was written last.
+let queue = Promise.resolve();
 const queued = fn => {
-  const run = idQueue.then(fn, fn);
-  idQueue = run.catch(() => {});
+  const run = queue.then(fn, fn);
+  queue = run.catch(() => {});
   return run;
 };
 
@@ -121,7 +133,7 @@ const queued = fn => {
 // write.
 export function writeValuId(accountHash, change) {
   return queued(async () => {
-    const before = await readValuId(accountHash);
+    const before = await readValuIdStrict(accountHash);
     const next = typeof change === 'function' ? change(before) : change;
     if (next === undefined) return before;
     const id = valuIdOf(next);
@@ -175,7 +187,11 @@ async function removeOtherPhotos(accountHash, keep) {
 // look: {name, icon, photo (URI or null)}. The free ValuID is not part of it (writeValuId).
 // Throws on a failed write: the caller says it and keeps the screen, so the user's choice is not
 // lost without a word.
-export async function saveProfileLook(accountHash, look) {
+export function saveProfileLook(accountHash, look) {
+  return queued(() => saveLookNow(accountHash, look));
+}
+
+async function saveLookNow(accountHash, look) {
   const photo = look?.photo ? fileOfUri(look.photo) : null;
   const record = {
     name: typeof look?.name === 'string' ? look.name : null,
@@ -183,7 +199,7 @@ export async function saveProfileLook(accountHash, look) {
     photo,
   };
   // A record of round 1 kept the ID inside the look: move it to its own record first.
-  const id = await readValuId(accountHash);
+  const id = await readValuIdStrict(accountHash);
   if (id && (await readIdRecord(accountHash)) === undefined) await AsyncStorage.setItem(idKeyFor(accountHash), JSON.stringify(id));
   await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify(record));
   cache.set(accountHash, lookOf(record, id));
@@ -206,6 +222,10 @@ export async function markValuIdRegistered(accountHash, identityAddress) {
 // caller's cleanup stops before a wallet is made); the photo files go with no error.
 export async function clearProfileLook(accountHash) {
   if (!accountHash) return;
+  await queued(() => clearLookNow(accountHash));
+}
+
+async function clearLookNow(accountHash) {
   cache.delete(accountHash);
   if ((await AsyncStorage.getItem(keyFor(accountHash))) != null) await AsyncStorage.removeItem(keyFor(accountHash));
   if ((await AsyncStorage.getItem(idKeyFor(accountHash))) != null) await AsyncStorage.removeItem(idKeyFor(accountHash));

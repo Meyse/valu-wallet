@@ -2,14 +2,18 @@
 // runs at Creating in the background and keeps its result in the ID record (never in the look, so
 // a save of the name or photo cannot drop it); an ID left at "Registering" is checked on the chain
 // until it is registered or failed.
+let mockCurrent = true;
 jest.mock('../../credentials/freeValuId', () => ({
   checkFreeId: jest.fn(),
   claimFreeValuId: jest.fn(),
-  isIdRegistered: jest.fn(),
+  idRegistration: jest.fn(),
   freeIdFqn: label => `${label}.valuid@`,
   freeIdAddress: label => `iDerived-${label}`,
 }));
-jest.mock('../../../actions/actions/updates/sessionRequests', () => ({captureSessionScope: () => ({accountHash: 'ab12cd34ef56'})}));
+jest.mock('../../../actions/actions/updates/sessionRequests', () => ({
+  captureSessionScope: () => ({sessionScoped: true, accountHash: 'ab12cd34ef56', sessionEpoch: 1}),
+  sessionScopeIsCurrent: () => mockCurrent,
+}));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {PENDING_LIMIT_MS, recheckValuId, startValuIdClaim} from '../valuIdClaim';
@@ -29,6 +33,8 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
   beforeEach(async () => {
     await AsyncStorage.clear();
     resetProfileLookCache();
+    mockCurrent = true;
+    jest.restoreAllMocks();
   });
 
   it('claims in the background: "claiming" at once with the derived address, then "registering"', async () => {
@@ -41,12 +47,13 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
     await new Promise(r => setTimeout(r, 0));
     expect(await readValuId(HASH)).toMatchObject({status: 'claiming', identityAddress: 'iDerived-bob_stones_4821', network: 'VRSCTEST', claimedAt: NOW});
     // While the claim runs the chain check waits for it.
-    const isRegistered = jest.fn();
-    expect(await recheckValuId({getState}, {isRegistered})).toBe('claiming');
-    expect(isRegistered).not.toHaveBeenCalled();
+    const registration = jest.fn();
+    expect(await recheckValuId({getState}, {registration})).toBe('claiming');
+    expect(registration).not.toHaveBeenCalled();
     release();
     expect(await run).toBe('registering');
-    expect(check).toHaveBeenCalledWith('bob_stones_4821');
+    // The signed check is bound to the claim's profile and session.
+    expect(check).toHaveBeenCalledWith('bob_stones_4821', {}, expect.objectContaining({valuSessionScope: expect.objectContaining({accountHash: HASH}), valuGuard: expect.any(Function)}));
     expect(await readValuId(HASH)).toMatchObject({fqn: 'bob_stones_4821.valuid@', identityAddress: 'iServer', status: 'registering'});
   });
 
@@ -68,30 +75,84 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
     expect(claim).not.toHaveBeenCalled();
   });
 
-  it('a profile change during the claim leaves it "claiming": the chain decides', async () => {
-    const claim = jest.fn().mockRejectedValue(Object.assign(new Error('changed'), {code: 'SESSION_CHANGED'}));
+  it('a profile change or an unknown outcome after the request went out leaves it "claiming": the chain decides, no new claim', async () => {
+    const changed = jest.fn().mockRejectedValue(Object.assign(new Error('changed'), {code: 'SESSION_CHANGED'}));
+    expect(await startValuIdClaim('bob_4821', {getState}, {check: jest.fn(), claim: changed})).toBe('claiming');
+    expect((await readValuId(HASH)).status).toBe('claiming');
+    await AsyncStorage.clear();
+    resetProfileLookCache();
+    const lost = jest.fn().mockRejectedValue(Object.assign(new Error('timeout'), {refusal: 'offline', outcomeUnknown: true}));
+    expect(await startValuIdClaim('bob_4821', {getState}, {check: jest.fn(), claim: lost})).toBe('claiming');
+    expect((await readValuId(HASH)).status).toBe('claiming');
+    const again = jest.fn();
+    expect(await startValuIdClaim('other_4821', {getState}, {check: jest.fn(), claim: again})).toBeNull();
+    expect(again).not.toHaveBeenCalled();
+  });
+
+  it('a result that does not save after the server accepted stays "claiming", never refused', async () => {
+    const claim = jest.fn(async label => {
+      jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('disk full'));
+      return {fqn: `${label}.valuid@`, label, identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST'};
+    });
     expect(await startValuIdClaim('bob_4821', {getState}, {check: jest.fn(), claim})).toBe('claiming');
     expect((await readValuId(HASH)).status).toBe('claiming');
   });
 
-  it('re-check: a registering ID becomes registered when the chain has it (also one left "claiming" by a closed app)', async () => {
-    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST', status: 'claiming', claimedAt: NOW});
-    const isRegistered = jest.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-    expect(await recheckValuId({getState, now: () => NOW + 1000}, {isRegistered})).toBe('claiming');
-    expect(await recheckValuId({getState, now: () => NOW + 60000}, {isRegistered})).toBe('registered');
-    expect(isRegistered).toHaveBeenCalledWith(expect.objectContaining({identityAddress: 'iDerived-bob_4821'}), 'RBob');
-    expect((await readValuId(HASH)).status).toBe('registered');
-    // Registered: no more chain checks.
-    expect(await recheckValuId({getState}, {isRegistered})).toBe('registered');
-    expect(isRegistered).toHaveBeenCalledTimes(2);
+  it('a profile change before the check sends nothing and refuses; a storage that does not read starts nothing', async () => {
+    mockCurrent = false;
+    const check = jest.fn();
+    expect(await startValuIdClaim('bob_4821', {getState}, {check, claim: jest.fn()})).toBe('refused');
+    expect(check).not.toHaveBeenCalled();
+    mockCurrent = true;
+    await AsyncStorage.clear();
+    resetProfileLookCache();
+    jest.spyOn(AsyncStorage, 'getItem').mockRejectedValueOnce(new Error('read failed'));
+    const claim = jest.fn();
+    expect(await startValuIdClaim('bob_4821', {getState}, {check: jest.fn(), claim})).toBeNull();
+    expect(claim).not.toHaveBeenCalled();
+    expect(await readValuId(HASH)).toBeNull();
   });
 
-  it('re-check: a pending ID that the chain never shows is failed after the time limit, and no longer shown', async () => {
+  it('re-check: a registering ID becomes registered when the chain has it (also one left "claiming" by a closed app)', async () => {
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST', status: 'claiming', claimedAt: NOW});
+    const registration = jest.fn().mockResolvedValueOnce('absent').mockResolvedValueOnce('registered');
+    expect(await recheckValuId({getState, now: () => NOW + 1000}, {registration})).toBe('claiming');
+    expect(await recheckValuId({getState, now: () => NOW + 60000}, {registration})).toBe('registered');
+    expect(registration).toHaveBeenCalledWith(expect.objectContaining({identityAddress: 'iDerived-bob_4821'}), 'RBob');
+    expect((await readValuId(HASH)).status).toBe('registered');
+    // Registered: no more chain checks.
+    expect(await recheckValuId({getState}, {registration})).toBe('registered');
+    expect(registration).toHaveBeenCalledTimes(2);
+  });
+
+  it('re-check: only a conclusive "absent" after the time limit fails it; no answer (offline) or no key never does', async () => {
     await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
-    const isRegistered = jest.fn().mockResolvedValue(false);
-    expect(await recheckValuId({getState, now: () => NOW + PENDING_LIMIT_MS - 1}, {isRegistered})).toBe('registering');
-    expect(await recheckValuId({getState, now: () => NOW + PENDING_LIMIT_MS + 1}, {isRegistered})).toBe('failed');
+    const late = () => NOW + PENDING_LIMIT_MS + 1;
+    expect(await recheckValuId({getState, now: () => NOW + PENDING_LIMIT_MS - 1}, {registration: async () => 'absent'})).toBe('registering');
+    expect(await recheckValuId({getState, now: late}, {registration: async () => 'unknown'})).toBe('registering');
+    const noKey = () => ({authentication: {activeAccount: {...state.authentication.activeAccount, keys: {}}}});
+    expect(await recheckValuId({getState: noKey, now: late}, {registration: async () => 'absent'})).toBe('registering');
+    expect(await recheckValuId({getState, now: late}, {registration: async () => 'absent'})).toBe('failed');
     expect(profileShown(state.authentication.activeAccount, await readProfileLook(HASH)).valuId).toBeNull();
+  });
+
+  it('re-check: a pending ID of round 1 (no claim time) gets one at its first check, so it can expire', async () => {
+    await writeValuId(HASH, {fqn: 'old_1234.valuid@', label: 'old_1234', identityAddress: 'iOld', network: 'VRSCTEST', status: 'registering'});
+    expect(await recheckValuId({getState, now: () => NOW}, {registration: async () => 'absent'})).toBe('registering');
+    expect((await readValuId(HASH)).claimedAt).toBe(NOW);
+    expect(await recheckValuId({getState, now: () => NOW + PENDING_LIMIT_MS + 1}, {registration: async () => 'absent'})).toBe('failed');
+  });
+
+  it('a save of the look and an ID write at the same time: the cache and the storage agree', async () => {
+    await writeValuId(HASH, {fqn: 'a_1234.valuid@', label: 'a_1234', identityAddress: 'iA', network: 'VRSCTEST', status: 'claiming'});
+    await Promise.all([
+      saveProfileLook(HASH, {name: 'Robert', icon: null, photo: null}),
+      writeValuId(HASH, id => ({...id, status: 'refused', refusal: 'unavailable'})),
+    ]);
+    const cached = (await readProfileLook(HASH)).valuId.status;
+    resetProfileLookCache();
+    expect((await readProfileLook(HASH)).valuId.status).toBe(cached);
+    expect(cached).toBe('refused');
   });
 
   it('the profile name is separate from the ID: saving the look never drops or changes the ID', async () => {

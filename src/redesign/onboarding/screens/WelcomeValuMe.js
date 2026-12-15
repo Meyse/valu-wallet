@@ -10,11 +10,15 @@ import React, {useRef, useState} from 'react';
 import {ScrollView, StyleSheet, View} from 'react-native';
 import Svg, {ClipPath, Defs, G, Path} from 'react-native-svg';
 import {Text, useStacked} from '../../components/Text';
-import ValuButton from '../../components/ValuButton';
-import {FadeView, useBottomGap, useColumnWidth, useTopBarTop} from '../../components/Layout';
+import {useSelector} from 'react-redux';
+import ValuButton, {TextLink} from '../../components/ValuButton';
+import {ErrorText, FadeView, useBottomGap, useColumnWidth, useTopBarTop} from '../../components/Layout';
 import {ProfileIcon, ProfilePhoto, useShownProfile} from '../../accounts/AccountUi';
 import {setHoldOnboarding} from '../../state/redesignState';
 import {useValuIdRecheck} from '../../state/valuIdClaim';
+import {useProfileLook} from '../../state/profileLook';
+import {ID_REFUSALS} from '../../credentials/freeValuId';
+import {ROUTES} from '../../logic/steps';
 import {useOnboarding} from '../OnboardingContext';
 import {CenteredTitle, ValuIdLine, useNoWayBack} from '../profileParts';
 import {colors, type} from '../../theme/tokens';
@@ -50,6 +54,11 @@ export default function WelcomeValuMe({navigation}) {
   const column = useColumnWidth();
   const stacked = useStacked();
   const {name, icon, photo, valuId} = useShownProfile();
+  // A claim refused after Customize your profile (it runs in the background): say so here, with
+  // the way to another Valu ID (Create your Valu ID in retry mode, then back here).
+  const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash ?? null);
+  const stored = useProfileLook(accountHash)?.valuId;
+  const refused = stored?.status === 'refused';
   useValuIdRecheck();
   const leaving = useRef(false);
   const [going, setGoing] = useState(false);
@@ -75,6 +84,7 @@ export default function WelcomeValuMe({navigation}) {
         </Text>
         <ValuIdLine valuId={valuId} testID="welcome-done-id" />
       </View>
+      {refused ? <ErrorText style={styles.center}>{ID_REFUSALS[stored.refusal] ?? ID_REFUSALS.failed}</ErrorText> : null}
       <ProfileIcon icon={icon} size={48} />
     </View>
   );
@@ -99,8 +109,11 @@ export default function WelcomeValuMe({navigation}) {
         </View>
       </ScrollView>
       <View style={[styles.footer, {paddingBottom: bottomGap}]}>
-        <View style={{width: column}}>
+        <View style={{width: column, gap: 6}}>
           <ValuButton label="Get started" onPress={getStarted} loading={going} testID="welcome-done-start" />
+          {refused && !going ? (
+            <TextLink label="Choose another Valu ID" onPress={() => navigation.navigate(ROUTES.valuId, {retry: true})} testID="welcome-done-other-id" />
+          ) : null}
         </View>
       </View>
     </FadeView>
@@ -120,4 +133,5 @@ const styles = StyleSheet.create({
   body: {gap: 18, maxWidth: HEX_W},
   bodyText: {color: colors.text, textAlign: 'center'},
   footer: {alignItems: 'center', paddingTop: 12},
+  center: {textAlign: 'center'},
 });

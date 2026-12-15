@@ -99,6 +99,8 @@ export default function CreateValuId({navigation, route}) {
   const [digits, setDigits] = useState(kept ? kept.label.slice(-FREE_ID.digits) : null);
   // 'edit' | 'checking' | 'available'
   const [phase, setPhase] = useState(kept ? 'available' : 'edit');
+  // The exact label the last check found free: the available state shows and claims this one.
+  const [checked, setChecked] = useState(kept?.label ?? null);
   const [error, setError] = useState(null);
   const [focused, setFocused] = useState(false);
   const [devBlock, setDevBlock] = useState(false);
@@ -111,10 +113,13 @@ export default function CreateValuId({navigation, route}) {
     bioName: biometryName(ob.biometry),
   });
 
-  const reroll = () =>
-    randomIdDigits()
+  // New digits: none until they come (no check of the old label meanwhile).
+  const reroll = () => {
+    setDigits(null);
+    return randomIdDigits()
       .then(d => alive.current && setDigits(d))
       .catch(() => {});
+  };
   useEffect(() => {
     alive.current = true;
     if (!digits) reroll();
@@ -147,11 +152,13 @@ export default function CreateValuId({navigation, route}) {
       return;
     }
     const ask = (asked.current += 1);
+    const asking = label;
     setError(null);
     setPhase('checking');
     try {
-      await checkFreeIdPublic(label, network);
+      await checkFreeIdPublic(asking, network);
       if (!alive.current || ask !== asked.current) return;
+      setChecked(asking);
       setPhase('available');
     } catch (e) {
       if (!alive.current || ask !== asked.current) return;
@@ -169,13 +176,13 @@ export default function CreateValuId({navigation, route}) {
   };
 
   const claim = () => {
-    if (phase !== 'available' || !label) return;
+    if (phase !== 'available' || !checked) return;
     if (retry) {
-      startValuIdClaim(label, {getState: store.getState});
+      startValuIdClaim(checked, {getState: store.getState});
       navigation.goBack();
       return;
     }
-    ob.setValuIdChoice({label, name: name.trim()});
+    ob.setValuIdChoice({label: checked, name: name.trim()});
     navigation.navigate(nextRoute('create', ROUTES.valuId, {biometry: ob.biometry?.biometry === true}));
   };
 
@@ -196,11 +203,11 @@ export default function CreateValuId({navigation, route}) {
         <Text {...TEXT_FIELD_LABEL} style={[type.label, styles.label]}>
           Your Valu ID will be
         </Text>
-        {available && label ? (
+        {available && checked ? (
           <View style={styles.tag} testID="valu-id-available">
             <UserCheck />
-            <Text style={[type.bodyLarge, styles.tagText]} accessibilityLabel={`Available: ${freeIdFqn(label)}`}>
-              {freeIdFqn(label)}
+            <Text style={[type.bodyLarge, styles.tagText]} accessibilityLabel={`Available: ${freeIdFqn(checked)}`}>
+              {freeIdFqn(checked)}
             </Text>
             <Pressable
               onPress={change}

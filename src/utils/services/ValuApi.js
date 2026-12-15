@@ -427,8 +427,9 @@ export class ValuApi extends AccountBasedFintechApiTemplate {
     return await this.service.getAttestationPaymentURL();
   }
 
-  getValuIdDeepLink = async (payload = {}) => { 
-    return await this.service.getValuIdDeepLink(payload);
+  // options (optional): {valuSessionScope, valuGuard} (ValuService.signConfig).
+  getValuIdDeepLink = async (payload = {}, options = undefined) => {
+    return await this.service.getValuIdDeepLink(payload, options);
   }
 
   getValuAttestationStatus = async () => {
@@ -459,12 +460,12 @@ export class ValuApi extends AccountBasedFintechApiTemplate {
     return await this.service.authenticateRegisteredUser();
   }
 
-  checkIdentityAvailable = async (identityName) => {
-    return await this.service.checkIdentityAvailable(identityName);
+  checkIdentityAvailable = async (identityName, options = undefined) => {
+    return await this.service.checkIdentityAvailable(identityName, options);
   }
 
-  provisionIdentityRequest = async (payload) => {
-    return await this.service.provisionIdentityRequest(payload);
+  provisionIdentityRequest = async (payload, options = undefined) => {
+    return await this.service.provisionIdentityRequest(payload, options);
   }
 
   startSumsubSession = async (payload) => {

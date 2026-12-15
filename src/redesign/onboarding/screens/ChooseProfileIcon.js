@@ -5,8 +5,8 @@
 // items 64, gap 8): the six of Figma first, then the rest of the app's set
 // (accounts/accountList.js). Each choice is a radio button; the chosen one has a light ring and a
 // check (a shape, not only a colour: accessibility rule 3). The check of an emoji is white (Figma:
-// the chosen colour, which does not reach 3:1 on the dimmed item for every colour), the check of a
-// colour is dark on a light colour. "Choose" keeps the look and opens Welcome to ValuMe. Back goes
+// the chosen colour, which does not reach 3:1 on the dimmed item for every colour); the check of a
+// colour is white or dark, whichever has more contrast on it (accountList.js checkColorOn). "Choose" keeps the look and opens Welcome to ValuMe. Back goes
 // to the photo step.
 import React, {useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, View} from 'react-native';
@@ -17,7 +17,7 @@ import ValuButton from '../../components/ValuButton';
 import {TopBar, useBottomGap, useColumnWidth, useTopBarTop, BACK_SIZE, FadeView} from '../../components/Layout';
 import Icon from '../../components/Icon';
 import {RIPPLE, pressedStyle, rippleClip} from '../../components/press';
-import {PROFILE_COLORS, PROFILE_EMOJIS, validProfileIcon} from '../../accounts/accountList';
+import {PROFILE_COLORS, PROFILE_EMOJIS, checkColorOn, validProfileIcon} from '../../accounts/accountList';
 import {ROUTES} from '../../logic/steps';
 import {saveProfileLook, useProfileLook} from '../../state/profileLook';
 import {CenteredTitle, ValuIdLine} from '../profileParts';
@@ -29,14 +29,6 @@ export const ITEM_GAP = 8;
 const PREVIEW = 128;
 // The dimmed fill of an emoji item (Figma #737373 at 64 %).
 const EMOJI_FILL = '#737373A3';
-
-// Relative luminance of a #RRGGBB colour (WCAG).
-const luminance = hex => {
-  const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-};
-// The check on a colour: dark on a light colour, else white (3:1 either way).
-export const checkColorOn = hex => (luminance(hex) > 0.4 ? colors.textOnPrimary : colors.text);
 
 function Check({color}) {
   return (
