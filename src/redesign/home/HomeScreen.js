@@ -372,15 +372,16 @@ export default function HomeScreen({navigation}) {
       <View style={styles.hex} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
         <Image source={HEX_BACKGROUND.source} style={StyleSheet.absoluteFill} resizeMode="cover" accessible={false} accessibilityIgnoresInvertColors />
         {/* The pattern fades into the page background over its lower part: no hard edge at any width. */}
-        <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
+        <Svg style={styles.hexFade} width="100%" height="100%" viewBox="0 0 1 1" preserveAspectRatio="none">
           <Defs>
             <LinearGradient id="hexFade" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0.35" stopColor={colors.surface} stopOpacity="0" />
-              <Stop offset="0.7" stopColor={colors.surface} stopOpacity="0.7" />
+              <Stop offset="0.2" stopColor={colors.surface} stopOpacity="0" />
+              <Stop offset="0.55" stopColor={colors.surface} stopOpacity="0.75" />
+              <Stop offset="0.8" stopColor={colors.surface} stopOpacity="1" />
               <Stop offset="1" stopColor={colors.surface} stopOpacity="1" />
             </LinearGradient>
           </Defs>
-          <Rect x="0" y="0" width="100%" height="100%" fill="url(#hexFade)" />
+          <Rect x="0" y="0" width="1" height="1" fill="url(#hexFade)" />
         </Svg>
       </View>
       {/* The scroll area starts under the status bar, so the balance never scrolls under the clock. */}
@@ -575,6 +576,8 @@ const styles = StyleSheet.create({
   section: {marginTop: 32, paddingHorizontal: 16, gap: 12},
   sectionTitle: {color: colors.textSecondary, paddingHorizontal: 16},
   hex: {position: 'absolute', top: 0, left: 0, width: '100%', aspectRatio: HEX_BACKGROUND.aspectRatio},
+  // Overlay reaches 4 dp past the picture (and fully opaque from 80%), so no edge of the image shows on a short phone.
+  hexFade: {position: 'absolute', top: 0, left: 0, right: 0, bottom: -4},
   // The identity check row under the Valu ID row (valuid-status.html A: two rows, 12 apart).
   secondRow: {marginTop: 12},
 });
