@@ -18,7 +18,7 @@ import {useSelector, useStore} from 'react-redux';
 import {captureSessionScope} from '../../../actions/actions/updates/sessionRequests';
 import {TEXT_FIELD_LABEL, Text, TextInput} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
-import {DenseScreen, ErrorText, TopBar} from '../../components/Layout';
+import {DenseScreen, ErrorText, TopBar, useRevealOnFocus} from '../../components/Layout';
 import {SheetFrame} from '../../components/Sheet';
 import Sheet from '../../components/Sheet';
 import Icon from '../../components/Icon';
@@ -40,6 +40,11 @@ const NO_AUTOFILL = Platform.select({
   ios: {textContentType: 'none', autoCorrect: false},
   default: {autoComplete: 'off', importantForAutofill: 'no', autoCorrect: false},
 });
+
+// Room under the name field for the free ID preview ("Your free ID" and the ID on up to two lines):
+// with the keyboard open the screen scrolls so the preview shows too, when it fits (Android QA
+// 2026-12-15, a 360 x 640 dp phone).
+const ID_PREVIEW_ROOM = 72;
 
 const PHOTO_ERRORS = {
   denied: {title: 'Camera access is off', body: 'Turn it on in Settings to take a photo.'},
@@ -85,6 +90,7 @@ export default function CustomizeProfile({navigation, route}) {
   const leaving = useRef(false);
   const next = useAfterDismiss();
   useNoWayBack(navigation, leaving);
+  const revealPreview = useRevealOnFocus(ID_PREVIEW_ROOM);
 
   // The icon picker gives its choice back in the params (popTo).
   const picked = route?.params?.icon;
@@ -220,7 +226,10 @@ export default function CustomizeProfile({navigation, route}) {
                 if (error === 'empty') setError(null);
                 setIdError(null);
               }}
-              onFocus={() => setFocused(true)}
+              onFocus={() => {
+                setFocused(true);
+                revealPreview();
+              }}
               onBlur={() => setFocused(false)}
               maxLength={PROFILE_NAME_MAX}
               placeholder="For example, Alex"

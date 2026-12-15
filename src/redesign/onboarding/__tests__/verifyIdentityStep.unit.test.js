@@ -197,6 +197,8 @@ describe('Verify your identity step', () => {
     expect(mockStep.body).toBe('Check your ID once. Then prove you are a real person without showing it. It is free.');
     expect(mockStep.done).toEqual([]);
     expect(mockStep.next).toEqual([]);
+    // A short phone: the buttons are a pinned bottom group, never below the screen edge.
+    expect(mockStep.pinActions).toBe(true);
     expect(primary().props.label).toBe('Verify now');
     expect(later().props.label).toBe('Do it later');
     await act(async () => later().props.onPress());

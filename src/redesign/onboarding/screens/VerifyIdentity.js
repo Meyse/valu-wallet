@@ -130,6 +130,7 @@ export default function VerifyIdentity({navigation}) {
         icon={<View style={styles.art}>{icon}</View>}
         title={view.title}
         body={view.body}
+        pinActions
         actions={
           view.check ? (
             <>

@@ -10,7 +10,7 @@ import {BACK_LEFT_ANDROID, BACK_SIZE, DoneSteps, FadeView, LogoTile, NextSteps, 
 
 const PAGE_TITLE = Platform.OS === 'android';
 
-export default function StepScreen({onBack, done, icon, title, body, next, actions, pageTitle}) {
+export default function StepScreen({onBack, done, icon, title, body, next, actions, pageTitle, pinActions = false}) {
   const top = useTopBarTop();
   const bottomGap = useBottomGap();
   const {width} = useWindowDimensions();
@@ -22,8 +22,11 @@ export default function StepScreen({onBack, done, icon, title, body, next, actio
     <View style={styles.root}>
       <FadeView style={styles.root}>
         <ScrollView
-          contentContainerStyle={[styles.scroll, {paddingTop: top + BACK_SIZE + 13 + (showTitle ? titleExtra : 0), paddingBottom: bottomGap - 8}]}
-          showsVerticalScrollIndicator={false}>
+          contentContainerStyle={[
+            styles.scroll,
+            {paddingTop: top + BACK_SIZE + 13 + (showTitle ? titleExtra : 0), paddingBottom: pinActions ? 16 : bottomGap - 8},
+          ]}
+          showsVerticalScrollIndicator={pinActions}>
           <View style={styles.tile}>
             <LogoTile />
           </View>
@@ -38,9 +41,14 @@ export default function StepScreen({onBack, done, icon, title, body, next, actio
               <Text style={[type.bodyLarge, {color: colors.textSecondary}]}>{body}</Text>
             </View>
             <NextSteps steps={next} />
-            <View style={[styles.actions, !next.length && {marginTop: 40}]}>{actions}</View>
+            {pinActions ? null : <View style={[styles.actions, !next.length && {marginTop: 40}]}>{actions}</View>}
           </View>
         </ScrollView>
+        {pinActions ? (
+          <View style={[styles.pinned, {paddingBottom: bottomGap - 8}]} testID="step-actions-pinned">
+            <View style={[styles.pinnedActions, {width: column}]}>{actions}</View>
+          </View>
+        ) : null}
       </FadeView>
       <TopBar onBack={onBack} />
       {showTitle ? (
@@ -65,4 +73,6 @@ const styles = StyleSheet.create({
   current: {gap: 16, marginTop: 40, marginBottom: 32},
   // R07 has a button and a 48-high link; R09 keeps the same button position without the link.
   actions: {marginTop: 39, gap: 6, minHeight: 50 + 6 + 48},
+  pinned: {alignItems: 'center', paddingTop: 12},
+  pinnedActions: {gap: 6},
 });
