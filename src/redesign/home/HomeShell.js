@@ -107,7 +107,7 @@ const IOS_SHEET_OPTIONS = {
 // Android: the Material 3 modal bottom sheet. The system draws the 28 top corners and the scrim;
 // a drag down and Back close it and run the same leave logic. Detent 1.0 is the full
 // height below the status bar, as the Android photo picker: react-native-screens takes the system
-// top inset off the height it multiplies (sheetShouldOverflowTopInset stays false), so the sheet
+// top inset off the height it multiplies (sheetShouldOverflowTopInset stays false from API 35), so the sheet
 // never goes under the status bar, so no scrim strip is left above a tall sheet to tap: it closes with
 // the X, a drag down and Back. The screen draws the drag handle (credentials/SheetScreen.js).
 const ANDROID_SHEET_OPTIONS = {
@@ -116,6 +116,11 @@ const ANDROID_SHEET_OPTIONS = {
   sheetAllowedDetents: [1.0],
   sheetCornerRadius: 28,
   contentStyle: {backgroundColor: FULL_SHEET_FILL},
+  // Android 14 and older (API 34): the app is not edge-to-edge, the window insets never reach the
+  // ScreenStack and react-native-screens postpones the enter transition for ever (no sheet shows).
+  // From API 35 the postponing ends by itself; the option stays off there, so detent 1.0 keeps the
+  // top inset off the height (above).
+  ...(Platform.OS === 'android' && Platform.Version < 35 ? {sheetShouldOverflowTopInset: true} : null),
 };
 const SHEET_OPTIONS = IS_IOS ? IOS_SHEET_OPTIONS : ANDROID_SHEET_OPTIONS;
 
