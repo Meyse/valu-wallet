@@ -261,7 +261,7 @@ export function useIdentityCheck({navigation, canLaunch} = {}) {
     }
     setBusyBoth(false);
     return state;
-  }, [accountOf, scopeOf, sessionOf, setBusyBoth, show, showError, stillHere]);
+  }, [accountOf, scopeOf, sessionOf, setBusyBoth, show, showError, stillHere, store]);
 
   // The screen reader hears a new state once.
   const spoken = useRef(null);
