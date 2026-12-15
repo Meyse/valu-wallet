@@ -6,12 +6,12 @@
 // opens the transaction in the block explorer of the chain (the phone's browser).
 // Addresses and ids are sensitive: nothing here logs them.
 import React from 'react';
-import {Platform, Pressable, ScrollView, StyleSheet, View} from 'react-native';
+import {Platform, Pressable, StyleSheet, View} from 'react-native';
 import {Text, useStacked} from '../components/Text';
 import {explorers} from '../../utils/CoinData/CoinData';
 import {openUrl} from '../../utils/linking';
 import CopyButton from '../components/CopyButton';
-import {SheetDragArea, SheetFrame} from '../components/Sheet';
+import {SheetDragArea, SheetFrame, SheetScroll} from '../components/Sheet';
 import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
 import {formatCrypto} from '../logic/balances';
 import {colors, fonts, type} from '../theme/tokens';
@@ -91,7 +91,7 @@ export default function TxSheet({visible, onClose, tx, detail}) {
         </View>
         {tx.status ? <StatusBadge status={tx.status} /> : null}
       </SheetDragArea>
-      <ScrollView style={styles.shrink} nestedScrollEnabled showsVerticalScrollIndicator={false}>
+      <SheetScroll style={styles.shrink} plain showsVerticalScrollIndicator={false}>
         <View style={[styles.amount, stacked && styles.amountStacked]}>
           {priced ? <CoinAvatar coin={detail.coin} size={40} ringColor={colors.surface} /> : null}
           <Text style={[type.body, styles.quiet, !stacked && styles.amountLabel]}>{tx.label}</Text>
@@ -119,7 +119,7 @@ export default function TxSheet({visible, onClose, tx, detail}) {
             <MoneyIcon name="actionChevron" />
           </Pressable>
         ) : null}
-      </ScrollView>
+      </SheetScroll>
     </SheetFrame>
   );
 }

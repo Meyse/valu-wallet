@@ -8,14 +8,13 @@ import {
   ActivityIndicator,
   Modal,
   Platform,
-  ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
 import {FIELD_LABEL, Text, TextInput} from '../components/Text';
 import {useSelector, useStore} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
-import Sheet, {BackdropSourceContext, SheetDragArea, SheetFrame} from '../components/Sheet';
+import Sheet, {BackdropSourceContext, SheetDragArea, SheetFrame, SheetScroll} from '../components/Sheet';
 import ValuButton from '../components/ValuButton';
 import Icon from '../components/Icon';
 import {ErrorText} from '../components/Layout';
@@ -68,7 +67,7 @@ function SelectAccountSheet({visible, onClose, onDismiss, onPick, onAdd}) {
           line, no outline per row. The list scrolls; "Add profile" at the end of the card stays in
           view at any count. */}
       <View style={styles.group}>
-        <ScrollView ref={scroll} style={styles.listScroll} bounces={false} nestedScrollEnabled>
+        <SheetScroll scrollRef={scroll} style={styles.listScroll} plain bounces={false}>
           {rows.map(row => (
             <View
               key={row.accountHash}
@@ -93,7 +92,7 @@ function SelectAccountSheet({visible, onClose, onDismiss, onPick, onAdd}) {
               />
             </View>
           ))}
-        </ScrollView>
+        </SheetScroll>
         <AccountRow
           row={{name: 'Add profile', initial: ''}}
           leading={

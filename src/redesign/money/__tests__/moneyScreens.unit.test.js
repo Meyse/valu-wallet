@@ -25,6 +25,7 @@ jest.mock('../../components/Sheet', () => {
     BackdropSourceContext: require('react').createContext(null),
     SheetFrame: ({visible, children, testID}) => (visible ? <View testID={testID}>{children}</View> : null),
     SheetDragArea: ({children}) => <View>{children}</View>,
+    SheetScroll: ({children}) => <View>{children}</View>,
   };
 });
 jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, TopBar: () => null, useTopBarTop: () => 28}));

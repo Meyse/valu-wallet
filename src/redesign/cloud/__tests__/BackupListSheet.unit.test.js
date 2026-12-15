@@ -11,6 +11,7 @@ jest.mock('../../components/Sheet', () => {
   return {
     SheetFrame: ({visible, children, testID}) => (visible ? <View testID={testID}>{children}</View> : null),
     SheetDragArea: ({children}) => <View>{children}</View>,
+    SheetScroll: ({children}) => <View>{children}</View>,
   };
 });
 jest.mock('../../components/Icon', () => () => null);

@@ -35,6 +35,7 @@ jest.mock('../../components/Sheet', () => {
   return {
     SheetFrame: ({visible, children, testID, onBack}) => (visible ? <View testID={testID} onBack={onBack}>{children}</View> : null),
     SheetDragArea: ({children}) => <View>{children}</View>,
+    SheetScroll: ({children}) => <View>{children}</View>,
   };
 });
 jest.mock('../../components/Layout', () => {
