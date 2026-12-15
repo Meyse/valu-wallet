@@ -6,7 +6,7 @@
 // stays. A `fit` sheet that brings its own ScrollView keeps its old tree. What the sheet looks like
 // can only be seen on a device; these tests hold the tree that was seen to be right.
 /* eslint-disable global-require */
-jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
+jest.mock('react-native-safe-area-context', () => ({SafeAreaProvider: ({children}) => children, useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 jest.mock('react-native-screens', () => {
   const React = require('react');
   const {View} = require('react-native');

@@ -3,7 +3,7 @@
 // Android: the app draws the handle; it is the "Close" element for screen readers (no touch handler).
 // iOS draws its own grabber. What the system sheet looks like can only be seen on a device.
 /* eslint-disable global-require */
-jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
+jest.mock('react-native-safe-area-context', () => ({SafeAreaProvider: ({children}) => children, useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 jest.mock('react-native-screens', () => {
   const React = require('react');
   const {View} = require('react-native');

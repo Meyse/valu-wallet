@@ -307,12 +307,12 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
     // higher than that room went behind the keyboard. The content scrolls inside what is left.
     return Math.max(SHEET_MIN_CONTENT, room - (tightForm || fontScale > 1 ? keyboardHeight : 0));
   };
-  const renderContent = (tightForm, limit = limitFor(tightForm, keyboard)) => (
+  const renderContent = (tightForm, limit = limitFor(tightForm, keyboard), bottom = insets.bottom) => (
     // collapsable={false}: a list inside the sheet must not become a direct child of the system
     // sheet; react-native-screens would take it for the sheet's own scroll view and resize it.
     <View
       collapsable={false}
-      style={[IOS ? styles.bodyIos : {paddingBottom: Math.max(16, insets.bottom)}, {maxHeight: limit}]}
+      style={[IOS ? styles.bodyIos : {paddingBottom: Math.max(16, bottom)}, {maxHeight: limit}]}
       onTouchEndCapture={
         drawn
           ? () => {
@@ -355,7 +355,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
         open={open}
         free={dismissible}
         fit={fit}
-        render={(tightForm, keyboardHeight) => renderContent(tightForm, limitFor(tightForm, keyboardHeight))}
+        render={(tightForm, keyboardHeight, bottom) => renderContent(tightForm, limitFor(tightForm, keyboardHeight), bottom)}
         testID={testID}
         onBack={back}
         onScrim={close}

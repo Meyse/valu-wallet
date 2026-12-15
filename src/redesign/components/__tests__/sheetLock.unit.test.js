@@ -7,7 +7,7 @@
 // onRequestClose), Reanimated (no animation), and the pan gesture (the test calls its onUpdate and
 // onEnd as the gesture handler would). What a real finger does can only be seen on a device.
 /* eslint-disable global-require */
-jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
+jest.mock('react-native-safe-area-context', () => ({SafeAreaProvider: ({children}) => children, useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 jest.mock('react-native-screens', () => {
   const React = require('react');
   const {View} = require('react-native');
