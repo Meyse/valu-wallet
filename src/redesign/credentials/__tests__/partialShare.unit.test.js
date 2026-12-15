@@ -299,6 +299,69 @@ describe('the partial response', () => {
   });
 });
 
+// A whole-credential response sends the stored descriptor unchanged: the root's label or other
+// metadata leaves too, so "All fields" must list it.
+describe('the whole-credential response lists the metadata it carries', () => {
+  const {serializeStoredAttestation} = require('../../../utils/attestations/serializedAttestation');
+  const fullDetail = () => detailOf(requestWith({dataType: UserDataRequestDetails.FULL_DATA, requestedKeys: undefined}));
+  const storedWith = change => {
+    const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(passport.dataHex));
+    change(mmrDescriptor);
+    return serializeStoredAttestation(mmrDescriptor, signatureData).toString('hex');
+  };
+  const cleanHex = () => storedWith(() => {});
+  const valueOf = (fields, label) => fields.find(f => f.label === label)?.value;
+
+  it('lists exactly the 20 leaves for a credential with no metadata on its root', () => {
+    expect(sharedFields(fullDetail(), cleanHex())).toHaveLength(20);
+  });
+
+  it('lists a document number in the root label and mimetype, and counts it', () => {
+    const hex = storedWith(m => {
+      m.mmrRoot.label = 'DOC-4417-ROOT';
+      m.mmrRoot.mimeType = 'text/doc-4417';
+      m.mmrRoot.setFlags();
+    });
+    const fields = sharedFields(fullDetail(), hex);
+    expect(fields).toHaveLength(22);
+    expect(valueOf(fields, 'Credential root label')).toBe('DOC-4417-ROOT');
+    expect(valueOf(fields, 'Credential root MIME type')).toBe('text/doc-4417');
+    // They are technical data, and the response holds them.
+    const {groupSentFields} = require('../shareFields');
+    const technical = groupSentFields(fields).find(g => g.title === 'Technical data').fields.map(f => f.label);
+    expect(technical).toEqual(expect.arrayContaining(['Credential root label', 'Credential root MIME type']));
+    const request = requestWith({dataType: UserDataRequestDetails.FULL_DATA, requestedKeys: undefined});
+    const response = buildShareResponse({request, storedHex: hex, systemID: TESTNET, identityID: HOLDER});
+    expect(response.toBuffer().includes(Buffer.from('DOC-4417-ROOT'))).toBe(true);
+    expect(response.toBuffer().includes(Buffer.from('text/doc-4417'))).toBe(true);
+  });
+
+  it('names a carried value that cannot be shown as text, with its size and bytes', () => {
+    const hex = storedWith(m => {
+      m.mmrRoot.salt = Buffer.from('0102030405060708090a', 'hex');
+      m.mmrHashes.label = 'hash-list-label';
+      m.mmrHashes.objectdata = Buffer.concat([Buffer.from(m.mmrHashes.objectdata), Buffer.from('ff00ff', 'hex')]);
+      m.mmrRoot.setFlags();
+      m.mmrHashes.setFlags();
+    });
+    const fields = sharedFields(fullDetail(), hex);
+    expect(fields).toHaveLength(23);
+    const salt = fields.find(f => f.label === 'Credential root salt');
+    expect(salt.value).toBe('Data (10 bytes)');
+    expect(salt.bytes.toString('hex')).toBe('0102030405060708090a');
+    expect(valueOf(fields, 'Leaf hash list label')).toBe('hash-list-label');
+    expect(fields.find(f => f.label === 'Leaf hash list data').value).toMatch(/^Data \(\d+ bytes\)$/);
+  });
+
+  it('does not list root metadata for a partial share (it is not sent)', () => {
+    const hex = storedWith(m => {
+      m.mmrRoot.label = 'DOC-4417-ROOT';
+      m.mmrRoot.setFlags();
+    });
+    expect(sharedFields(detailOf(labRequest()), hex)).toHaveLength(2);
+  });
+});
+
 // Fix round 4 (review 3). The rule (contract, "What a partial share holds"): every byte that leaves in
 // a partial share is a value the sheet shows, or one of a fixed, known set of values.
 describe('a partial share carries no data past what the sheet shows', () => {

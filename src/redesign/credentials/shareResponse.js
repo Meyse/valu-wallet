@@ -323,10 +323,60 @@ const answersRequest = (detail, storedHex) => {
   }
 };
 
-// The fields that leave the wallet for this request, as the sheet lists them.
+// A whole-credential response sends the stored root and hash-list descriptors unchanged, so a value
+// in their metadata (label, mimetype, key, salt, keys) leaves too. One row for each populated value
+// (no leafKey: "Technical data" on All fields). What the wallet rebuilds itself is not a value: the
+// 32-byte root hash, and a hash list that is exactly the hashes of the leaves. When those differ,
+// a row names the data and its size.
+const TEXT_PARTS = [
+  ['label', 'label'],
+  ['mimeType', 'MIME type'],
+  ['vdxfKey', 'key'],
+];
+const BYTE_PARTS = [
+  ['salt', 'salt'],
+  ['epk', 'public key'],
+  ['ivk', 'viewing key'],
+  ['ssk', 'secret key'],
+];
+function descriptorRows(descriptor, prefix, name, ownBytesAreExpected) {
+  if (!descriptor) return [];
+  const rows = [];
+  for (const [part, word] of TEXT_PARTS) {
+    const value = descriptor[part];
+    if (typeof value === 'string' && value !== '') rows.push({key: `${prefix}-${part}`, label: `${name} ${word}`, value});
+  }
+  const bytesRow = (part, word, bytes) =>
+    rows.push({key: `${prefix}-${part}`, label: `${name} ${word}`, value: `Data (${bytes.length} bytes)`, bytes, mimetype: null});
+  for (const [part, word] of BYTE_PARTS) {
+    const value = descriptor[part];
+    if (value && value.length) bytesRow(part, word, Buffer.from(value));
+  }
+  const data = Buffer.from(descriptor.objectdata ?? []);
+  if (data.length && !ownBytesAreExpected(data)) bytesRow('objectdata', 'data', data);
+  return rows;
+}
+export function wholeCredentialExtras(mmrDescriptor) {
+  const hashesAreTheLeaves = data => {
+    try {
+      const hashes = mmrDescriptor.mmrHashes.decodeHashVector(true);
+      return hashes.length === (mmrDescriptor.dataDescriptors || []).length && hashVectorBytes(hashes).equals(data);
+    } catch (e) {
+      return false;
+    }
+  };
+  return [
+    ...descriptorRows(mmrDescriptor?.mmrRoot, 'root', 'Credential root', data => data.length === 32),
+    ...descriptorRows(mmrDescriptor?.mmrHashes, 'hashes', 'Leaf hash list', hashesAreTheLeaves),
+  ];
+}
+
+// The fields that leave the wallet for this request, as the sheet lists them: every leaf, and for a
+// whole credential the populated metadata of its root and hash list.
 export const sharedFields = (detail, storedHex) => {
   const stored = parseStoredAttestationHex(storedHex);
-  return everyLeaf(sharedMmrDescriptor(detail, stored.mmrDescriptor, stored.signatureData));
+  const sent = sharedMmrDescriptor(detail, stored.mmrDescriptor, stored.signatureData);
+  return [...everyLeaf(sent), ...(isPartialAsk(detail) ? [] : wholeCredentialExtras(sent))];
 };
 
 /**
