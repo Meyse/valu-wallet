@@ -35,6 +35,7 @@ jest.mock('../../components/Sheet', () => {
   return {
     SheetFrame: ({visible, children, testID, onBack}) => (visible ? <View testID={testID} onBack={onBack}>{children}</View> : null),
     SheetDragArea: ({children}) => <View>{children}</View>,
+    SheetScroll: ({children}) => <View>{children}</View>,
   };
 });
 jest.mock('../../components/Layout', () => {
@@ -242,5 +243,29 @@ it('a coin without VerusPay invoices saves the request QR as an image instead of
   expect(RNFS.unlink).toHaveBeenCalled();
   expect(texts(tree)).toContain('QR image saved');
   expect(Share.share).not.toHaveBeenCalled();
+  act(() => tree.unmount());
+});
+
+it('an amount that cannot be requested says why while "Create request" is off', () => {
+  mockState = stateWith([card('MAIN_WALLET', 'vrpc', {name: 'Main'})]);
+  let tree;
+  act(() => {
+    tree = create(<ReceiveSheet visible onClose={() => {}} coinId="VRSC" />);
+  });
+  press(tree, 'receive-request');
+  const field = () => byId(tree, 'receive-amount');
+  act(() => field().props.onFocus());
+  // Too many decimals: more typing cannot correct it, so the message shows at once.
+  act(() => field().props.onChangeText('0.123456789'));
+  expect(tree.root.findAll(n => n.props.testID === 'receive-create' && 'disabled' in n.props)[0].props.disabled).toBe(true);
+  expect(texts(tree)).toContain('Use at most 8 decimal places.');
+  // "0" can still become "0.5": no message while the field has the focus, the message after it.
+  act(() => field().props.onChangeText('0'));
+  expect(texts(tree)).not.toContain('Enter an amount greater than 0.');
+  act(() => field().props.onBlur());
+  expect(texts(tree)).toContain('Enter an amount greater than 0.');
+  // An empty field says nothing.
+  act(() => field().props.onChangeText(''));
+  expect(texts(tree).some(t => t.startsWith('Enter an amount'))).toBe(false);
   act(() => tree.unmount());
 });

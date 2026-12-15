@@ -34,6 +34,11 @@ PODS:
   - hermes-engine (260318099.0.5):
     - hermes-engine/Pre-built (= 260318099.0.5)
   - hermes-engine/Pre-built (260318099.0.5)
+  - IdensicMobileSDK (1.47.1):
+    - IdensicMobileSDK/Default (= 1.47.1)
+  - IdensicMobileSDK/Core (1.47.1)
+  - IdensicMobileSDK/Default (1.47.1):
+    - IdensicMobileSDK/Core
   - LiquidGlass (0.8.2):
     - hermes-engine
     - RCTRequired
@@ -1496,6 +1501,9 @@ PODS:
     - Yoga
   - react-native-image-picker (5.7.0):
     - React-Core
+  - react-native-mobilesdk-module (1.47.1):
+    - IdensicMobileSDK (= 1.47.1)
+    - React-Core
   - react-native-netinfo (11.4.1):
     - React-Core
   - react-native-nfc-manager (3.17.2):
@@ -2747,6 +2755,7 @@ DEPENDENCIES:
   - "react-native-cameraroll (from `../node_modules/@react-native-camera-roll/camera-roll`)"
   - react-native-cloud-storage (from `../node_modules/react-native-cloud-storage`)
   - react-native-image-picker (from `../node_modules/react-native-image-picker`)
+  - "react-native-mobilesdk-module (from `../node_modules/@sumsub/react-native-mobilesdk-module`)"
   - "react-native-netinfo (from `../node_modules/@react-native-community/netinfo`)"
   - react-native-nfc-manager (from `../node_modules/react-native-nfc-manager`)
   - react-native-pager-view (from `../node_modules/react-native-pager-view`)
@@ -2816,6 +2825,8 @@ DEPENDENCIES:
   - Yoga (from `build/rncore-facades/Yoga`)
 
 SPEC REPOS:
+  https://github.com/sumsub/Specs.git:
+    - IdensicMobileSDK
   trunk:
     - _NIODataStructures
     - CGRPCZlib
@@ -2958,6 +2969,8 @@ EXTERNAL SOURCES:
     :path: "../node_modules/react-native-cloud-storage"
   react-native-image-picker:
     :path: "../node_modules/react-native-image-picker"
+  react-native-mobilesdk-module:
+    :path: "../node_modules/@sumsub/react-native-mobilesdk-module"
   react-native-netinfo:
     :path: "../node_modules/@react-native-community/netinfo"
   react-native-nfc-manager:
@@ -3110,6 +3123,7 @@ SPEC CHECKSUMS:
   glog: 3cf7cb46f743c4bc758ae3e6d9c15bd1b4cfd6d4
   gRPC-Swift: 74adcaaa62ac5e0a018938840328cb1fdfb09e7b
   hermes-engine: 79484fc4e58f328d01b9339ef899ca633d3702ee
+  IdensicMobileSDK: 1a9e9b2f8e407c88de716522123456371741c029
   LiquidGlass: 90d4f92e7a6c8577f38515c30a3fe36d3c157760
   Logging: beeb016c9c80cf77042d62e83495816847ef108b
   lottie-ios: 8f959969761e9c45d70353667d00af0e5b9cadb3
@@ -3161,6 +3175,7 @@ SPEC CHECKSUMS:
   react-native-cameraroll: 6252850a66c54ff7e6e4a60b0e2ddfdd9a472076
   react-native-cloud-storage: 2ff1002d61d32ae70e809c41040fc3136e1202af
   react-native-image-picker: de1d08f6e45b891e4153925ca0e97ff3096ff924
+  react-native-mobilesdk-module: bd83b15e0e5ae3929ffd793903fa331dd9e127af
   react-native-netinfo: cec9c4e86083cb5b6aba0e0711f563e2fbbff187
   react-native-nfc-manager: c8891e460b4943b695d63f7f4effc6345bbefc83
   react-native-pager-view: 9474ba016fdcce9f11a168372728e87defb94a1c
@@ -3243,6 +3258,6 @@ SPEC CHECKSUMS:
   VisionCamera: 7187b3dac1ff3071234ead959ce311875748e14f
   Yoga: d1c536142c5ff8ec8cd856ab2a7c227a1d875c8e
 
-PODFILE CHECKSUM: 754e39b91f69432f182fde50230f53c41d0d8a43
+PODFILE CHECKSUM: 475d0e2685b22b959b628da8c0195363b490787d
 
-COCOAPODS: 1.16.2
+COCOAPODS: 1.15.2

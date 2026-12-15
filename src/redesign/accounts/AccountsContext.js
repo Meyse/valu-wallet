@@ -1,27 +1,26 @@
 // The account switcher of the new Home (Paper page "Accounts - switcher and Add account", draft
 // 2026-12-08). Mounted once around the Home stack: the tab bar (long press), the Account tab (pill)
 // and Manage open the same sheets from here.
-// S1/S2 Select account, S3 Opening <name>, A1 Add account, A5 You already have this wallet,
+// S1/S2 Select profile, S3 Opening <name>, A1 Add profile, A5 You already have this wallet,
 // R1 Remove <name>?, and the password sheet for an account with its own password (old wallet UI).
 import React, {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
 import {
   ActivityIndicator,
   Modal,
   Platform,
-  ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
-import {Text, TextInput} from '../components/Text';
+import {FIELD_LABEL, Text, TextInput} from '../components/Text';
 import {useSelector, useStore} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
-import Sheet, {BackdropSourceContext, SheetDragArea, SheetFrame} from '../components/Sheet';
+import Sheet, {BackdropSourceContext, SheetDragArea, SheetFrame, SheetScroll} from '../components/Sheet';
 import ValuButton, {PairRow, pairButton} from '../components/ValuButton';
 import Icon from '../components/Icon';
 import {ErrorText} from '../components/Layout';
 import {colors, type} from '../theme/tokens';
 import {readBackupStrict} from '../state/backupState';
-import {AccountRow} from './AccountUi';
+import {AccountRow, ProfileIcon, ProfilePhoto} from './AccountUi';
 import {accountAfterRemoval, accountRows} from './accountList';
 import {useModalHandover} from './modalHandover';
 import {
@@ -53,7 +52,7 @@ export function useAccountRows() {
   );
 }
 
-// S1, S2: "Select account". A tap on the open row closes the sheet; another row switches (S3).
+// S1, S2: "Select profile". A tap on the open row closes the sheet; another row switches (S3).
 function SelectAccountSheet({visible, onClose, onDismiss, onPick, onAdd}) {
   const rows = useAccountRows();
   const scroll = useRef(null);
@@ -61,38 +60,52 @@ function SelectAccountSheet({visible, onClose, onDismiss, onPick, onAdd}) {
     <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss} grabber fit cardStyle={styles.selectCard} testID="account-select-sheet">
       <SheetDragArea>
         <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
-          Select account
+          Select profile
         </Text>
       </SheetDragArea>
-      {/* The list scrolls; "Add account" below it stays in view at any count. */}
-      <ScrollView ref={scroll} style={styles.listScroll} contentContainerStyle={styles.list} bounces={false} nestedScrollEnabled>
-        {rows.map(row => (
-          <View
-            key={row.accountHash}
-            onLayout={
-              row.open
-                ? e => scroll.current?.scrollTo({y: Math.max(0, e.nativeEvent.layout.y - 12), animated: false})
-                : undefined
-            }>
-            <AccountRow
-              row={row}
-              onPress={() => (row.open ? onClose() : onPick(row))}
-              testID={`account-select-row-${row.name}`}
-            />
-          </View>
-        ))}
-      </ScrollView>
-      <AccountRow
-        row={{name: 'Add account', initial: ''}}
-        leading={
-          <View style={styles.plusDisc}>
-            <Icon name="plus" />
-          </View>
-        }
-        onPress={onAdd}
-        showBackup={false}
-        testID="account-select-add"
-      />
+      {/* Figma "Select Profile" (Screens V4, Credentials/ID's): one card, the rows split by a thin
+          line, no outline per row. The list scrolls; "Add profile" at the end of the card stays in
+          view at any count. */}
+      <View style={styles.group}>
+        <SheetScroll scrollRef={scroll} style={styles.listScroll} plain bounces={false}>
+          {rows.map(row => (
+            <View
+              key={row.accountHash}
+              style={styles.groupItem}
+              onLayout={
+                row.open
+                  ? e => scroll.current?.scrollTo({y: Math.max(0, e.nativeEvent.layout.y - 12), animated: false})
+                  : undefined
+              }>
+              <AccountRow
+                row={{...row, line: row.valuId}}
+                leading={<ProfilePhoto size={40} />}
+                trailing={
+                  <View style={styles.rowEnd}>
+                    <ProfileIcon icon={row.icon} size={32} />
+                    {row.open ? <Icon name="checkDisc" /> : null}
+                  </View>
+                }
+                onPress={() => (row.open ? onClose() : onPick(row))}
+                style={styles.groupRow}
+                testID={`account-select-row-${row.name}`}
+              />
+            </View>
+          ))}
+        </SheetScroll>
+        <AccountRow
+          row={{name: 'Add profile', initial: ''}}
+          leading={
+            <View style={styles.plusDisc}>
+              <Icon name="plus" color={colors.text} />
+            </View>
+          }
+          onPress={onAdd}
+          showBackup={false}
+          style={styles.groupRow}
+          testID="account-select-add"
+        />
+      </View>
     </SheetFrame>
   );
 }
@@ -144,14 +157,14 @@ function OtherPasswordSheet({request, visible, onDismiss, onDone}) {
       holdsAction
       icon={<Icon name="lock48" />}
       title={request ? `Enter the password of ${request.name}` : ''}
-      body="This account still has its own password from the old wallet. Enter it once. After that, your wallet password opens it."
+      body="This profile still has its own password from the old wallet. Enter it once. After that, your wallet password opens it."
       testID="account-other-password-sheet"
       buttons={[
-        {label: 'Open account', variant: 'accent', onPress: submit, loading: busy, disabled: !value, testID: 'account-other-password-open'},
+        {label: 'Open profile', variant: 'accent', onPress: submit, loading: busy, disabled: !value, testID: 'account-other-password-open'},
         {label: 'Cancel', onPress: () => onDone(null), testID: 'account-other-password-cancel'},
       ]}>
       <View style={{gap: 8}}>
-        <Text style={[type.bodyStrong, {color: colors.textSecondary}]}>Password</Text>
+        <Text {...FIELD_LABEL} style={[type.bodyStrong, {color: colors.textSecondary}]}>Password</Text>
         <View style={[styles.field, {borderColor: error ? colors.error : colors.text}]}>
           <TextInput
             value={value}
@@ -362,7 +375,7 @@ export function AccountsProvider({navigation, children}) {
     }
   }, [store, goHome, remove]);
 
-  // A1 -> the first step of Add account, once the sheet is gone (QA D2).
+  // A1 -> the first step of Add profile, once the sheet is gone (QA D2).
   const startAdd = path => {
     setAdd(false);
     modals.afterIdle(() => navigation.navigate('RedesignAddAccount', {path}));
@@ -433,7 +446,7 @@ export function AccountsProvider({navigation, children}) {
           grabber
           cardStyle={styles.addCard} testID="account-add-sheet">
           <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
-            Add account
+            Add profile
           </Text>
           <PairRow style={styles.buttons}>
             <ValuButton label="Create a new wallet" variant="accent" onPress={() => startAdd('create')} style={pairButton} testID="account-add-create" />
@@ -446,12 +459,12 @@ export function AccountsProvider({navigation, children}) {
           onClose={() => setRemove(null)}
           icon={<Icon name="trash48" />}
           title={`Remove ${remove?.id ?? ''}?`}
-          body="This removes the account and its wallet from this phone. You need the recovery phrase to get the wallet back."
+          body="This removes the profile and its wallet from this phone. You need the recovery phrase to get the wallet back."
           grabber
           testID="account-remove-sheet"
           buttons={[
-            {label: 'Keep account', variant: 'accent', onPress: () => setRemove(null), testID: 'account-remove-keep'},
-            {label: 'Remove account', variant: 'danger', onPress: confirmRemove, testID: 'account-remove-confirm'},
+            {label: 'Keep profile', variant: 'accent', onPress: () => setRemove(null), testID: 'account-remove-keep'},
+            {label: 'Remove profile', variant: 'danger', onPress: confirmRemove, testID: 'account-remove-confirm'},
           ]}>
           {remove ? <AccountRow row={accountRows([{id: remove.id ?? '', accountHash: remove.accountHash, publicId: remove.publicId}], null, {})[0]} showBackup={false} style={styles.itemRow} testID="account-remove-item" /> : null}
         </Sheet>
@@ -461,7 +474,7 @@ export function AccountsProvider({navigation, children}) {
           onClose={() => setAlready(null)}
           icon={<Icon name="personCheck48" />}
           title="You already have this wallet"
-          body="We opened the account that holds it."
+          body="We opened the profile that holds it."
           grabber
           testID="account-already-sheet"
           buttons={[{label: 'Close', onPress: () => setAlready(null), testID: 'account-already-close'}]}>
@@ -471,7 +484,7 @@ export function AccountsProvider({navigation, children}) {
           visible={modals.visible('problem')}
           onDismiss={dismissed('problem')}
           onClose={() => setProblem(null)}
-          title={problem === 'remove' ? 'Account not removed' : 'Account not opened'}
+          title={problem === 'remove' ? 'Profile not removed' : 'Profile not opened'}
           body="Something went wrong. Try again."
           grabber
           testID="account-problem-sheet"
@@ -494,13 +507,18 @@ const styles = StyleSheet.create({
   text: {color: colors.text},
   selectCard: {padding: 24, gap: 20},
   addCard: {padding: 24, gap: 24},
-  list: {gap: 12},
+  // Figma: card fill #00000052, radius 24, 16 inside on each side; rows 16 above and below, 8 at
+  // the sides; a 1 px #FFFFFF14 line under each account row.
+  group: {flexShrink: 1, backgroundColor: colors.fillSubtle, borderRadius: 24, paddingHorizontal: 16, overflow: 'hidden'},
+  rowEnd: {flexDirection: 'row', alignItems: 'center', gap: 12},
+  groupItem: {borderBottomWidth: 1, borderBottomColor: colors.borderSubtle},
+  groupRow: {backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0, paddingVertical: 16, paddingLeft: 8, paddingRight: 8, gap: 12},
   listScroll: {flexShrink: 1, flexGrow: 0},
   plusDisc: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.primary,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.surfaceRaised,
     alignItems: 'center',
     justifyContent: 'center',
   },

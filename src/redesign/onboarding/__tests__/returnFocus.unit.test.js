@@ -1,6 +1,6 @@
-// QA 2026-12-08, D1: Add account > "Create a new wallet" closed itself. The first focus of Welcome
+// QA 2026-12-08, D1: Add profile > "Create a new wallet" closed itself. The first focus of Welcome
 // arrives after its mount effects (the parent navigator sends it), so it found the return marker
-// that start('create') had just set and left Add account. These tests use the real navigation core
+// that start('create') had just set and left Add profile. These tests use the real navigation core
 // and a Welcome stand-in with the same effect order as Welcome.js (return listener, then start).
 import React, {useEffect} from 'react';
 import {act, create} from 'react-test-renderer';
@@ -37,7 +37,7 @@ const setup = ({add, path}) => {
       marker.current = null;
       events.push(action);
     });
-    // Welcome.js: start(path) at once in Add account.
+    // Welcome.js: start(path) at once in Add profile.
     useEffect(() => {
       if (!add) return;
       if (path === 'create') {
@@ -77,7 +77,7 @@ const setup = ({add, path}) => {
 };
 
 describe('Welcome return focus', () => {
-  it('Add account, create: the name step shows and Add account stays open', () => {
+  it('Add profile, create: the name step shows and Add profile stays open', () => {
     const {events, ref, unmount} = setup({add: true, path: 'create'});
     act(() => ref.navigate('Onboarding'));
     expect(events).toEqual(['name']);
@@ -85,7 +85,7 @@ describe('Welcome return focus', () => {
     unmount();
   });
 
-  it('Add account, create: Back from the name step leaves Add account', () => {
+  it('Add profile, create: Back from the name step leaves Add profile', () => {
     const {events, ref, unmount} = setup({add: true, path: 'create'});
     act(() => ref.navigate('Onboarding'));
     act(() => ref.goBack());

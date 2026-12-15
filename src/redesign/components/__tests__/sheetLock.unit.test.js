@@ -7,7 +7,7 @@
 // onRequestClose), Reanimated (no animation), and the pan gesture (the test calls its onUpdate and
 // onEnd as the gesture handler would). What a real finger does can only be seen on a device.
 /* eslint-disable global-require */
-jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
+jest.mock('react-native-safe-area-context', () => ({SafeAreaProvider: ({children}) => children, useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 jest.mock('react-native-screens', () => {
   const React = require('react');
   const {View} = require('react-native');
@@ -84,6 +84,7 @@ function load(os) {
   jest.resetModules();
   mockBack.length = 0;
   require('react-native').Platform.OS = os;
+  Object.defineProperty(require('react-native').Platform, 'Version', {value: 35, configurable: true}); // Android 15: system sheet (sheetKind.js)
   return {
     React: require('react'),
     renderer: require('react-test-renderer'),
@@ -306,7 +307,7 @@ describe('Android: Sign locks the confirm sheet until the result shows', () => {
           holdsAction
           title="Enter the password"
           testID="password"
-          buttons={[{label: 'Open account', onPress: submit, loading: busy, testID: 'open'}]}
+          buttons={[{label: 'Open profile', onPress: submit, loading: busy, testID: 'open'}]}
         />
       );
     }
@@ -434,7 +435,7 @@ it('Android: a sheet that holds no action stays a system sheet', () => {
   const {React, renderer, Sheet} = mods;
   let tree;
   renderer.act(() => {
-    tree = renderer.create(<Sheet visible onClose={jest.fn()} grabber title="Select account" testID="select" />);
+    tree = renderer.create(<Sheet visible onClose={jest.fn()} grabber title="Select profile" testID="select" />);
   });
   settle(renderer);
   expect(modals(tree)).toHaveLength(0);

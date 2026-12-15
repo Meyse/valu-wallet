@@ -689,7 +689,7 @@ describe('Share Request sheet', () => {
     await act(async () => resume());
     expect(find(tree, 'share-send')).toBeUndefined();
     expect(find(tree, 'share-done').props.visible).toBe(false);
-    expect(textOf(tree)).toContain('The account changed. Nothing was sent.');
+    expect(textOf(tree)).toContain('The profile changed. Nothing was sent.');
     expect(navigation.setOptions).toHaveBeenLastCalledWith({gestureEnabled: true});
     expect(mockClose).not.toHaveBeenCalled();
   });

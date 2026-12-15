@@ -3,13 +3,14 @@
 // A system sheet on both platforms (components/nativeSheet.js); it starts below the status bar.
 // iOS draws its own grabber. Android: this screen draws the Material 3 drag handle.
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {AccessibilityInfo, BackHandler, Platform, ScrollView, StyleSheet, View} from 'react-native';
+import {AccessibilityInfo, BackHandler, Platform, ScrollView, StatusBar, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BACK_LEFT_ANDROID, BackButton, BACK_SIZE, SheetConfirmButton} from '../components/Layout';
 import ValuButton, {PairRow, pairButton, pairRow} from '../components/ValuButton';
 import {NavigationContext} from '@react-navigation/native';
 import {BackdropSourceContext} from '../components/backdropSource';
+import {tallSheetTopInset} from '../components/sheetKind';
 import {FULL_SHEET_FILL, NATIVE_SHEET, NATIVE_SHEET_TOP, SYSTEM_BAR} from '../components/nativeSheet';
 import {colors, type} from '../theme/tokens';
 import {contentEndInView} from './sheetScroll';
@@ -174,8 +175,13 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
       )}
     </View>
   );
+  // iOS below 26: the header row sits NATIVE_SHEET_TOP below the system grabber (iOS 26: the system
+  // bar is the top row). Android below API 35: the sheet is the full window height (HomeShell), so the
+  // top row moves down by the larger of the safe-area top (cutout included) and the status bar
+  // height. API 35 and later: 0, as before.
+  const paddingTop = (NATIVE_SHEET && !systemBar ? NATIVE_SHEET_TOP : 0) + tallSheetTopInset({ios: Platform.OS === 'ios', apiLevel: Platform.Version, topInset: Math.max(insets.top || 0, StatusBar.currentHeight || 0)});
   const body = (
-    <View ref={root} collapsable={false} style={[styles.root, NATIVE_SHEET && !systemBar && {paddingTop: NATIVE_SHEET_TOP}]} testID={testID}>
+    <View ref={root} collapsable={false} style={[styles.root, paddingTop > 0 && {paddingTop}]} testID={testID}>
       {NATIVE_SHEET ? null : (
         <View style={styles.handleRow}>
           <View style={styles.handle} />

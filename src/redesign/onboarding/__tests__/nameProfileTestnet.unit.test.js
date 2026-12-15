@@ -1,4 +1,4 @@
-// Add account, name step: 7 taps on the title open "Use testnet?". After Use testnet the screen
+// Add profile, name step: 7 taps on the title open "Use testnet?". After Use testnet the screen
 // shows "Testnet wallet" and the run holds testProfile: true, the value Creating gives createWallet.
 import React from 'react';
 import {Text} from 'react-native';
@@ -52,7 +52,7 @@ const press = (tree, testID) =>
   tree.root.findAllByProps({testID}).find(n => typeof n.props.onPress === 'function').props.onPress();
 const texts = tree => tree.root.findAllByType(Text).map(t => [].concat(t.props.children).join(''));
 
-describe('Add account name step: hidden testnet switch', () => {
+describe('Add profile name step: hidden testnet switch', () => {
   it('7 taps on the title, then Use testnet: the label shows and the run uses testnet', async () => {
     let tree;
     await act(async () => {

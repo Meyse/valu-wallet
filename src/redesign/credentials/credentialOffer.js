@@ -6,6 +6,7 @@ import {
   AuthenticationRequestOrdinalVDXFObject,
   CrossChainDataRefKey,
   DataDescriptor,
+  URLRef,
   DataPacketRequestDetails,
   DataPacketRequestOrdinalVDXFObject,
   MMRDescriptorKey,
@@ -73,6 +74,11 @@ const asBuffer = value => {
   return null;
 };
 
+const urlRefHasHash = ref => {
+  const version = BN.isBN(ref?.version) ? ref.version : new BN(ref?.version ?? 0);
+  return version.gte(URLRef.HASHDATA_VERSION) && hasFlag(BN.isBN(ref?.flags) ? ref.flags : new BN(ref?.flags ?? 0), URLRef.FLAG_HAS_HASH);
+};
+
 // URL, data hash and the required recipient of an offer. Throws when the offer has no URL.
 export function readOffer(request) {
   const packet = findDetail(request, DataPacketRequestOrdinalVDXFObject)?.data;
@@ -90,7 +96,9 @@ export function readOffer(request) {
   const isTestnet = !!request.isTestnet?.();
   return {
     url: ref.url,
-    dataHash: asBuffer(ref.dataHash ?? ref.data_hash),
+    // Null when the issuer named no hash: without FLAG_HAS_HASH (or before URLRef version 2) the
+    // parser leaves dataHash at 32 zero bytes, which is not a hash of anything.
+    dataHash: urlRefHasHash(ref) ? asBuffer(ref.dataHash ?? ref.data_hash) : null,
     requiredRecipient: constraint?.identity?.toIAddress?.() ?? null,
     requestSignerID: request.signature?.identityID?.toIAddress?.() ?? null,
     isTestnet,
@@ -118,22 +126,29 @@ export function decodeHostedPacket(bytes) {
   return {mmrDescriptor, signatureData};
 }
 
-// The hosted data is hex text (Valu's generator and credential-lab); any other body is read as the
-// exact bytes received. Takes a string, a Buffer, an ArrayBuffer or a typed array.
+// The hosted data is hex text (Valu's generator and credential-lab), either bare or as exactly one
+// JSON string of hex digits (Valu's GET /attestations/dl/:id answers with res.json(hex), so the body
+// is `"0a1b..."` with its double quotes). Any other body (a quoted string that is not hex, a JSON
+// object, hex with extra text) is read as the exact bytes received, so a hash over it fails.
+// Takes a string, a Buffer, an ArrayBuffer or a typed array.
 export function hostedBytes(body) {
   let bytes;
   if (Buffer.isBuffer(body)) bytes = body;
   else if (body instanceof ArrayBuffer) bytes = Buffer.from(body);
   else if (ArrayBuffer.isView(body)) bytes = Buffer.from(body.buffer, body.byteOffset, body.byteLength);
   else return hostedBytes(Buffer.from(String(body ?? ''), 'utf8'));
-  // Hex text: ASCII hex digits only (whitespace around it is allowed).
+  // Hex text: ASCII hex digits only, bare or inside one pair of double quotes (whitespace around it
+  // is allowed).
   const text = bytes.toString('latin1').trim();
-  return /^([0-9a-fA-F]{2})+$/.test(text) ? Buffer.from(text, 'hex') : bytes;
+  const hex = /^(?:([0-9a-fA-F]{2})+|"(([0-9a-fA-F]{2})+)")$/.exec(text);
+  if (!hex) return bytes;
+  return Buffer.from(hex[2] ?? text, 'hex');
 }
 
 // Why an offer is refused. Each has its own message on the review sheet.
 export const OFFER_PROBLEM = {
   wrongHash: 'wrong-hash',
+  noHash: 'no-hash',
   invalid: 'invalid',
   badSignature: 'bad-signature',
   unverified: 'unverified',
@@ -166,7 +181,10 @@ export async function verifyOffer({offer, bytes, verifyIssuer, verifyPacket, own
     }
     if (!packetSigned) return refuse(OFFER_PROBLEM.badPacketSignature);
   }
-  if (!offer.dataHash || !createHash('sha256').update(bytes).digest().equals(offer.dataHash)) {
+  // The issuer must name the hash of the data. An offer without one is refused (the old page
+  // accepted it and showed "Hash verified").
+  if (!offer.dataHash) return refuse(OFFER_PROBLEM.noHash);
+  if (!createHash('sha256').update(bytes).digest().equals(offer.dataHash)) {
     return refuse(OFFER_PROBLEM.wrongHash);
   }
   let decoded;

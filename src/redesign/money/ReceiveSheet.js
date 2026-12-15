@@ -9,7 +9,6 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   Pressable,
-  ScrollView,
   Share,
   StyleSheet,
   View,
@@ -26,11 +25,10 @@ import {API_GET_BALANCES} from '../../utils/constants/intervalConstants';
 import {extractLedgerData} from '../../utils/ledger/extractLedgerData';
 import {extractDisplaySubWallets} from '../../utils/subwallet/extractSubWallets';
 import {isHiddenAsset} from '../../utils/CoinData/hiddenAssets';
-import {SheetDragArea, SheetFrame} from '../components/Sheet';
+import {SheetDragArea, SheetFrame, SheetScroll} from '../components/Sheet';
 import ValuButton, {PairRow, pairButton} from '../components/ValuButton';
 import Icon, {ICONS} from '../components/Icon';
 import {ErrorText} from '../components/Layout';
-import {GradientOutline} from '../accounts/AccountUi';
 import {assetPresentation} from '../logic/assetPresentation';
 import {formatCrypto} from '../logic/balances';
 import {colors, fonts, type} from '../theme/tokens';
@@ -115,7 +113,6 @@ function ChoiceRow({title, sub, leading, selected, chevron, ellipsize = 'tail', 
         ) : null}
       </View>
       {selected ? <Icon name="checkDisc" /> : chevron ? <MoneyIcon name="rowChevron" /> : null}
-      {selected ? <GradientOutline radius={24} /> : null}
     </Pressable>
   );
 }
@@ -259,6 +256,11 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
   };
 
   const amountProblem = amountError(amount, decimals);
+  // "Create request" is off while the amount cannot be requested, so the field says why: at once
+  // for too many decimals (more typing cannot correct it), else when the field loses the focus.
+  // An empty field says nothing.
+  const tooFine = (normalizeAmount(amount).split('.')[1] ?? '').length > decimals;
+  const shownError = error ?? (amount !== '' && (tooFine || !focused) ? amountProblem : null);
   const createRequest = () => {
     if (amountProblem) {
       setError(amountProblem);
@@ -435,7 +437,7 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
         </Text>
       </SheetDragArea>
     );
-    const border = error ? colors.error : focused ? colors.accent : colors.text;
+    const border = shownError ? colors.error : focused ? colors.accent : colors.text;
     body = (
       <View style={styles.amountGroup}>
         <Text style={[type.bodyStrong, styles.secondary]}>Amount</Text>
@@ -465,7 +467,7 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
           />
           <Text style={[type.bodyStrong, styles.secondary]}>{ticker}</Text>
         </View>
-        <ErrorText>{error}</ErrorText>
+        <ErrorText>{shownError}</ErrorText>
       </View>
     );
     buttons = (
@@ -524,6 +526,10 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
   // Large system text: the buttons scroll with the content, so a tall keyboard on a short phone
   // cannot leave the field no room between the title and the buttons (accessibility rule 6).
   const buttonsInScroll = fontScale >= STACK_SCALE;
+  // The amount step at large text also scrolls its title: with the keyboard open on a small phone at
+  // maximum display size the room above the keyboard is less than the title row, and a title outside
+  // the scroll left no room for the field (accessibility rule 6).
+  const titleInScroll = buttonsInScroll && step === 'amount';
   return (
     <SheetFrame
       visible={visible}
@@ -533,16 +539,12 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
       fit
       cardStyle={list ? styles.listCard : styles.card}
       testID="receive-sheet">
-      {title}
-      <ScrollView
-        style={styles.shrink}
-        contentContainerStyle={list ? styles.list : styles.content}
-        keyboardShouldPersistTaps="handled"
-        bounces={false}
-        nestedScrollEnabled>
+      {titleInScroll ? null : title}
+      <SheetScroll style={styles.shrink} contentContainerStyle={list ? styles.list : styles.content} plain bounces={false} keyboardShouldPersistTaps="handled">
+        {titleInScroll ? title : null}
         {body}
         {buttons && buttonsInScroll ? <PairRow key={step} style={[styles.buttons, step === 'amount' && styles.buttonsNear]}>{buttons}</PairRow> : null}
-      </ScrollView>
+      </SheetScroll>
       {buttons && !buttonsInScroll ? <PairRow key={step} style={[styles.buttons, step === 'amount' && styles.buttonsNear]}>{buttons}</PairRow> : null}
     </SheetFrame>
   );

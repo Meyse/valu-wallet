@@ -16,11 +16,47 @@ import com.facebook.react.views.view.WindowUtilKt;
 
 public class MainActivity extends ReactActivity {
 
+  // Android 16+: the back gesture preview of the Home stack pages (ValuPredictiveBack.kt). Null
+  // elsewhere: Back is React Native's own path, unchanged.
+  private PredictiveBackCallback mPredictiveBack;
+
   @Override
   protected void onCreate(Bundle savedInstanceState) {
     // Let React recreate screens instead of restoring detached native fragments.
     super.onCreate(null);
     keepTranslucentStatusBar();
+    // Added after React Native's callback (ReactActivity.onCreate), so it is asked first while
+    // it is enabled. It is disabled unless JS asks for a preview.
+    if (PredictiveBackCallback.isSupported(this)) {
+      mPredictiveBack = new PredictiveBackCallback(this);
+      getOnBackPressedDispatcher().addCallback(this, mPredictiveBack);
+      PredictiveBack.attachCallback(mPredictiveBack);
+    }
+  }
+
+  @Override
+  protected void onPause() {
+    if (mPredictiveBack != null) mPredictiveBack.abort();
+    super.onPause();
+  }
+
+  @Override
+  protected void onDestroy() {
+    if (mPredictiveBack != null) PredictiveBack.detachCallback(mPredictiveBack);
+    super.onDestroy();
+  }
+
+  /**
+   * JS found nothing to go back to (Back on Home): the system default, as before. The preview
+   * callback is off meanwhile, so the dispatcher does not hand this Back to JS again.
+   */
+  @Override
+  public void invokeDefaultOnBackPressed() {
+    if (mPredictiveBack == null) {
+      super.invokeDefaultOnBackPressed();
+      return;
+    }
+    mPredictiveBack.runDisabled(super::invokeDefaultOnBackPressed);
   }
 
   /**

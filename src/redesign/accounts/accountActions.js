@@ -40,6 +40,7 @@ import {clearRequests} from '../credentials/credentialRequests';
 import {clearBackupRecord} from '../state/backupState';
 import {removeWelcome} from '../state/welcomeState';
 import {accountAfterRemoval, canRemoveAccount} from './accountList';
+import {clearIdentityRecord} from '../state/identityState';
 
 const PREVIOUS_KEY = 'valu.redesign.accounts.previous';
 
@@ -83,6 +84,8 @@ export async function clearAccountLeftovers(accountHash, userName = null) {
   // counts as "no entry". A damaged file with no complete copy reads as empty (no entry), and
   // nothing is written; a file that could not be read throws.
   await deleteAttestationDataForUser(accountHash);
+  // The identity check memory of a removed account with this name (a hidden card, an SDK outcome).
+  await clearIdentityRecord(accountHash);
 }
 
 const withDeps = deps => ({...defaultDeps(), ...(deps || {})});
@@ -105,7 +108,7 @@ export const recordPreviousAccount = async accountHash => {
   }
 };
 
-// After Add account, before the new account opens: the next unlock opens it (a failed write
+// After Add profile, before the new account opens: the next unlock opens it (a failed write
 // throws, and then nothing opens), and R1 goes back to the account that was open before it.
 // assertCurrent: runs before the default write is queued, again inside the queued write just
 // before it writes (a lock while the write waits stops it: nothing is written), and before the
@@ -203,7 +206,7 @@ export const clearClosedAccountState = deps => {
   clearRequests();
 };
 
-// A switch, a removal or Add account: the pending deeplink (URL, parsed request, passthrough) of
+// A switch, a removal or Add profile: the pending deeplink (URL, parsed request, passthrough) of
 // the closed account never reaches the next one. A lock and an unlock of the same account keep
 // what they keep today.
 export const clearPendingDeeplink = deps => {
@@ -234,7 +237,7 @@ export async function accountForUnlock(accountHash, {deps = null} = {}) {
     try {
       await reloadAccounts(d);
     } catch (e) {
-      throw codedError('ACCOUNTS_NOT_LOADED', 'Could not load your accounts. Try again.');
+      throw codedError('ACCOUNTS_NOT_LOADED', 'Could not load your profiles. Try again.');
     }
   }
   const account = (d.store.getState().authentication.accounts || []).find(
@@ -282,7 +285,7 @@ const otherAccountOpeningWith = async (d, password, shownHash) => {
 export async function unlockWithPassword(shownHash, password, {typed = true, deps = null} = {}) {
   const d = withDeps(deps);
   const signedIn = () => d.store.getState().authentication.signedIn === true;
-  if (signedIn()) throw codedError('ALREADY_OPEN', 'An account is open.');
+  if (signedIn()) throw codedError('ALREADY_OPEN', 'A profile is open.');
   const epoch = sessionOf(d);
   const open = async accountHash => {
     // The stored record of this account, never one from before a password change.
@@ -335,7 +338,7 @@ const openAccountOrLock = async (d, accountHash, password, epoch) => {
     const account = d.store
       .getState()
       .authentication.accounts.find(item => item.accountHash === accountHash);
-    if (account == null) throw codedError('ACCOUNT_NOT_FOUND', 'Account not found.');
+    if (account == null) throw codedError('ACCOUNT_NOT_FOUND', 'Profile not found.');
     loadEpoch = sessionOf(d);
     await d.initializeAccountData(account, password, true, undefined, {alertOnFail: false});
     const state = d.store.getState();
@@ -343,7 +346,7 @@ const openAccountOrLock = async (d, accountHash, password, epoch) => {
       state.authentication.activeAccount?.accountHash !== accountHash ||
       state.authentication.signedIn !== true
     ) {
-      throw codedError('SESSION_CHANGED', 'The account did not open.');
+      throw codedError('SESSION_CHANGED', 'The profile did not open.');
     }
   } catch (error) {
     // This load signs in once (one epoch step). A later step is a newer session (a lock and an
@@ -365,7 +368,7 @@ export const isSwitchRunning = () => runningSwitch != null;
 // Result: 'same' | 'cancelled' | 'switched'.
 export function switchAccount(targetHash, {askPassword = null, deps = null} = {}) {
   if (runningSwitch != null) {
-    return Promise.reject(codedError('SWITCH_RUNNING', 'An account is opening.'));
+    return Promise.reject(codedError('SWITCH_RUNNING', 'A profile is opening.'));
   }
   const run = runSwitch(targetHash, askPassword, withDeps(deps));
   runningSwitch = run;
@@ -386,11 +389,11 @@ async function runSwitch(targetHash, askPassword, d) {
   const password = await sessionPassword(d);
   const stored = await d.readStoredAccounts();
   const target = stored.find(account => account.accountHash === targetHash);
-  if (target == null) throw codedError('ACCOUNT_NOT_FOUND', 'Account not found.');
+  if (target == null) throw codedError('ACCOUNT_NOT_FOUND', 'Profile not found.');
   const openRecord = stored.find(account => account.accountHash === open.accountHash);
 
   if (!(await d.accountPasswordMatches(targetHash, password))) {
-    if (askPassword == null) throw codedError('OTHER_PASSWORD', 'This account has another password.');
+    if (askPassword == null) throw codedError('OTHER_PASSWORD', 'This profile has another password.');
     assertSession(d, startEpoch);
     const typed = await askPassword(target, candidate =>
       d.accountPasswordMatches(targetHash, candidate),
@@ -431,7 +434,7 @@ async function runSwitch(targetHash, askPassword, d) {
 // Returns the hash of the account that opened.
 export function removeOpenAccount({accountHash = null, sessionEpoch = null, deps = null} = {}) {
   if (runningSwitch != null) {
-    return Promise.reject(codedError('SWITCH_RUNNING', 'An account is opening.'));
+    return Promise.reject(codedError('SWITCH_RUNNING', 'A profile is opening.'));
   }
   const run = runRemove(withDeps(deps), {accountHash, sessionEpoch});
   runningSwitch = run;
@@ -452,7 +455,7 @@ async function runRemove(d, confirmed) {
     confirmed.accountHash !== open.accountHash ||
     confirmed.sessionEpoch !== epoch
   ) {
-    throw codedError('ACCOUNT_CHANGED', 'The open account changed. Nothing was removed.');
+    throw codedError('ACCOUNT_CHANGED', 'The open profile changed. Nothing was removed.');
   }
   // The session the user confirmed, and its account (a session change also changes the epoch).
   const assertConfirmed = () => {
@@ -466,7 +469,7 @@ async function runRemove(d, confirmed) {
   if (!canRemoveAccount(stored, open.accountHash, open.accountHash)) {
     throw codedError(
       stored.length <= 1 ? 'LAST_ACCOUNT' : 'NOT_OPEN_ACCOUNT',
-      'This account cannot be removed.',
+      'This profile cannot be removed.',
     );
   }
   const password = await sessionPassword(d);
@@ -479,7 +482,7 @@ async function runRemove(d, confirmed) {
     if (account.accountHash === open.accountHash) openable.push(account);
     else if (await d.accountWalletMatches(account.accountHash, password)) openable.push(account);
   }
-  if (openable.length <= 1) throw codedError('LAST_ACCOUNT', 'This account cannot be removed.');
+  if (openable.length <= 1) throw codedError('LAST_ACCOUNT', 'This profile cannot be removed.');
   const next = accountAfterRemoval(openable, open.accountHash, await readPreviousAccount());
   const removed = stored.find(account => account.accountHash === open.accountHash);
   assertConfirmed();
@@ -602,7 +605,7 @@ const publishBiometry = (d, biometry, accounts) => {
 // were encrypted with the old one. If that fails, the wallet locks (the new password unlocks it).
 export function changePasswordForAll(oldPassword, newPassword, {deps = null} = {}) {
   if (runningSwitch != null) {
-    return Promise.reject(codedError('SWITCH_RUNNING', 'An account is opening.'));
+    return Promise.reject(codedError('SWITCH_RUNNING', 'A profile is opening.'));
   }
   const run = runChangePassword(oldPassword, newPassword, withDeps(deps));
   runningSwitch = run;

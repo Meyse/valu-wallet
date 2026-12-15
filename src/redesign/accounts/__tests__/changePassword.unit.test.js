@@ -266,14 +266,14 @@ describe('Change password: what the user is told, and Face ID entries (review 3)
       'The new password opens Main wallet, Daily and Savings. Old keeps its own password until you open it once.',
     );
     expect(changePasswordCopy({kept: ['Old']}).before).toBe(
-      'The new password opens every account that uses your current password. Old keeps its own password until you open it once.',
+      'The new password opens every profile that uses your current password. Old keeps its own password until you open it once.',
     );
-    expect(changePasswordCopy({kept: []}).before).toBe('The new password opens all accounts on this phone.');
+    expect(changePasswordCopy({kept: []}).before).toBe('The new password opens all profiles on this phone.');
     expect(changePasswordCopy({kept: [], opened: SHARED, faceId: 'on'}).done).toBe(
-      'The new password opens all accounts on this phone.',
+      'The new password opens all profiles on this phone.',
     );
     expect(changePasswordCopy({kept: null})).toEqual({
-      before: 'The new password opens every account that uses your current password.',
+      before: 'The new password opens every profile that uses your current password.',
       done: 'Your password was changed.',
     });
     expect(changePasswordCopy({kept: ['Old', 'Legacy'], opened: ['Main wallet'], faceId: 'off'}).done).toBe(
@@ -353,7 +353,7 @@ describe('Unlock after a committed change that could not reopen (review 4)', () 
 
     await expect(accountForUnlock(hashOf('Main wallet'))).rejects.toMatchObject({
       code: 'ACCOUNTS_NOT_LOADED',
-      message: 'Could not load your accounts. Try again.',
+      message: 'Could not load your profiles. Try again.',
     });
   });
 
@@ -408,14 +408,14 @@ describe('Security copy (review 4)', () => {
     expect(JSON.stringify(withKept)).not.toMatch(/all accounts/);
     expect(withKept).toEqual({
       password: 'Old keeps its own password until you open it once.',
-      biometry: 'One Face ID unlock opens every account that uses your password.',
+      biometry: 'One Face ID unlock opens every profile that uses your password.',
     });
     expect(securityCopy({kept: ['Old', 'Legacy'], biometryName: 'Face ID'}).password).toBe(
       'Old and Legacy keep their own password until you open them once.',
     );
     expect(securityCopy({kept: [], biometryName: 'Face ID'})).toEqual({
-      password: 'One password opens all accounts on this phone.',
-      biometry: 'One Face ID unlock opens all accounts on this phone.',
+      password: 'One password opens all profiles on this phone.',
+      biometry: 'One Face ID unlock opens all profiles on this phone.',
     });
     // Not known yet (loading, or a read failed): no claim about all accounts.
     const unknown = securityCopy({kept: null, biometryName: 'Face ID'});
@@ -427,10 +427,10 @@ describe('Password changed: the Face ID sentence (QA D7)', () => {
   const OFF = 'Face ID is off now. You can turn it on in Security.';
   it('says Face ID is off only when it was on before the change and is off after it', () => {
     expect(changePasswordCopy({kept: [], opened: SHARED, faceId: 'off', faceIdBefore: false}).done).toBe(
-      'The new password opens all accounts on this phone.',
+      'The new password opens all profiles on this phone.',
     );
     expect(changePasswordCopy({kept: [], opened: SHARED, faceId: 'off', faceIdBefore: true}).done).toBe(
-      `The new password opens all accounts on this phone. ${OFF}`,
+      `The new password opens all profiles on this phone. ${OFF}`,
     );
     expect(changePasswordCopy({kept: [], opened: SHARED, faceId: 'on', faceIdBefore: true}).done).not.toMatch(/Face ID/);
   });
@@ -453,11 +453,11 @@ describe('Biometric wording follows the phone (round 2, point 5)', () => {
     expect(done('biometric unlock')).toMatch(/ Biometric unlock is off now\./);
     expect(done('face unlock')).not.toMatch(/Face ID/);
     expect(securityCopy({kept: [], biometryName: 'biometric unlock'}).biometry).toBe(
-      'One biometric unlock opens all accounts on this phone.',
+      'One biometric unlock opens all profiles on this phone.',
     );
     expect(securityCopy({kept: ['Old'], biometryName: 'fingerprint unlock'}).biometry).toBe(
-      'One fingerprint unlock opens every account that uses your password.',
+      'One fingerprint unlock opens every profile that uses your password.',
     );
-    expect(securityCopy({kept: [], biometryName: 'Touch ID'}).biometry).toBe('One Touch ID unlock opens all accounts on this phone.');
+    expect(securityCopy({kept: [], biometryName: 'Touch ID'}).biometry).toBe('One Touch ID unlock opens all profiles on this phone.');
   });
 });

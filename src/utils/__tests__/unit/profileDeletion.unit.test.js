@@ -261,4 +261,37 @@ describe('profile deletion durability', () => {
     );
     expect(mockDeleteUser).toHaveBeenCalledWith('account-a');
   });
+
+  // Account hashes come from profile names: a new profile with the name of a removed one must not
+  // inherit its identity check memory (the Verify now flag signs it in to Valu; a hidden row stays
+  // hidden). The old screens and the redesign remove profiles here.
+  it.each([
+    ['old screens', {}],
+    ['redesign (refuseLast)', {refuseLast: true}],
+  ])('removes the identity check memory of the removed profile (%s)', async (name, options) => {
+    const identity = require('../../../redesign/state/identityState');
+    await identity.markIdentityStarted('account-a');
+    await identity.dismissIdentityCard('account-a', 'rejected');
+    identity.rememberOutcome('account-a', 'notStarted', 'inReview');
+    identity.resetIdentityHidden(); // a new app start: only the stored record is left
+
+    await deleteProfile({id: 'alice', accountHash: 'account-a'}, mockDispatch, options);
+
+    expect(await identity.readIdentityStarted('account-a')).toBe(false);
+    expect(await identity.readIdentityDismissed('account-a')).toEqual([]);
+    expect(await require('@react-native-async-storage/async-storage').getItem('valu.redesign.identity.account-a')).toBeNull();
+  });
+
+  it('removes the identity check memory kept in memory this app run', async () => {
+    const identity = require('../../../redesign/state/identityState');
+    await identity.markIdentityStarted('account-a');
+    identity.rememberOutcome('account-a', 'notStarted', 'inReview');
+
+    await deleteProfile({id: 'alice', accountHash: 'account-a'}, mockDispatch);
+
+    expect(await identity.readIdentityStarted('account-a')).toBe(false);
+    expect(await identity.mayReadIdentityStatus('account-a')).toBe(false);
+    expect(identity.withOutcome('account-a', 'notStarted')).toBe('notStarted');
+  });
 });
+

@@ -31,12 +31,12 @@ describe('a line limit at a larger system text size', () => {
 
   it('keeps it at the default size', () => {
     at(1);
-    expect(lines(<Text numberOfLines={1}>Account name</Text>)).toBe(1);
+    expect(lines(<Text numberOfLines={1}>Profile name</Text>)).toBe(1);
   });
 
   it('lifts it at a larger size, so the text wraps instead of being cut', () => {
     at(2);
-    expect(lines(<Text numberOfLines={1}>Account name</Text>)).toBeUndefined();
+    expect(lines(<Text numberOfLines={1}>Profile name</Text>)).toBeUndefined();
   });
 
   it('keeps it for a text that shrinks to fit, and for a part marked fixedLines', () => {

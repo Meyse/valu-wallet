@@ -4,11 +4,11 @@
 // sheet for this coin; the others are not tappable yet), and the coin's transactions. A row opens
 // the transaction's details (TxSheet.js).
 import React, {useRef, useState} from 'react';
-import {FlatList, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {FlatList, Platform, Pressable, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {Text, stackStyles, useStacked} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BACK_SIZE, TopBar, useTopBarTop} from '../components/Layout';
-import {BackdropSourceContext, SheetDragArea, SheetFrame} from '../components/Sheet';
+import {BackdropSourceContext, SheetDragArea, SheetFrame, SheetScroll} from '../components/Sheet';
 import {formatCrypto} from '../logic/balances';
 import {colors, fonts, type} from '../theme/tokens';
 import {ActionRow, BalanceBlock, BarChart, useChartPoint, CoinAvatar, MoneyIcon, RangeRow, chartWidth} from './parts';
@@ -61,11 +61,11 @@ function PlacesSheet({visible, onClose, detail, places}) {
           {`Where your ${detail.name} is`}
         </Text>
       </SheetDragArea>
-      <ScrollView style={styles.shrink} contentContainerStyle={styles.placeList} nestedScrollEnabled>
+      <SheetScroll style={styles.shrink} contentContainerStyle={styles.placeList} plain>
         {places.map(place => (
           <PlaceRow key={place.key} place={place} detail={detail} />
         ))}
-      </ScrollView>
+      </SheetScroll>
     </SheetFrame>
   );
 }

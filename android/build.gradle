@@ -30,6 +30,8 @@ allprojects {
         mavenCentral()
         google()
         maven { url 'https://www.jitpack.io' }
+        // Sumsub Mobile SDK (identity check, @sumsub/react-native-mobilesdk-module).
+        maven { url 'https://maven.sumsub.com/repository/maven-public/' }
     }
 }
 
@@ -115,8 +117,8 @@ subprojects {
         }
 
         if (details.requested.group == 'com.google.android.gms' && details.requested.name == 'play-services-basement') {
-            details.useVersion '18.0.2'
-            details.because 'https://security.snyk.io/vuln/SNYK-JAVA-COMGOOGLEANDROIDGMS-2987459'
+            details.useVersion '18.5.0'
+            details.because 'https://security.snyk.io/vuln/SNYK-JAVA-COMGOOGLEANDROIDGMS-2987459 (fixed in 18.0.2 or later); 18.5.0 is required by the Sumsub SDK'
         }
 
         if (details.requested.group == 'com.google.protobuf' && details.requested.name == 'protobuf-java') {

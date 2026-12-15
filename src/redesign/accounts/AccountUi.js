@@ -1,17 +1,17 @@
 // Parts shared by the account switcher screens and sheets (Paper page "Accounts - switcher and Add
-// account", draft 2026-12-08): the letter tile, the gradient outline of the open account, the
+// account", draft 2026-12-08): the letter tile, the gradient outline of the Profile tab pill, the
 // account row of the sheet and of Manage, the close button of a sheet.
 import React, {useRef, useState} from 'react';
-import {Pressable, StyleSheet, View} from 'react-native';
+import {Image, Pressable, StyleSheet, View} from 'react-native';
 import {Text, useStacked} from '../components/Text';
 import {useSelector} from 'react-redux';
 import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import Icon from '../components/Icon';
-import {colors, fonts, type} from '../theme/tokens';
+import {OUTLINE_GRADIENT, colors, fonts, type} from '../theme/tokens';
 import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
 
 // The Figma stroke of the open account: blue on the left to green on the right (brand stops).
-const OUTLINE_STOPS = ['#51A4FD', '#21CBFF', '#45FC7E'];
+const OUTLINE_STOPS = OUTLINE_GRADIENT;
 
 // A 1.5 px gradient outline over its parent. radius: the parent's corner radius.
 export function GradientOutline({radius, width = 1.5}) {
@@ -42,6 +42,43 @@ export function GradientOutline({radius, width = 1.5}) {
           />
         </Svg>
       ) : null}
+    </View>
+  );
+}
+
+// PLACEHOLDER photo (Max, 2026-12-15): a grey dithered figure, so it is clear that it is not a
+// real photo. The real photo comes with the onboarding. Hidden from screen readers: the name next
+// to it carries the information.
+const FACE = require('../assets/profile/placeholderFace.png');
+const FACE_SMALL = require('../assets/profile/placeholderFaceSmall.png');
+
+export function ProfilePhoto({size = 40, style}) {
+  return (
+    <Image
+      source={size >= 64 ? FACE : FACE_SMALL}
+      style={[{width: size, height: size, borderRadius: size / 2}, style]}
+      resizeMode="cover"
+      accessibilityIgnoresInvertColors
+      accessible={false}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      testID="profile-photo-placeholder"
+    />
+  );
+}
+
+// The profile icon: an emoji on a coloured circle (Figma "Social"). icon: {emoji, color}.
+export function ProfileIcon({icon, size = 32}) {
+  if (!icon) return null;
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{width: size, height: size, borderRadius: size / 2, backgroundColor: icon.color, alignItems: 'center', justifyContent: 'center'}}>
+      {/* a11y-reason: the icon is a picture in a fixed circle; the profile name carries the information. */}
+      <Text style={{fontSize: Math.round(size * 0.6), lineHeight: Math.round(size * 0.8), textAlign: 'center'}} maxFontSizeMultiplier={1} accessible={false} accessibilityElementsHidden importantForAccessibility="no">
+        {icon.emoji}
+      </Text>
     </View>
   );
 }
@@ -83,7 +120,7 @@ export function AccountTile({initial, size = 32, active = false, style}) {
 // One account: tile, name, Valu ID or short address, "Not backed up" (sheet only), and at the
 // right a check (open account), a shield (not backed up) or `trailing`. row.notes: more short
 // lines under the second line (the cloud backup list). trailingControls: `trailing` holds its own
-// buttons (Manage accounts), so the texts, not the whole row, are one screen reader element (an
+// buttons (Manage profiles), so the texts, not the whole row, are one screen reader element (an
 // element inside an accessible view cannot be reached).
 // Large system text (components/Text.js, STACK_SCALE): own buttons in `trailing` go to a line of their
 // own under the name, so the name column keeps its width (accessibility rule 6).
@@ -127,7 +164,6 @@ export function AccountRow({row, onPress, onLongPress, leading, trailing, traili
         ) : showBackup && row.notBackedUp ? (
           <Icon name="shieldSmall" size={22} />
         ) : null)}
-      {row.open ? <GradientOutline radius={ROW_RADIUS} /> : null}
     </>
   );
   if (!onPress && !onLongPress) {

@@ -13,6 +13,7 @@ function load({lib, native = {CameraView: {}, CameraDevices: {getConstants: () =
     const {View} = require('react-native');
     return {BACK_SIZE: 44, BACK_LEFT_ANDROID: 20, BackButton: () => null, FadeView: View, useTopBarTop: () => 0};
   });
+  jest.doMock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
   jest.doMock('../Icon', () => () => null);
   jest.doMock('../Sheet', () => props => require('react').createElement('Sheet', props));
   jest.doMock('../../onboarding/OnboardingContext', () => ({useOnboarding: () => ({setRecoverySecret: mockSet})}));

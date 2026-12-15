@@ -3,8 +3,12 @@
 // redux data and refresh calls as the old Home. Activity shows how this wallet was made.
 // Backup (Paper p-5-0): the first funds open a sheet one time; after "Later" a card stays on top
 // of Home until the backup is done. Neither blocks the wallet.
+// Identity check (design A3): one row in the same card slot, one thing at a time, the backup card
+// first. A tap opens the identity sheet (graphic, text, the action of the state). The status is read
+// when Home gets focus and when the app comes back to the front (no timer), and from Valu only for a
+// profile that pressed Verify now (useIdentityCheck; else the state is local).
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Image, Platform, Pressable, ScrollView, StyleSheet, View} from 'react-native';
+import {AppState, Image, Platform, Pressable, ScrollView, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useFocusEffect} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -17,7 +21,7 @@ import {USD} from '../../utils/constants/currencies';
 import {extractLedgerData} from '../../utils/ledger/extractLedgerData';
 import GlassSurface from '../components/GlassSurface';
 import Icon from '../components/Icon';
-import ValuButton from '../components/ValuButton';
+import ValuButton, {TextLink} from '../components/ValuButton';
 import Sheet, {BackdropSourceContext} from '../components/Sheet';
 import {formatCrypto, formatFiat, rateFor, summarizeBalances} from '../logic/balances';
 import {assetPresentation} from '../logic/assetPresentation';
@@ -26,13 +30,20 @@ import {dismissWelcome, readWelcome, timeAgo} from '../state/welcomeState';
 import {backupPrompt, markFundsSheetShown, readBackup} from '../state/backupState';
 import {colors, type} from '../theme/tokens';
 import {TAB_BAR_CLEARANCE} from './tabBarMetrics';
-import {useAfterDismiss} from '../components/useAfterDismiss';
+import {AFTER_DISMISS, useAfterDismiss} from '../components/useAfterDismiss';
 import {DEMO_ACTIVITY, DEMO_HOME} from './demoHome';
 import ActivityList, {HOME_ACTIVITY_MAX} from './ActivityList';
 import {HEX_BACKGROUND} from './homeArt';
 import {HomeRequests, useCredentialActivity} from '../credentials/HomeRequests';
 import {useOpenRequests} from '../credentials/credentialRequests';
 import {RIPPLE_ICON} from '../components/press';
+import {useIdentityCheck} from '../credentials/useIdentityCheck';
+import {IDENTITY} from '../credentials/proofOfPersonhoodStatus';
+import {homeSlotFor, identityRowFor} from '../credentials/identityRow';
+import PassFan from '../credentials/PassFan';
+import IdentityRow from './IdentityRow';
+import {useIdentityPreview} from '../credentials/identityPreview';
+import {dismissIdentityCard, readIdentityDismissed} from '../state/identityState';
 
 const IS_ANDROID = Platform.OS === 'android';
 // false: Home shows no balance and no currency list (Max, 2026-11-26: not in the demo video). The
@@ -61,11 +72,12 @@ const ACTIVITY_COPY = {
 };
 // Paper round 9 (Backup 09): one row for both ways (words or chip). Real state, not demo content.
 const BACKUP_ROW = {title: 'Wallet backup', body: 'You backed up your wallet'};
-function HomeCard({icon, title, body, button, onPress, testID}) {
+// button (optional): the main action. link (optional): a text action under it.
+function HomeCard({icon, title, body, button, onPress, link, onLink, testID}) {
   return (
     <View style={styles.card} testID={testID}>
       <View style={{gap: 16}}>
-        <Icon name={icon} />
+        <Icon name={icon} size={48} />
         <View style={{gap: 16}}>
           <Text style={[type.titleCard, styles.text]} accessibilityRole="header">
             {title}
@@ -73,7 +85,12 @@ function HomeCard({icon, title, body, button, onPress, testID}) {
           <Text style={[type.body, styles.text]}>{body}</Text>
         </View>
       </View>
-      <ValuButton label={button} onPress={onPress} testID={`${testID}-button`} />
+      {button || link ? (
+        <View style={styles.cardActions}>
+          {button ? <ValuButton label={button} onPress={onPress} testID={`${testID}-button`} /> : null}
+          {link ? <TextLink label={link} onPress={onLink} testID={`${testID}-link`} /> : null}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -86,6 +103,14 @@ export default function HomeScreen({navigation}) {
   const [backup, setBackup] = useState(null);
   const [fundsSheet, setFundsSheet] = useState(false);
   const root = useRef(null);
+  const identity = useIdentityCheck({navigation});
+  const [identityHidden, setIdentityHidden] = useState([]);
+  const [identitySheet, setIdentitySheet] = useState(false);
+  // Verify now was pressed: from the tap until the check settles (the sheet closes, the token
+  // loads, the SDK screens run and close). Meanwhile the row does not open its sheet again and no
+  // other Home sheet opens (the SDK presents its own screens).
+  const [identityTapped, setIdentityTapped] = useState(false);
+  const identityStarting = identityTapped || identity.busy;
 
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
   const coins = useObjectSelector(state => state.coins.activeCoinsForUser);
@@ -116,6 +141,32 @@ export default function HomeScreen({navigation}) {
     }, [accountHash]),
   );
 
+  // The identity check status: on focus (at most every 30 s) and when the app comes back to the
+  // front while Home is shown. No read once the proof is in the wallet.
+  const identityDone = identity.state === IDENTITY.DONE;
+  useFocusEffect(
+    useCallback(() => {
+      let alive = true;
+      if (accountHash) readIdentityDismissed(accountHash).then(d => alive && setIdentityHidden(d));
+      // A check run on another screen shows at once, also when the read below is skipped.
+      identity.applyKept();
+      if (!identityDone) identity.reload({minGap: 30000});
+      return () => {
+        alive = false;
+        identity.cancelReads();
+      };
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [accountHash, identityDone]),
+  );
+  useEffect(() => {
+    if (identityDone) return undefined;
+    const sub = AppState.addEventListener('change', next => {
+      if (next === 'active' && navigation.isFocused?.() !== false) identity.reload({minGap: 5000});
+    });
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identityDone, navigation]);
+
   // Same refresh as the old Home on focus: fiat price, balances and chain info for each coin.
   useFocusEffect(
     useCallback(() => {
@@ -140,12 +191,13 @@ export default function HomeScreen({navigation}) {
 
   // First funds: the sheet, one time. It is marked as shown when it opens, so a restart while it
   // is open shows the card, not the sheet again.
+  // It waits while the identity check starts (it opens once the check settled).
   useEffect(() => {
-    if (prompt !== 'sheet') return;
+    if (prompt !== 'sheet' || identityStarting) return;
     setFundsSheet(true);
     setBackup(r => ({...r, fundsSheetShown: true}));
     markFundsSheetShown(accountHash);
-  }, [prompt, accountHash]);
+  }, [prompt, accountHash, identityStarting]);
 
   // From the funds sheet: navigate once this sheet is gone (iOS onDismiss), so iOS never drops the
   // "Choose a way" sheet and leaves the clear backup card over Home. Android: at once, as before.
@@ -161,9 +213,79 @@ export default function HomeScreen({navigation}) {
   };
 
   const backupCard = prompt === 'card' && !fundsSheet;
+  // Debug builds: a state chosen in Settings (device QA) instead of the real one.
+  const preview = useIdentityPreview();
+  const identityShown = preview ?? (identity.status ? {...identity.status, loadError: identity.loadError} : null);
+  const identityRow = identityShown ? identityRowFor(identityShown) : null;
+  const identityError = !!identityShown?.loadError;
+  const slot = homeSlotFor({backupCard, identity: identityRow, hidden: preview ? [] : identityHidden});
+  // The identity sheet follows the state while it is open, and keeps its last text while it closes
+  // (the row may go meanwhile, S8).
+  const identityOpen = identitySheet && slot === 'identity';
+  // The row went (S8, hidden) while its sheet was open: the sheet stays closed when a row comes back.
+  useEffect(() => {
+    if (identitySheet && slot !== 'identity') setIdentitySheet(false);
+  }, [identitySheet, slot]);
+  const shownRow = useRef(null);
+  if (identityOpen) shownRow.current = {row: identityRow, loadError: identityError};
+  const identityNext = useAfterDismiss();
+  const [reading, setReading] = useState(false);
+  const onIdentityAction = action => {
+    const state = identityRow?.state;
+    if (action === 'verify') {
+      // The Sumsub screens open once the sheet is gone, on both platforms (iOS drops a screen
+      // presented while a sheet still leaves; on Android it would come over the leaving sheet).
+      setIdentitySheet(false);
+      setIdentityTapped(true);
+      identityNext.after(
+        'identity',
+        () => {
+          // identity.busy takes over in the same commit (verify sets it before its first wait).
+          setIdentityTapped(false);
+          identity.verify();
+        },
+        AFTER_DISMISS,
+      );
+    } else if (action === 'hide') {
+      // "Not now": hidden until the next app start. "Hide" (S5, rejected for good): stored, for
+      // good for this profile (dismissIdentityCard).
+      setIdentitySheet(false);
+      setIdentityHidden(h => [...h, state]);
+      dismissIdentityCard(accountHash, state);
+    } else if (action === 'read') {
+      setReading(true);
+      identity.reload().finally(() => setReading(false));
+    }
+  };
+  const identitySheetButtons = (() => {
+    const shown = shownRow.current?.row?.sheet;
+    if (!shown) return [];
+    const list = [];
+    if (shown.primary) {
+      list.push({
+        label: shown.primary.label,
+        // In a sheet the confirm button is blue (Max, 2026-12-15, the sheet exception to DESIGN.md
+        // "one filled button per view"); the second button of the pair is the dark button.
+        variant: 'accent',
+        onPress: () => onIdentityAction(shown.primary.action),
+        loading: shown.primary.action === 'read' && reading,
+        testID: 'home-identity-sheet-primary',
+      });
+    }
+    if (shown.quiet) {
+      list.push({
+        label: shown.quiet.label,
+        variant: shown.quiet.text ? 'text' : 'subtle',
+        onPress: () => onIdentityAction(shown.quiet.action),
+        testID: 'home-identity-sheet-quiet',
+      });
+    }
+    return list;
+  })();
   // Paper p-5-0: the backup card takes the place of the welcome card, and Home after the backup
-  // (09) has no card. The demo Home (team reference) has no welcome card.
-  const showWelcome = !DEMO_HOME && welcome && !welcome.dismissed && !backupCard && !backup?.backedUpAt;
+  // (09) has no card. The identity card takes it too (one card at a time). The demo Home (team
+  // reference) has no welcome card.
+  const showWelcome = !DEMO_HOME && welcome && !welcome.dismissed && !slot && !backup?.backedUpAt;
   const showBalances = SHOW_BALANCES && !showWelcome && welcome !== undefined;
   const {rows: credentialActivity, count: credentialCount, loaded: credentialsLoaded} = useCredentialActivity();
   const openRequests = useOpenRequests().filter(r => r.title);
@@ -203,7 +325,7 @@ export default function HomeScreen({navigation}) {
           {/* No gear (H1, Max 2026-12-08): the Settings rows are in the Account tab. */}
         </View>
 
-        {backupCard ? (
+        {slot === 'backup' ? (
           <HomeCard
             icon="shieldAlertYellow"
             title="Your funds have no backup"
@@ -211,6 +333,16 @@ export default function HomeScreen({navigation}) {
             button="Back up now"
             onPress={openBackup}
             testID="home-backup-card"
+          />
+        ) : null}
+        {slot === 'identity' ? (
+          <IdentityRow
+            row={identityRow}
+            loadError={identityError}
+            busy={identityStarting}
+            onPress={() => {
+              if (!identityStarting) setIdentitySheet(true);
+            }}
           />
         ) : null}
         {showWelcome ? (
@@ -265,7 +397,7 @@ export default function HomeScreen({navigation}) {
           </View>
         ) : null}
 
-        <HomeRequests navigation={navigation} showEmpty={!showWelcome && !backupCard} />
+        <HomeRequests navigation={navigation} showEmpty={!showWelcome && !slot} />
 
         <View style={styles.section}>
           <Text style={[type.titleSmall, styles.sectionTitle]} accessibilityRole="header">
@@ -284,6 +416,19 @@ export default function HomeScreen({navigation}) {
         </View>
       </ScrollView>
 
+      {/* The identity sheet: closes by the handle, a drag down, a tap outside and Android Back. */}
+      <Sheet
+        visible={identityOpen}
+        onClose={() => setIdentitySheet(false)}
+        onDismiss={() => identityNext.dismissed('identity')}
+        art={shownRow.current ? <PassFan state={shownRow.current.row.state} loadError={shownRow.current.loadError} size="sheet" testID="home-identity-sheet-art" /> : null}
+        title={shownRow.current?.row.title ?? ''}
+        body={shownRow.current?.row.sheet.body}
+        buttons={identitySheetButtons}
+        testID="home-identity-sheet"
+      />
+      {/* S10: the check could not start (useIdentityCheck). */}
+      <Sheet {...identity.sheetProps} icon={<Icon name="shieldAlert" />} />
       <Sheet
         visible={fundsSheet}
         onClose={() => setFundsSheet(false)}
@@ -325,6 +470,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  cardActions: {gap: 6},
   balance: {marginTop: 44, paddingHorizontal: 16, gap: 8},
   assets: {marginTop: 20, gap: 16},
   assetRow: {flexDirection: 'row', alignItems: 'center', gap: 12},

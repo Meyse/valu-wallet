@@ -18,7 +18,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import {Text, TextInput} from '../components/Text';
+import {FIELD_LABEL, Text, TextInput} from '../components/Text';
 import {useDispatch, useSelector} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
 import {setSuppressUnlockAutoBiometrics} from '../../actions/actionCreators';
@@ -220,7 +220,7 @@ export default function ReturningUser({navigation}) {
                 </View>
               </View>
               <View style={{gap: 8}}>
-                <Text style={[type.bodyStrong, {color: colors.textSecondary}]}>Password</Text>
+                <Text {...FIELD_LABEL} style={[type.bodyStrong, {color: colors.textSecondary}]}>Password</Text>
                 <View style={[styles.field, {borderColor: error ? colors.error : focused ? colors.accent : colors.text}]}>
                   <TextInput
                     ref={input}

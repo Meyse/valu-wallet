@@ -40,6 +40,8 @@ import {
 } from '../../../../../utils/constants/services';
 import AnimatedActivityIndicator from "../../../../../components/AnimatedActivityIndicator";
 import ValuProvider from "../../../../../utils/services/ValuProvider";
+import { launchSumsubSdk, isSumsubTokenRouteMissing, sumsubReviewMessage, SUMSUB_OUTCOME } from "../../../../../utils/sumsub/sumsubSdk";
+import { markIdentityStarted } from "../../../../../redesign/state/identityState";
 import { VALU_SERVICE_ID, ATTESTATION_SERVICE_ID } from "../../../../../utils/constants/services";
 import { VALU_SERVICE } from "../../../../../utils/constants/intervalConstants";
 import { setServiceLoading } from "../../../../../actions/actionCreators";
@@ -153,7 +155,7 @@ const ValuAttestation = (props) => {
         setIsProvisioningIdentity(true);
         setShowIdentityProvisioningProgress(true);
         try {
-            console.log(`Provisioning new identity from ${source}:`, identityName);
+            console.log(`Provisioning new identity from ${source}`);
 
             const valuDeepLink = await ValuProvider.getValuIdDeepLink({ identityName, isNew: true });
             if (valuDeepLink.success === false) {
@@ -252,8 +254,46 @@ const ValuAttestation = (props) => {
         }
     }
 
-    // New function to continue with proof of personhood
+    // Continue with proof of personhood in the native Sumsub SDK screens. Falls back to the
+    // web flow below while the server has no /sumsub-sdk-token route (HTTP 404).
     const continueProofOfPersonhood = async (identityInfo) => {
+        // The new Home reads the check status for this profile from now on (new UI sign-in gate).
+        markIdentityStarted(activeAccount?.accountHash);
+        try {
+            setLoading(true);
+            const sdkResult = await launchSumsubSdk(ValuProvider.getSumsubSdkToken, identityInfo ? {
+                identityName: identityInfo.identityName,
+                isNew: !identityInfo.isExisting
+            } : {});
+
+            const valuStatus = await fetchData();
+            if (sdkResult.outcome === SUMSUB_OUTCOME.ERROR) {
+                createAlertDialog(
+                    'An error occurred while continuing with your proof of personhood. ' + sdkResult.message, "OK"
+                );
+            } else if (valuStatus === VALU_POL_PENDING || valuStatus === VALU_POL_IDENTITY_CONFIRMED) {
+                // Sumsub has a decision (in review or rejected) the Valu server has not acted on yet.
+                // The proof still follows the server status only.
+                const reviewMessage = sumsubReviewMessage(sdkResult);
+                if (reviewMessage) {
+                    createAlertDialog(reviewMessage, "OK");
+                }
+            }
+        } catch (error) {
+            if (isSumsubTokenRouteMissing(error)) {
+                await continueProofOfPersonhoodOnWeb(identityInfo);
+                return;
+            }
+            console.error("Error continuing proof of personhood:", error?.message);
+            setLoading(false);
+            createAlertDialog(
+                'An error occurred while continuing with your proof of personhood. ' + error.message, "OK"
+            );
+        }
+    };
+
+    // Web flow: Sumsub page in the in-app browser (Android) or the system browser (iOS)
+    const continueProofOfPersonhoodOnWeb = async (identityInfo) => {
         try {
             setLoading(true);
 
@@ -357,7 +397,14 @@ const ValuAttestation = (props) => {
                     await fetchData();
                 }
             } else {
-                Linking.openURL(authenticatedUrl);
+                // The URL holds the wallet address and signature: never log or show it
+                try {
+                    await Linking.openURL(authenticatedUrl);
+                } catch (openError) {
+                    setLoading(false);
+                    createAlertDialog('The identity check page could not be opened. Please try again later.', "OK");
+                    return;
+                }
                 setLoading(false);
             }
 
@@ -429,7 +476,7 @@ const ValuAttestation = (props) => {
             // Use the navigation object
             setStatus(POP_RECEIVED);
             setLoading(false);
-            return;
+            return POP_RECEIVED;
         }
 
         try {
@@ -466,6 +513,7 @@ const ValuAttestation = (props) => {
                 // maybe add notification.
             }
             setLoading(false);
+            return POLStatus;
 
         } catch (e) {
             console.log("Error from check status of POL: ", e.message ? e.message : e)

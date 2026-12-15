@@ -1,4 +1,4 @@
-// Risk 2 (account switcher brief): Add account encrypts the new phrase with the session password,
+// Risk 2 (account switcher brief): Add profile encrypts the new phrase with the session password,
 // never unencrypted, never under an empty or stale password; no session password stops it.
 // Risk 6: no phrase, key or password in logs, error texts or thrown messages.
 // Real storage and store; the account loader (network, chains) is mocked at its module.
@@ -55,7 +55,7 @@ const addRun = changes => ({
 
 const closer = () => ({closeOpenAccount: jest.fn(async () => {})});
 
-describe('Add account (risk 2)', () => {
+describe('Add profile (risk 2)', () => {
   beforeEach(async () => {
     await seedAccounts([{name: 'Main wallet', password: P1, biometry: true}]);
     await signInAs('Main wallet', P1);
@@ -161,7 +161,7 @@ describe('Secrets stay out of logs and errors (risk 6)', () => {
 });
 
 // Third review, findings 11 and 14.
-describe('Add account under a lock, and leftovers of a removed account (review 3)', () => {
+describe('Add profile under a lock, and leftovers of a removed account (review 3)', () => {
   beforeEach(async () => {
     await seedAccounts([{name: 'Main wallet', password: P1, biometry: true}]);
     await signInAs('Main wallet', P1);
@@ -200,7 +200,7 @@ describe('Add account under a lock, and leftovers of a removed account (review 3
   });
 });
 
-describe('Add account after the fix review', () => {
+describe('Add profile after the fix review', () => {
   beforeEach(async () => {
     await seedAccounts([{name: 'Main wallet', password: P1, biometry: true}]);
     await signInAs('Main wallet', P1);
@@ -240,7 +240,7 @@ describe('Add account after the fix review', () => {
 });
 
 // Review of ce267d60.
-describe('Add account: the default under a lock (review 4)', () => {
+describe('Add profile: the default under a lock (review 4)', () => {
   beforeEach(async () => {
     await seedAccounts([{name: 'Main wallet', password: P1, biometry: true}]);
     await signInAs('Main wallet', P1);

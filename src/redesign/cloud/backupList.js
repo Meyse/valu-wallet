@@ -29,7 +29,7 @@ export const backupRows = (backups = [], local = {}) => {
       initial: accountInitial(name),
       line: date ? `Backed up ${date}` : 'Backup date unknown',
       notes: [
-        backup.newerUnreadable ? 'A newer backup of this account could not be read' : null,
+        backup.newerUnreadable ? 'A newer backup of this profile could not be read' : null,
         onPhone ? 'Already on this phone' : null,
       ].filter(Boolean),
     };

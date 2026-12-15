@@ -1,21 +1,28 @@
 // Icon-led step (R07 Use Face ID, R09 Back up wallet): logo tile at the top, then the team's
 // step list (done steps, the current step block, next steps) and the bottom actions.
-import React from 'react';
-import {ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
+// pageTitle (optional): Android shows it next to the back arrow, as the top row of a full-screen
+// page (DESIGN.md, Full-screen page). iOS keeps the glass back button alone; onboarding passes none.
+import React, {useState} from 'react';
+import {Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {Text} from './Text';
 import {colors, type} from '../theme/tokens';
-import {BACK_SIZE, DoneSteps, FadeView, LogoTile, NextSteps, TopBar, useBottomGap, useTopBarTop} from './Layout';
+import {BACK_LEFT_ANDROID, BACK_SIZE, DoneSteps, FadeView, LogoTile, NextSteps, TopBar, useBottomGap, useTopBarTop} from './Layout';
 
-export default function StepScreen({onBack, done, icon, title, body, next, actions}) {
+const PAGE_TITLE = Platform.OS === 'android';
+
+export default function StepScreen({onBack, done, icon, title, body, next, actions, pageTitle}) {
   const top = useTopBarTop();
   const bottomGap = useBottomGap();
   const {width} = useWindowDimensions();
   const column = Math.min(330, width - 72);
+  const showTitle = PAGE_TITLE && !!pageTitle;
+  // At a large text size the title wraps: the content starts below it.
+  const [titleExtra, setTitleExtra] = useState(0);
   return (
     <View style={styles.root}>
       <FadeView style={styles.root}>
         <ScrollView
-          contentContainerStyle={[styles.scroll, {paddingTop: top + BACK_SIZE + 13, paddingBottom: bottomGap - 8}]}
+          contentContainerStyle={[styles.scroll, {paddingTop: top + BACK_SIZE + 13 + (showTitle ? titleExtra : 0), paddingBottom: bottomGap - 8}]}
           showsVerticalScrollIndicator={false}>
           <View style={styles.tile}>
             <LogoTile />
@@ -36,6 +43,13 @@ export default function StepScreen({onBack, done, icon, title, body, next, actio
         </ScrollView>
       </FadeView>
       <TopBar onBack={onBack} />
+      {showTitle ? (
+        <View pointerEvents="none" style={[styles.pageTitle, {top}]} onLayout={e => setTitleExtra(Math.max(0, e.nativeEvent.layout.height - BACK_SIZE))}>
+          <Text style={[type.titlePage, {color: colors.text}]} accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail">
+            {pageTitle}
+          </Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -44,6 +58,8 @@ const styles = StyleSheet.create({
   root: {flex: 1},
   scroll: {flexGrow: 1},
   tile: {alignItems: 'center'},
+  // Android: the back circle (40) at BACK_LEFT_ANDROID, then 16 to the title, as on Scan QR.
+  pageTitle: {position: 'absolute', left: BACK_LEFT_ANDROID + 40 + 16, right: 16, minHeight: BACK_SIZE, justifyContent: 'center'},
   spacer: {flex: 1, minHeight: 24},
   // Paper R07: done steps end 19 above y 408; the current block starts at 448 (gap 40).
   current: {gap: 16, marginTop: 40, marginBottom: 32},

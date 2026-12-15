@@ -28,14 +28,14 @@ export const changePasswordCopy = ({kept = [], opened = [], faceId = 'on', faceI
   const known = Array.isArray(kept);
   const keptNames = known ? kept.filter(Boolean) : [];
   const before = !known
-    ? 'The new password opens every account that uses your current password.'
+    ? 'The new password opens every profile that uses your current password.'
     : keptNames.length === 0
-      ? 'The new password opens all accounts on this phone.'
-      : `The new password opens every account that uses your current password. ${keptSentence(keptNames)}`;
+      ? 'The new password opens all profiles on this phone.'
+      : `The new password opens every profile that uses your current password. ${keptSentence(keptNames)}`;
   const opens = !known
     ? 'Your password was changed.'
     : keptNames.length === 0
-      ? 'The new password opens all accounts on this phone.'
+      ? 'The new password opens all profiles on this phone.'
       : `The new password opens ${nameList(opened)}. ${keptSentence(keptNames)}`;
   const done =
     faceIdBefore === true && faceId === 'off' ? `${opens} ${sentenceName(biometryName)} is off now. You can turn it on in Security.` : opens;
@@ -48,12 +48,12 @@ export const securityCopy = ({kept = null, biometryName = 'Face ID'} = {}) => {
   const keptNames = Array.isArray(kept) ? kept.filter(Boolean) : null;
   if (keptNames != null && keptNames.length === 0) {
     return {
-      password: 'One password opens all accounts on this phone.',
-      biometry: `One ${unlockName(biometryName)} opens all accounts on this phone.`,
+      password: 'One password opens all profiles on this phone.',
+      biometry: `One ${unlockName(biometryName)} opens all profiles on this phone.`,
     };
   }
   return {
     password: keptNames == null ? null : keptSentence(keptNames),
-    biometry: `One ${unlockName(biometryName)} opens every account that uses your password.`,
+    biometry: `One ${unlockName(biometryName)} opens every profile that uses your password.`,
   };
 };

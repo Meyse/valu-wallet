@@ -27,27 +27,36 @@ export default function AndroidTabBar({state, descriptors, navigation}) {
     return options.tabBarLabel ?? options.title ?? route.name;
   });
   // One label size for all five tabs at any text size (Android test, round 3b): the widest label,
-  // measured at the system text size (up to 150 %), sets it. When that label is wider than its tab,
-  // every label takes the size at which it fits, with LABEL_SIDE on each side. At the default size
-  // every label fits, so nothing changes.
-  const [widest, setWidest] = useState(0);
-  // `widest` holds the label's sides (styles.label); only the text part scales.
+  // measured at the system text size (up to 150 %), sets it. The labels are measured out of sight AT
+  // THE SIZE THEY ARE SHOWN AT and the size steps down until the widest fits its tab with LABEL_SIDE on
+  // each side. (Round 3b measured once at the full size and scaled the result linearly; text widths
+  // do not scale linearly with the size, and a result that was a hair too wide cut the selected label
+  // to "Credential..": normal phone, 200 % font, maximum display size.) At the default size every
+  // label fits, so nothing changes.
+  const {fontScale} = useWindowDimensions();
+  const key = `${baseSize}|${width}|${fontScale}|${labels.join('|')}`;
+  const [stepped, setStepped] = useState({key, size: baseSize});
+  const labelSize = stepped.key === key ? stepped.size : baseSize;
   const room = width / Math.max(1, labels.length) - 2 * LABEL_SIDE;
-  const text = widest - 2 * LABEL_SIDE;
-  const fit = text > room ? room / text : 1;
-  const labelSize = Math.floor(baseSize * fit * 4) / 4;
+  const onMeasure = e => {
+    // The width holds the label's sides (styles.label); only the text part counts.
+    const text = Math.ceil(e.nativeEvent.layout.width) - 2 * LABEL_SIDE;
+    const next = nextLabelSize(labelSize, text, room);
+    if (next !== labelSize) setStepped({key, size: next});
+  };
   return (
     <View style={[styles.bar, {paddingBottom: insets.bottom}]} accessibilityRole="tablist">
-      {/* The labels at the full size, out of sight, to measure the widest. */}
+      {/* The labels at the shown size, out of sight, to measure the widest (new key: measured again). */}
       <View
+        key={key}
         style={styles.measure}
         pointerEvents="none"
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
-        onLayout={e => setWidest(Math.ceil(e.nativeEvent.layout.width))}>
+        onLayout={onMeasure}>
         {labels.map(label => (
           // a11y-reason: measures the tab labels below (same size and cap); never shown.
-          <Text key={label} style={[styles.label, {fontSize: baseSize}]} maxFontSizeMultiplier={1.5} numberOfLines={1} fixedLines>
+          <Text key={label} style={[styles.label, {fontSize: labelSize}]} maxFontSizeMultiplier={1.5} numberOfLines={1} fixedLines>
             {label}
           </Text>
         ))}
@@ -71,13 +80,23 @@ export default function AndroidTabBar({state, descriptors, navigation}) {
 // Room on each side of a tab label.
 const LABEL_SIDE = 4;
 
+// The size one step (0.25) below `size` at which a label of text width `text` (measured at `size`) fits
+// `room`; `size` itself when it fits. A step down at least, so the measuring ends; one extra step of
+// slack for the rounding of the text layout (the label had no spare pixel).
+export function nextLabelSize(size, text, room) {
+  if (text <= room) return size;
+  const scaled = Math.floor(((size * room) / text) * 4) / 4;
+  return Math.max(MIN_LABEL_SIZE, Math.min(scaled, size - 0.25));
+}
+const MIN_LABEL_SIZE = 6;
+
 // One tab. The motion of the pill and the icon is in AndroidTabIcon.js.
 function Tab({route, focused, label, labelSize, navigation, accounts, openName}) {
   const motion = useTabMotion(focused);
   const pillStyle = usePillStyle(motion);
   const popStyle = usePopStyle(motion);
   const isAccount = route.name === 'Account';
-  // Account: a long press opens "Select account" from any tab (Max, 2026-12-08).
+  // Account: a long press opens "Select profile" from any tab (Max, 2026-12-08).
   const onLongPress = isAccount ? () => accounts?.openSelect() : undefined;
   const onPress = () => {
     const event = navigation.emit({type: 'tabPress', target: route.key, canPreventDefault: true});
@@ -90,8 +109,8 @@ function Tab({route, focused, label, labelSize, navigation, accounts, openName})
       accessibilityRole="tab"
       accessibilityState={{selected: focused}}
       accessibilityLabel={isAccount ? `${label}, ${openName ?? ''}` : label}
-      accessibilityHint={isAccount ? 'Long press to select an account' : undefined}
-      accessibilityActions={isAccount ? [{name: 'longpress', label: 'Select account'}] : undefined}
+      accessibilityHint={isAccount ? 'Long press to select a profile' : undefined}
+      accessibilityActions={isAccount ? [{name: 'longpress', label: 'Select profile'}] : undefined}
       onAccessibilityAction={isAccount ? e => e.nativeEvent.actionName === 'longpress' && onLongPress() : undefined}
       testID={`tab-${route.name}`}
       style={styles.item}>

@@ -1,10 +1,11 @@
-// Create 06 Creating wallet and Create 07 Wallet ready (sheet). Creation reuses createProfileFromSeed
+// Create 06 Creating wallet. Then the identity check step (VerifyIdentity.js), which ends with
+// Create 07 Wallet ready (sheet). Creation reuses createProfileFromSeed
 // unchanged: it derives the keys, encrypts the seed with the password, stores the biometric
 // password when asked, and signs the account in. On the create path the 24 words are made here, with
 // the app's existing generator (getKey(256)), and the user does not see them: the backup comes
 // later, inside the wallet (round 5). The wallet is recorded as "not backed up".
 import React, {useEffect, useRef, useState} from 'react';
-import {StyleSheet, View, useWindowDimensions} from 'react-native';
+import {StyleSheet, View} from 'react-native';
 import {Text} from '../../components/Text';
 import {useDispatch, useStore} from 'react-redux';
 import {CommonActions} from '@react-navigation/native';
@@ -17,24 +18,32 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import {FadeView, LogoTile, useBottomGap, useColumnWidth} from '../../components/Layout';
-import Sheet from '../../components/Sheet';
 import Icon from '../../components/Icon';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {colors, type} from '../../theme/tokens';
 import {hashAccountId} from '../../../utils/crypto/hash';
 import {setHoldOnboarding} from '../../state/redesignState';
 import {createWallet} from '../createWallet';
-import {ROUTES} from '../../logic/steps';
+import {ROUTES, nextRoute} from '../../logic/steps';
 import {useOnboarding} from '../OnboardingContext';
+import {useReduceMotion} from '../../components/stackMotion';
 import {afterSecureScreens} from '../../components/useSecureScreen';
 import {lockWallet} from '../../accounts/accountActions';
 
-function Spinner() {
+export function Spinner() {
   const r = useSharedValue(0);
+  // Reduce Motion / Remove animations (accessibility rule 11): a still indicator. The text above says the
+  // wallet is being created. Follows the setting while the screen is open.
+  const reduceMotion = useReduceMotion();
   useEffect(() => {
+    if (reduceMotion) {
+      cancelAnimation(r);
+      r.value = 0;
+      return undefined;
+    }
     r.value = withRepeat(withTiming(360, {duration: 900, easing: Easing.linear}), -1);
     return () => cancelAnimation(r);
-  }, [r]);
+  }, [r, reduceMotion]);
   const style = useAnimatedStyle(() => ({transform: [{rotate: `${r.value}deg`}]}));
   return (
     <Animated.View style={style} accessibilityRole="progressbar" accessibilityLabel="Creating your wallet">
@@ -49,11 +58,11 @@ export default function Creating({navigation}) {
   const store = useStore();
   const column = useColumnWidth();
   const bottomGap = useBottomGap();
-  const {height} = useWindowDimensions();
-  // 'creating' | 'ready' | 'error' (no wallet saved) | 'saved' (wallet saved, but it did not open)
+  // 'creating' | 'error' (no wallet saved) | 'saved' (wallet saved, but it did not open)
   const [phase, setPhase] = useState('creating');
   const leaving = useRef(false);
-  // Add account (A3): the account opens at once and Home shows it (A4); no "ready" sheet.
+  // Add account (A3): the account opens at once and Home shows it (A4); no identity check step and
+  // no "ready" sheet (the Home card asks for the check).
   const add = ob.mode === 'add';
   const leaveAdd = () => navigation.getParent()?.popTo('RedesignTabs', {screen: 'Home'});
 
@@ -110,8 +119,14 @@ export default function Creating({navigation}) {
         leaveAdd();
         return;
       }
-      // After an import, the phrase or key screen is removed by dropSecrets: open the sheet after it.
-      afterSecureScreens(() => setPhase('ready'));
+      // The wallet is saved and signed in (createProfileFromSeed awaits initializeAccountData, which
+      // puts the new account with its keys and session in the store): the identity check can use it.
+      // The onboarding hold stays on until the check step ends. After an import, the phrase or key
+      // screen is removed by dropSecrets: go on after it.
+      afterSecureScreens(() => {
+        leaving.current = true;
+        navigation.replace(nextRoute(ob.path, ROUTES.creating));
+      });
     } catch (e) {
       ob.creationStarted.current = false;
       // A profile on the phone has this name (the store can miss it after a failed startup). No
@@ -147,12 +162,6 @@ export default function Creating({navigation}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const goToWallet = () => {
-    leaving.current = true;
-    ob.reset();
-    setHoldOnboarding(false);
-  };
-
   const backToStart = () => {
     leaving.current = true;
     // The wallet was not made: drop the phrase or key and the password of this attempt.
@@ -168,7 +177,7 @@ export default function Creating({navigation}) {
 
   return (
     <FadeView style={styles.root}>
-      <View style={[styles.center, phase === 'ready' && {justifyContent: 'flex-start', paddingTop: Math.round(height * (200 / 874))}]}>
+      <View style={styles.center}>
         <View style={[styles.group, {width: Math.min(298, column)}]}>
           <LogoTile />
           {phase === 'creating' ? (
@@ -217,15 +226,6 @@ export default function Creating({navigation}) {
           </View>
         </View>
       ) : null}
-      <Sheet
-        visible={phase === 'ready'}
-        onClose={goToWallet}
-        icon={<Icon name="key" />}
-        title="Your wallet is ready"
-        body="You can now receive and send funds."
-        testID="ready-sheet"
-        buttons={[{label: 'Go to wallet', variant: 'accent', onPress: goToWallet, testID: 'ready-go'}]}
-      />
     </FadeView>
   );
 }

@@ -16,6 +16,7 @@ Colour changes keep the hue and move only as far as the AA minimum needs.
 | Onboarding > Create > Name your account (placeholder); Money > Receive > Request amount (placeholder "0"); Account > open an old-wallet account (password placeholder); Home of an empty wallet: balance "0.00" | token `textPlaceholder` | `#FFFFFF66` (40 %), 3.79:1 on the dark field fill, 3.6:1 on the light one (`#0000000F`) | `#FFFFFF79` (47.5 %), 4.79:1 and 4.54:1 | 1 | Placeholder text was below 4.5:1 |
 | Home of a wallet with a zero coin: the coin amount caption under the coin name | `HomeScreen.js` asset row | `textSecondary` at opacity 0.4, 3.23:1 | opacity 0.53, 4.54:1 | 1 | Caption was below 4.5:1 |
 | Onboarding > Create > Name your account; Onboarding > Import > Private key; Import > Cloud backup > password; Import > Chip > password; Backup > Chip backup > Lock (password pills); wallet password sheet; Import > Recovery phrase (word fields) | field outline, new token `borderField` (`NameProfile.js`, `ImportKey.js`, `ImportCloud.js`, `ImportNfcPassword.js`, `components/PasswordPill.js`, `components/PhraseGrid.js` word fields only) | none (`transparent`) or `border` `#FFFFFF1A`, 1.35:1 | `#FFFFFF55` (white 33 %), 3.04:1 on the field fill, 3.03:1 on `surfaceCard` | 2 | A text field with only a dark fill had no visible edge |
+| Identity check (Credentials > Proof of Personhood > Verify identity, the native Sumsub screens): hints, captions, "Powered by"; country search field placeholder | `src/utils/sumsub/sumsubTheme.js` `contentWeak`, `fieldPlaceholder` | `#737373`, 3.07:1 on `#292929`; `#777777`, 3.8:1 on the field fill `#1C1C1C` | `#909090`, 4.557:1 (`#8F8F8F` gives 4.499:1, under 4.5); `#848484`, 4.56:1 | 1 | Small SDK text was below 4.5:1 (Max, 2026-12-14, q0133) |
 
 ## Size and layout
 
@@ -483,3 +484,14 @@ gets the focus), `accounts/__tests__/manageAccountsMove.unit.test.js` (the annou
 ### Visible sheet titles, 2026-12-14
 
 Max asked for a visible title on the three sheets that had a header for screen readers only. Backup: "Back up your wallet". Import: "Recover your wallet". First start: "Create or recover a wallet". The title is the first element and a header (`WaySheetTitle`). The `title` prop of `SheetFrame` (header for screen readers only) has no user now.
+
+## Round 3c: four Android failures (tested on 83ddb2dd; approved by Max 2026-12-15)
+
+| No. | Failure | File | Change |
+| --- | --- | --- | --- |
+| 1 | 200 % font, maximum display size, 360 dp: Receive > Request amount with the keyboard open hides the sheet (rule 6) | `money/ReceiveSheet.js`, `components/Sheet.js` `limitFor` | The amount step scrolls its title with the field and buttons from 130 %; the content floor above the keyboard is 72 (was 120). Cause not seen on a device: the room above the keyboard is below 120 there. A device must confirm |
+| 2 | 412 dp, 200 %, maximum display size: "Credential.." (rule 6) | `home/AndroidTabBar.js` | The labels are measured at the size they are shown at, and the size steps down by 0.25 until the widest fits; before, one linear scaling of one measurement left it a pixel short |
+| 3 | 360 dp, 200 %, maximum display size: Scan QR hint under the gesture bar (rule 6) | `onboarding/screens/ScanQr.js` | The hint moves up to end 16 above the bottom inset; at the default size it stays at its place |
+| 4 | Creating: the spinner turns with Remove animations on (rule 11) | `onboarding/screens/Creating.js` | `useReduceMotion`: no repeat, no rotation, also when the setting changes |
+
+Tests: `home/__tests__/androidTabBar.unit.test.js`, `onboarding/__tests__/creatingSpinner.unit.test.js`.

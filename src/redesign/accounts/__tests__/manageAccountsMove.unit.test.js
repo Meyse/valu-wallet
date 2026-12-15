@@ -1,4 +1,4 @@
-// Rule 12 (.claude/skills/accessibility/SKILL.md): Manage accounts changes the order without a drag,
+// Rule 12 (.claude/skills/accessibility/SKILL.md): Manage profiles changes the order without a drag,
 // with a visible "Move up" / "Move down" button on each row in the reorder state ("Reorder" in the
 // top bar, out with "Done"). The drag and the handle's screen reader actions stay in both states.
 import React from 'react';

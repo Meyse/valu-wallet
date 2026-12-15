@@ -71,6 +71,9 @@ export function SheetStackView({sheets, style}) {
   // A sheet that left in this render; the effect below records it. Until then the stack stays.
   const removing = [...shown.current.keys()].some(id => !ids.has(id));
 
+  // Runs after each render on purpose. It cannot loop: it calls setLeaving only for a sheet that left,
+  // and it removes that sheet from `shown` first.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     const left = [];
     shown.current.forEach((sheet, id) => {
@@ -176,6 +179,11 @@ function ActiveStack({style, sheets, onPresent, onFinishTransitioning, onNativeD
           sheetGrabberVisible={IOS && sheet.dismissible}
           sheetCornerRadius={IOS ? -1 : 28}
           sheetExpandsWhenScrolledToEdge={false}
+          // Android 14 and older: without this, react-native-screens postpones the enter transition
+          // until window insets reach the ScreenStack; the app is not edge-to-edge there, they never
+          // come, and the sheet never shows. true skips the wait. Off from API 35 (edge-to-edge): there
+          // the wait ends by itself, and true would let a sheet with the keyboard rise by one top inset.
+          sheetShouldOverflowTopInset={!IOS && Platform.Version < 35}
           sheetElevation={24}
           // iOS: false keeps the sheet up against a drag down and a tap outside.
           // Android: the app handles Back (Sheet.js), as the native stack of React Navigation does.
@@ -196,6 +204,14 @@ function ActiveStack({style, sheets, onPresent, onFinishTransitioning, onNativeD
 // window at a redesigned root). iOS needs no host: the sheet is in place.
 const SheetHostContext = createContext(null);
 export const useSheetHost = () => useContext(SheetHostContext);
+// Android: true while a sheet of the host is open or any sheet still slides out (the back gesture
+// preview waits, predictiveBack.js).
+const SheetsOpenContext = createContext(false);
+export const useSheetsOpen = () => {
+  const open = useContext(SheetsOpenContext);
+  const leaving = useSyncExternalStore(subscribeGate, readGate);
+  return open || leaving > 0;
+};
 
 export function SheetHost({children}) {
   // id -> sheet, in the order the sheets opened.
@@ -225,7 +241,7 @@ export function SheetHost({children}) {
         {/* While a sheet is open, screen readers reach only the sheet (the system hides the screen
             behind only inside its own stack). */}
         <View style={styles.fill} importantForAccessibility={sheets.size ? 'no-hide-descendants' : 'auto'}>
-          {children}
+          <SheetsOpenContext.Provider value={sheets.size > 0}>{children}</SheetsOpenContext.Provider>
         </View>
         <SheetStackView sheets={[...sheets.values()]} style={StyleSheet.absoluteFill} />
       </View>

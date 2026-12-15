@@ -11,6 +11,7 @@ jest.mock('../../components/Sheet', () => {
   return {
     SheetFrame: ({visible, children, testID}) => (visible ? <View testID={testID}>{children}</View> : null),
     SheetDragArea: ({children}) => <View>{children}</View>,
+    SheetScroll: ({children}) => <View>{children}</View>,
   };
 });
 jest.mock('../../components/Icon', () => () => null);
@@ -34,7 +35,7 @@ it('shows a row per backup and passes the tapped row on', () => {
     'Choose a backup',
     'Main',
     'Backed up 26 November 2026',
-    'A newer backup of this account could not be read',
+    'A newer backup of this profile could not be read',
     'Already on this phone',
     'Backup',
     'Backed up 20 November 2026',

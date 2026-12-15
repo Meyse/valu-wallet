@@ -16,15 +16,18 @@ import {
   setDebugCloudStore,
 } from '../../utils/cloudBackup/debugCloudStore';
 import {sampleChartLabel, setSampleChart, useSampleChart} from '../money/moneyPreview';
+import {identityPreviewLabel, nextIdentityPreview, useIdentityPreview} from '../credentials/identityPreview';
 import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
 
 const DEV = typeof __DEV__ !== 'undefined' && __DEV__;
 
 // Debug builds only (QA): the cloud store, the backup flow without funds (Home shows the backup
-// card only with funds) and sample bars on the Money charts (the wallet keeps no balance history).
+// card only with funds), sample bars on the Money charts (the wallet keeps no balance history) and
+// the identity check row of each state on Home.
 export function DebugRows({navigation}) {
   const [store, setStore] = useState(null);
   const sampleChart = useSampleChart();
+  const identityPreview = useIdentityPreview();
   useEffect(() => {
     readDebugCloudStore().then(setStore);
   }, []);
@@ -48,6 +51,12 @@ export function DebugRows({navigation}) {
         body={sampleChartLabel(sampleChart)}
         onPress={() => setSampleChart(!sampleChart)}
         testID="settings-debug-money-chart"
+      />
+      <Row
+        title="Identity check state"
+        body={identityPreviewLabel(identityPreview)}
+        onPress={nextIdentityPreview}
+        testID="settings-debug-identity-state"
       />
     </View>
   );

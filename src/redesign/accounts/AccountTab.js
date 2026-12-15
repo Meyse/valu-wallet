@@ -1,5 +1,5 @@
 // T1, T2, T3: the Account tab, the place of the open account (Paper page "Accounts - switcher and
-// Add account", draft 2026-12-08). The pill opens "Select account". The Settings rows live here
+// Add profile", draft 2026-12-08). The pill opens "Select profile". The Settings rows live here
 // (Max, 2026-12-08): Recovery, Security, Lock wallet, Old wallet UI. Remove account: the open
 // account only, never the last one ("Only account").
 import React, {useCallback, useState} from 'react';
@@ -16,8 +16,8 @@ import {setRedesignEnabled} from '../state/redesignState';
 import {TAB_BAR_CLEARANCE} from '../home/tabBarMetrics';
 import {DebugRows} from '../home/SettingsScreen';
 import {colors, type} from '../theme/tokens';
-import {AccountTile, GradientOutline, useShownAccountName} from './AccountUi';
-import {accountInitial} from './accountList';
+import {GradientOutline, ProfileIcon, ProfilePhoto, useShownAccountName} from './AccountUi';
+import {placeholderIcon, profileValuId} from './accountList';
 import {lockWallet} from './accountActions';
 import {useAccounts} from './AccountsContext';
 import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
@@ -73,6 +73,8 @@ export default function AccountTab({navigation}) {
   );
 
   const name = useShownAccountName();
+  const valuId = profileValuId(record ?? {id: name});
+  const icon = placeholderIcon(open?.accountHash ?? record?.accountHash);
   // undefined: not read yet, or the read failed. Then the row shows no state, never "Backed up".
   const backup = ctx?.backups?.[open?.accountHash];
   const known = backup !== undefined;
@@ -94,21 +96,35 @@ export default function AccountTab({navigation}) {
         style={{marginTop: insets.top}}
         contentContainerStyle={[styles.scroll, {paddingBottom: TAB_BAR_CLEARANCE + insets.bottom}]}
         showsVerticalScrollIndicator={false}>
+        {/* Figma "Your ID" (Screens V4): the photo in a gradient ring with the Valu badge, then the
+            icon, the name and a chevron (opens "Select profile"), then the Valu ID. Photo, icon and
+            Valu ID are placeholders for now (Max, 2026-12-15). */}
         <View style={styles.head}>
-          <AccountTile initial={accountInitial(name)} size={124} />
+          <View style={styles.photoRing}>
+            <ProfilePhoto size={124} />
+            <GradientOutline radius={70} width={4} />
+            <View style={styles.badge} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <Icon name="valuMark" size={15} />
+            </View>
+          </View>
           <Pressable
             hitSlop={4}
             onPress={() => ctx?.openSelect()}
             accessibilityRole="button"
-            accessibilityLabel={`Account ${name}. Select account`}
+            accessibilityLabel={`Profile ${name}, ${valuId}. Select profile`}
             testID="account-pill"
             android_ripple={RIPPLE}
-            style={({pressed}) => [rippleClip, styles.pill, pressedStyle(pressed, styles.pressed)]}>
-            <Text style={[type.bodyStrong, {color: colors.text}]} numberOfLines={1}>
-              {name}
+            style={({pressed}) => [rippleClip, styles.tag, pressedStyle(pressed, styles.pressed)]}>
+            <View style={styles.tagTop}>
+              <ProfileIcon icon={icon} size={40} />
+              <Text style={[type.titleSmall, styles.name]} numberOfLines={1}>
+                {name}
+              </Text>
+              <Icon name="chevronDownSmall" />
+            </View>
+            <Text style={[type.body, styles.valuId]} numberOfLines={1}>
+              {valuId}
             </Text>
-            <Icon name="chevronDownSmall" />
-            <GradientOutline radius={20} />
           </Pressable>
         </View>
 
@@ -131,7 +147,7 @@ export default function AccountTab({navigation}) {
         </Card>
         <Card>
           <Row
-            title="Manage accounts"
+            title="Manage profiles"
             value={String(accounts.length)}
             onPress={() => navigation.navigate('RedesignManageAccounts')}
             testID="account-manage"
@@ -144,10 +160,10 @@ export default function AccountTab({navigation}) {
         </Card>
         <Card>
           <Row
-            title="Remove account"
+            title="Remove profile"
             danger
             chevron={false}
-            value={only ? 'Only account' : null}
+            value={only ? 'Only profile' : null}
             disabled={only}
             onPress={() => ctx?.askRemove()}
             testID="account-remove"
@@ -162,17 +178,29 @@ export default function AccountTab({navigation}) {
 const styles = StyleSheet.create({
   root: {flex: 1, backgroundColor: colors.surface},
   scroll: {paddingHorizontal: 16, paddingTop: 48, gap: 16},
-  head: {alignItems: 'center', gap: 20, marginBottom: 16},
-  pill: {
-    flexDirection: 'row',
+  head: {alignItems: 'center', gap: 16, marginBottom: 40},
+  // Figma: a 140 ring (4 px gradient stroke, 4 px gap) around the 124 photo; the 28 Valu badge sits
+  // at the lower right (left 101, top 107 in the ring), blue with a 1.75 px black edge.
+  photoRing: {width: 140, height: 140, alignItems: 'center', justifyContent: 'center'},
+  badge: {
+    position: 'absolute',
+    left: 101,
+    top: 107,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 1.75,
+    borderColor: '#000000',
+    backgroundColor: colors.accent,
     alignItems: 'center',
-    gap: 8,
-    minHeight: 40,
-    paddingHorizontal: 18,
-    borderRadius: 20,
-    backgroundColor: colors.surfaceCard,
-    maxWidth: 280,
+    justifyContent: 'center',
   },
+  // Figma "User tag": icon 40, 12 to the name (20 / 28 semibold), 4 to the chevron; the Valu ID
+  // (14 / 18) under the name, 54 in from the left.
+  tag: {alignItems: 'flex-start', maxWidth: '100%', borderRadius: 24, paddingHorizontal: 8, paddingVertical: 4},
+  tagTop: {flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%'},
+  name: {color: colors.text, marginLeft: 8, flexShrink: 1, lineHeight: 28},
+  valuId: {color: colors.text, paddingLeft: 52, maxWidth: '100%'},
   card: {backgroundColor: colors.surfaceCard, borderRadius: 24, paddingHorizontal: 16},
   // At a large system text size the value wraps under the title (accessibility rule 6).
   // alignContent: a wrapping row puts its lines at the top of the minimum height; centred, one line

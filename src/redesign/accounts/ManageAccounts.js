@@ -1,11 +1,12 @@
-// M1 "Manage accounts": reorder or add accounts (Paper page "Accounts - switcher and Add account",
+// M1 "Manage profiles": reorder or add accounts (Paper page "Accounts - switcher and Add account",
 // draft 2026-12-08). A drag on the handle changes the order; the stored list is the order of the
 // sheet and of this screen. A tap on a row does nothing here. "Reorder" in the top bar shows a
 // "Move up" and a "Move down" button on each row (accessibility rule 12: a visible way without a
 // drag); "Done" hides them, so at rest the name keeps its width. The handle drags in both states;
 // screen readers always get the two moves as actions of the handle.
 // The rows are as high as their content (they grow with the system text size); the drag places
-// them on one step, the highest row plus the gap.
+// them on one step, the highest row. Figma "Manage your Accounts" (Screens V4, Settings): one card,
+// the rows split by a thin line, no outline per row, "Add profile" as the last row.
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, View} from 'react-native';
 import {Text, useStacked} from '../components/Text';
@@ -18,16 +19,15 @@ import {setAccountOrder} from '../../utils/asyncStore/authDataStorage';
 import {BACK_SIZE, HeaderButton, TopBar, useTopBarTop} from '../components/Layout';
 import Icon from '../components/Icon';
 import {colors, type} from '../theme/tokens';
-import {AccountRow} from './AccountUi';
+import {AccountRow, ProfileIcon, ProfilePhoto} from './AccountUi';
 import {moveAccount, movedText} from './accountList';
 import {useAccountRows, useAccounts} from './AccountsContext';
-import {RIPPLE, RIPPLE_ICON, pressedStyle, rippleClip} from '../components/press';
+import {RIPPLE_ICON, pressedStyle} from '../components/press';
 
 const IS_ANDROID = Platform.OS === 'android';
 const ORDER_NOT_SAVED = 'The order was not saved. Try again.';
 // The least slot of a row (its height at the default text size, with room around it).
-const ROW = 60;
-const GAP = 12;
+const ROW = 72;
 // Touch area of a move button: 44 pt on iOS, 48 dp on Android (accessibility rule 4).
 const MOVE = IS_ANDROID ? 48 : 44;
 
@@ -94,18 +94,23 @@ function DraggableRow({row, index, count, step, dragFrom, dragTo, onDrop, onMove
       top: active.value ? index * STEP + offset.value : top.value + shift,
       zIndex: active.value ? 10 : 1,
       transform: [{scale: active.value ? 1.02 : 1}],
+      // The rows have no fill of their own: the dragged one gets one, so it does not mix with the row under it.
+      backgroundColor: active.value ? colors.surfaceRaised : 'transparent',
     };
   });
 
   return (
     <Animated.View style={[styles.slot, style]} onLayout={e => onHeight(row.accountHash, e.nativeEvent.layout.height)}>
       <AccountRow
-        row={row}
+        row={{...row, line: row.valuId}}
+        leading={<ProfilePhoto size={40} />}
         showBackup={false}
+        style={styles.row}
         trailingControls
         testID={`manage-row-${row.name}`}
         trailing={
           <View style={styles.trailing}>
+            <ProfileIcon icon={row.icon} size={32} />
             {reordering ? (
               <>
                 <MoveButton up name={row.name} disabled={index === 0} onPress={() => onMove(index, index - 1)} testID={`manage-up-${row.name}`} />
@@ -147,7 +152,7 @@ export default function ManageAccounts({navigation}) {
   const [reordering, setReordering] = useState(false);
   const dragFrom = useSharedValue(-1);
   const dragTo = useSharedValue(-1);
-  // The measured height of each row (by account); the step is the highest one plus the gap.
+  // The measured height of each row (by account); the step is the highest one.
   const [heights, setHeights] = useState({});
   const onHeight = useCallback((hash, h) => setHeights(prev => (prev[hash] === Math.ceil(h) ? prev : {...prev, [hash]: Math.ceil(h)})), []);
 
@@ -157,7 +162,7 @@ export default function ManageAccounts({navigation}) {
 
   const byHash = useMemo(() => Object.fromEntries(rows.map(r => [r.accountHash, r])), [rows]);
   const shown = order.map(h => byHash[h]).filter(Boolean);
-  const STEP = Math.max(ROW, ...shown.map(r => heights[r.accountHash] ?? 0)) + GAP;
+  const STEP = Math.max(ROW, ...shown.map(r => heights[r.accountHash] ?? 0)) 
 
   const commit = async (from, to) => {
     if (from === to) return;
@@ -189,15 +194,15 @@ export default function ManageAccounts({navigation}) {
             <Icon name="personCheckWhite" />
           </View>
           <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
-            Manage accounts
+            Manage profiles
           </Text>
-          <Text style={[type.body, styles.sub]}>Reorder or add accounts here.</Text>
+          <Text style={[type.body, styles.sub]}>Reorder or add profiles here.</Text>
         </View>
         <Text style={[type.titleSmall, styles.text, styles.section]} accessibilityRole="header">
-          Your accounts
+          Your profiles
         </Text>
         <View style={styles.card}>
-          <View style={{height: shown.length * STEP - GAP}}>
+          <View style={{height: shown.length * STEP}}>
             {shown.map((row, index) => (
               <DraggableRow
                 key={row.accountHash}
@@ -214,18 +219,19 @@ export default function ManageAccounts({navigation}) {
               />
             ))}
           </View>
-          <Pressable
-            hitSlop={2}
+          <AccountRow
+            row={{name: 'Add profile', initial: ''}}
+            leading={
+              <View style={styles.plusDisc}>
+                <Icon name="plus" color={colors.text} />
+              </View>
+            }
             onPress={() => ctx?.openAdd()}
-            accessibilityRole="button"
-            accessibilityLabel="Add an account"
+            showBackup={false}
+            style={styles.row}
             testID="manage-add"
-            android_ripple={RIPPLE}
-            style={({pressed}) => [rippleClip, styles.add, pressedStyle(pressed, {opacity: 0.8})]}>
-            <Text style={[type.label, {color: colors.accent}]}>Add an account</Text>
-            <Icon name="plusAccent" />
-          </Pressable>
-          {error ? <Text style={[type.body, {color: colors.error, textAlign: 'center'}]}>{error}</Text> : null}
+          />
+          {error ? <Text style={[type.body, styles.error]}>{error}</Text> : null}
         </View>
       </ScrollView>
       <TopBar
@@ -259,13 +265,17 @@ const styles = StyleSheet.create({
   text: {color: colors.text},
   sub: {color: colors.textSecondary},
   section: {marginBottom: 16, paddingHorizontal: 4},
-  card: {backgroundColor: colors.surfaceCard, borderRadius: 32, padding: 16, gap: 16},
-  slot: {position: 'absolute', left: 0, right: 0},
-  trailing: {flexDirection: 'row', alignItems: 'center'},
+  // Figma: card fill #00000052, radius 24, 16 inside on each side; rows 16 above and below, 8 at
+  // the sides; a 1 px #FFFFFF14 line under each profile row.
+  card: {backgroundColor: colors.fillSubtle, borderRadius: 24, paddingHorizontal: 16},
+  slot: {position: 'absolute', left: 0, right: 0, borderBottomWidth: 1, borderBottomColor: colors.borderSubtle},
+  row: {backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0, paddingVertical: 16, paddingLeft: 8, paddingRight: 8, gap: 12},
+  plusDisc: {width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center'},
+  error: {color: colors.error, textAlign: 'center', paddingBottom: 16},
+  trailing: {flexDirection: 'row', alignItems: 'center', gap: 4},
   move: {width: MOVE, height: MOVE, alignItems: 'center', justifyContent: 'center'},
   moveOff: {opacity: 0.4},
   movePressed: {opacity: 0.6},
   flip: {transform: [{rotate: '180deg'}]},
   handle: {width: 40, height: 40, alignItems: 'center', justifyContent: 'center'},
-  add: {flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 44},
 });

@@ -59,11 +59,18 @@ same subject.
 | 2026-12-12 | Transaction details: a row of the coin's transaction list opens a sheet in the "Ledger" layout (title "Transaction", date, status badge; the amount line with the coin; one row per fact with the label above the value; "View in explorer" as a link row with the external-link icon). No Figma frame exists for it; the options are on the Design canvas "Transaction details sheet explorations". |
 | 2026-12-12 | iOS back button on a pushed screen (Max, option C): one round Liquid Glass back button for the whole stack, fixed in place, as in the iOS 26 navigation bar. The screens slide under it. It is glass in every frame in which it shows; it never moves with a screen and never shows as a plain circle. Replaces the rule "a plain circle while the card moves". See [Platform: iOS](#platform-ios). |
 | 2026-12-14 | Android 17 top row (Max, "go, with the circle"): the back and close button is a soft round fill, 40 dp, white at 12 % (later the same day `#404040A8`, readable on the gradient and the camera; see [Back button and close mark](#back-button-and-close-mark-material-3-icon-button)), and its left edge is at 20 dp on every screen (Android 17 keeps the button fixed; the content keeps its own edge). The tall sheets go up to the status bar (detent 1.0, 28 dp corners and handle stay), and their title sits next to the X on the left in the type of a full-screen page title. Replaces the rule of 2026-12-11 "a plain white icon, no circle, no fill" and the 93 % height of the tall sheets. See [Platform: Android](#platform-android). |
+| 2026-12-14 | Android predictive back (Max): on Android 16 and later a back swipe on a pushed page of the new Home stack previews the close (the page shrinks to 90 % with rounded corners and moves with the finger, the page before shows behind it), as Android 17 Settings. Release goes back with the page close from there; a cancelled swipe springs back. Android 15 and older, "Remove animations", sheets and the other places stay as before. See [Back gesture](#back-gesture). |
+| 2026-12-14 | Predictive back strength (measured on an Android 17 emulator): the preview follows the finger's travel, scale `1 − 0.15 (1 − e^(−4x))` (85 % at the end), shift 23 dp from the left edge only, corners 28 dp (token kept; the system has about 40 dp) full from x = 0.1, dim 45 % by a scrim. Replaces the linear 90 % preview. See [Back gesture](#back-gesture). |
 | 2026-12-14 | Sheets of choices have a visible title (Max, 2026-12-14): backup "Back up your wallet", import "Recover your wallet", first start "Create or recover a wallet" (`WaySheetTitle` in `onboarding/import/ImportWaySheet.js`). The Paper artboards show these sheets with no title. |
+| 2026-12-14 | "Profile", not "Account" (Max, after the Figma "Screens V4" frames "Credentials/ID's"): one seed is one profile. All user-facing text in the redesign says profile: the tab "Profile", "Select profile", "Add profile", "Manage profiles", "Remove profile", "Name your profile". Code names, route names and test IDs keep "account". Not changed: "Google account" and "iCloud account" (other accounts), the Welcome button "Set up or recover a crypto account" (Paper V01-A copy). The "Select profile" sheet follows the Figma sheet: one card (fill `#00000052`, radius 24, 16 inside), rows 16 above and below and 8 at the sides, a 40 px tile, a 1 px `#FFFFFF14` line under each profile row, "Add profile" as the last row with a `#3D3D3D` disc. No outline per row and no gradient outline on the open profile; a check on the right marks it until the profile badges come (the Figma sheet has no mark). The Receive sheet drops its gradient outline too. The gradient pill on the Profile tab stays (the Figma Me screen has one). |
 | 2026-12-14 | iOS, every version: the selected tab has a filled icon (Max, 2026-12-14), so colour is not the only sign. First built for iOS 15 to 18 only; Max asked for it on iOS 26 (Liquid Glass) also, the same day. Android is unchanged. See [Tab bar](#tab-bar). |
 | 2026-12-14 | Money chart: a tap pins a bar; two round buttons step one bar (Max's idea round, accessibility rule 12). |
 | 2026-12-15 | Button pairs (Max, "use the existing dark button everywhere, small sheets too"): in every pair of buttons only the confirm button has a fill of its own (blue in a sheet). The second button is the dark button with a thin outline (`ValuButton` `subtle`), on iOS and Android, in the small sheets and the full-height sheets. A button that stands alone in a sheet is blue too (decision below, same day). Replaces the white second button of the Figma sheet. Android, every sheet (Max, "one row A", then "one row on the Android small sheets too"): the two buttons of a pair share one row, the second action at the left and the confirm action at the right, and the button bar of a full-height sheet has a lighter fill and a thin line while content is under it. See [Sheet and alert](#sheet-and-alert) and [Platform: Android](#platform-android). |
 | 2026-12-15 | In a sheet the filled button is blue, alone or in a pair; on a full screen the primary button is white; a view never shows a blue and a white button together (Max, 2026-12-15). A lone sheet button ("Done", "Close", "OK") is `ValuButton` `accent`, unless the caller gives its own variant (`danger`). See [Sheet and alert](#sheet-and-alert). |
+| 2026-12-15 | "Your ID" header and profile rows with placeholders (Max): the Profile tab top follows the Figma "Your ID" frame (Screens V4): a 124 photo in a 140 ring with the 4 px blue-to-green gradient stroke, the 28 blue Valu badge at the lower right, then the profile icon (40, emoji on a colour circle), the name (20 semibold) and a chevron, which open "Select profile", then the Valu ID (14). It replaces the letter tile and the gradient pill. "Select profile" and "Manage profiles" rows show the photo (40), the Valu ID as the second line and the icon (32) on the right; "Select profile" keeps the check on the open profile. Until the onboarding gives real ones, the photo is a grey dithered figure of a woman (clearly a placeholder; `scripts/placeholder-face.py`), the Valu ID is made from the profile name ("Profile QA" → `profile_qa.valu@`; a real Valu ID wins), and the icon and colour are picked from five by the profile key. |
+| 2026-12-15 | One filled button per view (Max): a view never shows a blue button and a white button together. Each screen and each sheet has at most one filled button: the white primary button (`#FAFAFA`, dark label). The other action is quiet: the text button (underlined label, 48 px touch area) or, where a sheet needs a second full-width control, the dark quiet button (`ValuButton` variant `subtle`: dark fill, thin light outline, white label). Blue `#1F89FA` stays for focus, selection, the active tab, links and the blue step. It is no longer a button fill. This replaces the sheet rule "put the positive action on top (blue `#1F89FA`) and the cancel action under it (white)". Reason: a Figma V4 audit found 24 blue and white pairs; with two filled buttons the user cannot see the main action. The Figma sheet still shows blue and white; the Figma differs and this rule wins. See [Sheet and alert](#sheet-and-alert) and [Primary button](#primary-button). |
+| 2026-12-15 | Identity check, design A3 (approved by Max): on Home one row in the card slot (the Activity row form, the pass-card fan as its 40 px tile); one tap opens the system sheet with the fan, the title, the text and at most two buttons (one white, the other quiet; no blue). The pass-card graphic is "8 Gradient line art": three outline cards in a fan with the blue-to-green stroke of the "Your ID" ring, a dashed HumanPass before the pass exists, a decorative badge per state. The onboarding intro shows the fan large with the "Fan out" entry motion (`credentials/passFanMotion.js`, one place for its values). The app signs in to Valu for the check only after the user pressed Verify now for that profile. See [Identity check row and pass cards](#identity-check-row-and-pass-cards). |
+| 2026-12-15 | Sheet exception to "one filled button per view" (Max, at the merge of Share Request into `main`): in a sheet (a small sheet or a full-height sheet), the confirm button is blue (`ValuButton` variant `accent`), when it is alone and when it is in a pair. The second button of a pair is the dark button (`subtle`). On a full screen the primary button stays white, as the rule of the same day says. A view never shows a blue button and a white filled button together. The rest of "one filled button per view" stays: blue is a button fill only for the confirm button of a sheet. Where this differs from the rows above, this row wins. See [Sheet and alert](#sheet-and-alert). |
 
 ### Artboards
 
@@ -82,7 +89,7 @@ same subject.
 | Onboarding 11 - Home | 393 × 852 | Icon buttons, welcome card, activity row, tab bar |
 | Crypto - Empty balance | 393 × 852 | Balance display (zero), asset row, action grid, tab bar |
 | Money - With balance | 393 × 852 | Balance display ($85.27), asset row, action grid, tab bar |
-| Sheet - Send attributes | 393 × 852 | Sheet over a blurred background: icon, title, body, item row, two buttons (added to `p-1-0` after the first import, see Authority; the Figma CSS wins over it) |
+| Sheet - Send attributes | 393 × 852 | Sheet over a blurred background: icon, title, body, item row, two buttons (Figma: blue and white; the app draws one blue confirm button and the dark second button, the sheet exception of 2026-12-15) (added to `p-1-0` after the first import, see Authority; the Figma CSS wins over it) |
 
 The status bar, the home indicator, the keyboard and the device corner radius
 (62 px on 402-wide artboards, 55 px on 393-wide artboards) are iOS system
@@ -151,7 +158,7 @@ The zero balance uses a colour with alpha, not node opacity: the digits
 | Proposed token | Value | Role | Where it appears |
 | --- | --- | --- | --- |
 | `--color-primary` | `#FAFAFA` | Primary button fill. Text button label. | All primary buttons; "Recover vault" on 02 |
-| `--color-accent` | `#1F89FA` | Focus, selection, the blue step, and the primary button in a sheet | Focused text field border (03), active tab icon and label, "Device key" step icon (04, 05), Receive icon disc, "Send" in the Figma sheet |
+| `--color-accent` | `#1F89FA` | Focus, selection, the active tab, links and the blue step. Not a button fill (decision 2026-12-15), except the confirm button of a sheet (sheet exception, Max, 2026-12-15) | Focused text field border (03), active tab icon and label, "Device key" step icon (04, 05), Receive icon disc. The Figma sheet shows a blue "Send" button; the Figma differs and the rule wins ([Sheet and alert](#sheet-and-alert)) |
 | `--color-success` | `#42DF5E` | Completed or confirmed state | Key icon on 10, check-badge icon on welcome card (11), smile icon on 09 |
 | `--color-success-soft` | `#90F993` | Small link icon next to the balance label | "Balance link icon" on Money |
 | `--color-highlight` | `#FFD56F` | The yellow step | "Connect account" step icon on 06, 07 |
@@ -506,11 +513,17 @@ Sizes are in px (pt/dp). Tokens refer to the tables above.
   bottom of a card, panel or sheet.
 - States in the designs: default only. On 05 the button shows through the
   dim overlay; that is not a disabled style.
-- Do: use one primary button per screen.
+- Do: use one primary button per screen. It is the only filled button in the
+  view (decision 2026-12-15). A second action is a text button.
 - Do: write a short verb label ("Enable", "Accept", "Close", "Dismiss").
-- Do not: colour the screen-level primary button blue. Blue is for focus,
-  selection and the confirm button inside a sheet (see
+- Do not: colour any button blue, on a screen or in a sheet. Blue is for
+  focus, selection, the active tab, links and the blue step. Never show a blue
+  button and a white button in the same view (decision 2026-12-15; see
   [Sheet and alert](#sheet-and-alert)).
+- Exception (Max, 2026-12-15): the confirm button of a sheet is blue, alone
+  or in a pair; the second button of the pair is the dark button. A full
+  screen keeps the white primary button. See
+  [Sheet and alert](#sheet-and-alert).
 - Do not: invent pressed, disabled or loading states. See Open points.
 
 ### Text button
@@ -519,7 +532,9 @@ Sizes are in px (pt/dp). Tokens refer to the tables above.
 - Size: height 48, width of the column (362 on 02).
 - Tokens: `--text-body` 14 / 18 / 400, colour `--color-primary` (`#FAFAFA`),
   underline 1 px.
-- Use: a secondary path under the primary button ("Recover vault").
+- Use: a secondary path under the primary button ("Recover vault"). It is the
+  quiet second action in a view that already has a filled button (decision
+  2026-12-15).
 - Do: place it directly under the primary button, 6 px below it (735 + 50 to
   791 on 02).
 - Do not: use it for a destructive action.
@@ -631,6 +646,8 @@ Decision of 2026-12-11 (Max: everything is native): the sheet is the system
 sheet of the platform, and it fits its content
 (`src/redesign/components/systemSheet.js`, react-native-screens `formSheet`
 with `fitToContents`).
+Android 14 and older: both Android sheet paths set `sheetShouldOverflowTopInset`, only below API 35; without it react-native-screens never starts the enter transition there.
+Android 14 and older, keyboard: the window is not edge to edge, so no IME inset reaches a system sheet and it would stay under the keyboard. Below API 35 every in-app sheet is therefore the drawn sheet (`drawnSheet.js`, chosen by `sheetKind.js`), which rises by the Keyboard events; it has the same 28 dp corners, dim and Back. The tall credential sheets (detent 1.0) keep the system sheet and add the status bar height to their top padding below API 35.
 
 - iOS 26 and later: `UISheetPresentationController` with the system grabber
   and a clear background, so the system Liquid Glass shows. Every redesigned
@@ -666,7 +683,7 @@ with `fitToContents`).
   360 × 640) the sheet and the keyboard can be higher than the screen. Then
   the content takes its tight form (`SheetTightContext`): a question sheet
   shows no icon and no body text, the gaps are 16, and its two buttons share
-  one row with the confirm button on the right. The title, the field and
+  one row with the confirm button (blue, the sheet exception) on the right. The title, the field and
   both buttons stay above the keyboard, also with an error line. The body
   comes back when the keyboard closes. The sheet never goes under the
   status bar.
@@ -694,8 +711,18 @@ Anatomy, back to front:
    edges by itself), with its handle.
 3. Top group, column, gap 16: icon, then a text group (title, gap 16, body),
    then an optional item row.
-4. Button group, column, gap 8: primary button, optional secondary button.
-   Gap 48 between the top group and the button group.
+4. Button group, column, gap 8: the white primary button, optional quiet
+   second action (decision 2026-12-15: text button, or the dark quiet button
+   where the sheet needs a second full-width control). Gap 48 between the top
+   group and the button group. Sheet exception (Max, 2026-12-15): the
+   confirm button is blue and the second button of a pair is the dark
+   button (see the table and the rules below).
+5. Bottom (2026-12-15): the last text ends the same distance above the end
+   of the content in every question: the 24 padding plus 16 (where the label
+   of a filled button sits inside its box). A sheet with no button adds 16
+   under its text. A sheet whose only button is a [Text button](#text-button)
+   puts the label's top where a filled button's top would be (48 under the
+   top group) and ends 16 under the label.
 
 | Part | Values (Figma CSS unless marked) | Token |
 | --- | --- | --- |
@@ -712,7 +739,10 @@ Anatomy, back to front:
 | Item row: label | Inter 600, 16 / 19, `#FFFFFF`, 12 px after the icon. Figma style `font/size/title/600`. | `--text-label` |
 | Item row: trailing icon | 24 × 24 frame, outline, stroke 1 px `#EBEBEB` (a lock in the screenshot) | `--color-text-secondary` |
 | Button (both) | Height 50 (min height 48); padding 12; gap 6; radius 24; content centred; label wrapper padding-right 4; width 293. No border in the CSS. | `--radius-lg` |
-| Primary button | Fill `#1F89FA`; label Inter 600 16 / 19 `#FFFFFF` ("Send") | `--color-accent`, `--text-label` |
+| Primary button (Figma) | Fill `#1F89FA`; label Inter 600 16 / 19 `#FFFFFF` ("Send"). **The Figma differs; the rule of 2026-12-15 wins.** The app draws the positive action as the white primary button (below). | — |
+| Primary button (app) | Fill `#FAFAFA`; label Inter 600 16 / 19 `#3D3D3D`. The only filled button in the sheet. | `--color-primary`, `--color-text-on-primary` |
+| Second action | Figma: white "Cancel" (`#FAFAFA`). **The Figma differs; the rule wins.** The app draws a text button (underlined label, 48 px touch area). Where the sheet needs a second full-width control: the dark quiet button (`ValuButton` variant `subtle`: fill `--color-fill-subtle`, 1 px light outline, label `#FFFFFF`). | `--color-fill-subtle`, `--color-text` |
+| Sheet exception (app) | Decision of 2026-12-15 (Max), next to the rule "one filled button per view": in a sheet the confirm button is blue, alone or in a pair: fill `#0573E9`, label `#FFFFFF` (`ValuButton` variant `accent`). The second button of a pair is the dark button (`subtle`), never the white one. So, in a sheet, "Primary button (app)" is blue and "Second action" is the dark button (next row). A lone quiet action with no confirm meaning ("Hide") stays a text button. | `colors.accentFill`, `colors.text` |
 | Second button of a pair | Decision of 2026-12-15 (Max): the dark button that Welcome already has. Fill `#00000052`, border 1 px `#FFFFFF1A`, label Inter 600 16 / 19 `#FFFFFF` ("Cancel", "Decline", "Not now"). Code: `ValuButton` variant `subtle`. Was (Figma CSS): fill `#FAFAFA`, label `#3D3D3D`. Why: the white button was the brightest part of the sheet (13.9 : 1 on `#292929`, the blue confirm button 4.2 : 1), so the second action looked more important than the confirm action. Apple and Google give a pair one filled button. | `colors.fillSubtle`, `colors.border` |
 | Button sub-label | Figma style `font/size/title/100` = Inter 500, 10 / 12. Hidden in this sheet. | — (only use of weight 500) |
 | Single button | Decision of 2026-12-15 (Max): a sheet with one action uses one blue button ("Done", "Close", "OK"), the same as the confirm button of a pair: fill `#0573E9`, label `#FFFFFF`. Code: `ValuButton` variant `accent`, the default of a lone button in `Sheet` and of `SheetButton` `alone`; a variant of the caller wins (`danger`). Was: one white button ("Close" on 10 in Paper), `secondary`. On a full screen the primary button stays white. | `colors.accentFill`, `colors.text` |
@@ -731,8 +761,17 @@ Rules:
 
 - Do: let the system draw the dim behind the sheet. Do not add a blur, a tint
   or a border of our own.
-- Do: put the positive action on top (blue `#1F89FA`) and the cancel action
-  under it (the dark button). Never show a blue and a white button together.
+- Do: put the positive action on top as the white primary button and the
+  cancel action under it as a quiet second action: the text button, or the
+  dark quiet button where the sheet needs a second full-width control
+  (decision 2026-12-15).
+- Do not: put a blue button in a sheet, or a blue button next to a white one.
+  A sheet has at most one filled button.
+- Exception for sheets (Max, 2026-12-15): the confirm button of a sheet is
+  blue (`accent`), alone or in a pair, and the second button of a pair is
+  the dark button (`subtle`). On a full screen the primary button stays
+  white. A view never shows a blue button and a white filled button
+  together.
 - Do: use the item row to name the party or item that the action concerns.
 - Do: use this component for in-app yes/no questions instead of the light
   alert on 05 and 07.
@@ -876,6 +915,55 @@ Material 3 modal bottom sheets, and Scan QR code is a full-screen page. See
 - Section header above the list: 24 px icon, gap 8, label 16 / 19 / 600 white
   ("Activity" at top 510, row at top 542, so 8 px below the header).
 - Seen on: 11 Home. Only one row exists. Row-to-row spacing is not defined.
+
+### Identity check row and pass cards
+
+- Home row: the [List row](#list-row-activity-row) form in its own card (fill
+  `--color-fill-subtle`, radius 24) in the Home card slot, one thing at a
+  time (the backup card first). 40 px tile (`#3D3D3D`, radius 12) with the
+  pass-card fan, title 16 / 19 / 600, one status line 13 / 16, chevron. The
+  title and the status line wrap; they are never cut off (a 360 dp phone,
+  larger text). One
+  screen reader element: title and status line, hint "Opens details".
+  (`src/redesign/home/IdentityRow.js`, texts in
+  `src/redesign/credentials/identityRow.js`.)
+- Sheet: the [Sheet](#sheet-and-alert) with the fan (150 wide) in place of
+  the 48 icon, title, text, then Verify now / Continue (blue, the sheet
+  exception) with "Not now" (the dark button), or one blue "Try again", or no button (the app reads the
+  status by itself). S5 (rejected for good) has one quiet "Hide"
+  [Text button](#text-button) and no filled button: it hides the row for
+  that profile for good (stored per profile; it goes with the profile's
+  identity memory when the profile is removed or its name is used again).
+- While the check starts (Verify now pressed, until the Sumsub screens
+  close) the row does not open its sheet: the small system spinner takes
+  the place of the chevron, and screen readers hear the row as busy (it
+  stays focusable). The Sumsub screens open only once the sheet is gone, on
+  both platforms, and no other Home sheet opens meanwhile.
+- Verify now on S0 reads the status from Valu first: a check started in the
+  old UI or before this build shows its state, and the Sumsub screens do
+  not open.
+- Pass-card fan (`src/redesign/credentials/PassFan.js`): three outline
+  cards (viewBox 150 × 112, each 118.4 × 74, radius 5.4; back cards at
+  −9° and 8°), stroke `#51A4FD` → `#21CBFF` → `#45FC7E` (1.8 px, the
+  HumanPass 2.4 px). Until the pass is ready the HumanPass is dashed (S0 to
+  S6 and S9); it is solid from S7 on. The same rule in every size: the row
+  tile and the sheet of a state show the same pass. Badge:
+  S1 arrow, S2/S3/S6 clock, S4/S5/S9 "!", S7 check; decorative only.
+  Sizes: row tile 36, sheet 150, onboarding intro 300 (less on a narrow
+  phone).
+- S9 (the status read failed): row title "Status not available", status
+  line "We could not read the status.", sheet text "Check your connection
+  and try again." with one blue "Try again".
+- Offline: one sheet for every way the check finds the phone offline (the
+  Valu read before Verify now, the Sumsub launch): "No internet
+  connection", "Check your connection and try again.", one "Try again".
+- Intro motion ("Fan out", `credentials/passFanMotion.js`): the three cards
+  start as one stack on the HumanPass (back cards at its place, not turned)
+  and open into the fan with a spring (damping 15, stiffness 190, mass 1;
+  delays 0 / 80 / 120 ms), once, after the screen's transition in has ended
+  (before that the screen is still fading in). The stack shows from the
+  first frame; the screen's content fade is its fade in. Reduce Motion /
+  Remove animations: the fan from the first frame, no motion.
 
 ### Asset row
 
@@ -1097,6 +1185,38 @@ A screen that takes the whole display for one task (Scan QR code).
 - A hint under the top row is left-aligned.
 - Do not: slide it up from the bottom like an iOS sheet, and do not centre
   the title.
+
+### Back gesture
+
+Android 16 and later (Max, 2026-12-14; `predictiveBack.js`, native
+`ValuPredictiveBack.kt`): a back swipe from the screen edge on a pushed
+page of the new Home stack previews the close while the finger is down, as
+Android 17 Settings. The preview follows the finger's travel x (0 to 1 of
+the screen width; native sends `touchX` from the swipe edge, not
+`BackEventCompat.progress`, which runs about 0.87 of the travel):
+
+- Page scale `1 − 0.15 · (1 − e^(−4x))`: 91.7 / 88.2 / 86.4 / 85.5 % at
+  x = 20 / 40 / 60 / 80 % (system, measured on an Android 17 emulator);
+  90 % at x = 0.27, flat near 85 %.
+- Shift (left edge swipe only) `23 dp · (1 − e^(−4x))`: 13 / 18 / 21 / 22 dp
+  (34 / 47 / 55 / 58 px at 1080 px). No shift from the right edge (the
+  system showed none); the scale is the same from both edges.
+- Corners: 28 dp (the token; the system's are about 40 dp), full from
+  x = 0.1.
+- The page before shows in place behind, dimmed by a black scrim of 45 %
+  (the card overlay of the top card, full from x = 0.1; the system dims 40
+  to 50 %). The scrim fades out with the page close.
+
+Release closes the page with the page close from where the preview is; a
+cancelled swipe springs back. Back acts on the release only, through the
+same path as the Back button, so the result is always that of Back.
+
+- Not on Android 15 and older (no preview; Back as before), with "Remove
+  animations", and not on Home (Back leaves the app), Backup, Add account,
+  the onboarding screens and Scan QR code (the camera view does not take
+  the rounded corners), nor while a sheet, an alert, the keyboard or
+  a page change is in front or running: there Back is as before.
+- iOS is unchanged (its own swipe back).
 
 ### Sheet (Material 3 modal bottom sheet)
 
@@ -1506,8 +1626,12 @@ family name (for example `Inter-Regular`, `Inter-SemiBold`), because
 12. Sheet card position: on "Sheet - Send attributes" (393 wide) the card is
     at left 30 with width 343, so the right gap is 20 and the left gap is 30.
     The values look copied from the 402-wide artboard 10.
-13. Two blues for actions: `#1F89FA` (accent and sheet primary) and
-    `#0A72EA` (the light system alert on 05 and 07, reference only).
+13. Two blues for actions: `#1F89FA` (accent) and `#0A72EA` (the light system
+    alert on 05 and 07, reference only). Decision 2026-12-15: `#1F89FA` is no
+    longer a button fill, so the sheet primary is white. Sheet exception (Max,
+    2026-12-15): the sheet confirm button is blue again (`#0573E9`, `accent`). The `#0A72EA` alert
+    "Yes" button stays reference only, because the app does not build the
+    light alert.
 14. Paper import differs from Figma (sheet). The Figma CSS wins. Paper
     "Sheet - Send attributes" has:
     - card left 30 on a 393 frame; Figma: left 29, bottom 24 on a 402 frame;
@@ -1524,7 +1648,7 @@ family name (for example `Inter-Regular`, `Inter-SemiBold`), because
       28 × 28 logo;
     - trailing icon stroke 1.6; Figma: 1;
     - primary button `#6385F0` with border `#FFFFFF1A`; Figma: `#1F89FA`, no
-      border;
+      border (the app draws the white primary button; decision 2026-12-15);
     - secondary button border `#0000001A`; Figma: no border.
 15. Title line height for 28 px titles: 36 on Paper screens and on the Paper
     sheets; 34 on the welcome card (11) and in the Figma sheet CSS. The

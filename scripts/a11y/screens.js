@@ -91,6 +91,7 @@ const WHERE = {
   'Import recovery phrase, Backup words': ['import-phrase', 'backup-phrase'],
   'Import way sheet': ['import-way'],
   'Manage accounts': ['manage-accounts'],
+  'Manage profiles': ['manage-accounts'],
   Money: ['money'],
   'Money details, Coin detail': ['money-details', 'coin-detail'],
   'Name profile': ['name-profile'],

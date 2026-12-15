@@ -1,9 +1,9 @@
-// V11 "Name your account" and its states "Name filled" and "Name already exists" (Paper page
+// V11 "Name your profile" and its states "Name filled" and "Name already exists" (Paper page
 // "Onboarding - Valu login (draft 2026-12-08)"). Create: the first step. Recover: after the import
 // step. Always before Create password. Rule: logic/profileName.js. Continue is off while the name is
 // empty. On Continue the name is checked against the profiles on the phone; a duplicate shows the
 // error, and Continue stays off until the name changes.
-// Add account (A2, A6): the same step inside the app, without a step list, with the button "Add
+// Add profile (A2, A6): the same step inside the app, without a step list, with the button "Add
 // account". After a recover way, the wallet is first looked up among the accounts on the phone: an
 // account that holds it opens instead, with A5, and the name step is skipped.
 import React, {useEffect, useRef, useState} from 'react';
@@ -38,7 +38,7 @@ export default function NameProfile({navigation, route}) {
   // The cut name that Continue found on the phone. The error stays until the name changes.
   const [taken, setTaken] = useState(null);
   const input = useRef(null);
-  // Add account only: the hidden testnet switch, as on Welcome (7 taps on the title).
+  // Add profile only: the hidden testnet switch, as on Welcome (7 taps on the title).
   const taps = useRef(0);
   const [testSheet, setTestSheet] = useState(false);
   const onTitleTap = () => {
@@ -92,7 +92,7 @@ export default function NameProfile({navigation, route}) {
           }).catch(() => {});
           if (!alive) return;
         }
-        // The phrase or key is not needed: drop it, leave Add account, open that account.
+        // The phrase or key is not needed: drop it, leave Add profile, open that account.
         ob.reset();
         navigation.getParent()?.goBack();
         accountsUi?.showAlreadyHave(holder);
@@ -139,7 +139,7 @@ export default function NameProfile({navigation, route}) {
       topBar={<TopBar onBack={() => navigation.goBack()} />}
       footer={
         <ValuButton
-          label={add ? 'Add account' : 'Continue'}
+          label={add ? 'Add profile' : 'Continue'}
           onPress={next}
           disabled={!canContinue}
           testID={add ? 'add-name-submit' : 'name-continue'}
@@ -148,7 +148,7 @@ export default function NameProfile({navigation, route}) {
       <Steps {...stepProps}>
         <View style={styles.content}>
           <Pressable accessible={false} focusable={false} onPress={add ? onTitleTap : undefined} testID="name-title-tap">
-            <Heading icon={<StepIcon name="profile" />} title="Name your account" body="This name shows on this phone and in your cloud backup." />
+            <Heading icon={<StepIcon name="profile" />} title="Name your profile" body="This name shows on this phone and in your cloud backup." />
           </Pressable>
           {add && ob.testProfile ? (
             <Text style={[type.body, styles.test]} testID="name-testnet-label">
@@ -161,7 +161,7 @@ export default function NameProfile({navigation, route}) {
             </Text>
           ) : null}
           <View style={styles.group}>
-            <Text {...TEXT_FIELD_LABEL} style={[type.labelSmall, styles.label]}>Account name</Text>
+            <Text {...TEXT_FIELD_LABEL} style={[type.labelSmall, styles.label]}>Profile name</Text>
             <View style={[styles.field, focused && styles.focused, duplicate && styles.error]}>
               <TextInput
                 ref={input}
@@ -178,13 +178,13 @@ export default function NameProfile({navigation, route}) {
                 onSubmitEditing={next}
                 selectionColor={colors.accent}
                 cursorColor={colors.accent}
-                accessibilityLabel="Account name"
+                accessibilityLabel="Profile name"
                 style={[type.bodyLarge, styles.input]}
                 testID="name-input"
                 {...NO_AUTOFILL}
               />
             </View>
-            <ErrorText reveal>{duplicate ? 'An account with this name already exists. Choose a different name.' : null}</ErrorText>
+            <ErrorText reveal>{duplicate ? 'A profile with this name already exists. Choose a different name.' : null}</ErrorText>
           </View>
         </View>
       </Steps>

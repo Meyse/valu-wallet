@@ -507,7 +507,10 @@ export function RangeRow({value, onChange, testID}) {
             testID={testID ? `${testID}-${r}` : undefined}
             android_ripple={RIPPLE}
             style={[rippleClip, styles.range]}>
-            <Text style={[type.caption, styles.rangeText, on && styles.rangeOn]}>{r}</Text>
+            <View>
+              <Text style={[type.caption, styles.rangeText, on && styles.rangeOn]}>{r}</Text>
+              <View style={[styles.rangeLine, on && styles.rangeLineOn]} />
+            </View>
           </Pressable>
         );
       })}
@@ -560,5 +563,10 @@ const styles = StyleSheet.create({
   range: {minWidth: 57, minHeight: 44, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', borderRadius: 12},
   rangeText: {fontFamily: fonts.semibold, color: colors.textSecondary},
   // The selected range: the accent colour and an underline, a second sign (accessibility rule 3).
-  rangeOn: {color: colors.accent, textDecorationLine: 'underline'},
+  // The underline is a drawn line, not textDecorationLine: Android dropped a text underline after a
+  // range change (emulator round 2026-12-15). The line is always there (transparent when off), so a
+  // change moves nothing.
+  rangeOn: {color: colors.accent},
+  rangeLine: {height: 2, borderRadius: 1, marginTop: 1, backgroundColor: 'transparent'},
+  rangeLineOn: {backgroundColor: colors.accent},
 });

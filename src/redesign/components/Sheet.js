@@ -7,20 +7,23 @@
 // The system draws the dim, the slide, the drag down and the tap outside that close the sheet.
 // Android, a sheet that holds an action that must finish (`holdsAction`): the same Material 3 sheet,
 // drawn by the app (components/drawnSheet.js), because the system sheet cannot refuse a drag.
+// Android below API 35 (14 and older): every sheet is drawn that way, because the system sheet does
+// not rise above the keyboard in a window that is not edge to edge (components/sheetKind.js).
 // Keyboard: the system sheet (and the drawn sheet) rises above the keyboard. On a short phone, when
 // the sheet and the keyboard do not fit on the screen, the content takes its tight form
 // (SheetTightContext; Question below).
 import React, {useCallback, useContext, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {NavigationContext} from '@react-navigation/native';
-import {AccessibilityInfo, BackHandler, Keyboard, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {AccessibilityInfo, BackHandler, Keyboard, Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {HeaderRegisterContext, Text} from './Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {colors, type} from '../theme/tokens';
-import ValuButton, {PairRow, pairButton} from './ValuButton';
+import ValuButton, {BUTTON_HEIGHT, PairRow, TEXT_LINK_HEIGHT, TextLink, pairButton} from './ValuButton';
 import {BackdropSourceContext} from './backdropSource';
 import {ContextBridge, IOS, SheetStackView, useSheetHost} from './systemSheet';
 import {DrawnSheet, SheetScrollsContext, SheetTightContext, isTight} from './drawnSheet';
 import {holdNoWindowPan} from './windowPan';
+import {isDrawnSheet} from './sheetKind';
 
 // Kept for the screens that provide it; the system sheet needs no picture of the screen.
 export {BackdropSourceContext};
@@ -36,7 +39,10 @@ export function SheetDragArea({children, style}) {
 // scrolls, and what is outside it (the buttons of a question) stays on the screen. Scrolling is on
 // only while the content does not fit, so a sheet that fits (every sheet at the default text size)
 // drags and looks as before. Android: nestedScrollEnabled, inside the bottom sheet's drag.
-export function SheetScroll({children, style, contentContainerStyle, testID}) {
+// scrollRef: the ScrollView ref (scrollTo). indicator: false hides the scroll bar even when it scrolls.
+// plain: outside the drawn sheet (iOS, system sheet) the ScrollView has only the props the caller
+// passes in `rest` (the ScrollView it replaced on main); inside the drawn sheet it reports overflow.
+export function SheetScroll({children, style, contentContainerStyle, testID, scrollRef, indicator = true, plain = false, ...rest}) {
   const [box, setBox] = useState(0);
   const [inner, setInner] = useState(0);
   const scrolls = inner > box + 1;
@@ -46,15 +52,20 @@ export function SheetScroll({children, style, contentContainerStyle, testID}) {
     reportScrolls?.(scrolls);
   }, [reportScrolls, scrolls]);
   useEffect(() => () => reportScrolls?.(false), [reportScrolls]);
+  const own = plain && !reportScrolls;
   return (
     <ScrollView
+      ref={scrollRef}
       style={[styles.scroll, style]}
       contentContainerStyle={contentContainerStyle}
-      scrollEnabled={scrolls}
-      showsVerticalScrollIndicator={scrolls}
-      bounces={false}
+      // Android: a ScrollView with scrolling off drops the hover of TalkBack's explore by touch
+      // (ReactScrollView.dispatchGenericMotionEvent), so its content says nothing on a touch.
+      scrollEnabled={own ? undefined : scrolls || !IOS}
+      showsVerticalScrollIndicator={own ? undefined : indicator && scrolls}
+      bounces={own ? undefined : false}
       nestedScrollEnabled
-      keyboardShouldPersistTaps="handled"
+      keyboardShouldPersistTaps={own ? undefined : 'handled'}
+      {...rest}
       onLayout={e => setBox(Math.round(e.nativeEvent.layout.height))}
       onContentSizeChange={(w, h) => setInner(Math.round(h))}
       testID={testID}>
@@ -62,6 +73,11 @@ export function SheetScroll({children, style, contentContainerStyle, testID}) {
     </ScrollView>
   );
 }
+
+// The label of a filled button sits this far inside its box (50 high, label line 19), and the
+// label of a text button this far inside its touch area (44 high, label line 18). Question uses them.
+const LABEL_INSET = Math.round((BUTTON_HEIGHT - type.label.lineHeight) / 2);
+const LINK_INSET = Math.round((TEXT_LINK_HEIGHT - type.body.lineHeight) / 2);
 
 let sheetCount = 0;
 // Android: the time from `open` to the end of the slide in of the sheet (system and drawn), after
@@ -93,8 +109,11 @@ const KEYBOARD_LEAVE_MS = 450;
 // eslint-disable-next-line no-unused-vars
 // title: the name of a sheet that shows no title (Backup "Choose a way"): a header for screen
 // readers only, the first element of the sheet. Not with `fit` (iOS: see grabberSpace below).
+const SHEET_MIN_CONTENT = 72;
 export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe = true, holdsAction = false, fit = false, ownScroll = false, cardStyle, tightCardStyle, title, children, testID}) {
-  const drawn = !IOS && holdsAction;
+  // Android below API 35 (not edge to edge): every sheet is drawn, the system sheet would not rise
+  // above the keyboard there (sheetKind.js).
+  const drawn = isDrawnSheet({ios: IOS, holdsAction, apiLevel: Platform.Version});
   const host = useSheetHost();
   const navigation = useContext(NavigationContext);
   const insets = useSafeAreaInsets();
@@ -128,8 +147,8 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   // is not on the screen yet (a Back of the time before it came, during the slide out of the sheet
   // before it).
   const held = () => !IOS && (latest.current.drawn ? locked() : shown.current !== latest.current.screenId);
-  if (__DEV__ && !IOS && !holdsAction && swipe === false) {
-    console.warn('Sheet: swipe={false} on Android needs holdsAction (the system sheet cannot refuse a drag).');
+  if (__DEV__ && !drawn && !IOS && swipe === false) {
+    console.warn('Sheet: swipe={false} on Android needs a drawn sheet (holdsAction, or API below 35): the system sheet cannot refuse a drag.');
   }
 
   // Android: the keyboard is open (keyboardDidShow came, keyboardDidHide not yet). Keyboard.isVisible()
@@ -292,14 +311,17 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   // text size outside the tight form is lower than this, so the limit changes nothing for it.
   const limitFor = (tightForm, keyboardHeight) => {
     const room = tightForm ? screenH - insets.top - 8 : screenH - insets.top - 16;
-    return Math.max(120, room - (tightForm || fontScale > 1 ? keyboardHeight : 0));
+    // The floor (was 120) is less than the handle row and one line of content: a small phone at
+    // maximum display size and 200 % text has less than 120 left above the keyboard, and a content
+    // higher than that room went behind the keyboard. The content scrolls inside what is left.
+    return Math.max(SHEET_MIN_CONTENT, room - (tightForm || fontScale > 1 ? keyboardHeight : 0));
   };
-  const renderContent = (tightForm, limit = limitFor(tightForm, keyboard)) => (
+  const renderContent = (tightForm, limit = limitFor(tightForm, keyboard), bottom = insets.bottom) => (
     // collapsable={false}: a list inside the sheet must not become a direct child of the system
     // sheet; react-native-screens would take it for the sheet's own scroll view and resize it.
     <View
       collapsable={false}
-      style={[IOS ? styles.bodyIos : {paddingBottom: Math.max(16, insets.bottom)}, {maxHeight: limit}]}
+      style={[IOS ? styles.bodyIos : {paddingBottom: Math.max(16, bottom)}, {maxHeight: limit}]}
       onTouchEndCapture={
         drawn
           ? () => {
@@ -342,7 +364,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
         open={open}
         free={dismissible}
         fit={fit}
-        render={(tightForm, keyboardHeight) => renderContent(tightForm, limitFor(tightForm, keyboardHeight))}
+        render={(tightForm, keyboardHeight, bottom) => renderContent(tightForm, limitFor(tightForm, keyboardHeight), bottom)}
         testID={testID}
         onBack={back}
         onScrim={close}
@@ -404,20 +426,31 @@ function HostedSheet({host, id, sheet}) {
   return null;
 }
 
-// One question: icon (48 x 48 outline), title, body, then up to two buttons [{label, onPress, variant}].
+// One question: icon (48 x 48 outline), title, body, then up to two buttons [{label, onPress, variant}]
+// (variant: a ValuButton variant, or 'text' for a text button).
 // A button with no variant: the dark second button in a pair, the blue button when it is alone (in a
-// sheet the filled button is blue, alone or in a pair; Max, 2026-12-15).
+// sheet the confirm button is blue, alone or in a pair; Max, 2026-12-15, the sheet exception to
+// DESIGN.md "one filled button per view").
 // The question content. Tight (keyboard open on a short phone): no icon, no body text, less space,
 // and the two buttons in one row (the confirm button on the right), so the title, the field and
 // both buttons stay on the screen, also with an error line under the field. The user read the body
 // before the keyboard opened; it comes back when the keyboard closes.
-function Question({icon, title, body, children, buttons}) {
+// art (instead of icon): a larger picture with its own size (the identity check pass cards).
+// Bottom spacing (device rounds, 2026-12-15): the last text of every question ends the same
+// distance above the sheet's end: the label of a filled button sits LABEL_INSET inside its box, so a
+// sheet with no button ends its content LABEL_INSET lower than the card padding alone (it ended near
+// the home bar / gesture bar). A sheet whose only button is a text button places it as a filled
+// button: the label's top where the filled button's top would be (48 under the content), and its
+// end as a filled button's label (it sat far below the body text: 48 plus the touch area's inset).
+function Question({icon, art, title, body, children, buttons}) {
   const tight = useContext(SheetTightContext);
-  const ButtonsBox = buttons.length === 2 ? PairRow : View;
+  const pair = buttons.length === 2;
+  const ButtonsBox = pair ? PairRow : View;
+  const textOnly = buttons.length > 0 && buttons.every(b => b.variant === 'text');
   return (
     <>
-      <SheetScroll contentContainerStyle={styles.top}>
-        {icon && !tight ? <View style={styles.icon}>{icon}</View> : null}
+      <SheetScroll contentContainerStyle={[styles.top, buttons.length === 0 && !tight && styles.topEnd]}>
+        {art && !tight ? art : icon && !tight ? <View style={styles.icon}>{icon}</View> : null}
         <View style={styles.texts}>
           <Text style={[type.titleCard, styles.title]} accessibilityRole="header">
             {title}
@@ -427,19 +460,26 @@ function Question({icon, title, body, children, buttons}) {
         {children}
       </SheetScroll>
       {buttons.length > 0 ? (
-        <ButtonsBox style={styles.buttons} {...(buttons.length === 2 && tight ? {fixed: styles.buttonsTight} : null)}>
-          {buttons.map(b => (
-            <ValuButton
-              key={b.label}
-              label={b.label}
-              onPress={b.onPress}
-              variant={b.variant ?? (buttons.length > 1 ? 'subtle' : 'accent')}
-              testID={b.testID}
-              loading={b.loading}
-              disabled={b.disabled}
-              style={buttons.length === 2 ? (tight ? styles.buttonTight : pairButton) : undefined}
-            />
-          ))}
+        <ButtonsBox
+          style={[styles.buttons, textOnly && !tight && styles.buttonsText]}
+          {...(pair && tight ? {fixed: styles.buttonsTight} : null)}>
+          {buttons.map(b =>
+            // variant 'text': a quiet text button (DESIGN.md, Text button), not filled.
+            b.variant === 'text' ? (
+              <TextLink key={b.label} label={b.label} onPress={b.onPress} testID={b.testID} style={pair ? (tight ? styles.buttonTight : pairButton) : undefined} />
+            ) : (
+              <ValuButton
+                key={b.label}
+                label={b.label}
+                onPress={b.onPress}
+                variant={b.variant ?? (pair ? 'subtle' : 'accent')}
+                testID={b.testID}
+                loading={b.loading}
+                disabled={b.disabled}
+                style={pair ? (tight ? styles.buttonTight : pairButton) : undefined}
+              />
+            ),
+          )}
         </ButtonsBox>
       ) : null}
     </>
@@ -447,10 +487,10 @@ function Question({icon, title, body, children, buttons}) {
 }
 
 // swipe: false while the sheet is in the middle of an action; holdsAction: see SheetFrame.
-export default function Sheet({visible, onClose, onDismiss, icon, title, body, children, buttons = [], testID, grabber, swipe = true, holdsAction = false}) {
+export default function Sheet({visible, onClose, onDismiss, icon, art, title, body, children, buttons = [], testID, grabber, swipe = true, holdsAction = false}) {
   return (
     <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss} testID={testID} grabber={grabber} swipe={swipe} holdsAction={holdsAction} ownScroll cardStyle={styles.question} tightCardStyle={styles.questionTight}>
-      <Question icon={icon} title={title} body={body} buttons={buttons}>
+      <Question icon={icon} art={art} title={title} body={body} buttons={buttons}>
         {children}
       </Question>
     </SheetFrame>
@@ -483,6 +523,8 @@ const styles = StyleSheet.create({
   title: {color: colors.text},
   body: {color: colors.text},
   buttons: {gap: 8},
+  topEnd: {paddingBottom: LABEL_INSET},
+  buttonsText: {marginTop: -LINK_INSET, paddingBottom: LABEL_INSET - LINK_INSET},
 });
 
 export const isAndroid = !IOS;

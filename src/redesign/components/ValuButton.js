@@ -10,6 +10,11 @@ import {RIPPLE, RIPPLE_ON_LIGHT, pressedStyle, rippleClip} from './press';
 // 'subtle' (dark fill, thin light outline, white label: the second button of every pair, in a sheet
 // and on Welcome; DESIGN.md "Sheet and alert"),
 // 'danger' (red #FF6B6B fill, dark label: "Remove account", Paper R1)
+// Heights (minimum) of the filled button and of the text button's touch area. Sheet.js places its
+// buttons by them.
+export const BUTTON_HEIGHT = 50;
+export const TEXT_LINK_HEIGHT = 44;
+
 export default function ValuButton({
   label,
   onPress,
@@ -128,7 +133,7 @@ export function TextLink({label, onPress, style, testID, align = 'center'}) {
 const styles = StyleSheet.create({
   base: {
     // minHeight: the button grows with the system text size and its label wraps (rule 6).
-    minHeight: 50,
+    minHeight: BUTTON_HEIGHT,
     paddingVertical: 8,
     borderRadius: radius.lg,
     alignItems: 'center',
@@ -146,6 +151,6 @@ const styles = StyleSheet.create({
   // Continue "off" on error screens; this build dims it to 40 %.
   disabled: {opacity: 0.4},
   label: {flexShrink: 1, textAlign: 'center'},
-  link: {minHeight: 44, justifyContent: 'center', paddingHorizontal: 8},
+  link: {minHeight: TEXT_LINK_HEIGHT, justifyContent: 'center', paddingHorizontal: 8},
   linkText: {color: colors.primary, textDecorationLine: 'underline'},
 });

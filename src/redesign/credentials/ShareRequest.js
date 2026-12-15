@@ -483,7 +483,7 @@ export default function ShareRequest({navigation, route}) {
     const sessionScope = captureSessionScope(store.getState());
     const assertActive = () => {
       if (!mounted.current || !sessionScopeIsCurrent(store.getState(), sessionScope)) {
-        throw Object.assign(new Error('The account changed.'), {code: 'SESSION_CHANGED'});
+        throw Object.assign(new Error('The profile changed.'), {code: 'SESSION_CHANGED'});
       }
     };
     try {
@@ -519,7 +519,7 @@ export default function ShareRequest({navigation, route}) {
       setConfirm(false);
       // The account changed while the sheet stays open: the lock ends too. The check runs before the
       // send starts, so nothing was sent.
-      if (e?.code === 'SESSION_CHANGED') return setSend({phase: 'idle', error: 'The account changed. Nothing was sent.'});
+      if (e?.code === 'SESSION_CHANGED') return setSend({phase: 'idle', error: 'The profile changed. Nothing was sent.'});
       setSend({phase: 'idle', error: e?.message || 'The wallet could not send the response.'});
     }
   };
@@ -529,7 +529,7 @@ export default function ShareRequest({navigation, route}) {
       : !ask.supported ? 'This wallet cannot answer this type of request.'
       : answering.error ? answering.error
       // A finished check that found no ID to answer with refuses, also when a name lookup failed.
-      : answering.loaded && ids.length === 0 && answering.unchecked.length === 0 ? (linked.ids.length ? 'No ID in this account may answer this request.' : 'This account has no VerusID to answer with.')
+      : answering.loaded && ids.length === 0 && answering.unchecked.length === 0 ? (linked.ids.length ? 'No ID in this profile may answer this request.' : 'This profile has no VerusID to answer with.')
       : lookupFailed ? null
       : stored.loaded && names.loaded && !stored.error && !anyMatch
         ? partial && anyItemMatchesSearch({detail, storeData})

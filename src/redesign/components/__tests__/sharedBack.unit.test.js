@@ -577,7 +577,7 @@ describe('SharedBack', () => {
   });
 
   it('a card whose swipe comes on after the screen took the button: the drag moves it', () => {
-    // Manage accounts after Add account closed: the stack gives the card its swipe back in a later
+    // Manage profiles after Add profile closed: the stack gives the card its swipe back in a later
     // render, which does not render the fixed button again.
     const {act, create, gestures, State, down, nav, screen} = dragSetup();
     const manage = card({enabled: false});

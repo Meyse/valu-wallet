@@ -1,6 +1,10 @@
 # Run on the React Native New Architecture (Fabric, TurboModules, bridgeless). Legacy native modules run through the interop layer.
 ENV['RCT_NEW_ARCH_ENABLED'] = '1'
 
+# Sumsub Mobile SDK (identity check): its pods come from Sumsub's own spec repository.
+source 'https://cdn.cocoapods.org/'
+source 'https://github.com/sumsub/Specs.git'
+
 def node_require(script)
   # Resolve script with node to allow for hoisting
   require Pod::Executable.execute_command('node', ['-p',

@@ -48,7 +48,7 @@ export default function CredentialsTab({navigation}) {
         testID="credentials-tab">
         {!loaded ? <ActivityIndicator color={colors.text} /> : null}
         {loaded && error ? (
-          <Text style={[type.body, styles.muted]}>The wallet could not read your credentials. Lock and open the account, then try again.</Text>
+          <Text style={[type.body, styles.muted]}>The wallet could not read your credentials. Lock and open the profile, then try again.</Text>
         ) : null}
         {loaded && !error && items.length === 0 ? (
           <View style={styles.empty} testID="credentials-empty">

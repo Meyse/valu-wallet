@@ -21,14 +21,15 @@ import {rememberIdentityName} from './identityNames';
 
 const PROBLEM_TEXT = {
   [OFFER_PROBLEM.wrongHash]: 'The downloaded data is not the data the issuer named. Do not accept it.',
+  [OFFER_PROBLEM.noHash]: 'The issuer did not name a hash for this data, so the wallet cannot check it. Do not accept it.',
   [OFFER_PROBLEM.invalid]: 'This data is not a valid credential.',
   [OFFER_PROBLEM.badSignature]: 'The issuer signature is not valid. Do not accept this credential.',
   [OFFER_PROBLEM.unverified]: 'The wallet could not check the issuer signature. Check your connection and try again.',
   [OFFER_PROBLEM.wrongRecipient]: 'This credential was made for a different ID than the request names.',
-  [OFFER_PROBLEM.notMine]: 'This credential is for an ID that is not in this account.',
+  [OFFER_PROBLEM.notMine]: 'This credential is for an ID that is not in this profile.',
   [OFFER_PROBLEM.expired]: 'This credential has expired.',
   [OFFER_PROBLEM.badExpiry]: 'The expiry date of this credential cannot be read. Do not accept it.',
-  [OFFER_PROBLEM.wrongNetwork]: 'This credential is for another network than this request and account.',
+  [OFFER_PROBLEM.wrongNetwork]: 'This credential is for another network than this request and profile.',
   [OFFER_PROBLEM.badPacketSignature]: 'The signature on this request is not valid. Do not accept this credential.',
   insecure: 'This request downloads the credential without encryption (http). The wallet allows that only on testnet.',
   download: 'The wallet could not download the credential. Check your connection and try again.',
@@ -50,6 +51,7 @@ const PROBLEM_TITLE = {
   [OFFER_PROBLEM.notMine]: 'Wrong recipient',
   [OFFER_PROBLEM.badSignature]: 'Signature not valid',
   [OFFER_PROBLEM.wrongHash]: 'Data changed',
+  [OFFER_PROBLEM.noHash]: 'Data not checked',
   [OFFER_PROBLEM.unverified]: 'Not checked',
   download: 'No connection',
   network: 'Not checked',
@@ -109,6 +111,9 @@ export default function ReceiveCredential({navigation, route}) {
         if (isNetworkFailure(e)) return {phase: 'refused', problem: 'network'};
         return {phase: 'refused', problem: 'request', reason: e?.message};
       }
+      // No data hash: refused before the download (verifyOffer refuses it too), so a host that
+      // is down does not offer Try again for an offer that cannot pass.
+      if (!offer.dataHash) return {phase: 'refused', problem: OFFER_PROBLEM.noHash};
       if (!downloadAllowed(offer.url, {testnet: offer.isTestnet && accountIsTestnet})) {
         return {phase: 'refused', problem: 'insecure'};
       }

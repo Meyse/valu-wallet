@@ -1,4 +1,4 @@
-// QA 2026-12-08, D2: the switch closed "Select account" and opened "Opening" (then the password
+// QA 2026-12-08, D2: the switch closed "Select profile" and opened "Opening" (then the password
 // sheet) in one step. iOS drops a Modal presented while another one is leaving; the app then
 // ignored every tap. The hand-over shows one Modal at a time: the next only after the one before
 // reported its dismiss. What iOS does with two Modals at once can only be seen on a device.
@@ -110,7 +110,7 @@ describe('useModalHandover (rendered)', () => {
     m.unmount();
   });
 
-  it('afterIdle: the navigation of Add account runs once the sheet is gone', () => {
+  it('afterIdle: the navigation of Add profile runs once the sheet is gone', () => {
     const m = mount();
     m.set('add');
     const go = jest.fn();

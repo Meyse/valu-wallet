@@ -92,7 +92,7 @@ describe('Security screen', () => {
       act(() => {
         tree = create(<SecurityScreen navigation={focusable().navigation} />);
       });
-      expect(texts(tree)).toContain('One Face ID unlock opens all accounts on this phone.');
+      expect(texts(tree)).toContain('One Face ID unlock opens all profiles on this phone.');
       expect(texts(tree)).not.toContain('every account that uses your password');
     });
 

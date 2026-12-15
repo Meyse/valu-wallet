@@ -15,6 +15,35 @@ export const shortPublicId = publicId => {
   return `${publicId.slice(0, 4)}…${publicId.slice(-4)}`;
 };
 
+// PLACEHOLDER (Max, 2026-12-15): a profile has no Valu ID, photo or icon yet (they come with the
+// onboarding, later). Until then the name gives a made-up Valu ID ("Profile QA" -> "profile_qa.valu@")
+// and the profile key picks a starting icon and colour. A real Valu ID (publicId with "@") wins.
+const PLACEHOLDER_ICONS = [
+  {emoji: '☕', color: '#5DB9BA'},
+  {emoji: '🎮', color: '#F0803C'},
+  {emoji: '🌿', color: '#5FA86B'},
+  {emoji: '🎧', color: '#8A72E8'},
+  {emoji: '🌙', color: '#4C6FD8'},
+];
+
+export const placeholderValuId = name => {
+  const slug = String(name ?? '')
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return `${slug || 'profile'}.valu@`;
+};
+
+export const placeholderIcon = key => {
+  let sum = 0;
+  for (const ch of String(key ?? '')) sum = (sum * 31 + ch.codePointAt(0)) >>> 0;
+  return PLACEHOLDER_ICONS[sum % PLACEHOLDER_ICONS.length];
+};
+
+export const profileValuId = account =>
+  typeof account?.publicId === 'string' && account.publicId.includes('@') ? account.publicId : placeholderValuId(account?.id);
+
 // Rows of the sheet (S1, S2) and of Manage (M1), in the stored order.
 // backups: {[accountHash]: backup record or null} (state/backupState.js).
 export const accountRows = (accounts = [], openHash = null, backups = {}) =>
@@ -23,6 +52,8 @@ export const accountRows = (accounts = [], openHash = null, backups = {}) =>
     name: account.id,
     initial: accountInitial(account.id),
     line: shortPublicId(account.publicId),
+    valuId: profileValuId(account),
+    icon: placeholderIcon(account.accountHash),
     open: account.accountHash === openHash,
     notBackedUp: backups?.[account.accountHash]?.needsBackup === true,
   }));
@@ -41,7 +72,7 @@ export const accountAfterRemoval = (accounts = [], removedHash, previousHash) =>
 };
 
 // M1: the list order after moving the account at `from` to `to`.
-// What a screen reader says after a move in Manage accounts. to: the new index (from 0).
+// What a screen reader says after a move in Manage profiles. to: the new index (from 0).
 export const movedText = (name, to, count) => `${name} moved to position ${to + 1} of ${count}`;
 
 export const moveAccount = (hashes, from, to) => {

@@ -4,6 +4,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {Platform, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {Text} from '../../components/Text';
 import {useIsFocused} from '@react-navigation/native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {CameraScope, SafeCamera} from '../../components/safeCamera';
 import Svg, {Path} from 'react-native-svg';
 import {BACK_LEFT_ANDROID, BackButton, FadeView, useTopBarTop} from '../../components/Layout';
@@ -29,6 +30,8 @@ export default function ScanQr({navigation}) {
   const focused = useIsFocused();
   const top = useTopBarTop();
   const {width, height} = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const [hintHeight, setHintHeight] = useState(0);
   const [error, setError] = useState(null);
   const handled = useRef(false);
   // Back from the password step returns here: scan again.
@@ -64,7 +67,13 @@ export default function ScanQr({navigation}) {
 
   // Window position: centred, as in Paper (x 92, y 328 on 402 x 874).
   const left = (width - WINDOW) / 2;
-  const winTop = Math.round(height * (328 / 874));
+  // The hint sits 54 under the window. Large text (200 %) on a short phone makes it taller: it moves up
+  // to 16 under the window so that it ends above the gesture bar (bottom inset + 16) and shows whole
+  // (accessibility rule 6). When that is still too low, the window moves up too, but never under the
+  // close button. At the default size both stay at the design's place.
+  const hintEnd = height - insets.bottom - 16;
+  const winTop = Math.max(top + 64, Math.min(Math.round(height * (328 / 874)), hintEnd - hintHeight - 16 - WINDOW));
+  const hintTop = Math.max(winTop + WINDOW + 16, Math.min(winTop + WINDOW + 54, hintEnd - hintHeight));
 
   return (
     <CameraScope position="back" scan={scan}>
@@ -87,7 +96,8 @@ export default function ScanQr({navigation}) {
       <Corner style={{left: left + WINDOW - 18, top: winTop + WINDOW - 18}} rotate="180deg" />
       <Corner style={{left, top: winTop + WINDOW - 18}} rotate="270deg" />
       <Text
-        style={[type.bodyLarge, styles.hint, {top: winTop + WINDOW + 54}, error && {color: colors.error}]}
+        style={[type.bodyLarge, styles.hint, {top: hintTop}, error && {color: colors.error}]}
+        onLayout={e => setHintHeight(Math.ceil(e.nativeEvent.layout.height))}
         accessibilityLiveRegion="polite">
         {error ?? (device ? 'Hold the QR code inside the frame.' : 'No camera found on this device.')}
       </Text>

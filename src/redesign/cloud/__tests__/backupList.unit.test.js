@@ -44,7 +44,7 @@ describe('backup rows', () => {
 
   it('says so when a newer backup of the wallet did not read, and counts the files that did not read', () => {
     const [row] = backupRows([backup(6, {name: 'Main', walletId: W1, newerUnreadable: true})]);
-    expect(row.notes).toEqual(['A newer backup of this account could not be read']);
+    expect(row.notes).toEqual(['A newer backup of this profile could not be read']);
     expect(unreadableNote(0)).toBeNull();
     expect(unreadableNote(1)).toBe('One backup could not be read.');
     expect(unreadableNote(3)).toBe('3 backups could not be read.');
