@@ -367,3 +367,24 @@ export function cardPalette(colour) {
       .find(c => reads(c) && readsAll(c)) ?? start;
   return {ink, start, end};
 }
+
+// PROVISIONAL: what the QR of an open pass carries. Monkins has not decided between a fixed number
+// and a fresh signed code, so this is the one place to swap it. Today: the pass's own number field
+// (a known number key first, then any field whose label ends in "number"; never a phone number or
+// a document issue number), else the attestation id. Returns {value, field} (field: the number
+// field shown under the code, or null) or null when the pass has neither.
+const PASS_NUMBER_KEYS = [
+  'iEjwHpfQNgPGxbTK18YPAMccEbFv98wuxR', // Membership number
+  'iHczT8r35abEJpJe21NVXD714YDK9EV38v', // Railcard number
+  'iFstmU5ZoLqy3kZAJck4Fzvc7Hg6UGtnot', // Student number
+];
+const NOT_A_PASS_NUMBER = /^(phone|issue) number$/i;
+export function passQrPayload(card) {
+  const usable = (card?.fields || []).filter(f => typeof f.value === 'string' && f.value.trim() !== '');
+  const number =
+    PASS_NUMBER_KEYS.map(key => usable.find(f => f.key === key)).find(Boolean) ||
+    usable.find(f => typeof f.label === 'string' && /\bnumber$/i.test(f.label.trim()) && !NOT_A_PASS_NUMBER.test(f.label.trim()));
+  if (number) return {value: number.value, field: number};
+  if (typeof card?.attestationId === 'string' && card.attestationId) return {value: card.attestationId, field: null};
+  return null;
+}

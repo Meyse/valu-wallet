@@ -1,5 +1,7 @@
-// View one credential or pass (Figma "View Credential" 2078:28638): the full card with every field,
-// the issuer, and the dates. A system sheet from the bottom (HomeShell credentialSheets), like the other credential sheets. Read from the store by its key (route param id).
+// View one credential or pass (Figma "View Credential" 2078:28638): one card per sheet (no pager).
+// A credential: the full card with every field. A pass (approved 2026-12-15): the large QR first,
+// then the pass facts (CredentialCard variant 'pass'). Then the issuer and the dates. iOS shows no
+// sheet title (the card names itself); Android shows "Pass" or "Credential" next to the X. A system sheet from the bottom (HomeShell credentialSheets), like the other credential sheets. Read from the store by its key (route param id).
 import React from 'react';
 import {ActivityIndicator, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
@@ -30,12 +32,12 @@ export default function CredentialDetail({navigation, route}) {
   const issuerName = useIdentityName(item?.card.issuer?.name || item?.card.issuer?.iAddress, item?.signatureData?.systemID);
 
   return (
-    <SheetScreen title={item?.card.kind === 'pass' ? 'Pass' : 'Credential'} onClose={() => navigation.goBack()} testID="credential-detail">
+    <SheetScreen title={item?.card.kind === 'pass' ? 'Pass' : 'Credential'} iosTitle={false} onClose={() => navigation.goBack()} testID="credential-detail">
       {!loaded ? <ActivityIndicator color={colors.text} /> : null}
       {loaded && !item ? <Text style={[type.body, styles.muted]}>This card is no longer in the wallet.</Text> : null}
       {item ? (
         <>
-          <CredentialCard card={item.card} variant="full" showDates={false} expired={item.expired} notVerified={!item.verified} testID="credential-detail-card" />
+          <CredentialCard card={item.card} variant={item.card.kind === 'pass' ? 'pass' : 'full'} showDates={false} expired={item.expired} notVerified={!item.verified} testID="credential-detail-card" />
           {!item.verified ? (
             <Text style={[type.body, styles.muted]} testID="credential-detail-not-verified">
               The data of this card does not match what the issuer signed. The wallet does not share it.

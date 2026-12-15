@@ -16,7 +16,11 @@ import {colors, type} from '../theme/tokens';
 // title (ScanRequest). iOS: centred, with an empty spacer on the right.
 const TITLE_LEFT = Platform.OS === 'android';
 
-export default function SheetScreen({title, onClose, children, footer, testID}) {
+// iosTitle false (the credential view, Max 2026-12-15): iOS shows no title, only the grabber and the
+// X; the card names itself. The title stays the sheet's name for VoiceOver: an empty header element
+// in the place of the title. Android keeps its title next to the X.
+export default function SheetScreen({title, onClose, children, footer, testID, iosTitle = true}) {
+  const visibleTitle = TITLE_LEFT || iosTitle;
   const insets = useSafeAreaInsets();
   // An in-app sheet over this one (the Share confirm step) blurs this sheet. On iOS this sheet is a
   // separate system view: a screen behind it is not part of the image.
@@ -34,9 +38,13 @@ export default function SheetScreen({title, onClose, children, footer, testID}) 
       )}
       <View style={styles.top}>
         <BackButton onPress={onClose} icon="close" label="Close" testID={`${testID}-close`} systemSheet={NATIVE_SHEET} />
-        <Text style={[type.label, styles.title, TITLE_LEFT && styles.titleLeft]} accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail">
-          {title}
-        </Text>
+        {visibleTitle ? (
+          <Text style={[type.label, styles.title, TITLE_LEFT && styles.titleLeft]} accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail">
+            {title}
+          </Text>
+        ) : (
+          <View style={styles.titlePlace} accessible accessibilityRole="header" accessibilityLabel={title} testID={`${testID}-title`} />
+        )}
         {TITLE_LEFT ? null : <View style={styles.side} />}
       </View>
       {/* Figma: the buttons sit at the bottom of the sheet; the content scrolls above them and
@@ -64,6 +72,7 @@ const styles = StyleSheet.create({
   // Android: the close circle's left edge is BACK_LEFT_ANDROID (20, as the cards below).
   top: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: TITLE_LEFT ? BACK_LEFT_ANDROID : 16, gap: 8, ...(TITLE_LEFT ? {minHeight: BACK_SIZE} : null)},
   title: {flex: 1, textAlign: 'center', color: colors.text},
+  titlePlace: {flex: 1, alignSelf: 'stretch'},
   titleLeft: {...type.titlePage, textAlign: 'left', marginLeft: 8},
   side: {width: BACK_SIZE},
   scroll: {flex: 1},
