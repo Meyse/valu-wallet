@@ -91,7 +91,7 @@ export default function TxSheet({visible, onClose, tx, detail}) {
         </View>
         {tx.status ? <StatusBadge status={tx.status} /> : null}
       </SheetDragArea>
-      <SheetScroll style={styles.shrink} indicator={false}>
+      <SheetScroll style={styles.shrink} plain showsVerticalScrollIndicator={false}>
         <View style={[styles.amount, stacked && styles.amountStacked]}>
           {priced ? <CoinAvatar coin={detail.coin} size={40} ringColor={colors.surface} /> : null}
           <Text style={[type.body, styles.quiet, !stacked && styles.amountLabel]}>{tx.label}</Text>

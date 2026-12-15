@@ -67,7 +67,7 @@ function SelectAccountSheet({visible, onClose, onDismiss, onPick, onAdd}) {
           line, no outline per row. The list scrolls; "Add profile" at the end of the card stays in
           view at any count. */}
       <View style={styles.group}>
-        <SheetScroll scrollRef={scroll} style={styles.listScroll}>
+        <SheetScroll scrollRef={scroll} style={styles.listScroll} plain bounces={false}>
           {rows.map(row => (
             <View
               key={row.accountHash}

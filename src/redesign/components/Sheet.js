@@ -40,7 +40,9 @@ export function SheetDragArea({children, style}) {
 // only while the content does not fit, so a sheet that fits (every sheet at the default text size)
 // drags and looks as before. Android: nestedScrollEnabled, inside the bottom sheet's drag.
 // scrollRef: the ScrollView ref (scrollTo). indicator: false hides the scroll bar even when it scrolls.
-export function SheetScroll({children, style, contentContainerStyle, testID, scrollRef, indicator = true}) {
+// plain: outside the drawn sheet (iOS, system sheet) the ScrollView has only the props the caller
+// passes in `rest` (the ScrollView it replaced on main); inside the drawn sheet it reports overflow.
+export function SheetScroll({children, style, contentContainerStyle, testID, scrollRef, indicator = true, plain = false, ...rest}) {
   const [box, setBox] = useState(0);
   const [inner, setInner] = useState(0);
   const scrolls = inner > box + 1;
@@ -50,6 +52,7 @@ export function SheetScroll({children, style, contentContainerStyle, testID, scr
     reportScrolls?.(scrolls);
   }, [reportScrolls, scrolls]);
   useEffect(() => () => reportScrolls?.(false), [reportScrolls]);
+  const own = plain && !reportScrolls;
   return (
     <ScrollView
       ref={scrollRef}
@@ -57,11 +60,12 @@ export function SheetScroll({children, style, contentContainerStyle, testID, scr
       contentContainerStyle={contentContainerStyle}
       // Android: a ScrollView with scrolling off drops the hover of TalkBack's explore by touch
       // (ReactScrollView.dispatchGenericMotionEvent), so its content says nothing on a touch.
-      scrollEnabled={scrolls || !IOS}
-      showsVerticalScrollIndicator={indicator && scrolls}
-      bounces={false}
+      scrollEnabled={own ? undefined : scrolls || !IOS}
+      showsVerticalScrollIndicator={own ? undefined : indicator && scrolls}
+      bounces={own ? undefined : false}
       nestedScrollEnabled
-      keyboardShouldPersistTaps="handled"
+      keyboardShouldPersistTaps={own ? undefined : 'handled'}
+      {...rest}
       onLayout={e => setBox(Math.round(e.nativeEvent.layout.height))}
       onContentSizeChange={(w, h) => setInner(Math.round(h))}
       testID={testID}>

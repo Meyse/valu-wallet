@@ -540,7 +540,7 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
       cardStyle={list ? styles.listCard : styles.card}
       testID="receive-sheet">
       {titleInScroll ? null : title}
-      <SheetScroll style={styles.shrink} contentContainerStyle={list ? styles.list : styles.content}>
+      <SheetScroll style={styles.shrink} contentContainerStyle={list ? styles.list : styles.content} plain bounces={false} keyboardShouldPersistTaps="handled">
         {titleInScroll ? title : null}
         {body}
         {buttons && buttonsInScroll ? <View style={[styles.buttons, step === 'amount' && styles.buttonsNear]}>{buttons}</View> : null}

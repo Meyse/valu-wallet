@@ -34,12 +34,10 @@ export const isTight = ({keyboard, fit, full, room}) => !fit && keyboard > 0 && 
 
 // The room at the bottom of the sheet, in dp. bar: the bottom safe-area inset measured INSIDE the
 // Modal window (ModalInsets): the Modal draws behind the navigation bar, so only its own inset is
-// the real bar (the activity's is 0 above a three-button bar below API 35). keyboard: the height
-// RN reports (the keyboard top up to the bar, so already without the bar). padding: the bottom
-// margin (at least 16, the bar when taller). lift: how far the sheet rises. padding + lift is the
-// distance from the screen bottom to the lowest edge of the content: for a keyboard whose top is K
-// above the screen bottom (reported K - bar) it is K in gesture and in three-button mode.
-export const sheetSpace = ({bar, keyboard}) => ({padding: Math.max(16, bar), lift: keyboard});
+// the real bar (the activity's is 0 above a three-button bar below API 35). padding: the bottom
+// margin (at least 16, the bar when taller). The rise for the keyboard is `rise` (RN reports the
+// keyboard top up to the bar), not part of this.
+export const sheetSpace = ({bar}) => ({padding: Math.max(16, bar)});
 
 // Reads the insets of the Modal window (its own SafeAreaProvider) for the sheet.
 function ModalInsets({children}) {
@@ -177,7 +175,7 @@ export function DrawnSheet({open, free, onBack, onScrim, onDragClose, onGone, fi
                   canDrag.value = false;
                 }}
                 testID={testID ? `${testID}-drawn` : undefined}>
-                <SheetScrollsContext.Provider value={reportScrolls}>{render(tight, keyboard, sheetSpace({bar: modal.bottom, keyboard}).padding)}</SheetScrollsContext.Provider>
+                <SheetScrollsContext.Provider value={reportScrolls}>{render(tight, keyboard, sheetSpace({bar: modal.bottom}).padding)}</SheetScrollsContext.Provider>
                 {/* The sheet colour goes on below the sheet to the bottom edge. keyboardDidShow comes
                     when the keyboard starts to slide up (and keyboardDidHide after it is gone), so the
                     raised sheet waits above the keyboard for a moment: the gap shows the sheet, not

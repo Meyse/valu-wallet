@@ -21,7 +21,7 @@ export default function BackupListSheet({visible, onClose, onDismiss, title, row
           {title}
         </Text>
       </SheetDragArea>
-      <SheetScroll style={styles.scroll} contentContainerStyle={styles.list}>
+      <SheetScroll style={styles.scroll} contentContainerStyle={styles.list} plain bounces={false}>
         {rows.map((row, index) => (
           <AccountRow
             key={row.key}
