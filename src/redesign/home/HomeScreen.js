@@ -397,7 +397,8 @@ export default function HomeScreen({navigation}) {
           </View>
         ) : null}
 
-        <HomeRequests navigation={navigation} showEmpty={!showWelcome && !slot} />
+        {/* Backup and welcome card each have a white button: then "See more" is quiet (one filled button per view). */}
+        <HomeRequests navigation={navigation} showEmpty={!showWelcome && !slot} otherFilledButton={slot === 'backup' || !!showWelcome} />
 
         <View style={styles.section}>
           <Text style={[type.titleSmall, styles.sectionTitle]} accessibilityRole="header">
