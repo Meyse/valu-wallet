@@ -13,12 +13,12 @@
 // DESIGN.md wins over Figma: one white filled button (Figma's "Claim this address" is blue), the
 // text button under it, the platform's back button and text field.
 import React, {useEffect, useRef, useState} from 'react';
-import {Platform, Pressable, StyleSheet, View} from 'react-native';
+import {Keyboard, Platform, Pressable, StyleSheet, View} from 'react-native';
 import {useSelector, useStore} from 'react-redux';
 import Svg, {Path} from 'react-native-svg';
 import {TEXT_FIELD_LABEL, Text, TextInput} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
-import {DenseScreen, ErrorText, Heading, StepList, TopBar, useFocusOnArrival} from '../../components/Layout';
+import {DenseScreen, ErrorText, Heading, StepList, TopBar, useFocusOnArrival, useRevealOnFocus} from '../../components/Layout';
 import Sheet from '../../components/Sheet';
 import Icon from '../../components/Icon';
 import StepIcon from '../../components/StepIcons';
@@ -40,9 +40,12 @@ import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
 import {useOnboarding} from '../OnboardingContext';
 import {colors, radius, type} from '../../theme/tokens';
 
-const NO_AUTOFILL = Platform.select({
+// No autocorrect and no spell check (QA 2: the keyboard changed "qa onb zed" to "saving zed").
+// Android: autoCorrect false only asks for no suggestions, which Gboard does not always honour; the
+// visible-password variation turns its corrections off (the text still shows, nothing is masked).
+export const NO_AUTOFILL = Platform.select({
   ios: {textContentType: 'none', autoCorrect: false, spellCheck: false},
-  default: {autoComplete: 'off', importantForAutofill: 'no', autoCorrect: false},
+  default: {autoComplete: 'off', importantForAutofill: 'no', autoCorrect: false, spellCheck: false, keyboardType: 'visible-password'},
 });
 
 // The hint under the field (Figma: "Minimum 3 characters" / "Use Letters, numbers, and emojis
@@ -131,6 +134,31 @@ export default function CreateValuId({navigation, route}) {
 
   useFocusOnArrival(() => phase === 'edit' && field.current?.focus());
 
+  // With the keyboard open, the field shows with what belongs under it (the live ID, an error, the
+  // hint) above Check availability (QA 2: the hint was cut behind the button). below: their height.
+  const [below, setBelow] = useState(0);
+  const revealField = useRevealOnFocus(below);
+  // The live ID comes with the first letters: the field is shown again with it.
+  useEffect(() => {
+    if (focused) revealField();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [below]);
+  // The available state: the keyboard closes and the screen starts at its title again (QA 2: the
+  // scroll position of the open keyboard stayed and cut the two-line title at the top).
+  const scroll = useRef(null);
+  const available = phase === 'available';
+  useEffect(() => {
+    if (!available) return undefined;
+    const top = () => scroll.current?.scrollTo({y: 0, animated: false});
+    Keyboard.dismiss();
+    const frame = requestAnimationFrame(top);
+    const sub = Keyboard.addListener('keyboardDidHide', top);
+    return () => {
+      cancelAnimationFrame(frame);
+      sub.remove();
+    };
+  }, [available]);
+
   const label = freeIdLabel(name, digits);
   const longEnough = freeIdNameLongEnough(name);
 
@@ -191,7 +219,6 @@ export default function CreateValuId({navigation, route}) {
     navigation.navigate(nextRoute('create', ROUTES.valuId, {biometry: ob.biometry?.biometry === true}));
   };
 
-  const available = phase === 'available';
   const content = (
     <View style={styles.content}>
       <Heading
@@ -228,7 +255,10 @@ export default function CreateValuId({navigation, route}) {
                 value={name}
                 editable={phase === 'edit'}
                 onChangeText={edit}
-                onFocus={() => setFocused(true)}
+                onFocus={() => {
+                  setFocused(true);
+                  revealField();
+                }}
                 onBlur={() => setFocused(false)}
                 onSubmitEditing={check}
                 maxLength={60}
@@ -246,11 +276,13 @@ export default function CreateValuId({navigation, route}) {
                 {...NO_AUTOFILL}
               />
             </View>
-            {label ? <LiveId label={label} testID="valu-id-live" /> : null}
-            <ErrorText reveal>{error}</ErrorText>
-            <Text style={[type.caption, styles.hint]} testID="valu-id-hint">
-              {VALU_ID_HINT}
-            </Text>
+            <View style={styles.below} onLayout={e => setBelow(Math.ceil(e.nativeEvent.layout.height))}>
+              {label ? <LiveId label={label} testID="valu-id-live" /> : null}
+              <ErrorText reveal>{error}</ErrorText>
+              <Text style={[type.caption, styles.hint]} testID="valu-id-hint">
+                {VALU_ID_HINT}
+              </Text>
+            </View>
           </>
         )}
       </View>
@@ -259,6 +291,7 @@ export default function CreateValuId({navigation, route}) {
 
   return (
     <DenseScreen
+      scrollRef={scroll}
       topBar={<TopBar onBack={() => navigation.goBack()} />}
       footer={
         <View style={styles.footer}>
@@ -310,6 +343,8 @@ const styles = StyleSheet.create({
   liveId: {color: colors.text},
   idSuffix: {color: colors.idSuffix},
   hint: {color: colors.textSecondary},
+  // The live ID, the error and the hint under the field, 12 apart (as the group).
+  below: {gap: 12},
   tag: {
     minHeight: 50,
     flexDirection: 'row',

@@ -8,8 +8,10 @@
 // the chosen colour, which does not reach 3:1 on the dimmed item for every colour); the check of a
 // colour is white or dark, whichever has more contrast on it (accountList.js checkColorOn). "Choose" keeps the look and opens Welcome to ValuMe. Back goes
 // to the photo step.
+// A short phone (QA 2, 360 x 640): a smaller preview and smaller gaps, so both rows show above
+// "Choose"; with more text the screen scrolls and its scroll bar shows.
 import React, {useState} from 'react';
-import {Pressable, ScrollView, StyleSheet, View} from 'react-native';
+import {Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {useSelector} from 'react-redux';
 import Svg, {Path} from 'react-native-svg';
 import {Text} from '../../components/Text';
@@ -23,10 +25,12 @@ import {saveProfileLook, useProfileLook} from '../../state/profileLook';
 import {CenteredTitle, ValuIdLine} from '../profileParts';
 import {ErrorText} from '../../components/Layout';
 import {colors, type} from '../../theme/tokens';
+import {isShortScreen} from '../../components/shortScreen';
 
 export const ITEM = 64;
 export const ITEM_GAP = 8;
 const PREVIEW = 128;
+const PREVIEW_SHORT = 80;
 // The dimmed fill of an emoji item (Figma #737373 at 64 %).
 const EMOJI_FILL = '#737373A3';
 
@@ -76,6 +80,7 @@ export default function ChooseProfileIcon({navigation, route}) {
   const top = useTopBarTop();
   const bottomGap = useBottomGap();
   const column = useColumnWidth();
+  const short = isShortScreen(useWindowDimensions().height);
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash ?? null);
   const look = useProfileLook(accountHash);
   const start = validProfileIcon(look?.icon);
@@ -103,8 +108,10 @@ export default function ChooseProfileIcon({navigation, route}) {
   return (
     <View style={styles.root}>
       <FadeView style={styles.root}>
-        <ScrollView contentContainerStyle={[styles.scroll, {paddingTop: top + BACK_SIZE + 8}]} showsVerticalScrollIndicator={false}>
-          <View style={[styles.column, {width: column}]}>
+        <ScrollView
+          contentContainerStyle={[styles.scroll, short && styles.scrollShort, {paddingTop: top + BACK_SIZE + 8}]}
+          showsVerticalScrollIndicator={short}>
+          <View style={[styles.column, short && styles.columnShort, {width: column}]}>
             <CenteredTitle>Customize your profile</CenteredTitle>
             <View style={styles.nameBlock}>
               {name ? (
@@ -115,13 +122,13 @@ export default function ChooseProfileIcon({navigation, route}) {
               <ValuIdLine valuId={look?.valuId} />
             </View>
             <View
-              style={[styles.preview, ready ? [styles.previewOn, {backgroundColor: color}] : null]}
+              style={[styles.preview, short && styles.previewShort, ready ? [styles.previewOn, {backgroundColor: color}] : null]}
               accessibilityElementsHidden
               importantForAccessibility="no-hide-descendants"
               testID="icon-preview">
               {ready ? (
                 // a11y-reason: the icon is a picture in a fixed circle; the radio buttons name it.
-                <Text style={styles.previewEmoji} maxFontSizeMultiplier={1}>
+                <Text style={[styles.previewEmoji, short && styles.previewEmojiShort]} maxFontSizeMultiplier={1}>
                   {emoji}
                 </Text>
               ) : (
@@ -129,7 +136,7 @@ export default function ChooseProfileIcon({navigation, route}) {
               )}
             </View>
           </View>
-          <Text style={[type.label, styles.section, {width: column}]} accessibilityRole="header">
+          <Text style={[type.label, styles.section, short && styles.sectionShort, {width: column}]} accessibilityRole="header">
             Icon
           </Text>
           <Row label="Icon">
@@ -149,7 +156,7 @@ export default function ChooseProfileIcon({navigation, route}) {
               </Choice>
             ))}
           </Row>
-          <Text style={[type.label, styles.section, {width: column}]} accessibilityRole="header">
+          <Text style={[type.label, styles.section, short && styles.sectionShort, {width: column}]} accessibilityRole="header">
             Color
           </Text>
           <Row label="Color">
@@ -197,6 +204,12 @@ const styles = StyleSheet.create({
   },
   previewOn: {borderColor: 'transparent'},
   previewEmoji: {fontSize: 64, lineHeight: 80, textAlign: 'center'},
+  // A short phone: 80 preview, 12 between the blocks, 8 between the rows.
+  scrollShort: {gap: 8, paddingBottom: 12},
+  columnShort: {gap: 12},
+  previewShort: {width: PREVIEW_SHORT, height: PREVIEW_SHORT, borderRadius: PREVIEW_SHORT / 2},
+  previewEmojiShort: {fontSize: 40, lineHeight: 50},
+  sectionShort: {marginTop: 4},
   section: {color: colors.text, marginTop: 8},
   // The rows run to the screen edges and scroll sideways; the first item lines up with the column.
   row: {alignSelf: 'stretch', flexGrow: 0},

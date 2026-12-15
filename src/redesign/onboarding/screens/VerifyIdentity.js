@@ -21,7 +21,8 @@ import {ROUTES, nextRoute} from '../../logic/steps';
 import {useIdentityCheck} from '../../credentials/useIdentityCheck';
 import {IDENTITY, reasonText} from '../../credentials/proofOfPersonhoodStatus';
 import {identityRowFor} from '../../credentials/identityRow';
-import PassFan, {PASS_FAN_WIDTH} from '../../credentials/PassFan';
+import PassFan from '../../credentials/PassFan';
+import {introFanWidth} from '../../components/shortScreen';
 import {usePassFanMotion} from '../../credentials/passFanMotion';
 
 // Plain fixed texts (C.4). Never a server or SDK text.
@@ -68,9 +69,10 @@ export default function VerifyIdentity({navigation}) {
   const check = useIdentityCheck({navigation, canLaunch: () => !went.current});
   const [ready, setReady] = useState(false);
   const leaving = useRef(false);
-  // The intro size (300), smaller on a narrow phone (the step column).
-  const {width: screenW} = useWindowDimensions();
-  const fanWidth = Math.min(PASS_FAN_WIDTH.intro, Math.min(342, screenW - 60));
+  // The intro size (300), smaller on a narrow phone (the step column) and on a short one, where the
+  // title and the text must still show above the pinned buttons (QA 2, 360 x 640; shortScreen.js).
+  const {width: screenW, height: screenH, fontScale} = useWindowDimensions();
+  const fanWidth = introFanWidth({width: screenW, height: screenH, fontScale});
   const motion = usePassFanMotion({width: fanWidth, navigation});
 
   // No way back: the wallet is made (as on Creating). The step ends with the ready sheet.
@@ -131,6 +133,7 @@ export default function VerifyIdentity({navigation}) {
         title={view.title}
         body={view.body}
         pinActions
+        compact
         actions={
           view.check ? (
             <>

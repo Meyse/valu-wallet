@@ -33,6 +33,7 @@ jest.mock('../../components/Layout', () => {
     Heading: ({title}) => <Text testID="heading">{title}</Text>,
     StepList: ({children}) => children,
     useFocusOnArrival: () => {},
+    useRevealOnFocus: () => () => {},
     ErrorText: ({children}) => (children ? <Text testID="error-text">{children}</Text> : null),
   };
 });
@@ -105,6 +106,12 @@ describe('Create your Valu ID', () => {
     const check = tree.root.findAll(n => n.props.testID === 'valu-id-check' && n.props.accessibilityState)[0];
     expect(check.props.accessibilityState.disabled).toBe(true);
     expect(mockPublic).not.toHaveBeenCalled();
+  });
+
+  it('the name field has no autocorrect and no spell check (QA 2: "qa onb zed" became "saving zed")', async () => {
+    await mount();
+    expect(input(tree).props.autoCorrect).toBe(false);
+    expect(input(tree).props.spellCheck).toBe(false);
   });
 
   it('Skip goes on with no ID', async () => {

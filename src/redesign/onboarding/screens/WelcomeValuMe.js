@@ -6,6 +6,8 @@
 // The chain is checked while this screen shows (state/valuIdClaim.js useValuIdRecheck); after the
 // user leaves, Home and the Profile tab keep checking. No way back.
 // Large system text: the hexagon frame is left out, so the name and the photo are never cut.
+// A short phone (QA 2, 360 x 640): the hexagon card is made smaller (down to HEX_SCALE_MIN) so the
+// text and "Get started" show with it; below that the screen scrolls (the scroll bar shows).
 import React, {useRef, useState} from 'react';
 import {ScrollView, StyleSheet, View} from 'react-native';
 import Svg, {ClipPath, Defs, G, Path} from 'react-native-svg';
@@ -17,6 +19,7 @@ import {ProfileIcon, ProfilePhoto, useShownProfile} from '../../accounts/Account
 import {setHoldOnboarding} from '../../state/redesignState';
 import {useValuIdRecheck} from '../../state/valuIdClaim';
 import {useProfileLook} from '../../state/profileLook';
+import {HEX_SCALE_MIN, hexScaleFor} from '../../components/shortScreen';
 import {ID_REFUSALS} from '../../credentials/freeValuId';
 import {ROUTES} from '../../logic/steps';
 import {useOnboarding} from '../OnboardingContext';
@@ -63,6 +66,18 @@ export default function WelcomeValuMe({navigation}) {
   const leaving = useRef(false);
   const [going, setGoing] = useState(false);
   useNoWayBack(navigation, leaving);
+  // The hexagon's scale: the scroll area's height and the height of the rest of its content.
+  const [scale, setScale] = useState(1);
+  const scaleNow = useRef(1);
+  scaleNow.current = scale;
+  const viewport = useRef(0);
+  const columnH = useRef(0);
+  const fit = () => {
+    if (stacked) return;
+    const pad = top + 24 + 24;
+    const next = hexScaleFor({viewport: viewport.current, rest: columnH.current - HEX_H * scaleNow.current + pad, hexHeight: HEX_H});
+    if (Math.abs(next - scaleNow.current) >= 0.01) setScale(next);
+  };
 
   const getStarted = () => {
     if (going) return;
@@ -91,15 +106,28 @@ export default function WelcomeValuMe({navigation}) {
 
   return (
     <FadeView style={styles.root}>
-      <ScrollView contentContainerStyle={[styles.scroll, {paddingTop: top + 24}]} showsVerticalScrollIndicator={false}>
-        <View style={[styles.column, {width: column}]}>
+      <ScrollView
+        contentContainerStyle={[styles.scroll, {paddingTop: top + 24}]}
+        showsVerticalScrollIndicator={stacked || scale <= HEX_SCALE_MIN}
+        onLayout={e => {
+          viewport.current = e.nativeEvent.layout.height;
+          fit();
+        }}>
+        <View
+          style={[styles.column, {width: column}]}
+          onLayout={e => {
+            columnH.current = e.nativeEvent.layout.height;
+            fit();
+          }}>
           <CenteredTitle>Welcome to ValuMe</CenteredTitle>
           {stacked ? (
             card
           ) : (
-            <View style={styles.hex} testID="welcome-done-hexagon">
-              <Hexagon color={icon?.color ?? colors.textMuted} />
-              {card}
+            <View style={{width: HEX_W * scale, height: HEX_H * scale}} testID="welcome-done-hexagon">
+              <View style={[styles.hex, styles.hexScaled, {left: (HEX_W * scale - HEX_W) / 2, top: (HEX_H * scale - HEX_H) / 2, transform: [{scale}]}]}>
+                <Hexagon color={icon?.color ?? colors.textMuted} />
+                {card}
+              </View>
             </View>
           )}
           <View style={styles.body}>
@@ -125,6 +153,7 @@ const styles = StyleSheet.create({
   scroll: {flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 24},
   column: {alignItems: 'center', gap: 32},
   hex: {width: HEX_W, height: HEX_H, alignItems: 'center', justifyContent: 'center'},
+  hexScaled: {position: 'absolute'},
   // Figma: content 269 wide, top padding 16, gap 16; kept inside the flat sides of the hexagon.
   card: {alignItems: 'center', gap: 16, maxWidth: HEX_W - 64, paddingTop: 16},
   avatar: {width: 120, height: 120, alignItems: 'center', justifyContent: 'center'},
