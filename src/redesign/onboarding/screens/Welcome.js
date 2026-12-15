@@ -324,7 +324,8 @@ export default function Welcome({navigation, route}) {
   };
 
   const cloudButtons = kind => {
-    const cancel = {label: 'Cancel', onPress: closeCloudSheet, testID: 'cloud-sheet-cancel'};
+    // A cancel is not a confirm action: the dark button, also alone (the search sheet).
+    const cancel = {label: 'Cancel', variant: 'subtle', onPress: closeCloudSheet, testID: 'cloud-sheet-cancel'};
     const different = {label: 'Choose a different way', variant: 'accent', onPress: otherWay, testID: 'cloud-sheet-other'};
     if (kind === 'looking') return [cancel];
     if (kind === 'off') {
@@ -452,7 +453,7 @@ export default function Welcome({navigation, route}) {
         title="Hold the chip"
         body="Hold the chip against the back of your phone."
         testID="nfc-hold-sheet"
-        buttons={[{label: 'Cancel', onPress: nfc.cancel, testID: 'nfc-hold-cancel'}]}
+        buttons={[{label: 'Cancel', variant: 'subtle', onPress: nfc.cancel, testID: 'nfc-hold-cancel'}]}
       />
       <Sheet
         visible={nfcError != null}

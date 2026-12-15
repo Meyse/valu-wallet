@@ -43,7 +43,8 @@ jest.mock('react-native-verus', () => ({
 }));
 jest.mock('../../../utils/CoinData/CoinDirectory', () => ({
   CoinDirectory: {
-    findCoinObj: () => ({system_id: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq'}),
+    // Each chain its own system: VRSC (the second chain of one test), else VRSCTEST.
+    findCoinObj: chainId => ({system_id: chainId === 'VRSC' ? 'i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV' : 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq'}),
     getBasicCoinObj: name => ({system_id: name === 'VRSC' ? 'i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV' : 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq', vrpc_endpoints: ['test']}),
   },
 }));
@@ -494,20 +495,43 @@ describe('Share Request sheet', () => {
     detail.flags = detail.flags.or(UserDataRequestDetails.FLAG_HAS_SIGNER);
     const {tree} = await open(hexOf(request));
     expect(find(tree, 'share-blocked')).toBeUndefined();
-    expect(find(tree, 'share-id-iQjVunnXvHswZhmNnqT4ucbRmvDkr5hBAg')).toBeTruthy();
+    expect(find(tree, 'share-id-VRSCTEST-iQjVunnXvHswZhmNnqT4ucbRmvDkr5hBAg')).toBeTruthy();
   });
 
   it('selects the first ID that holds a match and keeps the ID choice usable', async () => {
     mockLinked.ids = [GYM_ID, ALICE_ID];
     const {tree} = await open(hexOf(askRequest()));
     expect(find(tree, 'share-blocked')).toBeUndefined();
-    expect(find(tree, `share-id-${ALICE_ID.iAddress}`).props.selected).toBe(true);
+    expect(find(tree, `share-id-VRSCTEST-${ALICE_ID.iAddress}`).props.selected).toBe(true);
     expect(find(tree, 'share-continue').props.disabled).toBe(false);
-    await press(tree, `share-id-${GYM_ID.iAddress}`);
-    expect(find(tree, `share-id-${GYM_ID.iAddress}`).props.selected).toBe(true);
-    expect(find(tree, `share-id-${ALICE_ID.iAddress}`)).toBeTruthy();
+    await press(tree, `share-id-VRSCTEST-${GYM_ID.iAddress}`);
+    expect(find(tree, `share-id-VRSCTEST-${GYM_ID.iAddress}`).props.selected).toBe(true);
+    expect(find(tree, `share-id-VRSCTEST-${ALICE_ID.iAddress}`)).toBeTruthy();
     expect(find(tree, 'share-continue').props.disabled).toBe(true);
     expect(textOf(tree)).toContain('No matching credential or pass');
+  });
+
+  it('signs with the ID on the chain the user chose when one ID is linked on two chains', async () => {
+    const {getGenericResponseSigner} = require('../../../utils/deeplink/genericResponse/ensureGenericResponseSigner');
+    const ALICE_ON_VRSC = {...ALICE_ID, name: 'TestAlice@ on VRSC', chainId: 'VRSC'};
+    mockLinked.ids = [ALICE_ID, ALICE_ON_VRSC];
+    const {tree} = await open(hexOf(askRequest()));
+    // The two rows of Share as (Choice: a label, a selected state and a test ID).
+    const rows = () => tree.root.findAll(n => typeof n.type !== 'string' && n.props.selected !== undefined && String(n.props.testID).startsWith('share-id-'));
+    const row = name => rows().find(n => n.props.label === name);
+    expect(rows().map(n => n.props.label)).toEqual([ALICE_ID.name, ALICE_ON_VRSC.name]);
+    await act(async () => {
+      row(ALICE_ON_VRSC.name).props.onPress();
+    });
+    // Exactly one row shows as chosen: the one tapped.
+    expect(rows().map(n => n.props.selected)).toEqual([false, true]);
+    await press(tree, 'share-continue');
+    expect(destinationRows(tree).From).toBe(ALICE_ON_VRSC.name);
+    await press(tree, 'share-send');
+    expect(mockDeliver).toHaveBeenCalledTimes(1);
+    expect(getGenericResponseSigner(mockDeliver.mock.calls[0][0].response)).toEqual({systemID: 'i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV', identityID: ALICE_ID.iAddress});
+    // Each row has its own test ID.
+    expect(rows().map(n => n.props.testID)).toEqual([`share-id-VRSCTEST-${ALICE_ID.iAddress}`, `share-id-VRSC-${ALICE_ID.iAddress}`]);
   });
 
   it('closes the confirm sheet and shows the error when the response app does not open', async () => {
@@ -793,6 +817,37 @@ describe('Share Request sheet', () => {
       await press(tree, 'share-retry');
       expect(counts()).toEqual({check: before.check + 1, parents: before.parents + 2, names: before.names + 1});
       __resetIdentityNamesForTests();
+    });
+
+    it('keeps the credential the user chose while Try again runs the lookups, and sends that one', async () => {
+      // Two items for Alice by i-address, and one whose recipient is a name that cannot be looked up
+      // (the notice with Try again shows).
+      const [named] = __state.items;
+      const [first] = saved.items;
+      const second = {...first, id: `b${first.id.slice(1)}`, card: {...first.card, name: 'Second HumanPass'}};
+      __state.items = [first, second, {...named, id: `c${named.id.slice(1)}`}];
+      const checked = id => find(tree, `share-item-${id.slice(0, 8)}`).props.accessibilityState.checked;
+      const {tree} = await open(hexOf(askRequest()));
+      expect(find(tree, 'share-lookup-failed')).toBeTruthy();
+      expect([checked(first.id), checked(second.id)]).toEqual([true, false]);
+      await press(tree, `share-item-${second.id.slice(0, 8)}`);
+      expect([checked(first.id), checked(second.id)]).toEqual([false, true]);
+      // Try again: the name lookup now hangs. Nothing can be sent while no credential shows.
+      mockGetIdentity.mockImplementation(() => new Promise(() => {}));
+      await press(tree, 'share-lookup-retry');
+      expect(find(tree, `share-item-${first.id.slice(0, 8)}`)).toBeUndefined();
+      expect(find(tree, 'share-continue')).toBeUndefined();
+      // The lookup fails again at the time limit: the same two items, the user's choice kept.
+      await act(async () => {
+        jest.advanceTimersByTime(20001);
+      });
+      expect(find(tree, 'share-lookup-failed')).toBeTruthy();
+      expect([checked(first.id), checked(second.id)]).toEqual([false, true]);
+      await press(tree, 'share-continue');
+      // This request is only signed: the What row names the item.
+      expect(destinationRows(tree).What).toMatch(/^Second HumanPass, all \d+ fields$/);
+      await press(tree, 'share-send');
+      expect(mockDeliver).toHaveBeenCalledTimes(1);
     });
 
     it('gives a lookup that starts late only the time left of the 20 seconds', async () => {

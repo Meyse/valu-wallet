@@ -143,6 +143,8 @@ const systemOfChain = chainId => {
     return null;
   }
 };
+// One linked ID record: the same i-address linked on two chains is two records.
+const idKey = id => `${id.chainId}:${id.iAddress}`;
 const parentOfIdentity = async (systemID, iAddress) => {
   const {getIdentity} = require('../../utils/api/channels/verusid/callCreators');
   const res = await getIdentity(systemID, iAddress);
@@ -277,7 +279,8 @@ export default function ShareRequest({navigation, route}) {
   const stored = useStoredCredentials();
   const [check, setCheck] = useState({phase: 'checking'});
   const [checkAttempt, setCheckAttempt] = useState(0);
-  const [identityID, setIdentityID] = useState(null);
+  // The chosen ID record by idKey (chain and i-address): one ID can be linked on two chains.
+  const [identityKey, setIdentityKey] = useState(null);
   const [chosenId, setChosenId] = useState(null);
   const [confirm, setConfirm] = useState(false);
   // The page of the sheet (Android, iOS 15.1 to 18): 'main', 'fields' (All fields), 'requester'.
@@ -404,18 +407,24 @@ export default function ShareRequest({navigation, route}) {
   // lookups end already shows the ID and its credential. (Through an effect alone, one painted frame
   // had no credential: the headline "Asks for a credential or pass" and Continue off, then the real
   // ones; QA 2026-12-15, Android at 200 %.)
-  const preferredID = ids.length ? (ids.find(i => (matchesByID.get(i.iAddress) || []).length > 0) ?? ids[0]).iAddress : null;
-  const shownID = userPicked.current && ids.some(i => i.iAddress === identityID) ? identityID : preferredID;
+  // The record, not only the i-address: the signer is the chosen record (its chain).
+  const preferredKey = ids.length ? idKey(ids.find(i => (matchesByID.get(i.iAddress) || []).length > 0) ?? ids[0]) : null;
+  const shownKey = userPicked.current && ids.some(i => idKey(i) === identityKey) ? identityKey : preferredKey;
   useEffect(() => {
-    if (shownID && shownID !== identityID) setIdentityID(shownID);
-  }, [shownID, identityID]);
-  const identity = ids.find(i => i.iAddress === shownID) ?? null;
+    if (shownKey && shownKey !== identityKey) setIdentityKey(shownKey);
+  }, [shownKey, identityKey]);
+  const identity = ids.find(i => idKey(i) === shownKey) ?? null;
+  const shownID = identity?.iAddress ?? null;
   const candidates = useMemo(() => matchesByID.get(shownID) ?? [], [matchesByID, shownID]);
   const anyMatch = useMemo(() => [...matchesByID.values()].some(list => list.length > 0), [matchesByID]);
   const lookupFailed = answering.unchecked.length > 0 || names.failed;
+  // The candidates are known only once the stored items and the recipient names are loaded. While a
+  // lookup runs (Try again) the list is empty and nothing shows or can be sent; the user's choice
+  // stays, and is dropped only when the loaded candidates no longer hold it.
+  const candidatesLoaded = !!detail && stored.loaded && names.loaded;
   useEffect(() => {
-    if (!candidates.some(c => c.id === chosenId)) setChosenId(candidates[0]?.id ?? null);
-  }, [candidates, chosenId]);
+    if (candidatesLoaded && !candidates.some(c => c.id === chosenId)) setChosenId(candidates[0]?.id ?? null);
+  }, [candidatesLoaded, candidates, chosenId]);
   // The same in the render: the first match until the effect above has stored it.
   const chosen = candidates.find(c => c.id === chosenId) ?? candidates[0] ?? null;
   const sentFields = useMemo(() => {
@@ -611,9 +620,9 @@ export default function ShareRequest({navigation, route}) {
     <SheetButton second label="Decline" onPress={decline} testID="share-decline" />
   );
   const confirmAction = loading || blocked ? null : {label: 'Continue', onPress: () => setConfirm(true), disabled: !chosen || !identity, testID: 'share-continue'};
-  const pickIdentity = iAddress => {
+  const pickIdentity = key => {
     userPicked.current = true;
-    setIdentityID(iAddress);
+    setIdentityKey(key);
   };
 
   // One field that leaves the wallet, as a row of a list. A friendly word (an ID's name, the type's
@@ -673,12 +682,12 @@ export default function ShareRequest({navigation, route}) {
           <Text style={[type.label, styles.text]}>Share as</Text>
           {ids.map(i => (
             <Choice
-              key={i.iAddress}
+              key={idKey(i)}
               label={i.name}
               detail={!loading && !stored.error && (matchesByID.get(i.iAddress) || []).length === 0 ? 'No matching credential or pass' : null}
-              selected={i.iAddress === shownID}
-              onPress={() => pickIdentity(i.iAddress)}
-              testID={`share-id-${i.iAddress}`}
+              selected={idKey(i) === shownKey}
+              onPress={() => pickIdentity(idKey(i))}
+              testID={`share-id-${i.chainId}-${i.iAddress}`}
             />
           ))}
         </View>
