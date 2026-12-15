@@ -5,9 +5,16 @@ const NOW = 1_800_000_000_000;
 const id = (status, extra = {}) => ({fqn: 'bob_stones_4821.valuid@', label: 'bob_stones_4821', status, claimedAt: NOW - 2 * 60000, server: null, seen: false, ...extra});
 
 describe('Home Valu ID row', () => {
-  it('no ID, a refused claim, or a registered ID already opened: no row', () => {
+  it('a refused claim keeps a row with "Choose another Valu ID" (a retry from Home goes back before the answer)', () => {
+    const name = valuIdRowFor(id('refused', {refusal: 'unavailable'}), NOW);
+    expect(name).toMatchObject({state: VALU_ID_ROW.NOT_AVAILABLE, title: 'Choose a new Valu ID name', line: 'Your first choice is not available.'});
+    expect(name.sheet.primary).toEqual({label: 'Choose another Valu ID', action: 'choose'});
+    expect(valuIdRowFor(id('refused', {refusal: 'failed'}), NOW).state).toBe(VALU_ID_ROW.FAILED);
+    expect(valuIdRowFor(id('refused', {refusal: 'busy'}), NOW).state).toBe(VALU_ID_ROW.FAILED);
+  });
+
+  it('no ID, or a registered ID already opened: no row', () => {
     expect(valuIdRowFor(null, NOW)).toBeNull();
-    expect(valuIdRowFor(id('refused'), NOW)).toBeNull();
     expect(valuIdRowFor(id('registered', {seen: true}), NOW)).toBeNull();
   });
 

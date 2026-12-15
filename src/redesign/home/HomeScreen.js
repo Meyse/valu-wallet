@@ -383,6 +383,7 @@ export default function HomeScreen({navigation}) {
           <IdentityRow
             row={valuRow}
             art={<ValuIdHex state={valuRow.state} size="tile" testID="home-valu-id-row-art" />}
+            busy={identityStarting}
             onPress={() => {
               if (!identityStarting) setValuSheet(true);
             }}

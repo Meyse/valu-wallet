@@ -19,7 +19,7 @@ describe('short phone sizes (QA 2, 360 x 640)', () => {
 
   it('the hexagon scales to the room left, between the minimum and 1', () => {
     expect(hexScaleFor({viewport: 900, rest: 300, hexHeight: 326})).toBe(1);
-    expect(hexScaleFor({viewport: 560, rest: 300, hexHeight: 326})).toBe(0.79);
+    expect(hexScaleFor({viewport: 590, rest: 300, hexHeight: 326})).toBe(0.88);
     expect(hexScaleFor({viewport: 300, rest: 300, hexHeight: 326})).toBe(HEX_SCALE_MIN);
     expect(hexScaleFor({viewport: 0, rest: 300, hexHeight: 326})).toBe(1);
   });

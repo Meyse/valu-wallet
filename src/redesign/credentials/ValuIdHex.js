@@ -20,6 +20,7 @@ const MARK = {
   [VALU_ID_ROW.TAKING_LONGER]: 'clock',
   [VALU_ID_ROW.READY]: 'check',
   [VALU_ID_ROW.FAILED]: 'alert',
+  [VALU_ID_ROW.NOT_AVAILABLE]: 'alert',
 };
 const MARK_COLOR = {clock: colors.textSecondary, check: colors.success, alert: colors.highlight};
 

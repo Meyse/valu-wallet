@@ -20,7 +20,7 @@ jest.mock('../../../actions/actions/updates/sessionRequests', () => ({
 }));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {SERVER_READ_MS, readProvisioning, recheckValuId, resetServerReads, startValuIdClaim, valuIdNeedsCheck} from '../valuIdClaim';
+import {SERVER_FAIL_GRACE_MS, SERVER_READ_MS, readProvisioning, recheckValuId, resetServerReads, startValuIdClaim, valuIdNeedsCheck} from '../valuIdClaim';
 import {readValuId, resetProfileLookCache, writeValuId} from '../profileLook';
 
 const HASH = 'ab12cd34ef56';
@@ -62,6 +62,14 @@ describe('the server job of a pending Valu ID', () => {
     await pending('claiming');
     expect(await check({registration: async () => 'unknown', attestationStatus: serverSays('failed')})).toBe('claiming');
     expect(await readValuId(HASH)).toMatchObject({status: 'claiming'});
+  });
+
+  it('an unconfirmed claim: failed counts only from SERVER_FAIL_GRACE_MS after the claim (it may be an earlier job)', async () => {
+    await pending('claiming');
+    expect(await check({registration: async () => 'absent', attestationStatus: serverSays('failed')}, NOW + SERVER_FAIL_GRACE_MS - 1)).toBe('claiming');
+    expect(await readValuId(HASH)).toMatchObject({status: 'claiming'});
+    resetServerReads();
+    expect(await check({registration: async () => 'absent', attestationStatus: serverSays('failed')}, NOW + SERVER_FAIL_GRACE_MS)).toBe('failed');
   });
 
   it('null (no job) after a request the app never saw confirmed: kept, shown as taking longer, checked on', async () => {

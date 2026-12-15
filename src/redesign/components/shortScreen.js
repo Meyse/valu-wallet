@@ -29,11 +29,12 @@ export const introFanWidth = ({width, height, fontScale = 1}) => {
   return Math.round(Math.max(INTRO_FAN_MIN, Math.min(full, byHeight)));
 };
 
-// Welcome to ValuMe: the scale of the hexagon card (1, smaller when the screen does not hold it with
-// the title, the text and the button). viewport: the height of the scroll area; rest: the height of
+// Welcome to ValuMe: the scale of the hexagon, the pictures and the gaps of its card (1, smaller when
+// the screen does not hold it with the title, the text and the button). The texts keep their size:
+// at 0.8 the card is still about 180 wide inside, room for a full Valu ID on one line. viewport: the height of the scroll area; rest: the height of
 // everything in it but the hexagon; hexHeight: the hexagon at scale 1. min: below it, the screen
 // scrolls.
-export const HEX_SCALE_MIN = 0.6;
+export const HEX_SCALE_MIN = 0.8;
 export const hexScaleFor = ({viewport, rest, hexHeight, min = HEX_SCALE_MIN}) => {
   if (!(viewport > 0) || !(hexHeight > 0)) return 1;
   const fit = (viewport - rest) / hexHeight;

@@ -28,7 +28,11 @@
 // the profile (POST /attestation-status, data.identity.provisioning: null (no job) | committed |
 // registered | failed; readProvisioning), at most every SERVER_READ_MS:
 //   failed (a job older than 30 min, or an error of registeridentity) with the chain's conclusive
-//     "absent" -> failed: Home shows "not made" and another Valu ID can be claimed;
+//     "absent" -> failed: Home shows "not made" and another Valu ID can be claimed. The reply names
+//     no claim: it is the profile's latest job. It counts for a claim the server confirmed
+//     ("registering": its job is the latest), and for an unconfirmed one ("claiming") only from
+//     SERVER_FAIL_GRACE_MS after the claim, when a request that reached the server has its own job
+//     (Astra review: an earlier failed job must not fail a new claim at once);
 //   null (no job) -> kept pending as server 'none': Home says it takes longer, the checks go on;
 //   committed, registered -> kept pending (the chain decides "registered").
 // A read that fails or answers something else changes nothing.
@@ -268,6 +272,8 @@ async function serviceSaysFailed(id, deps) {
 
 // The least time between two reads of the server's provisioning job for one profile.
 export const SERVER_READ_MS = 60000;
+// An unconfirmed claim: the server's "failed" counts from this long after the claim.
+export const SERVER_FAIL_GRACE_MS = 5 * 60 * 1000;
 const serverReadAt = new Map(); // accountHash -> time of the last read
 
 // The provisioning job the Valu server reports for the open profile: null (no job), 'committed',
@@ -363,7 +369,8 @@ async function recheckOnce(accountHash, {getState, now = Date.now}, deps) {
     // The Valu server's job for the profile (see the top of the file).
     const job = await serverJobOf(accountHash, id, captureSessionScope(state), now(), deps);
     if (getState().authentication.activeAccount?.accountHash !== accountHash) return id.status;
-    if (job === 'failed' && answer === 'absent') {
+    const failedIsOurs = id.status === 'registering' || (id.claimedAt != null && now() - id.claimedAt >= SERVER_FAIL_GRACE_MS);
+    if (job === 'failed' && answer === 'absent' && failedIsOurs) {
       await writeValuId(accountHash, cur => (cur && cur.identityAddress === id.identityAddress && VALU_ID_PENDING.includes(cur.status) ? {...cur, status: 'failed'} : undefined));
       return 'failed';
     }

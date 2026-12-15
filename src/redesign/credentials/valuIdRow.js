@@ -7,10 +7,15 @@
 //   takingLonger: claiming / registering after that, or at once when the Valu server has no job
 //                 for it (server 'none'): the app keeps checking, nothing to do
 //   ready:        registered and not opened yet (seen): "Done" removes the row
-//   failed:       failed (the server failed the job, or the chain never had it): "Choose another
-//                 Valu ID" (Create your Valu ID in retry mode)
-// No row: no ID (Skip), refused (Customize your profile and Welcome to ValuMe say it), registered
-// and seen.
+//   failed:       failed (the server failed the job, or the chain never had it), or a claim refused
+//                 for another reason than the name: "Choose another Valu ID" (Create your Valu ID
+//                 in retry mode)
+//   notAvailable: a claim refused because the name is not available (taken or banned: the server
+//                 says the same for both): "Choose another Valu ID"
+// A refused claim keeps its row on Home (Astra review: a retry from Home that the server refuses
+// goes back to Home before the answer; without the row the user had no way to try again).
+// Onboarding shows a refusal on Customize your profile and Welcome to ValuMe; Home comes after.
+// No row: no ID (Skip), registered and seen.
 // Sheet buttons (DESIGN.md): at most one filled white button; registering and taking longer have
 // none (the app reads the state by itself).
 
@@ -21,7 +26,10 @@ export const VALU_ID_ROW = Object.freeze({
   TAKING_LONGER: 'takingLonger',
   READY: 'ready',
   FAILED: 'failed',
+  NOT_AVAILABLE: 'notAvailable',
 });
+
+const CHOOSE = {label: 'Choose another Valu ID', action: 'choose'};
 
 // "Started 2 min ago." (nothing without a claim time).
 export const startedText = (claimedAt, now) => {
@@ -67,6 +75,18 @@ export const valuIdRowFor = (id, now = Date.now()) => {
             fqn: id.fqn,
             sheet: {title: 'Your Valu ID is ready', body: 'It now shows on your profile.', primary: {label: 'Done', action: 'done'}},
           };
+    case 'refused':
+      if (id.refusal === 'unavailable') {
+        return {
+          state: VALU_ID_ROW.NOT_AVAILABLE,
+          title: 'Choose a new Valu ID name',
+          line: 'Your first choice is not available.',
+          fqn: id.fqn,
+          sheet: {title: 'Name not available', body: 'This name is not available. Choose another Valu ID. It is free.', primary: CHOOSE},
+        };
+      }
+    // Any other refusal: not made.
+    // falls through
     case 'failed':
       return {
         state: VALU_ID_ROW.FAILED,
@@ -76,7 +96,7 @@ export const valuIdRowFor = (id, now = Date.now()) => {
         sheet: {
           title: 'Your Valu ID was not made',
           body: 'Something went wrong. Choose another Valu ID. It is free.',
-          primary: {label: 'Choose another Valu ID', action: 'choose'},
+          primary: CHOOSE,
         },
       };
     default:

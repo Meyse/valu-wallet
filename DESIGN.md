@@ -910,11 +910,15 @@ Material 3 modal bottom sheets, and Scan QR code is a full-screen page. See
   Valu ID is ready" / the ID; the row goes once its sheet was opened; one
   white "Done"), Not made ("Your Valu ID was not made" / "Something went
   wrong."; one white "Choose another Valu ID", which opens Create your
-  Valu ID in retry mode). Registering and Taking longer have no button.
+  Valu ID in retry mode; also for a claim refused for another reason than
+  the name), Name not available ("Choose a new Valu ID name" / "Your
+  first choice is not available."; the same button). Registering and
+  Taking longer have no button. While the identity check starts, the row
+  is busy as the identity row.
 - Sheet: the [Sheet](#sheet-and-alert) with the hexagon (96 wide) as its
   picture, the title, the text with the start time, and the ID.
 - Not built yet: the slow dash motion and the success motion of the
-  mockup, the "Name not available" and "Skipped" rows.
+  mockup, and the "Skipped" row.
 
 ### Asset row
 

@@ -6,8 +6,9 @@
 // The chain is checked while this screen shows (state/valuIdClaim.js useValuIdRecheck); after the
 // user leaves, Home and the Profile tab keep checking. No way back.
 // Large system text: the hexagon frame is left out, so the name and the photo are never cut.
-// A short phone (QA 2, 360 x 640): the hexagon card is made smaller (down to HEX_SCALE_MIN) so the
-// text and "Get started" show with it; below that the screen scrolls (the scroll bar shows).
+// A short phone (QA 2, 360 x 640): the hexagon, the photo, the icon and the gaps are made smaller
+// (down to HEX_SCALE_MIN) so the text and "Get started" show with them; the texts keep their size
+// (never under the accessibility minimum). Below that the screen scrolls (the scroll bar shows).
 import React, {useRef, useState} from 'react';
 import {ScrollView, StyleSheet, View} from 'react-native';
 import Svg, {ClipPath, Defs, G, Path} from 'react-native-svg';
@@ -32,9 +33,9 @@ import {colors, type} from '../../theme/tokens';
 const AVATAR = 112;
 
 // The hexagon: the fill, and the stroke drawn 8 wide inside a clip of the shape (4 pt inside).
-export function Hexagon({color}) {
+export function Hexagon({color, scale = 1}) {
   return (
-    <Svg width={HEX_W} height={HEX_H} viewBox={`0 0 ${HEX_W} ${HEX_H}`} style={StyleSheet.absoluteFill} accessible={false}>
+    <Svg width={HEX_W * scale} height={HEX_H * scale} viewBox={`0 0 ${HEX_W} ${HEX_H}`} style={StyleSheet.absoluteFill} accessible={false}>
       <Defs>
         <ClipPath id="hexClip">
           <Path d={HEX_PATH} />
@@ -86,10 +87,12 @@ export default function WelcomeValuMe({navigation}) {
     setHoldOnboarding(false);
   };
 
+  // The scale of the pictures and gaps in the card (1 with large text: no hexagon then).
+  const shown = stacked ? 1 : scale;
   const card = (
-    <View style={styles.card}>
-      <View style={styles.avatar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {photo ? <ProfilePhoto size={AVATAR} uri={photo} /> : <ProfileIcon icon={icon} size={AVATAR} />}
+    <View style={[styles.card, {gap: 16 * shown, maxWidth: (HEX_W - 64) * shown, paddingTop: 16 * shown}]}>
+      <View style={[styles.avatar, {width: 120 * shown, height: 120 * shown}]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        {photo ? <ProfilePhoto size={Math.round(AVATAR * shown)} uri={photo} /> : <ProfileIcon icon={icon} size={Math.round(AVATAR * shown)} />}
       </View>
       <View style={styles.texts}>
         <Text style={[type.label, styles.name]} numberOfLines={2} testID="welcome-done-name">
@@ -98,7 +101,7 @@ export default function WelcomeValuMe({navigation}) {
         <ValuIdLine valuId={valuId} testID="welcome-done-id" />
       </View>
       {refused ? <ErrorText style={styles.center}>{ID_REFUSALS[stored.refusal] ?? ID_REFUSALS.failed}</ErrorText> : null}
-      <ProfileIcon icon={icon} size={48} />
+      <ProfileIcon icon={icon} size={Math.round(48 * shown)} />
     </View>
   );
 
@@ -121,11 +124,9 @@ export default function WelcomeValuMe({navigation}) {
           {stacked ? (
             card
           ) : (
-            <View style={{width: HEX_W * scale, height: HEX_H * scale}} testID="welcome-done-hexagon">
-              <View style={[styles.hex, styles.hexScaled, {left: (HEX_W * scale - HEX_W) / 2, top: (HEX_H * scale - HEX_H) / 2, transform: [{scale}]}]}>
-                <Hexagon color={icon?.color ?? colors.textMuted} />
-                {card}
-              </View>
+            <View style={[styles.hex, {width: HEX_W * scale, height: HEX_H * scale}]} testID="welcome-done-hexagon">
+              <Hexagon color={icon?.color ?? colors.textMuted} scale={scale} />
+              {card}
             </View>
           )}
           <View style={styles.body}>
@@ -151,7 +152,6 @@ const styles = StyleSheet.create({
   scroll: {flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 24},
   column: {alignItems: 'center', gap: 32},
   hex: {width: HEX_W, height: HEX_H, alignItems: 'center', justifyContent: 'center'},
-  hexScaled: {position: 'absolute'},
   // Figma: content 269 wide, top padding 16, gap 16; kept inside the flat sides of the hexagon.
   card: {alignItems: 'center', gap: 16, maxWidth: HEX_W - 64, paddingTop: 16},
   avatar: {width: 120, height: 120, alignItems: 'center', justifyContent: 'center'},

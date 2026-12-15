@@ -93,6 +93,21 @@ export function LiveId({label, style, testID}) {
 // Outside onboarding (the Home stack, retry mode): nothing kept, no biometry step.
 const NO_ONBOARDING = Object.freeze({valuIdChoice: null, testProfile: false, biometry: null, setValuIdChoice: () => {}});
 
+// Inside the DenseScreen: gives its reveal of the focused field (with `extra` room under it) to
+// `target`, and shows the field again when that room grows while it has the focus (the live ID
+// comes with the first letters).
+function FieldReveal({extra, focused, target}) {
+  const reveal = useRevealOnFocus(extra);
+  useEffect(() => {
+    target.current = reveal;
+  }, [reveal, target]);
+  useEffect(() => {
+    if (focused) reveal();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [extra]);
+  return null;
+}
+
 export default function CreateValuId({navigation, route}) {
   const ob = useOnboarding() ?? NO_ONBOARDING;
   const store = useStore();
@@ -140,13 +155,10 @@ export default function CreateValuId({navigation, route}) {
 
   // With the keyboard open, the field shows with what belongs under it (the live ID, an error, the
   // hint) above Check availability (QA 2: the hint was cut behind the button). below: their height.
+  // The reveal comes from the DenseScreen (its context), so FieldReveal, rendered inside it, gives it.
   const [below, setBelow] = useState(0);
-  const revealField = useRevealOnFocus(below);
-  // The live ID comes with the first letters: the field is shown again with it.
-  useEffect(() => {
-    if (focused) revealField();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [below]);
+  const revealRef = useRef(null);
+  const revealField = () => revealRef.current?.();
   // The available state: the keyboard closes and the screen starts at its title again (QA 2: the
   // scroll position of the open keyboard stayed and cut the two-line title at the top).
   const scroll = useRef(null);
@@ -225,6 +237,7 @@ export default function CreateValuId({navigation, route}) {
 
   const content = (
     <View style={styles.content}>
+      <FieldReveal extra={below} focused={focused} target={revealRef} />
       <Heading
         icon={retry ? null : <StepIcon name="profile" />}
         title={available ? 'Valu@ address available' : retry ? 'Choose another Valu ID' : 'Create your Valu ID'}
