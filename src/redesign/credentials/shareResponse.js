@@ -323,10 +323,168 @@ const answersRequest = (detail, storedHex) => {
   }
 };
 
-// The fields that leave the wallet for this request, as the sheet lists them.
+// A whole-credential response sends the stored root and hash-list descriptors unchanged, so a value
+// in their metadata (label, mimetype, key, salt, keys) leaves too. One row for each populated value
+// (no leafKey: "Technical data" on All fields). What the wallet rebuilds itself is not a value: the
+// 32-byte root hash, and a hash list that is exactly the hashes of the leaves. When those differ,
+// a row names the data and its size.
+const TEXT_PARTS = [
+  ['label', 'label'],
+  ['mimeType', 'MIME type'],
+  ['vdxfKey', 'key'],
+];
+const BYTE_PARTS = [
+  ['salt', 'salt'],
+  ['epk', 'public key'],
+  ['ivk', 'viewing key'],
+  ['ssk', 'secret key'],
+];
+function descriptorRows(descriptor, prefix, name, ownBytesAreExpected) {
+  if (!descriptor) return [];
+  const rows = [];
+  for (const [part, word] of TEXT_PARTS) {
+    const value = descriptor[part];
+    if (typeof value === 'string' && value !== '') rows.push({key: `${prefix}-${part}`, label: `${name} ${word}`, value});
+  }
+  const bytesRow = (part, word, bytes) =>
+    rows.push({key: `${prefix}-${part}`, label: `${name} ${word}`, value: `Data (${bytes.length} bytes)`, bytes, mimetype: null});
+  for (const [part, word] of BYTE_PARTS) {
+    const value = descriptor[part];
+    if (value && value.length) bytesRow(part, word, Buffer.from(value));
+  }
+  const data = Buffer.from(descriptor.objectdata ?? []);
+  if (data.length && !ownBytesAreExpected(data)) bytesRow('objectdata', 'data', data);
+  return rows;
+}
+export function wholeCredentialExtras(mmrDescriptor) {
+  const hashesAreTheLeaves = data => {
+    try {
+      const hashes = mmrDescriptor.mmrHashes.decodeHashVector(true);
+      return hashes.length === (mmrDescriptor.dataDescriptors || []).length && hashVectorBytes(hashes).equals(data);
+    } catch (e) {
+      return false;
+    }
+  };
+  return [
+    ...descriptorRows(mmrDescriptor?.mmrRoot, 'root', 'Credential root', data => data.length === 32),
+    ...descriptorRows(mmrDescriptor?.mmrHashes, 'hashes', 'Leaf hash list', hashesAreTheLeaves),
+  ];
+}
+
+// The fields that leave the wallet for this request, as the sheet lists them: every leaf, and for a
+// whole credential the populated metadata of its root and hash list.
 export const sharedFields = (detail, storedHex) => {
   const stored = parseStoredAttestationHex(storedHex);
-  return everyLeaf(sharedMmrDescriptor(detail, stored.mmrDescriptor, stored.signatureData));
+  const sent = sharedMmrDescriptor(detail, stored.mmrDescriptor, stored.signatureData);
+  return [...everyLeaf(sent), ...(isPartialAsk(detail) ? [] : wholeCredentialExtras(sent))];
+};
+
+// Display only: reads the descriptor that will be sent, changes nothing in it.
+// True when every leaf (field) of the sent MMR descriptor carries its own salt that looks random by
+// the rule a partial share already enforces (sharedMmrDescriptor): 16 to 32 bytes, no two leaves the
+// same. A partial share always passes (it is refused otherwise); a whole credential is sent as
+// stored, so its leaves are checked here. False for no leaves, or any leaf without such a salt.
+export const leavesCarrySalts = mmrDescriptor => {
+  const leaves = Array.isArray(mmrDescriptor?.dataDescriptors) ? mmrDescriptor.dataDescriptors : [];
+  if (!leaves.length) return false;
+  const salts = leaves.map(d => saltOf(d));
+  if (salts.some(s => s.length < MIN_SALT_BYTES || s.length > MAX_SALT_BYTES)) return false;
+  return new Set(salts.map(s => s.toString('hex'))).size === salts.length;
+};
+// The same for the answer to this request ("All fields": the salt row). False when the wallet cannot
+// build the answer.
+export const sentLeavesCarrySalts = (detail, storedHex) => {
+  try {
+    const stored = parseStoredAttestationHex(storedHex);
+    return leavesCarrySalts(sharedMmrDescriptor(detail, stored.mmrDescriptor, stored.signatureData));
+  } catch (e) {
+    return false;
+  }
+};
+
+// Display only: reads the descriptor that will be sent, changes nothing in it.
+// The key data a field (leaf) can carry next to its value, as the DataDescriptor of the library has
+// it, in this order: the VDXF key (vdxfKey), the encryption public key (epk), the incoming viewing key
+// (ivk) and the symmetric encryption key (ssk). A whole credential is sent as stored, so a key the
+// issuer put on a leaf, or on the descriptor nested in its object data, leaves too. A partial share
+// never carries one (sharedLeaf drops them; a nested one is refused by leafHasHiddenData).
+export const KEY_DATA_PARTS = ['vdxfKey', 'epk', 'ivk', 'ssk'];
+// A VDXF key is written only when it is not all zero (DataDescriptor.calcFlags).
+const hasVdxfKey = d => {
+  try {
+    return typeof d?.hasNonzeroVDXFKey === 'function' ? d.hasNonzeroVDXFKey() : typeof d?.vdxfKey === 'string' && d.vdxfKey !== '';
+  } catch (e) {
+    return typeof d?.vdxfKey === 'string' && d.vdxfKey !== '';
+  }
+};
+const keyPartsOf = d => KEY_DATA_PARTS.filter(part => (part === 'vdxfKey' ? hasVdxfKey(d) : !!d?.[part]?.length));
+// The key data parts found in a leaf's descriptor and in every descriptor nested in its value, to any
+// depth. The data model nests a descriptor in a field's value in these places: a DataDescriptor's
+// object data (a VdxfUniValue: a list of entries, an entry holding a DataDescriptor or an
+// MMRDescriptor, or a list of them) and an MMRDescriptor's mmrRoot, mmrHashes and dataDescriptors.
+// Read only; never throws. Past MAX_KEY_DATA_DEPTH (far above any real credential) the field counts as
+// carrying key data instead of passing as clean.
+const MAX_KEY_DATA_DEPTH = 32;
+const MAX_KEY_DATA_NODES = 10000;
+const keyDataOf = (root, parts = new Set()) => {
+  const budget = {nodes: 0, tooDeep: false};
+  const visit = (d, depth) => {
+    if (budget.tooDeep) return;
+    if (depth > MAX_KEY_DATA_DEPTH || ++budget.nodes > MAX_KEY_DATA_NODES) {
+      budget.tooDeep = true;
+      return;
+    }
+    if (Array.isArray(d)) {
+      d.forEach(x => visit(x, depth + 1));
+    } else if (d instanceof DataDescriptor) {
+      keyPartsOf(d).forEach(p => parts.add(p));
+      visitObjectData(d, depth);
+    } else if (d instanceof MMRDescriptor) {
+      [d.mmrRoot, d.mmrHashes, d.dataDescriptors].forEach(x => visit(x, depth + 1));
+    }
+  };
+  const visitObjectData = (d, depth) => {
+    let values;
+    try {
+      const uni = new VdxfUniValue();
+      uni.fromBuffer(Buffer.from(d?.objectdata ?? []));
+      values = uni.values || [];
+    } catch (e) {
+      return;
+    }
+    for (const entry of values) {
+      if (entry && typeof entry === 'object') Object.values(entry).forEach(x => visit(x, depth + 1));
+    }
+  };
+  try {
+    visit(root, 0);
+  } catch (e) {
+    budget.tooDeep = true;
+  }
+  return {parts, tooDeep: budget.tooDeep};
+};
+// {count, kinds}: the number of leaves that carry key data, and the parts present, in KEY_DATA_PARTS order.
+// A leaf nested too deep to read counts as carrying key data (no kind is named for it).
+export const leavesKeyData = mmrDescriptor => {
+  const leaves = Array.isArray(mmrDescriptor?.dataDescriptors) ? mmrDescriptor.dataDescriptors : [];
+  const found = new Set();
+  let count = 0;
+  for (const d of leaves) {
+    const {parts, tooDeep} = keyDataOf(d);
+    if (parts.size || tooDeep) count += 1;
+    parts.forEach(p => found.add(p));
+  }
+  return {count, kinds: KEY_DATA_PARTS.filter(p => found.has(p))};
+};
+// The same for the answer to this request ("All fields": the key data row). None when the wallet
+// cannot build the answer.
+export const sentLeavesKeyData = (detail, storedHex) => {
+  try {
+    const stored = parseStoredAttestationHex(storedHex);
+    return leavesKeyData(sharedMmrDescriptor(detail, stored.mmrDescriptor, stored.signatureData));
+  } catch (e) {
+    return {count: 0, kinds: []};
+  }
 };
 
 /**
@@ -458,9 +616,22 @@ export function assertResponseDestination(request) {
 export function describeDestination(request) {
   const uri = responseUriOf(request);
   if (!uri) return {kind: 'none', host: null};
-  const text = uri.getUriString();
-  const host = (/^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i.exec(text) || [])[1] || text;
-  return {kind: uriIs(uri, ResponseURI.TYPE_POST) ? 'post' : 'redirect', host};
+  return {kind: uriIs(uri, ResponseURI.TYPE_POST) ? 'post' : 'redirect', host: destinationHost(uri.getUriString())};
+}
+
+// The place a response address names, for the review: the host (and port) as the delivery's own URL
+// parser reads it, never the user information, the path or the query. An address without a host (an
+// app callback such as "requesterapp:answer") names the app by its scheme.
+function destinationHost(text) {
+  const {URL} = require('react-native-url-polyfill');
+  try {
+    const url = new URL(text);
+    if (url.host) return url.host;
+    const scheme = url.protocol.replace(/:$/, '');
+    return scheme ? `the app ${scheme}` : 'an address the wallet cannot read';
+  } catch (e) {
+    return 'an address the wallet cannot read';
+  }
 }
 
 // The DataResponse detail with one stored credential: whole, or (PARTIAL_DATA) the asked fields.

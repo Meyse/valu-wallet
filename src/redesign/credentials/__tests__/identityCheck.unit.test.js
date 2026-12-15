@@ -207,8 +207,8 @@ describe('Identity check screen', () => {
     expect(mockSheet.visible).toBe(true);
     expect(mockSheet.title).toBe('The identity check could not start');
     expect(JSON.stringify([mockSheet.title, mockSheet.body])).not.toMatch(/abc\.def|https|Payment/);
-    // One white Try again (DESIGN.md button rules); the handle, a drag and Back close the sheet.
-    expect(mockSheet.buttons.map(b => [b.label, b.variant])).toEqual([['Try again', 'secondary']]);
+    // One blue Try again (a lone sheet button, Max 2026-12-15); the handle, a drag and Back close the sheet.
+    expect(mockSheet.buttons.map(b => [b.label, b.variant])).toEqual([['Try again', 'accent']]);
     mockLaunch.mockResolvedValueOnce({outcome: 'incomplete'});
     await act(async () => mockSheet.buttons[0].onPress());
     expect(mockLaunch).toHaveBeenCalledTimes(2);
