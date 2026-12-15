@@ -43,6 +43,8 @@ export const VALU_ID_STATUSES = ['claiming', 'registering', 'registered', 'refus
 export const VALU_ID_SHOWN = ['claiming', 'registering', 'registered'];
 // The statuses that the app keeps checking on the chain.
 export const VALU_ID_PENDING = ['claiming', 'registering'];
+// The provisioning job states of a pending ID that the record keeps (see valuIdOf `server`).
+export const SERVER_JOBS = ['none', 'committed', 'registered'];
 
 export const valuIdOf = id =>
   id && typeof id === 'object' && typeof id.fqn === 'string' && typeof id.identityAddress === 'string'
@@ -62,6 +64,12 @@ export const valuIdOf = id =>
         // A claim: whether the provisioning request may have gone out (false: it never did, the
         // claim can be tried again). A record without the field counts as sent.
         sent: id.sent !== false,
+        // A pending ID: the provisioning job the Valu server last reported for the profile
+        // (valuIdClaim.js readProvisioning): 'none' (no job), 'committed', 'registered', or null
+        // (not read yet).
+        server: VALU_ID_PENDING.includes(id.status) && SERVER_JOBS.includes(id.server) ? id.server : null,
+        // A registered ID: the user has opened its "ready" row on Home (the row then goes).
+        seen: id.status === 'registered' && id.seen === true,
       }
     : null;
 

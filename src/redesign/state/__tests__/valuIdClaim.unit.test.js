@@ -14,6 +14,8 @@ jest.mock('../../../actions/actions/services/dispatchers/verusid/verusid', () =>
 jest.mock('../../../actions/actions/channels/verusid/dispatchers/VerusidWalletReduxManager', () => ({updatePendingVerusIds: jest.fn()}));
 jest.mock('../../../actions/actions/notifications/dispatchers/notifications', () => ({dispatchRemoveNotification: jest.fn()}));
 jest.mock('../../../utils/auth/authBox', () => ({requestServiceStoredData: jest.fn()}));
+// No Valu request in these tests: the server's job is not read (valuIdServerJob.unit.test.js).
+jest.mock('../../../utils/services/ValuProvider', () => ({checkAttestationStatus: jest.fn(() => Promise.reject(new Error('offline')))}));
 jest.mock('../../../actions/actions/updates/sessionRequests', () => ({
   captureSessionScope: () => ({sessionScoped: true, accountHash: 'ab12cd34ef56', sessionEpoch: 1}),
   sessionScopeIsCurrent: () => mockCurrent,

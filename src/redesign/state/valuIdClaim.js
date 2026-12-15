@@ -23,6 +23,15 @@
 // lifecycles), so Receive pass and Share request see it. No tap. Once: the ID record keeps
 // `linked`; a cleanup that fails is kept as `cleanup` and done at the next check. One check at a
 // time per profile (a second caller gets the running one).
+// The Valu server's job (QA 2, Max 2026-12-15; valuapi cff4cef): while a claim whose request went
+// out is pending and the chain does not have the ID, the check also reads the provisioning job of
+// the profile (POST /attestation-status, data.identity.provisioning: null (no job) | committed |
+// registered | failed; readProvisioning), at most every SERVER_READ_MS:
+//   failed (a job older than 30 min, or an error of registeridentity) with the chain's conclusive
+//     "absent" -> failed: Home shows "not made" and another Valu ID can be claimed;
+//   null (no job) -> kept pending as server 'none': Home says it takes longer, the checks go on;
+//   committed, registered -> kept pending (the chain decides "registered").
+// A read that fails or answers something else changes nothing.
 // Never shows or logs a key, a signature or a token.
 import {useCallback, useRef} from 'react';
 import {useFocusEffect} from '@react-navigation/native';
@@ -36,6 +45,7 @@ import {dispatchRemoveNotification} from '../../actions/actions/notifications/di
 import {requestServiceStoredData} from '../../utils/auth/authBox';
 import {NOTIFICATION_TYPE_VERUSID_FAILED, VERUSID_SERVICE_ID} from '../../utils/constants/services';
 import {VALU_ID_PENDING, markValuIdRegistered, readValuId, readValuIdStrict, useProfileLook, writeValuId} from './profileLook';
+import ValuProvider from '../../utils/services/ValuProvider';
 
 // A claim the server never confirmed ("claiming") that the chain does not show after a day is
 // failed (VRSCTEST registers in about 5 minutes; a mainnet registration takes longer, never a day).
@@ -256,6 +266,40 @@ async function serviceSaysFailed(id, deps) {
   }
 }
 
+// The least time between two reads of the server's provisioning job for one profile.
+export const SERVER_READ_MS = 60000;
+const serverReadAt = new Map(); // accountHash -> time of the last read
+
+// The provisioning job the Valu server reports for the open profile: null (no job), 'committed',
+// 'registered', 'failed', or undefined when the read failed or the answer is none of these (then
+// nothing changes). sessionScope: the profile the read is for. Never throws.
+export async function readProvisioning(sessionScope, deps = {}) {
+  try {
+    const {reply} = await (deps.attestationStatus ?? (opts => ValuProvider.checkAttestationStatus(opts)))({sessionScope});
+    if (!reply || reply.success !== true || !reply.data || typeof reply.data !== 'object') return undefined;
+    const identity = reply.data.identity;
+    if (!identity || typeof identity !== 'object' || !('provisioning' in identity)) return undefined;
+    const job = identity.provisioning;
+    if (job === null) return null;
+    const state = typeof job === 'string' ? job : job && typeof job === 'object' ? job.status ?? job.state : undefined;
+    return ['committed', 'registered', 'failed'].includes(state) ? state : undefined;
+  } catch (e) {
+    return undefined;
+  }
+}
+
+// The server's job, read for a pending ID whose request went out, at most every SERVER_READ_MS per
+// profile. undefined when not read.
+async function serverJobOf(accountHash, id, sessionScope, now, deps) {
+  if (!VALU_ID_PENDING.includes(id.status) || id.sent === false) return undefined;
+  const last = serverReadAt.get(accountHash);
+  if (last != null && now - last < SERVER_READ_MS) return undefined;
+  serverReadAt.set(accountHash, now);
+  return readProvisioning(sessionScope, deps);
+}
+// Tests: forget the read times.
+export const resetServerReads = () => serverReadAt.clear();
+
 // The check running per profile (account hash): a second caller gets it, so an ID is never linked
 // twice by two checks at once.
 const checking = new Map();
@@ -315,6 +359,20 @@ async function recheckOnce(accountHash, {getState, now = Date.now}, deps) {
       const {linked, cleaned} = await linkToProfile(id, captureSessionScope(state), deps);
       await markValuIdRegistered(accountHash, id.identityAddress, {linked, cleanup: linked && !cleaned});
       return 'registered';
+    }
+    // The Valu server's job for the profile (see the top of the file).
+    const job = await serverJobOf(accountHash, id, captureSessionScope(state), now(), deps);
+    if (getState().authentication.activeAccount?.accountHash !== accountHash) return id.status;
+    if (job === 'failed' && answer === 'absent') {
+      await writeValuId(accountHash, cur => (cur && cur.identityAddress === id.identityAddress && VALU_ID_PENDING.includes(cur.status) ? {...cur, status: 'failed'} : undefined));
+      return 'failed';
+    }
+    const server = job === null ? 'none' : job === 'committed' || job === 'registered' ? job : undefined;
+    if (server !== undefined && server !== id.server) {
+      id =
+        (await writeValuId(accountHash, cur =>
+          cur && cur.identityAddress === id.identityAddress && VALU_ID_PENDING.includes(cur.status) ? {...cur, server} : undefined,
+        )) ?? id;
     }
     // A job the service reports as failed (a verified reply, saved on the pending entry by the old
     // provisioning poller) and that the chain does not have: failed, so another name can be tried.
