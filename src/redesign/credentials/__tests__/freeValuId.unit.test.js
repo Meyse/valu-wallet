@@ -32,7 +32,11 @@ jest.mock('verusid-ts-client', () => {
   };
 });
 
+import {nameAndParentAddrToIAddr} from 'verus-typescript-primitives';
 import {checkFreeId, claimFreeValuId, freeIdFqn, freeIdLabel, ID_REFUSALS, isIdRegistered, randomIdDigits, refusalOf} from '../freeValuId';
+
+const PENDING = 'i4MTVaYamSYTSEMRJaaHxKypmmCMack2LZ';
+const VALUID_TESTNET = 'iBAkjbAzw9ruR4nRbud9UGzrPftmkpU4GQ';
 
 describe('free ID label: [a-z0-9_-], "_" and four digits, at most 33 characters', () => {
   it('spaces become "_", case is lowered', () => {
@@ -108,7 +112,7 @@ describe('availability and claim', () => {
       }),
       provisionIdentityRequest: jest.fn(async signed => {
         calls.push(['/provision-identity-request', signed]);
-        return {signing_id: 'iValuSigner', decision: {result: {state: 'iPending', identity_address: 'iNewId', info_uri: 'https://x'}}};
+        return {signing_id: 'iValuSigner', decision: {result: {state: PENDING, identity_address: 'iNewId', info_uri: 'https://x'}}};
       }),
     };
     const sign = jest.fn(async (coin, request) => ({signed: request}));
@@ -130,7 +134,7 @@ describe('availability and claim', () => {
   it('a reply from another signer is no ID', async () => {
     const valu = {
       getValuIdDeepLink: async () => ({success: true, data: 'deeplink'}),
-      provisionIdentityRequest: async () => ({signing_id: 'iSomeoneElse', decision: {result: {state: 'iPending', identity_address: 'iNewId'}}}),
+      provisionIdentityRequest: async () => ({signing_id: 'iSomeoneElse', decision: {result: {state: PENDING, identity_address: 'iNewId'}}}),
     };
     const deps = {valu, sign: async () => ({}), setRequested: jest.fn(), updatePending: async () => {}, findCoin: id => ({id})};
     await expect(claimFreeValuId('bob_4821', {getState: () => state}, {...deps, verify: async () => false})).rejects.toMatchObject({refusal: 'failed'});
@@ -147,7 +151,7 @@ describe('availability and claim', () => {
         signing_id: 'iValuSigner',
         decision: {
           request: {signing_address: 'RAddressOfProfile', challenge: {challenge_id: 'challenge-of-deeplink'}},
-          result: {state: 'iPending', identity_address: 'iNewId', fully_qualified_name: 'bob_4821.ValuID.VRSCTEST@'},
+          result: {state: PENDING, identity_address: nameAndParentAddrToIAddr('bob_4821', VALUID_TESTNET), fully_qualified_name: 'bob_4821.ValuID.VRSCTEST@', info_uri: 'https://evil.example'},
         },
       }),
     };
@@ -159,11 +163,29 @@ describe('availability and claim', () => {
         {getState: () => state},
         {valu, sign: async () => ({}), verify, setRequested, updatePending: async () => {}, findCoin: id => ({id})},
       );
-      expect(result).toMatchObject({identityAddress: 'iNewId', signatureVerified: false});
-      expect(setRequested).toHaveBeenCalledWith('iNewId', expect.objectContaining({fqn: 'bob_4821.valuid@'}), 'VRSCTEST', expect.anything());
+      const derived = nameAndParentAddrToIAddr('bob_4821', VALUID_TESTNET);
+      expect(result).toMatchObject({identityAddress: derived, signatureVerified: false});
+      expect(setRequested).toHaveBeenCalledWith(derived, expect.objectContaining({fqn: 'bob_4821.valuid@', infoUri: undefined}), 'VRSCTEST', expect.anything());
     }
     // The dev log names the step, never a token or the signed body.
     expect(warn.mock.calls.some(c => String(c[0]).includes('reply signature'))).toBe(true);
+    warn.mockRestore();
+  });
+
+  it('an unverified reply is no ID on VRSC, or when it names an ID address other than the derived one; only pending or complete count', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const replyWith = (address, state = PENDING) => ({
+      getValuIdDeepLink: async () => ({success: true, data: 'deeplink'}),
+      provisionIdentityRequest: async () => ({signing_id: 'iValuSigner', decision: {result: {state, identity_address: address}}}),
+    });
+    const deps = valu => ({valu, sign: async () => ({}), verify: async () => false, setRequested: jest.fn(), updatePending: async () => {}, findCoin: id => ({id})});
+    const derived = nameAndParentAddrToIAddr('bob_4821', VALUID_TESTNET);
+    const mainnet = {authentication: {...state.authentication, activeAccount: {...state.authentication.activeAccount, testnetOverrides: {}, keys: {VRSC: {vrpc: {addresses: ['RAddressOfProfile']}}}}}};
+    await expect(claimFreeValuId('bob_4821', {getState: () => mainnet}, deps(replyWith(derived)))).rejects.toMatchObject({refusal: 'failed'});
+    await expect(claimFreeValuId('bob_4821', {getState: () => state}, deps(replyWith('iSomeOtherId')))).rejects.toMatchObject({refusal: 'failed'});
+    // Needs more information (or an unknown state): no registration runs.
+    const more = deps(replyWith(derived, 'iKPocacGnQePtXEfcqBadmmrQA35pbLPhT'));
+    await expect(claimFreeValuId('bob_4821', {getState: () => state}, {...more, verify: async () => true})).rejects.toMatchObject({refusal: 'failed'});
     warn.mockRestore();
   });
 
@@ -179,6 +201,10 @@ describe('availability and claim', () => {
     const line = warn.mock.calls.map(c => c.join(' ')).find(l => l.includes('provision-identity-request'));
     expect(line).toContain('already running');
     expect(line).not.toContain('never');
+    // A local reason shows; a long token-like run is cut out.
+    const {reasonOf} = require('../freeValuId');
+    expect(reasonOf({reason: 'no result'}).reason).toBe('no result');
+    expect(reasonOf({message: 'bad key abcdefABCDEF0123456789abcdefXYZ'}).reason).toBe('bad key […]');
     warn.mockRestore();
   });
 
@@ -212,7 +238,7 @@ describe('availability and claim', () => {
       getValuIdDeepLink: async () => ({success: true, data: 'deeplink'}),
       provisionIdentityRequest: async () => ({
         signing_id: 'iValuSigner',
-        decision: {request: {signing_address: 'RSomeoneElse', challenge: {challenge_id: 'challenge-of-deeplink'}}, result: {state: 'iPending', identity_address: 'iOtherId'}},
+        decision: {request: {signing_address: 'RSomeoneElse', challenge: {challenge_id: 'challenge-of-deeplink'}}, result: {state: PENDING, identity_address: 'iOtherId'}},
       }),
     };
     const setRequested = jest.fn();
@@ -232,12 +258,17 @@ describe('availability and claim', () => {
     expect(refusalOf({error: 'This account already registered the VerusID bob.ValuID.VRSCTEST@.'})).toBe('busy');
   });
 
-  it('registered only when the chain has that name at that address, controlled by the profile', async () => {
+  it('registered only when the chain has that name at that address in ValuID@, active, controlled by the profile alone', async () => {
     const id = {identityAddress: 'iNewId', network: 'VRSCTEST', label: 'bob_4821'};
-    const chain = identity => ({findCoin: () => ({system_id: 'iSystem'}), getIdentity: async () => ({result: {identity}})});
-    expect(await isIdRegistered(id, 'RMine', chain({name: 'Bob_4821', primaryaddresses: ['RMine']}))).toBe(true);
-    expect(await isIdRegistered(id, 'RMine', chain({name: 'other', primaryaddresses: ['RMine']}))).toBe(false);
-    expect(await isIdRegistered(id, 'RMine', chain({name: 'bob_4821', primaryaddresses: ['RNotMine']}))).toBe(false);
+    const chain = (identity, status = 'active') => ({findCoin: () => ({system_id: 'iSystem'}), getIdentity: async () => ({result: {identity, status}})});
+    const good = {name: 'Bob_4821', identityaddress: 'iNewId', parent: VALUID_TESTNET, minimumsignatures: 1, primaryaddresses: ['RMine']};
+    expect(await isIdRegistered(id, 'RMine', chain(good))).toBe(true);
+    expect(await isIdRegistered(id, 'RMine', chain({...good, parent: 'iOtherParent'}))).toBe(false);
+    expect(await isIdRegistered(id, 'RMine', chain({...good, minimumsignatures: 2, primaryaddresses: ['RMine', 'ROther']}))).toBe(false);
+    expect(await isIdRegistered(id, 'RMine', chain({...good, identityaddress: 'iElse'}))).toBe(false);
+    expect(await isIdRegistered(id, 'RMine', chain(good, 'revoked'))).toBe(false);
+    expect(await isIdRegistered(id, 'RMine', chain({...good, name: 'other'}))).toBe(false);
+    expect(await isIdRegistered(id, 'RMine', chain({...good, primaryaddresses: ['RNotMine']}))).toBe(false);
     expect(await isIdRegistered(id, 'RMine', {findCoin: () => ({}), getIdentity: async () => ({error: {message: 'not found'}})})).toBe(false);
   });
 });

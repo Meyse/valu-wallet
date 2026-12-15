@@ -26,10 +26,13 @@
 // The reply's signature (Android QA 2026-12-15, reproduced from Node the same day): the VRSCTEST
 // server accepts the claim and starts the registration, but its signature on the reply does not
 // verify (verifyIdProvisioningResponse false; the daemon's verifyhash false too). The old UI never
-// checks it. So a reply that fails the check does not refuse the claim (the server is making the
-// ID, and a second claim is refused as "already running"): the ID stays "registering" until the
-// chain has it at that address, with this name, controlled by this profile (isIdRegistered).
+// checks it. So on VRSCTEST only, a reply that fails the check does not refuse the claim (the
+// server is making the ID, and a second claim is refused as "already running"), when its ID address
+// is the one the app derives itself from the label and the ValuID@ parent: the reply then decides
+// nothing the app did not know. Its status URL (info_uri) is not kept. The ID stays "registering"
+// until the chain has it (isIdRegistered). On VRSC the reply must verify.
 import {primitives} from 'verusid-ts-client';
+import {nameAndParentAddrToIAddr} from 'verus-typescript-primitives';
 import ValuProvider from '../../utils/services/ValuProvider';
 import {CoinDirectory} from '../../utils/CoinData/CoinDirectory';
 import {signIdProvisioningRequest} from '../../utils/api/channels/vrpc/requests/signIdProvisioningRequest';
@@ -46,6 +49,9 @@ export const FREE_ID = {
   namespace: 'valuid@',
   // Sent as the challenge parent, as the old UI (ValuAttestation.js:174); the server uses its own.
   parent: 'iQ2TqQot9W7mLrcCRJKnAZmaPTTY6sx4S4',
+  // The ValuID@ namespace that the server registers in, per network (VRSCTEST: the server's VALU_ID,
+  // the ValuID identity on the testnet chain, the signer of its deep links; 2026-12-15).
+  parents: {VRSCTEST: 'iBAkjbAzw9ruR4nRbud9UGzrPftmkpU4GQ', VRSC: 'iQ2TqQot9W7mLrcCRJKnAZmaPTTY6sx4S4'},
   digits: 4,
   // The whole label, digits included.
   labelMax: 33,
@@ -103,13 +109,17 @@ export const refusalOf = errorOrReply => {
 };
 
 // The server's reason of a failed step, for the dev log: no token, key, signature or body.
+// Long runs of base64 or hex (a token or a signature a server text might echo) are cut out.
+const scrub = text => (typeof text === 'string' ? text.replace(/[A-Za-z0-9+/=_-]{24,}/g, '[…]').slice(0, 200) : null);
 export const reasonOf = errorOrReply => {
   if (errorOrReply == null) return {reason: 'no reply'};
-  const text = errorOrReply.error ?? errorOrReply.message ?? errorOrReply.error_desc ?? null;
+  const text = errorOrReply.reason ?? errorOrReply.error ?? errorOrReply.message ?? errorOrReply.error_desc ?? null;
+  const status = Number(errorOrReply.status);
+  const code = errorOrReply.code;
   return {
-    status: errorOrReply.status ?? null,
-    code: errorOrReply.code ?? null,
-    reason: typeof text === 'string' ? text.slice(0, 200) : null,
+    status: Number.isInteger(status) ? status : null,
+    code: typeof code === 'string' && /^[A-Z_]{2,40}$/.test(code) ? code : null,
+    reason: scrub(text),
   };
 };
 
@@ -219,6 +229,12 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
   if (result.state === primitives.LOGIN_CONSENT_PROVISIONING_RESULT_STATE_FAILED.vdxfid) {
     throw refused(refusalOf({message: result.error_desc}), 'reply', {reason: result.error_desc ?? 'state failed'});
   }
+  // Only a registration that runs or is done (as handleProvisioningResponse).
+  const STARTED = [
+    primitives.LOGIN_CONSENT_PROVISIONING_RESULT_STATE_PENDINGAPPROVAL?.vdxfid,
+    primitives.LOGIN_CONSENT_PROVISIONING_RESULT_STATE_COMPLETE?.vdxfid,
+  ];
+  if (!STARTED.includes(result.state)) throw refused('failed', 'reply', {reason: 'state not pending or complete'});
   const identityAddress = result.identity_address;
   if (!identityAddress) throw refused('failed', 'reply', {reason: 'no identity address'});
 
@@ -226,12 +242,22 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
   // The chain check decides whether the ID is made.
   let verified = false;
   try {
-    verified = await (deps.verify ?? verifyIdProvisioningResponse)(coinObj, reply);
+    verified = (await (deps.verify ?? verifyIdProvisioningResponse)(coinObj, reply)) === true;
   } catch (e) {
     devLog('reply signature: check failed', e);
   }
   assertCurrent();
-  if (!verified) devLog('reply signature: does not verify; the chain check decides', {reason: `signer ${response.signing_id}`});
+  if (!verified) {
+    if (network !== 'VRSCTEST') throw refused('failed', 'reply', {reason: 'signature does not verify'});
+    let expected = null;
+    try {
+      expected = nameAndParentAddrToIAddr(label, FREE_ID.parents.VRSCTEST);
+    } catch (e) {
+      expected = null;
+    }
+    if (!expected || expected !== identityAddress) throw refused('failed', 'reply', {reason: 'unsigned reply names another ID address'});
+    devLog('reply signature: does not verify (VRSCTEST); the ID address is the derived one, the chain check decides', {reason: 'unverified'});
+  }
 
   // Pending in the wallet, as the old UI keeps it (the old ID screens show it and link it).
   await (deps.setRequested ?? setRequestedVerusId)(
@@ -241,7 +267,8 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
       fqn,
       signingId: loginRequest.signing_id,
       createdAt: Number((Date.now() / 1000).toFixed(0)),
-      infoUri: result.info_uri,
+      // An unverified reply's URL is never fetched (the notification worker reads it later).
+      infoUri: verified ? result.info_uri : undefined,
       provisioningName: label,
     },
     coinObj.id,
@@ -261,7 +288,14 @@ export async function isIdRegistered({identityAddress, network, label}, ownerAdd
     const res = await (deps.getIdentity ?? getIdentity)(coinObj.system_id, identityAddress);
     const identity = res?.result?.identity;
     if (res?.error || !identity) return false;
+    if (res.result.status != null && res.result.status !== 'active') return false;
+    if (identity.identityaddress != null && identity.identityaddress !== identityAddress) return false;
     if (label && String(identity.name ?? '').toLowerCase() !== label.toLowerCase()) return false;
+    // In the ValuID@ namespace of the network.
+    const parent = FREE_ID.parents[network];
+    if (parent && identity.parent !== parent) return false;
+    // The profile's one key alone can sign for it.
+    if (Number(identity.minimumsignatures ?? 1) !== 1) return false;
     return Array.isArray(identity.primaryaddresses) && identity.primaryaddresses.includes(ownerAddress);
   } catch (e) {
     return false;
