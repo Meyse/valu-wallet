@@ -1,6 +1,6 @@
 // Credentials tab (approved 2026-12-15): expired passes leave the passes stack for the one
 // "Expired" row; expired credentials stay. And the PROVISIONAL QR payload of an open pass.
-import {credentialSections} from '../credentialSections';
+import {credentialSections, rowStatus} from '../credentialSections';
 import {describeCredential, passQrPayload, qrModuleCount} from '../credentialFormat';
 import {decodeHostedPacket, hostedBytes} from '../credentialOffer';
 
@@ -60,6 +60,38 @@ describe('credentialSections', () => {
   it('gives empty sections for no items', () => {
     expect(credentialSections([])).toEqual({passes: [], expiredPasses: [], credentials: []});
     expect(credentialSections(undefined)).toEqual({passes: [], expiredPasses: [], credentials: []});
+  });
+});
+
+describe('rowStatus (a row of the tab)', () => {
+  const row = (over = {}, card = {}) => ({expired: false, verified: true, ...over, card: {name: 'Student ID', expiryDate: null, expiryUnreadable: false, ...card}});
+
+  it('says when a live credential expires, with no pill', () => {
+    expect(rowStatus(row({}, {expiryDate: new Date('2029-01-15')}))).toEqual({line: 'Expires Jan 2029', mark: null, label: 'Student ID, Expires Jan 2029'});
+  });
+
+  it('gives an expired credential the Expired line and the EXPIRED pill', () => {
+    expect(rowStatus(row({expired: true}, {expiryDate: new Date('2026-11-02')}))).toEqual({line: 'Expired Nov 2026', mark: 'EXPIRED', label: 'Student ID, Expired Nov 2026'});
+  });
+
+  it('says only "Expired" when the expiry date does not read', () => {
+    expect(rowStatus(row({expired: true}, {expiryUnreadable: true})).line).toBe('Expired');
+  });
+
+  it('has no second line without an expiry date', () => {
+    expect(rowStatus(row())).toEqual({line: null, mark: null, label: 'Student ID'});
+  });
+
+  it('puts NOT VERIFIED before EXPIRED, as the card stamps it, and says it to screen readers', () => {
+    const status = rowStatus(row({expired: true, verified: false}, {expiryDate: new Date('2026-11-02')}));
+    expect(status.mark).toBe('NOT VERIFIED');
+    expect(status.label).toBe('Student ID, Expired Nov 2026, not verified');
+  });
+
+  it('leaves the EXPIRED pill out in the Expired group, not the NOT VERIFIED one', () => {
+    const expiry = {expiryDate: new Date('2026-11-02')};
+    expect(rowStatus(row({expired: true}, expiry), {hideExpired: true}).mark).toBeNull();
+    expect(rowStatus(row({expired: true, verified: false}, expiry), {hideExpired: true}).mark).toBe('NOT VERIFIED');
   });
 });
 
