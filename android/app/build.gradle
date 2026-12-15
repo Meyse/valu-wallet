@@ -209,6 +209,8 @@ dependencies {
     // VerusBiometricEnrollmentModule binds every vault-key read to its own
     // BiometricPrompt CryptoObject instead of relying on a time-based auth window.
     implementation("androidx.biometric:biometric:1.1.0")
+    // Compile classpath had activity 1.7.0 through React Native; runtime already resolves 1.9.3; BackEventCompat needs 1.8.0 or later.
+    implementation("androidx.activity:activity:1.9.3")
 
     implementation 'com.google.mlkit:barcode-scanning:17.3.0'
 

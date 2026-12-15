@@ -59,6 +59,8 @@ same subject.
 | 2026-12-12 | Transaction details: a row of the coin's transaction list opens a sheet in the "Ledger" layout (title "Transaction", date, status badge; the amount line with the coin; one row per fact with the label above the value; "View in explorer" as a link row with the external-link icon). No Figma frame exists for it; the options are on the Design canvas "Transaction details sheet explorations". |
 | 2026-12-12 | iOS back button on a pushed screen (Max, option C): one round Liquid Glass back button for the whole stack, fixed in place, as in the iOS 26 navigation bar. The screens slide under it. It is glass in every frame in which it shows; it never moves with a screen and never shows as a plain circle. Replaces the rule "a plain circle while the card moves". See [Platform: iOS](#platform-ios). |
 | 2026-12-14 | Android 17 top row (Max, "go, with the circle"): the back and close button is a soft round fill, 40 dp, white at 12 % (later the same day `#404040A8`, readable on the gradient and the camera; see [Back button and close mark](#back-button-and-close-mark-material-3-icon-button)), and its left edge is at 20 dp on every screen (Android 17 keeps the button fixed; the content keeps its own edge). The tall sheets go up to the status bar (detent 1.0, 28 dp corners and handle stay), and their title sits next to the X on the left in the type of a full-screen page title. Replaces the rule of 2026-12-11 "a plain white icon, no circle, no fill" and the 93 % height of the tall sheets. See [Platform: Android](#platform-android). |
+| 2026-12-14 | Android predictive back (Max): on Android 16 and later a back swipe on a pushed page of the new Home stack previews the close (the page shrinks to 90 % with rounded corners and moves with the finger, the page before shows behind it), as Android 17 Settings. Release goes back with the page close from there; a cancelled swipe springs back. Android 15 and older, "Remove animations", sheets and the other places stay as before. See [Back gesture](#back-gesture). |
+| 2026-12-14 | Predictive back strength (measured on an Android 17 emulator): the preview follows the finger's travel, scale `1 − 0.15 (1 − e^(−4x))` (85 % at the end), shift 23 dp from the left edge only, corners 28 dp (token kept; the system has about 40 dp) full from x = 0.1, dim 45 % by a scrim. Replaces the linear 90 % preview. See [Back gesture](#back-gesture). |
 | 2026-12-14 | Sheets of choices have a visible title (Max, 2026-12-14): backup "Back up your wallet", import "Recover your wallet", first start "Create or recover a wallet" (`WaySheetTitle` in `onboarding/import/ImportWaySheet.js`). The Paper artboards show these sheets with no title. |
 | 2026-12-14 | "Profile", not "Account" (Max, after the Figma "Screens V4" frames "Credentials/ID's"): one seed is one profile. All user-facing text in the redesign says profile: the tab "Profile", "Select profile", "Add profile", "Manage profiles", "Remove profile", "Name your profile". Code names, route names and test IDs keep "account". Not changed: "Google account" and "iCloud account" (other accounts), the Welcome button "Set up or recover a crypto account" (Paper V01-A copy). The "Select profile" sheet follows the Figma sheet: one card (fill `#00000052`, radius 24, 16 inside), rows 16 above and below and 8 at the sides, a 40 px tile, a 1 px `#FFFFFF14` line under each profile row, "Add profile" as the last row with a `#3D3D3D` disc. No outline per row and no gradient outline on the open profile; a check on the right marks it until the profile badges come (the Figma sheet has no mark). The Receive sheet drops its gradient outline too. The gradient pill on the Profile tab stays (the Figma Me screen has one). |
 | 2026-12-14 | iOS, every version: the selected tab has a filled icon (Max, 2026-12-14), so colour is not the only sign. First built for iOS 15 to 18 only; Max asked for it on iOS 26 (Liquid Glass) also, the same day. Android is unchanged. See [Tab bar](#tab-bar). |
@@ -1032,6 +1034,38 @@ A screen that takes the whole display for one task (Scan QR code).
 - A hint under the top row is left-aligned.
 - Do not: slide it up from the bottom like an iOS sheet, and do not centre
   the title.
+
+### Back gesture
+
+Android 16 and later (Max, 2026-12-14; `predictiveBack.js`, native
+`ValuPredictiveBack.kt`): a back swipe from the screen edge on a pushed
+page of the new Home stack previews the close while the finger is down, as
+Android 17 Settings. The preview follows the finger's travel x (0 to 1 of
+the screen width; native sends `touchX` from the swipe edge, not
+`BackEventCompat.progress`, which runs about 0.87 of the travel):
+
+- Page scale `1 − 0.15 · (1 − e^(−4x))`: 91.7 / 88.2 / 86.4 / 85.5 % at
+  x = 20 / 40 / 60 / 80 % (system, measured on an Android 17 emulator);
+  90 % at x = 0.27, flat near 85 %.
+- Shift (left edge swipe only) `23 dp · (1 − e^(−4x))`: 13 / 18 / 21 / 22 dp
+  (34 / 47 / 55 / 58 px at 1080 px). No shift from the right edge (the
+  system showed none); the scale is the same from both edges.
+- Corners: 28 dp (the token; the system's are about 40 dp), full from
+  x = 0.1.
+- The page before shows in place behind, dimmed by a black scrim of 45 %
+  (the card overlay of the top card, full from x = 0.1; the system dims 40
+  to 50 %). The scrim fades out with the page close.
+
+Release closes the page with the page close from where the preview is; a
+cancelled swipe springs back. Back acts on the release only, through the
+same path as the Back button, so the result is always that of Back.
+
+- Not on Android 15 and older (no preview; Back as before), with "Remove
+  animations", and not on Home (Back leaves the app), Backup, Add account,
+  the onboarding screens and Scan QR code (the camera view does not take
+  the rounded corners), nor while a sheet, an alert, the keyboard or
+  a page change is in front or running: there Back is as before.
+- iOS is unchanged (its own swipe back).
 
 ### Sheet (Material 3 modal bottom sheet)
 

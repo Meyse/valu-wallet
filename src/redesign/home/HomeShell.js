@@ -20,6 +20,7 @@ import {useDarkSystemStyle} from '../components/darkSystemStyle';
 import {SheetHost} from '../components/systemSheet';
 import {SharedBack} from '../components/Layout';
 import {androidPageOptions, useReduceMotion} from '../components/stackMotion';
+import {HOME_PREVIEW, PreviewStackState, usePreviewController} from '../components/usePredictiveBack';
 import BackupNavigator from '../backup/BackupNavigator';
 import AndroidTabBar from './AndroidTabBar';
 import HomeScreen from './HomeScreen';
@@ -192,8 +193,9 @@ export default function HomeShell({navigation}) {
 }
 
 const MAIN_STACK_OPTIONS = {headerShown: false, cardStyle: {backgroundColor: colors.surface}};
-const ANDROID_MAIN_STACK_OPTIONS = {...MAIN_STACK_OPTIONS, ...androidPageOptions(false)};
-const ANDROID_MAIN_STACK_OPTIONS_STILL = {...MAIN_STACK_OPTIONS, ...androidPageOptions(true)};
+// HOME_PREVIEW: the back gesture preview, Android 16+ (components/predictiveBack.js); null elsewhere.
+const ANDROID_MAIN_STACK_OPTIONS = {...MAIN_STACK_OPTIONS, ...androidPageOptions(false, HOME_PREVIEW)};
+const ANDROID_MAIN_STACK_OPTIONS_STILL = {...MAIN_STACK_OPTIONS, ...androidPageOptions(true, HOME_PREVIEW)};
 // iOS Reduce Motion: a pushed page fades in and out instead of the slide (accessibility rule 11).
 // The fade keeps the shift as an animated value that is always 0. When the setting is switched on
 // while a page is open, the page under it has a shift from the slide (about 40 pt to the left)
@@ -211,11 +213,13 @@ const IOS_MAIN_STACK_OPTIONS_STILL = {...MAIN_STACK_OPTIONS, cardStyleInterpolat
 // icon and action through BackButton or TopBar (DESIGN.md, Platform: iOS). Backup and Add profile
 // give theirs to it too.
 // Android: each page opens with the page motion of Android 17 (fade and grow, stackMotion.js).
+// Android 16+: a back swipe previews the page's close (components/predictiveBack.js).
 // iOS: the default slide; a fade with Reduce Motion.
 // Reduce Motion (iOS) and Remove animations (Android) are followed also when they change while the
 // app runs: React Navigation keeps a card's style until its interpolator changes (stackMotion.js).
 function MainStack() {
   const reduceMotion = useReduceMotion();
+  const {controller: preview, screenLayout} = usePreviewController(HOME_PREVIEW, reduceMotion);
   const screenOptions = IS_IOS
     ? reduceMotion
       ? IOS_MAIN_STACK_OPTIONS_STILL
@@ -227,7 +231,13 @@ function MainStack() {
     <SharedBack>
       <Stack.Navigator
         screenOptions={screenOptions}
-        layout={({children, navigation: stack}) => <AccountsProvider navigation={stack}>{children}</AccountsProvider>}>
+        screenLayout={screenLayout}
+        layout={({children, state, descriptors, navigation: stack}) => (
+          <AccountsProvider navigation={stack}>
+            {preview ? <PreviewStackState controller={preview} state={state} descriptors={descriptors} /> : null}
+            {children}
+          </AccountsProvider>
+        )}>
         <Stack.Screen name="RedesignTabs" component={Tabs} />
         <Stack.Screen name="RedesignSettings" component={SettingsScreen} />
         <Stack.Screen name="RedesignMoneyDetails" component={MoneyDetailsScreen} />
