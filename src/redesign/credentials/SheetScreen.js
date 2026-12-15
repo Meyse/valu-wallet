@@ -78,14 +78,27 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
   }, [navigation, systemBar, isBack, title, confirmLabel, confirmOff]);
   // Android: Back on a page one level down returns to the page before; it does not close the sheet.
   // (A swap of content inside one screen; on iOS 26 the native stack pops by itself.)
+  // Only while this route has focus: another sheet over this one (a second request opened by a
+  // deeplink) owns Back then. No navigation context (unit tests): always focused.
+  const [focused, setFocused] = useState(() => navigation?.isFocused?.() ?? true);
   useEffect(() => {
-    if (!isBack || systemBar) return undefined;
+    if (!navigation?.addListener) return undefined;
+    setFocused(navigation.isFocused?.() ?? true);
+    const offFocus = navigation.addListener('focus', () => setFocused(true));
+    const offBlur = navigation.addListener('blur', () => setFocused(false));
+    return () => {
+      offFocus?.();
+      offBlur?.();
+    };
+  }, [navigation]);
+  useEffect(() => {
+    if (!isBack || systemBar || !focused) return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       actions.current.back?.();
       return true;
     });
     return () => sub.remove();
-  }, [isBack, systemBar]);
+  }, [isBack, systemBar, focused]);
   // One scroll view for every page of a screen that swaps its content: each page comes back at the
   // place the user left it, and a new page starts at the top.
   const scrollRef = useRef(null);

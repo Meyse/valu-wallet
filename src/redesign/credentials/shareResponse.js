@@ -508,9 +508,22 @@ export function assertResponseDestination(request) {
 export function describeDestination(request) {
   const uri = responseUriOf(request);
   if (!uri) return {kind: 'none', host: null};
-  const text = uri.getUriString();
-  const host = (/^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i.exec(text) || [])[1] || text;
-  return {kind: uriIs(uri, ResponseURI.TYPE_POST) ? 'post' : 'redirect', host};
+  return {kind: uriIs(uri, ResponseURI.TYPE_POST) ? 'post' : 'redirect', host: destinationHost(uri.getUriString())};
+}
+
+// The place a response address names, for the review: the host (and port) as the delivery's own URL
+// parser reads it, never the user information, the path or the query. An address without a host (an
+// app callback such as "requesterapp:answer") names the app by its scheme.
+function destinationHost(text) {
+  const {URL} = require('react-native-url-polyfill');
+  try {
+    const url = new URL(text);
+    if (url.host) return url.host;
+    const scheme = url.protocol.replace(/:$/, '');
+    return scheme ? `the app ${scheme}` : 'an address the wallet cannot read';
+  } catch (e) {
+    return 'an address the wallet cannot read';
+  }
 }
 
 // The DataResponse detail with one stored credential: whole, or (PARTIAL_DATA) the asked fields.

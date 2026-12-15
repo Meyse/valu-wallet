@@ -94,6 +94,15 @@ const hexOf = request => request.toBuffer().toString('hex');
 const askRequest = () => GenericRequest.fromWalletDeeplinkUri(askFixture.deeplink);
 const find = (tree, id) => tree.root.findAll(n => n.props.testID === id && typeof n.type !== 'string')[0];
 const textOf = tree => JSON.stringify(tree.toJSON());
+// The rows of the confirm step as {label: value}: each label with its own value.
+const destinationRows = tree => {
+  const texts = find(tree, 'share-destination')
+    .findAll(n => n.type === 'Text')
+    .map(n => [].concat(n.props.children).join(''));
+  const rows = {};
+  for (let i = 0; i < texts.length; i += 2) rows[texts[i]] = texts[i + 1];
+  return rows;
+};
 const press = async (tree, id) => {
   await act(async () => {
     find(tree, id).props.onPress();
@@ -135,8 +144,36 @@ describe('Share Request sheet', () => {
     await press(tree, 'share-request-back');
     await press(tree, 'share-continue');
     expect(find(tree, 'share-destination')).toBeTruthy();
-    expect(textOf(tree)).toContain('"From"');
-    expect(textOf(tree)).toContain('TestAlice@');
+    // To is the requester, From the ID that answers. This request has no response address: the
+    // wallet only signs, so the title does not name the pass and the What row does.
+    expect(destinationRows(tree)).toEqual({To: 'CredentialLab@', From: 'TestAlice@', What: 'HumanPass (test), all 15 fields'});
+  });
+
+  it('shows To, From and What with their values when the wallet sends the whole pass', async () => {
+    mockDestination = {kind: 'post', host: 'example.test'};
+    const {tree} = await open(hexOf(askRequest()));
+    await press(tree, 'share-continue');
+    expect(destinationRows(tree)).toEqual({To: 'CredentialLab@', From: 'TestAlice@', What: 'All 15 fields'});
+  });
+
+  it('says the browser was opened, and where to finish, after a redirect', async () => {
+    mockDestination = {kind: 'redirect', host: 'bank.example'};
+    mockDeliver.mockImplementation(() => Promise.resolve('redirect'));
+    const {tree} = await open(hexOf(askRequest()));
+    await press(tree, 'share-continue');
+    await press(tree, 'share-send');
+    const done = tree.root.findAll(n => n.props.testID === 'share-done')[0].props;
+    expect(done.title).toBe('HumanPass (test) opened in the browser');
+    expect(done.body).toBe('Finish on bank.example.');
+    // The POST result keeps its words.
+    mockDestination = {kind: 'post', host: 'bank.example'};
+    mockDeliver.mockImplementation(() => Promise.resolve('post'));
+    const posted = await open(hexOf(askRequest()));
+    await press(posted.tree, 'share-continue');
+    await press(posted.tree, 'share-send');
+    const postDone = posted.tree.root.findAll(n => n.props.testID === 'share-done')[0].props;
+    expect(postDone.title).toBe('HumanPass (test) sent');
+    expect(postDone.body).toBe('CredentialLab@ has all 15 fields.');
   });
 
   it('opens All fields and the requester inside the sheet; Back and the back button return to the first page', async () => {

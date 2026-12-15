@@ -299,6 +299,23 @@ describe('the partial response', () => {
   });
 });
 
+describe('where the answer goes', () => {
+  const {ResponseURI} = require('verus-typescript-primitives');
+  const {describeDestination} = require('../shareResponse');
+  const to = (uri, type = ResponseURI.TYPE_POST) => describeDestination({responseURIs: [ResponseURI.fromUriString(uri, type)]});
+
+  it('shows the host only: no user information, path or query', () => {
+    expect(to('https://bank.example@evil.example/answer?token=t1')).toEqual({kind: 'post', host: 'evil.example'});
+    expect(to('https://alice:secret@example.test:8443/answer?token=t1')).toEqual({kind: 'post', host: 'example.test:8443'});
+    expect(to('https://example.test/back', ResponseURI.TYPE_REDIRECT)).toEqual({kind: 'redirect', host: 'example.test'});
+  });
+
+  it('names an app callback without a host by its scheme, without path or query', () => {
+    expect(to('requesterapp:answer/alice?token=t1', ResponseURI.TYPE_REDIRECT)).toEqual({kind: 'redirect', host: 'the app requesterapp'});
+    expect(to('requesterapp:///answer?token=t1', ResponseURI.TYPE_REDIRECT).host).toBe('the app requesterapp');
+  });
+});
+
 // A whole-credential response sends the stored descriptor unchanged: the root's label or other
 // metadata leaves too, so "All fields" must list it.
 describe('the whole-credential response lists the metadata it carries', () => {

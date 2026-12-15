@@ -94,6 +94,15 @@ const askFor = keys => {
 };
 const find = (tree, id) => tree.root.findAll(n => n.props.testID === id && typeof n.type !== 'string')[0];
 const textOf = tree => JSON.stringify(tree.toJSON());
+// The rows of the confirm step as {label: value}: each label with its own value.
+const destinationRows = tree => {
+  const texts = find(tree, 'share-destination')
+    .findAll(n => n.type === 'Text')
+    .map(n => [].concat(n.props.children).join(''));
+  const rows = {};
+  for (let i = 0; i < texts.length; i += 2) rows[texts[i]] = texts[i + 1];
+  return rows;
+};
 const press = async (tree, id) => {
   await act(async () => {
     find(tree, id).props.onPress();
@@ -202,7 +211,7 @@ describe('Share Request sheet, partial data', () => {
     expect(confirm.title).toBe('Send 2 fields of your UK passport (test)?');
     // main's sheet rule: the confirm and result sheets hold an action (Android: drawn by the app).
     expect(confirm.holdsAction).toBe(true);
-    expect(textOf(tree)).toContain('"What"');
+    expect(destinationRows(tree)).toEqual({To: 'CredentialLab@', From: 'gamemaxnormal@', What: '2 fields'});
     expect(textOf(tree)).toContain('The wallet sends it to lab.example.test.');
     await press(tree, 'share-send');
 

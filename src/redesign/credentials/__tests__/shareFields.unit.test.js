@@ -24,6 +24,17 @@ describe('first page fields', () => {
     expect(labels(firstPageFields(fields, card))).toEqual(['Real human', 'Over 18', 'Over 21']);
   });
 
+  it('does not let a repeated card-front key take a second slot from a personal field', () => {
+    const {IDENTITY_DATEOFBIRTH} = require('verus-typescript-primitives/dist/vdxf/identitydatakeys');
+    const leaf = (leafKey, value) => ({key: `${leafKey}-${value}`, leafKey, label: leafKey, value});
+    const card = {kind: 'pass', fields: ['kA', 'kB', 'kC', 'kD'].map(key => ({key}))};
+    // The front shows kA, kB, kC and kD once each; kA comes again later, before the date of birth.
+    const sent = [leaf('kA', '1'), leaf('kB', '2'), leaf('kC', '3'), leaf('kD', '4'), leaf('kA', '5'), leaf(IDENTITY_DATEOFBIRTH.vdxfid, '1990-04-12')];
+    expect(firstPageFields(sent, card).map(f => f.value)).toEqual(['1', '2', '3', '4', '1990-04-12']);
+    // Every leaf stays on All fields.
+    expect(groupSentFields(sent).flatMap(g => g.fields)).toHaveLength(6);
+  });
+
   it('never shows a picture or other data, nor the IDs and the type', () => {
     const {card, fields} = load('gym-membership-none');
     const shown = firstPageFields(fields, card);

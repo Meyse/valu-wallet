@@ -26,8 +26,18 @@ const isFirstPageAttribute = key => FIRST_PAGE_WORDS.has(lastPart(key)) || parts
 // CredentialCard.js) and the plain personal attributes, in the order they are sent, at most
 // FIRST_PAGE_MAX. Text fields only: a picture or other data shows on "All fields".
 export function firstPageFields(sentFields, card, max = FIRST_PAGE_MAX) {
-  const front = new Set(card?.kind === 'pass' ? (card.fields || []).slice(0, 4).map(f => f.key) : []);
-  return (sentFields || []).filter(f => f.bytes === undefined && f.leafKey && (front.has(f.leafKey) || isFirstPageAttribute(f.leafKey))).slice(0, max);
+  // The front's fields one by one: a key the front shows once matches one leaf, the first of that key.
+  // A later leaf of the same key is no front field (it stays on "All fields").
+  const frontLeft = {};
+  if (card?.kind === 'pass') (card.fields || []).slice(0, 4).forEach(f => (frontLeft[f.key] = (frontLeft[f.key] || 0) + 1));
+  const onFront = leafKey => {
+    if (!Object.prototype.hasOwnProperty.call(frontLeft, leafKey) || frontLeft[leafKey] < 1) return false;
+    frontLeft[leafKey] -= 1;
+    return true;
+  };
+  return (sentFields || [])
+    .filter(f => f.bytes === undefined && f.leafKey && (onFront(f.leafKey) || isFirstPageAttribute(f.leafKey)))
+    .slice(0, max);
 }
 
 // Groups of "All fields".

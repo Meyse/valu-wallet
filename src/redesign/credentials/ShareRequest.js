@@ -587,6 +587,9 @@ export default function ShareRequest({navigation, route}) {
     : partial
       ? `Asks for ${fieldsWord(askedCount)}`
       : 'Asks for a credential or pass';
+  // The confirm title names the credential unless the wallet only signs ("Sign response?"): then the
+  // What row says which one.
+  const titleNamesItem = !signOnly && !!itemName;
   const subline = chosen ? (partial ? 'Only these fields leave the wallet.' : `The whole ${kindWord}, ${fieldCount}.`) : null;
   // No action before the check and the lookups have finished.
   const footer = loading ? null : blocked ? (
@@ -851,7 +854,7 @@ export default function ShareRequest({navigation, route}) {
             <DataRow label="From" value={identity?.name ?? ''} />
           </View>
           <View style={styles.rowDivider}>
-            <DataRow label="What" value={partial ? fieldCount : `All ${fieldCount}`} />
+            <DataRow label="What" value={titleNamesItem ? (partial ? fieldCount : `All ${fieldCount}`) : `${itemName ?? kindWord}, ${partial ? fieldCount : `all ${fieldCount}`}`} />
           </View>
         </View>
         <Text style={[type.body, styles.muted]} testID="share-next-step">
@@ -864,13 +867,23 @@ export default function ShareRequest({navigation, route}) {
         // The result of the action: drawn like the confirm sheet before it (Android).
         holdsAction
         icon={<Icon name="personCheckWhite" />}
-        title={send.delivered === 'none' ? 'Response signed' : partial ? 'Fields shared' : `${itemName ?? (kindWord === 'pass' ? 'Pass' : 'Credential')} sent`}
+        title={
+          send.delivered === 'none'
+            ? 'Response signed'
+            : send.delivered === 'redirect'
+              ? `${itemName ?? (kindWord === 'pass' ? 'Pass' : 'Credential')} opened in the browser`
+              : partial
+                ? 'Fields shared'
+                : `${itemName ?? (kindWord === 'pass' ? 'Pass' : 'Credential')} sent`
+        }
         body={
           send.delivered === 'none'
             ? 'The response is signed, but this request gives no address to send it to.'
-            : partial
-              ? `${check.requester} has ${fieldCount} of your ${itemName ?? kindWord}.`
-              : `${check.requester} has all ${fieldCount}.`
+            : send.delivered === 'redirect'
+              ? `Finish on ${destination?.host ?? 'the requester'}.`
+              : partial
+                ? `${check.requester} has ${fieldCount} of your ${itemName ?? kindWord}.`
+                : `${check.requester} has all ${fieldCount}.`
         }
         testID="share-done"
         buttons={[{label: 'Done', onPress: close, testID: 'share-done-button'}]}
