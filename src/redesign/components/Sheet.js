@@ -7,12 +7,14 @@
 // The system draws the dim, the slide, the drag down and the tap outside that close the sheet.
 // Android, a sheet that holds an action that must finish (`holdsAction`): the same Material 3 sheet,
 // drawn by the app (components/drawnSheet.js), because the system sheet cannot refuse a drag.
+// Android below API 35 (14 and older): every sheet is drawn that way, because the system sheet does
+// not rise above the keyboard in a window that is not edge to edge (components/sheetKind.js).
 // Keyboard: the system sheet (and the drawn sheet) rises above the keyboard. On a short phone, when
 // the sheet and the keyboard do not fit on the screen, the content takes its tight form
 // (SheetTightContext; Question below).
 import React, {useCallback, useContext, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {NavigationContext} from '@react-navigation/native';
-import {AccessibilityInfo, BackHandler, Keyboard, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {AccessibilityInfo, BackHandler, Keyboard, Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {HeaderRegisterContext, Text} from './Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {colors, type} from '../theme/tokens';
@@ -21,6 +23,7 @@ import {BackdropSourceContext} from './backdropSource';
 import {ContextBridge, IOS, SheetStackView, useSheetHost} from './systemSheet';
 import {DrawnSheet, SheetScrollsContext, SheetTightContext, isTight} from './drawnSheet';
 import {holdNoWindowPan} from './windowPan';
+import {isDrawnSheet} from './sheetKind';
 
 // Kept for the screens that provide it; the system sheet needs no picture of the screen.
 export {BackdropSourceContext};
@@ -36,7 +39,10 @@ export function SheetDragArea({children, style}) {
 // scrolls, and what is outside it (the buttons of a question) stays on the screen. Scrolling is on
 // only while the content does not fit, so a sheet that fits (every sheet at the default text size)
 // drags and looks as before. Android: nestedScrollEnabled, inside the bottom sheet's drag.
-export function SheetScroll({children, style, contentContainerStyle, testID}) {
+// scrollRef: the ScrollView ref (scrollTo). indicator: false hides the scroll bar even when it scrolls.
+// plain: outside the drawn sheet (iOS, system sheet) the ScrollView has only the props the caller
+// passes in `rest` (the ScrollView it replaced on main); inside the drawn sheet it reports overflow.
+export function SheetScroll({children, style, contentContainerStyle, testID, scrollRef, indicator = true, plain = false, ...rest}) {
   const [box, setBox] = useState(0);
   const [inner, setInner] = useState(0);
   const scrolls = inner > box + 1;
@@ -46,17 +52,20 @@ export function SheetScroll({children, style, contentContainerStyle, testID}) {
     reportScrolls?.(scrolls);
   }, [reportScrolls, scrolls]);
   useEffect(() => () => reportScrolls?.(false), [reportScrolls]);
+  const own = plain && !reportScrolls;
   return (
     <ScrollView
+      ref={scrollRef}
       style={[styles.scroll, style]}
       contentContainerStyle={contentContainerStyle}
       // Android: a ScrollView with scrolling off drops the hover of TalkBack's explore by touch
       // (ReactScrollView.dispatchGenericMotionEvent), so its content says nothing on a touch.
-      scrollEnabled={scrolls || !IOS}
-      showsVerticalScrollIndicator={scrolls}
-      bounces={false}
+      scrollEnabled={own ? undefined : scrolls || !IOS}
+      showsVerticalScrollIndicator={own ? undefined : indicator && scrolls}
+      bounces={own ? undefined : false}
       nestedScrollEnabled
-      keyboardShouldPersistTaps="handled"
+      keyboardShouldPersistTaps={own ? undefined : 'handled'}
+      {...rest}
       onLayout={e => setBox(Math.round(e.nativeEvent.layout.height))}
       onContentSizeChange={(w, h) => setInner(Math.round(h))}
       testID={testID}>
@@ -102,7 +111,9 @@ const KEYBOARD_LEAVE_MS = 450;
 // readers only, the first element of the sheet. Not with `fit` (iOS: see grabberSpace below).
 const SHEET_MIN_CONTENT = 72;
 export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe = true, holdsAction = false, fit = false, ownScroll = false, cardStyle, tightCardStyle, title, children, testID}) {
-  const drawn = !IOS && holdsAction;
+  // Android below API 35 (not edge to edge): every sheet is drawn, the system sheet would not rise
+  // above the keyboard there (sheetKind.js).
+  const drawn = isDrawnSheet({ios: IOS, holdsAction, apiLevel: Platform.Version});
   const host = useSheetHost();
   const navigation = useContext(NavigationContext);
   const insets = useSafeAreaInsets();
@@ -136,8 +147,8 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   // is not on the screen yet (a Back of the time before it came, during the slide out of the sheet
   // before it).
   const held = () => !IOS && (latest.current.drawn ? locked() : shown.current !== latest.current.screenId);
-  if (__DEV__ && !IOS && !holdsAction && swipe === false) {
-    console.warn('Sheet: swipe={false} on Android needs holdsAction (the system sheet cannot refuse a drag).');
+  if (__DEV__ && !drawn && !IOS && swipe === false) {
+    console.warn('Sheet: swipe={false} on Android needs a drawn sheet (holdsAction, or API below 35): the system sheet cannot refuse a drag.');
   }
 
   // Android: the keyboard is open (keyboardDidShow came, keyboardDidHide not yet). Keyboard.isVisible()
@@ -305,12 +316,12 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
     // higher than that room went behind the keyboard. The content scrolls inside what is left.
     return Math.max(SHEET_MIN_CONTENT, room - (tightForm || fontScale > 1 ? keyboardHeight : 0));
   };
-  const renderContent = (tightForm, limit = limitFor(tightForm, keyboard)) => (
+  const renderContent = (tightForm, limit = limitFor(tightForm, keyboard), bottom = insets.bottom) => (
     // collapsable={false}: a list inside the sheet must not become a direct child of the system
     // sheet; react-native-screens would take it for the sheet's own scroll view and resize it.
     <View
       collapsable={false}
-      style={[IOS ? styles.bodyIos : {paddingBottom: Math.max(16, insets.bottom)}, {maxHeight: limit}]}
+      style={[IOS ? styles.bodyIos : {paddingBottom: Math.max(16, bottom)}, {maxHeight: limit}]}
       onTouchEndCapture={
         drawn
           ? () => {
@@ -353,7 +364,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
         open={open}
         free={dismissible}
         fit={fit}
-        render={(tightForm, keyboardHeight) => renderContent(tightForm, limitFor(tightForm, keyboardHeight))}
+        render={(tightForm, keyboardHeight, bottom) => renderContent(tightForm, limitFor(tightForm, keyboardHeight), bottom)}
         testID={testID}
         onBack={back}
         onScrim={close}

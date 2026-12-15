@@ -9,7 +9,6 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   Pressable,
-  ScrollView,
   Share,
   StyleSheet,
   View,
@@ -26,7 +25,7 @@ import {API_GET_BALANCES} from '../../utils/constants/intervalConstants';
 import {extractLedgerData} from '../../utils/ledger/extractLedgerData';
 import {extractDisplaySubWallets} from '../../utils/subwallet/extractSubWallets';
 import {isHiddenAsset} from '../../utils/CoinData/hiddenAssets';
-import {SheetDragArea, SheetFrame} from '../components/Sheet';
+import {SheetDragArea, SheetFrame, SheetScroll} from '../components/Sheet';
 import ValuButton from '../components/ValuButton';
 import Icon, {ICONS} from '../components/Icon';
 import {ErrorText} from '../components/Layout';
@@ -541,16 +540,11 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
       cardStyle={list ? styles.listCard : styles.card}
       testID="receive-sheet">
       {titleInScroll ? null : title}
-      <ScrollView
-        style={styles.shrink}
-        contentContainerStyle={list ? styles.list : styles.content}
-        keyboardShouldPersistTaps="handled"
-        bounces={false}
-        nestedScrollEnabled>
+      <SheetScroll style={styles.shrink} contentContainerStyle={list ? styles.list : styles.content} plain bounces={false} keyboardShouldPersistTaps="handled">
         {titleInScroll ? title : null}
         {body}
         {buttons && buttonsInScroll ? <View style={[styles.buttons, step === 'amount' && styles.buttonsNear]}>{buttons}</View> : null}
-      </ScrollView>
+      </SheetScroll>
       {buttons && !buttonsInScroll ? <View style={[styles.buttons, step === 'amount' && styles.buttonsNear]}>{buttons}</View> : null}
     </SheetFrame>
   );

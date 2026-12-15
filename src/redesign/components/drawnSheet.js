@@ -8,7 +8,7 @@
 // Sheet.js gives the content (handle row, padding) and decides each close; this file draws the chrome.
 import React, {createContext, useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {Keyboard, Modal, Pressable, StyleSheet, View, useWindowDimensions} from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {SafeAreaProvider, useSafeAreaInsets} from 'react-native-safe-area-context';
 import Animated, {FadeIn, FadeOut, SlideInDown, SlideOutDown, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming} from 'react-native-reanimated';
 import {Gesture, GestureDetector, GestureHandlerRootView} from 'react-native-gesture-handler';
 import {colors} from '../theme/tokens';
@@ -31,6 +31,18 @@ const HANDLE_ROW = 36;
 // not measured yet). room: the height from the bottom edge to 8 below the status bar. The height of
 // the normal form decides, so the form does not switch back and forth.
 export const isTight = ({keyboard, fit, full, room}) => !fit && keyboard > 0 && full > 0 && full + keyboard > room;
+
+// The room at the bottom of the sheet, in dp. bar: the bottom safe-area inset measured INSIDE the
+// Modal window (ModalInsets): the Modal draws behind the navigation bar, so only its own inset is
+// the real bar (the activity's is 0 above a three-button bar below API 35). padding: the bottom
+// margin (at least 16, the bar when taller). The rise for the keyboard is `rise` (RN reports the
+// keyboard top up to the bar), not part of this.
+export const sheetSpace = ({bar}) => ({padding: Math.max(16, bar)});
+
+// Reads the insets of the Modal window (its own SafeAreaProvider) for the sheet.
+function ModalInsets({children}) {
+  return children(useSafeAreaInsets());
+}
 
 // open: the sheet is on the screen. free: a drag may move the sheet (not during an action). A touch
 // that ends on the sheet stops the drag until the next commit: the touch can start the action, and
@@ -137,6 +149,9 @@ export function DrawnSheet({open, free, onBack, onScrim, onDragClose, onGone, fi
   return (
     <Modal visible={open} transparent animationType="none" statusBarTranslucent navigationBarTranslucent onRequestClose={onBack}>
       {open ? (
+        <SafeAreaProvider style={StyleSheet.absoluteFill}>
+        <ModalInsets>
+        {modal => (
         <GestureHandlerRootView style={StyleSheet.absoluteFill}>
           <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(180)} style={[StyleSheet.absoluteFill, styles.scrim]}>
             {/* Hidden from accessibility: the handle or a sheet button is the one "Close". Not
@@ -160,7 +175,7 @@ export function DrawnSheet({open, free, onBack, onScrim, onDragClose, onGone, fi
                   canDrag.value = false;
                 }}
                 testID={testID ? `${testID}-drawn` : undefined}>
-                <SheetScrollsContext.Provider value={reportScrolls}>{render(tight, keyboard)}</SheetScrollsContext.Provider>
+                <SheetScrollsContext.Provider value={reportScrolls}>{render(tight, keyboard, sheetSpace({bar: modal.bottom}).padding)}</SheetScrollsContext.Provider>
                 {/* The sheet colour goes on below the sheet to the bottom edge. keyboardDidShow comes
                     when the keyboard starts to slide up (and keyboardDidHide after it is gone), so the
                     raised sheet waits above the keyboard for a moment: the gap shows the sheet, not
@@ -170,6 +185,9 @@ export function DrawnSheet({open, free, onBack, onScrim, onDragClose, onGone, fi
             </GestureDetector>
           </Animated.View>
         </GestureHandlerRootView>
+        )}
+        </ModalInsets>
+        </SafeAreaProvider>
       ) : null}
     </Modal>
   );

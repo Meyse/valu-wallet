@@ -179,6 +179,11 @@ function ActiveStack({style, sheets, onPresent, onFinishTransitioning, onNativeD
           sheetGrabberVisible={IOS && sheet.dismissible}
           sheetCornerRadius={IOS ? -1 : 28}
           sheetExpandsWhenScrolledToEdge={false}
+          // Android 14 and older: without this, react-native-screens postpones the enter transition
+          // until window insets reach the ScreenStack; the app is not edge-to-edge there, they never
+          // come, and the sheet never shows. true skips the wait. Off from API 35 (edge-to-edge): there
+          // the wait ends by itself, and true would let a sheet with the keyboard rise by one top inset.
+          sheetShouldOverflowTopInset={!IOS && Platform.Version < 35}
           sheetElevation={24}
           // iOS: false keeps the sheet up against a drag down and a tap outside.
           // Android: the app handles Back (Sheet.js), as the native stack of React Navigation does.
