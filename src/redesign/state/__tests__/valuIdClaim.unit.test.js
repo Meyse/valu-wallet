@@ -10,6 +10,10 @@ jest.mock('../../credentials/freeValuId', () => ({
   freeIdFqn: label => `${label}.valuid@`,
   freeIdAddress: label => `iDerived-${label}`,
 }));
+jest.mock('../../../actions/actions/services/dispatchers/verusid/verusid', () => ({linkVerusId: jest.fn(), deleteProvisionedIds: jest.fn()}));
+jest.mock('../../../actions/actions/channels/verusid/dispatchers/VerusidWalletReduxManager', () => ({updatePendingVerusIds: jest.fn()}));
+jest.mock('../../../actions/actions/notifications/dispatchers/notifications', () => ({dispatchRemoveNotification: jest.fn()}));
+jest.mock('../../../utils/auth/authBox', () => ({requestServiceStoredData: jest.fn()}));
 jest.mock('../../../actions/actions/updates/sessionRequests', () => ({
   captureSessionScope: () => ({sessionScoped: true, accountHash: 'ab12cd34ef56', sessionEpoch: 1}),
   sessionScopeIsCurrent: () => mockCurrent,
@@ -116,13 +120,61 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
   it('re-check: a registering ID becomes registered when the chain has it (also one left "claiming" by a closed app)', async () => {
     await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST', status: 'claiming', claimedAt: NOW});
     const registration = jest.fn().mockResolvedValueOnce('absent').mockResolvedValueOnce('registered');
-    expect(await recheckValuId({getState, now: () => NOW + 1000}, {registration})).toBe('claiming');
-    expect(await recheckValuId({getState, now: () => NOW + 60000}, {registration})).toBe('registered');
+    const link = jest.fn().mockResolvedValue(undefined);
+    expect(await recheckValuId({getState, now: () => NOW + 1000}, {registration, link})).toBe('claiming');
+    expect(await recheckValuId({getState, now: () => NOW + 60000}, {registration, link, readService: async () => ({})})).toBe('registered');
     expect(registration).toHaveBeenCalledWith(expect.objectContaining({identityAddress: 'iDerived-bob_4821'}), 'RBob');
     expect((await readValuId(HASH)).status).toBe('registered');
-    // Registered: no more chain checks.
-    expect(await recheckValuId({getState}, {registration})).toBe('registered');
+    // Registered and linked: no more chain checks.
+    expect(await recheckValuId({getState}, {registration, link})).toBe('registered');
     expect(registration).toHaveBeenCalledTimes(2);
+  });
+
+  // Auto-link (Max 2026-12-15): the registered ID becomes one of the profile's VerusIDs, no tap.
+  it('auto-link: registered -> linked once with the old Link step, its pending entry and notification removed', async () => {
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iBob', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+    const link = jest.fn().mockResolvedValue(undefined);
+    const deletePending = jest.fn().mockResolvedValue(undefined);
+    const removeNotification = jest.fn();
+    const readService = async () => ({pending_ids: {VRSCTEST: {iBob: {notificationUid: 77}}}});
+    const deps = {registration: async () => 'registered', link, deletePending, removeNotification, readService, updatePending: async () => {}};
+    expect(await recheckValuId({getState, now: () => NOW + 1000}, deps)).toBe('registered');
+    expect(link).toHaveBeenCalledTimes(1);
+    expect(link).toHaveBeenCalledWith('iBob', 'bob_4821.valuid@', 'VRSCTEST', {sessionScope: expect.objectContaining({accountHash: HASH})});
+    expect(deletePending).toHaveBeenCalledWith('iBob', 'VRSCTEST', expect.anything());
+    expect(removeNotification).toHaveBeenCalledWith(77);
+    expect(await readValuId(HASH)).toMatchObject({status: 'registered', linked: true});
+    // Once: later checks (Home, Profile) do not link again.
+    expect(await recheckValuId({getState, now: () => NOW + 2000}, deps)).toBe('registered');
+    expect(link).toHaveBeenCalledTimes(1);
+  });
+
+  it('auto-link: not registered, or registered to another owner (the chain says absent) -> not linked', async () => {
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iBob', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+    const link = jest.fn();
+    expect(await recheckValuId({getState, now: () => NOW + 1000}, {registration: async () => 'unknown', link})).toBe('registering');
+    expect(await recheckValuId({getState, now: () => NOW + 1000}, {registration: async () => 'absent', link})).toBe('registering');
+    expect(link).not.toHaveBeenCalled();
+    // The real chain check: an ID at that address whose primary address is another key is "absent".
+    const {idRegistration} = jest.requireActual('../../credentials/freeValuId');
+    const other = {
+      findCoin: () => ({system_id: 'iSystem'}),
+      getIdentity: async () => ({result: {status: 'active', identity: {name: 'bob_4821', identityaddress: 'iBob', parent: 'iBAkjbAzw9ruR4nRbud9UGzrPftmkpU4GQ', minimumsignatures: 1, primaryaddresses: ['RSomeoneElse']}}}),
+    };
+    const registration = (id, owner) => idRegistration(id, owner, other);
+    expect(await recheckValuId({getState, now: () => NOW + 1000}, {registration, link})).toBe('registering');
+    expect(link).not.toHaveBeenCalled();
+  });
+
+  it('auto-link: a link that fails keeps the ID registered and tries again at the next check', async () => {
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iBob', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+    const link = jest.fn().mockRejectedValueOnce(new Error('storage')).mockResolvedValue(undefined);
+    const deps = {registration: async () => 'registered', link, readService: async () => ({}), updatePending: async () => {}, deletePending: async () => {}};
+    expect(await recheckValuId({getState, now: () => NOW}, deps)).toBe('registered');
+    expect(await readValuId(HASH)).toMatchObject({status: 'registered', linked: false});
+    expect(await recheckValuId({getState, now: () => NOW}, deps)).toBe('registered');
+    expect(link).toHaveBeenCalledTimes(2);
+    expect(await readValuId(HASH)).toMatchObject({status: 'registered', linked: true});
   });
 
   it('re-check: only a conclusive "absent" after the time limit fails it; no answer (offline) or no key never does', async () => {

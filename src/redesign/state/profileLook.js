@@ -55,6 +55,8 @@ export const valuIdOf = id =>
         refusal: id.status === 'refused' && typeof id.refusal === 'string' ? id.refusal : null,
         // When the claim started (ms): a pending ID that the chain never shows fails after a time.
         claimedAt: Number.isFinite(id.claimedAt) ? id.claimedAt : null,
+        // Registered and linked to the profile (its VerusIDs: Receive pass, Share request).
+        linked: id.status === 'registered' && id.linked === true,
       }
     : null;
 
@@ -207,11 +209,14 @@ async function saveLookNow(accountHash, look) {
   await removeOtherPhotos(accountHash, photo);
 }
 
-// The ID of the profile is on the chain now. Never throws (the next check asks again).
-export async function markValuIdRegistered(accountHash, identityAddress) {
+// The ID of the profile is on the chain now (linked: also linked to the profile). Never throws
+// (the next check asks again).
+export async function markValuIdRegistered(accountHash, identityAddress, {linked = false} = {}) {
   try {
     await writeValuId(accountHash, id =>
-      id && id.identityAddress === identityAddress && VALU_ID_PENDING.includes(id.status) ? {...id, status: 'registered'} : undefined,
+      id && id.identityAddress === identityAddress && (VALU_ID_PENDING.includes(id.status) || (id.status === 'registered' && !id.linked))
+        ? {...id, status: 'registered', linked: linked || id.linked === true}
+        : undefined,
     );
   } catch (e) {
     // Shown as registering until the next check.

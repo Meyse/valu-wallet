@@ -4,12 +4,18 @@
 // registered or failed: on Welcome to ValuMe, at app start and on each focus of Home and of the
 // Profile tab (Astra review finding 5: an ID left at "Registering" must not stay so for ever).
 // The ID record (state/profileLook.js writeValuId) holds the status:
-//   claiming -> registering -> registered      (the chain has it)
+//   claiming -> registering -> registered      (the chain has it; then linked to the profile)
 //            -> refused {refusal}              (Customize your profile offers another name)
 //   claiming | registering -> failed           (the chain says "absent" PENDING_LIMIT_MS after the claim)
 // A claim whose outcome the app does not know (closed, another profile opened after the request
 // went out, the answer lost or unusable) stays "claiming": its ID address is known before the claim
 // (freeIdAddress), so the chain check decides it as well. No second claim while one is pending.
+// Auto-link (Max, 2026-12-15): once the chain shows the ID as the profile's (active, in ValuID@,
+// the profile's key its one primary address, minimumsignatures 1: freeValuId.js idRegistration),
+// it is linked to the profile with the old UI's Link step (linkVerusId, as ValuAttestation.js does
+// for a pending ID), its pending entry and its notification are removed, and Receive pass and
+// Share request see it. No tap. Once: the ID record keeps `linked`; linking again is harmless (the
+// same key in linked_ids).
 // Never shows or logs a key, a signature or a token.
 import {useCallback, useRef} from 'react';
 import {useFocusEffect} from '@react-navigation/native';
@@ -17,6 +23,11 @@ import {useSelector, useStore} from 'react-redux';
 import {checkFreeId, claimFreeValuId, freeIdAddress, freeIdFqn, idRegistration} from '../credentials/freeValuId';
 import {valuNetworkOf} from '../credentials/devNetworkGuard';
 import {captureSessionScope, sessionScopeIsCurrent} from '../../actions/actions/updates/sessionRequests';
+import {deleteProvisionedIds, linkVerusId} from '../../actions/actions/services/dispatchers/verusid/verusid';
+import {updatePendingVerusIds} from '../../actions/actions/channels/verusid/dispatchers/VerusidWalletReduxManager';
+import {dispatchRemoveNotification} from '../../actions/actions/notifications/dispatchers/notifications';
+import {requestServiceStoredData} from '../../utils/auth/authBox';
+import {VERUSID_SERVICE_ID} from '../../utils/constants/services';
 import {VALU_ID_PENDING, markValuIdRegistered, readValuId, readValuIdStrict, useProfileLook, writeValuId} from './profileLook';
 
 // A pending ID that the chain does not show after a day is failed (VRSCTEST registers in about 5
@@ -113,6 +124,42 @@ export async function startValuIdClaim(label, {getState, now = Date.now}, deps =
   }
 }
 
+// A pending ID, or a registered one not linked yet (a link that failed, or an ID of round 1).
+const needsCheck = id => VALU_ID_PENDING.includes(id.status) || (id.status === 'registered' && !id.linked);
+export const valuIdNeedsCheck = id => !!id && needsCheck(id);
+
+// Links a registered ID to the open profile (the old UI's Link step), then removes its pending
+// entry and its notification. Resolves to true when linked. Never throws.
+export async function linkToProfile(id, sessionScope, deps = {}) {
+  const context = {sessionScope};
+  try {
+    await (deps.link ?? linkVerusId)(id.identityAddress, id.fqn, id.network, context);
+  } catch (e) {
+    return false;
+  }
+  let notificationUid = null;
+  try {
+    const data = await (deps.readService ?? (() => requestServiceStoredData(VERUSID_SERVICE_ID)))();
+    notificationUid = data?.pending_ids?.[id.network]?.[id.identityAddress]?.notificationUid ?? null;
+  } catch (e) {
+    notificationUid = null;
+  }
+  try {
+    await (deps.deletePending ?? deleteProvisionedIds)(id.identityAddress, id.network, context);
+    await (deps.updatePending ?? updatePendingVerusIds)(context);
+  } catch (e) {
+    // The pending entry stays; the old ID screens remove a linked one themselves.
+  }
+  if (notificationUid != null) {
+    try {
+      (deps.removeNotification ?? dispatchRemoveNotification)(notificationUid);
+    } catch (e) {
+      // Only a stale notification stays.
+    }
+  }
+  return true;
+}
+
 // The owner address of the open profile on a network (the profile's one key), or null.
 const ownerOf = (state, network) => state.authentication.activeAccount?.keys?.[network]?.vrpc?.addresses?.[0] ?? null;
 
@@ -126,7 +173,7 @@ export async function recheckValuId({getState, now = Date.now}, deps = {}) {
     const accountHash = state.authentication.activeAccount?.accountHash;
     if (!accountHash) return null;
     let id = await readValuId(accountHash);
-    if (!id || !VALU_ID_PENDING.includes(id.status) || running.has(accountHash)) return id?.status ?? null;
+    if (!id || !needsCheck(id) || running.has(accountHash)) return id?.status ?? null;
     if (id.claimedAt == null) {
       const seen = now();
       id = (await writeValuId(accountHash, cur => (cur && cur.identityAddress === id.identityAddress && cur.claimedAt == null ? {...cur, claimedAt: seen} : undefined))) ?? id;
@@ -137,7 +184,8 @@ export async function recheckValuId({getState, now = Date.now}, deps = {}) {
     // Only for the profile that was asked about.
     if (getState().authentication.activeAccount?.accountHash !== accountHash) return id.status;
     if (answer === 'registered') {
-      await markValuIdRegistered(accountHash, id.identityAddress);
+      const linked = await linkToProfile(id, captureSessionScope(state), deps);
+      await markValuIdRegistered(accountHash, id.identityAddress, {linked});
       return 'registered';
     }
     if (answer === 'absent' && id.claimedAt != null && now() - id.claimedAt > PENDING_LIMIT_MS) {
@@ -157,8 +205,7 @@ export async function recheckValuId({getState, now = Date.now}, deps = {}) {
 export function useValuIdRecheck() {
   const store = useStore();
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash ?? null);
-  const status = useProfileLook(accountHash)?.valuId?.status ?? null;
-  const pending = VALU_ID_PENDING.includes(status);
+  const pending = valuIdNeedsCheck(useProfileLook(accountHash)?.valuId);
   const storeRef = useRef(store);
   storeRef.current = store;
   useFocusEffect(
@@ -168,7 +215,8 @@ export function useValuIdRecheck() {
       let timer = null;
       const run = async () => {
         const after = await recheckValuId({getState: storeRef.current.getState});
-        if (alive && VALU_ID_PENDING.includes(after)) timer = setTimeout(run, RECHECK_MS);
+        const id = await readValuId(accountHash);
+        if (alive && (VALU_ID_PENDING.includes(after) || valuIdNeedsCheck(id))) timer = setTimeout(run, RECHECK_MS);
       };
       run();
       return () => {
