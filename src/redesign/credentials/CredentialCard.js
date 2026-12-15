@@ -3,15 +3,18 @@
 // them gets the neutral colour and no logo.
 // variant 'front': title, logo, photo (credential) or the first fields (pass), issue and expiry.
 // variant 'full': every field. variant 'strip': the header only (a card under another in a stack).
+// variant 'pass': an open pass (approved 2026-12-15): the large QR first, the pass number under it,
+// then every other field. Expired: the QR is dimmed under the EXPIRED mark. Not verified: no QR.
 // corner: the Figma sign in the bottom-right corner of a card the user can tap: 'info' (the card
 // opens or shows every field) or 'close' (the full card goes back to its front). The parent owns
 // the tap: the whole card is one control, the sign only shows that it is one.
 import React, {useState} from 'react';
+import QRCode from 'react-native-qrcode-svg';
 import {Image, StyleSheet, View} from 'react-native';
-import {Text} from '../components/Text';
+import {Text, useStacked} from '../components/Text';
 import Svg, {Circle, Defs, LinearGradient, Path, Rect, Stop} from 'react-native-svg';
 import {fonts, radius, type} from '../theme/tokens';
-import {cardPalette, CARD_TEXT_DARK, shortDate, shownValue} from './credentialFormat';
+import {cardPalette, CARD_TEXT_DARK, PASS_QR_ECL, PASS_QR_QUIET_MODULES, passQrPayload, qrModuleCount, shortDate, shownValue} from './credentialFormat';
 
 export const STRIP_HEIGHT = 52;
 
@@ -141,6 +144,66 @@ function DateFields({card, ink}) {
   );
 }
 
+// The QR of an open pass on a white tile (a code reads only dark on light), 75 % of the card
+// width. The payload is PROVISIONAL (passQrPayload). The tile is the quiet zone: 4 modules of white
+// around the symbol. Expired: the tile is dimmed and "Expired" shows next to it (the card's mark can
+// land below the code on a long pass). The pass number shows under the code. A value too long for
+// a QR code shows a line instead (the facts stay readable).
+const QR_SHARE = 0.75;
+const QR_MAX = 320;
+function PassCode({card, width, expired, notVerified, ink}) {
+  const payload = passQrPayload(card);
+  const modules = payload ? qrModuleCount(payload.value) : null;
+  const [failed, setFailed] = useState(null);
+  if (notVerified) {
+    return (
+      <Text style={[type.body, {color: ink}]} testID="pass-code-not-verified">
+        The wallet does not show a code for this pass.
+      </Text>
+    );
+  }
+  if (!payload) return null;
+  if (!modules || failed === payload.value) {
+    return (
+      <Text style={[type.body, {color: ink}]} testID="pass-code-unavailable">
+        The code of this pass cannot be shown.
+      </Text>
+    );
+  }
+  const tile = Math.min(Math.round(width * QR_SHARE), QR_MAX);
+  const unit = tile / (modules + PASS_QR_QUIET_MODULES * 2);
+  return (
+    <View style={styles.code}>
+      <View
+        style={[styles.qrTile, {width: tile, height: tile}, expired && styles.qrExpired]}
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={expired ? 'QR code of the pass, expired' : 'QR code of the pass'}
+        testID="pass-code">
+        <QRCode
+          value={payload.value}
+          size={unit * modules}
+          quietZone={unit * PASS_QR_QUIET_MODULES}
+          ecl={PASS_QR_ECL}
+          color="#000000"
+          backgroundColor="#FFFFFF"
+          onError={() => setFailed(payload.value)}
+        />
+      </View>
+      {expired ? (
+        <Text style={[type.label, styles.codeText, {color: ink}]} importantForAccessibility="no" accessibilityElementsHidden testID="pass-code-expired">
+          Expired
+        </Text>
+      ) : null}
+      {payload.field ? (
+        <Text style={[type.label, styles.codeText, {color: ink}]} accessibilityLabel={`${payload.field.label}: ${payload.field.value}`} testID="pass-code-number">
+          {payload.field.value}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 // notVerified: a stored card whose data no longer matches its MMR (credentialStore.listCredentials).
 // showDates: false where the screen lists the dates itself (the detail screen's rows).
 // notValid: a card the wallet refused (shown on the refusal sheet with a "NOT VALID" mark).
@@ -158,13 +221,18 @@ export default function CredentialCard({
   const isPass = card.kind === 'pass';
   const id = `card-${testID ?? card.attestationId ?? card.name}`.replace(/[^A-Za-z0-9_-]/g, '');
   const strip = variant === 'strip';
-  const full = variant === 'full';
-  const shownFields = full ? card.fields : isPass ? card.fields.slice(0, 4) : [];
+  const openPass = variant === 'pass' && isPass;
+  const full = variant === 'full' || openPass;
+  // An open pass shows its number under the code, not again as a field.
+  const codeField = openPass && !notVerified ? passQrPayload(card)?.field : null;
+  const shownFields = full ? card.fields.filter(f => f !== codeField) : isPass ? card.fields.slice(0, 4) : [];
   const label = `${card.name}, ${isPass ? 'pass' : 'credential'}${notVerified ? ', not verified' : expired ? ', expired' : notValid ? ', not valid' : ''}`;
   const mark = notVerified ? 'NOT VERIFIED' : expired ? 'EXPIRED' : notValid ? 'NOT VALID' : null;
   const palette = cardPalette(card.colour);
   const {ink} = palette;
   const [size, setSize] = useState(null);
+  // Large system text: the fields of an open pass take one row each (accessibility rule 6).
+  const stacked = useStacked();
   const onLayout = e => {
     const {width, height} = e.nativeEvent.layout;
     setSize(s => (s && s.width === width && s.height === height ? s : {width, height}));
@@ -173,6 +241,15 @@ export default function CredentialCard({
   // A pass shows its dates as two fields (Figma "Receive Pass"); a credential as one line.
   const dateLine = showDates && !(isPass && !full);
   const footer = !strip && (dateLine || corner);
+  const stamp = mark && !strip ? (
+        <View style={[styles.expiredWrap, styles.markClip]} pointerEvents="none">
+          <Text
+            style={[styles.expired, (notVerified || (notValid && !expired)) && styles.notVerified, ink === CARD_TEXT_DARK && styles.markDark, full && styles.markBehind, full && ink === CARD_TEXT_DARK && styles.markBehindDark]}
+            accessibilityLabel={notVerified ? 'Not verified' : expired ? 'Expired' : 'Not valid'}>
+            {mark}
+          </Text>
+        </View>
+  ) : null;
   return (
     <View
       onLayout={onLayout}
@@ -184,6 +261,7 @@ export default function CredentialCard({
         <Background palette={palette} id={id} size={size} />
       </View>
       <View style={[StyleSheet.absoluteFill, styles.edge]} pointerEvents="none" />
+      {full ? stamp : null}
       <View style={styles.header}>
         <Text style={[type.label, styles.title, {color: ink}]} numberOfLines={strip ? 1 : 2} accessibilityRole="header">
           {card.name}
@@ -192,6 +270,7 @@ export default function CredentialCard({
       </View>
       {strip ? null : (
         <View style={[styles.body, full && styles.bodyFull]}>
+          {openPass && size ? <PassCode card={card} width={size.width} expired={expired} notVerified={notVerified} ink={ink} /> : null}
           {photo ? (
             <Image
               source={{uri: `data:${photo.mimetype};base64,${photo.base64}`}}
@@ -201,9 +280,9 @@ export default function CredentialCard({
             />
           ) : null}
           {shownFields.length > 0 ? (
-            <View style={full ? styles.fieldList : styles.fieldGrid}>
+            <View style={full && (!openPass || stacked) ? styles.fieldList : styles.fieldGrid}>
               {shownFields.map(f => (
-                <Field key={f.key} label={f.label} value={f.value} wide={full} ink={ink} />
+                <Field key={f.key} label={f.label} value={f.value} wide={full && (!openPass || stacked)} ink={ink} />
               ))}
             </View>
           ) : null}
@@ -216,15 +295,7 @@ export default function CredentialCard({
           {corner ? <CornerSign kind={corner} ink={ink} /> : null}
         </View>
       ) : null}
-      {mark && !strip ? (
-        <View style={[styles.expiredWrap, styles.markClip]} pointerEvents="none">
-          <Text
-            style={[styles.expired, (notVerified || (notValid && !expired)) && styles.notVerified, ink === CARD_TEXT_DARK && styles.markDark]}
-            accessibilityLabel={notVerified ? 'Not verified' : expired ? 'Expired' : 'Not valid'}>
-            {mark}
-          </Text>
-        </View>
-      ) : null}
+      {full ? null : stamp}
     </View>
   );
 }
@@ -274,6 +345,11 @@ const styles = StyleSheet.create({
   // At a large system text size the expiry date wraps under the issue date (rule 6).
   dates: {flexShrink: 1, flexDirection: 'row', flexWrap: 'wrap', columnGap: 24, rowGap: 4},
   dateLabel: {fontFamily: fonts.semibold},
+  code: {alignItems: 'center', gap: 8},
+  // The QR tile: white, radius 14 (the prototype of 2026-12-15); the quiet zone is inside it.
+  qrTile: {backgroundColor: '#FFFFFF', borderRadius: 14, alignItems: 'center', justifyContent: 'center', overflow: 'hidden'},
+  qrExpired: {opacity: 0.28},
+  codeText: {textAlign: 'center'},
   // marginStart auto: the sign stays at the trailing edge also when there are no dates.
   sign: {width: 24, height: 24, marginStart: 'auto'},
   expiredWrap: {...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center'},
@@ -290,4 +366,9 @@ const styles = StyleSheet.create({
   notVerified: {fontSize: 36, lineHeight: 44, transform: [{rotate: '-30deg'}]},
   // a11y-reason: the mark on a light issuer card colour (see `expired` above).
   markDark: {color: '#141414B3'},
+  // An open card: the mark lies behind the fields at low strength, so every value stays readable.
+  // a11y-reason: decorative mark behind text; the detail rows and the card label say "Expired".
+  markBehind: {color: '#FFFFFF2E'},
+  // a11y-reason: the same decorative mark on a light issuer card colour.
+  markBehindDark: {color: '#14141426'},
 });

@@ -43,7 +43,12 @@ export function SheetButton({second = false, alone = false, ...props}) {
 // `page`: the name of the page the content shows when one screen swaps its content (Android, iOS
 // 15.1 to 18): each page keeps its own scroll position, and the screen reader focus moves to the
 // title when the page changes.
-export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID}) {
+// iosTitle false (the credential view, Max 2026-12-15): iOS shows no title, only the grabber and the
+// X; the card names itself. The title stays the sheet's name for VoiceOver: an empty header element
+// in the place of the title (iOS 26 and later: the title view of the system bar). Android keeps its
+// title next to the X.
+export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID, iosTitle = true}) {
+  const visibleTitle = TITLE_LEFT || iosTitle;
   const insets = useSafeAreaInsets();
   const confirmInBar = !FOOTER_ROW && !!confirm;
   // iOS: the title stays in the middle of the row: both sides are as wide as the wider one.
@@ -60,13 +65,20 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
   useLayoutEffect(() => {
     if (!systemBar) return;
     const titleStyle = {fontFamily: type.label.fontFamily, fontSize: type.label.fontSize, fontWeight: '600', color: colors.text};
+    // iosTitle false: the bar's title view is an empty header element named by the title, so the bar
+    // shows no text and VoiceOver still reads the sheet's name. The title stays the navigation item's
+    // title.
+    const headerTitle = iosTitle
+      ? undefined
+      : () => <View style={styles.barTitlePlace} accessible accessibilityRole="header" accessibilityLabel={title} testID={`${testID}-title`} />;
     // A page one level down: the system back button (chevron only), the slide and the edge swipe.
     if (isBack) {
-      navigation.setOptions({title, headerTitleStyle: titleStyle, headerBackButtonDisplayMode: 'minimal', headerTintColor: colors.text});
+      navigation.setOptions({title, headerTitle, headerTitleStyle: titleStyle, headerBackButtonDisplayMode: 'minimal', headerTintColor: colors.text});
       return;
     }
     navigation.setOptions({
       title,
+      headerTitle,
       headerTitleStyle: titleStyle,
       unstable_headerLeftItems: () => [
         {type: 'button', label: 'Close', icon: {type: 'sfSymbol', name: 'xmark'}, tintColor: colors.text, onPress: () => actions.current.close?.()},
@@ -76,7 +88,7 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
           ? [{type: 'button', label: confirmLabel, variant: 'prominent', tintColor: colors.accentFill, labelStyle: {fontFamily: type.label.fontFamily, fontSize: type.label.fontSize, fontWeight: '600', color: colors.text}, disabled: confirmOff, onPress: () => actions.current.confirm?.()}]
           : [],
     });
-  }, [navigation, systemBar, isBack, title, confirmLabel, confirmOff]);
+  }, [navigation, systemBar, isBack, title, iosTitle, testID, confirmLabel, confirmOff]);
   // Android: Back on a page one level down returns to the page before; it does not close the sheet.
   // (A swap of content inside one screen; on iOS 26 the native stack pops by itself.)
   // Only while this route has focus: another sheet over this one (a second request opened by a
@@ -165,9 +177,13 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
           <BackButton onPress={onClose} icon="close" label="Close" testID={`${testID}-close`} systemSheet={NATIVE_SHEET} />
         )}
       </View>
-      <Text ref={titleRef} style={[type.label, styles.title, TITLE_LEFT && styles.titleLeft]} accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail">
-        {title}
-      </Text>
+      {visibleTitle ? (
+        <Text ref={titleRef} style={[type.label, styles.title, TITLE_LEFT && styles.titleLeft]} accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail">
+          {title}
+        </Text>
+      ) : (
+        <View ref={titleRef} style={styles.titlePlace} accessible accessibilityRole="header" accessibilityLabel={title} testID={`${testID}-title`} />
+      )}
       {TITLE_LEFT ? null : confirmInBar ? (
         <SheetConfirmButton {...confirm} onLayout={e => setConfirmWidth(Math.ceil(e.nativeEvent.layout.width))} />
       ) : (
@@ -220,6 +236,9 @@ const styles = StyleSheet.create({
   // 8 above and below keep it clear. At the default size the row stays as high as the close button
   // (Android 28 + 16 < 48, iOS 19 + 16 < 44): no change there.
   title: {flex: 1, textAlign: 'center', color: colors.text, marginVertical: 8},
+  titlePlace: {flex: 1, alignSelf: 'stretch'},
+  // iOS 26: the title view of the system bar. It needs a size to be a VoiceOver element.
+  barTitlePlace: {width: 120, height: 32},
   titleLeft: {...type.titlePage, textAlign: 'left', marginLeft: 8},
   side: {width: BACK_SIZE},
   scroll: {flex: 1},

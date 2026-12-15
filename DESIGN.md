@@ -71,6 +71,7 @@ same subject.
 | 2026-12-15 | One filled button per view (Max): a view never shows a blue button and a white button together. Each screen and each sheet has at most one filled button: the white primary button (`#FAFAFA`, dark label). The other action is quiet: the text button (underlined label, 48 px touch area) or, where a sheet needs a second full-width control, the dark quiet button (`ValuButton` variant `subtle`: dark fill, thin light outline, white label). Blue `#1F89FA` stays for focus, selection, the active tab, links and the blue step. It is no longer a button fill. This replaces the sheet rule "put the positive action on top (blue `#1F89FA`) and the cancel action under it (white)". Reason: a Figma V4 audit found 24 blue and white pairs; with two filled buttons the user cannot see the main action. The Figma sheet still shows blue and white; the Figma differs and this rule wins. See [Sheet and alert](#sheet-and-alert) and [Primary button](#primary-button). |
 | 2026-12-15 | Identity check, design A3 (approved by Max): on Home one row in the card slot (the Activity row form, the pass-card fan as its 40 px tile); one tap opens the system sheet with the fan, the title, the text and at most two buttons (one white, the other quiet; no blue). The pass-card graphic is "8 Gradient line art": three outline cards in a fan with the blue-to-green stroke of the "Your ID" ring, a dashed HumanPass before the pass exists, a decorative badge per state. The onboarding intro shows the fan large with the "Fan out" entry motion (`credentials/passFanMotion.js`, one place for its values). The app signs in to Valu for the check only after the user pressed Verify now for that profile. See [Identity check row and pass cards](#identity-check-row-and-pass-cards). |
 | 2026-12-15 | Sheet exception to "one filled button per view" (Max, at the merge of Share Request into `main`): in a sheet (a small sheet or a full-height sheet), the confirm button is blue (`ValuButton` variant `accent`), when it is alone and when it is in a pair. The second button of a pair is the dark button (`subtle`). On a full screen the primary button stays white, as the rule of the same day says. A view never shows a blue button and a white filled button together. The rest of "one filled button per view" stays: blue is a button fill only for the confirm button of a sheet. Where this differs from the rows above, this row wins. See [Sheet and alert](#sheet-and-alert). |
+| 2026-12-15 | Credentials tab, native (Max, "build it", from the prototype "Credentials tab plan"): "My Passes" comes first, "My Credentials" under it (the Figma order is the other way; this wins). The stacked cards stay. An expired pass leaves the passes stack: one collapsed "Expired" row with the count at the end of the Passes section expands in place and lists the expired passes; a tap opens one. An expired credential stays in its stack with the EXPIRED mark. A tap on a card opens that one card in the system sheet: no pager, no dots, no peek, no sideways swipe. An open pass shows a large QR first (dimmed under the EXPIRED mark when the pass has expired), then the pass facts, then Issuer, Issued, Expires and Type; the QR payload is provisional. An open credential shows the full card and the same rows. The iOS credential sheet has no title (grabber and the glass X; the title stays the sheet's screen reader name); Android keeps "Pass" or "Credential" next to the X. See [Credentials tab and credential view](#credentials-tab-and-credential-view). |
 
 ### Artboards
 
@@ -799,6 +800,12 @@ full-height sheet on iOS uses the same setup (`NATIVE_SHEET_OPTIONS` in
   sheet (`#1F1F1F`) and the two did not read as layers. The same style makes
   the system keyboard and the system alerts dark.
 - Do: keep the sheet colour of the design (`#1F1F1F`).
+- The credential view has no title on iOS (decision of 2026-12-15): the
+  grabber, the glass X and the card. The card names itself; the title stays
+  the screen reader header of the sheet. iOS 26 and later: the system bar
+  shows the xmark and no title text; its title view is an empty header
+  element named by the title (`iosTitle` in `SheetScreen.js`). Receive
+  Credential, Share Request and Scan QR keep their centred title.
 - Do not: add a dim, a blur or a scale of our own behind a system sheet.
 - Do not: expect the screen behind to move back. iOS 26 only dims it (seen
   on 2026-12-11, also in Apple Contacts). iOS 18 and earlier moved it back.
@@ -964,6 +971,54 @@ Material 3 modal bottom sheets, and Scan QR code is a full-screen page. See
   (before that the screen is still fading in). The stack shows from the
   first frame; the screen's content fade is its fade in. Reduce Motion /
   Remove animations: the fan from the first frame, no motion.
+
+### Credentials tab and credential view
+
+Decision of 2026-12-15. Screen `src/redesign/credentials/CredentialsTab.js`,
+sections in `credentials/credentialSections.js`, sheet
+`credentials/CredentialDetail.js`.
+
+- Order: "My Passes" first, then "My Credentials" (titles 20 / 24 / 600).
+  Each section is a stack of the cards (`CredentialCard`): every card but
+  the front one shows only its header strip, 16 under the card before it;
+  the newest card is the open front card.
+- Expired passes: not in the stack. One row at the end of the Passes
+  section in the [List row](#list-row-activity-row) form (one card, fill
+  `--color-fill-subtle`, radius 24): a decorative clock, "Expired", the
+  count, a chevron that points down when the row is open. A tap expands it
+  in place (no motion) and lists the expired passes, newest expiry first:
+  the 40 px card tile, the name, "Expired Mar 2026"; a tap opens that pass.
+  Screen readers hear "Expired passes, N" as a button with its expanded
+  state. When every pass has expired the section shows only this row.
+- Expired credentials stay in their stack with the EXPIRED mark.
+- Press: the cards keep their own press look (see
+  [Press feedback](#press-feedback-material-ripple)); the Expired rows
+  have the ripple on Android and a darker fill while pressed on iOS.
+- A tap on a card opens that one card in the credential sheet
+  ([Full-height system sheet (iOS)](#full-height-system-sheet-ios); Android
+  [Sheet](#sheet-material-3-modal-bottom-sheet)). One card per sheet: no
+  pager, no dots, no peek, no sideways swipe.
+- Open pass (`CredentialCard` variant `pass`): the card header, the QR on a
+  white tile (75 % of the card width, at most 320, radius 14; 4 modules of
+  white around the symbol, the QR quiet zone), the pass number under it
+  when the pass has one, then every other field in two columns (one column
+  from 130 % system text, `useStacked`). Expired: the QR tile at 28 %,
+  "Expired" under it, and the EXPIRED mark on the card. A pass that expires
+  while the tab or its sheet is open changes at its expiry time
+  (`credentials/useExpiryClock.js`). Not verified: no QR, a line says so. A
+  value too long for a QR code: a line says the code cannot be shown. The
+  QR payload is PROVISIONAL (Monkins has not chosen between a fixed number
+  and a fresh signed code): `passQrPayload` in
+  `credentials/credentialFormat.js`, the one place to change it. Today: the
+  membership, railcard or student number leaf, else the attestation id;
+  never any other field with "number" in its label (a passport or bank
+  number). No screen brightness change yet.
+- Open credential: the full card (every field), as before.
+- Under the card: Issuer, Issued, Expires (Expired), Type.
+- Sheet top: iOS the system grabber and the glass X only, no title; the
+  title ("Pass" or "Credential") stays as the screen reader header in its
+  place. Android: the handle, the X at 20 dp and the title next to it.
+  One close control per sheet.
 
 ### Asset row
 
@@ -1288,7 +1343,8 @@ below).
   corners and the handle stay. The top row is the full-screen page row: the
   X on the left (its circle at 20 dp), the title next to it
   on the left, 22 / 28 / 600, one line with an ellipsis. iOS keeps the
-  centred title.
+  centred title, except the credential view, which has none on iOS
+  (decision of 2026-12-15).
   Fill `#292929`, as the partial sheets (Max, 2026-12-12): the scrim
   darkens the page behind to about `#1A1A1A`, and `#1F1F1F` did not stand
   apart from it. iOS keeps `#1F1F1F`.
@@ -1346,8 +1402,9 @@ Helper: `src/redesign/components/press.js`. Decision of 2026-12-11 (Max).
   style with `pressedStyle(pressed, style)`; it does nothing on Android.
 - A part that is off shows no ripple.
 - New `Pressable`: give it `android_ripple` from the helper.
-- Not changed: the credential cards (in the stack, in Receive Credential
-  and in Share Request). A card is a drawn picture with its own corners.
+- Not changed: the credential cards (in the stack, in Receive Credential,
+  in Share Request and in the credential view). The Expired rows of the
+  Credentials tab are rows and have the ripple. A card is a drawn picture with its own corners.
 
 ### Not changed yet
 
