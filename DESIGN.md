@@ -763,6 +763,13 @@ full-height sheet on iOS uses the same setup (`NATIVE_SHEET_OPTIONS` in
 - Do not: expect the screen behind to move back. iOS 26 only dims it (seen
   on 2026-12-11, also in Apple Contacts). iOS 18 and earlier moved it back.
 - The old wallet UI stays in the light system style.
+- Do: put the confirm action of a full-height sheet ("Accept", "Accept Pass",
+  "Continue") in the top row, at the right, as a capsule of Liquid Glass with
+  the accent tint (`SheetConfirmButton`; Max, 2026-12-15, as the confirm
+  button of an iOS 26 sheet such as New Contact). The second action
+  ("Decline") is the dark button at the end of the content and scrolls with
+  it, so no button covers the content. A send error stays pinned at the
+  bottom. A refusal keeps its buttons at the bottom ("Try again", "Close").
 
 This section is about the full-height sheets. The partial sheets (in-app
 questions and choices) are system sheets too since 2026-12-11; see

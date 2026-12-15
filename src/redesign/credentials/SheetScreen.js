@@ -6,7 +6,7 @@ import React, {useRef, useState} from 'react';
 import {Platform, ScrollView, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {BACK_LEFT_ANDROID, BackButton, BACK_SIZE} from '../components/Layout';
+import {BACK_LEFT_ANDROID, BackButton, BACK_SIZE, SheetConfirmButton} from '../components/Layout';
 import ValuButton, {PairRow, pairButton, pairRow} from '../components/ValuButton';
 import {BackdropSourceContext} from '../components/backdropSource';
 import {FULL_SHEET_FILL, NATIVE_SHEET, NATIVE_SHEET_TOP} from '../components/nativeSheet';
@@ -28,8 +28,23 @@ export function SheetButton({second = false, alone = false, ...props}) {
   return <ValuButton variant={alone ? 'secondary' : second ? 'subtle' : 'accent'} style={pairButton} {...props} />;
 }
 
-export default function SheetScreen({title, onClose, children, footer, testID}) {
+// `confirm` ({label, onPress, loading, disabled, testID}): the confirm action of the sheet.
+// iOS: it is in the top row, at the right; the rest of the footer (Decline) is at the end of the
+// content and scrolls with it, so no button covers the content. Android: it is the first button of
+// the footer row (the right one).
+// `notice`: a message that must stay in view (a send error). It is pinned at the bottom, above the
+// buttons when they are pinned too.
+export default function SheetScreen({title, onClose, children, footer, confirm, notice, testID}) {
   const insets = useSafeAreaInsets();
+  const confirmInBar = !FOOTER_ROW && !!confirm;
+  // iOS: the title stays in the middle of the row: both sides are as wide as the wider one.
+  const [confirmWidth, setConfirmWidth] = useState(BACK_SIZE);
+  const pinned = confirmInBar ? null : confirm ? (
+    <>
+      <SheetButton {...confirm} />
+      {footer}
+    </>
+  ) : footer;
   // An in-app sheet over this one (the Share confirm step) blurs this sheet. On iOS this sheet is a
   // separate system view: a screen behind it is not part of the image.
   const root = useRef(null);
@@ -42,7 +57,7 @@ export default function SheetScreen({title, onClose, children, footer, testID}) 
     const {viewport, content} = metrics.current;
     if (viewport > 0 && content > 0) setCovered(!contentEndInView(metrics.current));
   };
-  const watch = FOOTER_ROW && footer
+  const watch = FOOTER_ROW && pinned
     ? {
         onScroll: e => measure({offset: e.nativeEvent.contentOffset.y}),
         scrollEventThrottle: 16,
@@ -58,22 +73,30 @@ export default function SheetScreen({title, onClose, children, footer, testID}) 
         </View>
       )}
       <View style={styles.top}>
-        <BackButton onPress={onClose} icon="close" label="Close" testID={`${testID}-close`} systemSheet={NATIVE_SHEET} />
+        <View style={confirmInBar && {width: Math.max(BACK_SIZE, confirmWidth)}}>
+          <BackButton onPress={onClose} icon="close" label="Close" testID={`${testID}-close`} systemSheet={NATIVE_SHEET} />
+        </View>
         <Text style={[type.label, styles.title, TITLE_LEFT && styles.titleLeft]} accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail">
           {title}
         </Text>
-        {TITLE_LEFT ? null : <View style={styles.side} />}
+        {TITLE_LEFT ? null : confirmInBar ? (
+          <SheetConfirmButton {...confirm} onLayout={e => setConfirmWidth(Math.ceil(e.nativeEvent.layout.width))} />
+        ) : (
+          <View style={styles.side} />
+        )}
       </View>
       {/* Figma: the buttons sit at the bottom of the sheet; the content scrolls above them and
           nothing is drawn behind them. */}
       {/* Android: nestedScrollEnabled lets the system bottom sheet see this scroll. Without it, a
           swipe down inside scrolled content closed the sheet (seen on 2026-12-11). */}
-      <ScrollView nestedScrollEnabled {...watch} style={styles.scroll} contentContainerStyle={[styles.content, !footer && {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
+      <ScrollView nestedScrollEnabled {...watch} style={styles.scroll} contentContainerStyle={[styles.content, !pinned && !notice && {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
         {children}
+        {confirmInBar && footer ? <View style={styles.footer}>{footer}</View> : null}
       </ScrollView>
-      {footer ? (
-        <View style={[styles.footerBar, FOOTER_ROW && styles.footerBarRow, FOOTER_ROW && covered && styles.footerBarCovered, {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
-          <PairRow style={pairRow ? null : styles.footer}>{footer}</PairRow>
+      {pinned || notice ? (
+        <View style={[styles.footerBar, FOOTER_ROW && styles.footerBarRow, FOOTER_ROW && pinned && covered && styles.footerBarCovered, {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
+          {notice ? <View style={pinned ? styles.notice : null}>{notice}</View> : null}
+          {pinned ? <PairRow style={pairRow ? null : styles.footer}>{pinned}</PairRow> : null}
         </View>
       ) : null}
     </View>
@@ -94,6 +117,7 @@ const styles = StyleSheet.create({
   scroll: {flex: 1},
   content: {paddingHorizontal: 20, paddingTop: 24, paddingBottom: 24, gap: 24},
   footerBar: {paddingTop: 16, paddingHorizontal: 20},
+  notice: {marginBottom: 12},
   // Figma: 300 wide buttons, 16 apart, 32 under the card.
   footer: {width: 300, maxWidth: '100%', alignSelf: 'center', gap: 16},
   // Android: the bar shows when content is under it.

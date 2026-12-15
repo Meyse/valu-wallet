@@ -519,19 +519,22 @@ export default function ShareRequest({navigation, route}) {
       <SheetButton second alone={!check.retry} label="Close" onPress={decline} testID="share-close-blocked" />
     </>
   ) : (
-    <>
-      {sendError}
-      <SheetButton label="Continue" onPress={() => setConfirm(true)} disabled={!chosen || !identity} testID="share-continue" />
-      <SheetButton second label="Decline" onPress={decline} testID="share-decline" />
-    </>
+    <SheetButton second label="Decline" onPress={decline} testID="share-decline" />
   );
+  const confirmAction = loading || blocked ? null : {label: 'Continue', onPress: () => setConfirm(true), disabled: !chosen || !identity, testID: 'share-continue'};
   const pickIdentity = iAddress => {
     userPicked.current = true;
     setIdentityID(iAddress);
   };
 
   return (
-    <SheetScreen title="Share Request" onClose={close} footer={footer} testID="share-request">
+    <SheetScreen
+      title="Share Request"
+      onClose={close}
+      footer={footer}
+      confirm={confirmAction}
+      notice={loading || blocked ? null : sendError}
+      testID="share-request">
       {ready ? <Requester name={check.requester} sub={summary} /> : null}
       {loading ? <ActivityIndicator color={colors.text} /> : null}
       {/* Nothing matches (or the request is refused): what the request searched for and asked. With a

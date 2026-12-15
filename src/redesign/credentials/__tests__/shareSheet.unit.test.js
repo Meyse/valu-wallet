@@ -10,7 +10,8 @@ const askFixture = require('./fixtures/prove-18-none.json');
 const mockDeliver = jest.fn(() => Promise.resolve('post'));
 const mockClose = jest.fn();
 
-jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null}));
+// SheetConfirmButton: the iOS confirm button in the top row of the sheet; here a plain stand-in.
+jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null, SheetConfirmButton: () => null}));
 jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => {
   const {View} = require('react-native');

@@ -3,7 +3,7 @@
 // Accept. A refused offer shows why and has only Close. Accept stores it in the encrypted
 // attestation store of the open account.
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {ActivityIndicator, Pressable, StyleSheet, View, Platform} from 'react-native';
+import {ActivityIndicator, Pressable, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useSelector} from 'react-redux';
 import {colors, fonts, radius, type} from '../theme/tokens';
@@ -206,22 +206,22 @@ export default function ReceiveCredential({navigation, route}) {
   const refused = state.phase === 'refused';
   const title = isPass ? 'Receive Pass' : 'Receive Credential';
   // No action before the check has finished.
-  // Android: the short label, the two buttons share one row. The ID is in the pill at the top.
-  const acceptLabel = Platform.OS === 'android' ? (isPass ? 'Accept Pass' : 'Accept') : isPass ? 'Accept Pass for this ID' : 'Accept for this ID';
+  // The short label: Android has the two buttons in one row, iOS has Accept in the top row. The ID
+  // is in the pill at the top.
+  const acceptLabel = isPass ? 'Accept Pass' : 'Accept';
+  const ready = state.phase !== 'checking' && !refused;
+  const confirm = ready ? {label: acceptLabel, onPress: accept, loading: state.phase === 'saving', testID: 'receive-accept'} : null;
   const footer = state.phase === 'checking' ? null : refused ? (
     <>
       {RETRYABLE.has(state.problem) ? <SheetButton label="Try again" onPress={() => setAttempt(a => a + 1)} testID="receive-retry" /> : null}
       <SheetButton second alone={!RETRYABLE.has(state.problem)} label="Close" onPress={decline} testID="receive-close-refused" />
     </>
   ) : (
-    <>
-      <SheetButton label={acceptLabel} onPress={accept} loading={state.phase === 'saving'} testID="receive-accept" />
-      <SheetButton second label="Decline" onPress={decline} disabled={state.phase === 'saving'} testID="receive-decline" />
-    </>
+    <SheetButton second label="Decline" onPress={decline} disabled={state.phase === 'saving'} testID="receive-decline" />
   );
 
   return (
-    <SheetScreen title={title} onClose={close} footer={footer} testID="receive-credential">
+    <SheetScreen title={title} onClose={close} footer={footer} confirm={confirm} testID="receive-credential">
       {recipientName ? <IdentityPill name={recipientName} /> : null}
       {/* The verdict before the card: on a small phone it shows above Accept without scrolling. */}
       {state.phase === 'checking' ? (
