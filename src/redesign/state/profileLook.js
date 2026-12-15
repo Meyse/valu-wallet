@@ -34,6 +34,7 @@ const valuIdOf = id =>
   id && typeof id === 'object' && typeof id.fqn === 'string' && typeof id.identityAddress === 'string'
     ? {
         fqn: id.fqn,
+        label: typeof id.label === 'string' ? id.label : null,
         identityAddress: id.identityAddress,
         network: id.network === 'VRSCTEST' ? 'VRSCTEST' : 'VRSC',
         status: id.status === 'registered' ? 'registered' : 'registering',

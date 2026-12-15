@@ -82,6 +82,9 @@ export const ID_NAME_HINT = 'Use letters or numbers in your name to get a free I
 
 // What a failed step is, from the error or the reply. Never the server's own words.
 export const refusalOf = errorOrReply => {
+  // A server or transport failure is no refusal of the name (an HTTP 503 says "unavailable" too).
+  const status = Number(errorOrReply?.status ?? 0);
+  if (status >= 500) return 'failed';
   const text = `${errorOrReply?.code ?? ''} ${errorOrReply?.message ?? ''} ${errorOrReply?.error ?? ''}`.toLowerCase();
   if (/not available|unavailable|taken|already exists|banned|not allowed/.test(text)) return 'unavailable';
   if (/network error|offline|timeout|econn/.test(text)) return 'offline';
@@ -112,15 +115,21 @@ export async function checkFreeId(label, deps = {}) {
 
 // Claims the ID of `label` for the open profile (checkFreeId first). Returns {fqn, label,
 // identityAddress, network}. Throws an error with `refusal`, or with code SESSION_CHANGED when the
-// profile changed (nothing more is sent then).
-export async function claimFreeValuId(label, {getState}, deps = {}) {
+// profile changed (nothing more is sent then). sessionScope: the profile and session the caller
+// started for (captured before its first request); a claim for another one sends nothing.
+export async function claimFreeValuId(label, {getState, sessionScope: startScope = null}, deps = {}) {
   const fqn = freeIdFqn(label);
   const valu = deps.valu ?? ValuProvider;
   const state = getState();
+  const sessionScope = startScope ?? captureSessionScope(state);
+  if (!sessionScopeIsCurrent(state, sessionScope)) {
+    const e = new Error('The profile changed.');
+    e.code = 'SESSION_CHANGED';
+    throw e;
+  }
   const account = state.authentication.activeAccount;
   const network = networkOf(account);
   const coinObj = (deps.findCoin ?? (id => CoinDirectory.findCoinObj(id)))(network);
-  const sessionScope = captureSessionScope(state);
   const requestContext = {sessionScope};
   const assertCurrent = () => {
     if (!sessionScopeIsCurrent(getState(), sessionScope)) {
@@ -155,6 +164,7 @@ export async function claimFreeValuId(label, {getState}, deps = {}) {
       parent: FREE_ID.parent,
     }),
   });
+  assertCurrent();
   const signed = await (deps.sign ?? signIdProvisioningRequest)(coinObj, provisionRequest, requestContext);
   // The claim is the one step that cannot be taken back: the check stays next to it.
   assertCurrent();
@@ -168,7 +178,15 @@ export async function claimFreeValuId(label, {getState}, deps = {}) {
   if (!verified) throw refused('failed');
   const response = new primitives.LoginConsentProvisioningResponse(reply);
   if (response.signing_id !== loginRequest.signing_id) throw refused('failed');
-  const {result} = response.decision;
+  const {result, request: answered} = response.decision;
+  // The reply must answer this request: this challenge, this profile's address, this name.
+  if (answered && (answered.signing_address !== signingAddress || answered.challenge?.challenge_id !== loginRequest.challenge.challenge_id)) {
+    throw refused('failed');
+  }
+  if (result?.fully_qualified_name && !result.fully_qualified_name.toLowerCase().startsWith(`${label.toLowerCase()}.`)) {
+    throw refused('failed');
+  }
+  if (!result) throw refused('failed');
   if (result.state === primitives.LOGIN_CONSENT_PROVISIONING_RESULT_STATE_FAILED.vdxfid) {
     throw refused(refusalOf({message: result.error_desc}));
   }
@@ -194,13 +212,17 @@ export async function claimFreeValuId(label, {getState}, deps = {}) {
   return {fqn, label, identityAddress, network};
 }
 
-// Whether the chain has the ID now (the registration ended). false on any error: the caller asks
-// again later.
-export async function isIdRegistered(identityAddress, network, deps = {}) {
+// Whether the chain has the ID now (the registration ended): an ID at that address with the
+// claimed name, which the profile's address controls. false on any error or mismatch: the caller
+// asks again later.
+export async function isIdRegistered({identityAddress, network, label}, ownerAddress, deps = {}) {
   try {
     const coinObj = (deps.findCoin ?? (id => CoinDirectory.findCoinObj(id)))(network);
     const res = await (deps.getIdentity ?? getIdentity)(coinObj.system_id, identityAddress);
-    return !!res?.result?.identity && !res.error;
+    const identity = res?.result?.identity;
+    if (res?.error || !identity) return false;
+    if (label && String(identity.name ?? '').toLowerCase() !== label.toLowerCase()) return false;
+    return Array.isArray(identity.primaryaddresses) && identity.primaryaddresses.includes(ownerAddress);
   } catch (e) {
     return false;
   }

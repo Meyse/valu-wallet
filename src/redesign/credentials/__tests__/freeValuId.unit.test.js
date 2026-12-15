@@ -32,7 +32,7 @@ jest.mock('verusid-ts-client', () => {
   };
 });
 
-import {checkFreeId, claimFreeValuId, freeIdFqn, freeIdLabel, ID_REFUSALS, randomIdDigits} from '../freeValuId';
+import {checkFreeId, claimFreeValuId, freeIdFqn, freeIdLabel, ID_REFUSALS, isIdRegistered, randomIdDigits, refusalOf} from '../freeValuId';
 
 describe('free ID label: [a-z0-9_-], "_" and four digits, at most 33 characters', () => {
   it('spaces become "_", case is lowered', () => {
@@ -152,5 +152,43 @@ describe('availability and claim', () => {
       claimFreeValuId('bob_4821', {getState}, {valu, sign: async () => ({}), verify: async () => true, findCoin: id => ({id})}),
     ).rejects.toMatchObject({code: 'SESSION_CHANGED'});
     expect(valu.provisionIdentityRequest).not.toHaveBeenCalled();
+  });
+
+  it('a claim started for another profile (a switch during the check) sends nothing', async () => {
+    const valu = {getValuIdDeepLink: jest.fn(), provisionIdentityRequest: jest.fn()};
+    const startedFor = {sessionScoped: true, accountHash: 'h0', sessionEpoch: 2};
+    await expect(
+      claimFreeValuId('bob_4821', {getState: () => state, sessionScope: startedFor}, {valu, sign: jest.fn(), findCoin: id => ({id})}),
+    ).rejects.toMatchObject({code: 'SESSION_CHANGED'});
+    expect(valu.getValuIdDeepLink).not.toHaveBeenCalled();
+  });
+
+  it('a signed reply that answers another request (challenge or address) is no ID', async () => {
+    const valu = {
+      getValuIdDeepLink: async () => ({success: true, data: 'deeplink'}),
+      provisionIdentityRequest: async () => ({
+        signing_id: 'iValuSigner',
+        decision: {request: {signing_address: 'RSomeoneElse', challenge: {challenge_id: 'challenge-of-deeplink'}}, result: {state: 'iPending', identity_address: 'iOtherId'}},
+      }),
+    };
+    const setRequested = jest.fn();
+    await expect(
+      claimFreeValuId('bob_4821', {getState: () => state}, {valu, sign: async () => ({}), verify: async () => true, setRequested, findCoin: id => ({id})}),
+    ).rejects.toMatchObject({refusal: 'failed'});
+    expect(setRequested).not.toHaveBeenCalled();
+  });
+
+  it('a server outage (HTTP 503) is not a refusal of the name', () => {
+    expect(refusalOf({status: 503, message: 'Service temporarily unavailable'})).toBe('failed');
+    expect(refusalOf({message: 'Name not available'})).toBe('unavailable');
+  });
+
+  it('registered only when the chain has that name at that address, controlled by the profile', async () => {
+    const id = {identityAddress: 'iNewId', network: 'VRSCTEST', label: 'bob_4821'};
+    const chain = identity => ({findCoin: () => ({system_id: 'iSystem'}), getIdentity: async () => ({result: {identity}})});
+    expect(await isIdRegistered(id, 'RMine', chain({name: 'Bob_4821', primaryaddresses: ['RMine']}))).toBe(true);
+    expect(await isIdRegistered(id, 'RMine', chain({name: 'other', primaryaddresses: ['RMine']}))).toBe(false);
+    expect(await isIdRegistered(id, 'RMine', chain({name: 'bob_4821', primaryaddresses: ['RNotMine']}))).toBe(false);
+    expect(await isIdRegistered(id, 'RMine', {findCoin: () => ({}), getIdentity: async () => ({error: {message: 'not found'}})})).toBe(false);
   });
 });

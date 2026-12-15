@@ -15,6 +15,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Platform, Pressable, StyleSheet, View} from 'react-native';
 import {useSelector, useStore} from 'react-redux';
+import {captureSessionScope} from '../../../actions/actions/updates/sessionRequests';
 import {TEXT_FIELD_LABEL, Text, TextInput} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {DenseScreen, ErrorText, TopBar} from '../../components/Layout';
@@ -94,7 +95,13 @@ export default function CustomizeProfile({navigation, route}) {
 
   const shownIcon = icon ?? placeholderIcon(accountHash);
 
-  const runPick = async source => {
+  // The copy of a picked photo that runs now: a save waits for it.
+  const copying = useRef(Promise.resolve());
+  const runPick = source => {
+    copying.current = pick(source);
+    return copying.current;
+  };
+  const pick = async source => {
     const result = await pickProfilePhoto(source);
     if (result.error) {
       setPhotoError(result.error);
@@ -118,7 +125,9 @@ export default function CustomizeProfile({navigation, route}) {
     next.after('photo', () => runPick(source), AFTER_DISMISS);
   };
 
-  // withId: Continue (claim the free ID first); Skip goes on with no ID.
+  // withId: Continue (claim the free ID first); Skip goes on with no ID. An ID that this screen
+  // claimed already is kept by both (a save that failed after the claim never drops it, and never
+  // claims a second one).
   const finish = async ({withId}) => {
     if (busy) return;
     const shownName = name.trim();
@@ -126,21 +135,23 @@ export default function CustomizeProfile({navigation, route}) {
       setError('empty');
       return;
     }
+    // The profile this screen is for: the claim and the save belong to it, or nothing happens.
+    const scope = captureSessionScope(store.getState());
+    if (!accountHash || scope.accountHash !== accountHash) return;
     setError(null);
     setIdError(null);
     setBusy(true);
-    let valuId = null;
-    if (withId) {
+    await copying.current.catch(() => {});
+    let valuId = claimed.current ? {...claimed.current, status: 'registering'} : null;
+    if (withId && !claimed.current) {
       const label = freeIdLabel(shownName, digits);
       if (!label) {
         setBusy(false);
         return;
       }
       try {
-        if (claimed.current?.label !== label) {
-          await checkFreeId(label);
-          claimed.current = await claimFreeValuId(label, {getState: store.getState});
-        }
+        await checkFreeId(label);
+        claimed.current = await claimFreeValuId(label, {getState: store.getState, sessionScope: scope});
         valuId = {...claimed.current, status: 'registering'};
       } catch (e) {
         setBusy(false);
@@ -152,7 +163,7 @@ export default function CustomizeProfile({navigation, route}) {
       }
     }
     try {
-      if (accountHash) await saveProfileLook(accountHash, {name: shownName, icon, photo: photoRef.current, valuId});
+      await saveProfileLook(scope.accountHash, {name: shownName, icon, photo: photoRef.current, valuId});
     } catch (e) {
       setBusy(false);
       setError('save');
@@ -162,9 +173,11 @@ export default function CustomizeProfile({navigation, route}) {
     navigation.replace(ROUTES.welcomeDone);
   };
 
-  const openIcons = () => navigation.navigate(ROUTES.profileIcon, {name: name.trim() || account?.id, icon: shownIcon});
-  const label = freeIdLabel(name, digits);
-  const fullId = label ? freeIdFqn(label) : null;
+  const openIcons = () => !busy && navigation.navigate(ROUTES.profileIcon, {name: name.trim() || account?.id, icon: shownIcon});
+  // After a claim the ID is fixed (the name field too): the claimed ID shows.
+  const done = claimed.current;
+  const label = done?.label ?? freeIdLabel(name, digits);
+  const fullId = done?.fqn ?? (label ? freeIdFqn(label) : null);
   // A name with no letter or number: no ID (Skip still goes on).
   const noId = name.trim().length > 0 && digits != null && !label;
 
@@ -190,7 +203,7 @@ export default function CustomizeProfile({navigation, route}) {
           <ProfileAvatar photo={photo} />
           <TextLink
             label={photo ? 'Change photo' : 'Add photo'}
-            onPress={() => setPhotoSheet(true)}
+            onPress={() => !busy && setPhotoSheet(true)}
             testID={photo ? 'profile-change-photo' : 'profile-choose-photo'}
           />
         </View>
@@ -201,6 +214,7 @@ export default function CustomizeProfile({navigation, route}) {
           <View style={[styles.field, focused && styles.focused, error === 'empty' && styles.error]}>
             <TextInput
               value={name}
+              editable={!busy && !done}
               onChangeText={text => {
                 setName(text);
                 if (error === 'empty') setError(null);

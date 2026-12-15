@@ -152,7 +152,7 @@ describe('Customize your profile', () => {
     const look = await readProfileLook(HASH);
     // The shown name keeps what the user typed.
     expect(look.name).toBe('Bob Stone');
-    expect(look.valuId).toEqual({fqn: 'bob_stone_4821.valuid@', identityAddress: 'iNewId', network: 'VRSCTEST', status: 'registering'});
+    expect(look.valuId).toEqual({fqn: 'bob_stone_4821.valuid@', label: 'bob_stone_4821', identityAddress: 'iNewId', network: 'VRSCTEST', status: 'registering'});
   });
 
   it('a refused name (banned or taken) shows one plain message at the field and new digits; nothing is claimed', async () => {
@@ -175,5 +175,20 @@ describe('Customize your profile', () => {
     expect(tree.root.findAll(n => n.props.testID === 'profile-free-id-hint').length).toBeGreaterThan(0);
     await act(async () => byTestID(tree, 'profile-skip').props.onPress());
     expect(navigation.replace).toHaveBeenCalledWith('WelcomeValuMe');
+  });
+
+  it('a claimed ID is never dropped or claimed twice: a failed save, then Skip, keeps it', async () => {
+    const AsyncStorage = require('@react-native-async-storage/async-storage');
+    const setItem = jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('disk full'));
+    await act(async () => byTestID(tree, 'profile-continue').props.onPress());
+    expect(mockClaim).toHaveBeenCalledTimes(1);
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(tree.root.findByProps({testID: 'error-text'}).props.children).toBe('Your profile was not saved. Try again.');
+    // The name is fixed now; Skip saves the ID that was claimed.
+    expect(input(tree).props.editable).toBe(false);
+    await act(async () => byTestID(tree, 'profile-skip').props.onPress());
+    expect(mockClaim).toHaveBeenCalledTimes(1);
+    expect((await readProfileLook(HASH)).valuId).toMatchObject({fqn: 'my_profile_4821.valuid@', status: 'registering'});
+    setItem.mockRestore();
   });
 });

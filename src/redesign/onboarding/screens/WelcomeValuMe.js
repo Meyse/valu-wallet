@@ -42,13 +42,17 @@ export default function WelcomeValuMe({navigation}) {
   const stacked = useStacked();
   const {name, icon, photo, valuId} = useShownProfile();
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
+  const ownerAddress = useSelector(state => {
+    const account = state.authentication.activeAccount;
+    return account?.keys?.[valuId?.network]?.vrpc?.addresses?.[0] ?? null;
+  });
   const registering = valuId?.status === 'registering';
   useEffect(() => {
-    if (!registering || !accountHash) return undefined;
+    if (!registering || !accountHash || !ownerAddress) return undefined;
     let alive = true;
     let timer = null;
     const read = async () => {
-      const done = await isIdRegistered(valuId.identityAddress, valuId.network);
+      const done = await isIdRegistered(valuId, ownerAddress);
       if (!alive) return;
       if (done) markValuIdRegistered(accountHash, valuId.identityAddress);
       else timer = setTimeout(read, ID_READ_MS);
@@ -58,7 +62,9 @@ export default function WelcomeValuMe({navigation}) {
       alive = false;
       clearTimeout(timer);
     };
-  }, [registering, accountHash, valuId?.identityAddress, valuId?.network]);
+    // valuId: a new object on each read of the look; its fields are the deps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [registering, accountHash, ownerAddress, valuId?.identityAddress, valuId?.network, valuId?.label]);
   const leaving = useRef(false);
   const [going, setGoing] = useState(false);
   useNoWayBack(navigation, leaving);
