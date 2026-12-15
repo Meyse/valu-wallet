@@ -31,6 +31,12 @@
 // error, a reply that does not verify) is no refusal: the server may be registering the ID. Such an
 // error has `outcomeUnknown`; the caller keeps the ID pending and the chain decides (its address
 // is known before the claim, freeIdAddress).
+// The reply's signature is checked before anything in it is used (a FAILED state too): an
+// unverified reply changes nothing. An empty answer after the request went out is no refusal
+// either (unknown outcome). A signed reply whose ID address is not the derived address of the
+// label (freeIdAddress) is not used (unknown outcome: the derived address stays tracked).
+// onSend (optional): called and awaited right before the provisioning request goes out; the caller
+// records that the request was sent (a claim stopped before it can be retried).
 // Signed requests go out only for the profile and session the claim started for (valuGuard).
 // Before the wallet exists ("I'm new to Valu", Create your Valu ID): the public name check
 // (GET /checkvaluname, no account; ban list and a chain lookup of the name). The signed check and
@@ -218,7 +224,7 @@ export async function checkFreeIdPublic(label, network, deps = {}) {
 // identityAddress, network}. Throws an error with `refusal`, or with code SESSION_CHANGED when the
 // profile changed (nothing more is sent then). sessionScope: the profile and session the caller
 // started for (captured before its first request); a claim for another one sends nothing.
-export async function claimFreeValuId(label, {getState, sessionScope: startScope = null}, deps = {}) {
+export async function claimFreeValuId(label, {getState, sessionScope: startScope = null, onSend = null}, deps = {}) {
   const fqn = freeIdFqn(label);
   const valu = deps.valu ?? ValuProvider;
   const state = getState();
@@ -276,6 +282,15 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
   // The claim is the one step that cannot be taken back: the check stays next to it, and the guard
   // runs again after the HTTP signing.
   assertCurrent();
+  if (onSend) {
+    try {
+      await onSend();
+    } catch (e) {
+      if (e?.code === 'SESSION_CHANGED') throw e;
+      throw refused('failed', 'record sent', {local: 'sent mark not saved'});
+    }
+    assertCurrent();
+  }
   let reply;
   try {
     reply = await valu.provisionIdentityRequest(signed, options);
@@ -287,11 +302,23 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
     throw status >= 400 && status < 500 ? answer : unknownOutcome(answer);
   }
   assertCurrent();
-  if (!reply || reply.error || reply.success === false) throw refused(refusalOf(reply), 'provision-identity-request', reply);
-
-  // From here the server has answered without a refusal: a reply the app cannot use leaves the
-  // outcome open (the chain decides).
+  // From here a reply the app cannot use leaves the outcome open (the chain decides).
   const unusable = local => unknownOutcome(refused('failed', 'reply', {local}));
+  // An empty answer (no body) is no refusal: the server may be registering the ID.
+  if (reply == null || typeof reply !== 'object' || Object.keys(reply).length === 0) throw unusable('empty reply');
+  if (reply.error || reply.success === false) throw refused(refusalOf(reply), 'provision-identity-request', reply);
+
+  // Valu's signature on the reply, required on every network, before any part of it is used (a
+  // FAILED state included): an unverified reply changes nothing.
+  let verified = false;
+  try {
+    verified = (await (deps.verify ?? verifyIdProvisioningResponse)(coinObj, reply)) === true;
+  } catch (e) {
+    verified = false;
+  }
+  assertCurrent();
+  if (!verified) throw unusable('signature does not verify');
+
   let response;
   try {
     response = new primitives.LoginConsentProvisioningResponse(reply);
@@ -319,16 +346,9 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
   if (!STARTED.includes(result.state)) throw unusable('state not pending or complete');
   const identityAddress = result.identity_address;
   if (!identityAddress) throw unusable('no identity address');
-
-  // Valu's signature on the reply: required on every network.
-  let verified = false;
-  try {
-    verified = (await (deps.verify ?? verifyIdProvisioningResponse)(coinObj, reply)) === true;
-  } catch (e) {
-    verified = false;
-  }
-  assertCurrent();
-  if (!verified) throw unusable('signature does not verify');
+  // The ID address of this label in ValuID@ (known before the claim): another address is not used.
+  const derived = freeIdAddress(label, network);
+  if (!derived || identityAddress !== derived) throw unusable('another identity address');
 
   // Pending in the wallet, as the old UI keeps it (the old ID screens show it and link it), with
   // the uid of its notification (the "ready" notification and its removal use it).
@@ -356,30 +376,32 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
   return {fqn, label, identityAddress, network};
 }
 
-// What the chain says about the claimed ID: 'registered' (an active ID at that address with the
-// claimed name, in the ValuID@ namespace, that the profile's one key controls), 'absent' (a
-// conclusive answer: no such ID, or one that is not the profile's), or 'unknown' (no answer: an
-// RPC error, offline). Only 'absent' counts toward the time limit of a pending ID.
+// What the chain says about the claimed ID: 'registered' (status 'active', the ID at that address
+// with the claimed name, parent the ValuID@ namespace of the network, minimumsignatures 1 and the
+// profile's address its only primary address: every field present), 'absent' (a conclusive
+// answer: the daemon's "Identity not found", or an ID that is not the profile's), or 'unknown' (no
+// answer: any other RPC error, offline, a reply without an identity). Only 'absent' counts toward
+// the time limit of a pending ID.
 export async function idRegistration({identityAddress, network, label}, ownerAddress, deps = {}) {
   try {
     const coinObj = (deps.findCoin ?? (id => CoinDirectory.findCoinObj(id)))(network);
     const res = await (deps.getIdentity ?? getIdentity)(coinObj.system_id, identityAddress);
     if (res?.error) {
-      // The daemon's "Identity not found" (RPC_INVALID_ADDRESS_OR_KEY, -5).
-      const notFound = Number(res.error.code) === -5 || /not found/i.test(String(res.error.message ?? ''));
-      return notFound ? 'absent' : 'unknown';
+      // Only the daemon's explicit "Identity not found" is a conclusive absence.
+      return /identity not found/i.test(String(res.error.message ?? '')) ? 'absent' : 'unknown';
     }
     const identity = res?.result?.identity;
-    if (!identity) return res?.result ? 'absent' : 'unknown';
-    if (res.result.status != null && res.result.status !== 'active') return 'absent';
-    if (identity.identityaddress != null && identity.identityaddress !== identityAddress) return 'absent';
+    if (!identity || typeof identity !== 'object') return 'unknown';
+    if (res.result.status !== 'active') return 'absent';
+    if (identity.identityaddress !== identityAddress) return 'absent';
     if (label && String(identity.name ?? '').toLowerCase() !== label.toLowerCase()) return 'absent';
     // In the ValuID@ namespace of the network.
     const parent = FREE_ID.parents[network];
-    if (parent && identity.parent !== parent) return 'absent';
+    if (!parent || identity.parent !== parent) return 'absent';
     // The profile's one key alone can sign for it.
-    if (Number(identity.minimumsignatures ?? 1) !== 1) return 'absent';
-    return Array.isArray(identity.primaryaddresses) && identity.primaryaddresses.includes(ownerAddress) ? 'registered' : 'absent';
+    if (identity.minimumsignatures !== 1 && identity.minimumsignatures !== '1') return 'absent';
+    const primary = identity.primaryaddresses;
+    return Array.isArray(primary) && primary.length === 1 && !!ownerAddress && primary[0] === ownerAddress ? 'registered' : 'absent';
   } catch (e) {
     return 'unknown';
   }

@@ -127,7 +127,7 @@ describe('availability and claim', () => {
       }),
       provisionIdentityRequest: jest.fn(async signed => {
         calls.push(['/provision-identity-request', signed]);
-        return {signing_id: 'iValuSigner', decision: {result: {state: PENDING, identity_address: 'iNewId', info_uri: 'https://x'}}};
+        return {signing_id: 'iValuSigner', decision: {result: {state: PENDING, identity_address: nameAndParentAddrToIAddr('bob_stones_4821', VALUID_TESTNET), info_uri: 'https://x'}}};
       }),
     };
     const sign = jest.fn(async (coin, request) => ({signed: request}));
@@ -137,14 +137,15 @@ describe('availability and claim', () => {
       {getState: () => state},
       {valu, sign, setRequested, verify: async () => true, updatePending: async () => {}, findCoin: id => ({id, system_id: 'iSystem'})},
     );
-    expect(result).toEqual({fqn: 'bob_stones_4821.valuid@', label: 'bob_stones_4821', identityAddress: 'iNewId', network: 'VRSCTEST'});
+    const iNew = nameAndParentAddrToIAddr('bob_stones_4821', VALUID_TESTNET);
+    expect(result).toEqual({fqn: 'bob_stones_4821.valuid@', label: 'bob_stones_4821', identityAddress: iNew, network: 'VRSCTEST'});
     expect(calls.map(c => c[0])).toEqual(['/valu-id-deeplink', '/provision-identity-request']);
     expect(calls[0][1]).toEqual({identityName: 'bob_stones_4821', isNew: true});
     const request = sign.mock.calls[0][1];
     expect(request.signing_address).toBe('RAddressOfProfile');
     expect(request.challenge).toMatchObject({challenge_id: 'challenge-of-deeplink', name: 'bob_stones_4821', system_id: 'iSystem'});
     // The pending record carries the uid of its notification (the ready notification and its removal).
-    expect(setRequested).toHaveBeenCalledWith('iNewId', expect.objectContaining({fqn: 'bob_stones_4821.valuid@', notificationUid: expect.any(Number)}), 'VRSCTEST', expect.anything());
+    expect(setRequested).toHaveBeenCalledWith(iNew, expect.objectContaining({fqn: 'bob_stones_4821.valuid@', notificationUid: expect.any(Number)}), 'VRSCTEST', expect.anything());
     // Each signed request is bound to the profile and session of the claim, with a guard.
     expect(valu.provisionIdentityRequest.mock.calls[0][1]).toMatchObject({valuSessionScope: expect.objectContaining({sessionScoped: true}), valuGuard: expect.any(Function)});
     expect(valu.getValuIdDeepLink.mock.calls[0][1]).toMatchObject({valuGuard: expect.any(Function)});
@@ -333,6 +334,103 @@ describe('availability and claim', () => {
     expect(await idRegistration(id, 'RMine', with_(async () => ({result: {identity: {...good, primaryaddresses: ['RElse']}, status: 'active'}})))).toBe('absent');
     expect(await idRegistration(id, 'RMine', with_(async () => ({error: {code: -1, message: 'Network Error'}})))).toBe('unknown');
     expect(await idRegistration(id, 'RMine', with_(async () => Promise.reject(new Error('offline'))))).toBe('unknown');
+  });
+});
+
+// Codex re-review of 216b79a3, findings 1, 2, 3, 4 and 6 (and the "request sent" mark of 9).
+describe('claim reply and chain check after the re-review', () => {
+  const state = {
+    authentication: {
+      sessionEpoch: 3,
+      activeAccount: {accountHash: 'h1', testnetOverrides: {VRSC: 'VRSCTEST'}, keys: {VRSCTEST: {vrpc: {addresses: ['RAddressOfProfile']}}}},
+    },
+  };
+  const derived = nameAndParentAddrToIAddr('bob_4821', VALUID_TESTNET);
+  const claimWith = (reply, extra = {}) => {
+    const setRequested = jest.fn(async () => {});
+    const valu = {getValuIdDeepLink: async () => ({success: true, data: 'deeplink'}), provisionIdentityRequest: jest.fn(async () => reply)};
+    const run = claimFreeValuId('bob_4821', {getState: () => state, ...(extra.ctx ?? {})}, {valu, sign: async () => ({}), setRequested, updatePending: async () => {}, findCoin: id => ({id}), verify: async () => true, ...extra.deps});
+    return {run, setRequested, valu};
+  };
+  let warn;
+  beforeEach(() => {
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => warn.mockRestore());
+
+  it('finding 1: only active, minimumsignatures 1, primaryaddresses exactly [profile], parent ValuID@ is registered', async () => {
+    const id = {identityAddress: 'iNewId', network: 'VRSCTEST', label: 'bob_4821'};
+    const good = {name: 'bob_4821', identityaddress: 'iNewId', parent: VALUID_TESTNET, minimumsignatures: 1, primaryaddresses: ['RMine']};
+    const chain = result => ({findCoin: () => ({system_id: 'iSystem'}), getIdentity: async () => ({result})});
+    expect(await idRegistration(id, 'RMine', chain({identity: good, status: 'active'}))).toBe('registered');
+    // 1-of-2 where one primary address is the profile's.
+    expect(await idRegistration(id, 'RMine', chain({identity: {...good, primaryaddresses: ['RMine', 'ROther']}, status: 'active'}))).toBe('absent');
+    expect(await idRegistration(id, 'RMine', chain({identity: {...good, primaryaddresses: ['ROther', 'RMine']}, status: 'active'}))).toBe('absent');
+    // Missing status, minimumsignatures or parent.
+    expect(await idRegistration(id, 'RMine', chain({identity: good}))).toBe('absent');
+    const {minimumsignatures, ...noMin} = good;
+    expect(minimumsignatures).toBe(1);
+    expect(await idRegistration(id, 'RMine', chain({identity: noMin, status: 'active'}))).toBe('absent');
+    const {parent, ...noParent} = good;
+    expect(parent).toBe(VALUID_TESTNET);
+    expect(await idRegistration(id, 'RMine', chain({identity: noParent, status: 'active'}))).toBe('absent');
+    // The mainnet ValuID@ parent on a testnet ID.
+    expect(await idRegistration(id, 'RMine', chain({identity: {...good, parent: 'iQ2TqQot9W7mLrcCRJKnAZmaPTTY6sx4S4'}, status: 'active'}))).toBe('absent');
+  });
+
+  it('finding 2: a FAILED reply whose signature does not verify changes nothing (unknown outcome); a verified one is a refusal', async () => {
+    const failed = {signing_id: 'iValuSigner', decision: {result: {state: 'iFailed', error_desc: 'Name not available'}}};
+    const a = claimWith(failed, {deps: {verify: async () => false}});
+    const e = await a.run.catch(x => x);
+    expect(e).toMatchObject({refusal: 'failed', outcomeUnknown: true});
+    expect(warn.mock.calls.map(c => c.join(' ')).join('\n')).toContain('signature does not verify');
+    const b = claimWith(failed);
+    const v = await b.run.catch(x => x);
+    expect(v).toMatchObject({refusal: 'unavailable'});
+    expect(v.outcomeUnknown).toBeUndefined();
+  });
+
+  it('finding 3: an empty 2xx answer after the request went out is an unknown outcome, never a refusal', async () => {
+    for (const empty of [undefined, null, '', {}]) {
+      const {run, setRequested} = claimWith(empty);
+      await expect(run).rejects.toMatchObject({outcomeUnknown: true});
+      expect(setRequested).not.toHaveBeenCalled();
+    }
+  });
+
+  it('finding 4: only "Identity not found" is absent; any other RPC error or a reply without an identity is unknown', async () => {
+    const id = {identityAddress: 'iNewId', network: 'VRSCTEST', label: 'bob_4821'};
+    const with_ = getIdentity => ({findCoin: () => ({system_id: 'iSystem'}), getIdentity});
+    expect(await idRegistration(id, 'RMine', with_(async () => ({error: {code: -5, message: 'Identity not found'}})))).toBe('absent');
+    expect(await idRegistration(id, 'RMine', with_(async () => ({error: {code: -5, message: 'Invalid address'}})))).toBe('unknown');
+    expect(await idRegistration(id, 'RMine', with_(async () => ({error: {code: -32601, message: 'Method not found'}})))).toBe('unknown');
+    expect(await idRegistration(id, 'RMine', with_(async () => ({result: {}})))).toBe('unknown');
+  });
+
+  it('finding 6: a signed reply with the expected name but another ID address is not used (the derived address stays tracked)', async () => {
+    const reply = {signing_id: 'iValuSigner', decision: {result: {state: PENDING, identity_address: 'iSomeOtherAddress', fully_qualified_name: 'bob_4821.ValuID.VRSCTEST@'}}};
+    const {run, setRequested} = claimWith(reply);
+    await expect(run).rejects.toMatchObject({refusal: 'failed', outcomeUnknown: true});
+    expect(setRequested).not.toHaveBeenCalled();
+    const ok = claimWith({...reply, decision: {result: {...reply.decision.result, identity_address: derived}}});
+    await expect(ok.run).resolves.toMatchObject({identityAddress: derived});
+  });
+
+  it('finding 9: the "request sent" mark is written before the provisioning request; if it does not save, nothing is sent', async () => {
+    const order = [];
+    const reply = {signing_id: 'iValuSigner', decision: {result: {state: PENDING, identity_address: derived}}};
+    const a = claimWith(reply, {ctx: {onSend: async () => order.push('sent mark')}});
+    a.valu.provisionIdentityRequest.mockImplementation(async () => {
+      order.push('POST');
+      return reply;
+    });
+    await a.run;
+    expect(order).toEqual(['sent mark', 'POST']);
+    const b = claimWith(reply, {ctx: {onSend: async () => Promise.reject(new Error('disk full'))}});
+    const e = await b.run.catch(x => x);
+    expect(e).toMatchObject({refusal: 'failed'});
+    expect(e.outcomeUnknown).toBeUndefined();
+    expect(b.valu.provisionIdentityRequest).not.toHaveBeenCalled();
   });
 });
 

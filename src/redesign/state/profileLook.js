@@ -57,6 +57,11 @@ export const valuIdOf = id =>
         claimedAt: Number.isFinite(id.claimedAt) ? id.claimedAt : null,
         // Registered and linked to the profile (its VerusIDs: Receive pass, Share request).
         linked: id.status === 'registered' && id.linked === true,
+        // Linked, but the pending entry, its notification or the wallet refresh is still to do.
+        cleanup: id.status === 'registered' && id.linked === true && id.cleanup === true,
+        // A claim: whether the provisioning request may have gone out (false: it never did, the
+        // claim can be tried again). A record without the field counts as sent.
+        sent: id.sent !== false,
       }
     : null;
 
@@ -211,11 +216,12 @@ async function saveLookNow(accountHash, look) {
 
 // The ID of the profile is on the chain now (linked: also linked to the profile). Never throws
 // (the next check asks again).
-export async function markValuIdRegistered(accountHash, identityAddress, {linked = false} = {}) {
+// cleanup: the link's cleanup is still to do (true) or done (false).
+export async function markValuIdRegistered(accountHash, identityAddress, {linked = false, cleanup = false} = {}) {
   try {
     await writeValuId(accountHash, id =>
-      id && id.identityAddress === identityAddress && (VALU_ID_PENDING.includes(id.status) || (id.status === 'registered' && !id.linked))
-        ? {...id, status: 'registered', linked: linked || id.linked === true}
+      id && id.identityAddress === identityAddress && (VALU_ID_PENDING.includes(id.status) || (id.status === 'registered' && (!id.linked || id.cleanup)))
+        ? {...id, status: 'registered', linked: linked || id.linked === true, cleanup: (linked || id.linked === true) && cleanup}
         : undefined,
     );
   } catch (e) {

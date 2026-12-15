@@ -20,7 +20,7 @@ jest.mock('../../../actions/actions/updates/sessionRequests', () => ({
 }));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {PENDING_LIMIT_MS, recheckValuId, startValuIdClaim} from '../valuIdClaim';
+import {PENDING_LIMIT_MS, RECHECK_MAX_MS, RECHECK_MS, recheckDelay, recheckValuId, startValuIdClaim} from '../valuIdClaim';
 import {readProfileLook, readValuId, resetProfileLookCache, saveProfileLook, writeValuId} from '../profileLook';
 import {profileShown} from '../../accounts/accountList';
 
@@ -80,12 +80,18 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
   });
 
   it('a profile change or an unknown outcome after the request went out leaves it "claiming": the chain decides, no new claim', async () => {
-    const changed = jest.fn().mockRejectedValue(Object.assign(new Error('changed'), {code: 'SESSION_CHANGED'}));
+    const changed = jest.fn(async (label, {onSend}) => {
+      await onSend();
+      throw Object.assign(new Error('changed'), {code: 'SESSION_CHANGED'});
+    });
     expect(await startValuIdClaim('bob_4821', {getState}, {check: jest.fn(), claim: changed})).toBe('claiming');
     expect((await readValuId(HASH)).status).toBe('claiming');
     await AsyncStorage.clear();
     resetProfileLookCache();
-    const lost = jest.fn().mockRejectedValue(Object.assign(new Error('timeout'), {refusal: 'offline', outcomeUnknown: true}));
+    const lost = jest.fn(async (label, {onSend}) => {
+      await onSend();
+      throw Object.assign(new Error('timeout'), {refusal: 'offline', outcomeUnknown: true});
+    });
     expect(await startValuIdClaim('bob_4821', {getState}, {check: jest.fn(), claim: lost})).toBe('claiming');
     expect((await readValuId(HASH)).status).toBe('claiming');
     const again = jest.fn();
@@ -94,7 +100,8 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
   });
 
   it('a result that does not save after the server accepted stays "claiming", never refused', async () => {
-    const claim = jest.fn(async label => {
+    const claim = jest.fn(async (label, {onSend}) => {
+      await onSend();
       jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('disk full'));
       return {fqn: `${label}.valuid@`, label, identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST'};
     });
@@ -122,7 +129,7 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
     const registration = jest.fn().mockResolvedValueOnce('absent').mockResolvedValueOnce('registered');
     const link = jest.fn().mockResolvedValue(undefined);
     expect(await recheckValuId({getState, now: () => NOW + 1000}, {registration, link})).toBe('claiming');
-    expect(await recheckValuId({getState, now: () => NOW + 60000}, {registration, link, readService: async () => ({})})).toBe('registered');
+    expect(await recheckValuId({getState, now: () => NOW + 60000}, {registration, link, readService: async () => ({}), refreshWallet: async () => {}})).toBe('registered');
     expect(registration).toHaveBeenCalledWith(expect.objectContaining({identityAddress: 'iDerived-bob_4821'}), 'RBob');
     expect((await readValuId(HASH)).status).toBe('registered');
     // Registered and linked: no more chain checks.
@@ -137,7 +144,7 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
     const deletePending = jest.fn().mockResolvedValue(undefined);
     const removeNotification = jest.fn();
     const readService = async () => ({pending_ids: {VRSCTEST: {iBob: {notificationUid: 77}}}});
-    const deps = {registration: async () => 'registered', link, deletePending, removeNotification, readService, updatePending: async () => {}};
+    const deps = {registration: async () => 'registered', link, deletePending, removeNotification, readService, updatePending: async () => {}, refreshWallet: async () => {}};
     expect(await recheckValuId({getState, now: () => NOW + 1000}, deps)).toBe('registered');
     expect(link).toHaveBeenCalledTimes(1);
     expect(link).toHaveBeenCalledWith('iBob', 'bob_4821.valuid@', 'VRSCTEST', {sessionScope: expect.objectContaining({accountHash: HASH})});
@@ -169,7 +176,7 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
   it('auto-link: a link that fails keeps the ID registered and tries again at the next check', async () => {
     await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iBob', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
     const link = jest.fn().mockRejectedValueOnce(new Error('storage')).mockResolvedValue(undefined);
-    const deps = {registration: async () => 'registered', link, readService: async () => ({}), updatePending: async () => {}, deletePending: async () => {}};
+    const deps = {registration: async () => 'registered', link, readService: async () => ({}), updatePending: async () => {}, deletePending: async () => {}, refreshWallet: async () => {}};
     expect(await recheckValuId({getState, now: () => NOW}, deps)).toBe('registered');
     expect(await readValuId(HASH)).toMatchObject({status: 'registered', linked: false});
     expect(await recheckValuId({getState, now: () => NOW}, deps)).toBe('registered');
@@ -177,22 +184,88 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
     expect(await readValuId(HASH)).toMatchObject({status: 'registered', linked: true});
   });
 
-  it('re-check: only a conclusive "absent" after the time limit fails it; no answer (offline) or no key never does', async () => {
-    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+  it('re-check: only a conclusive "absent" after the time limit fails an unconfirmed claim; no answer (offline) or no key never does', async () => {
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'claiming', claimedAt: NOW, sent: true});
     const late = () => NOW + PENDING_LIMIT_MS + 1;
-    expect(await recheckValuId({getState, now: () => NOW + PENDING_LIMIT_MS - 1}, {registration: async () => 'absent'})).toBe('registering');
-    expect(await recheckValuId({getState, now: late}, {registration: async () => 'unknown'})).toBe('registering');
+    expect(await recheckValuId({getState, now: () => NOW + PENDING_LIMIT_MS - 1}, {registration: async () => 'absent'})).toBe('claiming');
+    expect(await recheckValuId({getState, now: late}, {registration: async () => 'unknown'})).toBe('claiming');
     const noKey = () => ({authentication: {activeAccount: {...state.authentication.activeAccount, keys: {}}}});
-    expect(await recheckValuId({getState: noKey, now: late}, {registration: async () => 'absent'})).toBe('registering');
+    expect(await recheckValuId({getState: noKey, now: late}, {registration: async () => 'absent'})).toBe('claiming');
     expect(await recheckValuId({getState, now: late}, {registration: async () => 'absent'})).toBe('failed');
     expect(profileShown(state.authentication.activeAccount, await readProfileLook(HASH)).valuId).toBeNull();
   });
 
   it('re-check: a pending ID of round 1 (no claim time) gets one at its first check, so it can expire', async () => {
-    await writeValuId(HASH, {fqn: 'old_1234.valuid@', label: 'old_1234', identityAddress: 'iOld', network: 'VRSCTEST', status: 'registering'});
-    expect(await recheckValuId({getState, now: () => NOW}, {registration: async () => 'absent'})).toBe('registering');
+    await writeValuId(HASH, {fqn: 'old_1234.valuid@', label: 'old_1234', identityAddress: 'iOld', network: 'VRSCTEST', status: 'claiming'});
+    expect(await recheckValuId({getState, now: () => NOW}, {registration: async () => 'absent'})).toBe('claiming');
     expect((await readValuId(HASH)).claimedAt).toBe(NOW);
     expect(await recheckValuId({getState, now: () => NOW + PENDING_LIMIT_MS + 1}, {registration: async () => 'absent'})).toBe('failed');
+  });
+
+  // Codex re-review of 216b79a3, findings 5, 7, 8, 9 and 10.
+  it('finding 5: a server-confirmed "registering" claim never expires; its checks back off', async () => {
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'registering', claimedAt: NOW, sent: true});
+    const registration = jest.fn(async () => 'absent');
+    expect(await recheckValuId({getState, now: () => NOW + 10 * PENDING_LIMIT_MS}, {registration})).toBe('registering');
+    expect(registration).toHaveBeenCalledTimes(1);
+    expect((await readValuId(HASH)).status).toBe('registering');
+    expect(recheckDelay({claimedAt: NOW}, NOW + 1000)).toBe(RECHECK_MS);
+    expect(recheckDelay({claimedAt: NOW}, NOW + 2 * 3600000)).toBe(4 * RECHECK_MS);
+    expect(recheckDelay({claimedAt: NOW}, NOW + 10 * PENDING_LIMIT_MS)).toBe(RECHECK_MAX_MS);
+  });
+
+  it('finding 7: linked but the pending entry did not delete -> cleanup kept and done at the next check, no second link', async () => {
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iBob', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+    const link = jest.fn().mockResolvedValue(undefined);
+    const deletePending = jest.fn().mockRejectedValueOnce(new Error('storage')).mockResolvedValue(undefined);
+    const registration = jest.fn(async () => 'registered');
+    const deps = {registration, link, deletePending, readService: async () => ({}), updatePending: async () => {}, refreshWallet: async () => {}};
+    expect(await recheckValuId({getState, now: () => NOW}, deps)).toBe('registered');
+    expect(await readValuId(HASH)).toMatchObject({status: 'registered', linked: true, cleanup: true});
+    expect(await recheckValuId({getState, now: () => NOW}, deps)).toBe('registered');
+    expect(deletePending).toHaveBeenCalledTimes(2);
+    expect(link).toHaveBeenCalledTimes(1);
+    expect(registration).toHaveBeenCalledTimes(1);
+    expect(await readValuId(HASH)).toMatchObject({status: 'registered', linked: true, cleanup: false});
+  });
+
+  it('finding 8: after the auto-link the VerusID wallet is refreshed as the old Link step does; a failed refresh is done again', async () => {
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iBob', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+    const refreshWallet = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
+    const deps = {registration: async () => 'registered', link: async () => {}, deletePending: async () => {}, readService: async () => ({}), updatePending: async () => {}, refreshWallet};
+    await recheckValuId({getState, now: () => NOW}, deps);
+    expect(refreshWallet).toHaveBeenCalledWith('VRSCTEST', {sessionScope: expect.objectContaining({accountHash: HASH})});
+    expect((await readValuId(HASH)).cleanup).toBe(true);
+    await recheckValuId({getState, now: () => NOW}, deps);
+    expect(refreshWallet).toHaveBeenCalledTimes(2);
+    expect((await readValuId(HASH)).cleanup).toBe(false);
+  });
+
+  it('finding 9: a claim stopped before its request went out (wallet locked while signing) is retryable, not Registering', async () => {
+    const locked = jest.fn().mockRejectedValue(Object.assign(new Error('changed'), {code: 'SESSION_CHANGED'}));
+    expect(await startValuIdClaim('bob_4821', {getState}, {check: jest.fn(), claim: locked})).toBe('refused');
+    expect(await readValuId(HASH)).toMatchObject({status: 'refused', refusal: 'failed'});
+    // Another claim may start.
+    const claim = jest.fn(async (label, {onSend}) => {
+      await onSend();
+      return {fqn: `${label}.valuid@`, label, identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST'};
+    });
+    expect(await startValuIdClaim('bob_4821', {getState}, {check: jest.fn(), claim})).toBe('registering');
+    // A record left by a closed app before the request went out: made retryable at the next check.
+    await writeValuId(HASH, {fqn: 'c_1234.valuid@', label: 'c_1234', identityAddress: 'iC', network: 'VRSCTEST', status: 'claiming', claimedAt: NOW, sent: false});
+    const registration = jest.fn();
+    expect(await recheckValuId({getState, now: () => NOW}, {registration})).toBe('refused');
+    expect(registration).not.toHaveBeenCalled();
+    expect(await readValuId(HASH)).toMatchObject({status: 'refused', refusal: 'failed'});
+  });
+
+  it('finding 10: two checks at the same time link once', async () => {
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iBob', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+    const link = jest.fn().mockResolvedValue(undefined);
+    const deps = {registration: async () => 'registered', link, deletePending: async () => {}, readService: async () => ({}), updatePending: async () => {}, refreshWallet: async () => {}};
+    const both = await Promise.all([recheckValuId({getState, now: () => NOW}, deps), recheckValuId({getState, now: () => NOW}, deps)]);
+    expect(both).toEqual(['registered', 'registered']);
+    expect(link).toHaveBeenCalledTimes(1);
   });
 
   it('a save of the look and an ID write at the same time: the cache and the storage agree', async () => {
