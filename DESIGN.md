@@ -66,6 +66,7 @@ same subject.
 | 2026-12-14 | iOS, every version: the selected tab has a filled icon (Max, 2026-12-14), so colour is not the only sign. First built for iOS 15 to 18 only; Max asked for it on iOS 26 (Liquid Glass) also, the same day. Android is unchanged. See [Tab bar](#tab-bar). |
 | 2026-12-14 | Money chart: a tap pins a bar; two round buttons step one bar (Max's idea round, accessibility rule 12). |
 | 2026-12-15 | "Your ID" header and profile rows with placeholders (Max): the Profile tab top follows the Figma "Your ID" frame (Screens V4): a 124 photo in a 140 ring with the 4 px blue-to-green gradient stroke, the 28 blue Valu badge at the lower right, then the profile icon (40, emoji on a colour circle), the name (20 semibold) and a chevron, which open "Select profile", then the Valu ID (14). It replaces the letter tile and the gradient pill. "Select profile" and "Manage profiles" rows show the photo (40), the Valu ID as the second line and the icon (32) on the right; "Select profile" keeps the check on the open profile. Until the onboarding gives real ones, the photo is a grey dithered figure of a woman (clearly a placeholder; `scripts/placeholder-face.py`), the Valu ID is made from the profile name ("Profile QA" → `profile_qa.valu@`; a real Valu ID wins), and the icon and colour are picked from five by the profile key. |
+| 2026-12-15 | One filled button per view (Max): a view never shows a blue button and a white button together. Each screen and each sheet has at most one filled button: the white primary button (`#FAFAFA`, dark label). The other action is quiet: the text button (underlined label, 48 px touch area) or, where a sheet needs a second full-width control, the dark quiet button (`ValuButton` variant `subtle`: dark fill, thin light outline, white label). Blue `#1F89FA` stays for focus, selection, the active tab, links and the blue step. It is no longer a button fill. This replaces the sheet rule "put the positive action on top (blue `#1F89FA`) and the cancel action under it (white)". Reason: a Figma V4 audit found 24 blue and white pairs; with two filled buttons the user cannot see the main action. The Figma sheet still shows blue and white; the Figma differs and this rule wins. See [Sheet and alert](#sheet-and-alert) and [Primary button](#primary-button). |
 
 ### Artboards
 
@@ -84,7 +85,7 @@ same subject.
 | Onboarding 11 - Home | 393 × 852 | Icon buttons, welcome card, activity row, tab bar |
 | Crypto - Empty balance | 393 × 852 | Balance display (zero), asset row, action grid, tab bar |
 | Money - With balance | 393 × 852 | Balance display ($85.27), asset row, action grid, tab bar |
-| Sheet - Send attributes | 393 × 852 | Sheet over a blurred background: icon, title, body, item row, two buttons (added to `p-1-0` after the first import, see Authority; the Figma CSS wins over it) |
+| Sheet - Send attributes | 393 × 852 | Sheet over a blurred background: icon, title, body, item row, two buttons (Figma: blue and white; the app draws one white button, decision 2026-12-15) (added to `p-1-0` after the first import, see Authority; the Figma CSS wins over it) |
 
 The status bar, the home indicator, the keyboard and the device corner radius
 (62 px on 402-wide artboards, 55 px on 393-wide artboards) are iOS system
@@ -153,7 +154,7 @@ The zero balance uses a colour with alpha, not node opacity: the digits
 | Proposed token | Value | Role | Where it appears |
 | --- | --- | --- | --- |
 | `--color-primary` | `#FAFAFA` | Primary button fill. Text button label. | All primary buttons; "Recover vault" on 02 |
-| `--color-accent` | `#1F89FA` | Focus, selection, the blue step, and the primary button in a sheet | Focused text field border (03), active tab icon and label, "Device key" step icon (04, 05), Receive icon disc, "Send" in the Figma sheet |
+| `--color-accent` | `#1F89FA` | Focus, selection, the active tab, links and the blue step. Not a button fill (decision 2026-12-15) | Focused text field border (03), active tab icon and label, "Device key" step icon (04, 05), Receive icon disc. The Figma sheet shows a blue "Send" button; the Figma differs and the rule wins ([Sheet and alert](#sheet-and-alert)) |
 | `--color-success` | `#42DF5E` | Completed or confirmed state | Key icon on 10, check-badge icon on welcome card (11), smile icon on 09 |
 | `--color-success-soft` | `#90F993` | Small link icon next to the balance label | "Balance link icon" on Money |
 | `--color-highlight` | `#FFD56F` | The yellow step | "Connect account" step icon on 06, 07 |
@@ -508,10 +509,12 @@ Sizes are in px (pt/dp). Tokens refer to the tables above.
   bottom of a card, panel or sheet.
 - States in the designs: default only. On 05 the button shows through the
   dim overlay; that is not a disabled style.
-- Do: use one primary button per screen.
+- Do: use one primary button per screen. It is the only filled button in the
+  view (decision 2026-12-15). A second action is a text button.
 - Do: write a short verb label ("Enable", "Accept", "Close", "Dismiss").
-- Do not: colour the screen-level primary button blue. Blue is for focus,
-  selection and the confirm button inside a sheet (see
+- Do not: colour any button blue, on a screen or in a sheet. Blue is for
+  focus, selection, the active tab, links and the blue step. Never show a blue
+  button and a white button in the same view (decision 2026-12-15; see
   [Sheet and alert](#sheet-and-alert)).
 - Do not: invent pressed, disabled or loading states. See Open points.
 
@@ -521,7 +524,9 @@ Sizes are in px (pt/dp). Tokens refer to the tables above.
 - Size: height 48, width of the column (362 on 02).
 - Tokens: `--text-body` 14 / 18 / 400, colour `--color-primary` (`#FAFAFA`),
   underline 1 px.
-- Use: a secondary path under the primary button ("Recover vault").
+- Use: a secondary path under the primary button ("Recover vault"). It is the
+  quiet second action in a view that already has a filled button (decision
+  2026-12-15).
 - Do: place it directly under the primary button, 6 px below it (735 + 50 to
   791 on 02).
 - Do not: use it for a destructive action.
@@ -668,7 +673,7 @@ with `fitToContents`).
   360 × 640) the sheet and the keyboard can be higher than the screen. Then
   the content takes its tight form (`SheetTightContext`): a question sheet
   shows no icon and no body text, the gaps are 16, and its two buttons share
-  one row with the confirm button on the right. The title, the field and
+  one row with the confirm button (white) on the right. The title, the field and
   both buttons stay above the keyboard, also with an error line. The body
   comes back when the keyboard closes. The sheet never goes under the
   status bar.
@@ -696,8 +701,10 @@ Anatomy, back to front:
    edges by itself), with its handle.
 3. Top group, column, gap 16: icon, then a text group (title, gap 16, body),
    then an optional item row.
-4. Button group, column, gap 8: primary button, optional secondary button.
-   Gap 48 between the top group and the button group.
+4. Button group, column, gap 8: the white primary button, optional quiet
+   second action (decision 2026-12-15: text button, or the dark quiet button
+   where the sheet needs a second full-width control). Gap 48 between the top
+   group and the button group.
 
 | Part | Values (Figma CSS unless marked) | Token |
 | --- | --- | --- |
@@ -714,8 +721,9 @@ Anatomy, back to front:
 | Item row: label | Inter 600, 16 / 19, `#FFFFFF`, 12 px after the icon. Figma style `font/size/title/600`. | `--text-label` |
 | Item row: trailing icon | 24 × 24 frame, outline, stroke 1 px `#EBEBEB` (a lock in the screenshot) | `--color-text-secondary` |
 | Button (both) | Height 50 (min height 48); padding 12; gap 6; radius 24; content centred; label wrapper padding-right 4; width 293. No border in the CSS. | `--radius-lg` |
-| Primary button | Fill `#1F89FA`; label Inter 600 16 / 19 `#FFFFFF` ("Send") | `--color-accent`, `--text-label` |
-| Secondary button | Fill `#FAFAFA`; label Inter 600 16 / 19 `#3D3D3D` ("Cancel") | `--color-primary`, `--color-text-on-primary` |
+| Primary button (Figma) | Fill `#1F89FA`; label Inter 600 16 / 19 `#FFFFFF` ("Send"). **The Figma differs; the rule of 2026-12-15 wins.** The app draws the positive action as the white primary button (below). | — |
+| Primary button (app) | Fill `#FAFAFA`; label Inter 600 16 / 19 `#3D3D3D`. The only filled button in the sheet. | `--color-primary`, `--color-text-on-primary` |
+| Second action | Figma: white "Cancel" (`#FAFAFA`). **The Figma differs; the rule wins.** The app draws a text button (underlined label, 48 px touch area). Where the sheet needs a second full-width control: the dark quiet button (`ValuButton` variant `subtle`: fill `--color-fill-subtle`, 1 px light outline, label `#FFFFFF`). | `--color-fill-subtle`, `--color-text` |
 | Button sub-label | Figma style `font/size/title/100` = Inter 500, 10 / 12. Hidden in this sheet. | — (only use of weight 500) |
 | Single button | A sheet with one action uses one white button ("Close" on 10 in Paper) | as Secondary button |
 
@@ -733,8 +741,12 @@ Rules:
 
 - Do: let the system draw the dim behind the sheet. Do not add a blur, a tint
   or a border of our own.
-- Do: put the positive action on top (blue `#1F89FA`) and the cancel action
-  under it (white).
+- Do: put the positive action on top as the white primary button and the
+  cancel action under it as a quiet second action: the text button, or the
+  dark quiet button where the sheet needs a second full-width control
+  (decision 2026-12-15).
+- Do not: put a blue button in a sheet, or a blue button next to a white one.
+  A sheet has at most one filled button.
 - Do: use the item row to name the party or item that the action concerns.
 - Do: use this component for in-app yes/no questions instead of the light
   alert on 05 and 07.
@@ -1455,8 +1467,11 @@ family name (for example `Inter-Regular`, `Inter-SemiBold`), because
 12. Sheet card position: on "Sheet - Send attributes" (393 wide) the card is
     at left 30 with width 343, so the right gap is 20 and the left gap is 30.
     The values look copied from the 402-wide artboard 10.
-13. Two blues for actions: `#1F89FA` (accent and sheet primary) and
-    `#0A72EA` (the light system alert on 05 and 07, reference only).
+13. Two blues for actions: `#1F89FA` (accent) and `#0A72EA` (the light system
+    alert on 05 and 07, reference only). Decision 2026-12-15: `#1F89FA` is no
+    longer a button fill, so the sheet primary is white. The `#0A72EA` alert
+    "Yes" button stays reference only, because the app does not build the
+    light alert.
 14. Paper import differs from Figma (sheet). The Figma CSS wins. Paper
     "Sheet - Send attributes" has:
     - card left 30 on a 393 frame; Figma: left 29, bottom 24 on a 402 frame;
@@ -1473,7 +1488,7 @@ family name (for example `Inter-Regular`, `Inter-SemiBold`), because
       28 × 28 logo;
     - trailing icon stroke 1.6; Figma: 1;
     - primary button `#6385F0` with border `#FFFFFF1A`; Figma: `#1F89FA`, no
-      border;
+      border (the app draws the white primary button; decision 2026-12-15);
     - secondary button border `#0000001A`; Figma: no border.
 15. Title line height for 28 px titles: 36 on Paper screens and on the Paper
     sheets; 34 on the welcome card (11) and in the Figma sheet CSS. The
