@@ -337,7 +337,7 @@ describe('Android: with no action running, the confirm sheet closes as before', 
     ['Back', tree => pressBack(tree)],
     ['a tap on the scrim', tree => tapScrim(tree, 'confirm')],
     ['a drag down', tree => dragDown(tree, 'confirm')],
-    ['the handle (screen readers)', tree => sheetOf(tree, 'confirm').findByProps({testID: 'sheet-grabber'}).props.onAccessibilityAction({nativeEvent: {actionName: 'activate'}})],
+    ['the handle (Close)', tree => sheetOf(tree, 'confirm').findByProps({testID: 'sheet-grabber'}).props.onPress()],
     ['Cancel', tree => tree.root.findAll(n => n.props.testID === 'cancel' && typeof n.props.onPress === 'function')[0].props.onPress()],
   ];
   for (const [what, act] of closes) {

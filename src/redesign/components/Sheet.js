@@ -14,7 +14,7 @@
 // (SheetTightContext; Question below).
 import React, {useCallback, useContext, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {NavigationContext} from '@react-navigation/native';
-import {AccessibilityInfo, BackHandler, Keyboard, Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {AccessibilityInfo, BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {HeaderRegisterContext, Text} from './Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {colors, type} from '../theme/tokens';
@@ -288,20 +288,20 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
     <View ref={srTitleRef} style={styles.srTitle} accessible accessibilityRole="header" accessibilityLabel={title} testID="sheet-title" />
   ) : null;
   // The handle is the one "Close" element for screen readers (Max, 2026-12-09: no close button).
-  // Android draws it; it has no touch handler, only the accessibility activation closes. iOS: the
+  // Android draws it; a tap (or the accessibility activation) closes (QA 3: a tap did nothing). iOS: the
   // system grabber.
   const handle = dismissible ? (
-    <View
+    <Pressable
       ref={handleRef}
       style={[styles.handleRow, title && styles.handleRowAfterTitle]}
       accessible
       accessibilityRole="button"
       accessibilityLabel="Close"
-      accessibilityActions={[{name: 'activate'}]}
-      onAccessibilityAction={e => e.nativeEvent.actionName === 'activate' && close()}
+      onPress={close}
+      hitSlop={{top: 7, bottom: 7}}
       testID="sheet-grabber">
       <View style={styles.handle} />
-    </View>
+    </Pressable>
   ) : (
     <View style={[styles.handleRow, title && styles.handleRowAfterTitle]} />
   );

@@ -35,7 +35,7 @@ const sheetScreens = tree => tree.root.findAll(n => typeof n.type === 'string' &
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
-it('Android: closes through the accessibility activation of the handle', () => {
+it('Android: a tap on the handle (Close) closes', () => {
   const {React, Text, renderer, SheetFrame} = load('android');
   const onClose = jest.fn();
   let tree;
@@ -50,8 +50,8 @@ it('Android: closes through the accessibility activation of the handle', () => {
   renderer.act(() => jest.runOnlyPendingTimers());
   const grabber = tree.root.findByProps({testID: 'sheet-grabber'});
   expect(grabber.props.accessibilityLabel).toBe('Close');
-  expect(grabber.props.onPress).toBeUndefined();
-  renderer.act(() => grabber.props.onAccessibilityAction({nativeEvent: {actionName: 'activate'}}));
+  expect(typeof grabber.props.onPress).toBe('function');
+  renderer.act(() => grabber.props.onPress());
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 

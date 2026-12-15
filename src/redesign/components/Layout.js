@@ -957,7 +957,9 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
       (x, y, w, h) => {
         const bottom = CONTENT_TOP + y + h + REVEAL_MARGIN + extraRoom.current;
         const {height, y: offset} = view.current;
-        if (height > 0 && bottom > offset + height) scroll.current?.scrollTo({y: bottom - height, animated: true});
+        // The field's top stays in view (QA 3, small phone, largest text: the room under the field
+        // scrolled the field off the top). The rest scrolls.
+        if (height > 0 && bottom > offset + height) scroll.current?.scrollTo({y: Math.max(0, Math.min(bottom - height, CONTENT_TOP + y - REVEAL_MARGIN)), animated: true});
       },
       () => {},
     );

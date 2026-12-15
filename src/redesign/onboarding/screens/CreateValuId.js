@@ -14,7 +14,7 @@
 // DESIGN.md wins over Figma: one white filled button (Figma's "Claim this address" is blue), the
 // text button under it, the platform's back button and text field.
 import React, {useEffect, useRef, useState} from 'react';
-import {Keyboard, Platform, Pressable, StyleSheet, View} from 'react-native';
+import {Keyboard, Platform, Pressable, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {useSelector, useStore} from 'react-redux';
 import Svg, {Path} from 'react-native-svg';
 import {TEXT_FIELD_LABEL, Text, TextInput} from '../../components/Text';
@@ -37,6 +37,7 @@ import {
 import {DEV_MAINNET_BLOCK, blocksNetworkInDev, valuNetworkOf} from '../../credentials/devNetworkGuard';
 import {startValuIdClaim} from '../../state/valuIdClaim';
 import {biometryName} from '../../logic/biometry';
+import {isShortScreen} from '../../components/shortScreen';
 import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
 import {useOnboarding} from '../OnboardingContext';
 import {colors, radius, type} from '../../theme/tokens';
@@ -163,6 +164,7 @@ export default function CreateValuId({navigation, route}) {
   // scroll position of the open keyboard stayed and cut the two-line title at the top).
   const scroll = useRef(null);
   const available = phase === 'available';
+  const short = isShortScreen(useWindowDimensions().height);
   useEffect(() => {
     if (!available) return undefined;
     const top = () => scroll.current?.scrollTo({y: 0, animated: false});
@@ -326,7 +328,8 @@ export default function CreateValuId({navigation, route}) {
           {retry ? null : <TextLink label="Skip" onPress={skip} testID="valu-id-skip" />}
         </View>
       }>
-      {retry ? content : <StepList done={steps.done} next={steps.next}>{content}</StepList>}
+      {/* A short phone, "address available": the next steps would end behind the button (QA 3), so only the done ones show. */}
+      {retry ? content : <StepList done={steps.done} next={available && short ? [] : steps.next}>{content}</StepList>}
       <Sheet
         visible={devBlock}
         onClose={() => setDevBlock(false)}

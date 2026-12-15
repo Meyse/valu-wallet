@@ -205,15 +205,17 @@ const styles = StyleSheet.create({
   previewOn: {borderColor: 'transparent'},
   previewEmoji: {fontSize: 64, lineHeight: 80, textAlign: 'center'},
   // A short phone: 80 preview, 12 between the blocks, 8 between the rows.
-  scrollShort: {gap: 8, paddingBottom: 12},
+  scrollShort: {gap: 8, paddingBottom: 20},
   columnShort: {gap: 12},
   previewShort: {width: PREVIEW_SHORT, height: PREVIEW_SHORT, borderRadius: PREVIEW_SHORT / 2},
   previewEmojiShort: {fontSize: 40, lineHeight: 50},
   sectionShort: {marginTop: 4},
   section: {color: colors.text, marginTop: 8},
   // The rows run to the screen edges and scroll sideways; the first item lines up with the column.
-  row: {alignSelf: 'stretch', flexGrow: 0},
-  rowContent: {gap: ITEM_GAP, paddingHorizontal: 20},
+  // An explicit height: the sideways scroll view must not measure shorter than its items (QA 3, small
+  // phone: the colour row was cut at the bottom edge).
+  row: {alignSelf: 'stretch', flexGrow: 0, flexShrink: 0, height: ITEM + 4},
+  rowContent: {gap: ITEM_GAP, paddingHorizontal: 20, alignItems: 'center'},
   item: {
     width: ITEM,
     height: ITEM,

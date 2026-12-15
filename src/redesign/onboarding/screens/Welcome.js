@@ -6,7 +6,7 @@
 // onboardingConfig.js). "Wallet recovery" (text button) opens the import sheet, as "Recover a
 // wallet" did before.
 import React, {useEffect, useRef, useState} from 'react';
-import {Platform, ScrollView, StyleSheet, View} from 'react-native';
+import {Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {Text, useStacked} from '../../components/Text';
 import Animated, {
@@ -20,6 +20,7 @@ import {colors, type} from '../../theme/tokens';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {FadeView, LogoTile, TopBar, useBottomGap, useColumnWidth} from '../../components/Layout';
 import Sheet from '../../components/Sheet';
+import {isShortScreen} from '../../components/shortScreen';
 import TestnetSheet, {TESTNET_TAPS} from '../TestnetSheet';
 import Icon from '../../components/Icon';
 import {useOnboarding} from '../OnboardingContext';
@@ -93,7 +94,11 @@ export default function Welcome({navigation, route}) {
   // Large system text (components/Text.js, STACK_SCALE): the logo and the headline above the buttons
   // in one scrolling column, as the artboard layout would put the headline over the buttons (and
   // the logo, with its testnet taps, under the status bar).
-  const stacked = useStacked();
+  // A short phone with the testnet label (QA 3, 360 x 640): the centred group reached under the
+  // buttons, so it also gets the one scrolling column, which keeps the label above them.
+  const stackedText = useStacked();
+  const shortScreen = isShortScreen(useWindowDimensions().height);
+  const stacked = stackedText || (ob.testProfile && shortScreen);
   const insets = useSafeAreaInsets();
   // Fixed for the life of the screen: a re-render after the intro started must not detach the
   // animated styles (the copy then kept the opacity it had at that moment, often 0).
