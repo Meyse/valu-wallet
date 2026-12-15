@@ -402,6 +402,55 @@ export const sentLeavesCarrySalts = (detail, storedHex) => {
   }
 };
 
+// Display only: reads the descriptor that will be sent, changes nothing in it.
+// The key data a field (leaf) can carry next to its value, as the DataDescriptor of the library has
+// it, in this order: the VDXF key (vdxfKey), the encryption public key (epk), the incoming viewing key
+// (ivk) and the symmetric encryption key (ssk). A whole credential is sent as stored, so a key the
+// issuer put on a leaf, or on the descriptor nested in its object data, leaves too. A partial share
+// never carries one (sharedLeaf drops them; a nested one is refused by leafHasHiddenData).
+export const KEY_DATA_PARTS = ['vdxfKey', 'epk', 'ivk', 'ssk'];
+// A VDXF key is written only when it is not all zero (DataDescriptor.calcFlags).
+const hasVdxfKey = d => {
+  try {
+    return typeof d?.hasNonzeroVDXFKey === 'function' ? d.hasNonzeroVDXFKey() : typeof d?.vdxfKey === 'string' && d.vdxfKey !== '';
+  } catch (e) {
+    return typeof d?.vdxfKey === 'string' && d.vdxfKey !== '';
+  }
+};
+const keyPartsOf = d => KEY_DATA_PARTS.filter(part => (part === 'vdxfKey' ? hasVdxfKey(d) : !!d?.[part]?.length));
+// The descriptors nested in a leaf's object data (the nested leaf shape). None when it does not decode.
+const nestedDescriptorsOf = d => {
+  try {
+    const uni = new VdxfUniValue();
+    uni.fromBuffer(Buffer.from(d?.objectdata ?? []));
+    return (uni.values || []).map(v => v?.[DataDescriptorKey.vdxfid]).filter(n => n instanceof DataDescriptor);
+  } catch (e) {
+    return [];
+  }
+};
+// {count, kinds}: the number of leaves that carry key data, and the parts present, in KEY_DATA_PARTS order.
+export const leavesKeyData = mmrDescriptor => {
+  const leaves = Array.isArray(mmrDescriptor?.dataDescriptors) ? mmrDescriptor.dataDescriptors : [];
+  const found = new Set();
+  let count = 0;
+  for (const d of leaves) {
+    const parts = [d, ...nestedDescriptorsOf(d)].flatMap(keyPartsOf);
+    if (parts.length) count += 1;
+    parts.forEach(p => found.add(p));
+  }
+  return {count, kinds: KEY_DATA_PARTS.filter(p => found.has(p))};
+};
+// The same for the answer to this request ("All fields": the key data row). None when the wallet
+// cannot build the answer.
+export const sentLeavesKeyData = (detail, storedHex) => {
+  try {
+    const stored = parseStoredAttestationHex(storedHex);
+    return leavesKeyData(sharedMmrDescriptor(detail, stored.mmrDescriptor, stored.signatureData));
+  } catch (e) {
+    return {count: 0, kinds: []};
+  }
+};
+
 /**
  * The linked IDs that may answer: the Authentication detail's recipient constraints (required ID,
  * system, parent), the same rules as the old screens (appEncryptionIdentityConstraints.js).

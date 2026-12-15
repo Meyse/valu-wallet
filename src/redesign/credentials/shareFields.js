@@ -68,11 +68,32 @@ const isTechnical = key => !key || TECHNICAL.has(key) || ['account', 'verificati
 // shareResponse.js). Not a field: it is not counted.
 export const SALT_NOTE = 'Each field also carries a random salt';
 
+// The row under "Technical data" when fields of the answer carry key data from the issuer
+// (sentLeavesKeyData in shareResponse.js): the number of those fields, and a second line with the
+// kinds present, in this order. The key values are not shown. Not a field: it is not counted.
+const KEY_KIND_WORDS = [
+  ['vdxfKey', 'Key'],
+  ['epk', 'Public key'],
+  ['ivk', 'Viewing key'],
+  ['ssk', 'Secret key'],
+];
+export function keyDataNote({count, kinds} = {}) {
+  if (!count) return null;
+  const present = new Set(kinds || []);
+  return {
+    title: count === 1 ? '1 field also carries key data from the issuer' : `${count} fields also carry key data from the issuer`,
+    kinds: KEY_KIND_WORDS.filter(([kind]) => present.has(kind))
+      .map(([, word]) => word)
+      .join(', '),
+  };
+}
+
 // Every sent field in exactly one group: personal data, the document, technical data (the long IDs
 // and the type at the end). Empty groups are left out. Within a group the fields keep their order.
 // saltNote: the sent fields carry salts; "Technical data" then ends with SALT_NOTE as `note` (the
-// group shows for the note alone when it has no field).
-export function groupSentFields(sentFields, {saltNote = false} = {}) {
+// group shows for the note alone when it has no field). keyNote: keyDataNote(); "Technical data"
+// then ends with it as `keyNote`, after the salt row.
+export function groupSentFields(sentFields, {saltNote = false, keyNote = null} = {}) {
   const personal = [];
   const document = [];
   const technical = [];
@@ -86,8 +107,8 @@ export function groupSentFields(sentFields, {saltNote = false} = {}) {
   return [
     {title: 'Personal data', fields: personal},
     {title: 'Document', fields: document},
-    {title: 'Technical data', fields: technicalOrdered, ...(saltNote ? {note: SALT_NOTE} : null)},
-  ].filter(g => g.fields.length > 0 || g.note);
+    {title: 'Technical data', fields: technicalOrdered, ...(saltNote ? {note: SALT_NOTE} : null), ...(keyNote ? {keyNote} : null)},
+  ].filter(g => g.fields.length > 0 || g.note || g.keyNote);
 }
 
 // What happens after Send, from the request's real response address (describeDestination).

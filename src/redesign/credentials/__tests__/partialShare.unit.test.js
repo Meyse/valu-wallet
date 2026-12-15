@@ -425,6 +425,82 @@ describe('the salt row of All fields', () => {
   });
 });
 
+// "All fields", Technical data: after the salt row, one row when fields of the answer carry key data
+// from the issuer (a key, a public key, a viewing key or a secret key). Expected copy from the task
+// of 2026-12-15. The lab passport carries none.
+describe('the key data row of All fields', () => {
+  const {DataDescriptor, DataDescriptorKey} = require('verus-typescript-primitives');
+  const {serializeStoredAttestation} = require('../../../utils/attestations/serializedAttestation');
+  const {groupSentFields, keyDataNote} = require('../shareFields');
+  const {sentLeavesKeyData} = require('../shareResponse');
+  const fullDetail = () => detailOf(requestWith({dataType: UserDataRequestDetails.FULL_DATA, requestedKeys: undefined}));
+  const storedWith = change => {
+    const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(passport.dataHex));
+    change(mmrDescriptor);
+    mmrDescriptor.dataDescriptors.forEach(d => d.setFlags());
+    return serializeStoredAttestation(mmrDescriptor, signatureData).toString('hex');
+  };
+  const KEY = Buffer.alloc(32, 9);
+  const technical = groups => groups.find(g => g.title === 'Technical data');
+  // The leaf of a key in the stored passport.
+  const indexOf = (m, key) => m.dataDescriptors.findIndex(d => leafOf(d).key === key);
+  // The descriptor nested in a leaf's object data, changed and written back.
+  const changeNested = (d, change) => {
+    const uni = new VdxfUniValue();
+    uni.fromBuffer(Buffer.from(d.objectdata));
+    const nested = uni.values[0][DataDescriptorKey.vdxfid];
+    change(nested);
+    nested.setFlags();
+    d.objectdata = new VdxfUniValue({values: [{[DataDescriptorKey.vdxfid]: nested}]}).toBuffer();
+  };
+
+  it('has no row when no field carries key data', () => {
+    const note = keyDataNote(sentLeavesKeyData(fullDetail(), storedWith(() => {})));
+    expect(note).toBeNull();
+    expect(technical(groupSentFields(sharedFields(fullDetail(), storedWith(() => {})), {saltNote: true, keyNote: note})).keyNote).toBeUndefined();
+  });
+
+  it('counts one field with a public key', () => {
+    const hex = storedWith(m => (m.dataDescriptors[indexOf(m, IDENTITY_FIRSTNAME.vdxfid)].epk = KEY));
+    expect(keyDataNote(sentLeavesKeyData(fullDetail(), hex))).toEqual({
+      title: '1 field also carries key data from the issuer',
+      kinds: 'Public key',
+    });
+  });
+
+  it('counts each field once and names every kind in the fixed order, also a key in the nested descriptor', () => {
+    const hex = storedWith(m => {
+      // A secret key and a viewing key on one field, a VDXF key on another, a public key nested in a third.
+      const [first, last, number] = [IDENTITY_FIRSTNAME, IDENTITY_LASTNAME, IDENTITY_PASSPORT_IDNUMBER].map(k => m.dataDescriptors[indexOf(m, k.vdxfid)]);
+      first.ssk = KEY;
+      first.ivk = KEY;
+      last.vdxfKey = ISSUER;
+      changeNested(number, n => (n.epk = KEY));
+    });
+    expect(keyDataNote(sentLeavesKeyData(fullDetail(), hex))).toEqual({
+      title: '3 fields also carry key data from the issuer',
+      kinds: 'Key, Public key, Viewing key, Secret key',
+    });
+  });
+
+  it('reads the answer that is sent: a partial share drops the keys of a shared field', () => {
+    const hex = storedWith(m => (m.dataDescriptors[indexOf(m, IDENTITY_FIRSTNAME.vdxfid)].epk = KEY));
+    expect(sentLeavesKeyData(detailOf(labRequest()), hex)).toEqual({count: 0, kinds: []});
+    expect(sentLeavesKeyData(fullDetail(), 'not hex')).toEqual({count: 0, kinds: []});
+  });
+
+  it('is a row of Technical data after the salt row, not a field: the groups and counts stay the same', () => {
+    const fields = sharedFields(fullDetail(), storedWith(() => {}));
+    const keyNote = {title: '2 fields also carry key data from the issuer', kinds: 'Key, Secret key'};
+    const without = groupSentFields(fields, {saltNote: true});
+    const withRow = groupSentFields(fields, {saltNote: true, keyNote});
+    expect(withRow.map(g => [g.title, g.fields.length])).toEqual(without.map(g => [g.title, g.fields.length]));
+    expect(technical(withRow)).toMatchObject({note: 'Each field also carries a random salt', keyNote});
+    // No technical field and no salt row: the group shows for the key data row alone.
+    expect(groupSentFields([], {keyNote})).toEqual([{title: 'Technical data', fields: [], keyNote}]);
+  });
+});
+
 // Fix round 4 (review 3). The rule (contract, "What a partial share holds"): every byte that leaves in
 // a partial share is a value the sheet shows, or one of a fixed, known set of values.
 describe('a partial share carries no data past what the sheet shows', () => {

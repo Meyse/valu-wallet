@@ -21,7 +21,7 @@ import ValuButton from '../components/ValuButton';
 import {colors, radius, type} from '../theme/tokens';
 import SheetScreen, {SheetButton} from './SheetScreen';
 import IdentityPill from './IdentityPill';
-import {fieldsWord, firstPageFields, groupSentFields, nextStepLine, signedAtText} from './shareFields';
+import {fieldsWord, firstPageFields, groupSentFields, keyDataNote, nextStepLine, signedAtText} from './shareFields';
 import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, rememberShare, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {
   answeringIdentities,
@@ -40,6 +40,7 @@ import {
   shareableBy,
   shareCandidates,
   sentLeavesCarrySalts,
+  sentLeavesKeyData,
   sharedFields,
   userDataDetailOf,
 } from './shareResponse';
@@ -436,6 +437,8 @@ export default function ShareRequest({navigation, route}) {
   }, [chosen, detail]);
   // "All fields": the salt row shows only when every field of the answer carries its own salt.
   const saltNote = useMemo(() => !!chosen && !!detail && sentLeavesCarrySalts(detail, chosen.entry.data), [chosen, detail]);
+  // And the key data row: only when fields of the answer carry key data from the issuer.
+  const keyNote = useMemo(() => (chosen && detail ? keyDataNote(sentLeavesKeyData(detail, chosen.entry.data)) : null), [chosen, detail]);
   const destination = useMemo(() => (request ? describeDestination(request) : null), [request]);
   // A request without a response address: the wallet only signs, nothing is sent.
   const signOnly = destination?.kind === 'none';
@@ -646,7 +649,7 @@ export default function ShareRequest({navigation, route}) {
     );
   };
   const firstFields = useMemo(() => (chosen && !partial ? firstPageFields(sentFields, chosen.card) : sentFields), [chosen, partial, sentFields]);
-  const fieldGroups = useMemo(() => groupSentFields(sentFields, {saltNote}), [sentFields, saltNote]);
+  const fieldGroups = useMemo(() => groupSentFields(sentFields, {saltNote, keyNote}), [sentFields, saltNote, keyNote]);
 
   // A page one level down needs what it shows: the request checked (Requester), an item chosen (All
   // fields). Else the first page shows.
@@ -810,6 +813,17 @@ export default function ShareRequest({navigation, route}) {
             {g.note ? (
               <View style={g.fields.length > 0 && styles.rowDivider} testID="share-salt-note">
                 <Text style={[type.body, styles.muted, styles.noteRow]}>{g.note}</Text>
+              </View>
+            ) : null}
+            {g.keyNote ? (
+              // One screen reader element for both lines.
+              <View
+                style={[styles.keyNoteRow, (g.fields.length > 0 || !!g.note) && styles.rowDivider]}
+                accessible
+                accessibilityLabel={g.keyNote.kinds ? `${g.keyNote.title}. ${g.keyNote.kinds}` : g.keyNote.title}
+                testID="share-key-note">
+                <Text style={[type.body, styles.muted]}>{g.keyNote.title}</Text>
+                {g.keyNote.kinds ? <Text style={[type.caption, styles.muted]}>{g.keyNote.kinds}</Text> : null}
               </View>
             ) : null}
           </View>
@@ -988,6 +1002,8 @@ const styles = StyleSheet.create({
   dataRowStacked: {gap: 4, paddingVertical: 12},
   // A row of "All fields" that is a sentence, not a field (the salt row).
   noteRow: {paddingVertical: 12},
+  // The key data row: the same padding, with a smaller second line (the kinds).
+  keyNoteRow: {paddingVertical: 12, gap: 2},
   binaryImage: {width: 112, height: 112, borderRadius: 8, resizeMode: 'contain'},
   row: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14},
   choice: {
