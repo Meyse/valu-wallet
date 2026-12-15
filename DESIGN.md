@@ -770,15 +770,19 @@ full-height sheet on iOS uses the same setup (`NATIVE_SHEET_OPTIONS` in
   ("Decline") is the dark button at the end of the content and scrolls with
   it, so no button covers the content. A send error stays pinned at the
   bottom. A refusal keeps its buttons at the bottom ("Try again", "Close").
-- Do: on iOS 26 and later, let the content of a full-height sheet scroll
-  behind the top row (close, title, confirm action), and let the system draw
-  its scroll edge effect (a soft blur and fade) under the row (Max,
-  2026-12-15, as Settings and Health). The row floats over the scroll view in
-  `ScrollEdgeBar` (`src/redesign/components/ScrollEdgeBar.ios.js`, native
-  view `ios/verusMobile/ValuScrollEdgeBar.m`), which names the row to UIKit
-  with `UIScrollEdgeElementContainerInteraction`. Do not draw a fade or a
-  blur of our own. iOS 15.1 to 18 has no such effect: the row stays above
-  the scroll view, with a straight cut.
+- Do: on iOS 26 and later, use the system navigation bar of the sheet as the
+  top row of Receive Credential, Share Request and the credential view (Max,
+  2026-12-15, "the most native way"; `SYSTEM_BAR` in
+  `src/redesign/components/nativeSheet.js`, set up in `HomeShell.js` and
+  `SheetScreen.js`). The system draws the close button and the confirm
+  button as Liquid Glass bar buttons (the confirm button is the prominent
+  style with the accent tint, as the confirm button of New Contact), centres
+  the title, and blurs the content that scrolls behind the bar (its scroll
+  edge effect, as Health and Settings). Do not draw a row, a fade or a blur
+  of our own there. The system sets the label colour of the prominent button.
+  While the sheet saves, the confirm button is inactive (a bar button has no
+  spinner). iOS 15.1 to 18: the screen draws the row above the scroll view,
+  with a straight cut.
 
 This section is about the full-height sheets. The partial sheets (in-app
 questions and choices) are system sheets too since 2026-12-11; see

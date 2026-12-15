@@ -11,6 +11,12 @@ import {colors} from '../theme/tokens';
 // iOS only: the system draws the grabber, and Scan QR is a sheet too.
 export const NATIVE_SHEET = Platform.OS === 'ios';
 
+// iOS 26 and later: Receive Credential, Share Request and the credential view have the system
+// navigation bar of the sheet as their top row (credentials/SheetScreen.js). The system draws the
+// close and confirm buttons as Liquid Glass bar buttons and blurs the content that scrolls behind
+// the bar, as in Apple's own sheets.
+export const SYSTEM_BAR = NATIVE_SHEET && parseInt(Platform.Version, 10) >= 26;
+
 // Fill of a full-height sheet. iOS: the dark card colour of the design. Android: the page colour,
 // as the partial sheets. The scrim darkens the page behind to about #1A1A1A, so the dark card
 // colour (#1F1F1F) did not stand apart from it (measured 2026-12-12).

@@ -16,7 +16,7 @@ import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {useReducedMotion} from 'react-native-reanimated';
 import {useDeeplinkForward} from '../state/useDeeplinkForward';
 import {colors} from '../theme/tokens';
-import {FULL_SHEET_FILL, NATIVE_SHEET} from '../components/nativeSheet';
+import {FULL_SHEET_FILL, NATIVE_SHEET, SYSTEM_BAR} from '../components/nativeSheet';
 import {useDarkSystemStyle} from '../components/darkSystemStyle';
 import {SheetHost} from '../components/systemSheet';
 import {SharedBack} from '../components/Layout';
@@ -116,6 +116,10 @@ const ANDROID_SHEET_OPTIONS = {
   contentStyle: {backgroundColor: FULL_SHEET_FILL},
 };
 const SHEET_OPTIONS = IS_IOS ? IOS_SHEET_OPTIONS : ANDROID_SHEET_OPTIONS;
+// iOS 26 and later: the sheets of SheetScreen have the system navigation bar from their first
+// frame (the screen sets the title and the buttons). The bar is clear: the content scrolls behind
+// it and the system draws its scroll edge effect.
+const BAR_SHEET_OPTIONS = SYSTEM_BAR ? {...SHEET_OPTIONS, headerShown: true, headerTransparent: true, headerShadowVisible: false, title: ''} : SHEET_OPTIONS;
 
 // The credential sheets. One screen per request: a new request opens its own sheet and never
 // changes an open one.
@@ -123,10 +127,10 @@ function credentialSheets() {
   return (
     <SheetStack.Group screenOptions={SHEET_OPTIONS}>
       {NATIVE_SHEET ? <SheetStack.Screen name="RedesignScanRequest" component={ScanRequest} /> : null}
-      <SheetStack.Screen name="RedesignReceiveCredential" component={ReceiveCredential} getId={requestIdOf} />
-      <SheetStack.Screen name="RedesignShareRequest" component={ShareRequest} getId={requestIdOf} />
+      <SheetStack.Screen name="RedesignReceiveCredential" component={ReceiveCredential} getId={requestIdOf} options={BAR_SHEET_OPTIONS} />
+      <SheetStack.Screen name="RedesignShareRequest" component={ShareRequest} getId={requestIdOf} options={BAR_SHEET_OPTIONS} />
       {/* The credential view: the user looks at one card and goes back. */}
-      <SheetStack.Screen name="RedesignCredentialDetail" component={CredentialDetail} />
+      <SheetStack.Screen name="RedesignCredentialDetail" component={CredentialDetail} options={BAR_SHEET_OPTIONS} />
     </SheetStack.Group>
   );
 }
