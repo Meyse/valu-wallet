@@ -3,7 +3,7 @@
 // A system sheet on both platforms (components/nativeSheet.js); it starts below the status bar.
 // iOS draws its own grabber. Android: this screen draws the Material 3 drag handle.
 import React, {useRef} from 'react';
-import {Platform, ScrollView, StyleSheet, View} from 'react-native';
+import {Platform, ScrollView, StatusBar, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BACK_LEFT_ANDROID, BackButton, BACK_SIZE} from '../components/Layout';
@@ -21,8 +21,12 @@ export default function SheetScreen({title, onClose, children, footer, testID}) 
   // An in-app sheet over this one (the Share confirm step) blurs this sheet. On iOS this sheet is a
   // separate system view: a screen behind it is not part of the image.
   const root = useRef(null);
+  // iOS: the header row sits NATIVE_SHEET_TOP below the system grabber. Android below API 35: the
+  // sheet is the full window height (HomeShell), so the top row moves down by the larger of the
+  // safe-area top (cutout included) and the status bar height. API 35 and later: 0, as before.
+  const paddingTop = (NATIVE_SHEET ? NATIVE_SHEET_TOP : 0) + tallSheetTopInset({ios: Platform.OS === 'ios', apiLevel: Platform.Version, topInset: Math.max(insets.top || 0, StatusBar.currentHeight || 0)});
   const body = (
-    <View ref={root} collapsable={false} style={[styles.root, NATIVE_SHEET && {paddingTop: NATIVE_SHEET_TOP + tallSheetTopInset({ios: Platform.OS === 'ios', apiLevel: Platform.Version, topInset: insets.top})}]} testID={testID}>
+    <View ref={root} collapsable={false} style={[styles.root, paddingTop > 0 && {paddingTop}]} testID={testID}>
       {NATIVE_SHEET ? null : (
         <View style={styles.handleRow}>
           <View style={styles.handle} />
