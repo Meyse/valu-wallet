@@ -118,7 +118,19 @@ const RequesterPage = () => <SharePage name="requester" />;
 // The bar is clear: the content scrolls behind it and the system draws its scroll edge effect (as
 // the other full-height sheets, home/HomeShell.js). Each page has the sheet colour, so a page never
 // shows the one under it while it slides.
-const PAGE_OPTIONS = {headerShown: true, headerTransparent: true, headerShadowVisible: false, title: '', contentStyle: {backgroundColor: FULL_SHEET_FILL}};
+// The title and the back button (chevron only) are set from the first frame of the slide.
+const PAGE_OPTIONS = {
+  headerShown: true,
+  headerTransparent: true,
+  headerShadowVisible: false,
+  title: '',
+  headerTitleStyle: {fontFamily: type.label.fontFamily, fontSize: type.label.fontSize, fontWeight: '600', color: colors.text},
+  headerTintColor: colors.text,
+  headerBackButtonDisplayMode: 'minimal',
+  contentStyle: {backgroundColor: FULL_SHEET_FILL},
+};
+const FIELDS_OPTIONS = {title: 'All fields'};
+const REQUESTER_OPTIONS = {title: 'Requester'};
 
 // The response address of the open account's network: system ID of a linked ID's chain, and the
 // parent of an ID (only when the request names a required parent).
@@ -894,8 +906,8 @@ export default function ShareRequest({navigation, route}) {
       <SharePagesContext.Provider value={(name, nav) => page(name, nav, name === 'main')}>
         <PageStack.Navigator screenOptions={PAGE_OPTIONS}>
           <PageStack.Screen name={PAGE_ROUTES.main} component={MainPage} />
-          <PageStack.Screen name={PAGE_ROUTES.fields} component={FieldsPage} />
-          <PageStack.Screen name={PAGE_ROUTES.requester} component={RequesterPage} />
+          <PageStack.Screen name={PAGE_ROUTES.fields} component={FieldsPage} options={FIELDS_OPTIONS} />
+          <PageStack.Screen name={PAGE_ROUTES.requester} component={RequesterPage} options={REQUESTER_OPTIONS} />
         </PageStack.Navigator>
       </SharePagesContext.Provider>
     );

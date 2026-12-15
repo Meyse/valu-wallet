@@ -62,7 +62,8 @@ same subject.
 | 2026-12-14 | Sheets of choices have a visible title (Max, 2026-12-14): backup "Back up your wallet", import "Recover your wallet", first start "Create or recover a wallet" (`WaySheetTitle` in `onboarding/import/ImportWaySheet.js`). The Paper artboards show these sheets with no title. |
 | 2026-12-14 | iOS, every version: the selected tab has a filled icon (Max, 2026-12-14), so colour is not the only sign. First built for iOS 15 to 18 only; Max asked for it on iOS 26 (Liquid Glass) also, the same day. Android is unchanged. See [Tab bar](#tab-bar). |
 | 2026-12-14 | Money chart: a tap pins a bar; two round buttons step one bar (Max's idea round, accessibility rule 12). |
-| 2026-12-15 | Button pairs (Max, "use the existing dark button everywhere, small sheets too"): in every pair of buttons only the confirm button has a fill of its own (blue in a sheet). The second button is the dark button with a thin outline (`ValuButton` `subtle`), on iOS and Android, in the small sheets and the full-height sheets. A button that stands alone stays white. Replaces the white second button of the Figma sheet. Android, every sheet (Max, "one row A", then "one row on the Android small sheets too"): the two buttons of a pair share one row, the second action at the left and the confirm action at the right, and the button bar of a full-height sheet has a lighter fill and a thin line while content is under it. See [Sheet and alert](#sheet-and-alert) and [Platform: Android](#platform-android). |
+| 2026-12-15 | Button pairs (Max, "use the existing dark button everywhere, small sheets too"): in every pair of buttons only the confirm button has a fill of its own (blue in a sheet). The second button is the dark button with a thin outline (`ValuButton` `subtle`), on iOS and Android, in the small sheets and the full-height sheets. A button that stands alone in a sheet is blue too (decision below, same day). Replaces the white second button of the Figma sheet. Android, every sheet (Max, "one row A", then "one row on the Android small sheets too"): the two buttons of a pair share one row, the second action at the left and the confirm action at the right, and the button bar of a full-height sheet has a lighter fill and a thin line while content is under it. See [Sheet and alert](#sheet-and-alert) and [Platform: Android](#platform-android). |
+| 2026-12-15 | In a sheet the filled button is blue, alone or in a pair; on a full screen the primary button is white; a view never shows a blue and a white button together (Max, 2026-12-15). A lone sheet button ("Done", "Close", "OK") is `ValuButton` `accent`, unless the caller gives its own variant (`danger`). See [Sheet and alert](#sheet-and-alert). |
 
 ### Artboards
 
@@ -714,7 +715,7 @@ Anatomy, back to front:
 | Primary button | Fill `#1F89FA`; label Inter 600 16 / 19 `#FFFFFF` ("Send") | `--color-accent`, `--text-label` |
 | Second button of a pair | Decision of 2026-12-15 (Max): the dark button that Welcome already has. Fill `#00000052`, border 1 px `#FFFFFF1A`, label Inter 600 16 / 19 `#FFFFFF` ("Cancel", "Decline", "Not now"). Code: `ValuButton` variant `subtle`. Was (Figma CSS): fill `#FAFAFA`, label `#3D3D3D`. Why: the white button was the brightest part of the sheet (13.9 : 1 on `#292929`, the blue confirm button 4.2 : 1), so the second action looked more important than the confirm action. Apple and Google give a pair one filled button. | `colors.fillSubtle`, `colors.border` |
 | Button sub-label | Figma style `font/size/title/100` = Inter 500, 10 / 12. Hidden in this sheet. | — (only use of weight 500) |
-| Single button | A sheet with one action uses one white button ("Close" on 10 in Paper): fill `#FAFAFA`, label `#3D3D3D`. Code: `ValuButton` variant `secondary`. | `--color-primary`, `--color-text-on-primary` |
+| Single button | Decision of 2026-12-15 (Max): a sheet with one action uses one blue button ("Done", "Close", "OK"), the same as the confirm button of a pair: fill `#0573E9`, label `#FFFFFF`. Code: `ValuButton` variant `accent`, the default of a lone button in `Sheet` and of `SheetButton` `alone`; a variant of the caller wins (`danger`). Was: one white button ("Close" on 10 in Paper), `secondary`. On a full screen the primary button stays white. | `colors.accentFill`, `colors.text` |
 
 Figma type style names seen in the export:
 
@@ -731,7 +732,7 @@ Rules:
 - Do: let the system draw the dim behind the sheet. Do not add a blur, a tint
   or a border of our own.
 - Do: put the positive action on top (blue `#1F89FA`) and the cancel action
-  under it (white).
+  under it (the dark button). Never show a blue and a white button together.
 - Do: use the item row to name the party or item that the action concerns.
 - Do: use this component for in-app yes/no questions instead of the light
   alert on 05 and 07.
@@ -787,6 +788,52 @@ full-height sheet on iOS uses the same setup (`NATIVE_SHEET_OPTIONS` in
 This section is about the full-height sheets. The partial sheets (in-app
 questions and choices) are system sheets too since 2026-12-11; see
 [Sheet and alert](#sheet-and-alert).
+
+#### Share Request
+
+The proposal of 2026-12-15 (Max: "build it"). Code:
+`src/redesign/credentials/ShareRequest.js` and `shareFields.js`.
+
+First page, top to bottom: the requester row (initial, name, "Signature
+valid", chevron; the whole row opens Requester), the headline ("Asks for
+your UK passport"; for some fields "Asks for 2 fields of your UK passport")
+and one line with the size ("The whole credential, 20 fields." or "Only
+these fields leave the wallet."), the "Share as" pill (`IdentityPill`; with
+more than one ID, the choice rows), the credential as a small row (tile,
+name, "Issued by …"), and one card of rows: the personal fields with their
+values, then "All N fields". The personal fields are the fields of the card
+front and the plain personal attributes (names, date of birth, document
+number, nationality), at most five (`firstPageFields`). A request for some
+fields lists all of them on the first page and has no "All N fields" row.
+
+- Do: open "All fields" and "Requester" inside the same sheet, as a page one
+  level down. iOS 26 and later: a page of a native stack inside the sheet,
+  with the system bar, the system back button, the slide and the edge swipe.
+  Android and iOS 15.1 to 18: the content of the sheet changes in place, the
+  close button becomes a back button, and Android Back returns to the first
+  page before it closes the sheet. Why: Apple: close the first sheet before
+  another shows; Back replaces Cancel on later steps.
+- Do not: open a sheet on a sheet, or open a long list in place.
+- Do: keep every value that leaves the phone one tap away before Send, on
+  the first page or on "All fields". "All fields" groups the fields:
+  Personal data, Document, Technical data (the long IDs and the type at the
+  end).
+- Do not: put "Continue" or "Decline" on a page one level down. The person
+  decides on the first page.
+- Do: show on "Requester" only what the wallet knows from the request: the
+  name, the ID address, the signature check, the sign time, the network, and
+  where the answer goes. Leave out a row with no data. Invent nothing.
+- Do: write the headline in the wallet's words. The request data has no
+  title or reason from the requester (checked on 2026-12-15).
+- Do: name the thing in the confirm sheet ("Send your UK passport?"; "Sign
+  response?" when the request gives no response address), with three rows
+  To, From, What, and one line for what happens next that follows the
+  response mode: "The wallet sends it to <host>." (POST), "Then the wallet
+  opens <host> to finish." (redirect), "The wallet only signs. Nothing is
+  sent." (none). The requester is plain text there.
+- Do: close with the result sheet: "<credential> sent", "<requester> has all
+  N fields.", and "Done".
+- Do not: add a Face ID step (not built, 2026-12-15).
 
 Android: Receive Credential, Share Request and the credential view are
 Material 3 modal bottom sheets, and Scan QR code is a full-screen page. See
