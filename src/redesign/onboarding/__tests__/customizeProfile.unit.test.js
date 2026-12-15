@@ -36,10 +36,8 @@ jest.mock('../../components/Layout', () => {
     ),
     TopBar: () => null,
     ErrorText: ({children}) => (children ? <Text testID="error-text">{children}</Text> : null),
-    useRevealOnFocus: extra => () => mockReveal(extra),
   };
 });
-const mockReveal = jest.fn();
 jest.mock('../../components/Sheet', () => ({__esModule: true, default: () => null, SheetFrame: ({children}) => children}));
 jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/useAfterDismiss', () => ({AFTER_DISMISS: 'dismiss', useAfterDismiss: () => ({after: (k, fn) => fn(), dismissed: () => {}})}));
@@ -138,11 +136,6 @@ describe('Customize your profile', () => {
     expect(RNFS.copyFile).not.toHaveBeenCalled();
     expect(byTestID(tree, 'profile-choose-photo')).toBeDefined();
     expect(navigation.replace).not.toHaveBeenCalled();
-  });
-
-  it('focus on the name keeps the free ID preview in view with the keyboard open (a short phone)', () => {
-    act(() => input(tree).props.onFocus());
-    expect(mockReveal).toHaveBeenCalledWith(72);
   });
 
   it('shows the exact free ID under the field; Continue claims that ID and goes on with it registering', async () => {

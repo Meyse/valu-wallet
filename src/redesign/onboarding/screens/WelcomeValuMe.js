@@ -4,11 +4,8 @@
 // short text and "Get started", which ends onboarding (Home opens). No ID line after Skip. No way
 // back.
 // Large system text: the hexagon frame is left out, so the name and the photo are never cut.
-// A short screen (a 360 x 640 dp phone, Android QA 2026-12-15): a smaller hexagon, photo and icon,
-// smaller gaps and body text, so the last line shows above "Get started" without scrolling. The
-// content still scrolls (with its indicator) when it does not fit.
 import React, {useEffect, useRef, useState} from 'react';
-import {ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {ScrollView, StyleSheet, View} from 'react-native';
 import Svg, {Polygon} from 'react-native-svg';
 import {Text, useStacked} from '../../components/Text';
 import ValuButton from '../../components/ValuButton';
@@ -26,9 +23,6 @@ import {colors, type} from '../../theme/tokens';
 const ID_READ_MS = 20000;
 const HEX_W = 290;
 const HEX_H = 324;
-// Below this window height the compact layout is used.
-const COMPACT_HEIGHT = 720;
-const COMPACT_SCALE = 0.72;
 // A hexagon with flat sides left and right and a point at the top and the bottom.
 const hexPoints = (w, h, inset) => {
   const x0 = inset;
@@ -46,11 +40,6 @@ export default function WelcomeValuMe({navigation}) {
   const bottomGap = useBottomGap();
   const column = useColumnWidth();
   const stacked = useStacked();
-  const {height} = useWindowDimensions();
-  const compact = height < COMPACT_HEIGHT;
-  const hexW = Math.round(HEX_W * (compact ? COMPACT_SCALE : 1));
-  const hexH = Math.round(HEX_H * (compact ? COMPACT_SCALE : 1));
-  const bodyType = compact ? type.body : type.bodyLarge;
   const {name, icon, photo, valuId} = useShownProfile();
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
   const ownerAddress = useSelector(state => {
@@ -90,8 +79,8 @@ export default function WelcomeValuMe({navigation}) {
   };
 
   const card = (
-    <View style={[styles.card, {maxWidth: hexW - 56}, compact && styles.cardCompact]}>
-      <ProfileAvatar photo={photo} size={compact ? 64 : 112} />
+    <View style={styles.card}>
+      <ProfileAvatar photo={photo} size={112} />
       <Text style={[type.label, styles.name]} numberOfLines={2} testID="welcome-done-name">
         {name}
       </Text>
@@ -105,35 +94,33 @@ export default function WelcomeValuMe({navigation}) {
           </Text>
         </View>
       ) : null}
-      <ProfileIcon icon={icon} size={compact ? 32 : 48} />
+      <ProfileIcon icon={icon} size={48} />
     </View>
   );
 
   return (
     <FadeView style={styles.root}>
       <ScrollView
-        contentContainerStyle={[styles.scroll, {paddingTop: top + (compact ? 8 : 24)}]}
-        showsVerticalScrollIndicator={compact || stacked}>
-        <View style={[styles.column, {width: column}, compact && styles.columnCompact]}>
+        contentContainerStyle={[styles.scroll, {paddingTop: top + 24}]}
+        showsVerticalScrollIndicator={false}>
+        <View style={[styles.column, {width: column}]}>
           <CenteredTitle>Welcome to ValuMe</CenteredTitle>
           {stacked ? (
             card
           ) : (
-            <View style={[styles.hex, {width: hexW, height: hexH}]}>
-              <Svg width={hexW} height={hexH} style={StyleSheet.absoluteFill} accessible={false}>
-                <Polygon points={hexPoints(hexW, hexH, 3)} fill={colors.surfaceCard} stroke={icon?.color ?? colors.border} strokeWidth={4} strokeLinejoin="round" />
+            <View style={styles.hex}>
+              <Svg width={HEX_W} height={HEX_H} style={StyleSheet.absoluteFill} accessible={false}>
+                <Polygon points={hexPoints(HEX_W, HEX_H, 3)} fill={colors.surfaceCard} stroke={icon?.color ?? colors.border} strokeWidth={4} strokeLinejoin="round" />
               </Svg>
               {card}
             </View>
           )}
-          <View style={[styles.texts, compact && styles.textsCompact]}>
-            <Text style={[bodyType, styles.body]}>ValuMe is the home of your digital identity. You control it.</Text>
+          <View style={styles.texts}>
+            <Text style={[type.bodyLarge, styles.body]}>ValuMe is the home of your digital identity. You control it.</Text>
             {registering ? (
-              <Text style={[bodyType, styles.body]}>We are registering your ID. This takes about 5 minutes. You can use your wallet now.</Text>
+              <Text style={[type.bodyLarge, styles.body]}>We are registering your ID. This takes about 5 minutes. You can use your wallet now.</Text>
             ) : null}
-            <Text style={[bodyType, styles.body]} testID="welcome-done-more">
-              You can add another profile at any time.
-            </Text>
+            <Text style={[type.bodyLarge, styles.body]}>You can add another profile at any time.</Text>
           </View>
         </View>
       </ScrollView>
@@ -150,17 +137,14 @@ const styles = StyleSheet.create({
   root: {flex: 1},
   scroll: {flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 24},
   column: {alignItems: 'center', gap: 32},
-  columnCompact: {gap: 16},
-  hex: {alignItems: 'center', justifyContent: 'center'},
-  card: {alignItems: 'center', gap: 12},
-  cardCompact: {gap: 6},
+  hex: {width: HEX_W, height: HEX_H, alignItems: 'center', justifyContent: 'center'},
+  card: {alignItems: 'center', gap: 12, maxWidth: HEX_W - 56},
   name: {color: colors.text, textAlign: 'center'},
   id: {alignItems: 'center', gap: 2},
   idText: {color: colors.text, textAlign: 'center'},
   idPending: {color: colors.highlight, textAlign: 'center'},
   idDone: {color: colors.successSoft, textAlign: 'center'},
   texts: {gap: 16},
-  textsCompact: {gap: 8},
   body: {color: colors.textSecondary, textAlign: 'center'},
   footer: {alignItems: 'center', paddingTop: 12},
 });
