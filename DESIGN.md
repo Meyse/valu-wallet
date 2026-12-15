@@ -631,6 +631,7 @@ Decision of 2026-12-11 (Max: everything is native): the sheet is the system
 sheet of the platform, and it fits its content
 (`src/redesign/components/systemSheet.js`, react-native-screens `formSheet`
 with `fitToContents`).
+Android 14 and older: both Android sheet paths set `sheetShouldOverflowTopInset` (the credential sheets only below API 35); without it react-native-screens never starts the enter transition there.
 
 - iOS 26 and later: `UISheetPresentationController` with the system grabber
   and a clear background, so the system Liquid Glass shows. Every redesigned
