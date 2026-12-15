@@ -8,7 +8,7 @@
 // when Home gets focus and when the app comes back to the front (no timer), and from Valu only for a
 // profile that pressed Verify now (useIdentityCheck; else the state is local).
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {AppState, Image, Platform, Pressable, ScrollView, StyleSheet, View} from 'react-native';
+import {AppState, Image, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useFocusEffect} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -106,6 +106,9 @@ export default function HomeScreen({navigation}) {
   // Its row (direction A, credentials/valuIdRow.js) sits above the identity check row.
   useValuIdRecheck();
   const insets = useSafeAreaInsets();
+  // One box for the picture and its fade: the same explicit size, clipped, so the fade covers all that is drawn.
+  const {width: screenWidth} = useWindowDimensions();
+  const hexSize = {width: screenWidth, height: Math.round(screenWidth / HEX_BACKGROUND.aspectRatio)};
   const dispatch = useDispatch();
   const store = useStore();
   const [welcome, setWelcome] = useState(undefined); // undefined while loading
@@ -369,8 +372,8 @@ export default function HomeScreen({navigation}) {
     <View ref={root} collapsable={false} style={styles.root}>
       {/* Figma Home: the hexagon pattern stays behind the top of the screen, also behind the status bar.
           A picture only: out of the accessibility tree (TalkBack read it as "Unlabelled", 2026-12-14). */}
-      <View style={styles.hex} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-        <Image source={HEX_BACKGROUND.source} style={StyleSheet.absoluteFill} resizeMode="cover" accessible={false} accessibilityIgnoresInvertColors />
+      <View style={[styles.hex, hexSize]} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+        <Image source={HEX_BACKGROUND.source} style={hexSize} resizeMode="cover" accessible={false} accessibilityIgnoresInvertColors />
         {/* The pattern fades into the page background over its lower part: no hard edge at any width. */}
         <Svg style={styles.hexFade} width="100%" height="100%" viewBox="0 0 1 1" preserveAspectRatio="none">
           <Defs>
@@ -575,7 +578,7 @@ const styles = StyleSheet.create({
   // Figma Home 2078:34913: "Activity" 20 / 24 at left 36 (16 inside the card edge), card 12 below.
   section: {marginTop: 32, paddingHorizontal: 16, gap: 12},
   sectionTitle: {color: colors.textSecondary, paddingHorizontal: 16},
-  hex: {position: 'absolute', top: 0, left: 0, width: '100%', aspectRatio: HEX_BACKGROUND.aspectRatio},
+  hex: {position: 'absolute', top: 0, left: 0, overflow: 'hidden'},
   // Overlay reaches 4 dp past the picture (and fully opaque from 80%), so no edge of the image shows on a short phone.
   hexFade: {position: 'absolute', top: 0, left: 0, right: 0, bottom: -4},
   // The identity check row under the Valu ID row (valuid-status.html A: two rows, 12 apart).
