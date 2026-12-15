@@ -39,7 +39,8 @@ export function SheetDragArea({children, style}) {
 // scrolls, and what is outside it (the buttons of a question) stays on the screen. Scrolling is on
 // only while the content does not fit, so a sheet that fits (every sheet at the default text size)
 // drags and looks as before. Android: nestedScrollEnabled, inside the bottom sheet's drag.
-export function SheetScroll({children, style, contentContainerStyle, testID}) {
+// scrollRef: the ScrollView ref (scrollTo). indicator: false hides the scroll bar even when it scrolls.
+export function SheetScroll({children, style, contentContainerStyle, testID, scrollRef, indicator = true}) {
   const [box, setBox] = useState(0);
   const [inner, setInner] = useState(0);
   const scrolls = inner > box + 1;
@@ -51,12 +52,13 @@ export function SheetScroll({children, style, contentContainerStyle, testID}) {
   useEffect(() => () => reportScrolls?.(false), [reportScrolls]);
   return (
     <ScrollView
+      ref={scrollRef}
       style={[styles.scroll, style]}
       contentContainerStyle={contentContainerStyle}
       // Android: a ScrollView with scrolling off drops the hover of TalkBack's explore by touch
       // (ReactScrollView.dispatchGenericMotionEvent), so its content says nothing on a touch.
       scrollEnabled={scrolls || !IOS}
-      showsVerticalScrollIndicator={scrolls}
+      showsVerticalScrollIndicator={indicator && scrolls}
       bounces={false}
       nestedScrollEnabled
       keyboardShouldPersistTaps="handled"
@@ -136,8 +138,8 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   // is not on the screen yet (a Back of the time before it came, during the slide out of the sheet
   // before it).
   const held = () => !IOS && (latest.current.drawn ? locked() : shown.current !== latest.current.screenId);
-  if (__DEV__ && !IOS && !holdsAction && swipe === false) {
-    console.warn('Sheet: swipe={false} on Android needs holdsAction (the system sheet cannot refuse a drag).');
+  if (__DEV__ && !drawn && !IOS && swipe === false) {
+    console.warn('Sheet: swipe={false} on Android needs a drawn sheet (holdsAction, or API below 35): the system sheet cannot refuse a drag.');
   }
 
   // Android: the keyboard is open (keyboardDidShow came, keyboardDidHide not yet). Keyboard.isVisible()

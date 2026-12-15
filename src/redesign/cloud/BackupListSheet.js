@@ -3,10 +3,10 @@
 // (or "Backup" for a file without one) and "Backed up <date>". A tap goes to the password step of
 // that backup. The list scrolls inside a sheet that fits the screen (as "Select account").
 import React from 'react';
-import {ScrollView, StyleSheet} from 'react-native';
+import {StyleSheet} from 'react-native';
 import {Text} from '../components/Text';
 import {AccountRow} from '../accounts/AccountUi';
-import {SheetDragArea, SheetFrame} from '../components/Sheet';
+import {SheetDragArea, SheetFrame, SheetScroll} from '../components/Sheet';
 import Icon from '../components/Icon';
 import {colors, type} from '../theme/tokens';
 import {newerAppNote, unreadableNote} from './backupList';
@@ -21,7 +21,7 @@ export default function BackupListSheet({visible, onClose, onDismiss, title, row
           {title}
         </Text>
       </SheetDragArea>
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.list} bounces={false} nestedScrollEnabled>
+      <SheetScroll style={styles.scroll} contentContainerStyle={styles.list}>
         {rows.map((row, index) => (
           <AccountRow
             key={row.key}
@@ -32,7 +32,7 @@ export default function BackupListSheet({visible, onClose, onDismiss, title, row
             testID={`cloud-backup-row-${index}`}
           />
         ))}
-      </ScrollView>
+      </SheetScroll>
       {note ? (
         <Text style={[type.caption, styles.note]} testID="cloud-backup-list-unreadable">
           {note}
