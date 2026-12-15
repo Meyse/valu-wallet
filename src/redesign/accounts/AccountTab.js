@@ -74,7 +74,8 @@ export default function AccountTab({navigation}) {
 
   // The name, icon and photo the user chose on Customize your profile, else the placeholders.
   const {name, icon, photo, valuId: claimedId} = useShownProfile();
-  const valuId = claimedId?.fqn ?? profileValuId({...(record ?? {}), id: name});
+  // Only an ID the profile has (claimed or real); none otherwise.
+  const valuId = claimedId?.fqn ?? profileValuId(record);
   // undefined: not read yet, or the read failed. Then the row shows no state, never "Backed up".
   const backup = ctx?.backups?.[open?.accountHash];
   const known = backup !== undefined;
@@ -111,7 +112,7 @@ export default function AccountTab({navigation}) {
             hitSlop={4}
             onPress={() => ctx?.openSelect()}
             accessibilityRole="button"
-            accessibilityLabel={`Profile ${name}, ${valuId}. Select profile`}
+            accessibilityLabel={valuId ? `Profile ${name}, ${valuId}. Select profile` : `Profile ${name}. Select profile`}
             testID="account-pill"
             android_ripple={RIPPLE}
             style={({pressed}) => [rippleClip, styles.tag, pressedStyle(pressed, styles.pressed)]}>
@@ -122,9 +123,11 @@ export default function AccountTab({navigation}) {
               </Text>
               <Icon name="chevronDownSmall" />
             </View>
-            <Text style={[type.body, styles.valuId]} numberOfLines={1}>
-              {valuId}
-            </Text>
+            {valuId ? (
+              <Text style={[type.body, styles.valuId]} numberOfLines={1} testID="account-valu-id">
+                {valuId}
+              </Text>
+            ) : null}
           </Pressable>
         </View>
 

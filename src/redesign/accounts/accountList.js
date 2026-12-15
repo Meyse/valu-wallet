@@ -15,9 +15,10 @@ export const shortPublicId = publicId => {
   return `${publicId.slice(0, 4)}…${publicId.slice(-4)}`;
 };
 
-// PLACEHOLDER (Max, 2026-12-15): a profile has no Valu ID, photo or icon yet (they come with the
-// onboarding, later). Until then the name gives a made-up Valu ID ("Profile QA" -> "profile_qa.valu@")
-// and the profile key picks a starting icon and colour. A real Valu ID (publicId with "@") wins.
+// PLACEHOLDER (Max, 2026-12-15): a profile with no photo or icon yet gets a starting icon and colour
+// from the profile key. A Valu ID shows only when the profile has one: the free ID claimed on
+// Customize your profile (Registering, then Registered), or a real ID in publicId (with "@"). No
+// made-up ID from the name (Android QA 2026-12-15: "qa_new_user.valu@" showed and does not exist).
 const PLACEHOLDER_ICONS = [
   {emoji: '☕', color: '#5DB9BA'},
   {emoji: '🎮', color: '#F0803C'},
@@ -26,23 +27,15 @@ const PLACEHOLDER_ICONS = [
   {emoji: '🌙', color: '#4C6FD8'},
 ];
 
-export const placeholderValuId = name => {
-  const slug = String(name ?? '')
-    .normalize('NFKD')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-  return `${slug || 'profile'}.valu@`;
-};
-
 export const placeholderIcon = key => {
   let sum = 0;
   for (const ch of String(key ?? '')) sum = (sum * 31 + ch.codePointAt(0)) >>> 0;
   return PLACEHOLDER_ICONS[sum % PLACEHOLDER_ICONS.length];
 };
 
+// The profile's real Valu ID (publicId with "@"), or null.
 export const profileValuId = account =>
-  typeof account?.publicId === 'string' && account.publicId.includes('@') ? account.publicId : placeholderValuId(account?.id);
+  typeof account?.publicId === 'string' && account.publicId.includes('@') ? account.publicId : null;
 
 // The icons and colours of the icon picker (Figma "Your ID" d and e, ap-21 and ap-22). label: what a
 // screen reader says for the choice. The first five icons and colours are the placeholder ones.
@@ -95,6 +88,10 @@ export const profileShown = (account, look = null) => {
   };
 };
 
+// The name the app shows for a profile (the unlock prompt, the cloud backup file): the name of its
+// look, else the stored name.
+export const profileDisplayName = (account, look = null) => profileShown(account, look).name;
+
 // Rows of the sheet (S1, S2) and of Manage (M1), in the stored order.
 // backups: {[accountHash]: backup record or null} (state/backupState.js).
 // looks: {[accountHash]: look} (state/profileLook.js): the name, icon and photo the user chose.
@@ -106,7 +103,7 @@ export const accountRows = (accounts = [], openHash = null, backups = {}, looks 
       name: shown.name,
       initial: accountInitial(shown.name),
       line: shortPublicId(account.publicId),
-      valuId: shown.valuId?.fqn ?? profileValuId({...account, id: shown.name}),
+      valuId: shown.valuId?.fqn ?? profileValuId(account),
       icon: shown.icon,
       photo: shown.photo,
       open: account.accountHash === openHash,

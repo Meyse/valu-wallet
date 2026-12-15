@@ -33,7 +33,8 @@ import {
   subscribeUnlockNotice,
   unlockWithPassword,
 } from '../accounts/accountActions';
-import {unlockPromptText} from '../accounts/accountList';
+import {profileDisplayName, unlockPromptText} from '../accounts/accountList';
+import {useProfileLook} from '../state/profileLook';
 import OnboardingBackground, {useBackgroundControls} from '../components/OnboardingBackground';
 import {BackdropSourceContext} from '../components/Sheet';
 import {useDarkSystemStyle} from '../components/darkSystemStyle';
@@ -89,6 +90,11 @@ export default function ReturningUser({navigation}) {
     () => (accounts ?? []).find(a => a.accountHash === defaultHash) ?? (accounts ?? [])[0],
     [accounts, defaultHash],
   );
+
+  // The prompt names the account by the name the user chose (Customize your profile), never the
+  // stored key name ("My profile").
+  const look = useProfileLook(account?.accountHash);
+  const named = useMemo(() => (account ? {...account, id: profileDisplayName(account, look)} : account), [account, look]);
 
   const [password, setPassword] = useState('');
   const [visible, setVisible] = useState(false);
@@ -213,9 +219,9 @@ export default function ReturningUser({navigation}) {
                   </Text>
                   <Text
                     style={[type.bodyLarge, {color: colors.textSecondary}]}
-                    accessibilityLabel={notice ?? unlockPromptText(accounts, account, {full: true})}
+                    accessibilityLabel={notice ?? unlockPromptText(accounts, named, {full: true})}
                     testID="unlock-body">
-                    {notice ?? unlockPromptText(accounts, account)}
+                    {notice ?? unlockPromptText(accounts, named)}
                   </Text>
                 </View>
               </View>
