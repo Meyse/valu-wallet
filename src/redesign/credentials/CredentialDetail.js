@@ -16,12 +16,16 @@ import {useExpiryClock} from './useExpiryClock';
 const longDate = date =>
   date ? date.toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC'}) : null;
 
-function Row({label, value, first}) {
+// An identity name wraps at its dots, not inside a word ("verification.VRSCTEST@"): a zero-width
+// space after each dot is a break opportunity. Screen readers get the plain name.
+const breakAtDots = name => (typeof name === 'string' ? name.replace(/\./g, '.\u200B') : name);
+
+function Row({label, value, first, dots}) {
   return (
     <View style={[styles.row, !first && styles.rowDivider]}>
       <Text style={[type.body, styles.muted]}>{label}</Text>
-      <Text style={[type.bodyStrong, styles.text, styles.value]} numberOfLines={2} ellipsizeMode="middle">
-        {value}
+      <Text style={[type.bodyStrong, styles.text, styles.value]} numberOfLines={2} ellipsizeMode="middle" accessibilityLabel={dots ? value : undefined}>
+        {dots ? breakAtDots(value) : value}
       </Text>
     </View>
   );
@@ -49,7 +53,7 @@ export default function CredentialDetail({navigation, route}) {
             </Text>
           ) : null}
           <View style={styles.group}>
-            <Row label="Issuer" value={issuerName} first />
+            <Row label="Issuer" value={issuerName} first dots />
             {item.card.issueDate ? <Row label="Issued" value={longDate(item.card.issueDate)} /> : null}
             {item.card.expiryDate ? <Row label={item.expired ? 'Expired' : 'Expires'} value={longDate(item.card.expiryDate)} /> : null}
             <Row label="Type" value={item.card.kind === 'pass' ? 'Pass' : 'Credential'} />

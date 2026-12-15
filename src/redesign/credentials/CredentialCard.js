@@ -241,6 +241,15 @@ export default function CredentialCard({
   // A pass shows its dates as two fields (Figma "Receive Pass"); a credential as one line.
   const dateLine = showDates && !(isPass && !full);
   const footer = !strip && (dateLine || corner);
+  const stamp = mark && !strip ? (
+        <View style={[styles.expiredWrap, styles.markClip]} pointerEvents="none">
+          <Text
+            style={[styles.expired, (notVerified || (notValid && !expired)) && styles.notVerified, ink === CARD_TEXT_DARK && styles.markDark, full && styles.markBehind, full && ink === CARD_TEXT_DARK && styles.markBehindDark]}
+            accessibilityLabel={notVerified ? 'Not verified' : expired ? 'Expired' : 'Not valid'}>
+            {mark}
+          </Text>
+        </View>
+  ) : null;
   return (
     <View
       onLayout={onLayout}
@@ -252,6 +261,7 @@ export default function CredentialCard({
         <Background palette={palette} id={id} size={size} />
       </View>
       <View style={[StyleSheet.absoluteFill, styles.edge]} pointerEvents="none" />
+      {full ? stamp : null}
       <View style={styles.header}>
         <Text style={[type.label, styles.title, {color: ink}]} numberOfLines={strip ? 1 : 2} accessibilityRole="header">
           {card.name}
@@ -285,15 +295,7 @@ export default function CredentialCard({
           {corner ? <CornerSign kind={corner} ink={ink} /> : null}
         </View>
       ) : null}
-      {mark && !strip ? (
-        <View style={[styles.expiredWrap, styles.markClip]} pointerEvents="none">
-          <Text
-            style={[styles.expired, (notVerified || (notValid && !expired)) && styles.notVerified, ink === CARD_TEXT_DARK && styles.markDark]}
-            accessibilityLabel={notVerified ? 'Not verified' : expired ? 'Expired' : 'Not valid'}>
-            {mark}
-          </Text>
-        </View>
-      ) : null}
+      {full ? null : stamp}
     </View>
   );
 }
@@ -364,4 +366,9 @@ const styles = StyleSheet.create({
   notVerified: {fontSize: 36, lineHeight: 44, transform: [{rotate: '-30deg'}]},
   // a11y-reason: the mark on a light issuer card colour (see `expired` above).
   markDark: {color: '#141414B3'},
+  // An open card: the mark lies behind the fields at low strength, so every value stays readable.
+  // a11y-reason: decorative mark behind text; the detail rows and the card label say "Expired".
+  markBehind: {color: '#FFFFFF2E'},
+  // a11y-reason: the same decorative mark on a light issuer card colour.
+  markBehindDark: {color: '#14141426'},
 });
