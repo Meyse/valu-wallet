@@ -1076,8 +1076,10 @@ below).
   Request; decision of 2026-12-15): one row, as in the Android system panels
   (Internet, volume). The second action ("Decline", "Close") is at the left,
   the confirm action ("Accept", "Continue") at the right, each as wide as its
-  label, at least 48 dp high. With a very large text size the row wraps to
-  two lines. The button bar is opaque. While content is under it, it has the
+  label, at least 48 dp high. When the two labels do not fit in one row
+  (narrow phone, very large text) the pair stacks at full width with the
+  confirm button on top (`PairRow`; QA 2026-12-15 on a 360 dp phone: a
+  wrapped row left two right-aligned buttons of unequal width). The button bar is opaque. While content is under it, it has the
   fill `#3D3D3D` (`colors.surfaceRaised`) and a hairline on top; at the end
   of the content, and when all content fits, it has the sheet fill and no
   line. No fade: Material 3 cuts content with a hard edge at a bar. The top
@@ -1085,7 +1087,8 @@ below).
   is "Accept" ("Accept Pass"); the ID is in the pill at the top.
 - Buttons of a partial sheet (Max, 2026-12-15, "one row on the Android
   small sheets too"): a pair is the same row, the second action at the left
-  and the confirm action at the right (`pairRow`, `pairButton` in
+  and the confirm action at the right, and the same stack when the labels
+  do not fit (`PairRow`, `pairButton` in
   `src/redesign/components/ValuButton.js`). A single button keeps the full
   width. iOS keeps the Figma column.
 - The full-height sheets (Receive Credential, Share Request, the credential view) are system

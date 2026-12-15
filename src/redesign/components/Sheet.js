@@ -16,7 +16,7 @@ import {AccessibilityInfo, BackHandler, Keyboard, ScrollView, StyleSheet, View, 
 import {HeaderRegisterContext, Text} from './Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {colors, type} from '../theme/tokens';
-import ValuButton, {pairButton, pairRow} from './ValuButton';
+import ValuButton, {PairRow, pairButton} from './ValuButton';
 import {BackdropSourceContext} from './backdropSource';
 import {ContextBridge, IOS, SheetStackView, useSheetHost} from './systemSheet';
 import {DrawnSheet, SheetScrollsContext, SheetTightContext, isTight} from './drawnSheet';
@@ -412,6 +412,7 @@ function HostedSheet({host, id, sheet}) {
 // before the keyboard opened; it comes back when the keyboard closes.
 function Question({icon, title, body, children, buttons}) {
   const tight = useContext(SheetTightContext);
+  const ButtonsBox = buttons.length === 2 ? PairRow : View;
   return (
     <>
       <SheetScroll contentContainerStyle={styles.top}>
@@ -425,7 +426,7 @@ function Question({icon, title, body, children, buttons}) {
         {children}
       </SheetScroll>
       {buttons.length > 0 ? (
-        <View style={[styles.buttons, buttons.length === 2 && (tight ? styles.buttonsTight : pairRow)]}>
+        <ButtonsBox style={styles.buttons} {...(buttons.length === 2 && tight ? {fixed: styles.buttonsTight} : null)}>
           {buttons.map(b => (
             <ValuButton
               key={b.label}
@@ -438,7 +439,7 @@ function Question({icon, title, body, children, buttons}) {
               style={buttons.length === 2 ? (tight ? styles.buttonTight : pairButton) : undefined}
             />
           ))}
-        </View>
+        </ButtonsBox>
       ) : null}
     </>
   );

@@ -27,7 +27,7 @@ import {extractLedgerData} from '../../utils/ledger/extractLedgerData';
 import {extractDisplaySubWallets} from '../../utils/subwallet/extractSubWallets';
 import {isHiddenAsset} from '../../utils/CoinData/hiddenAssets';
 import {SheetDragArea, SheetFrame} from '../components/Sheet';
-import ValuButton, {pairButton, pairRow} from '../components/ValuButton';
+import ValuButton, {PairRow, pairButton} from '../components/ValuButton';
 import Icon, {ICONS} from '../components/Icon';
 import {ErrorText} from '../components/Layout';
 import {GradientOutline} from '../accounts/AccountUi';
@@ -541,9 +541,9 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
         bounces={false}
         nestedScrollEnabled>
         {body}
-        {buttons && buttonsInScroll ? <View style={[styles.buttons, step === 'amount' && styles.buttonsNear, pairRow]}>{buttons}</View> : null}
+        {buttons && buttonsInScroll ? <PairRow style={[styles.buttons, step === 'amount' && styles.buttonsNear]}>{buttons}</PairRow> : null}
       </ScrollView>
-      {buttons && !buttonsInScroll ? <View style={[styles.buttons, step === 'amount' && styles.buttonsNear, pairRow]}>{buttons}</View> : null}
+      {buttons && !buttonsInScroll ? <PairRow style={[styles.buttons, step === 'amount' && styles.buttonsNear]}>{buttons}</PairRow> : null}
     </SheetFrame>
   );
 }

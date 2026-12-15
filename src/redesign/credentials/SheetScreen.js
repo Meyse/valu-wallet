@@ -7,7 +7,7 @@ import {Platform, ScrollView, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BACK_LEFT_ANDROID, BackButton, BACK_SIZE} from '../components/Layout';
-import ValuButton, {pairButton, pairRow} from '../components/ValuButton';
+import ValuButton, {PairRow, pairButton, pairRow} from '../components/ValuButton';
 import {BackdropSourceContext} from '../components/backdropSource';
 import {FULL_SHEET_FILL, NATIVE_SHEET, NATIVE_SHEET_TOP} from '../components/nativeSheet';
 import {colors, type} from '../theme/tokens';
@@ -73,7 +73,7 @@ export default function SheetScreen({title, onClose, children, footer, testID}) 
       </ScrollView>
       {footer ? (
         <View style={[styles.footerBar, FOOTER_ROW && styles.footerBarRow, FOOTER_ROW && covered && styles.footerBarCovered, {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
-          <View style={pairRow ?? styles.footer}>{footer}</View>
+          <PairRow style={pairRow ? null : styles.footer}>{footer}</PairRow>
         </View>
       ) : null}
     </View>
