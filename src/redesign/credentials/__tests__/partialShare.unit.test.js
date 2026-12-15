@@ -483,6 +483,50 @@ describe('the key data row of All fields', () => {
     });
   });
 
+  // Wraps a descriptor three levels deep inside a leaf: leaf > a > b > c, c changed by `change`.
+  const nestDeep = (leaf, change) => {
+    const c = new DataDescriptor({version: leaf.version, flags: 0, objectdata: Buffer.from('c')});
+    change(c);
+    c.setFlags();
+    const wrap = inner => {
+      const w = new DataDescriptor({version: leaf.version, flags: 0, objectdata: new VdxfUniValue({values: [{[DataDescriptorKey.vdxfid]: inner}]}).toBuffer()});
+      w.setFlags();
+      return w;
+    };
+    leaf.objectdata = new VdxfUniValue({values: [{[DataDescriptorKey.vdxfid]: wrap(wrap(c))}]}).toBuffer();
+  };
+
+  it('finds a key three levels deep as the only keyed field', () => {
+    const hex = storedWith(m => nestDeep(m.dataDescriptors[indexOf(m, IDENTITY_FIRSTNAME.vdxfid)], c => (c.epk = KEY)));
+    expect(keyDataNote(sentLeavesKeyData(fullDetail(), hex))).toEqual({
+      title: '1 field also carries key data from the issuer',
+      kinds: 'Public key',
+    });
+  });
+
+  it('counts a field nested past the depth limit as carrying key data, and does not throw', () => {
+    const hex = storedWith(m => {
+      const leaf = m.dataDescriptors[indexOf(m, IDENTITY_FIRSTNAME.vdxfid)];
+      let inner = new DataDescriptor({version: leaf.version, flags: 0, objectdata: Buffer.from('c')});
+      for (let i = 0; i < 60; i++) {
+        inner = new DataDescriptor({version: leaf.version, flags: 0, objectdata: new VdxfUniValue({values: [{[DataDescriptorKey.vdxfid]: inner}]}).toBuffer()});
+      }
+      leaf.objectdata = new VdxfUniValue({values: [{[DataDescriptorKey.vdxfid]: inner}]}).toBuffer();
+    });
+    expect(sentLeavesKeyData(fullDetail(), hex).count).toBe(1);
+  });
+
+  it('counts a top-level public key and a secret key three levels deep as 2 fields', () => {
+    const hex = storedWith(m => {
+      m.dataDescriptors[indexOf(m, IDENTITY_FIRSTNAME.vdxfid)].epk = KEY;
+      nestDeep(m.dataDescriptors[indexOf(m, IDENTITY_LASTNAME.vdxfid)], c => (c.ssk = KEY));
+    });
+    expect(keyDataNote(sentLeavesKeyData(fullDetail(), hex))).toEqual({
+      title: '2 fields also carry key data from the issuer',
+      kinds: 'Public key, Secret key',
+    });
+  });
+
   it('reads the answer that is sent: a partial share drops the keys of a shared field', () => {
     const hex = storedWith(m => (m.dataDescriptors[indexOf(m, IDENTITY_FIRSTNAME.vdxfid)].epk = KEY));
     expect(sentLeavesKeyData(detailOf(labRequest()), hex)).toEqual({count: 0, kinds: []});
