@@ -541,9 +541,9 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
         bounces={false}
         nestedScrollEnabled>
         {body}
-        {buttons && buttonsInScroll ? <PairRow style={[styles.buttons, step === 'amount' && styles.buttonsNear]}>{buttons}</PairRow> : null}
+        {buttons && buttonsInScroll ? <PairRow key={step} style={[styles.buttons, step === 'amount' && styles.buttonsNear]}>{buttons}</PairRow> : null}
       </ScrollView>
-      {buttons && !buttonsInScroll ? <PairRow style={[styles.buttons, step === 'amount' && styles.buttonsNear]}>{buttons}</PairRow> : null}
+      {buttons && !buttonsInScroll ? <PairRow key={step} style={[styles.buttons, step === 'amount' && styles.buttonsNear]}>{buttons}</PairRow> : null}
     </SheetFrame>
   );
 }

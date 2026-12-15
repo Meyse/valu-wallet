@@ -70,7 +70,9 @@ export default function ValuButton({
 // iOS: null. The pair stays a column, the confirm button above the second button.
 const PAIR_ROW = Platform.OS === 'android';
 export const pairRow = PAIR_ROW ? {flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8} : null;
-export const pairButton = PAIR_ROW ? {minHeight: 48, minWidth: 104, paddingHorizontal: 28, maxWidth: '100%'} : null;
+// Side padding 24: the Material 3 button padding. With 28 the pair "Request amount" + "Copy address"
+// did not fit in one row on a 412 dp phone (QA 2026-12-15).
+export const pairButton = PAIR_ROW ? {minHeight: 48, minWidth: 104, paddingHorizontal: 24, maxWidth: '100%'} : null;
 
 // Two lines of buttons are at least this high (2 x 48 + the 8 gap): the row wrapped.
 const WRAPPED_HEIGHT = 104;
@@ -79,7 +81,8 @@ const pairStack = {flexDirection: 'column', alignItems: 'stretch', gap: 8};
 // The container of a pair. iOS: a plain View with `style`. Android: the one row; when the two labels
 // do not fit in it (narrow phone, large text) the pair stacks at full width with the confirm button
 // on top, because a wrapped row leaves two right-aligned buttons of unequal width (QA 2026-12-15,
-// 360 dp phone). A change of width tries the row again. `fixed`: a layout of the caller that this
+// 360 dp phone). A change of width tries the row again. A caller whose pair changes in place (the steps
+// of the Receive sheet) gives each pair its own `key`: a stack does not go back to a row by itself. `fixed`: a layout of the caller that this
 // component must not change (the tight row of a question).
 export function PairRow({style, fixed, children}) {
   const [stacked, setStacked] = React.useState(false);
