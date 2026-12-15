@@ -151,7 +151,7 @@ function ExpiredPasses({items, onOpen}) {
 function HexBackdrop() {
   return (
     <View pointerEvents="none" style={styles.hex} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-      <Image source={HEX_BACKGROUND.source} style={StyleSheet.absoluteFill} resizeMode="cover" accessible={false} importantForAccessibility="no" accessibilityElementsHidden accessibilityIgnoresInvertColors />
+      <Image source={HEX_BACKGROUND.source} style={styles.hexImage} resizeMode="cover" accessible={false} importantForAccessibility="no" accessibilityElementsHidden accessibilityIgnoresInvertColors />
       <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
         <Defs>
           <LinearGradient id="credentials-hex-fade" x1="0" y1="0" x2="0" y2="1">
@@ -241,6 +241,8 @@ const styles = StyleSheet.create({
   empty: {gap: 16, paddingTop: 168, paddingHorizontal: 19, alignItems: 'center'},
   center: {textAlign: 'center'},
   hex: {position: 'absolute', top: 0, left: 0, width: '100%', aspectRatio: HEX_BACKGROUND.aspectRatio},
+  // A bundled image keeps its asset size unless the style sets one: the full backdrop, as the fade.
+  hexImage: {position: 'absolute', top: 0, left: 0, width: '100%', height: '100%'},
   // The Activity card form (ActivityList): one card, rows with a line under the text.
   group: {borderRadius: radius.lg, backgroundColor: colors.fillSubtle, paddingHorizontal: 16, overflow: 'hidden'},
   row: {flexDirection: 'row', gap: 16, marginHorizontal: -16, paddingHorizontal: 16, minHeight: 56},

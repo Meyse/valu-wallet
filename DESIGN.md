@@ -1011,7 +1011,8 @@ sections in `credentials/credentialSections.js`, sheet
   EXPIRED pill, the group says it; NOT VERIFIED stays); a tap opens that pass.
   Screen readers hear "Expired passes, N" as a button with its expanded
   state. When every pass has expired the section shows only this row.
-- Expired credentials keep their row, with the EXPIRED pill.
+- Expired credentials keep their row, with the EXPIRED pill (NOT VERIFIED
+  when the card is also not verified; the line still says "Expired").
 - Press: the pass cards keep their own press look (see
   [Press feedback](#press-feedback-material-ripple)); the rows (credentials,
   Expired) have the ripple on Android and a darker fill while pressed on iOS.

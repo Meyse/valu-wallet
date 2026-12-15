@@ -53,6 +53,26 @@ describe('CredentialsTab', () => {
     expect(navigation.navigate).toHaveBeenCalledWith('RedesignCredentialDetail', {id: 'bbbbbbbb-new'});
   });
 
+  it('lists expired passes in the open Expired row without the EXPIRED pill, keeps NOT VERIFIED, and opens one', () => {
+    mockStored = {
+      loaded: true,
+      error: null,
+      items: [
+        {id: 'cccccccc-ok', expired: true, verified: true, card: card('Gym Pass', '2025-01-01', 'pass')},
+        {id: 'dddddddd-bad', expired: true, verified: false, card: card('Rail Pass', '2024-01-01', 'pass')},
+      ],
+    };
+    const {tree, navigation} = render();
+    const toggle = buttons(tree).find(n => n.props.testID === 'passes-expired-toggle');
+    act(() => toggle.props.onPress());
+    const rows = buttons(tree).filter(n => /^passes-expired-[a-z]/.test(n.props.testID) && n.props.testID !== 'passes-expired-toggle');
+    expect(rows.map(r => r.props.accessibilityLabel)).toEqual(['Gym Pass, Expired Jan 2025', 'Rail Pass, Expired Jan 2024, not verified']);
+    expect(byTestId(tree, 'passes-expired-cccccccc-mark')).toHaveLength(0);
+    expect(byTestId(tree, 'passes-expired-dddddddd-mark')).not.toHaveLength(0);
+    act(() => rows[1].props.onPress());
+    expect(navigation.navigate).toHaveBeenCalledWith('RedesignCredentialDetail', {id: 'dddddddd-bad'});
+  });
+
   it('shows the empty state with no button when nothing is stored', () => {
     mockStored = {loaded: true, items: [], error: null};
     const {tree} = render();
