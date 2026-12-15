@@ -1,8 +1,10 @@
-// Welcome to ValuMe (Figma ap-23; Max 2026-12-15): the end of "I'm new to Valu". The photo, the name
-// and the icon in a hexagon drawn in the icon's color, a short text and "Get started", which ends
-// onboarding (Home opens). No Valu@ address line: this build has no VerusID step. No way back.
+// Welcome to ValuMe (Figma ap-23; Max 2026-12-15): the end of "I'm new to Valu". The photo, the name,
+// the free ValuID claimed on Customize your profile (with "Registering" until the chain has it,
+// read every 20 s while this screen shows) and the icon, in a hexagon drawn in the icon's color, a
+// short text and "Get started", which ends onboarding (Home opens). No ID line after Skip. No way
+// back.
 // Large system text: the hexagon frame is left out, so the name and the photo are never cut.
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {ScrollView, StyleSheet, View} from 'react-native';
 import Svg, {Polygon} from 'react-native-svg';
 import {Text, useStacked} from '../../components/Text';
@@ -10,10 +12,15 @@ import ValuButton from '../../components/ValuButton';
 import {FadeView, useBottomGap, useColumnWidth, useTopBarTop} from '../../components/Layout';
 import {ProfileIcon, useShownProfile} from '../../accounts/AccountUi';
 import {setHoldOnboarding} from '../../state/redesignState';
+import {markValuIdRegistered} from '../../state/profileLook';
+import {isIdRegistered} from '../../credentials/freeValuId';
+import {useSelector} from 'react-redux';
 import {useOnboarding} from '../OnboardingContext';
 import {CenteredTitle, ProfileAvatar, useNoWayBack} from '../profileParts';
 import {colors, type} from '../../theme/tokens';
 
+// How often the screen asks the chain whether the ID is registered.
+const ID_READ_MS = 20000;
 const HEX_W = 290;
 const HEX_H = 324;
 // A hexagon with flat sides left and right and a point at the top and the bottom.
@@ -33,7 +40,25 @@ export default function WelcomeValuMe({navigation}) {
   const bottomGap = useBottomGap();
   const column = useColumnWidth();
   const stacked = useStacked();
-  const {name, icon, photo} = useShownProfile();
+  const {name, icon, photo, valuId} = useShownProfile();
+  const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
+  const registering = valuId?.status === 'registering';
+  useEffect(() => {
+    if (!registering || !accountHash) return undefined;
+    let alive = true;
+    let timer = null;
+    const read = async () => {
+      const done = await isIdRegistered(valuId.identityAddress, valuId.network);
+      if (!alive) return;
+      if (done) markValuIdRegistered(accountHash, valuId.identityAddress);
+      else timer = setTimeout(read, ID_READ_MS);
+    };
+    timer = setTimeout(read, ID_READ_MS);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [registering, accountHash, valuId?.identityAddress, valuId?.network]);
   const leaving = useRef(false);
   const [going, setGoing] = useState(false);
   useNoWayBack(navigation, leaving);
@@ -53,6 +78,16 @@ export default function WelcomeValuMe({navigation}) {
       <Text style={[type.label, styles.name]} numberOfLines={2} testID="welcome-done-name">
         {name}
       </Text>
+      {valuId ? (
+        <View style={styles.id} accessible accessibilityLabel={`Your ID ${valuId.fqn}, ${registering ? 'registering' : 'registered'}`} testID="welcome-done-id">
+          <Text style={[type.body, styles.idText]} numberOfLines={2}>
+            {valuId.fqn}
+          </Text>
+          <Text style={[type.bodySmall, registering ? styles.idPending : styles.idDone]} accessibilityLiveRegion="polite">
+            {registering ? 'Registering' : 'Registered'}
+          </Text>
+        </View>
+      ) : null}
       <ProfileIcon icon={icon} size={48} />
     </View>
   );
@@ -76,6 +111,9 @@ export default function WelcomeValuMe({navigation}) {
           )}
           <View style={styles.texts}>
             <Text style={[type.bodyLarge, styles.body]}>ValuMe is the home of your digital identity. You control it.</Text>
+            {registering ? (
+              <Text style={[type.bodyLarge, styles.body]}>We are registering your ID. This takes about 5 minutes. You can use your wallet now.</Text>
+            ) : null}
             <Text style={[type.bodyLarge, styles.body]}>You can add another profile at any time.</Text>
           </View>
         </View>
@@ -96,6 +134,10 @@ const styles = StyleSheet.create({
   hex: {width: HEX_W, height: HEX_H, alignItems: 'center', justifyContent: 'center'},
   card: {alignItems: 'center', gap: 12, maxWidth: HEX_W - 56},
   name: {color: colors.text, textAlign: 'center'},
+  id: {alignItems: 'center', gap: 2},
+  idText: {color: colors.text, textAlign: 'center'},
+  idPending: {color: colors.highlight, textAlign: 'center'},
+  idDone: {color: colors.successSoft, textAlign: 'center'},
   texts: {gap: 16},
   body: {color: colors.textSecondary, textAlign: 'center'},
   footer: {alignItems: 'center', paddingTop: 12},

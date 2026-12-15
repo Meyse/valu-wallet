@@ -90,6 +90,8 @@ export const profileShown = (account, look = null) => {
     name,
     icon: validProfileIcon(look?.icon) ?? placeholderIcon(account?.accountHash),
     photo: typeof look?.photo === 'string' ? look.photo : null,
+    // The free ValuID claimed on Customize your profile ({fqn, status}), or null.
+    valuId: look?.valuId?.fqn ? look.valuId : null,
   };
 };
 
@@ -104,7 +106,7 @@ export const accountRows = (accounts = [], openHash = null, backups = {}, looks 
       name: shown.name,
       initial: accountInitial(shown.name),
       line: shortPublicId(account.publicId),
-      valuId: profileValuId({...account, id: shown.name}),
+      valuId: shown.valuId?.fqn ?? profileValuId({...account, id: shown.name}),
       icon: shown.icon,
       photo: shown.photo,
       open: account.accountHash === openHash,

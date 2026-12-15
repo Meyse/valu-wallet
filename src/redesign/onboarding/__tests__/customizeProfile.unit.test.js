@@ -1,7 +1,9 @@
 // Customize your profile ("I'm new to Valu", Figma ap-18 to ap-20; Max 2026-12-15): the name the
 // user types is the shown name of the profile (the stored name stays the default one); Skip goes on
 // without a photo and keeps the name and the icon; an empty name does not go on; a picked photo is
-// kept and shows in "Select profile". The look is cleared with the account's records.
+// kept and shows in "Select profile". The look is cleared with the account's records. The free ID:
+// the exact full ID shows under the field, Continue claims that one, a refusal shows at the field
+// with new digits, and a name with no letter or number gives no ID.
 import React from 'react';
 import {act, create} from 'react-test-renderer';
 import RNFS from 'react-native-fs';
@@ -13,7 +15,16 @@ const mockState = {
   },
 };
 const mockPick = jest.fn();
-jest.mock('react-redux', () => ({useSelector: fn => fn(mockState)}));
+const mockCheck = jest.fn();
+const mockClaim = jest.fn();
+const mockDigits = jest.fn();
+jest.mock('react-redux', () => ({useSelector: fn => fn(mockState), useStore: () => ({getState: () => mockState})}));
+jest.mock('../../credentials/freeValuId', () => ({
+  ...jest.requireActual('../../credentials/freeValuId'),
+  randomIdDigits: () => mockDigits(),
+  checkFreeId: (...a) => mockCheck(...a),
+  claimFreeValuId: (...a) => mockClaim(...a),
+}));
 jest.mock('../../components/Layout', () => {
   const {View, Text} = require('react-native');
   return {
@@ -63,6 +74,14 @@ describe('Customize your profile', () => {
     RNFS.readDir.mockResolvedValue([]);
     RNFS.unlink.mockResolvedValue(undefined);
     mockPick.mockReset();
+    mockCheck.mockReset().mockResolvedValue(undefined);
+    mockClaim.mockReset().mockImplementation(async label => ({
+      fqn: `${label}.valuid@`,
+      label,
+      identityAddress: 'iNewId',
+      network: 'VRSCTEST',
+    }));
+    mockDigits.mockReset().mockResolvedValueOnce('4821').mockResolvedValue('7302');
     navigation = navigationMock();
     await act(async () => {
       tree = create(<CustomizeProfile navigation={navigation} route={{params: {}}} />);
@@ -76,7 +95,9 @@ describe('Customize your profile', () => {
     await act(async () => byTestID(tree, 'profile-skip').props.onPress());
     expect(navigation.replace).toHaveBeenCalledWith('WelcomeValuMe');
     const look = await readProfileLook(HASH);
-    expect(look).toEqual({name: 'Penelope', icon: null, photo: null});
+    expect(look).toEqual({name: 'Penelope', icon: null, photo: null, valuId: null});
+    // Skip claims no ID.
+    expect(mockClaim).not.toHaveBeenCalled();
     // "Select profile" shows the chosen name, the stored name stays the key.
     const [row] = accountRows(mockState.authentication.accounts, HASH, {}, {[HASH]: look});
     expect(row.name).toBe('Penelope');
@@ -97,8 +118,8 @@ describe('Customize your profile', () => {
     await act(async () => byTestID(tree, 'profile-photo-library').props.onPress());
     expect(mockPick).toHaveBeenCalledWith('library');
     expect(RNFS.copyFile).toHaveBeenCalledWith('/tmp/picked.jpg', expect.stringMatching(/^\/docs\/profilePhotos\/ab12cd34ef56-\d+\.jpg$/));
-    // With a photo: Continue and Change photo.
-    expect(byTestID(tree, 'profile-skip')).toBeUndefined();
+    // With a photo: "Change photo" under it.
+    expect(byTestID(tree, 'profile-change-photo')).toBeDefined();
     await act(async () => byTestID(tree, 'profile-continue').props.onPress());
     expect(navigation.replace).toHaveBeenCalledWith('WelcomeValuMe');
     const look = await readProfileLook(HASH);
@@ -115,5 +136,44 @@ describe('Customize your profile', () => {
     expect(RNFS.copyFile).not.toHaveBeenCalled();
     expect(byTestID(tree, 'profile-choose-photo')).toBeDefined();
     expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it('shows the exact free ID under the field; Continue claims that ID and goes on with it registering', async () => {
+    act(() => input(tree).props.onChangeText('Bob Stones'));
+    const idText = () => tree.root.findAll(n => n.props.testID === 'profile-free-id-text' && typeof n.props.children === 'string')[0];
+    expect(idText().props.children).toBe('bob_stones_4821.valuid@');
+    // The digits stay while the user types.
+    act(() => input(tree).props.onChangeText('Bob Stone'));
+    expect(idText().props.children).toBe('bob_stone_4821.valuid@');
+    await act(async () => byTestID(tree, 'profile-continue').props.onPress());
+    expect(mockCheck).toHaveBeenCalledWith('bob_stone_4821');
+    expect(mockClaim).toHaveBeenCalledWith('bob_stone_4821', expect.anything());
+    expect(navigation.replace).toHaveBeenCalledWith('WelcomeValuMe');
+    const look = await readProfileLook(HASH);
+    // The shown name keeps what the user typed.
+    expect(look.name).toBe('Bob Stone');
+    expect(look.valuId).toEqual({fqn: 'bob_stone_4821.valuid@', identityAddress: 'iNewId', network: 'VRSCTEST', status: 'registering'});
+  });
+
+  it('a refused name (banned or taken) shows one plain message at the field and new digits; nothing is claimed', async () => {
+    act(() => input(tree).props.onChangeText('Patricia'));
+    const err = new Error('This name is not available. Try another name.');
+    err.refusal = 'unavailable';
+    mockCheck.mockRejectedValueOnce(err);
+    await act(async () => byTestID(tree, 'profile-continue').props.onPress());
+    expect(mockClaim).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(tree.root.findByProps({testID: 'error-text'}).props.children).toBe('This name is not available. Try another name.');
+    const idText = tree.root.findAll(n => n.props.testID === 'profile-free-id-text' && typeof n.props.children === 'string')[0];
+    expect(idText.props.children).toBe('patricia_7302.valuid@');
+  });
+
+  it('a name with no letter or number: Continue is off with a hint; Skip still goes on', async () => {
+    act(() => input(tree).props.onChangeText('☕ !!'));
+    const continueButton = tree.root.findAll(n => n.props.testID === 'profile-continue' && n.props.accessibilityState)[0];
+    expect(continueButton.props.accessibilityState.disabled).toBe(true);
+    expect(tree.root.findAll(n => n.props.testID === 'profile-free-id-hint').length).toBeGreaterThan(0);
+    await act(async () => byTestID(tree, 'profile-skip').props.onPress());
+    expect(navigation.replace).toHaveBeenCalledWith('WelcomeValuMe');
   });
 });

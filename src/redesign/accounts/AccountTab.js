@@ -73,8 +73,8 @@ export default function AccountTab({navigation}) {
   );
 
   // The name, icon and photo the user chose on Customize your profile, else the placeholders.
-  const {name, icon, photo} = useShownProfile();
-  const valuId = profileValuId({...(record ?? {}), id: name});
+  const {name, icon, photo, valuId: claimedId} = useShownProfile();
+  const valuId = claimedId?.fqn ?? profileValuId({...(record ?? {}), id: name});
   // undefined: not read yet, or the read failed. Then the row shows no state, never "Backed up".
   const backup = ctx?.backups?.[open?.accountHash];
   const known = backup !== undefined;

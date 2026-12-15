@@ -66,6 +66,8 @@ export const PAIRS = [
   // Its fill is surface (Android, iOS before 26; iOS 26 Liquid Glass: a person checks).
   {fg: {color: 'textSecondary', opacity: 0.8}, bg: SCREEN, kind: 'text', where: 'Transaction sheet: date, amount label, fiat value, row labels'},
   {fg: 'successSoft', bg: SCREEN, kind: 'text', where: 'Transaction sheet: incoming amount'},
+  {fg: 'successSoft', bg: CARD, kind: 'text', where: 'Welcome to ValuMe: "Registered" under the ID'},
+  {fg: 'highlight', bg: CARD, kind: 'text', where: 'Welcome to ValuMe: "Registering" under the ID'},
   {fg: 'highlight', bg: [...SCREEN, '#FFD56F24'], kind: 'text', where: 'Transaction sheet: "Pending" badge'},
   {fg: 'successSoft', bg: [...SCREEN, '#90F99324'], kind: 'text', where: 'Transaction sheet: "Confirmed" badge'},
   {fg: '#6DB4FF', bg: SCREEN, kind: 'text', where: 'Transaction sheet: "View in explorer"'},

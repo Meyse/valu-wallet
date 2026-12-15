@@ -1,0 +1,156 @@
+// The free ValuID (credentials/freeValuId.js; server facts of 2026-12-15): the label rule, the
+// four secure random digits, one message for banned and taken, and the requests of a claim in order.
+jest.mock('verusid-ts-client', () => {
+  class LoginConsentProvisioningChallenge {
+    constructor(v) {
+      Object.assign(this, v);
+    }
+  }
+  class LoginConsentProvisioningRequest {
+    constructor(v) {
+      Object.assign(this, v);
+    }
+  }
+  class LoginConsentProvisioningResponse {
+    constructor(v) {
+      Object.assign(this, v);
+    }
+  }
+  const actual = jest.requireActual('verusid-ts-client');
+  return {
+    ...actual,
+    primitives: {
+      ...actual.primitives,
+      LoginConsentProvisioningChallenge,
+      LoginConsentProvisioningRequest,
+      LoginConsentProvisioningResponse,
+      LoginConsentRequest: {
+        fromWalletDeeplinkUri: uri => ({challenge: {challenge_id: `challenge-of-${uri}`}, system_id: 'iSystem', signing_id: 'iValuSigner'}),
+      },
+      LOGIN_CONSENT_PROVISIONING_RESULT_STATE_FAILED: {vdxfid: 'iFailed'},
+    },
+  };
+});
+
+import {checkFreeId, claimFreeValuId, freeIdFqn, freeIdLabel, ID_REFUSALS, randomIdDigits} from '../freeValuId';
+
+describe('free ID label: [a-z0-9_-], "_" and four digits, at most 33 characters', () => {
+  it('spaces become "_", case is lowered', () => {
+    expect(freeIdLabel('Bob Stones', '4821')).toBe('bob_stones_4821');
+    expect(freeIdLabel('  Bob   Stones  ', '4821')).toBe('bob_stones_4821');
+    expect(freeIdFqn('bob_stones_4821')).toBe('bob_stones_4821.valuid@');
+  });
+
+  it('symbols and letters outside A-Z are left out; "-" and "_" stay', () => {
+    expect(freeIdLabel('Zoë O\'Neil-Smith!', '1000')).toBe('zo_oneil-smith_1000');
+    expect(freeIdLabel('a.b@c', '9999')).toBe('abc_9999');
+  });
+
+  it('a long name is cut so the whole label is 33 characters at most, the digits stay whole', () => {
+    const label = freeIdLabel('Penelope Alexandra Kourias-Montgomery', '4821');
+    expect(label.length).toBeLessThanOrEqual(33);
+    expect(label).toMatch(/_4821$/);
+    expect(label).toBe('penelope_alexandra_kourias-m_4821');
+    expect(label.length).toBe(33);
+    expect(/^[A-Za-z0-9_-]+$/.test(label)).toBe(true);
+    // No "_" or "-" left hanging before the digits after the cut.
+    expect(freeIdLabel(`${'a'.repeat(27)} b`, '4821')).toBe(`${'a'.repeat(27)}_4821`);
+  });
+
+  it('no ID from a name with no letter or number, or without four digits', () => {
+    expect(freeIdLabel('', '4821')).toBeNull();
+    expect(freeIdLabel('☕ !!', '4821')).toBeNull();
+    expect(freeIdLabel('___', '4821')).toBeNull();
+    expect(freeIdLabel('Bob', null)).toBeNull();
+    expect(freeIdLabel('Bob', '0123')).toBeNull();
+    expect(freeIdLabel('Bob', '12345')).toBeNull();
+  });
+
+  it('the digits are always four, 1000 to 9999, from the secure random source', async () => {
+    const seq = [
+      [0xff, 0xff], // 65535: over 63000, drawn again
+      [0, 0],
+      [0xf6, 0x17], // 62999
+    ];
+    const bytes = jest.fn(async () => Buffer.from(seq.shift()));
+    expect(await randomIdDigits(bytes)).toBe('1000');
+    expect(await randomIdDigits(bytes)).toBe(String(1000 + (62999 % 9000)));
+    expect(bytes).toHaveBeenCalledWith(2);
+  });
+});
+
+describe('availability and claim', () => {
+  it('banned and taken give one plain message (the server says available: false for both)', async () => {
+    await expect(checkFreeId('patricia_1234', {checkAvailable: async () => ({success: true, data: {available: false}})})).rejects.toMatchObject({
+      refusal: 'unavailable',
+      message: ID_REFUSALS.unavailable,
+    });
+    await expect(checkFreeId('bob_1234', {checkAvailable: async () => ({success: true, data: {available: true}})})).resolves.toBeUndefined();
+    // A server text never shows.
+    await expect(checkFreeId('bob_1234', {checkAvailable: async () => ({success: false, error: 'Internal: db down'})})).rejects.toMatchObject({
+      message: ID_REFUSALS.failed,
+    });
+  });
+
+  const state = {
+    authentication: {
+      sessionEpoch: 3,
+      activeAccount: {accountHash: 'h1', testnetOverrides: {VRSC: 'VRSCTEST'}, keys: {VRSCTEST: {vrpc: {addresses: ['RAddressOfProfile']}}}},
+    },
+  };
+
+  it('sends the label, signs the challenge with the profile address, verifies the reply and keeps the ID pending', async () => {
+    const calls = [];
+    const valu = {
+      getValuIdDeepLink: jest.fn(async body => {
+        calls.push(['/valu-id-deeplink', body]);
+        return {success: true, data: 'deeplink'};
+      }),
+      provisionIdentityRequest: jest.fn(async signed => {
+        calls.push(['/provision-identity-request', signed]);
+        return {signing_id: 'iValuSigner', decision: {result: {state: 'iPending', identity_address: 'iNewId', info_uri: 'https://x'}}};
+      }),
+    };
+    const sign = jest.fn(async (coin, request) => ({signed: request}));
+    const setRequested = jest.fn(async () => {});
+    const result = await claimFreeValuId(
+      'bob_stones_4821',
+      {getState: () => state},
+      {valu, sign, setRequested, verify: async () => true, updatePending: async () => {}, findCoin: id => ({id, system_id: 'iSystem'})},
+    );
+    expect(result).toEqual({fqn: 'bob_stones_4821.valuid@', label: 'bob_stones_4821', identityAddress: 'iNewId', network: 'VRSCTEST'});
+    expect(calls.map(c => c[0])).toEqual(['/valu-id-deeplink', '/provision-identity-request']);
+    expect(calls[0][1]).toEqual({identityName: 'bob_stones_4821', isNew: true});
+    const request = sign.mock.calls[0][1];
+    expect(request.signing_address).toBe('RAddressOfProfile');
+    expect(request.challenge).toMatchObject({challenge_id: 'challenge-of-deeplink', name: 'bob_stones_4821', system_id: 'iSystem'});
+    expect(setRequested).toHaveBeenCalledWith('iNewId', expect.objectContaining({fqn: 'bob_stones_4821.valuid@'}), 'VRSCTEST', expect.anything());
+  });
+
+  it('a reply that Valu did not sign, or from another signer, is no ID', async () => {
+    const valu = {
+      getValuIdDeepLink: async () => ({success: true, data: 'deeplink'}),
+      provisionIdentityRequest: async () => ({signing_id: 'iSomeoneElse', decision: {result: {state: 'iPending', identity_address: 'iNewId'}}}),
+    };
+    const deps = {valu, sign: async () => ({}), setRequested: jest.fn(), updatePending: async () => {}, findCoin: id => ({id})};
+    await expect(claimFreeValuId('bob_4821', {getState: () => state}, {...deps, verify: async () => false})).rejects.toMatchObject({refusal: 'failed'});
+    await expect(claimFreeValuId('bob_4821', {getState: () => state}, {...deps, verify: async () => true})).rejects.toMatchObject({refusal: 'failed'});
+    expect(deps.setRequested).not.toHaveBeenCalled();
+  });
+
+  it('a profile change before the claim sends nothing more', async () => {
+    let epoch = 3;
+    const getState = () => ({authentication: {...state.authentication, sessionEpoch: epoch}});
+    const valu = {
+      getValuIdDeepLink: async () => {
+        epoch = 4;
+        return {success: true, data: 'deeplink'};
+      },
+      provisionIdentityRequest: jest.fn(),
+    };
+    await expect(
+      claimFreeValuId('bob_4821', {getState}, {valu, sign: async () => ({}), verify: async () => true, findCoin: id => ({id})}),
+    ).rejects.toMatchObject({code: 'SESSION_CHANGED'});
+    expect(valu.provisionIdentityRequest).not.toHaveBeenCalled();
+  });
+});
