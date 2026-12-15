@@ -6,7 +6,7 @@ import {colors, radius, type} from '../theme/tokens';
 import {RIPPLE, RIPPLE_ON_LIGHT, pressedStyle, rippleClip} from './press';
 
 // variant: 'primary' (white, screen level), 'accent' (blue, the confirm button of a sheet),
-// 'secondary' (white, no border: the one button of a sheet that has a single action),
+// 'secondary' (white, no border; no sheet uses it since 2026-12-15: a lone sheet button is 'accent'),
 // 'subtle' (dark fill, thin light outline, white label: the second button of every pair, in a sheet
 // and on Welcome; DESIGN.md "Sheet and alert"),
 // 'danger' (red #FF6B6B fill, dark label: "Remove account", Paper R1)

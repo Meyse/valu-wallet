@@ -2,8 +2,8 @@
 // close mark on the left, the title in the middle, the content, and the buttons at the bottom.
 // A system sheet on both platforms (components/nativeSheet.js); it starts below the status bar.
 // iOS draws its own grabber. Android: this screen draws the Material 3 drag handle.
-import React, {useLayoutEffect, useRef, useState} from 'react';
-import {Platform, ScrollView, StyleSheet, View} from 'react-native';
+import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {AccessibilityInfo, BackHandler, Platform, ScrollView, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BACK_LEFT_ANDROID, BackButton, BACK_SIZE, SheetConfirmButton} from '../components/Layout';
@@ -22,11 +22,11 @@ const TITLE_LEFT = Platform.OS === 'android';
 // left, the confirm action at the right. iOS: the Figma column, the confirm button above the second.
 const FOOTER_ROW = Platform.OS === 'android';
 
-// A button of the sheet footer. Only the confirm button has the blue fill. `second`: the other
-// action of a pair (Decline, Close), the dark button. `alone`: the one button of a footer with a
-// single action, the white button.
+// A button of the sheet footer. In a sheet the filled button is blue, alone or in a pair (Max,
+// 2026-12-15). `second`: the other action of a pair (Decline, Close), the dark button. `alone`: the
+// one button of a footer with a single action, blue. A `variant` of the caller wins (danger).
 export function SheetButton({second = false, alone = false, ...props}) {
-  return <ValuButton variant={alone ? 'secondary' : second ? 'subtle' : 'accent'} style={pairButton} {...props} />;
+  return <ValuButton variant={alone ? 'accent' : second ? 'subtle' : 'accent'} style={pairButton} {...props} />;
 }
 
 // `confirm` ({label, onPress, loading, disabled, testID}): the confirm action of the sheet.
@@ -35,7 +35,14 @@ export function SheetButton({second = false, alone = false, ...props}) {
 // the footer row (the right one).
 // `notice`: a message that must stay in view (a send error). It is pinned at the bottom, above the
 // buttons when they are pinned too.
-export default function SheetScreen({title, onClose, children, footer, confirm, notice, testID}) {
+// `onBack`: a page one level down inside the same sheet (Share Request: "All fields", the
+// requester). The close button becomes a back button (Android: the Material arrow), and Android
+// Back returns to the page before instead of closing the sheet. iOS 26 and later: the screen is a
+// page of a native stack inside the sheet, so the system bar draws its back button.
+// `page`: the name of the page the content shows when one screen swaps its content (Android, iOS
+// 15.1 to 18): each page keeps its own scroll position, and the screen reader focus moves to the
+// title when the page changes.
+export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID}) {
   const insets = useSafeAreaInsets();
   const confirmInBar = !FOOTER_ROW && !!confirm;
   // iOS: the title stays in the middle of the row: both sides are as wide as the wider one.
@@ -47,12 +54,19 @@ export default function SheetScreen({title, onClose, children, footer, confirm, 
   const confirmLabel = confirm?.label;
   const confirmOff = !!confirm?.disabled || !!confirm?.loading;
   const actions = useRef({});
-  actions.current = {close: onClose, confirm: confirm?.onPress};
+  actions.current = {close: onClose, back: onBack, confirm: confirm?.onPress};
+  const isBack = !!onBack;
   useLayoutEffect(() => {
     if (!systemBar) return;
+    const titleStyle = {fontFamily: type.label.fontFamily, fontSize: type.label.fontSize, fontWeight: '600', color: colors.text};
+    // A page one level down: the system back button (chevron only), the slide and the edge swipe.
+    if (isBack) {
+      navigation.setOptions({title, headerTitleStyle: titleStyle, headerBackButtonDisplayMode: 'minimal', headerTintColor: colors.text});
+      return;
+    }
     navigation.setOptions({
       title,
-      headerTitleStyle: {fontFamily: type.label.fontFamily, fontSize: type.label.fontSize, fontWeight: '600', color: colors.text},
+      headerTitleStyle: titleStyle,
       unstable_headerLeftItems: () => [
         {type: 'button', label: 'Close', icon: {type: 'sfSymbol', name: 'xmark'}, tintColor: colors.text, onPress: () => actions.current.close?.()},
       ],
@@ -61,7 +75,41 @@ export default function SheetScreen({title, onClose, children, footer, confirm, 
           ? [{type: 'button', label: confirmLabel, variant: 'prominent', tintColor: colors.accentFill, labelStyle: {fontFamily: type.label.fontFamily, fontSize: type.label.fontSize, fontWeight: '600', color: colors.text}, disabled: confirmOff, onPress: () => actions.current.confirm?.()}]
           : [],
     });
-  }, [navigation, systemBar, title, confirmLabel, confirmOff]);
+  }, [navigation, systemBar, isBack, title, confirmLabel, confirmOff]);
+  // Android: Back on a page one level down returns to the page before; it does not close the sheet.
+  // (A swap of content inside one screen; on iOS 26 the native stack pops by itself.)
+  useEffect(() => {
+    if (!isBack || systemBar) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      actions.current.back?.();
+      return true;
+    });
+    return () => sub.remove();
+  }, [isBack, systemBar]);
+  // One scroll view for every page of a screen that swaps its content: each page comes back at the
+  // place the user left it, and a new page starts at the top.
+  const scrollRef = useRef(null);
+  const offsets = useRef({});
+  const restore = useRef(null);
+  const titleRef = useRef(null);
+  const shownPage = useRef(page);
+  useLayoutEffect(() => {
+    if (shownPage.current === page) return;
+    shownPage.current = page;
+    restore.current = offsets.current[page] ?? 0;
+    scrollRef.current?.scrollTo?.({y: restore.current, animated: false});
+    // The new content sets its size (onContentSizeChange scrolls again then); a page of the same
+    // height sends no size change, so the restore ends after a short time either way.
+    const done = setTimeout(() => (restore.current = null), 400);
+    // Screen readers: the new page starts at its title.
+    if (titleRef.current) AccessibilityInfo.sendAccessibilityEvent?.(titleRef.current, 'focus');
+    return () => clearTimeout(done);
+  }, [page]);
+  const restoreScroll = () => {
+    if (restore.current == null) return;
+    scrollRef.current?.scrollTo?.({y: restore.current, animated: false});
+    restore.current = null;
+  };
   const pinned = confirmInBar ? null : confirm ? (
     <>
       <SheetButton {...confirm} />
@@ -80,20 +128,30 @@ export default function SheetScreen({title, onClose, children, footer, confirm, 
     const {viewport, content} = metrics.current;
     if (viewport > 0 && content > 0) setCovered(!contentEndInView(metrics.current));
   };
-  const watch = FOOTER_ROW && pinned
-    ? {
-        onScroll: e => measure({offset: e.nativeEvent.contentOffset.y}),
-        scrollEventThrottle: 16,
-        onLayout: e => measure({viewport: e.nativeEvent.layout.height}),
-        onContentSizeChange: (w, h) => measure({content: h}),
-      }
-    : null;
+  const watchBar = FOOTER_ROW && !!pinned;
+  const watch = !watchBar && page == null ? null : {
+    onScroll: e => {
+      const y = e.nativeEvent.contentOffset.y;
+      if (page != null && restore.current == null) offsets.current[page] = y;
+      if (watchBar) measure({offset: y});
+    },
+    scrollEventThrottle: 16,
+    onLayout: watchBar ? e => measure({viewport: e.nativeEvent.layout.height}) : undefined,
+    onContentSizeChange: (w, h) => {
+      restoreScroll();
+      if (watchBar) measure({content: h});
+    },
+  };
   const top = (
     <View style={styles.top}>
       <View style={confirmInBar && {width: Math.max(BACK_SIZE, confirmWidth)}}>
-        <BackButton onPress={onClose} icon="close" label="Close" testID={`${testID}-close`} systemSheet={NATIVE_SHEET} />
+        {isBack ? (
+          <BackButton onPress={onBack} icon="back" label="Back" testID={`${testID}-back`} systemSheet={NATIVE_SHEET} />
+        ) : (
+          <BackButton onPress={onClose} icon="close" label="Close" testID={`${testID}-close`} systemSheet={NATIVE_SHEET} />
+        )}
       </View>
-      <Text style={[type.label, styles.title, TITLE_LEFT && styles.titleLeft]} accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail">
+      <Text ref={titleRef} style={[type.label, styles.title, TITLE_LEFT && styles.titleLeft]} accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail">
         {title}
       </Text>
       {TITLE_LEFT ? null : confirmInBar ? (
@@ -115,7 +173,7 @@ export default function SheetScreen({title, onClose, children, footer, confirm, 
           nothing is drawn behind them. */}
       {/* Android: nestedScrollEnabled lets the system bottom sheet see this scroll. Without it, a
           swipe down inside scrolled content closed the sheet (seen on 2026-12-11). */}
-      <ScrollView nestedScrollEnabled {...watch} style={styles.scroll} contentInsetAdjustmentBehavior={systemBar ? 'automatic' : undefined} contentContainerStyle={[styles.content, !pinned && !notice && {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
+      <ScrollView ref={scrollRef} nestedScrollEnabled {...watch} style={styles.scroll} contentInsetAdjustmentBehavior={systemBar ? 'automatic' : undefined} contentContainerStyle={[styles.content, !pinned && !notice && {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
         {children}
         {confirmInBar && footer ? <View style={styles.footer}>{footer}</View> : null}
       </ScrollView>

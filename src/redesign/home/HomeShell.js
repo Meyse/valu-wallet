@@ -128,7 +128,9 @@ function credentialSheets() {
     <SheetStack.Group screenOptions={SHEET_OPTIONS}>
       {NATIVE_SHEET ? <SheetStack.Screen name="RedesignScanRequest" component={ScanRequest} /> : null}
       <SheetStack.Screen name="RedesignReceiveCredential" component={ReceiveCredential} getId={requestIdOf} options={BAR_SHEET_OPTIONS} />
-      <SheetStack.Screen name="RedesignShareRequest" component={ShareRequest} getId={requestIdOf} options={BAR_SHEET_OPTIONS} />
+      {/* Share Request: no bar of its own. On iOS 26 and later its pages are a native stack inside
+          the sheet (All fields, Requester), and each page has the system bar (ShareRequest.js). */}
+      <SheetStack.Screen name="RedesignShareRequest" component={ShareRequest} getId={requestIdOf} />
       {/* The credential view: the user looks at one card and goes back. */}
       <SheetStack.Screen name="RedesignCredentialDetail" component={CredentialDetail} options={BAR_SHEET_OPTIONS} />
     </SheetStack.Group>

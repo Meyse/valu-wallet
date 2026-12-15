@@ -405,7 +405,8 @@ function HostedSheet({host, id, sheet}) {
 }
 
 // One question: icon (48 x 48 outline), title, body, then up to two buttons [{label, onPress, variant}].
-// A button with no variant: the dark second button in a pair, the white button when it is alone.
+// A button with no variant: the dark second button in a pair, the blue button when it is alone (in a
+// sheet the filled button is blue, alone or in a pair; Max, 2026-12-15).
 // The question content. Tight (keyboard open on a short phone): no icon, no body text, less space,
 // and the two buttons in one row (the confirm button on the right), so the title, the field and
 // both buttons stay on the screen, also with an error line under the field. The user read the body
@@ -432,7 +433,7 @@ function Question({icon, title, body, children, buttons}) {
               key={b.label}
               label={b.label}
               onPress={b.onPress}
-              variant={b.variant ?? (buttons.length > 1 ? 'subtle' : 'secondary')}
+              variant={b.variant ?? (buttons.length > 1 ? 'subtle' : 'accent')}
               testID={b.testID}
               loading={b.loading}
               disabled={b.disabled}

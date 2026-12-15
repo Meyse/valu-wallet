@@ -124,16 +124,59 @@ describe('Share Request sheet', () => {
 
   it('lists every field that leaves the wallet, and the destination before Send', async () => {
     const {tree} = await open(hexOf(askRequest()));
+    // The first page names the whole pass and its size; every field is one level down (All fields).
+    expect(textOf(tree)).toContain('The whole pass, 15 fields.');
+    await press(tree, 'share-all-fields');
     expect(find(tree, 'share-sent-fields')).toBeTruthy();
     const text = textOf(tree);
-    expect(text).toContain('The wallet sends the whole pass');
     for (const label of ['Real human', 'Over 18', 'Over 21', 'Issued to', 'Expiry date', 'Credential name']) {
       expect(text).toContain(label);
     }
+    await press(tree, 'share-request-back');
     await press(tree, 'share-continue');
     expect(find(tree, 'share-destination')).toBeTruthy();
-    expect(textOf(tree)).toContain('Signed as ');
+    expect(textOf(tree)).toContain('"From"');
     expect(textOf(tree)).toContain('TestAlice@');
+  });
+
+  it('opens All fields and the requester inside the sheet; Back and the back button return to the first page', async () => {
+    // Android Back goes to the BackHandler handlers; the last one added gets it first.
+    const {BackHandler} = require('react-native');
+    const handlers = [];
+    const spy = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((name, fn) => {
+      handlers.push(fn);
+      return {remove: () => handlers.splice(handlers.indexOf(fn), 1)};
+    });
+    try {
+      const {tree, navigation} = await open(hexOf(askRequest()));
+      expect(handlers).toHaveLength(0);
+      await press(tree, 'share-all-fields');
+      expect(find(tree, 'share-sent-fields')).toBeTruthy();
+      expect(find(tree, 'share-first-fields')).toBeUndefined();
+      // One level down: no Continue and no Decline.
+      expect(find(tree, 'share-continue')).toBeUndefined();
+      expect(find(tree, 'share-decline')).toBeUndefined();
+      let handled;
+      await act(async () => {
+        handled = handlers[handlers.length - 1]();
+      });
+      expect(handled).toBe(true);
+      expect(find(tree, 'share-first-fields')).toBeTruthy();
+      expect(find(tree, 'share-continue')).toBeTruthy();
+      expect(handlers).toHaveLength(0);
+      expect(navigation.goBack).not.toHaveBeenCalled();
+      // The requester: only what the wallet knows (here the signer's ID address from the request).
+      await press(tree, 'share-requester');
+      const rows = JSON.stringify(find(tree, 'share-requester-rows').findAll(n => n.type === 'Text').map(n => n.props.children));
+      expect(rows).toContain(askRequest().signature.identityID.toIAddress());
+      expect(rows).not.toContain('Signed');
+      expect(rows).not.toContain('The answer goes to');
+      await press(tree, 'share-request-back');
+      expect(find(tree, 'share-first-fields')).toBeTruthy();
+      expect(mockClose).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('says Sign when the request gives no response address, and Send when it does', async () => {
@@ -143,12 +186,13 @@ describe('Share Request sheet', () => {
     await press(tree, 'share-continue');
     expect(confirmProps(tree).title).toBe('Sign response?');
     expect(find(tree, 'share-send').props.label).toBe('Sign');
-    expect(textOf(tree)).toContain('nothing is sent');
+    expect(textOf(tree)).toContain('Nothing is sent');
     // With an address the wallet sends.
     mockDestination = {kind: 'post', host: 'example.test'};
     const withAddress = await open(hexOf(askRequest()));
     await press(withAddress.tree, 'share-continue');
-    expect(confirmProps(withAddress.tree).title).toBe('Send pass?');
+    expect(confirmProps(withAddress.tree).title).toBe('Send your HumanPass (test)?');
+    expect(textOf(withAddress.tree)).toContain('The wallet sends it to example.test.');
     expect(find(withAddress.tree, 'share-send').props.label).toBe('Send');
   });
 
@@ -249,6 +293,7 @@ describe('Share Request sheet', () => {
       const fields = everyLeaf(mmrDescriptor);
       expect(fields.filter(f => f.bytes)).toHaveLength(2);
       const {tree} = await open(hexOf(askRequest()));
+      await press(tree, 'share-all-fields');
       const list = find(tree, 'share-sent-fields');
       const sentTexts = list.findAll(n => n.type === 'Text').map(n => [].concat(n.props.children).filter(c => typeof c === 'string').join(''));
       const text = JSON.stringify(sentTexts);
@@ -290,6 +335,7 @@ describe('Share Request sheet', () => {
     __state.items = [{...saved[0], entry: {...saved[0].entry, data}}];
     try {
       const {tree} = await open(hexOf(askRequest()));
+      await press(tree, 'share-all-fields');
       const list = find(tree, 'share-sent-fields');
       const [image] = list.findAll(n => n.type === 'Image' && n.props.source?.uri);
       await act(async () => image.props.onError({nativeEvent: {error: 'decode failed'}}));

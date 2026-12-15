@@ -184,12 +184,13 @@ describe('Share Request sheet, partial data', () => {
   it('lists only the asked fields with their values, and sends only those', async () => {
     const {tree} = await open(hexOf(askRequest()));
     const text = textOf(tree);
-    // Compact: who asks and how many fields in one box, the credential as one row, then each field
-    // once with its value (no second list of asked fields, no full card, no ID chip of its own).
-    expect(text).toContain('Asks gamemaxnormal@ for 2 fields.');
+    // Compact: a headline with how many fields of which credential, the answering ID as a pill, the
+    // credential as one row, then each field once with its value (no second list of asked fields,
+    // no full card).
+    expect(text).toContain('Asks for 2 fields of your UK passport (test)');
     expect(text).toContain('Only these fields leave the wallet.');
     expect(text).not.toContain('Required');
-    expect(find(tree, 'share-answer-id')).toBeUndefined();
+    expect(find(tree, 'share-as').props.name).toBe('gamemaxnormal@');
     expect(tree.root.findAllByType(require('../CredentialCard').default)).toHaveLength(0);
     for (const shown of ['First name', 'Alex', 'Last name', 'Sample']) expect(text).toContain(shown);
     expect(text.split('"First name"').length - 1).toBe(1);
@@ -198,10 +199,11 @@ describe('Share Request sheet, partial data', () => {
     mockDestination = {kind: 'post', host: 'example.test'};
     await press(tree, 'share-continue');
     const confirm = tree.root.findAll(n => n.props.testID === 'share-confirm')[0].props;
-    expect(confirm.title).toBe('Send 2 fields?');
+    expect(confirm.title).toBe('Send 2 fields of your UK passport (test)?');
     // main's sheet rule: the confirm and result sheets hold an action (Android: drawn by the app).
     expect(confirm.holdsAction).toBe(true);
-    expect(confirm.body).toBe('You send 2 fields of UK passport (test) to:');
+    expect(textOf(tree)).toContain('"What"');
+    expect(textOf(tree)).toContain('The wallet sends it to lab.example.test.');
     await press(tree, 'share-send');
 
     expect(mockDeliver).toHaveBeenCalledTimes(1);
