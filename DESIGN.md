@@ -770,6 +770,15 @@ full-height sheet on iOS uses the same setup (`NATIVE_SHEET_OPTIONS` in
   ("Decline") is the dark button at the end of the content and scrolls with
   it, so no button covers the content. A send error stays pinned at the
   bottom. A refusal keeps its buttons at the bottom ("Try again", "Close").
+- Do: on iOS 26 and later, let the content of a full-height sheet scroll
+  behind the top row (close, title, confirm action), and let the system draw
+  its scroll edge effect (a soft blur and fade) under the row (Max,
+  2026-12-15, as Settings and Health). The row floats over the scroll view in
+  `ScrollEdgeBar` (`src/redesign/components/ScrollEdgeBar.ios.js`, native
+  view `ios/verusMobile/ValuScrollEdgeBar.m`), which names the row to UIKit
+  with `UIScrollEdgeElementContainerInteraction`. Do not draw a fade or a
+  blur of our own. iOS 15.1 to 18 has no such effect: the row stays above
+  the scroll view, with a straight cut.
 
 This section is about the full-height sheets. The partial sheets (in-app
 questions and choices) are system sheets too since 2026-12-11; see

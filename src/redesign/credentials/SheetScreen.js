@@ -8,6 +8,7 @@ import {Text} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BACK_LEFT_ANDROID, BackButton, BACK_SIZE, SheetConfirmButton} from '../components/Layout';
 import ValuButton, {PairRow, pairButton, pairRow} from '../components/ValuButton';
+import ScrollEdgeBar, {SCROLL_EDGE} from '../components/ScrollEdgeBar';
 import {BackdropSourceContext} from '../components/backdropSource';
 import {FULL_SHEET_FILL, NATIVE_SHEET, NATIVE_SHEET_TOP} from '../components/nativeSheet';
 import {colors, type} from '../theme/tokens';
@@ -20,6 +21,11 @@ const TITLE_LEFT = Platform.OS === 'android';
 // Android: the two buttons are one row, as in the Android system panels: the second action at the
 // left, the confirm action at the right. iOS: the Figma column, the confirm button above the second.
 const FOOTER_ROW = Platform.OS === 'android';
+
+// iOS 26 and later: the content scrolls behind the top row (close, title, confirm), as in the
+// system sheets. The row floats over the scroll view, and the system draws its scroll edge effect
+// (a soft blur and fade) under it. Earlier iOS and Android: the row is above the scroll view.
+const OVERLAY_TOP = NATIVE_SHEET && SCROLL_EDGE;
 
 // A button of the sheet footer. Only the confirm button has the blue fill. `second`: the other
 // action of a pair (Decline, Close), the dark button. `alone`: the one button of a footer with a
@@ -39,6 +45,7 @@ export default function SheetScreen({title, onClose, children, footer, confirm, 
   const confirmInBar = !FOOTER_ROW && !!confirm;
   // iOS: the title stays in the middle of the row: both sides are as wide as the wider one.
   const [confirmWidth, setConfirmWidth] = useState(BACK_SIZE);
+  const [topHeight, setTopHeight] = useState(BACK_SIZE);
   const pinned = confirmInBar ? null : confirm ? (
     <>
       <SheetButton {...confirm} />
@@ -65,34 +72,43 @@ export default function SheetScreen({title, onClose, children, footer, confirm, 
         onContentSizeChange: (w, h) => measure({content: h}),
       }
     : null;
+  const top = (
+    <View style={styles.top} pointerEvents="box-none" onLayout={OVERLAY_TOP ? e => setTopHeight(Math.ceil(e.nativeEvent.layout.height)) : undefined}>
+      <View style={confirmInBar && {width: Math.max(BACK_SIZE, confirmWidth)}}>
+        <BackButton onPress={onClose} icon="close" label="Close" testID={`${testID}-close`} systemSheet={NATIVE_SHEET} />
+      </View>
+      <Text style={[type.label, styles.title, TITLE_LEFT && styles.titleLeft]} accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail">
+        {title}
+      </Text>
+      {TITLE_LEFT ? null : confirmInBar ? (
+        <SheetConfirmButton {...confirm} onLayout={e => setConfirmWidth(Math.ceil(e.nativeEvent.layout.width))} />
+      ) : (
+        <View style={styles.side} />
+      )}
+    </View>
+  );
   const body = (
-    <View ref={root} collapsable={false} style={[styles.root, NATIVE_SHEET && {paddingTop: NATIVE_SHEET_TOP}]} testID={testID}>
+    <View ref={root} collapsable={false} style={[styles.root, NATIVE_SHEET && !OVERLAY_TOP && {paddingTop: NATIVE_SHEET_TOP}]} testID={testID}>
       {NATIVE_SHEET ? null : (
         <View style={styles.handleRow}>
           <View style={styles.handle} />
         </View>
       )}
-      <View style={styles.top}>
-        <View style={confirmInBar && {width: Math.max(BACK_SIZE, confirmWidth)}}>
-          <BackButton onPress={onClose} icon="close" label="Close" testID={`${testID}-close`} systemSheet={NATIVE_SHEET} />
-        </View>
-        <Text style={[type.label, styles.title, TITLE_LEFT && styles.titleLeft]} accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail">
-          {title}
-        </Text>
-        {TITLE_LEFT ? null : confirmInBar ? (
-          <SheetConfirmButton {...confirm} onLayout={e => setConfirmWidth(Math.ceil(e.nativeEvent.layout.width))} />
-        ) : (
-          <View style={styles.side} />
-        )}
-      </View>
+      {OVERLAY_TOP ? null : top}
       {/* Figma: the buttons sit at the bottom of the sheet; the content scrolls above them and
           nothing is drawn behind them. */}
       {/* Android: nestedScrollEnabled lets the system bottom sheet see this scroll. Without it, a
           swipe down inside scrolled content closed the sheet (seen on 2026-12-11). */}
-      <ScrollView nestedScrollEnabled {...watch} style={styles.scroll} contentContainerStyle={[styles.content, !pinned && !notice && {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
+      <ScrollView nestedScrollEnabled {...watch} style={styles.scroll} scrollIndicatorInsets={OVERLAY_TOP ? {top: NATIVE_SHEET_TOP + topHeight} : undefined} contentContainerStyle={[styles.content, OVERLAY_TOP && {paddingTop: NATIVE_SHEET_TOP + topHeight + 24}, !pinned && !notice && {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
         {children}
         {confirmInBar && footer ? <View style={styles.footer}>{footer}</View> : null}
       </ScrollView>
+      {/* The native container has no padding of its own: the row inside it keeps its layout. */}
+      {OVERLAY_TOP ? (
+        <ScrollEdgeBar style={styles.topOver} pointerEvents="box-none">
+          {top}
+        </ScrollEdgeBar>
+      ) : null}
       {pinned || notice ? (
         <View style={[styles.footerBar, FOOTER_ROW && styles.footerBarRow, FOOTER_ROW && pinned && covered && styles.footerBarCovered, {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
           {notice ? <View style={pinned ? styles.notice : null}>{notice}</View> : null}
@@ -111,6 +127,7 @@ const styles = StyleSheet.create({
   handle: {width: 32, height: 4, borderRadius: 2, backgroundColor: '#FFFFFF66'},
   // Android: the close circle's left edge is BACK_LEFT_ANDROID (20, as the cards below).
   top: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: TITLE_LEFT ? BACK_LEFT_ANDROID : 16, gap: 8, ...(TITLE_LEFT ? {minHeight: BACK_SIZE} : null)},
+  topOver: {position: 'absolute', top: NATIVE_SHEET_TOP, left: 0, right: 0},
   title: {flex: 1, textAlign: 'center', color: colors.text},
   titleLeft: {...type.titlePage, textAlign: 'left', marginLeft: 8},
   side: {width: BACK_SIZE},
