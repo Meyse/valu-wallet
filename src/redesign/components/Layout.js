@@ -5,6 +5,7 @@ import {CardAnimationContext, GestureHandlerRefContext} from '@react-navigation/
 import {Gesture, GestureDetector, State} from 'react-native-gesture-handler';
 import {
   AccessibilityInfo,
+  ActivityIndicator,
   Animated,
   Keyboard,
   KeyboardAvoidingView,
@@ -664,6 +665,56 @@ export function HeaderButton({label, onPress, testID}) {
   );
 }
 
+// iOS: the confirm action of a full-height system sheet, at the right of its top row ("Accept",
+// "Continue"; decision of 2026-12-15, as the confirm button of an iOS 26 sheet such as New Contact).
+// A capsule of interactive Liquid Glass with the accent tint; below iOS 26, and while the sheet
+// moves (useSheetGlass), a plain capsule in the accent fill. Disabled: no tint and a dimmed label;
+// an opacity on the glass would stop the glass. Loading: the spinner takes the place of the label
+// and the capsule keeps its width (the spinner gets the measured width of the label).
+export function SheetConfirmButton({label, onPress, disabled = false, loading = false, testID, onLayout}) {
+  const navigation = useContext(NavigationContext);
+  const glass = useSheetGlass(navigation, true) && GLASS_SUPPORTED;
+  const off = disabled || loading;
+  // The spinner takes the measured width of the label.
+  const [labelWidth, setLabelWidth] = useState(0);
+  const content = loading ? (
+    <View style={{minWidth: labelWidth}}>
+      <ActivityIndicator color={colors.text} />
+    </View>
+  ) : (
+    // a11y-reason: the label sits in the fixed-height top row (44 pt); it stops at 150 %. A disabled
+    // button (an inactive control, WCAG 1.4.3 exception) has the secondary text colour.
+    <Text
+      style={[type.bodyStrong, styles.headerLabel, disabled && styles.confirmLabelOff]}
+      numberOfLines={1}
+      maxFontSizeMultiplier={1.5}
+      onLayout={e => setLabelWidth(e.nativeEvent.layout.width)}>
+      {label}
+    </Text>
+  );
+  return (
+    <Pressable
+      onPress={onPress}
+      onPressIn={Keyboard.dismiss}
+      disabled={off}
+      onLayout={onLayout}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{disabled: off, busy: loading}}
+      hitSlop={4}
+      testID={testID}
+      style={({pressed}) => [pressed && !glass && {opacity: 0.7}]}>
+      {glass ? (
+        <GlassSurface style={styles.headerIos} tint={disabled ? undefined : colors.accentFill} interactive={!off}>
+          {content}
+        </GlassSurface>
+      ) : (
+        <View style={[styles.headerIos, {backgroundColor: disabled ? colors.fillIconButton : colors.accentFill}]}>{content}</View>
+      )}
+    </Pressable>
+  );
+}
+
 // Back button + thin progress bar (+ an optional pill at the right).
 // Android: the circle of the back button is at BACK_LEFT_ANDROID on every screen. iOS: unchanged.
 // Screen reader order (TalkBack, 2026-12-14): the screens draw the top bar after their content, so it
@@ -1152,6 +1203,7 @@ const styles = StyleSheet.create({
   },
   right: {marginLeft: 'auto'},
   headerLabel: {color: colors.text},
+  confirmLabelOff: {color: colors.textSecondary},
   headerIos: {minHeight: 44, minWidth: 44, borderRadius: 22, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center'},
   headerAndroid: {minHeight: 48, minWidth: 48, borderRadius: 24, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center'},
   backHit: {width: BACK_SIZE, height: BACK_SIZE},

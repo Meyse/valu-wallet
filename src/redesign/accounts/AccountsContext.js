@@ -15,7 +15,7 @@ import {FIELD_LABEL, Text, TextInput} from '../components/Text';
 import {useSelector, useStore} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
 import Sheet, {BackdropSourceContext, SheetDragArea, SheetFrame, SheetScroll} from '../components/Sheet';
-import ValuButton from '../components/ValuButton';
+import ValuButton, {PairRow, pairButton} from '../components/ValuButton';
 import Icon from '../components/Icon';
 import {ErrorText} from '../components/Layout';
 import {colors, type} from '../theme/tokens';
@@ -448,10 +448,10 @@ export function AccountsProvider({navigation, children}) {
           <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
             Add profile
           </Text>
-          <View style={styles.buttons}>
-            <ValuButton label="Recover a wallet" variant="accent" onPress={() => startAdd('import')} testID="account-add-recover" />
-            <ValuButton label="Create a new wallet" variant="secondary" onPress={() => startAdd('create')} testID="account-add-create" />
-          </View>
+          <PairRow style={styles.buttons}>
+            <ValuButton label="Create a new wallet" variant="accent" onPress={() => startAdd('create')} style={pairButton} testID="account-add-create" />
+            <ValuButton label="Recover a wallet" variant="subtle" onPress={() => startAdd('import')} style={pairButton} testID="account-add-recover" />
+          </PairRow>
         </SheetFrame>
         <Sheet
           visible={modals.visible('remove')}

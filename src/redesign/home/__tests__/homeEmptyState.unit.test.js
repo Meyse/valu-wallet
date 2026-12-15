@@ -184,9 +184,9 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
     expect(open.visible).toBe(true);
     expect(open.title).toBe('Verify your identity');
     expect(open.body).toBe('Get your HumanPass. It is free and takes a few minutes.');
-    // One white button and a quiet one; no blue.
+    // In a sheet the confirm button is blue, the second the dark button (Max, 2026-12-15).
     expect(open.buttons.map(b => [b.label, b.variant])).toEqual([
-      ['Verify now', 'secondary'],
+      ['Verify now', 'accent'],
       ['Not now', 'subtle'],
     ]);
 
@@ -265,14 +265,14 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
     await press(renderer, 'home-identity-row');
     const open = sheet('home-identity-sheet');
     expect(open.body).toBe('Your face did not match your document.');
-    expect(open.buttons.map(b => [b.label, b.variant])).toEqual([['Try again', 'secondary']]);
+    expect(open.buttons.map(b => [b.label, b.variant])).toEqual([['Try again', 'accent']]);
     await act(async () => open.buttons[0].onPress());
     await act(async () => sheet('home-identity-sheet').onDismiss());
     expect(mockLaunch).toHaveBeenCalledTimes(1);
     act(() => renderer.unmount());
   });
 
-  it('S10: the check could not start: one white Try again, no Close button (the handle closes it)', async () => {
+  it('S10: the check could not start: one blue Try again, no Close button (the handle closes it)', async () => {
     mockAttestation.mockResolvedValue(NOT_STARTED_REPLY);
     mockLaunch.mockRejectedValue(new Error('Payment not received'));
     const renderer = await renderHome();
@@ -282,7 +282,7 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
     const error = sheet('identity-error-sheet');
     expect(error.visible).toBe(true);
     expect(error.title).toBe('The identity check could not start');
-    expect(error.buttons.map(b => [b.label, b.variant])).toEqual([['Try again', 'secondary']]);
+    expect(error.buttons.map(b => [b.label, b.variant])).toEqual([['Try again', 'accent']]);
     act(() => renderer.unmount());
   });
 

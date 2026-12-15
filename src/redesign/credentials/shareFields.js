@@ -1,0 +1,111 @@
+// How the Share Request sheet orders the fields it sends (no React Native imports: unit tested).
+// Presentation only: the fields themselves come from sharedFields() in shareResponse.js, which
+// builds the response from the same list. Every field shows on the first page or on "All fields".
+import {ATTESTATION_ID, ATTESTATION_TYPE, IDENTITY_ATTESTOR} from 'verus-typescript-primitives';
+import * as IDENTITY_KEYS from 'verus-typescript-primitives/dist/vdxf/identitydatakeys';
+import {DERIVED_KEYS, RECIPIENT_KEY} from './credentialFormat';
+
+// The most fields the first page shows with their values (decision of 2026-12-15).
+export const FIRST_PAGE_MAX = 5;
+
+// "vrsc::identity.passport.idnumber" -> ["passport", "idnumber"], by vdxfid.
+const NAME_PARTS = {};
+Object.values(IDENTITY_KEYS).forEach(entry => {
+  const name = entry?.qualifiedname?.name;
+  if (entry?.vdxfid && typeof name === 'string') NAME_PARTS[entry.vdxfid] = name.replace(/^vrsc::identity\./, '').split('.');
+});
+const partsOf = key => (typeof key === 'string' && Object.prototype.hasOwnProperty.call(NAME_PARTS, key) ? NAME_PARTS[key] : null);
+const lastPart = key => partsOf(key)?.slice(-1)[0] ?? null;
+
+// The plain personal attributes a person knows by heart: names, date of birth, document number,
+// nationality.
+const FIRST_PAGE_WORDS = new Set(['firstname', 'middlename', 'lastname', 'dateofbirth', 'nationality', 'idnumber']);
+const isFirstPageAttribute = key => FIRST_PAGE_WORDS.has(lastPart(key)) || partsOf(key)?.join('.') === 'idnumber.value';
+
+// The fields of the first page: the ones the card front shows (a pass shows its first four fields,
+// CredentialCard.js) and the plain personal attributes, in the order they are sent, at most
+// FIRST_PAGE_MAX. Text fields only: a picture or other data shows on "All fields".
+export function firstPageFields(sentFields, card, max = FIRST_PAGE_MAX) {
+  // The front's fields one by one: a key the front shows once matches one leaf, the first of that key.
+  // A later leaf of the same key is no front field (it stays on "All fields").
+  const frontLeft = {};
+  if (card?.kind === 'pass') (card.fields || []).slice(0, 4).forEach(f => (frontLeft[f.key] = (frontLeft[f.key] || 0) + 1));
+  const onFront = leafKey => {
+    if (!Object.prototype.hasOwnProperty.call(frontLeft, leafKey) || frontLeft[leafKey] < 1) return false;
+    frontLeft[leafKey] -= 1;
+    return true;
+  };
+  return (sentFields || [])
+    .filter(f => f.bytes === undefined && f.leafKey && (onFront(f.leafKey) || isFirstPageAttribute(f.leafKey)))
+    .slice(0, max);
+}
+
+// Groups of "All fields".
+const PERSONAL_WORDS = new Set(['firstname', 'middlename', 'lastname', 'dateofbirth', 'nationality', 'gender', 'height', 'eyecolor', 'ethnicity', 'weight', 'email', 'phonenumber', 'face']);
+const PLACE_OF_BIRTH = 'iGmZifMfogBC8y8TKSvmUebuXjdBJJtMnS';
+const isPersonal = key => {
+  if (key === PLACE_OF_BIRTH || key === DERIVED_KEYS.photo) return true;
+  const parts = partsOf(key);
+  if (!parts || parts[0] === 'account' || parts[0] === 'verification') return false;
+  // email.isdeliverable and the other checks of an address are about the check, not the person.
+  if (parts[0] === 'email' && parts.length > 1) return false;
+  return PERSONAL_WORDS.has(parts[parts.length - 1]) || parts[0] === 'homeaddress' || parts.includes('address');
+};
+// The long IDs and the type: last of all.
+const IDS_AND_TYPE = [ATTESTATION_TYPE.vdxfid, ATTESTATION_ID.vdxfid, IDENTITY_ATTESTOR.vdxfid, RECIPIENT_KEY, 'receiving_identity'];
+const TECHNICAL = new Set([
+  ...IDS_AND_TYPE,
+  DERIVED_KEYS.templateId,
+  DERIVED_KEYS.passKind,
+  DERIVED_KEYS.cardColour,
+  DERIVED_KEYS.issuerLogo,
+  DERIVED_KEYS.issuerLogoImage,
+  DERIVED_KEYS.issuerName,
+]);
+const isTechnical = key => !key || TECHNICAL.has(key) || ['account', 'verification'].includes(partsOf(key)?.[0]) || (partsOf(key)?.[0] === 'email' && partsOf(key).length > 1);
+
+// The row under "Technical data" when every sent field carries its own salt (sentLeavesCarrySalts in
+// shareResponse.js). Not a field: it is not counted.
+export const SALT_NOTE = 'Each field also carries a random salt';
+
+// Every sent field in exactly one group: personal data, the document, technical data (the long IDs
+// and the type at the end). Empty groups are left out. Within a group the fields keep their order.
+// saltNote: the sent fields carry salts; "Technical data" then ends with SALT_NOTE as `note` (the
+// group shows for the note alone when it has no field).
+export function groupSentFields(sentFields, {saltNote = false} = {}) {
+  const personal = [];
+  const document = [];
+  const technical = [];
+  for (const f of sentFields || []) {
+    if (isTechnical(f.leafKey)) technical.push(f);
+    else if (isPersonal(f.leafKey)) personal.push(f);
+    else document.push(f);
+  }
+  const idRank = f => IDS_AND_TYPE.indexOf(f.leafKey);
+  const technicalOrdered = [...technical.filter(f => idRank(f) < 0), ...technical.filter(f => idRank(f) >= 0).sort((a, b) => idRank(a) - idRank(b))];
+  return [
+    {title: 'Personal data', fields: personal},
+    {title: 'Document', fields: document},
+    {title: 'Technical data', fields: technicalOrdered, ...(saltNote ? {note: SALT_NOTE} : null)},
+  ].filter(g => g.fields.length > 0 || g.note);
+}
+
+// What happens after Send, from the request's real response address (describeDestination).
+export function nextStepLine(destination) {
+  if (destination?.kind === 'post') return `The wallet sends it to ${destination.host}.`;
+  if (destination?.kind === 'redirect') return `Then the wallet opens ${destination.host} to finish.`;
+  return 'The wallet only signs. Nothing is sent.';
+}
+
+// "1 field", "20 fields".
+export const fieldsWord = n => `${n} ${n === 1 ? 'field' : 'fields'}`;
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// The time of the block of the request signature (seconds), in the phone's time zone:
+// "15 Dec 2026, 12:40". null when the wallet does not know it.
+export function signedAtText(sigtime) {
+  if (typeof sigtime !== 'number' || !Number.isFinite(sigtime) || sigtime <= 0) return null;
+  const d = new Date(sigtime * 1000);
+  const two = n => String(n).padStart(2, '0');
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${two(d.getHours())}:${two(d.getMinutes())}`;
+}

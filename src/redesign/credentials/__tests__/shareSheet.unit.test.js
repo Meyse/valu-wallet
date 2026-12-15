@@ -10,7 +10,8 @@ const askFixture = require('./fixtures/prove-18-none.json');
 const mockDeliver = jest.fn(() => Promise.resolve('post'));
 const mockClose = jest.fn();
 
-jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null}));
+// SheetConfirmButton: the iOS confirm button in the top row of the sheet; here a plain stand-in.
+jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null, SheetConfirmButton: () => null}));
 jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => {
   const {View} = require('react-native');
@@ -42,7 +43,8 @@ jest.mock('react-native-verus', () => ({
 }));
 jest.mock('../../../utils/CoinData/CoinDirectory', () => ({
   CoinDirectory: {
-    findCoinObj: () => ({system_id: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq'}),
+    // Each chain its own system: VRSC (the second chain of one test), else VRSCTEST.
+    findCoinObj: chainId => ({system_id: chainId === 'VRSC' ? 'i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV' : 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq'}),
     getBasicCoinObj: name => ({system_id: name === 'VRSC' ? 'i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV' : 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq', vrpc_endpoints: ['test']}),
   },
 }));
@@ -93,6 +95,15 @@ const hexOf = request => request.toBuffer().toString('hex');
 const askRequest = () => GenericRequest.fromWalletDeeplinkUri(askFixture.deeplink);
 const find = (tree, id) => tree.root.findAll(n => n.props.testID === id && typeof n.type !== 'string')[0];
 const textOf = tree => JSON.stringify(tree.toJSON());
+// The rows of the confirm step as {label: value}: each label with its own value.
+const destinationRows = tree => {
+  const texts = find(tree, 'share-destination')
+    .findAll(n => n.type === 'Text')
+    .map(n => [].concat(n.props.children).join(''));
+  const rows = {};
+  for (let i = 0; i < texts.length; i += 2) rows[texts[i]] = texts[i + 1];
+  return rows;
+};
 const press = async (tree, id) => {
   await act(async () => {
     find(tree, id).props.onPress();
@@ -123,16 +134,90 @@ describe('Share Request sheet', () => {
 
   it('lists every field that leaves the wallet, and the destination before Send', async () => {
     const {tree} = await open(hexOf(askRequest()));
+    // The first page names the whole pass and its size; every field is one level down (All fields).
+    expect(textOf(tree)).toContain('The whole pass, 15 fields.');
+    await press(tree, 'share-all-fields');
     expect(find(tree, 'share-sent-fields')).toBeTruthy();
     const text = textOf(tree);
-    expect(text).toContain('The wallet sends the whole pass');
+    // Every leaf of the pass has its own salt: the salt row shows under Technical data.
+    expect(find(tree, 'share-salt-note')).toBeTruthy();
+    expect(text).toContain('Each field also carries a random salt');
     for (const label of ['Real human', 'Over 18', 'Over 21', 'Issued to', 'Expiry date', 'Credential name']) {
       expect(text).toContain(label);
     }
+    await press(tree, 'share-request-back');
     await press(tree, 'share-continue');
     expect(find(tree, 'share-destination')).toBeTruthy();
-    expect(textOf(tree)).toContain('Signed as ');
-    expect(textOf(tree)).toContain('TestAlice@');
+    // To is the requester, From the ID that answers. This request has no response address: the
+    // wallet only signs, so the title does not name the pass and the What row does.
+    expect(destinationRows(tree)).toEqual({To: 'CredentialLab@', From: 'TestAlice@', What: 'HumanPass (test), all 15 fields'});
+  });
+
+  it('shows To, From and What with their values when the wallet sends the whole pass', async () => {
+    mockDestination = {kind: 'post', host: 'example.test'};
+    const {tree} = await open(hexOf(askRequest()));
+    await press(tree, 'share-continue');
+    expect(destinationRows(tree)).toEqual({To: 'CredentialLab@', From: 'TestAlice@', What: 'All 15 fields'});
+  });
+
+  it('says the browser was opened, and where to finish, after a redirect', async () => {
+    mockDestination = {kind: 'redirect', host: 'bank.example'};
+    mockDeliver.mockImplementation(() => Promise.resolve('redirect'));
+    const {tree} = await open(hexOf(askRequest()));
+    await press(tree, 'share-continue');
+    await press(tree, 'share-send');
+    const done = tree.root.findAll(n => n.props.testID === 'share-done')[0].props;
+    expect(done.title).toBe('HumanPass (test) opened in the browser');
+    expect(done.body).toBe('Finish on bank.example.');
+    // The POST result keeps its words.
+    mockDestination = {kind: 'post', host: 'bank.example'};
+    mockDeliver.mockImplementation(() => Promise.resolve('post'));
+    const posted = await open(hexOf(askRequest()));
+    await press(posted.tree, 'share-continue');
+    await press(posted.tree, 'share-send');
+    const postDone = posted.tree.root.findAll(n => n.props.testID === 'share-done')[0].props;
+    expect(postDone.title).toBe('HumanPass (test) sent');
+    expect(postDone.body).toBe('CredentialLab@ has all 15 fields.');
+  });
+
+  it('opens All fields and the requester inside the sheet; Back and the back button return to the first page', async () => {
+    // Android Back goes to the BackHandler handlers; the last one added gets it first.
+    const {BackHandler} = require('react-native');
+    const handlers = [];
+    const spy = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((name, fn) => {
+      handlers.push(fn);
+      return {remove: () => handlers.splice(handlers.indexOf(fn), 1)};
+    });
+    try {
+      const {tree, navigation} = await open(hexOf(askRequest()));
+      expect(handlers).toHaveLength(0);
+      await press(tree, 'share-all-fields');
+      expect(find(tree, 'share-sent-fields')).toBeTruthy();
+      expect(find(tree, 'share-first-fields')).toBeUndefined();
+      // One level down: no Continue and no Decline.
+      expect(find(tree, 'share-continue')).toBeUndefined();
+      expect(find(tree, 'share-decline')).toBeUndefined();
+      let handled;
+      await act(async () => {
+        handled = handlers[handlers.length - 1]();
+      });
+      expect(handled).toBe(true);
+      expect(find(tree, 'share-first-fields')).toBeTruthy();
+      expect(find(tree, 'share-continue')).toBeTruthy();
+      expect(handlers).toHaveLength(0);
+      expect(navigation.goBack).not.toHaveBeenCalled();
+      // The requester: only what the wallet knows (here the signer's ID address from the request).
+      await press(tree, 'share-requester');
+      const rows = JSON.stringify(find(tree, 'share-requester-rows').findAll(n => n.type === 'Text').map(n => n.props.children));
+      expect(rows).toContain(askRequest().signature.identityID.toIAddress());
+      expect(rows).not.toContain('Signed');
+      expect(rows).not.toContain('The answer goes to');
+      await press(tree, 'share-request-back');
+      expect(find(tree, 'share-first-fields')).toBeTruthy();
+      expect(mockClose).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('says Sign when the request gives no response address, and Send when it does', async () => {
@@ -142,12 +227,13 @@ describe('Share Request sheet', () => {
     await press(tree, 'share-continue');
     expect(confirmProps(tree).title).toBe('Sign response?');
     expect(find(tree, 'share-send').props.label).toBe('Sign');
-    expect(textOf(tree)).toContain('nothing is sent');
+    expect(textOf(tree)).toContain('Nothing is sent');
     // With an address the wallet sends.
     mockDestination = {kind: 'post', host: 'example.test'};
     const withAddress = await open(hexOf(askRequest()));
     await press(withAddress.tree, 'share-continue');
-    expect(confirmProps(withAddress.tree).title).toBe('Send pass?');
+    expect(confirmProps(withAddress.tree).title).toBe('Send your HumanPass (test)?');
+    expect(textOf(withAddress.tree)).toContain('The wallet sends it to example.test.');
     expect(find(withAddress.tree, 'share-send').props.label).toBe('Send');
   });
 
@@ -248,7 +334,10 @@ describe('Share Request sheet', () => {
       const fields = everyLeaf(mmrDescriptor);
       expect(fields.filter(f => f.bytes)).toHaveLength(2);
       const {tree} = await open(hexOf(askRequest()));
+      await press(tree, 'share-all-fields');
       const list = find(tree, 'share-sent-fields');
+      // Two leaves without a salt: no salt row.
+      expect(find(tree, 'share-salt-note')).toBeUndefined();
       const sentTexts = list.findAll(n => n.type === 'Text').map(n => [].concat(n.props.children).filter(c => typeof c === 'string').join(''));
       const text = JSON.stringify(sentTexts);
       const typeField = fields.find(f => f.leafKey === ATTESTATION_TYPE.vdxfid);
@@ -289,6 +378,7 @@ describe('Share Request sheet', () => {
     __state.items = [{...saved[0], entry: {...saved[0].entry, data}}];
     try {
       const {tree} = await open(hexOf(askRequest()));
+      await press(tree, 'share-all-fields');
       const list = find(tree, 'share-sent-fields');
       const [image] = list.findAll(n => n.type === 'Image' && n.props.source?.uri);
       await act(async () => image.props.onError({nativeEvent: {error: 'decode failed'}}));
@@ -405,20 +495,43 @@ describe('Share Request sheet', () => {
     detail.flags = detail.flags.or(UserDataRequestDetails.FLAG_HAS_SIGNER);
     const {tree} = await open(hexOf(request));
     expect(find(tree, 'share-blocked')).toBeUndefined();
-    expect(find(tree, 'share-id-iQjVunnXvHswZhmNnqT4ucbRmvDkr5hBAg')).toBeTruthy();
+    expect(find(tree, 'share-id-VRSCTEST-iQjVunnXvHswZhmNnqT4ucbRmvDkr5hBAg')).toBeTruthy();
   });
 
   it('selects the first ID that holds a match and keeps the ID choice usable', async () => {
     mockLinked.ids = [GYM_ID, ALICE_ID];
     const {tree} = await open(hexOf(askRequest()));
     expect(find(tree, 'share-blocked')).toBeUndefined();
-    expect(find(tree, `share-id-${ALICE_ID.iAddress}`).props.selected).toBe(true);
+    expect(find(tree, `share-id-VRSCTEST-${ALICE_ID.iAddress}`).props.selected).toBe(true);
     expect(find(tree, 'share-continue').props.disabled).toBe(false);
-    await press(tree, `share-id-${GYM_ID.iAddress}`);
-    expect(find(tree, `share-id-${GYM_ID.iAddress}`).props.selected).toBe(true);
-    expect(find(tree, `share-id-${ALICE_ID.iAddress}`)).toBeTruthy();
+    await press(tree, `share-id-VRSCTEST-${GYM_ID.iAddress}`);
+    expect(find(tree, `share-id-VRSCTEST-${GYM_ID.iAddress}`).props.selected).toBe(true);
+    expect(find(tree, `share-id-VRSCTEST-${ALICE_ID.iAddress}`)).toBeTruthy();
     expect(find(tree, 'share-continue').props.disabled).toBe(true);
     expect(textOf(tree)).toContain('No matching credential or pass');
+  });
+
+  it('signs with the ID on the chain the user chose when one ID is linked on two chains', async () => {
+    const {getGenericResponseSigner} = require('../../../utils/deeplink/genericResponse/ensureGenericResponseSigner');
+    const ALICE_ON_VRSC = {...ALICE_ID, name: 'TestAlice@ on VRSC', chainId: 'VRSC'};
+    mockLinked.ids = [ALICE_ID, ALICE_ON_VRSC];
+    const {tree} = await open(hexOf(askRequest()));
+    // The two rows of Share as (Choice: a label, a selected state and a test ID).
+    const rows = () => tree.root.findAll(n => typeof n.type !== 'string' && n.props.selected !== undefined && String(n.props.testID).startsWith('share-id-'));
+    const row = name => rows().find(n => n.props.label === name);
+    expect(rows().map(n => n.props.label)).toEqual([ALICE_ID.name, ALICE_ON_VRSC.name]);
+    await act(async () => {
+      row(ALICE_ON_VRSC.name).props.onPress();
+    });
+    // Exactly one row shows as chosen: the one tapped.
+    expect(rows().map(n => n.props.selected)).toEqual([false, true]);
+    await press(tree, 'share-continue');
+    expect(destinationRows(tree).From).toBe(ALICE_ON_VRSC.name);
+    await press(tree, 'share-send');
+    expect(mockDeliver).toHaveBeenCalledTimes(1);
+    expect(getGenericResponseSigner(mockDeliver.mock.calls[0][0].response)).toEqual({systemID: 'i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV', identityID: ALICE_ID.iAddress});
+    // Each row has its own test ID.
+    expect(rows().map(n => n.props.testID)).toEqual([`share-id-VRSCTEST-${ALICE_ID.iAddress}`, `share-id-VRSC-${ALICE_ID.iAddress}`]);
   });
 
   it('closes the confirm sheet and shows the error when the response app does not open', async () => {
@@ -704,6 +817,37 @@ describe('Share Request sheet', () => {
       await press(tree, 'share-retry');
       expect(counts()).toEqual({check: before.check + 1, parents: before.parents + 2, names: before.names + 1});
       __resetIdentityNamesForTests();
+    });
+
+    it('keeps the credential the user chose while Try again runs the lookups, and sends that one', async () => {
+      // Two items for Alice by i-address, and one whose recipient is a name that cannot be looked up
+      // (the notice with Try again shows).
+      const [named] = __state.items;
+      const [first] = saved.items;
+      const second = {...first, id: `b${first.id.slice(1)}`, card: {...first.card, name: 'Second HumanPass'}};
+      __state.items = [first, second, {...named, id: `c${named.id.slice(1)}`}];
+      const checked = id => find(tree, `share-item-${id.slice(0, 8)}`).props.accessibilityState.checked;
+      const {tree} = await open(hexOf(askRequest()));
+      expect(find(tree, 'share-lookup-failed')).toBeTruthy();
+      expect([checked(first.id), checked(second.id)]).toEqual([true, false]);
+      await press(tree, `share-item-${second.id.slice(0, 8)}`);
+      expect([checked(first.id), checked(second.id)]).toEqual([false, true]);
+      // Try again: the name lookup now hangs. Nothing can be sent while no credential shows.
+      mockGetIdentity.mockImplementation(() => new Promise(() => {}));
+      await press(tree, 'share-lookup-retry');
+      expect(find(tree, `share-item-${first.id.slice(0, 8)}`)).toBeUndefined();
+      expect(find(tree, 'share-continue')).toBeUndefined();
+      // The lookup fails again at the time limit: the same two items, the user's choice kept.
+      await act(async () => {
+        jest.advanceTimersByTime(20001);
+      });
+      expect(find(tree, 'share-lookup-failed')).toBeTruthy();
+      expect([checked(first.id), checked(second.id)]).toEqual([false, true]);
+      await press(tree, 'share-continue');
+      // This request is only signed: the What row names the item.
+      expect(destinationRows(tree).What).toMatch(/^Second HumanPass, all \d+ fields$/);
+      await press(tree, 'share-send');
+      expect(mockDeliver).toHaveBeenCalledTimes(1);
     });
 
     it('gives a lookup that starts late only the time left of the 20 seconds', async () => {

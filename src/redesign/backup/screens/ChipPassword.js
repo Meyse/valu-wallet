@@ -250,7 +250,7 @@ export default function ChipPassword({navigation}) {
         title={stage === 'writing' ? 'Writing to chip' : 'Hold the chip'}
         body={stage === 'writing' ? 'Hold still.' : 'Hold the chip against the back of your phone.'}
         testID="chip-hold-sheet"
-        buttons={[{label: 'Cancel', onPress: cancelChipWrite, testID: 'chip-hold-cancel'}]}
+        buttons={[{label: 'Cancel', variant: 'subtle', onPress: cancelChipWrite, testID: 'chip-hold-cancel'}]}
       />
       <BackupDone
         visible={done}

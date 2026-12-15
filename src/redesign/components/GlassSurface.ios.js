@@ -9,14 +9,16 @@ import {colors} from '../theme/tokens';
 
 export const GLASS_SUPPORTED = isLiquidGlassSupported;
 
-export default function GlassSurface({style, children, interactive = true, on = true, duration}) {
+// tint: the colour of a prominent glass button (the confirm action in a bar).
+export default function GlassSurface({style, children, interactive = true, on = true, duration, tint}) {
   return (
     <LiquidGlassView
       interactive={interactive}
       effect={on ? 'regular' : 'none'}
       animationDuration={duration}
       colorScheme="dark"
-      style={[style, !isLiquidGlassSupported && {backgroundColor: colors.fillIconButton}]}>
+      tintColor={tint}
+      style={[style, !isLiquidGlassSupported && {backgroundColor: tint ?? colors.fillIconButton}]}>
       {children}
     </LiquidGlassView>
   );

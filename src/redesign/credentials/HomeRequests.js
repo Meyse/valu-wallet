@@ -76,7 +76,7 @@ function RequestCard({item, onOpen}) {
         </View>
       </View>
       <View style={styles.buttons}>
-        <ValuButton label="Dismiss" variant="secondary" onPress={() => closeRequest(item.hex)} style={styles.button} hitSlop={BUTTON_SLOP} testID="home-request-dismiss" />
+        <ValuButton label="Dismiss" variant="subtle" onPress={() => closeRequest(item.hex)} style={styles.button} hitSlop={BUTTON_SLOP} testID="home-request-dismiss" />
         <ValuButton label="See more" variant="accent" onPress={() => onOpen(item)} style={styles.button} hitSlop={BUTTON_SLOP} testID="home-request-open" />
       </View>
     </View>

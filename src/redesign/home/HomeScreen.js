@@ -264,7 +264,9 @@ export default function HomeScreen({navigation}) {
     if (shown.primary) {
       list.push({
         label: shown.primary.label,
-        variant: 'secondary',
+        // In a sheet the confirm button is blue (Max, 2026-12-15, the sheet exception to DESIGN.md
+        // "one filled button per view"); the second button of the pair is the dark button.
+        variant: 'accent',
         onPress: () => onIdentityAction(shown.primary.action),
         loading: shown.primary.action === 'read' && reading,
         testID: 'home-identity-sheet-primary',
