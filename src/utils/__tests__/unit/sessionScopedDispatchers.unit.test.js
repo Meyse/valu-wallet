@@ -477,6 +477,29 @@ describe('account-scoped wallet initialization', () => {
     jest.useRealTimers();
   });
 
+  it('fails the init at the timeout when the native init never settles, then stops that wallet', async () => {
+    jest.useFakeTimers();
+    mockGetState.mockReturnValue(accountState('account-a', 11));
+    mockInitializeWallet.mockReturnValueOnce(new Promise(() => {}));
+
+    const initialization = initDlightWallet(coinObj);
+    for (let i = 0; i < 10 && !mockInitializeWallet.mock.calls.length; i++) {
+      await Promise.resolve();
+    }
+    expect(mockInitializeWallet).toHaveBeenCalled();
+    expect(mockCloseWallet).not.toHaveBeenCalled();
+
+    jest.advanceTimersByTime(30000);
+    await initialization;
+
+    const initErrors = mockDispatch.mock.calls.filter(
+      ([action]) => action.type === ERROR_DLIGHT_INIT,
+    );
+    expect(initErrors).toHaveLength(1);
+    expect(mockCloseWallet).toHaveBeenCalledWith('VRSC', 'account-a', 'vrsc');
+    jest.useRealTimers();
+  });
+
   it('does not target a native database when the closed profile has no DLight seed', async () => {
     const state = accountState('account-without-dlight', 11);
     state.authentication.activeAccount.keys = {};

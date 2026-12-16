@@ -104,6 +104,8 @@ describe('profile deletion durability', () => {
     )).rejects.toBe(teardownError);
 
     expect(mockDeleteUser).not.toHaveBeenCalled();
+    // The coins stay too, so a retry erases the native wallet again.
+    expect(mockRemoveExistingCoin).not.toHaveBeenCalled();
     expect(warning).toHaveBeenCalledWith(teardownError);
   });
 

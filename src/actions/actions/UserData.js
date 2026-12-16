@@ -368,8 +368,9 @@ export const deleteProfile = async (account, dispatch, options = {}) => {
       }
     }
 
-    // With refuseLast, the coins go only after the account record is gone.
-    if (options.refuseLast !== true || accountDeleted) {
+    // With refuseLast, the coins go only after the account record is gone. After a failed native
+    // teardown (a DLight wallet not erased) the coins stay, so a retry erases that wallet again.
+    if (!teardownError && (options.refuseLast !== true || accountDeleted)) {
       try {
         await removeExistingCoin(
           null,

@@ -131,13 +131,14 @@ const trackNativeInitialization = (walletKey, operation) => {
 const getPendingNativeInitializations = walletKey =>
   [...(pendingNativeInitializations.get(walletKey) || [])];
 
-const withTimeout = (operation, timeoutMs, makeError) =>
+// `timeoutError` is an error or a function that returns one (called once, at the timeout).
+const withTimeout = (operation, timeoutMs, timeoutError) =>
   new Promise((resolve, reject) => {
     let settled = false;
     const timeoutId = setTimeout(() => {
       if (settled) return;
       settled = true;
-      reject(makeError());
+      reject(typeof timeoutError === 'function' ? timeoutError() : timeoutError);
     }, timeoutMs);
 
     Promise.resolve(operation).then(
@@ -404,7 +405,21 @@ export const initDlightWallet = async (coinObj, requestContext = null) => {
             extsk,
             dlightBirthdayOf(getState(), accountHash, id),
           ),
-        ), DLIGHT_TEARDOWN_TIMEOUT_MS, makeDlightInitError(coinObj.id, new Error("Timed out while initializing dlight wallet"))),
+        ), DLIGHT_TEARDOWN_TIMEOUT_MS, () => {
+          // The native init can still finish after this timeout. Its queue runs this stop after
+          // the init, so no wallet runs that JS does not know. A failed stop marks the teardown
+          // uncertain, which blocks the next init until a close succeeds.
+          trackNativeTeardown(walletKey, closeWallet(id, accountHash, proto)).catch(cause => {
+            console.warn(makeDlightCloseError(
+              'DLIGHT_STALE_INITIALIZATION_CLEANUP_FAILED',
+              id,
+              accountHash,
+              false,
+              cause,
+            ))
+          })
+          return makeDlightInitError(coinObj.id, new Error("Timed out while initializing dlight wallet"))
+        }),
       );
       const initializedWallet =
         await nativeInitializationRecord.nativePromise;
