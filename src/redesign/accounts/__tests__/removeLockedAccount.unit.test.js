@@ -16,7 +16,8 @@ import {setAccounts, signOut} from '../../../actions/actionCreators';
 import {PERSONAL_DATA_STORAGE_INTERNAL_KEY, SERVICE_STORAGE_INTERNAL_KEY} from '../../../../env/index';
 import {deleteUser, updateUsers} from '../../../utils/asyncStore/authDataStorage';
 import {SecureStorage} from '../../../utils/keychain/secureStore';
-import {removeLockedAccount} from '../accountActions';
+import {removeLockedAccount, unlockWithPassword} from '../accountActions';
+import {setDeeplinkData} from '../../../actions/actions/deeplink/creators/deeplink';
 
 const SECRET = Buffer.alloc(32, 1).toString('base64');
 
@@ -110,5 +111,51 @@ describe('remove a wallet this phone can no longer open', () => {
     await expect(removeLockedAccount({accountHash: hashOf('Dead'), deps: d})).rejects.toMatchObject({code: 'SESSION_CHANGED'});
     expect(d.deleteUser).not.toHaveBeenCalled();
     expect((await storedUsers()).length).toBe(2);
+  });
+
+  it('the store list changes only after every cleanup (Welcome never meets a removal still running); a pending deeplink is dropped', async () => {
+    await setup([]);
+    store.dispatch(setDeeplinkData('req', {x: 1}, null, {p: 1}));
+    expect(store.getState().deeplink.id).toBe('req');
+    let listAtSecret = null;
+    const d = deps({
+      removeDeviceLockSecret: jest.fn(async () => {
+        listAtSecret = store.getState().authentication.accounts.map(u => u.id);
+      }),
+    });
+    await removeLockedAccount({accountHash: hashOf('Dead'), deps: d});
+    expect(listAtSecret).toEqual(['Dead']);
+    expect(store.getState().authentication.accounts).toEqual([]);
+    expect(store.getState().deeplink.id).toBeNull();
+    expect(store.getState().deeplink.passthrough).toBeNull();
+  });
+
+  it('an unlock and a removal never overlap', async () => {
+    await setup([{name: 'Main wallet', password: P1}]);
+    let release;
+    const gate = new Promise(r => {
+      release = r;
+    });
+    const d = deps({
+      deleteUser: jest.fn(async (hash, options) => {
+        await gate;
+        return deleteUser(hash, options);
+      }),
+    });
+    const removal = removeLockedAccount({accountHash: hashOf('Dead'), deps: d});
+    await expect(unlockWithPassword(hashOf('Dead'), SECRET, {typed: false})).rejects.toMatchObject({code: 'REMOVE_RUNNING'});
+    release();
+    await removal;
+    // And the other way: a removal is refused while an unlock runs.
+    let releaseUnlock;
+    const slow = new Promise(r => {
+      releaseUnlock = r;
+    });
+    const unlock = unlockWithPassword(hashOf('Main wallet'), P1, {
+      deps: {initializeAccountData: jest.fn(async () => slow)},
+    }).catch(() => {});
+    await expect(removeLockedAccount({accountHash: hashOf('Main wallet'), deps: deps()})).rejects.toMatchObject({code: 'SWITCH_RUNNING'});
+    releaseUnlock();
+    await unlock;
   });
 });

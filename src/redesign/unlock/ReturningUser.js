@@ -34,6 +34,7 @@ import {
   removeLockedAccount,
   subscribeUnlockNotice,
   unlockWithPassword,
+  walletOpensWith,
 } from '../accounts/accountActions';
 import {profileDisplayName, unlockPromptText} from '../accounts/accountList';
 import {useProfileLook} from '../state/profileLook';
@@ -161,8 +162,11 @@ export default function ReturningUser({navigation}) {
         }
         const wrong = isWrongPasswordError(e);
         // A phone lock account: the stored secret does not open it. No password can: the backup.
+        // Only when the secret does not open the wallet itself: a damaged other record (personal,
+        // service) is a retry, never the restore and remove path.
         if (wrong && deviceLock) {
-          setLockState('missing');
+          if ((await walletOpensWith(account.accountHash, key)) === false) setLockState('missing');
+          else setError('Could not unlock. Try again.');
           return false;
         }
         if (wrong && fromBiometrics) bioStale.current = true;
@@ -213,7 +217,8 @@ export default function ReturningUser({navigation}) {
   }, [account?.accountHash, canBio]);
 
   // Option B: one system prompt; a cancel leaves the button for a retry.
-  const unlockWithDeviceLock = useCallback(async () => {
+  // tapped: a press of the button (never the prompt on arrival).
+  const unlockWithDeviceLock = useCallback(async ({tapped = false} = {}) => {
     if (!deviceLocked || inFlight.current || bioInFlight.current) return;
     bioInFlight.current = true;
     setBioPending(true);
@@ -227,6 +232,9 @@ export default function ReturningUser({navigation}) {
         setLockState(read.state);
       } else if (read.state === 'failed') {
         setError('Could not unlock. Try again.');
+      } else if (read.busy && tapped) {
+        // The phone has not closed an earlier prompt yet.
+        setError('The phone lock is busy. Wait a moment and try again.');
       }
     } finally {
       bioInFlight.current = false;
@@ -377,14 +385,14 @@ export default function ReturningUser({navigation}) {
                 lockState === 'missing' ? (
                   <>
                     <ValuButton label="Restore from backup" onPress={restore} disabled={removing} testID="unlock-restore" />
-                    <TextLink label="Try again" onPress={unlockWithDeviceLock} testID="unlock-device-retry" />
+                    <TextLink label="Try again" onPress={() => unlockWithDeviceLock({tapped: true})} testID="unlock-device-retry" />
                     <TextLink label="Remove from this phone" onPress={askRemove} testID="unlock-device-remove" />
                   </>
                 ) : (
                   <>
                     <ValuButton
                       label={deviceLockButton(lockWords)}
-                      onPress={unlockWithDeviceLock}
+                      onPress={() => unlockWithDeviceLock({tapped: true})}
                       loading={busy || bioPending}
                       testID="unlock-device"
                     />

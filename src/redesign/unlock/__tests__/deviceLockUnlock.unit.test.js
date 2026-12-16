@@ -13,6 +13,7 @@ const mockStatus = jest.fn();
 const mockHold = jest.fn();
 const mockSupport = jest.fn();
 const mockRemove = jest.fn();
+const mockWalletOpens = jest.fn();
 jest.mock('react-redux', () => ({
   useDispatch: () => jest.fn(),
   useSelector: fn =>
@@ -45,6 +46,7 @@ jest.mock('../../accounts/accountActions', () => ({
   isWrongPasswordError: e => /incorrect password/i.test(String(e?.message)),
   peekUnlockNotice: () => null,
   removeLockedAccount: (...a) => mockRemove(...a),
+  walletOpensWith: (...a) => mockWalletOpens(...a),
   subscribeUnlockNotice: () => () => {},
   unlockWithPassword: (...a) => mockUnlock(...a),
 }));
@@ -111,6 +113,7 @@ describe('unlock screen of a phone lock account', () => {
     mockBioRead.mockReset();
     mockSupport.mockReset().mockResolvedValue({supported: true, reason: null, biometric: true});
     mockRemove.mockReset().mockResolvedValue([]);
+    mockWalletOpens.mockReset().mockResolvedValue(false);
     jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   });
   afterEach(() => jest.restoreAllMocks());
@@ -172,6 +175,34 @@ describe('unlock screen of a phone lock account', () => {
     const tree = await render();
     expect(text(tree)).toContain('This phone can no longer open the wallet.');
     expect(byId(tree, 'unlock-password')).toHaveLength(0);
+  });
+
+  it('a secret that opens the wallet but not another record (damaged): a retry, never restore or remove', async () => {
+    mockRead.mockResolvedValue(SECRET);
+    mockUnlock.mockRejectedValue(new Error('Incorrect password'));
+    mockWalletOpens.mockResolvedValue(true);
+    const tree = await render();
+    expect(mockWalletOpens).toHaveBeenCalledWith('a', SECRET);
+    expect(text(tree)).not.toContain('This phone can no longer open the wallet.');
+    expect(text(tree)).toContain('Could not unlock. Try again.');
+    expect(byId(tree, 'unlock-device-remove')).toHaveLength(0);
+  });
+
+  it('Android prompt slot still busy: silent on arrival, a tap says so', async () => {
+    const busy = Object.assign(new Error('x'), {code: 'DEVICE_LOCK_CANCELLED', causeCode: 'E_BIOMETRIC_AUTH_IN_PROGRESS'});
+    mockRead.mockRejectedValue(busy);
+    const tree = await render();
+    expect(byId(tree, 'error-text')).toHaveLength(0);
+    await act(async () => byId(tree, 'unlock-device')[0].props.onPress());
+    expect(text(tree)).toContain('The phone lock is busy. Wait a moment and try again.');
+  });
+
+  it('a system cancel (Android ERROR_CANCELED, mapped to cancel) shows no error line and keeps the button', async () => {
+    mockRead.mockRejectedValue(Object.assign(new Error('x'), {code: 'DEVICE_LOCK_CANCELLED', causeCode: 'E_BIOMETRIC_AUTH_CANCELLED'}));
+    const tree = await render();
+    await act(async () => byId(tree, 'unlock-device')[0].props.onPress());
+    expect(byId(tree, 'error-text')).toHaveLength(0);
+    expect(byId(tree, 'unlock-device')).toHaveLength(1);
   });
 
   it('no passcode now: says to set one, keeps Try (unlock) and offers Restore', async () => {

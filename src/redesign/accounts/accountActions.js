@@ -289,7 +289,32 @@ const otherAccountOpeningWith = async (d, password, shownHash) => {
 // when no account opens, throws the error of the shown account (one "incorrect password").
 // Refused while an account is open (ALREADY_OPEN: a late Face ID result after a typed unlock).
 // A lock or another sign-in during the try stops it before a second account loads (SESSION_CHANGED).
-export async function unlockWithPassword(shownHash, password, {typed = true, deps = null} = {}) {
+// Unlocks and "Remove from this phone" exclude each other (from the first check to the end): an
+// unlock never opens an account that a removal deletes, and a removal never runs under an unlock.
+let unlocksRunning = 0;
+let lockedRemoval = null;
+
+export async function unlockWithPassword(shownHash, password, options = {}) {
+  if (lockedRemoval != null) throw codedError('REMOVE_RUNNING', 'Could not unlock. Try again.');
+  unlocksRunning += 1;
+  try {
+    return await runUnlockWithPassword(shownHash, password, options);
+  } finally {
+    unlocksRunning -= 1;
+  }
+}
+
+// The stored wallet (primary seed) of this account opens with this key. A phone lock account whose
+// secret opens the wallet but not another record is damaged, not lost: never the remove path.
+export const walletOpensWith = async (accountHash, key, deps = null) => {
+  try {
+    return (await withDeps(deps).accountWalletMatches(accountHash, key)) === true;
+  } catch (e) {
+    return null;
+  }
+};
+
+async function runUnlockWithPassword(shownHash, password, {typed = true, deps = null} = {}) {
   const d = withDeps(deps);
   const signedIn = () => d.store.getState().authentication.signedIn === true;
   if (signedIn()) throw codedError('ALREADY_OPEN', 'A profile is open.');
@@ -544,22 +569,24 @@ async function runRemove(d, confirmed) {
 // goes only when no other account on the phone is a phone lock account (another one may still
 // open with it). Other accounts are never changed. Resolves the list of the accounts left.
 export function removeLockedAccount({accountHash = null, deps = null} = {}) {
-  if (runningSwitch != null) {
+  if (runningSwitch != null || lockedRemoval != null || unlocksRunning > 0) {
     return Promise.reject(codedError('SWITCH_RUNNING', 'A profile is opening.'));
   }
   const run = runRemoveLocked(withDeps(deps), accountHash);
   runningSwitch = run;
+  lockedRemoval = run;
   const clear = () => {
     if (runningSwitch === run) runningSwitch = null;
+    if (lockedRemoval === run) lockedRemoval = null;
   };
   run.then(clear, clear);
   return run;
 }
 
 async function runRemoveLocked(d, accountHash) {
-  // Only while the wallet is locked: an open session is never closed from here.
+  // Only while the wallet is locked and no unlock runs: an open session is never closed from here.
   const assertLocked = () => {
-    if (d.store.getState().authentication.signedIn === true) {
+    if (d.store.getState().authentication.signedIn === true || unlocksRunning > 0) {
       throw codedError('SESSION_CHANGED', 'The wallet opened. Nothing was removed.');
     }
   };
@@ -583,8 +610,8 @@ async function runRemoveLocked(d, accountHash) {
     throw codedError('REMOVE_FAILED', 'The profile was not removed.');
   }
   remaining = Array.isArray(remaining) ? remaining : [];
-  // The list in the store: with no account left the app shows Welcome.
-  d.store.dispatch(setAccounts(remaining));
+  // A request that waited for an unlock belonged to the removed account's unlock screen.
+  clearPendingDeeplink(d);
 
   const bestEffort = work =>
     Promise.resolve()
@@ -598,6 +625,9 @@ async function runRemoveLocked(d, accountHash) {
     await bestEffort(() => d.removeDeviceLockSecret());
   }
   if ((await readPreviousAccount()) === accountHash) await recordPreviousAccount(null);
+  // The list in the store last, after every cleanup (also the phone lock secret): with no account
+  // left the app shows Welcome, and a new setup there never meets a removal still running.
+  d.store.dispatch(setAccounts(remaining));
   return remaining;
 }
 

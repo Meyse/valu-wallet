@@ -39,12 +39,15 @@ export async function lockStateAtStart({deps = {}} = {}) {
   return null;
 }
 
-// {secret} or {state}. One prompt.
+// {secret} or {state}. One prompt. busy: a cancel because an earlier prompt still holds the
+// Android prompt slot (E_BIOMETRIC_AUTH_IN_PROGRESS: usually one the system cancelled, still
+// closing). Silent on arrival; a tap that meets it says so (the slot may stay busy).
 export async function readSecret(title, {deps = {}} = {}) {
   try {
     return {secret: await (deps.readDeviceLockSecret ?? readDeviceLockSecret)(title)};
   } catch (e) {
-    return {state: lockStateOfError(e)};
+    const state = lockStateOfError(e);
+    return state === 'cancelled' && e?.causeCode === 'E_BIOMETRIC_AUTH_IN_PROGRESS' ? {state, busy: true} : {state};
   }
 }
 
