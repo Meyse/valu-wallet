@@ -131,14 +131,14 @@ const trackNativeInitialization = (walletKey, operation) => {
 const getPendingNativeInitializations = walletKey =>
   [...(pendingNativeInitializations.get(walletKey) || [])];
 
-// `timeoutError` is an error or a function that returns one (called once, at the timeout).
-const withTimeout = (operation, timeoutMs, timeoutError) =>
+// `makeError` returns the error (called once, at the timeout).
+const withTimeout = (operation, timeoutMs, makeError) =>
   new Promise((resolve, reject) => {
     let settled = false;
     const timeoutId = setTimeout(() => {
       if (settled) return;
       settled = true;
-      reject(typeof timeoutError === 'function' ? timeoutError() : timeoutError);
+      reject(makeError());
     }, timeoutMs);
 
     Promise.resolve(operation).then(
@@ -660,9 +660,7 @@ export const closeDlightWallet = async (
       requestContext?.dlightSockets != null
         ? requestContext.dlightSockets[id]
         : dlightSockets[id];
-    // An erase keeps the seed also for an open wallet: when the native erase ran but left files,
-    // native forgets the wallet, and only an open with the seed makes a new erase possible.
-    if (clearDb) {
+    if (clearDb && capturedSocketState !== true) {
       capturedDlightSeed = takeDlightTeardownSeed(requestContext);
     } else {
       clearDlightTeardownSeed(requestContext);
@@ -787,20 +785,12 @@ export const closeDlightWallet = async (
 
           if (clearDb && !teardownWalletIsOpen) await openWithCapturedSeed();
 
-          let closeResult;
-          if (!clearDb) {
-            closeResult = await closeWallet(id, accountHash, proto);
-          } else {
-            try {
-              closeResult = await eraseWallet(id, accountHash, proto);
-            } catch (eraseError) {
-              // A wallet that an earlier erase left with files is unknown to native ("Wallet not
-              // found"): open it with the seed, then erase once more. Without a seed, fail.
-              if (capturedDlightSeed == null) throw eraseError;
-              await openWithCapturedSeed();
-              closeResult = await eraseWallet(id, accountHash, proto);
-            }
-          }
+          // A rejected erase is not retried here: the profile and its coins stay, and the
+          // user's next delete takes the closed-wallet route above (open with the seed, owner
+          // check, erase).
+          const closeResult = await (clearDb
+            ? eraseWallet(id, accountHash, proto)
+            : closeWallet(id, accountHash, proto));
 
           // A stale initializer can still be unwinding address loading and its
           // cleanup branch after the native open resolves. Keep teardown (and
