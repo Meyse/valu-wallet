@@ -15,6 +15,9 @@ const dirOf = () => `${RNFS.CachesDirectoryPath}/profileTab`;
 
 // key -> {key, plain, selected}: the images made in this app run.
 const made = new Map();
+// clearProfileTabImages removed the files: the shown tab makes its images again.
+let generation = 0;
+const listeners = new Set();
 
 // The pixel scale of the images: the screen's, 2 or 3 (every iOS phone the app runs on).
 export const tabScale = () => Math.min(3, Math.max(2, Math.round(PixelRatio.get())));
@@ -76,6 +79,26 @@ async function removeOthers(dir, keep) {
   }
 }
 
+// A profile was removed (state/profileLook.js clearProfileLook): its photo may be in a tab image.
+// Removes every tab image (only the shown look's are kept anyway); the shown tab draws its look
+// again. Never throws.
+export function clearProfileTabImages() {
+  return queued(async () => {
+    made.clear();
+    try {
+      const dir = dirOf();
+      if (await RNFS.exists(dir)) {
+        const items = await RNFS.readDir(dir);
+        await Promise.all(items.map(item => RNFS.unlink(item.path).catch(() => {})));
+      }
+    } catch (e) {
+      // Left on disk until the next make or until iOS clears Caches.
+    }
+    generation += 1;
+    listeners.forEach(fn => fn(generation));
+  }).catch(() => {});
+}
+
 // The images of the shown profile's look, or null (the tab shows the letter). shown: the profile
 // (useShownProfile), or null for none (Android draws its tab live). ring: the colour of the selected
 // tab's label.
@@ -84,8 +107,17 @@ export function useProfileTabImages(shown, ring) {
   const scale = tabScale();
   const key = spec ? profileTabKey(spec, {ring, scale}) : null;
   const [images, setImages] = useState(() => (key ? made.get(key) ?? null : null));
+  const [gen, setGen] = useState(generation);
+  useEffect(() => {
+    listeners.add(setGen);
+    return () => {
+      listeners.delete(setGen);
+    };
+  }, []);
   useEffect(() => {
     if (!key) return undefined;
+    // Files removed (a profile removed): the letter until they are made again.
+    setImages(current => (current && made.has(current.key) ? current : null));
     let alive = true;
     makeProfileTabImages(spec, {ring, scale}).then(
       next => alive && setImages(next),
@@ -96,7 +128,7 @@ export function useProfileTabImages(shown, ring) {
     };
     // The key covers the look, the ring and the scale.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, gen]);
   return images && images.key === key ? images : null;
 }
 

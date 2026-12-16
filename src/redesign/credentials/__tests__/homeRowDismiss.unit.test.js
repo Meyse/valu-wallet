@@ -124,6 +124,15 @@ describe('stored: seen and the ready time', () => {
     // The record stays in Activity.
     expect(valuIdActivityRow(look.valuId)).toEqual({key: 'valuId', title: 'Valu ID ready', body: FQN, at: readyAt, avatar: 'valuId'});
   });
+  it('an ID registered by an earlier build (no ready time): a later link keeps none, Activity uses the claim time', async () => {
+    const claimedAt = NOW - 5 * 86400000;
+    await writeValuId(HASH, id('registered', {claimedAt}));
+    await markValuIdRegistered(HASH, 'iAddr', {linked: true});
+    const look = await readProfileLook(HASH);
+    expect(look.valuId.linked).toBe(true);
+    expect(look.valuId.readyAt).toBeNull();
+    expect(valuIdActivityRow(look.valuId).at).toBe(claimedAt);
+  });
   it('a pending ID has no ready time', () => {
     expect(valuIdOf(id('registering', {readyAt: NOW})).readyAt).toBeNull();
   });

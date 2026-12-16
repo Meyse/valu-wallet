@@ -11,6 +11,7 @@
 import {useEffect, useState} from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import RNFS from 'react-native-fs';
+import {clearProfileTabImages} from '../home/useProfileTabImages';
 
 const keyFor = accountHash => `valu.redesign.profile.${accountHash}`;
 // The free ValuID of the profile has its own record (state/valuIdClaim.js writes it in the
@@ -268,7 +269,9 @@ export async function markValuIdRegistered(accountHash, identityAddress, {linked
             status: 'registered',
             linked: linked || id.linked === true,
             cleanup: (linked || id.linked === true) && cleanup,
-            readyAt: id.status === 'registered' && Number.isFinite(id.readyAt) ? id.readyAt : Date.now(),
+            // Set once, when the ID turns registered; a later link or cleanup keeps it (an ID
+            // registered by an earlier build keeps none: Activity then uses the claim time).
+            readyAt: id.status === 'registered' ? (Number.isFinite(id.readyAt) ? id.readyAt : null) : Date.now(),
           }
         : undefined,
     );
@@ -290,6 +293,8 @@ async function clearLookNow(accountHash) {
   if ((await AsyncStorage.getItem(idKeyFor(accountHash))) != null) await AsyncStorage.removeItem(idKeyFor(accountHash));
   notify();
   await removeOtherPhotos(accountHash, null);
+  // The iOS Profile tab images may hold this profile's photo (Astra review). Never throws.
+  await clearProfileTabImages();
 }
 
 // The looks of these profiles: {[accountHash]: look}. Reads each one once, then follows saves.

@@ -154,7 +154,16 @@ export default function HomeScreen({navigation}) {
   );
   // No ID after Skip in onboarding: the row offers one (it opens Create a Valu@ address).
   const valuRow = homeValuIdRow(look, now, keptValu);
-  const markSeen = valuIdToMarkSeen(valuRow, valuId, focused);
+  // Shown = on the screen: the app in front, and no Home sheet or identity check screen over Home
+  // (Astra review: the first-funds sheet led to Backup and the row was gone unseen).
+  // In front: not in the background (an unknown state at start counts as in front).
+  const [appActive, setAppActive] = useState(() => AppState.currentState !== 'background');
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', next => setAppActive(next !== 'background'));
+    return () => sub.remove();
+  }, []);
+  const uncovered = appActive && !fundsSheet && !identitySheet && !identity.sheetProps.visible && !identityStarting;
+  const markSeen = valuIdToMarkSeen(valuRow, valuId, focused && uncovered);
   useEffect(() => {
     if (!markSeen || !accountHash) return;
     setKeptValu(markSeen);
@@ -429,6 +438,8 @@ export default function HomeScreen({navigation}) {
 
         {valuRow ? (
           <IdentityRow
+            // A new state is a new row: a close motion never carries over to it (Astra review).
+            key={`valu-${valuRow.state}`}
             row={valuRow}
             art={<ValuIdHex state={valuRow.state} size="tile" testID="home-valu-id-row-art" />}
             busy={identityStarting}
@@ -453,6 +464,7 @@ export default function HomeScreen({navigation}) {
         ) : null}
         {slot === 'identity' ? (
           <IdentityRow
+            key={`identity-${identityRow.state}`}
             row={identityRow}
             style={valuRow ? styles.secondRow : null}
             loadError={identityError}

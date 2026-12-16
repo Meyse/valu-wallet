@@ -3,7 +3,7 @@
 // selected image and the gap. The make: which drawing for which look, files reused, failures.
 import RNFS from 'react-native-fs';
 import {GAP, LOOK, POINTS, RING_WIDTH, drawProfileTab} from '../profileTabDraw';
-import {makeProfileTabImages, resetProfileTabImages} from '../useProfileTabImages';
+import {clearProfileTabImages, makeProfileTabImages, resetProfileTabImages} from '../useProfileTabImages';
 import {profileTabFiles, profileTabKey} from '../tabs';
 
 const CanvasKitInit = require('canvaskit-wasm/bin/full/canvaskit.js');
@@ -142,5 +142,15 @@ describe('makeProfileTabImages', () => {
     RNFS.writeFile.mockRejectedValueOnce(new Error('disk'));
     await expect(makeProfileTabImages(coffee, opts, skia)).rejects.toThrow('disk');
     await expect(makeProfileTabImages(coffee, opts, skia)).resolves.toMatchObject({key: profileTabKey(coffee, opts)});
+  });
+
+  it('a profile removed: every tab image goes (it may hold the photo), the next make draws again', async () => {
+    await makeProfileTabImages(coffee, opts, skia);
+    expect(files.size).toBe(2);
+    await clearProfileTabImages();
+    expect(files.size).toBe(0);
+    RNFS.writeFile.mockClear();
+    await makeProfileTabImages(coffee, opts, skia);
+    expect(RNFS.writeFile).toHaveBeenCalledTimes(2);
   });
 });

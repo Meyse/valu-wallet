@@ -447,6 +447,17 @@ describe('Home rows: close button and auto-clear', () => {
     act(() => renderer.unmount());
   });
 
+  it('ready under the first-funds sheet: not stored as seen (not shown yet)', async () => {
+    await ready();
+    const backupState = require('../../state/backupState');
+    const spy = jest.spyOn(backupState, 'backupPrompt').mockReturnValue('sheet');
+    const renderer = await renderHome();
+    expect([...mockSheets].reverse().find(p => p.testID === 'home-funds-sheet').visible).toBe(true);
+    expect((await readProfileLook(hash())).valuId.seen).toBe(false);
+    spy.mockRestore();
+    act(() => renderer.unmount());
+  });
+
   it('ready: the close button removes the row at once and stores it', async () => {
     await ready();
     const renderer = await renderHome();
