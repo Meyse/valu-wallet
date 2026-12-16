@@ -21,7 +21,7 @@ import {ErrorText} from '../components/Layout';
 import {colors, type} from '../theme/tokens';
 import {readBackupStrict} from '../state/backupState';
 import {AccountRow, ProfileIcon, ProfilePhoto} from './AccountUi';
-import {accountAfterRemoval, accountRows, otherPasswordBody} from './accountList';
+import {accountAfterRemoval, accountRows, otherPasswordBody, problemBody, switchProblemOf} from './accountList';
 import {useProfileLooks} from '../state/profileLook';
 import {useModalHandover} from './modalHandover';
 import {
@@ -341,8 +341,9 @@ export function AccountsProvider({navigation, children}) {
         }
         return result === 'switched' || result === 'same';
       } catch (e) {
-        // A phone lock account whose secret is gone: only its backup opens it.
-        if (store.getState().authentication.signedIn) setProblem(e?.code === 'DEVICE_LOCK_MISSING' ? 'lost' : 'open');
+        // A phone lock account: its secret is gone (only its backup opens it), the phone has no lock
+        // now, or an earlier prompt is still closing. Else the general problem.
+        if (store.getState().authentication.signedIn) setProblem(switchProblemOf(e));
         return false;
       } finally {
         pendingName.current = null;
@@ -488,11 +489,7 @@ export function AccountsProvider({navigation, children}) {
           onDismiss={dismissed('problem')}
           onClose={() => setProblem(null)}
           title={problem === 'remove' ? 'Profile not removed' : 'Profile not opened'}
-          body={
-            problem === 'lost'
-              ? 'This phone can no longer open this profile. Restore it from your backup.'
-              : 'Something went wrong. Try again.'
-          }
+          body={problemBody(problem)}
           grabber
           testID="account-problem-sheet"
           buttons={[{label: 'Close', onPress: () => setProblem(null), testID: 'account-problem-close'}]}

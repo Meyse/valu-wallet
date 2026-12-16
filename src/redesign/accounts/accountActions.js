@@ -455,13 +455,21 @@ async function runSwitch(targetHash, askPassword, d) {
       // cancel (or a prompt that timed out) changes nothing: the open account stays open.
       assertSession(d, startEpoch);
       const read = await readSecret(DEVICE_LOCK_SWITCH_PROMPT, {deps: d});
+      // An earlier prompt still holds the Android prompt slot: the user tapped, so say so.
+      if (read.busy) throw codedError('DEVICE_LOCK_BUSY', 'The phone lock is busy.');
       if (read.state === 'cancelled') return 'cancelled';
       if (read.state === 'missing') throw codedError('DEVICE_LOCK_MISSING', 'This phone can no longer open this profile.');
+      if (read.state === 'no-lock') throw codedError('DEVICE_LOCK_NO_LOCK', 'This phone has no passcode or screen lock.');
       if (read.state) throw codedError('DEVICE_LOCK_FAILED', 'The phone lock did not open this profile.');
       assertSession(d, startEpoch);
-      // The stored secret does not open this account: no prompt can (only its backup).
       if (!(await d.accountPasswordMatches(targetHash, read.secret))) {
-        throw codedError('DEVICE_LOCK_MISSING', 'This phone can no longer open this profile.');
+        // The stored secret does not open the wallet itself: no prompt can (only its backup). When
+        // it opens the primary seed but not another record (damage), it is a retry, never the
+        // restore path (as on the unlock screen).
+        if ((await walletOpensWith(targetHash, read.secret, d)) === false) {
+          throw codedError('DEVICE_LOCK_MISSING', 'This phone can no longer open this profile.');
+        }
+        throw codedError('DEVICE_LOCK_FAILED', 'The phone lock did not open this profile.');
       }
       key = read.secret;
     } else {

@@ -1,5 +1,6 @@
 // Pure rules of the account switcher (Paper page "Accounts - switcher and Add account", draft
 // 2026-12-08). No storage, no keys. The user-facing word is "account"; code names may say profile.
+import {Platform} from 'react-native';
 
 // The letter of the tile and the avatar: the first character of the name, in capitals.
 export const accountInitial = name => {
@@ -209,3 +210,22 @@ export const otherPasswordBody = (sessionDeviceLock = false) =>
   `This profile still has its own password from the old wallet. Enter it once. After that, ${
     sessionDeviceLock ? 'your phone lock' : 'your wallet password'
   } opens it.`;
+
+// The problem sheet after a switch that did not open the profile: the kind of problem from the error
+// of switchAccount, and the body of the sheet. Phone lock accounts (option B) have their own words.
+export const switchProblemOf = error =>
+  ({DEVICE_LOCK_MISSING: 'lost', DEVICE_LOCK_NO_LOCK: 'no-lock', DEVICE_LOCK_BUSY: 'busy'})[error?.code] ?? 'open';
+
+export const problemBody = (problem, os = Platform.OS) => {
+  const lock = os === 'ios' ? 'passcode' : 'screen lock';
+  switch (problem) {
+    case 'lost':
+      return 'This phone can no longer open this profile. Restore it from your backup.';
+    case 'no-lock':
+      return `This phone has no ${lock} now, so it cannot open this profile. Set a ${lock} and try again.`;
+    case 'busy':
+      return 'The phone lock is busy. Wait a moment and try again.';
+    default:
+      return 'Something went wrong. Try again.';
+  }
+};

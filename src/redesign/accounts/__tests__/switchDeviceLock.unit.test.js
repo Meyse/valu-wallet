@@ -22,7 +22,7 @@ import {requestPassword} from '../../../utils/auth/authBox';
 import {SecureStorage} from '../../../utils/keychain/secureStore';
 import {USER_DATA_STORAGE_INTERNAL_KEY} from '../../../../env/index';
 import {DEVICE_LOCK_SWITCH_PROMPT, switchAccount} from '../accountActions';
-import {otherPasswordBody} from '../accountList';
+import {otherPasswordBody, problemBody, switchProblemOf} from '../accountList';
 
 // A wallet secret as the Lock step makes it (32 bytes, Base64). Obvious test values.
 const SECRET = Buffer.alloc(32, 1).toString('base64');
@@ -112,6 +112,52 @@ describe('switch to a phone lock account from an own-password account', () => {
       expect(store.getState().authentication.signedIn).toBe(true);
       expect(deps.clearActiveAccountLifecycles).not.toHaveBeenCalled();
     }
+  });
+
+  it('Codex round 2: a secret that opens the wallet but not a damaged other record is a retry, never the restore path', async () => {
+    await mixed('Old');
+    // Its primary seed opens with the secret; a second stored key is damaged.
+    await updateUsers(users =>
+      users.map(user =>
+        user.id === 'Locked' ? {...user, encryptedKeys: {...user.encryptedKeys, other: 'damaged key'}} : user,
+      ),
+    );
+    const deps = makeDeps();
+    await expect(switchAccount(hashOf('Locked'), {deps})).rejects.toMatchObject({code: 'DEVICE_LOCK_FAILED'});
+    expect(openHash()).toBe(hashOf('Old'));
+    expect(deps.clearActiveAccountLifecycles).not.toHaveBeenCalled();
+  });
+
+  it('Codex round 2: an Android prompt slot still busy, or no screen lock now, is said (not a silent cancel)', async () => {
+    await mixed('Old');
+    for (const [error, code] of [
+      [deviceLockError('DEVICE_LOCK_CANCELLED', 'E_BIOMETRIC_AUTH_IN_PROGRESS'), 'DEVICE_LOCK_BUSY'],
+      [deviceLockError('DEVICE_LOCK_NO_LOCK', 'E_DEVICE_LOCK_NO_LOCK'), 'DEVICE_LOCK_NO_LOCK'],
+    ]) {
+      const deps = makeDeps({readDeviceLockSecret: jest.fn(async () => {
+        throw error;
+      })});
+      await expect(switchAccount(hashOf('Locked'), {deps})).rejects.toMatchObject({code});
+      expect(openHash()).toBe(hashOf('Old'));
+      expect(deps.clearActiveAccountLifecycles).not.toHaveBeenCalled();
+    }
+  });
+
+  it('the problem sheet names each phone lock problem; any other error is the general one', () => {
+    expect(problemBody(switchProblemOf({code: 'DEVICE_LOCK_MISSING'}))).toBe(
+      'This phone can no longer open this profile. Restore it from your backup.',
+    );
+    expect(problemBody(switchProblemOf({code: 'DEVICE_LOCK_NO_LOCK'}), 'ios')).toBe(
+      'This phone has no passcode now, so it cannot open this profile. Set a passcode and try again.',
+    );
+    expect(problemBody(switchProblemOf({code: 'DEVICE_LOCK_NO_LOCK'}), 'android')).toBe(
+      'This phone has no screen lock now, so it cannot open this profile. Set a screen lock and try again.',
+    );
+    expect(problemBody(switchProblemOf({code: 'DEVICE_LOCK_BUSY'}))).toBe(
+      'The phone lock is busy. Wait a moment and try again.',
+    );
+    expect(problemBody(switchProblemOf({code: 'DEVICE_LOCK_FAILED'}))).toBe('Something went wrong. Try again.');
+    expect(problemBody(switchProblemOf(new Error('x')))).toBe('Something went wrong. Try again.');
   });
 
   it('any other prompt failure: DEVICE_LOCK_FAILED, the open account stays open', async () => {
