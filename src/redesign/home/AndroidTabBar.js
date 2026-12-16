@@ -11,14 +11,15 @@ import Animated from 'react-native-reanimated';
 import {colors, fonts} from '../theme/tokens';
 import AndroidTabIcon, {usePillStyle, usePopStyle, useTabMotion} from './AndroidTabIcon';
 import {ANDROID_TAB_BAR_HEIGHT} from './tabBarMetrics';
-import {AccountTile, useShownProfile} from '../accounts/AccountUi';
+import {AccountTile, ProfileIcon, ProfilePhoto, useShownProfile} from '../accounts/AccountUi';
 import {accountInitial} from '../accounts/accountList';
 import {useAccounts} from '../accounts/AccountsContext';
 
 export default function AndroidTabBar({state, descriptors, navigation}) {
   const insets = useSafeAreaInsets();
   const accounts = useAccounts();
-  const openName = useShownProfile().name;
+  const shown = useShownProfile();
+  const openName = shown.name;
   // Five tabs: on a phone narrower than 400 dp "Credentials" needs 11 to show in full.
   const {width} = useWindowDimensions();
   const baseSize = width < 400 ? 11 : 12;
@@ -71,6 +72,7 @@ export default function AndroidTabBar({state, descriptors, navigation}) {
           navigation={navigation}
           accounts={accounts}
           openName={openName}
+          shown={shown}
         />
       ))}
     </View>
@@ -91,7 +93,7 @@ export function nextLabelSize(size, text, room) {
 const MIN_LABEL_SIZE = 6;
 
 // One tab. The motion of the pill and the icon is in AndroidTabIcon.js.
-function Tab({route, focused, label, labelSize, navigation, accounts, openName}) {
+function Tab({route, focused, label, labelSize, navigation, accounts, openName, shown}) {
   const motion = useTabMotion(focused);
   const pillStyle = usePillStyle(motion);
   const popStyle = usePopStyle(motion);
@@ -130,7 +132,7 @@ function Tab({route, focused, label, labelSize, navigation, accounts, openName})
           importantForAccessibility="no-hide-descendants">
           {isAccount ? (
             <Animated.View style={popStyle}>
-              <AccountTile initial={accountInitial(openName)} size={24} active={focused} />
+              <ProfileTabLook shown={shown} initial={accountInitial(openName)} focused={focused} />
             </Animated.View>
           ) : (
             <AndroidTabIcon route={route.name} color={focused ? colors.androidActive : colors.text} motion={motion} selected={focused} />
@@ -152,7 +154,40 @@ function Tab({route, focused, label, labelSize, navigation, accounts, openName})
   );
 }
 
+// The Profile tab icon (Option B, Max 2026-12-16): the profile look at 24, the photo when the
+// profile has one, else its icon (emoji on its colour); the letter tile when it has neither. The
+// selected tab adds a 2 dp ring in the selected label colour, 1 dp out from the look (the shape
+// cue; accessibility rule 3). The look does not move between the states.
+export function ProfileTabLook({shown, initial, focused}) {
+  return (
+    <View style={[styles.look, focused && styles.lookRing]} testID={focused ? 'tab-profile-look-selected' : 'tab-profile-look'}>
+      {shown?.photo ? (
+        <ProfilePhoto uri={shown.photo} size={LOOK_SIZE} />
+      ) : shown?.icon ? (
+        <ProfileIcon icon={shown.icon} size={LOOK_SIZE} />
+      ) : (
+        <AccountTile initial={initial} size={LOOK_SIZE} active={focused} />
+      )}
+    </View>
+  );
+}
+const LOOK_SIZE = 24;
+const RING = 2;
+const RING_GAP = 1;
+const LOOK_BOX = LOOK_SIZE + 2 * (RING + RING_GAP);
+
 const styles = StyleSheet.create({
+  // The look in a box with room for the ring (30, inside the 32 high pill).
+  look: {
+    width: LOOK_BOX,
+    height: LOOK_BOX,
+    borderRadius: LOOK_BOX / 2,
+    borderWidth: RING,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lookRing: {borderColor: colors.androidActive},
   // One step lighter than the page (#292929), no outline, no shadow.
   bar: {flexDirection: 'row', backgroundColor: colors.androidBar},
   item: {flex: 1, height: ANDROID_TAB_BAR_HEIGHT, alignItems: 'center', paddingTop: 12, gap: 4},

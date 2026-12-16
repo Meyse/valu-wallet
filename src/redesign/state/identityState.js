@@ -8,8 +8,11 @@
 //   does the app sign in to Valu and read the check status. A profile that never pressed it ("Do it
 //   later") makes no Valu request for the check: its state is local (S0, or done with the proof in
 //   the wallet).
+// - The last state read in this app run (memory only), for the status line on the Profile tab
+//   (Max, 2026-12-16): the Profile tab makes no Valu request of its own.
 // Account hashes come from profile names: clearIdentityRecord (account removal, name reuse) drops
 // all of it, so a new profile with an old name starts clean.
+import {useEffect, useState} from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const keyFor = accountHash => `valu.redesign.identity.${accountHash}`;
@@ -20,6 +23,8 @@ const STORED = ['rejected'];
 const hidden = new Map(); // accountHash -> Set of states hidden until the next start
 const outcomes = new Map(); // accountHash -> {server, state}
 const started = new Set(); // accountHash: pressed Verify now (memory mirror of the stored flag)
+const lastStates = new Map(); // accountHash -> the last state shown (useIdentityCheck)
+const stateListeners = new Set();
 
 const readRecord = async accountHash => {
   const raw = await AsyncStorage.getItem(keyFor(accountHash));
@@ -112,10 +117,33 @@ export const withOutcome = (accountHash, server) => {
   return kept.state;
 };
 
+// The state the check showed last for this profile (Home, Identity check): for the Profile tab.
+export const noteIdentityState = (accountHash, state) => {
+  if (!accountHash || !state || lastStates.get(accountHash) === state) return;
+  lastStates.set(accountHash, state);
+  stateListeners.forEach(fn => fn());
+};
+export const lastIdentityState = accountHash => lastStates.get(accountHash) ?? null;
+
+// The last state of this profile, or null (not read in this app run), kept up to date.
+export function useLastIdentityState(accountHash) {
+  const [state, setState] = useState(() => lastIdentityState(accountHash));
+  useEffect(() => {
+    const update = () => setState(lastIdentityState(accountHash));
+    update();
+    stateListeners.add(update);
+    return () => {
+      stateListeners.delete(update);
+    };
+  }, [accountHash]);
+  return state;
+}
+
 // Account removed, or its name used for a new profile. Throws on a failed delete (the caller's
 // cleanup stops before a wallet is made).
 export async function clearIdentityRecord(accountHash) {
   hidden.delete(accountHash);
+  lastStates.delete(accountHash);
   outcomes.delete(accountHash);
   started.delete(accountHash);
   if ((await AsyncStorage.getItem(keyFor(accountHash))) != null) await AsyncStorage.removeItem(keyFor(accountHash));
@@ -126,4 +154,5 @@ export const resetIdentityHidden = () => {
   hidden.clear();
   outcomes.clear();
   started.clear();
+  lastStates.clear();
 };

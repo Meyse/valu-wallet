@@ -47,7 +47,7 @@ import {useIdentityPreview} from '../credentials/identityPreview';
 import {dismissIdentityCard, readIdentityDismissed} from '../state/identityState';
 import {useValuIdRecheck} from '../state/valuIdClaim';
 import {useProfileLook, writeValuId} from '../state/profileLook';
-import {VALU_ID_ROW, valuIdRowOfLook} from '../credentials/valuIdRow';
+import {VALU_ID_ROW, homeValuIdRow, markValuIdSeen, valuIdActivityRow, valuIdToMarkSeen} from '../credentials/valuIdRow';
 import ValuIdHex from '../credentials/ValuIdHex';
 import {breakableId} from '../credentials/breakableId';
 
@@ -138,8 +138,38 @@ export default function HomeScreen({navigation}) {
     const timer = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(timer);
   }, [valuPending]);
+  // Home has focus (not under a pushed screen, not on another tab).
+  const [focused, setFocused] = useState(false);
+  // Auto-clear (Max, 2026-12-16): a ready ID is stored as seen the first time Home shows its row;
+  // the row stays for the rest of this visit (keptValu: its fqn) and is gone on the next.
+  const [keptValu, setKeptValu] = useState(null);
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => {
+        setFocused(false);
+        setKeptValu(null);
+      };
+    }, []),
+  );
   // No ID after Skip in onboarding: the row offers one (it opens Create a Valu@ address).
-  const valuRow = valuIdRowOfLook(look, now);
+  const valuRow = homeValuIdRow(look, now, keptValu);
+  // Shown = on the screen: the app in front, and no Home sheet or identity check screen over Home
+  // (Astra review: the first-funds sheet led to Backup and the row was gone unseen).
+  // In front: not in the background (an unknown state at start counts as in front).
+  const [appActive, setAppActive] = useState(() => AppState.currentState !== 'background');
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', next => setAppActive(next !== 'background'));
+    return () => sub.remove();
+  }, []);
+  const uncovered = appActive && !fundsSheet && !identitySheet && !identity.sheetProps.visible && !identityStarting;
+  const markSeen = valuIdToMarkSeen(valuRow, valuId, focused && uncovered);
+  useEffect(() => {
+    if (!markSeen || !accountHash) return;
+    setKeptValu(markSeen);
+    // A failed write shows the row again on the next visit (never hides it by mistake).
+    writeValuId(accountHash, markValuIdSeen(markSeen)).catch(() => {});
+  }, [markSeen, accountHash]);
   const [valuSheet, setValuSheet] = useState(false);
   const coins = useObjectSelector(state => state.coins.activeCoinsForUser);
   const balances = useObjectSelector(state => extractLedgerData(state, 'balances', API_GET_BALANCES));
@@ -320,12 +350,15 @@ export default function HomeScreen({navigation}) {
   const shownValu = useRef(null);
   if (valuOpen) shownValu.current = valuRow;
   const valuNext = useAfterDismiss();
+  // A ready row goes at once: its close button, "Done", or any close of its sheet.
+  const dismissValu = row => {
+    if (row?.state !== VALU_ID_ROW.READY) return;
+    setKeptValu(null);
+    if (accountHash) writeValuId(accountHash, markValuIdSeen(row.fqn)).catch(() => {});
+  };
   const closeValu = () => {
     setValuSheet(false);
-    const row = shownValu.current;
-    if (row?.state === VALU_ID_ROW.READY && accountHash) {
-      writeValuId(accountHash, cur => (cur && cur.status === 'registered' && cur.fqn === row.fqn ? {...cur, seen: true} : undefined)).catch(() => {});
-    }
+    dismissValu(shownValu.current);
   };
   const onValuAction = action => {
     if (action === 'choose') {
@@ -354,6 +387,9 @@ export default function HomeScreen({navigation}) {
   const openRequests = useOpenRequests().filter(r => r.title);
   const real = [...credentialActivity];
   if (backup?.backedUpAt) real.push({...BACKUP_ROW, at: backup.backedUpAt, key: 'backup', avatar: 'backup'});
+  // The ready Valu ID stays here after its Home row went (Max, 2026-12-16).
+  const valuActivity = valuIdActivityRow(valuId);
+  if (valuActivity) real.push(valuActivity);
   if (!DEMO_HOME && welcome && ACTIVITY_COPY[welcome.kind]) real.push({...ACTIVITY_COPY[welcome.kind], at: welcome.at, key: 'wallet'});
   real.sort((x, y) => y.at - x.at);
   // Sample content only for an account with nothing real yet: one real request or activity row
@@ -404,6 +440,8 @@ export default function HomeScreen({navigation}) {
 
         {valuRow ? (
           <IdentityRow
+            // A new state is a new row: a close motion never carries over to it (Astra review).
+            key={`valu-${valuRow.state}`}
             row={valuRow}
             art={<ValuIdHex state={valuRow.state} size="tile" testID="home-valu-id-row-art" />}
             busy={identityStarting}
@@ -412,6 +450,7 @@ export default function HomeScreen({navigation}) {
               if (valuRow.state === VALU_ID_ROW.OFFER) navigation.navigate('RedesignChooseValuId', {retry: true, fresh: true});
               else setValuSheet(true);
             }}
+            onClose={() => dismissValu(valuRow)}
             testID="home-valu-id-row"
           />
         ) : null}
@@ -427,6 +466,7 @@ export default function HomeScreen({navigation}) {
         ) : null}
         {slot === 'identity' ? (
           <IdentityRow
+            key={`identity-${identityRow.state}`}
             row={identityRow}
             style={valuRow ? styles.secondRow : null}
             loadError={identityError}
@@ -434,6 +474,8 @@ export default function HomeScreen({navigation}) {
             onPress={() => {
               if (!identityStarting) setIdentitySheet(true);
             }}
+            // "Verify your identity": the same as "Not now" (until the next app start).
+            onClose={() => onIdentityAction('hide')}
           />
         ) : null}
         {showWelcome ? (

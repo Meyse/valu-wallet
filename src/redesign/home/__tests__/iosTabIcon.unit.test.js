@@ -1,6 +1,6 @@
 // The iOS tab icon: the selected tab has a filled icon and the others a line icon, on every iOS
 // version (accessibility rule 3: colour is not the only sign).
-import {TAB_ICONS, iosTabIcon} from '../tabs';
+import {TAB_ICONS, iosTabIcon, profileTabFiles, profileTabKey, profileTabSpec} from '../tabs';
 
 describe('iosTabIcon', () => {
   it('selected tab filled, other tabs line', () => {
@@ -15,5 +15,60 @@ describe('iosTabIcon', () => {
     expect(iosTabIcon('Account', '7', true).name).toBe('person.crop.circle.fill');
     expect(iosTabIcon('Account', '7', false).name).toBe('person.crop.circle');
     expect(iosTabIcon('Account', undefined, false).name).toBe('person.crop.circle');
+  });
+
+  it('Profile with its look images: the full-colour image (not tinted), the ring when selected', () => {
+    const images = {key: 'k', plain: {uri: 'file:///c/tab-k.png'}, selected: {uri: 'file:///c/tab-k-selected.png'}};
+    expect(iosTabIcon('Account', 'M', true, images)).toEqual({type: 'image', source: images.selected, tinted: false});
+    expect(iosTabIcon('Account', 'M', false, images)).toEqual({type: 'image', source: images.plain, tinted: false});
+    // Not made yet (or failed): the letter.
+    expect(iosTabIcon('Account', 'M', true, null)).toEqual({type: 'sfSymbol', name: 'm.circle.fill'});
+    expect(iosTabIcon('Account', 'M', false, {plain: images.plain})).toEqual({type: 'sfSymbol', name: 'm.circle'});
+    // The other tabs never take the look.
+    expect(iosTabIcon('Home', 'M', true, images)).toEqual({type: 'image', source: TAB_ICONS.Home.imageFilled});
+  });
+});
+
+describe('profileTabSpec: which look the Profile tab draws', () => {
+  const icon = {emoji: '☕', color: '#5DB9BA'};
+  it('the photo when the profile has one', () => {
+    expect(profileTabSpec({name: 'A', icon, photo: 'file:///d/profilePhotos/ab12cd34-1.jpg'})).toEqual({
+      kind: 'photo',
+      photo: 'file:///d/profilePhotos/ab12cd34-1.jpg',
+    });
+  });
+  it('else the icon: the emoji on its colour', () => {
+    expect(profileTabSpec({name: 'A', icon, photo: null})).toEqual({kind: 'emoji', emoji: '☕', color: '#5DB9BA'});
+    expect(profileTabSpec({name: 'A', icon, photo: ''})).toEqual({kind: 'emoji', emoji: '☕', color: '#5DB9BA'});
+  });
+  it('no look: null (the letter stays)', () => {
+    expect(profileTabSpec(null)).toBeNull();
+    expect(profileTabSpec({name: 'A', icon: null, photo: null})).toBeNull();
+    expect(profileTabSpec({name: 'A', icon: {emoji: '', color: '#000000'}})).toBeNull();
+    expect(profileTabSpec({name: 'A', icon: {emoji: '☕'}})).toBeNull();
+  });
+});
+
+describe('profileTabKey: a new file name per look', () => {
+  const opts = {ring: '#2E91FA', scale: 3};
+  const coffee = {kind: 'emoji', emoji: '☕', color: '#5DB9BA'};
+  it('the same look finds the same files', () => {
+    expect(profileTabKey({...coffee}, opts)).toBe(profileTabKey(coffee, opts));
+    expect(profileTabKey(coffee, opts)).toMatch(/^[0-9a-f]{8}$/);
+  });
+  it('another emoji, colour, photo, ring or scale: other files', () => {
+    const keys = [
+      profileTabKey(coffee, opts),
+      profileTabKey({...coffee, emoji: '🚀'}, opts),
+      profileTabKey({...coffee, color: '#FF2651'}, opts),
+      profileTabKey({kind: 'photo', photo: 'file:///p/a-1.jpg'}, opts),
+      profileTabKey({kind: 'photo', photo: 'file:///p/a-2.jpg'}, opts),
+      profileTabKey(coffee, {...opts, ring: '#6DB4FF'}),
+      profileTabKey(coffee, {...opts, scale: 2}),
+    ];
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+  it('two files per look: plain and selected', () => {
+    expect(profileTabFiles('0a1b2c3d')).toEqual({plain: 'tab-0a1b2c3d.png', selected: 'tab-0a1b2c3d-selected.png'});
   });
 });

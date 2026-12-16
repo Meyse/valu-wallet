@@ -6,7 +6,7 @@
 // The credential sheets (Receive Credential, Share Request) are system sheets from a native stack
 // around the JS stack (components/nativeSheet.js). Scan QR: a system sheet on iOS, a full-screen
 // page of the JS stack on Android (DESIGN.md, Platform: Android).
-import React, {useEffect, useMemo} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {Platform, StatusBar} from 'react-native';
 import {CardStyleInterpolators, TransitionPresets, createStackNavigator} from '@react-navigation/stack';
 import {ThemeProvider, useTheme} from '@react-navigation/native';
@@ -31,6 +31,7 @@ import MoneyDetailsScreen from '../money/MoneyDetailsScreen';
 import CoinDetailScreen from '../money/CoinDetailScreen';
 import {useSelector} from 'react-redux';
 import {iosTabIcon} from './tabs';
+import {useProfileTabImages} from './useProfileTabImages';
 import {AccountsProvider} from '../accounts/AccountsContext';
 import AccountTab from '../accounts/AccountTab';
 import ManageAccounts from '../accounts/ManageAccounts';
@@ -59,10 +60,12 @@ const TAB_NAMES = ['Home', 'Credentials', 'Money', 'Agents', 'Account'];
 // The shown tab names. The route keeps the name "Account"; the user sees "Profile" (Max, 2026-12-14).
 const TAB_TITLES = {Account: 'Profile'};
 
-const iosOptions = (name, initial) => ({
+// profileImages: the look of the open profile for the Profile tab (useProfileTabImages), or null.
+// The title "Profile" stays: VoiceOver reads it for the image icon.
+const iosOptions = (name, initial, profileImages) => ({
   title: TAB_TITLES[name] ?? name,
   // The library calls this with focused true and false (@react-navigation/bottom-tabs 7.22, unstable native tabs).
-  tabBarIcon: ({focused}) => iosTabIcon(name, initial, focused),
+  tabBarIcon: ({focused}) => iosTabIcon(name, initial, focused, profileImages),
 });
 
 // Home starts again for each account: nothing of one account (backup card, welcome card) shows
@@ -146,13 +149,27 @@ function credentialSheets() {
   );
 }
 
+// The ring of the selected Profile tab: the colour of the selected tab's label (Max, 2026-12-16).
+const IOS_TAB_ACTIVE = colors.accent;
+
 function Tabs() {
-  const initial = accountInitial(useShownProfile().name);
+  const shown = useShownProfile();
+  const initial = accountInitial(shown.name);
+  // iOS: the look drawn into images; Android draws it live (AndroidTabBar.js).
+  const profileImages = useProfileTabImages(IS_IOS ? shown : null, IOS_TAB_ACTIVE);
+  // iOS 26: when the Profile image arrives after the bar is on screen (the files are made after
+  // the first render), UIKit lays the other labels out wrong ("Cre...", "Age...", sitting low).
+  // The bar is built again each time the Profile tab changes between the letter and the image.
+  // A new look (image to image) needs no rebuild.
+  const hasImages = Boolean(profileImages);
+  const [barState, setBarState] = useState({hasImages, build: 0});
+  if (barState.hasImages !== hasImages) setBarState({hasImages, build: barState.build + 1});
   return (
     <Tab.Navigator
+      key={barState.build}
       screenOptions={
         IS_IOS
-          ? {headerShown: false, tabBarActiveTintColor: colors.accent, tabBarInactiveTintColor: colors.textSecondary}
+          ? {headerShown: false, tabBarActiveTintColor: IOS_TAB_ACTIVE, tabBarInactiveTintColor: colors.textSecondary}
           : {headerShown: false, sceneStyle: {backgroundColor: colors.surface}}
       }
       tabBar={IS_IOS ? undefined : props => <AndroidTabBar {...props} />}>
@@ -161,7 +178,7 @@ function Tabs() {
           key={name}
           name={name}
           component={TAB_SCREENS[name] ?? PlaceholderScreen}
-          options={IS_IOS ? iosOptions(name, initial) : {title: TAB_TITLES[name] ?? name}}
+          options={IS_IOS ? iosOptions(name, initial, profileImages) : {title: TAB_TITLES[name] ?? name}}
         />
       ))}
     </Tab.Navigator>

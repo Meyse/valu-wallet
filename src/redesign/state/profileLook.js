@@ -11,6 +11,7 @@
 import {useEffect, useState} from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import RNFS from 'react-native-fs';
+import {clearProfileTabImages} from '../home/useProfileTabImages';
 
 const keyFor = accountHash => `valu.redesign.profile.${accountHash}`;
 // The free ValuID of the profile has its own record (state/valuIdClaim.js writes it in the
@@ -70,8 +71,11 @@ export const valuIdOf = id =>
         // (valuIdClaim.js readProvisioning): 'none' (no job), 'committed', 'registered', or null
         // (not read yet).
         server: VALU_ID_PENDING.includes(id.status) && SERVER_JOBS.includes(id.server) ? id.server : null,
-        // A registered ID: the user has opened its "ready" row on Home (the row then goes).
+        // A registered ID: its "ready" row was shown on Home once, or closed (the row then goes;
+        // credentials/valuIdRow.js homeValuIdRow).
         seen: id.status === 'registered' && id.seen === true,
+        // A registered ID: when the app found it on the chain (ms), for its Activity row.
+        readyAt: id.status === 'registered' && Number.isFinite(id.readyAt) ? id.readyAt : null,
       }
     : null;
 
@@ -262,7 +266,15 @@ export async function markValuIdRegistered(accountHash, identityAddress, {linked
   try {
     await writeValuId(accountHash, id =>
       id && id.identityAddress === identityAddress && (VALU_ID_PENDING.includes(id.status) || (id.status === 'registered' && (!id.linked || id.cleanup)))
-        ? {...id, status: 'registered', linked: linked || id.linked === true, cleanup: (linked || id.linked === true) && cleanup}
+        ? {
+            ...id,
+            status: 'registered',
+            linked: linked || id.linked === true,
+            cleanup: (linked || id.linked === true) && cleanup,
+            // Set once, when the ID turns registered; a later link or cleanup keeps it (an ID
+            // registered by an earlier build keeps none: Activity then uses the claim time).
+            readyAt: id.status === 'registered' ? (Number.isFinite(id.readyAt) ? id.readyAt : null) : Date.now(),
+          }
         : undefined,
     );
   } catch (e) {
@@ -283,6 +295,8 @@ async function clearLookNow(accountHash) {
   if ((await AsyncStorage.getItem(idKeyFor(accountHash))) != null) await AsyncStorage.removeItem(idKeyFor(accountHash));
   notify();
   await removeOtherPhotos(accountHash, null);
+  // The iOS Profile tab images may hold this profile's photo (Astra review). Never throws.
+  await clearProfileTabImages();
 }
 
 // The looks of these profiles: {[accountHash]: look}. Reads each one once, then follows saves.

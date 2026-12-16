@@ -18,6 +18,8 @@ import {DebugRows} from '../home/SettingsScreen';
 import {colors, type} from '../theme/tokens';
 import {GradientOutline, ProfileIcon, ProfilePhoto, useShownProfile} from './AccountUi';
 import {useValuIdRecheck} from '../state/valuIdClaim';
+import {useLastIdentityState} from '../state/identityState';
+import {identityStatusText} from '../credentials/identityRow';
 import {profileValuId} from './accountList';
 import {lockWallet} from './accountActions';
 import {useAccounts} from './AccountsContext';
@@ -85,6 +87,8 @@ export default function AccountTab({navigation}) {
   const known = backup !== undefined;
   const notBackedUp = backup?.needsBackup === true;
   const only = accounts.length <= 1;
+  // The identity check result of this profile, as Home or Identity check last read it (no read here).
+  const identityStatus = identityStatusText(useLastIdentityState(open?.accountHash));
   const bioName = biometryName(biometry);
   const security = biometry?.biometry
     ? `${bioName.charAt(0).toUpperCase()}${bioName.slice(1)} ${record?.biometry ? 'on' : 'off'}`
@@ -151,6 +155,14 @@ export default function AccountTab({navigation}) {
             value={security}
             onPress={() => navigation.navigate('RedesignSecurity')}
             testID="account-security"
+          />
+          <Divider />
+          {/* The identity check: its status stays here after the Home row went; opens Identity check. */}
+          <Row
+            title="Identity check"
+            value={identityStatus}
+            onPress={() => navigation.navigate('RedesignIdentityCheck')}
+            testID="account-identity"
           />
         </Card>
         <Card>

@@ -4,53 +4,110 @@
 // status line, hint "Opens details", role button.
 // busy: the check is starting (Verify now was pressed): the row does not open, a spinner takes the
 // place of the chevron, and screen readers hear it as busy (it stays focusable).
-import React from 'react';
-import {ActivityIndicator, Pressable, StyleSheet, View} from 'react-native';
+// Close (Max, 2026-12-16): a success row (Valu ID ready) and "Verify your identity" have a close
+// button in the place of the chevron, a control of its own after the row (row.close,
+// credentials/valuIdRow.js and identityRow.js). iOS: the bare xmark of a TipKit tip
+// (TipView, secondary label colour, no circle), 48 pt touch area. Android: a 48 dp Material icon button with the round ripple. The
+// row then fades and folds up, the rows below move up; with Reduce Motion it only fades. Failure
+// and in-progress rows have no close button.
+import React, {useRef, useState} from 'react';
+import {ActivityIndicator, Animated, Easing, Platform, Pressable, StyleSheet, View} from 'react-native';
 import {SvgXml} from 'react-native-svg';
 import {Text} from '../components/Text';
-import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
+import Icon from '../components/Icon';
+import {RIPPLE, RIPPLE_ICON, pressedStyle, rippleClip} from '../components/press';
+import {useReduceMotion} from '../components/stackMotion';
 import {colors, radius, type} from '../theme/tokens';
 import {HOME_SVG} from './homeArt';
 import PassFan from '../credentials/PassFan';
 import {breakableId} from '../credentials/breakableId';
 import {identityRowLabel} from '../credentials/identityRow';
+import {rowCloseHint, rowCloseLabel} from '../credentials/rowClose';
+
+const IS_ANDROID = Platform.OS === 'android';
+// The motion of a close: the fade, then the fold (none with Reduce Motion).
+export const CLOSE_FADE_MS = 180;
+export const CLOSE_FOLD_MS = 220;
 
 // row: identityRowFor(...) (or valuIdRowFor(...), credentials/valuIdRow.js: the Valu ID row in the
 // same form). loadError: S9 (the badge). art (optional): the tile in place of the pass-card fan.
 // style (optional): the card's place (the second of two rows sits closer).
-export default function IdentityRow({row, loadError, busy = false, onPress, art, style, testID = 'home-identity-row'}) {
+// onClose (optional): the row has a close button (row.close); called once the row has gone.
+export default function IdentityRow({row, loadError, busy = false, onPress, onClose, art, style, testID = 'home-identity-row'}) {
+  const reduceMotion = useReduceMotion();
+  const closable = !!(onClose && row?.close);
+  const fade = useRef(new Animated.Value(1)).current;
+  const fold = useRef(new Animated.Value(0)).current;
+  const height = useRef(0);
+  // The height and top margin the fold starts from, once the close was pressed.
+  const [closing, setClosing] = useState(null);
+  const {marginTop = 0, ...cardStyle} = StyleSheet.flatten([styles.card, style]);
+  const close = () => {
+    if (closing) return;
+    setClosing({height: height.current, marginTop});
+    const steps = [Animated.timing(fade, {toValue: 0, duration: CLOSE_FADE_MS, easing: Easing.out(Easing.quad), useNativeDriver: false})];
+    if (!reduceMotion) {
+      steps.push(Animated.timing(fold, {toValue: 1, duration: CLOSE_FOLD_MS, easing: Easing.inOut(Easing.cubic), useNativeDriver: false}));
+    }
+    Animated.sequence(steps).start(() => onClose());
+  };
+  const place = closing
+    ? {
+        opacity: fade,
+        marginTop: fold.interpolate({inputRange: [0, 1], outputRange: [closing.marginTop, 0]}),
+        height: fold.interpolate({inputRange: [0, 1], outputRange: [closing.height, 0]}),
+        overflow: 'hidden',
+      }
+    : {opacity: fade, marginTop};
+  const off = busy || !!closing;
   return (
-    <View style={[styles.card, style]}>
-      <Pressable
-        testID={testID}
-        onPress={busy ? undefined : onPress}
-        accessibilityRole="button"
-        accessibilityLabel={identityRowLabel(row)}
-        accessibilityHint={busy ? undefined : 'Opens details'}
-        accessibilityState={{busy}}
-        android_ripple={busy ? undefined : RIPPLE}
-        style={({pressed}) => [rippleClip, styles.row, !busy && pressedStyle(pressed, {opacity: 0.7})]}>
-        <View style={styles.tileSlot}>
-          {art ?? <PassFan state={row.state} loadError={loadError} size="tile" testID={`${testID}-art`} />}
-        </View>
-        <View style={styles.text}>
-          <View style={styles.titleRow}>
-            {/* The title and the status line wrap (a 360 dp phone, larger text): never cut off. */}
-            <Text style={[type.label, styles.title]}>{row.title}</Text>
-            {busy ? (
-              <View style={styles.spinner}>
-                <ActivityIndicator size="small" color={colors.textSecondary} testID={`${testID}-busy`} />
-              </View>
-            ) : (
-              <View style={styles.chevron}>
-                <SvgXml xml={HOME_SVG.rowChevron} />
-              </View>
-            )}
+    <Animated.View style={place} onLayout={e => !closing && (height.current = e.nativeEvent.layout.height)}>
+      <View style={cardStyle}>
+        <Pressable
+          testID={testID}
+          onPress={off ? undefined : onPress}
+          accessibilityRole="button"
+          accessibilityLabel={identityRowLabel(row)}
+          accessibilityHint={off ? undefined : 'Opens details'}
+          accessibilityState={{busy}}
+          android_ripple={off ? undefined : RIPPLE}
+          style={({pressed}) => [rippleClip, styles.row, closable && styles.rowClosable, !off && pressedStyle(pressed, {opacity: 0.7})]}>
+          <View style={styles.tileSlot}>
+            {art ?? <PassFan state={row.state} loadError={loadError} size="tile" testID={`${testID}-art`} />}
           </View>
-          <Text style={[type.bodySmall, styles.muted]}>{row.fqn && row.line === row.fqn ? breakableId(row.line) : row.line}</Text>
-        </View>
-      </Pressable>
-    </View>
+          <View style={styles.text}>
+            <View style={styles.titleRow}>
+              {/* The title and the status line wrap (a 360 dp phone, larger text): never cut off. */}
+              <Text style={[type.label, styles.title]}>{row.title}</Text>
+              {busy ? (
+                <View style={styles.spinner}>
+                  <ActivityIndicator size="small" color={colors.textSecondary} testID={`${testID}-busy`} />
+                </View>
+              ) : closable ? null : (
+                <View style={styles.chevron}>
+                  <SvgXml xml={HOME_SVG.rowChevron} />
+                </View>
+              )}
+            </View>
+            <Text style={[type.bodySmall, styles.muted]}>{row.fqn && row.line === row.fqn ? breakableId(row.line) : row.line}</Text>
+          </View>
+        </Pressable>
+        {closable && !busy ? (
+          <Pressable
+            onPress={closing ? undefined : close}
+            accessibilityRole="button"
+            accessibilityLabel={rowCloseLabel(row)}
+            accessibilityHint={rowCloseHint(row)}
+            testID={`${testID}-close`}
+            android_ripple={RIPPLE_ICON}
+            style={({pressed}) => [styles.close, pressedStyle(pressed, {opacity: 0.7})]}>
+            {/* iOS: a bare xmark in the secondary label colour, as the close of a TipKit tip (no circle,
+                so no conflict with the Liquid Glass rule for round buttons). Android: Material icon. */}
+            <Icon name="close" size={IS_ANDROID ? 24 : 14} color={IS_ANDROID ? undefined : colors.textSecondary} />
+          </Pressable>
+        ) : null}
+      </View>
+    </Animated.View>
   );
 }
 
@@ -59,6 +116,11 @@ export default function IdentityRow({row, loadError, busy = false, onPress, art,
 const styles = StyleSheet.create({
   card: {marginTop: 33, marginHorizontal: 16, borderRadius: radius.lg, backgroundColor: colors.surfaceCard, overflow: 'hidden'},
   row: {flexDirection: 'row', gap: 16, paddingTop: 16, paddingHorizontal: 16},
+  // Room for the close button at the right of the title (it sits over the row, a control of its own).
+  rowClosable: {paddingRight: 52},
+  // The touch area, 48 on both platforms (iOS needs 44 pt), centred on the title line. iOS
+  // (TipView): a 24 round button in it. Android: the Material 3 icon button, the 24 icon in it.
+  close: {position: 'absolute', top: 4, right: 4, width: 48, height: 48, alignItems: 'center', justifyContent: 'center'},
   tileSlot: {paddingBottom: 16},
   text: {flex: 1, paddingBottom: 16, gap: 4},
   titleRow: {flexDirection: 'row', justifyContent: 'space-between', gap: 8, minHeight: 24},
