@@ -48,7 +48,7 @@ import {useDeeplinkForward} from '../state/useDeeplinkForward';
 import {colors, type} from '../theme/tokens';
 import {RIPPLE_ICON} from '../components/press';
 
-const PROMPT = 'Authenticate to unlock Valu Wallet';
+const PROMPT = 'Authenticate to unlock ValuMe';
 
 // Same patterns as the old Unlock screen (classifyBiometricError).
 const BIO_STORAGE = [

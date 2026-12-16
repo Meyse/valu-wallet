@@ -73,7 +73,7 @@ export default function CreatePassword({navigation}) {
           <Heading
             icon={<StepIcon name="password" />}
             title="Create a password"
-            body="It unlocks Valu Wallet on this phone."
+            body="It unlocks ValuMe on this phone."
           />
           <View style={styles.fields}>
             <View>

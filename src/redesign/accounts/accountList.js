@@ -177,7 +177,7 @@ const UNLOCK_NAME_TAIL = 9;
 export const unlockPromptText = (accounts = [], account = null, {full = false} = {}) => {
   const chars = Array.from(String(account?.id ?? ''));
   if ((accounts ?? []).length < 2 || chars.length === 0) {
-    return 'Enter your password to unlock Valu Wallet.';
+    return 'Enter your password to unlock ValuMe.';
   }
   let name = chars.join('');
   if (!full && chars.length > UNLOCK_NAME_MAX) {
