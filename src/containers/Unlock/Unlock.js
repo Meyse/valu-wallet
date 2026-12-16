@@ -28,7 +28,8 @@
     wallet" and opens the new wallet UI, where "Restore from backup" is. Password accounts are unchanged.
   - 2026-12-16: No prompt starts over an open sheet ("Switch profile", "Lost access?"), after the user left
     for another screen, or for a profile no longer shown; a phone lock arrival check still shows its state.
-    No sheet opens and no profile can be chosen while a prompt or an unlock runs. After an explicit lock, a tapped Face ID that is cancelled leaves the password field with no new
+    No sheet opens, no profile can be chosen and the screen cannot be left while a prompt or an unlock
+    runs. An attempt from a visit before (the user left and came back) never prompts or unlocks. After an explicit lock, a tapped Face ID that is cancelled leaves the password field with no new
     automatic prompt.
 */
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
@@ -217,10 +218,21 @@ const Unlock = props => {
   };
   // The unlock screen is shown (false once the user leaves it for another screen).
   const focusedRef = useRef(true);
-  // A prompt may start for this profile now: the screen is shown, no sheet is over it, and the
-  // profile is the one shown.
-  const canPrompt = forHash =>
-    focusedRef.current && !sheetOpenRef.current && selectedHashRef.current === forHash;
+  // The visit of this screen: leaving (or unmount) starts a new one, so an attempt of a visit before
+  // never prompts or unlocks after the user comes back.
+  const visitRef = useRef(0);
+  // An attempt (of this visit, for this profile) may still go on: the screen is shown, it is the same
+  // visit, and the profile is the one shown.
+  const attemptValid = useCallback(
+    (forHash, visit) =>
+      focusedRef.current && visitRef.current === visit && selectedHashRef.current === forHash,
+    [],
+  );
+  // A prompt may start now: the attempt is valid and no sheet is over the screen.
+  const canPrompt = useCallback(
+    (forHash, visit) => attemptValid(forHash, visit) && !sheetOpenRef.current,
+    [attemptValid],
+  );
   // A profile is picked in "Switch profile". Another profile makes a pending arrival check stale at
   // once (not at the next effect), so it starts no prompt for the profile before.
   const pickProfile = acct => {
@@ -296,8 +308,16 @@ const Unlock = props => {
   // no prompt, and a prompt result is not used.
   const leaveScreen = useCallback(() => {
     focusedRef.current = false;
+    visitRef.current += 1;
     arrivalRef.current += 1;
   }, []);
+
+  useEffect(
+    () => () => {
+      visitRef.current += 1;
+    },
+    [],
+  );
 
   useEffect(() => {
     const nav = props.navigation;
@@ -312,17 +332,21 @@ const Unlock = props => {
     };
   }, [props.navigation, leaveScreen]);
 
+  // Not while a prompt or an unlock runs: it cannot be stopped, and would open the wallet left behind.
   const handleRecoverSeed = useCallback(() => {
+    if (unlockBusy()) return;
     leaveScreen();
     props.navigation.navigate('RecoverSeeds');
   }, [props.navigation, leaveScreen]);
 
   const handleRevokeRecover = useCallback(() => {
+    if (unlockBusy()) return;
     leaveScreen();
     props.navigation.navigate('RevokeRecover');
   }, [props.navigation, leaveScreen]);
 
   const handleCreateProfile = useCallback(() => {
+    if (unlockBusy()) return;
     leaveScreen();
     setForgotSheetVisible(false);
     setSwitchSheetVisible(false);
@@ -377,6 +401,7 @@ const Unlock = props => {
     if (!selectedAccount?.biometry || selectedAccount?.deviceLock === true) return;
     if (unlockInFlightRef.current || promptInFlightRef.current) return;
     const forHash = selectedAccount.accountHash;
+    const visit = visitRef.current;
     promptInFlightRef.current = true;
     setPromptPending(true);
 
@@ -384,7 +409,7 @@ const Unlock = props => {
       const supported = await getSupportedBiometryType();
       if (!supported?.biometry) return;
       // A sheet opened, the user left or chose another profile meanwhile: no prompt.
-      if (!canPrompt(forHash)) return;
+      if (!canPrompt(forHash, visit)) return;
 
       const key = await getBiometricPassword(
         selectedAccount.accountHash,
@@ -392,7 +417,7 @@ const Unlock = props => {
       );
 
       // Another profile was chosen, or the user left, meanwhile: this answer is not for it.
-      if (selectedHashRef.current !== forHash || !focusedRef.current) return;
+      if (!attemptValid(forHash, visit)) return;
       if (key != null) {
         setPassword(key);
         await tryUnlockAccount(key);
@@ -416,7 +441,7 @@ const Unlock = props => {
       promptInFlightRef.current = false;
       setPromptPending(false);
     }
-  }, [selectedAccount, tryUnlockAccount]);
+  }, [selectedAccount, tryUnlockAccount, canPrompt, attemptValid]);
 
   // Option B: one system prompt. A cancel or a timed-out prompt is silent and leaves the button.
   // tapped: a press of the button (never the prompt on arrival).
@@ -424,15 +449,16 @@ const Unlock = props => {
     async ({tapped = false} = {}) => {
       if (!deviceLocked || unlockInFlightRef.current || promptInFlightRef.current) return;
       const forHash = selectedAccount.accountHash;
+      const visit = visitRef.current;
       // Not over a sheet, after the user left, or for a profile no longer shown.
-      if (!canPrompt(forHash)) return;
+      if (!canPrompt(forHash, visit)) return;
       if (tapped) arrivalRef.current += 1;
       promptInFlightRef.current = true;
       setPromptPending(true);
       clearErrors();
       try {
         const read = await readSecret(DEVICE_LOCK_PROMPT);
-        if (selectedHashRef.current !== forHash || !focusedRef.current) return;
+        if (!attemptValid(forHash, visit)) return;
         if (read.secret != null) {
           setLockState(null);
           await tryUnlockAccount(read.secret, {deviceLock: true});
@@ -449,7 +475,7 @@ const Unlock = props => {
         if (tapped && suppressRef.current) dispatch(setSuppressUnlockAutoBiometrics(false));
       }
     },
-    [deviceLocked, selectedAccount, clearErrors, tryUnlockAccount, dispatch],
+    [deviceLocked, selectedAccount, clearErrors, tryUnlockAccount, dispatch, canPrompt, attemptValid],
   );
 
   // Option B on arrival or a profile change: a secret that is gone shows the restore path at once

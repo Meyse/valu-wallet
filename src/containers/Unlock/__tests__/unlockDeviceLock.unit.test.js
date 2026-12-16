@@ -44,7 +44,7 @@ jest.mock('react-native-paper', () => {
   const {Text, View} = require('react-native');
   return {
     ActivityIndicator: () => null,
-    Button: ({children}) => <Text>{children}</Text>,
+    Button: ({children, onPress}) => <Text onPress={onPress}>{children}</Text>,
     List: {Item: () => null},
     Portal: ({children}) => <View>{children}</View>,
     Text,
@@ -399,6 +399,85 @@ describe('classic Unlock, Codex round 4', () => {
     await flush();
     expect(getBiometricPassword).toHaveBeenCalledTimes(1);
     expect(view.root.findAll(n => n.props.testID === 'sheet')).toHaveLength(0);
+  });
+
+  const navWithListeners = () => {
+    const listeners = {};
+    return {
+      listeners,
+      navigate: jest.fn(),
+      addListener: jest.fn((event, fn) => {
+        listeners[event] = fn;
+        return () => {};
+      }),
+    };
+  };
+  // The bottom "Create new profile" button of the screen (no sheet open).
+  const pressCreateProfile = async view => {
+    const label = view.root.find(n => n.type === 'Text' && n.props.children === 'Create new profile' && n.props.onPress);
+    await act(async () => label.props.onPress());
+    await flush();
+  };
+  const holdSecondBiometryLookup = () => {
+    const {getSupportedBiometryType} = require('../../../utils/keychain/keychain');
+    const lookup = deferred();
+    const supported = {biometry: true, display_name: 'Face ID', type: 'FaceID'};
+    // The first lookup is the icon; the second is the automatic Face ID attempt.
+    getSupportedBiometryType.mockResolvedValueOnce(supported).mockReturnValueOnce(lookup.promise);
+    return () => lookup.resolve(supported);
+  };
+
+  it('password account: "Create new profile" does nothing while the unlock after Face ID runs', async () => {
+    const unlock = deferred();
+    getBiometricPassword.mockResolvedValue(PW_KEY);
+    initializeAccountData.mockReturnValueOnce(unlock.promise);
+    const navigation = {navigate: jest.fn()};
+    const view = await mount({accounts: [pwAccount], navigation});
+    expect(initializeAccountData).toHaveBeenCalledTimes(1);
+    await pressCreateProfile(view);
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    await act(async () => unlock.resolve());
+    await flush();
+    await pressCreateProfile(view);
+    expect(navigation.navigate).toHaveBeenCalledWith('CreateProfile');
+  });
+
+  it('password account: "Create new profile" does nothing while the Face ID lookup runs (no prompt after leaving)', async () => {
+    const resolveLookup = holdSecondBiometryLookup();
+    getBiometricPassword.mockResolvedValue(null);
+    const navigation = {navigate: jest.fn()};
+    const view = await mount({accounts: [pwAccount], navigation});
+    await pressCreateProfile(view);
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    await act(async () => resolveLookup());
+    await flush();
+    expect(getBiometricPassword).toHaveBeenCalledTimes(1);
+  });
+
+  it('password account: left and back while the Face ID lookup runs: the old attempt starts no prompt', async () => {
+    const resolveLookup = holdSecondBiometryLookup();
+    getBiometricPassword.mockResolvedValue(PW_KEY);
+    const navigation = navWithListeners();
+    await mount({accounts: [pwAccount], navigation});
+    await act(async () => navigation.listeners.blur());
+    await act(async () => navigation.listeners.focus());
+    await act(async () => resolveLookup());
+    await flush();
+    expect(getBiometricPassword).not.toHaveBeenCalled();
+    expect(initializeAccountData).not.toHaveBeenCalled();
+  });
+
+  it('phone lock account: left and back while the prompt is open: its late secret opens nothing', async () => {
+    const read = deferred();
+    readDeviceLockSecret.mockReturnValueOnce(read.promise);
+    const navigation = navWithListeners();
+    await mount({navigation});
+    expect(readDeviceLockSecret).toHaveBeenCalledTimes(1);
+    await act(async () => navigation.listeners.blur());
+    await act(async () => navigation.listeners.focus());
+    await act(async () => read.resolve(SECRET));
+    await flush();
+    expect(initializeAccountData).not.toHaveBeenCalled();
   });
 
   it('a gone secret found while "Switch profile" is open still shows the restore text', async () => {
