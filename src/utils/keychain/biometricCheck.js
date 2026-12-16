@@ -4,7 +4,10 @@
 // prompt, and deletes it again. iOS: a keychain item with BIOMETRY_CURRENT_SET (Face ID or Touch ID,
 // the first use also shows the Face ID permission alert); the write itself shows no prompt.
 // Android: react-native-keychain's RSA storage with biometry, whose read opens BiometricPrompt.
-// Resolves 'ok', 'cancelled' (the user closed the prompt) or 'failed'. Never throws.
+// Resolves 'ok', 'cancelled' (the user closed the prompt, or the attempt is no longer current) or
+// 'failed'. Never throws.
+// isCurrent (optional): checked after the write, before the read; when it is false (the caller's step
+// was left during the write) no prompt shows and the result is 'cancelled'. As LockWallet's beforeStore.
 import {Platform} from 'react-native';
 import * as Keychain from 'react-native-keychain';
 import {INTERNAL_APP_ID} from '../../../env/index';
@@ -34,7 +37,9 @@ const writeOptions = () =>
         accessControl: Keychain.ACCESS_CONTROL.BIOMETRY_CURRENT_SET,
         accessible: Keychain.ACCESSIBLE.WHEN_PASSCODE_SET_THIS_DEVICE_ONLY,
       }
-    : {
+    : // Android may reuse a passed prompt for about 5 seconds, so a second tap soon after shows no
+      // prompt. Accepted: it is the same user who just passed the prompt.
+      {
         service: SERVICE,
         accessControl: Keychain.ACCESS_CONTROL.BIOMETRY_ANY,
         storage: Keychain.STORAGE_TYPE.RSA,
@@ -48,9 +53,10 @@ const removeCheckItem = async () => {
   }
 };
 
-export async function confirmBiometric(title) {
+export async function confirmBiometric(title, {isCurrent = null} = {}) {
   try {
     await Keychain.setGenericPassword(INTERNAL_APP_ID, CHECK_VALUE, writeOptions());
+    if (isCurrent && !(await isCurrent())) return BIOMETRIC_CHECK.CANCELLED;
     const read = await Keychain.getGenericPassword({service: SERVICE, authenticationPrompt: {title}});
     return read && read.password === CHECK_VALUE ? BIOMETRIC_CHECK.OK : BIOMETRIC_CHECK.FAILED;
   } catch (e) {

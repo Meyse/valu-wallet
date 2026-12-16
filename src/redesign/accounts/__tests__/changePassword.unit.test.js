@@ -36,7 +36,7 @@ import {
   peekUnlockNotice,
   subscribeUnlockNotice,
 } from '../accountActions';
-import {changePasswordCopy, securityCopy} from '../changePasswordCopy';
+import {addPasswordKeptNote, changePasswordCopy, securityCopy} from '../changePasswordCopy';
 
 // Face ID and the account loader and closer (network, chains, native) are mocked.
 const faceIdDeps = () => ({
@@ -420,6 +420,15 @@ describe('Security copy (review 4)', () => {
     // Not known yet (loading, or a read failed): no claim about all accounts.
     const unknown = securityCopy({kept: null, biometryName: 'Face ID'});
     expect(JSON.stringify(unknown)).not.toMatch(/all accounts/);
+  });
+});
+
+describe('Add a password: profiles that keep their own password (review 5)', () => {
+  it('names them only when there are some; no sentence when none or not known', () => {
+    expect(addPasswordKeptNote(['Old'])).toBe(' Old keeps its own password until you open it once.');
+    expect(addPasswordKeptNote(['Old', 'Legacy'])).toBe(' Old and Legacy keep their own password until you open them once.');
+    expect(addPasswordKeptNote([])).toBe('');
+    expect(addPasswordKeptNote(null)).toBe('');
   });
 });
 

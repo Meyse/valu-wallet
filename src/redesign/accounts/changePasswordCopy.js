@@ -57,3 +57,10 @@ export const securityCopy = ({kept = null, biometryName = 'Face ID'} = {}) => {
     biometry: `One ${unlockName(biometryName)} opens every profile that uses your password.`,
   };
 };
+
+// "Add a password" (phone lock on): the profiles are encrypted again with the new password, except
+// the ones that keep their own password. kept: as above; the sentence names them only when known.
+export const addPasswordKeptNote = kept => {
+  const keptNames = Array.isArray(kept) ? kept.filter(Boolean) : [];
+  return keptNames.length === 0 ? '' : ` ${keptSentence(keptNames)}`;
+};

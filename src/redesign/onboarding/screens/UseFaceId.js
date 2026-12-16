@@ -51,13 +51,15 @@ export default function UseFaceId({navigation}) {
     const mine = ++attempt.current;
     setBusy(true);
     try {
-      const result = await confirmBiometric(`Turn on ${name} for ValuMe`);
+      // A step left during the check-item write skips the prompt (no prompt over the previous screen).
+      const result = await confirmBiometric(`Turn on ${name} for ValuMe`, {isCurrent: () => mine === attempt.current});
       if (mine !== attempt.current) return;
       if (result === BIOMETRIC_CHECK.OK) go(true);
       else if (result === BIOMETRIC_CHECK.FAILED) setError(`${cap(name)} did not work. Try again, or skip for now.`);
     } finally {
+      // Also when the attempt was dropped (a move away during the prompt): on return the button works.
       running.current = false;
-      if (mine === attempt.current) setBusy(false);
+      setBusy(false);
     }
   };
 

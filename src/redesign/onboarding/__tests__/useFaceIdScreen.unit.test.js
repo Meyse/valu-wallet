@@ -168,6 +168,48 @@ describe('Use Face ID step', () => {
     expect(navigation.navigate).not.toHaveBeenCalled();
   });
 
+  it('a move away during the prompt does not leave the button busy: on return a tap shows the prompt again', async () => {
+    mockOb = makeOb();
+    let finish;
+    mockKeychain.getGenericPassword.mockReturnValueOnce(new Promise(resolve => (finish = resolve)));
+    const {tree, navigation} = await render();
+    let pending;
+    await act(async () => {
+      pending = byId(tree, 'faceid-on')[0].props.onPress();
+    });
+    expect(byId(tree, 'faceid-on')[0].props.loading).toBe(true);
+    await act(async () => {
+      navigation.fire('blur');
+      finish(false);
+      await pending;
+    });
+    expect(byId(tree, 'faceid-on')[0].props.loading).toBe(false);
+    mockKeychain.getGenericPassword.mockResolvedValueOnce({username: 'x', password: 'check'});
+    await tap(tree);
+    expect(mockKeychain.getGenericPassword).toHaveBeenCalledTimes(2);
+    expect(navigation.navigate).toHaveBeenCalledWith('CreateValuId');
+  });
+
+  it('Back during the check-item write: no prompt over the previous screen, the item is removed', async () => {
+    mockOb = makeOb();
+    let written;
+    mockKeychain.setGenericPassword.mockReturnValueOnce(new Promise(resolve => (written = resolve)));
+    const {tree, navigation} = await render();
+    let pending;
+    await act(async () => {
+      pending = byId(tree, 'faceid-on')[0].props.onPress();
+    });
+    await act(async () => {
+      navigation.fire('blur');
+      written(true);
+      await pending;
+    });
+    expect(mockKeychain.getGenericPassword).not.toHaveBeenCalled();
+    expect(mockKeychain.resetGenericPassword).toHaveBeenCalledTimes(1);
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    expect(byId(tree, 'faceid-on')[0].props.loading).toBe(false);
+  });
+
   it('Skip for now: no prompt, Face ID off', async () => {
     mockOb = makeOb();
     const {tree, navigation} = await render();
