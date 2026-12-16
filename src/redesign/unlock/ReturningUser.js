@@ -9,6 +9,7 @@
 // the one entry.
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  Alert,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -30,6 +31,7 @@ import {
   clearUnlockNotice,
   isWrongPasswordError,
   peekUnlockNotice,
+  removeLockedAccount,
   subscribeUnlockNotice,
   unlockWithPassword,
 } from '../accounts/accountActions';
@@ -45,6 +47,8 @@ import {biometryName} from '../logic/biometry';
 import {clearKept, refreshBiometry, scheduleKeptRead} from '../logic/biometryCache';
 import {setHoldOnboarding, setRedesignEnabled} from '../state/redesignState';
 import {lockStateAtStart, readSecret} from './deviceLockUnlock';
+import {useDeviceLockWords} from './useDeviceLockWords';
+import {deviceLockButton, deviceLockLead} from '../onboarding/deviceLockProbe';
 import {useDeeplinkForward} from '../state/useDeeplinkForward';
 import {colors, type} from '../theme/tokens';
 import {RIPPLE_ICON} from '../components/press';
@@ -253,7 +257,43 @@ export default function ReturningUser({navigation}) {
   // "Restore from backup": the onboarding opens over this screen (Wallet recovery); the wallets on
   // this phone stay. Its Back comes back here.
   const restore = () => setHoldOnboarding(true);
-  const lockWord = biometry?.biometry ? bioName : Platform.OS === 'ios' ? 'passcode' : 'screen lock';
+  // The words of the Lock step's own check (Android: a strong fingerprint the legacy check can miss).
+  const lockWords = useDeviceLockWords(deviceLocked, biometry);
+  const prompt = deviceLocked ? {lead: deviceLockLead(lockWords)} : {};
+
+  // "Remove from this phone" (restore screen): removes only the shown phone lock account and its
+  // own records, after a native confirm with the words of the Remove profile sheet. Other profiles:
+  // the next one shows here; none left: Welcome.
+  const [removing, setRemoving] = useState(false);
+  const removeDead = useCallback(async accountHash => {
+    if (inFlight.current || bioInFlight.current) return;
+    inFlight.current = true;
+    setRemoving(true);
+    setError(null);
+    try {
+      await removeLockedAccount({accountHash});
+    } catch (e) {
+      // Nothing was removed (one journaled write), or the wallet opened meanwhile.
+      setError('Profile not removed. Try again.');
+    } finally {
+      inFlight.current = false;
+      setRemoving(false);
+    }
+  }, []);
+  const askRemove = () => {
+    if (!account || removing || inFlight.current || bioInFlight.current) return;
+    const accountHash = account.accountHash;
+    const name = named?.id ? named.id : 'profile';
+    Alert.alert(
+      `Remove ${name}?`,
+      'This removes the profile and its wallet from this phone. You need the recovery phrase to get the wallet back.',
+      [
+        {text: 'Keep profile', style: 'cancel'},
+        {text: 'Remove profile', style: 'destructive', onPress: () => removeDead(accountHash)},
+      ],
+      {cancelable: true, userInterfaceStyle: 'dark'},
+    );
+  };
   const lockBody = {
     missing: 'This phone can no longer open the wallet. The phone lock that opened it was removed or changed. Restore the wallet from your backup.',
     'no-lock':
@@ -284,9 +324,9 @@ export default function ReturningUser({navigation}) {
                   </Text>
                   <Text
                     style={[type.bodyLarge, {color: colors.textSecondary}]}
-                    accessibilityLabel={lockBody ?? notice ?? unlockPromptText(accounts, named, {full: true})}
+                    accessibilityLabel={lockBody ?? notice ?? unlockPromptText(accounts, named, {...prompt, full: true})}
                     testID="unlock-body">
-                    {lockBody ?? notice ?? unlockPromptText(accounts, named)}
+                    {lockBody ?? notice ?? unlockPromptText(accounts, named, prompt)}
                   </Text>
                 </View>
               </View>
@@ -336,13 +376,14 @@ export default function ReturningUser({navigation}) {
               {deviceLocked ? (
                 lockState === 'missing' ? (
                   <>
-                    <ValuButton label="Restore from backup" onPress={restore} testID="unlock-restore" />
+                    <ValuButton label="Restore from backup" onPress={restore} disabled={removing} testID="unlock-restore" />
                     <TextLink label="Try again" onPress={unlockWithDeviceLock} testID="unlock-device-retry" />
+                    <TextLink label="Remove from this phone" onPress={askRemove} testID="unlock-device-remove" />
                   </>
                 ) : (
                   <>
                     <ValuButton
-                      label={`Unlock with ${lockWord}`}
+                      label={deviceLockButton(lockWords)}
                       onPress={unlockWithDeviceLock}
                       loading={busy || bioPending}
                       testID="unlock-device"

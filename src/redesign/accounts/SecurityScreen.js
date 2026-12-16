@@ -16,6 +16,7 @@ import {accountsWithOwnPassword, setFaceIdForAllAccounts} from './accountActions
 import {securityCopy} from './changePasswordCopy';
 import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
 import {selectOpenDeviceLock} from '../unlock/deviceLockUnlock';
+import {useDeviceLockWords} from '../unlock/useDeviceLockWords';
 
 const RETRY_MS = 1500;
 
@@ -50,6 +51,7 @@ export default function SecurityScreen({navigation}) {
   // The cached OS answer (read at unlock), so the row is in the first frame; read again on focus and
   // when the app comes back from the background (a change in the OS settings).
   const biometry = useBiometry(navigation);
+  const lockWords = useDeviceLockWords(deviceLock, biometry);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   // Names of the accounts that keep their own password (null: not known yet). The copy says "all
@@ -106,11 +108,11 @@ export default function SecurityScreen({navigation}) {
             <View
               style={styles.status}
               accessible
-              accessibilityLabel={`Phone lock, ${deviceLockText(biometry)}`}
+              accessibilityLabel={`Phone lock, ${deviceLockText(lockWords)}`}
               testID="security-device-lock">
               <Text style={[type.label, {color: colors.text}]}>Phone lock</Text>
               <Text style={[type.body, {color: colors.textSecondary}]}>
-                {deviceLockText(biometry)}
+                {deviceLockText(lockWords)}
               </Text>
             </View>
           ) : null}
@@ -139,11 +141,13 @@ export default function SecurityScreen({navigation}) {
 }
 
 // Option B: what locks the wallet on this phone (STE).
-const deviceLockText = biometry => {
+// words: useDeviceLockWords (the Lock step's own check, as the unlock screen).
+const deviceLockText = words => {
   const ios = Platform.OS === 'ios';
   const backup = ios ? 'your iPhone passcode' : 'your screen lock';
-  if (!biometry?.biometry) return `Locked with ${backup}. Nothing goes to Valu.`;
-  return `Locked with ${biometryName(biometry)} and ${backup}. Nothing goes to Valu.`;
+  if (words?.biometric == null) return `Locked with ${backup}. Nothing goes to Valu.`;
+  const name = words.biometric === 'fingerprint' ? 'your fingerprint' : words.biometric;
+  return `Locked with ${name} and ${backup}. Nothing goes to Valu.`;
 };
 
 const styles = StyleSheet.create({

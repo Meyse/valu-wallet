@@ -66,5 +66,25 @@ export function lockCopy(support, biometry, os = Platform.OS) {
   };
 }
 
+// The words for what opens a phone lock account, from the SAME capability check as the Lock step
+// (getDeviceLockSupport: Android asks the Keystore prompt for a strong biometric; the legacy
+// getSupportedBiometryType gate can say "no biometry" on a phone with a strong fingerprint).
+// {biometric: 'Face ID' | 'Touch ID' | 'fingerprint' | ... | null, backup: 'passcode' | 'screen lock'}.
+export function deviceLockWords(support, biometry, os = Platform.OS) {
+  const ios = os === 'ios';
+  const backup = ios ? 'passcode' : 'screen lock';
+  if (support?.biometric !== true) return {biometric: null, backup};
+  if (ios) return {biometric: biometryName(biometry), backup};
+  return {biometric: biometry?.display_name === 'Fingerprint' ? 'fingerprint' : biometryName(biometry), backup};
+}
+
+// Unlock copy of a phone lock account (STE): the lead of the prompt line and the button label.
+// "Use Face ID or your passcode" / "Use your fingerprint or your screen lock" / "Use your passcode".
+export const deviceLockLead = ({biometric, backup}) => {
+  if (biometric == null) return `Use your ${backup}`;
+  return `Use ${biometric === 'fingerprint' ? 'your fingerprint' : biometric} or your ${backup}`;
+};
+export const deviceLockButton = ({biometric, backup}) => `Unlock with ${biometric ?? backup}`;
+
 // The title of the system prompt that proves the lock at setup.
 export const SETUP_PROMPT = 'Lock Valu Wallet';

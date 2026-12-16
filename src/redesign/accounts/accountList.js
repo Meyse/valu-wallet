@@ -174,10 +174,15 @@ export const accountHoldingWallet = (accounts = [], publicIds = []) =>
 // name (screen readers).
 export const UNLOCK_NAME_MAX = 24;
 const UNLOCK_NAME_TAIL = 9;
-export const unlockPromptText = (accounts = [], account = null, {full = false} = {}) => {
+// lead: what the user does (a phone lock account: "Use Face ID or your passcode").
+export const unlockPromptText = (
+  accounts = [],
+  account = null,
+  {full = false, lead = 'Enter your password'} = {},
+) => {
   const chars = Array.from(String(account?.id ?? ''));
   if ((accounts ?? []).length < 2 || chars.length === 0) {
-    return 'Enter your password to unlock Valu Wallet.';
+    return `${lead} to unlock Valu Wallet.`;
   }
   let name = chars.join('');
   if (!full && chars.length > UNLOCK_NAME_MAX) {
@@ -185,5 +190,5 @@ export const unlockPromptText = (accounts = [], account = null, {full = false} =
     const tail = chars.slice(-UNLOCK_NAME_TAIL).join('').trimStart();
     name = `${head}…${tail}`;
   }
-  return `Enter your password to unlock ${name}.`;
+  return `${lead} to unlock ${name}.`;
 };

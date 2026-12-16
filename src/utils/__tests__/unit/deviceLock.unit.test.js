@@ -232,6 +232,10 @@ describe('wallet secret on Android', () => {
     await expect(readDeviceLockSecret('t')).rejects.toMatchObject({code: DEVICE_LOCK_ERRORS.MISSING});
     fail('E_DEVICE_LOCK_NO_LOCK');
     await expect(readDeviceLockSecret('t')).rejects.toMatchObject({code: DEVICE_LOCK_ERRORS.NO_LOCK});
+    // QA round 1: the system closed the prompt before (BiometricPrompt ERROR_CANCELED) and the slot
+    // still drains: a cancel (no error line), not a failure.
+    fail('E_BIOMETRIC_AUTH_IN_PROGRESS');
+    await expect(readDeviceLockSecret('t')).rejects.toMatchObject({code: DEVICE_LOCK_ERRORS.CANCELLED});
     fail('E_BIOMETRIC_AUTH_RETRYABLE');
     await expect(readDeviceLockSecret('t')).rejects.toMatchObject({code: DEVICE_LOCK_ERRORS.FAILED});
     m.getDeviceLockSecretStatus.mockResolvedValueOnce('INVALIDATED');

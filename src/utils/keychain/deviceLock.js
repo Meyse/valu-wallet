@@ -166,6 +166,10 @@ const mapIosError = async error => {
 const ANDROID_CODES = {
   E_BIOMETRIC_AUTH_CANCELLED: DEVICE_LOCK_ERRORS.CANCELLED,
   E_BIOMETRIC_ACTIVITY_UNAVAILABLE: DEVICE_LOCK_ERRORS.CANCELLED,
+  // The prompt before this one is still closing (the system cancelled it: BiometricPrompt
+  // ERROR_CANCELED, and the module keeps its slot until that callback): nothing went wrong, a
+  // retry works. Silent, as a cancel.
+  E_BIOMETRIC_AUTH_IN_PROGRESS: DEVICE_LOCK_ERRORS.CANCELLED,
   E_DEVICE_LOCK_KEY_MISSING: DEVICE_LOCK_ERRORS.MISSING,
   E_DEVICE_LOCK_INVALIDATED: DEVICE_LOCK_ERRORS.MISSING,
   E_DEVICE_LOCK_NO_LOCK: DEVICE_LOCK_ERRORS.NO_LOCK,

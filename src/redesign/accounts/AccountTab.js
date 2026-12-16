@@ -90,9 +90,13 @@ export default function AccountTab({navigation}) {
   // The identity check result of this profile, as Home or Identity check last read it (no read here).
   const identityStatus = identityStatusText(useLastIdentityState(open?.accountHash));
   const bioName = biometryName(biometry);
-  const security = biometry?.biometry
-    ? `${bioName.charAt(0).toUpperCase()}${bioName.slice(1)} ${record?.biometry ? 'on' : 'off'}`
-    : null;
+  // A phone lock account (option B): the phone lock opens it, as the Security screen says; there is
+  // no Face ID switch to be on or off.
+  const security = record?.deviceLock === true
+    ? 'Phone lock'
+    : biometry?.biometry
+      ? `${bioName.charAt(0).toUpperCase()}${bioName.slice(1)} ${record?.biometry ? 'on' : 'off'}`
+      : null;
 
   const lock = async () => {
     setLocking(true);

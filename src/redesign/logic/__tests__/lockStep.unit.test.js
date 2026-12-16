@@ -9,7 +9,14 @@ jest.mock('../../../utils/keychain/deviceLock', () => ({
 }));
 jest.mock('../../../utils/asyncStore/authDataStorage', () => ({readStoredAccounts: jest.fn(async () => [])}));
 import {LOCK_STEP_NAME, ROUTES, nextRoute, stepListFor} from '../steps';
-import {lockCopy, probeDeviceLock, secretReplaceable} from '../../onboarding/deviceLockProbe';
+import {
+  deviceLockButton,
+  deviceLockLead,
+  deviceLockWords,
+  lockCopy,
+  probeDeviceLock,
+  secretReplaceable,
+} from '../../onboarding/deviceLockProbe';
 
 const walk = (path, opts, from = ROUTES.welcome) => {
   const order = [from];
@@ -180,5 +187,28 @@ describe('Lock your wallet: copy', () => {
     expect(lockCopy({biometric: false}, null, 'android').body).toBe(
       'Your wallet is encrypted on this phone. Your screen lock opens it. Nothing goes to Valu.',
     );
+  });
+});
+
+describe('Lock your wallet: unlock words (QA round 1)', () => {
+  const words = (support, biometry, os) => deviceLockWords(support, biometry, os);
+  it('Android: a strong fingerprint the legacy check calls "no biometry" still names the fingerprint', () => {
+    const w = words({biometric: true}, {display_name: 'Fingerprint', biometry: false}, 'android');
+    expect(w).toEqual({biometric: 'fingerprint', backup: 'screen lock'});
+    expect(deviceLockButton(w)).toBe('Unlock with fingerprint');
+    expect(deviceLockLead(w)).toBe('Use your fingerprint or your screen lock');
+  });
+  it('iOS: Face ID and the passcode', () => {
+    const w = words({biometric: true}, {display_name: 'Face ID', biometry: true}, 'ios');
+    expect(deviceLockButton(w)).toBe('Unlock with Face ID');
+    expect(deviceLockLead(w)).toBe('Use Face ID or your passcode');
+  });
+  it('no biometric for the lock: the passcode or the screen lock only', () => {
+    const ios = words({biometric: false}, {display_name: 'Face ID', biometry: true}, 'ios');
+    expect(deviceLockButton(ios)).toBe('Unlock with passcode');
+    expect(deviceLockLead(ios)).toBe('Use your passcode');
+    const android = words({biometric: false}, {display_name: 'Fingerprint', biometry: false}, 'android');
+    expect(deviceLockButton(android)).toBe('Unlock with screen lock');
+    expect(deviceLockLead(android)).toBe('Use your screen lock');
   });
 });

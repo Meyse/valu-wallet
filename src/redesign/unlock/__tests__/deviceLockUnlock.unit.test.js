@@ -11,6 +11,8 @@ const mockUnlock = jest.fn();
 const mockRead = jest.fn();
 const mockStatus = jest.fn();
 const mockHold = jest.fn();
+const mockSupport = jest.fn();
+const mockRemove = jest.fn();
 jest.mock('react-redux', () => ({
   useDispatch: () => jest.fn(),
   useSelector: fn =>
@@ -31,7 +33,9 @@ jest.mock('../../../utils/keychain/deviceLock', () => ({
   },
   readDeviceLockSecret: (...a) => mockRead(...a),
   getDeviceLockSecretStatus: (...a) => mockStatus(...a),
+  getDeviceLockSupport: (...a) => mockSupport(...a),
 }));
+jest.mock('../../../utils/asyncStore/authDataStorage', () => ({readStoredAccounts: jest.fn(async () => [])}));
 const mockBioRead = jest.fn();
 jest.mock('../../../utils/keychain/biometrics', () => ({getUnlockBiometricPassword: (...a) => mockBioRead(...a)}));
 jest.mock('../../accounts/accountActions', () => ({
@@ -40,10 +44,14 @@ jest.mock('../../accounts/accountActions', () => ({
   clearUnlockNotice: jest.fn(),
   isWrongPasswordError: e => /incorrect password/i.test(String(e?.message)),
   peekUnlockNotice: () => null,
+  removeLockedAccount: (...a) => mockRemove(...a),
   subscribeUnlockNotice: () => () => {},
   unlockWithPassword: (...a) => mockUnlock(...a),
 }));
-jest.mock('../../accounts/accountList', () => ({unlockPromptText: () => 'Unlock', profileDisplayName: account => account?.id ?? ''}));
+jest.mock('../../accounts/accountList', () => ({
+  unlockPromptText: (accounts, account, o) => `${o?.lead ?? 'Enter your password'} to unlock Valu Wallet.`,
+  profileDisplayName: account => account?.id ?? '',
+}));
 jest.mock('../../state/profileLook', () => ({useProfileLook: () => null}));
 jest.mock('../../components/OnboardingBackground', () => ({__esModule: true, default: () => null, useBackgroundControls: () => ({fadeTo: jest.fn()})}));
 jest.mock('../../components/Sheet', () => ({BackdropSourceContext: require('react').createContext(null)}));
@@ -66,6 +74,7 @@ jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/press', () => ({RIPPLE_ICON: {}}));
 jest.mock('../../state/redesignState', () => ({setRedesignEnabled: jest.fn(), setHoldOnboarding: (...a) => mockHold(...a)}));
 jest.mock('../../state/useDeeplinkForward', () => ({useDeeplinkForward: () => {}}));
+import {Alert} from 'react-native';
 import ReturningUser from '../ReturningUser';
 import {checkWithDeviceLock, lockStateAtStart, lockStateOfError, readSecret, selectOpenDeviceLock} from '../deviceLockUnlock';
 import {__resetBiometryForTests} from '../../logic/biometryCache';
@@ -100,7 +109,11 @@ describe('unlock screen of a phone lock account', () => {
     mockStatus.mockReset().mockResolvedValue('present');
     mockHold.mockReset();
     mockBioRead.mockReset();
+    mockSupport.mockReset().mockResolvedValue({supported: true, reason: null, biometric: true});
+    mockRemove.mockReset().mockResolvedValue([]);
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   });
+  afterEach(() => jest.restoreAllMocks());
 
   it('opens with the system prompt on arrival; no password field and no old wallet UI link', async () => {
     mockRead.mockResolvedValue(SECRET);
@@ -170,6 +183,60 @@ describe('unlock screen of a phone lock account', () => {
     expect(byId(tree, 'unlock-restore')).toHaveLength(1);
   });
 
+  it('the prompt line names the phone lock, never a password (QA: "Enter your password" with no field)', async () => {
+    mockSuppress = true;
+    const tree = await render();
+    expect(text(tree)).toContain('Use Face ID or your passcode to unlock Valu Wallet.');
+    expect(text(tree)).not.toMatch(/password/i);
+  });
+
+  it('the button follows the Lock step check: no biometric there -> the passcode', async () => {
+    mockSuppress = true;
+    mockSupport.mockResolvedValue({supported: true, reason: null, biometric: false});
+    const tree = await render();
+    expect(byId(tree, 'unlock-device')[0].props.label).toBe('Unlock with passcode');
+    expect(text(tree)).toContain('Use your passcode to unlock Valu Wallet.');
+  });
+
+  it('restore screen: Remove from this phone asks first, with the Remove profile words', async () => {
+    mockStatus.mockResolvedValue('missing');
+    const tree = await render();
+    const link = byId(tree, 'unlock-device-remove')[0];
+    expect(link.props.label).toBe('Remove from this phone');
+    await act(async () => link.props.onPress());
+    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    const [title, body, buttons] = Alert.alert.mock.calls[0];
+    expect(title).toBe('Remove Main?');
+    expect(body).toBe(
+      'This removes the profile and its wallet from this phone. You need the recovery phrase to get the wallet back.',
+    );
+    expect(buttons.map(b => [b.text, b.style])).toEqual([
+      ['Keep profile', 'cancel'],
+      ['Remove profile', 'destructive'],
+    ]);
+    // Keep: nothing is removed.
+    expect(mockRemove).not.toHaveBeenCalled();
+    await act(async () => buttons[1].onPress());
+    expect(mockRemove).toHaveBeenCalledWith({accountHash: 'a'});
+    expect(byId(tree, 'error-text')).toHaveLength(0);
+  });
+
+  it('a removal that fails says so and keeps the restore screen', async () => {
+    mockStatus.mockResolvedValue('missing');
+    mockRemove.mockRejectedValue(Object.assign(new Error('x'), {code: 'REMOVE_FAILED'}));
+    const tree = await render();
+    await act(async () => byId(tree, 'unlock-device-remove')[0].props.onPress());
+    await act(async () => Alert.alert.mock.calls[0][2][1].onPress());
+    expect(text(tree)).toContain('Profile not removed. Try again.');
+    expect(byId(tree, 'unlock-restore')).toHaveLength(1);
+  });
+
+  it('the remove link shows only on the restore screen', async () => {
+    mockSuppress = true;
+    const tree = await render();
+    expect(byId(tree, 'unlock-device-remove')).toHaveLength(0);
+  });
+
   it('a password account keeps the password field and the Face ID button (unchanged)', async () => {
     mockAccounts = [{accountHash: 'a', id: 'Main', biometry: true}];
     mockSuppress = true;
@@ -189,6 +256,8 @@ describe('phone lock helpers', () => {
     expect(lockStateOfError(err('DEVICE_LOCK_UNSUPPORTED'))).toBe('failed');
     expect(lockStateOfError(err('DEVICE_LOCK_NO_LOCK'))).toBe('no-lock');
     expect(lockStateOfError(err('E_OTHER'))).toBe('failed');
+    // A prompt the system closed (Android ERROR_CANCELED) is a cancel, as the user's.
+    expect(lockStateOfError(err('DEVICE_LOCK_CANCELLED'))).toBe('cancelled');
   });
 
   it('start state: missing, no-lock, else ask the prompt', async () => {

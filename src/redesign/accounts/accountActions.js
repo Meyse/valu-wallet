@@ -15,6 +15,7 @@ import {
   resetPasswordForAllAccounts,
   setAccountPublicId,
   setBiometryForAccounts,
+  deleteUser,
 } from '../../utils/asyncStore/authDataStorage';
 import {
   clearActiveAccountLifecycles,
@@ -70,6 +71,7 @@ export const defaultDeps = () => ({
   storeBiometricPassword,
   removeBiometricPassword,
   removeDeviceLockSecret,
+  deleteUser,
   clearBackupRecord,
   removeWelcome,
   clearAccountLeftovers,
@@ -528,6 +530,75 @@ async function runRemove(d, confirmed) {
   clearPendingDeeplink(d);
   await openAccountOrLock(d, next.accountHash, password, epoch);
   return next.accountHash;
+}
+
+// ---- Remove a wallet this phone can no longer open (unlock screen, option B) ----
+
+// "Remove from this phone" on the restore screen: the wallet is locked and the phone lock account
+// shown there cannot be opened (its secret is gone). removeOpenAccount needs that account open and
+// keeps the last one; this path removes exactly the one locked phone lock account, also the last
+// one (the app then shows Welcome). The account record, its keys and its personal and service
+// records go in one journaled write (deleteUser): a failure there throws REMOVE_FAILED and leaves
+// every record as it was. Then its own records (backup, welcome, contacts, attestations, look,
+// coin list entries, its own Face ID entry) go, best effort, as after R1. The phone lock secret
+// goes only when no other account on the phone is a phone lock account (another one may still
+// open with it). Other accounts are never changed. Resolves the list of the accounts left.
+export function removeLockedAccount({accountHash = null, deps = null} = {}) {
+  if (runningSwitch != null) {
+    return Promise.reject(codedError('SWITCH_RUNNING', 'A profile is opening.'));
+  }
+  const run = runRemoveLocked(withDeps(deps), accountHash);
+  runningSwitch = run;
+  const clear = () => {
+    if (runningSwitch === run) runningSwitch = null;
+  };
+  run.then(clear, clear);
+  return run;
+}
+
+async function runRemoveLocked(d, accountHash) {
+  // Only while the wallet is locked: an open session is never closed from here.
+  const assertLocked = () => {
+    if (d.store.getState().authentication.signedIn === true) {
+      throw codedError('SESSION_CHANGED', 'The wallet opened. Nothing was removed.');
+    }
+  };
+  assertLocked();
+  if (typeof accountHash !== 'string' || accountHash.length === 0) {
+    throw codedError('ACCOUNT_NOT_FOUND', 'Profile not found.');
+  }
+  const stored = await d.readStoredAccounts();
+  const target = stored.find(account => account.accountHash === accountHash);
+  if (target == null) throw codedError('ACCOUNT_NOT_FOUND', 'Profile not found.');
+  if (target.deviceLock !== true) {
+    throw codedError('NOT_DEVICE_LOCK', 'This profile cannot be removed here.');
+  }
+  assertLocked();
+
+  let remaining;
+  try {
+    remaining = await d.deleteUser(accountHash, {assertOwner: assertLocked});
+  } catch (error) {
+    // The journal rolled back: every account is as it was.
+    throw codedError('REMOVE_FAILED', 'The profile was not removed.');
+  }
+  remaining = Array.isArray(remaining) ? remaining : [];
+  // The list in the store: with no account left the app shows Welcome.
+  d.store.dispatch(setAccounts(remaining));
+
+  const bestEffort = work =>
+    Promise.resolve()
+      .then(work)
+      .catch(() => {});
+  await bestEffort(() => d.clearBackupRecord(accountHash));
+  await bestEffort(() => d.removeWelcome(accountHash));
+  await bestEffort(() => d.clearAccountLeftovers(accountHash, target.id));
+  if (target.biometry === true) await bestEffort(() => d.removeBiometricPassword(accountHash));
+  if (!remaining.some(account => account?.deviceLock === true)) {
+    await bestEffort(() => d.removeDeviceLockSecret());
+  }
+  if ((await readPreviousAccount()) === accountHash) await recordPreviousAccount(null);
+  return remaining;
 }
 
 // ---- One password (Security, Change password) ----
