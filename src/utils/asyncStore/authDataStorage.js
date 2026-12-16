@@ -169,6 +169,16 @@ const readStoredUsersUnlocked = async () => {
 export const readStoredAccounts = () =>
   queueUserStorageWrite(async () => (await readStoredUsersUnlocked()).users);
 
+// The stored accounts, or null when no account record is stored (a new phone, or a read that came
+// back null): readStoredAccounts reads both as an empty list. A list with every profile removed is
+// a stored record with no accounts ([]). Throws on a damaged list. For the Face ID vault rules
+// (biometrics.js): a null record never counts as "no profile".
+export const readStoredAccountList = () =>
+  queueUserStorageWrite(async () => {
+    const raw = await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY);
+    return raw == null ? null : strictStoredUsers(raw);
+  });
+
 // Whether the password opens every stored key of this account. Throws ACCOUNT_NOT_FOUND.
 export const accountPasswordMatches = (accountHash, password) =>
   queueUserStorageWrite(async () => {

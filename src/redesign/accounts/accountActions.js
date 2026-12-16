@@ -28,6 +28,7 @@ import {setAccounts, setSuppressUnlockAutoBiometrics, signOut} from '../../actio
 import {removeSessionCredential} from '../../utils/keychain/keychain';
 import {
   SHARED_BIOMETRIC_KEY,
+  clearBiometricVaultIfUnused,
   removeBiometricPassword,
   storeBiometricPassword,
 } from '../../utils/keychain/biometrics';
@@ -73,6 +74,7 @@ export const defaultDeps = () => ({
   removeSessionCredential,
   storeBiometricPassword,
   removeBiometricPassword,
+  clearBiometricVaultIfUnused,
   removeDeviceLockSecret,
   readDeviceLockSecret,
   deleteUser,
@@ -609,13 +611,22 @@ async function runRemove(d, confirmed) {
     .catch(() => {});
   if (removed?.biometry === true) {
     await Promise.resolve()
-      .then(() => d.removeBiometricPassword(open.accountHash))
+      .then(() => removeFaceIdEntryOf(d, open.accountHash))
       .catch(() => {});
   }
   await recordPreviousAccount(null);
   clearPendingDeeplink(d);
   await openAccountOrLock(d, next.accountHash, password, epoch);
   return next.accountHash;
+}
+
+// After a profile with Face ID on was removed: when no stored profile has Face ID on any more (the
+// last one went), the vault, its flag and its key go (Android; nothing left to protect, and a vault
+// left behind would refuse the next profile's "Turn on"). Otherwise, or when the list could not be
+// read, only the removed profile's own entry goes, as before.
+async function removeFaceIdEntryOf(d, accountHash) {
+  if (await d.clearBiometricVaultIfUnused()) return;
+  await d.removeBiometricPassword(accountHash);
 }
 
 // ---- Remove a wallet this phone can no longer open (unlock screen, option B) ----
@@ -681,7 +692,7 @@ async function runRemoveLocked(d, accountHash) {
   await bestEffort(() => d.clearBackupRecord(accountHash));
   await bestEffort(() => d.removeWelcome(accountHash));
   await bestEffort(() => d.clearAccountLeftovers(accountHash, target.id));
-  if (target.biometry === true) await bestEffort(() => d.removeBiometricPassword(accountHash));
+  if (target.biometry === true) await bestEffort(() => removeFaceIdEntryOf(d, accountHash));
   if (!remaining.some(account => account?.deviceLock === true)) {
     await bestEffort(() => d.removeDeviceLockSecret());
   }
@@ -890,8 +901,10 @@ async function runChangePassword(oldPassword, newPassword, d) {
 
 // ---- One Face ID entry ----
 
-// Security: Face ID on stores the session password as the one entry; off clears the flags (the
-// entry stays until Face ID is set again, as in the old wallet UI).
+// Security: Face ID on stores the session password as the one entry; off clears the flags of every
+// profile. The entry stays until Face ID is set again (as in the old wallet UI), except on Android
+// when the list read after it holds the open profile and no profile with Face ID on: then the vault,
+// its flag and its key go (clearBiometricVaultIfUnused), so no stale vault refuses a later "Turn on".
 export async function setFaceIdForAllAccounts(on, {deps = null} = {}) {
   const d = withDeps(deps);
   if (on) {
@@ -902,6 +915,13 @@ export async function setFaceIdForAllAccounts(on, {deps = null} = {}) {
     publishBiometry(d, true, await d.setBiometryForAccounts(hashes, true));
   } else {
     publishBiometry(d, false, await d.setBiometryForAccounts(null, false));
+    const openHash = d.store.getState().authentication.activeAccount?.accountHash;
+    if (typeof openHash === 'string' && openHash.length > 0) {
+      // Best effort: Face ID is off either way.
+      await Promise.resolve()
+        .then(() => d.clearBiometricVaultIfUnused({requireAccount: openHash}))
+        .catch(() => {});
+    }
   }
 }
 

@@ -378,11 +378,22 @@ describe('JS erase sites are reached only through the dedicated code or status',
       expect(gate).toBeGreaterThan(0);
       expect(body.indexOf('_clearUnrecoverableBiometricVaultUnlocked(')).toBeGreaterThan(gate);
     }
-    // removeBiometricCredential (the native key) only in the dedicated invalidation.
-    expect(callsOf(store, 'await removeBiometricCredential(')).toBe(1);
+    // removeBiometricCredential (the native key) only in the dedicated invalidation, and in the clear
+    // when no stored profile has Face ID on (biometrics.js clearBiometricVaultIfUnused decides it).
+    expect(callsOf(store, 'await removeBiometricCredential(')).toBe(2);
     const invalidate = store.indexOf('async _invalidateCurrentSetBiometricVaultUnlocked(');
-    expect(store.indexOf('await removeBiometricCredential(')).toBeGreaterThan(invalidate);
-    expect(store.indexOf('await removeBiometricCredential(')).toBeLessThan(store.indexOf('async initializeUnlocked('));
+    const first = store.indexOf('await removeBiometricCredential(');
+    expect(first).toBeGreaterThan(invalidate);
+    expect(first).toBeLessThan(store.indexOf('async initializeUnlocked('));
+    const unused = store.indexOf('async clearBiometricVaultAtomic(');
+    const second = store.indexOf('await removeBiometricCredential(', first + 1);
+    expect(second).toBeGreaterThan(unused);
+    expect(second).toBeLessThan(store.indexOf('async _clearUnusedBiometricVaultUnlocked('));
+    const biometrics = sourceOf('biometrics.js');
+    expect(callsOf(biometrics, 'SecureStorage.clearBiometricVaultAtomic(')).toBe(1);
+    expect(biometrics).toMatch(
+      /if \(!Array\.isArray\(accounts\)\) return false;[\s\S]*if \(accounts\.some\(account => account\?\.biometry === true\)\) return false;\s*await SecureStorage\.clearBiometricVaultAtomic\(\);/,
+    );
 
     const migration = sourceOf('biometricMigration.js');
     expect(callsOf(migration, 'await discardUnrecoverableDestination()')).toBe(1);

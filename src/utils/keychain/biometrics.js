@@ -90,19 +90,42 @@ export const getBiometricPassword = async (accountHash, title) =>
   (await getUnlockBiometricPassword(accountHash, title, {sharedFirst: false})).password;
 
 // A stored profile (not one of `coveredKeys`, the entries this write sets or replaces) with Face ID
-// on expects its entry in the stored vault. Cannot tell (a damaged or locked account list): true.
-// Only asked with a vault stored, so a list that reads null or empty (a record read that came back
-// null gives an empty list) cannot be told apart from a failed read: true, nothing replaced.
+// on expects its entry in the stored vault. Cannot tell (a damaged or locked account list, or no
+// account record: a record read that came back null cannot be told apart from a failed read): true,
+// nothing replaced. A stored list with no accounts (every profile removed) is known: no profile
+// expects an entry, so a vault left by removed profiles may be replaced.
+// Required here, not imported: the account storage loads the Redux store.
+const readAccountList = () => require('../asyncStore/authDataStorage').readStoredAccountList();
+
 const otherProfilesExpectEntries = async coveredKeys => {
   try {
-    // Required here, not imported: the account storage loads the Redux store.
-    const {readStoredAccounts} = require('../asyncStore/authDataStorage');
-    const accounts = await readStoredAccounts();
-    if (!Array.isArray(accounts) || accounts.length === 0) return true;
+    const accounts = await readAccountList();
+    if (!Array.isArray(accounts)) return true;
     return accounts.some(account => account?.biometry === true && !coveredKeys.has(account.accountHash));
   } catch (e) {
     return true;
   }
+};
+
+// Android, after a profile with Face ID on was removed or Face ID was turned off: when the stored
+// list (read now; a failed, damaged or null read changes nothing) has no profile with Face ID on,
+// nothing is left to protect, and the vault, its flag and its key go (no prompt). A vault that stays
+// (a KEY_ONLY state) would otherwise make the next profile's "Turn on" wait for profiles that are
+// gone. requireAccount (optional): the list must hold this account (the open one), else no change.
+// Resolves true when cleared. iOS: nothing to clear here (false).
+export const clearBiometricVaultIfUnused = async ({requireAccount = null} = {}) => {
+  if (Platform.OS !== 'android') return false;
+  let accounts;
+  try {
+    accounts = await readAccountList();
+  } catch (e) {
+    return false;
+  }
+  if (!Array.isArray(accounts)) return false;
+  if (requireAccount != null && !accounts.some(account => account?.accountHash === requireAccount)) return false;
+  if (accounts.some(account => account?.biometry === true)) return false;
+  await SecureStorage.clearBiometricVaultAtomic();
+  return true;
 };
 
 // Android, a write that would make a new vault: `run(replaceUnreadableVault)`. When the vault key

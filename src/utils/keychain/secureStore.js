@@ -1179,7 +1179,9 @@ class SecureStore {
    * KEY_PERMANENTLY_INVALIDATED means the old ciphertext is cryptographically
    * unrecoverable; KEY_ONLY only when no other stored profile expects an entry. Clear it and its flag before creating a replacement,
    * so a cancellation/crash cannot pair the new key with the old vault.
-   * Returns the flags without the vault flag.
+   * The flag goes first: a crash between the steps leaves a vault without the flag (the next write
+   * reads or replaces it), never the flag without a vault, which every later write would refuse as
+   * a failed read. Returns the flags without the vault flag.
    */
   async _clearUnrecoverableBiometricVaultUnlocked(previousFlags) {
     let resetFlags = previousFlags;
@@ -1192,10 +1194,38 @@ class SecureStore {
         SecureStore.FLAG_STORE_HAS_BIOMETRIC_VAULT,
       );
     }
-    await AsyncStorage.removeItem(SecureStore.SECURE_STORE_BIOMETRIC_VAULT_KEY);
     await AsyncStorage.setItem(SecureStore.SECURE_STORE_FLAG_KEY, resetFlags.toString());
     this.flags = resetFlags;
+    await AsyncStorage.removeItem(SecureStore.SECURE_STORE_BIOMETRIC_VAULT_KEY);
     return resetFlags;
+  }
+
+  /**
+   * No stored profile has Face ID on any more (biometrics.js clearBiometricVaultIfUnused decides it
+   * from a list that was read, never from a failed or null read): the vault, its flag and the native
+   * key go, so the next profile starts from nothing. No prompt, nothing read. In the order flag,
+   * vault, key: a crash at any point leaves a state the next write takes (a vault without the flag,
+   * or a key without a vault). A key that could not be removed stays (the next write reuses it).
+   */
+  async clearBiometricVaultAtomic() {
+    return this.withStoreMutationLock(async () => {
+      await this.recoverTransitionUnlocked();
+      await this.loadStoredFlagsUnlocked();
+      await this._clearUnusedBiometricVaultUnlocked(this.flags);
+      try {
+        await removeBiometricCredential();
+      } catch (_) {}
+    });
+  }
+
+  async _clearUnusedBiometricVaultUnlocked(flags) {
+    let resetFlags = flags;
+    if (resetFlags.and(SecureStore.FLAG_STORE_HAS_BIOMETRIC_VAULT).toNumber()) {
+      resetFlags = resetFlags.xor(SecureStore.FLAG_STORE_HAS_BIOMETRIC_VAULT);
+    }
+    await AsyncStorage.setItem(SecureStore.SECURE_STORE_FLAG_KEY, resetFlags.toString());
+    this.flags = resetFlags;
+    await AsyncStorage.removeItem(SecureStore.SECURE_STORE_BIOMETRIC_VAULT_KEY);
   }
 
   /**
@@ -1215,7 +1245,9 @@ class SecureStore {
       if (status === ANDROID_BIOMETRIC_CREDENTIAL_STATUS.VALID) return {created: false};
       const vault = await AsyncStorage.getItem(SecureStore.SECURE_STORE_BIOMETRIC_VAULT_KEY);
       this._assertVaultReplaceableUnlocked(status, vault, replaceUnreadableVault);
-      if (vault != null) {
+      // Also a stored-vault flag with no vault (an interrupted clear): with no usable key nothing can
+      // be read, and a new key next to that flag would refuse every later write.
+      if (vault != null || this.biometryFlagSet()) {
         await this._clearUnrecoverableBiometricVaultUnlocked(this.flags);
       }
       await generateBiometricCredential();
@@ -1249,7 +1281,8 @@ class SecureStore {
     let bioCred = null;
     if (status !== ANDROID_BIOMETRIC_CREDENTIAL_STATUS.VALID) {
       this._assertVaultReplaceableUnlocked(status, previousVault, replaceUnreadableVault);
-      if (previousVault != null) {
+      // Also a stored-vault flag with no vault, as in prepareBiometricVaultCredentialAtomic.
+      if (previousVault != null || this.biometryFlagSet()) {
         previousFlags = await this._clearUnrecoverableBiometricVaultUnlocked(previousFlags);
         previousVault = null;
       }
@@ -1323,13 +1356,23 @@ class SecureStore {
       // Best-effort rollback preserves an existing vault if the storage layer
       // reports a failed/partial write. A successful write is self-verifying on
       // the next read even if the process exits before this check completes.
+      // Every crash point leaves the flag consistent with a vault: with no vault before, the flag
+      // goes first (without the vault bit) and the vault after it, so a crash leaves at most a vault
+      // without the flag (the next write reads it with the same key). With a vault before, the vault
+      // comes back first and the flag after it (the flag is set in both).
       if (previousVault == null) {
+        let rollbackFlags = previousFlags;
+        if (rollbackFlags.and(SecureStore.FLAG_STORE_HAS_BIOMETRIC_VAULT).toNumber()) {
+          rollbackFlags = rollbackFlags.xor(SecureStore.FLAG_STORE_HAS_BIOMETRIC_VAULT);
+        }
+        await AsyncStorage.setItem(flagsKey, rollbackFlags.toString());
+        this.flags = rollbackFlags;
         await AsyncStorage.removeItem(vaultKey);
       } else {
         await AsyncStorage.setItem(vaultKey, previousVault);
+        await AsyncStorage.setItem(flagsKey, previousFlags.toString());
+        this.flags = previousFlags;
       }
-      await AsyncStorage.setItem(flagsKey, previousFlags.toString());
-      this.flags = previousFlags;
       throw error;
     }
 
