@@ -710,12 +710,18 @@ const splitByPassword = async (d, password) => {
 const accountsOpeningWith = async (d, password) =>
   (await splitByPassword(d, password)).opens.map(account => account.accountHash);
 
-// Change password, before the change: the names of the accounts that the session password does
-// not open. They keep their own password.
+// The entries of the accounts a password does not open (changePasswordCopy.js kept): the name of an
+// account with its own password, or {name, phoneLock: true} for a phone lock account (option B). A
+// switch moves only the first kind to the shared password; a phone lock account keeps its phone lock.
+const keptEntries = accounts =>
+  accounts.map(account => (account.deviceLock === true ? {name: account.id, phoneLock: true} : account.id));
+
+// Change password, before the change: the accounts that the session password does not open. They
+// keep their own password or their phone lock (keptEntries).
 export async function accountsWithOwnPassword({deps = null} = {}) {
   const d = withDeps(deps);
   const password = await sessionPassword(d);
-  return (await splitByPassword(d, password)).other.map(account => account.id);
+  return keptEntries((await splitByPassword(d, password)).other);
 }
 
 // Shown on the unlock screen after a change that set the new password but locked the wallet.
@@ -767,7 +773,8 @@ const publishBiometry = (d, biometry, accounts) => {
 // one journal (all or none). The one Face ID entry follows: it holds the new password, or Face ID
 // is off. Throws INCORRECT_PASSWORD or CHANGE_FAILED (nothing changed), or REOPEN_FAILED (the new
 // password is in force and the wallet is locked). Returns {faceId, opened, kept}: names of the
-// accounts the new password opens and of those that keep their own password (null: not known).
+// accounts the new password opens, and the entries (keptEntries) of those that keep their own
+// password or their phone lock (null: not known).
 // After the change the open account opens again with the new password: its keys in the session
 // were encrypted with the old one. If that fails, the wallet locks (the new password unlocks it).
 export function changePasswordForAll(oldPassword, newPassword, {deps = null} = {}) {
@@ -837,7 +844,7 @@ async function runChangePassword(oldPassword, newPassword, d) {
     split = null;
   }
   const opened = split ? split.opens.map(account => account.id) : null;
-  const kept = split ? split.other.map(account => account.id) : null;
+  const kept = split ? keptEntries(split.other) : null;
 
   // Option B: the secret no longer opens any account (they changed in one journal): remove it.
   // Best effort: a left secret opens nothing.

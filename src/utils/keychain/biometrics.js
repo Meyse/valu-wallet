@@ -138,7 +138,9 @@ export const prepareBiometricPasswordStore = async ({title, subtitle = null, ios
     await migrateLegacyAndroidBiometricVault(title);
     await SecureStorage.prepareBiometricVaultCredentialAtomic();
     if (isCurrent && !(await isCurrent())) return {result: BIOMETRIC_CHECK.CANCELLED, handle: null};
-    handle = await authorizeAndroidBiometricCredential(title, subtitle);
+    // isCurrent again right before the prompt (after the awaited status check): null, no prompt.
+    handle = await authorizeAndroidBiometricCredential(title, subtitle, {isCurrent});
+    if (handle == null) return {result: BIOMETRIC_CHECK.CANCELLED, handle: null};
     if (isCurrent && !(await isCurrent())) {
       await releaseAuthorizedAndroidBiometricCredential(handle);
       return {result: BIOMETRIC_CHECK.CANCELLED, handle: null};

@@ -178,6 +178,59 @@ describe('Android onboarding: one biometric prompt', () => {
     expect(await AsyncStorage.getItem(VAULT_KEY)).toBe(vaultBefore);
   });
 
+  it('a credential file that cannot be read (native CHECK error, not INVALIDATED): the tap and the write fail and delete nothing', async () => {
+    await storeBiometricPassword('otherProfile', 'other-pw');
+    const vaultBefore = await AsyncStorage.getItem(VAULT_KEY);
+    const keyBefore = phone.credential;
+    const readError = () =>
+      Object.assign(new Error('Unable to access the enrollment-bound biometric credential.'), {
+        code: 'E_BIOMETRIC_ENROLLMENT_KEY_CHECK',
+      });
+    native.getEnrollmentBoundCredentialStatus.mockImplementation(async () => {
+      throw readError();
+    });
+    native.setEnrollmentBoundCredential.mockClear();
+    native.authorizeEnrollmentBoundCredential.mockClear();
+
+    expect(await turnOn()).toEqual({result: BIOMETRIC_CHECK.FAILED, handle: null});
+    await expect(storeBiometricPassword('valu.accounts.shared', 'pw')).rejects.toBeTruthy();
+    expect(native.setEnrollmentBoundCredential).not.toHaveBeenCalled();
+    expect(native.removeEnrollmentBoundCredential).not.toHaveBeenCalled();
+    expect(native.authorizeEnrollmentBoundCredential).not.toHaveBeenCalled();
+    expect(phone.credential).toBe(keyBefore);
+    expect(await AsyncStorage.getItem(VAULT_KEY)).toBe(vaultBefore);
+
+    // Once the file reads again, the earlier entry still opens.
+    native.getEnrollmentBoundCredentialStatus.mockImplementation(async () => phone.status);
+    expect(await SecureStorage.getPasswordFromBiometricVault('otherProfile')).toBe('other-pw');
+  });
+
+  it('Back during the status check before the prompt: no prompt (the step is checked again right before it)', async () => {
+    await storeBiometricPassword('otherProfile', 'other-pw');
+    // The status checks of one tap on a phone with a usable key; the last one is right before the prompt.
+    let calls = 0;
+    native.getEnrollmentBoundCredentialStatus.mockImplementation(async () => {
+      calls += 1;
+      return phone.status;
+    });
+    const first = await turnOn();
+    await releaseBiometricPasswordStore(first.handle);
+    const perTap = calls;
+    expect(perTap).toBeGreaterThan(1);
+
+    calls = 0;
+    let current = true;
+    native.getEnrollmentBoundCredentialStatus.mockImplementation(async () => {
+      calls += 1;
+      if (calls === perTap) current = false; // Back while the last check is awaited
+      return phone.status;
+    });
+    native.authorizeEnrollmentBoundCredential.mockClear();
+    expect(await turnOn({isCurrent: async () => current})).toEqual({result: BIOMETRIC_CHECK.CANCELLED, handle: null});
+    expect(native.authorizeEnrollmentBoundCredential).not.toHaveBeenCalled();
+    expect(phone.held).toBeNull();
+  });
+
   it('a closed prompt is cancelled; a failed prompt is failed; no handle is held', async () => {
     phone.promptResult = Object.assign(new Error('closed'), {code: 'E_BIOMETRIC_AUTH_CANCELLED'});
     expect(await turnOn()).toEqual({result: BIOMETRIC_CHECK.CANCELLED, handle: null});

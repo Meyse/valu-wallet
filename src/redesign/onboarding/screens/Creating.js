@@ -149,6 +149,9 @@ export default function Creating({navigation}) {
       // exists." The phrase or key and the password stay for the next try.
       if (e?.code === 'DUPLICATE_ACCOUNT') {
         leaving.current = true;
+        // No write used the Face ID handle: wipe its held credential (the Face ID step after the
+        // name asks again).
+        ob.setBiometricHandle?.(null);
         if (!add) setHoldOnboarding(false);
         navigation.popTo(ROUTES.name, {taken: profileName, at: Date.now()});
         return;

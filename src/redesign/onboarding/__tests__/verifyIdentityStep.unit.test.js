@@ -178,6 +178,22 @@ describe('Creating -> identity check', () => {
     expect(navigation.replace).not.toHaveBeenCalled();
   });
 
+  it('a name already on the phone: the Face ID handle is released before the name step opens', async () => {
+    const order = [];
+    mockOb.setBiometricHandle = jest.fn(next => order.push(['release', next]));
+    mockCreate.mockRejectedValue(Object.assign(new Error('taken'), {code: 'DUPLICATE_ACCOUNT'}));
+    const navigation = navigationMock();
+    navigation.popTo.mockImplementation(route => order.push(['popTo', route]));
+    await act(async () => {
+      tree = create(<Creating navigation={navigation} />);
+    });
+    expect(order).toEqual([
+      ['release', null],
+      ['popTo', 'NameProfile'],
+    ]);
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
   it('Add account has no check step: it goes to Home', async () => {
     mockOb.mode = 'add';
     mockCreate.mockResolvedValue('new');

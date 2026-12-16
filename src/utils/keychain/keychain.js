@@ -314,12 +314,16 @@ export const canAuthorizeAndroidBiometricCredential = () => {
 };
 
 // One CryptoObject prompt (title, subtitle). Resolves the handle. Errors as getBiometricCredential.
-export const authorizeAndroidBiometricCredential = async (title, subtitle) => {
+// isCurrent (optional): checked again after the awaited status check, right before the prompt; when
+// false, no prompt shows and this resolves null (Back during the check: no prompt over the previous
+// screen).
+export const authorizeAndroidBiometricCredential = async (title, subtitle, {isCurrent = null} = {}) => {
   await assertAndroidBiometricEnrollmentUnchanged();
   const enrollmentModule = getAndroidAuthorizationModule();
   if (enrollmentModule == null) {
     throw new Error('Biometric authorization is unavailable in this app version.');
   }
+  if (isCurrent && !(await isCurrent())) return null;
   try {
     const handle = await enrollmentModule.authorizeEnrollmentBoundCredential(title, subtitle ?? null);
     if (typeof handle !== 'string' || handle.length === 0) {

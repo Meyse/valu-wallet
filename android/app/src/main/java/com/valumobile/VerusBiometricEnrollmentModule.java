@@ -97,13 +97,17 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
 
   // Use Face ID step of the onboarding (Max 2026-12-16, one prompt): the vault credential that the
   // prompt at the tap opened, held in this process only until Creating writes the password with it.
-  // One slot. It is wiped when taken (one use), released, replaced, older than the time below, when
-  // the vault key or its ciphertext changes, and when the module closes. JS holds only the handle id.
+  // One slot. It is wiped when taken (one use), released, replaced, at the time below (a timer, and
+  // checked at take), when the vault key or its ciphertext changes, and when the module closes. JS
+  // holds only the handle id.
   private static final long AUTHORIZED_CREDENTIAL_TTL_MS = 15 * 60_000L;
   private String authorizedHandle;
   private byte[] authorizedCredential;
   private String authorizedCiphertext;
   private long authorizedAt;
+  // The wipe at AUTHORIZED_CREDENTIAL_TTL_MS of the held handle (an idle onboarding keeps no
+  // credential). It wipes only its own handle: a later hold replaces it and cancels it.
+  private Runnable authorizedExpiryRunnable;
 
   private final class PendingAuthentication {
     final FragmentActivity activity;
@@ -149,6 +153,13 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
     }
 
     InvalidCredentialStateException(String message, Throwable cause) {
+      super(message, cause);
+    }
+  }
+
+  /** A read of the credential file failed: retryable, never an invalidated credential. */
+  private static final class CredentialReadException extends RuntimeException {
+    CredentialReadException(String message, Throwable cause) {
       super(message, cause);
     }
   }
@@ -283,13 +294,19 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
     return decoded;
   }
 
+  /**
+   * A failed read of the preferences file is not a lost credential (as readDeviceLockCiphertext): it
+   * throws CredentialReadException, never InvalidCredentialStateException, so a status check reports
+   * an error and no caller clears a vault that may still open. Only a stored value of the wrong type
+   * or form is an InvalidCredentialStateException.
+   */
   private String readCanonicalCiphertext(SharedPreferences credentialPreferences)
     throws InvalidCredentialStateException {
     final Object stored;
     try {
       stored = credentialPreferences.getAll().get(CREDENTIAL_CIPHERTEXT);
     } catch (Throwable error) {
-      throw new InvalidCredentialStateException(
+      throw new CredentialReadException(
         "Unable to read biometric credential ciphertext.",
         error
       );
@@ -1192,9 +1209,30 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
     authorizedCredential = Arrays.copyOf(credential, credential.length);
     authorizedCiphertext = ciphertext;
     authorizedAt = android.os.SystemClock.elapsedRealtime();
+    final String expiringHandle = handle;
+    final Runnable expiry = new Runnable() {
+      @Override
+      public void run() {
+        synchronized (credentialStateLock) {
+          if (
+            authorizedExpiryRunnable == this &&
+            expiringHandle.equals(authorizedHandle)
+          ) {
+            clearAuthorizedCredentialLocked();
+          }
+        }
+      }
+    };
+    authorizedExpiryRunnable = expiry;
+    // Uptime stops in deep sleep: the elapsed-time check at take still refuses an older handle.
+    mainHandler.postDelayed(expiry, AUTHORIZED_CREDENTIAL_TTL_MS);
   }
 
   private void clearAuthorizedCredentialLocked() {
+    if (authorizedExpiryRunnable != null) {
+      mainHandler.removeCallbacks(authorizedExpiryRunnable);
+      authorizedExpiryRunnable = null;
+    }
     if (authorizedCredential != null) {
       Arrays.fill(authorizedCredential, (byte) 0);
     }
@@ -1240,6 +1278,10 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
           "The enrollment-bound biometric credential is invalid.",
           error
         );
+        return;
+      } catch (Throwable error) {
+        // A failed read of the file is not a lost credential: try again.
+        rejectKeystoreFailure(promise, "READ", error);
         return;
       }
       if (encoded == null) {

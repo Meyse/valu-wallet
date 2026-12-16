@@ -17,7 +17,7 @@ import {
   store,
   userNamed,
 } from '../../../tests/helpers/accountFixtures';
-import {accountPasswordMatches, recoverPasswordMigration} from '../../../utils/asyncStore/authDataStorage';
+import {accountPasswordMatches, recoverPasswordMigration, updateUsers} from '../../../utils/asyncStore/authDataStorage';
 import {requestPassword, requestSeeds} from '../../../utils/auth/authBox';
 import {
   loadAttestationData,
@@ -278,6 +278,35 @@ describe('Change password: what the user is told, and Face ID entries (review 3)
     });
     expect(changePasswordCopy({kept: ['Old', 'Legacy'], opened: ['Main wallet'], faceId: 'off'}).done).toBe(
       'The new password opens Main wallet. Old and Legacy keep their own password until you switch to each of them once. Face ID is off now. You can turn it on in Security.',
+    );
+  });
+
+  it('a phone lock profile is named apart: it keeps its phone lock, not a password it gives up at a switch', async () => {
+    await setup();
+    // "Old" is a phone lock profile (option B): a switch to it keeps the phone lock (runSwitch).
+    await updateUsers(users => users.map(user => (user.id === 'Old' ? {...user, deviceLock: true} : user)));
+
+    const before = await accountsWithOwnPassword({deps: faceIdDeps()});
+    expect(before).toEqual([{name: 'Old', phoneLock: true}]);
+    expect(changePasswordCopy({kept: before}).before).toBe(
+      'The new password opens every profile that uses your current password. Old keeps its phone lock.',
+    );
+    const result = await changePasswordForAll(P1, P2, {deps: faceIdDeps()});
+    expect(result.kept).toEqual([{name: 'Old', phoneLock: true}]);
+    expect(changePasswordCopy({kept: result.kept, opened: result.opened, faceId: result.faceId}).done).toBe(
+      'The new password opens Main wallet, Daily and Savings. Old keeps its phone lock.',
+    );
+
+    // Both kinds: each in its own sentence.
+    const both = ['Legacy', {name: 'Old', phoneLock: true}, {name: 'Travel', phoneLock: true}];
+    expect(changePasswordCopy({kept: both, opened: ['Main wallet']}).done).toBe(
+      'The new password opens Main wallet. Legacy keeps its own password until you switch to it once. Old and Travel keep their phone lock.',
+    );
+    expect(securityCopy({kept: [{name: 'Old', phoneLock: true}]}).password).toBe('Old keeps its phone lock.');
+    expect(addPasswordKeptNote([{name: 'Old', phoneLock: true}])).toBe(' Old keeps its phone lock.');
+    // An entry with no name counts as none.
+    expect(changePasswordCopy({kept: [{name: '', phoneLock: true}, null]}).before).toBe(
+      'The new password opens all profiles on this phone.',
     );
   });
 
