@@ -13,7 +13,10 @@ jest.mock('../../../hooks/useObjectSelector', () => ({useObjectSelector: selecto
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0})}));
 jest.mock('../../../images/customIcons/verus-logo-white.svg', () => 'Logo');
 jest.mock('../../../images/customIcons/face-recognition.svg', () => 'FaceIcon');
-jest.mock('../../../components/SemiModal', () => () => null);
+jest.mock('../../../components/SemiModal', () => {
+  const {View} = require('react-native');
+  return ({visible, children}) => (visible ? <View testID="sheet">{children}</View> : null);
+});
 jest.mock('../../SignedOutDropdown/SignedOutDropdown', () => () => null);
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('../../../components/GradientButton', () => {
@@ -195,6 +198,71 @@ describe('classic Unlock, phone lock account', () => {
     expect(texts(view)).toContain(deviceLockStateText('no-lock'));
     expect(button(view, 'Unlock with Face ID')).toBeTruthy();
     expect(button(view, 'Restore in the new wallet UI')).toBeTruthy();
+  });
+});
+
+describe('classic Unlock, one prompt at a time (Codex round 3)', () => {
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise(r => {
+      resolve = r;
+    });
+    return {promise, resolve};
+  };
+  const pressPicker = async view => {
+    await act(async () => {
+      view.root.find(n => n.props.testID === 'unlock-profile-picker' && n.props.onPress).props.onPress();
+    });
+  };
+  const sheetOpen = view => texts(view).includes('Switch profile');
+
+  it('the profile cannot change while the unlock of the prompted profile runs', async () => {
+    const init = deferred();
+    initializeAccountData.mockReturnValueOnce(init.promise);
+    const view = await mount({accounts: [lockAccount, pwAccount]});
+    expect(initializeAccountData).toHaveBeenCalledTimes(1);
+    await pressPicker(view);
+    expect(sheetOpen(view)).toBe(false);
+    await act(async () => init.resolve());
+    await flush();
+    await pressPicker(view);
+    expect(sheetOpen(view)).toBe(true);
+  });
+
+  it('the profile cannot change while a Face ID lookup of a password profile is open', async () => {
+    const bio = deferred();
+    getBiometricPassword.mockReturnValueOnce(bio.promise);
+    const view = await mount({accounts: [pwAccount, lockAccount], defaultAccount: 'pw-hash'});
+    expect(getBiometricPassword).toHaveBeenCalledTimes(1);
+    await pressPicker(view);
+    expect(sheetOpen(view)).toBe(false);
+    await act(async () => bio.resolve(null));
+    await flush();
+    await pressPicker(view);
+    expect(sheetOpen(view)).toBe(true);
+  });
+
+  it('a tap during the arrival check, then a cancel: the late check starts no second prompt', async () => {
+    const status = deferred();
+    getDeviceLockSecretStatus.mockReturnValueOnce(status.promise);
+    readDeviceLockSecret.mockRejectedValueOnce(coded('DEVICE_LOCK_CANCELLED'));
+    const view = await mount();
+    expect(readDeviceLockSecret).not.toHaveBeenCalled();
+    await press(view, 'Unlock with Face ID');
+    expect(readDeviceLockSecret).toHaveBeenCalledTimes(1);
+    await act(async () => status.resolve('present'));
+    await flush();
+    expect(readDeviceLockSecret).toHaveBeenCalledTimes(1);
+    expect(initializeAccountData).not.toHaveBeenCalled();
+  });
+
+  it('a failed write of the default keeps this screen (the new UI would show another profile)', async () => {
+    getDeviceLockSecretStatus.mockResolvedValue('missing');
+    saveGeneralSettings.mockRejectedValueOnce(new Error('disk'));
+    const view = await mount({accounts: [lockAccount], defaultAccount: 'gone'});
+    await press(view, 'Restore in the new wallet UI');
+    expect(setRedesignEnabled).not.toHaveBeenCalled();
+    expect(texts(view)).toContain('Couldn’t open the new wallet UI. Try again.');
   });
 });
 

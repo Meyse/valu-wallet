@@ -186,8 +186,13 @@ const Unlock = props => {
   // null | 'missing' (the secret is gone: restore from the backup) | 'no-lock' (no passcode or screen
   // lock now).
   const [lockState, setLockState] = useState(null);
-  const [deviceLockPending, setDeviceLockPending] = useState(false);
-  const deviceLockInFlightRef = useRef(false);
+  // A system prompt (phone lock or Face ID) is open, or its unlock runs: one at a time, and the
+  // profile cannot change under it.
+  const [promptPending, setPromptPending] = useState(false);
+  const promptInFlightRef = useRef(false);
+  // The arrival check of the phone lock: a tap (or a newer arrival) makes a pending one stale, so
+  // its late answer never starts a second prompt.
+  const arrivalRef = useRef(0);
   // The profile shown now: a prompt result for another profile is dropped.
   const selectedHashRef = useRef(null);
   selectedHashRef.current = selectedAccount?.accountHash ?? null;
@@ -317,7 +322,10 @@ const Unlock = props => {
 
   const tryAutoBiometricUnlock = useCallback(async () => {
     if (!selectedAccount?.biometry || selectedAccount?.deviceLock === true) return;
-    if (unlockInFlightRef.current) return;
+    if (unlockInFlightRef.current || promptInFlightRef.current) return;
+    const forHash = selectedAccount.accountHash;
+    promptInFlightRef.current = true;
+    setPromptPending(true);
 
     try {
       const supported = await getSupportedBiometryType();
@@ -328,6 +336,8 @@ const Unlock = props => {
         BIOMETRIC_PROMPT,
       );
 
+      // Another profile was chosen meanwhile: this answer is not for it.
+      if (selectedHashRef.current !== forHash) return;
       if (key != null) {
         setPassword(key);
         await tryUnlockAccount(key);
@@ -347,6 +357,9 @@ const Unlock = props => {
         // Unknown error; log for diagnostics but don't alarm user
         if (__DEV__) console.warn('Biometric unlock failed (unknown):', e);
       }
+    } finally {
+      promptInFlightRef.current = false;
+      setPromptPending(false);
     }
   }, [selectedAccount, tryUnlockAccount]);
 
@@ -354,10 +367,11 @@ const Unlock = props => {
   // tapped: a press of the button (never the prompt on arrival).
   const tryDeviceLockUnlock = useCallback(
     async ({tapped = false} = {}) => {
-      if (!deviceLocked || unlockInFlightRef.current || deviceLockInFlightRef.current) return;
+      if (!deviceLocked || unlockInFlightRef.current || promptInFlightRef.current) return;
+      if (tapped) arrivalRef.current += 1;
       const forHash = selectedAccount.accountHash;
-      deviceLockInFlightRef.current = true;
-      setDeviceLockPending(true);
+      promptInFlightRef.current = true;
+      setPromptPending(true);
       clearErrors();
       try {
         const read = await readSecret(DEVICE_LOCK_PROMPT);
@@ -373,8 +387,8 @@ const Unlock = props => {
           setErrorText('The phone lock is busy. Wait a moment and try again.');
         }
       } finally {
-        deviceLockInFlightRef.current = false;
-        setDeviceLockPending(false);
+        promptInFlightRef.current = false;
+        setPromptPending(false);
         if (tapped && suppressRef.current) dispatch(setSuppressUnlockAutoBiometrics(false));
       }
     },
@@ -389,17 +403,17 @@ const Unlock = props => {
       setLockState(null);
       return undefined;
     }
-    let alive = true;
+    const arrival = ++arrivalRef.current;
     setLockState(null);
     lockStateAtStart()
       .then(state => {
-        if (!alive) return;
+        if (arrival !== arrivalRef.current) return;
         setLockState(state);
         if (state == null && !suppressRef.current) tryDeviceLockUnlock();
       })
       .catch(() => {});
     return () => {
-      alive = false;
+      arrivalRef.current += 1;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedAccount?.accountHash, deviceLocked]);
@@ -413,7 +427,11 @@ const Unlock = props => {
     if (accountHash != null && accountHash !== defaultAccountHash) {
       try {
         dispatch(await saveGeneralSettings({defaultAccount: accountHash}));
-      } catch (e) {}
+      } catch (e) {
+        // The new UI would open another profile: stay here.
+        setErrorText('Couldn’t open the new wallet UI. Try again.');
+        return;
+      }
     }
     setRedesignEnabled(true);
   }, [selectedAccount, defaultAccountHash, dispatch]);
@@ -541,7 +559,12 @@ const Unlock = props => {
               {/* Profile section */}
               <View style={styles.panelSection}>
                 <TouchableOpacity
-                  onPress={() => setSwitchSheetVisible(true)}
+                  onPress={() => {
+                    // Not while a prompt or an unlock runs: it would finish for the profile before.
+                    if (loading || promptPending) return;
+                    setSwitchSheetVisible(true);
+                  }}
+                  testID="unlock-profile-picker"
                   activeOpacity={0.75}
                   style={styles.profileSelector}
                 >
@@ -572,10 +595,10 @@ const Unlock = props => {
                   {lockState !== 'missing' ? (
                     <GradientButton
                       onPress={() => tryDeviceLockUnlock({tapped: true})}
-                      disabled={loading || deviceLockPending || !selectedAccount}
+                      disabled={loading || promptPending || !selectedAccount}
                       style={styles.unlockButton}
                     >
-                      {loading || deviceLockPending ? (
+                      {loading || promptPending ? (
                         <View style={styles.unlockLoadingRow}>
                           <ActivityIndicator color={Colors.secondaryColor} size={16} />
                           <Text style={styles.unlockLoadingText}>{'Unlocking…'}</Text>
@@ -588,7 +611,7 @@ const Unlock = props => {
                   {lockState != null ? (
                     <GradientButton
                       onPress={openNewUiToRestore}
-                      disabled={loading || deviceLockPending}
+                      disabled={loading || promptPending}
                       style={styles.unlockButton}
                     >
                       {'Restore in the new wallet UI'}
@@ -597,7 +620,7 @@ const Unlock = props => {
                   {lockState === 'missing' ? (
                     <TouchableOpacity
                       onPress={() => tryDeviceLockUnlock({tapped: true})}
-                      disabled={loading || deviceLockPending}
+                      disabled={loading || promptPending}
                       style={styles.forgotButton}
                       accessibilityRole="button"
                       testID="unlock-device-lock-retry"

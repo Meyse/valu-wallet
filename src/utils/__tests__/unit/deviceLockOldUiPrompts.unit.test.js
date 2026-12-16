@@ -90,7 +90,9 @@ jest.mock('../../keychain/deviceLock', () => ({
   },
   readDeviceLockSecret: jest.fn(),
   getDeviceLockSecretStatus: jest.fn(),
+  removeDeviceLockSecret: jest.fn(async () => {}),
 }));
+jest.mock('../../asyncStore/authDataStorage', () => ({readStoredAccounts: jest.fn()}));
 
 const React = require('react');
 const {act, create} = require('react-test-renderer');
@@ -188,6 +190,26 @@ describe('old UI Delete profile', () => {
   });
 });
 
+describe('old UI Delete profile: the phone lock secret after the delete', () => {
+  const {removeUnusedDeviceLockSecret} = require('../../../containers/Settings/ProfileSettings/DeleteProfile/DeleteProfile');
+  const {readStoredAccounts} = require('../../asyncStore/authDataStorage');
+  const {removeDeviceLockSecret} = require('../../keychain/deviceLock');
+
+  it('goes when no stored profile uses it', async () => {
+    readStoredAccounts.mockResolvedValue([{accountHash: 'p'}]);
+    await removeUnusedDeviceLockSecret();
+    expect(removeDeviceLockSecret).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays while another phone lock profile uses it, or when the list cannot be read', async () => {
+    readStoredAccounts.mockResolvedValueOnce([{accountHash: 'q', deviceLock: true}]);
+    await removeUnusedDeviceLockSecret();
+    readStoredAccounts.mockRejectedValueOnce(new Error('busy'));
+    await removeUnusedDeviceLockSecret();
+    expect(removeDeviceLockSecret).not.toHaveBeenCalled();
+  });
+});
+
 describe('old UI NFC chip backup (WalletBackupRequestInfo, profile backup)', () => {
   const WalletBackupRequestInfo = require('../../../containers/DeepLink/WalletBackupRequestInfo/WalletBackupRequestInfo').default;
   const render = () => mount(<WalletBackupRequestInfo profileBackup cancel={jest.fn()} />);
@@ -197,6 +219,8 @@ describe('old UI NFC chip backup (WalletBackupRequestInfo, profile backup)', () 
     const view = await render();
     const all = texts(view);
     expect(all).not.toContain('Use profile password for backup');
+    // Always encrypted: the chip cannot be written without its own password.
+    expect(all).not.toContain('Encrypt backup with password');
     expect(view.root.findAll(n => n.type === 'View' && n.props.label === 'Backup password')).toHaveLength(1);
     const write = view.root.find(n => n.type === 'Text' && n.props.children === 'Write NFC backup');
     expect(write.props.disabled).toBe(true);
@@ -206,6 +230,7 @@ describe('old UI NFC chip backup (WalletBackupRequestInfo, profile backup)', () 
     mockState = stateFor({deviceLock: false});
     const view = await render();
     expect(texts(view)).toContain('Use profile password for backup');
+    expect(texts(view)).toContain('Encrypt backup with password');
     expect(view.root.findAll(n => n.type === 'View' && n.props.label === 'Backup password')).toHaveLength(0);
     const write = view.root.find(n => n.type === 'Text' && n.props.children === 'Write NFC backup');
     expect(write.props.disabled).toBe(false);

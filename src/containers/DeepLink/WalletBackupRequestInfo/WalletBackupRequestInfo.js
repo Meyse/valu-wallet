@@ -162,7 +162,7 @@ const WalletBackupRequestInfo = props => {
   const [useBiometrics, setUseBiometrics] = useState(false);
   const [supportedBiometryType, setSupportedBiometryType] = useState(null);
 
-  const [encryptBackup, setEncryptBackup] = useState(true);
+  const [encryptChoice, setEncryptBackup] = useState(true);
   const [useProfilePasswordChoice, setUseProfilePasswordForBackup] =
     useState(true);
   // "Lock your wallet" (option B): a phone lock profile has no password of its own (its password is
@@ -170,6 +170,8 @@ const WalletBackupRequestInfo = props => {
   // backup password, as the redesign chip backup (ChipPassword).
   const profileIsDeviceLock = useSelector(selectOpenDeviceLock);
   const useProfilePasswordForBackup = useProfilePasswordChoice && !profileIsDeviceLock;
+  // ... and its chip is always encrypted (the spec: a chip password, always).
+  const encryptBackup = encryptChoice || profileIsDeviceLock;
   const [backupPassword, setBackupPassword] = useState('');
   const [backupPasswordConfirm, setBackupPasswordConfirm] = useState('');
   const [backupKdfIters, setBackupKdfIters] = useState(
@@ -758,6 +760,7 @@ const WalletBackupRequestInfo = props => {
                 </Text>
               </View>
 
+              {profileIsDeviceLock ? null : (
               <Checkbox.Item
                 color={Colors.primaryColor}
                 label="Encrypt backup with password"
@@ -768,6 +771,7 @@ const WalletBackupRequestInfo = props => {
                 position="leading"
                 style={{paddingLeft: 0}}
               />
+              )}
 
               {encryptBackup && (
                 <View>

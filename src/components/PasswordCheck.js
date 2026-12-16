@@ -118,7 +118,8 @@ const PasswordCheck = (props) => {
   return (
     <Portal>
       <Dialog dismissable={!freeze} visible={visible} onDismiss={cancel}>
-        <Dialog.Title>{title}</Dialog.Title>
+        {/* A phone lock account has no password: the callers' "Enter password" title does not fit. */}
+        <Dialog.Title>{isDeviceLockAccount(account) ? "Use your phone lock" : title}</Dialog.Title>
         {isDeviceLockAccount(account) ? null : (
           <Dialog.Content>
             <PasswordInput

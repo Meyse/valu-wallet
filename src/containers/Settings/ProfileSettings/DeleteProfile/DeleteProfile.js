@@ -26,6 +26,20 @@ import Styles from '../../../../styles/index'
 import { createAlert, resolveAlert } from "../../../../actions/actions/alert/dispatchers/alert";
 import { removeBiometricPassword } from "../../../../utils/keychain/biometrics";
 import { readSecret, selectOpenDeviceLock } from "../../../../redesign/unlock/deviceLockUnlock";
+import { removeDeviceLockSecret } from "../../../../utils/keychain/deviceLock";
+import { readStoredAccounts } from "../../../../utils/asyncStore/authDataStorage";
+
+// After a phone lock profile is deleted: the phone lock secret goes when no stored profile uses it
+// any more (as the redesign removal). Best effort; a read error keeps it (a left secret opens nothing).
+export const removeUnusedDeviceLockSecret = async ({
+  read = readStoredAccounts,
+  remove = removeDeviceLockSecret,
+} = {}) => {
+  try {
+    const stored = await read();
+    if (!(stored ?? []).some(account => account?.deviceLock === true)) await remove();
+  } catch (e) {}
+};
 
 // "Lock your wallet" (option B): a phone lock profile has no password to type. The system prompt
 // gives its secret, which goes to the same check as a typed password and never into a field.
@@ -121,14 +135,15 @@ class DeleteProfile extends Component {
           .then((res) => {
             if (res) {
               let data = {
-                task: (_account, _biometry) =>
+                task: (_account, _biometry, _deviceLocked) =>
                   this.deleteUser(
                     _account,
-                    _biometry
+                    _biometry,
+                    _deviceLocked
                   ),
                 message:
                   "Deleting profile, please do not close Verus Mobile",
-                input: [this.props.activeAccount, biometry],
+                input: [this.props.activeAccount, biometry, deviceLocked],
               };
               this.resetToScreen("SecureLoading", data)
             } 
@@ -143,7 +158,7 @@ class DeleteProfile extends Component {
     }
   }
 
-  deleteUser = async (account, deleteBiometry) => {
+  deleteUser = async (account, deleteBiometry, deviceLocked = false) => {
     try {
       if (deleteBiometry) {
         this.props.dispatch(await setBiometry(account.accountHash, false))
@@ -160,6 +175,7 @@ class DeleteProfile extends Component {
       }
 
       await deleteProfile(account, this.props.dispatch)
+      if (deviceLocked) await removeUnusedDeviceLockSecret()
       createAlert("Profile Deleted!", `"${account.id}" profile successfully deleted.`)
     } catch (error) {
       console.warn(error)
