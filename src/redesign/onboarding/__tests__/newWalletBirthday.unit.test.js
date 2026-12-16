@@ -1,5 +1,5 @@
 // A new wallet (create path) stores the shielded birthday that the native module chose, with the
-// account record, in the same storage write. An import, a testnet wallet in a release build and a
+// account record, in the same storage write. An import, a testnet wallet and a
 // native module without support store none, so they scan from the Sapling activation as before.
 // Real storage and store; the account loader is mocked at its module, the native module per test.
 jest.setTimeout(60000);
@@ -13,7 +13,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {Tools} from 'react-native-verus';
 import {installMemoryFiles, store, userNamed} from '../../../tests/helpers/accountFixtures';
 import {createWallet} from '../createWallet';
-import {devTestnetZSeedEnabled, setDebugTestnetZSeed} from '../debugTestnetZSeed';
 
 // The BIP39 test vector (public, holds no funds).
 const PHRASE_24 =
@@ -34,7 +33,7 @@ const run = changes => ({
 
 // The Redux store keeps the accounts of earlier tests: each test makes a wallet with its own name.
 let count = 0;
-const make = async (changes, deps = {devTestnetZSeed: async () => false}) => {
+const make = async (changes, deps = {}) => {
   const name = `New wallet ${++count}`;
   await createWallet(run({profileName: name, ...changes}), {getState: store.getState, dispatch: store.dispatch}, deps);
   return userNamed(name);
@@ -95,31 +94,12 @@ describe('new wallet birthday', () => {
     expect(Tools.getNewWalletBirthday).not.toHaveBeenCalled();
   });
 
-  it('keeps a new testnet wallet without a Z seed or a birthday when the debug switch is off', async () => {
+  it('keeps a new testnet wallet without a Z seed or a birthday, as before', async () => {
     nativeWith({support: 1});
 
     const record = await make({testProfile: true});
 
     expect(record.encryptedKeys.dlight_private).toBeFalsy();
     expect(record.dlightBirthdays).toBeUndefined();
-  });
-
-  it('gives a new testnet wallet a Z seed and a VRSCTEST birthday with the debug switch on', async () => {
-    nativeWith({support: 1, height: 1346564});
-
-    const record = await make({testProfile: true}, {devTestnetZSeed: async () => true});
-
-    expect(record.encryptedKeys.dlight_private).toEqual(expect.any(String));
-    expect(record.dlightBirthdays).toEqual({VRSCTEST: 1346564});
-    expect(Tools.getNewWalletBirthday).toHaveBeenCalledWith('lightwalletd.verustest.net', 8125, 'VRSCTEST');
-  });
-});
-
-describe('debug testnet Z seed switch', () => {
-  it('is read only in a debug build', async () => {
-    await setDebugTestnetZSeed(true);
-
-    expect(await devTestnetZSeedEnabled(true)).toBe(true);
-    expect(await devTestnetZSeedEnabled(false)).toBe(false);
   });
 });

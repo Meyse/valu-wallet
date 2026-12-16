@@ -19,9 +19,7 @@ import {
 import {publicIdsForSecret} from '../accounts/walletIdentity';
 import {clearActiveAccountLifecycles} from '../../actions/actions/account/dispatchers/account';
 import {CoinDirectory} from '../../utils/CoinData/CoinDirectory';
-import {TEST_PROFILE_OVERRIDES} from '../../utils/constants/constants';
 import {chooseNewWalletBirthdays} from '../../utils/api/channels/dlight/birthday';
-import {devTestnetZSeedEnabled} from './debugTestnetZSeed';
 
 // run: the onboarding values of this attempt ({path, profileName, secret, password, seedHasZ,
 // testProfile, useBiometrics, cloudBackupId, cloudWalletId}). Returns the account hash. Throws when no wallet
@@ -62,21 +60,16 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
   if (path === 'import') await clearBackupRecord(accountHash);
   const seed = path === 'create' ? await getKey(256) : run.secret;
   // As the old flows: a new mainnet wallet also gets the shielded (Z) seed (SeedWords
-  // useSeedAsZ = !testProfile). A new testnet wallet gets it only in a debug build with the debug
-  // switch on (QA of Z funds). An import does when the phrase is 24 BIP39 words, typed or from a
+  // useSeedAsZ = !testProfile). An import does when the phrase is 24 BIP39 words, typed or from a
   // chip (ImportNfc useSeedAsZ). Unlike the old ImportText: a typed Valu backup must give back the
   // shielded funds too.
-  const includeDlightSeed =
-    path === 'create'
-      ? !run.testProfile || (await (deps.devTestnetZSeed ?? devTestnetZSeedEnabled)())
-      : run.seedHasZ;
+  const includeDlightSeed = path === 'create' ? !run.testProfile : run.seedHasZ;
   // Only a seed made just above can start its shielded scan near the chain tip: no funds can be
-  // older than it. An import (and every older account) scans from the Sapling activation.
+  // older than it. An import (and every older account) scans from the Sapling activation. A new
+  // wallet with a Z seed is always a mainnet (VRSC) wallet.
   const dlightBirthdays =
     path === 'create' && includeDlightSeed
-      ? await chooseNewWalletBirthdays([
-          CoinDirectory.findCoinObj(run.testProfile ? TEST_PROFILE_OVERRIDES.VRSC : 'VRSC'),
-        ])
+      ? await chooseNewWalletBirthdays([CoinDirectory.findCoinObj('VRSC')])
       : {};
   const state = getState();
   // Cloud restore: the id of the opened backup file, so a later cloud backup replaces that file.

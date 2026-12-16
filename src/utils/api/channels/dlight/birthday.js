@@ -2,7 +2,7 @@
 //
 // Every account scans from the Sapling activation, as before, unless all of these are true:
 // - the account was made in this app with a seed the app had just generated (the create path),
-// - the coin is VRSC or VRSCTEST,
+// - the coin is VRSC (VRSCTEST wallets scan from the Sapling activation, as before),
 // - the native module reports recent-birthday support (iOS only for now), when the birthday was
 //   chosen and again each time the wallet opens.
 // Then the account stores the height the native module chose at creation (server tip minus a reorg
@@ -14,10 +14,11 @@ import {
   VRSC_SAPLING_ACTIVATION_HEIGHT,
 } from '../../../constants/constants';
 
-export const RECENT_BIRTHDAY_COINS = ['VRSC', 'VRSCTEST'];
+export const RECENT_BIRTHDAY_COINS = ['VRSC'];
 
-// Longer than the native gRPC call and its fallback; past it the account stores no birthday.
-export const NEW_WALLET_BIRTHDAY_TIMEOUT_MS = 20000;
+// Just longer than the native tip request (8 s deadline, then the newest bundled checkpoint);
+// past it the account stores no birthday and scans from the Sapling activation.
+export const NEW_WALLET_BIRTHDAY_TIMEOUT_MS = 10000;
 
 export const saplingActivationHeight = coinId =>
   coinId === 'VRSC' ? VRSC_SAPLING_ACTIVATION_HEIGHT : PBAAS_SAPLING_ACTIVATION_HEIGHT;

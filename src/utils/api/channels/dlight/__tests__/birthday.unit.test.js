@@ -34,11 +34,11 @@ describe('chooseNewWalletBirthdays', () => {
     expect(await chooseNewWalletBirthdays([VRSC])).toEqual({VRSC: 4300000});
   });
 
-  it('works for a VRSCTEST wallet with its own server', async () => {
+  it('stores no recent birthday for VRSCTEST and asks nothing: VRSCTEST scans from the Sapling activation', async () => {
     nativeWith({support: 1, birthday: async () => ({height: 1346564, source: 'server'})});
 
-    expect(await chooseNewWalletBirthdays([VRSCTEST])).toEqual({VRSCTEST: 1346564});
-    expect(Tools.getNewWalletBirthday).toHaveBeenCalledWith('lightwalletd.verustest.net', 8125, 'VRSCTEST');
+    expect(await chooseNewWalletBirthdays([VRSCTEST])).toEqual({});
+    expect(Tools.getNewWalletBirthday).not.toHaveBeenCalled();
   });
 
   it('stores nothing, and asks nothing, when the native module has no support (Android today)', async () => {
@@ -104,6 +104,8 @@ describe('dlightBirthdayFor', () => {
     expect(dlightBirthdayFor({dlightBirthdays: {VRSC: '4367102'}}, 'VRSC')).toBe(227520);
     expect(dlightBirthdayFor({dlightBirthdays: {VRSC: -5}}, 'VRSC')).toBe(227520);
     expect(dlightBirthdayFor({dlightBirthdays: {ZEC: 2900000}}, 'ZEC')).toBe(1);
+    // A VRSCTEST birthday stored by an earlier test build: VRSCTEST scans from the Sapling activation.
+    expect(dlightBirthdayFor({dlightBirthdays: {VRSCTEST: 1346564}}, 'VRSCTEST')).toBe(1);
   });
 });
 
