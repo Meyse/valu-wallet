@@ -401,3 +401,86 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
   });
 });
 
+
+// Done status rows (Max, 2026-12-16): the ready Valu ID row goes once it was shown on Home (stored
+// at the first showing, kept for that visit), or at once by its close button; "Valu ID ready"
+// stays in Activity. "Verify your identity" closes as "Not now". In-progress rows have no close.
+describe('Home rows: close button and auto-clear', () => {
+  const {readProfileLook, resetProfileLookCache, writeValuId} = require('../../state/profileLook');
+  const FQN = 'bob_stones_4821.valuid@';
+  const hash = () => hashOf('Main wallet');
+  const closeOf = (renderer, testID) => renderer.root.findAll(n => n.props.testID === `${testID}-close` && typeof n.props.onPress === 'function')[0];
+  // The close motion (fade, then fold) runs on timers.
+  const pressClose = async (renderer, testID) => {
+    const node = closeOf(renderer, testID);
+    await act(async () => node.props.onPress());
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 700));
+    });
+  };
+
+  beforeEach(async () => {
+    resetIdentityHidden();
+    resetIdentityCheckMemory();
+    mockSheets = [];
+    mockAttestation.mockReset();
+    await seedAccounts([{name: 'Main wallet', password: P1}]);
+    await signInAs('Main wallet', P1);
+    await recordWalletMade(hash(), 'created');
+    resetProfileLookCache();
+  });
+  const ready = extra =>
+    writeValuId(hash(), {fqn: FQN, label: 'bob_stones_4821', identityAddress: 'iAddr', status: 'registered', claimedAt: Date.now() - 60000, readyAt: Date.now() - 30000, ...extra});
+
+  it('ready: shown once, stored as seen, stays for this visit; the next visit has no row; Activity keeps "Valu ID ready"', async () => {
+    await ready();
+    let renderer = await renderHome();
+    expect(has(renderer, 'home-valu-id-row')).toBe(true);
+    expect(closeOf(renderer, 'home-valu-id-row').props.accessibilityLabel).toBe('Dismiss, Your Valu ID is ready');
+    expect((await readProfileLook(hash())).valuId.seen).toBe(true);
+    expect(textOf(renderer)).toContain('Valu ID ready');
+    act(() => renderer.unmount());
+
+    renderer = await renderHome();
+    expect(has(renderer, 'home-valu-id-row')).toBe(false);
+    expect(textOf(renderer)).toContain('Valu ID ready');
+    act(() => renderer.unmount());
+  });
+
+  it('ready: the close button removes the row at once and stores it', async () => {
+    await ready();
+    const renderer = await renderHome();
+    await pressClose(renderer, 'home-valu-id-row');
+    expect(has(renderer, 'home-valu-id-row')).toBe(false);
+    expect((await readProfileLook(hash())).valuId.seen).toBe(true);
+    expect(textOf(renderer)).toContain('Valu ID ready');
+    act(() => renderer.unmount());
+  });
+
+  it('in progress: no close button, never stored as seen', async () => {
+    await writeValuId(hash(), {fqn: FQN, label: 'bob_stones_4821', identityAddress: 'iAddr', status: 'registering', claimedAt: Date.now()});
+    const renderer = await renderHome();
+    expect(has(renderer, 'home-valu-id-row')).toBe(true);
+    expect(closeOf(renderer, 'home-valu-id-row')).toBeUndefined();
+    expect(textOf(renderer)).not.toContain('Valu ID ready');
+    act(() => renderer.unmount());
+  });
+
+  it('"Verify your identity": the close button does what "Not now" does (until the next start)', async () => {
+    let renderer = await renderHome();
+    expect(has(renderer, 'home-identity-row')).toBe(true);
+    const close = closeOf(renderer, 'home-identity-row');
+    expect(close.props.accessibilityLabel).toBe('Dismiss, Verify your identity');
+    expect(close.props.accessibilityHint).toMatch(/next time you open the app/);
+    await pressClose(renderer, 'home-identity-row');
+    expect(has(renderer, 'home-identity-row')).toBe(false);
+    act(() => renderer.unmount());
+    renderer = await renderHome();
+    expect(has(renderer, 'home-identity-row')).toBe(false);
+    act(() => renderer.unmount());
+    resetIdentityHidden();
+    renderer = await renderHome();
+    expect(has(renderer, 'home-identity-row')).toBe(true);
+    act(() => renderer.unmount());
+  });
+});

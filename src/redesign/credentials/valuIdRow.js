@@ -6,7 +6,10 @@
 //   registering:  claiming / registering, for TAKING_LONGER_MS after the claim
 //   takingLonger: claiming / registering after that, or at once when the Valu server has no job
 //                 for it (server 'none'): the app keeps checking, nothing to do
-//   ready:        registered and not opened yet (seen): "Done" removes the row
+//   ready:        registered and not shown yet (seen): shown on Home once, then it goes (auto-clear,
+//                 Max 2026-12-16: seen = shown once, stored at the first showing; the row stays
+//                 for the rest of that Home visit). Its close button, "Done" and any close of its
+//                 sheet remove it at once. "Valu ID ready" stays in Activity and the ID on Profile.
 //   failed:       failed (the server failed the job, or the chain never had it), or a claim refused
 //                 for another reason than the name: "Choose another Valu ID" (Create your Valu ID
 //                 in retry mode)
@@ -20,6 +23,8 @@
 // No row: no ID and no offer, registered and seen.
 // Sheet buttons (DESIGN.md): at most one filled white button; registering and taking longer have
 // none (the app reads the state by itself).
+
+import {ROW_CLOSE} from './rowClose';
 
 export const TAKING_LONGER_MS = 10 * 60 * 1000;
 
@@ -93,6 +98,7 @@ export const valuIdRowFor = (id, now = Date.now()) => {
             line: id.fqn,
             fqn: id.fqn,
             sheet: {title: 'Your Valu ID is ready', body: 'It now shows on your profile.', primary: {label: 'Done', action: 'done'}},
+            close: ROW_CLOSE.DISMISS,
           };
     case 'refused':
       if (id.refusal === 'unavailable') {
@@ -125,3 +131,29 @@ export const valuIdRowFor = (id, now = Date.now()) => {
 
 // The screen reader text of the row: one element, the title and the status line.
 export const valuIdRowLabel = row => (row ? `${row.title}, ${row.line}` : '');
+
+// Auto-clear of the ready row (Max, 2026-12-16), pure parts. Home keeps the ID it has shown in this
+// visit (kept: its fqn, cleared when Home loses focus or the row is closed).
+// The Valu ID row Home shows: as valuIdRowOfLook, and the ready row of the kept ID although it is
+// stored as seen (it was first shown in this visit).
+export const homeValuIdRow = (look, now = Date.now(), kept = null) => {
+  const id = look?.valuId ?? null;
+  if (id?.status === 'registered' && id.seen && kept != null && kept === id.fqn) return valuIdRowFor({...id, seen: false}, now);
+  return valuIdRowOfLook(look, now);
+};
+
+// The ID to store as seen now: a ready row on a focused Home, not stored yet. Else null.
+export const valuIdToMarkSeen = (row, id, focused) =>
+  focused && row?.state === VALU_ID_ROW.READY && id?.status === 'registered' && !id.seen && id.fqn === row.fqn ? row.fqn : null;
+
+// The change for writeValuId (state/profileLook.js): seen, for this ID only (undefined: no write).
+export const markValuIdSeen = fqn => cur => (cur && cur.status === 'registered' && cur.fqn === fqn && !cur.seen ? {...cur, seen: true} : undefined);
+
+// The Activity row of a ready ID ("Valu ID ready", the ID), or null. at: when it was ready, else
+// when it was claimed.
+export const valuIdActivityRow = id => {
+  if (id?.status !== 'registered' || !id.fqn) return null;
+  const at = Number.isFinite(id.readyAt) ? id.readyAt : Number.isFinite(id.claimedAt) ? id.claimedAt : null;
+  if (at == null) return null;
+  return {key: 'valuId', title: 'Valu ID ready', body: id.fqn, at, avatar: 'valuId'};
+};

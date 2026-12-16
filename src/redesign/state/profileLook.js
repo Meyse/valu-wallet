@@ -68,8 +68,11 @@ export const valuIdOf = id =>
         // (valuIdClaim.js readProvisioning): 'none' (no job), 'committed', 'registered', or null
         // (not read yet).
         server: VALU_ID_PENDING.includes(id.status) && SERVER_JOBS.includes(id.server) ? id.server : null,
-        // A registered ID: the user has opened its "ready" row on Home (the row then goes).
+        // A registered ID: its "ready" row was shown on Home once, or closed (the row then goes;
+        // credentials/valuIdRow.js homeValuIdRow).
         seen: id.status === 'registered' && id.seen === true,
+        // A registered ID: when the app found it on the chain (ms), for its Activity row.
+        readyAt: id.status === 'registered' && Number.isFinite(id.readyAt) ? id.readyAt : null,
       }
     : null;
 
@@ -260,7 +263,13 @@ export async function markValuIdRegistered(accountHash, identityAddress, {linked
   try {
     await writeValuId(accountHash, id =>
       id && id.identityAddress === identityAddress && (VALU_ID_PENDING.includes(id.status) || (id.status === 'registered' && (!id.linked || id.cleanup)))
-        ? {...id, status: 'registered', linked: linked || id.linked === true, cleanup: (linked || id.linked === true) && cleanup}
+        ? {
+            ...id,
+            status: 'registered',
+            linked: linked || id.linked === true,
+            cleanup: (linked || id.linked === true) && cleanup,
+            readyAt: id.status === 'registered' && Number.isFinite(id.readyAt) ? id.readyAt : Date.now(),
+          }
         : undefined,
     );
   } catch (e) {

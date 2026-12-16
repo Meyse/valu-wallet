@@ -12,6 +12,7 @@
 // until the next app start for "Not now", for good for a final rejection), 'read' reads the status
 // again.
 import {IDENTITY, reasonText} from './proofOfPersonhoodStatus';
+import {ROW_CLOSE} from './rowClose';
 
 const VERIFY = {label: 'Verify now', action: 'verify'};
 const NOT_NOW = {label: 'Not now', action: 'hide'};
@@ -26,6 +27,7 @@ export const identityRowFor = ({state, reasonCode, loadError = false} = {}) => {
         title: 'Verify your identity',
         line: 'Free. It takes a few minutes.',
         sheet: {body: 'Get your HumanPass. It is free and takes a few minutes.', primary: VERIFY, quiet: NOT_NOW},
+        close: ROW_CLOSE.NOT_NOW,
       };
     case IDENTITY.STARTED:
       return {
@@ -93,6 +95,30 @@ export const identityRowFor = ({state, reasonCode, loadError = false} = {}) => {
 
 // The screen reader text of the row: one element, the title and the status line.
 export const identityRowLabel = row => (row ? `${row.title}, ${row.line}` : '');
+
+// The status line of the identity check on the Profile tab (Max, 2026-12-16): one word or two, the
+// result after the Home row went. null: not known in this app run (no value shown).
+export const identityStatusText = state => {
+  switch (state) {
+    case IDENTITY.NOT_STARTED:
+      return 'Not started';
+    case IDENTITY.STARTED:
+      return 'Not finished';
+    case IDENTITY.IN_REVIEW:
+    case IDENTITY.ON_HOLD:
+      return 'In review';
+    case IDENTITY.RETRY:
+      return 'Check again';
+    case IDENTITY.REJECTED:
+      return 'Not verified';
+    case IDENTITY.APPROVED:
+    case IDENTITY.PROOF_READY:
+    case IDENTITY.DONE:
+      return 'Verified';
+    default:
+      return null;
+  }
+};
 
 // Which part the Home card slot shows: 'backup' first, then the identity row, else none (the
 // welcome card may show then). identity: the row (identityRowFor) or null. hidden: the states the

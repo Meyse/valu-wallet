@@ -7,6 +7,8 @@ import {SvgXml} from 'react-native-svg';
 import {Canvas, Circle, SweepGradient, vec} from '@shopify/react-native-skia';
 import Icon from '../components/Icon';
 import {CredentialTile} from '../credentials/HomeRequests';
+import ValuIdHex from '../credentials/ValuIdHex';
+import {VALU_ID_ROW} from '../credentials/valuIdRow';
 import {colors, radius, type} from '../theme/tokens';
 import {DemoTile} from './demoHome';
 import {HOME_SVG} from './homeArt';
@@ -47,6 +49,8 @@ function RowAvatar({row}) {
   if (row.tile) return <CredentialTile {...row.tile} />;
   if (row.avatar === 'valu') return <ValuAvatar />;
   if (row.avatar === 'backup') return <BackupAvatar />;
+  // "Valu ID ready": the hexagon of the Home row, ready.
+  if (row.avatar === 'valuId') return <ValuIdHex state={VALU_ID_ROW.READY} size="tile" />;
   return <DemoTile name={row.avatar} />;
 }
 

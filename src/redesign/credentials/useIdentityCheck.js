@@ -13,7 +13,7 @@ import {SUMSUB_OUTCOME, isPhoneOffline, isSumsubOffline, launchSumsubSdk} from '
 import {AFTER_DISMISS, useAfterDismiss} from '../components/useAfterDismiss';
 import {DEV_MAINNET_BLOCK, blocksMainnetInDev} from './devNetworkGuard';
 import {CAN_VERIFY, IDENTITY, loadIdentityStatus, loadLocalIdentityStatus, stateAfterOutcome} from './proofOfPersonhoodStatus';
-import {markIdentityStarted, mayReadIdentityStatus, rememberOutcome, resetIdentityHidden, withOutcome} from '../state/identityState';
+import {markIdentityStarted, mayReadIdentityStatus, noteIdentityState, rememberOutcome, resetIdentityHidden, withOutcome} from '../state/identityState';
 
 // Tests: a new app start.
 export const resetIdentityCheckMemory = resetIdentityHidden;
@@ -267,6 +267,10 @@ export function useIdentityCheck({navigation, canLaunch} = {}) {
   // The screen reader hears a new state once.
   const spoken = useRef(null);
   const state = status?.state ?? null;
+  // The Profile tab shows the last state of this app run (state/identityState.js).
+  useEffect(() => {
+    if (state) noteIdentityState(accountOf(), state);
+  }, [state, accountOf]);
   useEffect(() => {
     if (!state) return;
     if (spoken.current && spoken.current !== state && SPOKEN[state]) {
