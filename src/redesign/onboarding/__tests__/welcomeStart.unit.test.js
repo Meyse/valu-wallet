@@ -121,13 +121,12 @@ describe('start screen: I am new to Valu, I have a Valu account, Wallet recovery
     expect(navigation.navigate).not.toHaveBeenCalled();
   });
 
-  it('"I\'m new to Valu" starts the create path at Create your Valu ID (no name step; Max 2026-12-15)', () => {
+  it('"I\'m new to Valu" starts the create path at "What\'s your name?" (mockup v2, Max 2026-12-16)', () => {
     act(() => pressable(tree, 'welcome-new').props.onPress());
     expect(mockOb.reset).toHaveBeenCalled();
     expect(mockOb.setPath).toHaveBeenCalledWith('create');
-    expect(navigation.navigate).toHaveBeenCalledWith('CreateValuId');
+    expect(navigation.navigate).toHaveBeenCalledWith('NameProfile');
     expect(navigation.navigate).not.toHaveBeenCalledWith('CreatePassword');
-    expect(navigation.navigate).not.toHaveBeenCalledWith('NameProfile');
   });
 
   it('"Wallet recovery" opens the import sheet, as before', () => {

@@ -20,8 +20,9 @@ export function OnboardingProvider({
   const [password, setPassword] = useState('');
   const [useBiometrics, setUseBiometrics] = useState(false);
   const [testProfile, setTestProfile] = useState(initialTestProfile);
-  // "I'm new to Valu": the Valu ID chosen on Create your Valu ID ({label, name}: the free ID label
-  // with its four digits, and the name typed for it), claimed at Creating. null: no ID (Skip).
+  // "I'm new to Valu": the Valu ID chosen on Create a Valu@ address ({label, name, from}: the free
+  // ID label with its four digits, its name part, and the profile name it was prepared from),
+  // claimed at Creating. null: no ID (Skip).
   const [valuIdChoice, setValuIdChoice] = useState(null);
   const [biometry, setBiometry] = useState(null); // result of getSupportedBiometryType()
   // NFC import: the encrypted chip record until its password opens it, and whether the phrase

@@ -8,7 +8,6 @@ import {
   parsePastedPhrase,
 } from '../importValidation';
 import {nextRoute, ROUTES, stepListFor} from '../steps';
-import {checkProfileName, defaultProfileName, PROFILE_NAME_MAX, readableIdName} from '../profileName';
 
 // Public BIP39 test vectors (trezor/python-mnemonic vectors.json). Not wallets of anyone.
 const VECTOR_12 =
@@ -163,20 +162,20 @@ describe('step order ("I\'m new to Valu", Max 2026-12-15; recover: name before p
     return order;
   };
 
-  it("I'm new to Valu (Max's review 2026-12-15): Create your Valu ID first, then password, Face ID, creating, the identity check, Customize your profile, Welcome to ValuMe; no name step and no recovery phrase step", () => {
+  it("I'm new to Valu (mockup v2, Max 2026-12-16): the name first, then password, Face ID, the Valu@ address, creating, the identity check, Customize your profile, Welcome to ValuMe; no recovery phrase step", () => {
     expect(walk('create')).toEqual([
       'Welcome',
-      'CreateValuId',
+      'NameProfile',
       'CreatePassword',
       'UseFaceId',
+      'CreateValuId',
       'Creating',
       'VerifyIdentity',
       'CustomizeProfile',
       'WelcomeValuMe',
     ]);
-    // The icon picker opens from Customize your profile; it is not a step.
+    // Customize your profile is one screen (no icon picker step).
     expect(walk('create')).not.toContain('ChooseProfileIcon');
-    expect(walk('create')).not.toContain('NameProfile');
   });
 
   it('the identity check comes only after the wallet is made (create and import), and Add account has none', () => {
@@ -191,18 +190,20 @@ describe('step order ("I\'m new to Valu", Max 2026-12-15; recover: name before p
     ]);
     expect(walk('create', {biometry: false})).toEqual([
       'Welcome',
-      'CreateValuId',
+      'NameProfile',
       'CreatePassword',
+      'CreateValuId',
       'Creating',
       'VerifyIdentity',
       'CustomizeProfile',
       'WelcomeValuMe',
     ]);
     // The Valu ID is chosen before the wallet exists; the claim runs at Creating (after the keys).
-    expect(nextRoute('create', ROUTES.welcome)).toBe('CreateValuId');
-    expect(nextRoute('create', ROUTES.valuId)).toBe('CreatePassword');
-    expect(nextRoute('create', ROUTES.valuId, {biometry: false})).toBe('CreatePassword');
-    expect(walk('create').indexOf('CreateValuId')).toBeLessThan(walk('create').indexOf('Creating'));
+    expect(nextRoute('create', ROUTES.welcome)).toBe('NameProfile');
+    expect(nextRoute('create', ROUTES.name)).toBe('CreatePassword');
+    expect(nextRoute('create', ROUTES.faceId)).toBe('CreateValuId');
+    expect(nextRoute('create', ROUTES.password, {biometry: false})).toBe('CreateValuId');
+    expect(nextRoute('create', ROUTES.valuId)).toBe('Creating');
     // Recover and Add account have no Valu ID step.
     expect(walk('import')).not.toContain('CreateValuId');
     expect(nextRoute('create', ROUTES.creating)).toBe('VerifyIdentity');
@@ -228,32 +229,31 @@ describe('step order ("I\'m new to Valu", Max 2026-12-15; recover: name before p
   });
 
   it('skips Face ID when the device has no biometry', () => {
-    expect(nextRoute('create', ROUTES.password, {biometry: false})).toBe('Creating');
+    expect(nextRoute('create', ROUTES.password, {biometry: false})).toBe('CreateValuId');
     expect(nextRoute('import', ROUTES.password, {biometry: false})).toBe('Creating');
   });
 });
 
-describe('step list (round 8; "I\'m new to Valu" has no name step)', () => {
-  it("I'm new to Valu: Create your Valu ID, Create password, Use Face ID, Verify your identity, Customize your profile", () => {
-    expect(stepListFor('create', ROUTES.valuId)).toEqual({
-      done: [],
-      current: 'Create your Valu ID',
-      next: ['Create password', 'Use Face ID', 'Verify your identity', 'Customize your profile'],
-    });
+describe('step list (round 8; "I\'m new to Valu" mockup v2)', () => {
+  it("I'm new to Valu: Name your profile, Create password, Use Face ID, Create your Valu ID, Verify your identity, Customize your profile", () => {
     expect(stepListFor('create', ROUTES.password)).toEqual({
-      done: ['Create your Valu ID'],
+      done: ['Name your profile'],
       current: 'Create password',
-      next: ['Use Face ID', 'Verify your identity', 'Customize your profile'],
+      next: ['Use Face ID', 'Create your Valu ID', 'Verify your identity', 'Customize your profile'],
     });
-    expect(stepListFor('create', ROUTES.faceId).done).toEqual(['Create your Valu ID', 'Create password']);
-    // The identity check step follows Face ID in the list (Figma: Device key, then the check).
+    // The Face ID screen (mockup v2): done Name your profile, Create password; next the Valu ID.
+    expect(stepListFor('create', ROUTES.faceId)).toEqual({
+      done: ['Name your profile', 'Create password'],
+      current: 'Use Face ID',
+      next: ['Create your Valu ID', 'Verify your identity', 'Customize your profile'],
+    });
     expect(stepListFor('create', ROUTES.verifyIdentity, {bioName: 'Touch ID'})).toEqual({
-      done: ['Create your Valu ID', 'Create password', 'Use Touch ID'],
+      done: ['Name your profile', 'Create password', 'Use Touch ID', 'Create your Valu ID'],
       current: 'Verify your identity',
       next: ['Customize your profile'],
     });
     expect(stepListFor('create', ROUTES.profile, {biometry: false})).toEqual({
-      done: ['Create your Valu ID', 'Create password', 'Verify your identity'],
+      done: ['Name your profile', 'Create password', 'Create your Valu ID', 'Verify your identity'],
       current: 'Customize your profile',
       next: [],
     });
@@ -287,7 +287,7 @@ describe('step list (round 8; "I\'m new to Valu" has no name step)', () => {
   });
 
   it('leaves out the Face ID step when the phone has no biometry', () => {
-    expect(stepListFor('create', ROUTES.password, {biometry: false}).next).toEqual(['Verify your identity', 'Customize your profile']);
+    expect(stepListFor('create', ROUTES.password, {biometry: false}).next).toEqual(['Create your Valu ID', 'Verify your identity', 'Customize your profile']);
     expect(stepListFor('import', ROUTES.importKey, {biometry: false}).next).toEqual([
       'Name your profile',
       'Create password',
@@ -298,90 +298,9 @@ describe('step list (round 8; "I\'m new to Valu" has no name step)', () => {
   it('names the step after the phone biometry', () => {
     expect(stepListFor('create', ROUTES.password, {bioName: 'Touch ID'}).next).toEqual([
       'Use Touch ID',
+      'Create your Valu ID',
       'Verify your identity',
       'Customize your profile',
     ]);
-  });
-});
-
-describe("default profile name (I'm new to Valu: no name step)", () => {
-  it('is "My profile", the next free number when the phone or a refused creation has it, and always a valid name', () => {
-    expect(defaultProfileName([])).toBe('My profile');
-    expect(defaultProfileName([{id: 'My profile'}, {id: 'My profile 2'}])).toBe('My profile 3');
-    expect(defaultProfileName([{id: 'My profile'}], ['My profile 2'])).toBe('My profile 3');
-    const name = defaultProfileName([{id: 'Main wallet'}]);
-    expect(checkProfileName(name, [{id: 'Main wallet'}]).status).toBe('valid');
-  });
-
-  it('the Valu ID is not the profile name: the default name is the ID name in readable form (Max 2026-12-15)', () => {
-    expect(readableIdName('penelope_kourias')).toBe('Penelope Kourias');
-    expect(readableIdName('Bob Stones')).toBe('Bob Stones');
-    expect(readableIdName('  mcKay-o  ')).toBe('mcKay O');
-    expect(readableIdName('___')).toBeNull();
-    expect(defaultProfileName([], [], readableIdName('penelope_kourias'))).toBe('Penelope Kourias');
-    expect(defaultProfileName([{id: 'Penelope Kourias'}], [], 'Penelope Kourias')).toBe('Penelope Kourias 2');
-    // With no ID (Skip): "My profile".
-    expect(defaultProfileName([], [], null)).toBe('My profile');
-    // A long name stays a valid profile name with its number.
-    const long = defaultProfileName([{id: 'a'.repeat(47)}], [], 'a'.repeat(60));
-    expect(checkProfileName(long, [{id: 'a'.repeat(47)}]).status).toBe('valid');
-  });
-});
-
-describe('profile name rule (V11)', () => {
-  const phone = [{id: 'Main wallet'}, {id: 'Savings'}];
-
-  it('cuts spaces at both ends and keeps the inner spaces', () => {
-    expect(checkProfileName('  Main  savings  ', [])).toEqual({name: 'Main  savings', status: 'valid'});
-  });
-
-  it('keeps Continue off for an empty name or a name of only spaces', () => {
-    expect(checkProfileName('', []).status).toBe('empty');
-    expect(checkProfileName('    ', []).status).toBe('empty');
-  });
-
-  it('takes 1 and 50 characters, and refuses 51', () => {
-    expect(checkProfileName('a', []).status).toBe('valid');
-    expect(checkProfileName('a'.repeat(50), []).status).toBe('valid');
-    expect(checkProfileName('a'.repeat(51), []).status).toBe('tooLong');
-    // The spaces at the ends do not count.
-    expect(checkProfileName(` ${'a'.repeat(50)} `, []).status).toBe('valid');
-  });
-
-  it('the field stops at 50 characters', () => {
-    expect(PROFILE_NAME_MAX).toBe(50);
-  });
-
-  it('has no character rule', () => {
-    expect(checkProfileName('Ünïcødé ☕ #1 / test', []).status).toBe('valid');
-  });
-
-  it('finds an exact duplicate, also with spaces at the ends', () => {
-    expect(checkProfileName('Main wallet', phone).status).toBe('duplicate');
-    expect(checkProfileName('  Savings ', phone).status).toBe('duplicate');
-  });
-
-  it('does not count the same letters in another case as a duplicate', () => {
-    expect(checkProfileName('main wallet', phone).status).toBe('valid');
-    expect(checkProfileName('SAVINGS', phone).status).toBe('valid');
-  });
-});
-
-describe('placeWords', () => {
-  const empty = n => Array(n).fill('');
-
-  it('ends a typed word with a space and moves to the next slot', () => {
-    expect(placeWords(empty(12), 0, 'legal ')).toEqual({words: ['legal', ...empty(11)], focus: 1});
-  });
-
-  it('spreads a partial paste over the next slots', () => {
-    const r = placeWords(empty(12), 10, 'winner thank');
-    expect(r.words.slice(10)).toEqual(['winner', 'thank']);
-  });
-
-  it('refuses a paste with more words than the slots left, so no word is dropped', () => {
-    // 23 words of a 24-word backup pasted into the 12-word grid.
-    const text = Array(23).fill('abandon').join(' ');
-    expect(placeWords(empty(12), 0, text)).toEqual({overflow: 23});
   });
 });

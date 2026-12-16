@@ -47,7 +47,7 @@ import {useIdentityPreview} from '../credentials/identityPreview';
 import {dismissIdentityCard, readIdentityDismissed} from '../state/identityState';
 import {useValuIdRecheck} from '../state/valuIdClaim';
 import {useProfileLook, writeValuId} from '../state/profileLook';
-import {VALU_ID_ROW, valuIdRowFor} from '../credentials/valuIdRow';
+import {VALU_ID_ROW, valuIdRowOfLook} from '../credentials/valuIdRow';
 import ValuIdHex from '../credentials/ValuIdHex';
 import {breakableId} from '../credentials/breakableId';
 
@@ -128,7 +128,8 @@ export default function HomeScreen({navigation}) {
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
   // The Valu ID row: the profile's ID record, and the time (Registering turns into Taking longer
   // after 10 minutes, and the sheet says when the claim started).
-  const valuId = useProfileLook(accountHash)?.valuId ?? null;
+  const look = useProfileLook(accountHash);
+  const valuId = look?.valuId ?? null;
   const [now, setNow] = useState(() => Date.now());
   const valuPending = valuId?.status === 'claiming' || valuId?.status === 'registering';
   useEffect(() => {
@@ -137,7 +138,8 @@ export default function HomeScreen({navigation}) {
     const timer = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(timer);
   }, [valuPending]);
-  const valuRow = valuIdRowFor(valuId, now);
+  // No ID after Skip in onboarding: the row offers one (it opens Create a Valu@ address).
+  const valuRow = valuIdRowOfLook(look, now);
   const [valuSheet, setValuSheet] = useState(false);
   const coins = useObjectSelector(state => state.coins.activeCoinsForUser);
   const balances = useObjectSelector(state => extractLedgerData(state, 'balances', API_GET_BALANCES));
@@ -404,7 +406,9 @@ export default function HomeScreen({navigation}) {
             art={<ValuIdHex state={valuRow.state} size="tile" testID="home-valu-id-row-art" />}
             busy={identityStarting}
             onPress={() => {
-              if (!identityStarting) setValuSheet(true);
+              if (identityStarting) return;
+              if (valuRow.state === VALU_ID_ROW.OFFER) navigation.navigate('RedesignChooseValuId', {retry: true, fresh: true});
+              else setValuSheet(true);
             }}
             testID="home-valu-id-row"
           />

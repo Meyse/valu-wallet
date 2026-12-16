@@ -1036,14 +1036,16 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
 // state - Keyboard open"). The Heading gives it the title view.
 const TitleAnchorContext = createContext(null);
 
-export function Heading({title, body, gap = 8, icon}) {
+// centered: the centred heading of a card screen (mockup v2 "What's your name?", "Create a Valu@
+// address"): title 20, body 14, gap 4.
+export function Heading({title, body, gap = 8, icon, centered = false}) {
   const anchor = useContext(TitleAnchorContext);
   const heading = (
-    <View style={{gap}}>
-      <Text ref={anchor} style={[type.title, {color: colors.text}]} accessibilityRole="header">
+    <View style={{gap: centered ? 4 : gap}}>
+      <Text ref={anchor} style={[centered ? type.titleSmall : type.title, {color: colors.text}, centered && styles.centered]} accessibilityRole="header">
         {title}
       </Text>
-      {body ? <Text style={[type.bodyLarge, {color: colors.textSecondary}]}>{body}</Text> : null}
+      {body ? <Text style={[centered ? type.body : type.bodyLarge, {color: colors.textSecondary}, centered && styles.centered]}>{body}</Text> : null}
     </View>
   );
   if (!icon) return heading;
@@ -1158,6 +1160,7 @@ const FRAME_OUT = 1;
 
 const styles = StyleSheet.create({
   flex: {flex: 1},
+  centered: {textAlign: 'center'},
   topBarFrame: {position: 'absolute', top: 0, left: -FRAME_OUT, right: 0},
   topBar: {
     position: 'absolute',

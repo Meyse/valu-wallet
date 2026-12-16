@@ -69,6 +69,7 @@ same subject.
 | 2026-12-15 | One filled button per view (Max): a view never shows a blue button and a white button together. Each screen and each sheet has at most one filled button: the white primary button (`#FAFAFA`, dark label). The other action is quiet: the text button (label with no underline since the later decision of the same day, 48 px touch area) or, where a sheet needs a second full-width control, the dark quiet button (`ValuButton` variant `subtle`: dark fill, thin light outline, white label). Blue `#1F89FA` stays for focus, selection, the active tab, links and the blue step. It is no longer a button fill. This replaces the sheet rule "put the positive action on top (blue `#1F89FA`) and the cancel action under it (white)". Reason: a Figma V4 audit found 24 blue and white pairs; with two filled buttons the user cannot see the main action. The Figma sheet still shows blue and white; the Figma differs and this rule wins. See [Sheet and alert](#sheet-and-alert) and [Primary button](#primary-button). |
 | 2026-12-15 | Identity check, design A3 (approved by Max): on Home one row in the card slot (the Activity row form, the pass-card fan as its 40 px tile); one tap opens the system sheet with the fan, the title, the text and at most two buttons (one white, the other quiet; no blue). The pass-card graphic is "8 Gradient line art": three outline cards in a fan with the blue-to-green stroke of the "Your ID" ring, a dashed HumanPass before the pass exists, a decorative badge per state. The onboarding intro shows the fan large with the "Fan out" entry motion (`credentials/passFanMotion.js`, one place for its values). The app signs in to Valu for the check only after the user pressed Verify now for that profile. See [Identity check row and pass cards](#identity-check-row-and-pass-cards). |
 | 2026-12-15 | Native text buttons, no underline (Max, review of "I'm new to Valu"): the text button has no underline anywhere in the app. iOS: a plain borderless button (the label alone, dimmed to 30 % while pressed). Android: the Material 3 text button (the label in a full-radius pill with the ripple, no fill). One shared component (`TextLink` in `src/redesign/components/ValuButton.js`) for every use: "Wallet recovery", "Do it later", "Change photo", "Skip" and the second action of a sheet. Label 14 / 18 / 400 `#FAFAFA`; touch area 44 pt / 48 dp. This replaces "underline 1 px" from the Figma "Recover vault" text button; the Figma differs and this rule wins. See [Text button](#text-button). |
+| 2026-12-16 | "I'm new to Valu" onboarding v2 (Max approved the mockup): one button shape in the whole flow, the [Primary button](#primary-button) (height 50; not Paper's 56 pill). The card screens ("What's your name?", "Create a Valu@ address") have a centred heading (20 / 14) and one card with the field's title and the field, in DESIGN.md tokens ([Glass panel](#glass-panel) fill and edge, no shadow; [Text field](#text-field)); the only Paper-only part is the gradient tag of the prepared address (`#21CBFF` to `#45FC7E`, dark text). A field that checks itself has a status line of fixed room under it, empty until there is a result (no hint before an error), so nothing moves while it checks; success `--color-success`, error `--color-error`. No "Registering" in onboarding: only Home's [Valu ID row](#valu-id-row) says the ID is being made. No badge on the onboarding photo before HumanPass. |
 
 ### Artboards
 
@@ -917,8 +918,12 @@ Material 3 modal bottom sheets, and Scan QR code is a full-screen page. See
   is busy as the identity row.
 - Sheet: the [Sheet](#sheet-and-alert) with the hexagon (96 wide) as its
   picture, the title, the text with the start time, and the ID.
+- Skipped (onboarding v2, 2026-12-16): after Skip on Create a Valu@
+  address, the row "Create your Valu ID" / "Choose your address any
+  time." (dashed hexagon, no mark) opens Create a Valu@ address directly
+  (no sheet) until the profile has an ID.
 - Not built yet: the slow dash motion and the success motion of the
-  mockup, and the "Skipped" row.
+  mockup.
 
 ### Asset row
 

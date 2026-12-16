@@ -1,7 +1,7 @@
 // R02 Welcome, entered from the R01 splash: the logo moves up into its tile, the copy and
 // the buttons fade in, and the shared background fades in (mockup intro).
 // Start screen (Figma na-01 "Take control of your identity"; Max, 2026-12-15): the title, then three
-// choices. "I'm new to Valu" (the one filled button) starts the create path at Create your Valu ID.
+// choices. "I'm new to Valu" (the one filled button) starts the create path at "What's your name?".
 // "I have a Valu account" is not built yet: shown off, with no action and no press feedback (see
 // onboardingConfig.js). "Wallet recovery" (text button) opens the import sheet, as "Recover a
 // wallet" did before.
@@ -144,7 +144,7 @@ export default function Welcome({navigation, route}) {
   });
 
   // Back from the first screen of an import lane: Welcome shows the import sheet again; Back from
-  // Create your Valu ID ("I'm new to Valu"): Welcome only drops the password of that run; Back from the
+  // "What's your name?" ("I'm new to Valu"): Welcome only drops the password of that run; Back from the
   // name step of Add account leaves Add account. Each once the screen has come back; the first focus
   // of the screen is not a return (returnFocus.js).
   useReturnFocus(navigation, () => {
@@ -205,8 +205,8 @@ export default function Welcome({navigation, route}) {
     opacity: Math.max(0, Math.min(1, (p.value * 1800 - 1000) / 800)),
   }));
 
-  // "I'm new to Valu" opens Create your Valu ID (Add profile: the name step); "Wallet recovery" opens
-  // the import sheet.
+  // "I'm new to Valu" and Add profile open the name step ("What's your name?" for a new user);
+  // "Wallet recovery" opens the import sheet.
   const start = path => {
     ob.reset();
     ob.setPath(path);
@@ -219,7 +219,7 @@ export default function Welcome({navigation, route}) {
       navigation.navigate(ROUTES.name);
     } else {
       ob.sheetReturn.current = 'start';
-      navigation.navigate(ROUTES.valuId);
+      navigation.navigate(ROUTES.name);
     }
   };
 

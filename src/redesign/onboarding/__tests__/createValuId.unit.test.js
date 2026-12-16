@@ -1,9 +1,8 @@
-// Create your Valu ID (Figma A; Max's review 2026-12-15): the first step of "I'm new to Valu", before
-// the wallet exists. The full ID with its four digits shows live; "Check availability" asks the
-// public name check (no account); a free name shows "Valu@ address available" with the ID in a tag;
-// "Claim this address" keeps the choice for Creating (no claim yet) and opens Create password; a
-// refused name says so at the field and gets new digits; Skip goes on with no ID. In retry mode (a
-// refused claim, the wallet exists) the claim starts at once and the screen goes back.
+// Create a Valu@ address (mockup v2, Max 2026-12-16): after Face ID, prepared from the profile name
+// with four random digits; the pencil opens the field for the name part (the digits stay); the
+// name is checked by itself (debounced, no Check availability button); Continue keeps the choice
+// for Creating (no claim yet); Skip goes on with no ID. In retry mode (the wallet exists) the claim
+// starts at once and the screen goes back.
 import React from 'react';
 import {act, create} from 'react-test-renderer';
 
@@ -11,7 +10,8 @@ const mockState = {authentication: {activeAccount: {accountHash: 'ab12cd34ef56',
 const mockPublic = jest.fn();
 const mockDigits = jest.fn();
 const mockClaim = jest.fn();
-const mockOb = {testProfile: true, biometry: {biometry: true}, valuIdChoice: null, setValuIdChoice: jest.fn()};
+const mockOb = {testProfile: true, biometry: {biometry: true}, profileName: 'Bob Stones', valuIdChoice: null, setValuIdChoice: jest.fn()};
+const mockShown = {name: 'Penelope'};
 jest.mock('react-redux', () => ({useSelector: fn => fn(mockState), useStore: () => ({getState: () => mockState})}));
 jest.mock('../OnboardingContext', () => ({useOnboarding: () => mockOb}));
 jest.mock('../../credentials/freeValuId', () => ({
@@ -20,6 +20,7 @@ jest.mock('../../credentials/freeValuId', () => ({
   checkFreeIdPublic: (...a) => mockPublic(...a),
 }));
 jest.mock('../../state/valuIdClaim', () => ({startValuIdClaim: (...a) => mockClaim(...a)}));
+jest.mock('../../accounts/AccountUi', () => ({useShownProfile: () => mockShown}));
 jest.mock('../../components/Layout', () => {
   const {View, Text} = require('react-native');
   return {
@@ -34,7 +35,6 @@ jest.mock('../../components/Layout', () => {
     StepList: ({children}) => children,
     useFocusOnArrival: () => {},
     useRevealOnFocus: () => () => {},
-    ErrorText: ({children}) => (children ? <Text testID="error-text">{children}</Text> : null),
   };
 });
 jest.mock('../../components/Sheet', () => ({__esModule: true, default: ({visible, testID}) => (visible ? require('react').createElement('View', {testID}) : null)}));
@@ -43,6 +43,7 @@ jest.mock('../../components/StepIcons', () => () => null);
 
 import CreateValuId from '../screens/CreateValuId';
 import {ID_REFUSALS} from '../../credentials/freeValuId';
+import {ID_CHECK_DELAY, ID_CHECK_TEXT} from '../../credentials/freeIdCheck';
 
 const pressable = (tree, id) => tree.root.findAll(n => n.props.testID === id && typeof n.props.onPress === 'function')[0];
 const input = tree => tree.root.findAll(n => n.props.testID === 'valu-id-input' && typeof n.props.onChangeText === 'function')[0];
@@ -53,7 +54,7 @@ const textOf = (tree, id) => {
   return node ? flat(node.props.children).replace(/\u200B/g, '') : null;
 };
 
-describe('Create your Valu ID', () => {
+describe('Create a Valu@ address', () => {
   let tree;
   let navigation;
   const mount = async (params = {}) => {
@@ -61,55 +62,112 @@ describe('Create your Valu ID', () => {
       tree = create(<CreateValuId navigation={navigation} route={{params}} />);
     });
   };
+  const status = () => textOf(tree, 'valu-id-status') ?? '';
+  const continueDisabled = () => tree.root.findAll(n => n.props.testID === 'valu-id-continue' && n.props.accessibilityState)[0].props.accessibilityState.disabled;
+  const type = async text => {
+    await act(async () => input(tree).props.onChangeText(text));
+  };
+  const wait = async (ms = ID_CHECK_DELAY) => {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+  };
   beforeEach(() => {
+    jest.useFakeTimers();
     mockPublic.mockReset().mockResolvedValue(undefined);
     mockDigits.mockReset().mockResolvedValueOnce('4821').mockResolvedValue('7302');
     mockClaim.mockReset();
     mockOb.setValuIdChoice.mockReset();
     mockOb.valuIdChoice = null;
     mockOb.testProfile = true;
+    mockOb.profileName = 'Bob Stones';
     navigation = {navigate: jest.fn(), goBack: jest.fn()};
   });
-  afterEach(() => act(() => tree.unmount()));
+  afterEach(() => {
+    act(() => tree.unmount());
+    jest.useRealTimers();
+  });
 
-  it('shows the full ID with its four digits live; Check availability asks the public check; Claim keeps the choice and opens Create password', async () => {
+  it('prepares the address from the name, checks it at once with the public check, and Continue keeps the choice for Creating', async () => {
     await mount();
-    expect(textOf(tree, 'heading')).toBe('Create your Valu ID');
-    act(() => input(tree).props.onChangeText('Penelope Kourias'));
-    expect(textOf(tree, 'valu-id-live')).toBe('penelope_kourias_4821.valuid@');
-    await act(async () => pressable(tree, 'valu-id-check').props.onPress());
-    expect(mockPublic).toHaveBeenCalledWith('penelope_kourias_4821', 'VRSCTEST');
-    expect(textOf(tree, 'heading')).toBe('Valu@ address available');
-    expect(tree.root.findAll(n => n.props.testID === 'valu-id-available')).not.toHaveLength(0);
-    act(() => pressable(tree, 'valu-id-claim').props.onPress());
-    expect(mockOb.setValuIdChoice).toHaveBeenCalledWith({label: 'penelope_kourias_4821', name: 'Penelope Kourias'});
-    expect(navigation.navigate).toHaveBeenCalledWith('CreatePassword');
+    expect(textOf(tree, 'heading')).toBe('Create a Valu@ address');
+    expect(textOf(tree, 'valu-id-tag-text')).toBe('bob_stones_4821.valuid@');
+    expect(mockPublic).toHaveBeenCalledWith('bob_stones_4821', 'VRSCTEST');
+    expect(status()).toBe(ID_CHECK_TEXT.available);
+    expect(continueDisabled()).toBe(false);
+    act(() => pressable(tree, 'valu-id-continue').props.onPress());
+    expect(mockOb.setValuIdChoice).toHaveBeenCalledWith({label: 'bob_stones_4821', name: 'bob_stones', from: 'Bob Stones'});
+    expect(navigation.navigate).toHaveBeenCalledWith('Creating');
     // The claim waits for the keys (Creating).
     expect(mockClaim).not.toHaveBeenCalled();
   });
 
-  it('a refused name says so at the field, gets new digits and stays on the screen; X on the tag goes back to the field', async () => {
-    mockPublic.mockRejectedValueOnce(Object.assign(new Error('x'), {refusal: 'unavailable'}));
+  it('the pencil opens the name part; the four digits stay; a change shows Checking at once and asks after the pause', async () => {
     await mount();
-    act(() => input(tree).props.onChangeText('admin'));
-    await act(async () => pressable(tree, 'valu-id-check').props.onPress());
-    expect(textOf(tree, 'error-text')).toBe(ID_REFUSALS.unavailable);
-    expect(textOf(tree, 'valu-id-live')).toBe('admin_7302.valuid@');
-    expect(navigation.navigate).not.toHaveBeenCalled();
-    await act(async () => pressable(tree, 'valu-id-check').props.onPress());
-    act(() => pressable(tree, 'valu-id-change').props.onPress());
-    expect(input(tree)).toBeDefined();
+    act(() => pressable(tree, 'valu-id-edit').props.onPress());
+    expect(input(tree).props.value).toBe('bob_stones');
+    expect(textOf(tree, 'valu-id-tail')).toBe('_4821.valuid@');
+    mockPublic.mockClear();
+    await type('Robert Ö');
+    expect(input(tree).props.value).toBe('robert_o');
+    expect(status()).toBe(ID_CHECK_TEXT.checking);
+    expect(mockPublic).not.toHaveBeenCalled();
+    await type('robert');
+    await wait(ID_CHECK_DELAY - 1);
+    expect(mockPublic).not.toHaveBeenCalled();
+    await wait(1);
+    // Only the last name is asked, with the same digits.
+    expect(mockPublic).toHaveBeenCalledTimes(1);
+    expect(mockPublic).toHaveBeenCalledWith('robert_4821', 'VRSCTEST');
+    expect(textOf(tree, 'valu-id-tail')).toBe('_4821.valuid@');
+    expect(status()).toBe(ID_CHECK_TEXT.available);
   });
 
-  it('a name with fewer than 3 letters or numbers cannot be checked', async () => {
+  it('a taken (or banned) prepared name opens the field with the taken message; Continue stays off; the digits stay', async () => {
+    mockPublic.mockReset().mockRejectedValueOnce(Object.assign(new Error('x'), {refusal: 'unavailable'})).mockResolvedValue(undefined);
     await mount();
-    act(() => input(tree).props.onChangeText('Al'));
-    const check = tree.root.findAll(n => n.props.testID === 'valu-id-check' && n.props.accessibilityState)[0];
-    expect(check.props.accessibilityState.disabled).toBe(true);
+    expect(input(tree)).toBeDefined();
+    expect(status()).toBe(ID_CHECK_TEXT.unavailable);
+    expect(ID_CHECK_TEXT.unavailable).toBe('This name is taken. Try another one.');
+    expect(continueDisabled()).toBe(true);
+    expect(textOf(tree, 'valu-id-tail')).toBe('_4821.valuid@');
+    expect(navigation.navigate).not.toHaveBeenCalled();
+  });
+
+  it('a name with no letters or numbers opens with an empty field and asks nothing; no hint before an error', async () => {
+    mockOb.profileName = '🙂🙂';
+    await mount();
+    expect(input(tree).props.value).toBe('');
+    expect(status()).toBe('');
     expect(mockPublic).not.toHaveBeenCalled();
   });
 
+  it('a short name is not checked; "Use at least 3 characters." once the field is left', async () => {
+    mockOb.profileName = 'Al';
+    await mount();
+    expect(input(tree).props.value).toBe('al');
+    act(() => input(tree).props.onFocus());
+    expect(status()).toBe('');
+    act(() => input(tree).props.onBlur());
+    expect(status()).toBe(ID_CHECK_TEXT.short);
+    expect(ID_CHECK_TEXT.short).toBe('Use at least 3 characters.');
+    await wait();
+    expect(mockPublic).not.toHaveBeenCalled();
+  });
+
+  it('an offline check says so; Continue asks again', async () => {
+    mockPublic.mockReset().mockRejectedValueOnce(Object.assign(new Error('x'), {refusal: 'offline'})).mockResolvedValue(undefined);
+    await mount();
+    expect(status()).toBe(ID_REFUSALS.offline);
+    expect(continueDisabled()).toBe(false);
+    await act(async () => pressable(tree, 'valu-id-continue').props.onPress());
+    expect(mockPublic).toHaveBeenCalledTimes(2);
+    expect(status()).toBe(ID_CHECK_TEXT.available);
+    expect(navigation.navigate).not.toHaveBeenCalled();
+  });
+
   it('the name field has no autocorrect and no spell check (QA 2: "qa onb zed" became "saving zed")', async () => {
+    mockOb.profileName = '';
     await mount();
     expect(input(tree).props.autoCorrect).toBe(false);
     expect(input(tree).props.spellCheck).toBe(false);
@@ -119,26 +177,29 @@ describe('Create your Valu ID', () => {
     await mount();
     act(() => pressable(tree, 'valu-id-skip').props.onPress());
     expect(mockOb.setValuIdChoice).toHaveBeenCalledWith(null);
-    expect(navigation.navigate).toHaveBeenCalledWith('CreatePassword');
+    expect(navigation.navigate).toHaveBeenCalledWith('Creating');
   });
 
   it('a dev build with a mainnet profile shows the testnet-only sheet and asks nothing', async () => {
     mockOb.testProfile = false;
     await mount();
-    act(() => input(tree).props.onChangeText('Penelope'));
-    await act(async () => pressable(tree, 'valu-id-check').props.onPress());
     expect(mockPublic).not.toHaveBeenCalled();
     expect(tree.root.findAll(n => n.props.testID === 'valu-id-dev-block')).not.toHaveLength(0);
   });
 
-  it('retry (a refused claim, the wallet exists): the claim starts at once and the screen goes back; no Skip', async () => {
+  it('retry (the wallet exists): starts from the shown name; the claim starts at once and the screen goes back; no Skip', async () => {
     await mount({retry: true});
+    expect(textOf(tree, 'heading')).toBe('Choose another Valu ID');
     expect(pressable(tree, 'valu-id-skip')).toBeUndefined();
-    act(() => input(tree).props.onChangeText('Penelope'));
-    await act(async () => pressable(tree, 'valu-id-check').props.onPress());
-    act(() => pressable(tree, 'valu-id-claim').props.onPress());
+    expect(textOf(tree, 'valu-id-tag-text')).toBe('penelope_4821.valuid@');
+    act(() => pressable(tree, 'valu-id-continue').props.onPress());
     expect(mockClaim).toHaveBeenCalledWith('penelope_4821', expect.objectContaining({getState: expect.any(Function)}));
     expect(navigation.goBack).toHaveBeenCalled();
     expect(mockOb.setValuIdChoice).not.toHaveBeenCalled();
+  });
+
+  it('opened from the Home offer after Skip: "Create a Valu@ address"', async () => {
+    await mount({retry: true, fresh: true});
+    expect(textOf(tree, 'heading')).toBe('Create a Valu@ address');
   });
 });

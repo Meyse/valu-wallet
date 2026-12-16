@@ -7,7 +7,7 @@ import {useEffect, useRef} from 'react';
 
 // What a return to Welcome does. which: the marker the lane left ('choose' | 'start' | 'ways' |
 // 'backups' | null). 'exit': leave Add account (Back from its name step, marker 'choose'). 'start':
-// Back from Create your Valu ID of "I'm new to Valu": no sheet, the run is dropped. 'ways' | 'backups'
+// Back from the first step of "I'm new to Valu": no sheet, the run is dropped. 'ways' | 'backups'
 // (the cloud backup list, Back from its password step): show that sheet again. null: nothing.
 export const returnAction = ({add, which}) => {
   if (!which) return null;

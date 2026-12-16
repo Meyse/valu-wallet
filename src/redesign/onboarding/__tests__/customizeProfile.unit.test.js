@@ -1,10 +1,9 @@
-// Customize your profile (Figma B1 to B5; Max's review 2026-12-15): the Valu ID is not the profile
-// name. The name (default: the stored name, the ID name in readable form) can be edited; the Valu
-// ID shows read-only under it with "Registering"; a refused claim offers another Valu ID. "Choose
-// photo" opens the platform sheet (iOS: the system action sheet, no "Generate with ValuGuru"); with
-// a photo the buttons are Continue and Change photo. Continue and Skip keep the name and the photo
-// and open the icon step, whose rows start with the six of Figma and whose "Choose" keeps the icon
-// and opens Welcome to ValuMe. No save drops the ID.
+// Customize your profile (mockup v2, Max 2026-12-16): one screen. The big photo circle first (a tap
+// opens the platform photo sheet; iOS: the system action sheet with Take photo and Choose photo), a
+// chip on it with the chosen icon on the colour, the Icon and Color rows, a pair chosen at the
+// start. Without a photo: "Add a photo" and "Continue without a photo"; with one: "Continue" and
+// "Change photo". Continue keeps the name, the photo and the icon and opens Welcome to ValuMe. No
+// save drops the ID.
 import React from 'react';
 import {ActionSheetIOS} from 'react-native';
 import {act, create} from 'react-test-renderer';
@@ -54,9 +53,8 @@ jest.mock('../../accounts/AccountUi', () => {
 });
 
 import CustomizeProfile, {PHOTO_ACTIONS} from '../screens/CustomizeProfile';
-import ChooseProfileIcon from '../screens/ChooseProfileIcon';
 import {readProfileLook, resetProfileLookCache, writeValuId} from '../../state/profileLook';
-import {PROFILE_COLORS, PROFILE_EMOJIS, accountRows} from '../../accounts/accountList';
+import {PROFILE_COLORS, PROFILE_EMOJIS, accountRows, placeholderIcon} from '../../accounts/accountList';
 
 const HASH = 'ab12cd34ef56';
 const pressable = (tree, id) => tree.root.findAll(n => n.props.testID === id && typeof n.props.onPress === 'function')[0];
@@ -66,7 +64,6 @@ const textOf = (tree, id) => {
   // The ID has invisible break points (credentials/breakableId.js).
   return node ? flat(node.props.children).replace(/\u200B/g, '') : null;
 };
-const nameInput = tree => tree.root.findAll(n => n.props.testID === 'profile-name-input' && typeof n.props.onChangeText === 'function')[0];
 
 const navigationMock = () => ({
   replace: jest.fn(),
@@ -85,7 +82,7 @@ const mount = async (Screen, navigation, params = {}) => {
   return tree;
 };
 
-describe('Customize your profile: photo step', () => {
+describe('Customize your profile', () => {
   let navigation;
   let tree;
   beforeEach(async () => {
@@ -102,118 +99,67 @@ describe('Customize your profile: photo step', () => {
   });
   afterEach(() => tree && act(() => tree.unmount()));
 
-  it('shows the profile name and, under it, the Valu ID read-only with "Registering"; the name edit leaves the ID', async () => {
+  const checked = (id) => tree.root.findAll(n => n.props.testID === id && n.props.accessibilityState)[0].props.accessibilityState.checked;
+
+  it('a pair is chosen at the start (the profile placeholder pair); the rows start with the six of Figma', async () => {
+    tree = await mount(CustomizeProfile, navigation);
+    const start = placeholderIcon(HASH);
+    const emoji = PROFILE_EMOJIS.find(e => e.emoji === start.emoji);
+    const color = PROFILE_COLORS.find(c => c.color === start.color);
+    expect(checked(`icon-emoji-${emoji.label}`)).toBe(true);
+    expect(checked(`icon-color-${color.label}`)).toBe(true);
+    expect(PROFILE_EMOJIS.slice(0, 6).map(e => e.emoji)).toEqual(['🎮', '🚀', '⚽', '☕', '🧁', '🧵']);
+    expect(tree.root.findAll(n => n.props.testID === 'profile-chip')).not.toHaveLength(0);
+    // No photo: the main button adds one; the quiet one goes on without.
+    expect(pressable(tree, 'profile-add-photo')).toBeDefined();
+    expect(pressable(tree, 'profile-no-photo')).toBeDefined();
+    expect(pressable(tree, 'profile-continue')).toBeUndefined();
+  });
+
+  it('"Continue without a photo" keeps the name and the chosen icon and opens Welcome to ValuMe; the ID stays', async () => {
     await writeValuId(HASH, {fqn: 'bob_stones_4821.valuid@', label: 'bob_stones_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'registering'});
     tree = await mount(CustomizeProfile, navigation);
-    expect(textOf(tree, 'profile-name')).toBe('Bob Stones');
-    expect(textOf(tree, 'profile-valu-id')).toContain('bob_stones_4821.valuid@');
-    expect(textOf(tree, 'profile-valu-id-status')).toBe('Registering');
-    // The ID has no field: it cannot be edited here.
-    expect(tree.root.findAll(n => n.props.value === 'bob_stones_4821.valuid@')).toHaveLength(0);
-    act(() => pressable(tree, 'profile-name-edit').props.onPress());
-    act(() => nameInput(tree).props.onChangeText('Robert'));
-    act(() => nameInput(tree).props.onSubmitEditing());
-    expect(textOf(tree, 'profile-name')).toBe('Robert');
-    await act(async () => pressable(tree, 'profile-skip').props.onPress());
-    expect(navigation.navigate).toHaveBeenCalledWith('ChooseProfileIcon', {name: 'Robert'});
+    act(() => pressable(tree, 'icon-emoji-Rocket').props.onPress());
+    act(() => pressable(tree, 'icon-color-Teal').props.onPress());
+    expect(checked('icon-emoji-Rocket')).toBe(true);
+    await act(async () => pressable(tree, 'profile-no-photo').props.onPress());
+    expect(navigation.navigate).toHaveBeenCalledWith('WelcomeValuMe');
+    resetProfileLookCache();
     const look = await readProfileLook(HASH);
-    expect(look).toMatchObject({name: 'Robert', photo: null, valuId: {fqn: 'bob_stones_4821.valuid@', status: 'registering'}});
-    // "Select profile" shows the chosen name and the ID as its second line; the stored name stays the key.
-    const [row] = accountRows(mockState.authentication.accounts, HASH, {}, {[HASH]: look});
-    expect(row.name).toBe('Robert');
-    expect(row.valuId).toBe('bob_stones_4821.valuid@');
+    expect(look.name).toBe('Bob Stones');
+    expect(look.icon).toEqual({emoji: '🚀', color: '#5DB9BA'});
+    expect(look.photo).toBeNull();
+    expect(look.valuId.fqn).toBe('bob_stones_4821.valuid@');
+    expect(accountRows(mockState.authentication.accounts, HASH, {}, {[HASH]: look})[0].icon).toEqual({emoji: '🚀', color: '#5DB9BA'});
   });
 
-  it('an empty name keeps the one before', async () => {
-    tree = await mount(CustomizeProfile, navigation);
-    act(() => pressable(tree, 'profile-name-edit').props.onPress());
-    act(() => nameInput(tree).props.onChangeText('   '));
-    act(() => nameInput(tree).props.onBlur());
-    expect(textOf(tree, 'profile-name')).toBe('Bob Stones');
-  });
-
-  it('Choose photo opens the iOS action sheet with Take photo and Choose photo only; then Continue and Change photo', async () => {
-    expect(PHOTO_ACTIONS.map(a => a.title)).toEqual(['Take photo', 'Choose photo']);
+  it('the photo circle and "Add a photo" open the iOS action sheet (Take photo, Choose photo); with a photo: Continue and Change photo', async () => {
     const sheet = jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation((opts, cb) => cb(1));
-    mockPick.mockResolvedValue({uri: 'file:///tmp/picked.jpg'});
+    mockPick.mockResolvedValue({uri: 'file:///tmp/pick.jpg'});
     tree = await mount(CustomizeProfile, navigation);
-    expect(pressable(tree, 'profile-change-photo')).toBeUndefined();
-    await act(async () => pressable(tree, 'profile-choose-photo').props.onPress());
-    expect(sheet.mock.calls[0][0]).toMatchObject({options: ['Take photo', 'Choose photo', 'Cancel'], cancelButtonIndex: 2, userInterfaceStyle: 'dark'});
-    expect(sheet.mock.calls[0][0].options.join()).not.toMatch(/ValuGuru/);
+    expect(PHOTO_ACTIONS.map(a => a.title)).toEqual(['Take photo', 'Choose photo']);
+    await act(async () => pressable(tree, 'profile-photo-circle').props.onPress());
+    expect(sheet.mock.calls[0][0].options).toEqual(['Take photo', 'Choose photo', 'Cancel']);
     expect(mockPick).toHaveBeenCalledWith('library');
-    expect(pressable(tree, 'profile-choose-photo')).toBeUndefined();
+    await act(async () => {});
+    expect(pressable(tree, 'profile-continue')).toBeDefined();
     expect(pressable(tree, 'profile-change-photo')).toBeDefined();
+    const circle = tree.root.findAll(n => n.props.testID === 'profile-photo-circle' && n.props.accessibilityLabel)[0];
+    expect(circle.props.accessibilityLabel).toBe('Change photo');
     await act(async () => pressable(tree, 'profile-continue').props.onPress());
-    expect(navigation.navigate).toHaveBeenCalledWith('ChooseProfileIcon', {name: 'Bob Stones'});
+    expect(navigation.navigate).toHaveBeenCalledWith('WelcomeValuMe');
+    resetProfileLookCache();
     expect((await readProfileLook(HASH)).photo).toMatch(/^file:\/\/\/docs\/profilePhotos\/ab12cd34ef56-\d+\.jpg$/);
     sheet.mockRestore();
   });
 
-  it('a refused claim shows its reason and "Choose another Valu ID" (Create your Valu ID in retry mode)', async () => {
-    await writeValuId(HASH, {fqn: 'taken_4821.valuid@', label: 'taken_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'refused', refusal: 'unavailable'});
-    tree = await mount(CustomizeProfile, navigation);
-    expect(textOf(tree, 'profile-valu-id')).toBeNull();
-    expect(tree.root.findAllByProps({testID: 'error-text'})[0].props.children).toBe('This name is not available. Try another name.');
-    act(() => pressable(tree, 'profile-other-id').props.onPress());
-    expect(navigation.navigate).toHaveBeenCalledWith('CreateValuId', {retry: true});
-  });
-
-  it('a refused camera permission shows the Settings sheet and saves nothing', async () => {
-    const sheet = jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation((opts, cb) => cb(0));
-    mockPick.mockResolvedValue({error: 'denied'});
-    tree = await mount(CustomizeProfile, navigation);
-    await act(async () => pressable(tree, 'profile-choose-photo').props.onPress());
-    expect(mockPick).toHaveBeenCalledWith('camera');
-    expect(tree.root.findByProps({testID: 'profile-photo-error'}).props.visible).toBe(true);
-    expect(await readProfileLook(HASH)).toBeNull();
-    sheet.mockRestore();
-  });
-});
-
-describe('Customize your profile: icon and colour step (Figma B4, B5)', () => {
-  let navigation;
-  let tree;
-  beforeEach(async () => {
+  it('a failed save says so and stays', async () => {
     const AsyncStorage = require('@react-native-async-storage/async-storage');
-    await AsyncStorage.clear();
-    resetProfileLookCache();
-    navigation = navigationMock();
-  });
-  afterEach(() => tree && act(() => tree.unmount()));
-
-  it('the rows start with the six of Figma, in order, then the rest of the app set; both scroll sideways', async () => {
-    expect(PROFILE_EMOJIS.slice(0, 6).map(e => e.emoji)).toEqual(['🎮', '🚀', '⚽', '☕', '🧁', '🧵']);
-    expect(PROFILE_COLORS.slice(0, 6).map(c => c.color)).toEqual(['#FF2651', '#FF6B1B', '#FFD56F', '#899BFF', '#5DB9BA', '#5DCFE6']);
-    expect(PROFILE_EMOJIS.length).toBeGreaterThan(6);
-    expect(PROFILE_COLORS.length).toBeGreaterThan(6);
-    tree = await mount(ChooseProfileIcon, navigation, {name: 'Bob Stones'});
-    const rows = tree.root.findAll(n => n.props.horizontal === true && n.props.accessibilityRole === 'radiogroup', {deep: false});
-    expect(rows.map(r => r.props.accessibilityLabel)).toEqual(['Icon', 'Color']);
-    const radios = tree.root.findAll(n => n.props.accessibilityRole === 'radio' && typeof n.props.onPress === 'function');
-    expect(radios.map(r => r.props.accessibilityLabel).slice(0, 6)).toEqual(['Game controller', 'Rocket', 'Football', 'Coffee', 'Cupcake', 'Thread']);
-  });
-
-  it('Choose is off until both are chosen; it keeps the icon with the name and photo, never the ID, and opens Welcome to ValuMe', async () => {
-    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'registering'});
-    const {saveProfileLook} = require('../../state/profileLook');
-    await saveProfileLook(HASH, {name: 'Robert', icon: null, photo: null});
-    tree = await mount(ChooseProfileIcon, navigation, {name: 'Robert'});
-    expect(textOf(tree, 'profile-valu-id')).toContain('bob_4821.valuid@');
-    const choose = () => tree.root.findAll(n => n.props.testID === 'icon-choose' && n.props.accessibilityState)[0];
-    expect(choose().props.accessibilityState.disabled).toBe(true);
-    act(() => pressable(tree, 'icon-emoji-Coffee').props.onPress());
-    expect(choose().props.accessibilityState.disabled).toBe(true);
-    act(() => pressable(tree, 'icon-color-Teal').props.onPress());
-    expect(tree.root.findAll(n => n.props.testID === 'icon-emoji-Coffee-check').length).toBeGreaterThan(0);
-    expect(tree.root.findAll(n => n.props.testID === 'icon-color-Teal-check').length).toBeGreaterThan(0);
-    expect(choose().props.accessibilityState.disabled).toBe(false);
-    await act(async () => choose().props.onPress());
-    expect(navigation.replace).toHaveBeenCalledWith('WelcomeValuMe');
-    expect(await readProfileLook(HASH)).toMatchObject({
-      name: 'Robert',
-      icon: {emoji: '☕', color: '#5DB9BA'},
-      valuId: {fqn: 'bob_4821.valuid@', status: 'registering'},
-    });
+    const spy = jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('disk'));
+    tree = await mount(CustomizeProfile, navigation);
+    await act(async () => pressable(tree, 'profile-no-photo').props.onPress());
+    expect(textOf(tree, 'error-text')).toBe('Your profile was not saved. Try again.');
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 });

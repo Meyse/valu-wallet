@@ -15,7 +15,9 @@
 // A refused claim keeps its row on Home (Astra review: a retry from Home that the server refuses
 // goes back to Home before the answer; without the row the user had no way to try again).
 // Onboarding shows a refusal on Customize your profile and Welcome to ValuMe; Home comes after.
-// No row: no ID (Skip), registered and seen.
+// offer:        no ID: the user skipped Create a Valu@ address in onboarding (profileLook idOffer).
+//               A tap opens Create a Valu@ address (no sheet).
+// No row: no ID and no offer, registered and seen.
 // Sheet buttons (DESIGN.md): at most one filled white button; registering and taking longer have
 // none (the app reads the state by itself).
 
@@ -27,7 +29,24 @@ export const VALU_ID_ROW = Object.freeze({
   READY: 'ready',
   FAILED: 'failed',
   NOT_AVAILABLE: 'notAvailable',
+  OFFER: 'offer',
 });
+
+// The row after Skip (mockup v2): it opens Create a Valu@ address.
+export const VALU_ID_OFFER_ROW = Object.freeze({
+  state: VALU_ID_ROW.OFFER,
+  title: 'Create your Valu ID',
+  line: 'Choose your address any time.',
+  fqn: null,
+  sheet: null,
+});
+
+// The Valu ID row of a profile look ({valuId, idOffer} of state/profileLook.js) or null.
+export const valuIdRowOfLook = (look, now = Date.now()) => {
+  const id = look?.valuId ?? null;
+  if (id) return valuIdRowFor(id, now);
+  return look?.idOffer === true ? VALU_ID_OFFER_ROW : null;
+};
 
 const CHOOSE = {label: 'Choose another Valu ID', action: 'choose'};
 

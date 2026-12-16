@@ -29,12 +29,8 @@ import {useOnboarding} from '../OnboardingContext';
 import {useReduceMotion} from '../../components/stackMotion';
 import {afterSecureScreens} from '../../components/useSecureScreen';
 import {lockWallet} from '../../accounts/accountActions';
-import {defaultProfileName, readableIdName} from '../../logic/profileName';
 import {startValuIdClaim} from '../../state/valuIdClaim';
-
-// "I'm new to Valu": how many default names Creating tries when the phone already holds one that
-// the store did not list.
-const NAME_TRIES = 20;
+import {setValuIdOffer} from '../../state/profileLook';
 
 export function Spinner() {
   const r = useSharedValue(0);
@@ -67,8 +63,6 @@ export default function Creating({navigation}) {
   // 'creating' | 'error' (no wallet saved) | 'saved' (wallet saved, but it did not open)
   const [phase, setPhase] = useState('creating');
   const leaving = useRef(false);
-  // "I'm new to Valu": default names that a stored profile holds (refused as a duplicate).
-  const takenNames = useRef([]);
   // Add account (A3): the account opens at once and Home shows it (A4); no identity check step and
   // no "ready" sheet (the Home card asks for the check).
   const add = ob.mode === 'add';
@@ -100,15 +94,12 @@ export default function Creating({navigation}) {
     setPhase('creating');
     // Keep the onboarding on screen while the new account signs in behind it.
     if (!add) setHoldOnboarding(true);
-    // The name from V11 (already cut). The profile, its records and its backup file use it.
-    // "I'm new to Valu" has no name step: the name of the Valu ID in readable form (or "My profile"
-    // with no ID), which the user can change on Customize your profile (the shown name; the stored
-    // one stays).
-    const generated = !add && ob.path === 'create' && !ob.profileName;
-    const choice = generated ? ob.valuIdChoice : null;
-    const profileName = generated
-      ? defaultProfileName(store.getState().authentication.accounts, takenNames.current, readableIdName(choice?.name))
-      : ob.profileName;
+    // The name from the name step (already cut; "What's your name?" on the create path). The
+    // profile, its records and its backup file use it.
+    const profileName = ob.profileName;
+    // "I'm new to Valu": the Valu ID chosen on Create a Valu@ address, or none (Skip).
+    const newUser = !add && ob.path === 'create';
+    const choice = newUser ? ob.valuIdChoice : null;
     try {
       await createWallet(
         {
@@ -129,9 +120,11 @@ export default function Creating({navigation}) {
       // reminder. Its record was written or deleted above, before the wallet was made.
       // The phrase and the password are encrypted and stored now: drop the plain copies.
       dropSecrets();
-      // The Valu ID chosen on Create your Valu ID: the keys exist now, so the claim starts, in the
-      // background (state/valuIdClaim.js; Customize your profile shows a refusal).
+      // The Valu ID chosen on Create a Valu@ address: the keys exist now, so the claim starts, in the
+      // background (state/valuIdClaim.js; Welcome to ValuMe and Home show a refusal).
       if (choice?.label) startValuIdClaim(choice.label, {getState: store.getState});
+      // Skip: Home offers "Create your Valu ID".
+      else if (newUser) setValuIdOffer(hashAccountId(profileName));
       if (add) {
         leaving.current = true;
         leaveAdd();
@@ -150,16 +143,6 @@ export default function Creating({navigation}) {
       // A profile on the phone has this name (the store can miss it after a failed startup). No
       // record was changed: back to the name step, which shows "An account with this name already
       // exists." The phrase or key and the password stay for the next try.
-      // A default name: try the next one (nothing was written for the refused name).
-      if (e?.code === 'DUPLICATE_ACCOUNT' && generated) {
-        takenNames.current.push(profileName);
-        if (takenNames.current.length < NAME_TRIES) {
-          create();
-          return;
-        }
-        setPhase('error');
-        return;
-      }
       if (e?.code === 'DUPLICATE_ACCOUNT') {
         leaving.current = true;
         if (!add) setHoldOnboarding(false);

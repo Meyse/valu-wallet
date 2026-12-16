@@ -1,44 +1,53 @@
-// Customize your profile ("I'm new to Valu"; Figma B1 2224:10888, B2 10928, B3 10909; Max's review
-// 2026-12-15). After the identity check step: the wallet is made and signed in, under the name of
-// its Valu ID in readable form (Creating, logic/profileName.js). The Valu ID is not the profile
-// name: the profile name (an edit control, "Edit name") shows first, the Valu ID under it, read-only,
-// with "Registering" until the chain has it (state/valuIdClaim.js claims it in the background). A
-// refused claim shows here, with "Choose another Valu ID" (Create your Valu ID in retry mode).
-// Then the photo: "Choose photo" opens the platform's photo sheet (iOS: the system action sheet;
-// Android: the Material 3 bottom sheet) with Take photo and Choose photo (Figma's "Generate with
-// ValuGuru" is left out). With a photo the buttons are "Continue" and "Change photo". "Continue" and
-// "Skip" (no photo) open the icon and colour step (ChooseProfileIcon, Figma B4, B5), which ends with
-// Welcome to ValuMe. DESIGN.md, one filled button per view: Figma's blue "Choose photo" and
-// "Continue" are the white filled button here, "Skip" and "Change photo" the text button.
-// No way back: the wallet is made.
-import React, {useEffect, useRef, useState} from 'react';
-import {ActionSheetIOS, Platform, Pressable, StyleSheet, View} from 'react-native';
+// Customize your profile ("I'm new to Valu", mockup v2, Max 2026-12-16; replaces the photo step and
+// the icon step). After the identity check step: the wallet is made and signed in under the name of
+// "What's your name?". One screen: the big photo circle first (a tap opens the photo sheet: iOS the
+// system action sheet, Android the Material 3 bottom sheet, with Take photo and Choose photo), with a
+// small chip on it that shows the chosen icon on the chosen colour; under it the Icon row and the
+// Color row, which scroll sideways (items 64, gap 8). A pair is chosen at the start (the profile's
+// placeholder pair, accountList.js placeholderIcon). Each choice is a radio button; the chosen one
+// has a light ring and a check (a shape, not only a colour: accessibility rule 3); the check of a
+// colour is white or dark, whichever has more contrast on it (accountList.js checkColorOn).
+// Buttons (DESIGN.md: one white filled button, the text button under it): without a photo "Add a
+// photo" (the photo sheet) and "Continue without a photo"; with one "Continue" and "Change photo".
+// Continue keeps the look (state/profileLook.js) and opens Welcome to ValuMe. No way back: the
+// wallet is made.
+// A short phone (360 x 640): a smaller circle and smaller gaps; with more text the screen scrolls
+// and its scroll bar shows. iOS, large text: the buttons end the scrolling content.
+import React, {useRef, useState} from 'react';
+import {ActionSheetIOS, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {useSelector} from 'react-redux';
 import Svg, {Path} from 'react-native-svg';
-import {TEXT_FIELD_LABEL, Text, TextInput} from '../../components/Text';
+import {Text, useStacked} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
-import {DenseScreen, ErrorText, TopBar, useRevealOnFocus} from '../../components/Layout';
+import {BACK_SIZE, ErrorText, FadeView, TopBar, useBottomGap, useColumnWidth, useTopBarTop} from '../../components/Layout';
 import Sheet, {SheetFrame} from '../../components/Sheet';
 import Icon from '../../components/Icon';
 import {AFTER_DISMISS, useAfterDismiss} from '../../components/useAfterDismiss';
 import {RIPPLE, pressedStyle, rippleClip} from '../../components/press';
-import {useShownProfile} from '../../accounts/AccountUi';
+import {isShortScreen} from '../../components/shortScreen';
+import {GradientOutline, ProfileIcon, ProfilePhoto, useShownProfile} from '../../accounts/AccountUi';
+import {PROFILE_COLORS, PROFILE_EMOJIS, checkColorOn, placeholderIcon, validProfileIcon} from '../../accounts/accountList';
 import {PROFILE_NAME_MAX} from '../../logic/profileName';
-import {ID_REFUSALS} from '../../credentials/freeValuId';
 import {ROUTES} from '../../logic/steps';
 import {discardPhoto, keepPickedPhoto, saveProfileLook, useProfileLook} from '../../state/profileLook';
 import {RowTile, WaySheetTitle, sheetStyles} from '../import/ImportWaySheet';
 import {pickProfilePhoto} from '../profilePhoto';
-import {CenteredTitle, ProfileAvatar, ValuIdLine, useNoWayBack} from '../profileParts';
-import {colors, radius, type} from '../../theme/tokens';
+import {CenteredTitle, useNoWayBack} from '../profileParts';
 import {openSettingsThen} from '../../cloud/openSettingsThen';
+import {colors, type} from '../../theme/tokens';
 
 const IS_IOS = Platform.OS === 'ios';
 
-const NO_AUTOFILL = Platform.select({
-  ios: {textContentType: 'none', autoCorrect: false},
-  default: {autoComplete: 'off', importantForAutofill: 'no', autoCorrect: false},
-});
+export const ITEM = 64;
+export const ITEM_GAP = 8;
+// The photo circle (mockup 176 with a 4 ring) and its chip (52 with a 4 edge in the page colour).
+export const CIRCLE = 176;
+const CIRCLE_SHORT = 120;
+const RING = 4;
+const CHIP = 52;
+const CHIP_SHORT = 40;
+// The dimmed fill of an emoji item (Figma #737373 at 64 %).
+const EMOJI_FILL = '#737373A3';
 
 const PHOTO_ERRORS = {
   denied: {title: 'Camera access is off', body: 'Turn it on in Settings to take a photo.'},
@@ -52,46 +61,96 @@ export const PHOTO_ACTIONS = [
   {source: 'library', title: 'Choose photo', body: 'From your photos', icon: 'photo28'},
 ];
 
-function Pencil() {
+function Check({color}) {
   return (
-    <Svg width={20} height={20} viewBox="0 0 24 24" fill="none" accessible={false}>
-      <Path
-        d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5Z"
-        stroke={colors.text}
-        strokeWidth={1.5}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+    <Svg width={18} height={13} viewBox="0 0 18 13" fill="none" accessible={false}>
+      <Path d="M1 6.5 6.2 11.5 17 1" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   );
 }
 
-// Inside the DenseScreen: while the name is edited, the status line under it ("Registering") shows
-// above the button too (iOS QA: its bottom was cut under Choose photo).
-function NameReveal({extra, active}) {
-  const reveal = useRevealOnFocus(extra);
-  useEffect(() => {
-    if (active) reveal();
-  }, [active, reveal]);
-  return null;
+function Choice({label, selected, onPress, testID, fill, check, children}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityLabel={label}
+      accessibilityState={{checked: selected, selected}}
+      android_ripple={RIPPLE}
+      testID={testID}
+      style={({pressed}) => [rippleClip, styles.item, {backgroundColor: fill}, selected && styles.itemOn, pressedStyle(pressed, styles.pressed)]}>
+      {children}
+      {selected ? (
+        <View style={[StyleSheet.absoluteFill, styles.center, children ? styles.dim : null]} testID={`${testID}-check`}>
+          <Check color={check} />
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+
+function Row({label, children}) {
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      accessibilityRole="radiogroup"
+      accessibilityLabel={label}
+      style={styles.row}
+      contentContainerStyle={styles.rowContent}>
+      {children}
+    </ScrollView>
+  );
+}
+
+// The big photo circle: the photo, or the camera on the dark fill, in the blue-to-green ring; the
+// chip with the icon on its colour at the lower right. One button: it opens the photo sheet.
+function PhotoCircle({photo, icon, size, chip, onPress}) {
+  const inner = size - RING * 2;
+  return (
+    <View style={{width: size, height: size}}>
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={photo ? 'Change photo' : 'Add a photo'}
+        android_ripple={RIPPLE}
+        testID="profile-photo-circle"
+        style={({pressed}) => [styles.circle, {width: size, height: size, borderRadius: size / 2}, rippleClip, pressedStyle(pressed, styles.pressed)]}>
+        <View style={[styles.circleFill, {width: inner, height: inner, borderRadius: inner / 2}]}>
+          {photo ? <ProfilePhoto size={inner} uri={photo} /> : <Icon name="camera" />}
+        </View>
+        <GradientOutline radius={size / 2} width={RING} />
+      </Pressable>
+      {/* Outside the button's round clip (the chip reaches past the circle). */}
+      {icon ? (
+        <View pointerEvents="none" style={[styles.chip, {width: chip, height: chip, borderRadius: chip / 2}]} testID="profile-chip">
+          <ProfileIcon icon={icon} size={chip - 8} />
+        </View>
+      ) : null}
+    </View>
+  );
 }
 
 export default function CustomizeProfile({navigation}) {
+  const top = useTopBarTop();
+  const bottomGap = useBottomGap();
+  const column = useColumnWidth();
+  const short = isShortScreen(useWindowDimensions().height);
+  // iOS, large text: the buttons end the scrolling content (iOS QA, SE at the largest text).
+  const stacked = useStacked();
+  const inlineButtons = IS_IOS && stacked;
   const account = useSelector(state => state.authentication.activeAccount);
   const accountHash = account?.accountHash ?? null;
   const shown = useShownProfile();
   const look = useProfileLook(accountHash);
-  // The profile name: the look's name, else the stored one (the ID name in readable form).
-  const [name, setName] = useState(shown.name || account?.id || '');
-  const [draft, setDraft] = useState('');
-  const [editing, setEditing] = useState(false);
-  const field = useRef(null);
+  // A pair is chosen at the start: the look's, else the profile's placeholder pair.
+  const startIcon = validProfileIcon(look?.icon) ?? placeholderIcon(accountHash);
+  const [emoji, setEmoji] = useState(startIcon.emoji);
+  const [color, setColor] = useState(startIcon.color);
   const [photo, setPhoto] = useState(null);
   const photoRef = useRef(null);
-  // 'save' (the look did not save) | null
-  const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [under, setUnder] = useState(0);
+  const [failed, setFailed] = useState(false);
   const [photoSheet, setPhotoSheet] = useState(false);
   const [photoError, setPhotoError] = useState(null);
   const lastPhotoError = useRef(null);
@@ -99,15 +158,6 @@ export default function CustomizeProfile({navigation}) {
   const leaving = useRef(false);
   const next = useAfterDismiss();
   useNoWayBack(navigation, leaving);
-
-  // The look loads after the first frame: its name wins until the user edits it.
-  const edited = useRef(false);
-  useEffect(() => {
-    if (!edited.current && look?.name) setName(look.name);
-  }, [look?.name]);
-
-  const valuId = look?.valuId ?? null;
-  const refused = valuId?.status === 'refused';
 
   // The copy of a picked photo that runs now: a save waits for it.
   const copying = useRef(Promise.resolve());
@@ -158,122 +208,99 @@ export default function CustomizeProfile({navigation}) {
     next.after('photo', () => runPick(source), AFTER_DISMISS);
   };
 
-  const startEdit = () => {
-    if (busy) return;
-    setDraft(name);
-    setEditing(true);
-    requestAnimationFrame(() => field.current?.focus());
-  };
-  // An empty name keeps the one before.
-  const endEdit = () => {
-    const cut = draft.trim().slice(0, PROFILE_NAME_MAX);
-    if (cut) {
-      edited.current = true;
-      setName(cut);
-    }
-    setEditing(false);
-  };
-
-  // Continue (with a photo) and Skip (without): keep the name and the photo, then the icon step.
+  // Keeps the name, the photo and the icon, then Welcome to ValuMe.
   const goOn = async () => {
-    if (busy) return;
-    if (editing) endEdit();
-    const shownName = (editing ? draft.trim() || name : name).trim().slice(0, PROFILE_NAME_MAX) || account?.id || '';
-    setError(null);
+    if (busy || !accountHash) return;
+    setFailed(false);
     setBusy(true);
     await copying.current.catch(() => {});
+    const name = (shown.name || account?.id || '').trim().slice(0, PROFILE_NAME_MAX) || null;
     try {
-      await saveProfileLook(accountHash, {name: shownName, icon: look?.icon ?? null, photo: photoRef.current});
+      await saveProfileLook(accountHash, {name, photo: photoRef.current, icon: {emoji, color}});
     } catch (e) {
       setBusy(false);
-      setError('save');
+      setFailed(true);
       return;
     }
     setBusy(false);
-    navigation.navigate(ROUTES.profileIcon, {name: shownName});
+    navigation.navigate(ROUTES.welcomeDone);
   };
 
-  const chooseOtherId = () => !busy && navigation.navigate(ROUTES.valuId, {retry: true});
+  const circle = short ? CIRCLE_SHORT : CIRCLE;
+  const buttons = (
+    <View style={styles.buttons}>
+      {photo ? (
+        <>
+          <ValuButton label="Continue" onPress={goOn} loading={busy} testID="profile-continue" />
+          <TextLink label="Change photo" onPress={openPhotoSheet} testID="profile-change-photo" />
+        </>
+      ) : (
+        <>
+          <ValuButton label="Add a photo" onPress={openPhotoSheet} disabled={busy} testID="profile-add-photo" />
+          <TextLink label="Continue without a photo" onPress={goOn} testID="profile-no-photo" />
+        </>
+      )}
+    </View>
+  );
 
   return (
-    <DenseScreen
-      topBar={<TopBar />}
-      footer={
-        <View style={styles.footer}>
-          {photo ? (
-            <>
-              <ValuButton label="Continue" onPress={goOn} loading={busy} testID="profile-continue" />
-              <TextLink label="Change photo" onPress={openPhotoSheet} testID="profile-change-photo" />
-            </>
-          ) : (
-            <>
-              <ValuButton label="Choose photo" onPress={openPhotoSheet} disabled={busy} testID="profile-choose-photo" />
-              <TextLink label="Skip" onPress={goOn} testID="profile-skip" />
-            </>
-          )}
-        </View>
-      }>
-      <NameReveal extra={IS_IOS ? under + 4 : 0} active={editing} />
-      <View style={styles.content}>
-        <CenteredTitle>Customize your profile</CenteredTitle>
-        <View style={styles.avatar}>
-          <ProfileAvatar photo={photo} />
-        </View>
-        <View style={styles.nameBlock}>
-          {editing ? (
-            <View style={styles.editGroup}>
-              <Text {...TEXT_FIELD_LABEL} style={[type.labelSmall, styles.fieldLabel]}>
-                Profile name
-              </Text>
-              <View style={[styles.field, styles.focused]}>
-                <TextInput
-                  ref={field}
-                  value={draft}
-                  onChangeText={setDraft}
-                  onBlur={endEdit}
-                  onSubmitEditing={endEdit}
-                  maxLength={PROFILE_NAME_MAX}
-                  autoCapitalize="words"
-                  returnKeyType="done"
-                  submitBehavior="blurAndSubmit"
-                  selectionColor={colors.accent}
-                  cursorColor={colors.accent}
-                  accessibilityLabel="Profile name"
-                  style={[type.bodyLarge, styles.input]}
-                  testID="profile-name-input"
-                  {...NO_AUTOFILL}
-                />
-              </View>
-            </View>
-          ) : (
-            <Pressable
-              onPress={startEdit}
-              accessibilityRole="button"
-              accessibilityLabel={`Profile name ${name}. Edit name`}
-              hitSlop={4}
-              android_ripple={RIPPLE}
-              testID="profile-name-edit"
-              style={({pressed}) => [rippleClip, styles.nameRow, pressedStyle(pressed, styles.pressed)]}>
-              <Text style={[type.titleSmall, styles.name]} numberOfLines={2} testID="profile-name">
-                {name}
-              </Text>
-              <Pencil />
-            </Pressable>
-          )}
-          <View style={styles.underName} onLayout={e => setUnder(Math.ceil(e.nativeEvent.layout.height))}>
-            <ValuIdLine valuId={valuId} />
-            {refused ? (
-              <View style={styles.refused}>
-                <ErrorText style={styles.center}>{ID_REFUSALS[valuId.refusal] ?? ID_REFUSALS.failed}</ErrorText>
-                <TextLink label="Choose another Valu ID" onPress={chooseOtherId} testID="profile-other-id" />
-              </View>
-            ) : null}
-            <ErrorText reveal style={styles.center}>
-              {error === 'save' ? 'Your profile was not saved. Try again.' : null}
-            </ErrorText>
+    <View style={styles.root}>
+      <FadeView style={styles.root}>
+        <ScrollView
+          contentContainerStyle={[styles.scroll, short && styles.scrollShort, {paddingTop: top + BACK_SIZE + 8}, inlineButtons && {paddingBottom: bottomGap}]}
+          showsVerticalScrollIndicator={short || stacked}>
+          <View style={[styles.column, short && styles.columnShort, {width: column}]}>
+            <CenteredTitle>Customize your profile</CenteredTitle>
+            <PhotoCircle photo={photo} icon={{emoji, color}} size={circle} chip={short ? CHIP_SHORT : CHIP} onPress={openPhotoSheet} />
           </View>
-        </View>
-      </View>
+          <Text style={[type.label, styles.section, short && styles.sectionShort, {width: column}]} accessibilityRole="header">
+            Icon
+          </Text>
+          <Row label="Icon">
+            {PROFILE_EMOJIS.map(e => (
+              <Choice
+                key={e.emoji}
+                label={e.label}
+                selected={emoji === e.emoji}
+                onPress={() => setEmoji(e.emoji)}
+                fill={EMOJI_FILL}
+                check={colors.text}
+                testID={`icon-emoji-${e.label}`}>
+                {/* a11y-reason: the icon is a picture in a fixed circle; the radio label names it. */}
+                <Text style={styles.itemEmoji} maxFontSizeMultiplier={1} accessible={false}>
+                  {e.emoji}
+                </Text>
+              </Choice>
+            ))}
+          </Row>
+          <Text style={[type.label, styles.section, short && styles.sectionShort, {width: column}]} accessibilityRole="header">
+            Color
+          </Text>
+          <Row label="Color">
+            {PROFILE_COLORS.map(c => (
+              <Choice
+                key={c.color}
+                label={c.label}
+                selected={color === c.color}
+                onPress={() => setColor(c.color)}
+                fill={c.color}
+                check={checkColorOn(c.color)}
+                testID={`icon-color-${c.label}`}
+              />
+            ))}
+          </Row>
+          <View style={{width: column}}>
+            <ErrorText reveal>{failed ? 'Your profile was not saved. Try again.' : null}</ErrorText>
+          </View>
+          {inlineButtons ? <View style={{width: column}}>{buttons}</View> : null}
+        </ScrollView>
+        {inlineButtons ? null : (
+          <View style={[styles.footer, {paddingBottom: bottomGap}]}>
+            <View style={{width: column}}>{buttons}</View>
+          </View>
+        )}
+      </FadeView>
+      <TopBar />
       {IS_IOS ? null : (
         <SheetFrame
           visible={photoSheet}
@@ -311,41 +338,43 @@ export default function CustomizeProfile({navigation}) {
             : [{label: 'Close', onPress: () => setPhotoError(null), testID: 'profile-photo-close'}]
         }
       />
-    </DenseScreen>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  content: {gap: 24, alignItems: 'stretch'},
-  avatar: {alignItems: 'center', paddingTop: 8},
-  nameBlock: {alignItems: 'center', gap: 4},
-  underName: {alignItems: 'center', gap: 4, alignSelf: 'stretch'},
-  nameRow: {
-    flexDirection: 'row',
+  root: {flex: 1},
+  scroll: {flexGrow: 1, alignItems: 'center', paddingBottom: 24, gap: 12},
+  column: {gap: 28, alignItems: 'center', paddingBottom: 18},
+  // A short phone: a 120 circle, smaller gaps.
+  scrollShort: {gap: 8, paddingBottom: 20},
+  columnShort: {gap: 16, paddingBottom: 8},
+  sectionShort: {marginTop: 0},
+  section: {color: colors.text, marginTop: 8},
+  circle: {alignItems: 'center', justifyContent: 'center'},
+  circleFill: {backgroundColor: colors.surfaceCard, alignItems: 'center', justifyContent: 'center', overflow: 'hidden'},
+  // The chip's edge in the page colour sets it off the ring.
+  chip: {position: 'absolute', right: 2, bottom: 2, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center'},
+  // The rows run to the screen edges and scroll sideways; the first item lines up with the column.
+  // An explicit height: the sideways scroll view must not measure shorter than its items (QA 3, small
+  // phone: the colour row was cut at the bottom edge).
+  row: {alignSelf: 'stretch', flexGrow: 0, flexShrink: 0, height: ITEM + 4},
+  rowContent: {gap: ITEM_GAP, paddingHorizontal: 20, alignItems: 'center'},
+  item: {
+    width: ITEM,
+    height: ITEM,
+    borderRadius: ITEM / 2,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    minHeight: 48,
-    paddingHorizontal: 12,
-    borderRadius: radius.lg,
-    maxWidth: '100%',
+    // Figma: a 2 px glass edge; chosen: a light ring.
+    borderWidth: 2,
+    borderColor: colors.border,
   },
-  name: {color: colors.text, textAlign: 'center', flexShrink: 1},
-  editGroup: {alignSelf: 'stretch', gap: 8},
-  fieldLabel: {color: colors.text},
-  field: {
-    minHeight: 50,
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    borderRadius: radius.field,
-    backgroundColor: colors.fillField,
-    borderWidth: 1,
-    borderColor: colors.borderField,
-  },
-  focused: {borderColor: colors.accent},
-  input: {color: colors.text, paddingVertical: 12, paddingHorizontal: 0},
-  refused: {alignItems: 'center', gap: 0, paddingTop: 8},
-  center: {textAlign: 'center'},
+  itemOn: {borderColor: '#F7F7F7A3'},
+  center: {alignItems: 'center', justifyContent: 'center', borderRadius: ITEM / 2},
+  dim: {backgroundColor: '#00000052'},
+  itemEmoji: {fontSize: 36, lineHeight: 48, textAlign: 'center'},
   pressed: {opacity: 0.7},
-  footer: {gap: 6},
+  buttons: {gap: 6},
+  footer: {alignItems: 'center', paddingTop: 12},
 });

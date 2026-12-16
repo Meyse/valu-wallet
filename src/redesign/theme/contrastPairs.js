@@ -30,11 +30,16 @@ const ANDROID_BAR = ['androidBar'];
 const ANDROID_PILL = ['androidBar', 'androidActivePill'];
 
 export const PAIRS = [
-  // Create your Valu ID: the added part of the live ID, and the "available" tag.
-  {fg: 'idSuffix', bg: SCREEN, kind: 'text', where: 'Create your Valu ID: "_4821.valuid@" after the name'},
-  {fg: 'textOnPrimary', bg: ['idTag'], kind: 'text', where: 'Create your Valu ID: the full ID in the available tag'},
-  {fg: 'textOnPrimary', bg: ['idTag'], kind: 'graphic', where: 'Create your Valu ID: check and close icons of the available tag'},
-  // Customize your profile, icon step: the check on a chosen emoji (dimmed item) and on each colour.
+  // Create a Valu@ address (mockup v2): the added part after the typed name, the prepared tag (its
+  // gradient stops), the status line and the marks at the end of the field.
+  {fg: 'idSuffix', bg: [...SCREEN, ...FIELD], kind: 'text', where: 'Create a Valu@ address: "_4821.valuid@" after the name'},
+  {fg: 'textOnPrimary', bg: ['#21CBFF', '#33E4BF', '#45FC7E'], kind: 'text', where: 'Create a Valu@ address: the ID in the gradient tag'},
+  {fg: 'textOnPrimary', bg: ['#21CBFF', '#33E4BF', '#45FC7E'], kind: 'graphic', where: 'Create a Valu@ address: user-check and pencil icons of the tag'},
+  {fg: 'success', bg: SCREEN, kind: 'text', where: 'Create a Valu@ address: "Available"'},
+  {fg: 'success', bg: [...SCREEN, ...FIELD], kind: 'graphic', where: 'Create a Valu@ address: check mark at the end of the field'},
+  {fg: 'error', bg: [...SCREEN, ...FIELD], kind: 'graphic', where: 'Create a Valu@ address: "!" mark at the end of the field'},
+  {fg: 'surfaceCard', bg: ['success', 'error'], kind: 'graphic', where: 'Create a Valu@ address: the glyph inside the check and "!" marks'},
+  // Customize your profile: the check on a chosen emoji (dimmed item) and on each colour.
   {fg: 'text', bg: ['surface', '#737373A3', '#00000052'], kind: 'graphic', where: 'Customize your profile: check on the chosen emoji'},
   ...PROFILE_COLORS.map(c => ({fg: checkColorOn(c.color), bg: [c.color], kind: 'graphic', where: `Customize your profile: check on the chosen colour ${c.label}`})),
   // Text, rule 1
@@ -75,8 +80,6 @@ export const PAIRS = [
   // Its fill is surface (Android, iOS before 26; iOS 26 Liquid Glass: a person checks).
   {fg: {color: 'textSecondary', opacity: 0.8}, bg: SCREEN, kind: 'text', where: 'Transaction sheet: date, amount label, fiat value, row labels'},
   {fg: 'successSoft', bg: SCREEN, kind: 'text', where: 'Transaction sheet: incoming amount'},
-  {fg: 'successSoft', bg: CARD, kind: 'text', where: 'Welcome to ValuMe: "Registered" under the ID'},
-  {fg: 'highlight', bg: CARD, kind: 'text', where: 'Welcome to ValuMe: "Registering" under the ID'},
   {fg: 'highlight', bg: [...SCREEN, '#FFD56F24'], kind: 'text', where: 'Transaction sheet: "Pending" badge'},
   {fg: 'successSoft', bg: [...SCREEN, '#90F99324'], kind: 'text', where: 'Transaction sheet: "Confirmed" badge'},
   {fg: '#6DB4FF', bg: SCREEN, kind: 'text', where: 'Transaction sheet: "View in explorer"'},

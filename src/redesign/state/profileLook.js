@@ -84,6 +84,9 @@ const lookOf = (record, idRecord) => {
     icon: r.icon && typeof r.icon === 'object' ? r.icon : null,
     photo: photoUriOf(r.photo),
     valuId,
+    // "I'm new to Valu" went on without an ID (Skip on Create a Valu@ address): Home offers
+    // "Create your Valu ID" while the profile has no ID.
+    idOffer: r.idOffer === true,
   };
 };
 
@@ -213,6 +216,9 @@ async function saveLookNow(accountHash, look) {
     icon: look?.icon ? {emoji: look.icon.emoji, color: look.icon.color} : null,
     photo,
   };
+  // The offer of a Valu ID (setValuIdOffer) stays with the look.
+  const before = await readJson(keyFor(accountHash)).catch(() => null);
+  if (before?.idOffer === true) record.idOffer = true;
   // A record of round 1 kept the ID inside the look: move it to its own record first.
   const id = await readValuIdStrict(accountHash);
   if (id && (await readIdRecord(accountHash)) === undefined) await AsyncStorage.setItem(idKeyFor(accountHash), JSON.stringify(id));
@@ -220,6 +226,23 @@ async function saveLookNow(accountHash, look) {
   cache.set(accountHash, lookOf(record, id));
   notify();
   await removeOtherPhotos(accountHash, photo);
+}
+
+// "I'm new to Valu" without an ID (Skip): Home offers "Create your Valu ID" (credentials/
+// valuIdRow.js valuIdOfferRow) until the profile has an ID record. Never throws (no offer then).
+export async function setValuIdOffer(accountHash) {
+  if (!accountHash) return;
+  try {
+    await queued(async () => {
+      const record = (await readJson(keyFor(accountHash))) ?? {};
+      const next = {...record, idOffer: true};
+      await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify(next));
+      cache.set(accountHash, lookOf(next, await readIdRecord(accountHash)));
+      notify();
+    });
+  } catch (e) {
+    // Home shows no offer; the Profile tab and Add account still lead to a Valu ID later.
+  }
 }
 
 // The ID of the profile is on the chain now (linked: also linked to the profile). Never throws

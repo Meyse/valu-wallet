@@ -93,6 +93,45 @@ export const freeIdLabel = (name, digits) => {
   return `${part}_${digits}`;
 };
 
+// The longest name part: "<name>_<4 digits>" is at most FREE_ID.labelMax characters (28).
+export const FREE_ID_NAME_MAX = FREE_ID.labelMax - FREE_ID.digits - 1;
+
+// Accents come off before the label rules (a decomposed letter keeps its base: "Zoë" -> "zoe"); the
+// marks are then other characters, left out as in freeIdLabel.
+const plainLetters = text => {
+  const s = String(text ?? '');
+  try {
+    return s.normalize('NFD');
+  } catch (e) {
+    return s;
+  }
+};
+
+// The name part that Create a Valu@ address starts with, from the profile name (the same rules as
+// freeIdLabel: spaces become "_", other characters are left out, lower case, cut to
+// FREE_ID_NAME_MAX, no "_" or "-" at the end). "" when no letter or number is left (an emoji-only
+// name): the screen then opens with an empty field.
+// "Bob Stones" -> "bob_stones"
+export const freeIdNameFrom = name => {
+  const part = plainLetters(name)
+    .trim()
+    .replace(/\s+/g, '_')
+    .replace(/[^A-Za-z0-9_-]/g, '')
+    .toLowerCase()
+    .slice(0, FREE_ID_NAME_MAX)
+    .replace(/[_-]+$/, '');
+  return part.replace(/[_-]/g, '') ? part : '';
+};
+
+// What the name field keeps of typed text: the same rules, but an "_" at the end stays while the
+// user types ("bob_" before "s"); freeIdLabel drops it from the label.
+export const freeIdNameTyped = text =>
+  plainLetters(text)
+    .replace(/\s+/g, '_')
+    .replace(/[^A-Za-z0-9_-]/g, '')
+    .toLowerCase()
+    .slice(0, FREE_ID_NAME_MAX);
+
 // "bob_stones_4821" -> "bob_stones_4821.valuid@"
 export const freeIdFqn = label => `${label}.${FREE_ID.namespace}`;
 

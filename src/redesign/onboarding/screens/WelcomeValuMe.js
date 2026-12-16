@@ -1,8 +1,10 @@
-// Welcome to ValuMe (Figma C 2224:10985 and V4 2185:39957, 2185:40256; Max's review 2026-12-15):
+// Welcome to ValuMe (Figma C 2224:10985 and V4 2185:39957, 2185:40256; mockup v2, Max 2026-12-16):
 // the end of "I'm new to Valu". The V4 hexagon card (293 x 326, hexagon.svg of the spec): fill black
-// at 32 %, a 4 pt stroke inside the edge in the chosen profile colour. In it the photo (or, with no
-// photo, the emoji on its colour), the profile name, the Valu ID with "Registering" until the chain
-// has it, and the emoji chip. A short text and "Get started", which ends onboarding (Home opens).
+// at 32 %, a 4 pt stroke inside the edge in the chosen profile colour. In it the photo in the
+// blue-to-green ring with the icon chip under the texts, or, with no photo, the icon on its colour
+// (no chip then: the icon shows once); the profile name and the Valu ID. No "Registering" (Home's
+// Valu ID row says the ID is being made) and no blue badge on the photo (it reads as "verified"
+// before HumanPass). A short text and "Get started", which ends onboarding (Home opens).
 // The chain is checked while this screen shows (state/valuIdClaim.js useValuIdRecheck); after the
 // user leaves, Home and the Profile tab keep checking. No way back.
 // Large system text: the hexagon frame is left out, so the name and the photo are never cut.
@@ -16,7 +18,7 @@ import {Text, useStacked} from '../../components/Text';
 import {useSelector} from 'react-redux';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {ErrorText, FadeView, useBottomGap, useColumnWidth, useTopBarTop} from '../../components/Layout';
-import {ProfileIcon, ProfilePhoto, useShownProfile} from '../../accounts/AccountUi';
+import {GradientOutline, ProfileIcon, ProfilePhoto, useShownProfile} from '../../accounts/AccountUi';
 import {setHoldOnboarding} from '../../state/redesignState';
 import {useValuIdRecheck} from '../../state/valuIdClaim';
 import {useProfileLook} from '../../state/profileLook';
@@ -31,6 +33,22 @@ import {CenteredTitle, ValuIdLine, useNoWayBack} from '../profileParts';
 import {colors, type} from '../../theme/tokens';
 
 const AVATAR = 112;
+// The photo's ring (Figma V4: 128 with a 4 pt gradient stroke around the 112 photo).
+const RING_BOX = 128;
+
+// The icon on its colour in place of the photo (mockup v2: the emoji at 50 in the 120 disc, not
+// filling it).
+function IconDisc({icon, size}) {
+  if (!icon) return null;
+  return (
+    <View style={{width: size, height: size, borderRadius: size / 2, backgroundColor: icon.color, alignItems: 'center', justifyContent: 'center'}} testID="welcome-done-icon">
+      {/* a11y-reason: the icon is a picture in a fixed circle; the profile name carries the information. */}
+      <Text style={{fontSize: Math.round(size * 0.42), lineHeight: Math.round(size * 0.56), textAlign: 'center'}} maxFontSizeMultiplier={1} accessible={false}>
+        {icon.emoji}
+      </Text>
+    </View>
+  );
+}
 const IS_IOS = Platform.OS === 'ios';
 // iOS, larger text (QA, SE at the largest standard size): the hexagon stays, at full size (the texts
 // do not shrink, so the card keeps its room and the screen scrolls). From the accessibility sizes on
@@ -63,9 +81,9 @@ export default function WelcomeValuMe({navigation}) {
   const fontScale = useWindowDimensions().fontScale;
   // The frame: always on iOS up to HEX_TEXT_MAX; Android as before (left out with large text).
   const framed = IS_IOS ? fontScale <= HEX_TEXT_MAX : !stacked;
-  // The icon once (iOS): the large one is the icon when there is no photo, so the small chip comes only with a photo.
-  const chip = IS_IOS ? !!photo && !stacked : true;
   const {name, icon, photo, valuId} = useShownProfile();
+  // The icon once: without a photo the large picture is the icon, so the chip comes only with a photo.
+  const chip = !!photo;
   // A claim refused after Customize your profile (it runs in the background): say so here, with
   // the way to another Valu ID (Create your Valu ID in retry mode, then back here).
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash ?? null);
@@ -101,8 +119,18 @@ export default function WelcomeValuMe({navigation}) {
   const shown = stacked ? 1 : scale;
   const card = (
     <View style={[styles.card, {gap: 16 * shown, maxWidth: (HEX_W - 64) * shown, paddingTop: 16 * shown}]}>
-      <View style={[styles.avatar, {width: 120 * shown, height: 120 * shown}]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {photo ? <ProfilePhoto size={Math.round(AVATAR * shown)} uri={photo} /> : <ProfileIcon icon={icon} size={Math.round(AVATAR * shown)} />}
+      <View
+        style={[styles.avatar, {width: (photo ? RING_BOX : 120) * shown, height: (photo ? RING_BOX : 120) * shown}]}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants">
+        {photo ? (
+          <>
+            <ProfilePhoto size={Math.round(AVATAR * shown)} uri={photo} />
+            <GradientOutline radius={(RING_BOX * shown) / 2} width={4} />
+          </>
+        ) : (
+          <IconDisc icon={icon} size={Math.round(120 * shown)} />
+        )}
       </View>
       <View style={styles.texts}>
         <Text style={[type.label, styles.name]} numberOfLines={2} testID="welcome-done-name">
