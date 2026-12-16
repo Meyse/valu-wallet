@@ -74,10 +74,10 @@ export function SheetScroll({children, style, contentContainerStyle, testID, scr
   );
 }
 
-// The label of a filled button sits this far inside its box (50 high, label line 19), and the
-// label of a text button this far inside its touch area (44 high, label line 18). Question uses them.
-const LABEL_INSET = Math.round((BUTTON_HEIGHT - type.label.lineHeight) / 2);
-const LINK_INSET = Math.round((TEXT_LINK_HEIGHT - type.body.lineHeight) / 2);
+// The label of a filled button sits this far inside its box (50 high), and the label of a text
+// button this far inside its touch area (44 pt / 48 dp high); both labels are type.button. Question uses them.
+const LABEL_INSET = Math.round((BUTTON_HEIGHT - type.button.lineHeight) / 2);
+const LINK_INSET = Math.round((TEXT_LINK_HEIGHT - type.button.lineHeight) / 2);
 
 let sheetCount = 0;
 // Android: the time from `open` to the end of the slide in of the sheet (system and drawn), after
