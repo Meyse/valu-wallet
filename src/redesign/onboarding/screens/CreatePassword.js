@@ -7,6 +7,7 @@ import {
   DenseScreen,
   ErrorText,
   Heading,
+  InlineNote,
   StepList,
   TopBar,
   useFocusOnArrival,
@@ -20,6 +21,10 @@ import {colors, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
 
 const FIELDS_GAP = 24;
+// iOS, large text with the keyboard open, the note follows Continue (InlineNote): the button then
+// follows the fields (iOS QA of mockup v2, SE at the largest text: four lines of this note kept
+// Continue under the keyboard).
+const FOOTNOTE = 'If you forget it, you need a backup of your wallet to get back in.';
 
 export default function CreatePassword({navigation}) {
   const ob = useOnboarding();
@@ -51,7 +56,14 @@ export default function CreatePassword({navigation}) {
   return (
     <DenseScreen
       topBar={<TopBar onBack={() => navigation.goBack()} />}
-      footer={<ValuButton label="Continue" onPress={next} disabled={!gate.canContinue} testID="password-continue" />}>
+      footer={
+        <>
+          <ValuButton label="Continue" onPress={next} disabled={!gate.canContinue} testID="password-continue" />
+          <InlineNote where="footer">
+            <Text style={[type.body, styles.footnote, styles.footnoteAfter]}>{FOOTNOTE}</Text>
+          </InlineNote>
+        </>
+      }>
       <StepList done={steps.done} next={steps.next}>
         <View style={styles.content}>
           <Heading
@@ -89,9 +101,9 @@ export default function CreatePassword({navigation}) {
               <ErrorText reveal>{gate.error === 'mismatch' ? 'Passwords do not match. Enter the same password in both fields.' : null}</ErrorText>
             </View>
           </View>
-          <Text style={[type.body, styles.footnote]}>
-            If you forget it, you need a backup of your wallet to get back in.
-          </Text>
+          <InlineNote where="content">
+            <Text style={[type.body, styles.footnote]}>{FOOTNOTE}</Text>
+          </InlineNote>
         </View>
       </StepList>
     </DenseScreen>
@@ -102,4 +114,5 @@ const styles = StyleSheet.create({
   content: {gap: 32},
   fields: {gap: FIELDS_GAP},
   footnote: {color: colors.textSecondary, opacity: 0.6},
+  footnoteAfter: {marginTop: 16},
 });

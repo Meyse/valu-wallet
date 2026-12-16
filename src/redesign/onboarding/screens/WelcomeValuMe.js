@@ -12,7 +12,7 @@
 // (down to HEX_SCALE_MIN) so the text and "Get started" show with them; the texts keep their size
 // (never under the accessibility minimum). Below that the screen scrolls (the scroll bar shows).
 import React, {useRef, useState} from 'react';
-import {Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {Platform, ScrollView, StyleSheet, View} from 'react-native';
 import Svg, {ClipPath, Defs, G, Path} from 'react-native-svg';
 import {Text, useStacked} from '../../components/Text';
 import {useSelector} from 'react-redux';
@@ -23,7 +23,7 @@ import {setHoldOnboarding} from '../../state/redesignState';
 import {useValuIdRecheck} from '../../state/valuIdClaim';
 import {useProfileLook} from '../../state/profileLook';
 import {HEX_SCALE_MIN, hexScaleFor} from '../../components/shortScreen';
-import {HEX_H, HEX_PATH, HEX_W} from '../../components/hexPath';
+import {HEX_H, HEX_PATH, HEX_W, hexFrameFor, hexPathSized} from '../../components/hexPath';
 
 export {HEX_H, HEX_W};
 import {ID_REFUSALS} from '../../credentials/freeValuId';
@@ -50,23 +50,27 @@ function IconDisc({icon, size}) {
   );
 }
 const IS_IOS = Platform.OS === 'ios';
-// iOS, larger text (QA, SE at the largest standard size): the hexagon stays, at full size (the texts
-// do not shrink, so the card keeps its room and the screen scrolls). From the accessibility sizes on
-// the card is wider than any hexagon, so the frame is left out as before.
-export const HEX_TEXT_MAX = 1.5;
+// iOS, larger text: the hexagon stays at every text size (iOS QA of mockup v2, SE at the largest
+// accessibility size: round 6 kept it only up to 150 %, the largest standard size, and QA ran at
+// about 310 %). With large text the frame takes the column's width (at most HEX_WIDE_MAX) and grows
+// taller around the card (hexPath.js hexFrameFor); the texts keep their size and the screen scrolls.
 
 // The hexagon: the fill, and the stroke drawn 8 wide inside a clip of the shape (4 pt inside).
-export function Hexagon({color, scale = 1}) {
+// frame: the large-text box ({width, height}, hexFrameFor), drawn 1:1 with longer straight sides.
+export function Hexagon({color, scale = 1, frame = null}) {
+  const w = frame ? frame.width : HEX_W;
+  const h = frame ? frame.height : HEX_H;
+  const d = frame ? hexPathSized(w, h) : HEX_PATH;
   return (
-    <Svg width={HEX_W * scale} height={HEX_H * scale} viewBox={`0 0 ${HEX_W} ${HEX_H}`} style={StyleSheet.absoluteFill} accessible={false}>
+    <Svg width={frame ? w : HEX_W * scale} height={frame ? h : HEX_H * scale} viewBox={`0 0 ${w} ${h}`} style={StyleSheet.absoluteFill} accessible={false}>
       <Defs>
         <ClipPath id="hexClip">
-          <Path d={HEX_PATH} />
+          <Path d={d} />
         </ClipPath>
       </Defs>
       <G clipPath="url(#hexClip)">
-        <Path d={HEX_PATH} fill="#000000" fillOpacity={0.32} />
-        <Path d={HEX_PATH} fill="none" stroke={color} strokeWidth={8} />
+        <Path d={d} fill="#000000" fillOpacity={0.32} />
+        <Path d={d} fill="none" stroke={color} strokeWidth={8} />
       </G>
     </Svg>
   );
@@ -78,9 +82,12 @@ export default function WelcomeValuMe({navigation}) {
   const bottomGap = useBottomGap();
   const column = useColumnWidth();
   const stacked = useStacked();
-  const fontScale = useWindowDimensions().fontScale;
-  // The frame: always on iOS up to HEX_TEXT_MAX; Android as before (left out with large text).
-  const framed = IS_IOS ? fontScale <= HEX_TEXT_MAX : !stacked;
+  // The frame: always on iOS (taller with large text, hexFrameFor); Android as before (left out with
+  // large text).
+  const framed = IS_IOS || !stacked;
+  const tall = IS_IOS && stacked;
+  const [cardHeight, setCardHeight] = useState(0);
+  const frame = tall ? hexFrameFor({column, cardHeight}) : null;
   const {name, icon, photo, valuId} = useShownProfile();
   // The icon once: without a photo the large picture is the icon, so the chip comes only with a photo.
   const chip = !!photo;
@@ -118,7 +125,9 @@ export default function WelcomeValuMe({navigation}) {
   // The scale of the pictures and gaps in the card (1 with large text: no hexagon then).
   const shown = stacked ? 1 : scale;
   const card = (
-    <View style={[styles.card, {gap: 16 * shown, maxWidth: (HEX_W - 64) * shown, paddingTop: 16 * shown}]}>
+    <View
+      style={[styles.card, {gap: 16 * shown, maxWidth: frame ? frame.width - 64 : (HEX_W - 64) * shown, paddingTop: 16 * shown}]}
+      onLayout={tall ? e => setCardHeight(Math.ceil(e.nativeEvent.layout.height)) : undefined}>
       <View
         style={[styles.avatar, {width: (photo ? RING_BOX : 120) * shown, height: (photo ? RING_BOX : 120) * shown}]}
         accessibilityElementsHidden
@@ -162,8 +171,8 @@ export default function WelcomeValuMe({navigation}) {
           {!framed ? (
             card
           ) : (
-            <View style={[styles.hex, {width: HEX_W * scale, height: HEX_H * scale}]} testID="welcome-done-hexagon">
-              <Hexagon color={icon?.color ?? colors.textMuted} scale={scale} />
+            <View style={[styles.hex, frame ?? {width: HEX_W * scale, height: HEX_H * scale}]} testID="welcome-done-hexagon">
+              <Hexagon color={icon?.color ?? colors.textMuted} scale={scale} frame={frame} />
               {card}
             </View>
           )}

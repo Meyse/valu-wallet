@@ -387,13 +387,15 @@ export default function Welcome({navigation, route}) {
           stacked={stacked}
           top={insets.top}
           group={
-            <View style={[styles.group, {width: Math.min(298, column)}]}>
+            // Large text: the whole column and no forced line break (iOS QA of mockup v2, SE at the
+            // largest text: "Take control / of / your identity").
+            <View style={[styles.group, {width: stackedText ? column : Math.min(298, column)}]}>
               <Animated.View style={logoStyle}>
                 <LogoTile onPress={onLogoTap} tileStyle={tileStyle} />
               </Animated.View>
               <Animated.View style={[styles.copy, copyStyle]}>
                 <Text style={[type.title, styles.title]} accessibilityRole="header">
-                  {'Take control of\nyour identity'}
+                  {stackedText ? 'Take control of your identity' : 'Take control of\nyour identity'}
                 </Text>
                 {ob.testProfile ? <Text style={[type.body, styles.test]}>Testnet wallet</Text> : null}
               </Animated.View>

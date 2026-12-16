@@ -1,0 +1,56 @@
+// iOS QA of mockup v2 (2026-12-16): the layout rules behind the fixes.
+// - A focused field scrolls as far as its step's content goes (the password hint, and with large
+//   text the Continue that ends the content), never so far that the field's label leaves the view.
+// - Welcome to ValuMe keeps its hexagon at every text size on iOS; with large text the frame grows
+//   taller around the card.
+import {revealTarget} from '../../components/revealTarget';
+import {HEX_H, HEX_SLANT, HEX_W, hexPathSized} from '../../components/hexPath';
+import {hexFrameFor} from '../../components/hexPath';
+
+describe('revealTarget (iOS DenseScreen, a focused field)', () => {
+  const field = {fieldTop: 400, fieldHeight: 50, visible: 300};
+
+  it('shows the room under the field at least', () => {
+    // 400 + 50 + 40 - 300 = 190; nothing more to show.
+    expect(revealTarget({...field, end: 0})).toBe(190);
+  });
+
+  it('goes on to the end of the content (the hint, the inline Continue) while the label stays in view', () => {
+    expect(revealTarget({...field, end: 300})).toBe(300);
+  });
+
+  it('never so far that the field top and its label leave the view', () => {
+    // The label room above the field is 40: at most 400 - 40.
+    expect(revealTarget({...field, end: 900})).toBe(360);
+    expect(revealTarget({...field, extra: 500, end: 0})).toBe(360);
+  });
+});
+
+describe('Welcome to ValuMe hexagon with large text (iOS)', () => {
+  it('a small card keeps the Figma proportions', () => {
+    const frame = hexFrameFor({column: 293, cardHeight: 100});
+    expect(frame.width).toBe(HEX_W);
+    expect(frame.height).toBe(HEX_H);
+  });
+
+  it('takes the column up to 115 % of the Figma width, and grows taller around a tall card', () => {
+    const frame = hexFrameFor({column: 335, cardHeight: 420});
+    expect(frame.width).toBe(335);
+    // The card and the room inside both pointed ends.
+    expect(frame.height).toBeGreaterThanOrEqual(420 + 335 * HEX_SLANT);
+    expect(hexFrameFor({column: 600, cardHeight: 0}).width).toBe(Math.round(HEX_W * 1.15));
+  });
+
+  it('the taller path stays inside its box', () => {
+    const d = hexPathSized(335, 520);
+    const numbers = d.match(/-?\d+(\.\d+)?/g).map(Number);
+    const xs = numbers.filter((n, i) => i % 2 === 0);
+    const ys = numbers.filter((n, i) => i % 2 === 1);
+    expect(Math.min(...xs)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...xs)).toBeLessThanOrEqual(335);
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(520);
+    expect(d.startsWith('M')).toBe(true);
+    expect(d.endsWith('Z')).toBe(true);
+  });
+});

@@ -52,7 +52,7 @@ jest.mock('../../accounts/AccountUi', () => {
   };
 });
 
-import CustomizeProfile, {PHOTO_ACTIONS} from '../screens/CustomizeProfile';
+import CustomizeProfile, {ITEM, ITEM_GAP, PHOTO_ACTIONS, rowOffsetFor} from '../screens/CustomizeProfile';
 import {readProfileLook, resetProfileLookCache, writeValuId} from '../../state/profileLook';
 import {PROFILE_COLORS, PROFILE_EMOJIS, accountRows, placeholderIcon} from '../../accounts/accountList';
 
@@ -163,3 +163,32 @@ describe('Customize your profile', () => {
     spy.mockRestore();
   });
 });
+
+// iOS QA of mockup v2: the preselected icon and colour were off screen on the first view. Each row
+// starts scrolled so the chosen item shows, in the middle of the row when it can.
+describe('rowOffsetFor (the start position of the Icon and Color rows)', () => {
+  const count = 20;
+  const rowWidth = 375;
+  const content = 20 * 2 + count * ITEM + (count - 1) * ITEM_GAP;
+
+  it('the first items need no scroll; an unknown width gives 0', () => {
+    expect(rowOffsetFor({index: 0, count, rowWidth})).toBe(0);
+    expect(rowOffsetFor({index: 1, count, rowWidth})).toBe(0);
+    expect(rowOffsetFor({index: 8, count, rowWidth: 0})).toBe(0);
+    expect(rowOffsetFor({index: -1, count, rowWidth})).toBe(0);
+  });
+
+  it('a later item is centred, so it and its check mark are in view', () => {
+    const x = rowOffsetFor({index: 8, count, rowWidth});
+    const left = 20 + 8 * (ITEM + ITEM_GAP) - x;
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(left + ITEM).toBeLessThanOrEqual(rowWidth);
+    expect(Math.abs(left + ITEM / 2 - rowWidth / 2)).toBeLessThanOrEqual(1);
+  });
+
+  it('the last item: the row scrolls to its end, not past it', () => {
+    const x = rowOffsetFor({index: count - 1, count, rowWidth});
+    expect(x).toBe(content - rowWidth);
+  });
+});
+

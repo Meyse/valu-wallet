@@ -16,6 +16,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import {Text, TextInput, useStacked} from './Text';
+import {REVEAL_MARGIN, revealTarget} from './revealTarget';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Reanimated, {useAnimatedKeyboard, useAnimatedStyle} from 'react-native-reanimated';
 import {colors, radius, type} from '../theme/tokens';
@@ -727,10 +728,6 @@ const KEYBOARD_GAP = 12;
 // Paper: the title sits 8 below the top of the scroll area when the keyboard is open.
 const TITLE_TOP = 8;
 const CONTENT_TOP = 32;
-// Room under the focused text input: the rest of its pill (about 14) and a one-line error (22).
-const REVEAL_MARGIN = 40;
-// The label above a field: its top shows with the field.
-const FIELD_LABEL_ROOM = 40;
 
 // Scrolls the focused field into view above the button (a screen calls it when a field gets focus
 // while the keyboard is open). Both DenseScreen versions give it.
@@ -738,6 +735,9 @@ const RevealFocusedContext = createContext(null);
 // Scrolls a view (an error that appears under a field) into view above the button or the keyboard,
 // when its end is out of view. Both DenseScreen versions give it; ErrorText uses it.
 const RevealViewContext = createContext(null);
+// The iOS DenseScreen's ref for StepList's block (the step's own content, without the next steps).
+const BlockEndContext = createContext(null);
+
 // iOS, large text with the keyboard open: the button ends the scrolling content. The next steps (a
 // list nobody reads while typing) leave, so the button follows the fields at once (iOS QA: on a
 // 375 x 667 phone the button sat a whole screen below the field, behind the keyboard).
@@ -781,6 +781,9 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
   const inline = stacked && keyboardHeight > 0 && !!footer;
   const margin = inline ? keyboardHeight : lift(keyboardHeight);
   marginNow.current = margin;
+  const inlineNow = useRef(false);
+  inlineNow.current = inline;
+  const blockEnd = useRef(null); // StepList's block (BlockEndContext)
   const offset = useRef(0); // current scroll position
   const goal = useRef(0); // last position this screen scrolled to while the keyboard is open
   const extraRoom = useRef(0); // the focused field's extra room (useRevealOnFocus)
@@ -795,12 +798,20 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
     };
     const input = TextInput.State.currentlyFocusedInput?.();
     if (!input || !content.current) return go(base);
-    input.measureLayout(
+    const toField = end =>
+      input.measureLayout(
+        content.current,
+        (x, y, w, h) => go(Math.max(base, revealTarget({fieldTop: CONTENT_TOP + y, fieldHeight: h, extra: extraRoom.current, visible, end}))),
+        () => go(base),
+      );
+    // The end to show: the step's block (StepList: not the next steps under it), or with the button
+    // in the content, all of it.
+    const block = marginNow.current > 0 && !inlineNow.current ? blockEnd.current : null;
+    if (!block) return toField(max);
+    block.measureLayout(
       content.current,
-      (x, y, w, h) =>
-        // The room under the field, but never so far that the field's own top (and its label) leaves the view.
-        go(Math.max(base, Math.min(CONTENT_TOP + y + h + REVEAL_MARGIN + extraRoom.current - visible, CONTENT_TOP + y - FIELD_LABEL_ROOM))),
-      () => go(base),
+      (x, y, w, h) => toField(Math.min(max, CONTENT_TOP + y + h + VIEW_MARGIN - visible)),
+      () => toField(max),
     );
   }, []);
   // A field gets focus while the keyboard is open: show it, without moving the title back down.
@@ -877,11 +888,17 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
             <TitleAnchorContext.Provider value={title}>
               <RevealViewContext.Provider value={revealView}>
                 <RevealFocusedContext.Provider value={reveal}>
-                  <InlineFooterContext.Provider value={inline}>{children}</InlineFooterContext.Provider>
+                  <BlockEndContext.Provider value={blockEnd}>
+                    <InlineFooterContext.Provider value={inline}>{children}</InlineFooterContext.Provider>
+                  </BlockEndContext.Provider>
                 </RevealFocusedContext.Provider>
               </RevealViewContext.Provider>
             </TitleAnchorContext.Provider>
-            {inline ? <View style={styles.inlineFooter}>{footer}</View> : null}
+            {inline ? (
+              <View style={styles.inlineFooter}>
+                <InlineFooterContext.Provider value={inline}>{footer}</InlineFooterContext.Provider>
+              </View>
+            ) : null}
           </View>
         </ScrollView>
         {footer && !inline ? (
@@ -1113,12 +1130,37 @@ export function NextSteps({steps}) {
 // block (children: step icon, title, body, fields) 40 below them, next steps 40 below the block
 // (Paper "Create 03": block ends 587, next steps at 627). It is screen content, so it fades and
 // slides with the card.
+// true while the iOS DenseScreen shows its button at the end of the content (large text, keyboard
+// open). A screen can move a note from between its fields and the button to after the button then
+// (InlineNote), so the button follows the fields.
+export const useInlineFooter = () => useContext(InlineFooterContext);
+
+// A note under the fields (Create password: "If you forget it, ..."): in its place, but with large
+// text and the keyboard open (iOS) it moves after the button. Put it in both places with `where`:
+// 'content' in the screen's children, 'footer' after the button in the footer.
+export function InlineNote({where, children}) {
+  const inline = useInlineFooter();
+  if ((where === 'footer') !== inline) return null;
+  return children;
+}
+
 export function StepList({done = [], next: nextSteps = [], children}) {
   const next = useContext(InlineFooterContext) ? [] : nextSteps;
+  const blockEnd = useContext(BlockEndContext);
   return (
     <View>
       <DoneSteps steps={done} />
-      <View style={done.length ? {marginTop: 40} : null}>{children}</View>
+      <View
+        ref={
+          blockEnd
+            ? node => {
+                blockEnd.current = node;
+              }
+            : undefined
+        }
+        style={done.length ? {marginTop: 40} : null}>
+        {children}
+      </View>
       {next.length ? (
         <View style={{marginTop: 40}}>
           <NextSteps steps={next} />

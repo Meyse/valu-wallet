@@ -39,7 +39,7 @@ export default function StepScreen({onBack, done, icon, title, body, next, actio
           <View style={short ? styles.spacerShort : styles.spacer} />
           <View style={{width: column, alignSelf: 'center'}}>
             <DoneSteps steps={done} />
-            <View style={[styles.current, short && styles.currentShort, {width: Math.min(342, width - 60)}]}>
+            <View style={[styles.current, short && styles.currentShort, short && done?.length > 0 && styles.currentShortAfterDone, {width: Math.min(342, width - 60)}]}>
               {icon}
               <Text style={[type.title, {color: colors.text}]} accessibilityRole="header">
                 {title}
@@ -79,6 +79,9 @@ const styles = StyleSheet.create({
   current: {gap: 16, marginTop: 40, marginBottom: 32},
   spacerShort: {flex: 1, minHeight: 0},
   currentShort: {gap: 12, marginTop: 0, marginBottom: 16},
+  // Under done steps, a short phone keeps room above the step icon (iOS QA of mockup v2, SE: the
+  // Touch ID glyph touched "Create password"; two done steps since v2).
+  currentShortAfterDone: {marginTop: 24},
   // R07 has a button and a 48-high link; R09 keeps the same button position without the link.
   actions: {marginTop: 39, gap: 6, minHeight: 50 + 6 + 48},
   pinned: {alignItems: 'center', paddingTop: 12},

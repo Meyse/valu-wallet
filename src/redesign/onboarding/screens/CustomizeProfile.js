@@ -40,6 +40,8 @@ const IS_IOS = Platform.OS === 'ios';
 
 export const ITEM = 64;
 export const ITEM_GAP = 8;
+// The rows' padding at both ends: the first item lines up with the column.
+const ROW_PAD = 20;
 // The photo circle (mockup 176 with a 4 ring) and its chip (52 with a 4 edge in the page colour).
 export const CIRCLE = 176;
 const CIRCLE_SHORT = 120;
@@ -89,15 +91,39 @@ function Choice({label, selected, onPress, testID, fill, check, children}) {
   );
 }
 
-function Row({label, children}) {
+// The start position of a row (iOS QA of mockup v2: the preselected icon and colour were off screen
+// on the first view): the chosen item shows, in the middle of the row when the row can scroll that
+// far, so its check mark is in view as in the mockup. 0 for the first items or an unknown width.
+export const rowOffsetFor = ({index, count, rowWidth, pad = ROW_PAD}) => {
+  if (!(index > 0) || !(rowWidth > 0) || !(count > 0)) return 0;
+  const content = pad * 2 + count * ITEM + (count - 1) * ITEM_GAP;
+  const max = Math.max(0, content - rowWidth);
+  const centred = pad + index * (ITEM + ITEM_GAP) + ITEM / 2 - rowWidth / 2;
+  return Math.round(Math.min(max, Math.max(0, centred)));
+};
+
+function Row({label, selectedIndex = -1, count = 0, children}) {
+  const scroll = useRef(null);
+  // Once, at the first layout: later choices are the user's own scroll position.
+  const placed = useRef(false);
   return (
     <ScrollView
+      ref={scroll}
       horizontal
       showsHorizontalScrollIndicator={false}
       accessibilityRole="radiogroup"
       accessibilityLabel={label}
       style={styles.row}
-      contentContainerStyle={styles.rowContent}>
+      contentContainerStyle={styles.rowContent}
+      onLayout={e => {
+        if (placed.current) return;
+        const x = rowOffsetFor({index: selectedIndex, count, rowWidth: e.nativeEvent.layout.width});
+        if (x > 0) {
+          placed.current = true;
+          // After the content has its size: a scroll before it is clamped to 0.
+          requestAnimationFrame(() => scroll.current?.scrollTo({x, animated: false}));
+        }
+      }}>
       {children}
     </ScrollView>
   );
@@ -227,17 +253,20 @@ export default function CustomizeProfile({navigation}) {
   };
 
   const circle = short ? CIRCLE_SHORT : CIRCLE;
+  // Large text (iOS, buttons in the content): the link takes the column's width, so its label wraps
+  // inside it (iOS QA of mockup v2, SE at the largest text: "Continue without a photo" was cut).
+  const linkStyle = inlineButtons ? styles.linkWide : null;
   const buttons = (
     <View style={styles.buttons}>
       {photo ? (
         <>
           <ValuButton label="Continue" onPress={goOn} loading={busy} testID="profile-continue" />
-          <TextLink label="Change photo" onPress={openPhotoSheet} testID="profile-change-photo" />
+          <TextLink label="Change photo" onPress={openPhotoSheet} style={linkStyle} testID="profile-change-photo" />
         </>
       ) : (
         <>
           <ValuButton label="Add a photo" onPress={openPhotoSheet} disabled={busy} testID="profile-add-photo" />
-          <TextLink label="Continue without a photo" onPress={goOn} testID="profile-no-photo" />
+          <TextLink label="Continue without a photo" onPress={goOn} style={linkStyle} testID="profile-no-photo" />
         </>
       )}
     </View>
@@ -247,7 +276,7 @@ export default function CustomizeProfile({navigation}) {
     <View style={styles.root}>
       <FadeView style={styles.root}>
         <ScrollView
-          contentContainerStyle={[styles.scroll, short && styles.scrollShort, {paddingTop: top + BACK_SIZE + 8}, inlineButtons && {paddingBottom: bottomGap}]}
+          contentContainerStyle={[styles.scroll, short && styles.scrollShort, {paddingTop: top + BACK_SIZE + 8}, inlineButtons && {paddingBottom: bottomGap + 16}]}
           showsVerticalScrollIndicator={short || stacked}>
           <View style={[styles.column, short && styles.columnShort, {width: column}]}>
             <CenteredTitle>Customize your profile</CenteredTitle>
@@ -256,7 +285,7 @@ export default function CustomizeProfile({navigation}) {
           <Text style={[type.label, styles.section, short && styles.sectionShort, {width: column}]} accessibilityRole="header">
             Icon
           </Text>
-          <Row label="Icon">
+          <Row label="Icon" selectedIndex={PROFILE_EMOJIS.findIndex(e => e.emoji === emoji)} count={PROFILE_EMOJIS.length}>
             {PROFILE_EMOJIS.map(e => (
               <Choice
                 key={e.emoji}
@@ -276,7 +305,7 @@ export default function CustomizeProfile({navigation}) {
           <Text style={[type.label, styles.section, short && styles.sectionShort, {width: column}]} accessibilityRole="header">
             Color
           </Text>
-          <Row label="Color">
+          <Row label="Color" selectedIndex={PROFILE_COLORS.findIndex(c => c.color === color)} count={PROFILE_COLORS.length}>
             {PROFILE_COLORS.map(c => (
               <Choice
                 key={c.color}
@@ -359,7 +388,7 @@ const styles = StyleSheet.create({
   // An explicit height: the sideways scroll view must not measure shorter than its items (QA 3, small
   // phone: the colour row was cut at the bottom edge).
   row: {alignSelf: 'stretch', flexGrow: 0, flexShrink: 0, height: ITEM + 4},
-  rowContent: {gap: ITEM_GAP, paddingHorizontal: 20, alignItems: 'center'},
+  rowContent: {gap: ITEM_GAP, paddingHorizontal: ROW_PAD, alignItems: 'center'},
   item: {
     width: ITEM,
     height: ITEM,
@@ -376,5 +405,6 @@ const styles = StyleSheet.create({
   itemEmoji: {fontSize: 36, lineHeight: 48, textAlign: 'center'},
   pressed: {opacity: 0.7},
   buttons: {gap: 6},
+  linkWide: {alignSelf: 'stretch'},
   footer: {alignItems: 'center', paddingTop: 12},
 });
