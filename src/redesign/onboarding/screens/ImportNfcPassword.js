@@ -8,7 +8,6 @@ import ValuButton, {TextLink} from '../../components/ValuButton';
 import {DenseScreen, ErrorText, Heading, StepList, TopBar, useFocusOnArrival} from '../../components/Layout';
 import Icon from '../../components/Icon';
 import StepIcon from '../../components/StepIcons';
-import {biometryName} from '../../logic/biometry';
 import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
 import {colors, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
@@ -28,11 +27,7 @@ export default function ImportNfcPassword({navigation}) {
   const [wrong, setWrong] = useState(false);
   const [opening, setOpening] = useState(false);
   const input = useRef(null);
-  const steps = stepListFor('import', ROUTES.importNfcPassword, {
-    add: ob.mode === 'add',
-    biometry: ob.biometry?.biometry === true,
-    bioName: biometryName(ob.biometry),
-  });
+  const steps = stepListFor('import', ROUTES.importNfcPassword, ob.flow);
   useFocusOnArrival(() => input.current?.focus());
 
   const open = async () => {

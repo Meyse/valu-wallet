@@ -10,7 +10,6 @@ import {DenseScreen, ErrorText, Heading, StepList, TopBar, useFocusOnArrival} fr
 import Icon from '../../components/Icon';
 import StepIcon from '../../components/StepIcons';
 import useSecureScreen from '../../components/useSecureScreen';
-import {biometryName} from '../../logic/biometry';
 import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
 import {colors, type} from '../../theme/tokens';
 import {backupDateText, openCloudBackup} from '../../../utils/cloudBackup/cloudBackup';
@@ -50,11 +49,7 @@ export default function ImportCloud({navigation}) {
   }, [navigation]);
   // Android: no Recents picture or screenshot of a shown password.
   useSecureScreen(password.length > 0);
-  const steps = stepListFor('import', ROUTES.importCloud, {
-    add: ob.mode === 'add',
-    biometry: ob.biometry?.biometry === true,
-    bioName: biometryName(ob.biometry),
-  });
+  const steps = stepListFor('import', ROUTES.importCloud, ob.flow);
   useFocusOnArrival(() => input.current?.focus());
 
   const open = async () => {

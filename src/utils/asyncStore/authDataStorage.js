@@ -309,6 +309,9 @@ export const storeUser = (authData, users) =>
     if (typeof authData.publicId === 'string' && authData.publicId.length > 0) {
       userObj.publicId = authData.publicId;
     }
+    // "Lock your wallet" (option B): the password of this account is the secret that the phone lock
+    // opens (utils/keychain/deviceLock.js), never a typed one. Written with the keys, in one write.
+    if (authData.deviceLock === true) userObj.deviceLock = true;
 
     _users.push(userObj);
     let _toStore = {...storedUsersRecord, users: _users};
@@ -786,6 +789,11 @@ export const reencryptAccountPassword = (accountHash, fromPwd, toPwd, {passwordO
     );
     // Its own Face ID entry (if any) holds the old password: off until Face ID is set again.
     user.biometry = false;
+    // Its password is now the one of the session (the open account): it also takes that account's
+    // phone lock state (option B), in the same write.
+    const sessionOwner = passwordOf != null ? users.find(item => item.accountHash === passwordOf) : null;
+    if (sessionOwner?.deviceLock === true) user.deviceLock = true;
+    else delete user.deviceLock;
     await reencryptAccountRecords(user, personalRecord, serviceRecord, fromPwd, toPwd);
     const attestations = await prepareAttestationMigration([accountHash], fromPwd, toPwd);
 
@@ -860,7 +868,12 @@ const resetUserPwdTransaction = async (
         (item, index) => index === userIndex || accountOpensWith(item, oldPwd),
       )
     : [users[userIndex]];
-  for (const target of targets) target.biometry = false;
+  for (const target of targets) {
+    target.biometry = false;
+    // A typed password replaces the phone lock secret (option B, "Add a password"): in the same
+    // journal, the account is a password account again.
+    delete target.deviceLock;
+  }
   const personalRecord = parseStoredObject(
     before[PERSONAL_DATA_STORAGE_INTERNAL_KEY],
     "personal data",

@@ -116,7 +116,8 @@ export const addUser = async (
   keyDerivationVersion = KEY_DERIVATION_VERSION,
   disabledServices = SERVICES_DISABLED_DEFAULT,
   testnetOverrides = {},
-  // Redesign Add account: {passwordOf, publicId} (see storeUser).
+  // Redesign Add account: {passwordOf, publicId} (see storeUser). deviceLock: option B (the
+  // password is the phone lock secret).
   extra = {},
 ) => {
   const sessionScope = captureSessionScope(store.getState());
@@ -142,6 +143,7 @@ export const addUser = async (
       testnetOverrides,
       passwordOf: extra.passwordOf,
       publicId: extra.publicId,
+      deviceLock: extra.deviceLock === true,
     },
     users,
   )

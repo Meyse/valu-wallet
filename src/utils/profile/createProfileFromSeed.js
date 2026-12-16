@@ -66,6 +66,9 @@ export const createProfileFromSeed = async ({
   passwordOf = null,
   publicId = null,
   beforeOpen = null,
+  // "Lock your wallet" (option B): `password` is the secret that the phone lock opens; the record
+  // says so (the unlock asks the phone lock, never a typed password).
+  deviceLock = false,
 }) => {
   const seeds = buildProfileSeeds(seed, includeDlightSeed);
 
@@ -102,7 +105,7 @@ export const createProfileFromSeed = async ({
     KEY_DERIVATION_VERSION,
     SERVICES_DISABLED_DEFAULT,
     overrides,
-    {passwordOf, publicId},
+    {passwordOf, publicId, deviceLock: deviceLock === true},
   );
 
   dispatch(action);

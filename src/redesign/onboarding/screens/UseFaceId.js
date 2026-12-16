@@ -15,11 +15,11 @@ export default function UseFaceId({navigation}) {
   const [error, setError] = useState(null);
   const name = biometryName(ob.biometry);
   const isFace = /face/i.test(name);
-  const steps = stepListFor(ob.path);
+  const steps = stepListFor(ob.path, ROUTES.faceId, ob.flow);
 
   const go = use => {
     ob.setUseBiometrics(use);
-    navigation.navigate(nextRoute(ob.path, ROUTES.faceId));
+    navigation.navigate(nextRoute(ob.path, ROUTES.faceId, ob.flow));
   };
 
   // The biometric credential is written by createProfileFromSeed at the end (storeBiometricPassword),
