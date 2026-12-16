@@ -95,6 +95,16 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
   private long credentialGeneration = 0;
   private PendingAuthentication activeAuthentication;
 
+  // Use Face ID step of the onboarding (Max 2026-12-16, one prompt): the vault credential that the
+  // prompt at the tap opened, held in this process only until Creating writes the password with it.
+  // One slot. It is wiped when taken (one use), released, replaced, older than the time below, when
+  // the vault key or its ciphertext changes, and when the module closes. JS holds only the handle id.
+  private static final long AUTHORIZED_CREDENTIAL_TTL_MS = 15 * 60_000L;
+  private String authorizedHandle;
+  private byte[] authorizedCredential;
+  private String authorizedCiphertext;
+  private long authorizedAt;
+
   private final class PendingAuthentication {
     final FragmentActivity activity;
     final Promise promise;
@@ -105,6 +115,9 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
     String preferencesName = PREFERENCES_NAME;
     int credentialLength = CREDENTIAL_BYTE_LENGTH;
     String changedCode = "E_BIOMETRIC_ENROLLMENT_CHANGED";
+    // Not null (authorizeEnrollmentBoundCredential): the success keeps the credential in this module
+    // under this handle and resolves the handle, never the credential.
+    String holdHandle;
     volatile Cipher expectedCipher;
     final AtomicBoolean clientSettled = new AtomicBoolean(false);
     final AtomicBoolean terminalCallbackReceived = new AtomicBoolean(false);
@@ -512,6 +525,7 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
         }
         if (hasAlias) keyStore.deleteEntry(KEY_ALIAS);
         credentialGeneration++;
+        clearAuthorizedCredentialLocked();
 
         KeyGenParameterSpec.Builder builder = new KeyGenParameterSpec.Builder(
           KEY_ALIAS,
@@ -852,6 +866,15 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
                 "Decrypted biometric credential has an invalid length."
               );
             }
+            if (pending.holdHandle != null) {
+              holdAuthorizedCredentialLocked(
+                pending.holdHandle,
+                decrypted,
+                pending.encodedCiphertext
+              );
+              pending.promise.resolve(pending.holdHandle);
+              return;
+            }
             String credential = Base64.encodeToString(
               decrypted,
               Base64.NO_WRAP
@@ -1028,6 +1051,165 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
    */
   @ReactMethod
   public void getEnrollmentBoundCredential(String title, Promise promise) {
+    readVaultCredential(title, null, null, promise);
+  }
+
+  /**
+   * The onboarding "Turn on" prompt (one prompt, Max 2026-12-16): the same CryptoObject-bound read of
+   * the vault credential as getEnrollmentBoundCredential, but the credential stays in this module.
+   * Resolves an opaque handle; takeAuthorizedEnrollmentBoundCredential gives the credential once.
+   * The vault key must exist (JS creates it first when there is none); it is never made here.
+   */
+  @ReactMethod
+  public void authorizeEnrollmentBoundCredential(
+    String title,
+    String subtitle,
+    Promise promise
+  ) {
+    synchronized (credentialStateLock) {
+      clearAuthorizedCredentialLocked();
+    }
+    readVaultCredential(
+      title,
+      subtitle,
+      java.util.UUID.randomUUID().toString(),
+      promise
+    );
+  }
+
+  /**
+   * Gives the held credential once and wipes it. Rejects E_BIOMETRIC_AUTHORIZATION_INVALID when the
+   * handle is not the held one, is too old, or the vault key or its ciphertext changed since the
+   * prompt (the caller then asks with a new prompt). Never prompts.
+   */
+  @ReactMethod
+  public void takeAuthorizedEnrollmentBoundCredential(
+    String handle,
+    Promise promise
+  ) {
+    synchronized (credentialStateLock) {
+      try {
+        if (
+          handle == null ||
+          authorizedHandle == null ||
+          authorizedCredential == null ||
+          !authorizedHandle.equals(handle)
+        ) {
+          promise.reject(
+            "E_BIOMETRIC_AUTHORIZATION_INVALID",
+            "No authorized biometric credential is held for this handle."
+          );
+          return;
+        }
+        if (
+          android.os.SystemClock.elapsedRealtime() - authorizedAt >
+          AUTHORIZED_CREDENTIAL_TTL_MS
+        ) {
+          promise.reject(
+            "E_BIOMETRIC_AUTHORIZATION_INVALID",
+            "The authorized biometric credential expired."
+          );
+          return;
+        }
+        String currentCiphertext;
+        try {
+          currentCiphertext = readCanonicalCiphertext(preferences());
+        } catch (InvalidCredentialStateException error) {
+          currentCiphertext = null;
+        }
+        if (!authorizedCiphertext.equals(currentCiphertext)) {
+          promise.reject(
+            "E_BIOMETRIC_AUTHORIZATION_INVALID",
+            "The biometric credential changed after authorization."
+          );
+          return;
+        }
+        // The held bytes would encrypt a vault that a later read can no longer open when the key was
+        // invalidated (a new fingerprint) or removed since the prompt.
+        KeyStore keyStore = loadKeyStore();
+        PrivateKey privateKey = keyStore.containsAlias(KEY_ALIAS)
+          ? getPrivateKey(keyStore)
+          : null;
+        if (privateKey == null) {
+          promise.reject(
+            "E_BIOMETRIC_AUTHORIZATION_INVALID",
+            "The biometric credential key is gone."
+          );
+          return;
+        }
+        try {
+          initializeDecryptCipher(privateKey);
+        } catch (UserNotAuthenticatedException error) {
+          // Usable key (as getEnrollmentBoundCredentialStatus).
+        } catch (Throwable error) {
+          if (wasPermanentlyInvalidated(error)) {
+            promise.reject(
+              "E_BIOMETRIC_AUTHORIZATION_INVALID",
+              "The biometric credential key was permanently invalidated.",
+              error
+            );
+            return;
+          }
+          throw error;
+        }
+        promise.resolve(
+          Base64.encodeToString(authorizedCredential, Base64.NO_WRAP)
+        );
+      } catch (Throwable error) {
+        promise.reject(
+          "E_BIOMETRIC_AUTHORIZATION_INVALID",
+          "Unable to check the authorized biometric credential.",
+          error
+        );
+      } finally {
+        // One use, also after a refusal.
+        clearAuthorizedCredentialLocked();
+      }
+    }
+  }
+
+  /** Wipes the held credential. handle null: whatever is held. Never fails. */
+  @ReactMethod
+  public void releaseAuthorizedEnrollmentBoundCredential(
+    String handle,
+    Promise promise
+  ) {
+    synchronized (credentialStateLock) {
+      if (handle == null || handle.equals(authorizedHandle)) {
+        clearAuthorizedCredentialLocked();
+      }
+    }
+    promise.resolve(true);
+  }
+
+  private void holdAuthorizedCredentialLocked(
+    String handle,
+    byte[] credential,
+    String ciphertext
+  ) {
+    clearAuthorizedCredentialLocked();
+    authorizedHandle = handle;
+    authorizedCredential = Arrays.copyOf(credential, credential.length);
+    authorizedCiphertext = ciphertext;
+    authorizedAt = android.os.SystemClock.elapsedRealtime();
+  }
+
+  private void clearAuthorizedCredentialLocked() {
+    if (authorizedCredential != null) {
+      Arrays.fill(authorizedCredential, (byte) 0);
+    }
+    authorizedCredential = null;
+    authorizedHandle = null;
+    authorizedCiphertext = null;
+    authorizedAt = 0;
+  }
+
+  private void readVaultCredential(
+    String title,
+    String subtitle,
+    String holdHandle,
+    Promise promise
+  ) {
     Activity currentActivity = getCurrentActivity();
     if (!(currentActivity instanceof FragmentActivity)) {
       promise.reject(
@@ -1107,12 +1289,18 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
         credentialGeneration,
         decryptCipher
       );
+      pending.holdHandle = holdHandle;
       activeAuthentication = pending;
     }
 
     final BiometricPrompt.PromptInfo promptInfo;
     try {
-      promptInfo = new BiometricPrompt.PromptInfo.Builder()
+      BiometricPrompt.PromptInfo.Builder builder =
+        new BiometricPrompt.PromptInfo.Builder();
+      if (subtitle != null && subtitle.trim().length() > 0) {
+        builder.setSubtitle(subtitle);
+      }
+      promptInfo = builder
         .setTitle(
           title == null || title.trim().length() == 0
             ? "Authenticate wallet"
@@ -1538,6 +1726,7 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
     synchronized (credentialStateLock) {
       credentialGeneration++;
       pendingToCancel = activeAuthentication;
+      clearAuthorizedCredentialLocked();
     }
 
     if (pendingToCancel != null) {
@@ -1558,6 +1747,7 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
     synchronized (credentialStateLock) {
       credentialGeneration++;
       pendingToCancel = activeAuthentication;
+      clearAuthorizedCredentialLocked();
 
       try {
         deleteKeyAndCredential();

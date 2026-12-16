@@ -263,10 +263,10 @@ describe('Change password: what the user is told, and Face ID entries (review 3)
     const copy = changePasswordCopy({kept: result.kept, opened: result.opened, faceId: result.faceId});
     expect(copy.done).not.toMatch(/all accounts/);
     expect(copy.done).toBe(
-      'The new password opens Main wallet, Daily and Savings. Old keeps its own password until you open it once.',
+      'The new password opens Main wallet, Daily and Savings. Old keeps its own password until you switch to it once.',
     );
     expect(changePasswordCopy({kept: ['Old']}).before).toBe(
-      'The new password opens every profile that uses your current password. Old keeps its own password until you open it once.',
+      'The new password opens every profile that uses your current password. Old keeps its own password until you switch to it once.',
     );
     expect(changePasswordCopy({kept: []}).before).toBe('The new password opens all profiles on this phone.');
     expect(changePasswordCopy({kept: [], opened: SHARED, faceId: 'on'}).done).toBe(
@@ -277,7 +277,7 @@ describe('Change password: what the user is told, and Face ID entries (review 3)
       done: 'Your password was changed.',
     });
     expect(changePasswordCopy({kept: ['Old', 'Legacy'], opened: ['Main wallet'], faceId: 'off'}).done).toBe(
-      'The new password opens Main wallet. Old and Legacy keep their own password until you open them once. Face ID is off now. You can turn it on in Security.',
+      'The new password opens Main wallet. Old and Legacy keep their own password until you switch to each of them once. Face ID is off now. You can turn it on in Security.',
     );
   });
 
@@ -407,11 +407,11 @@ describe('Security copy (review 4)', () => {
     const withKept = securityCopy({kept, biometryName: 'Face ID'});
     expect(JSON.stringify(withKept)).not.toMatch(/all accounts/);
     expect(withKept).toEqual({
-      password: 'Old keeps its own password until you open it once.',
+      password: 'Old keeps its own password until you switch to it once.',
       biometry: 'One Face ID unlock opens every profile that uses your password.',
     });
     expect(securityCopy({kept: ['Old', 'Legacy'], biometryName: 'Face ID'}).password).toBe(
-      'Old and Legacy keep their own password until you open them once.',
+      'Old and Legacy keep their own password until you switch to each of them once.',
     );
     expect(securityCopy({kept: [], biometryName: 'Face ID'})).toEqual({
       password: 'One password opens all profiles on this phone.',
@@ -425,8 +425,8 @@ describe('Security copy (review 4)', () => {
 
 describe('Add a password: profiles that keep their own password (review 5)', () => {
   it('names them only when there are some; no sentence when none or not known', () => {
-    expect(addPasswordKeptNote(['Old'])).toBe(' Old keeps its own password until you open it once.');
-    expect(addPasswordKeptNote(['Old', 'Legacy'])).toBe(' Old and Legacy keep their own password until you open them once.');
+    expect(addPasswordKeptNote(['Old'])).toBe(' Old keeps its own password until you switch to it once.');
+    expect(addPasswordKeptNote(['Old', 'Legacy'])).toBe(' Old and Legacy keep their own password until you switch to each of them once.');
     expect(addPasswordKeptNote([])).toBe('');
     expect(addPasswordKeptNote(null)).toBe('');
   });

@@ -10,6 +10,7 @@ const mockKeychain = {
   setGenericPassword: jest.fn(),
   getGenericPassword: jest.fn(),
   resetGenericPassword: jest.fn(),
+  getAllGenericPasswordServices: jest.fn(),
 };
 jest.mock('react-native-keychain', () => ({
   ACCESS_CONTROL: {BIOMETRY_CURRENT_SET: 'BiometryCurrentSet', BIOMETRY_ANY: 'BiometryAny'},
@@ -18,6 +19,7 @@ jest.mock('react-native-keychain', () => ({
   setGenericPassword: (...a) => mockKeychain.setGenericPassword(...a),
   getGenericPassword: (...a) => mockKeychain.getGenericPassword(...a),
   resetGenericPassword: (...a) => mockKeychain.resetGenericPassword(...a),
+  getAllGenericPasswordServices: (...a) => mockKeychain.getAllGenericPasswordServices(...a),
 }));
 jest.mock('../OnboardingContext', () => ({useOnboarding: () => mockOb}));
 jest.mock('../../components/StepScreen', () => {
@@ -50,6 +52,7 @@ const makeOb = changes => ({
   biometry: {biometry: true, display_name: 'Face ID'},
   flow: {biometry: true, add: false, deviceLock: false, lockChoice: null},
   setUseBiometrics: jest.fn(),
+  setBiometricHandle: jest.fn(),
   ...changes,
 });
 
@@ -219,5 +222,100 @@ describe('Use Face ID step', () => {
     expect(mockKeychain.setGenericPassword).not.toHaveBeenCalled();
     expect(mockOb.setUseBiometrics).toHaveBeenCalledWith(false);
     expect(navigation.navigate).toHaveBeenCalledWith('CreateValuId');
+  });
+});
+
+// Android (Max 2026-12-16, one prompt): the prompt at the tap is the vault prompt itself; its handle
+// goes to the onboarding state, and Creating writes with it. Only the native module is mocked.
+describe('Use Face ID step, Android: the vault prompt at the tap', () => {
+  const {NativeModules, Platform} = require('react-native');
+  const native = NativeModules.VerusBiometricEnrollment;
+  const originalPlatform = Platform.OS;
+
+  beforeEach(() => {
+    Platform.OS = 'android';
+    Object.values(mockKeychain).forEach(fn => fn.mockReset());
+    mockKeychain.getAllGenericPasswordServices.mockResolvedValue([]);
+    native.getEnrollmentBoundCredentialStatus.mockReset().mockResolvedValue('VALID');
+    native.setEnrollmentBoundCredential.mockReset().mockResolvedValue(true);
+    native.getEnrollmentBoundCredential.mockReset().mockResolvedValue('cred');
+    native.authorizeEnrollmentBoundCredential.mockReset().mockResolvedValue('handle-1');
+    native.releaseAuthorizedEnrollmentBoundCredential.mockReset().mockResolvedValue(true);
+  });
+
+  afterAll(() => {
+    Platform.OS = originalPlatform;
+  });
+
+  const fingerprint = {biometry: true, display_name: 'Fingerprint'};
+
+  it('Turn on: one vault prompt with the ValuMe words; the handle goes to the onboarding state', async () => {
+    mockOb = makeOb({biometry: fingerprint});
+    const {tree, navigation} = await render();
+    expect(byId(tree, 'faceid-on')[0].props.label).toBe('Turn on fingerprint unlock');
+    await tap(tree);
+    expect(native.authorizeEnrollmentBoundCredential).toHaveBeenCalledTimes(1);
+    expect(native.authorizeEnrollmentBoundCredential).toHaveBeenCalledWith(
+      'Turn on fingerprint unlock',
+      'ValuMe uses it to unlock your profiles.',
+    );
+    // An existing key (VALID) is kept; no check item, no other prompt.
+    expect(native.setEnrollmentBoundCredential).not.toHaveBeenCalled();
+    expect(native.getEnrollmentBoundCredential).not.toHaveBeenCalled();
+    expect(mockKeychain.setGenericPassword).not.toHaveBeenCalled();
+    expect(mockOb.setBiometricHandle).toHaveBeenLastCalledWith('handle-1');
+    expect(mockOb.setUseBiometrics).toHaveBeenCalledWith(true);
+    expect(navigation.navigate).toHaveBeenCalledWith('CreateValuId');
+  });
+
+  it('arriving on the step and Skip release a handle of an earlier tap', async () => {
+    mockOb = makeOb({biometry: fingerprint});
+    const {tree, navigation} = await render();
+    navigation.fire('focus');
+    expect(mockOb.setBiometricHandle).toHaveBeenLastCalledWith(null);
+    mockOb.setBiometricHandle.mockClear();
+    await act(async () => {
+      byId(tree, 'faceid-skip')[0].props.onPress();
+    });
+    expect(mockOb.setBiometricHandle).toHaveBeenLastCalledWith(null);
+    expect(mockOb.setUseBiometrics).toHaveBeenCalledWith(false);
+  });
+
+  it('Back during the prompt: the late handle is released, nothing goes on', async () => {
+    mockOb = makeOb({biometry: fingerprint});
+    let finish;
+    native.authorizeEnrollmentBoundCredential.mockReturnValueOnce(new Promise(resolve => (finish = resolve)));
+    const {tree, navigation} = await render();
+    let pending;
+    await act(async () => {
+      pending = byId(tree, 'faceid-on')[0].props.onPress();
+    });
+    await act(async () => {
+      navigation.fire('blur');
+      finish('late-handle');
+      await pending;
+    });
+    expect(native.releaseAuthorizedEnrollmentBoundCredential).toHaveBeenCalledWith('late-handle');
+    expect(mockOb.setBiometricHandle).not.toHaveBeenCalledWith('late-handle');
+    expect(mockOb.setUseBiometrics).not.toHaveBeenCalled();
+    expect(navigation.navigate).not.toHaveBeenCalled();
+  });
+
+  it('a closed prompt stays with no error; a failed one shows the error line', async () => {
+    mockOb = makeOb({biometry: fingerprint});
+    native.authorizeEnrollmentBoundCredential.mockRejectedValueOnce(
+      Object.assign(new Error('closed'), {code: 'E_BIOMETRIC_AUTH_CANCELLED'}),
+    );
+    const {tree, navigation} = await render();
+    await tap(tree);
+    expect(byId(tree, 'error-text')).toHaveLength(0);
+    native.authorizeEnrollmentBoundCredential.mockRejectedValueOnce(
+      Object.assign(new Error('lockout'), {code: 'E_BIOMETRIC_AUTH_PERMANENT_LOCKOUT'}),
+    );
+    await tap(tree);
+    expect(byId(tree, 'error-text')[0].props.children).toBe(
+      'Fingerprint unlock did not work. Try again, or skip for now.',
+    );
+    expect(navigation.navigate).not.toHaveBeenCalled();
   });
 });

@@ -111,6 +111,8 @@ export default function Creating({navigation}) {
           seedHasZ: ob.seedHasZ,
           testProfile: ob.testProfile,
           useBiometrics: ob.useBiometrics,
+          // Android: the vault prompt of the Use Face ID step; the write asks again only without it.
+          biometricHandle: ob.biometricHandle?.current ?? null,
           // "Lock your wallet" (option B): ob.password holds the phone lock secret.
           deviceLock: !add && ob.lockChoice === 'device',
           cloudBackupId: ob.cloudBackupId,

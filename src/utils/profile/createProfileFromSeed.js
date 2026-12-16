@@ -59,6 +59,9 @@ export const createProfileFromSeed = async ({
   useBiometrics = false,
   // The key of the Face ID entry (the redesign keeps one entry for all accounts).
   biometricKey = null,
+  // Android onboarding (one prompt): the handle of the prompt at "Turn on" (Use Face ID step,
+  // prepareBiometricPasswordStore). The write then shows no prompt; without a valid one it asks.
+  biometricHandle = null,
   // Redesign Add account: the Face ID flag of the record without a new entry, the account whose
   // stored keys the password must open (storeUser STALE_PASSWORD), the public id of the wallet,
   // and a step that closes the open account before the new one opens.
@@ -128,7 +131,7 @@ export const createProfileFromSeed = async ({
   // credential. A rejected duplicate must never replace an existing password.
   if (useBiometrics) {
     try {
-      await storeBiometricPassword(biometricKey ?? accountHash, password);
+      await storeBiometricPassword(biometricKey ?? accountHash, password, {vaultHandle: biometricHandle});
       const biometricAction = await setBiometry(accountHash, true);
       dispatch(biometricAction);
       newAccount = biometricAction.payload.accounts.find(

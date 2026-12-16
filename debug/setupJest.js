@@ -81,7 +81,9 @@ jest.mock('react-native-crypto', () => require('crypto'));
 jest.mock('react-native-keychain', () => ({
   ACCESS_CONTROL: {
     BIOMETRY_CURRENT_SET: 'BiometryCurrentSet',
+    BIOMETRY_ANY: 'BiometryAny',
   },
+  STORAGE_TYPE: {RSA: 'KeystoreRSAECB'},
   ACCESSIBLE: {
     WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'AccessibleWhenUnlockedThisDeviceOnly',
     WHEN_PASSCODE_SET_THIS_DEVICE_ONLY:
@@ -167,6 +169,12 @@ NativeModules.VerusBiometricEnrollment = {
     Promise.resolve('mock-biometric-credential'),
   ),
   removeEnrollmentBoundCredential: jest.fn(() => Promise.resolve(true)),
+  // Use Face ID step (Android, one prompt): the prompt at the tap holds the credential natively.
+  authorizeEnrollmentBoundCredential: jest.fn(() => Promise.resolve('mock-authorization-handle')),
+  takeAuthorizedEnrollmentBoundCredential: jest.fn(() =>
+    Promise.resolve('mock-biometric-credential'),
+  ),
+  releaseAuthorizedEnrollmentBoundCredential: jest.fn(() => Promise.resolve(true)),
 };
 jest.mock('react-native-iphone-x-helper', () => {
   return {

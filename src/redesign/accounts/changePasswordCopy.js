@@ -17,10 +17,13 @@ export const nameList = names => {
   return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
 };
 
+// Only a switch to such a profile moves it to the shared lock (accountActions.js runSwitch,
+// moveToSessionPassword; also with the phone lock on). Opening it from the unlock screen with its own
+// password does not (otherAccountOpeningWith), so the copy says "switch to", not "open".
 const keptSentence = kept =>
   kept.length === 1
-    ? `${kept[0]} keeps its own password until you open it once.`
-    : `${nameList(kept)} keep their own password until you open them once.`;
+    ? `${kept[0]} keeps its own password until you switch to it once.`
+    : `${nameList(kept)} keep their own password until you switch to each of them once.`;
 
 // kept null: not known (still loading, or a read failed): the copy then names no account and
 // claims nothing about all of them.

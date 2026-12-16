@@ -25,8 +25,10 @@ import {
   getAndroidBiometricCredentialStatus,
   getBiometricCredential, 
   getPersistentCredential, 
+  releaseAuthorizedAndroidBiometricCredential,
   removeBiometricCredential,
-  saveNewPersistentCredential 
+  saveNewPersistentCredential,
+  takeAuthorizedAndroidBiometricCredential,
 } from './keychain';
 import { randomBytes } from '../crypto/randomBytes';
 import {sha256} from '../crypto/hash';
@@ -1161,13 +1163,60 @@ class SecureStore {
    * and vault write all share the store-wide mutation lock. Two simultaneous
    * first-enable requests therefore cannot replace each other's wrapping key.
    */
-  async storePasswordInBiometricVaultAtomic(accountHash, password, removeKeys = []) {
+  // vaultHandle (Android onboarding): the handle of prepareBiometricVaultCredentialAtomic plus its
+  // prompt; the write then shows no prompt of its own while the handle is still valid.
+  async storePasswordInBiometricVaultAtomic(accountHash, password, removeKeys = [], {vaultHandle = null} = {}) {
     return this.withStoreMutationLock(() =>
-      this._storePasswordInBiometricVaultAtomicUnlocked(accountHash, password, removeKeys),
+      this._storePasswordInBiometricVaultAtomicUnlocked(accountHash, password, removeKeys, {vaultHandle}),
     );
   }
 
-  async _storePasswordInBiometricVaultAtomicUnlocked(accountHash, password, removeKeys = []) {
+  /**
+   * MISSING/INVALIDATED means the old ciphertext is cryptographically
+   * unrecoverable. Clear it and its flag before creating a replacement,
+   * so a cancellation/crash cannot pair the new key with the old vault.
+   * Returns the flags without the vault flag.
+   */
+  async _clearUnrecoverableBiometricVaultUnlocked(previousFlags) {
+    let resetFlags = previousFlags;
+    if (
+      resetFlags
+        .and(SecureStore.FLAG_STORE_HAS_BIOMETRIC_VAULT)
+        .toNumber()
+    ) {
+      resetFlags = resetFlags.xor(
+        SecureStore.FLAG_STORE_HAS_BIOMETRIC_VAULT,
+      );
+    }
+    await AsyncStorage.removeItem(SecureStore.SECURE_STORE_BIOMETRIC_VAULT_KEY);
+    await AsyncStorage.setItem(SecureStore.SECURE_STORE_FLAG_KEY, resetFlags.toString());
+    this.flags = resetFlags;
+    return resetFlags;
+  }
+
+  /**
+   * Android onboarding, "Turn on" (one prompt, Max 2026-12-16): makes sure the vault key exists
+   * before its prompt, without a prompt. A usable key (VALID: a vault of another profile on this
+   * phone, or a key with no vault yet) is kept as it is: never a new key that would leave an existing
+   * vault unreadable. Only with no usable key (MISSING/INVALIDATED, the same rule as the atomic write
+   * below) is an unreadable vault cleared and a new key made. A status that cannot be read throws
+   * and changes nothing. Returns {created}.
+   */
+  async prepareBiometricVaultCredentialAtomic() {
+    return this.withStoreMutationLock(async () => {
+      await this.recoverTransitionUnlocked();
+      await this.loadStoredFlagsUnlocked();
+      const status = await getAndroidBiometricCredentialStatus();
+      if (status === ANDROID_BIOMETRIC_CREDENTIAL_STATUS.VALID) return {created: false};
+      if ((await AsyncStorage.getItem(SecureStore.SECURE_STORE_BIOMETRIC_VAULT_KEY)) != null) {
+        await this._clearUnrecoverableBiometricVaultUnlocked(this.flags);
+      }
+      await generateBiometricCredential();
+      return {created: true};
+    });
+  }
+
+  async _storePasswordInBiometricVaultAtomicUnlocked(accountHash, password, removeKeys = [], {vaultHandle = null} = {}) {
     await this.recoverTransitionUnlocked();
     await this.loadStoredFlagsUnlocked();
 
@@ -1178,34 +1227,27 @@ class SecureStore {
     let createdCredential = null;
     const status = await getAndroidBiometricCredentialStatus();
 
+    let bioCred = null;
     if (status !== ANDROID_BIOMETRIC_CREDENTIAL_STATUS.VALID) {
       if (previousVault != null) {
-        // MISSING/INVALIDATED means the old ciphertext is cryptographically
-        // unrecoverable. Clear it and its flag before creating a replacement,
-        // so a cancellation/crash cannot pair the new key with the old vault.
-        let resetFlags = previousFlags;
-        if (
-          resetFlags
-            .and(SecureStore.FLAG_STORE_HAS_BIOMETRIC_VAULT)
-            .toNumber()
-        ) {
-          resetFlags = resetFlags.xor(
-            SecureStore.FLAG_STORE_HAS_BIOMETRIC_VAULT,
-          );
-        }
-        await AsyncStorage.removeItem(vaultKey);
-        await AsyncStorage.setItem(flagsKey, resetFlags.toString());
-        this.flags = resetFlags;
+        previousFlags = await this._clearUnrecoverableBiometricVaultUnlocked(previousFlags);
         previousVault = null;
-        previousFlags = resetFlags;
       }
 
       createdCredential = await generateBiometricCredential();
+      // A handle of a prompt before this new key can never open it.
+      if (vaultHandle != null) await releaseAuthorizedAndroidBiometricCredential(vaultHandle);
+    } else if (vaultHandle != null) {
+      // Onboarding (one prompt): the credential that the prompt at "Turn on" opened. When it is gone
+      // or no longer valid (app restart, too old, the key changed), the prompt below asks again.
+      bioCred = await takeAuthorizedAndroidBiometricCredential(vaultHandle);
     }
 
-    const bioCred = await getBiometricCredential(
-      'Authenticate to store password in biometric vault',
-    );
+    if (bioCred == null) {
+      bioCred = await getBiometricCredential(
+        'Authenticate to store password in biometric vault',
+      );
+    }
     if (bioCred == null) {
       throw new Error('No biometric credential found in keychain');
     }

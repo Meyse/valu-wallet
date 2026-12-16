@@ -179,4 +179,46 @@ describe('Android biometric prompt security policy', () => {
     expect(vaultBody).toContain('BiometricManager.Authenticators.BIOMETRIC_STRONG\n        )');
     expect(vaultBody).toContain('.setNegativeButtonText("Cancel")');
   });
+
+  // Use Face ID step (one prompt, Max 2026-12-16): the prompt at the tap holds the credential in the
+  // module; JS gets a handle, and the credential once, only while the key and ciphertext are unchanged.
+  it('holds the authorized credential natively, one use, bound to the current key and ciphertext', () => {
+    const successBody = methodBody(
+      source,
+      'private void handleAuthenticationSuccess(',
+      'private void startBiometricAuthentication(',
+    );
+    const hold = successBody.indexOf('if (pending.holdHandle != null) {');
+    expect(hold).toBeGreaterThan(successBody.indexOf('authenticatedCipher.doFinal('));
+    expect(successBody.slice(hold, hold + 400)).toContain('pending.promise.resolve(pending.holdHandle);');
+
+    const takeBody = methodBody(
+      source,
+      'public void takeAuthorizedEnrollmentBoundCredential(',
+      'public void releaseAuthorizedEnrollmentBoundCredential(',
+    );
+    expect(takeBody).toContain('!authorizedHandle.equals(handle)');
+    expect(takeBody).toContain('AUTHORIZED_CREDENTIAL_TTL_MS');
+    expect(takeBody).toContain('authorizedCiphertext.equals(currentCiphertext)');
+    expect(takeBody).toContain('wasPermanentlyInvalidated(error)');
+    expect(takeBody).toContain('clearAuthorizedCredentialLocked();');
+
+    const clearBody = methodBody(
+      source,
+      'private void clearAuthorizedCredentialLocked() {',
+      'private void readVaultCredential(',
+    );
+    expect(clearBody).toContain('Arrays.fill(authorizedCredential, (byte) 0);');
+
+    // A new key, its removal and the end of the module drop the held credential.
+    for (const [start, end] of [
+      ['public void setEnrollmentBoundCredential(', 'private boolean isPendingAuthenticationActive('],
+      ['public void invalidate()', 'public void removeEnrollmentBoundCredential('],
+    ]) {
+      expect(methodBody(source, start, end)).toContain('clearAuthorizedCredentialLocked();');
+    }
+    expect(source.slice(source.indexOf('public void removeEnrollmentBoundCredential('))).toContain(
+      'clearAuthorizedCredentialLocked();',
+    );
+  });
 });

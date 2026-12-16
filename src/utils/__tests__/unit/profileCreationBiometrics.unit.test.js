@@ -107,7 +107,7 @@ describe('profile creation biometric setup', () => {
     const account = await createProfile();
 
     expect(savedBeforeBiometrics).toMatchObject({accountHash, biometry: false});
-    expect(storeBiometricPassword).toHaveBeenCalledWith(accountHash, password);
+    expect(storeBiometricPassword).toHaveBeenCalledWith(accountHash, password, {vaultHandle: null});
     const users = await storedUsers();
     expect(users.map(user => user.id)).toEqual([profileName, 'Other fixture']);
     expect(users[0]).toMatchObject({accountHash, biometry: true});
@@ -152,6 +152,11 @@ describe('profile creation biometric setup', () => {
     expect((await storedUsers())[0]).toEqual(account);
     expect(decryptkey(password, account.encryptedKeys.electrum)).toBe(seed);
     expect(initializeAccountData).toHaveBeenCalledWith(account, password);
+  });
+
+  it('Android onboarding: the handle of the prompt at Turn on goes to the write (one prompt)', async () => {
+    await createProfile({biometricKey: 'valu.accounts.shared', biometricHandle: 'handle-1'});
+    expect(storeBiometricPassword).toHaveBeenCalledWith('valu.accounts.shared', password, {vaultHandle: 'handle-1'});
   });
 
   it('preserves the ordinary password-only creation path', async () => {

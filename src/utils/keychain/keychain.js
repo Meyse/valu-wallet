@@ -292,6 +292,72 @@ export const getBiometricCredential = async (
   else throw new Error(`Failed to retrieve biometric credential`);
 };
 
+// Use Face ID step (Android, one prompt): the prompt at the tap opens the vault credential, and the
+// native module keeps it under an opaque handle until Creating takes it (one use). JS never holds
+// the credential before the write. Null when this build has no such native call.
+const getAndroidAuthorizationModule = () => {
+  const enrollmentModule = getAndroidBiometricEnrollmentModule();
+  return typeof enrollmentModule.authorizeEnrollmentBoundCredential === 'function' &&
+    typeof enrollmentModule.takeAuthorizedEnrollmentBoundCredential === 'function' &&
+    typeof enrollmentModule.releaseAuthorizedEnrollmentBoundCredential === 'function'
+    ? enrollmentModule
+    : null;
+};
+
+export const canAuthorizeAndroidBiometricCredential = () => {
+  if (Platform.OS !== 'android') return false;
+  try {
+    return getAndroidAuthorizationModule() != null;
+  } catch (e) {
+    return false;
+  }
+};
+
+// One CryptoObject prompt (title, subtitle). Resolves the handle. Errors as getBiometricCredential.
+export const authorizeAndroidBiometricCredential = async (title, subtitle) => {
+  await assertAndroidBiometricEnrollmentUnchanged();
+  const enrollmentModule = getAndroidAuthorizationModule();
+  if (enrollmentModule == null) {
+    throw new Error('Biometric authorization is unavailable in this app version.');
+  }
+  try {
+    const handle = await enrollmentModule.authorizeEnrollmentBoundCredential(title, subtitle ?? null);
+    if (typeof handle !== 'string' || handle.length === 0) {
+      throw new Error('Android returned an invalid biometric authorization.');
+    }
+    return handle;
+  } catch (cause) {
+    if (cause?.code === 'E_BIOMETRIC_ENROLLMENT_CHANGED' || cause?.code === 'E_BIOMETRIC_ENROLLMENT_KEY_MISSING') {
+      throwEnrollmentChanged(cause);
+    }
+    throw cause;
+  }
+};
+
+// The credential of the handle, once, with no prompt. Null when the handle is gone or no longer
+// valid (app restart, too old, the key changed): the caller then asks with a prompt.
+export const takeAuthorizedAndroidBiometricCredential = async handle => {
+  if (Platform.OS !== 'android' || typeof handle !== 'string' || handle.length === 0) return null;
+  try {
+    const enrollmentModule = getAndroidAuthorizationModule();
+    if (enrollmentModule == null) return null;
+    const credential = await enrollmentModule.takeAuthorizedEnrollmentBoundCredential(handle);
+    return typeof credential === 'string' && credential.length > 0 ? credential : null;
+  } catch (e) {
+    return null;
+  }
+};
+
+// Wipes the held credential (handle null: any). Never throws.
+export const releaseAuthorizedAndroidBiometricCredential = async (handle = null) => {
+  if (Platform.OS !== 'android') return;
+  try {
+    const enrollmentModule = getAndroidAuthorizationModule();
+    if (enrollmentModule == null) return;
+    await enrollmentModule.releaseAuthorizedEnrollmentBoundCredential(handle ?? null);
+  } catch (e) {}
+};
+
 export const setBiometricCredential = async value => {
   let credentialBytes;
   try {
