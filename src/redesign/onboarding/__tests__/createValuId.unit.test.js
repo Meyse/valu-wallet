@@ -166,6 +166,35 @@ describe('Create a Valu@ address', () => {
     expect(navigation.navigate).not.toHaveBeenCalled();
   });
 
+  it('an "_" or "-" at the end is dropped before Continue goes on, so the field shows the claimed address', async () => {
+    await mount();
+    act(() => pressable(tree, 'valu-id-edit').props.onPress());
+    await type('alex-');
+    await wait();
+    expect(status()).toBe(ID_CHECK_TEXT.available);
+    act(() => pressable(tree, 'valu-id-continue').props.onPress());
+    expect(input(tree).props.value).toBe('alex');
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    act(() => pressable(tree, 'valu-id-continue').props.onPress());
+    expect(mockOb.setValuIdChoice).toHaveBeenCalledWith({label: 'alex_4821', name: 'alex', from: 'Bob Stones'});
+  });
+
+  it('a long address that the field cuts shows in full in the tag before Continue goes on', async () => {
+    await mount();
+    act(() => pressable(tree, 'valu-id-edit').props.onPress());
+    await type('alexandra_konstantinopoulou');
+    await wait();
+    const layout = (pred, width) => act(() => tree.root.findAll(n => pred(n) && typeof n.props.onLayout === 'function')[0].props.onLayout({nativeEvent: {layout: {width, height: 20}}}));
+    layout(n => n.props.children === 'alexandra_konstantinopoulou', 230);
+    layout(n => n.props.children === '_4821.valuid@', 110);
+    layout(n => n.props.style && n.props.style.flexDirection === 'row' && n.props.style.flex === 1, 200);
+    act(() => pressable(tree, 'valu-id-continue').props.onPress());
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    expect(textOf(tree, 'valu-id-tag-text')).toBe('alexandra_konstantinopoulou_4821.valuid@');
+    act(() => pressable(tree, 'valu-id-continue').props.onPress());
+    expect(navigation.navigate).toHaveBeenCalledWith('Creating');
+  });
+
   it('the name field has no autocorrect and no spell check (QA 2: "qa onb zed" became "saving zed")', async () => {
     mockOb.profileName = '';
     await mount();

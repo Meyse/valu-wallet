@@ -156,6 +156,8 @@ export default function Creating({navigation}) {
       // starting coins or the sign-in. Making it again would be a duplicate. Drop the plain phrase
       // and password at once: the user opens the wallet on the unlock screen, with a fresh unlock.
       if (made) dropSecrets();
+      // Skip, and the wallet is saved: Home still offers "Create your Valu ID" after the unlock.
+      if (made && newUser && !choice?.label) setValuIdOffer(hashAccountId(profileName));
       setPhase(made ? 'saved' : 'error');
     }
   };

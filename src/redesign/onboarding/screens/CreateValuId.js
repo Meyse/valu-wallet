@@ -15,7 +15,7 @@
 // DESIGN.md wins over Paper: the white primary button (height 50), the text button, the DESIGN.md
 // field and card; the prepared tag keeps Paper's gradient (a Paper-only element of the mockup).
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {ActivityIndicator, Platform, Pressable, StyleSheet, View} from 'react-native';
+import {AccessibilityInfo, ActivityIndicator, Keyboard, Platform, Pressable, StyleSheet, View} from 'react-native';
 import {useSelector, useStore} from 'react-redux';
 import Svg, {Circle, Defs, LinearGradient, Path, Rect, Stop} from 'react-native-svg';
 import {Text, TextInput} from '../../components/Text';
@@ -172,6 +172,9 @@ export default function CreateValuId({navigation, route}) {
   const [showShort, setShowShort] = useState(false);
   const [devBlock, setDevBlock] = useState(false);
   const [textWidth, setTextWidth] = useState(0);
+  // The natural width of the added part and the room of the line: whether the whole address shows.
+  const [tailWidth, setTailWidth] = useState(0);
+  const [lineWidth, setLineWidth] = useState(0);
   const field = useRef(null);
   const typed = useRef(false);
   const revealRef = useRef(null);
@@ -239,6 +242,23 @@ export default function CreateValuId({navigation, route}) {
   // A check that did not answer (offline, a server error): Continue asks again.
   const canRetry = current.status === 'error' && (current.error === 'offline' || current.error === 'failed');
 
+  // VoiceOver: the result of a check is announced once (the focus stays in the field; Android reads
+  // the live region).
+  const resultText = status.tone === 'muted' ? '' : status.text;
+  useEffect(() => {
+    if (Platform.OS === 'ios' && resultText) AccessibilityInfo.announceForAccessibility?.(resultText);
+  }, [resultText]);
+
+  // An "_" or "-" at the end is not part of the label (freeIdLabel): the field drops it once the
+  // user leaves it or goes on, so it shows the address that is checked and claimed.
+  const tidy = () => {
+    const trimmed = part.replace(/[_-]+$/, '');
+    if (trimmed !== part) setPart(trimmed);
+    return trimmed === part;
+  };
+  // The field shows the whole address only when the name and the added part fit on its line.
+  const cut = mode === 'editing' && lineWidth > 0 && textWidth + 4 + tailWidth > lineWidth + 1;
+
   const edit = text => {
     typed.current = true;
     setShowShort(false);
@@ -261,6 +281,16 @@ export default function CreateValuId({navigation, route}) {
       return;
     }
     if (!available || !label) return;
+    if (mode === 'editing') {
+      // The user approves the address they see: the field first shows the label as it is claimed,
+      // and a long address that the field cuts shows in full in the tag.
+      if (!tidy()) return;
+      if (cut) {
+        Keyboard.dismiss();
+        setMode('prepared');
+        return;
+      }
+    }
     if (retry) {
       startValuIdClaim(label, {getState: store.getState});
       navigation.goBack();
@@ -308,7 +338,15 @@ export default function CreateValuId({navigation, route}) {
                 importantForAccessibility="no-hide-descendants">
                 {part || 'yourname'}
               </Text>
-              <View style={styles.line}>
+              <Text
+                style={[type.bodyLarge, styles.measure]}
+                onLayout={e => setTailWidth(Math.ceil(e.nativeEvent.layout.width))}
+                accessible={false}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants">
+                {tail}
+              </Text>
+              <View style={styles.line} onLayout={e => setLineWidth(Math.floor(e.nativeEvent.layout.width))}>
                 <TextInput
                   ref={field}
                   value={part}
@@ -317,7 +355,10 @@ export default function CreateValuId({navigation, route}) {
                     setFocused(true);
                     revealRef.current?.();
                   }}
-                  onBlur={() => setFocused(false)}
+                  onBlur={() => {
+                    setFocused(false);
+                    tidy();
+                  }}
                   onSubmitEditing={goOn}
                   maxLength={FREE_ID.labelMax - FREE_ID.digits - 1}
                   placeholder="yourname"
