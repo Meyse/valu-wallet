@@ -14,6 +14,15 @@ import {useOnboarding} from '../OnboardingContext';
 import {DEVICE_LOCK_ERRORS, createDeviceLockSecret} from '../../../utils/keychain/deviceLock';
 import {SETUP_PROMPT, lockCopy, secretReplaceable} from '../deviceLockProbe';
 
+// One setup at a time across every Lock screen of the app run (from the random bytes to the read
+// back), so an abandoned setup can never write after a newer one.
+let setupChain = Promise.resolve();
+const serialized = task => {
+  const run = setupChain.then(task, task);
+  setupChain = run.catch(() => {});
+  return run;
+};
+
 export default function LockWallet({navigation}) {
   const ob = useOnboarding();
   const [error, setError] = useState(null);
@@ -46,7 +55,13 @@ export default function LockWallet({navigation}) {
         if (mine === attempt.current) setError('This phone already has a wallet locked this way. Use a password.');
         return;
       }
-      const secret = await createDeviceLockSecret(SETUP_PROMPT);
+      // Checked again just before the write, inside the one-at-a-time setup: a step left meanwhile
+      // or a wallet that now uses the stored secret writes nothing.
+      const secret = await serialized(() =>
+        createDeviceLockSecret(SETUP_PROMPT, {
+          beforeStore: async () => mine === attempt.current && (await secretReplaceable()),
+        }),
+      );
       if (mine !== attempt.current) return;
       ob.setPassword(secret);
       ob.setUseBiometrics(false);

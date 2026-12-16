@@ -18,8 +18,8 @@
 //   No setting avoids that: the wallet then needs its backup (the unlock screen says so).
 // App reinstall: Android deletes the key with the app. iOS keeps keychain items after a reinstall,
 // but the wallet data is gone, so the item opens nothing (a new setup writes over it). Device restore:
-// Apple restores "this device only" items only from an encrypted backup to the SAME device; a restore
-// or migration to another phone never brings the item, and the wallet then needs its backup.
+// Apple restores "this device only" items only to the SAME device they came from; a restore or
+// migration to another phone never brings the item, and the wallet then needs its backup.
 // Android: android:allowBackup="false", and Keystore keys are never backed up. What iOS does when
 // the passcode is turned off and on again (is the "when unlocked" + user presence item readable
 // again?) is not documented: device QA checks it.
@@ -238,8 +238,10 @@ export async function removeDeviceLockSecret() {
 // user sees on "Use Face ID"). Resolves the secret only when the read gave the same value: the lock
 // is proven before any wallet uses it. A cancel or a failure throws (DEVICE_LOCK_ERRORS); the
 // caller then makes no wallet with it.
-export async function createDeviceLockSecret(title, {rng = randomBytes} = {}) {
+// beforeStore: runs just before the write; when it resolves false nothing is written (CANCELLED).
+export async function createDeviceLockSecret(title, {rng = randomBytes, beforeStore = null} = {}) {
   const secret = await makeDeviceLockSecret(rng);
+  if (beforeStore && !(await beforeStore())) throw deviceLockError(DEVICE_LOCK_ERRORS.CANCELLED);
   await storeDeviceLockSecret(secret);
   const read = await readDeviceLockSecret(title);
   if (read !== secret) throw deviceLockError(DEVICE_LOCK_ERRORS.FAILED);

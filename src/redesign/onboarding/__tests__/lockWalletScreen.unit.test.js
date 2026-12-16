@@ -91,7 +91,7 @@ describe('Lock your wallet step', () => {
     await act(async () => {
       await button.props.onPress();
     });
-    expect(mockCreate).toHaveBeenCalledWith('Lock Valu Wallet');
+    expect(mockCreate).toHaveBeenCalledWith('Lock Valu Wallet', {beforeStore: expect.any(Function)});
     expect(mockOb.setPassword).toHaveBeenCalledWith(SECRET);
     expect(mockOb.setUseBiometrics).toHaveBeenCalledWith(false);
     expect(mockOb.setLockChoice).toHaveBeenCalledWith('device');
@@ -146,6 +146,59 @@ describe('Lock your wallet step', () => {
     expect(mockOb.setPassword).not.toHaveBeenCalled();
     expect(mockOb.setLockChoice).not.toHaveBeenCalled();
     expect(navigation.navigate).not.toHaveBeenCalled();
+  });
+
+  it('Back before the write: the last-moment check refuses, so an abandoned setup never writes', async () => {
+    mockOb = makeOb();
+    let options;
+    let finish;
+    mockCreate.mockImplementation((title, opts) => {
+      options = opts;
+      return new Promise(resolve => (finish = resolve));
+    });
+    const {tree, navigation} = await render();
+    let pending;
+    await act(async () => {
+      pending = byId(tree, 'lock-device')[0].props.onPress();
+    });
+    await expect(options.beforeStore()).resolves.toBe(true);
+    await act(async () => navigation.fire('blur'));
+    await expect(options.beforeStore()).resolves.toBe(false);
+    // A wallet that now uses the stored secret also refuses.
+    await act(async () => {
+      finish(SECRET);
+      await pending;
+    });
+  });
+
+  it('setups run one at a time: a second one starts only after the first ended', async () => {
+    mockOb = makeOb();
+    const order = [];
+    let finishFirst;
+    mockCreate
+      .mockImplementationOnce(() => {
+        order.push('first start');
+        return new Promise(resolve => (finishFirst = () => (order.push('first end'), resolve(SECRET))));
+      })
+      .mockImplementationOnce(async () => {
+        order.push('second start');
+        return SECRET;
+      });
+    const a = await render();
+    const b = await render();
+    let p1;
+    let p2;
+    await act(async () => {
+      p1 = byId(a.tree, 'lock-device')[0].props.onPress();
+      p2 = byId(b.tree, 'lock-device')[0].props.onPress();
+    });
+    expect(order).toEqual(['first start']);
+    await act(async () => {
+      finishFirst();
+      await p1;
+      await p2;
+    });
+    expect(order).toEqual(['first start', 'first end', 'second start']);
   });
 
   it('a wallet on this phone still uses the stored secret: nothing is written, the password is offered', async () => {

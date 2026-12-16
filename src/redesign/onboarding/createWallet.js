@@ -114,6 +114,16 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
         // (made and stored on the Lock step). No Face ID entry: the phone lock is the lock.
         {useBiometrics: false, deviceLock: true}
       : {useBiometrics: run.useBiometrics, biometricKey: SHARED_BIOMETRIC_KEY};
+  // Onboarding: the new wallet is the one the next unlock opens, written before the profile, so a
+  // stop or a failure after the profile is saved (coins, sign-in, the steps after Creating) still
+  // opens it next time (after "Restore from backup" the phone also holds the wallet it can no longer
+  // open; the unlock screen must not show that one again). When no profile with this hash is saved,
+  // the unlock screen falls back to the first account. Best effort: a failed write keeps the old one.
+  if (!add) {
+    try {
+      dispatch(await (deps.saveGeneralSettings ?? saveGeneralSettings)({defaultAccount: accountHash}));
+    } catch (e) {}
+  }
   const making = createProfileFromSeed({
     profileName,
     password,
@@ -145,14 +155,6 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
   // A wallet of this attempt that was saved before the error has no file id then: its next cloud
   // backup makes a new file.
   await recordCloudFile();
-  // Onboarding: the new wallet is the one the next unlock opens, also when the app stops before
-  // Home (after "Restore from backup" the phone still holds the wallet it can no longer open; the
-  // unlock screen must not show that one again). Best effort: a failed write keeps the old default.
-  if (!add) {
-    try {
-      dispatch(await (deps.saveGeneralSettings ?? saveGeneralSettings)({defaultAccount: accountHash}));
-    } catch (e) {}
-  }
   await recordWalletMade(accountHash, path === 'import' ? 'imported' : 'created');
   return accountHash;
 }

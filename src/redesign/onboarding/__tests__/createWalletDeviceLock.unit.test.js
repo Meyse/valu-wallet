@@ -88,6 +88,22 @@ describe('Creating with the phone lock', () => {
     expect((await loadSettings()).generalWalletSettings.defaultAccount).toBe(hashAccountId('Main wallet'));
   });
 
+  it('the default is written before the profile: a sign-in that fails after the save still opens the new wallet next time', async () => {
+    await seedAccounts([{name: 'Old wallet', password: SECRET}]);
+    store.dispatch(signOut());
+    store.dispatch(setAccounts(await storedUsers()));
+    initializeAccountData.mockRejectedValueOnce(new Error('network down'));
+    await expect(
+      createWallet(run({password: Buffer.alloc(32, 8).toString('base64'), deviceLock: true}), {
+        getState: store.getState,
+        dispatch: store.dispatch,
+      }),
+    ).rejects.toThrow('network down');
+    expect((await storedUsers()).map(u => u.id)).toContain('Main wallet');
+    const {loadSettings} = require('../../../utils/asyncStore/settingsStorage');
+    expect((await loadSettings()).generalWalletSettings.defaultAccount).toBe(hashAccountId('Main wallet'));
+  });
+
   it('password path: unchanged (no deviceLock, the Face ID entry holds the typed password)', async () => {
     await createWallet(run({password: 'typed fixture password', useBiometrics: true}), {
       getState: store.getState,

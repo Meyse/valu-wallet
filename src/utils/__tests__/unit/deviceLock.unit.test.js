@@ -142,6 +142,15 @@ describe('wallet secret on iOS', () => {
     await expect(createDeviceLockSecret('t', {rng: rngOf(4)})).rejects.toMatchObject({code: DEVICE_LOCK_ERRORS.FAILED});
   });
 
+  it('setup writes nothing when beforeStore refuses at the last moment (a step left, a secret in use)', async () => {
+    const items = installIosKeychain();
+    await expect(createDeviceLockSecret('t', {rng: rngOf(6), beforeStore: async () => false})).rejects.toMatchObject({
+      code: DEVICE_LOCK_ERRORS.CANCELLED,
+    });
+    expect(mockKeychain.setInternetCredentials).not.toHaveBeenCalled();
+    expect(items.size).toBe(0);
+  });
+
   it('setup without a passcode stores nothing (NO_LOCK)', async () => {
     installIosKeychain({passcode: false});
     await expect(createDeviceLockSecret('t')).rejects.toMatchObject({code: DEVICE_LOCK_ERRORS.NO_LOCK});

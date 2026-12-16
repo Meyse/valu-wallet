@@ -36,6 +36,10 @@ jest.mock('../../../components/Button', () => 'Button');
 jest.mock('../../../components/AnimatedActivityIndicatorBox', () => 'Spinner');
 jest.mock('../../../styles', () => ({}));
 jest.mock('../../keychain/keychain', () => ({getSupportedBiometryType: jest.fn()}));
+jest.mock('../../keychain/deviceLock', () => ({
+  DEVICE_LOCK_ERRORS: {CANCELLED: 'DEVICE_LOCK_CANCELLED', MISSING: 'DEVICE_LOCK_MISSING'},
+  readDeviceLockSecret: jest.fn(),
+}));
 jest.mock('../../keychain/biometrics', () => ({
   getBiometricPassword: jest.fn(),
   isBiometricPasswordUnavailableError: jest.fn(),

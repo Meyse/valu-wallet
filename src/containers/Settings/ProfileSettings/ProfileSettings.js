@@ -545,7 +545,10 @@ class ProfileSettings extends Component {
           />
           <Divider />
         </TouchableOpacity>
-        {(this.props.activeAccount.biometry ||
+        {/* A phone lock account (option B): the phone lock is its lock; its secret never goes into a
+            second biometric entry. */}
+        {this.props.activeAccount.deviceLock !== true &&
+          (this.props.activeAccount.biometry ||
           this.state.supportedBiometryType.biometry) && (
           <TouchableOpacity
             onPress={async () => {

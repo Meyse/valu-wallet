@@ -557,6 +557,8 @@ export const authenticateAccount = async (
               keys: _keys,
               paymentMethods: {},
               biometry: account.biometry ? true : false,
+              // "Lock your wallet" (option B): the session password is the phone lock secret.
+              deviceLock: account.deviceLock === true,
               hideSeedWarnings: !!(account.hideSeedWarnings),
               keyDerivationVersion:
                 account.keyDerivationVersion == null

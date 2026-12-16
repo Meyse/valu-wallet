@@ -76,22 +76,29 @@ const PasswordCheck = (props) => {
     submitBiometricIfAble();
   }, [password.text]);
 
+  // A result counts only while this dialog is still open for the same account.
+  const openRef = React.useRef({visible, userName});
+  openRef.current = {visible, userName};
+  const stillOpen = forUser => openRef.current.visible && openRef.current.userName === forUser;
+
   const tryDeviceLock = async () => {
+    const forUser = userName;
     let secret = null;
     try {
       secret = await readDeviceLockSecret("Authenticate to unlock");
     } catch (e) {
-      if (e?.code !== DEVICE_LOCK_ERRORS.CANCELLED) submit({password: null, valid: false});
+      if (e?.code !== DEVICE_LOCK_ERRORS.CANCELLED && stillOpen(forUser)) submit({password: null, valid: false});
       return;
     }
+    if (!stillOpen(forUser)) return;
     setFreeze(true);
     try {
-      await checkPinForUser(secret, userName, false);
+      await checkPinForUser(secret, forUser, false);
       setFreeze(false);
-      submit({password: secret, valid: true});
+      if (stillOpen(forUser)) submit({password: secret, valid: true});
     } catch (e) {
       setFreeze(false);
-      submit({password: null, valid: false});
+      if (stillOpen(forUser)) submit({password: null, valid: false});
     }
   };
 

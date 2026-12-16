@@ -116,12 +116,19 @@ const AuthenticateUserPassword = props => {
   // "Lock your wallet" (option B): the stored record says the password is the phone lock secret.
   // The system prompt gives it; it goes straight to the login and never into the field.
   const deviceLocked = account?.deviceLock === true;
+  // Back or unmount during the prompt drops its result: no login after the user left.
+  const promptAttempt = React.useRef(0);
+  useEffect(() => () => {
+    promptAttempt.current += 1;
+  }, []);
   const unlockWithDeviceLock = async () => {
+    const mine = ++promptAttempt.current;
+    const forHash = account?.accountHash;
     let secret;
     try {
       secret = await readDeviceLockSecret('Authenticate to unlock profile');
     } catch (e) {
-      if (e?.code === DEVICE_LOCK_ERRORS.CANCELLED) return;
+      if (e?.code === DEVICE_LOCK_ERRORS.CANCELLED || mine !== promptAttempt.current) return;
       await createAlert(
         'Unable to log in',
         e?.code === DEVICE_LOCK_ERRORS.MISSING
@@ -130,6 +137,7 @@ const AuthenticateUserPassword = props => {
       );
       return;
     }
+    if (mine !== promptAttempt.current || account?.accountHash !== forHash) return;
     await tryUnlockAccount(secret);
   };
 
@@ -178,6 +186,7 @@ const AuthenticateUserPassword = props => {
   }, []);
 
   const goBack = () => {
+    promptAttempt.current += 1;
     Keyboard.dismiss();
     
     props.navigation.navigate(SEND_MODAL_FORM_STEP_FORM);

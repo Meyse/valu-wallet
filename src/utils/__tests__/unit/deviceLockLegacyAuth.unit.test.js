@@ -111,6 +111,48 @@ describe('send modal login of a phone lock account', () => {
   });
 });
 
+describe('late phone lock results', () => {
+  it('send modal: Back during the prompt drops its result (no login)', async () => {
+    let finish;
+    readDeviceLockSecret.mockReturnValue(new Promise(resolve => (finish = resolve)));
+    const {view} = await mountLogin();
+    const back = view.root.findAllByType('Button').find(b => b.props.children === 'Back');
+    await act(async () => {
+      back.props.onPress();
+      finish(SECRET);
+    });
+    expect(initializeAccountData).not.toHaveBeenCalled();
+  });
+
+  it('PasswordCheck: a dialog closed during the prompt submits nothing', async () => {
+    let finish;
+    readDeviceLockSecret.mockReturnValue(new Promise(resolve => (finish = resolve)));
+    checkPinForUser.mockResolvedValue({electrum: 'fixture'});
+    const submit = jest.fn();
+    const el = visible => (
+      <PasswordCheck visible={visible} title="Check" submit={submit} cancel={jest.fn()} userName="Main" account={account} allowBiometry />
+    );
+    let view;
+    await act(async () => {
+      view = create(el(true));
+    });
+    const unlock = view.root.findAllByType('Button').find(b => b.props.children === 'Unlock');
+    let pending;
+    await act(async () => {
+      pending = unlock.props.onPress();
+    });
+    await act(async () => {
+      view.update(el(false));
+    });
+    await act(async () => {
+      finish(SECRET);
+      await pending;
+    });
+    expect(checkPinForUser).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+});
+
 describe('PasswordCheck of a phone lock account', () => {
   it('shows no password field; Unlock asks the phone lock and checks the secret', async () => {
     readDeviceLockSecret.mockResolvedValue(SECRET);
