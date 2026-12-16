@@ -30,6 +30,7 @@ import {
   storeBiometricPassword,
 } from '../../utils/keychain/biometrics';
 import {ACCOUNT_CLOSED, BIOMETRIC_AUTH, SIGN_OUT_COMPLETE} from '../../utils/constants/storeType';
+import {removeDeviceLockSecret} from '../../utils/keychain/deviceLock';
 import {captureSessionScope, scopeSessionAction} from '../../actions/actions/updates/sessionRequests';
 import {setWidgets} from '../../actions/actionCreators';
 import {setDeeplinkData} from '../../actions/actions/deeplink/creators/deeplink';
@@ -68,6 +69,7 @@ export const defaultDeps = () => ({
   removeSessionCredential,
   storeBiometricPassword,
   removeBiometricPassword,
+  removeDeviceLockSecret,
   clearBackupRecord,
   removeWelcome,
   clearAccountLeftovers,
@@ -629,7 +631,12 @@ async function runChangePassword(oldPassword, newPassword, d) {
   const current = await sessionPassword(d);
   if (oldPassword !== current) throw codedError('INCORRECT_PASSWORD', 'Incorrect password');
   const stored = await d.readStoredAccounts();
-  const faceIdWasOn = stored.find(a => a.accountHash === open.accountHash)?.biometry === true;
+  const openRecord = stored.find(a => a.accountHash === open.accountHash);
+  // "Add a password" (option B): `oldPassword` is the phone lock secret (read behind the system
+  // prompt by the caller). The change re-encrypts with the typed password and clears the phone lock
+  // flag in the same journal; the account then works as a password account with Face ID on.
+  const wasDeviceLock = openRecord?.deviceLock === true;
+  const faceIdWasOn = openRecord?.biometry === true || wasDeviceLock;
 
   // From here the stored records may change: the records in the store count as old until read again.
   markStoredAccountsChanged();
@@ -670,6 +677,13 @@ async function runChangePassword(oldPassword, newPassword, d) {
   const opened = split ? split.opens.map(account => account.id) : null;
   const kept = split ? split.other.map(account => account.id) : null;
 
+  // Option B: the secret no longer opens any account (they changed in one journal): remove it.
+  // Best effort: a left secret opens nothing.
+  if (wasDeviceLock) {
+    await Promise.resolve()
+      .then(() => d.removeDeviceLockSecret())
+      .catch(() => {});
+  }
   let faceId = 'off';
   if (faceIdWasOn) {
     try {

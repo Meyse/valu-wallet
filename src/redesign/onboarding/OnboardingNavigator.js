@@ -167,6 +167,10 @@ export default function OnboardingNavigator({navigation, route: shellRoute, mode
   );
   const background = useBackgroundControls();
   const [route, setRoute] = useState(ROUTES.welcome);
+  // "Restore from backup" on the unlock screen (option B): the onboarding opens while wallets are
+  // on this phone. Read once, when the onboarding opens.
+  const store = useStore();
+  const [restoring] = useState(() => !add && (store.getState().authentication.accounts ?? []).length > 0);
   // While "Wallet ready" holds onboarding open, the account is signed in but the root stack has no
   // signed-in route yet: a deep link would not get back. It stays in the store, and Home opens it.
   const hold = useHoldOnboarding();
@@ -179,6 +183,7 @@ export default function OnboardingNavigator({navigation, route: shellRoute, mode
       <OnboardingProvider
         background={background}
         mode={mode}
+        restoring={restoring}
         initialPath={add ? addPath : 'create'}
         initialTestProfile={add && openIsTest}>
         <BiometryProbe />

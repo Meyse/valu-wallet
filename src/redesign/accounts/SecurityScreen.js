@@ -1,7 +1,9 @@
 // "Security" of the Account tab (not drawn; Max 2026-12-08: it holds Face ID and Change password).
 // One Face ID entry and one password for all accounts on this phone.
+// A "Lock your wallet" account (option B): it says that Face ID and the passcode lock it; there is no
+// Face ID switch (the phone lock is the lock), and "Change password" is "Add a password".
 import React, {useEffect, useState} from 'react';
-import {ActivityIndicator, Pressable, ScrollView, StyleSheet, View} from 'react-native';
+import {ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useSelector} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
@@ -13,6 +15,7 @@ import {colors, type} from '../theme/tokens';
 import {accountsWithOwnPassword, setFaceIdForAllAccounts} from './accountActions';
 import {securityCopy} from './changePasswordCopy';
 import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
+import {selectOpenDeviceLock} from '../unlock/deviceLockUnlock';
 
 const RETRY_MS = 1500;
 
@@ -43,6 +46,7 @@ export default function SecurityScreen({navigation}) {
   const storedAccounts = useObjectSelector(state => state.authentication.accounts);
   const accounts = storedAccounts ?? [];
   const on = accounts.find(a => a.accountHash === openHash)?.biometry === true;
+  const deviceLock = useSelector(selectOpenDeviceLock);
   // The cached OS answer (read at unlock), so the row is in the first frame; read again on focus and
   // when the app comes back from the background (a change in the OS settings).
   const biometry = useBiometry(navigation);
@@ -98,7 +102,15 @@ export default function SecurityScreen({navigation}) {
           Security
         </Text>
         <View style={{gap: 8}}>
-          {biometry?.biometry ? (
+          {deviceLock ? (
+            <View style={styles.status} testID="security-device-lock">
+              <Text style={[type.label, {color: colors.text}]}>Phone lock</Text>
+              <Text style={[type.body, {color: colors.textSecondary}]}>
+                {deviceLockText(biometry)}
+              </Text>
+            </View>
+          ) : null}
+          {!deviceLock && biometry?.biometry ? (
             <Row
               title={title}
               body={copy.biometry}
@@ -109,8 +121,8 @@ export default function SecurityScreen({navigation}) {
             />
           ) : null}
           <Row
-            title="Change password"
-            body={copy.password}
+            title={deviceLock ? 'Add a password' : 'Change password'}
+            body={deviceLock ? 'Unlock with a password as well. The wallet is encrypted again with it.' : copy.password}
             onPress={() => navigation.navigate('RedesignChangePassword')}
             testID="security-change-password"
           />
@@ -122,7 +134,23 @@ export default function SecurityScreen({navigation}) {
   );
 }
 
+// Option B: what locks the wallet on this phone (STE).
+const deviceLockText = biometry => {
+  const ios = Platform.OS === 'ios';
+  const backup = ios ? 'your iPhone passcode' : 'your screen lock';
+  if (!biometry?.biometry) return `Locked with ${backup}. Nothing goes to Valu.`;
+  return `Locked with ${biometryName(biometry)} and ${backup}. Nothing goes to Valu.`;
+};
+
 const styles = StyleSheet.create({
+  status: {
+    minHeight: 72,
+    gap: 4,
+    paddingVertical: 16,
+    paddingHorizontal: 20,
+    borderRadius: 24,
+    backgroundColor: colors.fillSubtle,
+  },
   root: {flex: 1, backgroundColor: colors.surface},
   row: {
     minHeight: 72,

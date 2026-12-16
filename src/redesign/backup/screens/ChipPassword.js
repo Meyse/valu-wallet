@@ -1,6 +1,7 @@
 // Backup NFC 05 - Chip password, 06 - Hold the chip, 07 - Writing, 07 state - Not written,
 // 08 - Done, and 05 state - No NFC (Paper p-5-0). The chip backup is encrypted with a password,
-// always (Paper: the chip password is required). Default: the wallet password, which also unlocks
+// always (Paper: the chip password is required). A "Lock your wallet" account (option B) has no
+// wallet password: the chip always gets its own password, and the phone lock unlocks the phrase. Default: the wallet password, which also unlocks
 // the phrase (as the old NFC backup screen). "Use a different password": a new chip password,
 // and the wallet check (Face ID or the wallet password) unlocks the phrase.
 // 06 and 07 are the iOS system NFC sheet. Android has none: the screen shows its own "Hold the
@@ -21,6 +22,7 @@ import {ELECTRUM} from '../../../utils/constants/intervalConstants';
 import {markBackedUp} from '../../state/backupState';
 import {BACKUP_ROUTES, BACKUP_STEPS, useBackup} from '../BackupContext';
 import {useWalletAuth} from '../useWalletAuth';
+import {selectOpenDeviceLock} from '../../unlock/deviceLockUnlock';
 import {cancelChipWrite, chipWriteError, writeChipBackup} from '../chipBackup';
 import BackupDone from './BackupDone';
 import {useAfterDismiss} from '../../components/useAfterDismiss';
@@ -30,10 +32,15 @@ const IS_ANDROID = Platform.OS === 'android';
 export default function ChipPassword({navigation}) {
   const {accountHash, finish} = useBackup();
   const account = useSelector(state => state.authentication.activeAccount);
-  const [own, setOwn] = useState(false); // a chip password of its own
+  // "Lock your wallet" (option B): the account has no wallet password, so the chip always gets a
+  // password of its own (lead developer, 2026-12-16), and the phone lock unlocks the phrase.
+  const deviceLock = useSelector(selectOpenDeviceLock);
+  const [ownChoice, setOwn] = useState(false); // a chip password of its own
+  const own = ownChoice || deviceLock;
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [wrong, setWrong] = useState(false);
+  const [lockFailed, setLockFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(null);
   const [noNfc, setNoNfc] = useState(false);
@@ -78,6 +85,11 @@ export default function ChipPassword({navigation}) {
       }
     }
     const result = await auth.ask();
+    // Option B: the phone lock could not open the wallet (not a cancel): say so.
+    const lockState = auth.lockState?.();
+    if (!result && (lockState === 'missing' || lockState === 'no-lock' || lockState === 'failed')) {
+      setLockFailed(true);
+    }
     return result ? result.seeds?.[ELECTRUM] : null;
   };
 
@@ -85,6 +97,7 @@ export default function ChipPassword({navigation}) {
     if (busy || !ready) return;
     setBusy(true);
     setWrong(false);
+    setLockFailed(false);
     try {
       const mnemonic = await unlockPhrase();
       if (mnemonic == null) return;
@@ -122,17 +135,19 @@ export default function ChipPassword({navigation}) {
   };
 
   const switchMode = () => {
+    if (deviceLock) return;
     setOwn(o => !o);
     setPassword('');
     setConfirm('');
     setWrong(false);
   };
 
-  const error = own ? gate.error : wrong ? 'wrong' : null;
+  const error = own ? gate.error ?? (lockFailed ? 'lock' : null) : wrong ? 'wrong' : null;
   const errorText = {
     wrong: 'This password is not right. Try again.',
     weak: 'Make it longer. Try 3 or 4 unrelated words.',
     mismatch: 'The passwords do not match. Enter the same password in both fields.',
+    lock: 'The phone lock did not open the wallet. Try again.',
   }[error];
 
   return (
@@ -181,13 +196,15 @@ export default function ChipPassword({navigation}) {
             ) : null}
             <ErrorText>{errorText}</ErrorText>
           </View>
-          <View style={styles.links}>
-            <TextLink
-              label={own ? 'Use the wallet password' : 'Use a different password'}
-              onPress={switchMode}
-              testID="chip-password-mode"
-            />
-          </View>
+          {deviceLock ? null : (
+            <View style={styles.links}>
+              <TextLink
+                label={own ? 'Use the wallet password' : 'Use a different password'}
+                onPress={switchMode}
+                testID="chip-password-mode"
+              />
+            </View>
+          )}
         </View>
       </StepList>
       <Sheet

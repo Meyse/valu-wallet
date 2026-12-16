@@ -12,6 +12,7 @@ export function OnboardingProvider({
   children,
   background,
   mode = 'onboarding',
+  restoring = false,
   initialPath = 'create',
   initialTestProfile = false,
 }) {
@@ -54,6 +55,7 @@ export function OnboardingProvider({
   const value = useMemo(
     () => ({
       mode,
+      restoring,
       path,
       setPath,
       profileName,
@@ -126,6 +128,7 @@ export function OnboardingProvider({
     }),
     [
       mode,
+      restoring,
       path,
       profileName,
       secret,
