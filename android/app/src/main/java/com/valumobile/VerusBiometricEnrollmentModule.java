@@ -306,6 +306,18 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
    */
   private String readCanonicalCiphertext(SharedPreferences credentialPreferences)
     throws InvalidCredentialStateException {
+    return readCanonicalCiphertext(credentialPreferences, false);
+  }
+
+  /**
+   * emptyAsMissing (the reread after a prompt): an empty string reads as null, as no entry does.
+   * Android can load an empty preferences map (or value) after an I/O failure, so such a reread is
+   * the retryable READ error, never a changed credential.
+   */
+  private String readCanonicalCiphertext(
+    SharedPreferences credentialPreferences,
+    boolean emptyAsMissing
+  ) throws InvalidCredentialStateException {
     final Object stored;
     try {
       stored = credentialPreferences.getAll().get(CREDENTIAL_CIPHERTEXT);
@@ -317,6 +329,7 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
     }
 
     if (stored == null) return null;
+    if (emptyAsMissing && "".equals(stored)) return null;
     if (!(stored instanceof String)) {
       throw new InvalidCredentialStateException(
         "Biometric credential ciphertext has an invalid storage type."
@@ -904,9 +917,29 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
             return;
           }
 
-          String currentCiphertext = readCanonicalCiphertext(
-            preferences(pending.preferencesName)
-          );
+          // Nothing read (null or empty) can be a failed load of the preferences file: the
+          // retryable READ error, so no caller clears the vault or the key. Only a real, different
+          // ciphertext is a changed credential.
+          final String currentCiphertext;
+          try {
+            currentCiphertext = readCanonicalCiphertext(
+              preferences(pending.preferencesName),
+              true
+            );
+          } catch (CredentialReadException error) {
+            rejectKeystoreFailure(pending.promise, "READ", error);
+            return;
+          }
+          if (currentCiphertext == null) {
+            rejectKeystoreFailure(
+              pending.promise,
+              "READ",
+              new IllegalStateException(
+                "No biometric credential ciphertext was read after authentication."
+              )
+            );
+            return;
+          }
           if (!pending.encodedCiphertext.equals(currentCiphertext)) {
             pending.promise.reject(
               pending.changedCode,
@@ -1171,9 +1204,24 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
         }
         String currentCiphertext;
         try {
-          currentCiphertext = readCanonicalCiphertext(preferences());
+          currentCiphertext = readCanonicalCiphertext(preferences(), true);
         } catch (InvalidCredentialStateException error) {
-          currentCiphertext = null;
+          currentCiphertext = "";
+        } catch (CredentialReadException error) {
+          rejectKeystoreFailure(promise, "READ", error);
+          return;
+        }
+        // Nothing read can be a failed load of the preferences file, not a changed credential: the
+        // retryable READ error (JS then asks with a new prompt; nothing is cleared).
+        if (currentCiphertext == null) {
+          rejectKeystoreFailure(
+            promise,
+            "READ",
+            new IllegalStateException(
+              "No biometric credential ciphertext was read after authorization."
+            )
+          );
+          return;
         }
         if (!authorizedCiphertext.equals(currentCiphertext)) {
           promise.reject(

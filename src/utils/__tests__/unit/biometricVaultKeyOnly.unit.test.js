@@ -33,7 +33,9 @@ const status = () => {
 
 const resetNative = () => {
   nextKey = 1;
-  phone = {key: null, credential: null, readFails: false, held: null};
+  // rereadFails: the status check before the prompt reads the ciphertext (VALID), the reread after
+  // the prompt reads nothing (an empty load of the preferences file): the retryable READ error.
+  phone = {key: null, credential: null, readFails: false, rereadFails: false, held: null};
   for (const fn of Object.values(native)) fn.mockReset();
   native.getEnrollmentBoundCredentialStatus.mockImplementation(async () => status());
   native.setEnrollmentBoundCredential.mockImplementation(async value => {
@@ -55,6 +57,11 @@ const resetNative = () => {
     }
     if (phone.key == null) {
       throw Object.assign(new Error('missing'), {code: 'E_BIOMETRIC_ENROLLMENT_KEY_MISSING'});
+    }
+    if (phone.rereadFails) {
+      throw Object.assign(new Error('Unable to access the enrollment-bound biometric credential.'), {
+        code: READ_CODE,
+      });
     }
     return phone.credential;
   };
@@ -148,6 +155,29 @@ describe('Android vault: a key with no credential read (KEY_ONLY)', () => {
     await expect(getUnlockBiometricPassword('otherProfile', 'Unlock')).rejects.toMatchObject({code: READ_CODE});
     await expectUnchanged(before);
     phone.readFails = false;
+    expect(await getUnlockBiometricPassword('otherProfile', 'Unlock', {sharedFirst: false})).toEqual({
+      password: 'other-pw',
+      shared: false,
+    });
+  });
+
+  it('the reread after the prompt reads nothing: the retryable read error on unlock, Turn on and the write; nothing cleared', async () => {
+    await storeBiometricPassword('otherProfile', 'other-pw');
+    await storeAccounts([['otherProfile', true]]);
+    const before = {key: phone.key, credential: phone.credential, vault: await AsyncStorage.getItem(VAULT_KEY)};
+    native.setEnrollmentBoundCredential.mockClear();
+    phone.rereadFails = true;
+    const invalidate = jest.spyOn(SecureStorage, 'invalidateCurrentSetBiometricVault');
+
+    await expect(getUnlockBiometricPassword('otherProfile', 'Unlock')).rejects.toMatchObject({code: READ_CODE});
+    expect(await turnOn()).toEqual({result: BIOMETRIC_CHECK.FAILED, handle: null});
+    await expect(storeBiometricPassword('newProfile', 'new-pw')).rejects.toMatchObject({code: READ_CODE});
+    expect(invalidate).not.toHaveBeenCalled();
+    invalidate.mockRestore();
+    await expectUnchanged(before);
+
+    // The next reread works: the entry of the other profile opens.
+    phone.rereadFails = false;
     expect(await getUnlockBiometricPassword('otherProfile', 'Unlock', {sharedFirst: false})).toEqual({
       password: 'other-pw',
       shared: false,

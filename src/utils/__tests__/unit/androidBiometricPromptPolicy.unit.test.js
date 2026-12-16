@@ -60,7 +60,7 @@ describe('Android biometric prompt security policy', () => {
     );
     // The ciphertext file of the slot this read opens (Face ID vault or the device lock secret).
     const storageCheck = successBody.indexOf(
-      'readCanonicalCiphertext(\n            preferences(pending.preferencesName)',
+      'readCanonicalCiphertext(\n              preferences(pending.preferencesName),\n              true',
     );
     const decrypt = successBody.indexOf('authenticatedCipher.doFinal(');
 
@@ -258,5 +258,50 @@ describe('Android biometric prompt security policy', () => {
     expect(readBody.slice(readBody.indexOf('if (hasAlias) {'), missing)).toContain(
       'rejectKeystoreFailure(\n            promise,\n            "READ",',
     );
+  });
+
+  // The reread after a prompt (read, authorize, the write's read) and at take: nothing read (null or
+  // an empty string) can be a failed load of the preferences file. The retryable READ error comes
+  // before the ciphertext comparison, so only a real, different ciphertext is "changed".
+  it('nothing read after a prompt is the retryable READ error, never a changed credential', () => {
+    const readBody = methodBody(
+      source,
+      'private String readCanonicalCiphertext(\n    SharedPreferences credentialPreferences,\n    boolean emptyAsMissing',
+      'static Cipher initializeOaepCipher(',
+    );
+    expect(readBody).toContain('if (emptyAsMissing && "".equals(stored)) return null;');
+
+    const successBody = methodBody(
+      source,
+      'private void handleAuthenticationSuccess(',
+      'private void startBiometricAuthentication(',
+    );
+    const takeBody = methodBody(
+      source,
+      'public void takeAuthorizedEnrollmentBoundCredential(',
+      'public void releaseAuthorizedEnrollmentBoundCredential(',
+    );
+    for (const [body, rereadCall, promise, comparison] of [
+      [
+        successBody,
+        'preferences(pending.preferencesName),\n              true',
+        'pending.promise',
+        '!pending.encodedCiphertext.equals(currentCiphertext)',
+      ],
+      [takeBody, 'readCanonicalCiphertext(preferences(), true)', 'promise', '!authorizedCiphertext.equals(currentCiphertext)'],
+    ]) {
+      const reread = body.indexOf(rereadCall);
+      const nothingRead = body.indexOf('if (currentCiphertext == null) {');
+      const compare = body.indexOf(comparison);
+      expect(reread).toBeGreaterThan(0);
+      expect(nothingRead).toBeGreaterThan(reread);
+      expect(compare).toBeGreaterThan(nothingRead);
+      const branch = body.slice(nothingRead, compare);
+      expect(branch).toContain(`rejectKeystoreFailure(\n`);
+      expect(branch).toContain(`${promise},\n`);
+      expect(branch).toContain('"READ",');
+      expect(branch).not.toContain('changedCode');
+      expect(body.slice(reread, nothingRead)).toContain('catch (CredentialReadException error) {');
+    }
   });
 });
