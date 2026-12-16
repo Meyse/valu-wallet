@@ -11,6 +11,7 @@
 import {Platform} from 'react-native';
 import * as Keychain from 'react-native-keychain';
 import {INTERNAL_APP_ID} from '../../../env/index';
+import {withSystemPrompt} from '../systemPrompt';
 
 export const BIOMETRIC_CHECK = Object.freeze({OK: 'ok', CANCELLED: 'cancelled', FAILED: 'failed'});
 
@@ -57,7 +58,7 @@ export async function confirmBiometric(title, {isCurrent = null} = {}) {
   try {
     await Keychain.setGenericPassword(INTERNAL_APP_ID, CHECK_VALUE, writeOptions());
     if (isCurrent && !(await isCurrent())) return BIOMETRIC_CHECK.CANCELLED;
-    const read = await Keychain.getGenericPassword({service: SERVICE, authenticationPrompt: {title}});
+    const read = await withSystemPrompt(() => Keychain.getGenericPassword({service: SERVICE, authenticationPrompt: {title}}));
     return read && read.password === CHECK_VALUE ? BIOMETRIC_CHECK.OK : BIOMETRIC_CHECK.FAILED;
   } catch (e) {
     return isBiometricCheckCancel(e) ? BIOMETRIC_CHECK.CANCELLED : BIOMETRIC_CHECK.FAILED;

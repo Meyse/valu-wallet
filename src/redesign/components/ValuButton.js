@@ -25,6 +25,7 @@ export default function ValuButton({
   style,
   testID,
   accessibilityHint,
+  accessibilityLabel,
   icon,
   hitSlop,
 }) {
@@ -39,7 +40,7 @@ export default function ValuButton({
       testID={testID}
       onPress={off ? undefined : onPress}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{disabled: off, busy: loading}}
       accessibilityHint={accessibilityHint}
       hitSlop={hitSlop}

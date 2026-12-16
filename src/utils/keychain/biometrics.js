@@ -14,6 +14,7 @@ import {
   storeLegacyBiometricPassword,
 } from './keychain';
 import {SecureStorage} from './secureStore';
+import {withSystemPrompt} from '../systemPrompt';
 
 // iOS continues to store its small password map directly in Keychain. Android
 // uses an encrypted AsyncStorage vault because its Keychain implementation has
@@ -52,7 +53,7 @@ export const getUnlockBiometricPassword = async (accountHash, title, {sharedFirs
   if (Platform.OS === 'ios') {
     let data;
     try {
-      data = await getLegacyBiometricData(title);
+      data = await withSystemPrompt(() => getLegacyBiometricData(title));
     } catch (error) {
       if (error?.message === 'Biometric authentication not enabled on this device!') {
         throw createBiometricPasswordNotFoundError(accountHash, error);

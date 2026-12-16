@@ -1,25 +1,17 @@
-// U1 "Welcome back" (Paper page "Accounts - switcher and Add account", draft 2026-12-08). One password
-// and one Face ID entry open all accounts. No account chooser: the app opens the account that was
-// open last (defaultAccount, saved on every switch), else the first in the list, and names it when
-// the phone holds more than one. A phone updated from the old app can hold accounts with different
+// The lock screen, design A (Max, 2026-12-16; report https://claude.ai/artifact/Fk9vfPYZcRkt8Lo7ag3gF9):
+// the start screen, locked: logo tile, "ValuMe is locked", one Unlock button. The system prompt
+// (Face ID or the passcode; Android BiometricPrompt) does the rest. An account that kept a password
+// types it in a sheet ("Use password"). One password and one Face ID entry open all accounts, so the
+// screen names no profile. No account chooser: the app opens the account that was open last
+// (defaultAccount, saved on every switch), else the first in the list. A phone updated from the old app can hold accounts with different
 // passwords: a typed password that does not open the shown account opens the first other account
 // that it opens, which then becomes the default (unlockWithPassword).
 // Face ID reads the one entry (a phone from before: the entry of that account, which then becomes
 // the one entry). A typed password that opens the account after Face ID gave a wrong one replaces
 // the one entry.
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {
-  Alert,
-  Keyboard,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StatusBar,
-  StyleSheet,
-  View,
-} from 'react-native';
-import {FIELD_LABEL, Text, TextInput} from '../components/Text';
+import {Alert, Keyboard, Platform, ScrollView, StatusBar, StyleSheet, View} from 'react-native';
+import {Text, useStacked} from '../components/Text';
 import {useDispatch, useSelector} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
 import {setSuppressUnlockAutoBiometrics} from '../../actions/actionCreators';
@@ -36,23 +28,23 @@ import {
   unlockWithPassword,
   walletOpensWith,
 } from '../accounts/accountActions';
-import {profileDisplayName, unlockPromptText} from '../accounts/accountList';
+import {profileDisplayName} from '../accounts/accountList';
 import {useProfileLook} from '../state/profileLook';
 import OnboardingBackground, {useBackgroundControls} from '../components/OnboardingBackground';
-import {BackdropSourceContext} from '../components/Sheet';
+import Sheet, {BackdropSourceContext} from '../components/Sheet';
+import PasswordPill from '../components/PasswordPill';
 import {useDarkSystemStyle} from '../components/darkSystemStyle';
 import ValuButton, {TextLink} from '../components/ValuButton';
-import {ErrorText, useBottomGap, useColumnWidth, useTopBarTop} from '../components/Layout';
+import {ErrorText, LogoTile, useBottomGap, useColumnWidth, useTopBarTop} from '../components/Layout';
 import Icon from '../components/Icon';
 import {biometryName} from '../logic/biometry';
 import {clearKept, refreshBiometry, scheduleKeptRead} from '../logic/biometryCache';
-import {setHoldOnboarding, setRedesignEnabled} from '../state/redesignState';
+import {setHoldOnboarding} from '../state/redesignState';
 import {lockStateAtStart, readSecret} from './deviceLockUnlock';
 import {useDeviceLockWords} from './useDeviceLockWords';
-import {deviceLockButton, deviceLockLead} from '../onboarding/deviceLockProbe';
+import {deviceLockButton} from '../onboarding/deviceLockProbe';
 import {useDeeplinkForward} from '../state/useDeeplinkForward';
 import {colors, type} from '../theme/tokens';
-import {RIPPLE_ICON} from '../components/press';
 
 const PROMPT = 'Authenticate to unlock ValuMe';
 
@@ -73,18 +65,11 @@ const isBioStorageError = e => {
 export default function ReturningUser({navigation}) {
   const dispatch = useDispatch();
   const root = useRef(null);
-  const input = useRef(null);
-  const scroll = useRef(null);
-
-  // The form is at the bottom: when the keyboard opens, show the field and the Unlock button.
-  useEffect(() => {
-    const sub = Keyboard.addListener('keyboardDidShow', () => scroll.current?.scrollToEnd({animated: true}));
-    return () => sub.remove();
-  }, []);
   const background = useBackgroundControls();
   const top = useTopBarTop();
   const column = useColumnWidth();
   const bottomGap = useBottomGap();
+  const stacked = useStacked();
   useDeeplinkForward(navigation);
 
   const accounts = useObjectSelector(state => state.authentication.accounts);
@@ -97,14 +82,12 @@ export default function ReturningUser({navigation}) {
     [accounts, defaultHash],
   );
 
-  // The prompt names the account by the name the user chose (Customize your profile), never the
-  // stored key name ("My profile").
+  // The Remove sheet names the account by the name the user chose (Customize your profile), never
+  // the stored key name ("My profile"). The lock screen itself names no profile.
   const look = useProfileLook(account?.accountHash);
   const named = useMemo(() => (account ? {...account, id: profileDisplayName(account, look)} : account), [account, look]);
 
   const [password, setPassword] = useState('');
-  const [visible, setVisible] = useState(false);
-  const [focused, setFocused] = useState(false);
   const [error, setError] = useState(null);
   // A password change set the new password and locked the wallet: say so until the next unlock.
   const [notice, setNotice] = useState(peekUnlockNotice);
@@ -267,7 +250,6 @@ export default function ReturningUser({navigation}) {
   const restore = () => setHoldOnboarding(true);
   // The words of the Lock step's own check (Android: a strong fingerprint the legacy check can miss).
   const lockWords = useDeviceLockWords(deviceLocked, biometry);
-  const prompt = deviceLocked ? {lead: deviceLockLead(lockWords)} : {};
 
   // "Remove from this phone" (restore screen): removes only the shown phone lock account and its
   // own records, after a native confirm with the words of the Remove profile sheet. Other profiles:
@@ -310,144 +292,154 @@ export default function ReturningUser({navigation}) {
         : 'This phone has no screen lock now, so it cannot open the wallet. Set a screen lock and try again. If that does not work, restore the wallet from your backup.',
   }[lockState];
 
+  // A password account (kept from before option B): the password is typed in a sheet ("Use
+  // password"); the screen itself has no field (lock screen A, Max 2026-12-16).
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const openSheet = () => {
+    if (busy || bioPending) return;
+    setError(null);
+    setSheetOpen(true);
+  };
+  const closeSheet = () => {
+    if (inFlight.current) return;
+    setSheetOpen(false);
+    setPassword('');
+    setError(null);
+  };
+  const submitPassword = async () => {
+    if (password.length === 0) return;
+    if (await unlock(password)) setSheetOpen(false);
+  };
+
   // iOS: the dark system style (dark keyboard and system parts on this dark screen).
   useDarkSystemStyle();
+
+  // Lock screen A: the start screen, locked. The logo tile and one line; the line under it only
+  // when there is something to say (a notice, a lock state, an error). It names the wallet, never a
+  // profile: one Face ID or password opens all profiles.
+  const restoring = lockState === 'missing';
+  const body = lockBody ?? notice;
+  const faceIcon = name => (name === 'Face ID' ? <Icon name="faceIdSmall" color={colors.textOnPrimary} /> : null);
+  const group = (
+    <View style={[styles.group, {width: column}]}>
+      <LogoTile />
+      <View style={styles.copy}>
+        <Text style={[type.title, styles.center]} accessibilityRole="header">
+          {restoring ? 'Restore your wallet' : 'ValuMe is locked'}
+        </Text>
+        {body ? (
+          <Text style={[type.bodyLarge, styles.center, {color: colors.textSecondary}]} testID="unlock-body">
+            {body}
+          </Text>
+        ) : null}
+        <ErrorText style={styles.center}>{sheetOpen ? null : error}</ErrorText>
+      </View>
+    </View>
+  );
+
+  let actions;
+  if (deviceLocked && restoring) {
+    actions = (
+      <>
+        <ValuButton label="Restore from backup" onPress={restore} disabled={removing} testID="unlock-restore" />
+        <TextLink label="Try again" onPress={() => unlockWithDeviceLock({tapped: true})} testID="unlock-device-retry" />
+        <TextLink label="Remove from this phone" onPress={askRemove} testID="unlock-device-remove" />
+      </>
+    );
+  } else if (deviceLocked) {
+    actions = (
+      <>
+        <ValuButton
+          label="Unlock"
+          accessibilityLabel={deviceLockButton(lockWords)}
+          icon={faceIcon(lockWords.biometric)}
+          onPress={() => unlockWithDeviceLock({tapped: true})}
+          loading={busy || bioPending}
+          testID="unlock-device"
+        />
+        {lockState === 'no-lock' ? <TextLink label="Restore from backup" onPress={restore} testID="unlock-restore" /> : null}
+      </>
+    );
+  } else {
+    actions = canBio ? (
+      <>
+        <ValuButton
+          label="Unlock"
+          accessibilityLabel={`Unlock with ${bioName}`}
+          icon={faceIcon(bioName)}
+          onPress={unlockWithBiometrics}
+          loading={bioPending || (busy && !sheetOpen)}
+          testID="unlock-biometric"
+        />
+        <TextLink label="Use password" onPress={openSheet} testID="unlock-use-password" />
+      </>
+    ) : (
+      <ValuButton label="Unlock" onPress={openSheet} loading={busy && !sheetOpen} testID="unlock-open-password" />
+    );
+  }
 
   return (
     <BackdropSourceContext.Provider value={root}>
       <StatusBar barStyle="light-content" />
       <View ref={root} collapsable={false} style={styles.root}>
         <OnboardingBackground scene={background.scene} opacity={background.opacity} />
-        <KeyboardAvoidingView style={styles.flex} behavior="padding">
-          <ScrollView
-            ref={scroll}
-            contentContainerStyle={[styles.scroll, {paddingTop: top + 57, paddingBottom: bottomGap}]}
-            keyboardShouldPersistTaps="handled">
-            <View style={{width: column, alignSelf: 'center', gap: 32}}>
-              <View style={{gap: 16}}>
-                <Icon name="lock48" />
-                <View style={{gap: 8}}>
-                  <Text style={[type.title, {color: colors.text}]} accessibilityRole="header">
-                    {lockState === 'missing' ? 'Restore your wallet' : 'Welcome back'}
-                  </Text>
-                  <Text
-                    style={[type.bodyLarge, {color: colors.textSecondary}]}
-                    accessibilityLabel={lockBody ?? notice ?? unlockPromptText(accounts, named, {...prompt, full: true})}
-                    testID="unlock-body">
-                    {lockBody ?? notice ?? unlockPromptText(accounts, named, prompt)}
-                  </Text>
-                </View>
-              </View>
-              {deviceLocked ? (
-                <ErrorText>{error}</ErrorText>
-              ) : (
-              <View style={{gap: 8}}>
-                <Text {...FIELD_LABEL} style={[type.bodyStrong, {color: colors.textSecondary}]}>Password</Text>
-                <View style={[styles.field, {borderColor: error ? colors.error : focused ? colors.accent : colors.text}]}>
-                  <TextInput
-                    ref={input}
-                    value={password}
-                    onChangeText={t => {
-                      setPassword(t);
-                      setError(null);
-                    }}
-                    secureTextEntry={!visible}
-                    onFocus={() => setFocused(true)}
-                    onBlur={() => setFocused(false)}
-                    onSubmitEditing={() => password && unlock(password)}
-                    returnKeyType="go"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    selectionColor={colors.accent}
-                    cursorColor={colors.accent}
-                    accessibilityLabel="Password"
-                    style={[type.bodyLarge, styles.input]}
-                    testID="unlock-password"
-                    {...Platform.select({ios: {textContentType: 'password'}, default: {autoComplete: 'off'}})}
-                  />
-                  <Pressable
-                    onPress={() => setVisible(v => !v)}
-                    hitSlop={14}
-                    android_ripple={RIPPLE_ICON}
-                    accessibilityRole="button"
-                    accessibilityLabel={visible ? 'Hide password' : 'Show password'}
-                    testID="unlock-password-visibility">
-                    <Icon name="eye" />
-                  </Pressable>
-                </View>
-                <ErrorText>{error}</ErrorText>
-              </View>
-              )}
-            </View>
-            <View style={styles.spacer} />
-            <View style={{width: column, alignSelf: 'center', gap: 8}}>
-              {deviceLocked ? (
-                lockState === 'missing' ? (
-                  <>
-                    <ValuButton label="Restore from backup" onPress={restore} disabled={removing} testID="unlock-restore" />
-                    <TextLink label="Try again" onPress={() => unlockWithDeviceLock({tapped: true})} testID="unlock-device-retry" />
-                    <TextLink label="Remove from this phone" onPress={askRemove} testID="unlock-device-remove" />
-                  </>
-                ) : (
-                  <>
-                    <ValuButton
-                      label={deviceLockButton(lockWords)}
-                      onPress={() => unlockWithDeviceLock({tapped: true})}
-                      loading={busy || bioPending}
-                      testID="unlock-device"
-                    />
-                    {lockState === 'no-lock' ? (
-                      <TextLink label="Restore from backup" onPress={restore} testID="unlock-restore" />
-                    ) : null}
-                  </>
-                )
-              ) : (
-                <>
-              {canBio ? (
-                <ValuButton
-                  label={`Unlock with ${bioName}`}
-                  variant="subtle"
-                  icon={<Icon name="faceIdSmall" />}
-                  onPress={unlockWithBiometrics}
-                  disabled={busy || bioPending}
-                  testID="unlock-biometric"
-                />
-              ) : null}
-              <ValuButton
-                label="Unlock"
-                onPress={() => unlock(password)}
-                disabled={password.length === 0}
-                loading={busy}
-                testID="unlock-submit"
-              />
-              <TextLink label="Open the old wallet UI" onPress={() => setRedesignEnabled(false)} testID="unlock-old-ui" />
-              </>
-              )}
-            </View>
+        {stacked ? (
+          // Large system text: the group and the buttons in one scrolling column (accessibility rule 6).
+          <ScrollView contentContainerStyle={[styles.flow, {paddingTop: top + 16, paddingBottom: bottomGap}]}>
+            <View style={styles.centerFlow}>{group}</View>
+            <View style={[styles.buttons, {width: column}]}>{actions}</View>
           </ScrollView>
-        </KeyboardAvoidingView>
+        ) : (
+          <>
+            <View style={styles.centerFill}>{group}</View>
+            <View style={[styles.actions, {paddingBottom: bottomGap}]}>
+              <View style={[styles.buttons, {width: column}]}>{actions}</View>
+            </View>
+          </>
+        )}
       </View>
+      {deviceLocked ? null : (
+        <Sheet
+          visible={sheetOpen}
+          onClose={closeSheet}
+          title="Enter your password"
+          swipe={!busy}
+          testID="unlock-password-sheet"
+          buttons={[
+            {label: 'Unlock', variant: 'accent', onPress: submitPassword, loading: busy, disabled: password.length === 0, testID: 'unlock-submit'},
+          ]}>
+          <View style={styles.field}>
+            <PasswordPill
+              value={password}
+              onChangeText={t => {
+                setPassword(t);
+                setError(null);
+              }}
+              label="Password"
+              error={sheetOpen && error != null}
+              editable={!busy}
+              onSubmitEditing={submitPassword}
+              returnKeyType="go"
+              testID="unlock-password"
+            />
+            <ErrorText>{sheetOpen ? error : null}</ErrorText>
+          </View>
+        </Sheet>
+      )}
     </BackdropSourceContext.Provider>
   );
 }
 
 const styles = StyleSheet.create({
   root: {flex: 1, backgroundColor: colors.surface},
-  flex: {flex: 1},
-  scroll: {flexGrow: 1},
-  spacer: {flex: 1, minHeight: 32},
-  field: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    minHeight: 52,
-    paddingLeft: 20,
-    paddingRight: 16,
-    borderRadius: 30,
-    borderWidth: 1,
-    backgroundColor: '#0000000F',
-  },
-  // The input fills the field (52 high, grows with the system text size), so a tap anywhere on the
-  // pill focuses it and large text is not cut (accessibility rules 4 and 6).
-  input: {flex: 1, alignSelf: 'stretch', minHeight: 50, color: colors.text, padding: 0, lineHeight: 18},
+  // The group as on the start screen (Welcome): centred on the screen, the logo 83 above the centre.
+  centerFill: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center'},
+  group: {alignItems: 'center', gap: 40, paddingBottom: 54},
+  copy: {alignItems: 'center', gap: 16},
+  center: {color: colors.text, textAlign: 'center'},
+  actions: {position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center'},
+  buttons: {gap: 8, alignSelf: 'center'},
+  flow: {flexGrow: 1},
+  centerFlow: {flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 24},
+  field: {gap: 8},
 });

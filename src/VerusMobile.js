@@ -49,6 +49,7 @@ import { VerusLogo, ValuLogo, ValuSeperator } from "./images/customIcons";
 import Styles from "./styles/index";
 import { getRedesignState, loadRedesignFlag } from "./redesign/state/redesignState";
 import RedesignSplash, { useSplashIsRedesigned } from "./redesign/onboarding/RedesignSplash";
+import AppSwitcherCover from "./redesign/home/AppSwitcherCover";
 export class VerusMobile extends React.Component {
   constructor(props) {
     super(props);
@@ -71,6 +72,8 @@ export class VerusMobile extends React.Component {
   };
 
   handleInactivity() {
+    // The new design has its own native app switcher cover (redesign/home/AppSwitcherCover.js).
+    if (getRedesignState().enabled) return;
     if (this.props.sendModal.type == null) {
       this.setSecurityCover(true)
     }
@@ -207,6 +210,7 @@ export class VerusMobile extends React.Component {
 
     return (
       <View style={{ flex: 1 }}>
+        <AppSwitcherCover />
         <Portal.Host>
           <AlertModal />
           {this.props.sendModal.type != null && <SendModal />}
