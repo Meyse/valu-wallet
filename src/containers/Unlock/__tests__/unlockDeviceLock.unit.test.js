@@ -480,6 +480,44 @@ describe('classic Unlock, Codex round 4', () => {
     expect(initializeAccountData).not.toHaveBeenCalled();
   });
 
+  it('restore path: no other profile can be chosen while the default profile is written', async () => {
+    getDeviceLockSecretStatus.mockResolvedValue('missing');
+    const write = deferred();
+    saveGeneralSettings.mockReturnValueOnce(write.promise);
+    const otherLock = {id: 'Second', accountHash: 'lock-2', biometry: false, deviceLock: true};
+    const view = await mount({accounts: [lockAccount, otherLock], defaultAccount: 'lock-hash'});
+    await openPicker(view);
+    await pressText(view, 'Second');
+    expect(texts(view)).toContain(deviceLockStateText('missing'));
+    await act(async () => {
+      button(view, 'Restore in the new wallet UI').props.onPress();
+    });
+    expect(saveGeneralSettings).toHaveBeenCalledWith({defaultAccount: 'lock-2'});
+    await openPicker(view);
+    expect(view.root.findAll(n => n.props.testID === 'sheet')).toHaveLength(0);
+    await act(async () => write.resolve({type: 'SAVE'}));
+    await flush();
+    expect(setRedesignEnabled).toHaveBeenCalledWith(true);
+  });
+
+  it('restore path: left during the default write: the new UI does not open', async () => {
+    getDeviceLockSecretStatus.mockResolvedValue('missing');
+    const write = deferred();
+    saveGeneralSettings.mockReturnValueOnce(write.promise);
+    const otherLock = {id: 'Second', accountHash: 'lock-2', biometry: false, deviceLock: true};
+    const navigation = navWithListeners();
+    const view = await mount({accounts: [lockAccount, otherLock], defaultAccount: 'lock-hash', navigation});
+    await openPicker(view);
+    await pressText(view, 'Second');
+    await act(async () => {
+      button(view, 'Restore in the new wallet UI').props.onPress();
+    });
+    await act(async () => navigation.listeners.blur());
+    await act(async () => write.resolve({type: 'SAVE'}));
+    await flush();
+    expect(setRedesignEnabled).not.toHaveBeenCalled();
+  });
+
   it('a gone secret found while "Switch profile" is open still shows the restore text', async () => {
     const status = deferred();
     getDeviceLockSecretStatus.mockReturnValueOnce(status.promise);

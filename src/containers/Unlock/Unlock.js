@@ -29,7 +29,8 @@
   - 2026-12-16: No prompt starts over an open sheet ("Switch profile", "Lost access?"), after the user left
     for another screen, or for a profile no longer shown; a phone lock arrival check still shows its state.
     No sheet opens, no profile can be chosen and the screen cannot be left while a prompt or an unlock
-    runs. An attempt from a visit before (the user left and came back) never prompts or unlocks. After an explicit lock, a tapped Face ID that is cancelled leaves the password field with no new
+    runs, or while "Restore in the new wallet UI" writes the default profile. An attempt from a visit
+    before (the user left and came back) never prompts, unlocks or opens the new wallet UI. After an explicit lock, a tapped Face ID that is cancelled leaves the password field with no new
     automatic prompt.
 */
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
@@ -205,7 +206,10 @@ const Unlock = props => {
   suppressRef.current = suppressUnlockAutoBiometrics;
   // A prompt or an unlock runs now (refs: current even before the next render). The profile
   // cannot change under it, or the unlock would open the profile before.
-  const unlockBusy = () => unlockInFlightRef.current || promptInFlightRef.current;
+  // The restore path writes the default profile before it opens the new wallet UI: busy too.
+  const restoreInFlightRef = useRef(false);
+  const unlockBusy = () =>
+    unlockInFlightRef.current || promptInFlightRef.current || restoreInFlightRef.current;
   // A sheet is open (set at the press too, before its render): the phone lock arrival check shows
   // its state but does not prompt over it.
   const sheetOpenRef = useRef(false);
@@ -507,19 +511,29 @@ const Unlock = props => {
   const lockWords = useDeviceLockWords(deviceLocked, supportedBiometryType);
 
   // The restore path is in the new wallet UI: it opens on this profile.
+  // No other profile can be chosen while the default is written (busy), and the new UI does not open
+  // if the user left meanwhile.
   const openNewUiToRestore = useCallback(async () => {
+    if (unlockInFlightRef.current || promptInFlightRef.current || restoreInFlightRef.current) return;
     const accountHash = selectedAccount?.accountHash;
-    if (accountHash != null && accountHash !== defaultAccountHash) {
-      try {
-        dispatch(await saveGeneralSettings({defaultAccount: accountHash}));
-      } catch (e) {
-        // The new UI would open another profile: stay here.
-        setErrorText('Couldn’t open the new wallet UI. Try again.');
-        return;
+    const visit = visitRef.current;
+    restoreInFlightRef.current = true;
+    try {
+      if (accountHash != null && accountHash !== defaultAccountHash) {
+        try {
+          dispatch(await saveGeneralSettings({defaultAccount: accountHash}));
+        } catch (e) {
+          // The new UI would open another profile: stay here.
+          setErrorText('Couldn’t open the new wallet UI. Try again.');
+          return;
+        }
       }
+      if (!attemptValid(accountHash, visit)) return;
+      setRedesignEnabled(true);
+    } finally {
+      restoreInFlightRef.current = false;
     }
-    setRedesignEnabled(true);
-  }, [selectedAccount, defaultAccountHash, dispatch]);
+  }, [selectedAccount, defaultAccountHash, dispatch, attemptValid]);
 
   // Load supported biometry type once (used for icon decisions).
   useEffect(() => {
