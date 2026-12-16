@@ -80,7 +80,7 @@ describe('Create a Valu@ address, Android focus', () => {
     expect(input(tree).props.autoFocus).toBe(true);
     // The native autoFocus focused the view, but the keyboard did not open.
     node.focused = true;
-    await act(async () => jest.advanceTimersByTime(400));
+    await act(async () => jest.advanceTimersByTime(800));
     expect(node.blur).toHaveBeenCalledTimes(1);
     expect(node.focus).toHaveBeenCalledTimes(1);
   });
@@ -89,7 +89,7 @@ describe('Create a Valu@ address, Android focus', () => {
     act(() => pressable(tree, 'valu-id-edit').props.onPress());
     bind(tree);
     keyboardUp = true;
-    await act(async () => jest.advanceTimersByTime(400));
+    await act(async () => jest.advanceTimersByTime(800));
     expect(node.focus).not.toHaveBeenCalled();
   });
 
@@ -97,7 +97,7 @@ describe('Create a Valu@ address, Android focus', () => {
     act(() => pressable(tree, 'valu-id-edit').props.onPress());
     bind(tree);
     keyboardUp = true;
-    await act(async () => jest.advanceTimersByTime(400));
+    await act(async () => jest.advanceTimersByTime(800));
     node.focused = true;
     act(() => listeners.keyboardDidHide());
     expect(node.blur).toHaveBeenCalledTimes(1);

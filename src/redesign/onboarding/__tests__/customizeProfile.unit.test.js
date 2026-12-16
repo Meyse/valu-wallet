@@ -116,17 +116,37 @@ describe('Customize your profile', () => {
     expect(pressable(tree, 'profile-continue')).toBeUndefined();
   });
 
-  it('each row starts at its chosen item before any layout (contentOffset; Android QA of mockup v2: a scroll after the first layout was clamped to 0)', async () => {
-    tree = await mount(CustomizeProfile, navigation);
-    const {width} = require('react-native').Dimensions.get('window');
-    const start = placeholderIcon(HASH);
-    // The outermost node of each row (the host and mock layers below it carry the same props).
-    const rows = ['Icon', 'Color'].map(label => tree.root.findAll(n => n.props.horizontal === true && n.props.accessibilityLabel === label)[0]);
-    const want = [
-      rowOffsetFor({index: PROFILE_EMOJIS.findIndex(e => e.emoji === start.emoji), count: PROFILE_EMOJIS.length, rowWidth: width}),
-      rowOffsetFor({index: PROFILE_COLORS.findIndex(c => c.color === start.color), count: PROFILE_COLORS.length, rowWidth: width}),
-    ];
-    rows.forEach((row, i) => expect(row.props.contentOffset?.x ?? 0).toBe(want[i]));
+  it('each row scrolls to its chosen item once its content has a size, and only once (Android QA of mockup v2)', async () => {
+    jest.spyOn(global, 'requestAnimationFrame').mockImplementation(fn => {
+      fn();
+      return 0;
+    });
+    try {
+      tree = await mount(CustomizeProfile, navigation);
+      const rowWidth = 360;
+      const start = placeholderIcon(HASH);
+      const index = [PROFILE_EMOJIS.findIndex(e => e.emoji === start.emoji), PROFILE_COLORS.findIndex(c => c.color === start.color)];
+      const count = [PROFILE_EMOJIS.length, PROFILE_COLORS.length];
+      let moved = 0;
+      // The outermost node of each row (the host and mock layers below it carry the same props).
+      ['Icon', 'Color'].forEach((label, i) => {
+        const row = tree.root.findAll(n => n.props.horizontal === true && n.props.accessibilityLabel === label)[0];
+        expect(row.props.contentOffset).toBeUndefined();
+        const inner = tree.root.findAll(n => n.props.accessibilityLabel === label && n.instance && n.props.horizontal === true)[0].instance;
+        inner.scrollTo = jest.fn();
+        act(() => row.props.onLayout({nativeEvent: {layout: {width: rowWidth}}}));
+        act(() => row.props.onContentSizeChange(2000, 68));
+        act(() => row.props.onContentSizeChange(2100, 68));
+        const x = rowOffsetFor({index: index[i], count: count[i], rowWidth});
+        if (x > 0) expect(inner.scrollTo.mock.calls).toEqual([[{x, animated: false}]]);
+        else expect(inner.scrollTo).not.toHaveBeenCalled();
+        moved += x > 0 ? 1 : 0;
+      });
+      // The test profile's pair is not at the start of both rows.
+      expect(moved).toBeGreaterThan(0);
+    } finally {
+      global.requestAnimationFrame.mockRestore();
+    }
   });
 
   it('"Continue without a photo" keeps the name and the chosen icon and opens Welcome to ValuMe; the ID stays', async () => {

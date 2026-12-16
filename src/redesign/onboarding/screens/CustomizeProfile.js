@@ -111,15 +111,13 @@ function Row({label, selectedIndex = -1, count = 0, children}) {
   const rowWidth = useRef(0);
   // Once: later choices are the user's own scroll position.
   const placed = useRef(false);
-  const startX = width => rowOffsetFor({index: selectedIndex, count, rowWidth: width || windowWidth});
-  // Android QA of mockup v2: a scroll right after the row's first layout came before the native
-  // content had its width and was clamped to 0 (the preselected items stayed out of view). The
-  // start offset is given up front (contentOffset), and the scroll runs again once the content has
-  // its size.
-  const [initialX] = useState(() => startX(0));
+  // Android QA of mockup v2: the scroll after the row's first layout could come before the content
+  // had its size. It runs once the content size is known (Android also keeps a scroll that comes
+  // before the content's layout and applies it then). No contentOffset prop: Android applies it
+  // again at each prop update, which would move the row back after a choice.
   const place = () => {
     if (placed.current) return;
-    const x = startX(rowWidth.current);
+    const x = rowOffsetFor({index: selectedIndex, count, rowWidth: rowWidth.current || windowWidth});
     if (!(x > 0)) return;
     placed.current = true;
     requestAnimationFrame(() => scroll.current?.scrollTo({x, animated: false}));
@@ -133,7 +131,6 @@ function Row({label, selectedIndex = -1, count = 0, children}) {
       accessibilityLabel={label}
       style={styles.row}
       contentContainerStyle={styles.rowContent}
-      contentOffset={initialX > 0 ? {x: initialX, y: 0} : undefined}
       onLayout={e => {
         rowWidth.current = e.nativeEvent.layout.width;
       }}

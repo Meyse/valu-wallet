@@ -59,8 +59,9 @@ const TAG_STOPS = ['#21CBFF', '#33E4BF', '#45FC7E'];
 const TAG_INK = colors.textOnPrimary;
 const IS_ANDROID = Platform.OS === 'android';
 const TOUCH = IS_ANDROID ? 48 : 44;
-// Android: when the keyboard has not come up this long after the field came, focus is asked again.
-const KEYBOARD_RETRY_MS = 350;
+// Android: when the keyboard has not come up this long after the field came, focus is asked again
+// (long enough that a keyboard still on its way is not closed and opened again).
+const KEYBOARD_RETRY_MS = 700;
 // The field is this much wider than its measured text, so the last letter never wraps alone.
 const INPUT_SLACK = 6;
 // The status line's colours on the card (success and error: DESIGN.md tokens).
