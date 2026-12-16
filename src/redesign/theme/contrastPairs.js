@@ -107,7 +107,7 @@ export const PAIRS = [
   {fg: 'text', bg: ['surfaceRaised', '#00000080', 'fillBackButton'], kind: 'graphic', where: 'Android: close circle on Onboarding Scan QR before the camera starts (over the 50 % scrim)'},
   {fg: 'text', bg: ['#FFFFFF', 'fillBackButton'], kind: 'graphic', where: 'Android: back or close circle on the brightest case (a white camera frame, the light end of the onboarding gradient)'},
   // Close button of a Home row (Valu ID ready, Verify your identity; home/IdentityRow.js).
-  {fg: 'text', bg: ['surfaceCard', 'fillIconButton'], kind: 'graphic', where: 'iOS Home row: close button (TipKit form, round fill)'},
+  {fg: 'textSecondary', bg: ['surfaceCard'], kind: 'graphic', where: 'iOS Home row: close xmark (TipKit form, no fill)'},
   {fg: 'text', bg: ['surfaceCard'], kind: 'graphic', where: 'Android Home row: close icon button (no fill)'},
   // Profile tab ring (Option B): the selected label colour around the look.
   {fg: 'androidActive', bg: ['androidBar', 'androidActivePill'], kind: 'graphic', where: 'Android tab bar: ring of the selected Profile look'},

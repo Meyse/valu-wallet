@@ -6,8 +6,8 @@
 // place of the chevron, and screen readers hear it as busy (it stays focusable).
 // Close (Max, 2026-12-16): a success row (Valu ID ready) and "Verify your identity" have a close
 // button in the place of the chevron, a control of its own after the row (row.close,
-// credentials/valuIdRow.js and identityRow.js). iOS: the small round close button of a TipKit tip
-// (TipView), 44 pt touch area. Android: a 48 dp Material icon button with the round ripple. The
+// credentials/valuIdRow.js and identityRow.js). iOS: the bare xmark of a TipKit tip
+// (TipView, secondary label colour, no circle), 48 pt touch area. Android: a 48 dp Material icon button with the round ripple. The
 // row then fades and folds up, the rows below move up; with Reduce Motion it only fades. Failure
 // and in-progress rows have no close button.
 import React, {useRef, useState} from 'react';
@@ -101,13 +101,9 @@ export default function IdentityRow({row, loadError, busy = false, onPress, onCl
             testID={`${testID}-close`}
             android_ripple={RIPPLE_ICON}
             style={({pressed}) => [styles.close, pressedStyle(pressed, {opacity: 0.7})]}>
-            {IS_ANDROID ? (
-              <Icon name="close" size={24} />
-            ) : (
-              <View style={styles.closeDisc}>
-                <Icon name="close" size={14} />
-              </View>
-            )}
+            {/* iOS: a bare xmark in the secondary label colour, as the close of a TipKit tip (no circle,
+                so no conflict with the Liquid Glass rule for round buttons). Android: Material icon. */}
+            <Icon name="close" size={IS_ANDROID ? 24 : 14} color={IS_ANDROID ? undefined : colors.textSecondary} />
           </Pressable>
         ) : null}
       </View>
@@ -125,7 +121,6 @@ const styles = StyleSheet.create({
   // The touch area, 48 on both platforms (iOS needs 44 pt), centred on the title line. iOS
   // (TipView): a 24 round button in it. Android: the Material 3 icon button, the 24 icon in it.
   close: {position: 'absolute', top: 4, right: 4, width: 48, height: 48, alignItems: 'center', justifyContent: 'center'},
-  closeDisc: {width: 24, height: 24, borderRadius: 12, backgroundColor: colors.fillIconButton, alignItems: 'center', justifyContent: 'center'},
   tileSlot: {paddingBottom: 16},
   text: {flex: 1, paddingBottom: 16, gap: 4},
   titleRow: {flexDirection: 'row', justifyContent: 'space-between', gap: 8, minHeight: 24},
