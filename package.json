@@ -115,7 +115,7 @@
     "react-native-udp": "4.1.5",
     "react-native-url-polyfill": "1.3.0",
     "react-native-vector-icons": "10.3.0",
-    "react-native-verus": "https://github.com/Meyse/react-native-verus.git#96a8d26017fb214ce7b6f5fc0d3bba6a940642a7",
+    "react-native-verus": "https://github.com/Meyse/react-native-verus.git#cb915ac2bf848c33c4acdd7fd3448de445160520",
     "react-native-video": "^6.17.0",
     "react-native-vision-camera": "4.7.3",
     "react-native-worklets": "0.14.0",
