@@ -25,6 +25,24 @@ import Colors from '../../../../globals/colors';
 import Styles from '../../../../styles/index'
 import { createAlert, resolveAlert } from "../../../../actions/actions/alert/dispatchers/alert";
 import { removeBiometricPassword } from "../../../../utils/keychain/biometrics";
+import { readSecret, selectOpenDeviceLock } from "../../../../redesign/unlock/deviceLockUnlock";
+
+// "Lock your wallet" (option B): a phone lock profile has no password to type. The system prompt
+// gives its secret, which goes to the same check as a typed password and never into a field.
+// Resolves the secret, or null (a cancel or a timed-out prompt is silent).
+export const deviceLockPasswordForDelete = async ({read = readSecret, alert = createAlert} = {}) => {
+  const result = await read("Authenticate to delete profile");
+  if (result.secret != null) return result.secret;
+  if (result.state !== "cancelled") {
+    await alert(
+      "Profile not deleted",
+      result.state === "missing"
+        ? "This phone can no longer open the wallet. Open the new wallet UI and restore it from your backup."
+        : "The phone lock did not open the wallet. Try again.",
+    );
+  }
+  return null;
+};
 
 class DeleteProfile extends Component {
   constructor() {
@@ -81,9 +99,10 @@ class DeleteProfile extends Component {
       }, () => {
         const _pwd = this.state.pwd
         const _confirmSwitch = this.state.confirmSwitch
+        const deviceLocked = this.props.deviceLocked === true
         let _errors = false;
   
-        if (!_pwd || _pwd.length < 1) {
+        if (!deviceLocked && (!_pwd || _pwd.length < 1)) {
           this.handleError("Required field", "pwd")
           _errors = true
         } 
@@ -94,9 +113,10 @@ class DeleteProfile extends Component {
         }
   
         if (!_errors) {
-          checkPinForUser(_pwd, userID)
-          .then(() => {
-            return this.canDelete()
+          (deviceLocked ? deviceLockPasswordForDelete() : Promise.resolve(_pwd))
+          .then((pwd) => {
+            if (pwd == null) return false
+            return checkPinForUser(pwd, userID).then(() => this.canDelete())
           })
           .then((res) => {
             if (res) {
@@ -187,9 +207,11 @@ class DeleteProfile extends Component {
       <View style={Styles.defaultRoot}>
         <ScrollView style={Styles.fullWidth}
           contentContainerStyle={{...Styles.innerHeaderFooterContainerCentered, ...Styles.fullHeight}}>
+          {this.props.deviceLocked ? null : (
           <View style={Styles.wideBlock}>
             {this.authenticatePwd()}
           </View>
+          )}
             <View style={Styles.wideBlock}>
               <Checkbox.Item
                 color={Colors.primaryColor}
@@ -224,6 +246,8 @@ class DeleteProfile extends Component {
 const mapStateToProps = (state) => {
   return {
     activeAccount: state.authentication.activeAccount,
+    // The stored record (it follows "Add a password"), not the session copy.
+    deviceLocked: selectOpenDeviceLock(state),
   }
 };
 

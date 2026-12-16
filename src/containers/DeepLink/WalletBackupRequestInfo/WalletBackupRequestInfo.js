@@ -49,6 +49,7 @@ import {getKey} from '../../../utils/keyGenerator/keyGenerator';
 import {withKeepAwake} from '../../../utils/keepAwake/keepAwake';
 import {getSupportedBiometryType} from '../../../utils/keychain/keychain';
 import {createProfileFromSeed} from '../../../utils/profile/createProfileFromSeed';
+import {selectOpenDeviceLock} from '../../../redesign/unlock/deviceLockUnlock';
 import {
   WALLET_BACKUP_ENCRYPTION_ITERATION_OPTIONS,
   WALLET_BACKUP_ENCRYPTION_ITERS_MEDIUM,
@@ -162,8 +163,13 @@ const WalletBackupRequestInfo = props => {
   const [supportedBiometryType, setSupportedBiometryType] = useState(null);
 
   const [encryptBackup, setEncryptBackup] = useState(true);
-  const [useProfilePasswordForBackup, setUseProfilePasswordForBackup] =
+  const [useProfilePasswordChoice, setUseProfilePasswordForBackup] =
     useState(true);
+  // "Lock your wallet" (option B): a phone lock profile has no password of its own (its password is
+  // the phone lock secret, which no other phone can give). Its chip backup always takes its own
+  // backup password, as the redesign chip backup (ChipPassword).
+  const profileIsDeviceLock = useSelector(selectOpenDeviceLock);
+  const useProfilePasswordForBackup = useProfilePasswordChoice && !profileIsDeviceLock;
   const [backupPassword, setBackupPassword] = useState('');
   const [backupPasswordConfirm, setBackupPasswordConfirm] = useState('');
   const [backupKdfIters, setBackupKdfIters] = useState(
@@ -765,6 +771,7 @@ const WalletBackupRequestInfo = props => {
 
               {encryptBackup && (
                 <View>
+                  {profileIsDeviceLock ? null : (
                   <Checkbox.Item
                     color={Colors.primaryColor}
                     label="Use profile password for backup"
@@ -779,6 +786,7 @@ const WalletBackupRequestInfo = props => {
                     position="leading"
                     style={{paddingLeft: 0}}
                   />
+                  )}
                   {!useProfilePasswordForBackup && (
                     <View>
                       <TextInput
