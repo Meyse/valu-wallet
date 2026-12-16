@@ -8,7 +8,7 @@ jest.mock('../../../utils/api/channels/verusid/callCreators', () => ({}));
 jest.mock('../../../actions/actions/services/dispatchers/verusid/verusid', () => ({}));
 jest.mock('../../../actions/actions/channels/verusid/dispatchers/VerusidWalletReduxManager', () => ({}));
 
-import {FREE_ID, FREE_ID_NAME_MAX, freeIdFqn, freeIdLabel, freeIdNameFrom, freeIdNameLongEnough, freeIdNamePart, freeIdNameTyped} from '../freeValuId';
+import {FREE_ID, FREE_ID_NAME_MAX, freeIdFqn, freeIdLabel, freeIdNameFrom, freeIdNameLongEnough, freeIdNamePart, freeIdNameTyped, freeIdTail} from '../freeValuId';
 import {ID_CHECK_DELAY, ID_CHECK_TEXT, createIdChecker} from '../freeIdCheck';
 
 describe('name -> Valu ID label', () => {
@@ -16,8 +16,36 @@ describe('name -> Valu ID label', () => {
     expect(freeIdNameFrom('Bob Stones')).toBe('bob_stones');
     expect(freeIdFqn(freeIdLabel(freeIdNameFrom('Bob Stones'), '4821'))).toBe('bob_stones_4821.valuid@');
     expect(freeIdNameFrom('  Mary   Jo  ')).toBe('mary_jo');
-    expect(freeIdNameFrom("O'Brien & Co.")).toBe('obrien__co');
+    // Separators in a row become one (never "__").
+    expect(freeIdNameFrom("O'Brien & Co.")).toBe('obrien_co');
+    expect(freeIdNameFrom('Mira - Holt')).toBe('mira_holt');
     expect(freeIdNameFrom('Anne-Marie')).toBe('anne-marie');
+  });
+
+  it('never a double separator (iOS QA of mockup v2: "mira_" showed as "mira__7832")', () => {
+    expect(freeIdNameTyped('mira__')).toBe('mira_');
+    expect(freeIdNameTyped('mira_-holt')).toBe('mira_holt');
+    expect(freeIdNameTyped('mira  holt')).toBe('mira_holt');
+    // A separator at the end joins the digits.
+    expect(freeIdLabel('mira_', '7832')).toBe('mira_7832');
+    expect(freeIdLabel('mira__', '7832')).toBe('mira_7832');
+    expect(freeIdLabel('mira-', '7832')).toBe('mira-7832');
+    expect(freeIdLabel('mira', '7832')).toBe('mira_7832');
+    expect(freeIdLabel('mira__holt', '7832')).toBe('mira_holt_7832');
+    // The field shows the name and the rest of the label: exactly the label.
+    for (const part of ['mira', 'mira_', 'mira-', 'bob_stones', 'a_b-c-']) {
+      const shown = `${part}${freeIdTail(part, '7832')}`;
+      expect(shown).toBe(freeIdFqn(freeIdLabel(part, '7832')));
+      expect(shown).not.toMatch(/[_-]{2}/);
+    }
+    expect(freeIdTail('mira', null)).toBe('.valuid@');
+    // The name part of a label gives the same label again.
+    for (const label of ['mira_7832', 'mira-7832', 'bob_stones_4821']) {
+      expect(freeIdLabel(freeIdNamePart(label), label.slice(-4))).toBe(label);
+    }
+    // The longest name with a separator at the end still fits 33.
+    const long = `${'a'.repeat(FREE_ID_NAME_MAX - 1)}_`;
+    expect(freeIdLabel(long, '7832').length).toBeLessThanOrEqual(FREE_ID.labelMax);
   });
 
   it('accents come off the letters (the marks are left out)', () => {

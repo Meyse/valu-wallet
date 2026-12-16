@@ -15,7 +15,7 @@
 // DESIGN.md wins over Paper: the white primary button (height 50), the text button, the DESIGN.md
 // field and card; the prepared tag keeps Paper's gradient (a Paper-only element of the mockup).
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {AccessibilityInfo, ActivityIndicator, Keyboard, Platform, Pressable, StyleSheet, View} from 'react-native';
+import {AccessibilityInfo, ActivityIndicator, Platform, Pressable, StyleSheet, View} from 'react-native';
 import {useSelector, useStore} from 'react-redux';
 import Svg, {Circle, Defs, LinearGradient, Path, Rect, Stop} from 'react-native-svg';
 import {Text, TextInput} from '../../components/Text';
@@ -33,6 +33,7 @@ import {
   freeIdNameLongEnough,
   freeIdNamePart,
   freeIdNameTyped,
+  freeIdTail,
   randomIdDigits,
 } from '../../credentials/freeValuId';
 import {ID_CHECK_TEXT, IDLE, createIdChecker} from '../../credentials/freeIdCheck';
@@ -57,6 +58,8 @@ export const NO_AUTOFILL = Platform.select({
 const TAG_STOPS = ['#21CBFF', '#33E4BF', '#45FC7E'];
 const TAG_INK = colors.textOnPrimary;
 const TOUCH = Platform.OS === 'android' ? 48 : 44;
+// The field is this much wider than its measured text, so the last letter never wraps alone.
+const INPUT_SLACK = 6;
 // The status line's colours on the card (success and error: DESIGN.md tokens).
 const TONE = {muted: colors.textSecondary, ok: colors.success, error: colors.error};
 
@@ -172,9 +175,6 @@ export default function CreateValuId({navigation, route}) {
   const [showShort, setShowShort] = useState(false);
   const [devBlock, setDevBlock] = useState(false);
   const [textWidth, setTextWidth] = useState(0);
-  // The natural width of the added part and the room of the line: whether the whole address shows.
-  const [tailWidth, setTailWidth] = useState(0);
-  const [lineWidth, setLineWidth] = useState(0);
   const field = useRef(null);
   const typed = useRef(false);
   const revealRef = useRef(null);
@@ -249,16 +249,6 @@ export default function CreateValuId({navigation, route}) {
     if (Platform.OS === 'ios' && resultText) AccessibilityInfo.announceForAccessibility?.(resultText);
   }, [resultText]);
 
-  // An "_" or "-" at the end is not part of the label (freeIdLabel): the field drops it once the
-  // user leaves it or goes on, so it shows the address that is checked and claimed.
-  const tidy = () => {
-    const trimmed = part.replace(/[_-]+$/, '');
-    if (trimmed !== part) setPart(trimmed);
-    return trimmed === part;
-  };
-  // The field shows the whole address only when the name and the added part fit on its line.
-  const cut = mode === 'editing' && lineWidth > 0 && textWidth + 4 + tailWidth > lineWidth + 1;
-
   const edit = text => {
     typed.current = true;
     setShowShort(false);
@@ -280,17 +270,10 @@ export default function CreateValuId({navigation, route}) {
       setShowShort(true);
       return;
     }
+    // One tap claims (iOS QA of mockup v2: a long name took two, the first one only showed the tag).
+    // The field shows the whole address while the user types (the name and the added part wrap,
+    // freeIdTail gives the exact rest of the label), so the address seen is the one claimed.
     if (!available || !label) return;
-    if (mode === 'editing') {
-      // The user approves the address they see: the field first shows the label as it is claimed,
-      // and a long address that the field cuts shows in full in the tag.
-      if (!tidy()) return;
-      if (cut) {
-        Keyboard.dismiss();
-        setMode('prepared');
-        return;
-      }
-    }
     if (retry) {
       startValuIdClaim(label, {getState: store.getState});
       navigation.goBack();
@@ -305,7 +288,7 @@ export default function CreateValuId({navigation, route}) {
     navigation.navigate(nextRoute('create', ROUTES.valuId, {biometry: ob.biometry?.biometry === true}));
   };
 
-  const tail = digits ? `_${digits}.${FREE_ID.namespace}` : `.${FREE_ID.namespace}`;
+  const tail = freeIdTail(part, digits);
   const fieldError = status.tone === 'error';
 
   return (
@@ -328,7 +311,14 @@ export default function CreateValuId({navigation, route}) {
           {mode === 'prepared' ? (
             <AddressTag label={label} onEdit={startEdit} />
           ) : (
-            <View style={[fieldStyles.field, focused && fieldStyles.focused, fieldError && fieldStyles.error]}>
+            // The whole pill focuses the field (iOS QA of mockup v2: a tap on the added part or on the
+            // empty room did nothing). Not a stop of its own: the field inside is.
+            <Pressable
+              onPress={() => field.current?.focus()}
+              accessible={false}
+              importantForAccessibility="no"
+              testID="valu-id-field"
+              style={[fieldStyles.field, focused && fieldStyles.focused, fieldError && fieldStyles.error]}>
               {/* The width of the typed name, so the added part follows it on the line. */}
               <Text
                 style={[type.bodyLarge, styles.measure]}
@@ -338,15 +328,11 @@ export default function CreateValuId({navigation, route}) {
                 importantForAccessibility="no-hide-descendants">
                 {part || 'yourname'}
               </Text>
-              <Text
-                style={[type.bodyLarge, styles.measure]}
-                onLayout={e => setTailWidth(Math.ceil(e.nativeEvent.layout.width))}
-                accessible={false}
-                accessibilityElementsHidden
-                importantForAccessibility="no-hide-descendants">
-                {tail}
-              </Text>
-              <View style={styles.line} onLayout={e => setLineWidth(Math.floor(e.nativeEvent.layout.width))}>
+              {/* The name and the added part wrap as one address (never side by side over each
+                  other, iOS QA at the largest text): the field is as wide as the name, at most the
+                  line, and grows to more lines; the added part follows, on the next line when it
+                  does not fit. */}
+              <View style={styles.line}>
                 <TextInput
                   ref={field}
                   value={part}
@@ -355,33 +341,32 @@ export default function CreateValuId({navigation, route}) {
                     setFocused(true);
                     revealRef.current?.();
                   }}
-                  onBlur={() => {
-                    setFocused(false);
-                    tidy();
-                  }}
+                  onBlur={() => setFocused(false)}
                   onSubmitEditing={goOn}
                   maxLength={FREE_ID.labelMax - FREE_ID.digits - 1}
                   placeholder="yourname"
                   placeholderTextColor={colors.textPlaceholder}
                   autoCapitalize="none"
                   returnKeyType="done"
+                  multiline
+                  scrollEnabled={false}
                   submitBehavior="blurAndSubmit"
                   selectionColor={colors.accent}
                   cursorColor={colors.accent}
                   accessibilityLabel="Name part of your Valu ID"
                   accessibilityHint={label ? `Your Valu ID will be ${freeIdFqn(label)}` : undefined}
-                  style={[type.bodyLarge, fieldStyles.input, styles.input, textWidth ? {width: textWidth + 4} : null]}
+                  style={[type.bodyLarge, fieldStyles.input, styles.input, textWidth ? {width: textWidth + INPUT_SLACK} : null]}
                   testID="valu-id-input"
                   {...NO_AUTOFILL}
                 />
-                <Text style={[type.bodyLarge, styles.tail]} numberOfLines={1} accessible={false} importantForAccessibility="no" testID="valu-id-tail">
+                <Text style={[type.bodyLarge, styles.tail]} accessible={false} importantForAccessibility="no" testID="valu-id-tail">
                   {tail}
                 </Text>
               </View>
               <View style={styles.mark}>
                 <StatusMark status={status.mark} />
               </View>
-            </View>
+            </Pressable>
           )}
           {/* One line of fixed room: nothing moves while it checks. */}
           <View style={styles.statusRoom}>
@@ -427,10 +412,12 @@ const styles = StyleSheet.create({
   pressed: {opacity: 0.6},
   // Measures the typed name: drawn nowhere.
   measure: {position: 'absolute', opacity: 0, left: 0, top: 0},
-  line: {flex: 1, flexDirection: 'row', alignItems: 'center', minWidth: 0},
-  input: {flexShrink: 1, minWidth: 24, maxWidth: '100%'},
+  line: {flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', minWidth: 0, paddingVertical: 12},
+  // The pill's padding is on the line (paddingVertical 12), so the name and a wrapped added part
+  // keep their own rows.
+  input: {flexShrink: 1, minWidth: 24, maxWidth: '100%', paddingVertical: 0, paddingTop: 0, paddingBottom: 0},
   // The part the app adds, in the ID colour (as the live ID before).
-  tail: {flexShrink: 1, color: colors.idSuffix},
+  tail: {flexShrink: 1, maxWidth: '100%', color: colors.idSuffix},
   mark: {width: 24, height: 24, alignItems: 'center', justifyContent: 'center'},
   statusRoom: {minHeight: 18, paddingLeft: 20, justifyContent: 'center'},
   footer: {gap: 6},

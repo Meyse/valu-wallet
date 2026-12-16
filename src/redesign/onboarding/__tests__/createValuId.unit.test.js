@@ -166,33 +166,54 @@ describe('Create a Valu@ address', () => {
     expect(navigation.navigate).not.toHaveBeenCalled();
   });
 
-  it('an "_" or "-" at the end is dropped before Continue goes on, so the field shows the claimed address', async () => {
+  it('an "_" or "-" at the end joins the digits: never a double separator; one tap on Continue claims what the field shows', async () => {
     await mount();
     act(() => pressable(tree, 'valu-id-edit').props.onPress());
-    await type('alex-');
+    await type('alex_');
     await wait();
+    expect(input(tree).props.value).toBe('alex_');
+    // iOS QA of mockup v2: "mira_" showed as "mira__7832".
+    expect(textOf(tree, 'valu-id-tail')).toBe('4821.valuid@');
+    expect(mockPublic).toHaveBeenLastCalledWith('alex_4821', 'VRSCTEST');
     expect(status()).toBe(ID_CHECK_TEXT.available);
     act(() => pressable(tree, 'valu-id-continue').props.onPress());
-    expect(input(tree).props.value).toBe('alex');
-    expect(navigation.navigate).not.toHaveBeenCalled();
-    act(() => pressable(tree, 'valu-id-continue').props.onPress());
     expect(mockOb.setValuIdChoice).toHaveBeenCalledWith({label: 'alex_4821', name: 'alex', from: 'Bob Stones'});
+    expect(navigation.navigate).toHaveBeenCalledTimes(1);
   });
 
-  it('a long address that the field cuts shows in full in the tag before Continue goes on', async () => {
+  it('a "-" at the end is kept as the separator before the digits; separators typed in a row become one', async () => {
+    await mount();
+    act(() => pressable(tree, 'valu-id-edit').props.onPress());
+    await type('alex__-');
+    expect(input(tree).props.value).toBe('alex_');
+    await type('alex-');
+    await wait();
+    expect(textOf(tree, 'valu-id-tail')).toBe('4821.valuid@');
+    expect(mockPublic).toHaveBeenLastCalledWith('alex-4821', 'VRSCTEST');
+    act(() => pressable(tree, 'valu-id-continue').props.onPress());
+    expect(mockOb.setValuIdChoice).toHaveBeenCalledWith({label: 'alex-4821', name: 'alex-', from: 'Bob Stones'});
+  });
+
+  it('a long name: one tap on Continue goes on (iOS QA: the first tap only showed the tag); the field wraps to show the whole address', async () => {
     await mount();
     act(() => pressable(tree, 'valu-id-edit').props.onPress());
     await type('alexandra_konstantinopoulou');
     await wait();
-    const layout = (pred, width) => act(() => tree.root.findAll(n => pred(n) && typeof n.props.onLayout === 'function')[0].props.onLayout({nativeEvent: {layout: {width, height: 20}}}));
-    layout(n => n.props.children === 'alexandra_konstantinopoulou', 230);
-    layout(n => n.props.children === '_4821.valuid@', 110);
-    layout(n => n.props.style && n.props.style.flexDirection === 'row' && n.props.style.flex === 1, 200);
+    expect(input(tree).props.multiline).toBe(true);
+    expect(textOf(tree, 'valu-id-tail')).toBe('_4821.valuid@');
     act(() => pressable(tree, 'valu-id-continue').props.onPress());
-    expect(navigation.navigate).not.toHaveBeenCalled();
-    expect(textOf(tree, 'valu-id-tag-text')).toBe('alexandra_konstantinopoulou_4821.valuid@');
-    act(() => pressable(tree, 'valu-id-continue').props.onPress());
+    expect(mockOb.setValuIdChoice).toHaveBeenCalledWith({label: 'alexandra_konstantinopoulou_4821', name: 'alexandra_konstantinopoulou', from: 'Bob Stones'});
     expect(navigation.navigate).toHaveBeenCalledWith('Creating');
+  });
+
+  it('a tap anywhere on the field (the added part, the empty room) focuses the name field', async () => {
+    await mount();
+    act(() => pressable(tree, 'valu-id-edit').props.onPress());
+    const field = pressable(tree, 'valu-id-field');
+    expect(field).toBeDefined();
+    // Not a screen reader stop of its own: the field inside is.
+    expect(field.props.accessible).toBe(false);
+    expect(() => act(() => field.props.onPress())).not.toThrow();
   });
 
   it('the name field has no autocorrect and no spell check (QA 2: "qa onb zed" became "saving zed")', async () => {

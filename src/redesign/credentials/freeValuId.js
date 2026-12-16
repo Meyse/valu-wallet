@@ -77,20 +77,38 @@ export const FREE_ID = {
   nameMin: 3,
 };
 
+// "_" and "-" in a row become the first of them: never a double separator (iOS QA of mockup v2:
+// "mira_" showed as "mira__7832").
+const oneSeparator = text => text.replace(/[_-]{2,}/g, run => run[0]);
+
 // The ID label of a name: spaces become "_", other characters outside [A-Za-z0-9_-] are left out,
-// lower case (Verus names ignore case), the name part cut so that "<name>_<4 digits>" is at most
-// 33 characters. null when no character of the name is left (no ID can be made from it).
+// separators in a row become one, lower case (Verus names ignore case), the name part cut so that
+// "<name>_<4 digits>" is at most 33 characters. A name that ends with "_" or "-" joins the digits
+// with that one ("mira_" -> "mira_7832", "mira-" -> "mira-7832"), so the field shows the exact
+// label (freeIdTail). null when no character of the name is left (no ID can be made from it).
 // "Bob Stones" + "4821" -> "bob_stones_4821"
 export const freeIdLabel = (name, digits) => {
-  const part = String(name ?? '')
-    .trim()
-    .replace(/\s+/g, '_')
-    .replace(/[^A-Za-z0-9_-]/g, '')
+  const cut = oneSeparator(
+    String(name ?? '')
+      .trim()
+      .replace(/\s+/g, '_')
+      .replace(/[^A-Za-z0-9_-]/g, ''),
+  )
     .toLowerCase()
-    .slice(0, FREE_ID.labelMax - FREE_ID.digits - 1)
-    .replace(/[_-]+$/, '');
+    .slice(0, FREE_ID.labelMax - FREE_ID.digits - 1);
+  const part = cut.replace(/[_-]+$/, '');
   if (!part.replace(/[_-]/g, '') || !/^[1-9][0-9]{3}$/.test(String(digits ?? ''))) return null;
-  return `${part}_${digits}`;
+  const separator = cut.length > part.length ? cut[part.length] : '_';
+  return `${part}${separator}${digits}`;
+};
+
+// What the name field shows after the typed name part: the rest of the label, so the name and it
+// read as the exact address that is checked and claimed (no "__" for a name that ends with "_").
+// "mira" + "7832" -> "_7832.valuid@", "mira_" + "7832" -> "7832.valuid@"
+export const freeIdTail = (part, digits) => {
+  const ns = `.${FREE_ID.namespace}`;
+  if (!digits) return ns;
+  return /[_-]$/.test(String(part ?? '')) ? `${digits}${ns}` : `_${digits}${ns}`;
 };
 
 // The longest name part: "<name>_<4 digits>" is at most FREE_ID.labelMax characters (28).
@@ -113,10 +131,12 @@ const plainLetters = text => {
 // name): the screen then opens with an empty field.
 // "Bob Stones" -> "bob_stones"
 export const freeIdNameFrom = name => {
-  const part = plainLetters(name)
-    .trim()
-    .replace(/\s+/g, '_')
-    .replace(/[^A-Za-z0-9_-]/g, '')
+  const part = oneSeparator(
+    plainLetters(name)
+      .trim()
+      .replace(/\s+/g, '_')
+      .replace(/[^A-Za-z0-9_-]/g, ''),
+  )
     .toLowerCase()
     .slice(0, FREE_ID_NAME_MAX)
     .replace(/[_-]+$/, '');
@@ -124,19 +144,25 @@ export const freeIdNameFrom = name => {
 };
 
 // What the name field keeps of typed text: the same rules, but an "_" at the end stays while the
-// user types ("bob_" before "s"); freeIdLabel drops it from the label.
+// user types ("bob_" before "s"); freeIdLabel then joins the digits with it (no "__").
 export const freeIdNameTyped = text =>
-  plainLetters(text)
-    .replace(/\s+/g, '_')
-    .replace(/[^A-Za-z0-9_-]/g, '')
+  oneSeparator(
+    plainLetters(text)
+      .replace(/\s+/g, '_')
+      .replace(/[^A-Za-z0-9_-]/g, ''),
+  )
     .toLowerCase()
     .slice(0, FREE_ID_NAME_MAX);
 
 // "bob_stones_4821" -> "bob_stones_4821.valuid@"
 export const freeIdFqn = label => `${label}.${FREE_ID.namespace}`;
 
-// The name part of a label ("bob_stones_4821" -> "bob_stones").
-export const freeIdNamePart = label => String(label ?? '').replace(/_[1-9][0-9]{3}$/, '');
+// The name part of a label ("bob_stones_4821" -> "bob_stones"). A "-" before the digits belongs to
+// the name part ("mira-7832" -> "mira-"), so freeIdLabel gives the same label again.
+export const freeIdNamePart = label =>
+  String(label ?? '')
+    .replace(/_[1-9][0-9]{3}$/, '')
+    .replace(/-[1-9][0-9]{3}$/, '-');
 
 // Whether a name gives a label whose name part has at least FREE_ID.nameMin letters or numbers.
 export const freeIdNameLongEnough = name => freeIdNamePart(freeIdLabel(name, '1000') ?? '').replace(/[_-]/g, '').length >= FREE_ID.nameMin;
