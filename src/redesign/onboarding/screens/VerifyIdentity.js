@@ -131,6 +131,7 @@ export default function VerifyIdentity({navigation}) {
         title={view.title}
         body={view.body}
         pinActions
+        linkLast={view.check}
         compact
         actions={
           view.check ? (

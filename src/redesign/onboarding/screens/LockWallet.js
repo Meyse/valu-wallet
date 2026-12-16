@@ -92,6 +92,7 @@ export default function LockWallet({navigation}) {
     <StepScreen
       onBack={() => navigation.goBack()}
       pinActions
+      linkLast
       compact
       icon={<Icon name={copy.icon} />}
       title={LOCK_STEP_NAME}

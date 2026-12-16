@@ -568,6 +568,11 @@ Sizes are in px (pt/dp). Tokens refer to the tables above.
   every use (a sheet's `variant: 'text'` button too). Do not draw another.
 - Do: place it directly under the primary button, 6 px below it (735 + 50 to
   791 on 02).
+- Do: when it ends a group of buttons at the bottom of a screen, keep its
+  touch area above the home indicator zone of the iPhone: bottom inset + 4
+  under it (`useLinkBottomGap` in `src/redesign/components/Layout.js`; Max,
+  2026-12-17). Android does not change: the group is already above the
+  system bar. Applied to the step screens (`StepScreen` `linkLast`).
 - Do not: use it for a destructive action.
 
 ### Icon button

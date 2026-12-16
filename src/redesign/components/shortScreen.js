@@ -40,3 +40,8 @@ export const hexScaleFor = ({viewport, rest, hexHeight, min = HEX_SCALE_MIN}) =>
   const fit = (viewport - rest) / hexHeight;
   return Math.max(min, Math.min(1, Math.floor(fit * 100) / 100));
 };
+
+// iOS: the space under a text button that ends a pinned group of actions (Layout.js,
+// useLinkBottomGap). With a home indicator the button ends 4 above its zone; never less than the
+// space under a filled button (bottomGap - 8).
+export const linkBottomGap = (insetBottom, bottomGap) => Math.max(bottomGap - 8, insetBottom > 0 ? insetBottom + 4 : 0);

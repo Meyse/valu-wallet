@@ -15,6 +15,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import {linkBottomGap} from './shortScreen';
 import {Text, TextInput, useStacked} from './Text';
 import {revealTarget} from './revealTarget';
 import {BUTTON_HEIGHT} from './ValuButton';
@@ -56,6 +57,18 @@ export const useBottomGap = () => {
   const insets = useSafeAreaInsets();
   if (IS_ANDROID) return insets.bottom + 16;
   return insets.bottom > 0 ? 32 : 16;
+};
+
+// Space under a text button that ends a pinned group of actions (Max, 2026-12-17, iPhone check of
+// "Do it later"). The filled button alone keeps bottomGap - 8. On an iPhone with a home indicator
+// that put the 44-high text button 24 above the screen edge, so its label touched the home indicator
+// zone (34). There the text button now ends 4 above that zone, as the second button of the system
+// setup screens does. Android and an iPhone with a home button do not change: the group is already
+// above the system bar.
+export const useLinkBottomGap = () => {
+  const insets = useSafeAreaInsets();
+  const bottomGap = useBottomGap();
+  return IS_ANDROID ? bottomGap - 8 : linkBottomGap(insets.bottom, bottomGap);
 };
 
 // Onboarding screens cross-fade. The fade is on the content, not on the card: once a card has been
