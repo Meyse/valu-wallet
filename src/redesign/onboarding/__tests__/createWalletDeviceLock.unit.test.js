@@ -1,0 +1,100 @@
+// "Lock your wallet" (option B) at Creating: the phone lock secret is used exactly where the typed
+// password is (createProfileFromSeed, the session password), the record says deviceLock, and no
+// Face ID entry is written. The password path is unchanged. Add profile in a phone lock session
+// makes a phone lock account with the same secret.
+// Real storage and store; the account loader (network, chains) is mocked at its module.
+jest.setTimeout(60000);
+
+jest.mock('../../../actions/actionDispatchers', () => ({
+  initializeAccountData: jest.fn(async () => {}),
+  clearActiveAccountLifecycles: jest.fn(async () => {}),
+}));
+jest.mock('../../../utils/keychain/biometrics', () => ({
+  ...jest.requireActual('../../../utils/keychain/biometrics'),
+  storeBiometricPassword: jest.fn(async () => {}),
+}));
+
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  installMemoryFiles,
+  installMemoryKeychain,
+  seedAccounts,
+  signInAs,
+  store,
+  storedUsers,
+} from '../../../tests/helpers/accountFixtures';
+import {setAccounts, signOut} from '../../../actions/actionCreators';
+import {updateUsers} from '../../../utils/asyncStore/authDataStorage';
+import {decryptkey} from '../../../utils/seedCrypt';
+import {storeBiometricPassword} from '../../../utils/keychain/biometrics';
+import {initializeAccountData} from '../../../actions/actionDispatchers';
+import {createWallet} from '../createWallet';
+
+const SECRET = Buffer.alloc(32, 1).toString('base64');
+const PHRASE = 'fixture recovery phrase for the device lock test only';
+
+const run = changes => ({
+  mode: 'onboarding',
+  path: 'import',
+  profileName: 'Main wallet',
+  secret: PHRASE,
+  password: SECRET,
+  seedHasZ: false,
+  testProfile: true,
+  useBiometrics: false,
+  cloudBackupId: null,
+  ...changes,
+});
+
+const fresh = async () => {
+  await AsyncStorage.clear();
+  installMemoryKeychain();
+  installMemoryFiles();
+  store.dispatch(signOut());
+  store.dispatch(setAccounts([]));
+};
+
+describe('Creating with the phone lock', () => {
+  beforeEach(async () => {
+    await fresh();
+    storeBiometricPassword.mockClear();
+    initializeAccountData.mockClear();
+  });
+
+  it('B path: the secret encrypts the wallet and opens the session; the record says deviceLock; no Face ID entry', async () => {
+    await createWallet(run({deviceLock: true, useBiometrics: true}), {getState: store.getState, dispatch: store.dispatch});
+    const [user] = await storedUsers();
+    expect(user.deviceLock).toBe(true);
+    expect(user.biometry).toBe(false);
+    expect(decryptkey(SECRET, user.encryptedKeys.electrum)).toBe(PHRASE);
+    expect(JSON.stringify(user)).not.toContain(SECRET);
+    expect(storeBiometricPassword).not.toHaveBeenCalled();
+    expect(initializeAccountData).toHaveBeenCalledWith(expect.objectContaining({deviceLock: true}), SECRET);
+  });
+
+  it('password path: unchanged (no deviceLock, the Face ID entry holds the typed password)', async () => {
+    await createWallet(run({password: 'typed fixture password', useBiometrics: true}), {
+      getState: store.getState,
+      dispatch: store.dispatch,
+    });
+    const [user] = await storedUsers();
+    expect(Object.prototype.hasOwnProperty.call(user, 'deviceLock')).toBe(false);
+    expect(decryptkey('typed fixture password', user.encryptedKeys.electrum)).toBe(PHRASE);
+    expect(storeBiometricPassword).toHaveBeenCalledWith('valu.accounts.shared', 'typed fixture password');
+  });
+
+  it('Add profile in a phone lock session: the new account uses the session secret and is a phone lock account', async () => {
+    await seedAccounts([{name: 'Main wallet', password: SECRET}]);
+    await updateUsers(users => users.map(user => ({...user, deviceLock: true})));
+    await signInAs('Main wallet', SECRET);
+    await createWallet(
+      run({mode: 'add', profileName: 'Trading', password: 'ignored', deviceLock: false}),
+      {getState: store.getState, dispatch: store.dispatch},
+      {closeOpenAccount: jest.fn(async () => {})},
+    );
+    const trading = (await storedUsers()).find(u => u.id === 'Trading');
+    expect(trading.deviceLock).toBe(true);
+    expect(decryptkey(SECRET, trading.encryptedKeys.electrum)).toBe(PHRASE);
+    expect(storeBiometricPassword).not.toHaveBeenCalled();
+  });
+});
