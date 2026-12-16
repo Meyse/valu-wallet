@@ -549,8 +549,8 @@ importers:
         specifier: 10.3.0
         version: 10.3.0
       react-native-verus:
-        specifier: https://github.com/Meyse/react-native-verus.git#55f6be7d33493dd93318f0b019af58a60fa3df63
-        version: https://codeload.github.com/Meyse/react-native-verus/tar.gz/55f6be7d33493dd93318f0b019af58a60fa3df63(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native-community/cli@20.2.0(supports-color@8.1.1)(typescript@5.8.3))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
+        specifier: https://github.com/Meyse/react-native-verus.git#96a8d26017fb214ce7b6f5fc0d3bba6a940642a7
+        version: https://codeload.github.com/Meyse/react-native-verus/tar.gz/96a8d26017fb214ce7b6f5fc0d3bba6a940642a7(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native-community/cli@20.2.0(supports-color@8.1.1)(typescript@5.8.3))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))
       react-native-video:
         specifier: ^6.17.0
         version: 6.19.3(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native-community/cli@20.2.0(supports-color@8.1.1)(typescript@5.8.3))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
@@ -4775,8 +4775,8 @@ packages:
     deprecated: react-native-vector-icons package has moved to a new model of per-icon-family packages. See the https://github.com/oblador/react-native-vector-icons/blob/master/MIGRATION.md on how to migrate
     hasBin: true
 
-  react-native-verus@https://codeload.github.com/Meyse/react-native-verus/tar.gz/55f6be7d33493dd93318f0b019af58a60fa3df63:
-    resolution: {gitHosted: true, integrity: sha512-cbVS9tUfTWwA3oLQpokDarwqlMy7wgasnGdgp83EoMXT06fgUq5XN8ZkdNVcnvWmv0ZVCOCJcmQ/Lsa7qT4sNQ==, tarball: https://codeload.github.com/Meyse/react-native-verus/tar.gz/55f6be7d33493dd93318f0b019af58a60fa3df63}
+  react-native-verus@https://codeload.github.com/Meyse/react-native-verus/tar.gz/96a8d26017fb214ce7b6f5fc0d3bba6a940642a7:
+    resolution: {gitHosted: true, integrity: sha512-bAFdcVcjQUvLkwpDdjLosN6Vt53a4x/PBQI/K5uAxmnuQmmtMMDTBrge94sOcw5Xb57obuGoscLYYOlJzc2liA==, tarball: https://codeload.github.com/Meyse/react-native-verus/tar.gz/96a8d26017fb214ce7b6f5fc0d3bba6a940642a7}
     version: 0.6.10
     peerDependencies:
       react-native: 0.88.1
@@ -10918,7 +10918,7 @@ snapshots:
       prop-types: 15.7.2
       yargs: 16.2.0
 
-  react-native-verus@https://codeload.github.com/Meyse/react-native-verus/tar.gz/55f6be7d33493dd93318f0b019af58a60fa3df63(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native-community/cli@20.2.0(supports-color@8.1.1)(typescript@5.8.3))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)):
+  react-native-verus@https://codeload.github.com/Meyse/react-native-verus/tar.gz/96a8d26017fb214ce7b6f5fc0d3bba6a940642a7(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native-community/cli@20.2.0(supports-color@8.1.1)(typescript@5.8.3))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)):
     dependencies:
       biggystring: 4.2.3
       react-native: 0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native-community/cli@20.2.0(supports-color@8.1.1)(typescript@5.8.3))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1)
