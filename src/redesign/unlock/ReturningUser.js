@@ -9,6 +9,7 @@
 // the one entry.
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  Alert,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -30,8 +31,10 @@ import {
   clearUnlockNotice,
   isWrongPasswordError,
   peekUnlockNotice,
+  removeLockedAccount,
   subscribeUnlockNotice,
   unlockWithPassword,
+  walletOpensWith,
 } from '../accounts/accountActions';
 import {profileDisplayName, unlockPromptText} from '../accounts/accountList';
 import {useProfileLook} from '../state/profileLook';
@@ -43,7 +46,10 @@ import {ErrorText, useBottomGap, useColumnWidth, useTopBarTop} from '../componen
 import Icon from '../components/Icon';
 import {biometryName} from '../logic/biometry';
 import {clearKept, refreshBiometry, scheduleKeptRead} from '../logic/biometryCache';
-import {setRedesignEnabled} from '../state/redesignState';
+import {setHoldOnboarding, setRedesignEnabled} from '../state/redesignState';
+import {lockStateAtStart, readSecret} from './deviceLockUnlock';
+import {useDeviceLockWords} from './useDeviceLockWords';
+import {deviceLockButton, deviceLockLead} from '../onboarding/deviceLockProbe';
 import {useDeeplinkForward} from '../state/useDeeplinkForward';
 import {colors, type} from '../theme/tokens';
 import {RIPPLE_ICON} from '../components/press';
@@ -107,6 +113,9 @@ export default function ReturningUser({navigation}) {
   // True while Face ID or Touch ID runs: the profile must not change under a pending unlock.
   const [bioPending, setBioPending] = useState(false);
   const [biometry, setBiometry] = useState(null);
+  // Option B: null | 'missing' (the secret is gone: restore from the backup) | 'no-lock' (no passcode
+  // or screen lock now).
+  const [lockState, setLockState] = useState(null);
   const inFlight = useRef(false);
   const bioInFlight = useRef(false);
   // Face ID gave a password that did not open the account: the next typed password replaces it.
@@ -123,7 +132,7 @@ export default function ReturningUser({navigation}) {
 
   // Resolves true when the account opened.
   const unlock = useCallback(
-    async (key, {fromBiometrics = false} = {}) => {
+    async (key, {fromBiometrics = false, deviceLock = false} = {}) => {
       if (!account || inFlight.current) return false;
       inFlight.current = true;
       setBusy(true);
@@ -152,6 +161,14 @@ export default function ReturningUser({navigation}) {
           return false;
         }
         const wrong = isWrongPasswordError(e);
+        // A phone lock account: the stored secret does not open it. No password can: the backup.
+        // Only when the secret does not open the wallet itself: a damaged other record (personal,
+        // service) is a retry, never the restore and remove path.
+        if (wrong && deviceLock) {
+          if ((await walletOpensWith(account.accountHash, key)) === false) setLockState('missing');
+          else setError('Could not unlock. Try again.');
+          return false;
+        }
         if (wrong && fromBiometrics) bioStale.current = true;
         setError(wrong ? 'Incorrect password. Try again.' : 'Could not unlock. Try again.');
         return false;
@@ -163,7 +180,9 @@ export default function ReturningUser({navigation}) {
     [account, accounts, dispatch],
   );
 
-  const canBio = !!account?.biometry && !!biometry?.biometry;
+  // "Lock your wallet" (option B): the system prompt opens it; there is no password to type.
+  const deviceLocked = account?.deviceLock === true;
+  const canBio = !deviceLocked && !!account?.biometry && !!biometry?.biometry;
   const bioName = biometryName(biometry);
 
   const unlockWithBiometrics = useCallback(async () => {
@@ -197,6 +216,100 @@ export default function ReturningUser({navigation}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [account?.accountHash, canBio]);
 
+  // Option B: one system prompt; a cancel leaves the button for a retry.
+  // tapped: a press of the button (never the prompt on arrival).
+  const unlockWithDeviceLock = useCallback(async ({tapped = false} = {}) => {
+    if (!deviceLocked || inFlight.current || bioInFlight.current) return;
+    bioInFlight.current = true;
+    setBioPending(true);
+    setError(null);
+    try {
+      const read = await readSecret(PROMPT);
+      if (read.secret != null) {
+        setLockState(null);
+        await unlock(read.secret, {fromBiometrics: true, deviceLock: true});
+      } else if (read.state === 'missing' || read.state === 'no-lock') {
+        setLockState(read.state);
+      } else if (read.state === 'failed') {
+        setError('Could not unlock. Try again.');
+      } else if (read.busy && tapped) {
+        // The phone has not closed an earlier prompt yet.
+        setError('The phone lock is busy. Wait a moment and try again.');
+      }
+    } finally {
+      bioInFlight.current = false;
+      setBioPending(false);
+      if (suppressAuto) dispatch(setSuppressUnlockAutoBiometrics(false));
+    }
+  }, [deviceLocked, unlock, suppressAuto, dispatch]);
+
+  // Option B on open: a secret that is gone shows the restore path at once (never a prompt that
+  // cannot work, never a password field). Else the prompt, as Face ID (not after an explicit lock).
+  useEffect(() => {
+    if (!deviceLocked) {
+      setLockState(null);
+      return undefined;
+    }
+    let alive = true;
+    lockStateAtStart().then(state => {
+      if (!alive) return;
+      setLockState(state);
+      if (state == null && !suppressAuto) unlockWithDeviceLock();
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [account?.accountHash, deviceLocked]);
+
+  // "Restore from backup": the onboarding opens over this screen (Wallet recovery); the wallets on
+  // this phone stay. Its Back comes back here.
+  const restore = () => setHoldOnboarding(true);
+  // The words of the Lock step's own check (Android: a strong fingerprint the legacy check can miss).
+  const lockWords = useDeviceLockWords(deviceLocked, biometry);
+  const prompt = deviceLocked ? {lead: deviceLockLead(lockWords)} : {};
+
+  // "Remove from this phone" (restore screen): removes only the shown phone lock account and its
+  // own records, after a native confirm with the words of the Remove profile sheet. Other profiles:
+  // the next one shows here; none left: Welcome.
+  const [removing, setRemoving] = useState(false);
+  const removeDead = useCallback(async accountHash => {
+    if (inFlight.current || bioInFlight.current) return;
+    inFlight.current = true;
+    setRemoving(true);
+    setError(null);
+    try {
+      await removeLockedAccount({accountHash});
+    } catch (e) {
+      // Nothing was removed (one journaled write), or the wallet opened meanwhile.
+      setError('Profile not removed. Try again.');
+    } finally {
+      inFlight.current = false;
+      setRemoving(false);
+    }
+  }, []);
+  const askRemove = () => {
+    if (!account || removing || inFlight.current || bioInFlight.current) return;
+    const accountHash = account.accountHash;
+    const name = named?.id ? named.id : 'profile';
+    Alert.alert(
+      `Remove ${name}?`,
+      'This removes the profile and its wallet from this phone. You need the recovery phrase to get the wallet back.',
+      [
+        {text: 'Keep profile', style: 'cancel'},
+        {text: 'Remove profile', style: 'destructive', onPress: () => removeDead(accountHash)},
+      ],
+      {cancelable: true, userInterfaceStyle: 'dark'},
+    );
+  };
+  const lockBody = {
+    missing: 'This phone can no longer open the wallet. The phone lock that opened it was removed or changed. Restore the wallet from your backup.',
+    'no-lock':
+      Platform.OS === 'ios'
+        ? 'This phone has no passcode now, so it cannot open the wallet. Set a passcode and try again. If that does not work, restore the wallet from your backup.'
+        : 'This phone has no screen lock now, so it cannot open the wallet. Set a screen lock and try again. If that does not work, restore the wallet from your backup.',
+  }[lockState];
+
   // iOS: the dark system style (dark keyboard and system parts on this dark screen).
   useDarkSystemStyle();
 
@@ -215,16 +328,19 @@ export default function ReturningUser({navigation}) {
                 <Icon name="lock48" />
                 <View style={{gap: 8}}>
                   <Text style={[type.title, {color: colors.text}]} accessibilityRole="header">
-                    Welcome back
+                    {lockState === 'missing' ? 'Restore your wallet' : 'Welcome back'}
                   </Text>
                   <Text
                     style={[type.bodyLarge, {color: colors.textSecondary}]}
-                    accessibilityLabel={notice ?? unlockPromptText(accounts, named, {full: true})}
+                    accessibilityLabel={lockBody ?? notice ?? unlockPromptText(accounts, named, {...prompt, full: true})}
                     testID="unlock-body">
-                    {notice ?? unlockPromptText(accounts, named)}
+                    {lockBody ?? notice ?? unlockPromptText(accounts, named, prompt)}
                   </Text>
                 </View>
               </View>
+              {deviceLocked ? (
+                <ErrorText>{error}</ErrorText>
+              ) : (
               <View style={{gap: 8}}>
                 <Text {...FIELD_LABEL} style={[type.bodyStrong, {color: colors.textSecondary}]}>Password</Text>
                 <View style={[styles.field, {borderColor: error ? colors.error : focused ? colors.accent : colors.text}]}>
@@ -261,9 +377,32 @@ export default function ReturningUser({navigation}) {
                 </View>
                 <ErrorText>{error}</ErrorText>
               </View>
+              )}
             </View>
             <View style={styles.spacer} />
             <View style={{width: column, alignSelf: 'center', gap: 8}}>
+              {deviceLocked ? (
+                lockState === 'missing' ? (
+                  <>
+                    <ValuButton label="Restore from backup" onPress={restore} disabled={removing} testID="unlock-restore" />
+                    <TextLink label="Try again" onPress={() => unlockWithDeviceLock({tapped: true})} testID="unlock-device-retry" />
+                    <TextLink label="Remove from this phone" onPress={askRemove} testID="unlock-device-remove" />
+                  </>
+                ) : (
+                  <>
+                    <ValuButton
+                      label={deviceLockButton(lockWords)}
+                      onPress={() => unlockWithDeviceLock({tapped: true})}
+                      loading={busy || bioPending}
+                      testID="unlock-device"
+                    />
+                    {lockState === 'no-lock' ? (
+                      <TextLink label="Restore from backup" onPress={restore} testID="unlock-restore" />
+                    ) : null}
+                  </>
+                )
+              ) : (
+                <>
               {canBio ? (
                 <ValuButton
                   label={`Unlock with ${bioName}`}
@@ -282,6 +421,8 @@ export default function ReturningUser({navigation}) {
                 testID="unlock-submit"
               />
               <TextLink label="Open the old wallet UI" onPress={() => setRedesignEnabled(false)} testID="unlock-old-ui" />
+              </>
+              )}
             </View>
           </ScrollView>
         </KeyboardAvoidingView>

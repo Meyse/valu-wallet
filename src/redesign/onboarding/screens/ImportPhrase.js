@@ -9,7 +9,6 @@ import {DenseScreen, ErrorText, Heading, StepList, TopBar, useFocusOnArrival} fr
 import StepIcon from '../../components/StepIcons';
 import {Grid, Segmented, WordSlot} from '../../components/PhraseGrid';
 import {checkPhrase, normalizeWord, parsePastedPhrase, placeWords} from '../../logic/importValidation';
-import {biometryName} from '../../logic/biometry';
 import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
 import {useOnboarding} from '../OnboardingContext';
 import useSecureScreen from '../../components/useSecureScreen';
@@ -28,11 +27,7 @@ export default function ImportPhrase({navigation}) {
   useSecureScreen();
   const ob = useOnboarding();
   const steps = SHOW_STEP_LIST
-    ? stepListFor('import', ROUTES.importPhrase, {
-        add: ob.mode === 'add',
-        biometry: ob.biometry?.biometry === true,
-        bioName: biometryName(ob.biometry),
-      })
+    ? stepListFor('import', ROUTES.importPhrase, ob.flow)
     : {done: [], next: []};
   const [count, setCount] = useState(12);
   const [words, setWords] = useState(() => Array(12).fill(''));

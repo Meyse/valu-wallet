@@ -4,7 +4,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Platform, StatusBar, StyleSheet, View} from 'react-native';
 import {TextInput} from '../components/Text';
 import {createStackNavigator} from '@react-navigation/stack';
-import {useSelector} from 'react-redux';
+import {useSelector, useStore} from 'react-redux';
 import {ThemeProvider, useTheme} from '@react-navigation/native';
 import {colors} from '../theme/tokens';
 import OnboardingBackground, {useBackgroundControls} from '../components/OnboardingBackground';
@@ -29,6 +29,8 @@ import ScanQr from './screens/ScanQr';
 import NameProfile from './screens/NameProfile';
 import CreatePassword from './screens/CreatePassword';
 import UseFaceId from './screens/UseFaceId';
+import LockWallet from './screens/LockWallet';
+import {probeDeviceLock} from './deviceLockProbe';
 import Creating from './screens/Creating';
 import VerifyIdentity from './screens/VerifyIdentity';
 import CustomizeProfile from './screens/CustomizeProfile';
@@ -45,6 +47,7 @@ export const SCENE_FOR = {
   [ROUTES.importNfcPassword]: SCENES.dense,
   [ROUTES.importCloud]: SCENES.dense,
   [ROUTES.name]: SCENES.dense,
+  [ROUTES.lock]: SCENES.icon,
   [ROUTES.password]: SCENES.dense,
   [ROUTES.faceId]: SCENES.icon,
   [ROUTES.creating]: SCENES.hero,
@@ -59,8 +62,18 @@ function BiometryProbe() {
     let alive = true;
     // Also fills the biometry cache (logic/biometryCache.js) for the Account tab and Security.
     refreshBiometry()
-      .then(r => alive && ob.setBiometry(r))
-      .catch(() => alive && ob.setBiometry({biometry: false}));
+      .catch(() => ({biometry: false}))
+      .then(r => {
+        if (!alive) return null;
+        ob.setBiometry(r);
+        // "Lock your wallet" (option B): can this phone do it? Not in Add profile (it has no lock
+        // step: the new account uses the session's lock).
+        if (ob.mode === 'add') return null;
+        return probeDeviceLock({biometry: r}).then(
+          lock => alive && ob.setDeviceLock(lock),
+        );
+      })
+      .catch(() => alive && ob.setDeviceLock({supported: false, reason: 'unavailable', biometric: false}));
     return () => {
       alive = false;
     };
@@ -125,6 +138,7 @@ function Screens({background, onRoute, add, path}) {
       <Stack.Screen name={ROUTES.importCloud} component={ImportCloud} />
       <Stack.Screen name={ROUTES.scanQr} component={ScanQr} />
       <Stack.Screen name={ROUTES.name} component={NameProfile} />
+      {add ? null : <Stack.Screen name={ROUTES.lock} component={LockWallet} />}
       {add ? null : <Stack.Screen name={ROUTES.password} component={CreatePassword} />}
       {add ? null : <Stack.Screen name={ROUTES.faceId} component={UseFaceId} />}
       <Stack.Screen name={ROUTES.creating} component={Creating} options={{gestureEnabled: false}} />
@@ -152,6 +166,10 @@ export default function OnboardingNavigator({navigation, route: shellRoute, mode
   );
   const background = useBackgroundControls();
   const [route, setRoute] = useState(ROUTES.welcome);
+  // "Restore from backup" on the unlock screen (option B): the onboarding opens while wallets are
+  // on this phone. Read once, when the onboarding opens.
+  const store = useStore();
+  const [restoring] = useState(() => !add && (store.getState().authentication.accounts ?? []).length > 0);
   // While "Wallet ready" holds onboarding open, the account is signed in but the root stack has no
   // signed-in route yet: a deep link would not get back. It stays in the store, and Home opens it.
   const hold = useHoldOnboarding();
@@ -164,6 +182,7 @@ export default function OnboardingNavigator({navigation, route: shellRoute, mode
       <OnboardingProvider
         background={background}
         mode={mode}
+        restoring={restoring}
         initialPath={add ? addPath : 'create'}
         initialTestProfile={add && openIsTest}>
         <BiometryProbe />
@@ -174,7 +193,7 @@ export default function OnboardingNavigator({navigation, route: shellRoute, mode
           <OnboardingBackground scene={background.scene} opacity={background.opacity} />
           <ThemeProvider value={clearTheme}>
             <ContentFadeContext.Provider value={true}>
-              <SharedBack visible={!NO_BACK.includes(route) || (add && route === ROUTES.welcome)}>
+              <SharedBack visible={!NO_BACK.includes(route) || ((add || restoring) && route === ROUTES.welcome)}>
                 <Screens background={background} onRoute={setRoute} add={add} path={addPath} />
               </SharedBack>
             </ContentFadeContext.Provider>

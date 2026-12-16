@@ -22,7 +22,6 @@ import {DenseScreen, ErrorText, Heading, StepList, TopBar, useFocusOnArrival} fr
 import {FieldCard, fieldStyles} from '../fieldCard';
 import StepIcon from '../../components/StepIcons';
 import {PROFILE_NAME_MAX, checkProfileName} from '../../logic/profileName';
-import {biometryName} from '../../logic/biometry';
 import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
 import {colors, radius, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
@@ -66,12 +65,11 @@ export default function NameProfile({navigation, route}) {
   useEffect(() => {
     if (takenParam != null) setTaken(takenParam);
   }, [takenParam, takenAt]);
-  const biometry = ob.biometry?.biometry === true;
   const add = ob.mode === 'add';
   // "I'm new to Valu": the first step (mockup v2).
   const newUser = !add && ob.path === 'create';
   const accountsUi = useAccounts();
-  const steps = stepListFor(ob.path, ROUTES.name, {biometry, bioName: biometryName(ob.biometry), add});
+  const steps = stepListFor(ob.path, ROUTES.name, ob.flow);
   // A5: a recovered wallet that an account on this phone holds. Looked up once per secret.
   const [checking, setChecking] = useState(add && ob.path === 'import');
   useEffect(() => {
@@ -124,7 +122,7 @@ export default function NameProfile({navigation, route}) {
       return;
     }
     ob.setProfileName(result.name);
-    navigation.navigate(nextRoute(ob.path, ROUTES.name, {biometry, add}));
+    navigation.navigate(nextRoute(ob.path, ROUTES.name, ob.flow));
   };
 
   if (checking) {

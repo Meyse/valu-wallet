@@ -1,5 +1,6 @@
 // The check the app makes today before it shows the recovery phrase (Profile settings, "Recover
 // seed": PasswordCheck): Face ID or Touch ID when the wallet uses it, else the wallet password.
+// A "Lock your wallet" account (option B): the system prompt only (unlock/deviceLockUnlock.js).
 // Both end in checkPinForUser, which decrypts the stored seeds with the password. The seeds and the
 // password are returned to the caller only; nothing is logged or stored.
 // gone(): resolves once the password sheet is gone (iOS: its onDismiss; Android, or no sheet: at
@@ -16,6 +17,7 @@ import {checkPinForUser} from '../../utils/asyncStore/authDataStorage';
 import {getUnlockBiometricPassword} from '../../utils/keychain/biometrics';
 import {getSupportedBiometryType} from '../../utils/keychain/keychain';
 import {DISMISS_FALLBACK_MS} from '../accounts/modalHandover';
+import {checkWithDeviceLock, selectOpenDeviceLock} from '../unlock/deviceLockUnlock';
 
 const IS_IOS = Platform.OS === 'ios';
 
@@ -23,11 +25,13 @@ const PROMPT = 'Show your recovery phrase';
 
 export function useWalletAuth({title = 'Enter your password', body, prompt = PROMPT} = {}) {
   const account = useSelector(state => state.authentication.activeAccount);
+  const deviceLock = useSelector(selectOpenDeviceLock);
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState(false);
   const [checking, setChecking] = useState(false);
   const pending = useRef(null);
+  const lastLockState = useRef(null);
   // The password sheet is on screen or still leaving; who waits for it to be gone.
   const leaving = useRef(false);
   const waiters = useRef([]);
@@ -61,8 +65,16 @@ export function useWalletAuth({title = 'Enter your password', body, prompt = PRO
   };
 
   // Resolves {seeds, password}, or null when the user cancels.
+  // A "Lock your wallet" account (option B): only the system prompt (Face ID or the passcode); it has
+  // no password to type, so no password sheet. A cancel or a secret that is gone resolves null
+  // (lockState() says which).
   const ask = async () => {
     if (!account) return null;
+    if (deviceLock) {
+      const result = await checkWithDeviceLock(prompt, check);
+      lastLockState.current = result?.state ?? null;
+      return result?.state ? null : result;
+    }
     if (account.biometry) {
       try {
         const supported = await getSupportedBiometryType();
@@ -125,7 +137,10 @@ export function useWalletAuth({title = 'Enter your password', body, prompt = PRO
     </Sheet>
   );
 
-  return {ask, gone, element};
+  // Option B: why the last ask resolved null ('cancelled', 'missing', 'no-lock', 'failed'), or null.
+  const lockState = () => (deviceLock ? lastLockState.current : null);
+
+  return {ask, gone, element, lockState, deviceLock};
 }
 
 const styles = StyleSheet.create({field: {gap: 8}});

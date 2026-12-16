@@ -58,8 +58,9 @@ describe('Android biometric prompt security policy', () => {
     const generationCheck = successBody.indexOf(
       'pending.generation != credentialGeneration',
     );
+    // The ciphertext file of the slot this read opens (Face ID vault or the device lock secret).
     const storageCheck = successBody.indexOf(
-      'readCanonicalCiphertext(preferences())',
+      'readCanonicalCiphertext(\n            preferences(pending.preferencesName)',
     );
     const decrypt = successBody.indexOf('authenticatedCipher.doFinal(');
 
@@ -134,5 +135,48 @@ describe('Android biometric prompt security policy', () => {
     expect(configurationGuard).toBeGreaterThanOrEqual(0);
     expect(terminalClaim).toBeGreaterThan(configurationGuard);
     expect(destroyBody).toContain('rejectPendingAuthentication(');
+  });
+
+  // "Lock your wallet" (option B): the device lock slot.
+  it('device lock slot: own alias and file, strong biometric OR screen lock per use, API 30+, kept on a new fingerprint', () => {
+    const setBody = methodBody(
+      source,
+      'public void setDeviceLockSecret(String value, Promise promise)',
+      'public void getDeviceLockSecret(String title, Promise promise)',
+    );
+    expect(setBody).toContain('Build.VERSION.SDK_INT < Build.VERSION_CODES.R');
+    expect(setBody).toContain('.setUserAuthenticationRequired(true)');
+    expect(setBody).toContain('.setInvalidatedByBiometricEnrollment(false)');
+    expect(setBody).toContain('Api30Impl.requireStrongBiometricOrCredentialPerUse(builder);');
+    expect(setBody).toContain('DEVICE_LOCK_KEY_ALIAS');
+    expect(setBody).not.toMatch(/\bKEY_ALIAS\b(?!_)/);
+    expect(source).toMatch(
+      /setUserAuthenticationParameters\(\s*0,\s*KeyProperties\.AUTH_BIOMETRIC_STRONG \|\s*KeyProperties\.AUTH_DEVICE_CREDENTIAL\s*\)/,
+    );
+    expect(source).toContain('private static final String DEVICE_LOCK_KEY_ALIAS = "Valu_DeviceLockSecretV1";');
+    expect(source).toContain('private static final String DEVICE_LOCK_PREFERENCES_NAME = "ValuDeviceLockSecretV1";');
+  });
+
+  it('device lock read: one prompt with the Cipher, "Use PIN" from the system, no negative button', () => {
+    const getBody = methodBody(
+      source,
+      'public void getDeviceLockSecret(String title, Promise promise)',
+      'public void removeDeviceLockSecret(Promise promise)',
+    );
+    expect(getBody).toContain('Build.VERSION.SDK_INT < Build.VERSION_CODES.R');
+    expect(getBody).toContain('if (activeAuthentication != null) {');
+    expect(getBody).toContain('.setAllowedAuthenticators(DEVICE_LOCK_AUTHENTICATORS)');
+    expect(getBody).not.toContain('setNegativeButtonText');
+    expect(getBody).toContain('pending.preferencesName = DEVICE_LOCK_PREFERENCES_NAME;');
+    expect(getBody).toContain('pending.credentialLength = DEVICE_LOCK_SECRET_BYTE_LENGTH;');
+    expect(getBody).toContain('startBiometricAuthentication(pending, promptInfo);');
+    // The Face ID vault read still allows strong biometrics only.
+    const vaultBody = methodBody(
+      source,
+      'public void getEnrollmentBoundCredential(String title, Promise promise)',
+      'private boolean isDeviceSecure()',
+    );
+    expect(vaultBody).toContain('BiometricManager.Authenticators.BIOMETRIC_STRONG\n        )');
+    expect(vaultBody).toContain('.setNegativeButtonText("Cancel")');
   });
 });

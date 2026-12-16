@@ -18,9 +18,11 @@ import {
 } from '../accounts/accountActions';
 import {publicIdsForSecret} from '../accounts/walletIdentity';
 import {clearActiveAccountLifecycles} from '../../actions/actions/account/dispatchers/account';
+import {saveGeneralSettings} from '../../actions/actions/WalletSettings';
 
 // run: the onboarding values of this attempt ({path, profileName, secret, password, seedHasZ,
-// testProfile, useBiometrics, cloudBackupId, cloudWalletId}). Returns the account hash. Throws when no wallet
+// testProfile, useBiometrics, deviceLock, cloudBackupId, cloudWalletId}). deviceLock (option B):
+// `password` is the phone lock secret, not a typed password. Returns the account hash. Throws when no wallet
 // was made, or when a step after the profile failed (the caller checks the store).
 // run.mode 'add' (Add account, A2-A4): the wallet is a further account, made inside the app. Its
 // phrase is encrypted with the password of the session (never run.password, never an empty or a
@@ -66,12 +68,16 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
       ? recordRestoredCloudBackup(accountHash, run.cloudBackupId, run.cloudWalletId).catch(() => {})
       : null;
   let closedOpenAccount = false;
+  const openRecord = add
+    ? (state.authentication.accounts || []).find(a => a.accountHash === open.accountHash)
+    : null;
   const addOptions = add
     ? {
         useBiometrics: false,
-        biometryFlag:
-          (state.authentication.accounts || []).find(a => a.accountHash === open.accountHash)
-            ?.biometry === true,
+        biometryFlag: openRecord?.biometry === true,
+        // Option B: the session password is the phone lock secret of the open account; the new
+        // account opens with the same secret, so it is a phone lock account too.
+        deviceLock: openRecord?.deviceLock === true,
         passwordOf: open.accountHash,
         publicId: (await publicIdsForSecret(seed))[0] ?? null,
         beforeOpen: async () => {
@@ -103,7 +109,21 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
           clearPendingDeeplink(deps.session);
         },
       }
-    : {useBiometrics: run.useBiometrics, biometricKey: SHARED_BIOMETRIC_KEY};
+    : run.deviceLock === true
+      ? // "Lock your wallet" (option B): run.password is the secret that the phone lock opens
+        // (made and stored on the Lock step). No Face ID entry: the phone lock is the lock.
+        {useBiometrics: false, deviceLock: true}
+      : {useBiometrics: run.useBiometrics, biometricKey: SHARED_BIOMETRIC_KEY};
+  // Onboarding: the new wallet is the one the next unlock opens, written before the profile, so a
+  // stop or a failure after the profile is saved (coins, sign-in, the steps after Creating) still
+  // opens it next time (after "Restore from backup" the phone also holds the wallet it can no longer
+  // open; the unlock screen must not show that one again). When no profile with this hash is saved,
+  // the unlock screen falls back to the first account. Best effort: a failed write keeps the old one.
+  if (!add) {
+    try {
+      dispatch(await (deps.saveGeneralSettings ?? saveGeneralSettings)({defaultAccount: accountHash}));
+    } catch (e) {}
+  }
   const making = createProfileFromSeed({
     profileName,
     password,

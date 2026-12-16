@@ -1,5 +1,6 @@
 // Pure rules of the account switcher (Paper page "Accounts - switcher and Add account", draft
 // 2026-12-08). No storage, no keys. The user-facing word is "account"; code names may say profile.
+import {Platform} from 'react-native';
 
 // The letter of the tile and the avatar: the first character of the name, in capitals.
 export const accountInitial = name => {
@@ -174,10 +175,15 @@ export const accountHoldingWallet = (accounts = [], publicIds = []) =>
 // name (screen readers).
 export const UNLOCK_NAME_MAX = 24;
 const UNLOCK_NAME_TAIL = 9;
-export const unlockPromptText = (accounts = [], account = null, {full = false} = {}) => {
+// lead: what the user does (a phone lock account: "Use Face ID or your passcode").
+export const unlockPromptText = (
+  accounts = [],
+  account = null,
+  {full = false, lead = 'Enter your password'} = {},
+) => {
   const chars = Array.from(String(account?.id ?? ''));
   if ((accounts ?? []).length < 2 || chars.length === 0) {
-    return 'Enter your password to unlock Valu Wallet.';
+    return `${lead} to unlock Valu Wallet.`;
   }
   let name = chars.join('');
   if (!full && chars.length > UNLOCK_NAME_MAX) {
@@ -185,5 +191,41 @@ export const unlockPromptText = (accounts = [], account = null, {full = false} =
     const tail = chars.slice(-UNLOCK_NAME_TAIL).join('').trimStart();
     name = `${head}…${tail}`;
   }
-  return `Enter your password to unlock ${name}.`;
+  return `${lead} to unlock ${name}.`;
+};
+
+// The value of the Security row (Account tab). A phone lock account (option B): "Phone lock", as
+// the Security screen says (the lock opens it; there is no Face ID switch to be on or off). Else
+// "<biometry> on/off" when the phone has biometry, else none. bioName: biometryName(biometry).
+export const securityRowValue = (record, biometry, bioName) => {
+  if (record?.deviceLock === true) return 'Phone lock';
+  if (!biometry?.biometry) return null;
+  return `${bioName.charAt(0).toUpperCase()}${bioName.slice(1)} ${record?.biometry ? 'on' : 'off'}`;
+};
+
+// The body of the password sheet for an account from the old wallet UI with its own password. After
+// the one entry it opens as the open account does: with the wallet password, or with the phone lock
+// when the open account is a phone lock account ("Lock your wallet", option B).
+export const otherPasswordBody = (sessionDeviceLock = false) =>
+  `This profile still has its own password from the old wallet. Enter it once. After that, ${
+    sessionDeviceLock ? 'your phone lock' : 'your wallet password'
+  } opens it.`;
+
+// The problem sheet after a switch that did not open the profile: the kind of problem from the error
+// of switchAccount, and the body of the sheet. Phone lock accounts (option B) have their own words.
+export const switchProblemOf = error =>
+  ({DEVICE_LOCK_MISSING: 'lost', DEVICE_LOCK_NO_LOCK: 'no-lock', DEVICE_LOCK_BUSY: 'busy'})[error?.code] ?? 'open';
+
+export const problemBody = (problem, os = Platform.OS) => {
+  const lock = os === 'ios' ? 'passcode' : 'screen lock';
+  switch (problem) {
+    case 'lost':
+      return 'This phone can no longer open this profile. Restore it from your backup.';
+    case 'no-lock':
+      return `This phone has no ${lock} now, so it cannot open this profile. Set a ${lock} and try again.`;
+    case 'busy':
+      return 'The phone lock is busy. Wait a moment and try again.';
+    default:
+      return 'Something went wrong. Try again.';
+  }
 };

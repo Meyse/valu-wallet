@@ -47,6 +47,7 @@ import Colors from "../../../globals/colors";
 import { removeBiometricPassword, storeBiometricPassword } from "../../../utils/keychain/biometrics";
 import { requestSeeds } from "../../../utils/auth/authBox";
 import { isSeedPhrase } from "../../../utils/keys";
+import { selectOpenDeviceLock } from "../../../redesign/unlock/deviceLockUnlock";
 
 const RESET_PWD = "ResetPwd"
 const REMOVE_PROFILE = "DeleteProfile"
@@ -535,6 +536,9 @@ class ProfileSettings extends Component {
           />
           <Divider />
         </TouchableOpacity>
+        {/* A phone lock account (option B) has no password to change (the old password field could
+            not be filled): its "Add a password" is in the new wallet UI (Security). */}
+        {this.props.deviceLocked ? null : (
         <TouchableOpacity onPress={() => this._openSettings(RESET_PWD)}>
           <List.Item
             title={"Change Password"}
@@ -545,7 +549,11 @@ class ProfileSettings extends Component {
           />
           <Divider />
         </TouchableOpacity>
-        {(this.props.activeAccount.biometry ||
+        )}
+        {/* A phone lock account (option B): the phone lock is its lock; its secret never goes into a
+            second biometric entry. */}
+        {!this.props.deviceLocked &&
+          (this.props.activeAccount.biometry ||
           this.state.supportedBiometryType.biometry) && (
           <TouchableOpacity
             onPress={async () => {
@@ -688,6 +696,8 @@ const mapStateToProps = state => {
   return {
     testAccount: Object.keys(state.authentication.activeAccount.testnetOverrides).length > 0,
     activeAccount: state.authentication.activeAccount,
+    // The stored record, not the session copy: it follows "Add a password".
+    deviceLocked: selectOpenDeviceLock(state),
     sessionEpoch: state.authentication.sessionEpoch,
     showHideSeedCorruptionSetting: state.authentication.showHideSeedCorruptionSetting,
     wyreEnabled:

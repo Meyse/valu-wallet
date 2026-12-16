@@ -24,6 +24,7 @@ import {isShortScreen} from '../../components/shortScreen';
 import TestnetSheet, {TESTNET_TAPS} from '../TestnetSheet';
 import Icon from '../../components/Icon';
 import {useOnboarding} from '../OnboardingContext';
+import {setHoldOnboarding} from '../../state/redesignState';
 import {ROUTES} from '../../logic/steps';
 import ImportWaySheet from '../import/ImportWaySheet';
 import {VALU_LOGIN_ENABLED} from '../onboardingConfig';
@@ -128,6 +129,7 @@ export default function Welcome({navigation, route}) {
   const resetRun = useRef(ob.reset);
   resetRun.current = ob.reset;
   const add = ob.mode === 'add';
+  const restoring = !add && ob.restoring === true;
   const exitAdd = () => navigation.getParent()?.goBack();
   const camera = useCameraGate(navigation);
   const nfc = useNfcRead({
@@ -383,6 +385,9 @@ export default function Welcome({navigation, route}) {
   return (
     <FadeView style={styles.root}>
       {add ? <TopBar onBack={exitAdd} backIcon="close" backLabel="Close" /> : null}
+      {/* "Restore from backup" on the unlock screen (option B, the phone lock secret is gone): the
+          wallets on this phone stay; Back returns to the unlock screen. */}
+      {restoring ? <TopBar onBack={() => setHoldOnboarding(false)} /> : null}
       {add ? null : (
         <WelcomeLayout
           stacked={stacked}

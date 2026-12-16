@@ -111,6 +111,8 @@ export default function Creating({navigation}) {
           seedHasZ: ob.seedHasZ,
           testProfile: ob.testProfile,
           useBiometrics: ob.useBiometrics,
+          // "Lock your wallet" (option B): ob.password holds the phone lock secret.
+          deviceLock: !add && ob.lockChoice === 'device',
           cloudBackupId: ob.cloudBackupId,
           cloudWalletId: ob.cloudWalletId,
         },

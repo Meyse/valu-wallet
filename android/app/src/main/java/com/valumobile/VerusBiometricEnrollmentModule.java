@@ -2,6 +2,7 @@ package com.valumobile;
 
 import android.app.Activity;
 import android.content.Context;
+import android.app.KeyguardManager;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.Handler;
@@ -22,10 +23,12 @@ import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleEventObserver;
 
+import com.facebook.react.bridge.Arguments;
 import com.facebook.react.bridge.Promise;
 import com.facebook.react.bridge.ReactApplicationContext;
 import com.facebook.react.bridge.ReactContextBaseJavaModule;
 import com.facebook.react.bridge.ReactMethod;
+import com.facebook.react.bridge.WritableMap;
 
 import java.security.Key;
 import java.security.KeyPairGenerator;
@@ -73,6 +76,15 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
     PSource.PSpecified.DEFAULT
   );
 
+  // "Lock your wallet" (option B): the wallet secret that Face ID / fingerprint OR the screen lock
+  // opens. Its own alias and file; per-use auth BIOMETRIC_STRONG | DEVICE_CREDENTIAL (API 30+), and
+  // NOT invalidated by a new fingerprint. Android still invalidates it for good when the secure lock
+  // screen is turned off (KeyGenParameterSpec.Builder#setUserAuthenticationRequired).
+  private static final String DEVICE_LOCK_KEY_ALIAS = "Valu_DeviceLockSecretV1";
+  private static final String DEVICE_LOCK_PREFERENCES_NAME = "ValuDeviceLockSecretV1";
+  private static final int DEVICE_LOCK_SECRET_BYTE_LENGTH = 32;
+  private static final int DEVICE_LOCK_SECRET_BASE64_LENGTH = 44;
+
   private static final String STATUS_VALID = "VALID";
   private static final String STATUS_MISSING = "MISSING";
   private static final String STATUS_INVALIDATED = "INVALIDATED";
@@ -88,6 +100,11 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
     final Promise promise;
     final String encodedCiphertext;
     final long generation;
+    // The slot this read opens: its ciphertext file, the length of its plaintext, and the code for a
+    // key that changed or was invalidated during the prompt.
+    String preferencesName = PREFERENCES_NAME;
+    int credentialLength = CREDENTIAL_BYTE_LENGTH;
+    String changedCode = "E_BIOMETRIC_ENROLLMENT_CHANGED";
     volatile Cipher expectedCipher;
     final AtomicBoolean clientSettled = new AtomicBoolean(false);
     final AtomicBoolean terminalCallbackReceived = new AtomicBoolean(false);
@@ -141,6 +158,20 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
     }
   }
 
+  /** Keeps the API-30 auth parameters off older verifier paths. */
+  @RequiresApi(Build.VERSION_CODES.R)
+  private static class Api30Impl {
+    static void requireStrongBiometricOrCredentialPerUse(
+      KeyGenParameterSpec.Builder builder
+    ) {
+      builder.setUserAuthenticationParameters(
+        0,
+        KeyProperties.AUTH_BIOMETRIC_STRONG |
+          KeyProperties.AUTH_DEVICE_CREDENTIAL
+      );
+    }
+  }
+
   /** Keeps the API-35 MGF1 authorization method off older verifier paths. */
   @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
   private static class Api35Impl {
@@ -167,14 +198,27 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
   }
 
   private SharedPreferences preferences() {
-    return reactContext.getSharedPreferences(
-      PREFERENCES_NAME,
-      Context.MODE_PRIVATE
-    );
+    return preferences(PREFERENCES_NAME);
+  }
+
+  private SharedPreferences preferences(String name) {
+    return reactContext.getSharedPreferences(name, Context.MODE_PRIVATE);
   }
 
   static byte[] decodeCanonicalCredential(String value) {
-    if (value == null || value.length() != CREDENTIAL_BASE64_LENGTH) {
+    return decodeCanonicalCredential(
+      value,
+      CREDENTIAL_BYTE_LENGTH,
+      CREDENTIAL_BASE64_LENGTH
+    );
+  }
+
+  static byte[] decodeCanonicalCredential(
+    String value,
+    int byteLength,
+    int base64Length
+  ) {
+    if (value == null || value.length() != base64Length) {
       throw new IllegalArgumentException(
         "Biometric credential must be canonical Base64 for exactly 128 bytes."
       );
@@ -191,7 +235,7 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
     }
 
     if (
-      decoded.length != CREDENTIAL_BYTE_LENGTH ||
+      decoded.length != byteLength ||
       !Base64.encodeToString(decoded, Base64.NO_WRAP).equals(value)
     ) {
       throw new IllegalArgumentException(
@@ -318,7 +362,12 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
   }
 
   private PrivateKey getPrivateKey(KeyStore keyStore) throws Exception {
-    return (PrivateKey) keyStore.getKey(KEY_ALIAS, null);
+    return getPrivateKey(keyStore, KEY_ALIAS);
+  }
+
+  private PrivateKey getPrivateKey(KeyStore keyStore, String alias)
+    throws Exception {
+    return (PrivateKey) keyStore.getKey(alias, null);
   }
 
   private Cipher initializeDecryptCipher(PrivateKey privateKey) throws Exception {
@@ -783,10 +832,12 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
             return;
           }
 
-          String currentCiphertext = readCanonicalCiphertext(preferences());
+          String currentCiphertext = readCanonicalCiphertext(
+            preferences(pending.preferencesName)
+          );
           if (!pending.encodedCiphertext.equals(currentCiphertext)) {
             pending.promise.reject(
-              "E_BIOMETRIC_ENROLLMENT_CHANGED",
+              pending.changedCode,
               "The enrollment-bound biometric credential changed during authentication."
             );
             return;
@@ -796,7 +847,7 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
             decodeCanonicalCiphertext(pending.encodedCiphertext)
           );
           try {
-            if (decrypted.length != CREDENTIAL_BYTE_LENGTH) {
+            if (decrypted.length != pending.credentialLength) {
               throw new InvalidCredentialStateException(
                 "Decrypted biometric credential has an invalid length."
               );
@@ -812,8 +863,8 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
         } catch (Throwable error) {
           if (wasPermanentlyInvalidated(error)) {
             pending.promise.reject(
-              "E_BIOMETRIC_ENROLLMENT_CHANGED",
-              "The enrolled biometric set changed.",
+              pending.changedCode,
+              "The key of this credential was permanently invalidated.",
               error
             );
           } else {
@@ -1080,6 +1131,402 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
         "E_BIOMETRIC_PROMPT_START",
         "Unable to start biometric authentication.",
         error,
+        true
+      );
+    }
+  }
+
+  // ---- "Lock your wallet" (option B): the device lock slot ----
+
+  /**
+   * The ciphertext of the device lock slot. A failed read of the preferences file throws as is (a
+   * retryable failure, never "invalidated"); only a stored value of the wrong type or form is an
+   * InvalidCredentialStateException.
+   */
+  private String readDeviceLockCiphertext() throws Exception {
+    final Object stored = preferences(DEVICE_LOCK_PREFERENCES_NAME)
+      .getAll()
+      .get(CREDENTIAL_CIPHERTEXT);
+    if (stored == null) return null;
+    if (!(stored instanceof String)) {
+      throw new InvalidCredentialStateException(
+        "Device lock ciphertext has an invalid storage type."
+      );
+    }
+    decodeCanonicalCiphertext((String) stored);
+    return (String) stored;
+  }
+
+  private boolean isDeviceSecure() {
+    KeyguardManager keyguard = (KeyguardManager) reactContext.getSystemService(
+      Context.KEYGUARD_SERVICE
+    );
+    return keyguard != null && keyguard.isDeviceSecure();
+  }
+
+  private static final int DEVICE_LOCK_AUTHENTICATORS =
+    BiometricManager.Authenticators.BIOMETRIC_STRONG |
+    BiometricManager.Authenticators.DEVICE_CREDENTIAL;
+
+  /**
+   * {supported, reason, biometricStrong}. B needs API 30 (one prompt for a strong biometric or the
+   * screen lock, bound to a CryptoObject) and a secure lock screen.
+   */
+  @ReactMethod
+  public void getDeviceLockSupport(Promise promise) {
+    try {
+      WritableMap result = Arguments.createMap();
+      String reason = null;
+      boolean strong = false;
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+        reason = "os-version";
+      } else if (!isDeviceSecure()) {
+        reason = "no-lock";
+      } else {
+        BiometricManager manager = BiometricManager.from(reactContext);
+        if (
+          manager.canAuthenticate(DEVICE_LOCK_AUTHENTICATORS) !=
+          BiometricManager.BIOMETRIC_SUCCESS
+        ) {
+          reason = "unavailable";
+        } else {
+          strong =
+            manager.canAuthenticate(
+              BiometricManager.Authenticators.BIOMETRIC_STRONG
+            ) ==
+            BiometricManager.BIOMETRIC_SUCCESS;
+        }
+      }
+      result.putBoolean("supported", reason == null);
+      if (reason == null) result.putNull("reason");
+      else result.putString("reason", reason);
+      result.putBoolean("biometricStrong", strong);
+      promise.resolve(result);
+    } catch (Throwable error) {
+      promise.reject(
+        "E_DEVICE_LOCK_UNSUPPORTED",
+        "Unable to check the device lock.",
+        error
+      );
+    }
+  }
+
+  /**
+   * VALID, MISSING, INVALIDATED (the key was permanently invalidated, e.g. the screen lock was
+   * turned off), or NO_LOCK (the key looks usable but no secure lock screen is set). Never prompts.
+   */
+  @ReactMethod
+  public void getDeviceLockSecretStatus(Promise promise) {
+    synchronized (credentialStateLock) {
+      try {
+        KeyStore keyStore = loadKeyStore();
+        String encoded;
+        try {
+          encoded = readDeviceLockCiphertext();
+        } catch (InvalidCredentialStateException error) {
+          promise.resolve(STATUS_INVALIDATED);
+          return;
+        }
+        if (!keyStore.containsAlias(DEVICE_LOCK_KEY_ALIAS)) {
+          promise.resolve(encoded == null ? STATUS_MISSING : STATUS_INVALIDATED);
+          return;
+        }
+        if (encoded == null) {
+          promise.resolve(STATUS_MISSING);
+          return;
+        }
+        PrivateKey privateKey = getPrivateKey(keyStore, DEVICE_LOCK_KEY_ALIAS);
+        if (privateKey == null) {
+          promise.resolve(STATUS_INVALIDATED);
+          return;
+        }
+        try {
+          initializeDecryptCipher(privateKey);
+        } catch (UserNotAuthenticatedException error) {
+          // Usable: the read authenticates through the prompt.
+        } catch (Throwable error) {
+          if (wasPermanentlyInvalidated(error)) {
+            promise.resolve(STATUS_INVALIDATED);
+            return;
+          }
+          throw error;
+        }
+        promise.resolve(isDeviceSecure() ? STATUS_VALID : "NO_LOCK");
+      } catch (Throwable error) {
+        if (wasPermanentlyInvalidated(error)) {
+          promise.resolve(STATUS_INVALIDATED);
+        } else {
+          rejectKeystoreFailure(promise, "CHECK", error);
+        }
+      }
+    }
+  }
+
+  /**
+   * Stores the wallet secret (32 bytes, canonical Base64) under a new key. Replaces an earlier one:
+   * the caller (onboarding) only writes when no wallet on this phone uses the earlier secret.
+   */
+  @ReactMethod
+  public void setDeviceLockSecret(String value, Promise promise) {
+    synchronized (credentialStateLock) {
+      byte[] secretBytes = null;
+      try {
+        if (activeAuthentication != null) {
+          promise.reject(
+            "E_BIOMETRIC_OPERATION_IN_PROGRESS",
+            "Biometric authentication is in progress or still cancelling."
+          );
+          return;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+          promise.reject(
+            "E_DEVICE_LOCK_UNSUPPORTED",
+            "The device lock needs Android 11 or later."
+          );
+          return;
+        }
+        if (!isDeviceSecure()) {
+          promise.reject(
+            "E_DEVICE_LOCK_NO_LOCK",
+            "This phone has no screen lock."
+          );
+          return;
+        }
+        secretBytes = decodeCanonicalCredential(
+          value,
+          DEVICE_LOCK_SECRET_BYTE_LENGTH,
+          DEVICE_LOCK_SECRET_BASE64_LENGTH
+        );
+
+        KeyStore keyStore = loadKeyStore();
+        SharedPreferences secretPreferences = preferences(
+          DEVICE_LOCK_PREFERENCES_NAME
+        );
+        if (
+          secretPreferences.contains(CREDENTIAL_CIPHERTEXT) &&
+          !secretPreferences.edit().remove(CREDENTIAL_CIPHERTEXT).commit()
+        ) {
+          throw new IllegalStateException(
+            "Unable to clear the earlier device lock ciphertext."
+          );
+        }
+        if (keyStore.containsAlias(DEVICE_LOCK_KEY_ALIAS)) {
+          keyStore.deleteEntry(DEVICE_LOCK_KEY_ALIAS);
+        }
+        credentialGeneration++;
+
+        KeyGenParameterSpec.Builder builder = new KeyGenParameterSpec.Builder(
+          DEVICE_LOCK_KEY_ALIAS,
+          KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT
+        )
+          .setKeySize(RSA_KEY_SIZE_BITS)
+          .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_OAEP)
+          .setDigests(KeyProperties.DIGEST_SHA256)
+          .setUserAuthenticationRequired(true)
+          // A new fingerprint must not destroy the wallet secret (the spec of option B).
+          .setInvalidatedByBiometricEnrollment(false);
+        Api30Impl.requireStrongBiometricOrCredentialPerUse(builder);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+          Api35Impl.authorizeSha1Mgf1(builder);
+        }
+
+        KeyPairGenerator generator = KeyPairGenerator.getInstance(
+          KeyProperties.KEY_ALGORITHM_RSA,
+          ANDROID_KEYSTORE
+        );
+        generator.initialize(builder.build());
+        generator.generateKeyPair();
+
+        PublicKey publicKey = loadKeyStore()
+          .getCertificate(DEVICE_LOCK_KEY_ALIAS)
+          .getPublicKey();
+        byte[] encrypted = initializeOaepCipher(
+          Cipher.ENCRYPT_MODE,
+          publicKey
+        ).doFinal(secretBytes);
+        String encoded = Base64.encodeToString(encrypted, Base64.NO_WRAP);
+        if (
+          !secretPreferences
+            .edit()
+            .putString(CREDENTIAL_CIPHERTEXT, encoded)
+            .commit()
+        ) {
+          try {
+            loadKeyStore().deleteEntry(DEVICE_LOCK_KEY_ALIAS);
+          } catch (Throwable ignored) {}
+          throw new IllegalStateException(
+            "Unable to persist the device lock ciphertext."
+          );
+        }
+        promise.resolve(true);
+      } catch (Throwable error) {
+        rejectKeystoreFailure(promise, "CREATE", error);
+      } finally {
+        if (secretBytes != null) Arrays.fill(secretBytes, (byte) 0);
+      }
+    }
+  }
+
+  /**
+   * Reveals the wallet secret only through the Cipher operation that this prompt (strong biometric
+   * or the screen lock, "Use PIN") authenticated.
+   */
+  @ReactMethod
+  public void getDeviceLockSecret(String title, Promise promise) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+      promise.reject(
+        "E_DEVICE_LOCK_UNSUPPORTED",
+        "The device lock needs Android 11 or later."
+      );
+      return;
+    }
+    Activity currentActivity = getCurrentActivity();
+    if (!(currentActivity instanceof FragmentActivity)) {
+      promise.reject(
+        "E_BIOMETRIC_ACTIVITY_UNAVAILABLE",
+        "Biometric authentication requires an active wallet screen."
+      );
+      return;
+    }
+
+    FragmentActivity activity = (FragmentActivity) currentActivity;
+    final PendingAuthentication pending;
+    synchronized (credentialStateLock) {
+      if (activeAuthentication != null) {
+        promise.reject(
+          "E_BIOMETRIC_AUTH_IN_PROGRESS",
+          "Another biometric authentication is in progress or still cancelling."
+        );
+        return;
+      }
+
+      final String encoded;
+      try {
+        encoded = readDeviceLockCiphertext();
+      } catch (InvalidCredentialStateException error) {
+        promise.reject(
+          "E_DEVICE_LOCK_INVALIDATED",
+          "The device lock secret is damaged.",
+          error
+        );
+        return;
+      } catch (Throwable error) {
+        // A failed read of the file is not a lost secret: try again.
+        rejectKeystoreFailure(promise, "READ", error);
+        return;
+      }
+      if (encoded == null) {
+        promise.reject(
+          "E_DEVICE_LOCK_KEY_MISSING",
+          "No device lock secret is stored."
+        );
+        return;
+      }
+
+      final Cipher decryptCipher;
+      try {
+        KeyStore keyStore = loadKeyStore();
+        PrivateKey privateKey = keyStore.containsAlias(DEVICE_LOCK_KEY_ALIAS)
+          ? getPrivateKey(keyStore, DEVICE_LOCK_KEY_ALIAS)
+          : null;
+        if (privateKey == null) {
+          promise.reject(
+            "E_DEVICE_LOCK_INVALIDATED",
+            "The device lock key is gone."
+          );
+          return;
+        }
+        decryptCipher = initializeDecryptCipher(privateKey);
+      } catch (Throwable error) {
+        if (wasPermanentlyInvalidated(error)) {
+          promise.reject(
+            "E_DEVICE_LOCK_INVALIDATED",
+            "The device lock key was permanently invalidated.",
+            error
+          );
+        } else {
+          rejectKeystoreFailure(promise, "READ", error);
+        }
+        return;
+      }
+      if (!isDeviceSecure()) {
+        promise.reject("E_DEVICE_LOCK_NO_LOCK", "This phone has no screen lock.");
+        return;
+      }
+
+      pending = new PendingAuthentication(
+        activity,
+        promise,
+        encoded,
+        credentialGeneration,
+        decryptCipher
+      );
+      pending.preferencesName = DEVICE_LOCK_PREFERENCES_NAME;
+      pending.credentialLength = DEVICE_LOCK_SECRET_BYTE_LENGTH;
+      pending.changedCode = "E_DEVICE_LOCK_INVALIDATED";
+      activeAuthentication = pending;
+    }
+
+    final BiometricPrompt.PromptInfo promptInfo;
+    try {
+      // With DEVICE_CREDENTIAL the system shows its own "Use PIN" and allows no negative button.
+      promptInfo = new BiometricPrompt.PromptInfo.Builder()
+        .setTitle(
+          title == null || title.trim().length() == 0
+            ? "Unlock Valu Wallet"
+            : title
+        )
+        .setAllowedAuthenticators(DEVICE_LOCK_AUTHENTICATORS)
+        .setConfirmationRequired(true)
+        .build();
+      startBiometricAuthentication(pending, promptInfo);
+    } catch (Throwable error) {
+      rejectPendingAuthentication(
+        pending,
+        "E_BIOMETRIC_PROMPT_START",
+        "Unable to start biometric authentication.",
+        error,
+        true
+      );
+    }
+  }
+
+  @ReactMethod
+  public void removeDeviceLockSecret(Promise promise) {
+    final PendingAuthentication pendingToCancel;
+    synchronized (credentialStateLock) {
+      credentialGeneration++;
+      pendingToCancel =
+        activeAuthentication != null &&
+        DEVICE_LOCK_PREFERENCES_NAME.equals(activeAuthentication.preferencesName)
+          ? activeAuthentication
+          : null;
+      try {
+        KeyStore keyStore = loadKeyStore();
+        if (keyStore.containsAlias(DEVICE_LOCK_KEY_ALIAS)) {
+          keyStore.deleteEntry(DEVICE_LOCK_KEY_ALIAS);
+        }
+        if (
+          !preferences(DEVICE_LOCK_PREFERENCES_NAME)
+            .edit()
+            .remove(CREDENTIAL_CIPHERTEXT)
+            .commit()
+        ) {
+          throw new IllegalStateException(
+            "Unable to persist removal of the device lock ciphertext."
+          );
+        }
+        promise.resolve(true);
+      } catch (Throwable error) {
+        rejectKeystoreFailure(promise, "REMOVE", error);
+      }
+    }
+    if (pendingToCancel != null) {
+      rejectPendingAuthentication(
+        pendingToCancel,
+        "E_BIOMETRIC_CREDENTIAL_REMOVED",
+        "The device lock secret was removed during authentication.",
+        null,
         true
       );
     }
