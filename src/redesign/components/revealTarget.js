@@ -22,10 +22,12 @@ export const FIELD_LABEL_ROOM_MIN = 16;
 // re-check, SE at the largest text: Continue was a 24 pt strip above the keyboard).
 export const FIELD_TAIL_ROOM = 72;
 // Android, largest text, button in the content (Android QA, 360 x 640): about 224 visible above the
-// keyboard. The address field (Create a Valu@ address) passes 0: the last line of the address, the
-// ".valuid@" part on its own row under the name, and the status line stay in view while the name's
-// own lines may go under the top bar, so Continue shows whole. iOS passes no tailRoom.
-export const ADDRESS_TAIL_ROOM = 0;
+// keyboard. The address field (Create a Valu@ address) passes no cap: its end is the button (Layout.js),
+// and the name's lines may go under the top bar, so Continue shows whole. With the one-line status the
+// ".valuid@" row and the status stay in view; a status of 3 or more lines (offline, mainnet) leaves no
+// room for all, and Continue wins (Android QA: with a cap at the field's bottom Continue stayed under
+// the keyboard). iOS passes no tailRoom.
+export const ADDRESS_TAIL_ROOM = -Infinity;
 export const revealTarget = ({fieldTop, fieldHeight, extra = 0, visible, end = 0, tailRoom = FIELD_TAIL_ROOM}) => {
   const labelTop =
     extra > 0

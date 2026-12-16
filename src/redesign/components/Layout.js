@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import {Text, TextInput, useStacked} from './Text';
 import {revealTarget} from './revealTarget';
+import {BUTTON_HEIGHT} from './ValuButton';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Reanimated, {useAnimatedKeyboard, useAnimatedStyle} from 'react-native-reanimated';
 import {colors, radius, type} from '../theme/tokens';
@@ -984,6 +985,8 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
   const view = useRef({height: 0, y: 0, content: 0});
   const extraRoom = useRef(0); // the focused field's extra room (useRevealOnFocus)
   const tailRoom = useRef(undefined); // the focused field's tail room (useRevealOnFocus)
+  const inlineTop = useRef(0); // the top of the button in the content (large text, keyboard open)
+  if (!inline) inlineTop.current = 0;
   const inlineNow = useRef(false);
   inlineNow.current = inline;
   const setScroll = node => {
@@ -1007,8 +1010,13 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
       (x, y, w, h) => {
         const {height, y: offset, content: full} = view.current;
         if (!(height > 0)) return;
-        const end = inlineNow.current ? Math.max(0, full - height) : 0;
         const own = inlineNow.current && tailRoom.current !== undefined ? {tailRoom: tailRoom.current} : {};
+        // A field with its own tail room (the address) shows the button whole, KEYBOARD_GAP above
+        // the keyboard, not the whole content: a status of 2 or more lines under the field put
+        // Continue under the keyboard while the scroll stopped at the field (Android QA, 360 x 640,
+        // largest text: 3 status lines, Continue's top 10 dp above the keyboard top).
+        const buttonEnd = CONTENT_TOP + inlineTop.current + BUTTON_HEIGHT + KEYBOARD_GAP - height;
+        const end = !inlineNow.current ? 0 : own.tailRoom !== undefined ? Math.max(0, buttonEnd) : Math.max(0, full - height);
         const to = Math.max(0, revealTarget({fieldTop: CONTENT_TOP + y, fieldHeight: h, extra: extraRoom.current, visible: height, end, ...own}));
         if (to > offset + 1) scroll.current?.scrollTo({y: to, animated: true});
       },
@@ -1069,7 +1077,13 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
                 </RevealFocusedContext.Provider>
               </RevealViewContext.Provider>
               {inline ? (
-                <View style={styles.inlineFooter}>
+                <View
+                  style={styles.inlineFooter}
+                  // The button's place is known only now (it can come after the content size): reveal again.
+                  onLayout={e => {
+                    inlineTop.current = e.nativeEvent.layout.y;
+                    reveal();
+                  }}>
                   <InlineFooterContext.Provider value={inline}>{footer}</InlineFooterContext.Provider>
                 </View>
               ) : null}
