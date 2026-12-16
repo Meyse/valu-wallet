@@ -12,7 +12,7 @@
 // Continue keeps the look (state/profileLook.js) and opens Welcome to ValuMe. No way back: the
 // wallet is made.
 // A short phone (360 x 640): a smaller circle and smaller gaps; with more text the screen scrolls
-// and its scroll bar shows. iOS, large text: the buttons end the scrolling content.
+// and its scroll bar shows. Large text: the buttons end the scrolling content.
 import React, {useRef, useState} from 'react';
 import {ActionSheetIOS, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {useSelector} from 'react-redux';
@@ -45,6 +45,8 @@ const ROW_PAD = 20;
 // The photo circle (mockup 176 with a 4 ring) and its chip (52 with a 4 edge in the page colour).
 export const CIRCLE = 176;
 const CIRCLE_SHORT = 120;
+// Android, short phone: the bottom bar and the buttons take more room than on an iPhone SE.
+const CIRCLE_TIGHT = 112;
 const RING = 4;
 const CHIP = 52;
 const CHIP_SHORT = 40;
@@ -104,8 +106,24 @@ export const rowOffsetFor = ({index, count, rowWidth, pad = ROW_PAD}) => {
 
 function Row({label, selectedIndex = -1, count = 0, children}) {
   const scroll = useRef(null);
-  // Once, at the first layout: later choices are the user's own scroll position.
+  // The row runs to the screen edges: its width is the window's until it is measured.
+  const windowWidth = useWindowDimensions().width;
+  const rowWidth = useRef(0);
+  // Once: later choices are the user's own scroll position.
   const placed = useRef(false);
+  const startX = width => rowOffsetFor({index: selectedIndex, count, rowWidth: width || windowWidth});
+  // Android QA of mockup v2: a scroll right after the row's first layout came before the native
+  // content had its width and was clamped to 0 (the preselected items stayed out of view). The
+  // start offset is given up front (contentOffset), and the scroll runs again once the content has
+  // its size.
+  const [initialX] = useState(() => startX(0));
+  const place = () => {
+    if (placed.current) return;
+    const x = startX(rowWidth.current);
+    if (!(x > 0)) return;
+    placed.current = true;
+    requestAnimationFrame(() => scroll.current?.scrollTo({x, animated: false}));
+  };
   return (
     <ScrollView
       ref={scroll}
@@ -115,14 +133,12 @@ function Row({label, selectedIndex = -1, count = 0, children}) {
       accessibilityLabel={label}
       style={styles.row}
       contentContainerStyle={styles.rowContent}
+      contentOffset={initialX > 0 ? {x: initialX, y: 0} : undefined}
       onLayout={e => {
-        if (placed.current) return;
-        const x = rowOffsetFor({index: selectedIndex, count, rowWidth: e.nativeEvent.layout.width});
-        if (x > 0) {
-          placed.current = true;
-          // After the content has its size: a scroll before it is clamped to 0.
-          requestAnimationFrame(() => scroll.current?.scrollTo({x, animated: false}));
-        }
+        rowWidth.current = e.nativeEvent.layout.width;
+      }}
+      onContentSizeChange={w => {
+        if (w > 0) place();
       }}>
       {children}
     </ScrollView>
@@ -162,9 +178,15 @@ export default function CustomizeProfile({navigation}) {
   const bottomGap = useBottomGap();
   const column = useColumnWidth();
   const short = isShortScreen(useWindowDimensions().height);
-  // iOS, large text: the buttons end the scrolling content (iOS QA, SE at the largest text).
+  // Large text: the buttons end the scrolling content (iOS QA, SE at the largest text; Android QA
+  // of mockup v2: the Color row stayed under the pinned buttons).
   const stacked = useStacked();
-  const inlineButtons = IS_IOS && stacked;
+  const inlineButtons = stacked;
+  // The room above the title. Android, short phone: this screen has no back button, so the title
+  // starts right under the status bar (Android QA of mockup v2, 360 x 640: the Color row was half
+  // under the buttons).
+  const tight = !IS_IOS && short;
+  const topRoom = tight ? top + 16 : top + BACK_SIZE + 8;
   const account = useSelector(state => state.authentication.activeAccount);
   const accountHash = account?.accountHash ?? null;
   const shown = useShownProfile();
@@ -252,8 +274,8 @@ export default function CustomizeProfile({navigation}) {
     navigation.navigate(ROUTES.welcomeDone);
   };
 
-  const circle = short ? CIRCLE_SHORT : CIRCLE;
-  // Large text (iOS, buttons in the content): the link takes the column's width, so its label wraps
+  const circle = tight ? CIRCLE_TIGHT : short ? CIRCLE_SHORT : CIRCLE;
+  // Large text (buttons in the content): the link takes the column's width, so its label wraps
   // inside it (iOS QA of mockup v2, SE at the largest text: "Continue without a photo" was cut).
   const linkStyle = inlineButtons ? styles.linkWide : null;
   const buttons = (
@@ -275,8 +297,11 @@ export default function CustomizeProfile({navigation}) {
   return (
     <View style={styles.root}>
       <FadeView style={styles.root}>
+        {/* The scroll area starts under the status bar: scrolled content never runs under it
+            (Android QA of mockup v2, largest text). */}
         <ScrollView
-          contentContainerStyle={[styles.scroll, short && styles.scrollShort, {paddingTop: top + BACK_SIZE + 8}, inlineButtons && {paddingBottom: bottomGap + 16}]}
+          style={{marginTop: topRoom}}
+          contentContainerStyle={[styles.scroll, short && styles.scrollShort, tight && styles.scrollTight, inlineButtons && {paddingBottom: bottomGap + 16}]}
           showsVerticalScrollIndicator={short || stacked}>
           <View style={[styles.column, short && styles.columnShort, {width: column}]}>
             <CenteredTitle>Customize your profile</CenteredTitle>
@@ -377,6 +402,7 @@ const styles = StyleSheet.create({
   column: {gap: 28, alignItems: 'center', paddingBottom: 18},
   // A short phone: a 120 circle, smaller gaps.
   scrollShort: {gap: 8, paddingBottom: 20},
+  scrollTight: {paddingBottom: 12},
   columnShort: {gap: 16, paddingBottom: 8},
   sectionShort: {marginTop: 0},
   section: {color: colors.text, marginTop: 8},

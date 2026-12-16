@@ -7,12 +7,13 @@
 // before HumanPass). A short text and "Get started", which ends onboarding (Home opens).
 // The chain is checked while this screen shows (state/valuIdClaim.js useValuIdRecheck); after the
 // user leaves, Home and the Profile tab keep checking. No way back.
-// Large system text: the hexagon frame is left out, so the name and the photo are never cut.
+// Large system text: the hexagon frame takes the column's width and grows taller around the card
+// (hexPath.js hexFrameFor), so the name and the photo are never cut.
 // A short phone (QA 2, 360 x 640): the hexagon, the photo, the icon and the gaps are made smaller
 // (down to HEX_SCALE_MIN) so the text and "Get started" show with them; the texts keep their size
 // (never under the accessibility minimum). Below that the screen scrolls (the scroll bar shows).
 import React, {useRef, useState} from 'react';
-import {Platform, ScrollView, StyleSheet, View} from 'react-native';
+import {ScrollView, StyleSheet, View} from 'react-native';
 import Svg, {ClipPath, Defs, G, Path} from 'react-native-svg';
 import {Text, useStacked} from '../../components/Text';
 import {useSelector} from 'react-redux';
@@ -49,11 +50,11 @@ function IconDisc({icon, size}) {
     </View>
   );
 }
-const IS_IOS = Platform.OS === 'ios';
-// iOS, larger text: the hexagon stays at every text size (iOS QA of mockup v2, SE at the largest
+// Larger text: the hexagon stays at every text size (iOS QA of mockup v2, SE at the largest
 // accessibility size: round 6 kept it only up to 150 %, the largest standard size, and QA ran at
 // about 310 %). With large text the frame takes the column's width (at most HEX_WIDE_MAX) and grows
 // taller around the card (hexPath.js hexFrameFor); the texts keep their size and the screen scrolls.
+// Android the same since its QA of mockup v2 (360 x 640 at the largest text: no hexagon).
 
 // The hexagon: the fill, and the stroke drawn 8 wide inside a clip of the shape (4 pt inside).
 // frame: the large-text box ({width, height}, hexFrameFor), drawn 1:1 with longer straight sides.
@@ -82,10 +83,8 @@ export default function WelcomeValuMe({navigation}) {
   const bottomGap = useBottomGap();
   const column = useColumnWidth();
   const stacked = useStacked();
-  // The frame: always on iOS (taller with large text, hexFrameFor); Android as before (left out with
-  // large text).
-  const framed = IS_IOS || !stacked;
-  const tall = IS_IOS && stacked;
+  // The frame: always (taller with large text, hexFrameFor).
+  const tall = stacked;
   const [cardHeight, setCardHeight] = useState(0);
   const frame = tall ? hexFrameFor({column, cardHeight}) : null;
   const {name, icon, photo, valuId} = useShownProfile();
@@ -122,7 +121,7 @@ export default function WelcomeValuMe({navigation}) {
     setHoldOnboarding(false);
   };
 
-  // The scale of the pictures and gaps in the card (1 with large text: no hexagon then).
+  // The scale of the pictures and gaps in the card (1 with large text: the frame grows instead).
   const shown = stacked ? 1 : scale;
   const card = (
     <View
@@ -168,14 +167,10 @@ export default function WelcomeValuMe({navigation}) {
             fit();
           }}>
           <CenteredTitle>Welcome to ValuMe</CenteredTitle>
-          {!framed ? (
-            card
-          ) : (
-            <View style={[styles.hex, frame ?? {width: HEX_W * scale, height: HEX_H * scale}]} testID="welcome-done-hexagon">
-              <Hexagon color={icon?.color ?? colors.textMuted} scale={scale} frame={frame} />
-              {card}
-            </View>
-          )}
+          <View style={[styles.hex, frame ?? {width: HEX_W * scale, height: HEX_H * scale}]} testID="welcome-done-hexagon">
+            <Hexagon color={icon?.color ?? colors.textMuted} scale={scale} frame={frame} />
+            {card}
+          </View>
           <View style={styles.body}>
             <Text style={[type.body, styles.bodyText]}>Welcome to ValuMe, the home of your digital identity and self sovereignty.</Text>
             <Text style={[type.body, styles.bodyText]}>You can add or create a new ID at any time.</Text>

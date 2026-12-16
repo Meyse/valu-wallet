@@ -15,7 +15,7 @@
 // DESIGN.md wins over Paper: the white primary button (height 50), the text button, the DESIGN.md
 // field and card; the prepared tag keeps Paper's gradient (a Paper-only element of the mockup).
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {AccessibilityInfo, ActivityIndicator, Platform, Pressable, StyleSheet, View} from 'react-native';
+import {AccessibilityInfo, ActivityIndicator, Keyboard, Platform, Pressable, StyleSheet, View} from 'react-native';
 import {useSelector, useStore} from 'react-redux';
 import Svg, {Circle, Defs, LinearGradient, Path, Rect, Stop} from 'react-native-svg';
 import {Text, TextInput} from '../../components/Text';
@@ -57,7 +57,10 @@ export const NO_AUTOFILL = Platform.select({
 // The tag's gradient (Paper, mockup v2) and its dark text and icons.
 const TAG_STOPS = ['#21CBFF', '#33E4BF', '#45FC7E'];
 const TAG_INK = colors.textOnPrimary;
-const TOUCH = Platform.OS === 'android' ? 48 : 44;
+const IS_ANDROID = Platform.OS === 'android';
+const TOUCH = IS_ANDROID ? 48 : 44;
+// Android: when the keyboard has not come up this long after the field came, focus is asked again.
+const KEYBOARD_RETRY_MS = 350;
 // The field is this much wider than its measured text, so the last letter never wraps alone.
 const INPUT_SLACK = 6;
 // The status line's colours on the card (success and error: DESIGN.md tokens).
@@ -140,7 +143,7 @@ function AddressTag({label, onEdit}) {
 }
 
 // Outside onboarding (the Home stack, retry mode): nothing kept, no biometry step.
-const NO_ONBOARDING = Object.freeze({valuIdChoice: null, profileName: '', testProfile: false, biometry: null, setValuIdChoice: () => {}});
+const NO_ONBOARDING = Object.freeze({valuIdChoice: null, valuIdDraft: null, profileName: '', testProfile: false, biometry: null, setValuIdChoice: () => {}});
 
 // Inside the DenseScreen: reveals the focused field with the status line under it.
 function FieldReveal({target}) {
@@ -164,9 +167,15 @@ export default function CreateValuId({navigation, route}) {
   const source = retry ? shownName : ob.profileName;
   // A choice of this run for the same name (Back to Face ID and on again): it shows again.
   const kept = !retry && ob.valuIdChoice?.from === ob.profileName ? ob.valuIdChoice : null;
-  const start = useMemo(() => (kept ? freeIdNamePart(kept.label) : freeIdNameFrom(source)), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The screen as the user left it in this run (Back, then on again): the edited name part for the
+  // same profile name, and the digits in any case (Android QA of mockup v2: both were lost).
+  const draft = retry ? null : ob.valuIdDraft?.current ?? null;
+  const start = useMemo(
+    () => (draft?.from === ob.profileName ? draft.part : kept ? freeIdNamePart(kept.label) : freeIdNameFrom(source)),
+    [], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const [part, setPart] = useState(start);
-  const [digits, setDigits] = useState(kept ? kept.label.slice(-FREE_ID.digits) : null);
+  const [digits, setDigits] = useState(draft?.digits ?? (kept ? kept.label.slice(-FREE_ID.digits) : null));
   // 'prepared' (the tag) | 'editing' (the field). A name too short to check opens in the field.
   const [mode, setMode] = useState(freeIdNameLongEnough(start) ? 'prepared' : 'editing');
   const [check, setCheck] = useState(IDLE);
@@ -175,9 +184,46 @@ export default function CreateValuId({navigation, route}) {
   const [showShort, setShowShort] = useState(false);
   const [devBlock, setDevBlock] = useState(false);
   const [textWidth, setTextWidth] = useState(0);
+  // Android: the field that the pencil (or a taken name) opens focuses itself once it is in the
+  // window (autoFocus). A focus asked from JS right after the switch reached the new view before it
+  // was attached, and the keyboard did not open (Android QA of mockup v2: 3 of 3 on a Pixel 9).
+  const [focusOnMount, setFocusOnMount] = useState(false);
   const field = useRef(null);
   const typed = useRef(false);
   const revealRef = useRef(null);
+
+  // Kept for Back and forward again in this run (draft above).
+  useEffect(() => {
+    if (!retry && ob.valuIdDraft) ob.valuIdDraft.current = {from: ob.profileName, part, digits};
+  }, [part, digits]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Opens the keyboard on the field. Android: a field that is still focused after the keyboard was
+  // closed is blurred first (the JS focus() does nothing on a focused field), so a tap on the pill
+  // always brings the keyboard back.
+  const focusField = () => {
+    const input = field.current;
+    if (!input) return;
+    if (IS_ANDROID && input.isFocused?.()) input.blur();
+    input.focus();
+  };
+  // Android: the keyboard closed (Back, or its own key) leaves the field: the field blurs as on iOS,
+  // so the short-name message shows and the next tap opens the keyboard again.
+  useEffect(() => {
+    if (!IS_ANDROID) return undefined;
+    const sub = Keyboard.addListener('keyboardDidHide', () => {
+      if (field.current?.isFocused?.()) field.current.blur();
+    });
+    return () => sub.remove();
+  }, []);
+  // Android: the field came by the pencil or a taken name; when the keyboard is not up shortly
+  // after, focus is asked again (the view is in the window by then).
+  useEffect(() => {
+    if (!IS_ANDROID || !focusOnMount || mode !== 'editing') return undefined;
+    const timer = setTimeout(() => {
+      if (!Keyboard.isVisible?.()) focusField();
+    }, KEYBOARD_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [focusOnMount, mode]);
 
   const checker = useRef(null);
   if (!checker.current) {
@@ -223,12 +269,16 @@ export default function CreateValuId({navigation, route}) {
     if (check.status === 'error' && check.error === 'devMainnet') setDevBlock(true);
     if (check.status === 'error' && check.error === 'unavailable' && mode === 'prepared') {
       setMode('editing');
-      requestAnimationFrame(() => field.current?.focus());
+      if (IS_ANDROID) setFocusOnMount(true);
+      else requestAnimationFrame(() => field.current?.focus());
     }
   }, [check, mode]);
 
   const current = check.label === label ? check : IDLE;
-  const short = !!part.replace(/[_-]/g, '') && !longEnough && (showShort || !focused) && mode === 'editing';
+  // A name of 1 or 2: Continue stays on and shows the message (Android QA of mockup v2: "ab" left
+  // Continue off with no message while the field kept the focus).
+  const tooShort = !!part.replace(/[_-]/g, '') && !longEnough && mode === 'editing';
+  const short = tooShort && (showShort || !focused);
   const status = short
     ? {text: ID_CHECK_TEXT.short, tone: 'error', mark: 'error'}
     : current.status === 'checking'
@@ -258,7 +308,8 @@ export default function CreateValuId({navigation, route}) {
   const startEdit = () => {
     typed.current = true;
     setMode('editing');
-    requestAnimationFrame(() => field.current?.focus());
+    if (IS_ANDROID) setFocusOnMount(true);
+    else requestAnimationFrame(() => field.current?.focus());
   };
 
   const goOn = () => {
@@ -296,7 +347,7 @@ export default function CreateValuId({navigation, route}) {
       topBar={<TopBar onBack={() => navigation.goBack()} />}
       footer={
         <View style={styles.footer}>
-          <ValuButton label="Continue" onPress={goOn} disabled={!(available || canRetry || (short && mode === 'editing'))} testID="valu-id-continue" />
+          <ValuButton label="Continue" onPress={goOn} disabled={!(available || canRetry || tooShort)} testID="valu-id-continue" />
           {retry ? null : <TextLink label="Skip" onPress={skip} testID="valu-id-skip" />}
         </View>
       }>
@@ -314,7 +365,7 @@ export default function CreateValuId({navigation, route}) {
             // The whole pill focuses the field (iOS QA of mockup v2: a tap on the added part or on the
             // empty room did nothing). Not a stop of its own: the field inside is.
             <Pressable
-              onPress={() => field.current?.focus()}
+              onPress={focusField}
               accessible={false}
               importantForAccessibility="no"
               testID="valu-id-field"
@@ -335,6 +386,7 @@ export default function CreateValuId({navigation, route}) {
               <View style={styles.line}>
                 <TextInput
                   ref={field}
+                  autoFocus={IS_ANDROID && focusOnMount}
                   value={part}
                   onChangeText={edit}
                   onFocus={() => {

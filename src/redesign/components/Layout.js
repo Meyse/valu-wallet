@@ -16,7 +16,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import {Text, TextInput, useStacked} from './Text';
-import {REVEAL_MARGIN, revealTarget} from './revealTarget';
+import {revealTarget} from './revealTarget';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Reanimated, {useAnimatedKeyboard, useAnimatedStyle} from 'react-native-reanimated';
 import {colors, radius, type} from '../theme/tokens';
@@ -738,8 +738,8 @@ const RevealViewContext = createContext(null);
 // The iOS DenseScreen's ref for StepList's block (the step's own content, without the next steps).
 const BlockEndContext = createContext(null);
 
-// iOS, large text with the keyboard open: the button ends the scrolling content. The next steps (a
-// list nobody reads while typing) leave, so the button follows the fields at once (iOS QA: on a
+// Large text with the keyboard open (iOS, and Android since its QA of mockup v2): the button ends
+// the scrolling content. The next steps (a list nobody reads while typing) leave, so the button follows the fields at once (iOS QA: on a
 // 375 x 667 phone the button sat a whole screen below the field, behind the keyboard).
 const InlineFooterContext = createContext(false);
 // Room under a revealed view.
@@ -969,14 +969,19 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
   const bottomGap = keyboardOpen ? KEYBOARD_GAP : restGap;
   const scroll = useRef(null);
   const inner = useRef(null);
-  const view = useRef({height: 0, y: 0});
+  const view = useRef({height: 0, y: 0, content: 0});
   const extraRoom = useRef(0); // the focused field's extra room (useRevealOnFocus)
+  const inlineNow = useRef(false);
+  inlineNow.current = inline;
   const setScroll = node => {
     scroll.current = node;
     if (typeof scrollRef === 'function') scrollRef(node);
     else if (scrollRef) scrollRef.current = node;
   };
   // The keyboard shrinks the scroll area: a field low on the screen then sits under the button.
+  // As on iOS (revealTarget): the field with its room shows, and with large text the button that
+  // ends the content too (Android QA of mockup v2, 360 x 640 at the largest text: Continue stayed
+  // under the keyboard), but never so far that the field's label leaves the view (QA 3).
   const reveal = useCallback(extra => {
     if (extra !== undefined) extraRoom.current = extra;
     const input = TextInput.State.currentlyFocusedInput?.();
@@ -984,15 +989,21 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
     input.measureLayout(
       inner.current,
       (x, y, w, h) => {
-        const bottom = CONTENT_TOP + y + h + REVEAL_MARGIN + extraRoom.current;
-        const {height, y: offset} = view.current;
-        // The field's top stays in view (QA 3, small phone, largest text: the room under the field
-        // scrolled the field off the top). The rest scrolls.
-        if (height > 0 && bottom > offset + height) scroll.current?.scrollTo({y: Math.max(0, Math.min(bottom - height, CONTENT_TOP + y - REVEAL_MARGIN)), animated: true});
+        const {height, y: offset, content: full} = view.current;
+        if (!(height > 0)) return;
+        const end = inlineNow.current ? Math.max(0, full - height) : 0;
+        const to = Math.max(0, revealTarget({fieldTop: CONTENT_TOP + y, fieldHeight: h, extra: extraRoom.current, visible: height, end}));
+        if (to > offset + 1) scroll.current?.scrollTo({y: to, animated: true});
       },
       () => {},
     );
   }, []);
+  // The button moves into the content (large text, keyboard open): show it with the field.
+  useEffect(() => {
+    if (!inline) return undefined;
+    const frame = requestAnimationFrame(() => reveal());
+    return () => cancelAnimationFrame(frame);
+  }, [inline, reveal]);
   const revealView = useCallback(node => {
     requestAnimationFrame(() => {
       if (!node || !inner.current) return;
@@ -1025,15 +1036,26 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
             onScroll={e => {
               view.current.y = e.nativeEvent.contentOffset.y;
             }}
+            onContentSizeChange={(w, h) => {
+              view.current.content = h;
+              // The button just moved into the content: its end is known now.
+              if (inlineNow.current) reveal();
+            }}
             onLayout={e => {
               view.current.height = e.nativeEvent.layout.height;
               reveal();
             }}>
             <View ref={inner} style={{width: column}}>
               <RevealViewContext.Provider value={revealView}>
-                <RevealFocusedContext.Provider value={reveal}>{children}</RevealFocusedContext.Provider>
+                <RevealFocusedContext.Provider value={reveal}>
+                  <InlineFooterContext.Provider value={inline}>{children}</InlineFooterContext.Provider>
+                </RevealFocusedContext.Provider>
               </RevealViewContext.Provider>
-              {inline ? <View style={styles.inlineFooter}>{footer}</View> : null}
+              {inline ? (
+                <View style={styles.inlineFooter}>
+                  <InlineFooterContext.Provider value={inline}>{footer}</InlineFooterContext.Provider>
+                </View>
+              ) : null}
             </View>
           </ScrollView>
           {footer && !inline ? (
@@ -1130,13 +1152,13 @@ export function NextSteps({steps}) {
 // block (children: step icon, title, body, fields) 40 below them, next steps 40 below the block
 // (Paper "Create 03": block ends 587, next steps at 627). It is screen content, so it fades and
 // slides with the card.
-// true while the iOS DenseScreen shows its button at the end of the content (large text, keyboard
+// true while the DenseScreen shows its button at the end of the content (large text, keyboard
 // open). A screen can move a note from between its fields and the button to after the button then
 // (InlineNote), so the button follows the fields.
 export const useInlineFooter = () => useContext(InlineFooterContext);
 
 // A note under the fields (Create password: "If you forget it, ..."): in its place, but with large
-// text and the keyboard open (iOS) it moves after the button. Put it in both places with `where`:
+// text and the keyboard open it moves after the button. Put it in both places with `where`:
 // 'content' in the screen's children, 'footer' after the button in the footer.
 export function InlineNote({where, children}) {
   const inline = useInlineFooter();

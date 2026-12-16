@@ -24,6 +24,10 @@ export function OnboardingProvider({
   // ID label with its four digits, its name part, and the profile name it was prepared from),
   // claimed at Creating. null: no ID (Skip).
   const [valuIdChoice, setValuIdChoice] = useState(null);
+  // Create a Valu@ address while it is open: {from, part, digits}, the profile name it was
+  // prepared from, the name part as the user left it and the four digits. Back and forward again
+  // keep them for the run (Android QA of mockup v2: the edited name was lost and new digits drawn).
+  const valuIdDraft = useRef(null);
   const [biometry, setBiometry] = useState(null); // result of getSupportedBiometryType()
   // NFC import: the encrypted chip record until its password opens it, and whether the phrase
   // from the chip also gives the shielded (Z) seed (as the old NFC import).
@@ -72,6 +76,7 @@ export function OnboardingProvider({
       setTestProfile,
       valuIdChoice,
       setValuIdChoice,
+      valuIdDraft,
       biometry,
       setBiometry,
       nfcBackup,
@@ -87,6 +92,7 @@ export function OnboardingProvider({
       reset: () => {
         setProfileName('');
         setValuIdChoice(null);
+        valuIdDraft.current = null;
         setSecret(null);
         secretRef.current = null;
         setPassword('');

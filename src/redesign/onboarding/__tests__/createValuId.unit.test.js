@@ -155,6 +155,41 @@ describe('Create a Valu@ address', () => {
     expect(mockPublic).not.toHaveBeenCalled();
   });
 
+  it('a short name: Continue stays on while the field has the focus; a tap shows "Use at least 3 characters." and asks nothing (Android QA of mockup v2)', async () => {
+    await mount();
+    act(() => pressable(tree, 'valu-id-edit').props.onPress());
+    act(() => input(tree).props.onFocus());
+    await type('ab');
+    expect(status()).toBe('');
+    expect(continueDisabled()).toBe(false);
+    act(() => pressable(tree, 'valu-id-continue').props.onPress());
+    expect(status()).toBe(ID_CHECK_TEXT.short);
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    // No letters at all: nothing to say, Continue off.
+    await type('_');
+    expect(continueDisabled()).toBe(true);
+  });
+
+  it('Back and forward again keeps the edited name part and the digits for the run (Android QA of mockup v2)', async () => {
+    mockOb.valuIdDraft = {current: null};
+    try {
+      await mount();
+      act(() => pressable(tree, 'valu-id-edit').props.onPress());
+      await type('tess_wardx');
+      act(() => tree.unmount());
+      await mount();
+      // The digits mock would give 7302 for a new draw.
+      expect(textOf(tree, 'valu-id-tag-text')).toBe('tess_wardx_4821.valuid@');
+      act(() => tree.unmount());
+      // A changed profile name prepares a new name part; the digits stay.
+      mockOb.profileName = 'Ann Lee';
+      await mount();
+      expect(textOf(tree, 'valu-id-tag-text')).toBe('ann_lee_4821.valuid@');
+    } finally {
+      delete mockOb.valuIdDraft;
+    }
+  });
+
   it('an offline check says so; Continue asks again', async () => {
     mockPublic.mockReset().mockRejectedValueOnce(Object.assign(new Error('x'), {refusal: 'offline'})).mockResolvedValue(undefined);
     await mount();

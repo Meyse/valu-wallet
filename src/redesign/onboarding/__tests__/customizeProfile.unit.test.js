@@ -116,6 +116,19 @@ describe('Customize your profile', () => {
     expect(pressable(tree, 'profile-continue')).toBeUndefined();
   });
 
+  it('each row starts at its chosen item before any layout (contentOffset; Android QA of mockup v2: a scroll after the first layout was clamped to 0)', async () => {
+    tree = await mount(CustomizeProfile, navigation);
+    const {width} = require('react-native').Dimensions.get('window');
+    const start = placeholderIcon(HASH);
+    // The outermost node of each row (the host and mock layers below it carry the same props).
+    const rows = ['Icon', 'Color'].map(label => tree.root.findAll(n => n.props.horizontal === true && n.props.accessibilityLabel === label)[0]);
+    const want = [
+      rowOffsetFor({index: PROFILE_EMOJIS.findIndex(e => e.emoji === start.emoji), count: PROFILE_EMOJIS.length, rowWidth: width}),
+      rowOffsetFor({index: PROFILE_COLORS.findIndex(c => c.color === start.color), count: PROFILE_COLORS.length, rowWidth: width}),
+    ];
+    rows.forEach((row, i) => expect(row.props.contentOffset?.x ?? 0).toBe(want[i]));
+  });
+
   it('"Continue without a photo" keeps the name and the chosen icon and opens Welcome to ValuMe; the ID stays', async () => {
     await writeValuId(HASH, {fqn: 'bob_stones_4821.valuid@', label: 'bob_stones_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'registering'});
     tree = await mount(CustomizeProfile, navigation);

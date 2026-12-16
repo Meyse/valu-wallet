@@ -1,6 +1,6 @@
 // R04 Create password, R05 too weak, R06 no match. Gate: logic/password.js (8 characters, zxcvbn score 2) and a match.
 import React, {useEffect, useRef, useState} from 'react';
-import {Platform, StyleSheet, View} from 'react-native';
+import {StyleSheet, View} from 'react-native';
 import {Text} from '../../components/Text';
 import ValuButton from '../../components/ValuButton';
 import {
@@ -21,7 +21,7 @@ import {colors, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
 
 const FIELDS_GAP = 24;
-// iOS, large text with the keyboard open, the note follows Continue (InlineNote): the button then
+// Large text with the keyboard open, the note follows Continue (InlineNote): the button then
 // follows the fields (iOS QA of mockup v2, SE at the largest text: four lines of this note kept
 // Continue under the keyboard).
 const FOOTNOTE = 'If you forget it, you need a backup of your wallet to get back in.';
@@ -30,7 +30,9 @@ export default function CreatePassword({navigation}) {
   const ob = useOnboarding();
   const [password, setPassword] = useState(ob.password ?? '');
   const [confirm, setConfirm] = useState(ob.password ?? '');
-  // With Password focused, the Confirm password field shows whole above Continue (iOS QA: half hidden).
+  // With Password focused, the Confirm password field shows whole above Continue (iOS QA: half hidden;
+  // Android QA of mockup v2: behind Continue). On a short phone the label of Password stays in view
+  // first; the keyboard's Next key then moves to Confirm password, which scrolls into view.
   const [confirmHeight, setConfirmHeight] = useState(0);
   const first = useRef(null);
   const second = useRef(null);
@@ -80,7 +82,7 @@ export default function CreatePassword({navigation}) {
                 inputRef={first}
                 returnKeyType="next"
                 onSubmit={() => second.current?.focus()}
-                revealExtra={Platform.OS === 'ios' ? METER_ROOM + FIELDS_GAP + confirmHeight : METER_ROOM}
+                revealExtra={METER_ROOM + FIELDS_GAP + confirmHeight}
                 testID="password-new"
               />
               <Meter strength={gate.strength} />
