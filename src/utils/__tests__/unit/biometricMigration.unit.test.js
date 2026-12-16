@@ -23,6 +23,8 @@ describe('Android biometric enrollment-bound migration', () => {
   beforeEach(async () => {
     Platform.OS = 'android';
     await AsyncStorage.clear();
+    // The store is initialized at app start: its flags are stored before any migration.
+    await AsyncStorage.setItem('secureStoreFlags', '0');
     SecureStorage.flags = new BigNumber(0);
     SecureStorage.mutationCoordinator.queue = Promise.resolve();
     nativeCredential = null;
@@ -271,6 +273,52 @@ describe('Android biometric enrollment-bound migration', () => {
     ).resolves.toMatchObject({migrated: true, data: {v2Only: 'current', direct: 'direct-pw'}});
   });
 
+  // Every read of the flags comes back null, or only the read before the write (the nth read).
+  const nullFlagReads = (from = 1) => {
+    const impl = AsyncStorage.getItem.getMockImplementation();
+    let reads = 0;
+    AsyncStorage.getItem.mockImplementation((k, ...rest) => {
+      if (k === 'secureStoreFlags' && ++reads >= from) return Promise.resolve(null);
+      return impl(k, ...rest);
+    });
+    return {stop: () => AsyncStorage.getItem.mockImplementation(impl)};
+  };
+
+  const expectNothingWritten = async () => {
+    expect(await AsyncStorage.getItem('secureStoreFlags')).toBe('1');
+    expect(await AsyncStorage.getItem(NATIVE_VAULT_KEY)).toBeNull();
+    expect(Keychain.resetGenericPassword).not.toHaveBeenCalled();
+    expect(NativeModules.VerusBiometricEnrollment.setEnrollmentBoundCredential).not.toHaveBeenCalled();
+    // The encryption bit stays in memory too.
+    expect(SecureStorage.flags.toString()).toBe('1');
+  };
+
+  it.each([
+    ['every flags read', 1],
+    ['the flags read before the write', 2],
+  ])('null flags (%s): retryable, nothing written, encryption bit kept', async (_, from) => {
+    await AsyncStorage.setItem('secureStoreFlags', '1');
+    SecureStorage.flags = new BigNumber(1);
+    Keychain.getAllGenericPasswordServices.mockResolvedValue(['com.verus.verusmobile']);
+    Keychain.getGenericPassword.mockResolvedValue({password: JSON.stringify({direct: 'direct-pw'})});
+
+    const reads = nullFlagReads(from);
+    try {
+      await expect(
+        migrateLegacyAndroidBiometricVault('Authenticate legacy biometric data'),
+      ).rejects.toMatchObject({code: 'E_BIOMETRIC_ENROLLMENT_KEY_READ', credentialUnreadable: true});
+    } finally {
+      reads.stop();
+    }
+    await expectNothingWritten();
+
+    // The next start, with a working read, migrates and keeps the encryption bit.
+    await expect(
+      migrateLegacyAndroidBiometricVault('Authenticate legacy biometric data'),
+    ).resolves.toMatchObject({migrated: true, data: {direct: 'direct-pw'}});
+    expect(await AsyncStorage.getItem('secureStoreFlags')).toBe('3');
+  });
+
   it('a legacy vault that reads null keeps its wrapping credential; a later migration reads it', async () => {
     const oldCredential = 'old-vault-credential';
     const oldVault = await saltedEncryptMGK(oldCredential, JSON.stringify({oldVault: 'old-vault-pw'}));
@@ -447,6 +495,8 @@ describe('Android biometric enrollment-bound migration', () => {
   });
 
   it('does nothing when no legacy password source exists', async () => {
+    // Nothing to write: the flags are not needed (a null read does not refuse the unlock).
+    await AsyncStorage.removeItem('secureStoreFlags');
     Keychain.getAllGenericPasswordServices.mockResolvedValue([
       'Valu_Mobile_Biometric',
     ]);

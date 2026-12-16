@@ -208,6 +208,9 @@ const persistAndVerifyDestination = async (
   previousDestination,
   preserveCurrentDestinationOnFailure,
 ) => {
+  // The flags written below keep every bit but the vault bit: from a read, never a null read or
+  // flags in memory (retryable, nothing written, no new key; the legacy sources stay for the next start).
+  const previousFlags = await SecureStorage._readConfirmedFlagsUnlocked();
   const credential =
     existingCredential == null
       ? await generateBiometricCredential()
@@ -220,10 +223,6 @@ const persistAndVerifyDestination = async (
     );
   }
 
-  const storedFlags = await AsyncStorage.getItem(SECURE_STORE_FLAG_KEY);
-  const previousFlags = new BigNumber(
-    storedFlags == null ? SecureStorage.flags.toString() : storedFlags,
-  );
   const newFlags = previousFlags.or(
     SecureStorage.constructor.FLAG_STORE_HAS_BIOMETRIC_VAULT,
   );
@@ -318,12 +317,15 @@ const removeVerifiedSources = async sources => {
 
 const migrateUnlocked = async (title, replaceUnreadableVault) => {
   await SecureStorage.recoverTransitionUnlocked();
-  await SecureStorage.loadStoredFlagsUnlocked();
 
   const discovered = await discoverSources();
   if (!sourceContainsPasswordData(discovered.sources)) {
     return {migrated: false, data: null};
   }
+  // From here the flags may be written. The store is initialized at app start (VerusMobile.js), so
+  // its flags are stored: a null read is a failed read, never "no flags" (flags of 0 would drop the
+  // encryption bit). Retryable, nothing written; the legacy sources stay for the next attempt.
+  await SecureStorage._readConfirmedFlagsUnlocked();
 
   // All password plaintext remains in memory. Legacy records are unchanged if
   // any prompt, parse, decrypt, native-key, or destination verification fails.
