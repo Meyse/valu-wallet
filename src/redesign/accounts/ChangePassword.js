@@ -22,7 +22,7 @@ import {changePasswordCopy} from './changePasswordCopy';
 import {useModalHandover} from './modalHandover';
 import {readSecret, selectOpenDeviceLock} from '../unlock/deviceLockUnlock';
 
-const ADD_PROMPT = 'Add a password to Valu Wallet';
+const ADD_PROMPT = 'Add a password to ValuMe';
 
 export default function ChangePassword({navigation}) {
   const [current, setCurrent] = useState('');

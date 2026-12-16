@@ -11,7 +11,7 @@ export const APP_PASSWORD_MIN_SCORE = 2;
 export const CLOUD_BACKUP_MIN_SCORE = 3;
 
 // Words a guesser tries first for this app.
-const APP_WORDS = ['valu', 'valuwallet', 'verus', 'vrsc', 'wallet'];
+const APP_WORDS = ['valu', 'valume', 'valuwallet', 'verus', 'vrsc', 'wallet'];
 
 export const STRENGTH_LABELS = {
   2: 'Weak',

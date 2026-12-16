@@ -87,4 +87,4 @@ export const deviceLockLead = ({biometric, backup}) => {
 export const deviceLockButton = ({biometric, backup}) => `Unlock with ${biometric ?? backup}`;
 
 // The title of the system prompt that proves the lock at setup.
-export const SETUP_PROMPT = 'Lock Valu Wallet';
+export const SETUP_PROMPT = 'Lock ValuMe';

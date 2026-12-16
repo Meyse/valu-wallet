@@ -21,7 +21,7 @@ const EXAMPLE_WIF = '5HueCGU8rMjxEXxiPuD5BDku4MkFqeZyd4dZ1jvhTVqvbTLvyTJ';
 
 describe('password rule (plan A5 and C2): 8 characters and zxcvbn score 2', () => {
   // The lists and the expected levels are from the plan (C2 "Rule"), not from the library.
-  it.each(['12345678', 'password1', 'Password1!', 'qwertyui', 'valuwallet1', 'iloveyou2024'])(
+  it.each(['12345678', 'password1', 'Password1!', 'qwertyui', 'valuwallet1', 'valume12', 'iloveyou2024'])(
     'rates %s as Weak and keeps Continue off',
     password => {
       expect(getPasswordStrength(password).label).toBe('Weak');

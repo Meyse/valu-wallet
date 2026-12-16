@@ -51,7 +51,7 @@ jest.mock('../../accounts/accountActions', () => ({
   unlockWithPassword: (...a) => mockUnlock(...a),
 }));
 jest.mock('../../accounts/accountList', () => ({
-  unlockPromptText: (accounts, account, o) => `${o?.lead ?? 'Enter your password'} to unlock Valu Wallet.`,
+  unlockPromptText: (accounts, account, o) => `${o?.lead ?? 'Enter your password'} to unlock ValuMe.`,
   profileDisplayName: account => account?.id ?? '',
 }));
 jest.mock('../../state/profileLook', () => ({useProfileLook: () => null}));
@@ -240,7 +240,7 @@ describe('unlock screen of a phone lock account', () => {
   it('the prompt line names the phone lock, never a password (QA: "Enter your password" with no field)', async () => {
     mockSuppress = true;
     const tree = await render();
-    expect(text(tree)).toContain('Use Face ID or your passcode to unlock Valu Wallet.');
+    expect(text(tree)).toContain('Use Face ID or your passcode to unlock ValuMe.');
     expect(text(tree)).not.toMatch(/password/i);
   });
 
@@ -249,7 +249,7 @@ describe('unlock screen of a phone lock account', () => {
     mockSupport.mockResolvedValue({supported: true, reason: null, biometric: false});
     const tree = await render();
     expect(byId(tree, 'unlock-device')[0].props.label).toBe('Unlock with passcode');
-    expect(text(tree)).toContain('Use your passcode to unlock Valu Wallet.');
+    expect(text(tree)).toContain('Use your passcode to unlock ValuMe.');
   });
 
   it('restore screen: Remove from this phone asks first, with the Remove profile words', async () => {

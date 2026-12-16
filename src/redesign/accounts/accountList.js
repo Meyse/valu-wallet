@@ -183,7 +183,7 @@ export const unlockPromptText = (
 ) => {
   const chars = Array.from(String(account?.id ?? ''));
   if ((accounts ?? []).length < 2 || chars.length === 0) {
-    return `${lead} to unlock Valu Wallet.`;
+    return `${lead} to unlock ValuMe.`;
   }
   let name = chars.join('');
   if (!full && chars.length > UNLOCK_NAME_MAX) {

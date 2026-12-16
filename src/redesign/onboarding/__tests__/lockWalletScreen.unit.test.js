@@ -91,7 +91,7 @@ describe('Lock your wallet step', () => {
     await act(async () => {
       await button.props.onPress();
     });
-    expect(mockCreate).toHaveBeenCalledWith('Lock Valu Wallet', {beforeStore: expect.any(Function)});
+    expect(mockCreate).toHaveBeenCalledWith('Lock ValuMe', {beforeStore: expect.any(Function)});
     expect(mockOb.setPassword).toHaveBeenCalledWith(SECRET);
     expect(mockOb.setUseBiometrics).toHaveBeenCalledWith(false);
     expect(mockOb.setLockChoice).toHaveBeenCalledWith('device');

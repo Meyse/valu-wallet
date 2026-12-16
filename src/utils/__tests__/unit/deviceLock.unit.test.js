@@ -128,11 +128,11 @@ describe('wallet secret on iOS', () => {
 
   it('setup stores the secret and reads it back behind the prompt before it is used', async () => {
     const items = installIosKeychain();
-    const secret = await createDeviceLockSecret('Lock Valu Wallet', {rng: rngOf(3)});
+    const secret = await createDeviceLockSecret('Lock ValuMe', {rng: rngOf(3)});
     expect(secret).toBe(Buffer.alloc(32, 3).toString('base64'));
     expect(items.get('Valu_Mobile_DeviceLockV1')).toBe(secret);
     expect(mockKeychain.getInternetCredentials).toHaveBeenCalledWith('Valu_Mobile_DeviceLockV1', {
-      authenticationPrompt: {title: 'Lock Valu Wallet'},
+      authenticationPrompt: {title: 'Lock ValuMe'},
     });
   });
 
@@ -212,9 +212,9 @@ describe('wallet secret on Android', () => {
   it('goes through the device lock slot of the native module, and setup reads it back behind the prompt', async () => {
     installAndroid();
     const m = NativeModules.VerusBiometricEnrollment;
-    const secret = await createDeviceLockSecret('Lock Valu Wallet', {rng: rngOf(5)});
+    const secret = await createDeviceLockSecret('Lock ValuMe', {rng: rngOf(5)});
     expect(m.setDeviceLockSecret).toHaveBeenCalledWith(secret);
-    expect(m.getDeviceLockSecret).toHaveBeenCalledWith('Lock Valu Wallet');
+    expect(m.getDeviceLockSecret).toHaveBeenCalledWith('Lock ValuMe');
     // Never the Face ID vault of password accounts.
     expect(m.setEnrollmentBoundCredential).not.toHaveBeenCalled();
     expect(await getDeviceLockSecretStatus()).toBe('present');

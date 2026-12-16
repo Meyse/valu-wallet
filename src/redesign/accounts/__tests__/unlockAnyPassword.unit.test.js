@@ -158,7 +158,7 @@ describe('Unlock with a password of any account on the phone', () => {
 describe('The unlock screen names the account it opens', () => {
   const a = id => ({id, accountHash: hashOf(id)});
   it('one account: the app name, as before', () => {
-    expect(unlockPromptText([a('Main')], a('Main'))).toBe('Enter your password to unlock Valu Wallet.');
+    expect(unlockPromptText([a('Main')], a('Main'))).toBe('Enter your password to unlock ValuMe.');
   });
   it('more accounts: the account name; a long one is cut in the middle', () => {
     const accounts = [a('Main'), a('Savings')];
