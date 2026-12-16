@@ -27,6 +27,7 @@ import {NativeModules, Platform} from 'react-native';
 import * as Keychain from 'react-native-keychain';
 import {INTERNAL_APP_ID} from '../../../env/index';
 import {randomBytes} from '../crypto/randomBytes';
+import {withSystemPrompt} from '../systemPrompt';
 
 export const DEVICE_LOCK_SECRET_BYTES = 32;
 const IOS_SERVER = `${INTERNAL_APP_ID}_DeviceLockV1`;
@@ -213,7 +214,7 @@ export async function readDeviceLockSecret(title) {
   if (Platform.OS === 'ios') {
     let credentials;
     try {
-      credentials = await Keychain.getInternetCredentials(IOS_SERVER, {authenticationPrompt: {title}});
+      credentials = await withSystemPrompt(() => Keychain.getInternetCredentials(IOS_SERVER, {authenticationPrompt: {title}}));
     } catch (e) {
       throw await mapIosError(e);
     }

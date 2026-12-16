@@ -56,7 +56,16 @@ jest.mock('../../accounts/accountList', () => ({
 }));
 jest.mock('../../state/profileLook', () => ({useProfileLook: () => null}));
 jest.mock('../../components/OnboardingBackground', () => ({__esModule: true, default: () => null, useBackgroundControls: () => ({fadeTo: jest.fn()})}));
-jest.mock('../../components/Sheet', () => ({BackdropSourceContext: require('react').createContext(null)}));
+// The password sheet: its content is always in the tree (a test opens it with the field's props).
+jest.mock('../../components/Sheet', () => ({
+  __esModule: true,
+  default: ({children}) => children,
+  BackdropSourceContext: require('react').createContext(null),
+}));
+jest.mock('../../components/PasswordPill', () => {
+  const {View} = require('react-native');
+  return props => <View {...props} />;
+});
 jest.mock('../../components/darkSystemStyle', () => ({useDarkSystemStyle: () => {}}));
 jest.mock('../../components/ValuButton', () => {
   const {View} = require('react-native');
@@ -67,6 +76,7 @@ jest.mock('../../components/Layout', () => {
   const {Text} = require('react-native');
   return {
     ErrorText: ({children}) => (children ? <Text testID="error-text">{children}</Text> : null),
+    LogoTile: () => null,
     useBottomGap: () => 0,
     useColumnWidth: () => 300,
     useTopBarTop: () => 40,
@@ -134,7 +144,9 @@ describe('unlock screen of a phone lock account', () => {
     const tree = await render();
     expect(mockUnlock).not.toHaveBeenCalled();
     const button = byId(tree, 'unlock-device')[0];
-    expect(button.props.label).toBe('Unlock with Face ID');
+    // Lock screen A: one "Unlock" button; the screen reader hears what opens it.
+    expect(button.props.label).toBe('Unlock');
+    expect(button.props.accessibilityLabel).toBe('Unlock with Face ID');
     expect(byId(tree, 'error-text')).toHaveLength(0);
     await act(async () => {
       await button.props.onPress();
@@ -237,19 +249,18 @@ describe('unlock screen of a phone lock account', () => {
     expect(byId(tree, 'unlock-restore')).toHaveLength(1);
   });
 
-  it('the prompt line names the phone lock, never a password (QA: "Enter your password" with no field)', async () => {
+  it('lock screen A: names the wallet, never a profile or a password', async () => {
     mockSuppress = true;
     const tree = await render();
-    expect(text(tree)).toContain('Use Face ID or your passcode to unlock ValuMe.');
-    expect(text(tree)).not.toMatch(/password/i);
+    expect(text(tree)).toContain('ValuMe is locked');
+    expect(text(tree)).not.toMatch(/password|Main/i);
   });
 
   it('the button follows the Lock step check: no biometric there -> the passcode', async () => {
     mockSuppress = true;
     mockSupport.mockResolvedValue({supported: true, reason: null, biometric: false});
     const tree = await render();
-    expect(byId(tree, 'unlock-device')[0].props.label).toBe('Unlock with passcode');
-    expect(text(tree)).toContain('Use your passcode to unlock ValuMe.');
+    expect(byId(tree, 'unlock-device')[0].props.accessibilityLabel).toBe('Unlock with passcode');
   });
 
   it('restore screen: Remove from this phone asks first, with the Remove profile words', async () => {
@@ -291,13 +302,14 @@ describe('unlock screen of a phone lock account', () => {
     expect(byId(tree, 'unlock-device-remove')).toHaveLength(0);
   });
 
-  it('a password account keeps the password field and the Face ID button (unchanged)', async () => {
+  it('a password account keeps Face ID and its password (in the "Use password" sheet); no old wallet UI link', async () => {
     mockAccounts = [{accountHash: 'a', id: 'Main', biometry: true}];
     mockSuppress = true;
     const tree = await render();
     expect(byId(tree, 'unlock-password').length).toBeGreaterThan(0);
+    expect(byId(tree, 'unlock-use-password')).toHaveLength(1);
     expect(byId(tree, 'unlock-device')).toHaveLength(0);
-    expect(byId(tree, 'unlock-old-ui')).toHaveLength(1);
+    expect(byId(tree, 'unlock-old-ui')).toHaveLength(0);
     expect(mockStatus).not.toHaveBeenCalled();
   });
 });

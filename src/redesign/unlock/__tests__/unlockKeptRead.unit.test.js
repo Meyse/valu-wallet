@@ -28,10 +28,19 @@ jest.mock('../../accounts/accountActions', () => ({
 jest.mock('../../accounts/accountList', () => ({unlockPromptText: () => 'Unlock', profileDisplayName: account => account?.id ?? ''}));
 jest.mock('../../state/profileLook', () => ({useProfileLook: () => null}));
 jest.mock('../../components/OnboardingBackground', () => ({__esModule: true, default: () => null, useBackgroundControls: () => ({fadeTo: jest.fn()})}));
-jest.mock('../../components/Sheet', () => ({BackdropSourceContext: require('react').createContext(null)}));
+// The password sheet: its content is always in the tree (a test opens it with the field's props).
+jest.mock('../../components/Sheet', () => ({
+  __esModule: true,
+  default: ({children}) => children,
+  BackdropSourceContext: require('react').createContext(null),
+}));
+jest.mock('../../components/PasswordPill', () => {
+  const {View} = require('react-native');
+  return props => <View {...props} />;
+});
 jest.mock('../../components/darkSystemStyle', () => ({useDarkSystemStyle: () => {}}));
 jest.mock('../../components/ValuButton', () => ({__esModule: true, default: () => null, TextLink: () => null}));
-jest.mock('../../components/Layout', () => ({ErrorText: () => null, useBottomGap: () => 0, useColumnWidth: () => 300, useTopBarTop: () => 40}));
+jest.mock('../../components/Layout', () => ({ErrorText: () => null, LogoTile: () => null, useBottomGap: () => 0, useColumnWidth: () => 300, useTopBarTop: () => 40}));
 jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/press', () => ({RIPPLE_ICON: {}}));
 jest.mock('../../state/redesignState', () => ({setRedesignEnabled: jest.fn()}));
