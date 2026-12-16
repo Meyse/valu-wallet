@@ -20,7 +20,7 @@ import {GradientOutline, ProfileIcon, ProfilePhoto, useShownProfile} from './Acc
 import {useValuIdRecheck} from '../state/valuIdClaim';
 import {useLastIdentityState} from '../state/identityState';
 import {identityStatusText} from '../credentials/identityRow';
-import {profileValuId} from './accountList';
+import {profileValuId, securityRowValue} from './accountList';
 import {lockWallet} from './accountActions';
 import {useAccounts} from './AccountsContext';
 import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
@@ -90,13 +90,7 @@ export default function AccountTab({navigation}) {
   // The identity check result of this profile, as Home or Identity check last read it (no read here).
   const identityStatus = identityStatusText(useLastIdentityState(open?.accountHash));
   const bioName = biometryName(biometry);
-  // A phone lock account (option B): the phone lock opens it, as the Security screen says; there is
-  // no Face ID switch to be on or off.
-  const security = record?.deviceLock === true
-    ? 'Phone lock'
-    : biometry?.biometry
-      ? `${bioName.charAt(0).toUpperCase()}${bioName.slice(1)} ${record?.biometry ? 'on' : 'off'}`
-      : null;
+  const security = securityRowValue(record, biometry, bioName);
 
   const lock = async () => {
     setLocking(true);

@@ -192,3 +192,12 @@ export const unlockPromptText = (
   }
   return `${lead} to unlock ${name}.`;
 };
+
+// The value of the Security row (Account tab). A phone lock account (option B): "Phone lock", as
+// the Security screen says (the lock opens it; there is no Face ID switch to be on or off). Else
+// "<biometry> on/off" when the phone has biometry, else none. bioName: biometryName(biometry).
+export const securityRowValue = (record, biometry, bioName) => {
+  if (record?.deviceLock === true) return 'Phone lock';
+  if (!biometry?.biometry) return null;
+  return `${bioName.charAt(0).toUpperCase()}${bioName.slice(1)} ${record?.biometry ? 'on' : 'off'}`;
+};
