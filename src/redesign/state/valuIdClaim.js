@@ -40,6 +40,7 @@
 import {useCallback, useRef} from 'react';
 import {useFocusEffect} from '@react-navigation/native';
 import {useSelector, useStore} from 'react-redux';
+import {serverTextOf} from '../credentials/serverText';
 import {checkFreeId, claimFreeValuId, freeIdAddress, freeIdFqn, idRegistration} from '../credentials/freeValuId';
 import {valuNetworkOf} from '../credentials/devNetworkGuard';
 import {captureSessionScope, scopeSessionAction, sessionScopeIsCurrent} from '../../actions/actions/updates/sessionRequests';
@@ -113,8 +114,8 @@ export async function startValuIdClaim(label, {getState, now = Date.now}, deps =
       return null;
     }
     // Nothing was sent yet: a refusal here is final ('failed' when the profile changed).
-    const refuse = refusal =>
-      writeValuId(accountHash, id => (id?.label === label && id.status === 'claiming' ? {...id, status: 'refused', refusal} : undefined))
+    const refuse = (refusal, cause = null) =>
+      writeValuId(accountHash, id => (id?.label === label && id.status === 'claiming' ? {...id, status: 'refused', refusal, ...(cause ? {cause} : {})} : undefined))
         .then(() => 'refused')
         .catch(() => 'claiming');
     const guard = () => {
@@ -144,7 +145,7 @@ export async function startValuIdClaim(label, {getState, now = Date.now}, deps =
       // A stop before the request left (notSent): nothing went out, as without the sent mark.
       if (e?.notSent) return releaseClaim(accountHash, label);
       if (e?.code === 'SESSION_CHANGED' || e?.outcomeUnknown) return releaseUnsent(accountHash, label);
-      return refuse(e?.refusal ?? 'failed');
+      return refuse(e?.refusal ?? 'failed', e?.serverError);
     }
     try {
       await writeValuId(accountHash, {
@@ -274,6 +275,7 @@ async function serviceSaysFailed(id, deps) {
 export const SERVER_READ_MS = 60000;
 // An unconfirmed claim: the server's "failed" counts from this long after the claim.
 export const SERVER_FAIL_GRACE_MS = 5 * 60 * 1000;
+const jobCauses = new Map(); // accountHash -> the server's text of a failed job (sanitized)
 const serverReadAt = new Map(); // accountHash -> time of the last read
 
 // The provisioning job the Valu server reports for the open profile: null (no job), 'committed',
@@ -288,6 +290,10 @@ export async function readProvisioning(sessionScope, deps = {}) {
     const job = identity.provisioning;
     if (job === null) return null;
     const state = typeof job === 'string' ? job : job && typeof job === 'object' ? job.status ?? job.state : undefined;
+    if (state === 'failed') {
+      const why = serverTextOf(job && typeof job === 'object' ? job.error ?? job.error_desc ?? job.message : null);
+      if (why) jobCauses.set(sessionScope?.accountHash ?? '', why);
+    }
     return ['committed', 'registered', 'failed'].includes(state) ? state : undefined;
   } catch (e) {
     return undefined;
@@ -304,7 +310,10 @@ async function serverJobOf(accountHash, id, sessionScope, now, deps) {
   return readProvisioning(sessionScope, deps);
 }
 // Tests: forget the read times.
-export const resetServerReads = () => serverReadAt.clear();
+export const resetServerReads = () => {
+  serverReadAt.clear();
+  jobCauses.clear();
+};
 
 // The check running per profile (account hash): a second caller gets it, so an ID is never linked
 // twice by two checks at once.
@@ -371,7 +380,11 @@ async function recheckOnce(accountHash, {getState, now = Date.now}, deps) {
     if (getState().authentication.activeAccount?.accountHash !== accountHash) return id.status;
     const failedIsOurs = id.status === 'registering' || (id.claimedAt != null && now() - id.claimedAt >= SERVER_FAIL_GRACE_MS);
     if (job === 'failed' && answer === 'absent' && failedIsOurs) {
-      await writeValuId(accountHash, cur => (cur && cur.identityAddress === id.identityAddress && VALU_ID_PENDING.includes(cur.status) ? {...cur, status: 'failed'} : undefined));
+      const cause = jobCauses.get(accountHash);
+      if (cause && typeof __DEV__ !== 'undefined' && __DEV__) console.warn('[free ValuID] provisioning job failed', JSON.stringify({serverError: cause}));
+      await writeValuId(accountHash, cur =>
+        cur && cur.identityAddress === id.identityAddress && VALU_ID_PENDING.includes(cur.status) ? {...cur, status: 'failed', ...(cause ? {cause} : {})} : undefined,
+      );
       return 'failed';
     }
     const server = job === null ? 'none' : job === 'committed' || job === 'registered' ? job : undefined;

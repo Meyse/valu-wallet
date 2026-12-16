@@ -170,6 +170,10 @@ function PhotoCircle({photo, icon, size, chip, onPress}) {
   );
 }
 
+// Large text: the label wraps after "Continue", not inside "without a photo" (Android re-check: a
+// single word alone on the second line).
+const NO_PHOTO_WRAPPED = 'Continue without\u00A0a\u00A0photo';
+
 export default function CustomizeProfile({navigation}) {
   const top = useTopBarTop();
   const bottomGap = useBottomGap();
@@ -285,7 +289,7 @@ export default function CustomizeProfile({navigation}) {
       ) : (
         <>
           <ValuButton label="Add a photo" onPress={openPhotoSheet} disabled={busy} testID="profile-add-photo" />
-          <TextLink label="Continue without a photo" onPress={goOn} style={linkStyle} testID="profile-no-photo" />
+          <TextLink label={inlineButtons ? NO_PHOTO_WRAPPED : 'Continue without a photo'} onPress={goOn} style={linkStyle} testID="profile-no-photo" />
         </>
       )}
     </View>
@@ -427,7 +431,8 @@ const styles = StyleSheet.create({
   dim: {backgroundColor: '#00000052'},
   itemEmoji: {fontSize: 36, lineHeight: 48, textAlign: 'center'},
   pressed: {opacity: 0.7},
-  buttons: {gap: 6},
-  linkWide: {alignSelf: 'stretch'},
+  buttons: {gap: 6, flexShrink: 0},
+  // Never squeezed below its tap height (44 pt iOS, 48 dp Android), also when it wraps.
+  linkWide: {alignSelf: 'stretch', flexShrink: 0, minHeight: IS_IOS ? 44 : 48, paddingVertical: 8},
   footer: {alignItems: 'center', paddingTop: 12},
 });

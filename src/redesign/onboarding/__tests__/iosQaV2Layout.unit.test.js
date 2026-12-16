@@ -22,7 +22,8 @@ describe('revealTarget (iOS DenseScreen, a focused field)', () => {
   it('never so far that the field top and its label leave the view', () => {
     // The label room above the field is 40: at most 400 - 40.
     expect(revealTarget({...field, end: 900})).toBe(360);
-    expect(revealTarget({...field, extra: 500, end: 0})).toBe(360);
+    // A field with extra room (password: meter, next field, hint) gives up all but 16 of it.
+    expect(revealTarget({...field, extra: 500, end: 0})).toBe(384);
   });
 });
 

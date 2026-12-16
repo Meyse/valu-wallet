@@ -13,8 +13,19 @@ export const FIELD_LABEL_ROOM = 40;
 // password hint was cut under Continue, and at the largest text Continue (the end of the content)
 // stayed under the keyboard because the scroll stopped at the field.
 // end: the scroll position at which the end to show (the step's block, or all the content) is in view.
+// A field with extra room (the password field: meter, next field, hint) may give up most of its
+// label room: the hint under the fields must not stay under the button (iOS re-check, SE, Create
+// password with the first field focused: the hint was half cut by Continue).
+export const FIELD_LABEL_ROOM_MIN = 16;
+// A tall field (a long name over several lines at large text) may scroll up too, as long as its last
+// FIELD_TAIL_ROOM stays in view, so the button after it shows whole and never as a strip (iOS
+// re-check, SE at the largest text: Continue was a 24 pt strip above the keyboard).
+export const FIELD_TAIL_ROOM = 72;
 export const revealTarget = ({fieldTop, fieldHeight, extra = 0, visible, end = 0}) => {
-  const labelTop = fieldTop - FIELD_LABEL_ROOM;
+  const labelTop =
+    extra > 0
+      ? Math.max(fieldTop - FIELD_LABEL_ROOM_MIN, fieldTop + fieldHeight - FIELD_TAIL_ROOM)
+      : fieldTop - FIELD_LABEL_ROOM;
   const fieldRoom = fieldTop + fieldHeight + REVEAL_MARGIN + extra - visible;
   return Math.min(Math.max(fieldRoom, end), labelTop);
 };

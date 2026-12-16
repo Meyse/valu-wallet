@@ -113,7 +113,15 @@ function AddressTag({label, onEdit}) {
   const [size, setSize] = useState(null);
   const fqn = label ? freeIdFqn(label) : '';
   return (
-    <View style={styles.tag} onLayout={e => setSize(e.nativeEvent.layout)} testID="valu-id-tag">
+    // A tap anywhere on the tag starts editing (Android re-check: only the pencil did). The pencil
+    // stays the one stop for a screen reader.
+    <Pressable
+      onPress={onEdit}
+      accessible={false}
+      importantForAccessibility="no"
+      style={styles.tag}
+      onLayout={e => setSize(e.nativeEvent.layout)}
+      testID="valu-id-tag">
       {size ? (
         <Svg width={size.width} height={size.height} style={StyleSheet.absoluteFill} accessible={false}>
           <Defs>
@@ -139,7 +147,7 @@ function AddressTag({label, onEdit}) {
         style={({pressed}) => [styles.tagEdit, pressedStyle(pressed, styles.pressed)]}>
         <Pencil />
       </Pressable>
-    </View>
+    </Pressable>
   );
 }
 

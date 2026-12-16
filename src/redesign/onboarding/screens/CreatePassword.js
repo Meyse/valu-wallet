@@ -21,6 +21,7 @@ import {colors, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
 
 const FIELDS_GAP = 24;
+const CONTENT_GAP = 32; // styles.content gap: between the fields and the note
 // Large text with the keyboard open, the note follows Continue (InlineNote): the button then
 // follows the fields (iOS QA of mockup v2, SE at the largest text: four lines of this note kept
 // Continue under the keyboard).
@@ -34,6 +35,7 @@ export default function CreatePassword({navigation}) {
   // Android QA of mockup v2: behind Continue). On a short phone the label of Password stays in view
   // first; the keyboard's Next key then moves to Confirm password, which scrolls into view.
   const [confirmHeight, setConfirmHeight] = useState(0);
+  const [noteHeight, setNoteHeight] = useState(0);
   const first = useRef(null);
   const second = useRef(null);
   const gate = getPasswordGate(password, confirm);
@@ -82,7 +84,7 @@ export default function CreatePassword({navigation}) {
                 inputRef={first}
                 returnKeyType="next"
                 onSubmit={() => second.current?.focus()}
-                revealExtra={METER_ROOM + FIELDS_GAP + confirmHeight}
+                revealExtra={METER_ROOM + FIELDS_GAP + confirmHeight + (noteHeight ? CONTENT_GAP + noteHeight : 0)}
                 testID="password-new"
               />
               <Meter strength={gate.strength} />
@@ -104,7 +106,9 @@ export default function CreatePassword({navigation}) {
             </View>
           </View>
           <InlineNote where="content">
-            <Text style={[type.body, styles.footnote]}>{FOOTNOTE}</Text>
+            <Text style={[type.body, styles.footnote]} onLayout={e => setNoteHeight(Math.ceil(e.nativeEvent.layout.height))}>
+              {FOOTNOTE}
+            </Text>
           </InlineNote>
         </View>
       </StepList>
