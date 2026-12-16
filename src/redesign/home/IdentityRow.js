@@ -100,7 +100,7 @@ export default function IdentityRow({row, loadError, busy = false, onPress, onCl
             accessibilityHint={rowCloseHint(row)}
             testID={`${testID}-close`}
             android_ripple={RIPPLE_ICON}
-            style={({pressed}) => [IS_ANDROID ? styles.closeAndroid : styles.closeIos, pressedStyle(pressed, {opacity: 0.7})]}>
+            style={({pressed}) => [styles.close, pressedStyle(pressed, {opacity: 0.7})]}>
             {IS_ANDROID ? (
               <Icon name="close" size={24} />
             ) : (
@@ -122,11 +122,10 @@ const styles = StyleSheet.create({
   row: {flexDirection: 'row', gap: 16, paddingTop: 16, paddingHorizontal: 16},
   // Room for the close button at the right of the title (it sits over the row, a control of its own).
   rowClosable: {paddingRight: 52},
-  // iOS (TipView): a 24 round button, centred on the title line, in a 44 pt touch area.
-  closeIos: {position: 'absolute', top: 6, right: 6, width: 44, height: 44, alignItems: 'center', justifyContent: 'center'},
+  // The touch area, 48 on both platforms (iOS needs 44 pt), centred on the title line. iOS
+  // (TipView): a 24 round button in it. Android: the Material 3 icon button, the 24 icon in it.
+  close: {position: 'absolute', top: 4, right: 4, width: 48, height: 48, alignItems: 'center', justifyContent: 'center'},
   closeDisc: {width: 24, height: 24, borderRadius: 12, backgroundColor: colors.fillIconButton, alignItems: 'center', justifyContent: 'center'},
-  // Android: the Material 3 icon button, 48 dp, the 24 icon centred on the title line.
-  closeAndroid: {position: 'absolute', top: 4, right: 4, width: 48, height: 48, alignItems: 'center', justifyContent: 'center'},
   tileSlot: {paddingBottom: 16},
   text: {flex: 1, paddingBottom: 16, gap: 4},
   titleRow: {flexDirection: 'row', justifyContent: 'space-between', gap: 8, minHeight: 24},
