@@ -158,6 +158,20 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
     }
   }
 
+  /** Keeps the API-30 auth parameters off older verifier paths. */
+  @RequiresApi(Build.VERSION_CODES.R)
+  private static class Api30Impl {
+    static void requireStrongBiometricOrCredentialPerUse(
+      KeyGenParameterSpec.Builder builder
+    ) {
+      builder.setUserAuthenticationParameters(
+        0,
+        KeyProperties.AUTH_BIOMETRIC_STRONG |
+          KeyProperties.AUTH_DEVICE_CREDENTIAL
+      );
+    }
+  }
+
   /** Keeps the API-35 MGF1 authorization method off older verifier paths. */
   @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
   private static class Api35Impl {
