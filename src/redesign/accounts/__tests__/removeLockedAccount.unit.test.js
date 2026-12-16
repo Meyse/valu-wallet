@@ -16,7 +16,7 @@ import {setAccounts, signOut} from '../../../actions/actionCreators';
 import {PERSONAL_DATA_STORAGE_INTERNAL_KEY, SERVICE_STORAGE_INTERNAL_KEY} from '../../../../env/index';
 import {deleteUser, updateUsers} from '../../../utils/asyncStore/authDataStorage';
 import {SecureStorage} from '../../../utils/keychain/secureStore';
-import {removeLockedAccount, unlockWithPassword} from '../accountActions';
+import {removeLockedAccount, unlockWithPassword, walletOpensWith} from '../accountActions';
 import {setDeeplinkData} from '../../../actions/actions/deeplink/creators/deeplink';
 
 const SECRET = Buffer.alloc(32, 1).toString('base64');
@@ -157,5 +157,15 @@ describe('remove a wallet this phone can no longer open', () => {
     await expect(removeLockedAccount({accountHash: hashOf('Main wallet'), deps: deps()})).rejects.toMatchObject({code: 'SWITCH_RUNNING'});
     releaseUnlock();
     await unlock;
+  });
+
+  it('the remove decision reads only the primary seed: a damaged service key never makes a wallet look lost', async () => {
+    await setup([]);
+    await updateUsers(users =>
+      users.map(user => ({...user, encryptedKeys: {...user.encryptedKeys, broken_service: 'not-a-ciphertext'}})),
+    );
+    expect(await walletOpensWith(hashOf('Dead'), SECRET)).toBe(true);
+    expect(await walletOpensWith(hashOf('Dead'), P1)).toBe(false);
+    expect(await walletOpensWith('nope', SECRET)).toBeNull();
   });
 });

@@ -187,6 +187,19 @@ export const accountWalletMatches = (accountHash, password) =>
     return accountWalletOpensWith(user, password);
   });
 
+// Whether the password opens the primary seed of this account, whatever its other keys do (a
+// damaged service key). The restore screen offers "Remove from this phone" only when this is false:
+// a wallet whose seed still opens is never offered for removal. Throws ACCOUNT_NOT_FOUND.
+export const accountPrimarySeedMatches = (accountHash, password) =>
+  queueUserStorageWrite(async () => {
+    const {users} = await readStoredUsersUnlocked();
+    const user = users.find(item => item.accountHash === accountHash);
+    if (user == null) throw codedError('ACCOUNT_NOT_FOUND', 'Account not found.');
+    const primary = user?.encryptedKeys?.[ELECTRUM];
+    if (typeof password !== 'string' || password.length === 0) return false;
+    return typeof primary === 'string' && primary.length > 0 && decryptkey(password, primary) !== false;
+  });
+
 // Writes the users in the order of `accountHashes`. The list must hold exactly these accounts:
 // an account added or removed since the caller read the list stops the write.
 export const setAccountOrder = accountHashes =>

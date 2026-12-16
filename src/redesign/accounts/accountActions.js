@@ -8,6 +8,7 @@ import defaultStore from '../../store';
 import {requestPassword} from '../../utils/auth/authBox';
 import {
   accountPasswordMatches,
+  accountPrimarySeedMatches,
   accountWalletMatches,
   readStoredAccounts,
   recoverPasswordMigration,
@@ -59,6 +60,7 @@ export const defaultDeps = () => ({
   readStoredAccounts,
   accountPasswordMatches,
   accountWalletMatches,
+  accountPrimarySeedMatches,
   recoverPasswordMigration,
   reencryptAccountPassword,
   resetPasswordForAllAccounts,
@@ -82,17 +84,28 @@ export const defaultDeps = () => ({
 // name used again), and the coin list entries of its name (userName). Throws when a record that is
 // there could not be removed, or when the file could not be read (then no account takes this name
 // now). A file that is not JSON at all holds nothing that could be read for this hash either.
+// Every step runs even when an earlier one failed (a coin list error never leaves the contacts);
+// the first error is thrown at the end.
 export async function clearAccountLeftovers(accountHash, userName = null) {
-  if (typeof userName === 'string' && userName.length > 0) await deleteUserFromCoin(userName, null);
-  await deleteAddressBookForUser(accountHash);
+  let first = null;
+  const step = async work => {
+    try {
+      await work();
+    } catch (e) {
+      if (first == null) first = e;
+    }
+  };
+  if (typeof userName === 'string' && userName.length > 0) await step(() => deleteUserFromCoin(userName, null));
+  await step(() => deleteAddressBookForUser(accountHash));
   // One read and the delete under the file lock: a read between the steps of another write never
   // counts as "no entry". A damaged file with no complete copy reads as empty (no entry), and
   // nothing is written; a file that could not be read throws.
-  await deleteAttestationDataForUser(accountHash);
+  await step(() => deleteAttestationDataForUser(accountHash));
   // The identity check memory of a removed account with this name (a hidden card, an SDK outcome).
-  await clearIdentityRecord(accountHash);
+  await step(() => clearIdentityRecord(accountHash));
   // The look (shown name, icon, photo) of a removed account with this name.
-  await clearProfileLook(accountHash);
+  await step(() => clearProfileLook(accountHash));
+  if (first != null) throw first;
 }
 
 const withDeps = deps => ({...defaultDeps(), ...(deps || {})});
@@ -304,11 +317,12 @@ export async function unlockWithPassword(shownHash, password, options = {}) {
   }
 }
 
-// The stored wallet (primary seed) of this account opens with this key. A phone lock account whose
-// secret opens the wallet but not another record is damaged, not lost: never the remove path.
+// The stored primary seed of this account opens with this key (other keys not checked). A phone
+// lock account whose secret opens the seed but not another record is damaged, not lost: never the
+// remove path. null: not known.
 export const walletOpensWith = async (accountHash, key, deps = null) => {
   try {
-    return (await withDeps(deps).accountWalletMatches(accountHash, key)) === true;
+    return (await withDeps(deps).accountPrimarySeedMatches(accountHash, key)) === true;
   } catch (e) {
     return null;
   }
