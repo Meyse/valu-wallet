@@ -18,7 +18,7 @@ export default function BackupWaySheet({visible, onClose, onDismiss, onChoose, c
       grabber
       cardStyle={sheetStyles.card}
       testID="backup-way-sheet">
-      <WaySheetTitle>Back up your wallet</WaySheetTitle>
+      <WaySheetTitle>Back up your profile</WaySheetTitle>
       <BigTile
         pending={pending}
         icon="cloudDark"

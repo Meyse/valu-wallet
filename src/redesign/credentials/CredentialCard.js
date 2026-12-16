@@ -158,7 +158,7 @@ function PassCode({card, width, expired, notVerified, ink}) {
   if (notVerified) {
     return (
       <Text style={[type.body, {color: ink}]} testID="pass-code-not-verified">
-        The wallet does not show a code for this pass.
+        ValuMe does not show a code for this pass.
       </Text>
     );
   }

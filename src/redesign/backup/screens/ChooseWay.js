@@ -72,7 +72,7 @@ export default function ChooseWay({navigation, route}) {
   const focusedNow = useRef(false);
   const secureWait = useRef(() => {});
   const next = useAfterDismiss();
-  const auth = useWalletAuth({body: 'Enter the password of this wallet to see your recovery phrase.'});
+  const auth = useWalletAuth({body: 'Enter the password of this profile to see your recovery phrase.'});
 
   useEffect(() => {
     let alive = true;
@@ -256,7 +256,7 @@ export default function ChooseWay({navigation, route}) {
             <Icon name="shieldCheck" />
           </View>
           <Text style={[type.title, styles.center, {color: colors.text}]} accessibilityRole="header">
-            Back up your wallet
+            Back up your profile
           </Text>
           <Text style={[type.bodyLarge, styles.center, {color: colors.textSecondary}]}>
             Keep a copy of your recovery phrase.

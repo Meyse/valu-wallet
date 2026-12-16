@@ -7,8 +7,8 @@ import {biometryIcon, biometryName} from '../logic/biometry';
 // May the Lock step write a new secret? Only when no wallet on this phone still opens with the stored
 // one. The DURABLE account list decides (the store can be empty after a startup that failed before
 // it loaded the accounts): a phone lock account there allows a new secret only when the stored one
-// is gone for good ('missing'); a list that cannot be read, or a status that is not known, refuses.
-// Resolves true or false; never throws.
+// is gone for good ('missing'); a list that cannot be read (a failed, null or undefined read, never
+// taken as an empty list), or a status that is not known, refuses. Resolves true or false; never throws.
 export async function secretReplaceable({deps = {}} = {}) {
   let stored;
   try {
@@ -16,7 +16,8 @@ export async function secretReplaceable({deps = {}} = {}) {
   } catch (e) {
     return false;
   }
-  if (!(stored ?? []).some(account => account?.deviceLock === true)) return true;
+  if (!Array.isArray(stored)) return false;
+  if (!stored.some(account => account?.deviceLock === true)) return true;
   try {
     return (await (deps.getDeviceLockSecretStatus ?? getDeviceLockSecretStatus)()) === 'missing';
   } catch (e) {
@@ -42,18 +43,18 @@ const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 export function lockCopy(support, biometry, os = Platform.OS) {
   const ios = os === 'ios';
   const biometric = support?.biometric === true;
-  const head = 'Your wallet is encrypted on this phone.';
+  const head = 'Your profiles are encrypted on this phone.';
   const tail = 'Nothing goes to Valu.';
   if (!biometric) {
     return ios
-      ? {button: 'Use passcode', body: `${head} Your iPhone passcode opens it. ${tail}`, icon: 'lock48'}
-      : {button: 'Use screen lock', body: `${head} Your screen lock opens it. ${tail}`, icon: 'lock48'};
+      ? {button: 'Use passcode', body: `${head} Your iPhone passcode opens ValuMe. ${tail}`, icon: 'lock48'}
+      : {button: 'Use screen lock', body: `${head} Your screen lock opens ValuMe. ${tail}`, icon: 'lock48'};
   }
   if (ios) {
     const name = biometryName(biometry); // Face ID, Touch ID
     return {
       button: `Use ${name}`,
-      body: `${head} ${name} opens it. Your iPhone passcode is the backup. ${tail}`,
+      body: `${head} ${name} opens ValuMe. Your iPhone passcode is the backup. ${tail}`,
       icon: biometryIcon(biometry),
     };
   }
@@ -61,7 +62,7 @@ export function lockCopy(support, biometry, os = Platform.OS) {
   const name = fingerprint ? 'fingerprint' : biometryName(biometry);
   return {
     button: `Use ${name}`,
-    body: `${head} ${fingerprint ? 'Your fingerprint' : cap(name)} opens it. Your screen lock is the backup. ${tail}`,
+    body: `${head} ${fingerprint ? 'Your fingerprint' : cap(name)} opens ValuMe. Your screen lock is the backup. ${tail}`,
     icon: biometryIcon(biometry),
   };
 }

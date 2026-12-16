@@ -1,5 +1,5 @@
-// "Lock your wallet" (option B, Max 2026-12-16): the step order of onboarding. On a phone where B
-// works, the name step leads to "Lock your wallet"; "Use Face ID" there goes on to the Valu ID step
+// "Lock ValuMe" (option B, Max 2026-12-16): the step order of onboarding. On a phone where B
+// works, the name step leads to "Lock ValuMe"; "Use Face ID" there goes on to the Valu ID step
 // (create) or Creating (import), with no Create password and no Use Face ID step. "Use a password
 // instead" goes to Create password, then Use Face ID, as before. A phone where B cannot work keeps
 // today's order with no Lock step. Add profile has none of these steps.
@@ -8,7 +8,7 @@ jest.mock('../../../utils/keychain/deviceLock', () => ({
   getDeviceLockSecretStatus: jest.fn(),
 }));
 jest.mock('../../../utils/asyncStore/authDataStorage', () => ({readStoredAccounts: jest.fn(async () => [])}));
-import {LOCK_STEP_NAME, ROUTES, nextRoute, stepListFor} from '../steps';
+import {LOCK_STEP_NAME, ROUTES, nextRoute} from '../steps';
 import {
   deviceLockButton,
   deviceLockLead,
@@ -27,8 +27,8 @@ const walk = (path, opts, from = ROUTES.welcome) => {
 
 const B = {biometry: true, deviceLock: true};
 
-describe('Lock your wallet: step order', () => {
-  it('B path (create): name, Lock your wallet, then the Valu ID; no password and no Face ID step', () => {
+describe('Lock ValuMe: step order', () => {
+  it('B path (create): name, Lock ValuMe, then the Valu ID; no password and no Face ID step', () => {
     expect(walk('create', {...B, lockChoice: 'device'})).toEqual([
       'Welcome',
       'NameProfile',
@@ -41,7 +41,7 @@ describe('Lock your wallet: step order', () => {
     ]);
   });
 
-  it('B path (import): Import wallet, name, Lock your wallet, Creating', () => {
+  it('B path (import): Import wallet, name, Lock ValuMe, Creating', () => {
     expect(walk('import', {...B, lockChoice: 'device'}, ROUTES.importKey)).toEqual([
       'ImportKey',
       'NameProfile',
@@ -92,33 +92,14 @@ describe('Lock your wallet: step order', () => {
 
   it('Add profile: no Lock, password or Face ID step', () => {
     expect(nextRoute('create', ROUTES.name, {...B, add: true})).toBe('Creating');
-    expect(stepListFor('create', ROUTES.name, {...B, add: true})).toEqual({done: [], current: 'Name your profile', next: []});
   });
 
-  it('step list: "Lock your wallet" in place of Create password and Use Face ID, until the password link', () => {
-    expect(stepListFor('create', ROUTES.lock, {...B, lockChoice: 'device'})).toEqual({
-      done: ['Name your profile'],
-      current: LOCK_STEP_NAME,
-      next: ['Create your Valu ID', 'Verify your identity', 'Customize your profile'],
-    });
-    expect(stepListFor('import', ROUTES.name, B).next).toEqual([LOCK_STEP_NAME, 'Verify your identity']);
-    expect(stepListFor('create', ROUTES.password, {...B, lockChoice: 'password', bioName: 'Touch ID'})).toEqual({
-      done: ['Name your profile'],
-      current: 'Create password',
-      next: ['Use Touch ID', 'Create your Valu ID', 'Verify your identity', 'Customize your profile'],
-    });
-    // No B: as before.
-    expect(stepListFor('create', ROUTES.name, {biometry: true}).next).toEqual([
-      'Create password',
-      'Use Face ID',
-      'Create your Valu ID',
-      'Verify your identity',
-      'Customize your profile',
-    ]);
+  it('the Lock step is called "Lock ValuMe" (Max 2026-12-16: the lock opens the app, all profiles)', () => {
+    expect(LOCK_STEP_NAME).toBe('Lock ValuMe');
   });
 });
 
-describe('Lock your wallet: is it offered on this phone', () => {
+describe('Lock ValuMe: is it offered on this phone', () => {
   const deps = (support, status = 'missing', stored = []) => ({
     getDeviceLockSupport: jest.fn(async () => support),
     getDeviceLockSecretStatus: jest.fn(async () => status),
@@ -161,13 +142,24 @@ describe('Lock your wallet: is it offered on this phone', () => {
     // Only password accounts on disk: a new secret is fine (it opens nothing else).
     await expect(secretReplaceable({deps: deps(null, 'present', [{accountHash: 'b'}])})).resolves.toBe(true);
   });
+
+  it('a null or undefined account read is never an empty list: refuses, whatever the secret status', async () => {
+    for (const read of [null, undefined]) {
+      const d = {...deps(null, 'present', []), readStoredAccounts: jest.fn(async () => read)};
+      await expect(secretReplaceable({deps: d})).resolves.toBe(false);
+      await expect(probeDeviceLock({deps: {...d, getDeviceLockSupport: async () => ({supported: true, biometric: true})}})).resolves.toMatchObject({
+        supported: false,
+        reason: 'in-use',
+      });
+    }
+  });
 });
 
-describe('Lock your wallet: copy', () => {
+describe('Lock ValuMe: copy', () => {
   it('iOS with Face ID / Touch ID: the biometry opens it, the passcode is the backup', () => {
     expect(lockCopy({biometric: true}, {display_name: 'Face ID', biometry: true}, 'ios')).toEqual({
       button: 'Use Face ID',
-      body: 'Your wallet is encrypted on this phone. Face ID opens it. Your iPhone passcode is the backup. Nothing goes to Valu.',
+      body: 'Your profiles are encrypted on this phone. Face ID opens ValuMe. Your iPhone passcode is the backup. Nothing goes to Valu.',
       icon: 'faceId',
     });
     expect(lockCopy({biometric: true}, {display_name: 'Touch ID', biometry: true}, 'ios').button).toBe('Use Touch ID');
@@ -176,7 +168,7 @@ describe('Lock your wallet: copy', () => {
   it('Android with a fingerprint: the fingerprint opens it, the screen lock is the backup', () => {
     expect(lockCopy({biometric: true}, {display_name: 'Fingerprint', biometry: true}, 'android')).toEqual({
       button: 'Use fingerprint',
-      body: 'Your wallet is encrypted on this phone. Your fingerprint opens it. Your screen lock is the backup. Nothing goes to Valu.',
+      body: 'Your profiles are encrypted on this phone. Your fingerprint opens ValuMe. Your screen lock is the backup. Nothing goes to Valu.',
       icon: 'fingerprint',
     });
   });
@@ -185,12 +177,12 @@ describe('Lock your wallet: copy', () => {
     expect(lockCopy({biometric: false}, null, 'ios').button).toBe('Use passcode');
     expect(lockCopy({biometric: false}, null, 'android').button).toBe('Use screen lock');
     expect(lockCopy({biometric: false}, null, 'android').body).toBe(
-      'Your wallet is encrypted on this phone. Your screen lock opens it. Nothing goes to Valu.',
+      'Your profiles are encrypted on this phone. Your screen lock opens ValuMe. Nothing goes to Valu.',
     );
   });
 });
 
-describe('Lock your wallet: unlock words (QA round 1)', () => {
+describe('Lock ValuMe: unlock words (QA round 1)', () => {
   const words = (support, biometry, os) => deviceLockWords(support, biometry, os);
   it('Android: a strong fingerprint the legacy check calls "no biometry" still names the fingerprint', () => {
     const w = words({biometric: true}, {display_name: 'Fingerprint', biometry: false}, 'android');

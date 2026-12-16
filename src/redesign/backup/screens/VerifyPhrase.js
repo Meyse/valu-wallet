@@ -142,8 +142,8 @@ export default function VerifyPhrase({navigation}) {
       </StepList>
       <BackupDone
         visible={done}
-        title="Wallet backed up"
-        body="If you lose this phone, use your recovery phrase to restore your wallet."
+        title="Profile backed up"
+        body="If you lose this phone, use your recovery phrase to restore your profile."
         onDone={finish}
       />
     </DenseScreen>

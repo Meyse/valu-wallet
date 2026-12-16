@@ -13,7 +13,7 @@ import {biometryName} from '../logic/biometry';
 import {refreshBiometry, refreshKept, useBiometry, useKept} from '../logic/biometryCache';
 import {colors, type} from '../theme/tokens';
 import {accountsWithOwnPassword, setFaceIdForAllAccounts} from './accountActions';
-import {securityCopy} from './changePasswordCopy';
+import {addPasswordKeptNote, securityCopy} from './changePasswordCopy';
 import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
 import {selectOpenDeviceLock} from '../unlock/deviceLockUnlock';
 import {useDeviceLockWords} from '../unlock/useDeviceLockWords';
@@ -128,7 +128,11 @@ export default function SecurityScreen({navigation}) {
           ) : null}
           <Row
             title={deviceLock ? 'Add a password' : 'Change password'}
-            body={deviceLock ? 'Unlock with a password as well. The wallet is encrypted again with it.' : copy.password}
+            body={
+              deviceLock
+                ? `Unlock with a password as well. Your profiles are encrypted again with it.${addPasswordKeptNote(kept)}`
+                : copy.password
+            }
             onPress={() => navigation.navigate('RedesignChangePassword')}
             testID="security-change-password"
           />

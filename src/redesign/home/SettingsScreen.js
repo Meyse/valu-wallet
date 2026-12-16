@@ -40,7 +40,7 @@ export function DebugRows({navigation}) {
     <View style={{gap: 8}}>
       <Text style={[type.label, {color: colors.textSecondary, paddingHorizontal: 4}]}>Debug build only</Text>
       <Row
-        title="Back up wallet"
+        title="Back up profile"
         body="Opens the backup flow. Home shows the backup card only with funds."
         onPress={() => navigation.navigate('RedesignBackup')}
         testID="settings-debug-backup"
@@ -103,7 +103,7 @@ export default function SettingsScreen({navigation}) {
           Settings
         </Text>
         <View style={{gap: 8}}>
-          <Row title="Lock wallet" body="You unlock it again on the next screen." onPress={lock} busy={locking} testID="settings-lock" />
+          <Row title="Lock ValuMe" body="You unlock it again on the next screen." onPress={lock} busy={locking} testID="settings-lock" />
           <Row
             title="Old wallet UI"
             body="Use the previous design. Settings there has a way back."

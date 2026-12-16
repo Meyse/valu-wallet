@@ -4,6 +4,8 @@ import {BigNumber} from 'verus-typescript-primitives';
 import {saltedDecryptMGK, saltedEncryptMGK} from '../crypto/crypto';
 import {
   ANDROID_BIOMETRIC_CREDENTIAL_STATUS,
+  assertBiometricVaultReplaceable,
+  createBiometricCredentialUnreadableError,
   generateBiometricCredential,
   getAndroidBiometricCredentialStatus,
   getBiometricCredential,
@@ -206,6 +208,9 @@ const persistAndVerifyDestination = async (
   previousDestination,
   preserveCurrentDestinationOnFailure,
 ) => {
+  // The flags written below keep every bit but the vault bit: from a read, never a null read or
+  // flags in memory (retryable, nothing written, no new key; the legacy sources stay for the next start).
+  const previousFlags = await SecureStorage._readConfirmedFlagsUnlocked();
   const credential =
     existingCredential == null
       ? await generateBiometricCredential()
@@ -218,10 +223,6 @@ const persistAndVerifyDestination = async (
     );
   }
 
-  const storedFlags = await AsyncStorage.getItem(SECURE_STORE_FLAG_KEY);
-  const previousFlags = new BigNumber(
-    storedFlags == null ? SecureStorage.flags.toString() : storedFlags,
-  );
   const newFlags = previousFlags.or(
     SecureStorage.constructor.FLAG_STORE_HAS_BIOMETRIC_VAULT,
   );
@@ -287,6 +288,9 @@ const persistAndVerifyDestination = async (
 
 const removeVerifiedSources = async sources => {
   const removals = [];
+  // The legacy vault's wrapping credential goes only with the vault it opened. A credential with no
+  // vault read (a read that came back null can be a failed read) is kept: deleting it would make
+  // that vault unreadable for good. A later migration reads the vault and removes both.
   if (sources.preCurrentVault) {
     removals.push(async () => {
       await AsyncStorage.removeItem(
@@ -296,8 +300,6 @@ const removeVerifiedSources = async sources => {
         await removePreCurrentSetBiometricCredential();
       }
     });
-  } else if (sources.vaultCredential) {
-    removals.push(() => removePreCurrentSetBiometricCredential());
   }
   if (sources.directService) {
     removals.push(() => removePreCurrentSetLegacyBiometricData());
@@ -313,26 +315,41 @@ const removeVerifiedSources = async sources => {
   }
 };
 
-const migrateUnlocked = async title => {
+const migrateUnlocked = async (title, replaceUnreadableVault) => {
   await SecureStorage.recoverTransitionUnlocked();
-  await SecureStorage.loadStoredFlagsUnlocked();
 
   const discovered = await discoverSources();
   if (!sourceContainsPasswordData(discovered.sources)) {
     return {migrated: false, data: null};
   }
+  // From here the flags may be written. The store is initialized at app start (VerusMobile.js), so
+  // its flags are stored: a null read is a failed read, never "no flags" (flags of 0 would drop the
+  // encryption bit). Retryable, nothing written; the legacy sources stay for the next attempt.
+  await SecureStorage._readConfirmedFlagsUnlocked();
 
   // All password plaintext remains in memory. Legacy records are unchanged if
   // any prompt, parse, decrypt, native-key, or destination verification fails.
   const legacyData = await readSourceData(discovered, title);
   let destination = await AsyncStorage.getItem(BIOMETRIC_VAULT_STORAGE_KEY);
   const destinationStatus = await getAndroidBiometricCredentialStatus();
+  // The destination is discarded only through assertBiometricVaultReplaceable (keychain.js): its key
+  // is gone or permanently invalidated or its ciphertext malformed, or KEY_ONLY when the caller
+  // allows a new vault. Any other status throws the retryable read error and changes nothing.
   if (
     destination != null &&
     destinationStatus !== ANDROID_BIOMETRIC_CREDENTIAL_STATUS.VALID
   ) {
+    assertBiometricVaultReplaceable(destinationStatus, destination, replaceUnreadableVault);
     await discardUnrecoverableDestination();
     destination = null;
+  } else if (
+    destination == null &&
+    destinationStatus === ANDROID_BIOMETRIC_CREDENTIAL_STATUS.VALID &&
+    SecureStorage.biometryFlagSet()
+  ) {
+    // A usable key and the stored-vault flag, but the destination read null: a failed read, not an
+    // empty vault. Merging into {} would replace its entries. Retryable; nothing is written.
+    throw createBiometricCredentialUnreadableError();
   }
   const current = await readCurrentDestination(
     destinationStatus,
@@ -358,10 +375,13 @@ const migrateUnlocked = async title => {
  * deliberately no marker or crash-recovery journal: an interrupted attempt
  * leaves legacy data intact, and the user can authenticate with their password.
  */
-export const migrateLegacyAndroidBiometricVault = title => {
+// replaceUnreadableVault: see SecureStore._assertVaultReplaceableUnlocked.
+export const migrateLegacyAndroidBiometricVault = (title, {replaceUnreadableVault = false} = {}) => {
   if (Platform.OS !== 'android') {
     return Promise.resolve({migrated: false, data: null});
   }
 
-  return SecureStorage.withStoreMutationLock(() => migrateUnlocked(title));
+  return SecureStorage.withStoreMutationLock(() =>
+    migrateUnlocked(title, replaceUnreadableVault),
+  );
 };

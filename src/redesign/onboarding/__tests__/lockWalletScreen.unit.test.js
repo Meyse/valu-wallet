@@ -1,4 +1,4 @@
-// The "Lock your wallet" step (option B). "Use Face ID" makes and proves the secret (system prompt),
+// The "Lock ValuMe" step (option B). "Use Face ID" makes and proves the secret (system prompt),
 // keeps it as the run's password and goes on with no password step; a cancel stays on the step with
 // no error; "Use a password instead" goes to Create password and never puts the secret in its fields.
 import React from 'react';
@@ -51,7 +51,7 @@ const makeOb = changes => ({
   deviceLock: {supported: true, reason: null, biometric: true},
   lockChoice: null,
   password: '',
-  flow: {biometry: true, bioName: 'Face ID', add: false, deviceLock: true, lockChoice: null},
+  flow: {biometry: true, add: false, deviceLock: true, lockChoice: null},
   setPassword: jest.fn(),
   setUseBiometrics: jest.fn(),
   setLockChoice: jest.fn(),
@@ -76,7 +76,7 @@ const render = async () => {
   return {tree, navigation};
 };
 
-describe('Lock your wallet step', () => {
+describe('Lock ValuMe step', () => {
   beforeEach(() => {
     mockCreate.mockReset();
     mockReplaceable = true;
@@ -210,6 +210,6 @@ describe('Lock your wallet step', () => {
     });
     expect(mockCreate).not.toHaveBeenCalled();
     expect(navigation.navigate).not.toHaveBeenCalled();
-    expect(byId(tree, 'error-text')[0].props.children).toBe('This phone already has a wallet locked this way. Use a password.');
+    expect(byId(tree, 'error-text')[0].props.children).toBe('This phone already has a profile locked this way. Use a password.');
   });
 });

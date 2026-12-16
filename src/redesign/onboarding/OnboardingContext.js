@@ -1,8 +1,8 @@
 // In-memory state of one onboarding run. The phrase, key and password live only here,
 // in React state, until createProfileFromSeed encrypts them. Nothing is persisted or logged.
-import React, {createContext, useContext, useMemo, useRef, useState} from 'react';
+import React, {createContext, useContext, useEffect, useMemo, useRef, useState} from 'react';
 import {recoverySecretChange} from '../logic/recoverySecret';
-import {biometryName} from '../logic/biometry';
+import {releaseBiometricPasswordStore} from '../../utils/keychain/biometrics';
 
 const OnboardingContext = createContext(null);
 
@@ -21,7 +21,7 @@ export function OnboardingProvider({
   const [secret, setSecret] = useState(null); // recovery phrase or private key
   const [password, setPassword] = useState('');
   const [useBiometrics, setUseBiometrics] = useState(false);
-  // "Lock your wallet" (option B): what this phone allows ({supported, reason, biometric}, null until
+  // "Lock ValuMe" (option B): what this phone allows ({supported, reason, biometric}, null until
   // read) and the user's choice ('device' | 'password' | null). With 'device', `password` holds the
   // phone lock secret (made and stored on the Lock step): in memory only, as a typed password.
   const [deviceLock, setDeviceLock] = useState(null);
@@ -51,6 +51,23 @@ export function OnboardingProvider({
   const sheetReturn = useRef(null);
   // The secret of the last setRecoverySecret call, also before React shows it.
   const secretRef = useRef(null);
+  // Android, Use Face ID (one prompt): the opaque id of the vault credential that the prompt at
+  // "Turn on" opened; the native module holds the credential, Creating writes the password with it.
+  // A new value, reset (Back to the start, Skip, dropSecrets) and leaving the onboarding release it.
+  const biometricHandle = useRef(null);
+  const setBiometricHandle = next => {
+    const previous = biometricHandle.current;
+    biometricHandle.current = next ?? null;
+    if (previous != null && previous !== next) releaseBiometricPasswordStore(previous);
+  };
+  useEffect(
+    () => () => {
+      const held = biometricHandle.current;
+      biometricHandle.current = null;
+      if (held != null) releaseBiometricPasswordStore(held);
+    },
+    [],
+  );
 
   const value = useMemo(
     () => ({
@@ -80,14 +97,15 @@ export function OnboardingProvider({
       setPassword,
       useBiometrics,
       setUseBiometrics,
+      biometricHandle,
+      setBiometricHandle,
       deviceLock,
       setDeviceLock,
       lockChoice,
       setLockChoice,
-      // The options of nextRoute and stepListFor (logic/steps.js) for this run.
+      // The options of nextRoute (logic/steps.js) for this run.
       flow: {
         biometry: biometry?.biometry === true,
-        bioName: biometryName(biometry),
         add: mode === 'add',
         deviceLock: mode !== 'add' && deviceLock?.supported === true,
         lockChoice,
@@ -117,6 +135,7 @@ export function OnboardingProvider({
         secretRef.current = null;
         setPassword('');
         setUseBiometrics(false);
+        setBiometricHandle(null);
         setLockChoice(null);
         setNfcBackup(null);
         setSeedHasZ(false);

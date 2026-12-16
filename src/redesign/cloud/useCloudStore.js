@@ -61,8 +61,8 @@ export const cloudCopy = (kind = IS_ANDROID ? 'gdrive' : 'icloud') => {
       ? 'Add a Google account in Settings. Then come back to save the backup.'
       : 'Turn on iCloud Drive in Settings. Then come back to save the backup.',
     offRestoreBody: android
-      ? 'Add a Google account in Settings. Then come back to restore your wallet.'
-      : 'Turn on iCloud Drive in Settings. Then come back to restore your wallet.',
+      ? 'Add a Google account in Settings. Then come back to restore your profile.'
+      : 'Turn on iCloud Drive in Settings. Then come back to restore your profile.',
     unlockTitle: `Unlock your ${name} backup`,
     // name: the account name in the backup (cleaned), when the file has one.
     unlockBody: (date, name) => {
@@ -83,7 +83,7 @@ export const cloudCopy = (kind = IS_ANDROID ? 'gdrive' : 'icloud') => {
       ? 'Your phone could not reach Google Drive. Check your connection, then try again.'
       : 'Your iPhone could not reach iCloud. Check your connection, then try again.',
     damagedTitle: 'This backup is damaged',
-    damagedBody: 'ValuMe cannot open it. Import your wallet in a different way.',
+    damagedBody: 'ValuMe cannot open it. Import your profile in a different way.',
     updateTitle: 'Update ValuMe',
     updateBody: 'A newer version of ValuMe made this backup. Update the app, then try again.',
   };

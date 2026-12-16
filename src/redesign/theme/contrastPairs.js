@@ -64,7 +64,7 @@ export const PAIRS = [
   {fg: 'textPlaceholder', bg: SCREEN, kind: 'large', where: 'Home: zero balance "0.00" (48 px)'},
   {fg: 'accent', bg: SCREEN, kind: 'text', where: 'Money: selected range'},
   {fg: 'accent', bg: ROW, kind: 'text', where: 'Home: "See all" under the activity rows'},
-  {fg: 'text', bg: ['accentFill'], kind: 'text', where: 'Sheets: accent button label ("Create request", "Go to wallet")'},
+  {fg: 'text', bg: ['accentFill'], kind: 'text', where: 'Sheets: accent button label ("Create request", "Go to Home")'},
   {fg: 'primary', bg: SCREEN, kind: 'text', where: 'Text links (ValuButton TextLink) on screens and sheets'},
   {fg: 'textOnPrimary', bg: ['primary'], kind: 'text', where: 'All screens: primary button label; Money: "See details" pill'},
   {fg: '#525252', bg: ['primary'], kind: 'text', where: 'Import way sheet: big option body'},

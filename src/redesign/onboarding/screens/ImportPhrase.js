@@ -5,11 +5,11 @@ import {StyleSheet, View} from 'react-native';
 // Same clipboard API as the rest of the app (SendWizardRecipient, AddressBook).
 import {Clipboard} from 'react-native';
 import ValuButton, {TextLink} from '../../components/ValuButton';
-import {DenseScreen, ErrorText, Heading, StepList, TopBar, useFocusOnArrival} from '../../components/Layout';
+import {DenseScreen, ErrorText, Heading, StepBlock, TopBar, useFocusOnArrival} from '../../components/Layout';
 import StepIcon from '../../components/StepIcons';
 import {Grid, Segmented, WordSlot} from '../../components/PhraseGrid';
 import {checkPhrase, normalizeWord, parsePastedPhrase, placeWords} from '../../logic/importValidation';
-import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
+import {ROUTES, nextRoute} from '../../logic/steps';
 import {useOnboarding} from '../OnboardingContext';
 import useSecureScreen from '../../components/useSecureScreen';
 
@@ -18,17 +18,13 @@ const SWITCH = [
   {value: 24, label: '24 words'},
 ];
 
-// Paper round 8 has two takes of this screen. true: the full step list with the import icon, and the
-// screen scrolls ("Alternative - Import phrase 03 - step list, scrolls"). false: the title only, no
-// icon and no list ("Import phrase 03 - Enter phrase"), because the 12-word grid leaves little room.
-const SHOW_STEP_LIST = true;
+// Paper round 8 has two takes of this screen: with the step list and the import icon ("Alternative -
+// Import phrase 03 - step list, scrolls"), and the title only ("Import phrase 03 - Enter phrase").
+// This keeps the import icon; the step list is gone from every onboarding step (Max 2026-12-16).
 
 export default function ImportPhrase({navigation}) {
   useSecureScreen();
   const ob = useOnboarding();
-  const steps = SHOW_STEP_LIST
-    ? stepListFor('import', ROUTES.importPhrase, ob.flow)
-    : {done: [], next: []};
   const [count, setCount] = useState(12);
   const [words, setWords] = useState(() => Array(12).fill(''));
   const [focus, setFocus] = useState(0);
@@ -123,10 +119,10 @@ export default function ImportPhrase({navigation}) {
             testID="import-continue"
           />
         }>
-        <StepList done={steps.done} next={steps.next}>
+        <StepBlock>
           <View style={styles.content}>
             <Heading
-              icon={SHOW_STEP_LIST ? <StepIcon name="import" /> : undefined}
+              icon={<StepIcon name="import" />}
               title="Enter your phrase"
               body="Type each word in order, or paste the phrase."
             />
@@ -160,7 +156,7 @@ export default function ImportPhrase({navigation}) {
               />
             </View>
           </View>
-        </StepList>
+        </StepBlock>
     </DenseScreen>
   );
 }

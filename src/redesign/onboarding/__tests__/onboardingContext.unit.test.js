@@ -101,3 +101,31 @@ describe('setRecoverySecret: confirmed name', () => {
     unmount();
   });
 });
+
+// Android Use Face ID (one prompt): the handle of the vault prompt is released when it is replaced,
+// on reset (dropSecrets, back to the start) and when the onboarding closes.
+describe('biometric handle', () => {
+  const {NativeModules, Platform} = require('react-native');
+  const release = NativeModules.VerusBiometricEnrollment.releaseAuthorizedEnrollmentBoundCredential;
+  const originalPlatform = Platform.OS;
+  beforeEach(() => {
+    Platform.OS = 'android';
+    release.mockClear();
+  });
+  afterAll(() => {
+    Platform.OS = originalPlatform;
+  });
+
+  it('is released on replace, reset and leaving the onboarding', async () => {
+    const {ob, unmount} = renderOnboarding();
+    act(() => ob.current.setBiometricHandle('h1'));
+    expect(ob.current.biometricHandle.current).toBe('h1');
+    act(() => ob.current.setBiometricHandle('h2'));
+    act(() => ob.current.reset());
+    expect(ob.current.biometricHandle.current).toBeNull();
+    act(() => ob.current.setBiometricHandle('h3'));
+    unmount();
+    await Promise.resolve();
+    expect(release.mock.calls.map(c => c[0])).toEqual(['h1', 'h2', 'h3']);
+  });
+});

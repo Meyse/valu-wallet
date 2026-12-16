@@ -58,7 +58,7 @@ export default function ChipPassword({navigation}) {
     },
     [],
   );
-  const auth = useWalletAuth({body: 'Enter the password of this wallet to write its recovery phrase to the chip.'});
+  const auth = useWalletAuth({body: 'Enter the password of this profile to write its recovery phrase to the chip.'});
   // "Write down the words" on the no-NFC sheet: back to "Choose a way" once that sheet is gone (iOS),
   // where the "Keep your phrase secret" sheet opens.
   const next = useAfterDismiss();
@@ -147,7 +147,7 @@ export default function ChipPassword({navigation}) {
     wrong: 'This password is not right. Try again.',
     weak: 'Make it longer. Try 3 or 4 unrelated words.',
     mismatch: 'The passwords do not match. Enter the same password in both fields.',
-    lock: 'The phone lock did not open the wallet. Try again.',
+    lock: 'The phone lock did not open ValuMe. Try again.',
   }[error];
 
   return (
@@ -162,7 +162,7 @@ export default function ChipPassword({navigation}) {
             body={
               own
                 ? 'Choose a password for the chip. You need it to restore from the chip.'
-                : 'Enter your wallet password. You need it to restore from the chip.'
+                : 'Enter your ValuMe password. You need it to restore from the chip.'
             }
           />
           <View style={styles.fields}>
@@ -173,7 +173,7 @@ export default function ChipPassword({navigation}) {
                 setPassword(t);
                 setWrong(false);
               }}
-              label={own ? 'Chip password' : 'Wallet password'}
+              label={own ? 'Chip password' : 'ValuMe password'}
               placeholder={own ? 'Chip password' : undefined}
               error={error === 'wrong' || error === 'weak'}
               editable={!busy}
@@ -199,7 +199,7 @@ export default function ChipPassword({navigation}) {
           {deviceLock ? null : (
             <View style={styles.links}>
               <TextLink
-                label={own ? 'Use the wallet password' : 'Use a different password'}
+                label={own ? 'Use the ValuMe password' : 'Use a different password'}
                 onPress={switchMode}
                 testID="chip-password-mode"
               />
@@ -256,7 +256,7 @@ export default function ChipPassword({navigation}) {
         onClose={() => setNoPhrase(false)}
         icon={<Icon name="shieldAlert" />}
         title="No recovery phrase to write"
-        body="This wallet was not made from 24 words. A chip backup needs the 24 words."
+        body="This profile was not made from 24 words. A chip backup needs the 24 words."
         testID="chip-no-phrase-sheet"
         buttons={[{label: 'Close', onPress: () => setNoPhrase(false), testID: 'chip-no-phrase-close'}]}
       />

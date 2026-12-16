@@ -28,6 +28,7 @@ import {setAccounts, setSuppressUnlockAutoBiometrics, signOut} from '../../actio
 import {removeSessionCredential} from '../../utils/keychain/keychain';
 import {
   SHARED_BIOMETRIC_KEY,
+  clearBiometricVaultIfUnused,
   removeBiometricPassword,
   storeBiometricPassword,
 } from '../../utils/keychain/biometrics';
@@ -73,6 +74,7 @@ export const defaultDeps = () => ({
   removeSessionCredential,
   storeBiometricPassword,
   removeBiometricPassword,
+  clearBiometricVaultIfUnused,
   removeDeviceLockSecret,
   readDeviceLockSecret,
   deleteUser,
@@ -176,7 +178,7 @@ export const sessionPassword = async deps => {
     password = null;
   }
   if (typeof password !== 'string' || password.length === 0) {
-    throw codedError('NO_SESSION_PASSWORD', 'The wallet is locked. Unlock it and try again.');
+    throw codedError('NO_SESSION_PASSWORD', 'ValuMe is locked. Unlock it and try again.');
   }
   return password;
 };
@@ -210,7 +212,7 @@ const sessionOf = d => d.store.getState().authentication.sessionEpoch || 0;
 const assertSession = (d, epoch) => {
   const auth = d.store.getState().authentication;
   if ((auth.sessionEpoch || 0) !== epoch || auth.signedIn !== true) {
-    throw codedError('SESSION_CHANGED', 'The wallet changed. Try again.');
+    throw codedError('SESSION_CHANGED', 'The profile changed. Try again.');
   }
 };
 
@@ -355,7 +357,7 @@ async function runUnlockWithPassword(shownHash, password, {typed = true, deps = 
     }
     if (otherHash == null) throw error;
     if (sessionOf(d) !== epoch || signedIn()) {
-      throw codedError('SESSION_CHANGED', 'The wallet changed. Try again.');
+      throw codedError('SESSION_CHANGED', 'The profile changed. Try again.');
     }
     record = await open(otherHash);
   }
@@ -433,7 +435,7 @@ export function switchAccount(targetHash, {askPassword = null, deps = null} = {}
 async function runSwitch(targetHash, askPassword, d) {
   const start = d.store.getState().authentication;
   const open = start.activeAccount;
-  if (open == null || start.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'The wallet is locked.');
+  if (open == null || start.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'ValuMe is locked.');
   if (open.accountHash === targetHash) return 'same';
   const startEpoch = start.sessionEpoch || 0;
 
@@ -541,7 +543,7 @@ export function removeOpenAccount({accountHash = null, sessionEpoch = null, deps
 async function runRemove(d, confirmed) {
   const state = d.store.getState().authentication;
   const open = state.activeAccount;
-  if (open == null || state.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'The wallet is locked.');
+  if (open == null || state.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'ValuMe is locked.');
   const epoch = sessionOf(d);
   if (
     typeof confirmed.accountHash !== 'string' ||
@@ -554,7 +556,7 @@ async function runRemove(d, confirmed) {
   const assertConfirmed = () => {
     assertSession(d, epoch);
     if (d.store.getState().authentication.activeAccount?.accountHash !== confirmed.accountHash) {
-      throw codedError('SESSION_CHANGED', 'The wallet changed. Try again.');
+      throw codedError('SESSION_CHANGED', 'The profile changed. Try again.');
     }
   };
 
@@ -609,13 +611,22 @@ async function runRemove(d, confirmed) {
     .catch(() => {});
   if (removed?.biometry === true) {
     await Promise.resolve()
-      .then(() => d.removeBiometricPassword(open.accountHash))
+      .then(() => removeFaceIdEntryOf(d, open.accountHash))
       .catch(() => {});
   }
   await recordPreviousAccount(null);
   clearPendingDeeplink(d);
   await openAccountOrLock(d, next.accountHash, password, epoch);
   return next.accountHash;
+}
+
+// After a profile with Face ID on was removed: when no stored profile has Face ID on any more (the
+// last one went), the vault, its flag and its key go (Android; nothing left to protect, and a vault
+// left behind would refuse the next profile's "Turn on"). Otherwise, or when the list could not be
+// read, only the removed profile's own entry goes, as before.
+async function removeFaceIdEntryOf(d, accountHash) {
+  if (await d.clearBiometricVaultIfUnused()) return;
+  await d.removeBiometricPassword(accountHash);
 }
 
 // ---- Remove a wallet this phone can no longer open (unlock screen, option B) ----
@@ -648,7 +659,7 @@ async function runRemoveLocked(d, accountHash) {
   // Only while the wallet is locked and no unlock runs: an open session is never closed from here.
   const assertLocked = () => {
     if (d.store.getState().authentication.signedIn === true || unlocksRunning > 0) {
-      throw codedError('SESSION_CHANGED', 'The wallet opened. Nothing was removed.');
+      throw codedError('SESSION_CHANGED', 'ValuMe opened. Nothing was removed.');
     }
   };
   assertLocked();
@@ -681,7 +692,7 @@ async function runRemoveLocked(d, accountHash) {
   await bestEffort(() => d.clearBackupRecord(accountHash));
   await bestEffort(() => d.removeWelcome(accountHash));
   await bestEffort(() => d.clearAccountLeftovers(accountHash, target.id));
-  if (target.biometry === true) await bestEffort(() => d.removeBiometricPassword(accountHash));
+  if (target.biometry === true) await bestEffort(() => removeFaceIdEntryOf(d, accountHash));
   if (!remaining.some(account => account?.deviceLock === true)) {
     await bestEffort(() => d.removeDeviceLockSecret());
   }
@@ -710,12 +721,18 @@ const splitByPassword = async (d, password) => {
 const accountsOpeningWith = async (d, password) =>
   (await splitByPassword(d, password)).opens.map(account => account.accountHash);
 
-// Change password, before the change: the names of the accounts that the session password does
-// not open. They keep their own password.
+// The entries of the accounts a password does not open (changePasswordCopy.js kept): the name of an
+// account with its own password, or {name, phoneLock: true} for a phone lock account (option B). A
+// switch moves only the first kind to the shared password; a phone lock account keeps its phone lock.
+const keptEntries = accounts =>
+  accounts.map(account => (account.deviceLock === true ? {name: account.id, phoneLock: true} : account.id));
+
+// Change password, before the change: the accounts that the session password does not open. They
+// keep their own password or their phone lock (keptEntries).
 export async function accountsWithOwnPassword({deps = null} = {}) {
   const d = withDeps(deps);
   const password = await sessionPassword(d);
-  return (await splitByPassword(d, password)).other.map(account => account.id);
+  return keptEntries((await splitByPassword(d, password)).other);
 }
 
 // Shown on the unlock screen after a change that set the new password but locked the wallet.
@@ -767,7 +784,8 @@ const publishBiometry = (d, biometry, accounts) => {
 // one journal (all or none). The one Face ID entry follows: it holds the new password, or Face ID
 // is off. Throws INCORRECT_PASSWORD or CHANGE_FAILED (nothing changed), or REOPEN_FAILED (the new
 // password is in force and the wallet is locked). Returns {faceId, opened, kept}: names of the
-// accounts the new password opens and of those that keep their own password (null: not known).
+// accounts the new password opens, and the entries (keptEntries) of those that keep their own
+// password or their phone lock (null: not known).
 // After the change the open account opens again with the new password: its keys in the session
 // were encrypted with the old one. If that fails, the wallet locks (the new password unlocks it).
 export function changePasswordForAll(oldPassword, newPassword, {deps = null} = {}) {
@@ -786,7 +804,7 @@ export function changePasswordForAll(oldPassword, newPassword, {deps = null} = {
 async function runChangePassword(oldPassword, newPassword, d) {
   const auth = d.store.getState().authentication;
   const open = auth.activeAccount;
-  if (open == null || auth.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'The wallet is locked.');
+  if (open == null || auth.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'ValuMe is locked.');
   if (typeof newPassword !== 'string' || newPassword.length === 0) {
     throw codedError('NO_PASSWORD', 'Enter a new password.');
   }
@@ -837,7 +855,7 @@ async function runChangePassword(oldPassword, newPassword, d) {
     split = null;
   }
   const opened = split ? split.opens.map(account => account.id) : null;
-  const kept = split ? split.other.map(account => account.id) : null;
+  const kept = split ? keptEntries(split.other) : null;
 
   // Option B: the secret no longer opens any account (they changed in one journal): remove it.
   // Best effort: a left secret opens nothing.
@@ -862,7 +880,7 @@ async function runChangePassword(oldPassword, newPassword, d) {
   // The open account again, under the new password (the transaction already set the new session).
   try {
     assertSession(d, epoch);
-    if (!stillOpen()) throw codedError('SESSION_CHANGED', 'The wallet changed.');
+    if (!stillOpen()) throw codedError('SESSION_CHANGED', 'The profile changed.');
   } catch (error) {
     return {faceId, opened, kept, reopened: false};
   }
@@ -883,8 +901,10 @@ async function runChangePassword(oldPassword, newPassword, d) {
 
 // ---- One Face ID entry ----
 
-// Security: Face ID on stores the session password as the one entry; off clears the flags (the
-// entry stays until Face ID is set again, as in the old wallet UI).
+// Security: Face ID on stores the session password as the one entry; off clears the flags of every
+// profile. The entry stays until Face ID is set again (as in the old wallet UI), except on Android
+// when the list read after it holds the open profile and no profile with Face ID on: then the vault,
+// its flag and its key go (clearBiometricVaultIfUnused), so no stale vault refuses a later "Turn on".
 export async function setFaceIdForAllAccounts(on, {deps = null} = {}) {
   const d = withDeps(deps);
   if (on) {
@@ -895,6 +915,13 @@ export async function setFaceIdForAllAccounts(on, {deps = null} = {}) {
     publishBiometry(d, true, await d.setBiometryForAccounts(hashes, true));
   } else {
     publishBiometry(d, false, await d.setBiometryForAccounts(null, false));
+    const openHash = d.store.getState().authentication.activeAccount?.accountHash;
+    if (typeof openHash === 'string' && openHash.length > 0) {
+      // Best effort: Face ID is off either way.
+      await Promise.resolve()
+        .then(() => d.clearBiometricVaultIfUnused({requireAccount: openHash}))
+        .catch(() => {});
+    }
   }
 }
 

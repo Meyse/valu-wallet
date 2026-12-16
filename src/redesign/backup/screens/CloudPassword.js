@@ -70,8 +70,8 @@ export default function CloudPassword({navigation, route}) {
   // Android: no Recents picture or screenshot of a shown password.
   useSecureScreen(password.length > 0 || confirm.length > 0);
   const auth = useWalletAuth({
-    body: 'Enter the password of this wallet to save its backup.',
-    prompt: 'Save your wallet backup',
+    body: 'Enter the password of this profile to save its backup.',
+    prompt: 'Save your profile backup',
   });
 
   useFocusOnArrival(() => first.current?.focus());
@@ -155,9 +155,9 @@ export default function CloudPassword({navigation, route}) {
           <Text style={[type.body, styles.footnote]}>{copy.passwordHelper}</Text>
           <ErrorText>
             {secondKey
-              ? 'This wallet has a second key for private funds. A cloud backup cannot hold it, so nothing was saved.'
+              ? 'This profile has a second key for private funds. A cloud backup cannot hold it, so nothing was saved.'
               : existing === 'failed'
-                ? 'Could not check this wallet for an earlier backup. Go back and try again.'
+                ? 'Could not check this profile for an earlier backup. Go back and try again.'
                 : noAccess
                   ? copy.noAccessLine
                   : null}

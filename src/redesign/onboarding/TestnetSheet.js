@@ -13,8 +13,8 @@ export default function TestnetSheet({visible, onClose, testProfile, onConfirm, 
       title={testProfile ? 'Use mainnet?' : 'Use testnet?'}
       body={
         testProfile
-          ? 'The wallet will use mainnet currencies.'
-          : 'The wallet will use testnet currencies. Testnet coins have no value.'
+          ? 'The profile will use mainnet currencies.'
+          : 'The profile will use testnet currencies. Testnet coins have no value.'
       }
       buttons={[
         {

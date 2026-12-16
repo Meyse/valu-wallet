@@ -18,7 +18,7 @@ import {getPasswordGate, warmPasswordScorer} from '../logic/password';
 import {getSupportedBiometryType} from '../../utils/keychain/keychain';
 import {biometryName} from '../logic/biometry';
 import {accountsWithOwnPassword, changePasswordForAll} from './accountActions';
-import {changePasswordCopy} from './changePasswordCopy';
+import {addPasswordKeptNote, changePasswordCopy} from './changePasswordCopy';
 import {useModalHandover} from './modalHandover';
 import {readSecret, selectOpenDeviceLock} from '../unlock/deviceLockUnlock';
 
@@ -80,7 +80,7 @@ export default function ChangePassword({navigation}) {
       const read = await readSecret(ADD_PROMPT);
       if (read.secret == null) {
         setBusy(false);
-        if (read.state !== 'cancelled') setError('The phone lock did not open the wallet. Try again.');
+        if (read.state !== 'cancelled') setError('The phone lock did not open ValuMe. Try again.');
         return;
       }
       old = read.secret;
@@ -124,7 +124,7 @@ export default function ChangePassword({navigation}) {
           <Heading
             icon={<StepIcon name="password" />}
             title={adding ? 'Add a password' : 'Change password'}
-            body={adding ? addBody(biometry?.biometry ? biometryName(biometry) : null) : changePasswordCopy({kept}).before}
+            body={adding ? addBody(biometry?.biometry ? biometryName(biometry) : null, kept) : changePasswordCopy({kept}).before}
           />
           <View style={styles.fields}>
             {adding ? (
@@ -194,8 +194,8 @@ export default function ChangePassword({navigation}) {
 }
 
 // Option B: what the password does once added (STE).
-const addBody = name =>
-  `The wallet is then encrypted with this password. You unlock it with the password${name ? ` or with ${name}` : ''}.`;
+const addBody = (name, kept) =>
+  `Your profiles are then encrypted with this password.${addPasswordKeptNote(kept)} You unlock ValuMe with the password${name ? ` or with ${name}` : ''}.`;
 
 const styles = StyleSheet.create({
   content: {gap: 24},

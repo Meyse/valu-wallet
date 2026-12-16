@@ -78,6 +78,8 @@ same subject.
 | 2026-12-16 | Forced dark until light mode (Max): the app is dark, so the keyboard and all system UI it shows are dark too, in the redesign and the old wallet UI. iOS: Info.plist `UIUserInterfaceStyle` `Dark` (with only the per-window override of `darkSystemStyle.js`, iOS 26.5 QA still showed a light keyboard). Android: forced night mode in `MainApplication.java`; the keyboard colour stays the keyboard app's choice. One place per platform to undo. See [Character](#character). |
 | 2026-12-16 | Home: Activity at the bottom; Profile tab shows the icon (Max, on his phone, after the Figma "Screens V4" Home): the Home content fills the screen, so the Activity section sits at the bottom above the tab bar. The top rows and cards (Valu ID row, identity check row, backup card, open requests) stay at the top; the space between them and Activity stays empty. With no row or card, the "Requests & Credentials" empty state is centred in that space (at least 343 high). A long Home, a small phone or large text scrolls as before. The Profile tab shows the profile icon (emoji on its colour), also when the profile has a photo; the photo shows on the Profile screen. This replaces the photo-first tab of the morning ("Option B"). |
 | 2026-12-16 | Native button labels and Home card marks (Max, after the report `native-buttons-1216` with Apple setup screens and Android 16 captures): the text button label is the size of the filled button label, per platform. iOS: both 17 / 22 / 600 (Apple's buttons; ours were 16 and 14). Android: both 16 / 19 / 600 (Material uses one label style for the filled and the text button; the app has no medium weight), text button touch area 48 dp, stacked under the primary button as on iOS (not the setup-wizard row). The primary button stays 50 high on both platforms. Home cards (Valu ID row, identity check row): the chevron, the spinner and the close mark share one trailing slot, centred in the card, its centre 28 from the card edge; chevron (24, glyph 6 × 12) and close mark (20, glyph 10 × 10) in the status line colour with a 2 stroke, on both platforms. Replaces the TipKit-style X on the title line. See [Text button](#text-button), [Primary button](#primary-button) and [Identity check row and pass cards](#identity-check-row-and-pass-cards). |
+| 2026-12-16 | Profile = wallet in user text; the app lock is "ValuMe" (Max): a profile IS a wallet, and one password or one Face ID opens all profiles, so the lock belongs to the app. User text in the redesign says "profile" where it said "wallet" ("Profile created", "Back up your profile", "Recover your profile", "Profile backed up", "These words restore your profile", "You already have this profile"), and "ValuMe" for the lock and for the app that acts ("Lock ValuMe", "ValuMe is locked.", "ValuMe password", "Unlock ValuMe", "ValuMe could not reach Valu."). Kept: "Old wallet UI" (the name of the old interface) and "another wallet user" (a wallet of another person, Money Transfer). Code names, routes and test IDs keep "wallet". Replaces the sheet titles of 2026-12-14 ("Back up your wallet", "Recover your wallet") and the text button label "Wallet recovery" (now "Profile recovery"). |
+| 2026-12-16 | No step list on onboarding steps (Max): an onboarding step screen shows only the current step (icon, title, body, fields) and its actions; no done steps with check marks and no next steps. The step block keeps its place above the actions. The backup steps keep their step list for now. Replaces the onboarding part of [Step screen and step marks](#step-screen-and-step-marks-stepper). |
 
 ### Artboards
 
@@ -637,7 +639,11 @@ Decision of 2026-12-12 (Max: the copy button is the same in every place).
 
 ### Step screen and step marks (stepper)
 
-The onboarding flow shows progress as a vertical text list, not as dots or a
+Since 2026-12-16 (Max) the onboarding steps show no step list: only the
+current step block and the actions. The done and next steps below are kept for
+the backup steps, which still use them.
+
+The backup flow shows progress as a vertical text list, not as dots or a
 bar.
 
 - Anatomy, top to bottom:

@@ -102,7 +102,7 @@ describe('switch to a phone lock account from an own-password account', () => {
     await mixed('Old');
     for (const readDeviceLockSecret of [
       jest.fn(async () => {
-        throw deviceLockError('DEVICE_LOCK_MISSING', 'E_DEVICE_LOCK_INVALIDATED');
+        throw deviceLockError('DEVICE_LOCK_MISSING', 'E_DEVICE_LOCK_KEY_PERMANENTLY_INVALIDATED');
       }),
       jest.fn(async () => OTHER_SECRET),
     ]) {
@@ -222,7 +222,7 @@ describe('switch from a phone lock account to an own-password account (reverse)'
 
   it('the sheet names what opens the profile after the one entry', () => {
     expect(otherPasswordBody(false)).toBe(
-      'This profile still has its own password from the old wallet. Enter it once. After that, your wallet password opens it.',
+      'This profile still has its own password from the old wallet. Enter it once. After that, your ValuMe password opens it.',
     );
     expect(otherPasswordBody(true)).toBe(
       'This profile still has its own password from the old wallet. Enter it once. After that, your phone lock opens it.',

@@ -260,7 +260,7 @@ function Choice({label, detail, selected, onPress, testID}) {
 const UNSUPPORTED_REQUEST = /user data requests (are supported|must specify)/i;
 export const plainRefusal = reason =>
   typeof reason === 'string' && UNSUPPORTED_REQUEST.test(reason)
-    ? {title: 'Request not supported', text: 'This wallet cannot answer this type of request.'}
+    ? {title: 'Request not supported', text: 'ValuMe cannot answer this type of request.'}
     : {title: null, text: reason};
 
 export default function ShareRequest({navigation, route}) {
@@ -328,7 +328,7 @@ export default function ShareRequest({navigation, route}) {
           setCheck({
             phase: 'refused',
             retry: true,
-            reason: e?.code === 'TIMEOUT' ? 'The check did not finish within 20 seconds. Check your connection and try again.' : 'The wallet could not reach the network. Check your connection and try again.',
+            reason: e?.code === 'TIMEOUT' ? 'The check did not finish within 20 seconds. Check your connection and try again.' : 'ValuMe could not reach the network. Check your connection and try again.',
           });
         } else setCheck({phase: 'refused', reason: e?.message || 'This request is not valid.'});
       }
@@ -355,7 +355,7 @@ export default function ShareRequest({navigation, route}) {
     const parentInTime = (systemID, iAddress) => withTimeLimit(parentOfIdentity(systemID, iAddress), Math.max(0, deadline - Date.now()));
     answeringIdentities({request, ids: linked.ids, systemOf: systemOfChain, parentOf: parentInTime}).then(
       ({ids: list, unchecked}) => alive && setAnswering({loaded: true, ids: list, unchecked, error: null}),
-      () => alive && setAnswering({loaded: true, ids: [], unchecked: [], error: 'This request limits the answering ID in a way the wallet does not support.'}),
+      () => alive && setAnswering({loaded: true, ids: [], unchecked: [], error: 'This request limits the answering ID in a way ValuMe does not support.'}),
     );
     return () => {
       alive = false;
@@ -519,7 +519,7 @@ export default function ShareRequest({navigation, route}) {
       try {
         signed = await withTimeLimit(issuerSignsStoredItem(item.entry.data, verifyIssuerSignature));
       } catch (e) {
-        throw new Error(`The wallet could not check the issuer signature of this ${kindWord}. Check your connection and try again. Nothing was sent.`);
+        throw new Error(`ValuMe could not check the issuer signature of this ${kindWord}. Check your connection and try again. Nothing was sent.`);
       }
       assertActive();
       if (!signed) throw new Error(`The issuer signature of this ${kindWord} does not verify. Nothing was sent.`);
@@ -542,23 +542,23 @@ export default function ShareRequest({navigation, route}) {
       // The account changed while the sheet stays open: the lock ends too. The check runs before the
       // send starts, so nothing was sent.
       if (e?.code === 'SESSION_CHANGED') return setSend({phase: 'idle', error: 'The profile changed. Nothing was sent.'});
-      setSend({phase: 'idle', error: e?.message || 'The wallet could not send the response.'});
+      setSend({phase: 'idle', error: e?.message || 'ValuMe could not send the response.'});
     }
   };
 
   const blocked =
     !ready ? check.reason
-      : !ask.supported ? 'This wallet cannot answer this type of request.'
+      : !ask.supported ? 'ValuMe cannot answer this type of request.'
       : answering.error ? answering.error
       // A finished check that found no ID to answer with refuses, also when a name lookup failed.
       : answering.loaded && ids.length === 0 && answering.unchecked.length === 0 ? (linked.ids.length ? 'No ID in this profile may answer this request.' : 'This profile has no VerusID to answer with.')
       : lookupFailed ? null
       : stored.loaded && names.loaded && !stored.error && !anyMatch
         ? partial && anyItemMatchesSearch({detail, storeData})
-          ? 'No credential or pass in this wallet has all the fields this request asks for.'
+          ? 'No credential or pass in this profile has all the fields this request asks for.'
           : partial
-          ? 'No credential in this wallet matches this request.'
-          : 'No credential or pass in this wallet answers this request.'
+          ? 'No credential in this profile matches this request.'
+          : 'No credential or pass in this profile answers this request.'
       : null;
   // The lookups wait for the request check: a refused request does not wait for them.
   const loading = check.phase === 'checking' || !linked.loaded || !stored.loaded || (ready && (!answering.loaded || !names.loaded));
@@ -612,7 +612,7 @@ export default function ShareRequest({navigation, route}) {
   // The confirm title names the credential unless the wallet only signs ("Sign response?"): then the
   // What row says which one.
   const titleNamesItem = !signOnly && !!itemName;
-  const subline = chosen ? (partial ? 'Only these fields leave the wallet.' : `The whole ${kindWord}, ${fieldCount}.`) : null;
+  const subline = chosen ? (partial ? 'Only these fields leave ValuMe.' : `The whole ${kindWord}, ${fieldCount}.`) : null;
   // No action before the check and the lookups have finished.
   const footer = loading ? null : blocked ? (
     <>
@@ -722,13 +722,13 @@ export default function ShareRequest({navigation, route}) {
       ) : null}
       {ready && !blocked && !loading && lookupFailed ? (
         <View style={styles.notice} testID="share-lookup-failed" accessibilityLiveRegion="polite">
-          <Text style={[type.body, styles.text]}>The wallet could not check all your IDs. Check your connection and try again.</Text>
+          <Text style={[type.body, styles.text]}>ValuMe could not check all your IDs. Check your connection and try again.</Text>
           <ValuButton label="Try again" variant="subtle" onPress={() => setCheckAttempt(a => a + 1)} testID="share-lookup-retry" />
         </View>
       ) : null}
       {ready && !blocked && !loading && stored.error ? (
         <View style={styles.notice} testID="share-store-failed" accessibilityLiveRegion="polite">
-          <Text style={[type.body, styles.text]}>The wallet could not read your credentials and passes. Try again.</Text>
+          <Text style={[type.body, styles.text]}>ValuMe could not read your credentials and passes. Try again.</Text>
           <ValuButton label="Try again" variant="subtle" onPress={stored.retry} testID="share-store-retry" />
         </View>
       ) : null}
@@ -866,7 +866,7 @@ export default function ShareRequest({navigation, route}) {
           ))}
         </View>
       ) : null}
-      <Text style={[type.body, styles.muted]}>The wallet checked the signature of this request.</Text>
+      <Text style={[type.body, styles.muted]}>ValuMe checked the signature of this request.</Text>
     </>
   );
 

@@ -27,7 +27,7 @@ describe('Security screen', () => {
     await act(async () => {
       tree = create(<SecurityScreen navigation={{goBack: jest.fn(), navigate: jest.fn()}} />);
     });
-    expect(texts(tree)).toContain('Old keeps its own password until you open it once.');
+    expect(texts(tree)).toContain('Old keeps its own password until you switch to it once.');
   });
 
   it('a read that fails is tried once more', async () => {
@@ -42,7 +42,7 @@ describe('Security screen', () => {
     await act(async () => {
       jest.advanceTimersByTime(2000);
     });
-    expect(texts(tree)).toContain('Old keeps its own password until you open it once.');
+    expect(texts(tree)).toContain('Old keeps its own password until you switch to it once.');
     expect(mockOwn).toHaveBeenCalledTimes(2);
     jest.useRealTimers();
   });

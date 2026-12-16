@@ -17,15 +17,15 @@ const canonicalWords = secret => secret.trim().split(/\s+/).join(' ').toLowerCas
 const COPY = {
   phrase: {
     title: 'Your recovery phrase',
-    body: 'These words restore your wallet. Write them on paper in this order.',
+    body: 'These words restore your profile. Write them on paper in this order.',
   },
   key: {
     title: 'Your private key',
-    body: 'This key restores your wallet. Write it on paper exactly as shown.',
+    body: 'This key restores your profile. Write it on paper exactly as shown.',
   },
   text: {
     title: 'Your recovery text',
-    body: 'This text is the secret of your wallet. Write it on paper exactly as shown, with every space and capital letter.',
+    body: 'This text is the secret of your profile. Write it on paper exactly as shown, with every space and capital letter.',
   },
 };
 

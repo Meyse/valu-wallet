@@ -1,5 +1,5 @@
 // Home with the demo switch off (DEMO_HOME = false, Max 2026-12-12): an account with no real content
-// sees the designed Home (welcome card and "Wallet created" row, then the "Requests & Credentials"
+// sees the designed Home (welcome card and "Profile created" row, then the "Requests & Credentials"
 // empty state), never the sample rows.
 jest.setTimeout(60000);
 
@@ -118,17 +118,17 @@ describe('Home without the demo rows', () => {
     expect(DEMO_HOME).toBe(false);
   });
 
-  it('a new wallet: the welcome card and the "Wallet created" row, no sample rows', async () => {
+  it('a new wallet: the welcome card and the "Profile created" row, no sample rows', async () => {
     await recordWalletMade(hashOf('Main wallet'), 'created');
     const renderer = await renderHome();
 
     expect(has(renderer, 'home-welcome')).toBe(true);
-    expect(textOf(renderer)).toContain('Wallet created');
+    expect(textOf(renderer)).toContain('Profile created');
     expectNoSamples(renderer);
     act(() => renderer.unmount());
   });
 
-  it('after Dismiss: the "Requests & Credentials" empty state and the "Wallet created" row', async () => {
+  it('after Dismiss: the "Requests & Credentials" empty state and the "Profile created" row', async () => {
     await recordWalletMade(hashOf('Main wallet'), 'created');
     const key = `valu.redesign.welcome.${hashOf('Main wallet')}`;
     await AsyncStorage.setItem(key, JSON.stringify({...JSON.parse(await AsyncStorage.getItem(key)), dismissed: true}));
@@ -136,7 +136,7 @@ describe('Home without the demo rows', () => {
 
     expect(has(renderer, 'home-welcome')).toBe(false);
     expect(has(renderer, 'home-requests-empty')).toBe(true);
-    expect(textOf(renderer)).toContain('Wallet created');
+    expect(textOf(renderer)).toContain('Profile created');
     expectNoSamples(renderer);
     act(() => renderer.unmount());
   });

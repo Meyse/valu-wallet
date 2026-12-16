@@ -21,7 +21,7 @@ import {clearActiveAccountLifecycles} from '../../actions/actions/account/dispat
 import {saveGeneralSettings} from '../../actions/actions/WalletSettings';
 
 // run: the onboarding values of this attempt ({path, profileName, secret, password, seedHasZ,
-// testProfile, useBiometrics, deviceLock, cloudBackupId, cloudWalletId}). deviceLock (option B):
+// testProfile, useBiometrics, biometricHandle, deviceLock, cloudBackupId, cloudWalletId}). deviceLock (option B):
 // `password` is the phone lock secret, not a typed password. Returns the account hash. Throws when no wallet
 // was made, or when a step after the profile failed (the caller checks the store).
 // run.mode 'add' (Add account, A2-A4): the wallet is a further account, made inside the app. Its
@@ -40,7 +40,7 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
   if (add) {
     const auth = getState().authentication;
     open = auth.activeAccount;
-    if (open == null || auth.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'The wallet is locked.');
+    if (open == null || auth.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'ValuMe is locked.');
     epoch = auth.sessionEpoch || 0;
     password = await sessionPassword(deps.session);
   }
@@ -84,7 +84,7 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
           const auth = getState().authentication;
           // A lock since the start: the new account is stored, but nothing opens in a locked wallet.
           if ((auth.sessionEpoch || 0) !== epoch || auth.signedIn !== true) {
-            throw codedError('SESSION_CHANGED', 'The wallet changed.');
+            throw codedError('SESSION_CHANGED', 'The profile changed.');
           }
           closedOpenAccount = true;
           await (deps.closeOpenAccount ?? clearActiveAccountLifecycles)();
@@ -93,7 +93,7 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
           const assertOwnSession = () => {
             const now = getState().authentication;
             if ((now.sessionEpoch || 0) !== epoch || now.signedIn !== true) {
-              throw codedError('SESSION_CHANGED', 'The wallet changed.');
+              throw codedError('SESSION_CHANGED', 'The profile changed.');
             }
           };
           assertOwnSession();
@@ -103,7 +103,7 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
           // the steps above stops the load (the loader takes the epoch it starts in as its own).
           const after = getState().authentication;
           if ((after.sessionEpoch || 0) !== epoch || after.signedIn !== true) {
-            throw codedError('SESSION_CHANGED', 'The wallet changed.');
+            throw codedError('SESSION_CHANGED', 'The profile changed.');
           }
           clearClosedAccountState(deps.session);
           clearPendingDeeplink(deps.session);
@@ -113,7 +113,8 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
       ? // "Lock your wallet" (option B): run.password is the secret that the phone lock opens
         // (made and stored on the Lock step). No Face ID entry: the phone lock is the lock.
         {useBiometrics: false, deviceLock: true}
-      : {useBiometrics: run.useBiometrics, biometricKey: SHARED_BIOMETRIC_KEY};
+      : // biometricHandle (Android): the prompt at "Turn on" already opened the vault (one prompt).
+        {useBiometrics: run.useBiometrics, biometricKey: SHARED_BIOMETRIC_KEY, biometricHandle: run.biometricHandle ?? null};
   // Onboarding: the new wallet is the one the next unlock opens, written before the profile, so a
   // stop or a failure after the profile is saved (coins, sign-in, the steps after Creating) still
   // opens it next time (after "Restore from backup" the phone also holds the wallet it can no longer

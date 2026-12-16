@@ -6,11 +6,11 @@ import React, {useEffect, useRef, useState} from 'react';
 import {Platform, Pressable, StyleSheet, View} from 'react-native';
 import {FIELD_LABEL, Text, TextInput} from '../../components/Text';
 import ValuButton from '../../components/ValuButton';
-import {DenseScreen, ErrorText, Heading, StepList, TopBar, useFocusOnArrival} from '../../components/Layout';
+import {DenseScreen, ErrorText, Heading, StepBlock, TopBar, useFocusOnArrival} from '../../components/Layout';
 import Icon from '../../components/Icon';
 import StepIcon from '../../components/StepIcons';
 import useSecureScreen from '../../components/useSecureScreen';
-import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
+import {ROUTES, nextRoute} from '../../logic/steps';
 import {colors, type} from '../../theme/tokens';
 import {backupDateText, openCloudBackup} from '../../../utils/cloudBackup/cloudBackup';
 import {cloudErrorKind} from '../../../utils/cloudBackup/cloudErrors';
@@ -49,7 +49,6 @@ export default function ImportCloud({navigation}) {
   }, [navigation]);
   // Android: no Recents picture or screenshot of a shown password.
   useSecureScreen(password.length > 0);
-  const steps = stepListFor('import', ROUTES.importCloud, ob.flow);
   useFocusOnArrival(() => input.current?.focus());
 
   const open = async () => {
@@ -104,7 +103,7 @@ export default function ImportCloud({navigation}) {
           testID="cloud-unlock-continue"
         />
       }>
-      <StepList done={steps.done} next={steps.next}>
+      <StepBlock>
         <View style={styles.content}>
           <Heading
             icon={<StepIcon name="import" />}
@@ -153,7 +152,7 @@ export default function ImportCloud({navigation}) {
             {opening ? <Text style={[type.body, styles.note]}>Unlocking the backup.</Text> : null}
           </View>
         </View>
-      </StepList>
+      </StepBlock>
     </DenseScreen>
   );
 }

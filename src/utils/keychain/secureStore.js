@@ -19,14 +19,18 @@ import {
 import { saltedDecryptMGK, saltedEncryptMGK } from '../crypto/crypto';
 import { 
   ANDROID_BIOMETRIC_CREDENTIAL_STATUS,
+  assertBiometricVaultReplaceable,
+  createBiometricCredentialUnreadableError,
   createBiometricPasswordNotFoundError,
   generateBiometricCredential,
   generatePersistentCredential, 
   getAndroidBiometricCredentialStatus,
   getBiometricCredential, 
   getPersistentCredential, 
+  releaseAuthorizedAndroidBiometricCredential,
   removeBiometricCredential,
-  saveNewPersistentCredential 
+  saveNewPersistentCredential,
+  takeAuthorizedAndroidBiometricCredential,
 } from './keychain';
 import { randomBytes } from '../crypto/randomBytes';
 import {sha256} from '../crypto/hash';
@@ -35,6 +39,8 @@ import {sha256} from '../crypto/hash';
 // its recovery journal under the same device-level encryption as those records.
 export const PASSWORD_MIGRATION_STORAGE_INTERNAL_KEY = `${USER_DATA_STORAGE_INTERNAL_KEY}:passwordMigration:v1`;
 export const SECURE_STORE_FLAG_KEY = 'secureStoreFlags';
+// _assertVaultReplaceableUnlocked: stands for a vault that read null while the stored-vault flag is set.
+const FLAGGED_VAULT_READ_NULL = Symbol('flagged vault read null');
 export const BIOMETRIC_VAULT_STORAGE_KEY = 'biometricVaultEnrollmentBoundV2';
 export const PRE_CURRENT_SET_BIOMETRIC_VAULT_STORAGE_KEY = 'biometricVault';
 export const SECURE_STORE_TRANSITION_STORAGE_KEY = 'secureStoreTransitionV1';
@@ -126,6 +132,38 @@ class SecureStore {
       SecureStore.SECURE_STORE_FLAG_KEY,
     );
     this.flags = new BigNumber(storedFlags || 0);
+    return this.flags;
+  }
+
+  /**
+   * The stored flags for a write that keeps every bit it does not change. A null read is never "no
+   * flags": an initialized store always has them (the encryption bit), so flags made from it would
+   * drop that bit and leave encrypted records unreadable. Null or unparsable: the retryable read
+   * error, and the caller writes nothing.
+   */
+  async _readConfirmedFlagsUnlocked() {
+    const storedFlags = await AsyncStorage.getItem(SecureStore.SECURE_STORE_FLAG_KEY);
+    if (typeof storedFlags !== 'string' || !/^\d+$/.test(storedFlags)) {
+      throw createBiometricCredentialUnreadableError();
+    }
+    this.flags = new BigNumber(storedFlags);
+    return this.flags;
+  }
+
+  /**
+   * The same for a transition journal whose source store was encrypted (decrypt, credential cycle):
+   * its flags were stored, so a null read is a failed read. The journal stays; the next recovery
+   * tries again.
+   */
+  async _readConfirmedTransitionFlagsUnlocked() {
+    const storedFlags = await AsyncStorage.getItem(SecureStore.SECURE_STORE_FLAG_KEY);
+    if (typeof storedFlags !== 'string' || !/^\d+$/.test(storedFlags)) {
+      throw createSecureStoreError(
+        'Secure storage flags could not be read during transition recovery.',
+        SECURE_STORE_TRANSITION_ERROR,
+      );
+    }
+    this.flags = new BigNumber(storedFlags);
     return this.flags;
   }
 
@@ -512,7 +550,7 @@ class SecureStore {
       updates.push([key, decryptedValue.value]);
     }
 
-    const latestFlags = await this.loadStoredFlagsUnlocked();
+    const latestFlags = await this._readConfirmedTransitionFlagsUnlocked();
     const targetFlags = this.flagsWithEncryptionState(latestFlags, false);
     updates.push([
       SecureStore.SECURE_STORE_FLAG_KEY,
@@ -598,7 +636,7 @@ class SecureStore {
       updates.push([key, reencryptedValue]);
     }
 
-    const latestFlags = await this.loadStoredFlagsUnlocked();
+    const latestFlags = await this._readConfirmedTransitionFlagsUnlocked();
     const targetFlags = this.flagsWithEncryptionState(latestFlags, true);
     updates.push([
       SecureStore.SECURE_STORE_FLAG_KEY,
@@ -740,16 +778,8 @@ class SecureStore {
 
   async _invalidateCurrentSetBiometricVaultUnlocked() {
     await this.recoverTransitionUnlocked();
-    await this.loadStoredFlagsUnlocked();
-
-    let currentFlags = this.flags;
-
-    if (currentFlags == null) {
-      const storedFlags = await AsyncStorage.getItem(
-        SecureStore.SECURE_STORE_FLAG_KEY,
-      );
-      currentFlags = new BigNumber(storedFlags || 0);
-    }
+    // Only the vault bit changes, from flags that were read (null: retryable, nothing removed).
+    let currentFlags = await this._readConfirmedFlagsUnlocked();
 
     if (
       currentFlags
@@ -1161,51 +1191,164 @@ class SecureStore {
    * and vault write all share the store-wide mutation lock. Two simultaneous
    * first-enable requests therefore cannot replace each other's wrapping key.
    */
-  async storePasswordInBiometricVaultAtomic(accountHash, password, removeKeys = []) {
+  // vaultHandle (Android onboarding): the handle of prepareBiometricVaultCredentialAtomic plus its
+  // prompt; the write then shows no prompt of its own while the handle is still valid.
+  // replaceUnreadableVault: see _assertVaultReplaceableUnlocked.
+  async storePasswordInBiometricVaultAtomic(accountHash, password, removeKeys = [], {vaultHandle = null, replaceUnreadableVault = false} = {}) {
     return this.withStoreMutationLock(() =>
-      this._storePasswordInBiometricVaultAtomicUnlocked(accountHash, password, removeKeys),
+      this._storePasswordInBiometricVaultAtomicUnlocked(accountHash, password, removeKeys, {vaultHandle, replaceUnreadableVault}),
     );
   }
 
-  async _storePasswordInBiometricVaultAtomicUnlocked(accountHash, password, removeKeys = []) {
+  /**
+   * Reached only through assertBiometricVaultReplaceable (keychain.js): MISSING or
+   * KEY_PERMANENTLY_INVALIDATED means the old ciphertext is cryptographically
+   * unrecoverable; KEY_ONLY only when no other stored profile expects an entry. Clear it and its flag before creating a replacement,
+   * so a cancellation/crash cannot pair the new key with the old vault.
+   * The flag goes first: a crash between the steps leaves a vault without the flag (the next write
+   * reads or replaces it), never the flag without a vault, which every later write would refuse as
+   * a failed read. The flags are read here (_readConfirmedFlagsUnlocked: a null read throws the
+   * retryable error before anything is written) and only the vault bit changes. Returns the flags
+   * without the vault flag.
+   */
+  async _clearUnrecoverableBiometricVaultUnlocked() {
+    let resetFlags = await this._readConfirmedFlagsUnlocked();
+    if (
+      resetFlags
+        .and(SecureStore.FLAG_STORE_HAS_BIOMETRIC_VAULT)
+        .toNumber()
+    ) {
+      resetFlags = resetFlags.xor(
+        SecureStore.FLAG_STORE_HAS_BIOMETRIC_VAULT,
+      );
+    }
+    await AsyncStorage.setItem(SecureStore.SECURE_STORE_FLAG_KEY, resetFlags.toString());
+    this.flags = resetFlags;
+    await AsyncStorage.removeItem(SecureStore.SECURE_STORE_BIOMETRIC_VAULT_KEY);
+    return resetFlags;
+  }
+
+  /**
+   * No stored profile has Face ID on any more (biometrics.js clearBiometricVaultIfUnused decides it
+   * from a list that was read, never from a failed or null read): the vault, its flag and the native
+   * key go, so the next profile starts from nothing. No prompt, nothing read. In the order flag,
+   * vault, key: a crash at any point leaves a state the next write takes (a vault without the flag,
+   * or a key without a vault). A key that could not be removed stays (the next write reuses it).
+   */
+  async clearBiometricVaultAtomic() {
+    return this.withStoreMutationLock(async () => {
+      await this.recoverTransitionUnlocked();
+      await this._clearUnusedBiometricVaultUnlocked();
+      try {
+        await removeBiometricCredential();
+      } catch (_) {}
+    });
+  }
+
+  // Only the vault bit changes, from flags read here; a null read throws the retryable error and
+  // nothing is written or removed.
+  async _clearUnusedBiometricVaultUnlocked() {
+    let resetFlags = await this._readConfirmedFlagsUnlocked();
+    if (resetFlags.and(SecureStore.FLAG_STORE_HAS_BIOMETRIC_VAULT).toNumber()) {
+      resetFlags = resetFlags.xor(SecureStore.FLAG_STORE_HAS_BIOMETRIC_VAULT);
+    }
+    await AsyncStorage.setItem(SecureStore.SECURE_STORE_FLAG_KEY, resetFlags.toString());
+    this.flags = resetFlags;
+    await AsyncStorage.removeItem(SecureStore.SECURE_STORE_BIOMETRIC_VAULT_KEY);
+  }
+
+  /**
+   * Android onboarding, "Turn on" (one prompt, Max 2026-12-16): makes sure the vault key exists
+   * before its prompt, without a prompt. A usable key (VALID: a vault of another profile on this
+   * phone, or a key with no vault yet) is kept as it is: never a new key that would leave an existing
+   * vault unreadable. Only with no usable key (MISSING/KEY_PERMANENTLY_INVALIDATED, the same rule as the atomic write
+   * below) is an unreadable vault cleared and a new key made. A status that cannot be read throws
+   * and changes nothing. Returns {created}.
+   */
+  // replaceUnreadableVault: see _assertVaultReplaceableUnlocked.
+  async prepareBiometricVaultCredentialAtomic({replaceUnreadableVault = false} = {}) {
+    return this.withStoreMutationLock(async () => {
+      await this.recoverTransitionUnlocked();
+      await this.loadStoredFlagsUnlocked();
+      const status = await getAndroidBiometricCredentialStatus();
+      if (status === ANDROID_BIOMETRIC_CREDENTIAL_STATUS.VALID) return {created: false};
+      // A new credential (the native module may reuse the key) would leave a stored vault
+      // unreadable: the flags must be known (null read: retryable, nothing changed).
+      await this._readConfirmedFlagsUnlocked();
+      const vault = await AsyncStorage.getItem(SecureStore.SECURE_STORE_BIOMETRIC_VAULT_KEY);
+      this._assertVaultReplaceableUnlocked(status, vault, replaceUnreadableVault);
+      // Also a stored-vault flag with no vault (an interrupted clear, or a failed vault read: the
+      // gate above treats it as a stored vault). With no usable key nothing can be read, and a new
+      // key next to that flag would refuse every later write.
+      if (vault != null || this.biometryFlagSet()) {
+        await this._clearUnrecoverableBiometricVaultUnlocked();
+      }
+      await generateBiometricCredential();
+      return {created: true};
+    });
+  }
+
+  /**
+   * KEY_ONLY (the vault key exists, no credential ciphertext was read) is not proof that the
+   * credential is gone: Android can load an empty preferences file after an I/O failure. With a
+   * stored vault, it is cleared and a new credential written (the native module reuses the key) only
+   * when the caller allows it (biometrics.js: no other profile expects an entry in it). Otherwise
+   * the retryable read error, and nothing is changed. Without a stored vault nothing can be lost.
+   * The rule itself: assertBiometricVaultReplaceable (keychain.js).
+   */
+  // A stored-vault flag with a vault that read null is a vault that may be stored (a failed read):
+  // the same rule as a stored vault, so KEY_ONLY clears it only when the caller allows it. Call
+  // after _readConfirmedFlagsUnlocked (this.flags was read, never a null read).
+  _assertVaultReplaceableUnlocked(status, vault, replaceUnreadableVault) {
+    const vaultMayBeStored = vault != null || this.biometryFlagSet();
+    assertBiometricVaultReplaceable(
+      status,
+      vaultMayBeStored ? vault ?? FLAGGED_VAULT_READ_NULL : null,
+      replaceUnreadableVault,
+    );
+  }
+
+  async _storePasswordInBiometricVaultAtomicUnlocked(accountHash, password, removeKeys = [], {vaultHandle = null, replaceUnreadableVault = false} = {}) {
     await this.recoverTransitionUnlocked();
     await this.loadStoredFlagsUnlocked();
 
     const vaultKey = SecureStore.SECURE_STORE_BIOMETRIC_VAULT_KEY;
     const flagsKey = SecureStore.SECURE_STORE_FLAG_KEY;
+    // The flags written below keep every bit but the vault bit: from a read, never a null read
+    // (retryable, nothing written).
+    let previousFlags = await this._readConfirmedFlagsUnlocked();
     let previousVault = await AsyncStorage.getItem(vaultKey);
-    let previousFlags = this.flags;
     let createdCredential = null;
     const status = await getAndroidBiometricCredentialStatus();
 
+    let bioCred = null;
     if (status !== ANDROID_BIOMETRIC_CREDENTIAL_STATUS.VALID) {
-      if (previousVault != null) {
-        // MISSING/INVALIDATED means the old ciphertext is cryptographically
-        // unrecoverable. Clear it and its flag before creating a replacement,
-        // so a cancellation/crash cannot pair the new key with the old vault.
-        let resetFlags = previousFlags;
-        if (
-          resetFlags
-            .and(SecureStore.FLAG_STORE_HAS_BIOMETRIC_VAULT)
-            .toNumber()
-        ) {
-          resetFlags = resetFlags.xor(
-            SecureStore.FLAG_STORE_HAS_BIOMETRIC_VAULT,
-          );
-        }
-        await AsyncStorage.removeItem(vaultKey);
-        await AsyncStorage.setItem(flagsKey, resetFlags.toString());
-        this.flags = resetFlags;
+      this._assertVaultReplaceableUnlocked(status, previousVault, replaceUnreadableVault);
+      // Also a stored-vault flag with no vault, as in prepareBiometricVaultCredentialAtomic.
+      if (previousVault != null || this.biometryFlagSet()) {
+        previousFlags = await this._clearUnrecoverableBiometricVaultUnlocked();
         previousVault = null;
-        previousFlags = resetFlags;
       }
 
       createdCredential = await generateBiometricCredential();
+      // A handle of a prompt before this new key can never open it.
+      if (vaultHandle != null) await releaseAuthorizedAndroidBiometricCredential(vaultHandle);
+    } else if (previousVault == null && this.biometryFlagSet()) {
+      // A usable key and the stored-vault flag, but the vault read null: a failed read, not an empty
+      // vault. Writing now would replace every other entry. Retryable; nothing is written.
+      if (vaultHandle != null) await releaseAuthorizedAndroidBiometricCredential(vaultHandle);
+      throw createBiometricCredentialUnreadableError();
+    } else if (vaultHandle != null) {
+      // Onboarding (one prompt): the credential that the prompt at "Turn on" opened. When it is gone
+      // or no longer valid (app restart, too old, the key changed), the prompt below asks again.
+      bioCred = await takeAuthorizedAndroidBiometricCredential(vaultHandle);
     }
 
-    const bioCred = await getBiometricCredential(
-      'Authenticate to store password in biometric vault',
-    );
+    if (bioCred == null) {
+      bioCred = await getBiometricCredential(
+        'Authenticate to store password in biometric vault',
+      );
+    }
     if (bioCred == null) {
       throw new Error('No biometric credential found in keychain');
     }
@@ -1256,13 +1399,23 @@ class SecureStore {
       // Best-effort rollback preserves an existing vault if the storage layer
       // reports a failed/partial write. A successful write is self-verifying on
       // the next read even if the process exits before this check completes.
+      // Every crash point leaves the flag consistent with a vault: with no vault before, the flag
+      // goes first (without the vault bit) and the vault after it, so a crash leaves at most a vault
+      // without the flag (the next write reads it with the same key). With a vault before, the vault
+      // comes back first and the flag after it (the flag is set in both).
       if (previousVault == null) {
+        let rollbackFlags = previousFlags;
+        if (rollbackFlags.and(SecureStore.FLAG_STORE_HAS_BIOMETRIC_VAULT).toNumber()) {
+          rollbackFlags = rollbackFlags.xor(SecureStore.FLAG_STORE_HAS_BIOMETRIC_VAULT);
+        }
+        await AsyncStorage.setItem(flagsKey, rollbackFlags.toString());
+        this.flags = rollbackFlags;
         await AsyncStorage.removeItem(vaultKey);
       } else {
         await AsyncStorage.setItem(vaultKey, previousVault);
+        await AsyncStorage.setItem(flagsKey, previousFlags.toString());
+        this.flags = previousFlags;
       }
-      await AsyncStorage.setItem(flagsKey, previousFlags.toString());
-      this.flags = previousFlags;
       throw error;
     }
 

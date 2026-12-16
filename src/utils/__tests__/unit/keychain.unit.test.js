@@ -1,7 +1,7 @@
 import * as Keychain from 'react-native-keychain';
 import {NativeModules, Platform} from 'react-native';
 import {
-  BIOMETRIC_ENROLLMENT_CHANGED_ERROR_CODE,
+  BIOMETRIC_KEY_PERMANENTLY_INVALIDATED_ERROR_CODE,
   BIOMETRIC_ENROLLMENT_PROTECTION_ERROR_CODE,
   BIOMETRIC_PASSWORD_NOT_FOUND_ERROR_CODE,
   getBiometricCredential,
@@ -106,11 +106,11 @@ describe('persistent keychain credential', () => {
   it('refuses an Android vault after biometric enrollment changes', async () => {
     Platform.OS = 'android';
     NativeModules.VerusBiometricEnrollment.getEnrollmentBoundCredentialStatus.mockResolvedValue(
-      'INVALIDATED',
+      'KEY_PERMANENTLY_INVALIDATED',
     );
 
     await expect(getBiometricCredential()).rejects.toMatchObject({
-      code: BIOMETRIC_ENROLLMENT_CHANGED_ERROR_CODE,
+      code: BIOMETRIC_KEY_PERMANENTLY_INVALIDATED_ERROR_CODE,
     });
 
     expect(Keychain.getGenericPassword).not.toHaveBeenCalled();

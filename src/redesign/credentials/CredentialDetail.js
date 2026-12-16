@@ -43,13 +43,13 @@ export default function CredentialDetail({navigation, route}) {
   return (
     <SheetScreen title={item?.card.kind === 'pass' ? 'Pass' : 'Credential'} iosTitle={false} onClose={() => navigation.goBack()} testID="credential-detail">
       {!loaded ? <ActivityIndicator color={colors.text} /> : null}
-      {loaded && !item ? <Text style={[type.body, styles.muted]}>This card is no longer in the wallet.</Text> : null}
+      {loaded && !item ? <Text style={[type.body, styles.muted]}>This card is no longer in this profile.</Text> : null}
       {item ? (
         <>
           <CredentialCard card={item.card} variant={item.card.kind === 'pass' ? 'pass' : 'full'} showDates={false} expired={item.expired} notVerified={!item.verified} testID="credential-detail-card" />
           {!item.verified ? (
             <Text style={[type.body, styles.muted]} testID="credential-detail-not-verified">
-              The data of this card does not match what the issuer signed. The wallet does not share it.
+              The data of this card does not match what the issuer signed. ValuMe does not share it.
             </Text>
           ) : null}
           <View style={styles.group}>

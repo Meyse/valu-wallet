@@ -32,7 +32,7 @@ export const VERIFY_COPY = {
   started: 'You did not finish the check. You can go on and finish it later.',
   inReview: 'We are checking your ID. This takes a few minutes. You can go on.',
   retry: 'Check your ID again.',
-  rejected: 'We could not verify your identity. You can go on and use your wallet.',
+  rejected: 'We could not verify your identity. You can go on and use your profile.',
   verified: 'Your identity is verified.',
 };
 
@@ -127,8 +127,6 @@ export default function VerifyIdentity({navigation}) {
   return (
     <>
       <StepScreen
-        done={[]}
-        next={[]}
         icon={<View style={styles.art}>{icon}</View>}
         title={view.title}
         body={view.body}
@@ -155,10 +153,10 @@ export default function VerifyIdentity({navigation}) {
         visible={ready}
         onClose={goToWallet}
         icon={<Icon name="key" />}
-        title="Your wallet is ready"
+        title="Your profile is ready"
         body="You can now receive and send funds."
         testID="ready-sheet"
-        buttons={[{label: 'Go to wallet', variant: 'accent', onPress: goToWallet, testID: 'ready-go'}]}
+        buttons={[{label: 'Go to Home', variant: 'accent', onPress: goToWallet, testID: 'ready-go'}]}
       />
     </>
   );

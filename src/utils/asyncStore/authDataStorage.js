@@ -165,9 +165,35 @@ const readStoredUsersUnlocked = async () => {
   return {usersRecord: parseStoredObject(raw, "user"), users};
 };
 
+// A read of the account record that came back null before a write. Null can be a failed read, not
+// an empty phone: writing a list over it would erase every profile record. Retryable: nothing is
+// written, the caller's error path runs and a later try can work.
+export const ACCOUNT_LIST_UNREADABLE = 'ACCOUNT_LIST_UNREADABLE';
+const accountListUnreadableError = () =>
+  codedError(ACCOUNT_LIST_UNREADABLE, 'The profile list could not be read. Try again.');
+
+// readStoredUsersUnlocked for a read-modify-write: a null record throws ACCOUNT_LIST_UNREADABLE and
+// a damaged one DAMAGED_ACCOUNT_LIST, so no writer reads either as "no profiles" and writes over it.
+const readStoredUsersForWriteUnlocked = async () => {
+  const raw = await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY);
+  if (raw == null) throw accountListUnreadableError();
+  const users = strictStoredUsers(raw);
+  return {usersRecord: parseStoredObject(raw, "user"), users};
+};
+
 // The stored accounts in list order. Throws on a damaged list.
 export const readStoredAccounts = () =>
   queueUserStorageWrite(async () => (await readStoredUsersUnlocked()).users);
+
+// The stored accounts, or null when no account record is stored (a new phone, or a read that came
+// back null): readStoredAccounts reads both as an empty list. A list with every profile removed is
+// a stored record with no accounts ([]). Throws on a damaged list. For the Face ID vault rules
+// (biometrics.js): a null record never counts as "no profile".
+export const readStoredAccountList = () =>
+  queueUserStorageWrite(async () => {
+    const raw = await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY);
+    return raw == null ? null : strictStoredUsers(raw);
+  });
 
 // Whether the password opens every stored key of this account. Throws ACCOUNT_NOT_FOUND.
 export const accountPasswordMatches = (accountHash, password) =>
@@ -204,7 +230,7 @@ export const accountPrimarySeedMatches = (accountHash, password) =>
 // an account added or removed since the caller read the list stops the write.
 export const setAccountOrder = accountHashes =>
   queueUserStorageWrite(async () => {
-    const {usersRecord, users} = await readStoredUsersUnlocked();
+    const {usersRecord, users} = await readStoredUsersForWriteUnlocked();
     const byHash = new Map(users.map(user => [user.accountHash, user]));
     if (
       !Array.isArray(accountHashes) ||
@@ -226,7 +252,7 @@ export const setAccountOrder = accountHashes =>
 export const setAccountPublicId = (accountHash, publicId) =>
   queueUserStorageWrite(async () => {
     if (typeof publicId !== 'string' || publicId.length === 0) return null;
-    const {usersRecord, users} = await readStoredUsersUnlocked();
+    const {usersRecord, users} = await readStoredUsersForWriteUnlocked();
     const index = users.findIndex(user => user.accountHash === accountHash);
     if (index === -1) throw codedError('ACCOUNT_NOT_FOUND', 'Account not found.');
     if (users[index].publicId === publicId) return users;
@@ -242,7 +268,7 @@ export const setAccountPublicId = (accountHash, publicId) =>
 // Sets the Face ID flag of the given accounts (all accounts when `accountHashes` is null).
 export const setBiometryForAccounts = (accountHashes, biometry) =>
   queueUserStorageWrite(async () => {
-    const {usersRecord, users} = await readStoredUsersUnlocked();
+    const {usersRecord, users} = await readStoredUsersForWriteUnlocked();
     const nextUsers = users.map(user =>
       accountHashes == null || accountHashes.includes(user.accountHash)
         ? {...user, biometry: !!biometry}
@@ -378,10 +404,8 @@ export const updateUsers = updater => queueUserStorageWrite(async () => {
     throw new Error("User storage updater must be a function");
   }
 
-  const usersRecord = parseStoredObject(
-    await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY),
-    "user",
-  );
+  const raw = await SecureStorage.getItem(USER_DATA_STORAGE_INTERNAL_KEY);
+  const usersRecord = parseStoredObject(raw, "user");
   const users = usersRecord.users == null ? [] : usersRecord.users;
   if (!Array.isArray(users)) throw new Error("Invalid user storage");
 
@@ -391,6 +415,9 @@ export const updateUsers = updater => queueUserStorageWrite(async () => {
   }
 
   if (nextUsers !== users) {
+    // A null read can be a failed read: a list is never written over it (it would erase every
+    // profile record). An updater that keeps the list (fetchUsers on a new phone) writes nothing.
+    if (raw == null) throw accountListUnreadableError();
     await SecureStorage.setItem(
       USER_DATA_STORAGE_INTERNAL_KEY,
       JSON.stringify({...usersRecord, users: nextUsers}),

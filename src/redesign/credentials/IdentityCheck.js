@@ -18,7 +18,7 @@ export const PAGE_TITLE = 'Identity check';
 
 const COPY = {
   loading: 'Checking your progress.',
-  statusError: 'The wallet could not reach Valu. Check your connection and try again.',
+  statusError: 'ValuMe could not reach Valu. Check your connection and try again.',
   verified: 'Your identity is verified.',
 };
 
@@ -66,7 +66,7 @@ export default function IdentityCheck({navigation}) {
 
   return (
     <>
-      <StepScreen onBack={back} pageTitle={PAGE_TITLE} done={[]} next={[]} icon={icon} title={title} body={body} actions={action} />
+      <StepScreen onBack={back} pageTitle={PAGE_TITLE} icon={icon} title={title} body={body} actions={action} />
       <Sheet {...check.sheetProps} icon={<Icon name="shieldAlert" />} />
     </>
   );

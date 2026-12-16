@@ -403,7 +403,7 @@ export default function Welcome({navigation, route}) {
                 <Text style={[type.title, styles.title]} accessibilityRole="header">
                   {stackedText ? 'Take control of your identity' : 'Take control of\nyour identity'}
                 </Text>
-                {ob.testProfile ? <Text style={[type.body, styles.test]}>Testnet wallet</Text> : null}
+                {ob.testProfile ? <Text style={[type.body, styles.test]}>Testnet profile</Text> : null}
               </Animated.View>
             </View>
           }
@@ -422,7 +422,7 @@ export default function Welcome({navigation, route}) {
                     testID="welcome-valu"
                   />
                 </View>
-                <TextLink label="Wallet recovery" onPress={() => start('import')} style={styles.recovery} testID="welcome-recovery" />
+                <TextLink label="Profile recovery" onPress={() => start('import')} style={styles.recovery} testID="welcome-recovery" />
               </View>
             </Animated.View>
           }

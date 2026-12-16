@@ -14,6 +14,8 @@ describe('secure store biometric vault', () => {
   beforeEach(async () => {
     Platform.OS = 'android';
     await AsyncStorage.clear();
+    // An initialized store always has its flags (secureStore writes only from flags it read).
+    await AsyncStorage.setItem('secureStoreFlags', '0');
     SecureStorage.flags = new BigNumber(0);
     SecureStorage.mutationCoordinator.queue = Promise.resolve();
     nativeCredential = null;
@@ -185,7 +187,7 @@ describe('secure store biometric vault', () => {
     ]);
     SecureStorage.flags = new BigNumber(3);
     NativeModules.VerusBiometricEnrollment.getEnrollmentBoundCredentialStatus.mockResolvedValueOnce(
-      'INVALIDATED',
+      'KEY_PERMANENTLY_INVALIDATED',
     );
 
     await SecureStorage.storePasswordInBiometricVaultAtomic(

@@ -185,7 +185,7 @@ export default function CredentialsTab({navigation}) {
         testID="credentials-tab">
         {!loaded ? <ActivityIndicator color={colors.text} /> : null}
         {loaded && error ? (
-          <Text style={[type.body, styles.muted]}>The wallet could not read your credentials. Lock and open the profile, then try again.</Text>
+          <Text style={[type.body, styles.muted]}>ValuMe could not read your credentials. Lock ValuMe and open it again, then try again.</Text>
         ) : null}
         {empty ? (
           <View style={styles.empty} testID="credentials-empty">

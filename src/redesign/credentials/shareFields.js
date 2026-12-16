@@ -113,9 +113,9 @@ export function groupSentFields(sentFields, {saltNote = false, keyNote = null} =
 
 // What happens after Send, from the request's real response address (describeDestination).
 export function nextStepLine(destination) {
-  if (destination?.kind === 'post') return `The wallet sends it to ${destination.host}.`;
-  if (destination?.kind === 'redirect') return `Then the wallet opens ${destination.host} to finish.`;
-  return 'The wallet only signs. Nothing is sent.';
+  if (destination?.kind === 'post') return `ValuMe sends it to ${destination.host}.`;
+  if (destination?.kind === 'redirect') return `Then ValuMe opens ${destination.host} to finish.`;
+  return 'ValuMe only signs. Nothing is sent.';
 }
 
 // "1 field", "20 fields".

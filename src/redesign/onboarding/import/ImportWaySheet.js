@@ -83,7 +83,7 @@ export function SmallTileRow({children}) {
 export default function ImportWaySheet({visible, onClose, onChoose, cloud = null}) {
   return (
     <SheetFrame visible={visible} onClose={onClose} grabber cardStyle={styles.card} testID="import-way-sheet">
-      <WaySheetTitle>Recover your wallet</WaySheetTitle>
+      <WaySheetTitle>Recover your profile</WaySheetTitle>
       {cloud ? (
         <>
           <BigTile

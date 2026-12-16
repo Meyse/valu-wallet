@@ -113,7 +113,7 @@ export function useWalletAuth({title = 'Enter your password', body, prompt = PRO
       onDismiss={dismissed}
       icon={<Icon name="shieldAlert" />}
       title={title}
-      body={body ?? 'Enter the password of this wallet to continue.'}
+      body={body ?? 'Enter the password of this profile to continue.'}
       testID="wallet-auth-sheet"
       buttons={[
         {label: 'Continue', variant: 'accent', onPress: submit, loading: checking, disabled: password.length === 0, testID: 'wallet-auth-continue'},

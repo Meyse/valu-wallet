@@ -99,7 +99,7 @@ describe('Receive Credential sheet', () => {
     });
     const shown = JSON.stringify(tree.toJSON());
     expect(shown).toContain('The credentials file could not be read');
-    expect(shown).not.toContain('The wallet could not save it. Try again.');
+    expect(shown).not.toContain('ValuMe could not save it. Try again.');
   });
 
   // Small phones (360 x 640): the issuer verdict and a refusal show above the card, so they are seen
