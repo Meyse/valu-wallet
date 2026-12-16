@@ -6,7 +6,7 @@
 // The credential sheets (Receive Credential, Share Request) are system sheets from a native stack
 // around the JS stack (components/nativeSheet.js). Scan QR: a system sheet on iOS, a full-screen
 // page of the JS stack on Android (DESIGN.md, Platform: Android).
-import React, {useEffect, useMemo} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {Platform, StatusBar} from 'react-native';
 import {CardStyleInterpolators, TransitionPresets, createStackNavigator} from '@react-navigation/stack';
 import {ThemeProvider, useTheme} from '@react-navigation/native';
@@ -151,8 +151,16 @@ function Tabs() {
   const initial = accountInitial(shown.name);
   // iOS: the look drawn into images; Android draws it live (AndroidTabBar.js).
   const profileImages = useProfileTabImages(IS_IOS ? shown : null, IOS_TAB_ACTIVE);
+  // iOS 26: when the Profile image arrives after the bar is on screen (the files are made after
+  // the first render), UIKit lays the other labels out wrong ("Cre...", "Age...", sitting low).
+  // The bar is built again each time the Profile tab changes between the letter and the image.
+  // A new look (image to image) needs no rebuild.
+  const hasImages = Boolean(profileImages);
+  const [barState, setBarState] = useState({hasImages, build: 0});
+  if (barState.hasImages !== hasImages) setBarState({hasImages, build: barState.build + 1});
   return (
     <Tab.Navigator
+      key={barState.build}
       screenOptions={
         IS_IOS
           ? {headerShown: false, tabBarActiveTintColor: IOS_TAB_ACTIVE, tabBarInactiveTintColor: colors.textSecondary}
