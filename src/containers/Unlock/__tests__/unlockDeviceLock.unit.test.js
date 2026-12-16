@@ -1,0 +1,210 @@
+// "Lock your wallet" (option B) in the old wallet UI's unlock screen (Profile > Old wallet UI, then
+// lock). A phone lock account opens with the system prompt and has no password field. A cancel or a
+// timed-out prompt is silent and leaves the button. A secret that is gone shows the restore text and
+// opens the new wallet UI on this profile. A password account keeps the password field.
+let mockState;
+const mockDispatch = jest.fn();
+
+jest.mock('react-redux', () => ({
+  useDispatch: () => mockDispatch,
+  useSelector: selector => selector(mockState),
+}));
+jest.mock('../../../hooks/useObjectSelector', () => ({useObjectSelector: selector => selector(mockState)}));
+jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0})}));
+jest.mock('../../../images/customIcons/verus-logo-white.svg', () => 'Logo');
+jest.mock('../../../images/customIcons/face-recognition.svg', () => 'FaceIcon');
+jest.mock('../../../components/SemiModal', () => () => null);
+jest.mock('../../SignedOutDropdown/SignedOutDropdown', () => () => null);
+jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
+jest.mock('../../../components/GradientButton', () => {
+  const {Text} = require('react-native');
+  return ({children, onPress, disabled}) => (
+    <Text accessibilityRole="button" onPress={onPress} disabled={disabled}>
+      {children}
+    </Text>
+  );
+});
+jest.mock('react-native-paper', () => {
+  const {Text, View} = require('react-native');
+  return {
+    ActivityIndicator: () => null,
+    Button: ({children}) => <Text>{children}</Text>,
+    List: {Item: () => null},
+    Portal: ({children}) => <View>{children}</View>,
+    Text,
+  };
+});
+jest.mock('../../../utils/keychain/keychain', () => ({
+  getSupportedBiometryType: jest.fn(async () => ({biometry: true, display_name: 'Face ID', type: 'FaceID'})),
+}));
+jest.mock('react-native-keychain', () => ({
+  BIOMETRY_TYPE: {FACE_ID: 'FaceID', TOUCH_ID: 'TouchID', FACE: 'Face', FINGERPRINT: 'Fingerprint'},
+}));
+jest.mock('../../../utils/keychain/biometrics', () => ({getBiometricPassword: jest.fn()}));
+jest.mock('../../../actions/actions/account/dispatchers/account', () => ({initializeAccountData: jest.fn()}));
+jest.mock('../../../actions/actionCreators', () => ({
+  saveGeneralSettings: jest.fn(async settings => ({type: 'SAVE', settings})),
+  setSuppressUnlockAutoBiometrics: jest.fn(value => ({type: 'SUPPRESS', value})),
+}));
+jest.mock('../../../utils/keychain/deviceLock', () => ({
+  DEVICE_LOCK_ERRORS: {
+    CANCELLED: 'DEVICE_LOCK_CANCELLED',
+    MISSING: 'DEVICE_LOCK_MISSING',
+    NO_LOCK: 'DEVICE_LOCK_NO_LOCK',
+    UNSUPPORTED: 'DEVICE_LOCK_UNSUPPORTED',
+    FAILED: 'DEVICE_LOCK_FAILED',
+  },
+  readDeviceLockSecret: jest.fn(),
+  getDeviceLockSecretStatus: jest.fn(),
+  getDeviceLockSupport: jest.fn(async () => ({supported: true, reason: null, biometric: true})),
+}));
+jest.mock('../../../utils/asyncStore/authDataStorage', () => ({accountPrimarySeedMatches: jest.fn()}));
+jest.mock('../../../redesign/state/redesignState', () => ({setRedesignEnabled: jest.fn()}));
+
+const React = require('react');
+const {act, create} = require('react-test-renderer');
+const {TextInput} = require('react-native');
+const Unlock = require('../Unlock').default;
+const {deviceLockStateText} = require('../Unlock');
+const {initializeAccountData} = require('../../../actions/actions/account/dispatchers/account');
+const {saveGeneralSettings} = require('../../../actions/actionCreators');
+const {getBiometricPassword} = require('../../../utils/keychain/biometrics');
+const {readDeviceLockSecret, getDeviceLockSecretStatus} = require('../../../utils/keychain/deviceLock');
+const {accountPrimarySeedMatches} = require('../../../utils/asyncStore/authDataStorage');
+const {setRedesignEnabled} = require('../../../redesign/state/redesignState');
+
+const SECRET = Buffer.alloc(32, 7).toString('base64');
+const lockAccount = {id: 'Main', accountHash: 'lock-hash', biometry: false, deviceLock: true};
+const pwAccount = {id: 'Other', accountHash: 'pw-hash', biometry: true};
+const coded = (code, extra = {}) => Object.assign(new Error('x'), {code}, extra);
+
+const flush = () => act(async () => {
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+});
+
+const mount = async ({accounts = [lockAccount], defaultAccount = accounts[0].accountHash, suppress = false} = {}) => {
+  mockState = {
+    authentication: {accounts, suppressUnlockAutoBiometrics: suppress, activeAccount: null},
+    settings: {generalWalletSettings: {defaultAccount}},
+  };
+  let view;
+  await act(async () => {
+    view = create(<Unlock navigation={{navigate: jest.fn()}} />);
+  });
+  await flush();
+  return view;
+};
+
+const texts = view =>
+  view.root
+    .findAll(n => typeof n.props.children === 'string' && n.type === 'Text')
+    .map(n => n.props.children);
+const button = (view, label) =>
+  view.root.find(n => n.props.accessibilityRole === 'button' && n.props.children === label && n.type === 'Text');
+const press = async (view, label) => {
+  await act(async () => {
+    button(view, label).props.onPress();
+  });
+  await flush();
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  getDeviceLockSecretStatus.mockResolvedValue('present');
+  readDeviceLockSecret.mockResolvedValue(SECRET);
+  initializeAccountData.mockResolvedValue(undefined);
+});
+
+describe('classic Unlock, phone lock account', () => {
+  it('opens with the system prompt on arrival and passes the secret to the same unlock; no password field', async () => {
+    const view = await mount();
+    expect(readDeviceLockSecret).toHaveBeenCalledTimes(1);
+    expect(initializeAccountData).toHaveBeenCalledWith(lockAccount, SECRET, false, undefined, {alertOnFail: false});
+    expect(view.root.findAllByType(TextInput)).toHaveLength(0);
+    expect(getBiometricPassword).not.toHaveBeenCalled();
+  });
+
+  it('a cancel is silent and the button retries', async () => {
+    readDeviceLockSecret.mockRejectedValueOnce(coded('DEVICE_LOCK_CANCELLED'));
+    const view = await mount();
+    expect(initializeAccountData).not.toHaveBeenCalled();
+    expect(texts(view).some(t => /try again|incorrect|no longer/i.test(t))).toBe(false);
+    await press(view, 'Unlock with Face ID');
+    expect(readDeviceLockSecret).toHaveBeenCalledTimes(2);
+    expect(initializeAccountData).toHaveBeenCalledWith(lockAccount, SECRET, false, undefined, {alertOnFail: false});
+  });
+
+  it('a prompt the watchdog closed (timeout) is a silent cancel', async () => {
+    readDeviceLockSecret.mockRejectedValueOnce(coded('DEVICE_LOCK_FAILED', {causeCode: 'E_BIOMETRIC_AUTH_TIMEOUT'}));
+    const view = await mount();
+    expect(texts(view).some(t => /try again|no longer/i.test(t))).toBe(false);
+    expect(button(view, 'Unlock with Face ID')).toBeTruthy();
+  });
+
+  it('after an explicit lock, no prompt until the tap', async () => {
+    const view = await mount({suppress: true});
+    expect(readDeviceLockSecret).not.toHaveBeenCalled();
+    await press(view, 'Unlock with Face ID');
+    expect(readDeviceLockSecret).toHaveBeenCalledTimes(1);
+  });
+
+  it('a secret that is gone shows the restore text without a prompt, and opens the new UI on this profile', async () => {
+    getDeviceLockSecretStatus.mockResolvedValue('missing');
+    const other = {id: 'Zed', accountHash: 'zed', biometry: false};
+    const view = await mount({accounts: [lockAccount, other], defaultAccount: 'lock-hash'});
+    expect(readDeviceLockSecret).not.toHaveBeenCalled();
+    expect(texts(view)).toContain(deviceLockStateText('missing'));
+    expect(view.root.findAllByType(TextInput)).toHaveLength(0);
+    expect(() => button(view, 'Unlock with Face ID')).toThrow();
+    await press(view, 'Restore in the new wallet UI');
+    expect(setRedesignEnabled).toHaveBeenCalledWith(true);
+    // Already the default profile: the new UI shows it, the default is not written.
+    expect(saveGeneralSettings).not.toHaveBeenCalled();
+  });
+
+  it('the restore path makes a non-default phone lock profile the one the new UI shows', async () => {
+    getDeviceLockSecretStatus.mockResolvedValue('missing');
+    // The default is not in the list: the first profile is shown.
+    const view = await mount({accounts: [lockAccount], defaultAccount: 'gone'});
+    await press(view, 'Restore in the new wallet UI');
+    expect(saveGeneralSettings).toHaveBeenCalledWith({defaultAccount: 'lock-hash'});
+    expect(setRedesignEnabled).toHaveBeenCalledWith(true);
+  });
+
+  it('a secret that no longer opens the wallet shows the restore path, never "Incorrect password"', async () => {
+    initializeAccountData.mockRejectedValueOnce(new Error('Incorrect password'));
+    accountPrimarySeedMatches.mockResolvedValueOnce(false);
+    const view = await mount();
+    expect(accountPrimarySeedMatches).toHaveBeenCalledWith('lock-hash', SECRET);
+    expect(texts(view)).toContain(deviceLockStateText('missing'));
+    expect(texts(view).some(t => /incorrect password/i.test(t))).toBe(false);
+  });
+
+  it('a wrong-password error while the seed still opens is a retry, not the restore path', async () => {
+    initializeAccountData.mockRejectedValueOnce(new Error('Incorrect password'));
+    accountPrimarySeedMatches.mockResolvedValueOnce(true);
+    const view = await mount();
+    expect(texts(view)).not.toContain(deviceLockStateText('missing'));
+    expect(texts(view)).toContain('Couldn’t unlock right now. Please try again.');
+    expect(button(view, 'Unlock with Face ID')).toBeTruthy();
+  });
+
+  it('no passcode now: the no-lock text, the retry button and the restore path', async () => {
+    readDeviceLockSecret.mockRejectedValueOnce(coded('DEVICE_LOCK_NO_LOCK'));
+    const view = await mount();
+    expect(texts(view)).toContain(deviceLockStateText('no-lock'));
+    expect(button(view, 'Unlock with Face ID')).toBeTruthy();
+    expect(button(view, 'Restore in the new wallet UI')).toBeTruthy();
+  });
+});
+
+describe('classic Unlock, password account', () => {
+  it('keeps the password field and its biometrics; no phone lock prompt', async () => {
+    getBiometricPassword.mockResolvedValue(null);
+    const view = await mount({accounts: [pwAccount]});
+    expect(view.root.findAllByType(TextInput)).toHaveLength(1);
+    expect(readDeviceLockSecret).not.toHaveBeenCalled();
+    expect(getDeviceLockSecretStatus).not.toHaveBeenCalled();
+    expect(getBiometricPassword).toHaveBeenCalledWith('pw-hash', 'Authenticate to unlock profile');
+  });
+});

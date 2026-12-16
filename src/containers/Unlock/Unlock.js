@@ -21,6 +21,11 @@
   - 2026-01-13: Update the "Lost access?" sheet to use `SemiModal`'s standardized header (title + X close button).
   - 2026-01-31: Surface biometric storage errors (missing vault, credential issues) with clear inline feedback
     guiding users to re-enable biometrics in Settings instead of silently failing.
+  - 2026-12-16: "Lock your wallet" (option B): a phone lock account (record `deviceLock`) opens with the
+    system prompt (Face ID or the passcode; Android: BiometricPrompt with "Use PIN"), the same module as the
+    redesign unlock. No password field: there is no password to type. A cancel or a timed-out prompt is
+    silent and leaves the button for a retry. A secret that is gone shows "This phone can no longer open the
+    wallet" and opens the new wallet UI, where "Restore from backup" is. Password accounts are unchanged.
 */
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
@@ -55,8 +60,26 @@ import {
   setSuppressUnlockAutoBiometrics,
 } from '../../actions/actionCreators';
 import * as Keychain from 'react-native-keychain';
+import {lockStateAtStart, readSecret} from '../../redesign/unlock/deviceLockUnlock';
+import {useDeviceLockWords} from '../../redesign/unlock/useDeviceLockWords';
+import {deviceLockButton} from '../../redesign/onboarding/deviceLockProbe';
+import {setRedesignEnabled} from '../../redesign/state/redesignState';
+import {accountPrimarySeedMatches} from '../../utils/asyncStore/authDataStorage';
 
 const BIOMETRIC_PROMPT = 'Authenticate to unlock profile';
+// The system prompt title of a phone lock account (as the redesign unlock).
+const DEVICE_LOCK_PROMPT = 'Authenticate to unlock Valu Wallet';
+
+// What the screen says when the phone lock cannot open a phone lock account (as the redesign).
+export const deviceLockStateText = (state, os = Platform.OS) =>
+  ({
+    missing:
+      'This phone can no longer open the wallet. The phone lock that opened it was removed or changed. Restore the wallet from your backup.',
+    'no-lock':
+      os === 'ios'
+        ? 'This phone has no passcode now, so it cannot open the wallet. Set a passcode and try again. If that does not work, restore the wallet from your backup.'
+        : 'This phone has no screen lock now, so it cannot open the wallet. Set a screen lock and try again. If that does not work, restore the wallet from your backup.',
+  })[state] ?? null;
 
 function isIncorrectPasswordError(error) {
   const message = String(error?.message ?? error ?? '');
@@ -158,6 +181,19 @@ const Unlock = props => {
   const [enableBiometricsInfoVisible, setEnableBiometricsInfoVisible] =
     useState(false);
 
+  // "Lock your wallet" (option B): the system prompt opens this account; it has no password to type.
+  const deviceLocked = selectedAccount?.deviceLock === true;
+  // null | 'missing' (the secret is gone: restore from the backup) | 'no-lock' (no passcode or screen
+  // lock now).
+  const [lockState, setLockState] = useState(null);
+  const [deviceLockPending, setDeviceLockPending] = useState(false);
+  const deviceLockInFlightRef = useRef(false);
+  // The profile shown now: a prompt result for another profile is dropped.
+  const selectedHashRef = useRef(null);
+  selectedHashRef.current = selectedAccount?.accountHash ?? null;
+  const suppressRef = useRef(suppressUnlockAutoBiometrics);
+  suppressRef.current = suppressUnlockAutoBiometrics;
+
   const sortedAccounts = useMemo(
     () => sortAccountsAlphabetically(accounts ?? []),
     [accounts],
@@ -236,7 +272,7 @@ const Unlock = props => {
   }, [props.navigation]);
 
   const tryUnlockAccount = useCallback(
-    async key => {
+    async (key, {deviceLock = false} = {}) => {
       if (!selectedAccount) return;
       if (unlockInFlightRef.current) return;
       unlockInFlightRef.current = true;
@@ -253,7 +289,16 @@ const Unlock = props => {
         // Clear one-shot suppression after a successful unlock (password or biometric).
         dispatch(setSuppressUnlockAutoBiometrics(false));
       } catch (e) {
-        if (isIncorrectPasswordError(e)) {
+        if (deviceLock && isIncorrectPasswordError(e)) {
+          // The stored secret does not open the account: no password can, only the backup. Only
+          // when it does not open the wallet itself; any other failure is a retry.
+          let opens = null;
+          try {
+            opens = await accountPrimarySeedMatches(selectedAccount.accountHash, key);
+          } catch (checkError) {}
+          if (opens === false) setLockState('missing');
+          else setErrorText('Couldn’t unlock right now. Please try again.');
+        } else if (isIncorrectPasswordError(e)) {
           setErrorText('Incorrect password. Try again.');
           triggerPasswordErrorShake();
         } else {
@@ -271,7 +316,7 @@ const Unlock = props => {
   );
 
   const tryAutoBiometricUnlock = useCallback(async () => {
-    if (!selectedAccount?.biometry) return;
+    if (!selectedAccount?.biometry || selectedAccount?.deviceLock === true) return;
     if (unlockInFlightRef.current) return;
 
     try {
@@ -304,6 +349,74 @@ const Unlock = props => {
       }
     }
   }, [selectedAccount, tryUnlockAccount]);
+
+  // Option B: one system prompt. A cancel or a timed-out prompt is silent and leaves the button.
+  // tapped: a press of the button (never the prompt on arrival).
+  const tryDeviceLockUnlock = useCallback(
+    async ({tapped = false} = {}) => {
+      if (!deviceLocked || unlockInFlightRef.current || deviceLockInFlightRef.current) return;
+      const forHash = selectedAccount.accountHash;
+      deviceLockInFlightRef.current = true;
+      setDeviceLockPending(true);
+      clearErrors();
+      try {
+        const read = await readSecret(DEVICE_LOCK_PROMPT);
+        if (selectedHashRef.current !== forHash) return;
+        if (read.secret != null) {
+          setLockState(null);
+          await tryUnlockAccount(read.secret, {deviceLock: true});
+        } else if (read.state === 'missing' || read.state === 'no-lock') {
+          setLockState(read.state);
+        } else if (read.state === 'failed') {
+          setErrorText('The phone lock did not open the wallet. Try again.');
+        } else if (read.busy && tapped) {
+          setErrorText('The phone lock is busy. Wait a moment and try again.');
+        }
+      } finally {
+        deviceLockInFlightRef.current = false;
+        setDeviceLockPending(false);
+        if (tapped && suppressRef.current) dispatch(setSuppressUnlockAutoBiometrics(false));
+      }
+    },
+    [deviceLocked, selectedAccount, clearErrors, tryUnlockAccount, dispatch],
+  );
+
+  // Option B on arrival or a profile change: a secret that is gone shows the restore path at once
+  // (never a prompt that cannot work). Else the prompt, as auto biometrics (not after an explicit
+  // lock).
+  useEffect(() => {
+    if (!deviceLocked) {
+      setLockState(null);
+      return undefined;
+    }
+    let alive = true;
+    setLockState(null);
+    lockStateAtStart()
+      .then(state => {
+        if (!alive) return;
+        setLockState(state);
+        if (state == null && !suppressRef.current) tryDeviceLockUnlock();
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedAccount?.accountHash, deviceLocked]);
+
+  // The words of the button ("Unlock with Face ID", "Unlock with screen lock").
+  const lockWords = useDeviceLockWords(deviceLocked, supportedBiometryType);
+
+  // The restore path is in the new wallet UI: it opens on this profile.
+  const openNewUiToRestore = useCallback(async () => {
+    const accountHash = selectedAccount?.accountHash;
+    if (accountHash != null && accountHash !== defaultAccountHash) {
+      try {
+        dispatch(await saveGeneralSettings({defaultAccount: accountHash}));
+      } catch (e) {}
+    }
+    setRedesignEnabled(true);
+  }, [selectedAccount, defaultAccountHash, dispatch]);
 
   // Load supported biometry type once (used for icon decisions).
   useEffect(() => {
@@ -362,6 +475,7 @@ const Unlock = props => {
   // Auto biometric prompt when the selected account changes (default priority).
   useEffect(() => {
     if (!selectedAccount) return;
+    if (selectedAccount.deviceLock === true) return;
     if (suppressUnlockAutoBiometrics) return;
     if (unlockInFlightRef.current) return;
     if (manualBiometricInFlightRef.current) return;
@@ -446,8 +560,64 @@ const Unlock = props => {
                 </TouchableOpacity>
               </View>
 
+              {/* Phone lock account (option B): the system prompt, no password field. */}
+              {deviceLocked ? (
+                <View style={styles.passwordSection} testID="unlock-device-lock">
+                  {lockState != null ? (
+                    <Text style={styles.deviceLockText} testID="unlock-device-lock-state">
+                      {deviceLockStateText(lockState)}
+                    </Text>
+                  ) : null}
+                  {!!errorText && <Text style={styles.errorText}>{errorText}</Text>}
+                  {lockState !== 'missing' ? (
+                    <GradientButton
+                      onPress={() => tryDeviceLockUnlock({tapped: true})}
+                      disabled={loading || deviceLockPending || !selectedAccount}
+                      style={styles.unlockButton}
+                    >
+                      {loading || deviceLockPending ? (
+                        <View style={styles.unlockLoadingRow}>
+                          <ActivityIndicator color={Colors.secondaryColor} size={16} />
+                          <Text style={styles.unlockLoadingText}>{'Unlocking…'}</Text>
+                        </View>
+                      ) : (
+                        deviceLockButton(lockWords)
+                      )}
+                    </GradientButton>
+                  ) : null}
+                  {lockState != null ? (
+                    <GradientButton
+                      onPress={openNewUiToRestore}
+                      disabled={loading || deviceLockPending}
+                      style={styles.unlockButton}
+                    >
+                      {'Restore in the new wallet UI'}
+                    </GradientButton>
+                  ) : null}
+                  {lockState === 'missing' ? (
+                    <TouchableOpacity
+                      onPress={() => tryDeviceLockUnlock({tapped: true})}
+                      disabled={loading || deviceLockPending}
+                      style={styles.forgotButton}
+                      accessibilityRole="button"
+                      testID="unlock-device-lock-retry"
+                    >
+                      <Text style={styles.linkTextNeutral}>Try again</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                  <TouchableOpacity
+                    onPress={() => setForgotSheetVisible(true)}
+                    style={styles.forgotButton}
+                  >
+                    <Text style={styles.linkTextNeutral}>
+                      Lost access?
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+
               {/* Biometrics Big Button (if enabled) */}
-              {selectedAccount?.biometry && biometricUI.visible && (
+              {!deviceLocked && selectedAccount?.biometry && biometricUI.visible && (
                 <View style={styles.biometricSection}>
                   <TouchableOpacity
                     onPress={handlePressBiometrics}
@@ -480,6 +650,7 @@ const Unlock = props => {
               )}
 
               {/* Password section */}
+              {deviceLocked ? null : (
               <View style={styles.passwordSection}>
                 <Animated.View
                   style={[
@@ -554,6 +725,7 @@ const Unlock = props => {
                   </Text>
                 </TouchableOpacity>
               </View>
+              )}
             </View>
           </ScrollView>
         </TouchableWithoutFeedback>
@@ -1009,6 +1181,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     height: '100%',
     justifyContent: 'center',
+  },
+  deviceLockText: {
+    marginBottom: 16,
+    color: Colors.quaternaryColor,
+    fontSize: 15,
+    lineHeight: 21,
+    textAlign: 'center',
   },
   errorText: {
     marginBottom: 16,
