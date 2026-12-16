@@ -165,6 +165,22 @@ allprojects {
                 includeModule('com.facebook.conceal', 'conceal')
             }
         }
+        // react-native-verus ships its Verus SDK build (block cache) in its package. That exact
+        // version comes only from there. Declared here for every project, because the app resolves
+        // the library's dependencies with its own repositories; the library itself must not change
+        // the repositories of other projects (fails with org.gradle.configureondemand=true). The
+        // name tells the library's android/build.gradle that the repository is already declared.
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = 'reactNativeVerusLocalMaven'
+                    url = uri("$rootDir/../node_modules/react-native-verus/android/local-maven")
+                }
+            }
+            filter {
+                includeVersion('com.github.VerusCoin', 'verus-android-sdk', '2.1.2.2-valu')
+            }
+        }
         mavenLocal()
     }
 }
