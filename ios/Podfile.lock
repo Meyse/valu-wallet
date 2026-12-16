@@ -3184,7 +3184,7 @@ SPEC CHECKSUMS:
   react-native-safe-area-context: 56700b839169ce88ffcec68c40447916fe512462
   react-native-skia: fd920143533672f86f4a86fdc7a3324f512646b6
   react-native-udp: 23ce28c7aa9a0ef4123bb855141e3904f3a9e634
-  react-native-verus: 6855ba1a396c4206830a8c74a6667fef3a407899
+  react-native-verus: da9d21744570e418b622470b05ba8a4eccb89a9b
   react-native-video: 8260e0ba520f0518a062fcdfaea2a86d2aa8190a
   React-NativeModulesApple: 8cfb2f308f48c48068c96b932e7f0e4297c23342
   React-networking: 3325cf73ecbdaacab0da91260b094baf36061a56
@@ -3260,4 +3260,4 @@ SPEC CHECKSUMS:
 
 PODFILE CHECKSUM: 475d0e2685b22b959b628da8c0195363b490787d
 
-COCOAPODS: 1.15.2
+COCOAPODS: 1.16.2
