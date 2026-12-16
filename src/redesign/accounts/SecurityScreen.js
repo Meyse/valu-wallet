@@ -128,7 +128,7 @@ export default function SecurityScreen({navigation}) {
           ) : null}
           <Row
             title={deviceLock ? 'Add a password' : 'Change password'}
-            body={deviceLock ? 'Unlock with a password as well. The wallet is encrypted again with it.' : copy.password}
+            body={deviceLock ? 'Unlock with a password as well. Your profiles are encrypted again with it.' : copy.password}
             onPress={() => navigation.navigate('RedesignChangePassword')}
             testID="security-change-password"
           />

@@ -139,7 +139,7 @@ describe('Share Request sheet, partial data', () => {
     expect(textOf(tree)).toContain('The issuer signature of this credential does not verify. Nothing was sent.');
   });
 
-  it('refuses a POST address the wallet cannot send to before the user confirms', async () => {
+  it('refuses a POST address ValuMe cannot send to before the user confirms', async () => {
     const {tree} = await open(hexOf(withPost(askRequest(), 'http://lab.example.test/response')));
     expect(find(tree, 'share-blocked')).toBeTruthy();
     expect(textOf(tree)).toContain('Response POST URLs must use HTTPS.');
@@ -197,7 +197,7 @@ describe('Share Request sheet, partial data', () => {
     // credential as one row, then each field once with its value (no second list of asked fields,
     // no full card).
     expect(text).toContain('Asks for 2 fields of your UK passport (test)');
-    expect(text).toContain('Only these fields leave the wallet.');
+    expect(text).toContain('Only these fields leave ValuMe.');
     expect(text).not.toContain('Required');
     expect(find(tree, 'share-as').props.name).toBe('gamemaxnormal@');
     expect(tree.root.findAllByType(require('../CredentialCard').default)).toHaveLength(0);
@@ -212,7 +212,7 @@ describe('Share Request sheet, partial data', () => {
     // main's sheet rule: the confirm and result sheets hold an action (Android: drawn by the app).
     expect(confirm.holdsAction).toBe(true);
     expect(destinationRows(tree)).toEqual({To: 'CredentialLab@', From: 'gamemaxnormal@', What: '2 fields'});
-    expect(textOf(tree)).toContain('The wallet sends it to lab.example.test.');
+    expect(textOf(tree)).toContain('ValuMe sends it to lab.example.test.');
     await press(tree, 'share-send');
 
     expect(mockDeliver).toHaveBeenCalledTimes(1);
@@ -230,7 +230,7 @@ describe('Share Request sheet, partial data', () => {
     // The passport has a first name and a nationality, but not a Railcard number.
     const {tree} = await open(hexOf(askFor([IDENTITY_FIRSTNAME.vdxfid, IDENTITY_NATIONALITY.vdxfid, 'iHczT8r35abEJpJe21NVXD714YDK9EV38v'])));
     expect(find(tree, 'share-blocked')).toBeTruthy();
-    expect(textOf(tree)).toContain('No credential or pass in this wallet has all the fields this request asks for.');
+    expect(textOf(tree)).toContain('No credential or pass in this profile has all the fields this request asks for.');
     expect(find(tree, 'share-continue')).toBeUndefined();
     expect(mockDeliver).not.toHaveBeenCalled();
   });
@@ -247,7 +247,7 @@ describe('Share Request sheet, partial data', () => {
     const {tree} = await open(hexOf(request));
     const text = textOf(tree);
     expect(text).toContain('From a credential named “Proof of residence”');
-    expect(text).toContain('No credential in this wallet matches this request.');
+    expect(text).toContain('No credential in this profile matches this request.');
     expect(text).not.toContain('has all the fields');
     expect(find(tree, 'share-continue')).toBeUndefined();
   });

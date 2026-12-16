@@ -142,7 +142,7 @@ export default function NameProfile({navigation, route}) {
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       maxLength={PROFILE_NAME_MAX}
-      placeholder={newUser ? 'Your name' : 'For example, Main wallet'}
+      placeholder={newUser ? 'Your name' : 'For example, Main profile'}
       placeholderTextColor={colors.textPlaceholder}
       autoCapitalize={newUser ? 'words' : 'sentences'}
       returnKeyType="done"
@@ -193,7 +193,7 @@ export default function NameProfile({navigation, route}) {
           </Pressable>
           {add && ob.testProfile ? (
             <Text style={[type.body, styles.test]} testID="name-testnet-label">
-              Testnet wallet
+              Testnet profile
             </Text>
           ) : null}
           {restoredText ? (

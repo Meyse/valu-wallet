@@ -1,5 +1,5 @@
-// "Lock your wallet" (option B, Max 2026-12-16): the step order of onboarding. On a phone where B
-// works, the name step leads to "Lock your wallet"; "Use Face ID" there goes on to the Valu ID step
+// "Lock ValuMe" (option B, Max 2026-12-16): the step order of onboarding. On a phone where B
+// works, the name step leads to "Lock ValuMe"; "Use Face ID" there goes on to the Valu ID step
 // (create) or Creating (import), with no Create password and no Use Face ID step. "Use a password
 // instead" goes to Create password, then Use Face ID, as before. A phone where B cannot work keeps
 // today's order with no Lock step. Add profile has none of these steps.
@@ -27,8 +27,8 @@ const walk = (path, opts, from = ROUTES.welcome) => {
 
 const B = {biometry: true, deviceLock: true};
 
-describe('Lock your wallet: step order', () => {
-  it('B path (create): name, Lock your wallet, then the Valu ID; no password and no Face ID step', () => {
+describe('Lock ValuMe: step order', () => {
+  it('B path (create): name, Lock ValuMe, then the Valu ID; no password and no Face ID step', () => {
     expect(walk('create', {...B, lockChoice: 'device'})).toEqual([
       'Welcome',
       'NameProfile',
@@ -41,7 +41,7 @@ describe('Lock your wallet: step order', () => {
     ]);
   });
 
-  it('B path (import): Import wallet, name, Lock your wallet, Creating', () => {
+  it('B path (import): Import wallet, name, Lock ValuMe, Creating', () => {
     expect(walk('import', {...B, lockChoice: 'device'}, ROUTES.importKey)).toEqual([
       'ImportKey',
       'NameProfile',
@@ -99,7 +99,7 @@ describe('Lock your wallet: step order', () => {
   });
 });
 
-describe('Lock your wallet: is it offered on this phone', () => {
+describe('Lock ValuMe: is it offered on this phone', () => {
   const deps = (support, status = 'missing', stored = []) => ({
     getDeviceLockSupport: jest.fn(async () => support),
     getDeviceLockSecretStatus: jest.fn(async () => status),
@@ -144,11 +144,11 @@ describe('Lock your wallet: is it offered on this phone', () => {
   });
 });
 
-describe('Lock your wallet: copy', () => {
+describe('Lock ValuMe: copy', () => {
   it('iOS with Face ID / Touch ID: the biometry opens it, the passcode is the backup', () => {
     expect(lockCopy({biometric: true}, {display_name: 'Face ID', biometry: true}, 'ios')).toEqual({
       button: 'Use Face ID',
-      body: 'Your wallet is encrypted on this phone. Face ID opens it. Your iPhone passcode is the backup. Nothing goes to Valu.',
+      body: 'Your profiles are encrypted on this phone. Face ID opens ValuMe. Your iPhone passcode is the backup. Nothing goes to Valu.',
       icon: 'faceId',
     });
     expect(lockCopy({biometric: true}, {display_name: 'Touch ID', biometry: true}, 'ios').button).toBe('Use Touch ID');
@@ -157,7 +157,7 @@ describe('Lock your wallet: copy', () => {
   it('Android with a fingerprint: the fingerprint opens it, the screen lock is the backup', () => {
     expect(lockCopy({biometric: true}, {display_name: 'Fingerprint', biometry: true}, 'android')).toEqual({
       button: 'Use fingerprint',
-      body: 'Your wallet is encrypted on this phone. Your fingerprint opens it. Your screen lock is the backup. Nothing goes to Valu.',
+      body: 'Your profiles are encrypted on this phone. Your fingerprint opens ValuMe. Your screen lock is the backup. Nothing goes to Valu.',
       icon: 'fingerprint',
     });
   });
@@ -166,12 +166,12 @@ describe('Lock your wallet: copy', () => {
     expect(lockCopy({biometric: false}, null, 'ios').button).toBe('Use passcode');
     expect(lockCopy({biometric: false}, null, 'android').button).toBe('Use screen lock');
     expect(lockCopy({biometric: false}, null, 'android').body).toBe(
-      'Your wallet is encrypted on this phone. Your screen lock opens it. Nothing goes to Valu.',
+      'Your profiles are encrypted on this phone. Your screen lock opens ValuMe. Nothing goes to Valu.',
     );
   });
 });
 
-describe('Lock your wallet: unlock words (QA round 1)', () => {
+describe('Lock ValuMe: unlock words (QA round 1)', () => {
   const words = (support, biometry, os) => deviceLockWords(support, biometry, os);
   it('Android: a strong fingerprint the legacy check calls "no biometry" still names the fingerprint', () => {
     const w = words({biometric: true}, {display_name: 'Fingerprint', biometry: false}, 'android');

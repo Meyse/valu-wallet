@@ -172,7 +172,7 @@ export default function AccountTab({navigation}) {
           />
         </Card>
         <Card>
-          <Row title="Lock wallet" chevron={false} onPress={lock} busy={locking} testID="account-lock" />
+          <Row title="Lock ValuMe" chevron={false} onPress={lock} busy={locking} testID="account-lock" />
           <Divider />
           <Row title="Old wallet UI" onPress={() => setRedesignEnabled(false)} testID="account-old-ui" />
         </Card>

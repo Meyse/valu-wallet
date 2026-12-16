@@ -51,7 +51,7 @@ export default function LockWallet({navigation}) {
     try {
       // Never write over a secret that a wallet on this phone still opens with (the durable list).
       if (!(await secretReplaceable())) {
-        if (mine === attempt.current) setError('This phone already has a wallet locked this way. Use a password.');
+        if (mine === attempt.current) setError('This phone already has a profile locked this way. Use a password.');
         return;
       }
       // Checked again just before the write, inside the one-at-a-time setup: a step left meanwhile

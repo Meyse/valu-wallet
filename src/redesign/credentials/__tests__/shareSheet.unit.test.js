@@ -235,7 +235,7 @@ describe('Share Request sheet', () => {
     const withAddress = await open(hexOf(askRequest()));
     await press(withAddress.tree, 'share-continue');
     expect(confirmProps(withAddress.tree).title).toBe('Send your HumanPass (test)?');
-    expect(textOf(withAddress.tree)).toContain('The wallet sends it to example.test.');
+    expect(textOf(withAddress.tree)).toContain('ValuMe sends it to example.test.');
     expect(find(withAddress.tree, 'share-send').props.label).toBe('Send');
   });
 
@@ -956,7 +956,7 @@ describe('Share Request sheet', () => {
       });
       expect(find(tree, 'share-store-failed')).toBeTruthy();
       expect(find(tree, 'share-blocked')).toBeUndefined();
-      expect(textOf(tree)).not.toContain('No credential or pass in this wallet answers this request.');
+      expect(textOf(tree)).not.toContain('No credential or pass in this profile answers this request.');
       await press(tree, 'share-store-retry');
       expect(__state.retry).toHaveBeenCalledTimes(1);
       await act(async () => listeners.beforeRemove());

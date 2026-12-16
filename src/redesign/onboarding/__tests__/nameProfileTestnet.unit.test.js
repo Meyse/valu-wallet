@@ -1,5 +1,5 @@
 // Add profile, name step: 7 taps on the title open "Use testnet?". After Use testnet the screen
-// shows "Testnet wallet" and the run holds testProfile: true, the value Creating gives createWallet.
+// shows "Testnet profile" and the run holds testProfile: true, the value Creating gives createWallet.
 import React from 'react';
 import {Text} from 'react-native';
 import {act, create} from 'react-test-renderer';
@@ -63,14 +63,14 @@ describe('Add profile name step: hidden testnet switch', () => {
         </OnboardingProvider>,
       );
     });
-    expect(texts(tree)).not.toContain('Testnet wallet');
+    expect(texts(tree)).not.toContain('Testnet profile');
     const tap = () => act(async () => press(tree, 'name-title-tap'));
     for (let i = 0; i < 6; i++) await tap();
     expect(texts(tree)).not.toContain('Use testnet?');
     await tap();
     expect(texts(tree)).toContain('Use testnet?');
     await act(async () => press(tree, 'name-testnet-confirm'));
-    expect(texts(tree)).toContain('Testnet wallet');
+    expect(texts(tree)).toContain('Testnet profile');
     expect(latest.testProfile).toBe(true);
     expect(texts(tree)).not.toContain('Use testnet?');
   });

@@ -21,19 +21,19 @@ import {rememberIdentityName} from './identityNames';
 
 const PROBLEM_TEXT = {
   [OFFER_PROBLEM.wrongHash]: 'The downloaded data is not the data the issuer named. Do not accept it.',
-  [OFFER_PROBLEM.noHash]: 'The issuer did not name a hash for this data, so the wallet cannot check it. Do not accept it.',
+  [OFFER_PROBLEM.noHash]: 'The issuer did not name a hash for this data, so ValuMe cannot check it. Do not accept it.',
   [OFFER_PROBLEM.invalid]: 'This data is not a valid credential.',
   [OFFER_PROBLEM.badSignature]: 'The issuer signature is not valid. Do not accept this credential.',
-  [OFFER_PROBLEM.unverified]: 'The wallet could not check the issuer signature. Check your connection and try again.',
+  [OFFER_PROBLEM.unverified]: 'ValuMe could not check the issuer signature. Check your connection and try again.',
   [OFFER_PROBLEM.wrongRecipient]: 'This credential was made for a different ID than the request names.',
   [OFFER_PROBLEM.notMine]: 'This credential is for an ID that is not in this profile.',
   [OFFER_PROBLEM.expired]: 'This credential has expired.',
   [OFFER_PROBLEM.badExpiry]: 'The expiry date of this credential cannot be read. Do not accept it.',
   [OFFER_PROBLEM.wrongNetwork]: 'This credential is for another network than this request and profile.',
   [OFFER_PROBLEM.badPacketSignature]: 'The signature on this request is not valid. Do not accept this credential.',
-  insecure: 'This request downloads the credential without encryption (http). The wallet allows that only on testnet.',
-  download: 'The wallet could not download the credential. Check your connection and try again.',
-  network: 'The wallet could not check this request. Check your connection and try again.',
+  insecure: 'This request downloads the credential without encryption (http). ValuMe allows that only on testnet.',
+  download: 'ValuMe could not download the credential. Check your connection and try again.',
+  network: 'ValuMe could not check this request. Check your connection and try again.',
   timeout: `The check did not finish within ${CHECK_TIME_LIMIT_MS / 1000} seconds. Check your connection and try again.`,
   request: 'This request is not valid.',
 };
@@ -202,8 +202,8 @@ export default function ReceiveCredential({navigation, route}) {
     } catch (e) {
       const saveError =
         e?.code === 'ATTESTATIONS_UNREADABLE'
-          ? 'The wallet could not read your saved credentials, so it saved nothing. Your saved credentials are unchanged.'
-          : attestationFileErrorText(e) ?? 'The wallet could not save it. Try again.';
+          ? 'ValuMe could not read your saved credentials, so it saved nothing. Your saved credentials are unchanged.'
+          : attestationFileErrorText(e) ?? 'ValuMe could not save it. Try again.';
       setState(s => ({...s, phase: 'ready', saveError}));
     }
   };

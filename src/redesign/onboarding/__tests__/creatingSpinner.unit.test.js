@@ -60,7 +60,7 @@ it('does not start the turn with Reduce Motion on', () => {
   const r = mount();
   expect(mockRepeat).not.toHaveBeenCalled();
   // Still a progress indicator with its name.
-  expect(r.root.findByProps({accessibilityRole: 'progressbar'}).props.accessibilityLabel).toBe('Creating your wallet');
+  expect(r.root.findByProps({accessibilityRole: 'progressbar'}).props.accessibilityLabel).toBe('Creating your profile');
 });
 
 it('stops the turn when Reduce Motion is switched on while the screen is open', () => {

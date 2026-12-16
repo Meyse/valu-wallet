@@ -24,7 +24,7 @@ const CONTENT_GAP = 32; // styles.content gap: between the fields and the note
 // Large text with the keyboard open, the note follows Continue (InlineNote): the button then
 // follows the fields (iOS QA of mockup v2, SE at the largest text: four lines of this note kept
 // Continue under the keyboard).
-const FOOTNOTE = 'If you forget it, you need a backup of your wallet to get back in.';
+const FOOTNOTE = 'If you forget it, you need a backup of your profile to get back in.';
 
 export default function CreatePassword({navigation}) {
   const ob = useOnboarding();

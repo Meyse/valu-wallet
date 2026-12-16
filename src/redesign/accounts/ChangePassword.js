@@ -80,7 +80,7 @@ export default function ChangePassword({navigation}) {
       const read = await readSecret(ADD_PROMPT);
       if (read.secret == null) {
         setBusy(false);
-        if (read.state !== 'cancelled') setError('The phone lock did not open the wallet. Try again.');
+        if (read.state !== 'cancelled') setError('The phone lock did not open ValuMe. Try again.');
         return;
       }
       old = read.secret;
@@ -195,7 +195,7 @@ export default function ChangePassword({navigation}) {
 
 // Option B: what the password does once added (STE).
 const addBody = name =>
-  `The wallet is then encrypted with this password. You unlock it with the password${name ? ` or with ${name}` : ''}.`;
+  `Your profiles are then encrypted with this password. You unlock ValuMe with the password${name ? ` or with ${name}` : ''}.`;
 
 const styles = StyleSheet.create({
   content: {gap: 24},

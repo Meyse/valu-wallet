@@ -63,7 +63,7 @@ export default function ImportKey({navigation}) {
             <Heading
               icon={<StepIcon name="import" />}
               title="Enter your private key"
-              body="Type or paste the key of your wallet."
+              body="Type or paste the key of your profile."
             />
             <View>
               <Text {...TEXT_FIELD_LABEL} style={[type.bodyStrong, styles.label]}>Private key</Text>

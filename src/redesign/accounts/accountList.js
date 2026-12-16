@@ -208,7 +208,7 @@ export const securityRowValue = (record, biometry, bioName) => {
 // when the open account is a phone lock account ("Lock your wallet", option B).
 export const otherPasswordBody = (sessionDeviceLock = false) =>
   `This profile still has its own password from the old wallet. Enter it once. After that, ${
-    sessionDeviceLock ? 'your phone lock' : 'your wallet password'
+    sessionDeviceLock ? 'your phone lock' : 'your ValuMe password'
   } opens it.`;
 
 // The problem sheet after a switch that did not open the profile: the kind of problem from the error

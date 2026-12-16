@@ -69,9 +69,9 @@ describe('All fields groups', () => {
 
 describe('what happens after Send', () => {
   it('follows the response mode of the request', () => {
-    expect(nextStepLine({kind: 'post', host: 'bank.example'})).toBe('The wallet sends it to bank.example.');
-    expect(nextStepLine({kind: 'redirect', host: '127.0.0.1:8790'})).toBe('Then the wallet opens 127.0.0.1:8790 to finish.');
-    expect(nextStepLine({kind: 'none', host: null})).toBe('The wallet only signs. Nothing is sent.');
+    expect(nextStepLine({kind: 'post', host: 'bank.example'})).toBe('ValuMe sends it to bank.example.');
+    expect(nextStepLine({kind: 'redirect', host: '127.0.0.1:8790'})).toBe('Then ValuMe opens 127.0.0.1:8790 to finish.');
+    expect(nextStepLine({kind: 'none', host: null})).toBe('ValuMe only signs. Nothing is sent.');
   });
 });
 

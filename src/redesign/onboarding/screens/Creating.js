@@ -48,7 +48,7 @@ export function Spinner() {
   }, [r, reduceMotion]);
   const style = useAnimatedStyle(() => ({transform: [{rotate: `${r.value}deg`}]}));
   return (
-    <Animated.View style={style} accessibilityRole="progressbar" accessibilityLabel="Creating your wallet">
+    <Animated.View style={style} accessibilityRole="progressbar" accessibilityLabel="Creating your profile">
       <Icon name="spinner" />
     </Animated.View>
   );
@@ -199,7 +199,7 @@ export default function Creating({navigation}) {
             <>
               <View style={styles.copy}>
                 <Text style={[type.title, styles.text]} accessibilityRole="header">
-                  Creating your wallet
+                  Creating your profile
                 </Text>
                 <Text style={[type.bodyLarge, styles.text]}>This takes a few seconds.</Text>
               </View>
@@ -209,7 +209,7 @@ export default function Creating({navigation}) {
           {phase === 'error' ? (
             <View style={styles.copy}>
               <Text style={[type.title, styles.text]} accessibilityRole="header">
-                Wallet not created
+                Profile not created
               </Text>
               <Text style={[type.bodyLarge, styles.text]}>Something went wrong. Try again.</Text>
             </View>
@@ -217,10 +217,10 @@ export default function Creating({navigation}) {
           {phase === 'saved' ? (
             <View style={styles.copy}>
               <Text style={[type.title, styles.text]} accessibilityRole="header">
-                Wallet saved
+                Profile saved
               </Text>
               <Text style={[type.bodyLarge, styles.text]}>
-                Your wallet is saved on this phone, but it did not open. Unlock it to continue.
+                Your profile is saved on this phone, but it did not open. Unlock ValuMe to continue.
               </Text>
             </View>
           ) : null}
@@ -229,7 +229,7 @@ export default function Creating({navigation}) {
       {phase === 'saved' ? (
         <View style={[styles.actions, {paddingBottom: bottomGap}]}>
           <View style={{width: column, gap: 6}}>
-            <ValuButton label="Unlock wallet" onPress={toUnlock} testID="creating-unlock" />
+            <ValuButton label="Unlock ValuMe" onPress={toUnlock} testID="creating-unlock" />
           </View>
         </View>
       ) : null}

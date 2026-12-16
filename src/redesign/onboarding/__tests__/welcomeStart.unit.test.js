@@ -1,6 +1,6 @@
 // Start screen (Figma na-01 "Take control of your identity"; Max 2026-12-15): three choices. "I'm new
 // to Valu" is the one filled button and opens Create your Valu ID; "I have a Valu account" shows off and
-// cannot be pressed (no action, no press feedback, read as disabled); "Wallet recovery" opens the
+// cannot be pressed (no action, no press feedback, read as disabled); "Profile recovery" opens the
 // import sheet, as "Recover a wallet" did.
 import React from 'react';
 import {act, create} from 'react-test-renderer';
@@ -77,7 +77,7 @@ const isPressable = n => typeof n.props.style === 'function' && typeof n.props.t
 const pressable = (tree, testID) => tree.root.findAll(n => isPressable(n) && n.props.testID === testID)[0];
 const label = node => node.props.accessibilityLabel;
 
-describe('start screen: I am new to Valu, I have a Valu account, Wallet recovery', () => {
+describe('start screen: I am new to Valu, I have a Valu account, Profile recovery', () => {
   let tree;
   let navigation;
   beforeEach(async () => {
@@ -107,7 +107,7 @@ describe('start screen: I am new to Valu, I have a Valu account, Wallet recovery
 
   it('shows the three choices in order, with one filled button', () => {
     const buttons = tree.root.findAll(n => isPressable(n) && /^welcome-(new|valu|recovery)$/.test(n.props.testID ?? ''));
-    expect(buttons.map(label)).toEqual(["I'm new to Valu", 'I have a Valu account', 'Wallet recovery']);
+    expect(buttons.map(label)).toEqual(["I'm new to Valu", 'I have a Valu account', 'Profile recovery']);
   });
 
   it('"I have a Valu account" is off: disabled for screen readers, no action and no press feedback', () => {
@@ -129,7 +129,7 @@ describe('start screen: I am new to Valu, I have a Valu account, Wallet recovery
     expect(navigation.navigate).not.toHaveBeenCalledWith('CreatePassword');
   });
 
-  it('"Wallet recovery" opens the import sheet, as before', () => {
+  it('"Profile recovery" opens the import sheet, as before', () => {
     expect(mockWaySheet.visible).toBe(false);
     act(() => pressable(tree, 'welcome-recovery').props.onPress());
     act(() => jest.runOnlyPendingTimers());

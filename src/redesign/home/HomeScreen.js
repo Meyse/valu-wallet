@@ -73,11 +73,11 @@ function HeaderButton({icon, label, onPress, testID}) {
 }
 
 const ACTIVITY_COPY = {
-  created: {title: 'Wallet created', body: 'On this phone'},
-  imported: {title: 'Wallet imported', body: 'On this phone'},
+  created: {title: 'Profile created', body: 'On this phone'},
+  imported: {title: 'Profile imported', body: 'On this phone'},
 };
 // Paper round 9 (Backup 09): one row for both ways (words or chip). Real state, not demo content.
-const BACKUP_ROW = {title: 'Wallet backup', body: 'You backed up your wallet'};
+const BACKUP_ROW = {title: 'Profile backup', body: 'You backed up your profile'};
 // button (optional): the main action. link (optional): a text action under it.
 function HomeCard({icon, title, body, button, onPress, link, onLink, testID}) {
   return (
@@ -488,7 +488,7 @@ export default function HomeScreen({navigation}) {
                 <Text style={[type.titleCard, styles.text]} accessibilityRole="header">
                   Welcome to ValuMe
                 </Text>
-                <Text style={[type.body, styles.text]}>Your wallet is set up. Receive funds to get started.</Text>
+                <Text style={[type.body, styles.text]}>Your profile is set up. Receive funds to get started.</Text>
               </View>
             </View>
             <ValuButton label="Dismiss" onPress={onDismiss} testID="home-welcome-dismiss" />
@@ -591,7 +591,7 @@ export default function HomeScreen({navigation}) {
         onDismiss={() => fundsNext.dismissed('funds')}
         icon={<Icon name="shieldAlert" />}
         title="You received funds"
-        body="Back up your wallet now. If you lose this phone, you lose your funds."
+        body="Back up your profile now. If you lose this phone, you lose your funds."
         testID="home-funds-sheet"
         buttons={[
           {label: 'Back up now', variant: 'accent', onPress: openBackup, testID: 'home-funds-backup'},

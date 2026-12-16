@@ -38,7 +38,7 @@ export const nfcReadError = error => {
   if (m.includes('timed out'))
     return {title: 'No chip found', body: 'Hold the chip near the top of your phone, then try again.'};
   if (m.includes('does not contain'))
-    return {title: 'No backup on this chip', body: 'Use the chip that holds your wallet backup.'};
+    return {title: 'No backup on this chip', body: 'Use the chip that holds your profile backup.'};
   return {title: 'Chip not read', body: 'Hold the chip still near the top of your phone, then try again.'};
 };
 

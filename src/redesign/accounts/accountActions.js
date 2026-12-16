@@ -176,7 +176,7 @@ export const sessionPassword = async deps => {
     password = null;
   }
   if (typeof password !== 'string' || password.length === 0) {
-    throw codedError('NO_SESSION_PASSWORD', 'The wallet is locked. Unlock it and try again.');
+    throw codedError('NO_SESSION_PASSWORD', 'ValuMe is locked. Unlock it and try again.');
   }
   return password;
 };
@@ -210,7 +210,7 @@ const sessionOf = d => d.store.getState().authentication.sessionEpoch || 0;
 const assertSession = (d, epoch) => {
   const auth = d.store.getState().authentication;
   if ((auth.sessionEpoch || 0) !== epoch || auth.signedIn !== true) {
-    throw codedError('SESSION_CHANGED', 'The wallet changed. Try again.');
+    throw codedError('SESSION_CHANGED', 'The profile changed. Try again.');
   }
 };
 
@@ -355,7 +355,7 @@ async function runUnlockWithPassword(shownHash, password, {typed = true, deps = 
     }
     if (otherHash == null) throw error;
     if (sessionOf(d) !== epoch || signedIn()) {
-      throw codedError('SESSION_CHANGED', 'The wallet changed. Try again.');
+      throw codedError('SESSION_CHANGED', 'The profile changed. Try again.');
     }
     record = await open(otherHash);
   }
@@ -433,7 +433,7 @@ export function switchAccount(targetHash, {askPassword = null, deps = null} = {}
 async function runSwitch(targetHash, askPassword, d) {
   const start = d.store.getState().authentication;
   const open = start.activeAccount;
-  if (open == null || start.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'The wallet is locked.');
+  if (open == null || start.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'ValuMe is locked.');
   if (open.accountHash === targetHash) return 'same';
   const startEpoch = start.sessionEpoch || 0;
 
@@ -541,7 +541,7 @@ export function removeOpenAccount({accountHash = null, sessionEpoch = null, deps
 async function runRemove(d, confirmed) {
   const state = d.store.getState().authentication;
   const open = state.activeAccount;
-  if (open == null || state.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'The wallet is locked.');
+  if (open == null || state.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'ValuMe is locked.');
   const epoch = sessionOf(d);
   if (
     typeof confirmed.accountHash !== 'string' ||
@@ -554,7 +554,7 @@ async function runRemove(d, confirmed) {
   const assertConfirmed = () => {
     assertSession(d, epoch);
     if (d.store.getState().authentication.activeAccount?.accountHash !== confirmed.accountHash) {
-      throw codedError('SESSION_CHANGED', 'The wallet changed. Try again.');
+      throw codedError('SESSION_CHANGED', 'The profile changed. Try again.');
     }
   };
 
@@ -648,7 +648,7 @@ async function runRemoveLocked(d, accountHash) {
   // Only while the wallet is locked and no unlock runs: an open session is never closed from here.
   const assertLocked = () => {
     if (d.store.getState().authentication.signedIn === true || unlocksRunning > 0) {
-      throw codedError('SESSION_CHANGED', 'The wallet opened. Nothing was removed.');
+      throw codedError('SESSION_CHANGED', 'ValuMe opened. Nothing was removed.');
     }
   };
   assertLocked();
@@ -786,7 +786,7 @@ export function changePasswordForAll(oldPassword, newPassword, {deps = null} = {
 async function runChangePassword(oldPassword, newPassword, d) {
   const auth = d.store.getState().authentication;
   const open = auth.activeAccount;
-  if (open == null || auth.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'The wallet is locked.');
+  if (open == null || auth.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'ValuMe is locked.');
   if (typeof newPassword !== 'string' || newPassword.length === 0) {
     throw codedError('NO_PASSWORD', 'Enter a new password.');
   }
@@ -862,7 +862,7 @@ async function runChangePassword(oldPassword, newPassword, d) {
   // The open account again, under the new password (the transaction already set the new session).
   try {
     assertSession(d, epoch);
-    if (!stillOpen()) throw codedError('SESSION_CHANGED', 'The wallet changed.');
+    if (!stillOpen()) throw codedError('SESSION_CHANGED', 'The profile changed.');
   } catch (error) {
     return {faceId, opened, kept, reopened: false};
   }

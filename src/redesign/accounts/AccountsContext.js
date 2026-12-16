@@ -453,8 +453,8 @@ export function AccountsProvider({navigation, children}) {
             Add profile
           </Text>
           <PairRow style={styles.buttons}>
-            <ValuButton label="Create a new wallet" variant="accent" onPress={() => startAdd('create')} style={pairButton} testID="account-add-create" />
-            <ValuButton label="Recover a wallet" variant="subtle" onPress={() => startAdd('import')} style={pairButton} testID="account-add-recover" />
+            <ValuButton label="Create a new profile" variant="accent" onPress={() => startAdd('create')} style={pairButton} testID="account-add-create" />
+            <ValuButton label="Recover a profile" variant="subtle" onPress={() => startAdd('import')} style={pairButton} testID="account-add-recover" />
           </PairRow>
         </SheetFrame>
         <Sheet
@@ -463,7 +463,7 @@ export function AccountsProvider({navigation, children}) {
           onClose={() => setRemove(null)}
           icon={<Icon name="trash48" />}
           title={`Remove ${remove?.id ?? ''}?`}
-          body="This removes the profile and its wallet from this phone. You need the recovery phrase to get the wallet back."
+          body="This removes the profile from this phone. You need its recovery phrase to get it back."
           grabber
           testID="account-remove-sheet"
           buttons={[
@@ -477,7 +477,7 @@ export function AccountsProvider({navigation, children}) {
           onDismiss={dismissed('already')}
           onClose={() => setAlready(null)}
           icon={<Icon name="personCheck48" />}
-          title="You already have this wallet"
+          title="You already have this profile"
           body="We opened the profile that holds it."
           grabber
           testID="account-already-sheet"

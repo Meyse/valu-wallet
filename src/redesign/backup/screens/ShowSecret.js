@@ -46,14 +46,14 @@ const MONO = Platform.select({ios: 'Menlo', default: 'monospace'});
 // Why "Done" does not end the backup reminder.
 const NOTE = {
   secondKey:
-    'This wallet also has a second key for private funds. This screen cannot show it, so the backup reminder stays.',
+    'This profile also has a second key for private funds. This screen cannot show it, so the backup reminder stays.',
   notImportable: 'ValuMe cannot import a wallet from this text, so the backup reminder stays.',
 };
 
 const DONE_BODY = {
-  phrase: 'If you lose this phone, use your recovery phrase to restore your wallet.',
-  key: 'If you lose this phone, use your private key to restore your wallet.',
-  text: 'If you lose this phone, use your recovery text to restore your wallet.',
+  phrase: 'If you lose this phone, use your recovery phrase to restore your profile.',
+  key: 'If you lose this phone, use your private key to restore your profile.',
+  text: 'If you lose this phone, use your recovery text to restore your profile.',
 };
 
 export default function ShowSecret({navigation}) {
@@ -141,7 +141,7 @@ export default function ShowSecret({navigation}) {
           ) : null}
         </View>
       </StepList>
-      <BackupDone visible={done} title="Wallet backed up" body={DONE_BODY[kind] ?? DONE_BODY.text} onDone={finish} />
+      <BackupDone visible={done} title="Profile backed up" body={DONE_BODY[kind] ?? DONE_BODY.text} onDone={finish} />
     </DenseScreen>
   );
 }

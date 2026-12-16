@@ -47,4 +47,4 @@ export async function setSampleChart(value) {
 
 export const useSampleChart = () => useSyncExternalStore(subscribe, sampleChartOn);
 
-export const sampleChartLabel = value => (value ? 'Sample bars (not wallet data)' : 'Off: flat chart, no history');
+export const sampleChartLabel = value => (value ? 'Sample bars (not profile data)' : 'Off: flat chart, no history');

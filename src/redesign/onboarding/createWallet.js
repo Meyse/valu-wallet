@@ -40,7 +40,7 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
   if (add) {
     const auth = getState().authentication;
     open = auth.activeAccount;
-    if (open == null || auth.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'The wallet is locked.');
+    if (open == null || auth.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'ValuMe is locked.');
     epoch = auth.sessionEpoch || 0;
     password = await sessionPassword(deps.session);
   }
@@ -84,7 +84,7 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
           const auth = getState().authentication;
           // A lock since the start: the new account is stored, but nothing opens in a locked wallet.
           if ((auth.sessionEpoch || 0) !== epoch || auth.signedIn !== true) {
-            throw codedError('SESSION_CHANGED', 'The wallet changed.');
+            throw codedError('SESSION_CHANGED', 'The profile changed.');
           }
           closedOpenAccount = true;
           await (deps.closeOpenAccount ?? clearActiveAccountLifecycles)();
@@ -93,7 +93,7 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
           const assertOwnSession = () => {
             const now = getState().authentication;
             if ((now.sessionEpoch || 0) !== epoch || now.signedIn !== true) {
-              throw codedError('SESSION_CHANGED', 'The wallet changed.');
+              throw codedError('SESSION_CHANGED', 'The profile changed.');
             }
           };
           assertOwnSession();
@@ -103,7 +103,7 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
           // the steps above stops the load (the loader takes the epoch it starts in as its own).
           const after = getState().authentication;
           if ((after.sessionEpoch || 0) !== epoch || after.signedIn !== true) {
-            throw codedError('SESSION_CHANGED', 'The wallet changed.');
+            throw codedError('SESSION_CHANGED', 'The profile changed.');
           }
           clearClosedAccountState(deps.session);
           clearPendingDeeplink(deps.session);
