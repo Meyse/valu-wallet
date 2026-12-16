@@ -139,7 +139,10 @@ export async function getDeviceLockSecretStatus() {
     }
     const status = await nativeModule().getDeviceLockSecretStatus();
     if (status === 'VALID') return 'present';
-    if (status === 'MISSING' || status === 'INVALIDATED') return 'missing';
+    // 'missing' (final; the Lock step may then write a new secret) only when the key is gone (MISSING:
+    // no key alias, no ciphertext) or the dedicated KEY_PERMANENTLY_INVALIDATED. KEY_ONLY (the key,
+    // no ciphertext read: may be a failed read of the file) and a failed status read are 'unknown'.
+    if (status === 'MISSING' || status === 'KEY_PERMANENTLY_INVALIDATED') return 'missing';
     if (status === 'NO_LOCK') return 'no-lock';
     return 'unknown';
   } catch (e) {
@@ -170,8 +173,10 @@ const ANDROID_CODES = {
   // ERROR_CANCELED, and the module keeps its slot until that callback): nothing went wrong, a
   // retry works. Silent, as a cancel.
   E_BIOMETRIC_AUTH_IN_PROGRESS: DEVICE_LOCK_ERRORS.CANCELLED,
-  E_DEVICE_LOCK_KEY_MISSING: DEVICE_LOCK_ERRORS.MISSING,
-  E_DEVICE_LOCK_INVALIDATED: DEVICE_LOCK_ERRORS.MISSING,
+  // The only native code that is MISSING (final): the key is gone or permanently invalidated, or
+  // the ciphertext is malformed. Nothing read (E_BIOMETRIC_ENROLLMENT_KEY_READ) and a changed
+  // ciphertext (E_DEVICE_LOCK_CHANGED) are FAILED: a retry can work.
+  E_DEVICE_LOCK_KEY_PERMANENTLY_INVALIDATED: DEVICE_LOCK_ERRORS.MISSING,
   E_DEVICE_LOCK_NO_LOCK: DEVICE_LOCK_ERRORS.NO_LOCK,
   E_DEVICE_LOCK_UNSUPPORTED: DEVICE_LOCK_ERRORS.UNSUPPORTED,
 };

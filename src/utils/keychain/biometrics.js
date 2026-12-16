@@ -7,7 +7,7 @@ import {
   createBiometricPasswordNotFoundError,
   getLegacyBiometricData,
   isBiometricCredentialUnreadableError,
-  isBiometricEnrollmentChangedError,
+  isBiometricKeyPermanentlyInvalidatedError,
   isBiometricPasswordNotFoundError,
   releaseAuthorizedAndroidBiometricCredential,
   removeLegacyBiometricPassword,
@@ -23,7 +23,7 @@ const androidBiometricVaultExists = () => SecureStorage.hasBiometricVault();
 
 export const isBiometricPasswordUnavailableError = error =>
   isBiometricPasswordNotFoundError(error) ||
-  isBiometricEnrollmentChangedError(error);
+  isBiometricKeyPermanentlyInvalidatedError(error);
 
 // Redesign: one Face ID entry for all accounts, under this key in the same password map. Account
 // hashes are hex, so the key never meets one. An older app version ignores it.
@@ -76,10 +76,10 @@ export const getUnlockBiometricPassword = async (accountHash, title, {sharedFirs
     );
     return {password: entry.password, shared: entry.key === SHARED_BIOMETRIC_KEY};
   } catch (error) {
-    // Only a confirmed missing/permanently-invalidated enrollment key may
-    // erase the current vault. Cancellations, lockouts, lifecycle failures,
-    // and transient Keystore/backend errors preserve it for a later retry.
-    if (isBiometricEnrollmentChangedError(error)) {
+    // The only erase on a read: the dedicated error (the key is gone or permanently invalidated,
+    // or its ciphertext is malformed). Nothing read, a changed ciphertext, cancellations,
+    // lockouts, lifecycle failures and transient Keystore/backend errors keep the vault and key.
+    if (isBiometricKeyPermanentlyInvalidatedError(error)) {
       await SecureStorage.invalidateCurrentSetBiometricVault();
     }
     throw error;

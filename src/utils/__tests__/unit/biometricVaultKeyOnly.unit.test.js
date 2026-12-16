@@ -56,7 +56,7 @@ const resetNative = () => {
       });
     }
     if (phone.key == null) {
-      throw Object.assign(new Error('missing'), {code: 'E_BIOMETRIC_ENROLLMENT_KEY_MISSING'});
+      throw Object.assign(new Error('missing'), {code: 'E_BIOMETRIC_KEY_PERMANENTLY_INVALIDATED'});
     }
     if (phone.rereadFails) {
       throw Object.assign(new Error('Unable to access the enrollment-bound biometric credential.'), {

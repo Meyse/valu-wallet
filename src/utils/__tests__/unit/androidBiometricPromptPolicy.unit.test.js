@@ -60,7 +60,7 @@ describe('Android biometric prompt security policy', () => {
     );
     // The ciphertext file of the slot this read opens (Face ID vault or the device lock secret).
     const storageCheck = successBody.indexOf(
-      'readCanonicalCiphertext(\n              preferences(pending.preferencesName),\n              true',
+      'readStoredCiphertext(\n            pending.preferencesName,\n            pending.keyAlias',
     );
     const decrypt = successBody.indexOf('authenticatedCipher.doFinal(');
 
@@ -199,8 +199,8 @@ describe('Android biometric prompt security policy', () => {
     );
     expect(takeBody).toContain('!authorizedHandle.equals(handle)');
     expect(takeBody).toContain('AUTHORIZED_CREDENTIAL_TTL_MS');
-    expect(takeBody).toContain('authorizedCiphertext.equals(currentCiphertext)');
-    expect(takeBody).toContain('wasPermanentlyInvalidated(error)');
+    expect(takeBody).toContain('!authorizedCiphertext.equals(current.encoded)');
+    expect(takeBody).toContain('checkSlotKey(KEY_ALIAS, true)');
     expect(takeBody).toContain('clearAuthorizedCredentialLocked();');
 
     const clearBody = methodBody(
@@ -222,86 +222,184 @@ describe('Android biometric prompt security policy', () => {
     );
   });
 
-  // Android can load an empty preferences map after an I/O failure: a key with no ciphertext read is
-  // KEY_ONLY (JS keeps the vault), the read is the retryable READ error, and a write reuses the key.
-  it('a key with no ciphertext read is never treated as a missing key', () => {
-    const statusBody = methodBody(
-      source,
-      'public void getEnrollmentBoundCredentialStatus(Promise promise)',
-      'public void setEnrollmentBoundCredential(',
-    );
-    expect(statusBody).toContain('encoded == null ? STATUS_KEY_ONLY : STATUS_VALID');
-    expect(statusBody).not.toMatch(/if \(encoded == null\) \{\s*promise\.resolve\(STATUS_MISSING\)/);
+  // The transient-empty-read class, closed once (Codex found it at the status, the reread after the
+  // prompt, and the read before it). Android can load an empty preferences map after an I/O failure,
+  // so nothing read is never proof that a credential is gone. These checks enforce the rule on the
+  // source: one helper reads every ciphertext, and the dedicated code (after which JS may erase) is
+  // reached only from (a) the key is gone or permanently invalidated or (b) MALFORMED data.
+  describe('a stored ciphertext is read once, and nothing read never erases', () => {
+    const lines = source.split('\n');
+    // The method (or class member) each line belongs to.
+    const memberOf = index => {
+      for (let i = index; i >= 0; i--) {
+        const m = lines[i].match(/^ {2}(?:@\w+\s+)?(?:public|private|protected|static)[^=;]*?\b(\w+)\(/);
+        if (m) return m[1];
+      }
+      return null;
+    };
+    // The nearest line at or before `index` that opens a branch.
+    const BRANCH = /^\s*(?:\} )?(?:case \w+:|default:|if \(|else if \(|else \{|catch \(|switch \()/;
+    const branchOf = index => {
+      for (let i = index; i >= 0; i--) if (BRANCH.test(lines[i])) return lines[i].trim();
+      return null;
+    };
+    const ALLOWED_GUARDS = [
+      'case MALFORMED:',
+      'case ABSENT_NO_KEY:',
+      'if (key.permanentlyInvalidated) {',
+      'if (wasPermanentlyInvalidated(error)) {',
+      'if (wasPermanentlyInvalidated(error)) return new SlotKey(true, null, error);',
+      'if (isKeyGone(alias)) return new SlotKey(true, null, null);',
+      'if (read.state == CiphertextState.MALFORMED) {',
+    ];
+    const uses = pattern =>
+      lines
+        .map((line, index) => ({line, index}))
+        .filter(
+          ({line}) =>
+            pattern.test(line) &&
+            // Declarations: the constants, their values, and the field defaults of a read.
+            !/static final String|invalidatedCode = |SlotKey\(boolean|^\s*"\w+";$/.test(line),
+        );
 
-    const setBody = methodBody(
-      source,
-      'public void setEnrollmentBoundCredential(',
-      'private boolean isPendingAuthenticationActive(',
-    );
-    const reuse = setBody.indexOf('if (hasAlias && !hasCiphertext) {');
-    const deleteAlias = setBody.indexOf('if (hasAlias) keyStore.deleteEntry(KEY_ALIAS);');
-    expect(reuse).toBeGreaterThan(0);
-    expect(deleteAlias).toBeGreaterThan(reuse);
-    const reuseBranch = setBody.slice(reuse, deleteAlias);
-    expect(reuseBranch).toContain('writeCredentialCiphertext(credentialPreferences, credentialBytes, false);');
-    expect(reuseBranch).toContain('if (!wasPermanentlyInvalidated(error)) throw error;');
-    expect(reuseBranch).not.toContain('deleteEntry');
+    it('one helper reads every ciphertext, in every status, read, authorize, take, write and device lock path', () => {
+      const getAll = uses(/\.getAll\(\)/);
+      expect(getAll).toHaveLength(1);
+      expect(memberOf(getAll[0].index)).toBe('readStoredCiphertext');
+      expect(source).not.toContain('.contains(CREDENTIAL_CIPHERTEXT)');
+      expect(source).not.toMatch(/readCanonicalCiphertext|readDeviceLockCiphertext|CredentialReadException/);
 
-    const readBody = methodBody(
-      source,
-      'private void readVaultCredential(',
-      'private String readDeviceLockCiphertext()',
-    );
-    const missing = readBody.indexOf('"E_BIOMETRIC_ENROLLMENT_KEY_MISSING"');
-    expect(readBody.indexOf('if (hasAlias) {')).toBeGreaterThan(0);
-    expect(readBody.indexOf('if (hasAlias) {')).toBeLessThan(missing);
-    expect(readBody.slice(readBody.indexOf('if (hasAlias) {'), missing)).toContain(
-      'rejectKeystoreFailure(\n            promise,\n            "READ",',
-    );
-  });
+      const callers = new Set(uses(/readStoredCiphertext\(/).map(({index}) => memberOf(index)));
+      callers.delete('readStoredCiphertext');
+      expect([...callers].sort()).toEqual(
+        [
+          'getDeviceLockSecret',
+          'getDeviceLockSecretStatus',
+          'getEnrollmentBoundCredentialStatus',
+          'handleAuthenticationSuccess',
+          'readVaultCredential',
+          'setDeviceLockSecret',
+          'setEnrollmentBoundCredential',
+          'takeAuthorizedEnrollmentBoundCredential',
+        ].sort(),
+      );
+    });
 
-  // The reread after a prompt (read, authorize, the write's read) and at take: nothing read (null or
-  // an empty string) can be a failed load of the preferences file. The retryable READ error comes
-  // before the ciphertext comparison, so only a real, different ciphertext is "changed".
-  it('nothing read after a prompt is the retryable READ error, never a changed credential', () => {
-    const readBody = methodBody(
-      source,
-      'private String readCanonicalCiphertext(\n    SharedPreferences credentialPreferences,\n    boolean emptyAsMissing',
-      'static Cipher initializeOaepCipher(',
-    );
-    expect(readBody).toContain('if (emptyAsMissing && "".equals(stored)) return null;');
+    it('nothing read (null, empty, a failed read) is KEY_ONLY, READ_ERROR or no key, never MALFORMED', () => {
+      const helper = methodBody(
+        source,
+        'private StoredCiphertext readStoredCiphertext(',
+        'private SlotKey checkSlotKey(',
+      );
+      const nothingRead = helper.indexOf('if (stored == null || "".equals(stored)) {');
+      const wrongType = helper.indexOf('if (!(stored instanceof String)) {');
+      expect(nothingRead).toBeGreaterThan(0);
+      expect(wrongType).toBeGreaterThan(nothingRead);
+      const nothingReadBranch = helper.slice(nothingRead, wrongType);
+      expect(nothingReadBranch).toContain('CiphertextState.KEY_ONLY');
+      expect(nothingReadBranch).toContain('CiphertextState.READ_ERROR');
+      expect(nothingReadBranch).toContain('CiphertextState.ABSENT_NO_KEY');
+      expect(nothingReadBranch).not.toContain('MALFORMED');
+      // MALFORMED only after the value is non-empty: a wrong type, or a non-canonical ciphertext.
+      expect(helper.slice(0, wrongType)).not.toContain('CiphertextState.MALFORMED');
+      // Each failed read (the Keystore, the file) is READ_ERROR.
+      expect(helper.match(/catch \(Throwable error\) \{\s*return new StoredCiphertext\(CiphertextState\.READ_ERROR/g)).toHaveLength(2);
+      // A missing private key under an existing alias can be a failed lookup: retryable, not gone.
+      const keyBody = methodBody(source, 'private SlotKey checkSlotKey(', 'private boolean isKeyGone(');
+      expect(keyBody).toMatch(/if \(privateKey == null\) \{\s*throw new IllegalStateException/);
+    });
 
-    const successBody = methodBody(
-      source,
-      'private void handleAuthenticationSuccess(',
-      'private void startBiometricAuthentication(',
-    );
-    const takeBody = methodBody(
-      source,
-      'public void takeAuthorizedEnrollmentBoundCredential(',
-      'public void releaseAuthorizedEnrollmentBoundCredential(',
-    );
-    for (const [body, rereadCall, promise, comparison] of [
-      [
-        successBody,
-        'preferences(pending.preferencesName),\n              true',
-        'pending.promise',
-        '!pending.encodedCiphertext.equals(currentCiphertext)',
-      ],
-      [takeBody, 'readCanonicalCiphertext(preferences(), true)', 'promise', '!authorizedCiphertext.equals(currentCiphertext)'],
-    ]) {
-      const reread = body.indexOf(rereadCall);
-      const nothingRead = body.indexOf('if (currentCiphertext == null) {');
-      const compare = body.indexOf(comparison);
-      expect(reread).toBeGreaterThan(0);
-      expect(nothingRead).toBeGreaterThan(reread);
-      expect(compare).toBeGreaterThan(nothingRead);
-      const branch = body.slice(nothingRead, compare);
-      expect(branch).toContain(`rejectKeystoreFailure(\n`);
-      expect(branch).toContain(`${promise},\n`);
-      expect(branch).toContain('"READ",');
-      expect(branch).not.toContain('changedCode');
-      expect(body.slice(reread, nothingRead)).toContain('catch (CredentialReadException error) {');
-    }
+    it('the dedicated status and codes are reached only from a gone or invalidated key, or MALFORMED data', () => {
+      const dedicated = uses(
+        /STATUS_KEY_PERMANENTLY_INVALIDATED|E_VAULT_KEY_PERMANENTLY_INVALIDATED|E_DEVICE_LOCK_KEY_PERMANENTLY_INVALIDATED|pending\.invalidatedCode|new SlotKey\(true|eraseSlot = true/,
+      );
+      expect(dedicated.length).toBeGreaterThanOrEqual(15);
+      for (const {line, index} of dedicated) {
+        const guard = branchOf(index);
+        if (!ALLOWED_GUARDS.includes(guard)) {
+          throw new Error(`line ${index + 1} (${line.trim()}) is reached from "${guard}"`);
+        }
+      }
+      // No null or empty check is ever such a guard.
+      for (const guard of ALLOWED_GUARDS) expect(guard).not.toMatch(/isEmpty|== null|"".equals/);
+
+      // The literal codes exist once each (their declaration); the old ones are gone.
+      for (const literal of [
+        '"KEY_PERMANENTLY_INVALIDATED"',
+        '"E_BIOMETRIC_KEY_PERMANENTLY_INVALIDATED"',
+        '"E_DEVICE_LOCK_KEY_PERMANENTLY_INVALIDATED"',
+        '"E_BIOMETRIC_ENROLLMENT_CHANGED"',
+        '"E_DEVICE_LOCK_CHANGED"',
+      ]) {
+        expect(source.split(literal)).toHaveLength(2);
+      }
+      expect(source).not.toMatch(/STATUS_INVALIDATED|"INVALIDATED"|E_DEVICE_LOCK_INVALIDATED|_KEY_MISSING/);
+    });
+
+    it('"changed" is only a real, non-empty, different ciphertext read after the prompt', () => {
+      const changed = uses(/changedCode/).filter(({line}) => !/String changedCode =|changedCode = "/.test(line));
+      expect(changed).toHaveLength(1);
+      expect(branchOf(changed[0].index)).toBe('if (!pending.encodedCiphertext.equals(current.encoded)) {');
+      const successBody = methodBody(
+        source,
+        'private void handleAuthenticationSuccess(',
+        'private void startBiometricAuthentication(',
+      );
+      // Only PRESENT reaches the comparison; every other state returned before it.
+      const sw = successBody.indexOf('switch (current.state) {');
+      const compare = successBody.indexOf('!pending.encodedCiphertext.equals(current.encoded)');
+      expect(sw).toBeGreaterThan(0);
+      expect(compare).toBeGreaterThan(sw);
+      expect(successBody.slice(sw, compare)).toMatch(/default:\s*rejectKeystoreFailure\(\s*pending\.promise,\s*"READ",/);
+    });
+
+    it('every erase site of a key or a ciphertext, and the only condition that reaches it', () => {
+      const erase = uses(/deleteEntry\(|\.remove\(CREDENTIAL_CIPHERTEXT\)/).map(({line, index}) => ({
+        member: memberOf(index),
+        guard: branchOf(index),
+        line: line.trim(),
+      }));
+      expect(erase.map(({member}) => member).sort()).toEqual(
+        [
+          // Explicit removal (JS: the dedicated error, or the user turns Face ID off).
+          'deleteKeyAndCredential',
+          'deleteKeyAndCredential',
+          // A key made by this same call whose ciphertext write failed.
+          'writeCredentialCiphertext',
+          // The vault slot: only eraseSlot (MALFORMED or a gone/invalidated key).
+          'setEnrollmentBoundCredential',
+          'setEnrollmentBoundCredential',
+          // The device lock write: after the READ_ERROR refusal (and a fresh key whose write failed).
+          'setDeviceLockSecret',
+          'setDeviceLockSecret',
+          'setDeviceLockSecret',
+          // Explicit removal of the device lock secret.
+          'removeDeviceLockSecret',
+          'removeDeviceLockSecret',
+        ].sort(),
+      );
+      const setBody = methodBody(
+        source,
+        'public void setEnrollmentBoundCredential(',
+        'private boolean isPendingAuthenticationActive(',
+      );
+      const refuse = setBody.indexOf('if (read.state == CiphertextState.READ_ERROR) {');
+      const eraseBlock = setBody.indexOf('if (eraseSlot) {');
+      expect(refuse).toBeGreaterThan(0);
+      expect(eraseBlock).toBeGreaterThan(refuse);
+      expect(setBody.slice(0, eraseBlock)).not.toMatch(/deleteEntry|\.remove\(/);
+      // KEY_ONLY with a usable key: the key is reused, nothing erased.
+      expect(setBody.slice(refuse, eraseBlock)).toContain(
+        'writeCredentialCiphertext(credentialPreferences, credentialBytes, false);',
+      );
+      expect(erase.filter(({member}) => member === 'writeCredentialCiphertext')[0].guard).toBe(
+        'if (deleteKeyOnFailure) {',
+      );
+
+      const deviceSet = methodBody(source, 'public void setDeviceLockSecret(', 'public void getDeviceLockSecret(');
+      const deviceRefuse = deviceSet.indexOf('if (read.state == CiphertextState.READ_ERROR) {');
+      expect(deviceRefuse).toBeGreaterThan(0);
+      expect(deviceRefuse).toBeLessThan(deviceSet.search(/deleteEntry|\.remove\(/));
+    });
   });
 });

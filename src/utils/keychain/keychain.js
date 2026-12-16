@@ -31,8 +31,13 @@ const PRE_CURRENT_SET_LEGACY_BIOMETRIC_SERVICE = 'com.verus.verusmobile';
 
 export const ANDROID_BIOMETRIC_CREDENTIAL_STATUS = Object.freeze({
   VALID: 'VALID',
+  // No vault key alias and no credential ciphertext: the key is gone (nothing was ever made, or it
+  // was removed). A stored vault can never be opened again.
   MISSING: 'MISSING',
-  INVALIDATED: 'INVALIDATED',
+  // The only status (with MISSING, the key gone) after which a vault may be erased: the vault key is
+  // permanently invalidated (a new fingerprint) or the stored ciphertext is malformed (non-empty,
+  // wrong type or form). VerusBiometricEnrollmentModule never reports it for nothing read.
+  KEY_PERMANENTLY_INVALIDATED: 'KEY_PERMANENTLY_INVALIDATED',
   // The vault key exists and is usable, but Android read no credential ciphertext. An empty read can
   // be a failed load of the preferences file, so the credential may still exist: nothing is cleared
   // on this status, and a new credential is written only after biometrics.js allows it.
@@ -55,8 +60,31 @@ export const createBiometricCredentialUnreadableError = () => {
 export const isBiometricCredentialUnreadableError = error =>
   error?.code === BIOMETRIC_KEY_READ_ERROR_CODE && error?.credentialUnreadable === true;
 
-export const BIOMETRIC_ENROLLMENT_CHANGED_ERROR_CODE =
-  'BIOMETRIC_ENROLLMENT_CHANGED';
+// THE dedicated error: the only one after which a vault, a secret or a key is erased (biometrics.js
+// getUnlockBiometricPassword; secureStore.js and biometricMigration.js check the same statuses).
+// Thrown only for the native status KEY_PERMANENTLY_INVALIDATED or MISSING and the native code
+// E_BIOMETRIC_KEY_PERMANENTLY_INVALIDATED. Every other error is retryable and erases nothing.
+export const BIOMETRIC_KEY_PERMANENTLY_INVALIDATED_ERROR_CODE =
+  'BIOMETRIC_KEY_PERMANENTLY_INVALIDATED';
+export const NATIVE_KEY_PERMANENTLY_INVALIDATED_CODE = 'E_BIOMETRIC_KEY_PERMANENTLY_INVALIDATED';
+
+// The statuses after which a stored vault can never be opened again (the key is gone or permanently
+// invalidated, or its ciphertext is malformed). KEY_ONLY and a failed status read are never one.
+export const isUnrecoverableBiometricCredentialStatus = status =>
+  status === ANDROID_BIOMETRIC_CREDENTIAL_STATUS.KEY_PERMANENTLY_INVALIDATED ||
+  status === ANDROID_BIOMETRIC_CREDENTIAL_STATUS.MISSING;
+
+// The gate of every write that would clear a stored vault before it makes a new credential
+// (secureStore.js, biometricMigration.js). With a vault stored and a status that is not VALID, the
+// vault may be cleared only when its key is gone or permanently invalidated or its ciphertext
+// malformed (isUnrecoverableBiometricCredentialStatus), or on KEY_ONLY when the caller allows it
+// (replaceUnreadableVault: biometrics.js, no other stored profile expects an entry in it). Any other
+// status throws the retryable read error and nothing is changed.
+export const assertBiometricVaultReplaceable = (status, vault, replaceUnreadableVault) => {
+  if (vault == null || isUnrecoverableBiometricCredentialStatus(status)) return;
+  if (status === ANDROID_BIOMETRIC_CREDENTIAL_STATUS.KEY_ONLY && replaceUnreadableVault === true) return;
+  throw createBiometricCredentialUnreadableError();
+};
 export const BIOMETRIC_ENROLLMENT_PROTECTION_ERROR_CODE =
   'BIOMETRIC_ENROLLMENT_PROTECTION_UNAVAILABLE';
 export const BIOMETRIC_PASSWORD_NOT_FOUND_ERROR_CODE =
@@ -220,13 +248,21 @@ const removeAndroidBiometricEnrollmentKey = async () => {
   await enrollmentModule.removeEnrollmentBoundCredential();
 };
 
-const throwEnrollmentChanged = cause => {
+const throwKeyPermanentlyInvalidated = cause => {
   const error = new Error(
     'Biometric enrollment changed. Re-enable biometric authentication with your wallet password.',
   );
-  error.code = BIOMETRIC_ENROLLMENT_CHANGED_ERROR_CODE;
+  error.code = BIOMETRIC_KEY_PERMANENTLY_INVALIDATED_ERROR_CODE;
   error.cause = cause;
   throw error;
+};
+
+// A native read error: only the dedicated native code becomes the dedicated error. Everything else
+// (E_BIOMETRIC_ENROLLMENT_KEY_READ, a changed ciphertext E_BIOMETRIC_ENROLLMENT_CHANGED, a cancel,
+// a lockout, a Keystore failure) goes to the caller as it is: retryable, nothing erased.
+const rethrowNativeReadError = cause => {
+  if (cause?.code === NATIVE_KEY_PERMANENTLY_INVALIDATED_CODE) throwKeyPermanentlyInvalidated(cause);
+  throw cause;
 };
 
 export const getAndroidBiometricCredentialStatus = async () => {
@@ -263,23 +299,18 @@ export const assertAndroidBiometricEnrollmentUnchanged = async () => {
   if (Platform.OS !== 'android') return true;
 
   const status = await getAndroidBiometricCredentialStatus();
-  // KEY_ONLY: the credential may only be unreadable now. A retryable error, never "changed" (that
-  // clears the vault).
-  if (status === ANDROID_BIOMETRIC_CREDENTIAL_STATUS.KEY_ONLY) {
-    throw createBiometricCredentialUnreadableError();
-  }
-  if (status !== ANDROID_BIOMETRIC_CREDENTIAL_STATUS.VALID) {
-    throwEnrollmentChanged();
-  }
-  return true;
+  if (status === ANDROID_BIOMETRIC_CREDENTIAL_STATUS.VALID) return true;
+  if (isUnrecoverableBiometricCredentialStatus(status)) throwKeyPermanentlyInvalidated();
+  // KEY_ONLY: the credential may only be unreadable now. Retryable, never the dedicated error.
+  throw createBiometricCredentialUnreadableError();
 };
 
-export const isBiometricEnrollmentChangedError = error =>
-  error?.code === BIOMETRIC_ENROLLMENT_CHANGED_ERROR_CODE;
+export const isBiometricKeyPermanentlyInvalidatedError = error =>
+  error?.code === BIOMETRIC_KEY_PERMANENTLY_INVALIDATED_ERROR_CODE;
 
 export const isBiometricEnrollmentProtectionError = error => {
   return (
-    isBiometricEnrollmentChangedError(error) ||
+    isBiometricKeyPermanentlyInvalidatedError(error) ||
     error?.code === BIOMETRIC_ENROLLMENT_PROTECTION_ERROR_CODE
   );
 };
@@ -297,14 +328,7 @@ export const getBiometricCredential = async (
         title,
       );
     } catch (cause) {
-      if (
-        cause?.code === 'E_BIOMETRIC_ENROLLMENT_CHANGED' ||
-        cause?.code === 'E_BIOMETRIC_ENROLLMENT_KEY_MISSING'
-      ) {
-        throwEnrollmentChanged(cause);
-      }
-
-      throw cause;
+      rethrowNativeReadError(cause);
     }
   }
 
@@ -356,10 +380,7 @@ export const authorizeAndroidBiometricCredential = async (title, subtitle, {isCu
     }
     return handle;
   } catch (cause) {
-    if (cause?.code === 'E_BIOMETRIC_ENROLLMENT_CHANGED' || cause?.code === 'E_BIOMETRIC_ENROLLMENT_KEY_MISSING') {
-      throwEnrollmentChanged(cause);
-    }
-    throw cause;
+    rethrowNativeReadError(cause);
   }
 };
 

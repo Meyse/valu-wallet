@@ -185,7 +185,7 @@ describe('secure store biometric vault', () => {
     ]);
     SecureStorage.flags = new BigNumber(3);
     NativeModules.VerusBiometricEnrollment.getEnrollmentBoundCredentialStatus.mockResolvedValueOnce(
-      'INVALIDATED',
+      'KEY_PERMANENTLY_INVALIDATED',
     );
 
     await SecureStorage.storePasswordInBiometricVaultAtomic(

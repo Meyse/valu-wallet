@@ -69,7 +69,7 @@ const installAndroid = () => {
     getDeviceLockSecret: jest.fn(async () => {
       if (store.value == null) {
         const e = new Error('No device lock secret is stored.');
-        e.code = 'E_DEVICE_LOCK_KEY_MISSING';
+        e.code = 'E_DEVICE_LOCK_KEY_PERMANENTLY_INVALIDATED';
         throw e;
       }
       return store.value;
@@ -226,10 +226,13 @@ describe('wallet secret on Android', () => {
     const fail = code => m.getDeviceLockSecret.mockRejectedValueOnce(Object.assign(new Error('x'), {code}));
     fail('E_BIOMETRIC_AUTH_CANCELLED');
     await expect(readDeviceLockSecret('t')).rejects.toMatchObject({code: DEVICE_LOCK_ERRORS.CANCELLED});
-    fail('E_DEVICE_LOCK_INVALIDATED');
+    fail('E_DEVICE_LOCK_KEY_PERMANENTLY_INVALIDATED');
     await expect(readDeviceLockSecret('t')).rejects.toMatchObject({code: DEVICE_LOCK_ERRORS.MISSING});
-    fail('E_DEVICE_LOCK_KEY_MISSING');
-    await expect(readDeviceLockSecret('t')).rejects.toMatchObject({code: DEVICE_LOCK_ERRORS.MISSING});
+    // Nothing read (the retryable READ error) and a changed ciphertext are never MISSING.
+    fail('E_BIOMETRIC_ENROLLMENT_KEY_READ');
+    await expect(readDeviceLockSecret('t')).rejects.toMatchObject({code: DEVICE_LOCK_ERRORS.FAILED});
+    fail('E_DEVICE_LOCK_CHANGED');
+    await expect(readDeviceLockSecret('t')).rejects.toMatchObject({code: DEVICE_LOCK_ERRORS.FAILED});
     fail('E_DEVICE_LOCK_NO_LOCK');
     await expect(readDeviceLockSecret('t')).rejects.toMatchObject({code: DEVICE_LOCK_ERRORS.NO_LOCK});
     // QA round 1: the system closed the prompt before (BiometricPrompt ERROR_CANCELED) and the slot
@@ -245,7 +248,7 @@ describe('wallet secret on Android', () => {
       code: DEVICE_LOCK_ERRORS.FAILED,
       causeCode: 'E_BIOMETRIC_AUTH_TIMEOUT',
     });
-    m.getDeviceLockSecretStatus.mockResolvedValueOnce('INVALIDATED');
+    m.getDeviceLockSecretStatus.mockResolvedValueOnce('KEY_PERMANENTLY_INVALIDATED');
     expect(await getDeviceLockSecretStatus()).toBe('missing');
   });
 

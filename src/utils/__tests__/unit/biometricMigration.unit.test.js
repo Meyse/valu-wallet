@@ -248,7 +248,7 @@ describe('Android biometric enrollment-bound migration', () => {
     ]);
     Keychain.getGenericPassword.mockResolvedValue({password: oldCredential});
     NativeModules.VerusBiometricEnrollment.getEnrollmentBoundCredentialStatus.mockResolvedValueOnce(
-      'INVALIDATED',
+      'KEY_PERMANENTLY_INVALIDATED',
     );
     const simulatedStop = new Error('process stopped after native key write');
     NativeModules.VerusBiometricEnrollment.setEnrollmentBoundCredential.mockImplementationOnce(

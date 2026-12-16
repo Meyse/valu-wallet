@@ -4,7 +4,7 @@ import {BigNumber} from 'verus-typescript-primitives';
 import {saltedDecryptMGK, saltedEncryptMGK} from '../crypto/crypto';
 import {
   ANDROID_BIOMETRIC_CREDENTIAL_STATUS,
-  createBiometricCredentialUnreadableError,
+  assertBiometricVaultReplaceable,
   generateBiometricCredential,
   getAndroidBiometricCredentialStatus,
   getBiometricCredential,
@@ -328,19 +328,14 @@ const migrateUnlocked = async (title, replaceUnreadableVault) => {
   const legacyData = await readSourceData(discovered, title);
   let destination = await AsyncStorage.getItem(BIOMETRIC_VAULT_STORAGE_KEY);
   const destinationStatus = await getAndroidBiometricCredentialStatus();
-  // KEY_ONLY: the credential of the destination may only be unreadable now (secureStore.js,
-  // _assertVaultReplaceableUnlocked). It is kept unless the caller allows a new vault.
-  if (
-    destinationStatus === ANDROID_BIOMETRIC_CREDENTIAL_STATUS.KEY_ONLY &&
-    destination != null &&
-    !replaceUnreadableVault
-  ) {
-    throw createBiometricCredentialUnreadableError();
-  }
+  // The destination is discarded only through assertBiometricVaultReplaceable (keychain.js): its key
+  // is gone or permanently invalidated or its ciphertext malformed, or KEY_ONLY when the caller
+  // allows a new vault. Any other status throws the retryable read error and changes nothing.
   if (
     destination != null &&
     destinationStatus !== ANDROID_BIOMETRIC_CREDENTIAL_STATUS.VALID
   ) {
+    assertBiometricVaultReplaceable(destinationStatus, destination, replaceUnreadableVault);
     await discardUnrecoverableDestination();
     destination = null;
   }

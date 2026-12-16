@@ -62,7 +62,7 @@ describe('biometric profile login', () => {
     const dispatch = jest.fn();
     const enrollmentChanged = Object.assign(
       new Error('Biometric enrollment changed'),
-      {code: 'BIOMETRIC_ENROLLMENT_CHANGED'},
+      {code: 'BIOMETRIC_KEY_PERMANENTLY_INVALIDATED'},
     );
     mockSetBiometry.mockResolvedValue(action);
 

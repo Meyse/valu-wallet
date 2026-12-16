@@ -87,11 +87,22 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
 
   private static final String STATUS_VALID = "VALID";
   private static final String STATUS_MISSING = "MISSING";
-  private static final String STATUS_INVALIDATED = "INVALIDATED";
   // The key alias exists and is usable, but no ciphertext was read. Android can load an empty
   // preferences map after an I/O failure, so this is not proof that the credential is gone: JS keeps
   // the vault and decides (biometrics.js) whether a new credential may be written with this key.
   private static final String STATUS_KEY_ONLY = "KEY_ONLY";
+
+  // The ONLY status and codes after which JS may erase a vault, a secret or a key. They are reached
+  // only from (a) the key is gone or permanently invalidated (no alias, no private key, or
+  // KeyPermanentlyInvalidatedException) or (b) MALFORMED: a non-empty stored value of the wrong type
+  // or form. Nothing read (null, empty, an I/O failure) is never one of them: see
+  // readStoredCiphertext. androidBiometricPromptPolicy.unit.test.js enforces this.
+  private static final String STATUS_KEY_PERMANENTLY_INVALIDATED =
+    "KEY_PERMANENTLY_INVALIDATED";
+  private static final String E_VAULT_KEY_PERMANENTLY_INVALIDATED =
+    "E_BIOMETRIC_KEY_PERMANENTLY_INVALIDATED";
+  private static final String E_DEVICE_LOCK_KEY_PERMANENTLY_INVALIDATED =
+    "E_DEVICE_LOCK_KEY_PERMANENTLY_INVALIDATED";
 
   private final ReactApplicationContext reactContext;
   private final Object credentialStateLock = new Object();
@@ -118,11 +129,14 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
     final Promise promise;
     final String encodedCiphertext;
     final long generation;
-    // The slot this read opens: its ciphertext file, the length of its plaintext, and the code for a
-    // key that changed or was invalidated during the prompt.
+    // The slot this read opens: its ciphertext file and key alias, the length of its plaintext, the
+    // code for a real, different ciphertext read after the prompt (retryable: never erases), and the
+    // dedicated code for a key permanently invalidated or a malformed ciphertext.
     String preferencesName = PREFERENCES_NAME;
+    String keyAlias = KEY_ALIAS;
     int credentialLength = CREDENTIAL_BYTE_LENGTH;
     String changedCode = "E_BIOMETRIC_ENROLLMENT_CHANGED";
+    String invalidatedCode = E_VAULT_KEY_PERMANENTLY_INVALIDATED;
     // Not null (authorizeEnrollmentBoundCredential): the success keeps the credential in this module
     // under this handle and resolves the handle, never the credential.
     String holdHandle;
@@ -161,10 +175,50 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
     }
   }
 
-  /** A read of the credential file failed: retryable, never an invalidated credential. */
-  private static final class CredentialReadException extends RuntimeException {
-    CredentialReadException(String message, Throwable cause) {
-      super(message, cause);
+  /**
+   * What one read of a stored ciphertext found (readStoredCiphertext). Exactly one of:
+   * PRESENT: a non-empty canonical ciphertext (its key alias may be gone: checkSlotKey decides).
+   * ABSENT_NO_KEY: no key alias and no ciphertext.
+   * KEY_ONLY: the key alias exists, no ciphertext entry was read. Android can load an empty
+   *   preferences map after an I/O failure, so the credential may still be stored: never erased.
+   * READ_ERROR: the Keystore or the preferences file could not be read, or an empty value was read
+   *   while the key alias exists: retryable, never erased.
+   * MALFORMED: a non-empty stored value of the wrong type or form: confirmed damaged.
+   */
+  private enum CiphertextState {
+    PRESENT,
+    ABSENT_NO_KEY,
+    KEY_ONLY,
+    READ_ERROR,
+    MALFORMED,
+  }
+
+  private static final class StoredCiphertext {
+    final CiphertextState state;
+    final String encoded;
+    final Throwable error;
+
+    StoredCiphertext(CiphertextState state, String encoded, Throwable error) {
+      this.state = state;
+      this.encoded = encoded;
+      this.error = error;
+    }
+  }
+
+  /**
+   * The key of a slot (checkSlotKey): a decrypt Cipher (null when the key is usable but Android
+   * wants an authentication first), or permanentlyInvalidated: the alias is gone, it holds no private
+   * key, or Android threw KeyPermanentlyInvalidatedException. Every other failure throws (retryable).
+   */
+  private static final class SlotKey {
+    final boolean permanentlyInvalidated;
+    final Cipher cipher;
+    final Throwable error;
+
+    SlotKey(boolean permanentlyInvalidated, Cipher cipher, Throwable error) {
+      this.permanentlyInvalidated = permanentlyInvalidated;
+      this.cipher = cipher;
+      this.error = error;
     }
   }
 
@@ -299,46 +353,95 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
   }
 
   /**
-   * A failed read of the preferences file is not a lost credential (as readDeviceLockCiphertext): it
-   * throws CredentialReadException, never InvalidCredentialStateException, so a status check reports
-   * an error and no caller clears a vault that may still open. Only a stored value of the wrong type
-   * or form is an InvalidCredentialStateException.
+   * THE read of a stored ciphertext. Every status, read, authorize, take, write and device lock path
+   * reads its ciphertext only here. Nothing read (null, an empty value, a failed read of the
+   * Keystore or the file) is never MALFORMED: with the key alias it is KEY_ONLY or READ_ERROR, which
+   * no caller erases. Only a non-empty value of the wrong type or form is MALFORMED.
    */
-  private String readCanonicalCiphertext(SharedPreferences credentialPreferences)
-    throws InvalidCredentialStateException {
-    return readCanonicalCiphertext(credentialPreferences, false);
+  private StoredCiphertext readStoredCiphertext(String preferencesName, String alias) {
+    final boolean hasAlias;
+    try {
+      hasAlias = !isKeyGone(alias);
+    } catch (Throwable error) {
+      return new StoredCiphertext(CiphertextState.READ_ERROR, null, error);
+    }
+
+    final Object stored;
+    try {
+      stored = preferences(preferencesName).getAll().get(CREDENTIAL_CIPHERTEXT);
+    } catch (Throwable error) {
+      return new StoredCiphertext(CiphertextState.READ_ERROR, null, error);
+    }
+
+    if (stored == null || "".equals(stored)) {
+      if (!hasAlias) {
+        return new StoredCiphertext(CiphertextState.ABSENT_NO_KEY, null, null);
+      }
+      if (stored == null) {
+        return new StoredCiphertext(CiphertextState.KEY_ONLY, null, null);
+      }
+      return new StoredCiphertext(
+        CiphertextState.READ_ERROR,
+        null,
+        new IllegalStateException("An empty credential ciphertext was read.")
+      );
+    }
+
+    if (!(stored instanceof String)) {
+      return new StoredCiphertext(
+        CiphertextState.MALFORMED,
+        null,
+        new InvalidCredentialStateException(
+          "Credential ciphertext has an invalid storage type."
+        )
+      );
+    }
+    try {
+      decodeCanonicalCiphertext((String) stored);
+    } catch (InvalidCredentialStateException error) {
+      return new StoredCiphertext(CiphertextState.MALFORMED, null, error);
+    }
+    return new StoredCiphertext(CiphertextState.PRESENT, (String) stored, null);
   }
 
   /**
-   * emptyAsMissing (the reread after a prompt): an empty string reads as null, as no entry does.
-   * Android can load an empty preferences map (or value) after an I/O failure, so such a reread is
-   * the retryable READ error, never a changed credential.
+   * allowUnauthenticated: a UserNotAuthenticatedException is a usable key (status checks; the read
+   * itself authenticates through the prompt). Throws every failure that is not a permanent one.
    */
-  private String readCanonicalCiphertext(
-    SharedPreferences credentialPreferences,
-    boolean emptyAsMissing
-  ) throws InvalidCredentialStateException {
-    final Object stored;
+  private SlotKey checkSlotKey(String alias, boolean allowUnauthenticated)
+    throws Exception {
     try {
-      stored = credentialPreferences.getAll().get(CREDENTIAL_CIPHERTEXT);
+      if (isKeyGone(alias)) return new SlotKey(true, null, null);
+      PrivateKey privateKey = getPrivateKey(loadKeyStore(), alias);
+      // The alias exists but no key was returned: Android Keystore returns null on a failed lookup
+      // too, so this is retryable, never "gone".
+      if (privateKey == null) {
+        throw new IllegalStateException("The credential key could not be loaded.");
+      }
+      return new SlotKey(false, initializeDecryptCipher(privateKey), null);
+    } catch (UserNotAuthenticatedException error) {
+      if (allowUnauthenticated) return new SlotKey(false, null, null);
+      throw error;
     } catch (Throwable error) {
-      throw new CredentialReadException(
-        "Unable to read biometric credential ciphertext.",
-        error
-      );
+      if (wasPermanentlyInvalidated(error)) return new SlotKey(true, null, error);
+      throw error;
     }
+  }
 
-    if (stored == null) return null;
-    if (emptyAsMissing && "".equals(stored)) return null;
-    if (!(stored instanceof String)) {
-      throw new InvalidCredentialStateException(
-        "Biometric credential ciphertext has an invalid storage type."
-      );
-    }
+  /**
+   * The key alias is gone: two separate Keystore loads both report no alias. (Android Keystore can
+   * report a missing alias for a failed lookup; one more load keeps a single failure from reading as
+   * a lost key.) A failed load throws (retryable).
+   */
+  private boolean isKeyGone(String alias) throws Exception {
+    if (loadKeyStore().containsAlias(alias)) return false;
+    return !loadKeyStore().containsAlias(alias);
+  }
 
-    String encoded = (String) stored;
-    decodeCanonicalCiphertext(encoded);
-    return encoded;
+  private static Exception asException(Throwable error, String message) {
+    return error instanceof Exception
+      ? (Exception) error
+      : new IllegalStateException(message, error);
   }
 
   static Cipher initializeOaepCipher(int mode, Key key) throws Exception {
@@ -457,55 +560,41 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
   }
 
   /**
-   * Returns VALID, KEY_ONLY, MISSING, or INVALIDATED. Retryable/unknown Keystore errors
-   * reject with a typed code and never delete either ciphertext or vault data.
+   * Returns VALID, KEY_ONLY, MISSING (no key alias, no ciphertext), or
+   * KEY_PERMANENTLY_INVALIDATED (the key is gone or permanently invalidated, or the stored
+   * ciphertext is malformed). A read that failed or read nothing with the key present rejects (CHECK,
+   * retryable) or is KEY_ONLY, and never deletes either ciphertext or vault data.
    */
   @ReactMethod
   public void getEnrollmentBoundCredentialStatus(Promise promise) {
     synchronized (credentialStateLock) {
       try {
-        KeyStore keyStore = loadKeyStore();
-        String encoded;
-        try {
-          encoded = readCanonicalCiphertext(preferences());
-        } catch (InvalidCredentialStateException error) {
-          promise.resolve(STATUS_INVALIDATED);
-          return;
+        StoredCiphertext read = readStoredCiphertext(PREFERENCES_NAME, KEY_ALIAS);
+        switch (read.state) {
+          case READ_ERROR:
+            throw asException(read.error, "Unable to read the biometric credential.");
+          case MALFORMED:
+            promise.resolve(STATUS_KEY_PERMANENTLY_INVALIDATED);
+            return;
+          case ABSENT_NO_KEY:
+            promise.resolve(STATUS_MISSING);
+            return;
+          default:
+            break;
         }
 
-        if (!keyStore.containsAlias(KEY_ALIAS)) {
-          promise.resolve(encoded == null ? STATUS_MISSING : STATUS_INVALIDATED);
+        // PRESENT or KEY_ONLY: the key decides. Initialization detects a permanent invalidation
+        // without consuming an authentication; the read itself uses a prompt-bound CryptoObject.
+        SlotKey key = checkSlotKey(KEY_ALIAS, true);
+        if (key.permanentlyInvalidated) {
+          promise.resolve(STATUS_KEY_PERMANENTLY_INVALIDATED);
           return;
         }
-
-        PrivateKey privateKey = getPrivateKey(keyStore);
-        if (privateKey == null) {
-          promise.resolve(STATUS_INVALIDATED);
-          return;
-        }
-
-        // A usable key with no ciphertext read: KEY_ONLY, never MISSING (see STATUS_KEY_ONLY).
-        String usable = encoded == null ? STATUS_KEY_ONLY : STATUS_VALID;
-        try {
-          // Initialization detects enrollment invalidation without consuming an
-          // authentication. The actual read below uses a prompt-bound CryptoObject.
-          initializeDecryptCipher(privateKey);
-          promise.resolve(usable);
-        } catch (UserNotAuthenticatedException error) {
-          promise.resolve(usable);
-        } catch (Throwable error) {
-          if (wasPermanentlyInvalidated(error)) {
-            promise.resolve(STATUS_INVALIDATED);
-          } else {
-            throw error;
-          }
-        }
+        promise.resolve(
+          read.state == CiphertextState.PRESENT ? STATUS_VALID : STATUS_KEY_ONLY
+        );
       } catch (Throwable error) {
-        if (wasPermanentlyInvalidated(error)) {
-          promise.resolve(STATUS_INVALIDATED);
-        } else {
-          rejectKeystoreFailure(promise, "CHECK", error);
-        }
+        rejectKeystoreFailure(promise, "CHECK", error);
       }
     }
   }
@@ -532,91 +621,56 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
         // input must never make an established vault unrecoverable.
         credentialBytes = decodeCanonicalCredential(value);
 
-        KeyStore keyStore = loadKeyStore();
         SharedPreferences credentialPreferences = preferences();
-        boolean hasAlias = keyStore.containsAlias(KEY_ALIAS);
-        boolean hasCiphertext = credentialPreferences.contains(
-          CREDENTIAL_CIPHERTEXT
-        );
-        boolean hasCanonicalCiphertext = false;
-        if (hasCiphertext) {
-          try {
-            hasCanonicalCiphertext =
-              readCanonicalCiphertext(credentialPreferences) != null;
-          } catch (InvalidCredentialStateException ignored) {
-            // A malformed or wrong-type local record cannot be decrypted. It is
-            // safe to replace only because the caller supplied a new credential.
-          }
+        StoredCiphertext read = readStoredCiphertext(PREFERENCES_NAME, KEY_ALIAS);
+        // Nothing replaced on a read that failed: a later try can read the credential again.
+        if (read.state == CiphertextState.READ_ERROR) {
+          throw asException(read.error, "Unable to read the biometric credential.");
         }
 
-        if (hasAlias && hasCanonicalCiphertext) {
-          try {
-            PrivateKey existingKey = getPrivateKey(keyStore);
-            if (existingKey != null) {
-              initializeDecryptCipher(existingKey);
-              promise.reject(
-                "E_BIOMETRIC_ENROLLMENT_KEY_ALREADY_EXISTS",
-                "An enrollment-bound biometric credential already exists."
-              );
-              return;
-            }
-          } catch (UserNotAuthenticatedException error) {
-            // Some providers require authentication while initializing. That is
-            // still a usable key, so it must never be replaced here.
+        // PRESENT with a usable key: never replaced. KEY_ONLY with a usable key: the key is reused,
+        // never deleted (an empty read may be a failed load of the preferences file; JS decided
+        // before this call that a new credential may be written, biometrics.js). Unknown and
+        // transient key failures throw and change nothing.
+        boolean eraseSlot = false;
+        if (read.state == CiphertextState.MALFORMED) {
+          // (b) A non-empty malformed record can never be decrypted.
+          eraseSlot = true;
+        } else if (
+          read.state == CiphertextState.PRESENT ||
+          read.state == CiphertextState.KEY_ONLY
+        ) {
+          SlotKey key = checkSlotKey(KEY_ALIAS, true);
+          if (key.permanentlyInvalidated) {
+            // (a) The key is gone or permanently invalidated.
+            eraseSlot = true;
+          } else if (read.state == CiphertextState.PRESENT) {
             promise.reject(
               "E_BIOMETRIC_ENROLLMENT_KEY_ALREADY_EXISTS",
-              "An enrollment-bound biometric credential already exists.",
-              error
+              "An enrollment-bound biometric credential already exists."
             );
             return;
-          } catch (Throwable error) {
-            if (!wasPermanentlyInvalidated(error)) {
-              // Unknown and transient failures preserve the existing key and
-              // ciphertext. A retry is safer than destroying a recoverable vault.
-              throw error;
-            }
+          } else {
+            credentialGeneration++;
+            clearAuthorizedCredentialLocked();
+            writeCredentialCiphertext(credentialPreferences, credentialBytes, false);
+            promise.resolve(true);
+            return;
           }
         }
+        // ABSENT_NO_KEY: nothing stored, nothing to erase.
 
-        // An existing key with no ciphertext read (KEY_ONLY) is reused, never
-        // deleted: an empty read may be a failed load of the preferences file
-        // (JS decided before this call that a new credential may be written).
-        // Only a key that is gone or permanently invalidated is replaced.
-        boolean reuseKey = false;
-        if (hasAlias && !hasCiphertext) {
-          try {
-            PrivateKey existingKey = getPrivateKey(keyStore);
-            if (existingKey != null) {
-              initializeDecryptCipher(existingKey);
-              reuseKey = true;
-            }
-          } catch (UserNotAuthenticatedException error) {
-            reuseKey = true;
-          } catch (Throwable error) {
-            if (!wasPermanentlyInvalidated(error)) throw error;
+        if (eraseSlot) {
+          // Remove the ciphertext first; if persistence fails, leave the old alias untouched and
+          // fail closed.
+          if (!credentialPreferences.edit().remove(CREDENTIAL_CIPHERTEXT).commit()) {
+            throw new IllegalStateException(
+              "Unable to clear an invalid biometric credential ciphertext."
+            );
           }
+          KeyStore keyStore = loadKeyStore();
+          if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS);
         }
-
-        if (reuseKey) {
-          credentialGeneration++;
-          clearAuthorizedCredentialLocked();
-          writeCredentialCiphertext(credentialPreferences, credentialBytes, false);
-          promise.resolve(true);
-          return;
-        }
-
-        // Any state reaching this point is either incomplete, malformed, or
-        // permanently invalidated. Remove the ciphertext first; if persistence
-        // fails, leave the old alias untouched and fail closed.
-        if (
-          hasCiphertext &&
-          !credentialPreferences.edit().remove(CREDENTIAL_CIPHERTEXT).commit()
-        ) {
-          throw new IllegalStateException(
-            "Unable to clear an invalid biometric credential ciphertext."
-          );
-        }
-        if (hasAlias) keyStore.deleteEntry(KEY_ALIAS);
         credentialGeneration++;
         clearAuthorizedCredentialLocked();
 
@@ -917,30 +971,36 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
             return;
           }
 
-          // Nothing read (null or empty) can be a failed load of the preferences file: the
-          // retryable READ error, so no caller clears the vault or the key. Only a real, different
-          // ciphertext is a changed credential.
-          final String currentCiphertext;
-          try {
-            currentCiphertext = readCanonicalCiphertext(
-              preferences(pending.preferencesName),
-              true
-            );
-          } catch (CredentialReadException error) {
-            rejectKeystoreFailure(pending.promise, "READ", error);
-            return;
+          // The reread through the one helper. Nothing read (KEY_ONLY, READ_ERROR, no key) is the
+          // retryable READ error, so no caller clears the vault or the key. Only a real, non-empty,
+          // different ciphertext is "changed" (retryable too); only MALFORMED is the dedicated code.
+          StoredCiphertext current = readStoredCiphertext(
+            pending.preferencesName,
+            pending.keyAlias
+          );
+          switch (current.state) {
+            case PRESENT:
+              break;
+            case MALFORMED:
+              pending.promise.reject(
+                pending.invalidatedCode,
+                "The stored credential ciphertext is malformed.",
+                current.error
+              );
+              return;
+            default:
+              rejectKeystoreFailure(
+                pending.promise,
+                "READ",
+                current.error != null
+                  ? current.error
+                  : new IllegalStateException(
+                    "No credential ciphertext was read after authentication."
+                  )
+              );
+              return;
           }
-          if (currentCiphertext == null) {
-            rejectKeystoreFailure(
-              pending.promise,
-              "READ",
-              new IllegalStateException(
-                "No biometric credential ciphertext was read after authentication."
-              )
-            );
-            return;
-          }
-          if (!pending.encodedCiphertext.equals(currentCiphertext)) {
+          if (!pending.encodedCiphertext.equals(current.encoded)) {
             pending.promise.reject(
               pending.changedCode,
               "The enrollment-bound biometric credential changed during authentication."
@@ -977,7 +1037,7 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
         } catch (Throwable error) {
           if (wasPermanentlyInvalidated(error)) {
             pending.promise.reject(
-              pending.changedCode,
+              pending.invalidatedCode,
               "The key of this credential was permanently invalidated.",
               error
             );
@@ -1202,28 +1262,29 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
           );
           return;
         }
-        String currentCiphertext;
-        try {
-          currentCiphertext = readCanonicalCiphertext(preferences(), true);
-        } catch (InvalidCredentialStateException error) {
-          currentCiphertext = "";
-        } catch (CredentialReadException error) {
-          rejectKeystoreFailure(promise, "READ", error);
-          return;
-        }
-        // Nothing read can be a failed load of the preferences file, not a changed credential: the
-        // retryable READ error (JS then asks with a new prompt; nothing is cleared).
-        if (currentCiphertext == null) {
+        // Through the one helper. Nothing read is the retryable READ error (JS then asks with a new
+        // prompt); every other refusal is AUTHORIZATION_INVALID. Take never erases (JS reads any
+        // refusal as "ask again").
+        StoredCiphertext current = readStoredCiphertext(PREFERENCES_NAME, KEY_ALIAS);
+        if (
+          current.state == CiphertextState.READ_ERROR ||
+          current.state == CiphertextState.KEY_ONLY
+        ) {
           rejectKeystoreFailure(
             promise,
             "READ",
-            new IllegalStateException(
-              "No biometric credential ciphertext was read after authorization."
-            )
+            current.error != null
+              ? current.error
+              : new IllegalStateException(
+                "No biometric credential ciphertext was read after authorization."
+              )
           );
           return;
         }
-        if (!authorizedCiphertext.equals(currentCiphertext)) {
+        if (
+          current.state != CiphertextState.PRESENT ||
+          !authorizedCiphertext.equals(current.encoded)
+        ) {
           promise.reject(
             "E_BIOMETRIC_AUTHORIZATION_INVALID",
             "The biometric credential changed after authorization."
@@ -1232,31 +1293,13 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
         }
         // The held bytes would encrypt a vault that a later read can no longer open when the key was
         // invalidated (a new fingerprint) or removed since the prompt.
-        KeyStore keyStore = loadKeyStore();
-        PrivateKey privateKey = keyStore.containsAlias(KEY_ALIAS)
-          ? getPrivateKey(keyStore)
-          : null;
-        if (privateKey == null) {
+        SlotKey key = checkSlotKey(KEY_ALIAS, true);
+        if (key.permanentlyInvalidated) {
           promise.reject(
             "E_BIOMETRIC_AUTHORIZATION_INVALID",
-            "The biometric credential key is gone."
+            "The biometric credential key is gone or permanently invalidated."
           );
           return;
-        }
-        try {
-          initializeDecryptCipher(privateKey);
-        } catch (UserNotAuthenticatedException error) {
-          // Usable key (as getEnrollmentBoundCredentialStatus).
-        } catch (Throwable error) {
-          if (wasPermanentlyInvalidated(error)) {
-            promise.reject(
-              "E_BIOMETRIC_AUTHORIZATION_INVALID",
-              "The biometric credential key was permanently invalidated.",
-              error
-            );
-            return;
-          }
-          throw error;
         }
         promise.resolve(
           Base64.encodeToString(authorizedCredential, Base64.NO_WRAP)
@@ -1358,77 +1401,54 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
         return;
       }
 
-      final String encoded;
-      try {
-        encoded = readCanonicalCiphertext(preferences());
-      } catch (InvalidCredentialStateException error) {
-        promise.reject(
-          "E_BIOMETRIC_ENROLLMENT_CHANGED",
-          "The enrollment-bound biometric credential is invalid.",
-          error
-        );
-        return;
-      } catch (Throwable error) {
-        // A failed read of the file is not a lost credential: try again.
-        rejectKeystoreFailure(promise, "READ", error);
-        return;
-      }
-      if (encoded == null) {
-        // The alias without a ciphertext (KEY_ONLY) may be a failed load of the preferences file:
-        // the retryable READ error, so no caller clears the vault. No alias: the key is missing.
-        boolean hasAlias;
-        try {
-          hasAlias = loadKeyStore().containsAlias(KEY_ALIAS);
-        } catch (Throwable error) {
-          rejectKeystoreFailure(promise, "READ", error);
+      // Before the prompt, through the one helper. Nothing read with the key present (KEY_ONLY,
+      // READ_ERROR) is the retryable READ error, so no caller clears the vault. The dedicated code
+      // only for (a) no key / a permanently invalidated key or (b) a malformed ciphertext.
+      final StoredCiphertext read = readStoredCiphertext(PREFERENCES_NAME, KEY_ALIAS);
+      switch (read.state) {
+        case PRESENT:
+          break;
+        case MALFORMED:
+          promise.reject(
+            E_VAULT_KEY_PERMANENTLY_INVALIDATED,
+            "The stored credential ciphertext is malformed.",
+            read.error
+          );
           return;
-        }
-        if (hasAlias) {
+        case ABSENT_NO_KEY:
+          promise.reject(
+            E_VAULT_KEY_PERMANENTLY_INVALIDATED,
+            "No credential key is stored."
+          );
+          return;
+        default:
           rejectKeystoreFailure(
             promise,
             "READ",
-            new IllegalStateException("No biometric credential ciphertext was read.")
+            read.error != null
+              ? read.error
+              : new IllegalStateException("No credential ciphertext was read.")
           );
           return;
-        }
+      }
+      final String encoded = read.encoded;
+
+      final SlotKey key;
+      try {
+        key = checkSlotKey(KEY_ALIAS, false);
+      } catch (Throwable error) {
+        rejectKeystoreFailure(promise, "READ", error);
+        return;
+      }
+      if (key.permanentlyInvalidated) {
         promise.reject(
-          "E_BIOMETRIC_ENROLLMENT_KEY_MISSING",
-          "No enrollment-bound biometric credential is stored."
+          E_VAULT_KEY_PERMANENTLY_INVALIDATED,
+          "The credential key is gone or permanently invalidated.",
+          key.error
         );
         return;
       }
-
-      try {
-        KeyStore keyStore = loadKeyStore();
-        if (!keyStore.containsAlias(KEY_ALIAS)) {
-          promise.reject(
-            "E_BIOMETRIC_ENROLLMENT_CHANGED",
-            "The enrolled biometric set changed."
-          );
-          return;
-        }
-
-        PrivateKey privateKey = getPrivateKey(keyStore);
-        if (privateKey == null) {
-          promise.reject(
-            "E_BIOMETRIC_ENROLLMENT_CHANGED",
-            "The enrolled biometric set changed."
-          );
-          return;
-        }
-        decryptCipher = initializeDecryptCipher(privateKey);
-      } catch (Throwable error) {
-        if (wasPermanentlyInvalidated(error)) {
-          promise.reject(
-            "E_BIOMETRIC_ENROLLMENT_CHANGED",
-            "The enrolled biometric set changed.",
-            error
-          );
-        } else {
-          rejectKeystoreFailure(promise, "READ", error);
-        }
-        return;
-      }
+      decryptCipher = key.cipher;
 
       pending = new PendingAuthentication(
         activity,
@@ -1473,25 +1493,6 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
   }
 
   // ---- "Lock your wallet" (option B): the device lock slot ----
-
-  /**
-   * The ciphertext of the device lock slot. A failed read of the preferences file throws as is (a
-   * retryable failure, never "invalidated"); only a stored value of the wrong type or form is an
-   * InvalidCredentialStateException.
-   */
-  private String readDeviceLockCiphertext() throws Exception {
-    final Object stored = preferences(DEVICE_LOCK_PREFERENCES_NAME)
-      .getAll()
-      .get(CREDENTIAL_CIPHERTEXT);
-    if (stored == null) return null;
-    if (!(stored instanceof String)) {
-      throw new InvalidCredentialStateException(
-        "Device lock ciphertext has an invalid storage type."
-      );
-    }
-    decodeCanonicalCiphertext((String) stored);
-    return (String) stored;
-  }
 
   private boolean isDeviceSecure() {
     KeyguardManager keyguard = (KeyguardManager) reactContext.getSystemService(
@@ -1548,52 +1549,44 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
   }
 
   /**
-   * VALID, MISSING, INVALIDATED (the key was permanently invalidated, e.g. the screen lock was
-   * turned off), or NO_LOCK (the key looks usable but no secure lock screen is set). Never prompts.
+   * VALID, MISSING (no key alias, no ciphertext), KEY_ONLY (the key, no ciphertext read: may be a
+   * failed read, never "missing"), KEY_PERMANENTLY_INVALIDATED (the key is gone or permanently
+   * invalidated, e.g. the screen lock was turned off, or the ciphertext is malformed), or NO_LOCK
+   * (the key looks usable but no secure lock screen is set). A failed read rejects (retryable).
+   * Never prompts.
    */
   @ReactMethod
   public void getDeviceLockSecretStatus(Promise promise) {
     synchronized (credentialStateLock) {
       try {
-        KeyStore keyStore = loadKeyStore();
-        String encoded;
-        try {
-          encoded = readDeviceLockCiphertext();
-        } catch (InvalidCredentialStateException error) {
-          promise.resolve(STATUS_INVALIDATED);
-          return;
-        }
-        if (!keyStore.containsAlias(DEVICE_LOCK_KEY_ALIAS)) {
-          promise.resolve(encoded == null ? STATUS_MISSING : STATUS_INVALIDATED);
-          return;
-        }
-        if (encoded == null) {
-          promise.resolve(STATUS_MISSING);
-          return;
-        }
-        PrivateKey privateKey = getPrivateKey(keyStore, DEVICE_LOCK_KEY_ALIAS);
-        if (privateKey == null) {
-          promise.resolve(STATUS_INVALIDATED);
-          return;
-        }
-        try {
-          initializeDecryptCipher(privateKey);
-        } catch (UserNotAuthenticatedException error) {
-          // Usable: the read authenticates through the prompt.
-        } catch (Throwable error) {
-          if (wasPermanentlyInvalidated(error)) {
-            promise.resolve(STATUS_INVALIDATED);
+        StoredCiphertext read = readStoredCiphertext(
+          DEVICE_LOCK_PREFERENCES_NAME,
+          DEVICE_LOCK_KEY_ALIAS
+        );
+        switch (read.state) {
+          case READ_ERROR:
+            throw asException(read.error, "Unable to read the device lock secret.");
+          case MALFORMED:
+            promise.resolve(STATUS_KEY_PERMANENTLY_INVALIDATED);
             return;
-          }
-          throw error;
+          case ABSENT_NO_KEY:
+            promise.resolve(STATUS_MISSING);
+            return;
+          default:
+            break;
+        }
+        SlotKey key = checkSlotKey(DEVICE_LOCK_KEY_ALIAS, true);
+        if (key.permanentlyInvalidated) {
+          promise.resolve(STATUS_KEY_PERMANENTLY_INVALIDATED);
+          return;
+        }
+        if (read.state == CiphertextState.KEY_ONLY) {
+          promise.resolve(STATUS_KEY_ONLY);
+          return;
         }
         promise.resolve(isDeviceSecure() ? STATUS_VALID : "NO_LOCK");
       } catch (Throwable error) {
-        if (wasPermanentlyInvalidated(error)) {
-          promise.resolve(STATUS_INVALIDATED);
-        } else {
-          rejectKeystoreFailure(promise, "CHECK", error);
-        }
+        rejectKeystoreFailure(promise, "CHECK", error);
       }
     }
   }
@@ -1634,12 +1627,22 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
           DEVICE_LOCK_SECRET_BASE64_LENGTH
         );
 
+        // Nothing replaced on a read that failed: the earlier secret may still open a wallet. Any
+        // other state is replaced as the caller decided (deviceLockProbe.js secretReplaceable: no
+        // wallet on this phone uses the earlier secret, or it is gone for good).
+        StoredCiphertext read = readStoredCiphertext(
+          DEVICE_LOCK_PREFERENCES_NAME,
+          DEVICE_LOCK_KEY_ALIAS
+        );
+        if (read.state == CiphertextState.READ_ERROR) {
+          throw asException(read.error, "Unable to read the device lock secret.");
+        }
         KeyStore keyStore = loadKeyStore();
         SharedPreferences secretPreferences = preferences(
           DEVICE_LOCK_PREFERENCES_NAME
         );
         if (
-          secretPreferences.contains(CREDENTIAL_CIPHERTEXT) &&
+          read.state != CiphertextState.ABSENT_NO_KEY &&
           !secretPreferences.edit().remove(CREDENTIAL_CIPHERTEXT).commit()
         ) {
           throw new IllegalStateException(
@@ -1736,55 +1739,55 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
         return;
       }
 
-      final String encoded;
+      final Cipher decryptCipher;
+      // Before the prompt, through the one helper. Nothing read with the key present (KEY_ONLY,
+      // READ_ERROR) is the retryable READ error, so no caller clears the vault. The dedicated code
+      // only for (a) no key / a permanently invalidated key or (b) a malformed ciphertext.
+      final StoredCiphertext read = readStoredCiphertext(DEVICE_LOCK_PREFERENCES_NAME, DEVICE_LOCK_KEY_ALIAS);
+      switch (read.state) {
+        case PRESENT:
+          break;
+        case MALFORMED:
+          promise.reject(
+            E_DEVICE_LOCK_KEY_PERMANENTLY_INVALIDATED,
+            "The stored credential ciphertext is malformed.",
+            read.error
+          );
+          return;
+        case ABSENT_NO_KEY:
+          promise.reject(
+            E_DEVICE_LOCK_KEY_PERMANENTLY_INVALIDATED,
+            "No credential key is stored."
+          );
+          return;
+        default:
+          rejectKeystoreFailure(
+            promise,
+            "READ",
+            read.error != null
+              ? read.error
+              : new IllegalStateException("No credential ciphertext was read.")
+          );
+          return;
+      }
+      final String encoded = read.encoded;
+
+      final SlotKey key;
       try {
-        encoded = readDeviceLockCiphertext();
-      } catch (InvalidCredentialStateException error) {
-        promise.reject(
-          "E_DEVICE_LOCK_INVALIDATED",
-          "The device lock secret is damaged.",
-          error
-        );
-        return;
+        key = checkSlotKey(DEVICE_LOCK_KEY_ALIAS, false);
       } catch (Throwable error) {
-        // A failed read of the file is not a lost secret: try again.
         rejectKeystoreFailure(promise, "READ", error);
         return;
       }
-      if (encoded == null) {
+      if (key.permanentlyInvalidated) {
         promise.reject(
-          "E_DEVICE_LOCK_KEY_MISSING",
-          "No device lock secret is stored."
+          E_DEVICE_LOCK_KEY_PERMANENTLY_INVALIDATED,
+          "The credential key is gone or permanently invalidated.",
+          key.error
         );
         return;
       }
-
-      final Cipher decryptCipher;
-      try {
-        KeyStore keyStore = loadKeyStore();
-        PrivateKey privateKey = keyStore.containsAlias(DEVICE_LOCK_KEY_ALIAS)
-          ? getPrivateKey(keyStore, DEVICE_LOCK_KEY_ALIAS)
-          : null;
-        if (privateKey == null) {
-          promise.reject(
-            "E_DEVICE_LOCK_INVALIDATED",
-            "The device lock key is gone."
-          );
-          return;
-        }
-        decryptCipher = initializeDecryptCipher(privateKey);
-      } catch (Throwable error) {
-        if (wasPermanentlyInvalidated(error)) {
-          promise.reject(
-            "E_DEVICE_LOCK_INVALIDATED",
-            "The device lock key was permanently invalidated.",
-            error
-          );
-        } else {
-          rejectKeystoreFailure(promise, "READ", error);
-        }
-        return;
-      }
+      decryptCipher = key.cipher;
       if (!isDeviceSecure()) {
         promise.reject("E_DEVICE_LOCK_NO_LOCK", "This phone has no screen lock.");
         return;
@@ -1798,8 +1801,10 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
         decryptCipher
       );
       pending.preferencesName = DEVICE_LOCK_PREFERENCES_NAME;
+      pending.keyAlias = DEVICE_LOCK_KEY_ALIAS;
       pending.credentialLength = DEVICE_LOCK_SECRET_BYTE_LENGTH;
-      pending.changedCode = "E_DEVICE_LOCK_INVALIDATED";
+      pending.changedCode = "E_DEVICE_LOCK_CHANGED";
+      pending.invalidatedCode = E_DEVICE_LOCK_KEY_PERMANENTLY_INVALIDATED;
       activeAuthentication = pending;
     }
 

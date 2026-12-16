@@ -102,7 +102,7 @@ describe('switch to a phone lock account from an own-password account', () => {
     await mixed('Old');
     for (const readDeviceLockSecret of [
       jest.fn(async () => {
-        throw deviceLockError('DEVICE_LOCK_MISSING', 'E_DEVICE_LOCK_INVALIDATED');
+        throw deviceLockError('DEVICE_LOCK_MISSING', 'E_DEVICE_LOCK_KEY_PERMANENTLY_INVALIDATED');
       }),
       jest.fn(async () => OTHER_SECRET),
     ]) {

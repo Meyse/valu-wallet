@@ -19,7 +19,7 @@ import {
 import { saltedDecryptMGK, saltedEncryptMGK } from '../crypto/crypto';
 import { 
   ANDROID_BIOMETRIC_CREDENTIAL_STATUS,
-  createBiometricCredentialUnreadableError,
+  assertBiometricVaultReplaceable,
   createBiometricPasswordNotFoundError,
   generateBiometricCredential,
   generatePersistentCredential, 
@@ -1174,8 +1174,9 @@ class SecureStore {
   }
 
   /**
-   * MISSING/INVALIDATED means the old ciphertext is cryptographically
-   * unrecoverable. Clear it and its flag before creating a replacement,
+   * Reached only through assertBiometricVaultReplaceable (keychain.js): MISSING or
+   * KEY_PERMANENTLY_INVALIDATED means the old ciphertext is cryptographically
+   * unrecoverable; KEY_ONLY only when no other stored profile expects an entry. Clear it and its flag before creating a replacement,
    * so a cancellation/crash cannot pair the new key with the old vault.
    * Returns the flags without the vault flag.
    */
@@ -1200,7 +1201,7 @@ class SecureStore {
    * Android onboarding, "Turn on" (one prompt, Max 2026-12-16): makes sure the vault key exists
    * before its prompt, without a prompt. A usable key (VALID: a vault of another profile on this
    * phone, or a key with no vault yet) is kept as it is: never a new key that would leave an existing
-   * vault unreadable. Only with no usable key (MISSING/INVALIDATED, the same rule as the atomic write
+   * vault unreadable. Only with no usable key (MISSING/KEY_PERMANENTLY_INVALIDATED, the same rule as the atomic write
    * below) is an unreadable vault cleared and a new key made. A status that cannot be read throws
    * and changes nothing. Returns {created}.
    */
@@ -1227,15 +1228,10 @@ class SecureStore {
    * stored vault, it is cleared and a new credential written (the native module reuses the key) only
    * when the caller allows it (biometrics.js: no other profile expects an entry in it). Otherwise
    * the retryable read error, and nothing is changed. Without a stored vault nothing can be lost.
+   * The rule itself: assertBiometricVaultReplaceable (keychain.js).
    */
   _assertVaultReplaceableUnlocked(status, vault, replaceUnreadableVault) {
-    if (
-      status === ANDROID_BIOMETRIC_CREDENTIAL_STATUS.KEY_ONLY &&
-      vault != null &&
-      !replaceUnreadableVault
-    ) {
-      throw createBiometricCredentialUnreadableError();
-    }
+    assertBiometricVaultReplaceable(status, vault, replaceUnreadableVault);
   }
 
   async _storePasswordInBiometricVaultAtomicUnlocked(accountHash, password, removeKeys = [], {vaultHandle = null, replaceUnreadableVault = false} = {}) {

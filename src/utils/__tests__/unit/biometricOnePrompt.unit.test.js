@@ -141,7 +141,7 @@ describe('Android onboarding: one biometric prompt', () => {
   it('a key invalidated after the tap (a new fingerprint): the unreadable vault is cleared, a new key and its prompt', async () => {
     await storeBiometricPassword('otherProfile', 'other-pw');
     const {handle} = await turnOn();
-    phone.status = 'INVALIDATED';
+    phone.status = 'KEY_PERMANENTLY_INVALIDATED';
     native.getEnrollmentBoundCredential.mockClear();
 
     await storeBiometricPassword('valu.accounts.shared', 'pw', {vaultHandle: handle});
@@ -154,7 +154,7 @@ describe('Android onboarding: one biometric prompt', () => {
 
   it('an invalidated key at the tap: the unreadable vault is cleared and a new key made, then one prompt', async () => {
     await storeBiometricPassword('otherProfile', 'other-pw');
-    phone.status = 'INVALIDATED';
+    phone.status = 'KEY_PERMANENTLY_INVALIDATED';
     native.getEnrollmentBoundCredential.mockClear();
 
     const {result, handle} = await turnOn();
