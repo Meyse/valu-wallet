@@ -1,8 +1,32 @@
+diff --git a/node_modules/react-native-verus/android/src/main/java/com/verusmobile/veruslightclient/VerusLightClientModule.kt b/node_modules/react-native-verus/android/src/main/java/com/verusmobile/veruslightclient/VerusLightClientModule.kt
+index 4b6cbe6..6d1cf79 100644
+--- a/node_modules/react-native-verus/android/src/main/java/com/verusmobile/veruslightclient/VerusLightClientModule.kt
++++ b/node_modules/react-native-verus/android/src/main/java/com/verusmobile/veruslightclient/VerusLightClientModule.kt
+@@ -83,7 +83,10 @@ class VerusLightClient(private val reactContext: ReactApplicationContext) :
+         defaultPort: Int = 8120,
+         newWallet: Boolean,
+         promise: Promise,
+-    ) = moduleScope.launch {
++    ) {
++        // Return Unit, not the Job from launch: the New Architecture interop layer rejects the
++        // whole module when a @ReactMethod returns a non-void type.
++        moduleScope.launch {
+         try {
+             val ready = CompletableDeferred<Unit>()
+             initializationJobs[alias]?.cancel() // cancel stale latch if any
+@@ -252,6 +255,7 @@ class VerusLightClient(private val reactContext: ReactApplicationContext) :
+             promise.reject("INIT_ERROR", t.localizedMessage, t)
+         }
+     }
++    }
+ 
+     @ReactMethod
+     fun getInfo(alias: String, promise: Promise) {
 diff --git a/node_modules/react-native-verus/package.json b/node_modules/react-native-verus/package.json
-index 3cd63d0..75d30d0 100644
+index 122c784..173dff9 100644
 --- a/node_modules/react-native-verus/package.json
 +++ b/node_modules/react-native-verus/package.json
-@@ -18,8 +18,8 @@
+@@ -15,8 +15,8 @@
      "Matthew Piché <matthew@edge.app>",
      "Kevin Gorham <kevin.gorham@z.cash>"
    ],
@@ -14,6 +38,7 @@ index 3cd63d0..75d30d0 100644
      "/android/build.gradle",
      "/android/src/",
 diff --git a/node_modules/react-native-verus/scripts/prepack.ts b/node_modules/react-native-verus/scripts/prepack.ts
+index b28f7f3..6386459 100644
 --- a/node_modules/react-native-verus/scripts/prepack.ts
 +++ b/node_modules/react-native-verus/scripts/prepack.ts
 @@ -10,7 +10,7 @@
@@ -25,7 +50,7 @@ diff --git a/node_modules/react-native-verus/scripts/prepack.ts b/node_modules/r
  import { createHash, Hash } from 'crypto'
  import {
    existsSync,
-@@ -131,7 +131,14 @@
+@@ -135,7 +135,14 @@ function main(): void {
    // Drop the stamp first, so an interrupted build leaves the artifacts marked
    // unusable rather than passing for the ones the current scripts describe:
    rmSync(stampFile, { force: true })
@@ -41,26 +66,3 @@ diff --git a/node_modules/react-native-verus/scripts/prepack.ts b/node_modules/r
    writeFileSync(stampFile, hash)
  }
  
-diff --git a/node_modules/react-native-verus/android/src/main/java/com/verusmobile/veruslightclient/VerusLightClientModule.kt b/node_modules/react-native-verus/android/src/main/java/com/verusmobile/veruslightclient/VerusLightClientModule.kt
---- a/node_modules/react-native-verus/android/src/main/java/com/verusmobile/veruslightclient/VerusLightClientModule.kt
-+++ b/node_modules/react-native-verus/android/src/main/java/com/verusmobile/veruslightclient/VerusLightClientModule.kt
-@@ -79,7 +79,10 @@
-         defaultPort: Int = 8120,
-         newWallet: Boolean,
-         promise: Promise,
--    ) = moduleScope.launch {
-+    ) {
-+        // Return Unit, not the Job from launch: the New Architecture interop layer rejects the
-+        // whole module when a @ReactMethod returns a non-void type.
-+        moduleScope.launch {
-         try {
-             val ready = CompletableDeferred<Unit>()
-             initializationJobs[alias]?.cancel() // cancel stale latch if any
-@@ -225,6 +228,7 @@
-             promise.reject("INIT_ERROR", t.localizedMessage, t)
-         }
-     }
-+    }
- 
-     @ReactMethod
-     fun getInfo(alias: String, promise: Promise) {
