@@ -433,7 +433,7 @@ export default function ReturningUser({navigation}) {
 const styles = StyleSheet.create({
   root: {flex: 1, backgroundColor: colors.surface},
   // The group as on the start screen (Welcome): centred on the screen, the logo 83 above the centre.
-  centerFill: {...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center'},
+  centerFill: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center'},
   group: {alignItems: 'center', gap: 40, paddingBottom: 54},
   copy: {alignItems: 'center', gap: 16},
   center: {color: colors.text, textAlign: 'center'},

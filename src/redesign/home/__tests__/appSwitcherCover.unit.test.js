@@ -1,8 +1,5 @@
 // The app switcher cover hides the wallet when the app leaves, but never behind a Face ID or
 // passcode prompt of the app (iOS makes the app "inactive" for both).
-jest.mock('react-native-reanimated', () => ({useSharedValue: value => ({value})}));
-jest.mock('../../components/OnboardingBackground', () => () => null);
-jest.mock('../../components/gradientMorph', () => ({SCENES: {hero: {}}}));
 jest.mock('../../components/Icon', () => () => null);
 import {coverOn} from '../AppSwitcherCover';
 import {systemPromptOpen, withSystemPrompt} from '../../../utils/systemPrompt';
