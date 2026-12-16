@@ -81,14 +81,17 @@ beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
 // iOS and Android 15+ (API 35): the system sheet. Android 14 (API 34) and older: the drawn sheet.
+// Button label sizes (Max, 2026-12-16): iOS 17 / 22 in a 50 button and a 44 text button touch area,
+// so the filled label is 14 inside its box and the text label 11 inside its touch area. Android
+// 16 / 19 in a 50 button and a 48 touch area: 16 (15.5 rounded) and 15 (14.5 rounded).
 describe.each([
-  ['ios', 'ios', 18],
-  ['android 15 (system sheet)', 'android', 35],
-  ['android 14 (drawn sheet)', 'android', 34],
-])('%s', (_name, os, api) => {
-  it('no button: the content ends 16 lower (the inset of a filled button label)', () => {
+  ['ios', 'ios', 18, 14, 11],
+  ['android 15 (system sheet)', 'android', 35, 16, 15],
+  ['android 14 (drawn sheet)', 'android', 34, 16, 15],
+])('%s', (_name, os, api, labelInset, linkInset) => {
+  it('no button: the content ends lower by the inset of a filled button label', () => {
     const {content} = render(os, [], api);
-    expect(content.paddingBottom).toBe(16);
+    expect(content.paddingBottom).toBe(labelInset);
   });
 
   it('a filled button: no extra space under the text, the button group as before', () => {
@@ -103,8 +106,7 @@ describe.each([
     const {tree, content} = render(os, [{label: 'Hide', variant: 'text', onPress: () => {}, testID: 'b1'}], api);
     expect(content.paddingBottom).toBeUndefined();
     const group = buttonGroup(tree, 'b1');
-    // The text button's touch area is 44 with a label line of 18: the label is 13 inside it.
-    expect(group.marginTop).toBe(-13);
-    expect(group.paddingBottom).toBe(16 - 13);
+    expect(group.marginTop).toBe(-linkInset);
+    expect(group.paddingBottom).toBe(labelInset - linkInset);
   });
 });

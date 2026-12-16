@@ -25,6 +25,38 @@ import Colors from '../../../../globals/colors';
 import Styles from '../../../../styles/index'
 import { createAlert, resolveAlert } from "../../../../actions/actions/alert/dispatchers/alert";
 import { removeBiometricPassword } from "../../../../utils/keychain/biometrics";
+import { readSecret, selectOpenDeviceLock } from "../../../../redesign/unlock/deviceLockUnlock";
+import { removeDeviceLockSecret } from "../../../../utils/keychain/deviceLock";
+import { readStoredAccounts } from "../../../../utils/asyncStore/authDataStorage";
+
+// After a phone lock profile is deleted: the phone lock secret goes when no stored profile uses it
+// any more (as the redesign removal). Best effort; a read error keeps it (a left secret opens nothing).
+export const removeUnusedDeviceLockSecret = async ({
+  read = readStoredAccounts,
+  remove = removeDeviceLockSecret,
+} = {}) => {
+  try {
+    const stored = await read();
+    if (!(stored ?? []).some(account => account?.deviceLock === true)) await remove();
+  } catch (e) {}
+};
+
+// "Lock your wallet" (option B): a phone lock profile has no password to type. The system prompt
+// gives its secret, which goes to the same check as a typed password and never into a field.
+// Resolves the secret, or null (a cancel or a timed-out prompt is silent).
+export const deviceLockPasswordForDelete = async ({read = readSecret, alert = createAlert} = {}) => {
+  const result = await read("Authenticate to delete profile");
+  if (result.secret != null) return result.secret;
+  if (result.state !== "cancelled") {
+    await alert(
+      "Profile not deleted",
+      result.state === "missing"
+        ? "This phone can no longer open the wallet. Open the new wallet UI and restore it from your backup."
+        : "The phone lock did not open the wallet. Try again.",
+    );
+  }
+  return null;
+};
 
 class DeleteProfile extends Component {
   constructor() {
@@ -81,9 +113,10 @@ class DeleteProfile extends Component {
       }, () => {
         const _pwd = this.state.pwd
         const _confirmSwitch = this.state.confirmSwitch
+        const deviceLocked = this.props.deviceLocked === true
         let _errors = false;
   
-        if (!_pwd || _pwd.length < 1) {
+        if (!deviceLocked && (!_pwd || _pwd.length < 1)) {
           this.handleError("Required field", "pwd")
           _errors = true
         } 
@@ -94,21 +127,23 @@ class DeleteProfile extends Component {
         }
   
         if (!_errors) {
-          checkPinForUser(_pwd, userID)
-          .then(() => {
-            return this.canDelete()
+          (deviceLocked ? deviceLockPasswordForDelete() : Promise.resolve(_pwd))
+          .then((pwd) => {
+            if (pwd == null) return false
+            return checkPinForUser(pwd, userID).then(() => this.canDelete())
           })
           .then((res) => {
             if (res) {
               let data = {
-                task: (_account, _biometry) =>
+                task: (_account, _biometry, _deviceLocked) =>
                   this.deleteUser(
                     _account,
-                    _biometry
+                    _biometry,
+                    _deviceLocked
                   ),
                 message:
                   "Deleting profile, please do not close Verus Mobile",
-                input: [this.props.activeAccount, biometry],
+                input: [this.props.activeAccount, biometry, deviceLocked],
               };
               this.resetToScreen("SecureLoading", data)
             } 
@@ -123,7 +158,7 @@ class DeleteProfile extends Component {
     }
   }
 
-  deleteUser = async (account, deleteBiometry) => {
+  deleteUser = async (account, deleteBiometry, deviceLocked = false) => {
     try {
       if (deleteBiometry) {
         this.props.dispatch(await setBiometry(account.accountHash, false))
@@ -140,6 +175,7 @@ class DeleteProfile extends Component {
       }
 
       await deleteProfile(account, this.props.dispatch)
+      if (deviceLocked) await removeUnusedDeviceLockSecret()
       createAlert("Profile Deleted!", `"${account.id}" profile successfully deleted.`)
     } catch (error) {
       console.warn(error)
@@ -187,9 +223,11 @@ class DeleteProfile extends Component {
       <View style={Styles.defaultRoot}>
         <ScrollView style={Styles.fullWidth}
           contentContainerStyle={{...Styles.innerHeaderFooterContainerCentered, ...Styles.fullHeight}}>
+          {this.props.deviceLocked ? null : (
           <View style={Styles.wideBlock}>
             {this.authenticatePwd()}
           </View>
+          )}
             <View style={Styles.wideBlock}>
               <Checkbox.Item
                 color={Colors.primaryColor}
@@ -224,6 +262,8 @@ class DeleteProfile extends Component {
 const mapStateToProps = (state) => {
   return {
     activeAccount: state.authentication.activeAccount,
+    // The stored record (it follows "Add a password"), not the session copy.
+    deviceLocked: selectOpenDeviceLock(state),
   }
 };
 

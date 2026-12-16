@@ -47,7 +47,7 @@ const MONO = Platform.select({ios: 'Menlo', default: 'monospace'});
 const NOTE = {
   secondKey:
     'This wallet also has a second key for private funds. This screen cannot show it, so the backup reminder stays.',
-  notImportable: 'Valu Wallet cannot import a wallet from this text, so the backup reminder stays.',
+  notImportable: 'ValuMe cannot import a wallet from this text, so the backup reminder stays.',
 };
 
 const DONE_BODY = {

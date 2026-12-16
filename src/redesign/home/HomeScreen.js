@@ -486,7 +486,7 @@ export default function HomeScreen({navigation}) {
               <Icon name="welcomeCard" />
               <View style={{gap: 16}}>
                 <Text style={[type.titleCard, styles.text]} accessibilityRole="header">
-                  Welcome to Valu Wallet
+                  Welcome to ValuMe
                 </Text>
                 <Text style={[type.body, styles.text]}>Your wallet is set up. Receive funds to get started.</Text>
               </View>

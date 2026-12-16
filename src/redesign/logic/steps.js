@@ -16,6 +16,7 @@ export const ROUTES = {
   importNfcPassword: 'ImportNfcPassword',
   importCloud: 'ImportCloud',
   name: 'NameProfile',
+  lock: 'LockWallet',
   password: 'CreatePassword',
   faceId: 'UseFaceId',
   creating: 'Creating',
@@ -32,6 +33,7 @@ export const ROUTES = {
 export const CREATE_PATH = [
   ROUTES.welcome,
   ROUTES.name,
+  ROUTES.lock,
   ROUTES.password,
   ROUTES.faceId,
   ROUTES.valuId,
@@ -53,28 +55,48 @@ export const IMPORT_PATH = [
   ROUTES.welcome,
   ROUTES.importPhrase,
   ROUTES.name,
+  ROUTES.lock,
   ROUTES.password,
   ROUTES.faceId,
   ROUTES.creating,
   ROUTES.verifyIdentity,
 ];
 
+// "Lock your wallet" (option B, Max 2026-12-16): one step after the name. Face ID or the phone
+// passcode (Android: the screen lock) opens the wallet with a secret the app makes; "Use a password
+// instead" goes on to Create password and Use Face ID, as before. A phone where B cannot work (no
+// passcode or screen lock, Android below 11) has no Lock step: Create password and Use Face ID.
+// deviceLock: B can work on this phone. lockChoice: 'device' (B chosen), 'password' (the link), or
+// null (not chosen yet).
+const inFlow = (route, {biometry = true, deviceLock = false, lockChoice = null} = {}) => {
+  if (route === ROUTES.lock) return deviceLock;
+  if (route === ROUTES.password) return !deviceLock || lockChoice === 'password';
+  if (route === ROUTES.faceId) return biometry && (!deviceLock || lockChoice === 'password');
+  return true;
+};
+
 // Next route after `current`. The Face ID step is skipped when the device has no biometry.
 // add: Add profile inside the app (A2): no password and no Face ID step, the name step leads to
 // Creating, and Creating ends it (no identity check step; the Home card asks). Add profile keeps its
 // name step: Welcome opens it for "Create" (Welcome.js).
-export const nextRoute = (path, current, {biometry = true, add = false} = {}) => {
+// The name step always leads to the Lock step when B can work (also after "Use a password instead"
+// and back: the user chooses again there).
+export const nextRoute = (path, current, {biometry = true, add = false, deviceLock = false, lockChoice = null} = {}) => {
   if (add && current === ROUTES.name) return ROUTES.creating;
   if (add && current === ROUTES.creating) return null;
   const order = path === 'import' ? IMPORT_PATH : CREATE_PATH;
   // The key, QR and NFC lanes join the import path where the phrase screen leaves it.
   const from = IMPORT_LANES.includes(current) ? ROUTES.importPhrase : current;
   const i = order.indexOf(from);
-  if (i < 0 || i === order.length - 1) return null;
-  const next = order[i + 1];
-  if (next === ROUTES.faceId && !biometry) return order[i + 2] ?? null;
-  return next;
+  if (i < 0) return null;
+  const flow = {biometry, deviceLock, lockChoice};
+  for (let j = i + 1; j < order.length; j += 1) {
+    if (inFlow(order[j], flow)) return order[j];
+  }
+  return null;
 };
+
+export const LOCK_STEP_NAME = 'Lock your wallet';
 
 export const VERIFY_STEP_NAME = 'Verify your identity';
 
@@ -89,13 +111,22 @@ export const VALU_ID_STEP_NAME = 'Create your Valu ID';
 // lane (phrase, key, NFC chip password) is the Import wallet step. The Face ID step is left out when
 // the phone has no biometry (as in nextRoute). `bioName` is the name of this phone's biometry
 // ("Face ID", "Touch ID").
-export const stepListFor = (path, route = ROUTES.faceId, {biometry = true, bioName = 'Face ID', add = false} = {}) => {
+// Option B: "Lock your wallet" takes the place of Create password and Use Face ID when B can work
+// on this phone (deviceLock), until the user takes "Use a password instead" (lockChoice 'password'):
+// then the list shows Create password and Use Face ID again.
+export const stepListFor = (
+  path,
+  route = ROUTES.faceId,
+  {biometry = true, bioName = 'Face ID', add = false, deviceLock = false, lockChoice = null} = {},
+) => {
   const create = path !== 'import' && !add;
+  const lockShown = deviceLock && lockChoice !== 'password';
   const steps = [
     ...(path === 'import' ? [{route: ROUTES.importPhrase, name: 'Import wallet'}] : []),
     {route: ROUTES.name, name: 'Name your profile'},
-    ...(add ? [] : [{route: ROUTES.password, name: 'Create password'}]),
-    ...(biometry && !add ? [{route: ROUTES.faceId, name: `Use ${bioName}`}] : []),
+    ...(add || !lockShown ? [] : [{route: ROUTES.lock, name: LOCK_STEP_NAME}]),
+    ...(add || lockShown ? [] : [{route: ROUTES.password, name: 'Create password'}]),
+    ...(biometry && !add && !lockShown ? [{route: ROUTES.faceId, name: `Use ${bioName}`}] : []),
     ...(create ? [{route: ROUTES.valuId, name: VALU_ID_STEP_NAME}] : []),
     ...(add ? [] : [{route: ROUTES.verifyIdentity, name: VERIFY_STEP_NAME}]),
     ...(create ? [{route: ROUTES.profile, name: PROFILE_STEP_NAME}] : []),

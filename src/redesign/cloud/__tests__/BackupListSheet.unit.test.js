@@ -40,7 +40,7 @@ it('shows a row per backup and passes the tapped row on', () => {
     'Backup',
     'Backed up 20 November 2026',
     'One backup could not be read.',
-    'A newer version of Valu Wallet made one backup. Update the app to open it.',
+    'A newer version of ValuMe made one backup. Update the app to open it.',
   ]));
   act(() => tree.root.findByProps({testID: 'cloud-backup-row-1'}).props.onPress());
   expect(onPick.mock.calls[0][0].backup.backupId).toBe('b'.repeat(32));

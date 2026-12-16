@@ -8,7 +8,6 @@ import ValuButton, {TextLink} from '../../components/ValuButton';
 import {DenseScreen, ErrorText, Heading, StepList, TopBar, useFocusOnArrival} from '../../components/Layout';
 import StepIcon from '../../components/StepIcons';
 import {checkPrivateKey} from '../../logic/importValidation';
-import {biometryName} from '../../logic/biometry';
 import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
 import {colors, radius, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
@@ -26,11 +25,7 @@ export default function ImportKey({navigation}) {
   const [focused, setFocused] = useState(false);
   const [checked, setChecked] = useState(false);
   const input = useRef(null);
-  const steps = stepListFor('import', ROUTES.importKey, {
-    add: ob.mode === 'add',
-    biometry: ob.biometry?.biometry === true,
-    bioName: biometryName(ob.biometry),
-  });
+  const steps = stepListFor('import', ROUTES.importKey, ob.flow);
 
   useFocusOnArrival(() => input.current?.focus());
 

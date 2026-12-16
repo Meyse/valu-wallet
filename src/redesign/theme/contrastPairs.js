@@ -55,6 +55,7 @@ export const PAIRS = [
   {fg: 'textSecondary', bg: ROW, kind: 'text', where: 'Home: activity row body and time'},
   {fg: {color: 'textSecondary', opacity: 0.6}, bg: SCREEN, kind: 'text', where: 'Onboarding: done and next step labels; Create password footnote'},
   {fg: {color: 'textSecondary', opacity: 0.8}, bg: ROW, kind: 'text', where: 'Money details, Coin detail: quiet captions'},
+  {fg: '#EBEBEBCC', bg: CARD, kind: 'graphic', where: 'Home: chevron and close mark of the Valu ID row and the identity check row (textSecondary at 80 %)'},
   {fg: {color: 'textSecondary', opacity: 0.53}, bg: SCREEN, kind: 'text', where: 'Home: zero crypto amount caption'},
   {fg: {color: 'textSecondary', opacity: 0.6}, bg: ROW, kind: 'text', where: 'Import recovery phrase, Backup words: word number in a word field'},
   {fg: {color: 'text', opacity: 0.8}, bg: ROW, kind: 'text', where: 'Money: action card description'},

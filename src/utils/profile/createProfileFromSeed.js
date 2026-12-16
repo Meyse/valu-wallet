@@ -69,6 +69,9 @@ export const createProfileFromSeed = async ({
   // The first block to scan per shielded coin ({VRSC: height}), only for a seed the app has just
   // made (chooseNewWalletBirthdays). Empty: the Sapling activation.
   dlightBirthdays = {},
+  // "Lock your wallet" (option B): `password` is the secret that the phone lock opens; the record
+  // says so (the unlock asks the phone lock, never a typed password).
+  deviceLock = false,
 }) => {
   const seeds = buildProfileSeeds(seed, includeDlightSeed);
 
@@ -105,7 +108,7 @@ export const createProfileFromSeed = async ({
     KEY_DERIVATION_VERSION,
     SERVICES_DISABLED_DEFAULT,
     overrides,
-    {passwordOf, publicId, dlightBirthdays},
+    {passwordOf, publicId, dlightBirthdays, deviceLock: deviceLock === true},
   );
 
   dispatch(action);

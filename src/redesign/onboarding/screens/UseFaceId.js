@@ -15,11 +15,11 @@ export default function UseFaceId({navigation}) {
   const [error, setError] = useState(null);
   const name = biometryName(ob.biometry);
   const isFace = /face/i.test(name);
-  const steps = stepListFor(ob.path);
+  const steps = stepListFor(ob.path, ROUTES.faceId, ob.flow);
 
   const go = use => {
     ob.setUseBiometrics(use);
-    navigation.navigate(nextRoute(ob.path, ROUTES.faceId));
+    navigation.navigate(nextRoute(ob.path, ROUTES.faceId, ob.flow));
   };
 
   // The biometric credential is written by createProfileFromSeed at the end (storeBiometricPassword),
@@ -45,8 +45,8 @@ export default function UseFaceId({navigation}) {
       title={`Use ${name}`}
       body={
         isFace
-          ? 'Unlock Valu Wallet with your face instead of your password.'
-          : `Unlock Valu Wallet with ${name} instead of your password.`
+          ? 'Unlock ValuMe with your face instead of your password.'
+          : `Unlock ValuMe with ${name} instead of your password.`
       }
       actions={
         <>

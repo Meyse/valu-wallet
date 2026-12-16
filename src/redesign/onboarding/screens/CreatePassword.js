@@ -15,7 +15,6 @@ import {
 import {METER_ROOM, Meter, PasswordField} from '../../components/PasswordFields';
 import StepIcon from '../../components/StepIcons';
 import {getPasswordGate, warmPasswordScorer} from '../../logic/password';
-import {biometryName} from '../../logic/biometry';
 import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
 import {colors, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
@@ -39,10 +38,7 @@ export default function CreatePassword({navigation}) {
   const first = useRef(null);
   const second = useRef(null);
   const gate = getPasswordGate(password, confirm);
-  const steps = stepListFor(ob.path, ROUTES.password, {
-    biometry: ob.biometry?.biometry === true,
-    bioName: biometryName(ob.biometry),
-  });
+  const steps = stepListFor(ob.path, ROUTES.password, ob.flow);
 
   useFocusOnArrival(() => first.current?.focus());
   // Build the word index while the screen slides in, not on the first key.
@@ -54,7 +50,7 @@ export default function CreatePassword({navigation}) {
   const next = () => {
     if (!gate.canContinue) return;
     ob.setPassword(password);
-    navigation.navigate(nextRoute(ob.path, ROUTES.password, {biometry: ob.biometry?.biometry === true}));
+    navigation.navigate(nextRoute(ob.path, ROUTES.password, ob.flow));
   };
 
   return (
@@ -73,7 +69,7 @@ export default function CreatePassword({navigation}) {
           <Heading
             icon={<StepIcon name="password" />}
             title="Create a password"
-            body="It unlocks Valu Wallet on this phone."
+            body="It unlocks ValuMe on this phone."
           />
           <View style={styles.fields}>
             <View>

@@ -8,6 +8,7 @@ import defaultStore from '../../store';
 import {requestPassword} from '../../utils/auth/authBox';
 import {
   accountPasswordMatches,
+  accountPrimarySeedMatches,
   accountWalletMatches,
   readStoredAccounts,
   recoverPasswordMigration,
@@ -15,6 +16,7 @@ import {
   resetPasswordForAllAccounts,
   setAccountPublicId,
   setBiometryForAccounts,
+  deleteUser,
 } from '../../utils/asyncStore/authDataStorage';
 import {
   clearActiveAccountLifecycles,
@@ -30,6 +32,8 @@ import {
   storeBiometricPassword,
 } from '../../utils/keychain/biometrics';
 import {ACCOUNT_CLOSED, BIOMETRIC_AUTH, SIGN_OUT_COMPLETE} from '../../utils/constants/storeType';
+import {readDeviceLockSecret, removeDeviceLockSecret} from '../../utils/keychain/deviceLock';
+import {readSecret} from '../unlock/deviceLockUnlock';
 import {captureSessionScope, scopeSessionAction} from '../../actions/actions/updates/sessionRequests';
 import {setWidgets} from '../../actions/actionCreators';
 import {setDeeplinkData} from '../../actions/actions/deeplink/creators/deeplink';
@@ -57,6 +61,7 @@ export const defaultDeps = () => ({
   readStoredAccounts,
   accountPasswordMatches,
   accountWalletMatches,
+  accountPrimarySeedMatches,
   recoverPasswordMigration,
   reencryptAccountPassword,
   resetPasswordForAllAccounts,
@@ -68,6 +73,9 @@ export const defaultDeps = () => ({
   removeSessionCredential,
   storeBiometricPassword,
   removeBiometricPassword,
+  removeDeviceLockSecret,
+  readDeviceLockSecret,
+  deleteUser,
   clearBackupRecord,
   removeWelcome,
   clearAccountLeftovers,
@@ -78,17 +86,28 @@ export const defaultDeps = () => ({
 // name used again), and the coin list entries of its name (userName). Throws when a record that is
 // there could not be removed, or when the file could not be read (then no account takes this name
 // now). A file that is not JSON at all holds nothing that could be read for this hash either.
+// Every step runs even when an earlier one failed (a coin list error never leaves the contacts);
+// the first error is thrown at the end.
 export async function clearAccountLeftovers(accountHash, userName = null) {
-  if (typeof userName === 'string' && userName.length > 0) await deleteUserFromCoin(userName, null);
-  await deleteAddressBookForUser(accountHash);
+  let first = null;
+  const step = async work => {
+    try {
+      await work();
+    } catch (e) {
+      if (first == null) first = e;
+    }
+  };
+  if (typeof userName === 'string' && userName.length > 0) await step(() => deleteUserFromCoin(userName, null));
+  await step(() => deleteAddressBookForUser(accountHash));
   // One read and the delete under the file lock: a read between the steps of another write never
   // counts as "no entry". A damaged file with no complete copy reads as empty (no entry), and
   // nothing is written; a file that could not be read throws.
-  await deleteAttestationDataForUser(accountHash);
+  await step(() => deleteAttestationDataForUser(accountHash));
   // The identity check memory of a removed account with this name (a hidden card, an SDK outcome).
-  await clearIdentityRecord(accountHash);
+  await step(() => clearIdentityRecord(accountHash));
   // The look (shown name, icon, photo) of a removed account with this name.
-  await clearProfileLook(accountHash);
+  await step(() => clearProfileLook(accountHash));
+  if (first != null) throw first;
 }
 
 const withDeps = deps => ({...defaultDeps(), ...(deps || {})});
@@ -285,7 +304,33 @@ const otherAccountOpeningWith = async (d, password, shownHash) => {
 // when no account opens, throws the error of the shown account (one "incorrect password").
 // Refused while an account is open (ALREADY_OPEN: a late Face ID result after a typed unlock).
 // A lock or another sign-in during the try stops it before a second account loads (SESSION_CHANGED).
-export async function unlockWithPassword(shownHash, password, {typed = true, deps = null} = {}) {
+// Unlocks and "Remove from this phone" exclude each other (from the first check to the end): an
+// unlock never opens an account that a removal deletes, and a removal never runs under an unlock.
+let unlocksRunning = 0;
+let lockedRemoval = null;
+
+export async function unlockWithPassword(shownHash, password, options = {}) {
+  if (lockedRemoval != null) throw codedError('REMOVE_RUNNING', 'Could not unlock. Try again.');
+  unlocksRunning += 1;
+  try {
+    return await runUnlockWithPassword(shownHash, password, options);
+  } finally {
+    unlocksRunning -= 1;
+  }
+}
+
+// The stored primary seed of this account opens with this key (other keys not checked). A phone
+// lock account whose secret opens the seed but not another record is damaged, not lost: never the
+// remove path. null: not known.
+export const walletOpensWith = async (accountHash, key, deps = null) => {
+  try {
+    return (await withDeps(deps).accountPrimarySeedMatches(accountHash, key)) === true;
+  } catch (e) {
+    return null;
+  }
+};
+
+async function runUnlockWithPassword(shownHash, password, {typed = true, deps = null} = {}) {
   const d = withDeps(deps);
   const signedIn = () => d.store.getState().authentication.signedIn === true;
   if (signedIn()) throw codedError('ALREADY_OPEN', 'A profile is open.');
@@ -365,9 +410,12 @@ let runningSwitch = null;
 export const isSwitchRunning = () => runningSwitch != null;
 
 // One switch at a time: a second call while one runs is refused (SWITCH_RUNNING) and changes
-// nothing. askPassword(account, check): only for an account that the session password does not
-// open (old wallet UI with two passwords). It resolves with a password that `check` accepted, or
-// null (cancel). The account is then re-encrypted with the session password before anything else.
+// nothing. askPassword(account, check, {sessionDeviceLock}): only for an account that the session
+// password does not open and that has a password (old wallet UI with two passwords). It resolves
+// with a password that `check` accepted, or null (cancel). The account is then re-encrypted with the
+// session password before anything else (sessionDeviceLock: the open account is a phone lock
+// account, so the phone lock opens it after that). A phone lock account that the session password
+// does not open is never asked for a password: the system prompt opens it.
 // Result: 'same' | 'cancelled' | 'switched'.
 export function switchAccount(targetHash, {askPassword = null, deps = null} = {}) {
   if (runningSwitch != null) {
@@ -395,21 +443,38 @@ async function runSwitch(targetHash, askPassword, d) {
   if (target == null) throw codedError('ACCOUNT_NOT_FOUND', 'Profile not found.');
   const openRecord = stored.find(account => account.accountHash === open.accountHash);
 
+  // The key that opens the target: the session password, or the phone lock secret of a phone lock
+  // account (below). Local only.
+  let key = password;
   if (!(await d.accountPasswordMatches(targetHash, password))) {
-    if (askPassword == null) throw codedError('OTHER_PASSWORD', 'This profile has another password.');
-    assertSession(d, startEpoch);
-    const typed = await askPassword(target, candidate =>
-      d.accountPasswordMatches(targetHash, candidate),
-    );
-    if (typed == null) return 'cancelled';
-    assertSession(d, startEpoch);
-    // One journal. A wrong password (INCORRECT_PASSWORD) or a session password that no longer
-    // opens the open account (STALE_PASSWORD, a password change in between) changes nothing.
-    await d.reencryptAccountPassword(targetHash, typed, password, {passwordOf: open.accountHash});
-    if (openRecord?.biometry === true) {
-      try {
-        await d.setBiometryForAccounts([targetHash], true);
-      } catch (e) {}
+    if (target.deviceLock === true) {
+      // A phone lock account ("Lock your wallet", option B) has no password: the system prompt
+      // (Face ID or the passcode; Android: fingerprint or the screen lock) gives its secret, and it
+      // opens with that, as on the unlock screen. Not re-encrypted: it stays a phone lock account.
+      // This happens when an account from the old wallet UI with its own password is open. A
+      // cancel (or a prompt that timed out) changes nothing: the open account stays open.
+      assertSession(d, startEpoch);
+      const read = await readSecret(DEVICE_LOCK_SWITCH_PROMPT, {deps: d});
+      // An earlier prompt still holds the Android prompt slot: the user tapped, so say so.
+      if (read.busy) throw codedError('DEVICE_LOCK_BUSY', 'The phone lock is busy.');
+      if (read.state === 'cancelled') return 'cancelled';
+      if (read.state === 'missing') throw codedError('DEVICE_LOCK_MISSING', 'This phone can no longer open this profile.');
+      if (read.state === 'no-lock') throw codedError('DEVICE_LOCK_NO_LOCK', 'This phone has no passcode or screen lock.');
+      if (read.state) throw codedError('DEVICE_LOCK_FAILED', 'The phone lock did not open this profile.');
+      assertSession(d, startEpoch);
+      if (!(await d.accountPasswordMatches(targetHash, read.secret))) {
+        // The stored secret does not open the wallet itself: no prompt can (only its backup). When
+        // it opens the primary seed but not another record (damage), it is a retry, never the
+        // restore path (as on the unlock screen).
+        if ((await walletOpensWith(targetHash, read.secret, d)) === false) {
+          throw codedError('DEVICE_LOCK_MISSING', 'This phone can no longer open this profile.');
+        }
+        throw codedError('DEVICE_LOCK_FAILED', 'The phone lock did not open this profile.');
+      }
+      key = read.secret;
+    } else {
+      const moved = await moveToSessionPassword(d, {askPassword, target, password, open, openRecord, startEpoch});
+      if (moved === 'cancelled') return 'cancelled';
     }
   }
 
@@ -423,9 +488,34 @@ async function runSwitch(targetHash, askPassword, d) {
     throw error;
   }
   clearPendingDeeplink(d);
-  await openAccountOrLock(d, targetHash, password, startEpoch);
+  await openAccountOrLock(d, targetHash, key, startEpoch);
   await recordPreviousAccount(open.accountHash);
   return 'switched';
+}
+
+// The title of the system prompt for a switch to a phone lock account.
+export const DEVICE_LOCK_SWITCH_PROMPT = 'Authenticate to open this profile';
+
+// An account from the old wallet UI with its own password: askPassword gets it, then the account
+// is re-encrypted with the session password (it then takes the open account's phone lock state).
+async function moveToSessionPassword(d, {askPassword, target, password, open, openRecord, startEpoch}) {
+  const targetHash = target.accountHash;
+  if (askPassword == null) throw codedError('OTHER_PASSWORD', 'This profile has another password.');
+  assertSession(d, startEpoch);
+  const typed = await askPassword(target, candidate => d.accountPasswordMatches(targetHash, candidate), {
+    sessionDeviceLock: openRecord?.deviceLock === true,
+  });
+  if (typed == null) return 'cancelled';
+  assertSession(d, startEpoch);
+  // One journal. A wrong password (INCORRECT_PASSWORD) or a session password that no longer
+  // opens the open account (STALE_PASSWORD, a password change in between) changes nothing.
+  await d.reencryptAccountPassword(targetHash, typed, password, {passwordOf: open.accountHash});
+  if (openRecord?.biometry === true) {
+    try {
+      await d.setBiometryForAccounts([targetHash], true);
+    } catch (e) {}
+  }
+  return 'moved';
 }
 
 // ---- Remove (R1) ----
@@ -526,6 +616,80 @@ async function runRemove(d, confirmed) {
   clearPendingDeeplink(d);
   await openAccountOrLock(d, next.accountHash, password, epoch);
   return next.accountHash;
+}
+
+// ---- Remove a wallet this phone can no longer open (unlock screen, option B) ----
+
+// "Remove from this phone" on the restore screen: the wallet is locked and the phone lock account
+// shown there cannot be opened (its secret is gone). removeOpenAccount needs that account open and
+// keeps the last one; this path removes exactly the one locked phone lock account, also the last
+// one (the app then shows Welcome). The account record, its keys and its personal and service
+// records go in one journaled write (deleteUser): a failure there throws REMOVE_FAILED and leaves
+// every record as it was. Then its own records (backup, welcome, contacts, attestations, look,
+// coin list entries, its own Face ID entry) go, best effort, as after R1. The phone lock secret
+// goes only when no other account on the phone is a phone lock account (another one may still
+// open with it). Other accounts are never changed. Resolves the list of the accounts left.
+export function removeLockedAccount({accountHash = null, deps = null} = {}) {
+  if (runningSwitch != null || lockedRemoval != null || unlocksRunning > 0) {
+    return Promise.reject(codedError('SWITCH_RUNNING', 'A profile is opening.'));
+  }
+  const run = runRemoveLocked(withDeps(deps), accountHash);
+  runningSwitch = run;
+  lockedRemoval = run;
+  const clear = () => {
+    if (runningSwitch === run) runningSwitch = null;
+    if (lockedRemoval === run) lockedRemoval = null;
+  };
+  run.then(clear, clear);
+  return run;
+}
+
+async function runRemoveLocked(d, accountHash) {
+  // Only while the wallet is locked and no unlock runs: an open session is never closed from here.
+  const assertLocked = () => {
+    if (d.store.getState().authentication.signedIn === true || unlocksRunning > 0) {
+      throw codedError('SESSION_CHANGED', 'The wallet opened. Nothing was removed.');
+    }
+  };
+  assertLocked();
+  if (typeof accountHash !== 'string' || accountHash.length === 0) {
+    throw codedError('ACCOUNT_NOT_FOUND', 'Profile not found.');
+  }
+  const stored = await d.readStoredAccounts();
+  const target = stored.find(account => account.accountHash === accountHash);
+  if (target == null) throw codedError('ACCOUNT_NOT_FOUND', 'Profile not found.');
+  if (target.deviceLock !== true) {
+    throw codedError('NOT_DEVICE_LOCK', 'This profile cannot be removed here.');
+  }
+  assertLocked();
+
+  let remaining;
+  try {
+    remaining = await d.deleteUser(accountHash, {assertOwner: assertLocked});
+  } catch (error) {
+    // The journal rolled back: every account is as it was.
+    throw codedError('REMOVE_FAILED', 'The profile was not removed.');
+  }
+  remaining = Array.isArray(remaining) ? remaining : [];
+  // A request that waited for an unlock belonged to the removed account's unlock screen.
+  clearPendingDeeplink(d);
+
+  const bestEffort = work =>
+    Promise.resolve()
+      .then(work)
+      .catch(() => {});
+  await bestEffort(() => d.clearBackupRecord(accountHash));
+  await bestEffort(() => d.removeWelcome(accountHash));
+  await bestEffort(() => d.clearAccountLeftovers(accountHash, target.id));
+  if (target.biometry === true) await bestEffort(() => d.removeBiometricPassword(accountHash));
+  if (!remaining.some(account => account?.deviceLock === true)) {
+    await bestEffort(() => d.removeDeviceLockSecret());
+  }
+  if ((await readPreviousAccount()) === accountHash) await recordPreviousAccount(null);
+  // The list in the store last, after every cleanup (also the phone lock secret): with no account
+  // left the app shows Welcome, and a new setup there never meets a removal still running.
+  d.store.dispatch(setAccounts(remaining));
+  return remaining;
 }
 
 // ---- One password (Security, Change password) ----
@@ -629,7 +793,12 @@ async function runChangePassword(oldPassword, newPassword, d) {
   const current = await sessionPassword(d);
   if (oldPassword !== current) throw codedError('INCORRECT_PASSWORD', 'Incorrect password');
   const stored = await d.readStoredAccounts();
-  const faceIdWasOn = stored.find(a => a.accountHash === open.accountHash)?.biometry === true;
+  const openRecord = stored.find(a => a.accountHash === open.accountHash);
+  // "Add a password" (option B): `oldPassword` is the phone lock secret (read behind the system
+  // prompt by the caller). The change re-encrypts with the typed password and clears the phone lock
+  // flag in the same journal; the account then works as a password account with Face ID on.
+  const wasDeviceLock = openRecord?.deviceLock === true;
+  const faceIdWasOn = openRecord?.biometry === true || wasDeviceLock;
 
   // From here the stored records may change: the records in the store count as old until read again.
   markStoredAccountsChanged();
@@ -670,6 +839,13 @@ async function runChangePassword(oldPassword, newPassword, d) {
   const opened = split ? split.opens.map(account => account.id) : null;
   const kept = split ? split.other.map(account => account.id) : null;
 
+  // Option B: the secret no longer opens any account (they changed in one journal): remove it.
+  // Best effort: a left secret opens nothing.
+  if (wasDeviceLock) {
+    await Promise.resolve()
+      .then(() => d.removeDeviceLockSecret())
+      .catch(() => {});
+  }
   let faceId = 'off';
   if (faceIdWasOn) {
     try {
