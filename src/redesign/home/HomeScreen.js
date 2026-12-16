@@ -431,7 +431,9 @@ export default function HomeScreen({navigation}) {
       {/* The scroll area starts under the status bar, so the balance never scrolls under the clock. */}
       <ScrollView
         style={{marginTop: insets.top}}
-        contentContainerStyle={{paddingTop: 8, paddingBottom: TAB_BAR_CLEARANCE + insets.bottom}}
+        // flexGrow: the content fills the screen, so Activity sits at the bottom (Figma Screens V4 Home,
+        // Max 2026-12-16); on a long Home it scrolls as before.
+        contentContainerStyle={{flexGrow: 1, paddingTop: 8, paddingBottom: TAB_BAR_CLEARANCE + insets.bottom}}
         showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <HeaderButton icon="headerScan" label="Scan QR code" onPress={() => navigation.navigate('RedesignScanRequest')} testID="home-scan" />
@@ -531,7 +533,11 @@ export default function HomeScreen({navigation}) {
         ) : null}
 
         {/* Backup and welcome card each have a white button: then "See more" is quiet (one filled button per view). */}
-        <HomeRequests navigation={navigation} showEmpty={!showWelcome && !slot && !valuRow} otherFilledButton={slot === 'backup' || !!showWelcome} />
+        {/* The free space between the top cards and Activity: requests at its top, or the empty state
+            in its middle when nothing else is on Home. Activity stays at the bottom. */}
+        <View style={styles.middle}>
+          <HomeRequests navigation={navigation} showEmpty={!showWelcome && !slot && !valuRow} otherFilledButton={slot === 'backup' || !!showWelcome} />
+        </View>
 
         <View style={styles.section}>
           <Text style={[type.titleSmall, styles.sectionTitle]} accessibilityRole="header">
@@ -626,6 +632,7 @@ const styles = StyleSheet.create({
   assetRow: {flexDirection: 'row', alignItems: 'center', gap: 12},
   assetText: {flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12},
   // Figma Home 2078:34913: "Activity" 20 / 24 at left 36 (16 inside the card edge), card 12 below.
+  middle: {flexGrow: 1},
   section: {marginTop: 32, paddingHorizontal: 16, gap: 12},
   sectionTitle: {color: colors.textSecondary, paddingHorizontal: 16},
   hex: {position: 'absolute', top: 0, left: 0, overflow: 'hidden'},

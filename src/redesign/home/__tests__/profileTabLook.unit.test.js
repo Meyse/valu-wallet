@@ -1,5 +1,5 @@
-// Android Profile tab (Option B, Max 2026-12-16): the look drawn live at 24, the photo first, then
-// the icon, the letter only without either; the ring in the selected label colour when selected,
+// Android Profile tab (Option B, Max 2026-12-16; icon first since 15:05): the look drawn live at 24,
+// the icon first, then the photo, the letter only without either; the ring in the selected label colour when selected,
 // and the look does not move between the states.
 import React from 'react';
 import {StyleSheet} from 'react-native';
@@ -36,16 +36,17 @@ const boxStyle = r => StyleSheet.flatten(r.root.findAll(n => /^tab-profile-look/
 
 describe('ProfileTabLook (Android)', () => {
   const icon = {emoji: '🚀', color: '#899BFF'};
-  it('the photo when the profile has one, at 24', () => {
+  // Max 2026-12-16 15:05: the tab shows the icon, also when the profile has a photo.
+  it('the icon at 24, also when the profile has a photo', () => {
     const p = part(render({shown: {photo: 'file:///p/a-1.jpg', icon}, focused: false}));
-    expect(p.props.testID).toBe('photo');
-    expect(p.props.uri).toBe('file:///p/a-1.jpg');
-    expect(p.props.size).toBe(24);
-  });
-  it('else the icon, at 24', () => {
-    const p = part(render({shown: {photo: null, icon}, focused: false}));
     expect(p.props.testID).toBe('icon');
     expect(p.props.icon).toEqual(icon);
+    expect(p.props.size).toBe(24);
+  });
+  it('the photo at 24 only when the profile has no icon', () => {
+    const p = part(render({shown: {photo: 'file:///p/a-1.jpg', icon: null}, focused: false}));
+    expect(p.props.testID).toBe('photo');
+    expect(p.props.uri).toBe('file:///p/a-1.jpg');
     expect(p.props.size).toBe(24);
   });
   it('the letter only without photo and icon', () => {

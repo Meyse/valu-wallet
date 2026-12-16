@@ -31,15 +31,16 @@ describe('iosTabIcon', () => {
 
 describe('profileTabSpec: which look the Profile tab draws', () => {
   const icon = {emoji: '☕', color: '#5DB9BA'};
-  it('the photo when the profile has one', () => {
-    expect(profileTabSpec({name: 'A', icon, photo: 'file:///d/profilePhotos/ab12cd34-1.jpg'})).toEqual({
+  // Max 2026-12-16 15:05: the tab shows the icon, also when the profile has a photo.
+  it('the icon (the emoji on its colour), also when the profile has a photo', () => {
+    expect(profileTabSpec({name: 'A', icon, photo: 'file:///d/profilePhotos/ab12cd34-1.jpg'})).toEqual({kind: 'emoji', emoji: '☕', color: '#5DB9BA'});
+    expect(profileTabSpec({name: 'A', icon, photo: null})).toEqual({kind: 'emoji', emoji: '☕', color: '#5DB9BA'});
+  });
+  it('the photo only when the profile has no icon', () => {
+    expect(profileTabSpec({name: 'A', icon: null, photo: 'file:///d/profilePhotos/ab12cd34-1.jpg'})).toEqual({
       kind: 'photo',
       photo: 'file:///d/profilePhotos/ab12cd34-1.jpg',
     });
-  });
-  it('else the icon: the emoji on its colour', () => {
-    expect(profileTabSpec({name: 'A', icon, photo: null})).toEqual({kind: 'emoji', emoji: '☕', color: '#5DB9BA'});
-    expect(profileTabSpec({name: 'A', icon, photo: ''})).toEqual({kind: 'emoji', emoji: '☕', color: '#5DB9BA'});
   });
   it('no look: null (the letter stays)', () => {
     expect(profileTabSpec(null)).toBeNull();
