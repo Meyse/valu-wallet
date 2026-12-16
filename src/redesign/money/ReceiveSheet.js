@@ -26,7 +26,7 @@ import {extractLedgerData} from '../../utils/ledger/extractLedgerData';
 import {extractDisplaySubWallets} from '../../utils/subwallet/extractSubWallets';
 import {isHiddenAsset} from '../../utils/CoinData/hiddenAssets';
 import {SheetDragArea, SheetFrame, SheetScroll} from '../components/Sheet';
-import ValuButton from '../components/ValuButton';
+import ValuButton, {PairRow, pairButton} from '../components/ValuButton';
 import Icon, {ICONS} from '../components/Icon';
 import {ErrorText} from '../components/Layout';
 import {assetPresentation} from '../logic/assetPresentation';
@@ -420,13 +420,13 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
     buttons = address ? (
       <>
         <ValuButton
-          variant="accent"
+          variant="accent" style={pairButton}
           label={copied ? 'Copied' : 'Copy address'}
           icon={<MoneyIcon name={copied ? 'copied' : 'copy'} />}
           onPress={copy}
           testID="receive-copy"
         />
-        <ValuButton variant="secondary" label="Request amount" onPress={() => setStep('amount')} testID="receive-request" />
+        <ValuButton variant="subtle" style={pairButton} label="Request amount" onPress={() => setStep('amount')} testID="receive-request" />
       </>
     ) : null;
   } else if (step === 'amount') {
@@ -472,8 +472,8 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
     );
     buttons = (
       <>
-        <ValuButton variant="accent" label="Create request" onPress={createRequest} disabled={amountProblem != null} testID="receive-create" />
-        <ValuButton variant="secondary" label="Back" onPress={toAddress} testID="receive-amount-back" />
+        <ValuButton variant="accent" style={pairButton} label="Create request" onPress={createRequest} disabled={amountProblem != null} testID="receive-create" />
+        <ValuButton variant="subtle" style={pairButton} label="Back" onPress={toAddress} testID="receive-amount-back" />
       </>
     );
   } else if (step === 'request' && request) {
@@ -507,17 +507,17 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
     buttons = (
       <>
         {request.invoice ? (
-          <ValuButton variant="accent" label="Share" onPress={share} testID="receive-share" />
+          <ValuButton variant="accent" style={pairButton} label="Share" onPress={share} testID="receive-share" />
         ) : (
           <ValuButton
-            variant="accent"
+            variant="accent" style={pairButton}
             label={saved ? 'QR image saved' : 'Save QR image'}
             onPress={saveQr}
             disabled={saved}
             testID="receive-save"
           />
         )}
-        <ValuButton variant="secondary" label="Done" onPress={onClose} testID="receive-done" />
+        <ValuButton variant="subtle" style={pairButton} label="Done" onPress={onClose} testID="receive-done" />
       </>
     );
   }
@@ -543,9 +543,9 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
       <SheetScroll style={styles.shrink} contentContainerStyle={list ? styles.list : styles.content} plain bounces={false} keyboardShouldPersistTaps="handled">
         {titleInScroll ? title : null}
         {body}
-        {buttons && buttonsInScroll ? <View style={[styles.buttons, step === 'amount' && styles.buttonsNear]}>{buttons}</View> : null}
+        {buttons && buttonsInScroll ? <PairRow key={step} style={[styles.buttons, step === 'amount' && styles.buttonsNear]}>{buttons}</PairRow> : null}
       </SheetScroll>
-      {buttons && !buttonsInScroll ? <View style={[styles.buttons, step === 'amount' && styles.buttonsNear]}>{buttons}</View> : null}
+      {buttons && !buttonsInScroll ? <PairRow key={step} style={[styles.buttons, step === 'amount' && styles.buttonsNear]}>{buttons}</PairRow> : null}
     </SheetFrame>
   );
 }

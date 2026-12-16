@@ -299,7 +299,7 @@ export function useIdentityCheck({navigation, canLaunch} = {}) {
     );
   }, [after, verify]);
 
-  // Props for the error Sheet (S10): one white Try again; the handle, a drag down, a tap outside and
+  // Props for the error Sheet (S10): one blue Try again (a lone sheet button, Max 2026-12-15); the handle, a drag down, a tap outside and
   // Android Back close it (DESIGN.md: a sheet with a handle has no close button).
   const sheetProps = {
     visible: sheetOpen,
@@ -307,7 +307,7 @@ export function useIdentityCheck({navigation, canLaunch} = {}) {
     onDismiss: () => after.dismissed('identity-error'),
     title: sheet?.title ?? CHECK_ERRORS.start.title,
     body: sheet?.body,
-    buttons: [{label: 'Try again', variant: 'secondary', onPress: retry, testID: 'identity-error-retry'}],
+    buttons: [{label: 'Try again', variant: 'accent', onPress: retry, testID: 'identity-error-retry'}],
     testID: 'identity-error-sheet',
   };
 

@@ -1,12 +1,14 @@
 // Buttons of the design language (DESIGN.md, Primary button, Text button, Sheet buttons).
 import React from 'react';
-import {ActivityIndicator, Pressable, StyleSheet, View} from 'react-native';
+import {ActivityIndicator, Platform, Pressable, StyleSheet, View} from 'react-native';
 import {Text} from './Text';
 import {colors, radius, type} from '../theme/tokens';
 import {RIPPLE, RIPPLE_ON_LIGHT, pressedStyle, rippleClip} from './press';
 
-// variant: 'primary' (white, screen level), 'accent' (blue, sheet confirm), 'secondary' (white in a sheet, no border),
-// 'subtle' (dark fill, thin light outline, white label: the second button on Welcome, Paper V01-A),
+// variant: 'primary' (white, screen level), 'accent' (blue, the confirm button of a sheet),
+// 'secondary' (white, no border; no sheet uses it since 2026-12-15: a lone sheet button is 'accent'),
+// 'subtle' (dark fill, thin light outline, white label: the second button of every pair, in a sheet
+// and on Welcome; DESIGN.md "Sheet and alert"),
 // 'danger' (red #FF6B6B fill, dark label: "Remove account", Paper R1)
 // Heights (minimum) of the filled button and of the text button's touch area. Sheet.js places its
 // buttons by them.
@@ -63,6 +65,53 @@ export default function ValuButton({
         )}
       </View>
     </Pressable>
+  );
+}
+
+// A pair of buttons in a sheet (DESIGN.md, "Platform: Android", decision of 2026-12-15).
+// Android: one row, as in the Android system panels. The first child (the confirm button) is at the
+// right, the second action at the left, each as wide as its label. With a very large text size, or
+// two long labels on a narrow phone, the row wraps to two lines.
+// iOS: null. The pair stays a column, the confirm button above the second button.
+const PAIR_ROW = Platform.OS === 'android';
+export const pairRow = PAIR_ROW ? {flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8} : null;
+// Side padding 24: the Material 3 button padding. With 28 the pair "Request amount" + "Copy address"
+// did not fit in one row on a 412 dp phone (QA 2026-12-15).
+export const pairButton = PAIR_ROW ? {minHeight: 48, minWidth: 104, paddingHorizontal: 24, maxWidth: '100%'} : null;
+
+// Two lines of buttons are at least this high (2 x 48 + the 8 gap): the row wrapped.
+const WRAPPED_HEIGHT = 104;
+const pairStack = {flexDirection: 'column', alignItems: 'stretch', gap: 8};
+
+// The container of a pair. iOS: a plain View with `style`. Android: the one row; when the two labels
+// do not fit in it (narrow phone, large text) the pair stacks at full width with the confirm button
+// on top, because a wrapped row leaves two right-aligned buttons of unequal width (QA 2026-12-15,
+// 360 dp phone). A change of width tries the row again. A caller whose pair changes in place (the steps
+// of the Receive sheet) gives each pair its own `key`: a stack does not go back to a row by itself. `fixed`: a layout of the caller that this
+// component must not change (the tight row of a question).
+export function PairRow({style, fixed, children}) {
+  const [stacked, setStacked] = React.useState(false);
+  const width = React.useRef(0);
+  if (fixed || !PAIR_ROW) {
+    return <View style={[style, fixed]}>{children}</View>;
+  }
+  const onLayout = e => {
+    const {width: w, height: h} = e.nativeEvent.layout;
+    if (w !== width.current) {
+      width.current = w;
+      if (stacked) {
+        setStacked(false);
+        return;
+      }
+    }
+    if (!stacked && h >= WRAPPED_HEIGHT) {
+      setStacked(true);
+    }
+  };
+  return (
+    <View style={[style, stacked ? pairStack : pairRow]} onLayout={onLayout}>
+      {children}
+    </View>
   );
 }
 

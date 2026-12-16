@@ -6,10 +6,9 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {ActivityIndicator, Pressable, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useSelector} from 'react-redux';
-import ValuButton from '../components/ValuButton';
 import {colors, fonts, radius, type} from '../theme/tokens';
 import CredentialCard from './CredentialCard';
-import SheetScreen from './SheetScreen';
+import SheetScreen, {SheetButton} from './SheetScreen';
 import {hostedBytes, OFFER_PROBLEM, readOffer, verifyOffer} from './credentialOffer';
 import {isExpired} from './credentialFormat';
 import {isTestProfile} from '../../utils/deeplink/requestAccounts';
@@ -212,28 +211,22 @@ export default function ReceiveCredential({navigation, route}) {
   const refused = state.phase === 'refused';
   const title = isPass ? 'Receive Pass' : 'Receive Credential';
   // No action before the check has finished.
+  // The short label: Android has the two buttons in one row, iOS has Accept in the top row. The ID
+  // is in the pill at the top.
+  const acceptLabel = isPass ? 'Accept Pass' : 'Accept';
+  const ready = state.phase !== 'checking' && !refused;
+  const confirm = ready ? {label: acceptLabel, onPress: accept, loading: state.phase === 'saving', testID: 'receive-accept'} : null;
   const footer = state.phase === 'checking' ? null : refused ? (
     <>
-      {RETRYABLE.has(state.problem) ? (
-        <ValuButton label="Try again" variant="accent" onPress={() => setAttempt(a => a + 1)} testID="receive-retry" />
-      ) : null}
-      <ValuButton label="Close" variant="secondary" onPress={decline} testID="receive-close-refused" />
+      {RETRYABLE.has(state.problem) ? <SheetButton label="Try again" onPress={() => setAttempt(a => a + 1)} testID="receive-retry" /> : null}
+      <SheetButton second alone={!RETRYABLE.has(state.problem)} label="Close" onPress={decline} testID="receive-close-refused" />
     </>
   ) : (
-    <>
-      <ValuButton
-        label={isPass ? 'Accept Pass for this ID' : 'Accept for this ID'}
-        variant="accent"
-        onPress={accept}
-        loading={state.phase === 'saving'}
-        testID="receive-accept"
-      />
-      <ValuButton label="Decline" variant="secondary" onPress={decline} disabled={state.phase === 'saving'} testID="receive-decline" />
-    </>
+    <SheetButton second label="Decline" onPress={decline} disabled={state.phase === 'saving'} testID="receive-decline" />
   );
 
   return (
-    <SheetScreen title={title} onClose={close} footer={footer} testID="receive-credential">
+    <SheetScreen title={title} onClose={close} footer={footer} confirm={confirm} testID="receive-credential">
       {recipientName ? <IdentityPill name={recipientName} /> : null}
       {/* The verdict before the card: on a small phone it shows above Accept without scrolling. */}
       {state.phase === 'checking' ? (

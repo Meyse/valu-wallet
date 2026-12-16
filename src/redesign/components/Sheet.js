@@ -18,7 +18,7 @@ import {AccessibilityInfo, BackHandler, Keyboard, Platform, Pressable, ScrollVie
 import {HeaderRegisterContext, Text} from './Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {colors, type} from '../theme/tokens';
-import ValuButton, {BUTTON_HEIGHT, TEXT_LINK_HEIGHT, TextLink} from './ValuButton';
+import ValuButton, {BUTTON_HEIGHT, PairRow, TEXT_LINK_HEIGHT, TextLink, pairButton} from './ValuButton';
 import {BackdropSourceContext} from './backdropSource';
 import {ContextBridge, IOS, SheetStackView, useSheetHost} from './systemSheet';
 import {DrawnSheet, SheetScrollsContext, SheetTightContext, isTight} from './drawnSheet';
@@ -428,6 +428,9 @@ function HostedSheet({host, id, sheet}) {
 
 // One question: icon (48 x 48 outline), title, body, then up to two buttons [{label, onPress, variant}]
 // (variant: a ValuButton variant, or 'text' for a text button).
+// A button with no variant: the dark second button in a pair, the blue button when it is alone (in a
+// sheet the confirm button is blue, alone or in a pair; Max, 2026-12-15, the sheet exception to
+// DESIGN.md "one filled button per view").
 // The question content. Tight (keyboard open on a short phone): no icon, no body text, less space,
 // and the two buttons in one row (the confirm button on the right), so the title, the field and
 // both buttons stay on the screen, also with an error line under the field. The user read the body
@@ -441,6 +444,8 @@ function HostedSheet({host, id, sheet}) {
 // end as a filled button's label (it sat far below the body text: 48 plus the touch area's inset).
 function Question({icon, art, title, body, children, buttons}) {
   const tight = useContext(SheetTightContext);
+  const pair = buttons.length === 2;
+  const ButtonsBox = pair ? PairRow : View;
   const textOnly = buttons.length > 0 && buttons.every(b => b.variant === 'text');
   return (
     <>
@@ -455,25 +460,27 @@ function Question({icon, art, title, body, children, buttons}) {
         {children}
       </SheetScroll>
       {buttons.length > 0 ? (
-        <View style={[styles.buttons, tight && buttons.length === 2 && styles.buttonsTight, textOnly && !tight && styles.buttonsText]}>
+        <ButtonsBox
+          style={[styles.buttons, textOnly && !tight && styles.buttonsText]}
+          {...(pair && tight ? {fixed: styles.buttonsTight} : null)}>
           {buttons.map(b =>
             // variant 'text': a quiet text button (DESIGN.md, Text button), not filled.
             b.variant === 'text' ? (
-              <TextLink key={b.label} label={b.label} onPress={b.onPress} testID={b.testID} />
+              <TextLink key={b.label} label={b.label} onPress={b.onPress} testID={b.testID} style={pair ? (tight ? styles.buttonTight : pairButton) : undefined} />
             ) : (
               <ValuButton
                 key={b.label}
                 label={b.label}
                 onPress={b.onPress}
-                variant={b.variant ?? 'secondary'}
+                variant={b.variant ?? (pair ? 'subtle' : 'accent')}
                 testID={b.testID}
                 loading={b.loading}
                 disabled={b.disabled}
-                style={tight && buttons.length === 2 ? styles.buttonTight : undefined}
+                style={pair ? (tight ? styles.buttonTight : pairButton) : undefined}
               />
             ),
           )}
-        </View>
+        </ButtonsBox>
       ) : null}
     </>
   );

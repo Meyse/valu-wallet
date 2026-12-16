@@ -5,9 +5,10 @@
 // text. The title and the status line say the state (no colour-only status: the badge is
 // decorative).
 //
-// Sheet buttons (DESIGN.md): at most one filled white button, the other action quiet; no blue.
-// primary: the white button. quiet: the second, quiet button (text: true: a text button, not
-// filled).
+// Sheet buttons (DESIGN.md): at most one filled button, the other action quiet. In a sheet the
+// filled confirm button is blue (Max, 2026-12-15, the sheet exception).
+// primary: the blue button. quiet: the second, quiet button (the dark button; text: true: a text
+// button, not filled).
 // action: 'verify' opens the check (the Sumsub screens), 'hide' hides the row (dismissIdentityCard:
 // until the next app start for "Not now", for good for a final rejection), 'read' reads the status
 // again.

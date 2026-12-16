@@ -151,6 +151,15 @@ export default function WelcomeValuMe({navigation}) {
     </View>
   );
 
+  const buttons = (
+    <View style={{width: column, gap: 6}}>
+      <ValuButton label="Get started" onPress={getStarted} loading={going} testID="welcome-done-start" />
+      {refused && !going ? (
+        <TextLink label="Choose another Valu ID" onPress={() => navigation.navigate(ROUTES.valuId, {retry: true})} testID="welcome-done-other-id" />
+      ) : null}
+    </View>
+  );
+
   return (
     <FadeView style={styles.root}>
       <ScrollView
@@ -175,16 +184,14 @@ export default function WelcomeValuMe({navigation}) {
             <Text style={[type.body, styles.bodyText]}>Welcome to ValuMe, the home of your digital identity and self sovereignty.</Text>
             <Text style={[type.body, styles.bodyText]}>You can add or create a new ID at any time.</Text>
           </View>
+          {stacked ? <View style={{width: column, paddingBottom: bottomGap}}>{buttons}</View> : null}
         </View>
       </ScrollView>
-      <View style={[styles.footer, {paddingBottom: bottomGap}]}>
-        <View style={{width: column, gap: 6}}>
-          <ValuButton label="Get started" onPress={getStarted} loading={going} testID="welcome-done-start" />
-          {refused && !going ? (
-            <TextLink label="Choose another Valu ID" onPress={() => navigation.navigate(ROUTES.valuId, {retry: true})} testID="welcome-done-other-id" />
-          ) : null}
-        </View>
-      </View>
+      {/* Large text: the buttons end the scrolling content, so a pinned button never covers the
+          hexagon (iOS re-check, SE at the largest text: it covered the bottom point). */}
+      {stacked ? null : (
+        <View style={[styles.footer, {paddingBottom: bottomGap}]}>{buttons}</View>
+      )}
     </FadeView>
   );
 }

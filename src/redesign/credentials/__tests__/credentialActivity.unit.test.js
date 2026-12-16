@@ -266,3 +266,12 @@ it('tries a new logo image on a reused Home tile after the previous one failed, 
   act(() => tree.root.findByType(Image).props.onError());
   expect(JSON.stringify(tree.toJSON())).toContain('G');
 });
+
+// DESIGN.md, Primary button: Home is a full screen, so "See more" is never blue; it is the white
+// button only when it is the one filled button on Home.
+it('makes "See more" white only when it is the one filled button on Home, else the dark button', () => {
+  const {seeMoreVariant} = require('../HomeRequests');
+  expect(seeMoreVariant({requestCount: 1, otherFilledButton: false})).toBe('primary');
+  expect(seeMoreVariant({requestCount: 1, otherFilledButton: true})).toBe('subtle');
+  expect(seeMoreVariant({requestCount: 2, otherFilledButton: false})).toBe('subtle');
+});

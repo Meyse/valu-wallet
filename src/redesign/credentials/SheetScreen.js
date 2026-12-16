@@ -2,29 +2,200 @@
 // close mark on the left, the title in the middle, the content, and the buttons at the bottom.
 // A system sheet on both platforms (components/nativeSheet.js); it starts below the status bar.
 // iOS draws its own grabber. Android: this screen draws the Material 3 drag handle.
-import React, {useRef} from 'react';
-import {Platform, ScrollView, StatusBar, StyleSheet, View} from 'react-native';
+import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {AccessibilityInfo, BackHandler, Platform, ScrollView, StatusBar, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {BACK_LEFT_ANDROID, BackButton, BACK_SIZE} from '../components/Layout';
+import {BACK_LEFT_ANDROID, BackButton, BACK_SIZE, SheetConfirmButton} from '../components/Layout';
+import ValuButton, {PairRow, pairButton, pairRow} from '../components/ValuButton';
+import {NavigationContext} from '@react-navigation/native';
 import {BackdropSourceContext} from '../components/backdropSource';
 import {tallSheetTopInset} from '../components/sheetKind';
-import {FULL_SHEET_FILL, NATIVE_SHEET, NATIVE_SHEET_TOP} from '../components/nativeSheet';
+import {FULL_SHEET_FILL, NATIVE_SHEET, NATIVE_SHEET_TOP, SYSTEM_BAR} from '../components/nativeSheet';
 import {colors, type} from '../theme/tokens';
+import {contentEndInView} from './sheetScroll';
 
 // Android: the title sits next to the close button, on the left, in the type of a full-screen page
 // title (ScanRequest). iOS: centred, with an empty spacer on the right.
 const TITLE_LEFT = Platform.OS === 'android';
 
-export default function SheetScreen({title, onClose, children, footer, testID}) {
+// Android: the two buttons are one row, as in the Android system panels: the second action at the
+// left, the confirm action at the right. iOS: the Figma column, the confirm button above the second.
+const FOOTER_ROW = Platform.OS === 'android';
+
+// A button of the sheet footer. In a sheet the filled button is blue, alone or in a pair (Max,
+// 2026-12-15). `second`: the other action of a pair (Decline, Close), the dark button. `alone`: the
+// one button of a footer with a single action, blue. A `variant` of the caller wins (danger).
+export function SheetButton({second = false, alone = false, ...props}) {
+  return <ValuButton variant={alone ? 'accent' : second ? 'subtle' : 'accent'} style={pairButton} {...props} />;
+}
+
+// `confirm` ({label, onPress, loading, disabled, testID}): the confirm action of the sheet.
+// iOS: it is in the top row, at the right; the rest of the footer (Decline) is at the end of the
+// content and scrolls with it, so no button covers the content. Android: it is the first button of
+// the footer row (the right one).
+// `notice`: a message that must stay in view (a send error). It is pinned at the bottom, above the
+// buttons when they are pinned too.
+// `onBack`: a page one level down inside the same sheet (Share Request: "All fields", the
+// requester). The close button becomes a back button (Android: the Material arrow), and Android
+// Back returns to the page before instead of closing the sheet. iOS 26 and later: the screen is a
+// page of a native stack inside the sheet, so the system bar draws its back button.
+// `page`: the name of the page the content shows when one screen swaps its content (Android, iOS
+// 15.1 to 18): each page keeps its own scroll position, and the screen reader focus moves to the
+// title when the page changes.
+// iosTitle false (the credential view, Max 2026-12-15): iOS shows no title, only the grabber and the
+// X; the card names itself. The title stays the sheet's name for VoiceOver: an empty header element
+// in the place of the title (iOS 26 and later: the title view of the system bar). Android keeps its
+// title next to the X.
+export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID, iosTitle = true}) {
+  const visibleTitle = TITLE_LEFT || iosTitle;
   const insets = useSafeAreaInsets();
+  const confirmInBar = !FOOTER_ROW && !!confirm;
+  // iOS: the title stays in the middle of the row: both sides are as wide as the wider one.
+  const [confirmWidth, setConfirmWidth] = useState(BACK_SIZE);
+  // iOS 26 and later: the top row is the system navigation bar of the sheet (nativeSheet.js,
+  // SYSTEM_BAR). Earlier iOS and Android: this screen draws the row, above the scroll view.
+  const navigation = React.useContext(NavigationContext);
+  const systemBar = SYSTEM_BAR && !!navigation;
+  const confirmLabel = confirm?.label;
+  const confirmOff = !!confirm?.disabled || !!confirm?.loading;
+  const actions = useRef({});
+  actions.current = {close: onClose, back: onBack, confirm: confirm?.onPress};
+  const isBack = !!onBack;
+  useLayoutEffect(() => {
+    if (!systemBar) return;
+    const titleStyle = {fontFamily: type.label.fontFamily, fontSize: type.label.fontSize, fontWeight: '600', color: colors.text};
+    // iosTitle false: the bar's title view is an empty header element named by the title, so the bar
+    // shows no text and VoiceOver still reads the sheet's name. The title stays the navigation item's
+    // title.
+    const headerTitle = iosTitle
+      ? undefined
+      : () => <View style={styles.barTitlePlace} accessible accessibilityRole="header" accessibilityLabel={title} testID={`${testID}-title`} />;
+    // A page one level down: the system back button (chevron only), the slide and the edge swipe.
+    if (isBack) {
+      navigation.setOptions({title, headerTitle, headerTitleStyle: titleStyle, headerBackButtonDisplayMode: 'minimal', headerTintColor: colors.text});
+      return;
+    }
+    navigation.setOptions({
+      title,
+      headerTitle,
+      headerTitleStyle: titleStyle,
+      unstable_headerLeftItems: () => [
+        {type: 'button', label: 'Close', icon: {type: 'sfSymbol', name: 'xmark'}, tintColor: colors.text, onPress: () => actions.current.close?.()},
+      ],
+      unstable_headerRightItems: () =>
+        confirmLabel
+          ? [{type: 'button', label: confirmLabel, variant: 'prominent', tintColor: colors.accentFill, labelStyle: {fontFamily: type.label.fontFamily, fontSize: type.label.fontSize, fontWeight: '600', color: colors.text}, disabled: confirmOff, onPress: () => actions.current.confirm?.()}]
+          : [],
+    });
+  }, [navigation, systemBar, isBack, title, iosTitle, testID, confirmLabel, confirmOff]);
+  // Android: Back on a page one level down returns to the page before; it does not close the sheet.
+  // (A swap of content inside one screen; on iOS 26 the native stack pops by itself.)
+  // Only while this route has focus: another sheet over this one (a second request opened by a
+  // deeplink) owns Back then. No navigation context (unit tests): always focused.
+  const [focused, setFocused] = useState(() => navigation?.isFocused?.() ?? true);
+  useEffect(() => {
+    if (!navigation?.addListener) return undefined;
+    setFocused(navigation.isFocused?.() ?? true);
+    const offFocus = navigation.addListener('focus', () => setFocused(true));
+    const offBlur = navigation.addListener('blur', () => setFocused(false));
+    return () => {
+      offFocus?.();
+      offBlur?.();
+    };
+  }, [navigation]);
+  useEffect(() => {
+    if (!isBack || systemBar || !focused) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      actions.current.back?.();
+      return true;
+    });
+    return () => sub.remove();
+  }, [isBack, systemBar, focused]);
+  // One scroll view for every page of a screen that swaps its content: each page comes back at the
+  // place the user left it, and a new page starts at the top.
+  const scrollRef = useRef(null);
+  const offsets = useRef({});
+  const restore = useRef(null);
+  const titleRef = useRef(null);
+  const shownPage = useRef(page);
+  useLayoutEffect(() => {
+    if (shownPage.current === page) return;
+    shownPage.current = page;
+    restore.current = offsets.current[page] ?? 0;
+    scrollRef.current?.scrollTo?.({y: restore.current, animated: false});
+    // The new content sets its size (onContentSizeChange scrolls again then); a page of the same
+    // height sends no size change, so the restore ends after a short time either way.
+    const done = setTimeout(() => (restore.current = null), 400);
+    // Screen readers: the new page starts at its title.
+    if (titleRef.current) AccessibilityInfo.sendAccessibilityEvent?.(titleRef.current, 'focus');
+    return () => clearTimeout(done);
+  }, [page]);
+  const restoreScroll = () => {
+    if (restore.current == null) return;
+    scrollRef.current?.scrollTo?.({y: restore.current, animated: false});
+    restore.current = null;
+  };
+  const pinned = confirmInBar ? null : confirm ? (
+    <>
+      <SheetButton {...confirm} />
+      {footer}
+    </>
+  ) : footer;
   // An in-app sheet over this one (the Share confirm step) blurs this sheet. On iOS this sheet is a
   // separate system view: a screen behind it is not part of the image.
   const root = useRef(null);
-  // iOS: the header row sits NATIVE_SHEET_TOP below the system grabber. Android below API 35: the
-  // sheet is the full window height (HomeShell), so the top row moves down by the larger of the
-  // safe-area top (cutout included) and the status bar height. API 35 and later: 0, as before.
-  const paddingTop = (NATIVE_SHEET ? NATIVE_SHEET_TOP : 0) + tallSheetTopInset({ios: Platform.OS === 'ios', apiLevel: Platform.Version, topInset: Math.max(insets.top || 0, StatusBar.currentHeight || 0)});
+  // Android: the button bar shows when content is under it (a lighter fill and a line), and loses
+  // both at the end of the content. Material 3 has no fade at a bar.
+  const metrics = useRef({offset: 0, viewport: 0, content: 0});
+  const [covered, setCovered] = useState(false);
+  const measure = part => {
+    Object.assign(metrics.current, part);
+    const {viewport, content} = metrics.current;
+    if (viewport > 0 && content > 0) setCovered(!contentEndInView(metrics.current));
+  };
+  const watchBar = FOOTER_ROW && !!pinned;
+  const watch = !watchBar && page == null ? null : {
+    onScroll: e => {
+      const y = e.nativeEvent.contentOffset.y;
+      if (page != null && restore.current == null) offsets.current[page] = y;
+      if (watchBar) measure({offset: y});
+    },
+    scrollEventThrottle: 16,
+    onLayout: watchBar ? e => measure({viewport: e.nativeEvent.layout.height}) : undefined,
+    onContentSizeChange: (w, h) => {
+      restoreScroll();
+      if (watchBar) measure({content: h});
+    },
+  };
+  const top = (
+    <View style={styles.top}>
+      <View style={confirmInBar && {width: Math.max(BACK_SIZE, confirmWidth)}}>
+        {isBack ? (
+          <BackButton onPress={onBack} icon="back" label="Back" testID={`${testID}-back`} systemSheet={NATIVE_SHEET} />
+        ) : (
+          <BackButton onPress={onClose} icon="close" label="Close" testID={`${testID}-close`} systemSheet={NATIVE_SHEET} />
+        )}
+      </View>
+      {visibleTitle ? (
+        <Text ref={titleRef} style={[type.label, styles.title, TITLE_LEFT && styles.titleLeft]} accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail">
+          {title}
+        </Text>
+      ) : (
+        <View ref={titleRef} style={styles.titlePlace} accessible accessibilityRole="header" accessibilityLabel={title} testID={`${testID}-title`} />
+      )}
+      {TITLE_LEFT ? null : confirmInBar ? (
+        <SheetConfirmButton {...confirm} onLayout={e => setConfirmWidth(Math.ceil(e.nativeEvent.layout.width))} />
+      ) : (
+        <View style={styles.side} />
+      )}
+    </View>
+  );
+  // iOS below 26: the header row sits NATIVE_SHEET_TOP below the system grabber (iOS 26: the system
+  // bar is the top row). Android below API 35: the sheet is the full window height (HomeShell), so the
+  // top row moves down by the larger of the safe-area top (cutout included) and the status bar
+  // height. API 35 and later: 0, as before.
+  const paddingTop = (NATIVE_SHEET && !systemBar ? NATIVE_SHEET_TOP : 0) + tallSheetTopInset({ios: Platform.OS === 'ios', apiLevel: Platform.Version, topInset: Math.max(insets.top || 0, StatusBar.currentHeight || 0)});
   const body = (
     <View ref={root} collapsable={false} style={[styles.root, paddingTop > 0 && {paddingTop}]} testID={testID}>
       {NATIVE_SHEET ? null : (
@@ -32,23 +203,19 @@ export default function SheetScreen({title, onClose, children, footer, testID}) 
           <View style={styles.handle} />
         </View>
       )}
-      <View style={styles.top}>
-        <BackButton onPress={onClose} icon="close" label="Close" testID={`${testID}-close`} systemSheet={NATIVE_SHEET} />
-        <Text style={[type.label, styles.title, TITLE_LEFT && styles.titleLeft]} accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail">
-          {title}
-        </Text>
-        {TITLE_LEFT ? null : <View style={styles.side} />}
-      </View>
+      {systemBar ? null : top}
       {/* Figma: the buttons sit at the bottom of the sheet; the content scrolls above them and
           nothing is drawn behind them. */}
       {/* Android: nestedScrollEnabled lets the system bottom sheet see this scroll. Without it, a
           swipe down inside scrolled content closed the sheet (seen on 2026-12-11). */}
-      <ScrollView nestedScrollEnabled style={styles.scroll} contentContainerStyle={[styles.content, !footer && {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
+      <ScrollView ref={scrollRef} nestedScrollEnabled {...watch} style={styles.scroll} contentInsetAdjustmentBehavior={systemBar ? 'automatic' : undefined} contentContainerStyle={[styles.content, !pinned && !notice && {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
         {children}
+        {confirmInBar && footer ? <View style={styles.footer}>{footer}</View> : null}
       </ScrollView>
-      {footer ? (
-        <View style={[styles.footerBar, {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
-          <View style={styles.footer}>{footer}</View>
+      {pinned || notice ? (
+        <View style={[styles.footerBar, FOOTER_ROW && styles.footerBarRow, FOOTER_ROW && pinned && covered && styles.footerBarCovered, {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
+          {notice ? <View style={pinned ? styles.notice : null}>{notice}</View> : null}
+          {pinned ? <PairRow style={pairRow ? null : styles.footer}>{pinned}</PairRow> : null}
         </View>
       ) : null}
     </View>
@@ -63,12 +230,24 @@ const styles = StyleSheet.create({
   handle: {width: 32, height: 4, borderRadius: 2, backgroundColor: '#FFFFFF66'},
   // Android: the close circle's left edge is BACK_LEFT_ANDROID (20, as the cards below).
   top: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: TITLE_LEFT ? BACK_LEFT_ANDROID : 16, gap: 8, ...(TITLE_LEFT ? {minHeight: BACK_SIZE} : null)},
-  title: {flex: 1, textAlign: 'center', color: colors.text},
+  // marginVertical: at large text the title is higher than the close button and sets the row height
+  // alone; with no room under it, its descenders reached the edge where the scroll view cuts the
+  // content, so the content scrolled up against the title (Android, font size 200 %, QA 2026-12-15).
+  // 8 above and below keep it clear. At the default size the row stays as high as the close button
+  // (Android 28 + 16 < 48, iOS 19 + 16 < 44): no change there.
+  title: {flex: 1, textAlign: 'center', color: colors.text, marginVertical: 8},
+  titlePlace: {flex: 1, alignSelf: 'stretch'},
+  // iOS 26: the title view of the system bar. It needs a size to be a VoiceOver element.
+  barTitlePlace: {width: 120, height: 32},
   titleLeft: {...type.titlePage, textAlign: 'left', marginLeft: 8},
   side: {width: BACK_SIZE},
   scroll: {flex: 1},
   content: {paddingHorizontal: 20, paddingTop: 24, paddingBottom: 24, gap: 24},
   footerBar: {paddingTop: 16, paddingHorizontal: 20},
+  notice: {marginBottom: 12},
   // Figma: 300 wide buttons, 16 apart, 32 under the card.
   footer: {width: 300, maxWidth: '100%', alignSelf: 'center', gap: 16},
+  // Android: the bar shows when content is under it.
+  footerBarRow: {borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'transparent'},
+  footerBarCovered: {backgroundColor: colors.surfaceRaised, borderTopColor: colors.border},
 });

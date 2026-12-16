@@ -240,7 +240,7 @@ describe('availability and claim', () => {
     warn.mockRestore();
   });
 
-  it('the dev log keeps the step, status, code and local reason only: never a server text', async () => {
+  it('the dev log and the error keep the server error text for QA, without a token', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const valu = {
       getValuIdDeepLink: async () => ({success: true, data: 'deeplink'}),
@@ -248,11 +248,11 @@ describe('availability and claim', () => {
     };
     await expect(
       claimFreeValuId('bob_4821', {getState: () => state}, {valu, sign: async () => ({}), setRequested: jest.fn(), findCoin: id => ({id})}),
-    ).rejects.toMatchObject({refusal: 'busy', message: ID_REFUSALS.busy});
+    ).rejects.toMatchObject({refusal: 'busy', message: ID_REFUSALS.busy, serverError: 'A VerusID registration is already running. token [hidden]'});
     const line = warn.mock.calls.map(c => c.join(' ')).find(l => l.includes('provision-identity-request'));
     expect(line).toContain('busy');
     expect(line).toContain('RATE_LIMITED');
-    expect(line).not.toContain('already running');
+    expect(line).toContain('already running');
     expect(line).not.toContain('abc123');
     expect(line).not.toContain('never');
     const {reasonOf} = require('../freeValuId');

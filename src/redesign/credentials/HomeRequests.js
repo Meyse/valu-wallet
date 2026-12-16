@@ -19,6 +19,13 @@ const BUTTON_SLOP = {top: 4, bottom: 4};
 
 const KIND_TAG = {offer: 'Credential', pass: 'Pass', credential: 'Credential', share: 'Request'};
 
+// Variant of "See more" (DESIGN.md, Primary button: one filled button per view, and a full screen has
+// no blue button). Home is a full screen: "See more" is the white primary button only when it is the
+// one filled button on Home (one request card, no card above with its own button: backup or welcome).
+// Otherwise it is the dark quiet button, as Dismiss next to it.
+export const seeMoreVariant = ({requestCount, otherFilledButton}) =>
+  requestCount === 1 && !otherFilledButton ? 'primary' : 'subtle';
+
 // 40 x 40 tile in the card colour with the issuer mark (Figma Home "Activity") or else the logo
 // text; dark or light, whichever reads better on that colour.
 export function CredentialTile({colour = NEUTRAL_CARD_COLOUR, logo, logoImage, title}) {
@@ -54,7 +61,7 @@ export const requestTestId = hex => {
   return `home-request-${h.toString(16).padStart(8, '0')}`;
 };
 
-function RequestCard({item, onOpen}) {
+function RequestCard({item, onOpen, seeMore}) {
   const tag = KIND_TAG[item.kind] ?? 'Request';
   return (
     <View style={styles.card} testID={requestTestId(item.hex)}>
@@ -76,8 +83,8 @@ function RequestCard({item, onOpen}) {
         </View>
       </View>
       <View style={styles.buttons}>
-        <ValuButton label="Dismiss" variant="secondary" onPress={() => closeRequest(item.hex)} style={styles.button} hitSlop={BUTTON_SLOP} testID="home-request-dismiss" />
-        <ValuButton label="See more" variant="accent" onPress={() => onOpen(item)} style={styles.button} hitSlop={BUTTON_SLOP} testID="home-request-open" />
+        <ValuButton label="Dismiss" variant="subtle" onPress={() => closeRequest(item.hex)} style={styles.button} hitSlop={BUTTON_SLOP} testID="home-request-dismiss" />
+        <ValuButton label="See more" variant={seeMore} onPress={() => onOpen(item)} style={styles.button} hitSlop={BUTTON_SLOP} testID="home-request-open" />
       </View>
     </View>
   );
@@ -85,8 +92,9 @@ function RequestCard({item, onOpen}) {
 
 // Open requests, or the empty state when there are none. showEmpty: no other card is on Home, so
 // this area has the Figma height (header to "Activity") and Activity stays in place when a request
-// card takes the place of the empty state.
-export function HomeRequests({navigation, showEmpty}) {
+// card takes the place of the empty state. otherFilledButton: Home shows another filled button (the
+// backup or welcome card), so "See more" is the quiet button.
+export function HomeRequests({navigation, showEmpty, otherFilledButton = false}) {
   // Only checked requests: the sheet names them (issuer or requester, and the item) once the check
   // has passed. A request still being checked or refused has no title and is not shown.
   const requests = useOpenRequests().filter(r => r.title);
@@ -107,7 +115,7 @@ export function HomeRequests({navigation, showEmpty}) {
   return (
     <View style={[styles.list, showEmpty && styles.area]} testID="home-requests">
       {requests.map(item => (
-        <RequestCard key={item.hex} item={item} onOpen={open} />
+        <RequestCard key={item.hex} item={item} onOpen={open} seeMore={seeMoreVariant({requestCount: requests.length, otherFilledButton})} />
       ))}
     </View>
   );

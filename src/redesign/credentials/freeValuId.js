@@ -43,6 +43,7 @@
 // Before the wallet exists ("I'm new to Valu", Create your Valu ID): the public name check
 // (GET /checkvaluname, no account; ban list and a chain lookup of the name). The signed check and
 // the claim run at Creating, once the keys exist (state/valuIdClaim.js).
+import {serverTextOf} from './serverText';
 import axios from 'axios';
 import {primitives} from 'verusid-ts-client';
 import {nameAndParentAddrToIAddr} from 'verus-typescript-primitives';
@@ -226,13 +227,21 @@ export const reasonOf = errorOrReply => {
 
 // Dev builds only.
 export const devLog = (step, errorOrReply, log = console.warn) => {
-  if (typeof __DEV__ !== 'undefined' && __DEV__) log(`[free ValuID] ${step}`, JSON.stringify(reasonOf(errorOrReply)));
+  if (typeof __DEV__ !== 'undefined' && __DEV__) {
+    const serverError = serverTextOf(errorOrReply?.serverError ?? errorOrReply?.error ?? (errorOrReply?.status != null ? errorOrReply?.message : null));
+    log(`[free ValuID] ${step}`, JSON.stringify({...reasonOf(errorOrReply), ...(serverError ? {serverError} : {})}));
+  }
 };
+
+export {serverTextOf};
 
 const refused = (kind, step = null, cause = null) => {
   if (step) devLog(`${step}: ${kind}`, cause);
   const e = new Error(ID_REFUSALS[kind] ?? ID_REFUSALS.failed);
   e.refusal = kind;
+  // The server's reason (sanitized), for the claim record.
+  const serverError = serverTextOf(cause?.serverError ?? cause?.error ?? (cause?.status != null ? cause?.message : null));
+  if (serverError) e.serverError = serverError;
   return e;
 };
 
@@ -413,7 +422,7 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
   }
   if (!result) throw unusable('no result');
   if (result.state === primitives.LOGIN_CONSENT_PROVISIONING_RESULT_STATE_FAILED.vdxfid) {
-    throw refused(refusalOf({message: result.error_desc}), 'reply', {local: 'state failed'});
+    throw refused(refusalOf({message: result.error_desc}), 'reply', {local: 'state failed', serverError: result.error_desc});
   }
   // Only a registration that runs or is done (as handleProvisioningResponse).
   const STARTED = [

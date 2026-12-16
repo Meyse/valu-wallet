@@ -1,17 +1,27 @@
-// Share Pass & Credentials (Figma "Screens V3" 2078:31607, 2078:31784, 2078:32133): who asks, what
-// they ask, the ID that answers, the credential to send, a confirm sheet, and the result.
+// Share Pass & Credentials (Figma "Screens V3" 2078:31607, 2078:31784, 2078:32133; the proposal
+// Max approved on 2026-12-15): who asks, what they ask, the ID that answers, the credential to send,
+// a confirm sheet, and the result.
 // Supported: what shareResponse.js says (one credential, whole or only the asked fields). Before Send
-// the sheet lists every field that leaves the wallet (from the same function that builds the
-// response), the answering ID, and where the response goes.
-import React, {useEffect, useMemo, useRef, useState} from 'react';
+// the sheet shows every field that leaves the wallet (from the same function that builds the
+// response): the personal fields on the first page, every field on "All fields" one level down
+// (shareFields.js). The confirm sheet says who gets it, the answering ID and what happens next.
+// Two pages one level down, inside the same sheet (never a sheet on a sheet): "All fields" and
+// "Requester". iOS 26 and later: a native stack inside the sheet (the system bar, its back button,
+// the slide and the edge swipe). Android and iOS 15.1 to 18: the content of the sheet changes in
+// place, the close button becomes a back button, and Android Back returns to the first page.
+import React, {createContext, useContext, useEffect, useMemo, useRef, useState} from 'react';
 import {ActivityIndicator, Image, Pressable, StyleSheet, View} from 'react-native';
-import {Text} from '../components/Text';
+import {NavigationContext} from '@react-navigation/native';
+import {createNativeStackNavigator} from '@react-navigation/native-stack';
+import {Text, useStacked} from '../components/Text';
 import Sheet from '../components/Sheet';
-import {NATIVE_SHEET} from '../components/nativeSheet';
+import {FULL_SHEET_FILL, NATIVE_SHEET, SYSTEM_BAR} from '../components/nativeSheet';
 import Icon from '../components/Icon';
 import ValuButton from '../components/ValuButton';
 import {colors, radius, type} from '../theme/tokens';
-import SheetScreen from './SheetScreen';
+import SheetScreen, {SheetButton} from './SheetScreen';
+import IdentityPill from './IdentityPill';
+import {fieldsWord, firstPageFields, groupSentFields, keyDataNote, nextStepLine, signedAtText} from './shareFields';
 import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, rememberShare, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {
   answeringIdentities,
@@ -29,6 +39,8 @@ import {
   sendDeadlineFromNow,
   shareableBy,
   shareCandidates,
+  sentLeavesCarrySalts,
+  sentLeavesKeyData,
   sharedFields,
   userDataDetailOf,
 } from './shareResponse';
@@ -46,27 +58,81 @@ import {RIPPLE, rippleClip} from '../components/press';
 const MAINNET_SYSTEM = NETWORK_SYSTEM.mainnet;
 const TESTNET_SYSTEM = NETWORK_SYSTEM.testnet;
 
-// bare: inside another box (the confirm sheet's destination), without its own frame. `sub`: one
-// line under the name (what the request asks).
-function Requester({name, bare, sub}) {
+const initialOf = name => (name || '?').charAt(0).toUpperCase();
+
+// Who asks: one compact row with the result of the signature check (every request that reaches
+// `ready` passed it: validateIncomingRequest). A tap opens the Requester page.
+function RequesterRow({name, onPress}) {
   return (
-    <View style={bare ? styles.requesterBare : styles.requester}>
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${name}, signature valid`}
+      accessibilityHint="Shows who asks"
+      android_ripple={RIPPLE}
+      style={[rippleClip, styles.requester]}
+      testID="share-requester">
       <View style={styles.requesterTile}>
-        <Text style={[type.label, styles.text]}>{(name || '?').charAt(0).toUpperCase()}</Text>
+        <Text style={[type.label, styles.text]}>{initialOf(name)}</Text>
       </View>
       <View style={styles.flex}>
         <Text style={[type.label, styles.text]} numberOfLines={1} ellipsizeMode="middle">
           {name}
         </Text>
-        {sub ? (
-          <Text style={[type.caption, styles.muted]} testID="share-summary">
-            {sub}
-          </Text>
-        ) : null}
+        <Text style={[type.caption, styles.muted]}>Signature valid</Text>
       </View>
-    </View>
+      <Icon name="chevronRightSmall" />
+    </Pressable>
   );
 }
+
+// The last row of the first page: every field, one level down.
+function AllFieldsRow({count, onPress}) {
+  const label = `All ${fieldsWord(count)}`;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint="Shows every field that is sent"
+      android_ripple={RIPPLE}
+      style={[rippleClip, styles.moreRow]}
+      testID="share-all-fields">
+      <Text style={[type.body, styles.text, styles.flex]}>{label}</Text>
+      <Icon name="chevronRightSmall" />
+    </Pressable>
+  );
+}
+
+// iOS 26 and later: the pages of the sheet are screens of a native stack inside it. The screens
+// read what they show from the sheet (one state for all pages).
+const PageStack = SYSTEM_BAR ? createNativeStackNavigator() : null;
+const SharePagesContext = createContext(null);
+const PAGE_ROUTES = {main: 'ShareRequestMain', fields: 'ShareRequestFields', requester: 'ShareRequestRequester'};
+function SharePage({name}) {
+  const render = useContext(SharePagesContext);
+  const navigation = useContext(NavigationContext);
+  return render ? render(name, navigation) : null;
+}
+const MainPage = () => <SharePage name="main" />;
+const FieldsPage = () => <SharePage name="fields" />;
+const RequesterPage = () => <SharePage name="requester" />;
+// The bar is clear: the content scrolls behind it and the system draws its scroll edge effect (as
+// the other full-height sheets, home/HomeShell.js). Each page has the sheet colour, so a page never
+// shows the one under it while it slides.
+// The title and the back button (chevron only) are set from the first frame of the slide.
+const PAGE_OPTIONS = {
+  headerShown: true,
+  headerTransparent: true,
+  headerShadowVisible: false,
+  title: '',
+  headerTitleStyle: {fontFamily: type.label.fontFamily, fontSize: type.label.fontSize, fontWeight: '600', color: colors.text},
+  headerTintColor: colors.text,
+  headerBackButtonDisplayMode: 'minimal',
+  contentStyle: {backgroundColor: FULL_SHEET_FILL},
+};
+const FIELDS_OPTIONS = {title: 'All fields'};
+const REQUESTER_OPTIONS = {title: 'Requester'};
 
 // The response address of the open account's network: system ID of a linked ID's chain, and the
 // parent of an ID (only when the request names a required parent).
@@ -78,6 +144,8 @@ const systemOfChain = chainId => {
     return null;
   }
 };
+// One linked ID record: the same i-address linked on two chains is two records.
+const idKey = id => `${id.chainId}:${id.iAddress}`;
 const parentOfIdentity = async (systemID, iAddress) => {
   const {getIdentity} = require('../../utils/api/channels/verusid/callCreators');
   const res = await getIdentity(systemID, iAddress);
@@ -95,15 +163,19 @@ const resolveIdentityName = async (systemID, name) => {
 // One field that leaves the wallet. A long value with no spaces (a hex ID, an i-address, an ID name) shows on its
 // own line under the label, shortened in the middle; a tap shows it in full. `sub` is a second line
 // (the i-address under an identity's name).
+// Large system text (useStacked, 130 % and up): a short value goes on its own line under the label,
+// at full width, and wraps only when it is longer than that line. Side by side, the value had less
+// than half the row and broke inside a word ("1990-04-1" / "2" at 200 % on a small phone).
 const LONG_TOKEN = /\S{18,}/;
 function DataRow({label, value, sub, note}) {
   const [open, setOpen] = useState(false);
+  const stacked = useStacked();
   const long = LONG_TOKEN.test(value) || (!!sub && LONG_TOKEN.test(sub));
   if (!long && !sub) {
     return (
-      <View style={styles.dataRow}>
-        <Text style={[type.body, styles.muted, styles.dataLabel]}>{label}</Text>
-        <Text style={[type.bodyStrong, styles.text, styles.dataValue]}>{value}</Text>
+      <View style={stacked ? styles.dataRowStacked : styles.dataRow}>
+        <Text style={[type.body, styles.muted, !stacked && styles.dataLabel]}>{label}</Text>
+        <Text style={[type.bodyStrong, styles.text, !stacked && styles.dataValue]}>{value}</Text>
       </View>
     );
   }
@@ -208,9 +280,12 @@ export default function ShareRequest({navigation, route}) {
   const stored = useStoredCredentials();
   const [check, setCheck] = useState({phase: 'checking'});
   const [checkAttempt, setCheckAttempt] = useState(0);
-  const [identityID, setIdentityID] = useState(null);
+  // The chosen ID record by idKey (chain and i-address): one ID can be linked on two chains.
+  const [identityKey, setIdentityKey] = useState(null);
   const [chosenId, setChosenId] = useState(null);
   const [confirm, setConfirm] = useState(false);
+  // The page of the sheet (Android, iOS 15.1 to 18): 'main', 'fields' (All fields), 'requester'.
+  const [view, setView] = useState('main');
   const [send, setSend] = useState({phase: 'idle'});
   const [answering, setAnswering] = useState({loaded: false, ids: [], unchecked: [], error: null});
   const [names, setNames] = useState({loaded: false, map: null, failed: false});
@@ -239,12 +314,14 @@ export default function ShareRequest({navigation, route}) {
             assertResponseDestination(request);
             const {getSignedRequestDisplayProps} = require('../../utils/deeplink/handlers/requestDisplayUtils');
             const props = await getSignedRequestDisplayProps(request);
-            return props.signerFqn || props.signerIdentityID || 'The requester';
+            // The Requester page shows only what the wallet knows of the signer.
+            const signer = {identityID: props.signerIdentityID, systemID: props.signerSystemID, systemName: props.signerSystemName, sigtime: props.sigtime};
+            return {name: props.signerFqn || props.signerIdentityID || 'The requester', signer};
           })(),
         );
         if (!alive) return;
-        if (!leavingRef.current) rememberRequest(hex, {kind: 'share', title: requester, body: `Asks for ${ask.labels.join(', ')}`});
-        setCheck({phase: 'ready', requester});
+        if (!leavingRef.current) rememberRequest(hex, {kind: 'share', title: requester.name, body: `Asks for ${ask.labels.join(', ')}`});
+        setCheck({phase: 'ready', requester: requester.name, signer: requester.signer});
       } catch (e) {
         if (!alive) return;
         if (isNetworkFailure(e)) {
@@ -327,21 +404,30 @@ export default function ShareRequest({navigation, route}) {
     return out;
   }, [detail, stored.loaded, stored.items, storeData, ids, names]);
   // Default: the first ID that holds a match, else the first ID. A choice of the user stays while
-  // that ID may answer.
+  // that ID may answer. Worked out in the render, not only in an effect: the frame in which the
+  // lookups end already shows the ID and its credential. (Through an effect alone, one painted frame
+  // had no credential: the headline "Asks for a credential or pass" and Continue off, then the real
+  // ones; QA 2026-12-15, Android at 200 %.)
+  // The record, not only the i-address: the signer is the chosen record (its chain).
+  const preferredKey = ids.length ? idKey(ids.find(i => (matchesByID.get(i.iAddress) || []).length > 0) ?? ids[0]) : null;
+  const shownKey = userPicked.current && ids.some(i => idKey(i) === identityKey) ? identityKey : preferredKey;
   useEffect(() => {
-    if (!ids.length) return;
-    if (userPicked.current && ids.some(i => i.iAddress === identityID)) return;
-    const preferred = ids.find(i => (matchesByID.get(i.iAddress) || []).length > 0) ?? ids[0];
-    if (preferred.iAddress !== identityID) setIdentityID(preferred.iAddress);
-  }, [ids, matchesByID, identityID]);
-  const identity = ids.find(i => i.iAddress === identityID) ?? null;
-  const candidates = useMemo(() => matchesByID.get(identityID) ?? [], [matchesByID, identityID]);
+    if (shownKey && shownKey !== identityKey) setIdentityKey(shownKey);
+  }, [shownKey, identityKey]);
+  const identity = ids.find(i => idKey(i) === shownKey) ?? null;
+  const shownID = identity?.iAddress ?? null;
+  const candidates = useMemo(() => matchesByID.get(shownID) ?? [], [matchesByID, shownID]);
   const anyMatch = useMemo(() => [...matchesByID.values()].some(list => list.length > 0), [matchesByID]);
   const lookupFailed = answering.unchecked.length > 0 || names.failed;
+  // The candidates are known only once the stored items and the recipient names are loaded. While a
+  // lookup runs (Try again) the list is empty and nothing shows or can be sent; the user's choice
+  // stays, and is dropped only when the loaded candidates no longer hold it.
+  const candidatesLoaded = !!detail && stored.loaded && names.loaded;
   useEffect(() => {
-    if (!candidates.some(c => c.id === chosenId)) setChosenId(candidates[0]?.id ?? null);
-  }, [candidates, chosenId]);
-  const chosen = candidates.find(c => c.id === chosenId) ?? null;
+    if (candidatesLoaded && !candidates.some(c => c.id === chosenId)) setChosenId(candidates[0]?.id ?? null);
+  }, [candidatesLoaded, candidates, chosenId]);
+  // The same in the render: the first match until the effect above has stored it.
+  const chosen = candidates.find(c => c.id === chosenId) ?? candidates[0] ?? null;
   const sentFields = useMemo(() => {
     try {
       return chosen && detail ? sharedFields(detail, chosen.entry.data) : [];
@@ -349,6 +435,10 @@ export default function ShareRequest({navigation, route}) {
       return [];
     }
   }, [chosen, detail]);
+  // "All fields": the salt row shows only when every field of the answer carries its own salt.
+  const saltNote = useMemo(() => !!chosen && !!detail && sentLeavesCarrySalts(detail, chosen.entry.data), [chosen, detail]);
+  // And the key data row: only when fields of the answer carry key data from the issuer.
+  const keyNote = useMemo(() => (chosen && detail ? keyDataNote(sentLeavesKeyData(detail, chosen.entry.data)) : null), [chosen, detail]);
   const destination = useMemo(() => (request ? describeDestination(request) : null), [request]);
   // A request without a response address: the wallet only signs, nothing is sent.
   const signOnly = destination?.kind === 'none';
@@ -507,33 +597,104 @@ export default function ShareRequest({navigation, route}) {
     </Text>
   ) : null;
 
-  // One line under the requester: what it asks, and of which ID when only one may answer (with more,
-  // the "Answer as" choice says it).
   const askedCount = ask?.requested?.length ?? 0;
-  const askedWhat = partial ? `${askedCount} ${askedCount === 1 ? 'field' : 'fields'}` : `a whole ${kindWord}`;
-  const summary = ready && !blocked && ask ? (ids.length === 1 ? `Asks ${ids[0].name} for ${askedWhat}.` : `Asks for ${askedWhat}.`) : null;
+  const itemName = chosen?.card.name ?? null;
+  // The headline says what is asked, the line under it how much (decision of 2026-12-15: the request
+  // data has no title or reason of the requester, so the wallet writes it). Before an item matches:
+  // what the request asks in general.
+  const headline = chosen
+    ? partial
+      ? `Asks for ${fieldCount} of your ${itemName}`
+      : `Asks for your ${itemName}`
+    : partial
+      ? `Asks for ${fieldsWord(askedCount)}`
+      : 'Asks for a credential or pass';
+  // The confirm title names the credential unless the wallet only signs ("Sign response?"): then the
+  // What row says which one.
+  const titleNamesItem = !signOnly && !!itemName;
+  const subline = chosen ? (partial ? 'Only these fields leave the wallet.' : `The whole ${kindWord}, ${fieldCount}.`) : null;
   // No action before the check and the lookups have finished.
   const footer = loading ? null : blocked ? (
     <>
-      {check.retry ? <ValuButton label="Try again" variant="accent" onPress={() => setCheckAttempt(a => a + 1)} testID="share-retry" /> : null}
-      <ValuButton label="Close" variant="secondary" onPress={decline} testID="share-close-blocked" />
+      {check.retry ? <SheetButton label="Try again" onPress={() => setCheckAttempt(a => a + 1)} testID="share-retry" /> : null}
+      <SheetButton second alone={!check.retry} label="Close" onPress={decline} testID="share-close-blocked" />
     </>
   ) : (
-    <>
-      {sendError}
-      <ValuButton label="Continue" variant="accent" onPress={() => setConfirm(true)} disabled={!chosen || !identity} testID="share-continue" />
-      <ValuButton label="Decline" variant="secondary" onPress={decline} testID="share-decline" />
-    </>
+    <SheetButton second label="Decline" onPress={decline} testID="share-decline" />
   );
-  const pickIdentity = iAddress => {
+  const confirmAction = loading || blocked ? null : {label: 'Continue', onPress: () => setConfirm(true), disabled: !chosen || !identity, testID: 'share-continue'};
+  const pickIdentity = key => {
     userPicked.current = true;
-    setIdentityID(iAddress);
+    setIdentityKey(key);
   };
 
-  return (
-    <SheetScreen title="Share Request" onClose={close} footer={footer} testID="share-request">
-      {ready ? <Requester name={check.requester} sub={summary} /> : null}
+  // One field that leaves the wallet, as a row of a list. A friendly word (an ID's name, the type's
+  // plain word) shows with the exact value sent on a second line. Other values show exactly as sent:
+  // the leaves have no boolean data type, so the text "false" is not shown as "No".
+  const fieldRow = (f, index) => {
+    if (f.bytes !== undefined) {
+      return (
+        <View key={f.key} style={index > 0 && styles.rowDivider}>
+          <BinaryRow label={f.label} bytes={f.bytes} mimetype={f.mimetype} />
+        </View>
+      );
+    }
+    const kind = leafValueKind(f.leafKey);
+    const friendly = kind === 'identity' ? nameOf(f.value, chosenSystem) : kind === 'type' ? plainTypeWord(f.value) : f.value;
+    const differs = friendly !== f.value;
+    return (
+      <View key={f.key} style={index > 0 && styles.rowDivider}>
+        <DataRow label={f.label} value={friendly} sub={differs ? f.value : null} />
+      </View>
+    );
+  };
+  const firstFields = useMemo(() => (chosen && !partial ? firstPageFields(sentFields, chosen.card) : sentFields), [chosen, partial, sentFields]);
+  const fieldGroups = useMemo(() => groupSentFields(sentFields, {saltNote, keyNote}), [sentFields, saltNote, keyNote]);
+
+  // A page one level down needs what it shows: the request checked (Requester), an item chosen (All
+  // fields). Else the first page shows.
+  const pageReady = name => name === 'main' || (ready && (name === 'requester' || !!chosen));
+  const shownView = pageReady(view) ? view : 'main';
+  useEffect(() => {
+    if (shownView !== view) setView(shownView);
+  }, [shownView, view]);
+  const open = (name, nav) => (PageStack && nav ? nav.navigate(PAGE_ROUTES[name]) : setView(name));
+  const back = nav => (PageStack && nav ? nav.goBack() : setView('main'));
+
+  const mainContent = nav => (
+    <>
+      {ready ? <RequesterRow name={check.requester} onPress={() => open('requester', nav)} /> : null}
       {loading ? <ActivityIndicator color={colors.text} /> : null}
+      {ready && !blocked && !loading ? (
+        <View style={styles.summary}>
+          <View style={styles.headline}>
+            <Text style={[type.titleSmall, styles.text]} accessibilityRole="header" testID="share-headline">
+              {headline}
+            </Text>
+            {subline ? (
+              <Text style={[type.body, styles.muted]} testID="share-summary">
+                {subline}
+              </Text>
+            ) : null}
+          </View>
+          {ids.length === 1 ? <IdentityPill name={ids[0].name} prefix="Share as" start testID="share-as" /> : null}
+        </View>
+      ) : null}
+      {ready && !blocked && ids.length > 1 ? (
+        <View style={styles.group}>
+          <Text style={[type.label, styles.text]}>Share as</Text>
+          {ids.map(i => (
+            <Choice
+              key={idKey(i)}
+              label={i.name}
+              detail={!loading && !stored.error && (matchesByID.get(i.iAddress) || []).length === 0 ? 'No matching credential or pass' : null}
+              selected={idKey(i) === shownKey}
+              onPress={() => pickIdentity(idKey(i))}
+              testID={`share-id-${i.chainId}-${i.iAddress}`}
+            />
+          ))}
+        </View>
+      ) : null}
       {/* Nothing matches (or the request is refused): what the request searched for and asked. With a
           match, the credential row and the field rows below say it once. */}
       {ready && !chosen && !loading ? (
@@ -559,21 +720,6 @@ export default function ShareRequest({navigation, route}) {
           </View>
         </View>
       ) : null}
-      {ready && !blocked && ids.length > 1 ? (
-        <View style={styles.group}>
-          <Text style={[type.label, styles.text]}>Answer as</Text>
-          {ids.map(i => (
-            <Choice
-              key={i.iAddress}
-              label={i.name}
-              detail={!loading && !stored.error && (matchesByID.get(i.iAddress) || []).length === 0 ? 'No matching credential or pass' : null}
-              selected={i.iAddress === identityID}
-              onPress={() => pickIdentity(i.iAddress)}
-              testID={`share-id-${i.iAddress}`}
-            />
-          ))}
-        </View>
-      ) : null}
       {ready && !blocked && !loading && lookupFailed ? (
         <View style={styles.notice} testID="share-lookup-failed" accessibilityLiveRegion="polite">
           <Text style={[type.body, styles.text]}>The wallet could not check all your IDs. Check your connection and try again.</Text>
@@ -588,10 +734,10 @@ export default function ShareRequest({navigation, route}) {
       ) : null}
       {ready && !blocked && chosen ? (
         <View style={styles.group}>
-          {/* Figma "Select Attributes": the credential, then its fields with their values. One row per
-              matching item; with more than one, the selected row has a soft fill and a full outline. */}
+          {/* The credential as a small row (the thing that leaves the phone). One row per matching
+              item; with more than one, the selected row has a soft fill and a full outline. */}
           {candidates.map(c => {
-            const selected = c.id === chosenId;
+            const selected = c.id === chosen?.id;
             const pickable = candidates.length > 1;
             const issuer = c.card.issuer ? `Issued by ${nameOf(c.card.issuer.iAddress, c.signatureData?.systemID, c.card.issuer.name)}` : '';
             return (
@@ -604,8 +750,8 @@ export default function ShareRequest({navigation, route}) {
                 accessibilityLabel={`${c.card.name}${issuer ? `, ${issuer.charAt(0).toLowerCase()}${issuer.slice(1)}` : ''}`}
                 testID={`share-item-${c.id.slice(0, 8)}`}
                 android_ripple={pickable ? RIPPLE : undefined}
-                style={[rippleClip, styles.choice, pickable && selected && styles.choiceSelected]}>
-                <CredentialTile colour={c.card.colour} logo={c.card.logo} />
+                style={[rippleClip, pickable ? styles.choice : styles.item, pickable && selected && styles.choiceSelected]}>
+                <CredentialTile colour={c.card.colour} logo={c.card.logo} logoImage={c.card.logoImage} title={c.card.name} />
                 <View style={styles.flex}>
                   <Text style={[type.label, styles.text]} numberOfLines={1}>
                     {c.card.name}
@@ -620,40 +766,23 @@ export default function ShareRequest({navigation, route}) {
               </Pressable>
             );
           })}
-          <View style={styles.fields} testID="share-sent-fields">
-            <Text style={[type.caption, styles.muted]}>
-              {partial ? 'Only these fields leave the wallet.' : `The wallet sends the whole ${kindWord}, with every field below.`}
-            </Text>
-            {/* A search key that is not sent still tells the requester something when the credential matches. */}
-            {ask.criteria
-              .filter(c => !c.shared)
-              .map((c, i) => (
-                <Text key={`confirms-${i}`} style={[type.caption, styles.text]} testID="share-confirms">
-                  {confirmSentence(c, kindWord)}
-                </Text>
-              ))}
-            <View style={styles.rows}>
-              {sentFields.map((f, index) => {
-                if (f.bytes !== undefined) {
-                  return (
-                    <View key={f.key} style={index > 0 && styles.rowDivider}>
-                      <BinaryRow label={f.label} bytes={f.bytes} mimetype={f.mimetype} />
-                    </View>
-                  );
-                }
-                // A friendly word (an ID's name, the type's plain word) shows with the exact value sent
-                // on a second line. Other values show exactly as sent: the leaves have no boolean data
-                // type, so the text "false" is not shown as "No".
-                const kind = leafValueKind(f.leafKey);
-                const friendly = kind === 'identity' ? nameOf(f.value, chosenSystem) : kind === 'type' ? plainTypeWord(f.value) : f.value;
-                const differs = friendly !== f.value;
-                return (
-                  <View key={f.key} style={index > 0 && styles.rowDivider}>
-                    <DataRow label={f.label} value={friendly} sub={differs ? f.value : null} />
-                  </View>
-                );
-              })}
-            </View>
+          {/* A search key that is not sent still tells the requester something when the credential matches. */}
+          {ask.criteria
+            .filter(c => !c.shared)
+            .map((c, i) => (
+              <Text key={`confirms-${i}`} style={[type.caption, styles.text]} testID="share-confirms">
+                {confirmSentence(c, kindWord)}
+              </Text>
+            ))}
+          {/* A request for some fields: every one of them here. A whole credential: the personal
+              fields, and every field one level down. */}
+          <View style={styles.rows} testID={partial ? 'share-sent-fields' : 'share-first-fields'}>
+            {firstFields.map(fieldRow)}
+            {partial ? null : (
+              <View style={firstFields.length > 0 && styles.rowDivider}>
+                <AllFieldsRow count={sentFields.length} onPress={() => open('fields', nav)} />
+              </View>
+            )}
           </View>
         </View>
       ) : null}
@@ -668,7 +797,82 @@ export default function ShareRequest({navigation, route}) {
         </View>
       ) : null}
       {blocked && !loading ? sendError : null}
+    </>
+  );
 
+  // All fields: every field that leaves the wallet, in groups (shareFields.js).
+  const fieldsContent = () => (
+    <View style={styles.pageGroups} testID="share-sent-fields">
+      {fieldGroups.map(g => (
+        <View key={g.title} style={styles.fieldGroup}>
+          <Text style={[type.label, styles.text]} accessibilityRole="header">
+            {g.title}
+          </Text>
+          <View style={styles.rows}>
+            {g.fields.map(fieldRow)}
+            {g.note ? (
+              <View style={g.fields.length > 0 && styles.rowDivider} testID="share-salt-note">
+                <Text style={[type.body, styles.muted, styles.noteRow]}>{g.note}</Text>
+              </View>
+            ) : null}
+            {g.keyNote ? (
+              // One screen reader element for both lines.
+              <View
+                style={[styles.keyNoteRow, (g.fields.length > 0 || !!g.note) && styles.rowDivider]}
+                accessible
+                accessibilityLabel={g.keyNote.kinds ? `${g.keyNote.title}. ${g.keyNote.kinds}` : g.keyNote.title}
+                testID="share-key-note">
+                <Text style={[type.body, styles.muted]}>{g.keyNote.title}</Text>
+                {g.keyNote.kinds ? <Text style={[type.caption, styles.muted]}>{g.keyNote.kinds}</Text> : null}
+              </View>
+            ) : null}
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+
+  // Requester: only what the wallet knows from the request. A row with no data is left out.
+  const signer = check.signer ?? {};
+  let signerID = signer.identityID ?? null;
+  if (!signerID) {
+    try {
+      signerID = request?.signature?.identityID?.toIAddress?.() ?? null;
+    } catch (e) {
+      signerID = null;
+    }
+  }
+  const requesterRows = [
+    signerID ? {label: 'ID address', value: signerID} : null,
+    signedAtText(signer.sigtime) ? {label: 'Signed', value: signedAtText(signer.sigtime)} : null,
+    signer.systemName && signer.systemName !== signer.systemID ? {label: 'Network', value: signer.systemName} : null,
+    destination?.host ? {label: 'The answer goes to', value: destination.host} : null,
+  ].filter(Boolean);
+  const requesterContent = () => (
+    <>
+      <View style={styles.requesterHead}>
+        <View style={[styles.requesterTile, styles.requesterTileLarge]}>
+          <Text style={[type.titleSmall, styles.text]}>{initialOf(check.requester)}</Text>
+        </View>
+        <Text style={[type.titleSmall, styles.text, styles.center]}>{check.requester}</Text>
+        <Text style={[type.body, styles.muted]}>Signature valid</Text>
+      </View>
+      {requesterRows.length ? (
+        <View style={styles.rows} testID="share-requester-rows">
+          {requesterRows.map((r, index) => (
+            <View key={r.label} style={index > 0 && styles.rowDivider}>
+              <DataRow label={r.label} value={r.value} />
+            </View>
+          ))}
+        </View>
+      ) : null}
+      <Text style={[type.body, styles.muted]}>The wallet checked the signature of this request.</Text>
+    </>
+  );
+
+  // The confirm step and the result: small in-app sheets over this one.
+  const sheets = (
+    <React.Fragment key="sheets">
       <Sheet
         visible={confirm}
         onClose={() => send.phase !== 'sending' && setConfirm(false)}
@@ -676,30 +880,26 @@ export default function ShareRequest({navigation, route}) {
         // Android: drawn by the app, so no drag hides it while the response is signed and sent.
         holdsAction
         icon={<Icon name="shieldCheck" />}
-        title={signOnly ? 'Sign response?' : partial ? `Send ${fieldCount}?` : `Send ${kindWord}?`}
-        body={
-          partial
-            ? `You send ${fieldCount} of ${chosen?.card.name ?? `this ${kindWord}`} to:`
-            : `You send ${chosen?.card.name ?? `this ${kindWord}`} with all ${sentFields.length} fields to:`
-        }
+        title={signOnly ? 'Sign response?' : !itemName ? `Send this ${kindWord}?` : partial ? `Send ${fieldCount} of your ${itemName}?` : `Send your ${itemName}?`}
         testID="share-confirm"
         buttons={[
           {label: signOnly ? 'Sign' : 'Send', variant: 'accent', onPress: doSend, loading: send.phase === 'sending', testID: 'share-send'},
           {label: 'Cancel', onPress: () => setConfirm(false), disabled: send.phase === 'sending', testID: 'share-cancel'},
         ]}>
-        <View style={styles.destination} testID="share-destination">
-          <Requester name={check.requester} bare />
-          <Text style={[type.caption, styles.muted]}>
-            {destination?.kind === 'post'
-              ? `Sent to ${destination.host}`
-              : destination?.kind === 'redirect'
-                ? `Opened at ${destination.host}`
-                : 'Signed only. This request gives no address, so nothing is sent.'}
-          </Text>
-          <Text style={[type.caption, styles.muted]} numberOfLines={1} ellipsizeMode="middle">
-            {`Signed as ${identity?.name ?? ''}`}
-          </Text>
+        {/* The requester is plain text here: a tap would need a sheet on a sheet, and the user has
+            seen who asks on the page before. */}
+        <View style={styles.rows} testID="share-destination">
+          <DataRow label="To" value={check.requester ?? ''} />
+          <View style={styles.rowDivider}>
+            <DataRow label="From" value={identity?.name ?? ''} />
+          </View>
+          <View style={styles.rowDivider}>
+            <DataRow label="What" value={titleNamesItem ? (partial ? fieldCount : `All ${fieldCount}`) : `${itemName ?? kindWord}, ${partial ? fieldCount : `all ${fieldCount}`}`} />
+          </View>
         </View>
+        <Text style={[type.body, styles.muted]} testID="share-next-step">
+          {nextStepLine(destination)}
+        </Text>
       </Sheet>
       <Sheet
         visible={send.phase === 'done'}
@@ -707,41 +907,103 @@ export default function ShareRequest({navigation, route}) {
         // The result of the action: drawn like the confirm sheet before it (Android).
         holdsAction
         icon={<Icon name="personCheckWhite" />}
-        title={send.delivered === 'none' ? 'Response signed' : partial ? 'Fields shared' : kindWord === 'pass' ? 'Pass sent' : 'Credential sent'}
+        title={
+          send.delivered === 'none'
+            ? 'Response signed'
+            : send.delivered === 'redirect'
+              ? `${itemName ?? (kindWord === 'pass' ? 'Pass' : 'Credential')} opened in the browser`
+              : partial
+                ? 'Fields shared'
+                : `${itemName ?? (kindWord === 'pass' ? 'Pass' : 'Credential')} sent`
+        }
         body={
           send.delivered === 'none'
             ? 'The response is signed, but this request gives no address to send it to.'
-            : partial
-              ? `${fieldCount} of ${chosen?.card.name ?? `the ${kindWord}`} went to ${check.requester}.`
-              : `${chosen?.card.name ?? `The ${kindWord}`} was sent to ${check.requester}.`
+            : send.delivered === 'redirect'
+              ? `Finish on ${destination?.host ?? 'the requester'}.`
+              : partial
+                ? `${check.requester} has ${fieldCount} of your ${itemName ?? kindWord}.`
+                : `${check.requester} has all ${fieldCount}.`
         }
         testID="share-done"
         buttons={[{label: 'Done', onPress: close, testID: 'share-done-button'}]}
       />
-    </SheetScreen>
+    </React.Fragment>
   );
+
+  // One page of the sheet. withSheets: the page that holds the confirm and result sheets (the first
+  // page; with a content swap every page, so they keep their state).
+  const page = (name, nav, withSheets) => {
+    const children = [
+      <React.Fragment key="page">{name === 'fields' ? fieldsContent() : name === 'requester' ? requesterContent() : mainContent(nav)}</React.Fragment>,
+      withSheets ? sheets : null,
+    ];
+    if (name === 'main') {
+      return (
+        <SheetScreen title="Share Request" onClose={close} page={PageStack ? undefined : 'main'} footer={footer} confirm={confirmAction} notice={loading || blocked ? null : sendError} testID="share-request">
+          {children}
+        </SheetScreen>
+      );
+    }
+    return (
+      <SheetScreen title={name === 'fields' ? 'All fields' : 'Requester'} onClose={close} onBack={() => back(nav)} page={PageStack ? undefined : name} testID="share-request">
+        {children}
+      </SheetScreen>
+    );
+  };
+
+  if (PageStack) {
+    // iOS 26 and later: a real push inside the sheet. The sheet screen itself has no bar
+    // (home/HomeShell.js); each page of this stack has the system bar.
+    return (
+      <SharePagesContext.Provider value={(name, nav) => page(name, nav, name === 'main')}>
+        <PageStack.Navigator screenOptions={PAGE_OPTIONS}>
+          <PageStack.Screen name={PAGE_ROUTES.main} component={MainPage} />
+          <PageStack.Screen name={PAGE_ROUTES.fields} component={FieldsPage} options={FIELDS_OPTIONS} />
+          <PageStack.Screen name={PAGE_ROUTES.requester} component={RequesterPage} options={REQUESTER_OPTIONS} />
+        </PageStack.Navigator>
+      </SharePagesContext.Provider>
+    );
+  }
+  return page(shownView, null, true);
 }
 
 const styles = StyleSheet.create({
   flex: {flex: 1},
   text: {color: colors.text},
   muted: {color: colors.textSecondary},
+  center: {textAlign: 'center'},
+  // The requester row: one compact row, the whole row is the touch target (at least 56 high).
   requester: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    minHeight: 56,
     padding: 12,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.fillSubtle,
   },
-  requesterBare: {flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4},
   requesterTile: {width: 40, height: 40, borderRadius: 10, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center'},
+  requesterTileLarge: {width: 56, height: 56, borderRadius: 14},
+  requesterHead: {alignItems: 'center', gap: 8},
+  // The headline, the size of the request and the "Share as" pill.
+  summary: {gap: 16},
+  headline: {gap: 4},
   group: {gap: 12},
+  // The one credential that answers: a plain row (with more than one: the choice rows below).
+  item: {flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48},
+  moreRow: {flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingVertical: 12},
+  pageGroups: {gap: 24},
+  fieldGroup: {gap: 8},
   rows: {borderRadius: radius.lg, backgroundColor: colors.fillSubtle, paddingHorizontal: 16},
   rowDivider: {borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border},
   dataRowStacked: {gap: 4, paddingVertical: 12},
+  // A row of "All fields" that is a sentence, not a field (the salt row).
+  noteRow: {paddingVertical: 12},
+  // The key data row: the same padding, with a smaller second line (the kinds).
+  keyNoteRow: {paddingVertical: 12, gap: 2},
   binaryImage: {width: 112, height: 112, borderRadius: 8, resizeMode: 'contain'},
   row: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14},
   choice: {
@@ -753,15 +1015,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  fields: {gap: 8},
   pickEmpty: {width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, borderColor: colors.textMuted},
   choiceSelected: {backgroundColor: '#1F89FA1F', borderColor: colors.accent},
   dataRow: {flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingVertical: 12},
   dataLabel: {flexShrink: 0, maxWidth: '45%'},
   dataValue: {flex: 1, textAlign: 'right'},
-  destination: {gap: 4, padding: 12, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border},
   notice: {gap: 12, padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle},
-  error: {color: colors.error, textAlign: 'center'},
+  // width: in the Android button row the message keeps a line of its own, above the buttons.
+  error: {color: colors.error, textAlign: 'center', width: '100%'},
   refusalText: {color: colors.textSecondary},
   refusal: {gap: 8, padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle, borderWidth: 1, borderColor: colors.error},
 });

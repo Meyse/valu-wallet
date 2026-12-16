@@ -56,6 +56,8 @@ export const valuIdOf = id =>
         network: id.network === 'VRSCTEST' ? 'VRSCTEST' : 'VRSC',
         status: VALU_ID_STATUSES.includes(id.status) ? id.status : 'registering',
         refusal: id.status === 'refused' && typeof id.refusal === 'string' ? id.refusal : null,
+        // QA only, never shown: the server's reason (sanitized, 200 characters) of a refused or failed claim.
+        cause: (id.status === 'refused' || id.status === 'failed') && typeof id.cause === 'string' ? id.cause.slice(0, 200) : null,
         // When the claim started (ms): a pending ID that the chain never shows fails after a time.
         claimedAt: Number.isFinite(id.claimedAt) ? id.claimedAt : null,
         // Registered and linked to the profile (its VerusIDs: Receive pass, Share request).

@@ -15,7 +15,8 @@ jest.mock('axios', () => {
 jest.mock('react-redux', () => ({
   useSelector: fn => fn({authentication: {activeAccount: {accountHash: 'acc', testnetOverrides: {VRSCTEST: {}}}, signedIn: true}}),
 }));
-jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null}));
+// SheetConfirmButton: the iOS confirm button in the top row of the sheet; here a plain stand-in.
+jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null, SheetConfirmButton: () => null}));
 jest.mock('../../components/Icon', () => () => null);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 jest.mock('../useLinkedIdentities', () => {

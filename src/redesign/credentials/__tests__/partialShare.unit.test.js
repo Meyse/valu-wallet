@@ -22,7 +22,7 @@ import {validateUserDataRequestVDXFObject} from '../../../utils/deeplink/validat
 import {decodeHostedPacket, hostedBytes} from '../credentialOffer';
 import {buildStoreEntry, listCredentials} from '../credentialStore';
 import {describeCredential, RECIPIENT_KEY} from '../credentialFormat';
-import {buildShareResponse, describeAsk, sharedFields, sharedMmrDescriptor, shareCandidates} from '../shareResponse';
+import {buildShareResponse, describeAsk, sentLeavesCarrySalts, sharedFields, sharedMmrDescriptor, shareCandidates} from '../shareResponse';
 
 const passport = require('./fixtures/uk-passport-none.json');
 const partialAsk = require('./fixtures/first-last-name-attestation-partial.json');
@@ -296,6 +296,252 @@ describe('the partial response', () => {
     const ask = describeAsk(detailOf(requestWith({searchDataKey: [{[ATTESTATION_NAME.vdxfid]: Buffer.from('Proof of personhood')}], requestedKeys: [IDENTITY_FIRSTNAME.vdxfid, IDENTITY_LASTNAME.vdxfid]})));
     expect(ask).toMatchObject({partial: true, supported: true, labels: ['First name', 'Last name']});
     expect(ask.criteria).toEqual([{key: ATTESTATION_NAME.vdxfid, label: 'Credential name', known: true, text: 'Proof of personhood', shared: false}]);
+  });
+});
+
+describe('where the answer goes', () => {
+  const {ResponseURI} = require('verus-typescript-primitives');
+  const {describeDestination} = require('../shareResponse');
+  const to = (uri, type = ResponseURI.TYPE_POST) => describeDestination({responseURIs: [ResponseURI.fromUriString(uri, type)]});
+
+  it('shows the host only: no user information, path or query', () => {
+    expect(to('https://bank.example@evil.example/answer?token=t1')).toEqual({kind: 'post', host: 'evil.example'});
+    expect(to('https://alice:secret@example.test:8443/answer?token=t1')).toEqual({kind: 'post', host: 'example.test:8443'});
+    expect(to('https://example.test/back', ResponseURI.TYPE_REDIRECT)).toEqual({kind: 'redirect', host: 'example.test'});
+  });
+
+  it('names an app callback without a host by its scheme, without path or query', () => {
+    expect(to('requesterapp:answer/alice?token=t1', ResponseURI.TYPE_REDIRECT)).toEqual({kind: 'redirect', host: 'the app requesterapp'});
+    expect(to('requesterapp:///answer?token=t1', ResponseURI.TYPE_REDIRECT).host).toBe('the app requesterapp');
+  });
+});
+
+// A whole-credential response sends the stored descriptor unchanged: the root's label or other
+// metadata leaves too, so "All fields" must list it.
+describe('the whole-credential response lists the metadata it carries', () => {
+  const {serializeStoredAttestation} = require('../../../utils/attestations/serializedAttestation');
+  const fullDetail = () => detailOf(requestWith({dataType: UserDataRequestDetails.FULL_DATA, requestedKeys: undefined}));
+  const storedWith = change => {
+    const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(passport.dataHex));
+    change(mmrDescriptor);
+    return serializeStoredAttestation(mmrDescriptor, signatureData).toString('hex');
+  };
+  const cleanHex = () => storedWith(() => {});
+  const valueOf = (fields, label) => fields.find(f => f.label === label)?.value;
+
+  it('lists exactly the 20 leaves for a credential with no metadata on its root', () => {
+    expect(sharedFields(fullDetail(), cleanHex())).toHaveLength(20);
+  });
+
+  it('lists a document number in the root label and mimetype, and counts it', () => {
+    const hex = storedWith(m => {
+      m.mmrRoot.label = 'DOC-4417-ROOT';
+      m.mmrRoot.mimeType = 'text/doc-4417';
+      m.mmrRoot.setFlags();
+    });
+    const fields = sharedFields(fullDetail(), hex);
+    expect(fields).toHaveLength(22);
+    expect(valueOf(fields, 'Credential root label')).toBe('DOC-4417-ROOT');
+    expect(valueOf(fields, 'Credential root MIME type')).toBe('text/doc-4417');
+    // They are technical data, and the response holds them.
+    const {groupSentFields} = require('../shareFields');
+    const technical = groupSentFields(fields).find(g => g.title === 'Technical data').fields.map(f => f.label);
+    expect(technical).toEqual(expect.arrayContaining(['Credential root label', 'Credential root MIME type']));
+    const request = requestWith({dataType: UserDataRequestDetails.FULL_DATA, requestedKeys: undefined});
+    const response = buildShareResponse({request, storedHex: hex, systemID: TESTNET, identityID: HOLDER});
+    expect(response.toBuffer().includes(Buffer.from('DOC-4417-ROOT'))).toBe(true);
+    expect(response.toBuffer().includes(Buffer.from('text/doc-4417'))).toBe(true);
+  });
+
+  it('names a carried value that cannot be shown as text, with its size and bytes', () => {
+    const hex = storedWith(m => {
+      m.mmrRoot.salt = Buffer.from('0102030405060708090a', 'hex');
+      m.mmrHashes.label = 'hash-list-label';
+      m.mmrHashes.objectdata = Buffer.concat([Buffer.from(m.mmrHashes.objectdata), Buffer.from('ff00ff', 'hex')]);
+      m.mmrRoot.setFlags();
+      m.mmrHashes.setFlags();
+    });
+    const fields = sharedFields(fullDetail(), hex);
+    expect(fields).toHaveLength(23);
+    const salt = fields.find(f => f.label === 'Credential root salt');
+    expect(salt.value).toBe('Data (10 bytes)');
+    expect(salt.bytes.toString('hex')).toBe('0102030405060708090a');
+    expect(valueOf(fields, 'Leaf hash list label')).toBe('hash-list-label');
+    expect(fields.find(f => f.label === 'Leaf hash list data').value).toMatch(/^Data \(\d+ bytes\)$/);
+  });
+
+  it('does not list root metadata for a partial share (it is not sent)', () => {
+    const hex = storedWith(m => {
+      m.mmrRoot.label = 'DOC-4417-ROOT';
+      m.mmrRoot.setFlags();
+    });
+    expect(sharedFields(detailOf(labRequest()), hex)).toHaveLength(2);
+  });
+});
+
+// "All fields", Technical data: the row "Each field also carries a random salt" shows only when every
+// field of the answer carries its own salt (16 to 32 bytes, no two the same). The lab passport: 20
+// leaves, each with its own 32-byte salt.
+describe('the salt row of All fields', () => {
+  const {serializeStoredAttestation} = require('../../../utils/attestations/serializedAttestation');
+  const {groupSentFields} = require('../shareFields');
+  const fullDetail = () => detailOf(requestWith({dataType: UserDataRequestDetails.FULL_DATA, requestedKeys: undefined}));
+  const storedWith = change => {
+    const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(passport.dataHex));
+    change(mmrDescriptor);
+    mmrDescriptor.dataDescriptors.forEach(d => d.setFlags());
+    return serializeStoredAttestation(mmrDescriptor, signatureData).toString('hex');
+  };
+  const noteOf = groups => groups.find(g => g.title === 'Technical data')?.note;
+
+  it('shows for a whole credential whose every field has its own salt', () => {
+    const hex = storedWith(() => {});
+    expect(sentLeavesCarrySalts(fullDetail(), hex)).toBe(true);
+    expect(noteOf(groupSentFields(sharedFields(fullDetail(), hex), {saltNote: true}))).toBe('Each field also carries a random salt');
+  });
+
+  it('shows for a partial share (every shared field carries its salt)', () => {
+    expect(sentLeavesCarrySalts(detailOf(labRequest()), storedWith(() => {}))).toBe(true);
+  });
+
+  it('does not show when one field of a whole credential has no salt, a short one, or the salt of another', () => {
+    expect(sentLeavesCarrySalts(fullDetail(), storedWith(m => (m.dataDescriptors[4].salt = Buffer.alloc(0))))).toBe(false);
+    expect(sentLeavesCarrySalts(fullDetail(), storedWith(m => (m.dataDescriptors[4].salt = Buffer.alloc(8, 7))))).toBe(false);
+    expect(sentLeavesCarrySalts(fullDetail(), storedWith(m => (m.dataDescriptors[4].salt = Buffer.from(m.dataDescriptors[5].salt))))).toBe(false);
+  });
+
+  it('does not show when the wallet cannot build the answer', () => {
+    expect(sentLeavesCarrySalts(fullDetail(), 'not hex')).toBe(false);
+  });
+
+  it('is a row of Technical data, not a field: the groups and counts stay the same without it', () => {
+    const fields = sharedFields(fullDetail(), storedWith(() => {}));
+    const without = groupSentFields(fields);
+    const withNote = groupSentFields(fields, {saltNote: true});
+    expect(noteOf(without)).toBeUndefined();
+    expect(withNote.map(g => [g.title, g.fields.length])).toEqual(without.map(g => [g.title, g.fields.length]));
+    // No technical field: the group shows for the row alone.
+    expect(groupSentFields([], {saltNote: true})).toEqual([{title: 'Technical data', fields: [], note: 'Each field also carries a random salt'}]);
+  });
+});
+
+// "All fields", Technical data: after the salt row, one row when fields of the answer carry key data
+// from the issuer (a key, a public key, a viewing key or a secret key). Expected copy from the task
+// of 2026-12-15. The lab passport carries none.
+describe('the key data row of All fields', () => {
+  const {DataDescriptor, DataDescriptorKey} = require('verus-typescript-primitives');
+  const {serializeStoredAttestation} = require('../../../utils/attestations/serializedAttestation');
+  const {groupSentFields, keyDataNote} = require('../shareFields');
+  const {sentLeavesKeyData} = require('../shareResponse');
+  const fullDetail = () => detailOf(requestWith({dataType: UserDataRequestDetails.FULL_DATA, requestedKeys: undefined}));
+  const storedWith = change => {
+    const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(passport.dataHex));
+    change(mmrDescriptor);
+    mmrDescriptor.dataDescriptors.forEach(d => d.setFlags());
+    return serializeStoredAttestation(mmrDescriptor, signatureData).toString('hex');
+  };
+  const KEY = Buffer.alloc(32, 9);
+  const technical = groups => groups.find(g => g.title === 'Technical data');
+  // The leaf of a key in the stored passport.
+  const indexOf = (m, key) => m.dataDescriptors.findIndex(d => leafOf(d).key === key);
+  // The descriptor nested in a leaf's object data, changed and written back.
+  const changeNested = (d, change) => {
+    const uni = new VdxfUniValue();
+    uni.fromBuffer(Buffer.from(d.objectdata));
+    const nested = uni.values[0][DataDescriptorKey.vdxfid];
+    change(nested);
+    nested.setFlags();
+    d.objectdata = new VdxfUniValue({values: [{[DataDescriptorKey.vdxfid]: nested}]}).toBuffer();
+  };
+
+  it('has no row when no field carries key data', () => {
+    const note = keyDataNote(sentLeavesKeyData(fullDetail(), storedWith(() => {})));
+    expect(note).toBeNull();
+    expect(technical(groupSentFields(sharedFields(fullDetail(), storedWith(() => {})), {saltNote: true, keyNote: note})).keyNote).toBeUndefined();
+  });
+
+  it('counts one field with a public key', () => {
+    const hex = storedWith(m => (m.dataDescriptors[indexOf(m, IDENTITY_FIRSTNAME.vdxfid)].epk = KEY));
+    expect(keyDataNote(sentLeavesKeyData(fullDetail(), hex))).toEqual({
+      title: '1 field also carries key data from the issuer',
+      kinds: 'Public key',
+    });
+  });
+
+  it('counts each field once and names every kind in the fixed order, also a key in the nested descriptor', () => {
+    const hex = storedWith(m => {
+      // A secret key and a viewing key on one field, a VDXF key on another, a public key nested in a third.
+      const [first, last, number] = [IDENTITY_FIRSTNAME, IDENTITY_LASTNAME, IDENTITY_PASSPORT_IDNUMBER].map(k => m.dataDescriptors[indexOf(m, k.vdxfid)]);
+      first.ssk = KEY;
+      first.ivk = KEY;
+      last.vdxfKey = ISSUER;
+      changeNested(number, n => (n.epk = KEY));
+    });
+    expect(keyDataNote(sentLeavesKeyData(fullDetail(), hex))).toEqual({
+      title: '3 fields also carry key data from the issuer',
+      kinds: 'Key, Public key, Viewing key, Secret key',
+    });
+  });
+
+  // Wraps a descriptor three levels deep inside a leaf: leaf > a > b > c, c changed by `change`.
+  const nestDeep = (leaf, change) => {
+    const c = new DataDescriptor({version: leaf.version, flags: 0, objectdata: Buffer.from('c')});
+    change(c);
+    c.setFlags();
+    const wrap = inner => {
+      const w = new DataDescriptor({version: leaf.version, flags: 0, objectdata: new VdxfUniValue({values: [{[DataDescriptorKey.vdxfid]: inner}]}).toBuffer()});
+      w.setFlags();
+      return w;
+    };
+    leaf.objectdata = new VdxfUniValue({values: [{[DataDescriptorKey.vdxfid]: wrap(wrap(c))}]}).toBuffer();
+  };
+
+  it('finds a key three levels deep as the only keyed field', () => {
+    const hex = storedWith(m => nestDeep(m.dataDescriptors[indexOf(m, IDENTITY_FIRSTNAME.vdxfid)], c => (c.epk = KEY)));
+    expect(keyDataNote(sentLeavesKeyData(fullDetail(), hex))).toEqual({
+      title: '1 field also carries key data from the issuer',
+      kinds: 'Public key',
+    });
+  });
+
+  it('counts a field nested past the depth limit as carrying key data, and does not throw', () => {
+    const hex = storedWith(m => {
+      const leaf = m.dataDescriptors[indexOf(m, IDENTITY_FIRSTNAME.vdxfid)];
+      let inner = new DataDescriptor({version: leaf.version, flags: 0, objectdata: Buffer.from('c')});
+      for (let i = 0; i < 60; i++) {
+        inner = new DataDescriptor({version: leaf.version, flags: 0, objectdata: new VdxfUniValue({values: [{[DataDescriptorKey.vdxfid]: inner}]}).toBuffer()});
+      }
+      leaf.objectdata = new VdxfUniValue({values: [{[DataDescriptorKey.vdxfid]: inner}]}).toBuffer();
+    });
+    expect(sentLeavesKeyData(fullDetail(), hex).count).toBe(1);
+  });
+
+  it('counts a top-level public key and a secret key three levels deep as 2 fields', () => {
+    const hex = storedWith(m => {
+      m.dataDescriptors[indexOf(m, IDENTITY_FIRSTNAME.vdxfid)].epk = KEY;
+      nestDeep(m.dataDescriptors[indexOf(m, IDENTITY_LASTNAME.vdxfid)], c => (c.ssk = KEY));
+    });
+    expect(keyDataNote(sentLeavesKeyData(fullDetail(), hex))).toEqual({
+      title: '2 fields also carry key data from the issuer',
+      kinds: 'Public key, Secret key',
+    });
+  });
+
+  it('reads the answer that is sent: a partial share drops the keys of a shared field', () => {
+    const hex = storedWith(m => (m.dataDescriptors[indexOf(m, IDENTITY_FIRSTNAME.vdxfid)].epk = KEY));
+    expect(sentLeavesKeyData(detailOf(labRequest()), hex)).toEqual({count: 0, kinds: []});
+    expect(sentLeavesKeyData(fullDetail(), 'not hex')).toEqual({count: 0, kinds: []});
+  });
+
+  it('is a row of Technical data after the salt row, not a field: the groups and counts stay the same', () => {
+    const fields = sharedFields(fullDetail(), storedWith(() => {}));
+    const keyNote = {title: '2 fields also carry key data from the issuer', kinds: 'Key, Secret key'};
+    const without = groupSentFields(fields, {saltNote: true});
+    const withRow = groupSentFields(fields, {saltNote: true, keyNote});
+    expect(withRow.map(g => [g.title, g.fields.length])).toEqual(without.map(g => [g.title, g.fields.length]));
+    expect(technical(withRow)).toMatchObject({note: 'Each field also carries a random salt', keyNote});
+    // No technical field and no salt row: the group shows for the key data row alone.
+    expect(groupSentFields([], {keyNote})).toEqual([{title: 'Technical data', fields: [], keyNote}]);
   });
 });
 
