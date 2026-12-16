@@ -43,6 +43,7 @@ import {
   readDebugCloudStore,
   setDebugCloudStore,
 } from '../../../utils/cloudBackup/debugCloudStore';
+import {readDebugTestnetZSeed, setDebugTestnetZSeed} from '../debugTestnetZSeed';
 
 const IS_ANDROID = Platform.OS === 'android';
 
@@ -122,6 +123,7 @@ export default function Welcome({navigation, route}) {
   const [listSheet, setListSheet] = useState(false);
   const look = useRef(0);
   const [debugStore, setDebugStore] = useState(null);
+  const [testnetZSeed, setTestnetZSeed] = useState(false);
   const taps = useRef(0);
   const later = useRef(null);
   const waitSecure = useRef(() => {});
@@ -363,7 +365,13 @@ export default function Welcome({navigation, route}) {
   // Debug builds only: the cloud store switch, so a fresh install can restore from the fake store.
   useEffect(() => {
     if (DEV && testSheet) readDebugCloudStore().then(setDebugStore);
+    if (DEV && testSheet) readDebugTestnetZSeed().then(setTestnetZSeed);
   }, [testSheet]);
+  // Debug builds only: a new testnet wallet also gets the Z seed (QA of Z funds, debugTestnetZSeed.js).
+  const toggleTestnetZSeed = async () => {
+    await setDebugTestnetZSeed(!testnetZSeed);
+    setTestnetZSeed(!testnetZSeed);
+  };
   const nextDebugStore = async () => {
     const next = DEBUG_STORE_MODES[(DEBUG_STORE_MODES.indexOf(debugStore) + 1) % DEBUG_STORE_MODES.length];
     await setDebugCloudStore(next);
@@ -508,6 +516,13 @@ export default function Welcome({navigation, route}) {
             label={`Debug cloud store: ${debugStoreLabel(debugStore)}`}
             onPress={nextDebugStore}
             testID="welcome-debug-cloud-store"
+          />
+        ) : null}
+        {DEV ? (
+          <TextLink
+            label={`Debug testnet Z seed: ${testnetZSeed ? 'On' : 'Off'}`}
+            onPress={toggleTestnetZSeed}
+            testID="welcome-debug-testnet-z-seed"
           />
         ) : null}
       </TestnetSheet>

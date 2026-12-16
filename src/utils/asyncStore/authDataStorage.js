@@ -309,6 +309,14 @@ export const storeUser = (authData, users) =>
     if (typeof authData.publicId === 'string' && authData.publicId.length > 0) {
       userObj.publicId = authData.publicId;
     }
+    // The first block to scan for each shielded (dlight) coin of a wallet whose seed the app made
+    // (utils/api/channels/dlight/birthday.js). Absent: the Sapling activation, as before.
+    const dlightBirthdays = Object.entries(authData.dlightBirthdays || {}).filter(
+      ([coinId, height]) => typeof coinId === 'string' && Number.isSafeInteger(height) && height > 0,
+    );
+    if (dlightBirthdays.length > 0) {
+      userObj.dlightBirthdays = Object.fromEntries(dlightBirthdays);
+    }
 
     _users.push(userObj);
     let _toStore = {...storedUsersRecord, users: _users};

@@ -29,6 +29,7 @@ import {
 } from "../../../../../utils/constants/storeType";
 import { requestSeeds } from '../../../../../utils/auth/authBox'
 import { DLIGHT_PRIVATE } from '../../../../../utils/constants/intervalConstants'
+import { dlightBirthdayFor } from '../../../../../utils/api/channels/dlight/birthday'
 import {
   getContextActionScope,
   getContextSessionScope,
@@ -198,6 +199,14 @@ const makeDlightInitBlockedError = (code, coinId, accountHash) => {
   error.code = code;
   error.accountHash = accountHash;
   return error;
+};
+
+// The stored account record (it holds the dlight birthdays), else the open account.
+const dlightBirthdayOf = (state, accountHash, coinId) => {
+  const record = (state?.authentication?.accounts || []).find(
+    account => account?.accountHash === accountHash,
+  );
+  return dlightBirthdayFor(record ?? state?.authentication?.activeAccount, coinId);
 };
 
 // Initializes dlight wallet by either creating a backend native wallet and opening it or just opening it
@@ -393,6 +402,7 @@ export const initDlightWallet = async (coinObj, requestContext = null) => {
             Number(lightWalletEndpointArr[1]),
             mnemonicSeed,
             extsk,
+            dlightBirthdayOf(getState(), accountHash, id),
           ),
         ), DLIGHT_TEARDOWN_TIMEOUT_MS, makeDlightInitError(coinObj.id, new Error("Timed out while initializing dlight wallet"))),
       );
@@ -438,6 +448,7 @@ export const initDlightWallet = async (coinObj, requestContext = null) => {
             Number(lightWalletEndpointArr[1]),
             mnemonicSeed,
             extsk,
+            dlightBirthdayOf(getState(), accountHash, id),
           ),
         ),
       );
@@ -726,6 +737,7 @@ export const closeDlightWallet = async (
                 Number(endpointParts[1]),
                 mnemonicSeed,
                 spendingKey,
+                dlightBirthdayOf(getState(), accountHash, id),
               );
             } finally {
               // The native bridge now owns its argument. Drop every additional

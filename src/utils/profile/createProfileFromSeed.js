@@ -66,6 +66,9 @@ export const createProfileFromSeed = async ({
   passwordOf = null,
   publicId = null,
   beforeOpen = null,
+  // The first block to scan per shielded coin ({VRSC: height}), only for a seed the app has just
+  // made (chooseNewWalletBirthdays). Empty: the Sapling activation.
+  dlightBirthdays = {},
 }) => {
   const seeds = buildProfileSeeds(seed, includeDlightSeed);
 
@@ -102,7 +105,7 @@ export const createProfileFromSeed = async ({
     KEY_DERIVATION_VERSION,
     SERVICES_DISABLED_DEFAULT,
     overrides,
-    {passwordOf, publicId},
+    {passwordOf, publicId, dlightBirthdays},
   );
 
   dispatch(action);

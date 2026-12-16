@@ -352,6 +352,8 @@ describe('account-scoped wallet initialization', () => {
       443,
       'captured plaintext seed words',
       '',
+      // The account has no stored dlight birthday: the Sapling activation, as before.
+      227520,
     );
     expect(mockEraseWallet).toHaveBeenCalledWith(
       'VRSC',
@@ -431,6 +433,8 @@ describe('account-scoped wallet initialization', () => {
       443,
       'captured plaintext seed words',
       '',
+      // The account has no stored dlight birthday: the Sapling activation, as before.
+      227520,
     );
     expect(mockEraseWallet).toHaveBeenCalledWith(
       'VRSC',

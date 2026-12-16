@@ -116,7 +116,7 @@ export const addUser = async (
   keyDerivationVersion = KEY_DERIVATION_VERSION,
   disabledServices = SERVICES_DISABLED_DEFAULT,
   testnetOverrides = {},
-  // Redesign Add account: {passwordOf, publicId} (see storeUser).
+  // Redesign Add account: {passwordOf, publicId} (see storeUser). A new wallet: {dlightBirthdays}.
   extra = {},
 ) => {
   const sessionScope = captureSessionScope(store.getState());
@@ -142,6 +142,7 @@ export const addUser = async (
       testnetOverrides,
       passwordOf: extra.passwordOf,
       publicId: extra.publicId,
+      dlightBirthdays: extra.dlightBirthdays,
     },
     users,
   )
