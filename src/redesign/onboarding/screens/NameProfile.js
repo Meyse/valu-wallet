@@ -18,11 +18,11 @@ import {adoptCloudBackupIds} from '../../state/backupState';
 import {useAccounts} from '../../accounts/AccountsContext';
 import {useSelector} from 'react-redux';
 import ValuButton from '../../components/ValuButton';
-import {DenseScreen, ErrorText, Heading, StepList, TopBar, useFocusOnArrival} from '../../components/Layout';
+import {DenseScreen, ErrorText, Heading, StepBlock, TopBar, useFocusOnArrival} from '../../components/Layout';
 import {FieldCard, fieldStyles} from '../fieldCard';
 import StepIcon from '../../components/StepIcons';
 import {PROFILE_NAME_MAX, checkProfileName} from '../../logic/profileName';
-import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
+import {ROUTES, nextRoute} from '../../logic/steps';
 import {colors, radius, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
 import TestnetSheet, {TESTNET_TAPS} from '../TestnetSheet';
@@ -69,7 +69,6 @@ export default function NameProfile({navigation, route}) {
   // "I'm new to Valu": the first step (mockup v2).
   const newUser = !add && ob.path === 'create';
   const accountsUi = useAccounts();
-  const steps = stepListFor(ob.path, ROUTES.name, ob.flow);
   // A5: a recovered wallet that an account on this phone holds. Looked up once per secret.
   const [checking, setChecking] = useState(add && ob.path === 'import');
   useEffect(() => {
@@ -175,8 +174,7 @@ export default function NameProfile({navigation, route}) {
     );
   }
 
-  const Steps = add ? React.Fragment : StepList;
-  const stepProps = add ? {} : {done: steps.done, next: steps.next};
+  const Block = add ? React.Fragment : StepBlock;
   return (
     <DenseScreen
       topBar={<TopBar onBack={() => navigation.goBack()} />}
@@ -188,7 +186,7 @@ export default function NameProfile({navigation, route}) {
           testID={add ? 'add-name-submit' : 'name-continue'}
         />
       }>
-      <Steps {...stepProps}>
+      <Block>
         <View style={styles.content}>
           <Pressable accessible={false} focusable={false} onPress={add ? onTitleTap : undefined} testID="name-title-tap">
             <Heading icon={<StepIcon name="profile" />} title="Name your profile" body="This name shows on this phone and in your cloud backup." />
@@ -209,7 +207,7 @@ export default function NameProfile({navigation, route}) {
             <ErrorText reveal>{duplicateText}</ErrorText>
           </View>
         </View>
-      </Steps>
+      </Block>
       {add ? (
         <TestnetSheet
           visible={testSheet}

@@ -8,14 +8,14 @@ import {
   ErrorText,
   Heading,
   InlineNote,
-  StepList,
+  StepBlock,
   TopBar,
   useFocusOnArrival,
 } from '../../components/Layout';
 import {METER_ROOM, Meter, PasswordField} from '../../components/PasswordFields';
 import StepIcon from '../../components/StepIcons';
 import {getPasswordGate, warmPasswordScorer} from '../../logic/password';
-import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
+import {ROUTES, nextRoute} from '../../logic/steps';
 import {colors, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
 
@@ -38,7 +38,6 @@ export default function CreatePassword({navigation}) {
   const first = useRef(null);
   const second = useRef(null);
   const gate = getPasswordGate(password, confirm);
-  const steps = stepListFor(ob.path, ROUTES.password, ob.flow);
 
   useFocusOnArrival(() => first.current?.focus());
   // Build the word index while the screen slides in, not on the first key.
@@ -64,7 +63,7 @@ export default function CreatePassword({navigation}) {
           </InlineNote>
         </>
       }>
-      <StepList done={steps.done} next={steps.next}>
+      <StepBlock>
         <View style={styles.content}>
           <Heading
             icon={<StepIcon name="password" />}
@@ -107,7 +106,7 @@ export default function CreatePassword({navigation}) {
             </Text>
           </InlineNote>
         </View>
-      </StepList>
+      </StepBlock>
     </DenseScreen>
   );
 }

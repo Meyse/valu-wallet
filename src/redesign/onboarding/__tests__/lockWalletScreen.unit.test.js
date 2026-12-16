@@ -51,7 +51,7 @@ const makeOb = changes => ({
   deviceLock: {supported: true, reason: null, biometric: true},
   lockChoice: null,
   password: '',
-  flow: {biometry: true, bioName: 'Face ID', add: false, deviceLock: true, lockChoice: null},
+  flow: {biometry: true, add: false, deviceLock: true, lockChoice: null},
   setPassword: jest.fn(),
   setUseBiometrics: jest.fn(),
   setLockChoice: jest.fn(),

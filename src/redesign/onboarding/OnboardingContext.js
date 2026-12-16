@@ -2,7 +2,6 @@
 // in React state, until createProfileFromSeed encrypts them. Nothing is persisted or logged.
 import React, {createContext, useContext, useMemo, useRef, useState} from 'react';
 import {recoverySecretChange} from '../logic/recoverySecret';
-import {biometryName} from '../logic/biometry';
 
 const OnboardingContext = createContext(null);
 
@@ -21,7 +20,7 @@ export function OnboardingProvider({
   const [secret, setSecret] = useState(null); // recovery phrase or private key
   const [password, setPassword] = useState('');
   const [useBiometrics, setUseBiometrics] = useState(false);
-  // "Lock your wallet" (option B): what this phone allows ({supported, reason, biometric}, null until
+  // "Lock ValuMe" (option B): what this phone allows ({supported, reason, biometric}, null until
   // read) and the user's choice ('device' | 'password' | null). With 'device', `password` holds the
   // phone lock secret (made and stored on the Lock step): in memory only, as a typed password.
   const [deviceLock, setDeviceLock] = useState(null);
@@ -84,10 +83,9 @@ export function OnboardingProvider({
       setDeviceLock,
       lockChoice,
       setLockChoice,
-      // The options of nextRoute and stepListFor (logic/steps.js) for this run.
+      // The options of nextRoute (logic/steps.js) for this run.
       flow: {
         biometry: biometry?.biometry === true,
-        bioName: biometryName(biometry),
         add: mode === 'add',
         deviceLock: mode !== 'add' && deviceLock?.supported === true,
         lockChoice,

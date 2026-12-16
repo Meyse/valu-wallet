@@ -21,7 +21,7 @@ jest.mock('../../components/Layout', () => {
     ),
     ErrorText: ({children}) => (children ? <T>{children}</T> : null),
     Heading: ({title}) => <T>{title}</T>,
-    StepList: ({children}) => children,
+    StepBlock: ({children}) => children,
     TopBar: () => null,
     useFocusOnArrival: () => {},
   };

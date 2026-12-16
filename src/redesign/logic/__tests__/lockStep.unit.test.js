@@ -8,7 +8,7 @@ jest.mock('../../../utils/keychain/deviceLock', () => ({
   getDeviceLockSecretStatus: jest.fn(),
 }));
 jest.mock('../../../utils/asyncStore/authDataStorage', () => ({readStoredAccounts: jest.fn(async () => [])}));
-import {LOCK_STEP_NAME, ROUTES, nextRoute, stepListFor} from '../steps';
+import {LOCK_STEP_NAME, ROUTES, nextRoute} from '../steps';
 import {
   deviceLockButton,
   deviceLockLead,
@@ -92,29 +92,10 @@ describe('Lock your wallet: step order', () => {
 
   it('Add profile: no Lock, password or Face ID step', () => {
     expect(nextRoute('create', ROUTES.name, {...B, add: true})).toBe('Creating');
-    expect(stepListFor('create', ROUTES.name, {...B, add: true})).toEqual({done: [], current: 'Name your profile', next: []});
   });
 
-  it('step list: "Lock your wallet" in place of Create password and Use Face ID, until the password link', () => {
-    expect(stepListFor('create', ROUTES.lock, {...B, lockChoice: 'device'})).toEqual({
-      done: ['Name your profile'],
-      current: LOCK_STEP_NAME,
-      next: ['Create your Valu ID', 'Verify your identity', 'Customize your profile'],
-    });
-    expect(stepListFor('import', ROUTES.name, B).next).toEqual([LOCK_STEP_NAME, 'Verify your identity']);
-    expect(stepListFor('create', ROUTES.password, {...B, lockChoice: 'password', bioName: 'Touch ID'})).toEqual({
-      done: ['Name your profile'],
-      current: 'Create password',
-      next: ['Use Touch ID', 'Create your Valu ID', 'Verify your identity', 'Customize your profile'],
-    });
-    // No B: as before.
-    expect(stepListFor('create', ROUTES.name, {biometry: true}).next).toEqual([
-      'Create password',
-      'Use Face ID',
-      'Create your Valu ID',
-      'Verify your identity',
-      'Customize your profile',
-    ]);
+  it('the Lock step is called "Lock ValuMe" (Max 2026-12-16: the lock opens the app, all profiles)', () => {
+    expect(LOCK_STEP_NAME).toBe('Lock ValuMe');
   });
 });
 

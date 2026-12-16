@@ -7,8 +7,6 @@ import {act, create} from 'react-test-renderer';
 jest.mock('../Layout', () => ({
   BACK_LEFT_ANDROID: 20,
   BACK_SIZE: 48,
-  DoneSteps: () => null,
-  NextSteps: () => null,
   FadeView: ({children}) => children,
   LogoTile: () => null,
   TopBar: () => null,
@@ -21,7 +19,7 @@ import StepScreen from '../StepScreen';
 const render = props => {
   let tree;
   act(() => {
-    tree = create(<StepScreen done={[]} next={[]} title="Get your HumanPass" body="Body" actions={<Text testID="the-actions">Verify now</Text>} {...props} />);
+    tree = create(<StepScreen title="Get your HumanPass" body="Body" actions={<Text testID="the-actions">Verify now</Text>} {...props} />);
   });
   return tree;
 };

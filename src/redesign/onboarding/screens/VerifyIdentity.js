@@ -127,8 +127,6 @@ export default function VerifyIdentity({navigation}) {
   return (
     <>
       <StepScreen
-        done={[]}
-        next={[]}
         icon={<View style={styles.art}>{icon}</View>}
         title={view.title}
         body={view.body}

@@ -66,7 +66,7 @@ export default function IdentityCheck({navigation}) {
 
   return (
     <>
-      <StepScreen onBack={back} pageTitle={PAGE_TITLE} done={[]} next={[]} icon={icon} title={title} body={body} actions={action} />
+      <StepScreen onBack={back} pageTitle={PAGE_TITLE} icon={icon} title={title} body={body} actions={action} />
       <Sheet {...check.sheetProps} icon={<Icon name="shieldAlert" />} />
     </>
   );

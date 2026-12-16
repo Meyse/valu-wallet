@@ -5,10 +5,10 @@ import React, {useRef, useState} from 'react';
 import {Platform, Pressable, StyleSheet, View} from 'react-native';
 import {FIELD_LABEL, Text, TextInput} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
-import {DenseScreen, ErrorText, Heading, StepList, TopBar, useFocusOnArrival} from '../../components/Layout';
+import {DenseScreen, ErrorText, Heading, StepBlock, TopBar, useFocusOnArrival} from '../../components/Layout';
 import Icon from '../../components/Icon';
 import StepIcon from '../../components/StepIcons';
-import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
+import {ROUTES, nextRoute} from '../../logic/steps';
 import {colors, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
 import {openChipBackup} from '../import/nfcImport';
@@ -27,7 +27,6 @@ export default function ImportNfcPassword({navigation}) {
   const [wrong, setWrong] = useState(false);
   const [opening, setOpening] = useState(false);
   const input = useRef(null);
-  const steps = stepListFor('import', ROUTES.importNfcPassword, ob.flow);
   useFocusOnArrival(() => input.current?.focus());
 
   const open = async () => {
@@ -68,7 +67,7 @@ export default function ImportNfcPassword({navigation}) {
           testID="nfc-password-continue"
         />
       }>
-      <StepList done={steps.done} next={steps.next}>
+      <StepBlock>
         <View style={styles.content}>
           <Heading
             icon={<StepIcon name="import" />}
@@ -116,7 +115,7 @@ export default function ImportNfcPassword({navigation}) {
             <TextLink label="Scan a different chip" onPress={otherChip} testID="nfc-other-chip" />
           </View>
         </View>
-      </StepList>
+      </StepBlock>
     </DenseScreen>
   );
 }

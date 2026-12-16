@@ -32,7 +32,7 @@ jest.mock('../../components/Layout', () => {
     ),
     TopBar: () => null,
     Heading: ({title}) => <Text testID="heading">{title}</Text>,
-    StepList: ({children}) => children,
+    StepBlock: ({children}) => children,
     useFocusOnArrival: () => {},
     useRevealOnFocus: () => () => {},
   };

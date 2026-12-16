@@ -43,7 +43,7 @@ jest.mock('../../components/Layout', () => {
         <T>{body}</T>
       </View>
     ),
-    StepList: ({children}) => children,
+    StepBlock: ({children}) => children,
     TopBar: () => null,
     useFocusOnArrival: () => {},
   };
@@ -56,7 +56,6 @@ jest.mock('../../logic/biometry', () => ({biometryName: () => 'Face ID'}));
 jest.mock('../../logic/steps', () => ({
   ROUTES: {importCloud: 'ImportCloud'},
   nextRoute: () => 'Name',
-  stepListFor: () => ({done: [], next: []}),
 }));
 import ImportCloud from '../screens/ImportCloud';
 

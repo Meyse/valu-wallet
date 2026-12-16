@@ -1,4 +1,4 @@
-// "Lock your wallet" (option B, Max 2026-12-16): one step in place of Create password and Use Face
+// "Lock ValuMe" (option B, Max 2026-12-16): one step in place of Create password and Use Face
 // ID. "Use Face ID" makes the wallet secret, stores it behind the phone lock, and shows the system
 // prompt once (iOS Face ID with the passcode; Android BiometricPrompt with "Use PIN"): the flow goes
 // on only when that prompt gave the secret back. "Use a password instead": Create password, then
@@ -9,7 +9,7 @@ import StepScreen from '../../components/StepScreen';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import Icon from '../../components/Icon';
 import {ErrorText} from '../../components/Layout';
-import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
+import {LOCK_STEP_NAME, ROUTES, nextRoute} from '../../logic/steps';
 import {useOnboarding} from '../OnboardingContext';
 import {DEVICE_LOCK_ERRORS, createDeviceLockSecret} from '../../../utils/keychain/deviceLock';
 import {SETUP_PROMPT, lockCopy, secretReplaceable} from '../deviceLockProbe';
@@ -41,7 +41,6 @@ export default function LockWallet({navigation}) {
     };
   }, [navigation]);
   const copy = lockCopy(ob.deviceLock, ob.biometry);
-  const steps = stepListFor(ob.path, ROUTES.lock, {...ob.flow, lockChoice: 'device'});
 
   const useDevice = async () => {
     if (running.current) return;
@@ -92,12 +91,10 @@ export default function LockWallet({navigation}) {
   return (
     <StepScreen
       onBack={() => navigation.goBack()}
-      done={steps.done}
-      next={steps.next}
       pinActions
       compact
       icon={<Icon name={copy.icon} />}
-      title="Lock your wallet"
+      title={LOCK_STEP_NAME}
       body={copy.body}
       actions={
         <>

@@ -198,8 +198,9 @@ describe('Verify your identity step', () => {
     // The intro has no step rows (design "A Fan").
     expect(mockStep.title).toBe('Get your HumanPass');
     expect(mockStep.body).toBe('Check your ID once. Then prove you are a real person without showing it. It is free.');
-    expect(mockStep.done).toEqual([]);
-    expect(mockStep.next).toEqual([]);
+    // No step list on onboarding steps (Max 2026-12-16).
+    expect(mockStep.done).toBeUndefined();
+    expect(mockStep.next).toBeUndefined();
     // A short phone: the buttons are a pinned bottom group, never below the screen edge.
     expect(mockStep.pinActions).toBe(true);
     expect(primary().props.label).toBe('Verify now');

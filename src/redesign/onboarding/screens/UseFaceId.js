@@ -1,43 +1,74 @@
-// R07 Use Face ID. "Turn on Face ID" lets the OS ask for access (R08 is the system prompt).
-import React, {useState} from 'react';
+// R07 Use Face ID. "Turn on Face ID" shows the system biometric prompt at the tap (Max 2026-12-16;
+// R08 is the system prompt): the flow goes on only when the prompt succeeds. A closed prompt stays on
+// the step with no error. Creating still writes the key (createProfileFromSeed,
+// storeBiometricPassword): on iOS that write shows no second prompt on a phone with no Face ID entry
+// of this app; Android shows BiometricPrompt again there (accepted by Max for now).
+import React, {useEffect, useRef, useState} from 'react';
 import StepScreen from '../../components/StepScreen';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import Icon from '../../components/Icon';
 import {ErrorText} from '../../components/Layout';
-import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
+import {ROUTES, nextRoute} from '../../logic/steps';
 import {useOnboarding} from '../OnboardingContext';
 import {biometryIcon, biometryName} from '../../logic/biometry';
+import {BIOMETRIC_CHECK, confirmBiometric} from '../../../utils/keychain/biometricCheck';
 
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
 export default function UseFaceId({navigation}) {
   const ob = useOnboarding();
   const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  // A prompt counts only while this step is on screen: Back (or any move away) during the prompt
+  // drops its result, so a late success never navigates (as LockWallet.js).
+  const attempt = useRef(0);
+  useEffect(() => {
+    const blur = navigation.addListener?.('blur', () => {
+      attempt.current += 1;
+    });
+    return () => {
+      attempt.current += 1;
+      blur?.();
+    };
+  }, [navigation]);
   const name = biometryName(ob.biometry);
   const isFace = /face/i.test(name);
-  const steps = stepListFor(ob.path, ROUTES.faceId, ob.flow);
 
   const go = use => {
     ob.setUseBiometrics(use);
     navigation.navigate(nextRoute(ob.path, ROUTES.faceId, ob.flow));
   };
 
-  // The biometric credential is written by createProfileFromSeed at the end (storeBiometricPassword),
-  // which is when iOS shows its Face ID prompt. Here the user only makes the choice.
-  const turnOn = () => {
+  const turnOn = async () => {
+    if (running.current) return;
     setError(null);
     if (ob.biometry?.biometry !== true) {
       setError(`${cap(name)} is not set up on this phone.`);
       return;
     }
-    go(true);
+    running.current = true;
+    const mine = ++attempt.current;
+    setBusy(true);
+    try {
+      const result = await confirmBiometric(`Turn on ${name} for ValuMe`);
+      if (mine !== attempt.current) return;
+      if (result === BIOMETRIC_CHECK.OK) go(true);
+      else if (result === BIOMETRIC_CHECK.FAILED) setError(`${cap(name)} did not work. Try again, or skip for now.`);
+    } finally {
+      running.current = false;
+      if (mine === attempt.current) setBusy(false);
+    }
+  };
+
+  const skip = () => {
+    if (running.current) return;
+    go(false);
   };
 
   return (
     <StepScreen
       onBack={() => navigation.goBack()}
-      done={steps.done}
-      next={steps.next}
       // A short phone (iOS QA, 375 x 667): the buttons are pinned and the logo tile is left out, so "Skip for now" shows.
       pinActions
       compact
@@ -51,8 +82,8 @@ export default function UseFaceId({navigation}) {
       actions={
         <>
           <ErrorText>{error}</ErrorText>
-          <ValuButton label={`Turn on ${name}`} onPress={turnOn} testID="faceid-on" />
-          <TextLink label="Skip for now" onPress={() => go(false)} testID="faceid-skip" />
+          <ValuButton label={`Turn on ${name}`} onPress={turnOn} loading={busy} testID="faceid-on" />
+          <TextLink label="Skip for now" onPress={skip} testID="faceid-skip" />
         </>
       }
     />

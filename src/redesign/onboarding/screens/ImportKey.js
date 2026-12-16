@@ -5,10 +5,10 @@ import {TEXT_FIELD_LABEL, Text, TextInput} from '../../components/Text';
 // Same clipboard API as the rest of the app (SendWizardRecipient, AddressBook).
 import {Clipboard} from 'react-native';
 import ValuButton, {TextLink} from '../../components/ValuButton';
-import {DenseScreen, ErrorText, Heading, StepList, TopBar, useFocusOnArrival} from '../../components/Layout';
+import {DenseScreen, ErrorText, Heading, StepBlock, TopBar, useFocusOnArrival} from '../../components/Layout';
 import StepIcon from '../../components/StepIcons';
 import {checkPrivateKey} from '../../logic/importValidation';
-import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
+import {ROUTES, nextRoute} from '../../logic/steps';
 import {colors, radius, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
 import useSecureScreen from '../../components/useSecureScreen';
@@ -25,7 +25,6 @@ export default function ImportKey({navigation}) {
   const [focused, setFocused] = useState(false);
   const [checked, setChecked] = useState(false);
   const input = useRef(null);
-  const steps = stepListFor('import', ROUTES.importKey, ob.flow);
 
   useFocusOnArrival(() => input.current?.focus());
 
@@ -59,7 +58,7 @@ export default function ImportKey({navigation}) {
         footer={
           <ValuButton label="Continue" onPress={next} disabled={result.status !== 'valid'} testID="key-continue" />
         }>
-        <StepList done={steps.done} next={steps.next}>
+        <StepBlock>
           <View style={styles.content}>
             <Heading
               icon={<StepIcon name="import" />}
@@ -103,7 +102,7 @@ export default function ImportKey({navigation}) {
               <TextLink label="Paste key" onPress={paste} testID="key-paste" />
             </View>
           </View>
-        </StepList>
+        </StepBlock>
     </DenseScreen>
   );
 }

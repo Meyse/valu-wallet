@@ -786,7 +786,7 @@ const RevealFocusedContext = createContext(null);
 // Scrolls a view (an error that appears under a field) into view above the button or the keyboard,
 // when its end is out of view. Both DenseScreen versions give it; ErrorText uses it.
 const RevealViewContext = createContext(null);
-// The iOS DenseScreen's ref for StepList's block (the step's own content, without the next steps).
+// The iOS DenseScreen's ref for StepBlock (the step's own content, without the next steps of StepList).
 const BlockEndContext = createContext(null);
 
 // Large text with the keyboard open (iOS, and Android since its QA of mockup v2): the button ends
@@ -836,7 +836,7 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
   marginNow.current = margin;
   const inlineNow = useRef(false);
   inlineNow.current = inline;
-  const blockEnd = useRef(null); // StepList's block (BlockEndContext)
+  const blockEnd = useRef(null); // StepBlock (BlockEndContext)
   const offset = useRef(0); // current scroll position
   const goal = useRef(0); // last position this screen scrolled to while the keyboard is open
   const extraRoom = useRef(0); // the focused field's extra room (useRevealOnFocus)
@@ -857,7 +857,7 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
         (x, y, w, h) => go(Math.max(base, revealTarget({fieldTop: CONTENT_TOP + y, fieldHeight: h, extra: extraRoom.current, visible, end}))),
         () => go(base),
       );
-    // The end to show: the step's block (StepList: not the next steps under it), or with the button
+    // The end to show: the step's block (StepBlock: not the next steps of StepList under it), or with the button
     // in the content, all of it.
     const block = marginNow.current > 0 && !inlineNow.current ? blockEnd.current : null;
     if (!block) return toField(max);
@@ -1248,23 +1248,32 @@ export function InlineNote({where, children}) {
   return children;
 }
 
+// The current step's block inside a dense screen (children: step icon, title, body, fields). The
+// iOS DenseScreen keeps it in view above the button. The onboarding steps use it alone: no step list
+// there (Max 2026-12-16); the backup steps put it inside StepList.
+export function StepBlock({style, children}) {
+  const blockEnd = useContext(BlockEndContext);
+  return (
+    <View
+      ref={
+        blockEnd
+          ? node => {
+              blockEnd.current = node;
+            }
+          : undefined
+      }
+      style={style}>
+      {children}
+    </View>
+  );
+}
+
 export function StepList({done = [], next: nextSteps = [], children}) {
   const next = useContext(InlineFooterContext) ? [] : nextSteps;
-  const blockEnd = useContext(BlockEndContext);
   return (
     <View>
       <DoneSteps steps={done} />
-      <View
-        ref={
-          blockEnd
-            ? node => {
-                blockEnd.current = node;
-              }
-            : undefined
-        }
-        style={done.length ? {marginTop: 40} : null}>
-        {children}
-      </View>
+      <StepBlock style={done.length ? {marginTop: 40} : null}>{children}</StepBlock>
       {next.length ? (
         <View style={{marginTop: 40}}>
           <NextSteps steps={next} />
