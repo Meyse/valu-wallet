@@ -230,6 +230,30 @@ describe('Android vault: a transient empty read never erases; only KEY_PERMANENT
       await expectNothingErased();
     });
 
+    it('KEY_ONLY and an account list that reads empty (its record read null): retryable, the vault is not replaced', async () => {
+      await AsyncStorage.removeItem(USER_DATA_STORAGE_INTERNAL_KEY);
+      phone.fail = {statusEmpty: true};
+      await expect(storeBiometricPassword('newProfile', 'new-pw')).rejects.toMatchObject({code: READ});
+      await expectNothingErased();
+    });
+
+    it('a valid key and the stored-vault flag, but the vault read null: retryable, the other entry is not overwritten', async () => {
+      // (The storage mock's getItem is a jest.fn: its own implementation is kept and put back.)
+      const prompts = phone.prompts;
+      const impl = AsyncStorage.getItem.getMockImplementation();
+      AsyncStorage.getItem.mockImplementation((key, ...rest) =>
+        key === VAULT_KEY ? Promise.resolve(null) : impl(key, ...rest),
+      );
+      try {
+        await expect(storeBiometricPassword('newProfile', 'new-pw')).rejects.toMatchObject({code: READ});
+      } finally {
+        AsyncStorage.getItem.mockImplementation(impl);
+      }
+      // Refused before the prompt.
+      expect(phone.prompts).toBe(prompts);
+      await expectNothingErased();
+    });
+
     it('take read nothing: the handle is not used, the write asks with its prompt and keeps the other entry', async () => {
       const {result, handle} = await prepareBiometricPasswordStore({title: 'Turn on'});
       expect(result).toBe(BIOMETRIC_CHECK.OK);

@@ -142,6 +142,17 @@ describe('Lock ValuMe: is it offered on this phone', () => {
     // Only password accounts on disk: a new secret is fine (it opens nothing else).
     await expect(secretReplaceable({deps: deps(null, 'present', [{accountHash: 'b'}])})).resolves.toBe(true);
   });
+
+  it('a null or undefined account read is never an empty list: refuses, whatever the secret status', async () => {
+    for (const read of [null, undefined]) {
+      const d = {...deps(null, 'present', []), readStoredAccounts: jest.fn(async () => read)};
+      await expect(secretReplaceable({deps: d})).resolves.toBe(false);
+      await expect(probeDeviceLock({deps: {...d, getDeviceLockSupport: async () => ({supported: true, biometric: true})}})).resolves.toMatchObject({
+        supported: false,
+        reason: 'in-use',
+      });
+    }
+  });
 });
 
 describe('Lock ValuMe: copy', () => {

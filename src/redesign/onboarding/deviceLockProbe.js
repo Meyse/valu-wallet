@@ -7,8 +7,8 @@ import {biometryIcon, biometryName} from '../logic/biometry';
 // May the Lock step write a new secret? Only when no wallet on this phone still opens with the stored
 // one. The DURABLE account list decides (the store can be empty after a startup that failed before
 // it loaded the accounts): a phone lock account there allows a new secret only when the stored one
-// is gone for good ('missing'); a list that cannot be read, or a status that is not known, refuses.
-// Resolves true or false; never throws.
+// is gone for good ('missing'); a list that cannot be read (a failed, null or undefined read, never
+// taken as an empty list), or a status that is not known, refuses. Resolves true or false; never throws.
 export async function secretReplaceable({deps = {}} = {}) {
   let stored;
   try {
@@ -16,7 +16,8 @@ export async function secretReplaceable({deps = {}} = {}) {
   } catch (e) {
     return false;
   }
-  if (!(stored ?? []).some(account => account?.deviceLock === true)) return true;
+  if (!Array.isArray(stored)) return false;
+  if (!stored.some(account => account?.deviceLock === true)) return true;
   try {
     return (await (deps.getDeviceLockSecretStatus ?? getDeviceLockSecretStatus)()) === 'missing';
   } catch (e) {

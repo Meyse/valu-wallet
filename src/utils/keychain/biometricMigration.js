@@ -5,6 +5,7 @@ import {saltedDecryptMGK, saltedEncryptMGK} from '../crypto/crypto';
 import {
   ANDROID_BIOMETRIC_CREDENTIAL_STATUS,
   assertBiometricVaultReplaceable,
+  createBiometricCredentialUnreadableError,
   generateBiometricCredential,
   getAndroidBiometricCredentialStatus,
   getBiometricCredential,
@@ -288,6 +289,9 @@ const persistAndVerifyDestination = async (
 
 const removeVerifiedSources = async sources => {
   const removals = [];
+  // The legacy vault's wrapping credential goes only with the vault it opened. A credential with no
+  // vault read (a read that came back null can be a failed read) is kept: deleting it would make
+  // that vault unreadable for good. A later migration reads the vault and removes both.
   if (sources.preCurrentVault) {
     removals.push(async () => {
       await AsyncStorage.removeItem(
@@ -297,8 +301,6 @@ const removeVerifiedSources = async sources => {
         await removePreCurrentSetBiometricCredential();
       }
     });
-  } else if (sources.vaultCredential) {
-    removals.push(() => removePreCurrentSetBiometricCredential());
   }
   if (sources.directService) {
     removals.push(() => removePreCurrentSetLegacyBiometricData());
@@ -338,6 +340,14 @@ const migrateUnlocked = async (title, replaceUnreadableVault) => {
     assertBiometricVaultReplaceable(destinationStatus, destination, replaceUnreadableVault);
     await discardUnrecoverableDestination();
     destination = null;
+  } else if (
+    destination == null &&
+    destinationStatus === ANDROID_BIOMETRIC_CREDENTIAL_STATUS.VALID &&
+    SecureStorage.biometryFlagSet()
+  ) {
+    // A usable key and the stored-vault flag, but the destination read null: a failed read, not an
+    // empty vault. Merging into {} would replace its entries. Retryable; nothing is written.
+    throw createBiometricCredentialUnreadableError();
   }
   const current = await readCurrentDestination(
     destinationStatus,

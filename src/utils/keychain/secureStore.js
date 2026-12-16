@@ -20,6 +20,7 @@ import { saltedDecryptMGK, saltedEncryptMGK } from '../crypto/crypto';
 import { 
   ANDROID_BIOMETRIC_CREDENTIAL_STATUS,
   assertBiometricVaultReplaceable,
+  createBiometricCredentialUnreadableError,
   createBiometricPasswordNotFoundError,
   generateBiometricCredential,
   generatePersistentCredential, 
@@ -1256,6 +1257,11 @@ class SecureStore {
       createdCredential = await generateBiometricCredential();
       // A handle of a prompt before this new key can never open it.
       if (vaultHandle != null) await releaseAuthorizedAndroidBiometricCredential(vaultHandle);
+    } else if (previousVault == null && this.biometryFlagSet()) {
+      // A usable key and the stored-vault flag, but the vault read null: a failed read, not an empty
+      // vault. Writing now would replace every other entry. Retryable; nothing is written.
+      if (vaultHandle != null) await releaseAuthorizedAndroidBiometricCredential(vaultHandle);
+      throw createBiometricCredentialUnreadableError();
     } else if (vaultHandle != null) {
       // Onboarding (one prompt): the credential that the prompt at "Turn on" opened. When it is gone
       // or no longer valid (app restart, too old, the key changed), the prompt below asks again.

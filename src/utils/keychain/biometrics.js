@@ -91,11 +91,14 @@ export const getBiometricPassword = async (accountHash, title) =>
 
 // A stored profile (not one of `coveredKeys`, the entries this write sets or replaces) with Face ID
 // on expects its entry in the stored vault. Cannot tell (a damaged or locked account list): true.
+// Only asked with a vault stored, so a list that reads null or empty (a record read that came back
+// null gives an empty list) cannot be told apart from a failed read: true, nothing replaced.
 const otherProfilesExpectEntries = async coveredKeys => {
   try {
     // Required here, not imported: the account storage loads the Redux store.
     const {readStoredAccounts} = require('../asyncStore/authDataStorage');
     const accounts = await readStoredAccounts();
+    if (!Array.isArray(accounts) || accounts.length === 0) return true;
     return accounts.some(account => account?.biometry === true && !coveredKeys.has(account.accountHash));
   } catch (e) {
     return true;

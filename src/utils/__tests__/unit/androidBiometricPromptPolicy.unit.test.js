@@ -309,6 +309,21 @@ describe('Android biometric prompt security policy', () => {
       expect(keyBody).toMatch(/if \(privateKey == null\) \{\s*throw new IllegalStateException/);
     });
 
+    it('isKeyGone: "gone" only after two separate Keystore loads both report no alias; a failed load throws', () => {
+      const body = methodBody(source, 'private boolean isKeyGone(String alias) throws Exception {', 'private static Exception asException(');
+      expect(body).toMatch(
+        /if \(loadKeyStore\(\)\.containsAlias\(alias\)\) return false;\s*return !loadKeyStore\(\)\.containsAlias\(alias\);\s*\}/,
+      );
+      expect(body).not.toMatch(/catch|null/);
+      // The residual risk is named where the decision is made (open for Max).
+      const doc = source.slice(source.lastIndexOf('/**', source.indexOf('private boolean isKeyGone(')), source.indexOf('private boolean isKeyGone('));
+      expect(doc).toContain('AndroidKeyStoreSpi.engineContainsAlias suppresses lookup');
+      // Its two callers: the ciphertext read (a failed check is READ_ERROR) and the slot key check.
+      expect(uses(/isKeyGone\(alias\)/).map(({index}) => memberOf(index)).sort()).toEqual(['checkSlotKey', 'readStoredCiphertext']);
+      const helper = methodBody(source, 'private StoredCiphertext readStoredCiphertext(', 'private SlotKey checkSlotKey(');
+      expect(helper).toMatch(/hasAlias = !isKeyGone\(alias\);\s*\} catch \(Throwable error\) \{\s*return new StoredCiphertext\(CiphertextState\.READ_ERROR/);
+    });
+
     it('the dedicated status and codes are reached only from a gone or invalidated key, or MALFORMED data', () => {
       const dedicated = uses(
         /STATUS_KEY_PERMANENTLY_INVALIDATED|E_VAULT_KEY_PERMANENTLY_INVALIDATED|E_DEVICE_LOCK_KEY_PERMANENTLY_INVALIDATED|pending\.invalidatedCode|new SlotKey\(true|eraseSlot = true/,

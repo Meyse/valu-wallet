@@ -432,6 +432,10 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
    * The key alias is gone: two separate Keystore loads both report no alias. (Android Keystore can
    * report a missing alias for a failed lookup; one more load keeps a single failure from reading as
    * a lost key.) A failed load throws (retryable).
+   *
+   * Residual risk (open decision for Max): AndroidKeyStoreSpi.engineContainsAlias suppresses lookup
+   * exceptions and returns false, so two transient lookup failures in a row still read as "gone"
+   * and lead to the dedicated KEY_PERMANENTLY_INVALIDATED error (vault and key erased).
    */
   private boolean isKeyGone(String alias) throws Exception {
     if (loadKeyStore().containsAlias(alias)) return false;
