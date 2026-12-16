@@ -1138,6 +1138,25 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
 
   // ---- "Lock your wallet" (option B): the device lock slot ----
 
+  /**
+   * The ciphertext of the device lock slot. A failed read of the preferences file throws as is (a
+   * retryable failure, never "invalidated"); only a stored value of the wrong type or form is an
+   * InvalidCredentialStateException.
+   */
+  private String readDeviceLockCiphertext() throws Exception {
+    final Object stored = preferences(DEVICE_LOCK_PREFERENCES_NAME)
+      .getAll()
+      .get(CREDENTIAL_CIPHERTEXT);
+    if (stored == null) return null;
+    if (!(stored instanceof String)) {
+      throw new InvalidCredentialStateException(
+        "Device lock ciphertext has an invalid storage type."
+      );
+    }
+    decodeCanonicalCiphertext((String) stored);
+    return (String) stored;
+  }
+
   private boolean isDeviceSecure() {
     KeyguardManager keyguard = (KeyguardManager) reactContext.getSystemService(
       Context.KEYGUARD_SERVICE
@@ -1203,9 +1222,7 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
         KeyStore keyStore = loadKeyStore();
         String encoded;
         try {
-          encoded = readCanonicalCiphertext(
-            preferences(DEVICE_LOCK_PREFERENCES_NAME)
-          );
+          encoded = readDeviceLockCiphertext();
         } catch (InvalidCredentialStateException error) {
           promise.resolve(STATUS_INVALIDATED);
           return;
@@ -1385,15 +1402,17 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
 
       final String encoded;
       try {
-        encoded = readCanonicalCiphertext(
-          preferences(DEVICE_LOCK_PREFERENCES_NAME)
-        );
+        encoded = readDeviceLockCiphertext();
       } catch (InvalidCredentialStateException error) {
         promise.reject(
           "E_DEVICE_LOCK_INVALIDATED",
           "The device lock secret is damaged.",
           error
         );
+        return;
+      } catch (Throwable error) {
+        // A failed read of the file is not a lost secret: try again.
+        rejectKeystoreFailure(promise, "READ", error);
         return;
       }
       if (encoded == null) {

@@ -18,6 +18,7 @@ import {
 } from '../accounts/accountActions';
 import {publicIdsForSecret} from '../accounts/walletIdentity';
 import {clearActiveAccountLifecycles} from '../../actions/actions/account/dispatchers/account';
+import {saveGeneralSettings} from '../../actions/actions/WalletSettings';
 
 // run: the onboarding values of this attempt ({path, profileName, secret, password, seedHasZ,
 // testProfile, useBiometrics, deviceLock, cloudBackupId, cloudWalletId}). deviceLock (option B):
@@ -144,6 +145,14 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
   // A wallet of this attempt that was saved before the error has no file id then: its next cloud
   // backup makes a new file.
   await recordCloudFile();
+  // Onboarding: the new wallet is the one the next unlock opens, also when the app stops before
+  // Home (after "Restore from backup" the phone still holds the wallet it can no longer open; the
+  // unlock screen must not show that one again). Best effort: a failed write keeps the old default.
+  if (!add) {
+    try {
+      dispatch(await (deps.saveGeneralSettings ?? saveGeneralSettings)({defaultAccount: accountHash}));
+    } catch (e) {}
+  }
   await recordWalletMade(accountHash, path === 'import' ? 'imported' : 'created');
   return accountHash;
 }

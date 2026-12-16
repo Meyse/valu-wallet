@@ -29,6 +29,7 @@ import {decryptkey} from '../../../utils/seedCrypt';
 import {storeBiometricPassword} from '../../../utils/keychain/biometrics';
 import {initializeAccountData} from '../../../actions/actionDispatchers';
 import {createWallet} from '../createWallet';
+import {hashAccountId} from '../../../utils/crypto/hash';
 
 const SECRET = Buffer.alloc(32, 1).toString('base64');
 const PHRASE = 'fixture recovery phrase for the device lock test only';
@@ -70,6 +71,21 @@ describe('Creating with the phone lock', () => {
     expect(JSON.stringify(user)).not.toContain(SECRET);
     expect(storeBiometricPassword).not.toHaveBeenCalled();
     expect(initializeAccountData).toHaveBeenCalledWith(expect.objectContaining({deviceLock: true}), SECRET);
+  });
+
+  it('after Restore from backup the new wallet becomes the default before onboarding ends', async () => {
+    // The phone holds a wallet it can no longer open (its secret is gone), and it is the default.
+    await seedAccounts([{name: 'Old wallet', password: SECRET}]);
+    await updateUsers(users => users.map(user => ({...user, deviceLock: true})));
+    store.dispatch(signOut());
+    store.dispatch(setAccounts(await storedUsers()));
+    const {saveGeneralSettings} = require('../../../actions/actions/WalletSettings');
+    store.dispatch(await saveGeneralSettings({defaultAccount: hashAccountId('Old wallet')}));
+    const NEW = Buffer.alloc(32, 7).toString('base64');
+    await createWallet(run({password: NEW, deviceLock: true}), {getState: store.getState, dispatch: store.dispatch});
+    // Stored, not only in the store: a cold start opens the restored wallet.
+    const {loadSettings} = require('../../../utils/asyncStore/settingsStorage');
+    expect((await loadSettings()).generalWalletSettings.defaultAccount).toBe(hashAccountId('Main wallet'));
   });
 
   it('password path: unchanged (no deviceLock, the Face ID entry holds the typed password)', async () => {

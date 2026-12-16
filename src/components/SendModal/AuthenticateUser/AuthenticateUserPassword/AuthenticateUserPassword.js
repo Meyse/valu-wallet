@@ -17,6 +17,10 @@ import {
   isBiometricPasswordUnavailableError,
 } from '../../../../utils/keychain/biometrics';
 import AnimatedActivityIndicatorBox from '../../../AnimatedActivityIndicatorBox';
+import {
+  DEVICE_LOCK_ERRORS,
+  readDeviceLockSecret,
+} from '../../../../utils/keychain/deviceLock';
 
 export const disableBiometryForUnavailableLogin = async (
   error,
@@ -109,7 +113,33 @@ const AuthenticateUserPassword = props => {
     }
   }
 
+  // "Lock your wallet" (option B): the stored record says the password is the phone lock secret.
+  // The system prompt gives it; it goes straight to the login and never into the field.
+  const deviceLocked = account?.deviceLock === true;
+  const unlockWithDeviceLock = async () => {
+    let secret;
+    try {
+      secret = await readDeviceLockSecret('Authenticate to unlock profile');
+    } catch (e) {
+      if (e?.code === DEVICE_LOCK_ERRORS.CANCELLED) return;
+      await createAlert(
+        'Unable to log in',
+        e?.code === DEVICE_LOCK_ERRORS.MISSING
+          ? 'This phone can no longer open the wallet. Restore it from your backup.'
+          : 'The phone lock did not open the wallet. Try again.',
+      );
+      return;
+    }
+    await tryUnlockAccount(secret);
+  };
+
   async function onMount() {
+    if (deviceLocked) {
+      if (activeAccount == null || activeAccount.accountHash !== account.accountHash) {
+        await unlockWithDeviceLock();
+      }
+      return;
+    }
     if (
       account != null &&
       account.biometry &&
@@ -164,6 +194,7 @@ const AuthenticateUserPassword = props => {
       }}
       contentContainerStyle={{
       }}>
+      {deviceLocked ? null : (
       <View style={styles.wideBlock}>
         <TextInput
           returnKeyType="done"
@@ -176,6 +207,7 @@ const AuthenticateUserPassword = props => {
           secureTextEntry={true}
         />
       </View>
+      )}
       <View style={styles.wideBlock}>
         <Checkbox.Item
           color={Colors.primaryColor}
@@ -201,10 +233,10 @@ const AuthenticateUserPassword = props => {
         </Button>
         <Button
           buttonColor={Colors.verusGreenColor}
-          textColor={password.length == 0 ? Colors.lightGrey : Colors.secondaryColor}
+          textColor={!deviceLocked && password.length == 0 ? Colors.lightGrey : Colors.secondaryColor}
           style={{width: 148}}
-          disabled={password.length == 0}
-          onPress={() => tryUnlockAccount(password)}>
+          disabled={!deviceLocked && password.length == 0}
+          onPress={() => (deviceLocked ? unlockWithDeviceLock() : tryUnlockAccount(password))}>
           Unlock
         </Button>
       </View>

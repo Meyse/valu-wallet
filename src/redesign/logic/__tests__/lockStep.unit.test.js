@@ -7,8 +7,9 @@ jest.mock('../../../utils/keychain/deviceLock', () => ({
   getDeviceLockSupport: jest.fn(),
   getDeviceLockSecretStatus: jest.fn(),
 }));
+jest.mock('../../../utils/asyncStore/authDataStorage', () => ({readStoredAccounts: jest.fn(async () => [])}));
 import {LOCK_STEP_NAME, ROUTES, nextRoute, stepListFor} from '../steps';
-import {lockCopy, probeDeviceLock} from '../../onboarding/deviceLockProbe';
+import {lockCopy, probeDeviceLock, secretReplaceable} from '../../onboarding/deviceLockProbe';
 
 const walk = (path, opts, from = ROUTES.welcome) => {
   const order = [from];
@@ -111,14 +112,16 @@ describe('Lock your wallet: step order', () => {
 });
 
 describe('Lock your wallet: is it offered on this phone', () => {
-  const deps = (support, status = 'missing') => ({
+  const deps = (support, status = 'missing', stored = []) => ({
     getDeviceLockSupport: jest.fn(async () => support),
     getDeviceLockSecretStatus: jest.fn(async () => status),
+    readStoredAccounts: jest.fn(async () => stored),
   });
 
   it('offered when the phone lock works and no wallet on the phone uses a stored secret', async () => {
     const d = deps({supported: true, reason: null, biometric: true});
-    await expect(probeDeviceLock({accounts: [], deps: d})).resolves.toEqual({supported: true, reason: null, biometric: true});
+    await expect(probeDeviceLock({deps: d})).resolves.toEqual({supported: true, reason: null, biometric: true});
+    expect(d.readStoredAccounts).toHaveBeenCalled();
     expect(d.getDeviceLockSecretStatus).not.toHaveBeenCalled();
   });
 
@@ -128,15 +131,28 @@ describe('Lock your wallet: is it offered on this phone', () => {
   });
 
   it('never writes over a secret that a wallet on this phone still uses (restore path)', async () => {
-    const accounts = [{accountHash: 'a', deviceLock: true}];
-    await expect(probeDeviceLock({accounts, deps: deps({supported: true, biometric: true}, 'present')})).resolves.toEqual({
+    const stored = [{accountHash: 'a', deviceLock: true}];
+    await expect(probeDeviceLock({deps: deps({supported: true, biometric: true}, 'present', stored)})).resolves.toEqual({
       supported: false,
       reason: 'in-use',
       biometric: false,
     });
-    await expect(probeDeviceLock({accounts, deps: deps({supported: true, biometric: true}, 'unknown')})).resolves.toMatchObject({supported: false});
+    await expect(probeDeviceLock({deps: deps({supported: true, biometric: true}, 'unknown', stored)})).resolves.toMatchObject({supported: false});
+    await expect(probeDeviceLock({deps: deps({supported: true, biometric: true}, 'no-lock', stored)})).resolves.toMatchObject({supported: false});
     // The secret is gone for good: a new one may be made.
-    await expect(probeDeviceLock({accounts, deps: deps({supported: true, biometric: true}, 'missing')})).resolves.toMatchObject({supported: true});
+    await expect(probeDeviceLock({deps: deps({supported: true, biometric: true}, 'missing', stored)})).resolves.toMatchObject({supported: true});
+  });
+
+  it('reads the durable list, not the store: an empty store with a phone lock wallet on disk refuses', async () => {
+    // A startup that failed before it loaded the accounts leaves the store empty; the probe takes
+    // no store list at all, only storage.
+    const d = deps({supported: true, biometric: true}, 'present', [{accountHash: 'a', deviceLock: true}]);
+    await expect(secretReplaceable({deps: d})).resolves.toBe(false);
+    // A list that cannot be read refuses too.
+    const broken = {...d, readStoredAccounts: jest.fn(async () => Promise.reject(new Error('busy')))};
+    await expect(secretReplaceable({deps: broken})).resolves.toBe(false);
+    // Only password accounts on disk: a new secret is fine (it opens nothing else).
+    await expect(secretReplaceable({deps: deps(null, 'present', [{accountHash: 'b'}])})).resolves.toBe(true);
   });
 });
 

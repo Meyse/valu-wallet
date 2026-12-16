@@ -4,7 +4,7 @@
 // on only when that prompt gave the secret back. "Use a password instead": Create password, then
 // Use Face ID, as before. The secret stays in memory (the onboarding state) until Creating encrypts
 // the wallet with it, as a typed password.
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import StepScreen from '../../components/StepScreen';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import Icon from '../../components/Icon';
@@ -12,30 +12,49 @@ import {ErrorText} from '../../components/Layout';
 import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
 import {useOnboarding} from '../OnboardingContext';
 import {DEVICE_LOCK_ERRORS, createDeviceLockSecret} from '../../../utils/keychain/deviceLock';
-import {SETUP_PROMPT, lockCopy} from '../deviceLockProbe';
+import {SETUP_PROMPT, lockCopy, secretReplaceable} from '../deviceLockProbe';
 
 export default function LockWallet({navigation}) {
   const ob = useOnboarding();
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
+  // A setup counts only while this step is on screen: Back (or any move away) during the prompt or
+  // the key generation drops its result, so a late success never sets the password or navigates.
+  const attempt = useRef(0);
+  useEffect(() => {
+    const blur = navigation.addListener?.('blur', () => {
+      attempt.current += 1;
+    });
+    return () => {
+      attempt.current += 1;
+      blur?.();
+    };
+  }, [navigation]);
   const copy = lockCopy(ob.deviceLock, ob.biometry);
   const steps = stepListFor(ob.path, ROUTES.lock, {...ob.flow, lockChoice: 'device'});
 
   const useDevice = async () => {
     if (running.current) return;
     running.current = true;
+    const mine = ++attempt.current;
     setBusy(true);
     setError(null);
     try {
+      // Never write over a secret that a wallet on this phone still opens with (the durable list).
+      if (!(await secretReplaceable())) {
+        if (mine === attempt.current) setError('This phone already has a wallet locked this way. Use a password.');
+        return;
+      }
       const secret = await createDeviceLockSecret(SETUP_PROMPT);
+      if (mine !== attempt.current) return;
       ob.setPassword(secret);
       ob.setUseBiometrics(false);
       ob.setLockChoice('device');
       navigation.navigate(nextRoute(ob.path, ROUTES.lock, {...ob.flow, lockChoice: 'device'}));
     } catch (e) {
       // A closed prompt changes nothing: the button stays for a retry.
-      if (e?.code === DEVICE_LOCK_ERRORS.CANCELLED) return;
+      if (mine !== attempt.current || e?.code === DEVICE_LOCK_ERRORS.CANCELLED) return;
       setError(
         e?.code === DEVICE_LOCK_ERRORS.NO_LOCK
           ? 'This phone has no passcode or screen lock now. Set one, or use a password.'
@@ -43,7 +62,7 @@ export default function LockWallet({navigation}) {
       );
     } finally {
       running.current = false;
-      setBusy(false);
+      if (mine === attempt.current) setBusy(false);
     }
   };
 

@@ -33,6 +33,12 @@ jest.mock('../../../utils/keychain/deviceLock', () => ({
   getDeviceLockSecretStatus: jest.fn(),
   getDeviceLockSupport: jest.fn(),
 }));
+let mockReplaceable = true;
+jest.mock('../deviceLockProbe', () => ({
+  ...jest.requireActual('../deviceLockProbe'),
+  secretReplaceable: async () => mockReplaceable,
+}));
+jest.mock('../../../utils/asyncStore/authDataStorage', () => ({readStoredAccounts: jest.fn(async () => [])}));
 import LockWallet from '../screens/LockWallet';
 
 const SECRET = Buffer.alloc(32, 1).toString('base64');
@@ -53,7 +59,16 @@ const makeOb = changes => ({
 });
 
 const render = async () => {
-  const navigation = {navigate: jest.fn(), goBack: jest.fn()};
+  const listeners = {};
+  const navigation = {
+    navigate: jest.fn(),
+    goBack: jest.fn(),
+    addListener: (name, fn) => {
+      listeners[name] = fn;
+      return () => delete listeners[name];
+    },
+    fire: name => listeners[name]?.(),
+  };
   let tree;
   await act(async () => {
     tree = create(<LockWallet navigation={navigation} />);
@@ -62,7 +77,10 @@ const render = async () => {
 };
 
 describe('Lock your wallet step', () => {
-  beforeEach(() => mockCreate.mockReset());
+  beforeEach(() => {
+    mockCreate.mockReset();
+    mockReplaceable = true;
+  });
 
   it('Use Face ID: proves the secret with the system prompt, keeps it as the password, skips the password steps', async () => {
     mockOb = makeOb();
@@ -109,5 +127,36 @@ describe('Lock your wallet step', () => {
     expect(mockOb.setLockChoice).toHaveBeenCalledWith('password');
     expect(navigation.navigate).toHaveBeenCalledWith('CreatePassword');
     expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it('Back while the prompt is open drops a late success: no password set, no navigation', async () => {
+    mockOb = makeOb({path: 'import'});
+    let finish;
+    mockCreate.mockReturnValue(new Promise(resolve => (finish = resolve)));
+    const {tree, navigation} = await render();
+    let pending;
+    await act(async () => {
+      pending = byId(tree, 'lock-device')[0].props.onPress();
+    });
+    await act(async () => {
+      navigation.fire('blur');
+      finish(SECRET);
+      await pending;
+    });
+    expect(mockOb.setPassword).not.toHaveBeenCalled();
+    expect(mockOb.setLockChoice).not.toHaveBeenCalled();
+    expect(navigation.navigate).not.toHaveBeenCalled();
+  });
+
+  it('a wallet on this phone still uses the stored secret: nothing is written, the password is offered', async () => {
+    mockOb = makeOb();
+    mockReplaceable = false;
+    const {tree, navigation} = await render();
+    await act(async () => {
+      await byId(tree, 'lock-device')[0].props.onPress();
+    });
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    expect(byId(tree, 'error-text')[0].props.children).toBe('This phone already has a wallet locked this way. Use a password.');
   });
 });

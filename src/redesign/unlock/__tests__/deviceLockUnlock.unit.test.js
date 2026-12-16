@@ -185,7 +185,8 @@ describe('phone lock helpers', () => {
   it('maps the store errors to unlock states', () => {
     expect(lockStateOfError(err('DEVICE_LOCK_CANCELLED'))).toBe('cancelled');
     expect(lockStateOfError(err('DEVICE_LOCK_MISSING'))).toBe('missing');
-    expect(lockStateOfError(err('DEVICE_LOCK_UNSUPPORTED'))).toBe('missing');
+    // A module that is not there (old binary) is a retry, not the restore path.
+    expect(lockStateOfError(err('DEVICE_LOCK_UNSUPPORTED'))).toBe('failed');
     expect(lockStateOfError(err('DEVICE_LOCK_NO_LOCK'))).toBe('no-lock');
     expect(lockStateOfError(err('E_OTHER'))).toBe('failed');
   });
@@ -214,6 +215,11 @@ describe('phone lock helpers', () => {
     expect(await checkWithDeviceLock('t', check, {deps: read('DEVICE_LOCK_MISSING')})).toEqual({state: 'missing'});
     expect(check).not.toHaveBeenCalled();
     expect(await checkWithDeviceLock('t', check, {deps: {readDeviceLockSecret: async () => SECRET}})).toEqual({state: 'missing'});
+    // Storage busy after a good prompt: a retry, never "this phone can no longer open the wallet".
+    const busy = jest.fn(async () => {
+      throw new Error('Storage is busy');
+    });
+    expect(await checkWithDeviceLock('t', busy, {deps: {readDeviceLockSecret: async () => SECRET}})).toEqual({state: 'failed'});
     expect(await readSecret('t', {deps: read('DEVICE_LOCK_NO_LOCK')})).toEqual({state: 'no-lock'});
   });
 

@@ -8,6 +8,13 @@ import {
   readDeviceLockSecret,
 } from '../../utils/keychain/deviceLock';
 
+// The error of a password that does not open the account (as accountActions isWrongPasswordError;
+// a copy, so this module does not load the account actions and the store).
+const isWrongPasswordError = e => {
+  const m = String(e?.message ?? e ?? '');
+  return /incorrect password/i.test(m) || /failed to validate and initialize account/i.test(m);
+};
+
 // 'cancelled' (a retry can work), 'missing' (the secret is gone for good: only the backup opens the
 // wallet), 'no-lock' (no passcode or screen lock now), 'failed' (try again).
 export const lockStateOfError = error => {
@@ -15,7 +22,6 @@ export const lockStateOfError = error => {
     case DEVICE_LOCK_ERRORS.CANCELLED:
       return 'cancelled';
     case DEVICE_LOCK_ERRORS.MISSING:
-    case DEVICE_LOCK_ERRORS.UNSUPPORTED:
       return 'missing';
     case DEVICE_LOCK_ERRORS.NO_LOCK:
       return 'no-lock';
@@ -51,8 +57,9 @@ export async function checkWithDeviceLock(title, check, {deps = {}} = {}) {
   try {
     return await check(read.secret);
   } catch (e) {
-    // The stored secret does not open this wallet: the phone can no longer open it.
-    return {state: 'missing'};
+    // The stored secret does not open this wallet: the phone can no longer open it. Any other
+    // failure (storage busy, a load error) is a retry, never the restore path.
+    return {state: isWrongPasswordError(e) ? 'missing' : 'failed'};
   }
 }
 

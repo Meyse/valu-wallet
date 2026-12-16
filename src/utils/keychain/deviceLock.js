@@ -4,7 +4,7 @@
 // (the encryption code does not change). It lives only in this store and in the session; it is never
 // logged, shown, synced or written anywhere else.
 //
-// Storage (this device only, never in iCloud or Google backups):
+// Storage (this device only: never synced to iCloud Keychain, never moved to another phone):
 // - iOS: one keychain item, access control "user presence" (Face ID / Touch ID OR the passcode),
 //   accessible "when unlocked, this device only". Not BIOMETRY_CURRENT_SET: a new face or finger
 //   does not destroy it. Not WHEN_PASSCODE_SET: Apple deletes items of that class when the passcode
@@ -17,8 +17,12 @@
 //   turned off or reset by an admin (KeyGenParameterSpec.Builder#setUserAuthenticationRequired).
 //   No setting avoids that: the wallet then needs its backup (the unlock screen says so).
 // App reinstall: Android deletes the key with the app. iOS keeps keychain items after a reinstall,
-// but the wallet data is gone, so the item opens nothing (a new setup writes over it). A restore to
-// a new phone never brings the item (this device only).
+// but the wallet data is gone, so the item opens nothing (a new setup writes over it). Device restore:
+// Apple restores "this device only" items only from an encrypted backup to the SAME device; a restore
+// or migration to another phone never brings the item, and the wallet then needs its backup.
+// Android: android:allowBackup="false", and Keystore keys are never backed up. What iOS does when
+// the passcode is turned off and on again (is the "when unlocked" + user presence item readable
+// again?) is not documented: device QA checks it.
 import {NativeModules, Platform} from 'react-native';
 import * as Keychain from 'react-native-keychain';
 import {INTERNAL_APP_ID} from '../../../env/index';

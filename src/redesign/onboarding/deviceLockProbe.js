@@ -1,18 +1,37 @@
 // "Lock your wallet" (option B): can this phone do it, and the words the Lock step uses.
 import {Platform} from 'react-native';
 import {getDeviceLockSecretStatus, getDeviceLockSupport} from '../../utils/keychain/deviceLock';
+import {readStoredAccounts} from '../../utils/asyncStore/authDataStorage';
 import {biometryIcon, biometryName} from '../logic/biometry';
 
+// May the Lock step write a new secret? Only when no wallet on this phone still opens with the stored
+// one. The DURABLE account list decides (the store can be empty after a startup that failed before
+// it loaded the accounts): a phone lock account there allows a new secret only when the stored one
+// is gone for good ('missing'); a list that cannot be read, or a status that is not known, refuses.
+// Resolves true or false; never throws.
+export async function secretReplaceable({deps = {}} = {}) {
+  let stored;
+  try {
+    stored = await (deps.readStoredAccounts ?? readStoredAccounts)();
+  } catch (e) {
+    return false;
+  }
+  if (!(stored ?? []).some(account => account?.deviceLock === true)) return true;
+  try {
+    return (await (deps.getDeviceLockSecretStatus ?? getDeviceLockSecretStatus)()) === 'missing';
+  } catch (e) {
+    return false;
+  }
+}
+
 // {supported, reason, biometric}. A wallet on this phone already opens with the stored secret: the
-// Lock step never writes over it (the onboarding after "Restore from backup" runs with the old
-// accounts still there; only a secret that is gone may be replaced). Never throws.
-export async function probeDeviceLock({biometry = null, accounts = [], deps = {}} = {}) {
+// Lock step is not offered (the onboarding after "Restore from backup" runs with the old accounts
+// still there; only a secret that is gone may be replaced). The Lock step checks again right before
+// it writes (secretReplaceable). Never throws.
+export async function probeDeviceLock({biometry = null, deps = {}} = {}) {
   const support = await (deps.getDeviceLockSupport ?? getDeviceLockSupport)({biometry});
   if (!support?.supported) return support ?? {supported: false, reason: 'unavailable', biometric: false};
-  if ((accounts ?? []).some(account => account?.deviceLock === true)) {
-    const status = await (deps.getDeviceLockSecretStatus ?? getDeviceLockSecretStatus)();
-    if (status !== 'missing') return {supported: false, reason: 'in-use', biometric: false};
-  }
+  if (!(await secretReplaceable({deps}))) return {supported: false, reason: 'in-use', biometric: false};
   return support;
 }
 

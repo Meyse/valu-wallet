@@ -58,7 +58,6 @@ export const SCENE_FOR = {
 
 function BiometryProbe() {
   const ob = useOnboarding();
-  const store = useStore();
   useEffect(() => {
     let alive = true;
     // Also fills the biometry cache (logic/biometryCache.js) for the Account tab and Security.
@@ -70,7 +69,7 @@ function BiometryProbe() {
         // "Lock your wallet" (option B): can this phone do it? Not in Add profile (it has no lock
         // step: the new account uses the session's lock).
         if (ob.mode === 'add') return null;
-        return probeDeviceLock({biometry: r, accounts: store.getState().authentication.accounts}).then(
+        return probeDeviceLock({biometry: r}).then(
           lock => alive && ob.setDeviceLock(lock),
         );
       })
@@ -194,7 +193,7 @@ export default function OnboardingNavigator({navigation, route: shellRoute, mode
           <OnboardingBackground scene={background.scene} opacity={background.opacity} />
           <ThemeProvider value={clearTheme}>
             <ContentFadeContext.Provider value={true}>
-              <SharedBack visible={!NO_BACK.includes(route) || (add && route === ROUTES.welcome)}>
+              <SharedBack visible={!NO_BACK.includes(route) || ((add || restoring) && route === ROUTES.welcome)}>
                 <Screens background={background} onRoute={setRoute} add={add} path={addPath} />
               </SharedBack>
             </ContentFadeContext.Provider>
