@@ -159,10 +159,9 @@ export const freeIdFqn = label => `${label}.${FREE_ID.namespace}`;
 
 // The name part of a label ("bob_stones_4821" -> "bob_stones"). A "-" before the digits belongs to
 // the name part ("mira-7832" -> "mira-"), so freeIdLabel gives the same label again.
-export const freeIdNamePart = label =>
-  String(label ?? '')
-    .replace(/_[1-9][0-9]{3}$/, '')
-    .replace(/-[1-9][0-9]{3}$/, '-');
+// Only the last separator and digits are the added part: a name with its own "-1234" keeps it
+// ("ab-1234_4821" -> "ab-1234").
+export const freeIdNamePart = label => String(label ?? '').replace(/([_-])[1-9][0-9]{3}$/, (m, separator) => (separator === '-' ? '-' : ''));
 
 // Whether a name gives a label whose name part has at least FREE_ID.nameMin letters or numbers.
 export const freeIdNameLongEnough = name => freeIdNamePart(freeIdLabel(name, '1000') ?? '').replace(/[_-]/g, '').length >= FREE_ID.nameMin;

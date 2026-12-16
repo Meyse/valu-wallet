@@ -8,6 +8,7 @@ import {
   parsePastedPhrase,
 } from '../importValidation';
 import {nextRoute, ROUTES, stepListFor} from '../steps';
+import {checkProfileName, PROFILE_NAME_MAX} from '../profileName';
 
 // Public BIP39 test vectors (trezor/python-mnemonic vectors.json). Not wallets of anyone.
 const VECTOR_12 =
@@ -302,5 +303,63 @@ describe('step list (round 8; "I\'m new to Valu" mockup v2)', () => {
       'Verify your identity',
       'Customize your profile',
     ]);
+  });
+});
+
+describe('profile name rule (V11)', () => {
+  const phone = [{id: 'Main wallet'}, {id: 'Savings'}];
+
+  it('cuts spaces at both ends and keeps the inner spaces', () => {
+    expect(checkProfileName('  Main  savings  ', [])).toEqual({name: 'Main  savings', status: 'valid'});
+  });
+
+  it('keeps Continue off for an empty name or a name of only spaces', () => {
+    expect(checkProfileName('', []).status).toBe('empty');
+    expect(checkProfileName('    ', []).status).toBe('empty');
+  });
+
+  it('takes 1 and 50 characters, and refuses 51', () => {
+    expect(checkProfileName('a', []).status).toBe('valid');
+    expect(checkProfileName('a'.repeat(50), []).status).toBe('valid');
+    expect(checkProfileName('a'.repeat(51), []).status).toBe('tooLong');
+    // The spaces at the ends do not count.
+    expect(checkProfileName(` ${'a'.repeat(50)} `, []).status).toBe('valid');
+  });
+
+  it('the field stops at 50 characters', () => {
+    expect(PROFILE_NAME_MAX).toBe(50);
+  });
+
+  it('has no character rule', () => {
+    expect(checkProfileName('Ünïcødé ☕ #1 / test', []).status).toBe('valid');
+  });
+
+  it('finds an exact duplicate, also with spaces at the ends', () => {
+    expect(checkProfileName('Main wallet', phone).status).toBe('duplicate');
+    expect(checkProfileName('  Savings ', phone).status).toBe('duplicate');
+  });
+
+  it('does not count the same letters in another case as a duplicate', () => {
+    expect(checkProfileName('main wallet', phone).status).toBe('valid');
+    expect(checkProfileName('SAVINGS', phone).status).toBe('valid');
+  });
+});
+
+describe('placeWords', () => {
+  const empty = n => Array(n).fill('');
+
+  it('ends a typed word with a space and moves to the next slot', () => {
+    expect(placeWords(empty(12), 0, 'legal ')).toEqual({words: ['legal', ...empty(11)], focus: 1});
+  });
+
+  it('spreads a partial paste over the next slots', () => {
+    const r = placeWords(empty(12), 10, 'winner thank');
+    expect(r.words.slice(10)).toEqual(['winner', 'thank']);
+  });
+
+  it('refuses a paste with more words than the slots left, so no word is dropped', () => {
+    // 23 words of a 24-word backup pasted into the 12-word grid.
+    const text = Array(23).fill('abandon').join(' ');
+    expect(placeWords(empty(12), 0, text)).toEqual({overflow: 23});
   });
 });

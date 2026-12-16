@@ -216,8 +216,16 @@ async function saveLookNow(accountHash, look) {
     icon: look?.icon ? {emoji: look.icon.emoji, color: look.icon.color} : null,
     photo,
   };
-  // The offer of a Valu ID (setValuIdOffer) stays with the look.
-  const before = await readJson(keyFor(accountHash)).catch(() => null);
+  // The offer of a Valu ID (setValuIdOffer) stays with the look. A failed read fails the save (the
+  // screen says it and the user tries again), so the offer is never dropped; a record that does
+  // not parse counts as none.
+  const raw = await AsyncStorage.getItem(keyFor(accountHash));
+  let before = null;
+  try {
+    before = raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    before = null;
+  }
   if (before?.idOffer === true) record.idOffer = true;
   // A record of round 1 kept the ID inside the look: move it to its own record first.
   const id = await readValuIdStrict(accountHash);

@@ -40,12 +40,18 @@ describe('name -> Valu ID label', () => {
     }
     expect(freeIdTail('mira', null)).toBe('.valuid@');
     // The name part of a label gives the same label again.
-    for (const label of ['mira_7832', 'mira-7832', 'bob_stones_4821']) {
+    for (const label of ['mira_7832', 'mira-7832', 'bob_stones_4821', 'ab-1234_4821', 'ab_1234-4821', 'jo-2024-7832']) {
       expect(freeIdLabel(freeIdNamePart(label), label.slice(-4))).toBe(label);
     }
     // The longest name with a separator at the end still fits 33.
     const long = `${'a'.repeat(FREE_ID_NAME_MAX - 1)}_`;
     expect(freeIdLabel(long, '7832').length).toBeLessThanOrEqual(FREE_ID.labelMax);
+  });
+
+  it('digits in the name itself stay part of it (Codex review: "ab-1234" counted as "ab")', () => {
+    expect(freeIdNamePart('ab-1234_4821')).toBe('ab-1234');
+    expect(freeIdNameLongEnough('ab-1234')).toBe(true);
+    expect(freeIdLabel('ab-1234', '4821')).toBe('ab-1234_4821');
   });
 
   it('accents come off the letters (the marks are left out)', () => {

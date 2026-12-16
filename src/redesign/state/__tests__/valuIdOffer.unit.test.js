@@ -33,4 +33,18 @@ describe('Valu ID offer after Skip', () => {
     resetProfileLookCache();
     expect(valuIdRowOfLook(await readProfileLook(HASH)).state).toBe(VALU_ID_ROW.REGISTERING);
   });
+
+  it('a failed read of the stored look fails the save, so the offer is not dropped (Codex review)', async () => {
+    await setValuIdOffer(HASH);
+    const AsyncStorage = require('@react-native-async-storage/async-storage');
+    const getItem = AsyncStorage.getItem;
+    AsyncStorage.getItem = jest.fn().mockRejectedValueOnce(new Error('disk')).mockImplementation((...a) => getItem(...a));
+    try {
+      await expect(saveProfileLook(HASH, {name: 'Bob', icon: null, photo: null})).rejects.toThrow('disk');
+    } finally {
+      AsyncStorage.getItem = getItem;
+    }
+    resetProfileLookCache();
+    expect((await readProfileLook(HASH)).idOffer).toBe(true);
+  });
 });

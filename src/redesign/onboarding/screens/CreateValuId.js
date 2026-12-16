@@ -209,19 +209,29 @@ export default function CreateValuId({navigation, route}) {
   };
   // Android: the keyboard closed (Back, or its own key) leaves the field: the field blurs as on iOS,
   // so the short-name message shows and the next tap opens the keyboard again.
+  // The keyboard came (or went) since the field came: the retry below is not needed, and must not
+  // undo a keyboard the user closed (Codex review).
+  const keyboardMoved = useRef(false);
   useEffect(() => {
     if (!IS_ANDROID) return undefined;
-    const sub = Keyboard.addListener('keyboardDidHide', () => {
-      if (field.current?.isFocused?.()) field.current.blur();
-    });
-    return () => sub.remove();
+    const subs = [
+      Keyboard.addListener('keyboardDidShow', () => {
+        keyboardMoved.current = true;
+      }),
+      Keyboard.addListener('keyboardDidHide', () => {
+        keyboardMoved.current = true;
+        if (field.current?.isFocused?.()) field.current.blur();
+      }),
+    ];
+    return () => subs.forEach(sub => sub.remove());
   }, []);
-  // Android: the field came by the pencil or a taken name; when the keyboard is not up shortly
-  // after, focus is asked again (the view is in the window by then).
+  // Android: the field came by the pencil or a taken name; when the keyboard has not come up
+  // shortly after, focus is asked again (the view is in the window by then).
   useEffect(() => {
     if (!IS_ANDROID || !focusOnMount || mode !== 'editing') return undefined;
+    keyboardMoved.current = false;
     const timer = setTimeout(() => {
-      if (!Keyboard.isVisible?.()) focusField();
+      if (!keyboardMoved.current && !Keyboard.isVisible?.()) focusField();
     }, KEYBOARD_RETRY_MS);
     return () => clearTimeout(timer);
   }, [focusOnMount, mode]);

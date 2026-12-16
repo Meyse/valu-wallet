@@ -85,6 +85,16 @@ describe('Create a Valu@ address, Android focus', () => {
     expect(node.focus).toHaveBeenCalledTimes(1);
   });
 
+  it('a keyboard the user closed before the retry stays closed (Codex review)', async () => {
+    act(() => pressable(tree, 'valu-id-edit').props.onPress());
+    bind(tree);
+    node.focused = true;
+    act(() => listeners.keyboardDidShow());
+    act(() => listeners.keyboardDidHide());
+    await act(async () => jest.advanceTimersByTime(800));
+    expect(node.focus).not.toHaveBeenCalled();
+  });
+
   it('no second ask when the keyboard is up', async () => {
     act(() => pressable(tree, 'valu-id-edit').props.onPress());
     bind(tree);
