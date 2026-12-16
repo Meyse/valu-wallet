@@ -1,7 +1,7 @@
 // The password field and the four-level strength meter (Paper "Strength meter", p-6-0). Shared by
 // onboarding Create password (Create 03) and the cloud backup password (Backup iCloud 05).
 import React, {useState} from 'react';
-import {Platform, Pressable, StyleSheet, View} from 'react-native';
+import {Platform, Pressable, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {FIELD_LABEL, Text, TextInput} from './Text';
 import {useRevealOnFocus} from './Layout';
 import Icon from './Icon';
@@ -47,6 +47,10 @@ export function PasswordField({label, value, onChangeText, error, inputRef, onSu
   const [focused, setFocused] = useState(false);
   const [visible, setVisible] = useState(false);
   const reveal = useRevealOnFocus(revealExtra);
+  // iOS, larger text: the spaced bullets of 16 characters are wider than the field and the last one
+  // wrapped to a second line (iOS QA, SE at the largest text). Plain spacing keeps them on one line.
+  const {fontScale} = useWindowDimensions();
+  const tight = Platform.OS === 'ios' && fontScale > 1.1;
   const border = error ? colors.error : focused ? colors.accent : colors.text;
   return (
     <View style={styles.group}>
@@ -72,7 +76,7 @@ export function PasswordField({label, value, onChangeText, error, inputRef, onSu
           selectionColor={colors.accent}
           cursorColor={colors.accent}
           accessibilityLabel={label}
-          style={[type.bodyLarge, styles.input, !visible && value.length > 0 && styles.bullets]}
+          style={[type.bodyLarge, styles.input, !visible && value.length > 0 && (tight ? styles.bulletsTight : styles.bullets)]}
           testID={testID}
           {...PASSWORD_PROPS}
         />
@@ -107,6 +111,7 @@ const styles = StyleSheet.create({
   // pill focuses it and large text is not cut (accessibility rules 4 and 6).
   input: {flex: 1, alignSelf: 'stretch', minHeight: 50, color: colors.text, padding: 0, lineHeight: 18},
   bullets: {letterSpacing: 1.9},
+  bulletsTight: {letterSpacing: 0},
   meter: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 4, paddingTop: 8},
   segments: {flex: 1, flexDirection: 'row', gap: 4},
   segment: {flex: 1, height: 4, borderRadius: 2, backgroundColor: colors.progressTrack},

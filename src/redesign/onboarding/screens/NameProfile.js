@@ -1,6 +1,8 @@
 // V11 "Name your profile" and its states "Name filled" and "Name already exists" (Paper page
-// "Onboarding - Valu login (draft 2026-12-08)"). Create: the first step. Recover: after the import
-// step. Always before Create password. Rule: logic/profileName.js. Continue is off while the name is
+// "Onboarding - Valu login (draft 2026-12-08)"). Recover: after the import step.
+// "I'm new to Valu" (mockup v2, Max 2026-12-16): the first step, "What's your name?", a centred
+// heading and a card with the field, no step list. The name is the profile name (and Create a Valu@
+// address starts from it). Always before Create password. Rule: logic/profileName.js. Continue is off while the name is
 // empty. On Continue the name is checked against the profiles on the phone; a duplicate shows the
 // error, and Continue stays off until the name changes.
 // Add profile (A2, A6): the same step inside the app, without a step list, with the button "Add
@@ -17,6 +19,7 @@ import {useAccounts} from '../../accounts/AccountsContext';
 import {useSelector} from 'react-redux';
 import ValuButton from '../../components/ValuButton';
 import {DenseScreen, ErrorText, Heading, StepList, TopBar, useFocusOnArrival} from '../../components/Layout';
+import {FieldCard, fieldStyles} from '../fieldCard';
 import StepIcon from '../../components/StepIcons';
 import {PROFILE_NAME_MAX, checkProfileName} from '../../logic/profileName';
 import {biometryName} from '../../logic/biometry';
@@ -65,6 +68,8 @@ export default function NameProfile({navigation, route}) {
   }, [takenParam, takenAt]);
   const biometry = ob.biometry?.biometry === true;
   const add = ob.mode === 'add';
+  // "I'm new to Valu": the first step (mockup v2).
+  const newUser = !add && ob.path === 'create';
   const accountsUi = useAccounts();
   const steps = stepListFor(ob.path, ROUTES.name, {biometry, bioName: biometryName(ob.biometry), add});
   // A5: a recovered wallet that an account on this phone holds. Looked up once per secret.
@@ -132,6 +137,46 @@ export default function NameProfile({navigation, route}) {
     );
   }
 
+  const field = (
+    <TextInput
+      ref={input}
+      value={value}
+      onChangeText={setValue}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      maxLength={PROFILE_NAME_MAX}
+      placeholder={newUser ? 'Your name' : 'For example, Main wallet'}
+      placeholderTextColor={colors.textPlaceholder}
+      autoCapitalize={newUser ? 'words' : 'sentences'}
+      returnKeyType="done"
+      submitBehavior="blurAndSubmit"
+      onSubmitEditing={next}
+      selectionColor={colors.accent}
+      cursorColor={colors.accent}
+      accessibilityLabel={newUser ? 'Your name' : 'Profile name'}
+      style={[type.bodyLarge, newUser ? [fieldStyles.input, styles.grow] : styles.input]}
+      testID="name-input"
+      {...NO_AUTOFILL}
+    />
+  );
+  const duplicateText = duplicate ? 'A profile with this name already exists. Choose a different name.' : null;
+
+  if (newUser) {
+    return (
+      <DenseScreen
+        topBar={<TopBar onBack={() => navigation.goBack()} />}
+        footer={<ValuButton label="Continue" onPress={next} disabled={!canContinue} testID="name-continue" />}>
+        <View style={styles.cardContent}>
+          <Heading centered title="What's your name?" body="This is the name on your profile." />
+          <FieldCard label="Your name">
+            <View style={[fieldStyles.field, focused && fieldStyles.focused, duplicate && fieldStyles.error]}>{field}</View>
+            <ErrorText reveal>{duplicateText}</ErrorText>
+          </FieldCard>
+        </View>
+      </DenseScreen>
+    );
+  }
+
   const Steps = add ? React.Fragment : StepList;
   const stepProps = add ? {} : {done: steps.done, next: steps.next};
   return (
@@ -162,29 +207,8 @@ export default function NameProfile({navigation, route}) {
           ) : null}
           <View style={styles.group}>
             <Text {...TEXT_FIELD_LABEL} style={[type.labelSmall, styles.label]}>Profile name</Text>
-            <View style={[styles.field, focused && styles.focused, duplicate && styles.error]}>
-              <TextInput
-                ref={input}
-                value={value}
-                onChangeText={setValue}
-                onFocus={() => setFocused(true)}
-                onBlur={() => setFocused(false)}
-                maxLength={PROFILE_NAME_MAX}
-                placeholder="For example, Main wallet"
-                placeholderTextColor={colors.textPlaceholder}
-                autoCapitalize="sentences"
-                returnKeyType="done"
-                submitBehavior="blurAndSubmit"
-                onSubmitEditing={next}
-                selectionColor={colors.accent}
-                cursorColor={colors.accent}
-                accessibilityLabel="Profile name"
-                style={[type.bodyLarge, styles.input]}
-                testID="name-input"
-                {...NO_AUTOFILL}
-              />
-            </View>
-            <ErrorText reveal>{duplicate ? 'A profile with this name already exists. Choose a different name.' : null}</ErrorText>
+            <View style={[styles.field, focused && styles.focused, duplicate && styles.error]}>{field}</View>
+            <ErrorText reveal>{duplicateText}</ErrorText>
           </View>
         </View>
       </Steps>
@@ -203,6 +227,8 @@ export default function NameProfile({navigation, route}) {
 
 const styles = StyleSheet.create({
   content: {gap: 24},
+  cardContent: {gap: 32},
+  grow: {flex: 1},
   checking: {paddingTop: 80, alignItems: 'center'},
   group: {gap: 8},
   label: {color: colors.text},

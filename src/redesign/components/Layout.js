@@ -8,7 +8,6 @@ import {
   ActivityIndicator,
   Animated,
   Keyboard,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -17,6 +16,8 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import {Text, TextInput, useStacked} from './Text';
+import {revealTarget} from './revealTarget';
+import {BUTTON_HEIGHT} from './ValuButton';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Reanimated, {useAnimatedKeyboard, useAnimatedStyle} from 'react-native-reanimated';
 import {colors, radius, type} from '../theme/tokens';
@@ -778,8 +779,6 @@ const KEYBOARD_GAP = 12;
 // Paper: the title sits 8 below the top of the scroll area when the keyboard is open.
 const TITLE_TOP = 8;
 const CONTENT_TOP = 32;
-// Room under the focused text input: the rest of its pill (about 14) and a one-line error (22).
-const REVEAL_MARGIN = 40;
 
 // Scrolls the focused field into view above the button (a screen calls it when a field gets focus
 // while the keyboard is open). Both DenseScreen versions give it.
@@ -787,20 +786,29 @@ const RevealFocusedContext = createContext(null);
 // Scrolls a view (an error that appears under a field) into view above the button or the keyboard,
 // when its end is out of view. Both DenseScreen versions give it; ErrorText uses it.
 const RevealViewContext = createContext(null);
+// The iOS DenseScreen's ref for StepList's block (the step's own content, without the next steps).
+const BlockEndContext = createContext(null);
+
+// Large text with the keyboard open (iOS, and Android since its QA of mockup v2): the button ends
+// the scrolling content. The next steps (a list nobody reads while typing) leave, so the button follows the fields at once (iOS QA: on a
+// 375 x 667 phone the button sat a whole screen below the field, behind the keyboard).
+const InlineFooterContext = createContext(false);
 // Room under a revealed view.
 const VIEW_MARGIN = 16;
 
 // For a field inside a DenseScreen: call the returned function from onFocus. A short wait lets the
 // focus settle; a field that gets focus with the keyboard closed is shown by the keyboard move.
 // extra: more room under the field, for something that belongs to it (the strength meter).
-export function useRevealOnFocus(extra = 0) {
+// tailRoom (Android, large text, button in the content; revealTarget): how much of the field's
+// bottom stays in view at least. iOS ignores it.
+export function useRevealOnFocus(extra = 0, tailRoom = undefined) {
   const reveal = useContext(RevealFocusedContext);
   const timer = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
   return useCallback(() => {
     clearTimeout(timer.current);
-    if (reveal) timer.current = setTimeout(() => reveal(extra), 100);
-  }, [reveal, extra]);
+    if (reveal) timer.current = setTimeout(() => reveal(extra, tailRoom), 100);
+  }, [reveal, extra, tailRoom]);
 }
 
 function DenseScreenIos({topBar, children, footer, scrollRef}) {
@@ -826,6 +834,9 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
   const inline = stacked && keyboardHeight > 0 && !!footer;
   const margin = inline ? keyboardHeight : lift(keyboardHeight);
   marginNow.current = margin;
+  const inlineNow = useRef(false);
+  inlineNow.current = inline;
+  const blockEnd = useRef(null); // StepList's block (BlockEndContext)
   const offset = useRef(0); // current scroll position
   const goal = useRef(0); // last position this screen scrolled to while the keyboard is open
   const extraRoom = useRef(0); // the focused field's extra room (useRevealOnFocus)
@@ -840,10 +851,20 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
     };
     const input = TextInput.State.currentlyFocusedInput?.();
     if (!input || !content.current) return go(base);
-    input.measureLayout(
+    const toField = end =>
+      input.measureLayout(
+        content.current,
+        (x, y, w, h) => go(Math.max(base, revealTarget({fieldTop: CONTENT_TOP + y, fieldHeight: h, extra: extraRoom.current, visible, end}))),
+        () => go(base),
+      );
+    // The end to show: the step's block (StepList: not the next steps under it), or with the button
+    // in the content, all of it.
+    const block = marginNow.current > 0 && !inlineNow.current ? blockEnd.current : null;
+    if (!block) return toField(max);
+    block.measureLayout(
       content.current,
-      (x, y, w, h) => go(Math.max(base, CONTENT_TOP + y + h + REVEAL_MARGIN + extraRoom.current - visible)),
-      () => go(base),
+      (x, y, w, h) => toField(Math.min(max, CONTENT_TOP + y + h + VIEW_MARGIN - visible)),
+      () => toField(max),
     );
   }, []);
   // A field gets focus while the keyboard is open: show it, without moving the title back down.
@@ -902,7 +923,9 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
       <FadeView style={styles.flex}>
         <ScrollView
           ref={setScroll}
-          style={[styles.flex, {marginTop: top + BACK_SIZE + 8, marginBottom: margin}]}
+          // overflow hidden: the scrolled title is cut at the scroll area's top edge, never drawn up beside the back button (iOS QA, SE).
+          style={[styles.flex, {marginTop: top + BACK_SIZE + 8, marginBottom: margin, overflow: 'hidden'}]}
+          contentInsetAdjustmentBehavior="never"
           contentContainerStyle={{paddingTop: CONTENT_TOP, paddingBottom: 24, alignItems: 'center'}}
           onLayout={e => (size.current.full = e.nativeEvent.layout.height + marginNow.current)}
           onContentSizeChange={(w, h) => (size.current.content = h)}
@@ -917,10 +940,18 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
           <View ref={content} style={{width: column}}>
             <TitleAnchorContext.Provider value={title}>
               <RevealViewContext.Provider value={revealView}>
-                <RevealFocusedContext.Provider value={reveal}>{children}</RevealFocusedContext.Provider>
+                <RevealFocusedContext.Provider value={reveal}>
+                  <BlockEndContext.Provider value={blockEnd}>
+                    <InlineFooterContext.Provider value={inline}>{children}</InlineFooterContext.Provider>
+                  </BlockEndContext.Provider>
+                </RevealFocusedContext.Provider>
               </RevealViewContext.Provider>
             </TitleAnchorContext.Provider>
-            {inline ? <View style={styles.inlineFooter}>{footer}</View> : null}
+            {inline ? (
+              <View style={styles.inlineFooter}>
+                <InlineFooterContext.Provider value={inline}>{footer}</InlineFooterContext.Provider>
+              </View>
+            ) : null}
           </View>
         </ScrollView>
         {footer && !inline ? (
@@ -939,16 +970,18 @@ export function DenseScreen(props) {
   return <DenseScreenAndroid {...props} />;
 }
 
-function useAndroidKeyboardOpen() {
-  const [open, setOpen] = useState(false);
+// The keyboard height React Native reports (0: closed): the keyboard above the navigation bar
+// (imeInsets.bottom - systemBars.bottom), sent again when it changes while open.
+function useAndroidKeyboardHeight() {
+  const [height, setHeight] = useState(0);
   useEffect(() => {
     const subs = [
-      Keyboard.addListener('keyboardDidShow', () => setOpen(true)),
-      Keyboard.addListener('keyboardDidHide', () => setOpen(false)),
+      Keyboard.addListener('keyboardDidShow', e => setHeight(Math.max(0, e.endCoordinates?.height ?? 0))),
+      Keyboard.addListener('keyboardDidHide', () => setHeight(0)),
     ];
     return () => subs.forEach(sub => sub.remove());
   }, []);
-  return open;
+  return height;
 }
 
 // Android: the window does not pan for the keyboard while a dense screen has navigation focus
@@ -982,7 +1015,16 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
   useNoWindowPan();
   const top = useTopBarTop();
   const column = useColumnWidth();
-  const keyboardOpen = useAndroidKeyboardOpen();
+  const keyboardHeight = useAndroidKeyboardHeight();
+  const keyboardOpen = keyboardHeight > 0;
+  // The part of the screen under the keyboard: the screen ends at the bottom edge of the root view,
+  // which on Android 15+ (edge to edge) is under the navigation bar (bottom inset); the keyboard
+  // covers the reported height plus that bar. KeyboardAvoidingView placed the keyboard top from
+  // the reported screenY instead, and on Android 16 (360 x 640, largest text) the scroll area then
+  // went on under the keyboard: the scroll stopped at the end of the content with Continue half
+  // under the keyboard (Android QA of 76f84da9).
+  const insets = useSafeAreaInsets();
+  const keyboardInset = keyboardOpen ? keyboardHeight + insets.bottom : 0;
   // Large system text with the keyboard open: the button ends the scrolling content (as on iOS).
   const stacked = useStacked();
   const inline = stacked && keyboardOpen && !!footer;
@@ -991,28 +1033,53 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
   const bottomGap = keyboardOpen ? KEYBOARD_GAP : restGap;
   const scroll = useRef(null);
   const inner = useRef(null);
-  const view = useRef({height: 0, y: 0});
+  const view = useRef({height: 0, y: 0, content: 0});
   const extraRoom = useRef(0); // the focused field's extra room (useRevealOnFocus)
+  const tailRoom = useRef(undefined); // the focused field's tail room (useRevealOnFocus)
+  const inlineTop = useRef(0); // the top of the button in the content (large text, keyboard open)
+  if (!inline) inlineTop.current = 0;
+  const inlineNow = useRef(false);
+  inlineNow.current = inline;
   const setScroll = node => {
     scroll.current = node;
     if (typeof scrollRef === 'function') scrollRef(node);
     else if (scrollRef) scrollRef.current = node;
   };
   // The keyboard shrinks the scroll area: a field low on the screen then sits under the button.
-  const reveal = useCallback(extra => {
-    if (extra !== undefined) extraRoom.current = extra;
+  // As on iOS (revealTarget): the field with its room shows, and with large text the button that
+  // ends the content too (Android QA of mockup v2, 360 x 640 at the largest text: Continue stayed
+  // under the keyboard), but never so far that the field's label leaves the view (QA 3).
+  const reveal = useCallback((extra, tail) => {
+    if (extra !== undefined) {
+      extraRoom.current = extra;
+      tailRoom.current = tail;
+    }
     const input = TextInput.State.currentlyFocusedInput?.();
     if (!input || !inner.current || !scroll.current) return;
     input.measureLayout(
       inner.current,
       (x, y, w, h) => {
-        const bottom = CONTENT_TOP + y + h + REVEAL_MARGIN + extraRoom.current;
-        const {height, y: offset} = view.current;
-        if (height > 0 && bottom > offset + height) scroll.current?.scrollTo({y: bottom - height, animated: true});
+        const {height, y: offset, content: full} = view.current;
+        if (!(height > 0)) return;
+        const own = inlineNow.current && tailRoom.current !== undefined ? {tailRoom: tailRoom.current} : {};
+        // A field with its own tail room (the address) shows the button whole, KEYBOARD_GAP above
+        // the keyboard, not the whole content: a status of 2 or more lines under the field put
+        // Continue under the keyboard while the scroll stopped at the field (Android QA, 360 x 640,
+        // largest text: 3 status lines, Continue's top 10 dp above the keyboard top).
+        const buttonEnd = CONTENT_TOP + inlineTop.current + BUTTON_HEIGHT + KEYBOARD_GAP - height;
+        const end = !inlineNow.current ? 0 : own.tailRoom !== undefined ? Math.max(0, buttonEnd) : Math.max(0, full - height);
+        const to = Math.max(0, revealTarget({fieldTop: CONTENT_TOP + y, fieldHeight: h, extra: extraRoom.current, visible: height, end, ...own}));
+        if (to > offset + 1) scroll.current?.scrollTo({y: to, animated: true});
       },
       () => {},
     );
   }, []);
+  // The button moves into the content (large text, keyboard open): show it with the field.
+  useEffect(() => {
+    if (!inline) return undefined;
+    const frame = requestAnimationFrame(() => reveal());
+    return () => cancelAnimationFrame(frame);
+  }, [inline, reveal]);
   const revealView = useCallback(node => {
     requestAnimationFrame(() => {
       if (!node || !inner.current) return;
@@ -1032,7 +1099,7 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
       {/* The padding lifts the fields and the button above the keyboard. The window does not pan
           (useNoWindowPan): a pan moved the top bar off the screen and hid the next field. */}
       <FadeView style={styles.flex}>
-        <KeyboardAvoidingView style={styles.flex} behavior="padding">
+        <View style={[styles.flex, {paddingBottom: keyboardInset}]}>
           {/* The scroll area starts under the top bar, so scrolled content never runs into it. */}
           <ScrollView
             ref={setScroll}
@@ -1045,15 +1112,32 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
             onScroll={e => {
               view.current.y = e.nativeEvent.contentOffset.y;
             }}
+            onContentSizeChange={(w, h) => {
+              view.current.content = h;
+              // The button just moved into the content: its end is known now.
+              if (inlineNow.current) reveal();
+            }}
             onLayout={e => {
               view.current.height = e.nativeEvent.layout.height;
               reveal();
             }}>
             <View ref={inner} style={{width: column}}>
               <RevealViewContext.Provider value={revealView}>
-                <RevealFocusedContext.Provider value={reveal}>{children}</RevealFocusedContext.Provider>
+                <RevealFocusedContext.Provider value={reveal}>
+                  <InlineFooterContext.Provider value={inline}>{children}</InlineFooterContext.Provider>
+                </RevealFocusedContext.Provider>
               </RevealViewContext.Provider>
-              {inline ? <View style={styles.inlineFooter}>{footer}</View> : null}
+              {inline ? (
+                <View
+                  style={styles.inlineFooter}
+                  // The button's place is known only now (it can come after the content size): reveal again.
+                  onLayout={e => {
+                    inlineTop.current = e.nativeEvent.layout.y;
+                    reveal();
+                  }}>
+                  <InlineFooterContext.Provider value={inline}>{footer}</InlineFooterContext.Provider>
+                </View>
+              ) : null}
             </View>
           </ScrollView>
           {footer && !inline ? (
@@ -1061,7 +1145,7 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
               <View style={{width: column}}>{footer}</View>
             </View>
           ) : null}
-        </KeyboardAvoidingView>
+        </View>
       </FadeView>
       {topBar}
     </View>
@@ -1073,14 +1157,16 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
 // state - Keyboard open"). The Heading gives it the title view.
 const TitleAnchorContext = createContext(null);
 
-export function Heading({title, body, gap = 8, icon}) {
+// centered: the centred heading of a card screen (mockup v2 "What's your name?", "Create a Valu@
+// address"): title 20, body 14, gap 4.
+export function Heading({title, body, gap = 8, icon, centered = false}) {
   const anchor = useContext(TitleAnchorContext);
   const heading = (
-    <View style={{gap}}>
-      <Text ref={anchor} style={[type.title, {color: colors.text}]} accessibilityRole="header">
+    <View style={{gap: centered ? 4 : gap}}>
+      <Text ref={anchor} style={[centered ? type.titleSmall : type.title, {color: colors.text}, centered && styles.centered]} accessibilityRole="header">
         {title}
       </Text>
-      {body ? <Text style={[type.bodyLarge, {color: colors.textSecondary}]}>{body}</Text> : null}
+      {body ? <Text style={[centered ? type.body : type.bodyLarge, {color: colors.textSecondary}, centered && styles.centered]}>{body}</Text> : null}
     </View>
   );
   if (!icon) return heading;
@@ -1148,11 +1234,37 @@ export function NextSteps({steps}) {
 // block (children: step icon, title, body, fields) 40 below them, next steps 40 below the block
 // (Paper "Create 03": block ends 587, next steps at 627). It is screen content, so it fades and
 // slides with the card.
-export function StepList({done = [], next = [], children}) {
+// true while the DenseScreen shows its button at the end of the content (large text, keyboard
+// open). A screen can move a note from between its fields and the button to after the button then
+// (InlineNote), so the button follows the fields.
+export const useInlineFooter = () => useContext(InlineFooterContext);
+
+// A note under the fields (Create password: "If you forget it, ..."): in its place, but with large
+// text and the keyboard open it moves after the button. Put it in both places with `where`:
+// 'content' in the screen's children, 'footer' after the button in the footer.
+export function InlineNote({where, children}) {
+  const inline = useInlineFooter();
+  if ((where === 'footer') !== inline) return null;
+  return children;
+}
+
+export function StepList({done = [], next: nextSteps = [], children}) {
+  const next = useContext(InlineFooterContext) ? [] : nextSteps;
+  const blockEnd = useContext(BlockEndContext);
   return (
     <View>
       <DoneSteps steps={done} />
-      <View style={done.length ? {marginTop: 40} : null}>{children}</View>
+      <View
+        ref={
+          blockEnd
+            ? node => {
+                blockEnd.current = node;
+              }
+            : undefined
+        }
+        style={done.length ? {marginTop: 40} : null}>
+        {children}
+      </View>
       {next.length ? (
         <View style={{marginTop: 40}}>
           <NextSteps steps={next} />
@@ -1194,6 +1306,7 @@ const FRAME_OUT = 1;
 
 const styles = StyleSheet.create({
   flex: {flex: 1},
+  centered: {textAlign: 'center'},
   topBarFrame: {position: 'absolute', top: 0, left: -FRAME_OUT, right: 0},
   topBar: {
     position: 'absolute',

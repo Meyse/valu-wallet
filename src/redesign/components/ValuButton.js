@@ -115,6 +115,10 @@ export function PairRow({style, fixed, children}) {
   );
 }
 
+// The text button (DESIGN.md, Text button; Max 2026-12-15: native, no underline, app-wide). iOS: a
+// plain borderless button: the label alone, dimmed while pressed. Android: the Material 3 text
+// button: the label in a pill that shows the ripple, no fill. Both hug their label and keep a
+// 44 pt / 48 dp touch area (minHeight + hitSlop).
 export function TextLink({label, onPress, style, testID, align = 'center'}) {
   return (
     <Pressable
@@ -124,7 +128,7 @@ export function TextLink({label, onPress, style, testID, align = 'center'}) {
       accessibilityLabel={label}
       hitSlop={4}
       android_ripple={RIPPLE}
-      style={({pressed}) => [rippleClip, styles.link, {alignItems: align === 'center' ? 'center' : 'flex-start'}, pressedStyle(pressed, styles.pressed), style]}>
+      style={({pressed}) => [rippleClip, styles.link, {alignSelf: align === 'center' ? 'center' : 'flex-start'}, pressedStyle(pressed, styles.linkPressed), style]}>
       <Text style={[type.body, styles.linkText]}>{label}</Text>
     </Pressable>
   );
@@ -151,6 +155,8 @@ const styles = StyleSheet.create({
   // Continue "off" on error screens; this build dims it to 40 %.
   disabled: {opacity: 0.4},
   label: {flexShrink: 1, textAlign: 'center'},
-  link: {minHeight: TEXT_LINK_HEIGHT, justifyContent: 'center', paddingHorizontal: 8},
-  linkText: {color: colors.primary, textDecorationLine: 'underline'},
+  link: {minHeight: TEXT_LINK_HEIGHT, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12, borderRadius: radius.full, maxWidth: '100%'},
+  // iOS: a plain system button dims its label while pressed.
+  linkPressed: {opacity: 0.3},
+  linkText: {color: colors.primary, textAlign: 'center'},
 });

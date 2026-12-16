@@ -103,7 +103,7 @@ function DraggableRow({row, index, count, step, dragFrom, dragTo, onDrop, onMove
     <Animated.View style={[styles.slot, style]} onLayout={e => onHeight(row.accountHash, e.nativeEvent.layout.height)}>
       <AccountRow
         row={{...row, line: row.valuId}}
-        leading={<ProfilePhoto size={40} />}
+        leading={<ProfilePhoto size={40} uri={row.photo} />}
         showBackup={false}
         style={styles.row}
         trailingControls

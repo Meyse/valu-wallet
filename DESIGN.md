@@ -68,11 +68,14 @@ same subject.
 | 2026-12-15 | Button pairs (Max, "use the existing dark button everywhere, small sheets too"): in every pair of buttons only the confirm button has a fill of its own (blue in a sheet). The second button is the dark button with a thin outline (`ValuButton` `subtle`), on iOS and Android, in the small sheets and the full-height sheets. A button that stands alone in a sheet is blue too (decision below, same day). Replaces the white second button of the Figma sheet. Android, every sheet (Max, "one row A", then "one row on the Android small sheets too"): the two buttons of a pair share one row, the second action at the left and the confirm action at the right, and the button bar of a full-height sheet has a lighter fill and a thin line while content is under it. See [Sheet and alert](#sheet-and-alert) and [Platform: Android](#platform-android). |
 | 2026-12-15 | In a sheet the filled button is blue, alone or in a pair; on a full screen the primary button is white; a view never shows a blue and a white button together (Max, 2026-12-15). A lone sheet button ("Done", "Close", "OK") is `ValuButton` `accent`, unless the caller gives its own variant (`danger`). See [Sheet and alert](#sheet-and-alert). |
 | 2026-12-15 | "Your ID" header and profile rows with placeholders (Max): the Profile tab top follows the Figma "Your ID" frame (Screens V4): a 124 photo in a 140 ring with the 4 px blue-to-green gradient stroke, the 28 blue Valu badge at the lower right, then the profile icon (40, emoji on a colour circle), the name (20 semibold) and a chevron, which open "Select profile", then the Valu ID (14). It replaces the letter tile and the gradient pill. "Select profile" and "Manage profiles" rows show the photo (40), the Valu ID as the second line and the icon (32) on the right; "Select profile" keeps the check on the open profile. Until the onboarding gives real ones, the photo is a grey dithered figure of a woman (clearly a placeholder; `scripts/placeholder-face.py`), the Valu ID is made from the profile name ("Profile QA" → `profile_qa.valu@`; a real Valu ID wins), and the icon and colour are picked from five by the profile key. |
-| 2026-12-15 | One filled button per view (Max): a view never shows a blue button and a white button together. Each screen and each sheet has at most one filled button: the white primary button (`#FAFAFA`, dark label). The other action is quiet: the text button (underlined label, 48 px touch area) or, where a sheet needs a second full-width control, the dark quiet button (`ValuButton` variant `subtle`: dark fill, thin light outline, white label). Blue `#1F89FA` stays for focus, selection, the active tab, links and the blue step. It is no longer a button fill. This replaces the sheet rule "put the positive action on top (blue `#1F89FA`) and the cancel action under it (white)". Reason: a Figma V4 audit found 24 blue and white pairs; with two filled buttons the user cannot see the main action. The Figma sheet still shows blue and white; the Figma differs and this rule wins. See [Sheet and alert](#sheet-and-alert) and [Primary button](#primary-button). |
+| 2026-12-15 | One filled button per view (Max): a view never shows a blue button and a white button together. Each screen and each sheet has at most one filled button: the white primary button (`#FAFAFA`, dark label). The other action is quiet: the text button (label with no underline since the later decision of the same day, 48 px touch area) or, where a sheet needs a second full-width control, the dark quiet button (`ValuButton` variant `subtle`: dark fill, thin light outline, white label). Blue `#1F89FA` stays for focus, selection, the active tab, links and the blue step. It is no longer a button fill. This replaces the sheet rule "put the positive action on top (blue `#1F89FA`) and the cancel action under it (white)". Reason: a Figma V4 audit found 24 blue and white pairs; with two filled buttons the user cannot see the main action. The Figma sheet still shows blue and white; the Figma differs and this rule wins. See [Sheet and alert](#sheet-and-alert) and [Primary button](#primary-button). |
 | 2026-12-15 | Identity check, design A3 (approved by Max): on Home one row in the card slot (the Activity row form, the pass-card fan as its 40 px tile); one tap opens the system sheet with the fan, the title, the text and at most two buttons (one white, the other quiet; no blue). The pass-card graphic is "8 Gradient line art": three outline cards in a fan with the blue-to-green stroke of the "Your ID" ring, a dashed HumanPass before the pass exists, a decorative badge per state. The onboarding intro shows the fan large with the "Fan out" entry motion (`credentials/passFanMotion.js`, one place for its values). The app signs in to Valu for the check only after the user pressed Verify now for that profile. See [Identity check row and pass cards](#identity-check-row-and-pass-cards). |
 | 2026-12-15 | Sheet exception to "one filled button per view" (Max, at the merge of Share Request into `main`): in a sheet (a small sheet or a full-height sheet), the confirm button is blue (`ValuButton` variant `accent`), when it is alone and when it is in a pair. The second button of a pair is the dark button (`subtle`). On a full screen the primary button stays white, as the rule of the same day says. A view never shows a blue button and a white filled button together. The rest of "one filled button per view" stays: blue is a button fill only for the confirm button of a sheet. Where this differs from the rows above, this row wins. See [Sheet and alert](#sheet-and-alert). |
 | 2026-12-15 | Credentials tab, native (Max, "build it", from the prototype "Credentials tab plan"): "My Passes" comes first, "My Credentials" under it (the Figma order is the other way; this wins). The stacked cards stay. An expired pass leaves the passes stack: one collapsed "Expired" row with the count at the end of the Passes section expands in place and lists the expired passes; a tap opens one. An expired credential stays in its stack with the EXPIRED mark. A tap on a card opens that one card in the system sheet: no pager, no dots, no peek, no sideways swipe. An open pass shows a large QR first (dimmed under the EXPIRED mark when the pass has expired), then the pass facts, then Issuer, Issued, Expires and Type; the QR payload is provisional. An open credential shows the full card and the same rows. The iOS credential sheet has no title (grabber and the glass X; the title stays the sheet's screen reader name); Android keeps "Pass" or "Credential" next to the X. See [Credentials tab and credential view](#credentials-tab-and-credential-view). |
 | 2026-12-15 | Credentials tab rows and empty state (Max, from his mockup and the empty-state option A): "My Credentials" is one list of rows, no stacked cards (the passes keep their stack and the Expired row). A row: the card colour chip, the name, "Expires Mar 2027" or "Expired Mar 2026", an EXPIRED or NOT VERIFIED pill, a chevron; a tap opens the card in its sheet. Empty (no pass, no credential): the Home hexagon pattern behind the top of the screen and the status bar with a soft fade at its lower edge, a small credential-card icon, "No credentials yet" and "Credentials and passes you accept appear here." No button and no Scan link: Scan is on Home. Home does not change. See [Credentials tab and credential view](#credentials-tab-and-credential-view). |
+| 2026-12-15 | Native text buttons, no underline (Max, review of "I'm new to Valu"): the text button has no underline anywhere in the app. iOS: a plain borderless button (the label alone, dimmed to 30 % while pressed). Android: the Material 3 text button (the label in a full-radius pill with the ripple, no fill). One shared component (`TextLink` in `src/redesign/components/ValuButton.js`) for every use: "Wallet recovery", "Do it later", "Change photo", "Skip" and the second action of a sheet. Label 14 / 18 / 400 `#FAFAFA`; touch area 44 pt / 48 dp. This replaces "underline 1 px" from the Figma "Recover vault" text button; the Figma differs and this rule wins. See [Text button](#text-button). |
+| 2026-12-16 | "I'm new to Valu" onboarding v2 (Max approved the mockup): one button shape in the whole flow, the [Primary button](#primary-button) (height 50; not Paper's 56 pill). The card screens ("What's your name?", "Create a Valu@ address") have a centred heading (20 / 14) and one card with the field's title and the field, in DESIGN.md tokens ([Glass panel](#glass-panel) fill and edge, no shadow; [Text field](#text-field)); the only Paper-only part is the gradient tag of the prepared address (`#21CBFF` to `#45FC7E`, dark text). A field that checks itself has a status line of fixed room under it, empty until there is a result (no hint before an error), so nothing moves while it checks; success `--color-success`, error `--color-error`. No "Registering" in onboarding: only Home's [Valu ID row](#valu-id-row) says the ID is being made. No badge on the onboarding photo before HumanPass. |
+| 2026-12-16 | Forced dark until light mode (Max): the app is dark, so the keyboard and all system UI it shows are dark too, in the redesign and the old wallet UI. iOS: Info.plist `UIUserInterfaceStyle` `Dark` (with only the per-window override of `darkSystemStyle.js`, iOS 26.5 QA still showed a light keyboard). Android: forced night mode in `MainApplication.java`; the keyboard colour stays the keyboard app's choice. One place per platform to undo. See [Character](#character). |
 
 ### Artboards
 
@@ -101,6 +104,14 @@ into tokens.
 ## Character
 
 - Dark only. Every artboard uses a near-black neutral background (`#292929`).
+- Forced dark until light mode (decision 2026-12-16): the whole app runs dark,
+  so the keyboard and all system UI it shows (alerts, action sheets, pickers,
+  sheets, bar icons) are dark, also in the old wallet UI. iOS:
+  `UIUserInterfaceStyle` `Dark` in `ios/verusMobile/Info.plist`. Android:
+  `AppCompatDelegate.setDefaultNightMode(MODE_NIGHT_YES)` in
+  `MainApplication.java` (AppTheme stays DayNight; SplashTheme has a dark
+  parent). To undo, change those lines. The Android keyboard colour stays the
+  choice of the keyboard app. Native change: it needs a new build.
 - One colour moment per screen. The onboarding screens share one large, soft,
   slowly changing gradient background at the top. The tab screens use no
   glow; small coloured icon discs carry the colour.
@@ -370,8 +381,8 @@ Mixed sizes inside one line:
   "." at 28 px `#737373`, then "valuid@" at 16 px `#737373`. Same baseline.
 - Zero balance (Crypto): "$" at `#FFFFFF`, then "0.00" at `#FFFFFF66`.
 
-Text button: 14 / 18 / 400, `#FAFAFA`, `text-decoration: underline 1px`,
-underline position from the font ("Recover vault" on 02).
+Text button: 14 / 18 / 400, `#FAFAFA`, no underline (decision 2026-12-15,
+Max; the Figma "Recover vault" on 02 is underlined, the rule wins).
 
 Rules:
 
@@ -530,13 +541,22 @@ Sizes are in px (pt/dp). Tokens refer to the tables above.
 
 ### Text button
 
-- Anatomy: an underlined label in a 48 px high touch area.
-- Size: height 48, width of the column (362 on 02).
-- Tokens: `--text-body` 14 / 18 / 400, colour `--color-primary` (`#FAFAFA`),
-  underline 1 px.
-- Use: a secondary path under the primary button ("Recover vault"). It is the
-  quiet second action in a view that already has a filled button (decision
-  2026-12-15).
+- Anatomy: a label with no underline, no fill and no border, in a 44 pt
+  (iOS) / 48 dp (Android) touch area. Native per platform (decision
+  2026-12-15, Max): iOS draws a plain borderless button (the label dims to
+  30 % while pressed); Android draws the Material 3 text button (a
+  full-radius pill around the label, padding 12 at the sides, with the
+  ripple, no fill).
+- Size: minimum height 44 plus a 4 px hit slop; the width hugs the label
+  (the pill of the ripple on Android), centred in the column.
+- Tokens: `--text-body` 14 / 18 / 400, colour `--color-primary` (`#FAFAFA`).
+  No underline (the Figma "Recover vault" on 02 is underlined; the rule
+  wins).
+- Use: a secondary path under the primary button ("Wallet recovery", "Skip",
+  "Change photo", "Do it later"). It is the quiet second action in a view
+  that already has a filled button (decision 2026-12-15).
+- Component: `TextLink` in `src/redesign/components/ValuButton.js`, one for
+  every use (a sheet's `variant: 'text'` button too). Do not draw another.
 - Do: place it directly under the primary button, 6 px below it (735 + 50 to
   791 on 02).
 - Do not: use it for a destructive action.
@@ -655,8 +675,8 @@ Android 14 and older, keyboard: the window is not edge to edge, so no IME inset 
   and a clear background, so the system Liquid Glass shows. Every redesigned
   root (the new Home, onboarding, the unlock screen) runs in the dark system
   style (`src/redesign/components/darkSystemStyle.js`), so the glass, the dim
-  and the keyboard are dark. No tint of our own. The old wallet UI stays in
-  the light style.
+  and the keyboard are dark. No tint of our own. Since 2026-12-16 the whole
+  app is dark (see [Character](#character), forced dark until light mode).
 - iOS 15.1 to 18: the same system sheet with the Valu colour `#292929` (no
   glass exists there). The version check is in app code (`HAS_GLASS`).
 - Android: the Material 3 system bottom sheet, see
@@ -743,7 +763,7 @@ Anatomy, back to front:
 | Button (both) | Height 50 (min height 48); padding 12; gap 6; radius 24; content centred; label wrapper padding-right 4; width 293. No border in the CSS. | `--radius-lg` |
 | Primary button (Figma) | Fill `#1F89FA`; label Inter 600 16 / 19 `#FFFFFF` ("Send"). **The Figma differs; the rule of 2026-12-15 wins.** The app draws the positive action as the white primary button (below). | — |
 | Primary button (app) | Fill `#FAFAFA`; label Inter 600 16 / 19 `#3D3D3D`. The only filled button in the sheet. | `--color-primary`, `--color-text-on-primary` |
-| Second action | Figma: white "Cancel" (`#FAFAFA`). **The Figma differs; the rule wins.** The app draws a text button (underlined label, 48 px touch area). Where the sheet needs a second full-width control: the dark quiet button (`ValuButton` variant `subtle`: fill `--color-fill-subtle`, 1 px light outline, label `#FFFFFF`). | `--color-fill-subtle`, `--color-text` |
+| Second action | Figma: white "Cancel" (`#FAFAFA`). **The Figma differs; the rule wins.** The app draws a text button (no underline, 48 px touch area). Where the sheet needs a second full-width control: the dark quiet button (`ValuButton` variant `subtle`: fill `--color-fill-subtle`, 1 px light outline, label `#FFFFFF`). | `--color-fill-subtle`, `--color-text` |
 | Sheet exception (app) | Decision of 2026-12-15 (Max), next to the rule "one filled button per view": in a sheet the confirm button is blue, alone or in a pair: fill `#0573E9`, label `#FFFFFF` (`ValuButton` variant `accent`). The second button of a pair is the dark button (`subtle`), never the white one. So, in a sheet, "Primary button (app)" is blue and "Second action" is the dark button (next row). A lone quiet action with no confirm meaning ("Hide") stays a text button. | `colors.accentFill`, `colors.text` |
 | Second button of a pair | Decision of 2026-12-15 (Max): the dark button that Welcome already has. Fill `#00000052`, border 1 px `#FFFFFF1A`, label Inter 600 16 / 19 `#FFFFFF` ("Cancel", "Decline", "Not now"). Code: `ValuButton` variant `subtle`. Was (Figma CSS): fill `#FAFAFA`, label `#3D3D3D`. Why: the white button was the brightest part of the sheet (13.9 : 1 on `#292929`, the blue confirm button 4.2 : 1), so the second action looked more important than the confirm action. Apple and Google give a pair one filled button. | `colors.fillSubtle`, `colors.border` |
 | Button sub-label | Figma style `font/size/title/100` = Inter 500, 10 / 12. Hidden in this sheet. | — (only use of weight 500) |
@@ -810,7 +830,8 @@ full-height sheet on iOS uses the same setup (`NATIVE_SHEET_OPTIONS` in
 - Do not: add a dim, a blur or a scale of our own behind a system sheet.
 - Do not: expect the screen behind to move back. iOS 26 only dims it (seen
   on 2026-12-11, also in Apple Contacts). iOS 18 and earlier moved it back.
-- The old wallet UI stays in the light system style.
+- The old wallet UI also runs in the dark system style (forced dark until
+  light mode, see [Character](#character)).
 - Do: put the confirm action of a full-height sheet ("Accept", "Accept Pass",
   "Continue") in the top row, at the right, as a capsule of Liquid Glass with
   the accent tint (`SheetConfirmButton`; Max, 2026-12-15, as the confirm
@@ -1041,6 +1062,37 @@ sections in `credentials/credentialSections.js`, sheet
   title ("Pass" or "Credential") stays as the screen reader header in its
   place. Android: the handle, the X at 20 dp and the title next to it.
   One close control per sheet.
+
+### Valu ID row
+
+- Home (direction A of `valuid-status.html`, Max 2026-12-15): while the
+  free Valu ID is made, the Valu ID row sits above the identity check row,
+  in the same form (the [Identity check row](#identity-check-row-and-pass-cards):
+  own card, 40 tile, title, one status line, chevron, one screen reader
+  element, hint "Opens details"); the identity row then sits 12 under it.
+  The tile is the hexagon of Welcome to ValuMe with the blue-to-green
+  outline, dashed until the ID is ready, with a small decorative mark
+  (`src/redesign/credentials/ValuIdHex.js`; texts in
+  `src/redesign/credentials/valuIdRow.js`).
+- States: Registering ("Making your Valu ID" / "Usually about 5
+  minutes."), Taking longer after 10 minutes or when Valu has no job for
+  it ("Your Valu ID is taking longer" / "No action needed."), Ready ("Your
+  Valu ID is ready" / the ID; the row goes once its sheet was opened; one
+  white "Done"), Not made ("Your Valu ID was not made" / "Something went
+  wrong."; one white "Choose another Valu ID", which opens Create your
+  Valu ID in retry mode; also for a claim refused for another reason than
+  the name), Name not available ("Choose a new Valu ID name" / "Your
+  first choice is not available."; the same button). Registering and
+  Taking longer have no button. While the identity check starts, the row
+  is busy as the identity row.
+- Sheet: the [Sheet](#sheet-and-alert) with the hexagon (96 wide) as its
+  picture, the title, the text with the start time, and the ID.
+- Skipped (onboarding v2, 2026-12-16): after Skip on Create a Valu@
+  address, the row "Create your Valu ID" / "Choose your address any
+  time." (dashed hexagon, no mark) opens Create a Valu@ address directly
+  (no sheet) until the profile has an ID.
+- Not built yet: the slow dash motion and the success motion of the
+  mockup.
 
 ### Asset row
 

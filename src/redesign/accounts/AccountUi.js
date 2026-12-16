@@ -9,6 +9,8 @@ import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import Icon from '../components/Icon';
 import {OUTLINE_GRADIENT, colors, fonts, type} from '../theme/tokens';
 import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
+import {useProfileLook} from '../state/profileLook';
+import {profileShown} from './accountList';
 
 // The Figma stroke of the open account: blue on the left to green on the right (brand stops).
 const OUTLINE_STOPS = OUTLINE_GRADIENT;
@@ -47,12 +49,26 @@ export function GradientOutline({radius, width = 1.5}) {
 }
 
 // PLACEHOLDER photo (Max, 2026-12-15): a grey dithered figure, so it is clear that it is not a
-// real photo. The real photo comes with the onboarding. Hidden from screen readers: the name next
-// to it carries the information.
+// real photo. uri: the photo the user chose on Customize your profile (state/profileLook.js); it
+// replaces the placeholder. Hidden from screen readers: the name next to it carries the information.
 const FACE = require('../assets/profile/placeholderFace.png');
 const FACE_SMALL = require('../assets/profile/placeholderFaceSmall.png');
 
-export function ProfilePhoto({size = 40, style}) {
+export function ProfilePhoto({size = 40, style, uri = null}) {
+  if (uri) {
+    return (
+      <Image
+        source={{uri}}
+        style={[{width: size, height: size, borderRadius: size / 2}, style]}
+        resizeMode="cover"
+        accessibilityIgnoresInvertColors
+        accessible={false}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        testID="profile-photo"
+      />
+    );
+  }
   return (
     <Image
       source={size >= 64 ? FACE : FACE_SMALL}
@@ -90,6 +106,19 @@ export function useShownAccountName() {
   const last = useRef('');
   if (typeof id === 'string' && id.length > 0) last.current = id;
   return id ?? last.current;
+}
+
+// The shown name, icon and photo of the open account (accounts/accountList.js profileShown): the
+// look the user chose, else the stored name and the placeholders.
+// While a switch runs (no open account for a moment) the last one stays, as useShownAccountName.
+export function useShownProfile() {
+  const id = useShownAccountName();
+  const hash = useSelector(state => state.authentication.activeAccount?.accountHash);
+  const last = useRef(null);
+  if (typeof hash === 'string' && hash.length > 0) last.current = hash;
+  const accountHash = hash ?? last.current;
+  const look = useProfileLook(accountHash);
+  return profileShown({id, accountHash}, look);
 }
 
 // The letter of an account in a grey circle (row 32, avatar 124, tab 24).

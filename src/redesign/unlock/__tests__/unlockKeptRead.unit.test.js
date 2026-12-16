@@ -25,7 +25,8 @@ jest.mock('../../accounts/accountActions', () => ({
   subscribeUnlockNotice: () => () => {},
   unlockWithPassword: (...a) => mockUnlock(...a),
 }));
-jest.mock('../../accounts/accountList', () => ({unlockPromptText: () => 'Unlock'}));
+jest.mock('../../accounts/accountList', () => ({unlockPromptText: () => 'Unlock', profileDisplayName: account => account?.id ?? ''}));
+jest.mock('../../state/profileLook', () => ({useProfileLook: () => null}));
 jest.mock('../../components/OnboardingBackground', () => ({__esModule: true, default: () => null, useBackgroundControls: () => ({fadeTo: jest.fn()})}));
 jest.mock('../../components/Sheet', () => ({BackdropSourceContext: require('react').createContext(null)}));
 jest.mock('../../components/darkSystemStyle', () => ({useDarkSystemStyle: () => {}}));

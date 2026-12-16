@@ -365,9 +365,10 @@ class ValuService {
     });
   };
 
-  getValuIdDeepLink = async (payload = {}) => {
+  // options (optional): request options, {valuSessionScope, valuGuard} (see signConfig).
+  getValuIdDeepLink = async (payload = {}, options = undefined) => {
     return await ValuService.formatCall(() => {
-      return this.service.post(`${this.url}/valu-id-deeplink`, payload);
+      return this.service.post(`${this.url}/valu-id-deeplink`, payload, options);
     });
   };
 
@@ -517,18 +518,20 @@ class ValuService {
     });
   }
 
-  checkIdentityAvailable = async (identityName) => {
+  // options (optional): request options, {valuSessionScope, valuGuard} (see signConfig).
+  checkIdentityAvailable = async (identityName, options = undefined) => {
     return await ValuService.formatCall(() => {
       return this.service.post(`${this.url}/check-identity-available`, {
         identityName: identityName
-      });
+      }, options);
     });
   }
 
   // returns the login consent request
-  provisionIdentityRequest = async (payload) => {
+  // options (optional): request options, {valuSessionScope, valuGuard} (see signConfig).
+  provisionIdentityRequest = async (payload, options = undefined) => {
     return await ValuService.formatCall(() => {
-      return this.service.post(`${this.url}/provision-identity-request`, payload);
+      return this.service.post(`${this.url}/provision-identity-request`, payload, options);
     });
   }
 

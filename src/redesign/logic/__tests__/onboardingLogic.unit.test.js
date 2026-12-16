@@ -155,7 +155,7 @@ describe('phrase and key checks', () => {
   });
 });
 
-describe('step order (Valu login draft 2026-12-08: name before password)', () => {
+describe('step order ("I\'m new to Valu", Max 2026-12-15; recover: name before password)', () => {
   const walk = (path, opts) => {
     const order = [ROUTES.welcome];
     let r = ROUTES.welcome;
@@ -163,8 +163,20 @@ describe('step order (Valu login draft 2026-12-08: name before password)', () =>
     return order;
   };
 
-  it('create: name, password, Face ID, creating, then the identity check; no recovery phrase step (round 5)', () => {
-    expect(walk('create')).toEqual(['Welcome', 'NameProfile', 'CreatePassword', 'UseFaceId', 'Creating', 'VerifyIdentity']);
+  it("I'm new to Valu (mockup v2, Max 2026-12-16): the name first, then password, Face ID, the Valu@ address, creating, the identity check, Customize your profile, Welcome to ValuMe; no recovery phrase step", () => {
+    expect(walk('create')).toEqual([
+      'Welcome',
+      'NameProfile',
+      'CreatePassword',
+      'UseFaceId',
+      'CreateValuId',
+      'Creating',
+      'VerifyIdentity',
+      'CustomizeProfile',
+      'WelcomeValuMe',
+    ]);
+    // Customize your profile is one screen (no icon picker step).
+    expect(walk('create')).not.toContain('ChooseProfileIcon');
   });
 
   it('the identity check comes only after the wallet is made (create and import), and Add account has none', () => {
@@ -177,9 +189,29 @@ describe('step order (Valu login draft 2026-12-08: name before password)', () =>
       'Creating',
       'VerifyIdentity',
     ]);
-    expect(walk('create', {biometry: false})).toEqual(['Welcome', 'NameProfile', 'CreatePassword', 'Creating', 'VerifyIdentity']);
+    expect(walk('create', {biometry: false})).toEqual([
+      'Welcome',
+      'NameProfile',
+      'CreatePassword',
+      'CreateValuId',
+      'Creating',
+      'VerifyIdentity',
+      'CustomizeProfile',
+      'WelcomeValuMe',
+    ]);
+    // The Valu ID is chosen before the wallet exists; the claim runs at Creating (after the keys).
+    expect(nextRoute('create', ROUTES.welcome)).toBe('NameProfile');
+    expect(nextRoute('create', ROUTES.name)).toBe('CreatePassword');
+    expect(nextRoute('create', ROUTES.faceId)).toBe('CreateValuId');
+    expect(nextRoute('create', ROUTES.password, {biometry: false})).toBe('CreateValuId');
+    expect(nextRoute('create', ROUTES.valuId)).toBe('Creating');
+    // Recover and Add account have no Valu ID step.
+    expect(walk('import')).not.toContain('CreateValuId');
     expect(nextRoute('create', ROUTES.creating)).toBe('VerifyIdentity');
-    expect(nextRoute('create', ROUTES.verifyIdentity)).toBeNull();
+    expect(nextRoute('create', ROUTES.verifyIdentity)).toBe('CustomizeProfile');
+    expect(nextRoute('create', ROUTES.welcomeDone)).toBeNull();
+    // Recover ends with the identity check (its ready sheet), as before.
+    expect(nextRoute('import', ROUTES.verifyIdentity)).toBeNull();
     expect(nextRoute('create', ROUTES.name, {add: true})).toBe('Creating');
     expect(nextRoute('create', ROUTES.creating, {add: true})).toBeNull();
     expect(nextRoute('import', ROUTES.creating, {add: true})).toBeNull();
@@ -198,29 +230,32 @@ describe('step order (Valu login draft 2026-12-08: name before password)', () =>
   });
 
   it('skips Face ID when the device has no biometry', () => {
-    expect(nextRoute('create', ROUTES.password, {biometry: false})).toBe('Creating');
+    expect(nextRoute('create', ROUTES.password, {biometry: false})).toBe('CreateValuId');
     expect(nextRoute('import', ROUTES.password, {biometry: false})).toBe('Creating');
   });
 });
 
-describe('step list (round 8, with the name step)', () => {
-  it('create: Name your profile, Create password, then Use Face ID', () => {
-    expect(stepListFor('create', ROUTES.name)).toEqual({
-      done: [],
-      current: 'Name your profile',
-      next: ['Create password', 'Use Face ID', 'Verify your identity'],
-    });
-    // V12: one done step "Name your profile" above Create password.
+describe('step list (round 8; "I\'m new to Valu" mockup v2)', () => {
+  it("I'm new to Valu: Name your profile, Create password, Use Face ID, Create your Valu ID, Verify your identity, Customize your profile", () => {
     expect(stepListFor('create', ROUTES.password)).toEqual({
       done: ['Name your profile'],
       current: 'Create password',
-      next: ['Use Face ID', 'Verify your identity'],
+      next: ['Use Face ID', 'Create your Valu ID', 'Verify your identity', 'Customize your profile'],
     });
-    expect(stepListFor('create', ROUTES.faceId).done).toEqual(['Name your profile', 'Create password']);
-    // The identity check step follows Face ID in the list (Figma: Device key, then the check).
+    // The Face ID screen (mockup v2): done Name your profile, Create password; next the Valu ID.
+    expect(stepListFor('create', ROUTES.faceId)).toEqual({
+      done: ['Name your profile', 'Create password'],
+      current: 'Use Face ID',
+      next: ['Create your Valu ID', 'Verify your identity', 'Customize your profile'],
+    });
     expect(stepListFor('create', ROUTES.verifyIdentity, {bioName: 'Touch ID'})).toEqual({
-      done: ['Name your profile', 'Create password', 'Use Touch ID'],
+      done: ['Name your profile', 'Create password', 'Use Touch ID', 'Create your Valu ID'],
       current: 'Verify your identity',
+      next: ['Customize your profile'],
+    });
+    expect(stepListFor('create', ROUTES.profile, {biometry: false})).toEqual({
+      done: ['Name your profile', 'Create password', 'Create your Valu ID', 'Verify your identity'],
+      current: 'Customize your profile',
       next: [],
     });
     expect(stepListFor('import', ROUTES.verifyIdentity, {biometry: false}).done).toEqual([
@@ -228,8 +263,8 @@ describe('step list (round 8, with the name step)', () => {
       'Name your profile',
       'Create password',
     ]);
-    // Add account: no identity check step.
-    expect(stepListFor('create', ROUTES.name, {add: true}).next).toEqual([]);
+    // Add account keeps its name step and has no identity check step.
+    expect(stepListFor('create', ROUTES.name, {add: true})).toEqual({done: [], current: 'Name your profile', next: []});
   });
 
   it('recover: Import wallet, Name your profile, Create password, Use Face ID; every lane is Import wallet', () => {
@@ -253,7 +288,7 @@ describe('step list (round 8, with the name step)', () => {
   });
 
   it('leaves out the Face ID step when the phone has no biometry', () => {
-    expect(stepListFor('create', ROUTES.password, {biometry: false}).next).toEqual(['Verify your identity']);
+    expect(stepListFor('create', ROUTES.password, {biometry: false}).next).toEqual(['Create your Valu ID', 'Verify your identity', 'Customize your profile']);
     expect(stepListFor('import', ROUTES.importKey, {biometry: false}).next).toEqual([
       'Name your profile',
       'Create password',
@@ -262,7 +297,12 @@ describe('step list (round 8, with the name step)', () => {
   });
 
   it('names the step after the phone biometry', () => {
-    expect(stepListFor('create', ROUTES.password, {bioName: 'Touch ID'}).next).toEqual(['Use Touch ID', 'Verify your identity']);
+    expect(stepListFor('create', ROUTES.password, {bioName: 'Touch ID'}).next).toEqual([
+      'Use Touch ID',
+      'Create your Valu ID',
+      'Verify your identity',
+      'Customize your profile',
+    ]);
   });
 });
 

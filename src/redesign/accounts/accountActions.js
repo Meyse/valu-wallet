@@ -41,6 +41,7 @@ import {clearBackupRecord} from '../state/backupState';
 import {removeWelcome} from '../state/welcomeState';
 import {accountAfterRemoval, canRemoveAccount} from './accountList';
 import {clearIdentityRecord} from '../state/identityState';
+import {clearProfileLook} from '../state/profileLook';
 
 const PREVIOUS_KEY = 'valu.redesign.accounts.previous';
 
@@ -86,6 +87,8 @@ export async function clearAccountLeftovers(accountHash, userName = null) {
   await deleteAttestationDataForUser(accountHash);
   // The identity check memory of a removed account with this name (a hidden card, an SDK outcome).
   await clearIdentityRecord(accountHash);
+  // The look (shown name, icon, photo) of a removed account with this name.
+  await clearProfileLook(accountHash);
 }
 
 const withDeps = deps => ({...defaultDeps(), ...(deps || {})});

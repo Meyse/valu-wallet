@@ -15,9 +15,10 @@ export const shortPublicId = publicId => {
   return `${publicId.slice(0, 4)}…${publicId.slice(-4)}`;
 };
 
-// PLACEHOLDER (Max, 2026-12-15): a profile has no Valu ID, photo or icon yet (they come with the
-// onboarding, later). Until then the name gives a made-up Valu ID ("Profile QA" -> "profile_qa.valu@")
-// and the profile key picks a starting icon and colour. A real Valu ID (publicId with "@") wins.
+// PLACEHOLDER (Max, 2026-12-15): a profile with no photo or icon yet gets a starting icon and colour
+// from the profile key. A Valu ID shows only when the profile has one: the free ID claimed on
+// Customize your profile (Registering, then Registered), or a real ID in publicId (with "@"). No
+// made-up ID from the name (Android QA 2026-12-15: "qa_new_user.valu@" showed and does not exist).
 const PLACEHOLDER_ICONS = [
   {emoji: '☕', color: '#5DB9BA'},
   {emoji: '🎮', color: '#F0803C'},
@@ -26,14 +27,8 @@ const PLACEHOLDER_ICONS = [
   {emoji: '🌙', color: '#4C6FD8'},
 ];
 
-export const placeholderValuId = name => {
-  const slug = String(name ?? '')
-    .normalize('NFKD')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-  return `${slug || 'profile'}.valu@`;
-};
+// state/profileLook.js VALU_ID_SHOWN (kept here: this file has no storage import).
+const SHOWN_ID_STATUSES = ['claiming', 'registering', 'registered'];
 
 export const placeholderIcon = key => {
   let sum = 0;
@@ -41,22 +36,104 @@ export const placeholderIcon = key => {
   return PLACEHOLDER_ICONS[sum % PLACEHOLDER_ICONS.length];
 };
 
+// The profile's real Valu ID (publicId with "@"), or null.
 export const profileValuId = account =>
-  typeof account?.publicId === 'string' && account.publicId.includes('@') ? account.publicId : placeholderValuId(account?.id);
+  typeof account?.publicId === 'string' && account.publicId.includes('@') ? account.publicId : null;
+
+// The icons and colours of the icon picker (Figma B4, B5 "Customize your profile"): the six of
+// Figma first, in their order, then the rest of the app's set. label: what a screen reader says for
+// the choice. The placeholder icons are in these sets.
+export const PROFILE_EMOJIS = [
+  {emoji: '🎮', label: 'Game controller'},
+  {emoji: '🚀', label: 'Rocket'},
+  {emoji: '⚽', label: 'Football'},
+  {emoji: '☕', label: 'Coffee'},
+  {emoji: '🧁', label: 'Cupcake'},
+  {emoji: '🧵', label: 'Thread'},
+  {emoji: '🌿', label: 'Leaf'},
+  {emoji: '🎧', label: 'Headphones'},
+  {emoji: '🌙', label: 'Moon'},
+  {emoji: '🎨', label: 'Paint palette'},
+  {emoji: '🐾', label: 'Paw prints'},
+  {emoji: '⭐', label: 'Star'},
+];
+// Two colours of the earlier set look the same as a Figma colour (#FF2D55 as #FF2651, #5BC8E6 as
+// #5DCFE6): not offered, still valid for an icon chosen before (LEGACY_PROFILE_COLORS).
+export const PROFILE_COLORS = [
+  {color: '#FF2651', label: 'Red'},
+  {color: '#FF6B1B', label: 'Orange'},
+  {color: '#FFD56F', label: 'Yellow'},
+  {color: '#899BFF', label: 'Lavender'},
+  {color: '#5DB9BA', label: 'Teal'},
+  {color: '#5DCFE6', label: 'Light blue'},
+  {color: '#F0803C', label: 'Amber'},
+  {color: '#5FA86B', label: 'Green'},
+  {color: '#8A72E8', label: 'Purple'},
+  {color: '#4C6FD8', label: 'Blue'},
+];
+const LEGACY_PROFILE_COLORS = ['#FF2D55', '#5BC8E6'];
+
+// The check on a chosen colour (Figma B5: white): white or the dark label colour, whichever has
+// more contrast on that colour (accessibility rule 2, 3:1; theme/contrastPairs.js lists each pair).
+const CHECK_LIGHT = '#FFFFFF';
+const CHECK_DARK = '#3D3D3D';
+const luminance = hex => {
+  const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+};
+const ratio = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+export const checkColorOn = hex => (ratio(CHECK_LIGHT, hex) >= ratio(CHECK_DARK, hex) ? CHECK_LIGHT : CHECK_DARK);
+
+// A stored icon only when both parts are choices of the picker (a damaged record shows the
+// placeholder).
+export const validProfileIcon = icon =>
+  icon != null &&
+  PROFILE_EMOJIS.some(e => e.emoji === icon.emoji) &&
+  (PROFILE_COLORS.some(c => c.color === icon.color) || LEGACY_PROFILE_COLORS.includes(icon.color))
+    ? {emoji: icon.emoji, color: icon.color}
+    : null;
+
+// What the app shows for a profile: the name, icon and photo of its look (state/profileLook.js,
+// set on Customize your profile) or, without one, the stored name and the placeholder icon. The
+// stored name (account.id) stays the key of the profile's records; the look changes only what shows.
+// photo: a file URI, or null (the placeholder photo).
+export const profileShown = (account, look = null) => {
+  const name = typeof look?.name === 'string' && look.name.trim().length > 0 ? look.name : account?.id ?? '';
+  return {
+    name,
+    icon: validProfileIcon(look?.icon) ?? placeholderIcon(account?.accountHash),
+    photo: typeof look?.photo === 'string' ? look.photo : null,
+    // The free ValuID chosen on Create your Valu ID ({fqn, status}) while it is or may become the
+    // profile's (claiming, registering, registered); null after a refusal or a failure.
+    valuId: look?.valuId?.fqn && SHOWN_ID_STATUSES.includes(look.valuId.status) ? look.valuId : null,
+  };
+};
+
+// The name the app shows for a profile (the unlock prompt, the cloud backup file): the name of its
+// look, else the stored name.
+export const profileDisplayName = (account, look = null) => profileShown(account, look).name;
 
 // Rows of the sheet (S1, S2) and of Manage (M1), in the stored order.
 // backups: {[accountHash]: backup record or null} (state/backupState.js).
-export const accountRows = (accounts = [], openHash = null, backups = {}) =>
-  accounts.map(account => ({
-    accountHash: account.accountHash,
-    name: account.id,
-    initial: accountInitial(account.id),
-    line: shortPublicId(account.publicId),
-    valuId: profileValuId(account),
-    icon: placeholderIcon(account.accountHash),
-    open: account.accountHash === openHash,
-    notBackedUp: backups?.[account.accountHash]?.needsBackup === true,
-  }));
+// looks: {[accountHash]: look} (state/profileLook.js): the name, icon and photo the user chose.
+export const accountRows = (accounts = [], openHash = null, backups = {}, looks = {}) =>
+  accounts.map(account => {
+    const shown = profileShown(account, looks?.[account.accountHash]);
+    return {
+      accountHash: account.accountHash,
+      name: shown.name,
+      initial: accountInitial(shown.name),
+      line: shortPublicId(account.publicId),
+      valuId: shown.valuId?.fqn ?? profileValuId(account),
+      icon: shown.icon,
+      photo: shown.photo,
+      open: account.accountHash === openHash,
+      notBackedUp: backups?.[account.accountHash]?.needsBackup === true,
+    };
+  });
 
 // R1: only the open account, never the last one.
 export const canRemoveAccount = (accounts = [], accountHash, openHash) =>

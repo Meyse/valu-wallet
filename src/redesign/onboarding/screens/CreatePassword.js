@@ -7,6 +7,7 @@ import {
   DenseScreen,
   ErrorText,
   Heading,
+  InlineNote,
   StepList,
   TopBar,
   useFocusOnArrival,
@@ -19,10 +20,22 @@ import {ROUTES, nextRoute, stepListFor} from '../../logic/steps';
 import {colors, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
 
+const FIELDS_GAP = 24;
+const CONTENT_GAP = 32; // styles.content gap: between the fields and the note
+// Large text with the keyboard open, the note follows Continue (InlineNote): the button then
+// follows the fields (iOS QA of mockup v2, SE at the largest text: four lines of this note kept
+// Continue under the keyboard).
+const FOOTNOTE = 'If you forget it, you need a backup of your wallet to get back in.';
+
 export default function CreatePassword({navigation}) {
   const ob = useOnboarding();
   const [password, setPassword] = useState(ob.password ?? '');
   const [confirm, setConfirm] = useState(ob.password ?? '');
+  // With Password focused, the Confirm password field shows whole above Continue (iOS QA: half hidden;
+  // Android QA of mockup v2: behind Continue). On a short phone the label of Password stays in view
+  // first; the keyboard's Next key then moves to Confirm password, which scrolls into view.
+  const [confirmHeight, setConfirmHeight] = useState(0);
+  const [noteHeight, setNoteHeight] = useState(0);
   const first = useRef(null);
   const second = useRef(null);
   const gate = getPasswordGate(password, confirm);
@@ -47,7 +60,14 @@ export default function CreatePassword({navigation}) {
   return (
     <DenseScreen
       topBar={<TopBar onBack={() => navigation.goBack()} />}
-      footer={<ValuButton label="Continue" onPress={next} disabled={!gate.canContinue} testID="password-continue" />}>
+      footer={
+        <>
+          <ValuButton label="Continue" onPress={next} disabled={!gate.canContinue} testID="password-continue" />
+          <InlineNote where="footer">
+            <Text style={[type.body, styles.footnote, styles.footnoteAfter]}>{FOOTNOTE}</Text>
+          </InlineNote>
+        </>
+      }>
       <StepList done={steps.done} next={steps.next}>
         <View style={styles.content}>
           <Heading
@@ -64,13 +84,13 @@ export default function CreatePassword({navigation}) {
                 inputRef={first}
                 returnKeyType="next"
                 onSubmit={() => second.current?.focus()}
-                revealExtra={METER_ROOM}
+                revealExtra={METER_ROOM + FIELDS_GAP + confirmHeight + (noteHeight ? CONTENT_GAP + noteHeight : 0)}
                 testID="password-new"
               />
               <Meter strength={gate.strength} />
               <ErrorText>{gate.error === 'weak' ? 'Make it longer. Try 3 or 4 unrelated words.' : null}</ErrorText>
             </View>
-            <View>
+            <View onLayout={e => setConfirmHeight(Math.ceil(e.nativeEvent.layout.height))}>
               <PasswordField
                 label="Confirm password"
                 value={confirm}
@@ -85,9 +105,11 @@ export default function CreatePassword({navigation}) {
               <ErrorText reveal>{gate.error === 'mismatch' ? 'Passwords do not match. Enter the same password in both fields.' : null}</ErrorText>
             </View>
           </View>
-          <Text style={[type.body, styles.footnote]}>
-            If you forget it, you need a backup of your wallet to get back in.
-          </Text>
+          <InlineNote where="content">
+            <Text style={[type.body, styles.footnote]} onLayout={e => setNoteHeight(Math.ceil(e.nativeEvent.layout.height))}>
+              {FOOTNOTE}
+            </Text>
+          </InlineNote>
         </View>
       </StepList>
     </DenseScreen>
@@ -96,6 +118,7 @@ export default function CreatePassword({navigation}) {
 
 const styles = StyleSheet.create({
   content: {gap: 32},
-  fields: {gap: 24},
+  fields: {gap: FIELDS_GAP},
   footnote: {color: colors.textSecondary, opacity: 0.6},
+  footnoteAfter: {marginTop: 16},
 });

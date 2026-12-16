@@ -1,0 +1,52 @@
+// Parts of Customize your profile and Welcome to ValuMe (mockup v2).
+import React, {useEffect} from 'react';
+import {BackHandler, Platform, StyleSheet, View} from 'react-native';
+import {breakableId} from '../credentials/breakableId';
+import {Text} from '../components/Text';
+import {colors, type} from '../theme/tokens';
+
+// The Valu ID under the profile name on Welcome to ValuMe: the ID only (mockup v2: no
+// "Registering" in onboarding; Home's Valu ID row says it is being made). Nothing when the profile
+// has no ID (Skip, refused, failed).
+export function ValuIdLine({valuId, style, testID = 'profile-valu-id'}) {
+  if (!valuId?.fqn || !['claiming', 'registering', 'registered'].includes(valuId.status)) return null;
+  return (
+    <View style={[styles.idLine, style]} accessible accessibilityLabel={`Valu ID ${valuId.fqn}`} testID={testID}>
+      <Text style={[type.caption, styles.idText]} numberOfLines={Platform.OS === 'ios' ? 3 : 2}>
+        {breakableId(valuId.fqn)}
+      </Text>
+    </View>
+  );
+}
+
+// The centred screen title of these screens (Figma: 28 semibold, centred at the top).
+export function CenteredTitle({children}) {
+  return (
+    <Text style={[type.title, styles.title]} accessibilityRole="header">
+      {children}
+    </Text>
+  );
+}
+
+// No way back after the wallet is made (as on the identity check step): the stack does not go back,
+// and Android Back does nothing (this screen can be the first route of the stack). Back on a screen
+// pushed over it still goes back to it.
+export function useNoWayBack(navigation, leaving) {
+  useEffect(
+    () =>
+      navigation.addListener('beforeRemove', e => {
+        if (!leaving.current) e.preventDefault();
+      }),
+    [navigation, leaving],
+  );
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => navigation.isFocused());
+    return () => sub.remove();
+  }, [navigation]);
+}
+
+const styles = StyleSheet.create({
+  title: {color: colors.text, textAlign: 'center'},
+  idLine: {alignItems: 'center', gap: 2},
+  idText: {color: colors.text, textAlign: 'center'},
+});

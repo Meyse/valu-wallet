@@ -23,6 +23,8 @@ import Icon from '../../components/Icon';
 import {colors, type} from '../../theme/tokens';
 import {cloudErrorKind} from '../../../utils/cloudBackup/cloudErrors';
 import {removeStaleCloudBackups, saveToCloud} from '../cloudSave';
+import {profileDisplayName} from '../../accounts/accountList';
+import {readProfileLook} from '../../state/profileLook';
 import {BACKUP_ROUTES, useBackup} from '../BackupContext';
 import BackupDone from './BackupDone';
 
@@ -78,8 +80,11 @@ export default function CloudSaving({navigation}) {
     try {
       // A second save writes a new file and keeps the old one until the new one is verified and
       // recorded (cloudSave.js). The file carries the account name and the wallet id of the
-      // account, so the restore list shows one row for this wallet.
-      const name = (store.getState().authentication.accounts || []).find(a => a.accountHash === accountHash)?.id;
+      // account, so the restore list shows one row for this wallet. The name is the one the user
+      // chose (Customize your profile), else the stored name; never the key name "My profile" when
+      // the user gave another.
+      const account = (store.getState().authentication.accounts || []).find(a => a.accountHash === accountHash);
+      const name = account ? profileDisplayName(account, await readProfileLook(accountHash)) || account.id : undefined;
       await saveToCloud({accountHash, store: cloudStore, seed: job.seed, password: job.password, name});
       job = null;
       cloudJob.current = null;

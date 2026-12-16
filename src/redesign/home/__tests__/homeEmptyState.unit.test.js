@@ -12,6 +12,8 @@ import {P1, hashOf, seedAccounts, signInAs, store} from '../../../tests/helpers/
 import {DEMO_ACTIVITY, DEMO_HOME} from '../demoHome';
 import {recordWalletMade} from '../../state/welcomeState';
 
+// The dev-build mainnet guard (devNetworkGuard.js) is tested on its own; these tests use mainnet profiles.
+jest.mock('../../credentials/devNetworkGuard', () => ({...jest.requireActual('../../credentials/devNetworkGuard'), blocksMainnetInDev: () => false}));
 jest.mock('@react-navigation/native', () => {
   const actual = jest.requireActual('@react-navigation/native');
   const {useEffect} = jest.requireActual('react');

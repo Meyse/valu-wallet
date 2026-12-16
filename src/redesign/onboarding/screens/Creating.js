@@ -29,6 +29,8 @@ import {useOnboarding} from '../OnboardingContext';
 import {useReduceMotion} from '../../components/stackMotion';
 import {afterSecureScreens} from '../../components/useSecureScreen';
 import {lockWallet} from '../../accounts/accountActions';
+import {startValuIdClaim} from '../../state/valuIdClaim';
+import {setValuIdOffer} from '../../state/profileLook';
 
 export function Spinner() {
   const r = useSharedValue(0);
@@ -92,8 +94,12 @@ export default function Creating({navigation}) {
     setPhase('creating');
     // Keep the onboarding on screen while the new account signs in behind it.
     if (!add) setHoldOnboarding(true);
-    // The name from V11 (already cut). The profile, its records and its backup file use it.
+    // The name from the name step (already cut; "What's your name?" on the create path). The
+    // profile, its records and its backup file use it.
     const profileName = ob.profileName;
+    // "I'm new to Valu": the Valu ID chosen on Create a Valu@ address, or none (Skip).
+    const newUser = !add && ob.path === 'create';
+    const choice = newUser ? ob.valuIdChoice : null;
     try {
       await createWallet(
         {
@@ -114,6 +120,11 @@ export default function Creating({navigation}) {
       // reminder. Its record was written or deleted above, before the wallet was made.
       // The phrase and the password are encrypted and stored now: drop the plain copies.
       dropSecrets();
+      // The Valu ID chosen on Create a Valu@ address: the keys exist now, so the claim starts, in the
+      // background (state/valuIdClaim.js; Welcome to ValuMe and Home show a refusal).
+      if (choice?.label) startValuIdClaim(choice.label, {getState: store.getState});
+      // Skip: Home offers "Create your Valu ID".
+      else if (newUser) setValuIdOffer(hashAccountId(profileName));
       if (add) {
         leaving.current = true;
         leaveAdd();
@@ -145,6 +156,8 @@ export default function Creating({navigation}) {
       // starting coins or the sign-in. Making it again would be a duplicate. Drop the plain phrase
       // and password at once: the user opens the wallet on the unlock screen, with a fresh unlock.
       if (made) dropSecrets();
+      // Skip, and the wallet is saved: Home still offers "Create your Valu ID" after the unlock.
+      if (made && newUser && !choice?.label) setValuIdOffer(hashAccountId(profileName));
       setPhase(made ? 'saved' : 'error');
     }
   };

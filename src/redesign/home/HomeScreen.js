@@ -8,7 +8,7 @@
 // when Home gets focus and when the app comes back to the front (no timer), and from Valu only for a
 // profile that pressed Verify now (useIdentityCheck; else the state is local).
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {AppState, Image, Platform, Pressable, ScrollView, StyleSheet, View} from 'react-native';
+import {AppState, Image, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useFocusEffect} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -34,6 +34,7 @@ import {AFTER_DISMISS, useAfterDismiss} from '../components/useAfterDismiss';
 import {DEMO_ACTIVITY, DEMO_HOME} from './demoHome';
 import ActivityList, {HOME_ACTIVITY_MAX} from './ActivityList';
 import {HEX_BACKGROUND} from './homeArt';
+import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import {HomeRequests, useCredentialActivity} from '../credentials/HomeRequests';
 import {useOpenRequests} from '../credentials/credentialRequests';
 import {RIPPLE_ICON} from '../components/press';
@@ -44,6 +45,11 @@ import PassFan from '../credentials/PassFan';
 import IdentityRow from './IdentityRow';
 import {useIdentityPreview} from '../credentials/identityPreview';
 import {dismissIdentityCard, readIdentityDismissed} from '../state/identityState';
+import {useValuIdRecheck} from '../state/valuIdClaim';
+import {useProfileLook, writeValuId} from '../state/profileLook';
+import {VALU_ID_ROW, valuIdRowOfLook} from '../credentials/valuIdRow';
+import ValuIdHex from '../credentials/ValuIdHex';
+import {breakableId} from '../credentials/breakableId';
 
 const IS_ANDROID = Platform.OS === 'android';
 // false: Home shows no balance and no currency list (Max, 2026-11-26: not in the demo video). The
@@ -96,7 +102,14 @@ function HomeCard({icon, title, body, button, onPress, link, onLink, testID}) {
 }
 
 export default function HomeScreen({navigation}) {
+  // A free Valu ID still registering (the user left Welcome to ValuMe early): checked on the chain
+  // at app start and on each focus of Home until it is registered or failed (state/valuIdClaim.js).
+  // Its row (direction A, credentials/valuIdRow.js) sits above the identity check row.
+  useValuIdRecheck();
   const insets = useSafeAreaInsets();
+  // One box for the picture and its fade: the same explicit size, clipped, so the fade covers all that is drawn.
+  const {width: screenWidth} = useWindowDimensions();
+  const hexSize = {width: screenWidth, height: Math.round(screenWidth / HEX_BACKGROUND.aspectRatio)};
   const dispatch = useDispatch();
   const store = useStore();
   const [welcome, setWelcome] = useState(undefined); // undefined while loading
@@ -113,6 +126,21 @@ export default function HomeScreen({navigation}) {
   const identityStarting = identityTapped || identity.busy;
 
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
+  // The Valu ID row: the profile's ID record, and the time (Registering turns into Taking longer
+  // after 10 minutes, and the sheet says when the claim started).
+  const look = useProfileLook(accountHash);
+  const valuId = look?.valuId ?? null;
+  const [now, setNow] = useState(() => Date.now());
+  const valuPending = valuId?.status === 'claiming' || valuId?.status === 'registering';
+  useEffect(() => {
+    if (!valuPending) return undefined;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, [valuPending]);
+  // No ID after Skip in onboarding: the row offers one (it opens Create a Valu@ address).
+  const valuRow = valuIdRowOfLook(look, now);
+  const [valuSheet, setValuSheet] = useState(false);
   const coins = useObjectSelector(state => state.coins.activeCoinsForUser);
   const balances = useObjectSelector(state => extractLedgerData(state, 'balances', API_GET_BALANCES));
   // All sub-wallets, not only the ones that started: a sub-wallet that failed has no balance, and
@@ -282,10 +310,45 @@ export default function HomeScreen({navigation}) {
     }
     return list;
   })();
+  // The Valu ID sheet: follows the row while open, keeps its last text while it closes. A "ready"
+  // row goes once the user has opened it (seen). "Choose another Valu ID" opens Create your Valu ID
+  // (retry mode) once the sheet is gone.
+  const valuOpen = valuSheet && !!valuRow;
+  useEffect(() => {
+    if (valuSheet && !valuRow) setValuSheet(false);
+  }, [valuSheet, valuRow]);
+  const shownValu = useRef(null);
+  if (valuOpen) shownValu.current = valuRow;
+  const valuNext = useAfterDismiss();
+  const closeValu = () => {
+    setValuSheet(false);
+    const row = shownValu.current;
+    if (row?.state === VALU_ID_ROW.READY && accountHash) {
+      writeValuId(accountHash, cur => (cur && cur.status === 'registered' && cur.fqn === row.fqn ? {...cur, seen: true} : undefined)).catch(() => {});
+    }
+  };
+  const onValuAction = action => {
+    if (action === 'choose') {
+      setValuSheet(false);
+      valuNext.after('valu', () => navigation.navigate('RedesignChooseValuId', {retry: true}), AFTER_DISMISS);
+    } else {
+      closeValu();
+    }
+  };
+  const valuButtons = shownValu.current?.sheet?.primary
+    ? [
+        {
+          label: shownValu.current.sheet.primary.label,
+          variant: 'secondary',
+          onPress: () => onValuAction(shownValu.current.sheet.primary.action),
+          testID: 'home-valu-id-sheet-primary',
+        },
+      ]
+    : [];
   // Paper p-5-0: the backup card takes the place of the welcome card, and Home after the backup
-  // (09) has no card. The identity card takes it too (one card at a time). The demo Home (team
-  // reference) has no welcome card.
-  const showWelcome = !DEMO_HOME && welcome && !welcome.dismissed && !slot && !backup?.backedUpAt;
+  // (09) has no card. The identity card takes it too (one card at a time), and so does the Valu ID
+  // row. The demo Home (team reference) has no welcome card.
+  const showWelcome = !DEMO_HOME && welcome && !welcome.dismissed && !slot && !valuRow && !backup?.backedUpAt;
   const showBalances = SHOW_BALANCES && !showWelcome && welcome !== undefined;
   const {rows: credentialActivity, count: credentialCount, loaded: credentialsLoaded} = useCredentialActivity();
   const openRequests = useOpenRequests().filter(r => r.title);
@@ -314,7 +377,21 @@ export default function HomeScreen({navigation}) {
     <View ref={root} collapsable={false} style={styles.root}>
       {/* Figma Home: the hexagon pattern stays behind the top of the screen, also behind the status bar.
           A picture only: out of the accessibility tree (TalkBack read it as "Unlabelled", 2026-12-14). */}
-      <Image source={HEX_BACKGROUND.source} style={styles.hex} resizeMode="cover" accessible={false} importantForAccessibility="no" accessibilityElementsHidden accessibilityIgnoresInvertColors />
+      <View style={[styles.hex, hexSize]} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+        <Image source={HEX_BACKGROUND.source} style={hexSize} resizeMode="cover" accessible={false} accessibilityIgnoresInvertColors />
+        {/* The pattern fades into the page background over its lower part: no hard edge at any width. */}
+        <Svg style={styles.hexFade} width="100%" height="100%" viewBox="0 0 1 1" preserveAspectRatio="none">
+          <Defs>
+            <LinearGradient id="hexFade" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0.2" stopColor={colors.surface} stopOpacity="0" />
+              <Stop offset="0.55" stopColor={colors.surface} stopOpacity="0.75" />
+              <Stop offset="0.8" stopColor={colors.surface} stopOpacity="1" />
+              <Stop offset="1" stopColor={colors.surface} stopOpacity="1" />
+            </LinearGradient>
+          </Defs>
+          <Rect x="0" y="0" width="1" height="1" fill="url(#hexFade)" />
+        </Svg>
+      </View>
       {/* The scroll area starts under the status bar, so the balance never scrolls under the clock. */}
       <ScrollView
         style={{marginTop: insets.top}}
@@ -325,6 +402,19 @@ export default function HomeScreen({navigation}) {
           {/* No gear (H1, Max 2026-12-08): the Settings rows are in the Account tab. */}
         </View>
 
+        {valuRow ? (
+          <IdentityRow
+            row={valuRow}
+            art={<ValuIdHex state={valuRow.state} size="tile" testID="home-valu-id-row-art" />}
+            busy={identityStarting}
+            onPress={() => {
+              if (identityStarting) return;
+              if (valuRow.state === VALU_ID_ROW.OFFER) navigation.navigate('RedesignChooseValuId', {retry: true, fresh: true});
+              else setValuSheet(true);
+            }}
+            testID="home-valu-id-row"
+          />
+        ) : null}
         {slot === 'backup' ? (
           <HomeCard
             icon="shieldAlertYellow"
@@ -338,6 +428,7 @@ export default function HomeScreen({navigation}) {
         {slot === 'identity' ? (
           <IdentityRow
             row={identityRow}
+            style={valuRow ? styles.secondRow : null}
             loadError={identityError}
             busy={identityStarting}
             onPress={() => {
@@ -398,7 +489,7 @@ export default function HomeScreen({navigation}) {
         ) : null}
 
         {/* Backup and welcome card each have a white button: then "See more" is quiet (one filled button per view). */}
-        <HomeRequests navigation={navigation} showEmpty={!showWelcome && !slot} otherFilledButton={slot === 'backup' || !!showWelcome} />
+        <HomeRequests navigation={navigation} showEmpty={!showWelcome && !slot && !valuRow} otherFilledButton={slot === 'backup' || !!showWelcome} />
 
         <View style={styles.section}>
           <Text style={[type.titleSmall, styles.sectionTitle]} accessibilityRole="header">
@@ -428,6 +519,22 @@ export default function HomeScreen({navigation}) {
         buttons={identitySheetButtons}
         testID="home-identity-sheet"
       />
+      {/* The Valu ID sheet: closes by the handle, a drag down, a tap outside and Android Back. */}
+      <Sheet
+        visible={valuOpen}
+        onClose={closeValu}
+        onDismiss={() => valuNext.dismissed('valu')}
+        art={shownValu.current ? <ValuIdHex state={shownValu.current.state} size="sheet" testID="home-valu-id-sheet-art" /> : null}
+        title={shownValu.current?.sheet.title ?? ''}
+        body={shownValu.current?.sheet.body}
+        buttons={valuButtons}
+        testID="home-valu-id-sheet">
+        {shownValu.current ? (
+          <Text style={[type.bodyLarge, styles.text]} testID="home-valu-id-sheet-id">
+            {breakableId(shownValu.current.fqn)}
+          </Text>
+        ) : null}
+      </Sheet>
       {/* S10: the check could not start (useIdentityCheck). */}
       <Sheet {...identity.sheetProps} icon={<Icon name="shieldAlert" />} />
       <Sheet
@@ -479,5 +586,9 @@ const styles = StyleSheet.create({
   // Figma Home 2078:34913: "Activity" 20 / 24 at left 36 (16 inside the card edge), card 12 below.
   section: {marginTop: 32, paddingHorizontal: 16, gap: 12},
   sectionTitle: {color: colors.textSecondary, paddingHorizontal: 16},
-  hex: {position: 'absolute', top: 0, left: 0, width: '100%', aspectRatio: HEX_BACKGROUND.aspectRatio},
+  hex: {position: 'absolute', top: 0, left: 0, overflow: 'hidden'},
+  // Overlay reaches 4 dp past the picture (and fully opaque from 80%), so no edge of the image shows on a short phone.
+  hexFade: {position: 'absolute', top: 0, left: 0, right: 0, bottom: -4},
+  // The identity check row under the Valu ID row (valuid-status.html A: two rows, 12 apart).
+  secondRow: {marginTop: 12},
 });

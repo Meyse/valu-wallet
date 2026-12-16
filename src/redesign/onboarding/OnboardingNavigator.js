@@ -20,6 +20,7 @@ import {OnboardingProvider, useOnboarding} from './OnboardingContext';
 import {useDeeplinkForward} from '../state/useDeeplinkForward';
 import {useHoldOnboarding} from '../state/redesignState';
 import Welcome from './screens/Welcome';
+import CreateValuId from './screens/CreateValuId';
 import ImportPhrase from './screens/ImportPhrase';
 import ImportKey from './screens/ImportKey';
 import ImportNfcPassword from './screens/ImportNfcPassword';
@@ -30,12 +31,15 @@ import CreatePassword from './screens/CreatePassword';
 import UseFaceId from './screens/UseFaceId';
 import Creating from './screens/Creating';
 import VerifyIdentity from './screens/VerifyIdentity';
+import CustomizeProfile from './screens/CustomizeProfile';
+import WelcomeValuMe from './screens/WelcomeValuMe';
 
 const Stack = createStackNavigator();
 
 // The background scene of each screen, from its Paper artboard (see gradientMorph.js).
 export const SCENE_FOR = {
   [ROUTES.welcome]: SCENES.hero,
+  [ROUTES.valuId]: SCENES.dense,
   [ROUTES.importPhrase]: SCENES.dense,
   [ROUTES.importKey]: SCENES.dense,
   [ROUTES.importNfcPassword]: SCENES.dense,
@@ -45,6 +49,8 @@ export const SCENE_FOR = {
   [ROUTES.faceId]: SCENES.icon,
   [ROUTES.creating]: SCENES.hero,
   [ROUTES.verifyIdentity]: SCENES.icon,
+  [ROUTES.profile]: SCENES.dense,
+  [ROUTES.welcomeDone]: SCENES.hero,
 };
 
 function BiometryProbe() {
@@ -75,9 +81,9 @@ function TextFieldWarmup() {
   );
 }
 
-// Steps without the back button: the shared glass circle hides there. The identity check step
-// comes after the wallet is made: no way back.
-const NO_BACK = [ROUTES.welcome, ROUTES.creating, ROUTES.verifyIdentity];
+// Steps without the back button: the shared glass circle hides there. The identity check step and
+// the profile steps after it come after the wallet is made: no way back.
+const NO_BACK = [ROUTES.welcome, ROUTES.creating, ROUTES.verifyIdentity, ROUTES.profile, ROUTES.welcomeDone];
 
 function Screens({background, onRoute, add, path}) {
   const stackOptions = useGlassStackOptions();
@@ -112,6 +118,7 @@ function Screens({background, onRoute, add, path}) {
         transitionStart: applyScene,
       })}>
       <Stack.Screen name={ROUTES.welcome} component={Welcome} initialParams={add ? {path} : undefined} />
+      {add ? null : <Stack.Screen name={ROUTES.valuId} component={CreateValuId} />}
       <Stack.Screen name={ROUTES.importPhrase} component={ImportPhrase} />
       <Stack.Screen name={ROUTES.importKey} component={ImportKey} />
       <Stack.Screen name={ROUTES.importNfcPassword} component={ImportNfcPassword} />
@@ -122,6 +129,8 @@ function Screens({background, onRoute, add, path}) {
       {add ? null : <Stack.Screen name={ROUTES.faceId} component={UseFaceId} />}
       <Stack.Screen name={ROUTES.creating} component={Creating} options={{gestureEnabled: false}} />
       {add ? null : <Stack.Screen name={ROUTES.verifyIdentity} component={VerifyIdentity} options={{gestureEnabled: false}} />}
+      {add ? null : <Stack.Screen name={ROUTES.profile} component={CustomizeProfile} options={{gestureEnabled: false}} />}
+      {add ? null : <Stack.Screen name={ROUTES.welcomeDone} component={WelcomeValuMe} options={{gestureEnabled: false}} />}
     </Stack.Navigator>
   );
 }

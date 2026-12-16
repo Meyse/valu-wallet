@@ -11,14 +11,14 @@ import Animated from 'react-native-reanimated';
 import {colors, fonts} from '../theme/tokens';
 import AndroidTabIcon, {usePillStyle, usePopStyle, useTabMotion} from './AndroidTabIcon';
 import {ANDROID_TAB_BAR_HEIGHT} from './tabBarMetrics';
-import {AccountTile, useShownAccountName} from '../accounts/AccountUi';
+import {AccountTile, useShownProfile} from '../accounts/AccountUi';
 import {accountInitial} from '../accounts/accountList';
 import {useAccounts} from '../accounts/AccountsContext';
 
 export default function AndroidTabBar({state, descriptors, navigation}) {
   const insets = useSafeAreaInsets();
   const accounts = useAccounts();
-  const openName = useShownAccountName();
+  const openName = useShownProfile().name;
   // Five tabs: on a phone narrower than 400 dp "Credentials" needs 11 to show in full.
   const {width} = useWindowDimensions();
   const baseSize = width < 400 ? 11 : 12;

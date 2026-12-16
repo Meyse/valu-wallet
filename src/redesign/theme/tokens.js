@@ -36,6 +36,10 @@ export const colors = {
   success: '#42DF5E',
   successSoft: '#90F993',
   highlight: '#FFD56F',
+  // The free Valu ID (Figma "Create a Valu@ address"): the part the app adds after the typed name
+  // ("_4821.valuid@") and the fill of the "available" tag, under dark text.
+  idSuffix: '#51D9FF',
+  idTag: '#DCF5FA',
   error: '#FF6B6B',
   sheetBackdrop: '#1C1C1F99',
   // Opaque-looking cover of the account opening screen: it keeps the old 94 % look.

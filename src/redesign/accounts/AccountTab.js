@@ -16,8 +16,9 @@ import {setRedesignEnabled} from '../state/redesignState';
 import {TAB_BAR_CLEARANCE} from '../home/tabBarMetrics';
 import {DebugRows} from '../home/SettingsScreen';
 import {colors, type} from '../theme/tokens';
-import {GradientOutline, ProfileIcon, ProfilePhoto, useShownAccountName} from './AccountUi';
-import {placeholderIcon, profileValuId} from './accountList';
+import {GradientOutline, ProfileIcon, ProfilePhoto, useShownProfile} from './AccountUi';
+import {useValuIdRecheck} from '../state/valuIdClaim';
+import {profileValuId} from './accountList';
 import {lockWallet} from './accountActions';
 import {useAccounts} from './AccountsContext';
 import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
@@ -72,9 +73,13 @@ export default function AccountTab({navigation}) {
     }, [refreshBackups]),
   );
 
-  const name = useShownAccountName();
-  const valuId = profileValuId(record ?? {id: name});
-  const icon = placeholderIcon(open?.accountHash ?? record?.accountHash);
+  // The name, icon and photo the user chose on Customize your profile, else the placeholders.
+  const {name, icon, photo, valuId: claimedId} = useShownProfile();
+  // Only an ID the profile has (claimed or real); none otherwise.
+  const valuId = claimedId?.fqn ?? profileValuId(record);
+  // A claimed ID not on chain yet: "Registering", checked on the chain while this tab shows.
+  const registering = claimedId?.status === 'claiming' || claimedId?.status === 'registering';
+  useValuIdRecheck();
   // undefined: not read yet, or the read failed. Then the row shows no state, never "Backed up".
   const backup = ctx?.backups?.[open?.accountHash];
   const known = backup !== undefined;
@@ -101,7 +106,7 @@ export default function AccountTab({navigation}) {
             Valu ID are placeholders for now (Max, 2026-12-15). */}
         <View style={styles.head}>
           <View style={styles.photoRing}>
-            <ProfilePhoto size={124} />
+            <ProfilePhoto size={124} uri={photo} />
             <GradientOutline radius={70} width={4} />
             <View style={styles.badge} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
               <Icon name="valuMark" size={15} />
@@ -111,7 +116,7 @@ export default function AccountTab({navigation}) {
             hitSlop={4}
             onPress={() => ctx?.openSelect()}
             accessibilityRole="button"
-            accessibilityLabel={`Profile ${name}, ${valuId}. Select profile`}
+            accessibilityLabel={valuId ? `Profile ${name}, ${valuId}${registering ? ', registering' : ''}. Select profile` : `Profile ${name}. Select profile`}
             testID="account-pill"
             android_ripple={RIPPLE}
             style={({pressed}) => [rippleClip, styles.tag, pressedStyle(pressed, styles.pressed)]}>
@@ -122,9 +127,12 @@ export default function AccountTab({navigation}) {
               </Text>
               <Icon name="chevronDownSmall" />
             </View>
-            <Text style={[type.body, styles.valuId]} numberOfLines={1}>
-              {valuId}
-            </Text>
+            {valuId ? (
+              <Text style={[type.body, styles.valuId]} numberOfLines={1} testID="account-valu-id">
+                {valuId}
+                {registering ? <Text style={[type.body, styles.registering]}>{'  Registering'}</Text> : null}
+              </Text>
+            ) : null}
           </Pressable>
         </View>
 
@@ -201,6 +209,7 @@ const styles = StyleSheet.create({
   tagTop: {flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%'},
   name: {color: colors.text, marginLeft: 8, flexShrink: 1, lineHeight: 28},
   valuId: {color: colors.text, paddingLeft: 52, maxWidth: '100%'},
+  registering: {color: colors.highlight},
   card: {backgroundColor: colors.surfaceCard, borderRadius: 24, paddingHorizontal: 16},
   // At a large system text size the value wraps under the title (accessibility rule 6).
   // alignContent: a wrapping row puts its lines at the top of the minimum height; centred, one line

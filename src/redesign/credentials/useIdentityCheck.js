@@ -11,6 +11,7 @@ import {useStore} from 'react-redux';
 import ValuProvider from '../../utils/services/ValuProvider';
 import {SUMSUB_OUTCOME, isPhoneOffline, isSumsubOffline, launchSumsubSdk} from '../../utils/sumsub/sumsubSdk';
 import {AFTER_DISMISS, useAfterDismiss} from '../components/useAfterDismiss';
+import {DEV_MAINNET_BLOCK, blocksMainnetInDev} from './devNetworkGuard';
 import {CAN_VERIFY, IDENTITY, loadIdentityStatus, loadLocalIdentityStatus, stateAfterOutcome} from './proofOfPersonhoodStatus';
 import {markIdentityStarted, mayReadIdentityStatus, rememberOutcome, resetIdentityHidden, withOutcome} from '../state/identityState';
 
@@ -149,6 +150,13 @@ export function useIdentityCheck({navigation, canLaunch} = {}) {
     const scope = scopeOf();
     const account = accountOf();
     let before = raw.current?.state ?? IDENTITY.NOT_STARTED;
+    // A dev or QA build opens no mainnet identity check (devNetworkGuard.js); release builds do.
+    // Before anything is marked or read: no signed mainnet request either.
+    if (blocksMainnetInDev(store.getState().authentication.activeAccount)) {
+      setBusyBoth(false);
+      if (stillHere(session)) showError(DEV_MAINNET_BLOCK);
+      return null;
+    }
     // From now on Home and onboarding may sign in to Valu for this profile.
     markIdentityStarted(account);
     // S0 can be local only (no read before Verify now): a check started in the old UI, before this
@@ -254,7 +262,7 @@ export function useIdentityCheck({navigation, canLaunch} = {}) {
     }
     setBusyBoth(false);
     return state;
-  }, [accountOf, scopeOf, sessionOf, setBusyBoth, show, showError, stillHere]);
+  }, [accountOf, scopeOf, sessionOf, setBusyBoth, show, showError, stillHere, store]);
 
   // The screen reader hears a new state once.
   const spoken = useRef(null);
