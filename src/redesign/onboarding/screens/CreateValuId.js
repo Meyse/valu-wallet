@@ -21,6 +21,7 @@ import Svg, {Circle, Defs, LinearGradient, Path, Rect, Stop} from 'react-native-
 import {Text, TextInput} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {DenseScreen, Heading, TopBar, useFocusOnArrival, useRevealOnFocus} from '../../components/Layout';
+import {ADDRESS_TAIL_ROOM} from '../../components/revealTarget';
 import Sheet from '../../components/Sheet';
 import Icon from '../../components/Icon';
 import {RIPPLE_ICON, pressedStyle} from '../../components/press';
@@ -154,9 +155,10 @@ function AddressTag({label, onEdit}) {
 // Outside onboarding (the Home stack, retry mode): nothing kept, no biometry step.
 const NO_ONBOARDING = Object.freeze({valuIdChoice: null, valuIdDraft: null, profileName: '', testProfile: false, biometry: null, setValuIdChoice: () => {}});
 
-// Inside the DenseScreen: reveals the focused field with the status line under it.
+// Inside the DenseScreen: reveals the focused field with the status line under it. Android, large
+// text: the address's own last row under the name stays in view, not the name's (revealTarget).
 function FieldReveal({target}) {
-  const reveal = useRevealOnFocus(28);
+  const reveal = useRevealOnFocus(28, ADDRESS_TAIL_ROOM);
   useEffect(() => {
     target.current = reveal;
   }, [reveal, target]);

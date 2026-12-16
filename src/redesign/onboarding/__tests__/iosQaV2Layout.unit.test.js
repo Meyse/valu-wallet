@@ -3,7 +3,7 @@
 //   text the Continue that ends the content), never so far that the field's label leaves the view.
 // - Welcome to ValuMe keeps its hexagon at every text size on iOS; with large text the frame grows
 //   taller around the card.
-import {FIELD_LAST_LINE_ROOM, revealTarget} from '../../components/revealTarget';
+import {ADDRESS_TAIL_ROOM, revealTarget} from '../../components/revealTarget';
 import {HEX_H, HEX_SLANT, HEX_W, hexPathSized} from '../../components/hexPath';
 import {hexFrameFor} from '../../components/hexPath';
 
@@ -35,8 +35,8 @@ describe('revealTarget (Android, tall field with the button at the end of the co
     expect(revealTarget(field)).toBe(428);
   });
 
-  it('with a tailRoom of the last line the end shows whole', () => {
-    expect(revealTarget({...field, tailRoom: FIELD_LAST_LINE_ROOM})).toBe(454);
+  it('the address field (its last row under the name stays) lets the end show whole', () => {
+    expect(revealTarget({...field, tailRoom: ADDRESS_TAIL_ROOM})).toBe(454);
   });
 });
 

@@ -7,7 +7,6 @@ import {
   AccessibilityInfo,
   Animated,
   Keyboard,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -16,7 +15,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import {Text, TextInput, useStacked} from './Text';
-import {FIELD_LAST_LINE_ROOM, revealTarget} from './revealTarget';
+import {revealTarget} from './revealTarget';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Reanimated, {useAnimatedKeyboard, useAnimatedStyle} from 'react-native-reanimated';
 import {colors, radius, type} from '../theme/tokens';
@@ -748,14 +747,16 @@ const VIEW_MARGIN = 16;
 // For a field inside a DenseScreen: call the returned function from onFocus. A short wait lets the
 // focus settle; a field that gets focus with the keyboard closed is shown by the keyboard move.
 // extra: more room under the field, for something that belongs to it (the strength meter).
-export function useRevealOnFocus(extra = 0) {
+// tailRoom (Android, large text, button in the content; revealTarget): how much of the field's
+// bottom stays in view at least. iOS ignores it.
+export function useRevealOnFocus(extra = 0, tailRoom = undefined) {
   const reveal = useContext(RevealFocusedContext);
   const timer = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
   return useCallback(() => {
     clearTimeout(timer.current);
-    if (reveal) timer.current = setTimeout(() => reveal(extra), 100);
-  }, [reveal, extra]);
+    if (reveal) timer.current = setTimeout(() => reveal(extra, tailRoom), 100);
+  }, [reveal, extra, tailRoom]);
 }
 
 function DenseScreenIos({topBar, children, footer, scrollRef}) {
@@ -917,16 +918,18 @@ export function DenseScreen(props) {
   return <DenseScreenAndroid {...props} />;
 }
 
-function useAndroidKeyboardOpen() {
-  const [open, setOpen] = useState(false);
+// The keyboard height React Native reports (0: closed): the keyboard above the navigation bar
+// (imeInsets.bottom - systemBars.bottom), sent again when it changes while open.
+function useAndroidKeyboardHeight() {
+  const [height, setHeight] = useState(0);
   useEffect(() => {
     const subs = [
-      Keyboard.addListener('keyboardDidShow', () => setOpen(true)),
-      Keyboard.addListener('keyboardDidHide', () => setOpen(false)),
+      Keyboard.addListener('keyboardDidShow', e => setHeight(Math.max(0, e.endCoordinates?.height ?? 0))),
+      Keyboard.addListener('keyboardDidHide', () => setHeight(0)),
     ];
     return () => subs.forEach(sub => sub.remove());
   }, []);
-  return open;
+  return height;
 }
 
 // Android: the window does not pan for the keyboard while a dense screen has navigation focus
@@ -960,7 +963,16 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
   useNoWindowPan();
   const top = useTopBarTop();
   const column = useColumnWidth();
-  const keyboardOpen = useAndroidKeyboardOpen();
+  const keyboardHeight = useAndroidKeyboardHeight();
+  const keyboardOpen = keyboardHeight > 0;
+  // The part of the screen under the keyboard: the screen ends at the bottom edge of the root view,
+  // which on Android 15+ (edge to edge) is under the navigation bar (bottom inset); the keyboard
+  // covers the reported height plus that bar. KeyboardAvoidingView placed the keyboard top from
+  // the reported screenY instead, and on Android 16 (360 x 640, largest text) the scroll area then
+  // went on under the keyboard: the scroll stopped at the end of the content with Continue half
+  // under the keyboard (Android QA of 76f84da9).
+  const insets = useSafeAreaInsets();
+  const keyboardInset = keyboardOpen ? keyboardHeight + insets.bottom : 0;
   // Large system text with the keyboard open: the button ends the scrolling content (as on iOS).
   const stacked = useStacked();
   const inline = stacked && keyboardOpen && !!footer;
@@ -971,6 +983,7 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
   const inner = useRef(null);
   const view = useRef({height: 0, y: 0, content: 0});
   const extraRoom = useRef(0); // the focused field's extra room (useRevealOnFocus)
+  const tailRoom = useRef(undefined); // the focused field's tail room (useRevealOnFocus)
   const inlineNow = useRef(false);
   inlineNow.current = inline;
   const setScroll = node => {
@@ -982,8 +995,11 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
   // As on iOS (revealTarget): the field with its room shows, and with large text the button that
   // ends the content too (Android QA of mockup v2, 360 x 640 at the largest text: Continue stayed
   // under the keyboard), but never so far that the field's label leaves the view (QA 3).
-  const reveal = useCallback(extra => {
-    if (extra !== undefined) extraRoom.current = extra;
+  const reveal = useCallback((extra, tail) => {
+    if (extra !== undefined) {
+      extraRoom.current = extra;
+      tailRoom.current = tail;
+    }
     const input = TextInput.State.currentlyFocusedInput?.();
     if (!input || !inner.current || !scroll.current) return;
     input.measureLayout(
@@ -992,7 +1008,8 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
         const {height, y: offset, content: full} = view.current;
         if (!(height > 0)) return;
         const end = inlineNow.current ? Math.max(0, full - height) : 0;
-        const to = Math.max(0, revealTarget({fieldTop: CONTENT_TOP + y, fieldHeight: h, extra: extraRoom.current, visible: height, end, ...(inlineNow.current ? {tailRoom: FIELD_LAST_LINE_ROOM} : {})}));
+        const own = inlineNow.current && tailRoom.current !== undefined ? {tailRoom: tailRoom.current} : {};
+        const to = Math.max(0, revealTarget({fieldTop: CONTENT_TOP + y, fieldHeight: h, extra: extraRoom.current, visible: height, end, ...own}));
         if (to > offset + 1) scroll.current?.scrollTo({y: to, animated: true});
       },
       () => {},
@@ -1023,7 +1040,7 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
       {/* The padding lifts the fields and the button above the keyboard. The window does not pan
           (useNoWindowPan): a pan moved the top bar off the screen and hid the next field. */}
       <FadeView style={styles.flex}>
-        <KeyboardAvoidingView style={styles.flex} behavior="padding">
+        <View style={[styles.flex, {paddingBottom: keyboardInset}]}>
           {/* The scroll area starts under the top bar, so scrolled content never runs into it. */}
           <ScrollView
             ref={setScroll}
@@ -1063,7 +1080,7 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
               <View style={{width: column}}>{footer}</View>
             </View>
           ) : null}
-        </KeyboardAvoidingView>
+        </View>
       </FadeView>
       {topBar}
     </View>

@@ -21,11 +21,11 @@ export const FIELD_LABEL_ROOM_MIN = 16;
 // FIELD_TAIL_ROOM stays in view, so the button after it shows whole and never as a strip (iOS
 // re-check, SE at the largest text: Continue was a 24 pt strip above the keyboard).
 export const FIELD_TAIL_ROOM = 72;
-// Android (Android QA, 360 x 640 at the largest text): the viewport above the keyboard is so short
-// that the 72 above cut Continue to its top half (field of 4 lines, status line, Continue after it:
-// more than visible - 72 under the field). With the button at the end of the content the scroll may
-// go on until only the field's last line (FIELD_LAST_LINE_ROOM) is in view. iOS passes no tailRoom.
-export const FIELD_LAST_LINE_ROOM = 40;
+// Android, largest text, button in the content (Android QA, 360 x 640): about 224 visible above the
+// keyboard. The address field (Create a Valu@ address) passes 0: the last line of the address, the
+// ".valuid@" part on its own row under the name, and the status line stay in view while the name's
+// own lines may go under the top bar, so Continue shows whole. iOS passes no tailRoom.
+export const ADDRESS_TAIL_ROOM = 0;
 export const revealTarget = ({fieldTop, fieldHeight, extra = 0, visible, end = 0, tailRoom = FIELD_TAIL_ROOM}) => {
   const labelTop =
     extra > 0
