@@ -16,7 +16,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import {Text, TextInput, useStacked} from './Text';
-import {revealTarget} from './revealTarget';
+import {FIELD_LAST_LINE_ROOM, revealTarget} from './revealTarget';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Reanimated, {useAnimatedKeyboard, useAnimatedStyle} from 'react-native-reanimated';
 import {colors, radius, type} from '../theme/tokens';
@@ -992,7 +992,7 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
         const {height, y: offset, content: full} = view.current;
         if (!(height > 0)) return;
         const end = inlineNow.current ? Math.max(0, full - height) : 0;
-        const to = Math.max(0, revealTarget({fieldTop: CONTENT_TOP + y, fieldHeight: h, extra: extraRoom.current, visible: height, end}));
+        const to = Math.max(0, revealTarget({fieldTop: CONTENT_TOP + y, fieldHeight: h, extra: extraRoom.current, visible: height, end, ...(inlineNow.current ? {tailRoom: FIELD_LAST_LINE_ROOM} : {})}));
         if (to > offset + 1) scroll.current?.scrollTo({y: to, animated: true});
       },
       () => {},

@@ -3,7 +3,7 @@
 //   text the Continue that ends the content), never so far that the field's label leaves the view.
 // - Welcome to ValuMe keeps its hexagon at every text size on iOS; with large text the frame grows
 //   taller around the card.
-import {revealTarget} from '../../components/revealTarget';
+import {FIELD_LAST_LINE_ROOM, revealTarget} from '../../components/revealTarget';
 import {HEX_H, HEX_SLANT, HEX_W, hexPathSized} from '../../components/hexPath';
 import {hexFrameFor} from '../../components/hexPath';
 
@@ -24,6 +24,19 @@ describe('revealTarget (iOS DenseScreen, a focused field)', () => {
     expect(revealTarget({...field, end: 900})).toBe(360);
     // A field with extra room (password: meter, next field, hint) gives up all but 16 of it.
     expect(revealTarget({...field, extra: 500, end: 0})).toBe(384);
+  });
+});
+
+describe('revealTarget (Android, tall field with the button at the end of the content)', () => {
+  // 360 x 640 at the largest text: a 4-line field, then 200 of status line and Continue; 270 visible.
+  const field = {fieldTop: 300, fieldHeight: 200, extra: 28, visible: 270, end: 500 + 200 + 24 - 270};
+
+  it('the 72 under the field cap the scroll short of the button (iOS and before)', () => {
+    expect(revealTarget(field)).toBe(428);
+  });
+
+  it('with a tailRoom of the last line the end shows whole', () => {
+    expect(revealTarget({...field, tailRoom: FIELD_LAST_LINE_ROOM})).toBe(454);
   });
 });
 
