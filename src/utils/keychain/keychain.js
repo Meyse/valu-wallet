@@ -5,6 +5,7 @@
     platform-specific labels (Touch ID / Face ID / etc) without brittle string parsing.
 */
 import * as Keychain from 'react-native-keychain';
+import {withSystemPrompt} from '../systemPrompt';
 import {
   INTERNAL_APP_ID,
   BIOMETRIC_SECURITY_THRESHOLD,
@@ -61,7 +62,7 @@ export const isBiometricPasswordNotFoundError = error =>
 const DEFAULT_GENERIC_PASSWORD_KEY = 'default';
 
 const getInternetCredential = async (credentialKey, title) => {
-  const credentials = await Keychain.getInternetCredentials(
+  const credentials = await withSystemPrompt(() => Keychain.getInternetCredentials(
     credentialKey,
     INCLUDE_SERVICE
       ? {
@@ -71,7 +72,7 @@ const getInternetCredential = async (credentialKey, title) => {
       : {
           authenticationPrompt: {title},
         },
-  );
+  ));
 
   if (credentials !== false && credentials != null) return credentials.password;
   else throw new Error(`Failed to retrieve credential for ${credentialKey}`);
@@ -283,10 +284,10 @@ export const getBiometricCredential = async (
     }
   }
 
-  const credentials = await Keychain.getGenericPassword({
+  const credentials = await withSystemPrompt(() => Keychain.getGenericPassword({
     service: BIOMETRIC_CREDENTIAL_KEY,
     authenticationPrompt: {title},
-  });
+  }));
 
   if (credentials !== false && credentials != null) return credentials.password;
   else throw new Error(`Failed to retrieve biometric credential`);
@@ -359,10 +360,10 @@ export const getPreCurrentSetBiometricSourceAvailability = async () => {
 };
 
 const getRequiredGenericCredential = async (service, title) => {
-  const credentials = await Keychain.getGenericPassword({
+  const credentials = await withSystemPrompt(() => Keychain.getGenericPassword({
     service,
     authenticationPrompt: {title},
-  });
+  }));
 
   if (credentials !== false && credentials != null) return credentials.password;
   throw new Error(`No biometric credential found for ${service}`);
@@ -434,10 +435,10 @@ const canonicalBiometricPasswordMap = value =>
   );
 
 const getIosCurrentBiometricData = async title => {
-  const credentials = await Keychain.getGenericPassword({
+  const credentials = await withSystemPrompt(() => Keychain.getGenericPassword({
     service: BIOMETRIC_CURRENT_SET_SERVICE,
     authenticationPrompt: {title},
-  });
+  }));
   return credentials === false || credentials == null
     ? null
     : parseBiometricPasswordMap(credentials.password);
@@ -465,9 +466,9 @@ export const getLegacyBiometricData = async (
     // map already contains every entry from the old default service. Merge the
     // source first, let the newer current-set values win, verify any rewrite,
     // and only then remove BIOMETRY_ANY.
-    const oldCredentials = await Keychain.getGenericPassword({
+    const oldCredentials = await withSystemPrompt(() => Keychain.getGenericPassword({
       authenticationPrompt: {title},
-    });
+    }));
     if (oldCredentials === false || oldCredentials == null) return currentData;
 
     const oldData = parseBiometricPasswordMap(oldCredentials.password);
@@ -493,9 +494,9 @@ export const getLegacyBiometricData = async (
     return mergedData;
   }
 
-  const oldCredentials = await Keychain.getGenericPassword({
+  const oldCredentials = await withSystemPrompt(() => Keychain.getGenericPassword({
     authenticationPrompt: {title},
-  });
+  }));
   if (oldCredentials === false || oldCredentials == null) {
     throw new Error('Biometric authentication not enabled on this device!');
   }

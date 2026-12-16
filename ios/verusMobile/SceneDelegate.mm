@@ -1,7 +1,48 @@
 #import "SceneDelegate.h"
 #import "AppDelegate.h"
 
+#import <React/RCTBridgeModule.h>
 #import <React/RCTLinkingManager.h>
+
+// App switcher cover (lock screen report, cover version 6, Max 2026-12-16). Native, because a cover
+// drawn by JS came too late: iOS shows the app card as soon as the app resigns active, before a JS
+// render lands (Max's iPhone, 2026-12-16). JS sets two flags through ValuAppCover:
+// enabled (the new design is on) and promptOpen (a Face ID or passcode prompt of the app is open:
+// iOS also resigns the app for it, and the screen behind the prompt must not change).
+static BOOL gCoverEnabled = NO;
+static BOOL gPromptOpen = NO;
+
+@interface ValuAppCover : NSObject <RCTBridgeModule>
+@end
+
+@implementation ValuAppCover
+
+RCT_EXPORT_MODULE();
+
++ (BOOL)requiresMainQueueSetup
+{
+  return NO;
+}
+
+RCT_EXPORT_METHOD(setEnabled:(BOOL)enabled)
+{
+  dispatch_async(dispatch_get_main_queue(), ^{
+    gCoverEnabled = enabled;
+  });
+}
+
+RCT_EXPORT_METHOD(setPromptOpen:(BOOL)open)
+{
+  dispatch_async(dispatch_get_main_queue(), ^{
+    gPromptOpen = open;
+  });
+}
+
+@end
+
+@interface SceneDelegate ()
+@property (nonatomic, strong) UIView *cover;
+@end
 
 @implementation SceneDelegate
 
@@ -81,6 +122,74 @@
 - (void)scene:(UIScene *)scene continueUserActivity:(NSUserActivity *)userActivity
 {
   [RCTLinkingManager scene:scene continueUserActivity:userActivity];
+}
+
+// The picture (Images.xcassets/AppSwitcherCover: Home hexagons under the start screen glow) and an
+// 80 pt glass circle with a lock in the middle.
+- (UIView *)makeCover
+{
+  UIView *cover = [[UIView alloc] initWithFrame:self.window.bounds];
+  cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  cover.backgroundColor = [UIColor colorWithRed:41 / 255.0 green:41 / 255.0 blue:41 / 255.0 alpha:1];
+  UIImageView *picture = [[UIImageView alloc] initWithFrame:cover.bounds];
+  picture.image = [UIImage imageNamed:@"AppSwitcherCover"];
+  picture.contentMode = UIViewContentModeScaleAspectFill;
+  picture.clipsToBounds = YES;
+  picture.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+  [cover addSubview:picture];
+
+  UIView *circle = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 80, 80)];
+  circle.center = CGPointMake(CGRectGetMidX(cover.bounds), CGRectGetMidY(cover.bounds));
+  circle.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
+                            UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+  circle.layer.cornerRadius = 40;
+  circle.backgroundColor = [UIColor colorWithWhite:1 alpha:0x1F / 255.0];
+  circle.layer.borderWidth = 1;
+  circle.layer.borderColor = [UIColor colorWithWhite:1 alpha:0x2E / 255.0].CGColor;
+  UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:28
+                                                                                       weight:UIImageSymbolWeightRegular];
+  UIImageView *lock = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"lock" withConfiguration:config]];
+  lock.tintColor = UIColor.whiteColor;
+  lock.center = CGPointMake(40, 40);
+  [circle addSubview:lock];
+  [cover addSubview:circle];
+  cover.accessibilityElementsHidden = YES;
+  return cover;
+}
+
+- (void)showCover
+{
+  if (!gCoverEnabled || self.window == nil) return;
+  if (self.cover == nil) self.cover = [self makeCover];
+  [self.cover.layer removeAllAnimations];
+  self.cover.alpha = 1;
+  self.cover.frame = self.window.bounds;
+  if (self.cover.superview != self.window) [self.window addSubview:self.cover];
+  [self.window bringSubviewToFront:self.cover];
+}
+
+- (void)sceneWillResignActive:(UIScene *)scene
+{
+  if (!gPromptOpen) [self showCover];
+}
+
+- (void)sceneDidEnterBackground:(UIScene *)scene
+{
+  // Leaving the app hides it also when a prompt was open.
+  [self showCover];
+}
+
+- (void)sceneDidBecomeActive:(UIScene *)scene
+{
+  UIView *cover = self.cover;
+  if (cover.superview == nil) return;
+  [UIView animateWithDuration:0.15
+      animations:^{
+        cover.alpha = 0;
+      }
+      completion:^(BOOL finished) {
+        if (finished) [cover removeFromSuperview];
+      }];
 }
 
 - (void)windowScene:(UIWindowScene *)windowScene

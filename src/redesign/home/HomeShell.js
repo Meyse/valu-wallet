@@ -49,7 +49,6 @@ import ScanRequest from '../credentials/ScanRequest';
 import {clearRequests} from '../credentials/credentialRequests';
 import CreateValuId from '../onboarding/screens/CreateValuId';
 import IdentityCheck from '../credentials/IdentityCheck';
-import AppSwitcherCover from './AppSwitcherCover';
 
 const IS_IOS = Platform.OS === 'ios';
 const Tab = IS_IOS ? createNativeBottomTabNavigator() : createBottomTabNavigator();
@@ -214,8 +213,6 @@ export default function HomeShell({navigation}) {
           {credentialSheets()}
         </SheetStack.Navigator>
       </SheetHost>
-      {/* iOS: hides the wallet in the app switcher (lock screen report, cover version 6). */}
-      <AppSwitcherCover />
     </ThemeProvider>
   );
 }

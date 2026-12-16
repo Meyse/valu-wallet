@@ -3,7 +3,7 @@
 // blocked. Mounted, not focused: the secret stays visible during the fade to the next screen, and a
 // Back swipe from the next screen shows it again without a focus change. The flag clears when the
 // last such screen is removed (Back, the end of the flow, or the reset after the wallet is made).
-// iOS covers the app on 'inactive' (VerusMobile.js).
+// iOS covers the app in the app switcher (old UI: VerusMobile.js; new design: native, SceneDelegate.mm).
 import {useEffect} from 'react';
 import {NativeModules, Platform} from 'react-native';
 
