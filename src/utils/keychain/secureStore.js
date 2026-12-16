@@ -19,6 +19,7 @@ import {
 import { saltedDecryptMGK, saltedEncryptMGK } from '../crypto/crypto';
 import { 
   ANDROID_BIOMETRIC_CREDENTIAL_STATUS,
+  createBiometricCredentialUnreadableError,
   createBiometricPasswordNotFoundError,
   generateBiometricCredential,
   generatePersistentCredential, 
@@ -1165,9 +1166,10 @@ class SecureStore {
    */
   // vaultHandle (Android onboarding): the handle of prepareBiometricVaultCredentialAtomic plus its
   // prompt; the write then shows no prompt of its own while the handle is still valid.
-  async storePasswordInBiometricVaultAtomic(accountHash, password, removeKeys = [], {vaultHandle = null} = {}) {
+  // replaceUnreadableVault: see _assertVaultReplaceableUnlocked.
+  async storePasswordInBiometricVaultAtomic(accountHash, password, removeKeys = [], {vaultHandle = null, replaceUnreadableVault = false} = {}) {
     return this.withStoreMutationLock(() =>
-      this._storePasswordInBiometricVaultAtomicUnlocked(accountHash, password, removeKeys, {vaultHandle}),
+      this._storePasswordInBiometricVaultAtomicUnlocked(accountHash, password, removeKeys, {vaultHandle, replaceUnreadableVault}),
     );
   }
 
@@ -1202,13 +1204,16 @@ class SecureStore {
    * below) is an unreadable vault cleared and a new key made. A status that cannot be read throws
    * and changes nothing. Returns {created}.
    */
-  async prepareBiometricVaultCredentialAtomic() {
+  // replaceUnreadableVault: see _assertVaultReplaceableUnlocked.
+  async prepareBiometricVaultCredentialAtomic({replaceUnreadableVault = false} = {}) {
     return this.withStoreMutationLock(async () => {
       await this.recoverTransitionUnlocked();
       await this.loadStoredFlagsUnlocked();
       const status = await getAndroidBiometricCredentialStatus();
       if (status === ANDROID_BIOMETRIC_CREDENTIAL_STATUS.VALID) return {created: false};
-      if ((await AsyncStorage.getItem(SecureStore.SECURE_STORE_BIOMETRIC_VAULT_KEY)) != null) {
+      const vault = await AsyncStorage.getItem(SecureStore.SECURE_STORE_BIOMETRIC_VAULT_KEY);
+      this._assertVaultReplaceableUnlocked(status, vault, replaceUnreadableVault);
+      if (vault != null) {
         await this._clearUnrecoverableBiometricVaultUnlocked(this.flags);
       }
       await generateBiometricCredential();
@@ -1216,7 +1221,24 @@ class SecureStore {
     });
   }
 
-  async _storePasswordInBiometricVaultAtomicUnlocked(accountHash, password, removeKeys = [], {vaultHandle = null} = {}) {
+  /**
+   * KEY_ONLY (the vault key exists, no credential ciphertext was read) is not proof that the
+   * credential is gone: Android can load an empty preferences file after an I/O failure. With a
+   * stored vault, it is cleared and a new credential written (the native module reuses the key) only
+   * when the caller allows it (biometrics.js: no other profile expects an entry in it). Otherwise
+   * the retryable read error, and nothing is changed. Without a stored vault nothing can be lost.
+   */
+  _assertVaultReplaceableUnlocked(status, vault, replaceUnreadableVault) {
+    if (
+      status === ANDROID_BIOMETRIC_CREDENTIAL_STATUS.KEY_ONLY &&
+      vault != null &&
+      !replaceUnreadableVault
+    ) {
+      throw createBiometricCredentialUnreadableError();
+    }
+  }
+
+  async _storePasswordInBiometricVaultAtomicUnlocked(accountHash, password, removeKeys = [], {vaultHandle = null, replaceUnreadableVault = false} = {}) {
     await this.recoverTransitionUnlocked();
     await this.loadStoredFlagsUnlocked();
 
@@ -1229,6 +1251,7 @@ class SecureStore {
 
     let bioCred = null;
     if (status !== ANDROID_BIOMETRIC_CREDENTIAL_STATUS.VALID) {
+      this._assertVaultReplaceableUnlocked(status, previousVault, replaceUnreadableVault);
       if (previousVault != null) {
         previousFlags = await this._clearUnrecoverableBiometricVaultUnlocked(previousFlags);
         previousVault = null;

@@ -33,7 +33,27 @@ export const ANDROID_BIOMETRIC_CREDENTIAL_STATUS = Object.freeze({
   VALID: 'VALID',
   MISSING: 'MISSING',
   INVALIDATED: 'INVALIDATED',
+  // The vault key exists and is usable, but Android read no credential ciphertext. An empty read can
+  // be a failed load of the preferences file, so the credential may still exist: nothing is cleared
+  // on this status, and a new credential is written only after biometrics.js allows it.
+  KEY_ONLY: 'KEY_ONLY',
 });
+
+// The retryable read error of the native module (rejectKeystoreFailure "READ"). The JS copy below
+// marks the KEY_ONLY state: the vault is kept, nothing is written, the user can try again.
+export const BIOMETRIC_KEY_READ_ERROR_CODE = 'E_BIOMETRIC_ENROLLMENT_KEY_READ';
+
+export const createBiometricCredentialUnreadableError = () => {
+  const error = new Error(
+    'Unable to access the enrollment-bound biometric credential.',
+  );
+  error.code = BIOMETRIC_KEY_READ_ERROR_CODE;
+  error.credentialUnreadable = true;
+  return error;
+};
+
+export const isBiometricCredentialUnreadableError = error =>
+  error?.code === BIOMETRIC_KEY_READ_ERROR_CODE && error?.credentialUnreadable === true;
 
 export const BIOMETRIC_ENROLLMENT_CHANGED_ERROR_CODE =
   'BIOMETRIC_ENROLLMENT_CHANGED';
@@ -243,6 +263,11 @@ export const assertAndroidBiometricEnrollmentUnchanged = async () => {
   if (Platform.OS !== 'android') return true;
 
   const status = await getAndroidBiometricCredentialStatus();
+  // KEY_ONLY: the credential may only be unreadable now. A retryable error, never "changed" (that
+  // clears the vault).
+  if (status === ANDROID_BIOMETRIC_CREDENTIAL_STATUS.KEY_ONLY) {
+    throw createBiometricCredentialUnreadableError();
+  }
   if (status !== ANDROID_BIOMETRIC_CREDENTIAL_STATUS.VALID) {
     throwEnrollmentChanged();
   }

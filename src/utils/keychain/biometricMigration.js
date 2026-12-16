@@ -4,6 +4,7 @@ import {BigNumber} from 'verus-typescript-primitives';
 import {saltedDecryptMGK, saltedEncryptMGK} from '../crypto/crypto';
 import {
   ANDROID_BIOMETRIC_CREDENTIAL_STATUS,
+  createBiometricCredentialUnreadableError,
   generateBiometricCredential,
   getAndroidBiometricCredentialStatus,
   getBiometricCredential,
@@ -313,7 +314,7 @@ const removeVerifiedSources = async sources => {
   }
 };
 
-const migrateUnlocked = async title => {
+const migrateUnlocked = async (title, replaceUnreadableVault) => {
   await SecureStorage.recoverTransitionUnlocked();
   await SecureStorage.loadStoredFlagsUnlocked();
 
@@ -327,6 +328,15 @@ const migrateUnlocked = async title => {
   const legacyData = await readSourceData(discovered, title);
   let destination = await AsyncStorage.getItem(BIOMETRIC_VAULT_STORAGE_KEY);
   const destinationStatus = await getAndroidBiometricCredentialStatus();
+  // KEY_ONLY: the credential of the destination may only be unreadable now (secureStore.js,
+  // _assertVaultReplaceableUnlocked). It is kept unless the caller allows a new vault.
+  if (
+    destinationStatus === ANDROID_BIOMETRIC_CREDENTIAL_STATUS.KEY_ONLY &&
+    destination != null &&
+    !replaceUnreadableVault
+  ) {
+    throw createBiometricCredentialUnreadableError();
+  }
   if (
     destination != null &&
     destinationStatus !== ANDROID_BIOMETRIC_CREDENTIAL_STATUS.VALID
@@ -358,10 +368,13 @@ const migrateUnlocked = async title => {
  * deliberately no marker or crash-recovery journal: an interrupted attempt
  * leaves legacy data intact, and the user can authenticate with their password.
  */
-export const migrateLegacyAndroidBiometricVault = title => {
+// replaceUnreadableVault: see SecureStore._assertVaultReplaceableUnlocked.
+export const migrateLegacyAndroidBiometricVault = (title, {replaceUnreadableVault = false} = {}) => {
   if (Platform.OS !== 'android') {
     return Promise.resolve({migrated: false, data: null});
   }
 
-  return SecureStorage.withStoreMutationLock(() => migrateUnlocked(title));
+  return SecureStorage.withStoreMutationLock(() =>
+    migrateUnlocked(title, replaceUnreadableVault),
+  );
 };

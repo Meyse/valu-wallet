@@ -6,6 +6,7 @@ import {
   canAuthorizeAndroidBiometricCredential,
   createBiometricPasswordNotFoundError,
   getLegacyBiometricData,
+  isBiometricCredentialUnreadableError,
   isBiometricEnrollmentChangedError,
   isBiometricPasswordNotFoundError,
   releaseAuthorizedAndroidBiometricCredential,
@@ -88,6 +89,34 @@ export const getUnlockBiometricPassword = async (accountHash, title, {sharedFirs
 export const getBiometricPassword = async (accountHash, title) =>
   (await getUnlockBiometricPassword(accountHash, title, {sharedFirst: false})).password;
 
+// A stored profile (not one of `coveredKeys`, the entries this write sets or replaces) with Face ID
+// on expects its entry in the stored vault. Cannot tell (a damaged or locked account list): true.
+const otherProfilesExpectEntries = async coveredKeys => {
+  try {
+    // Required here, not imported: the account storage loads the Redux store.
+    const {readStoredAccounts} = require('../asyncStore/authDataStorage');
+    const accounts = await readStoredAccounts();
+    return accounts.some(account => account?.biometry === true && !coveredKeys.has(account.accountHash));
+  } catch (e) {
+    return true;
+  }
+};
+
+// Android, a write that would make a new vault: `run(replaceUnreadableVault)`. When the vault key
+// exists but its credential was not read (KEY_ONLY, possibly a failed read of the preferences file)
+// and a vault is stored, the first run throws the retryable read error and changes nothing. The
+// vault is replaced (the key reused) only when no other profile expects an entry in it; otherwise
+// that error goes to the caller, nothing deleted or written, and a later try can read it again.
+const withUnreadableVaultCheck = async (coveredKeys, run) => {
+  try {
+    return await run(false);
+  } catch (error) {
+    if (!isBiometricCredentialUnreadableError(error)) throw error;
+    if (await otherProfilesExpectEntries(coveredKeys)) throw error;
+    return run(true);
+  }
+};
+
 // removeKeys (redesign): entries removed in the same write (one prompt), never `accountHash` itself.
 // vaultHandle (Android onboarding): from prepareBiometricPasswordStore; the write then needs no
 // prompt of its own. A handle that is gone or no longer valid gives today's prompt instead.
@@ -98,16 +127,19 @@ export const storeBiometricPassword = async (accountHash, password, {removeKeys 
   }
 
   try {
-    await migrateLegacyAndroidBiometricVault(
-      'Authenticate to store password in biometric vault',
-    );
+    return await withUnreadableVaultCheck(new Set([accountHash, ...remove]), async replaceUnreadableVault => {
+      await migrateLegacyAndroidBiometricVault(
+        'Authenticate to store password in biometric vault',
+        {replaceUnreadableVault},
+      );
 
-    return await SecureStorage.storePasswordInBiometricVaultAtomic(
-      accountHash,
-      password,
-      remove,
-      {vaultHandle},
-    );
+      return SecureStorage.storePasswordInBiometricVaultAtomic(
+        accountHash,
+        password,
+        remove,
+        {vaultHandle, replaceUnreadableVault},
+      );
+    });
   } finally {
     // One use: never left held after this write, also after an error.
     if (vaultHandle != null) await releaseAuthorizedAndroidBiometricCredential(vaultHandle);
@@ -135,8 +167,11 @@ export const prepareBiometricPasswordStore = async ({title, subtitle = null, ios
   try {
     // An Android phone with biometric data of an old app version moves it first (that move has
     // prompts of its own; a phone with no such data shows none).
-    await migrateLegacyAndroidBiometricVault(title);
-    await SecureStorage.prepareBiometricVaultCredentialAtomic();
+    // The profile of this onboarding is not stored yet: every stored profile is another one.
+    await withUnreadableVaultCheck(new Set(), async replaceUnreadableVault => {
+      await migrateLegacyAndroidBiometricVault(title, {replaceUnreadableVault});
+      await SecureStorage.prepareBiometricVaultCredentialAtomic({replaceUnreadableVault});
+    });
     if (isCurrent && !(await isCurrent())) return {result: BIOMETRIC_CHECK.CANCELLED, handle: null};
     // isCurrent again right before the prompt (after the awaited status check): null, no prompt.
     handle = await authorizeAndroidBiometricCredential(title, subtitle, {isCurrent});

@@ -221,4 +221,42 @@ describe('Android biometric prompt security policy', () => {
       'clearAuthorizedCredentialLocked();',
     );
   });
+
+  // Android can load an empty preferences map after an I/O failure: a key with no ciphertext read is
+  // KEY_ONLY (JS keeps the vault), the read is the retryable READ error, and a write reuses the key.
+  it('a key with no ciphertext read is never treated as a missing key', () => {
+    const statusBody = methodBody(
+      source,
+      'public void getEnrollmentBoundCredentialStatus(Promise promise)',
+      'public void setEnrollmentBoundCredential(',
+    );
+    expect(statusBody).toContain('encoded == null ? STATUS_KEY_ONLY : STATUS_VALID');
+    expect(statusBody).not.toMatch(/if \(encoded == null\) \{\s*promise\.resolve\(STATUS_MISSING\)/);
+
+    const setBody = methodBody(
+      source,
+      'public void setEnrollmentBoundCredential(',
+      'private boolean isPendingAuthenticationActive(',
+    );
+    const reuse = setBody.indexOf('if (hasAlias && !hasCiphertext) {');
+    const deleteAlias = setBody.indexOf('if (hasAlias) keyStore.deleteEntry(KEY_ALIAS);');
+    expect(reuse).toBeGreaterThan(0);
+    expect(deleteAlias).toBeGreaterThan(reuse);
+    const reuseBranch = setBody.slice(reuse, deleteAlias);
+    expect(reuseBranch).toContain('writeCredentialCiphertext(credentialPreferences, credentialBytes, false);');
+    expect(reuseBranch).toContain('if (!wasPermanentlyInvalidated(error)) throw error;');
+    expect(reuseBranch).not.toContain('deleteEntry');
+
+    const readBody = methodBody(
+      source,
+      'private void readVaultCredential(',
+      'private String readDeviceLockCiphertext()',
+    );
+    const missing = readBody.indexOf('"E_BIOMETRIC_ENROLLMENT_KEY_MISSING"');
+    expect(readBody.indexOf('if (hasAlias) {')).toBeGreaterThan(0);
+    expect(readBody.indexOf('if (hasAlias) {')).toBeLessThan(missing);
+    expect(readBody.slice(readBody.indexOf('if (hasAlias) {'), missing)).toContain(
+      'rejectKeystoreFailure(\n            promise,\n            "READ",',
+    );
+  });
 });

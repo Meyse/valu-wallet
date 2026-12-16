@@ -88,6 +88,10 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
   private static final String STATUS_VALID = "VALID";
   private static final String STATUS_MISSING = "MISSING";
   private static final String STATUS_INVALIDATED = "INVALIDATED";
+  // The key alias exists and is usable, but no ciphertext was read. Android can load an empty
+  // preferences map after an I/O failure, so this is not proof that the credential is gone: JS keeps
+  // the vault and decides (biometrics.js) whether a new credential may be written with this key.
+  private static final String STATUS_KEY_ONLY = "KEY_ONLY";
 
   private final ReactApplicationContext reactContext;
   private final Object credentialStateLock = new Object();
@@ -391,6 +395,41 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
     }
   }
 
+  /**
+   * Encrypts the credential with the public key of KEY_ALIAS and stores it. On a failed write a
+   * key made by this call is deleted again; a reused key (deleteKeyOnFailure false) is kept.
+   */
+  private void writeCredentialCiphertext(
+    SharedPreferences credentialPreferences,
+    byte[] credentialBytes,
+    boolean deleteKeyOnFailure
+  ) throws Exception {
+    PublicKey publicKey = loadKeyStore()
+      .getCertificate(KEY_ALIAS)
+      .getPublicKey();
+    byte[] encrypted = initializeOaepCipher(
+      Cipher.ENCRYPT_MODE,
+      publicKey
+    ).doFinal(credentialBytes);
+    String encoded = Base64.encodeToString(encrypted, Base64.NO_WRAP);
+
+    if (
+      !credentialPreferences
+        .edit()
+        .putString(CREDENTIAL_CIPHERTEXT, encoded)
+        .commit()
+    ) {
+      if (deleteKeyOnFailure) {
+        try {
+          loadKeyStore().deleteEntry(KEY_ALIAS);
+        } catch (Throwable ignored) {}
+      }
+      throw new IllegalStateException(
+        "Unable to persist biometric credential ciphertext."
+      );
+    }
+  }
+
   private PrivateKey getPrivateKey(KeyStore keyStore) throws Exception {
     return getPrivateKey(keyStore, KEY_ALIAS);
   }
@@ -405,7 +444,7 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
   }
 
   /**
-   * Returns VALID, MISSING, or INVALIDATED. Retryable/unknown Keystore errors
+   * Returns VALID, KEY_ONLY, MISSING, or INVALIDATED. Retryable/unknown Keystore errors
    * reject with a typed code and never delete either ciphertext or vault data.
    */
   @ReactMethod
@@ -426,24 +465,21 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
           return;
         }
 
-        if (encoded == null) {
-          promise.resolve(STATUS_MISSING);
-          return;
-        }
-
         PrivateKey privateKey = getPrivateKey(keyStore);
         if (privateKey == null) {
           promise.resolve(STATUS_INVALIDATED);
           return;
         }
 
+        // A usable key with no ciphertext read: KEY_ONLY, never MISSING (see STATUS_KEY_ONLY).
+        String usable = encoded == null ? STATUS_KEY_ONLY : STATUS_VALID;
         try {
           // Initialization detects enrollment invalidation without consuming an
           // authentication. The actual read below uses a prompt-bound CryptoObject.
           initializeDecryptCipher(privateKey);
-          promise.resolve(STATUS_VALID);
+          promise.resolve(usable);
         } catch (UserNotAuthenticatedException error) {
-          promise.resolve(STATUS_VALID);
+          promise.resolve(usable);
         } catch (Throwable error) {
           if (wasPermanentlyInvalidated(error)) {
             promise.resolve(STATUS_INVALIDATED);
@@ -529,6 +565,33 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
           }
         }
 
+        // An existing key with no ciphertext read (KEY_ONLY) is reused, never
+        // deleted: an empty read may be a failed load of the preferences file
+        // (JS decided before this call that a new credential may be written).
+        // Only a key that is gone or permanently invalidated is replaced.
+        boolean reuseKey = false;
+        if (hasAlias && !hasCiphertext) {
+          try {
+            PrivateKey existingKey = getPrivateKey(keyStore);
+            if (existingKey != null) {
+              initializeDecryptCipher(existingKey);
+              reuseKey = true;
+            }
+          } catch (UserNotAuthenticatedException error) {
+            reuseKey = true;
+          } catch (Throwable error) {
+            if (!wasPermanentlyInvalidated(error)) throw error;
+          }
+        }
+
+        if (reuseKey) {
+          credentialGeneration++;
+          clearAuthorizedCredentialLocked();
+          writeCredentialCiphertext(credentialPreferences, credentialBytes, false);
+          promise.resolve(true);
+          return;
+        }
+
         // Any state reaching this point is either incomplete, malformed, or
         // permanently invalidated. Remove the ciphertext first; if persistence
         // fails, leave the old alias untouched and fail closed.
@@ -576,29 +639,7 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
         generator.initialize(builder.build());
         generator.generateKeyPair();
 
-        PublicKey publicKey = loadKeyStore()
-          .getCertificate(KEY_ALIAS)
-          .getPublicKey();
-        byte[] encrypted = initializeOaepCipher(
-          Cipher.ENCRYPT_MODE,
-          publicKey
-        ).doFinal(credentialBytes);
-        String encoded = Base64.encodeToString(encrypted, Base64.NO_WRAP);
-
-        if (
-          !credentialPreferences
-            .edit()
-            .putString(CREDENTIAL_CIPHERTEXT, encoded)
-            .commit()
-        ) {
-          try {
-            loadKeyStore().deleteEntry(KEY_ALIAS);
-          } catch (Throwable ignored) {}
-          throw new IllegalStateException(
-            "Unable to persist biometric credential ciphertext."
-          );
-        }
-
+        writeCredentialCiphertext(credentialPreferences, credentialBytes, true);
         promise.resolve(true);
       } catch (Throwable error) {
         rejectKeystoreFailure(promise, "CREATE", error);
@@ -1285,6 +1326,23 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
         return;
       }
       if (encoded == null) {
+        // The alias without a ciphertext (KEY_ONLY) may be a failed load of the preferences file:
+        // the retryable READ error, so no caller clears the vault. No alias: the key is missing.
+        boolean hasAlias;
+        try {
+          hasAlias = loadKeyStore().containsAlias(KEY_ALIAS);
+        } catch (Throwable error) {
+          rejectKeystoreFailure(promise, "READ", error);
+          return;
+        }
+        if (hasAlias) {
+          rejectKeystoreFailure(
+            promise,
+            "READ",
+            new IllegalStateException("No biometric credential ciphertext was read.")
+          );
+          return;
+        }
         promise.reject(
           "E_BIOMETRIC_ENROLLMENT_KEY_MISSING",
           "No enrollment-bound biometric credential is stored."
