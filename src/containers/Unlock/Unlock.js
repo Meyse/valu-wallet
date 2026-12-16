@@ -26,6 +26,10 @@
     redesign unlock. No password field: there is no password to type. A cancel or a timed-out prompt is
     silent and leaves the button for a retry. A secret that is gone shows "This phone can no longer open the
     wallet" and opens the new wallet UI, where "Restore from backup" is. Password accounts are unchanged.
+  - 2026-12-16: A phone lock arrival check that ends while "Switch profile" or "Lost access?" is open shows
+    its state but starts no prompt over the sheet, and no profile can be chosen while a prompt or an unlock
+    runs. After an explicit lock, a tapped Face ID that is cancelled leaves the password field with no new
+    automatic prompt.
 */
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
@@ -198,6 +202,17 @@ const Unlock = props => {
   selectedHashRef.current = selectedAccount?.accountHash ?? null;
   const suppressRef = useRef(suppressUnlockAutoBiometrics);
   suppressRef.current = suppressUnlockAutoBiometrics;
+  // A prompt or an unlock runs now (refs: current even before the next render). The profile
+  // cannot change under it, or the unlock would open the profile before.
+  const unlockBusy = () => unlockInFlightRef.current || promptInFlightRef.current;
+  // A sheet is open (set at the press too, before its render): the phone lock arrival check shows
+  // its state but does not prompt over it.
+  const sheetOpenRef = useRef(false);
+  sheetOpenRef.current = switchSheetVisible || forgotSheetVisible || enableBiometricsInfoVisible;
+  const openSheet = setVisible => {
+    sheetOpenRef.current = true;
+    setVisible(true);
+  };
 
   const sortedAccounts = useMemo(
     () => sortAccountsAlphabetically(accounts ?? []),
@@ -409,7 +424,7 @@ const Unlock = props => {
       .then(state => {
         if (arrival !== arrivalRef.current) return;
         setLockState(state);
-        if (state == null && !suppressRef.current) tryDeviceLockUnlock();
+        if (state == null && !suppressRef.current && !sheetOpenRef.current) tryDeviceLockUnlock();
       })
       .catch(() => {});
     return () => {
@@ -494,7 +509,8 @@ const Unlock = props => {
   useEffect(() => {
     if (!selectedAccount) return;
     if (selectedAccount.deviceLock === true) return;
-    if (suppressUnlockAutoBiometrics) return;
+    // Read through the ref: clearing it after a tap (Face ID, then a cancel) must not prompt again.
+    if (suppressRef.current) return;
     if (unlockInFlightRef.current) return;
     if (manualBiometricInFlightRef.current) return;
     if (switchSheetVisible || forgotSheetVisible || enableBiometricsInfoVisible)
@@ -503,7 +519,6 @@ const Unlock = props => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     selectedAccount?.accountHash,
-    suppressUnlockAutoBiometrics,
     switchSheetVisible,
     forgotSheetVisible,
     enableBiometricsInfoVisible,
@@ -561,8 +576,9 @@ const Unlock = props => {
                 <TouchableOpacity
                   onPress={() => {
                     // Not while a prompt or an unlock runs: it would finish for the profile before.
-                    if (loading || promptPending) return;
-                    setSwitchSheetVisible(true);
+                    if (loading || promptPending || unlockBusy()) return;
+                    // A phone lock arrival check still pending must not prompt over the picker.
+                    openSheet(setSwitchSheetVisible);
                   }}
                   testID="unlock-profile-picker"
                   activeOpacity={0.75}
@@ -629,7 +645,7 @@ const Unlock = props => {
                     </TouchableOpacity>
                   ) : null}
                   <TouchableOpacity
-                    onPress={() => setForgotSheetVisible(true)}
+                    onPress={() => openSheet(setForgotSheetVisible)}
                     style={styles.forgotButton}
                   >
                     <Text style={styles.linkTextNeutral}>
@@ -740,7 +756,7 @@ const Unlock = props => {
                 </GradientButton>
 
                 <TouchableOpacity
-                  onPress={() => setForgotSheetVisible(true)}
+                  onPress={() => openSheet(setForgotSheetVisible)}
                   style={styles.forgotButton}
                 >
                   <Text style={styles.linkTextNeutral}>
@@ -826,6 +842,7 @@ const Unlock = props => {
                           style={styles.optionMain}
                           activeOpacity={0.75}
                           onPress={() => {
+                            if (unlockBusy()) return;
                             setSelectedAccount(acct);
                             setPassword('');
                             clearErrors();
@@ -847,6 +864,7 @@ const Unlock = props => {
                         <View style={styles.optionRight}>
                           <TouchableOpacity
                             onPress={() => {
+                              if (unlockBusy()) return;
                               setDefaultProfile(acct.accountHash);
                               setSelectedAccount(acct);
                               setPassword('');
@@ -911,6 +929,7 @@ const Unlock = props => {
                         style={styles.optionMain}
                         activeOpacity={0.75}
                         onPress={() => {
+                          if (unlockBusy()) return;
                           setSelectedAccount(acct);
                           setPassword('');
                           clearErrors();
@@ -932,6 +951,7 @@ const Unlock = props => {
                       <View style={styles.optionRight}>
                         <TouchableOpacity
                           onPress={() => {
+                            if (unlockBusy()) return;
                             setDefaultProfile(acct.accountHash);
                             setSelectedAccount(acct);
                             setPassword('');

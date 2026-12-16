@@ -4,10 +4,23 @@
 // opens the new wallet UI on this profile. A password account keeps the password field.
 let mockState;
 const mockDispatch = jest.fn();
+// A store change re-renders the subscribed screen, as react-redux does.
+const mockListeners = new Set();
+const mockSetState = next => {
+  mockState = next;
+  mockListeners.forEach(listener => listener());
+};
 
 jest.mock('react-redux', () => ({
   useDispatch: () => mockDispatch,
-  useSelector: selector => selector(mockState),
+  useSelector: selector =>
+    require('react').useSyncExternalStore(
+      listener => {
+        mockListeners.add(listener);
+        return () => mockListeners.delete(listener);
+      },
+      () => selector(mockState),
+    ),
 }));
 jest.mock('../../../hooks/useObjectSelector', () => ({useObjectSelector: selector => selector(mockState)}));
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0})}));
@@ -274,5 +287,90 @@ describe('classic Unlock, password account', () => {
     expect(readDeviceLockSecret).not.toHaveBeenCalled();
     expect(getDeviceLockSecretStatus).not.toHaveBeenCalled();
     expect(getBiometricPassword).toHaveBeenCalledWith('pw-hash', 'Authenticate to unlock profile');
+  });
+});
+
+describe('classic Unlock, Codex round 4', () => {
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise(r => {
+      resolve = r;
+    });
+    return {promise, resolve};
+  };
+
+  it('"Switch profile" during the arrival check: no prompt over the picker, and the chosen profile is the one opened', async () => {
+    const status = deferred();
+    getDeviceLockSecretStatus.mockReturnValueOnce(status.promise);
+    getBiometricPassword.mockResolvedValue(null);
+    const view = await mount({accounts: [lockAccount, pwAccount]});
+    await act(async () => {
+      view.root.find(n => n.props.testID === 'unlock-profile-picker' && n.props.onPress).props.onPress();
+    });
+    expect(texts(view)).toContain('Switch profile');
+    await act(async () => status.resolve('present'));
+    await flush();
+    expect(readDeviceLockSecret).not.toHaveBeenCalled();
+    // Choose the password profile in "All profiles".
+    const row = view.root
+      .findAll(n => n.props.children === 'Other' && n.type === 'Text')[0];
+    let node = row;
+    while (node && !node.props.onPress) node = node.parent;
+    await act(async () => node.props.onPress());
+    await flush();
+    expect(readDeviceLockSecret).not.toHaveBeenCalled();
+    expect(initializeAccountData).not.toHaveBeenCalledWith(lockAccount, expect.anything(), false, undefined, expect.anything());
+    expect(getBiometricPassword).toHaveBeenCalledWith('pw-hash', 'Authenticate to unlock profile');
+  });
+
+  it('a gone secret found while "Switch profile" is open still shows the restore text', async () => {
+    const status = deferred();
+    getDeviceLockSecretStatus.mockReturnValueOnce(status.promise);
+    const view = await mount({accounts: [lockAccount, pwAccount]});
+    await act(async () => {
+      view.root.find(n => n.props.testID === 'unlock-profile-picker' && n.props.onPress).props.onPress();
+    });
+    await act(async () => status.resolve('missing'));
+    await flush();
+    expect(readDeviceLockSecret).not.toHaveBeenCalled();
+    expect(texts(view)).toContain(deviceLockStateText('missing'));
+  });
+
+  it('"Lost access?" opened during the arrival check, then the check ends: no prompt over the sheet', async () => {
+    const status = deferred();
+    getDeviceLockSecretStatus.mockReturnValueOnce(status.promise);
+    const view = await mount();
+    const lost = view.root.findAll(n => n.type === 'Text' && n.props.children === 'Lost access?')[0];
+    let node = lost;
+    while (node && !node.props.onPress) node = node.parent;
+    await act(async () => node.props.onPress());
+    await act(async () => status.resolve('present'));
+    await flush();
+    expect(readDeviceLockSecret).not.toHaveBeenCalled();
+    expect(initializeAccountData).not.toHaveBeenCalled();
+  });
+
+  it('password account after an explicit lock: Face ID tapped and cancelled leaves the password field, no new prompt', async () => {
+    getBiometricPassword.mockRejectedValue(new Error('User canceled the operation'));
+    mockDispatch.mockImplementation(action => {
+      if (action?.type !== 'SUPPRESS') return;
+      mockSetState({
+        ...mockState,
+        authentication: {...mockState.authentication, suppressUnlockAutoBiometrics: action.value},
+      });
+    });
+    const view = await mount({accounts: [pwAccount], suppress: true});
+    expect(getBiometricPassword).not.toHaveBeenCalled();
+    let node = view.root.find(n => n.type === 'FaceIcon');
+    while (node && !node.props.onPress) node = node.parent;
+    await act(async () => {
+      await node.props.onPress();
+    });
+    expect(getBiometricPassword).toHaveBeenCalledTimes(1);
+    expect(mockState.authentication.suppressUnlockAutoBiometrics).toBe(false);
+    await flush();
+    expect(getBiometricPassword).toHaveBeenCalledTimes(1);
+    expect(view.root.findAllByType(TextInput)).toHaveLength(1);
+    mockDispatch.mockReset();
   });
 });
