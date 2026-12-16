@@ -154,17 +154,18 @@ function Tab({route, focused, label, labelSize, navigation, accounts, openName, 
   );
 }
 
-// The Profile tab icon (Option B, Max 2026-12-16): the profile look at 24, the photo when the
-// profile has one, else its icon (emoji on its colour); the letter tile when it has neither. The
+// The Profile tab icon (Option B, Max 2026-12-16; icon first, Max 2026-12-16 15:05): the profile
+// look at 24, its icon (emoji on its colour); the photo only when the profile has no icon; the
+// letter tile when it has neither. The
 // selected tab adds a 2 dp ring in the selected label colour, 1 dp out from the look (the shape
 // cue; accessibility rule 3). The look does not move between the states.
 export function ProfileTabLook({shown, initial, focused}) {
   return (
     <View style={[styles.look, focused && styles.lookRing]} testID={focused ? 'tab-profile-look-selected' : 'tab-profile-look'}>
-      {shown?.photo ? (
-        <ProfilePhoto uri={shown.photo} size={LOOK_SIZE} />
-      ) : shown?.icon ? (
+      {shown?.icon ? (
         <ProfileIcon icon={shown.icon} size={LOOK_SIZE} />
+      ) : shown?.photo ? (
+        <ProfilePhoto uri={shown.photo} size={LOOK_SIZE} />
       ) : (
         <AccountTile initial={initial} size={LOOK_SIZE} active={focused} />
       )}

@@ -37,15 +37,16 @@ export const iosAccountSymbol = (initial, filled = true) => {
   return filled ? `${base}.fill` : base;
 };
 
-// The look the Profile tab shows (Option B, Max 2026-12-16): the photo when the profile has one,
-// else its icon (an emoji on its colour). shown: useShownProfile() (accounts/AccountUi.js). null:
-// no look, the tab keeps the letter.
+// The look the Profile tab shows (Option B, Max 2026-12-16; icon first, Max 2026-12-16 15:05): the
+// icon (an emoji on its colour); the photo only when the profile has no icon. The photo shows on the
+// Profile screen. shown: useShownProfile() (accounts/AccountUi.js). null: no look, the tab keeps the
+// letter.
 export const profileTabSpec = shown => {
-  if (typeof shown?.photo === 'string' && shown.photo.length > 0) return {kind: 'photo', photo: shown.photo};
   const icon = shown?.icon;
   if (icon && typeof icon.emoji === 'string' && icon.emoji.length > 0 && typeof icon.color === 'string') {
     return {kind: 'emoji', emoji: icon.emoji, color: icon.color};
   }
+  if (typeof shown?.photo === 'string' && shown.photo.length > 0) return {kind: 'photo', photo: shown.photo};
   return null;
 };
 

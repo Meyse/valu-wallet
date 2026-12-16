@@ -166,7 +166,9 @@ const styles = StyleSheet.create({
   buttons: {flexDirection: 'row', gap: 8},
   button: {flex: 1, minHeight: 40, borderRadius: 20},
   // Figma Home 2078:34913: header bottom at 111, "Activity" at 486, with 32 above it in HomeScreen.
+  // At least that height; on a taller phone the area grows (HomeScreen middle) and Activity stays at
+  // the bottom (Screens V4 Home, Max 2026-12-16).
   area: {minHeight: 343},
-  // Icon at top 221 (110 under the header), text column 323 wide on 393.
-  empty: {alignItems: 'center', paddingHorizontal: 35, paddingTop: 110, gap: 16},
+  // Text column 323 wide on 393. Centred in the area between the header and Activity.
+  empty: {flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 35, gap: 16},
 });
