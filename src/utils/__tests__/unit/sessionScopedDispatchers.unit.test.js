@@ -277,7 +277,11 @@ describe('account-scoped wallet initialization', () => {
 
   it('blocks init after an uncertain close until a captured-not-open retry succeeds', async () => {
     mockGetState.mockReturnValue(accountState('account-a', 8));
-    mockCloseWallet.mockRejectedValueOnce(new Error('native close failed'));
+    // The close fails, and so does the one stop that init retries before it gives up.
+    mockCloseWallet
+      .mockRejectedValueOnce(new Error('native close failed'))
+      .mockRejectedValueOnce(new Error('native close failed again'));
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
     await expect(closeDlightWallet(coinObj, false, {
       allowRetryPrompt: false,
@@ -322,11 +326,78 @@ describe('account-scoped wallet initialization', () => {
         sessionScoped: true,
       },
     })).resolves.toMatchObject({status: 'closed'});
-    expect(mockCloseWallet).toHaveBeenCalledTimes(2);
+    expect(mockCloseWallet).toHaveBeenCalledTimes(3);
 
     mockGetAddresses.mockResolvedValueOnce({result: 'zs-recovered'});
     await expect(initDlightWallet(coinObj)).resolves.toBeUndefined();
     expect(mockInitializeWallet).toHaveBeenCalledTimes(1);
+    warnSpy.mockRestore();
+  });
+
+  const teardownContext = (accountHash, epoch, extra = {}) => ({
+    allowRetryPrompt: false,
+    dlightSockets: {VRSC: true},
+    ownerAccountHash: accountHash,
+    sessionScope: {accountHash, sessionEpoch: epoch, sessionScoped: true},
+    ...extra,
+  });
+
+  it('a stop that failed once (dense scan) is retried before the next init, which then runs', async () => {
+    mockGetState.mockReturnValue(accountState('account-s', 20));
+    mockCloseWallet.mockRejectedValueOnce(new Error('STOP_ERROR: sync job did not end'));
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await expect(closeDlightWallet(coinObj, false, teardownContext('account-s', 20)))
+      .rejects.toMatchObject({code: 'DLIGHT_TEARDOWN_FAILED'});
+
+    mockGetAddresses.mockResolvedValueOnce({result: 'zs-after-retry'});
+    await expect(initDlightWallet(coinObj)).resolves.toBeUndefined();
+    // The retried stop runs before the native init (later closes come from the test's
+    // unmocked synchronizer, after the init).
+    expect(mockCloseWallet.mock.calls[1]).toEqual(['VRSC', 'account-s', 'vrsc']);
+    expect(mockInitializeWallet).toHaveBeenCalledTimes(1);
+    expect(mockCloseWallet.mock.invocationCallOrder[1])
+      .toBeLessThan(mockInitializeWallet.mock.invocationCallOrder[0]);
+    warnSpy.mockRestore();
+  });
+
+  it('a delete whose stop timed out (wallet still registered) fails, and a later delete erases', async () => {
+    mockGetState.mockReturnValue(accountState('account-da', 21));
+    mockEraseWallet.mockRejectedValueOnce(new Error('CLEAR_ERROR: join timed out'));
+    // The wallet is still registered and draining: an open for the fallback is refused.
+    mockOpenWallet.mockRejectedValueOnce(new Error('INIT_ERROR: still open'));
+
+    await expect(closeDlightWallet(coinObj, true, teardownContext('account-da', 21, {
+      dlightSeed: 'seed words da',
+    }))).rejects.toMatchObject({code: 'DLIGHT_TEARDOWN_FAILED', clearDb: true});
+
+    await expect(closeDlightWallet(coinObj, true, teardownContext('account-da', 21, {
+      dlightSeed: 'seed words da',
+    }))).resolves.toMatchObject({status: 'erased'});
+    expect(mockEraseWallet).toHaveBeenCalledTimes(2);
+  });
+
+  it('a delete that left files (native forgot the wallet) is retried by opening it, then erasing', async () => {
+    mockGetState.mockReturnValue(accountState('account-db', 22));
+    mockEraseWallet
+      .mockRejectedValueOnce(new Error('CLEAR_ERROR: files remain'))
+      .mockRejectedValueOnce(new Error('Wallet not found'))
+      .mockResolvedValueOnce(true);
+    mockOpenWallet.mockRejectedValueOnce(new Error('network down'));
+
+    await expect(closeDlightWallet(coinObj, true, teardownContext('account-db', 22, {
+      dlightSeed: 'seed words db',
+    }))).rejects.toMatchObject({code: 'DLIGHT_TEARDOWN_FAILED', clearDb: true});
+
+    await expect(closeDlightWallet(coinObj, true, teardownContext('account-db', 22, {
+      dlightSeed: 'seed words db',
+    }))).resolves.toMatchObject({status: 'erased'});
+    expect(mockEraseWallet).toHaveBeenCalledTimes(3);
+    expect(mockOpenWallet).toHaveBeenCalledTimes(2);
+    expect(mockOpenWallet.mock.invocationCallOrder[1])
+      .toBeGreaterThan(mockEraseWallet.mock.invocationCallOrder[1]);
+    expect(mockOpenWallet.mock.invocationCallOrder[1])
+      .toBeLessThan(mockEraseWallet.mock.invocationCallOrder[2]);
   });
 
   it('opens and erases a closed on-disk wallet with the captured plaintext seed', async () => {

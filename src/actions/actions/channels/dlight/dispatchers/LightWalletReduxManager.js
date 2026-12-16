@@ -254,6 +254,26 @@ export const initDlightWallet = async (coinObj, requestContext = null) => {
   }
 
   if (uncertainWalletTeardowns.has(walletKey)) {
+    // A stop that timed out (a dense scan batch) usually ends soon after: stop once more and wait.
+    // A success clears the uncertain mark (trackNativeTeardown).
+    try {
+      await withTimeout(
+        trackNativeTeardown(walletKey, closeWallet(id, accountHash, proto)),
+        DLIGHT_TEARDOWN_TIMEOUT_MS,
+        () => new Error('Timed out while stopping dlight wallet'),
+      );
+    } catch (cause) {
+      console.warn(makeDlightCloseError(
+        'DLIGHT_STALE_INITIALIZATION_CLEANUP_FAILED',
+        id,
+        accountHash,
+        false,
+        cause,
+      ));
+    }
+  }
+
+  if (uncertainWalletTeardowns.has(walletKey)) {
     const error = makeDlightInitBlockedError(
       'DLIGHT_TEARDOWN_RECOVERY_REQUIRED',
       id,
@@ -640,7 +660,9 @@ export const closeDlightWallet = async (
       requestContext?.dlightSockets != null
         ? requestContext.dlightSockets[id]
         : dlightSockets[id];
-    if (clearDb && capturedSocketState !== true) {
+    // An erase keeps the seed also for an open wallet: when the native erase ran but left files,
+    // native forgets the wallet, and only an open with the seed makes a new erase possible.
+    if (clearDb) {
       capturedDlightSeed = takeDlightTeardownSeed(requestContext);
     } else {
       clearDlightTeardownSeed(requestContext);
@@ -719,10 +741,7 @@ export const closeDlightWallet = async (
             if (teardownWalletIsOpen) capturedDlightSeed = null;
           }
 
-          if (
-            clearDb &&
-            !teardownWalletIsOpen
-          ) {
+          const openWithCapturedSeed = async () => {
             let seed = capturedDlightSeed;
             const endpoint = coinObj.dlight_endpoints?.[0];
             const endpointParts = endpoint?.split(':') || [];
@@ -764,11 +783,24 @@ export const closeDlightWallet = async (
             }
             await openingWallet;
             teardownWalletIsOpen = true;
-          }
+          };
 
-          const closeResult = await (clearDb
-            ? eraseWallet(id, accountHash, proto)
-            : closeWallet(id, accountHash, proto));
+          if (clearDb && !teardownWalletIsOpen) await openWithCapturedSeed();
+
+          let closeResult;
+          if (!clearDb) {
+            closeResult = await closeWallet(id, accountHash, proto);
+          } else {
+            try {
+              closeResult = await eraseWallet(id, accountHash, proto);
+            } catch (eraseError) {
+              // A wallet that an earlier erase left with files is unknown to native ("Wallet not
+              // found"): open it with the seed, then erase once more. Without a seed, fail.
+              if (capturedDlightSeed == null) throw eraseError;
+              await openWithCapturedSeed();
+              closeResult = await eraseWallet(id, accountHash, proto);
+            }
+          }
 
           // A stale initializer can still be unwinding address loading and its
           // cleanup branch after the native open resolves. Keep teardown (and
