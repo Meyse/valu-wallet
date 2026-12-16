@@ -28,6 +28,9 @@ import {rowCloseHint, rowCloseLabel} from '../credentials/rowClose';
 const TRAIL = 24;
 const TRAIL_ICON = 24;
 const CLOSE_ICON = 20;
+// The status line colour (textSecondary at 80 %) in the stroke itself: an opacity on the SVG view
+// applied twice on Android (64 %, Android QA 2026-12-16).
+const TRAIL_COLOR = 'rgba(235, 235, 235, 0.8)';
 // The motion of a close: the fade, then the fold (none with Reduce Motion).
 export const CLOSE_FADE_MS = 180;
 export const CLOSE_FOLD_MS = 220;
@@ -94,7 +97,7 @@ export default function IdentityRow({row, loadError, busy = false, onPress, onCl
             <View style={styles.trail} />
           ) : (
             <View style={styles.trail}>
-              <Icon name="chevronRightSmall" size={TRAIL_ICON} color={colors.textSecondary} style={styles.trailIcon} />
+              <Icon name="chevronRightSmall" size={TRAIL_ICON} color={TRAIL_COLOR} />
             </View>
           )}
         </Pressable>
@@ -109,7 +112,7 @@ export default function IdentityRow({row, loadError, busy = false, onPress, onCl
             style={({pressed}) => [styles.close, pressedStyle(pressed, {opacity: 0.7})]}>
             {/* A bare xmark in the colour and stroke of the chevron (no circle, so no conflict with the
                 Liquid Glass rule for round buttons); Android keeps the round Material ripple. */}
-            <Icon name="close" size={CLOSE_ICON} color={colors.textSecondary} style={styles.trailIcon} />
+            <Icon name="close" size={CLOSE_ICON} color={TRAIL_COLOR} />
           </Pressable>
         ) : null}
       </View>
@@ -129,7 +132,6 @@ const styles = StyleSheet.create({
   // close button below has the same centre. paddingBottom 16 matches the text, so the slot centre is
   // the card centre.
   trail: {width: TRAIL, paddingBottom: 16, alignItems: 'center', justifyContent: 'center'},
-  trailIcon: {opacity: 0.8},
   // The touch area of the close mark, 48 on both platforms (iOS needs 44 pt): over the empty
   // trailing slot, centred in the card (top and bottom 0), its centre 28 from the card edge.
   close: {position: 'absolute', top: 0, bottom: 0, right: 4, width: 48, alignItems: 'center', justifyContent: 'center'},
