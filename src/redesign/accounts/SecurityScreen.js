@@ -103,7 +103,11 @@ export default function SecurityScreen({navigation}) {
         </Text>
         <View style={{gap: 8}}>
           {deviceLock ? (
-            <View style={styles.status} testID="security-device-lock">
+            <View
+              style={styles.status}
+              accessible
+              accessibilityLabel={`Phone lock, ${deviceLockText(biometry)}`}
+              testID="security-device-lock">
               <Text style={[type.label, {color: colors.text}]}>Phone lock</Text>
               <Text style={[type.body, {color: colors.textSecondary}]}>
                 {deviceLockText(biometry)}
