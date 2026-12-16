@@ -205,6 +205,29 @@ describe('unlock screen of a phone lock account', () => {
     expect(byId(tree, 'unlock-device')).toHaveLength(1);
   });
 
+  it('Android re-check round 2: a prompt left open until the watchdog closes it is a cancel: no error line, the button stays and works', async () => {
+    // deviceLock.readDeviceLockSecret maps E_BIOMETRIC_AUTH_TIMEOUT to FAILED and keeps the native code.
+    const timedOut = Object.assign(new Error('x'), {code: 'DEVICE_LOCK_FAILED', causeCode: 'E_BIOMETRIC_AUTH_TIMEOUT'});
+    mockRead.mockRejectedValueOnce(timedOut).mockRejectedValueOnce(timedOut).mockResolvedValueOnce(SECRET);
+    const tree = await render();
+    expect(text(tree)).not.toContain('Could not unlock. Try again.');
+    expect(byId(tree, 'error-text')).toHaveLength(0);
+    // A tap that times out again: still silent.
+    await act(async () => byId(tree, 'unlock-device')[0].props.onPress());
+    expect(byId(tree, 'error-text')).toHaveLength(0);
+    expect(mockUnlock).not.toHaveBeenCalled();
+    await act(async () => byId(tree, 'unlock-device')[0].props.onPress());
+    expect(mockRead).toHaveBeenCalledTimes(3);
+    expect(mockUnlock).toHaveBeenCalledWith('a', SECRET, {typed: false});
+  });
+
+  it('any other failed prompt still says so', async () => {
+    mockRead.mockRejectedValue(Object.assign(new Error('x'), {code: 'DEVICE_LOCK_FAILED', causeCode: 'E_BIOMETRIC_AUTH_RETRYABLE'}));
+    const tree = await render();
+    expect(text(tree)).toContain('Could not unlock. Try again.');
+    expect(byId(tree, 'unlock-device')).toHaveLength(1);
+  });
+
   it('no passcode now: says to set one, keeps Try (unlock) and offers Restore', async () => {
     mockStatus.mockResolvedValue('no-lock');
     const tree = await render();
@@ -289,6 +312,17 @@ describe('phone lock helpers', () => {
     expect(lockStateOfError(err('E_OTHER'))).toBe('failed');
     // A prompt the system closed (Android ERROR_CANCELED) is a cancel, as the user's.
     expect(lockStateOfError(err('DEVICE_LOCK_CANCELLED'))).toBe('cancelled');
+  });
+
+  it('readSecret: a prompt the Android watchdog closed is a cancel (not busy); other failures stay failed', async () => {
+    const read = jest.fn(async () => {
+      throw Object.assign(new Error('x'), {code: 'DEVICE_LOCK_FAILED', causeCode: 'E_BIOMETRIC_AUTH_TIMEOUT'});
+    });
+    expect(await readSecret('t', {deps: {readDeviceLockSecret: read}})).toEqual({state: 'cancelled'});
+    read.mockImplementation(async () => {
+      throw Object.assign(new Error('x'), {code: 'DEVICE_LOCK_FAILED', causeCode: 'E_BIOMETRIC_AUTH_RETRYABLE'});
+    });
+    expect(await readSecret('t', {deps: {readDeviceLockSecret: read}})).toEqual({state: 'failed'});
   });
 
   it('start state: missing, no-lock, else ask the prompt', async () => {

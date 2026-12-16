@@ -21,7 +21,7 @@ import {ErrorText} from '../components/Layout';
 import {colors, type} from '../theme/tokens';
 import {readBackupStrict} from '../state/backupState';
 import {AccountRow, ProfileIcon, ProfilePhoto} from './AccountUi';
-import {accountAfterRemoval, accountRows} from './accountList';
+import {accountAfterRemoval, accountRows, otherPasswordBody} from './accountList';
 import {useProfileLooks} from '../state/profileLook';
 import {useModalHandover} from './modalHandover';
 import {
@@ -159,7 +159,7 @@ function OtherPasswordSheet({request, visible, onDismiss, onDone}) {
       holdsAction
       icon={<Icon name="lock48" />}
       title={request ? `Enter the password of ${request.name}` : ''}
-      body="This profile still has its own password from the old wallet. Enter it once. After that, your wallet password opens it."
+      body={otherPasswordBody(request?.sessionDeviceLock === true)}
       testID="account-other-password-sheet"
       buttons={[
         {label: 'Open profile', variant: 'accent', onPress: submit, loading: busy, disabled: !value, testID: 'account-other-password-open'},
@@ -302,7 +302,7 @@ export function AccountsProvider({navigation, children}) {
     };
   }, []);
   const askPassword = useCallback(
-    (account, check) =>
+    (account, check, {sessionDeviceLock = false} = {}) =>
       new Promise(resolve => {
         if (!mounted.current || store.getState().authentication.signedIn !== true) {
           resolve(null);
@@ -310,7 +310,7 @@ export function AccountsProvider({navigation, children}) {
         }
         passwordResolve.current = resolve;
         setOpening(null);
-        setPasswordRequest({name: account.id, check});
+        setPasswordRequest({name: account.id, check, sessionDeviceLock});
       }),
     [store],
   );
@@ -341,7 +341,8 @@ export function AccountsProvider({navigation, children}) {
         }
         return result === 'switched' || result === 'same';
       } catch (e) {
-        if (store.getState().authentication.signedIn) setProblem('open');
+        // A phone lock account whose secret is gone: only its backup opens it.
+        if (store.getState().authentication.signedIn) setProblem(e?.code === 'DEVICE_LOCK_MISSING' ? 'lost' : 'open');
         return false;
       } finally {
         pendingName.current = null;
@@ -487,7 +488,11 @@ export function AccountsProvider({navigation, children}) {
           onDismiss={dismissed('problem')}
           onClose={() => setProblem(null)}
           title={problem === 'remove' ? 'Profile not removed' : 'Profile not opened'}
-          body="Something went wrong. Try again."
+          body={
+            problem === 'lost'
+              ? 'This phone can no longer open this profile. Restore it from your backup.'
+              : 'Something went wrong. Try again.'
+          }
           grabber
           testID="account-problem-sheet"
           buttons={[{label: 'Close', onPress: () => setProblem(null), testID: 'account-problem-close'}]}

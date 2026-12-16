@@ -238,6 +238,13 @@ describe('wallet secret on Android', () => {
     await expect(readDeviceLockSecret('t')).rejects.toMatchObject({code: DEVICE_LOCK_ERRORS.CANCELLED});
     fail('E_BIOMETRIC_AUTH_RETRYABLE');
     await expect(readDeviceLockSecret('t')).rejects.toMatchObject({code: DEVICE_LOCK_ERRORS.FAILED});
+    // The native watchdog closed a prompt left open (AUTHENTICATION_WATCHDOG_MS): the native code
+    // stays on the error, so the unlock screen can treat it as a cancel (deviceLockUnlock.readSecret).
+    fail('E_BIOMETRIC_AUTH_TIMEOUT');
+    await expect(readDeviceLockSecret('t')).rejects.toMatchObject({
+      code: DEVICE_LOCK_ERRORS.FAILED,
+      causeCode: 'E_BIOMETRIC_AUTH_TIMEOUT',
+    });
     m.getDeviceLockSecretStatus.mockResolvedValueOnce('INVALIDATED');
     expect(await getDeviceLockSecretStatus()).toBe('missing');
   });

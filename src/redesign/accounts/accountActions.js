@@ -32,7 +32,8 @@ import {
   storeBiometricPassword,
 } from '../../utils/keychain/biometrics';
 import {ACCOUNT_CLOSED, BIOMETRIC_AUTH, SIGN_OUT_COMPLETE} from '../../utils/constants/storeType';
-import {removeDeviceLockSecret} from '../../utils/keychain/deviceLock';
+import {readDeviceLockSecret, removeDeviceLockSecret} from '../../utils/keychain/deviceLock';
+import {readSecret} from '../unlock/deviceLockUnlock';
 import {captureSessionScope, scopeSessionAction} from '../../actions/actions/updates/sessionRequests';
 import {setWidgets} from '../../actions/actionCreators';
 import {setDeeplinkData} from '../../actions/actions/deeplink/creators/deeplink';
@@ -73,6 +74,7 @@ export const defaultDeps = () => ({
   storeBiometricPassword,
   removeBiometricPassword,
   removeDeviceLockSecret,
+  readDeviceLockSecret,
   deleteUser,
   clearBackupRecord,
   removeWelcome,
@@ -408,9 +410,12 @@ let runningSwitch = null;
 export const isSwitchRunning = () => runningSwitch != null;
 
 // One switch at a time: a second call while one runs is refused (SWITCH_RUNNING) and changes
-// nothing. askPassword(account, check): only for an account that the session password does not
-// open (old wallet UI with two passwords). It resolves with a password that `check` accepted, or
-// null (cancel). The account is then re-encrypted with the session password before anything else.
+// nothing. askPassword(account, check, {sessionDeviceLock}): only for an account that the session
+// password does not open and that has a password (old wallet UI with two passwords). It resolves
+// with a password that `check` accepted, or null (cancel). The account is then re-encrypted with the
+// session password before anything else (sessionDeviceLock: the open account is a phone lock
+// account, so the phone lock opens it after that). A phone lock account that the session password
+// does not open is never asked for a password: the system prompt opens it.
 // Result: 'same' | 'cancelled' | 'switched'.
 export function switchAccount(targetHash, {askPassword = null, deps = null} = {}) {
   if (runningSwitch != null) {
@@ -438,21 +443,30 @@ async function runSwitch(targetHash, askPassword, d) {
   if (target == null) throw codedError('ACCOUNT_NOT_FOUND', 'Profile not found.');
   const openRecord = stored.find(account => account.accountHash === open.accountHash);
 
+  // The key that opens the target: the session password, or the phone lock secret of a phone lock
+  // account (below). Local only.
+  let key = password;
   if (!(await d.accountPasswordMatches(targetHash, password))) {
-    if (askPassword == null) throw codedError('OTHER_PASSWORD', 'This profile has another password.');
-    assertSession(d, startEpoch);
-    const typed = await askPassword(target, candidate =>
-      d.accountPasswordMatches(targetHash, candidate),
-    );
-    if (typed == null) return 'cancelled';
-    assertSession(d, startEpoch);
-    // One journal. A wrong password (INCORRECT_PASSWORD) or a session password that no longer
-    // opens the open account (STALE_PASSWORD, a password change in between) changes nothing.
-    await d.reencryptAccountPassword(targetHash, typed, password, {passwordOf: open.accountHash});
-    if (openRecord?.biometry === true) {
-      try {
-        await d.setBiometryForAccounts([targetHash], true);
-      } catch (e) {}
+    if (target.deviceLock === true) {
+      // A phone lock account ("Lock your wallet", option B) has no password: the system prompt
+      // (Face ID or the passcode; Android: fingerprint or the screen lock) gives its secret, and it
+      // opens with that, as on the unlock screen. Not re-encrypted: it stays a phone lock account.
+      // This happens when an account from the old wallet UI with its own password is open. A
+      // cancel (or a prompt that timed out) changes nothing: the open account stays open.
+      assertSession(d, startEpoch);
+      const read = await readSecret(DEVICE_LOCK_SWITCH_PROMPT, {deps: d});
+      if (read.state === 'cancelled') return 'cancelled';
+      if (read.state === 'missing') throw codedError('DEVICE_LOCK_MISSING', 'This phone can no longer open this profile.');
+      if (read.state) throw codedError('DEVICE_LOCK_FAILED', 'The phone lock did not open this profile.');
+      assertSession(d, startEpoch);
+      // The stored secret does not open this account: no prompt can (only its backup).
+      if (!(await d.accountPasswordMatches(targetHash, read.secret))) {
+        throw codedError('DEVICE_LOCK_MISSING', 'This phone can no longer open this profile.');
+      }
+      key = read.secret;
+    } else {
+      const moved = await moveToSessionPassword(d, {askPassword, target, password, open, openRecord, startEpoch});
+      if (moved === 'cancelled') return 'cancelled';
     }
   }
 
@@ -466,9 +480,34 @@ async function runSwitch(targetHash, askPassword, d) {
     throw error;
   }
   clearPendingDeeplink(d);
-  await openAccountOrLock(d, targetHash, password, startEpoch);
+  await openAccountOrLock(d, targetHash, key, startEpoch);
   await recordPreviousAccount(open.accountHash);
   return 'switched';
+}
+
+// The title of the system prompt for a switch to a phone lock account.
+export const DEVICE_LOCK_SWITCH_PROMPT = 'Authenticate to open this profile';
+
+// An account from the old wallet UI with its own password: askPassword gets it, then the account
+// is re-encrypted with the session password (it then takes the open account's phone lock state).
+async function moveToSessionPassword(d, {askPassword, target, password, open, openRecord, startEpoch}) {
+  const targetHash = target.accountHash;
+  if (askPassword == null) throw codedError('OTHER_PASSWORD', 'This profile has another password.');
+  assertSession(d, startEpoch);
+  const typed = await askPassword(target, candidate => d.accountPasswordMatches(targetHash, candidate), {
+    sessionDeviceLock: openRecord?.deviceLock === true,
+  });
+  if (typed == null) return 'cancelled';
+  assertSession(d, startEpoch);
+  // One journal. A wrong password (INCORRECT_PASSWORD) or a session password that no longer
+  // opens the open account (STALE_PASSWORD, a password change in between) changes nothing.
+  await d.reencryptAccountPassword(targetHash, typed, password, {passwordOf: open.accountHash});
+  if (openRecord?.biometry === true) {
+    try {
+      await d.setBiometryForAccounts([targetHash], true);
+    } catch (e) {}
+  }
+  return 'moved';
 }
 
 // ---- Remove (R1) ----

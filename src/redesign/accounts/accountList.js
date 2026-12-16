@@ -201,3 +201,11 @@ export const securityRowValue = (record, biometry, bioName) => {
   if (!biometry?.biometry) return null;
   return `${bioName.charAt(0).toUpperCase()}${bioName.slice(1)} ${record?.biometry ? 'on' : 'off'}`;
 };
+
+// The body of the password sheet for an account from the old wallet UI with its own password. After
+// the one entry it opens as the open account does: with the wallet password, or with the phone lock
+// when the open account is a phone lock account ("Lock your wallet", option B).
+export const otherPasswordBody = (sessionDeviceLock = false) =>
+  `This profile still has its own password from the old wallet. Enter it once. After that, ${
+    sessionDeviceLock ? 'your phone lock' : 'your wallet password'
+  } opens it.`;
