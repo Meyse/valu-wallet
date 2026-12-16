@@ -26,9 +26,9 @@
     redesign unlock. No password field: there is no password to type. A cancel or a timed-out prompt is
     silent and leaves the button for a retry. A secret that is gone shows "This phone can no longer open the
     wallet" and opens the new wallet UI, where "Restore from backup" is. Password accounts are unchanged.
-  - 2026-12-16: A phone lock arrival check that ends while "Switch profile" or "Lost access?" is open shows
-    its state but starts no prompt over the sheet, and no profile can be chosen while a prompt or an unlock
-    runs. After an explicit lock, a tapped Face ID that is cancelled leaves the password field with no new
+  - 2026-12-16: No prompt starts over an open sheet ("Switch profile", "Lost access?"), after the user left
+    for another screen, or for a profile no longer shown; a phone lock arrival check still shows its state.
+    No sheet opens and no profile can be chosen while a prompt or an unlock runs. After an explicit lock, a tapped Face ID that is cancelled leaves the password field with no new
     automatic prompt.
 */
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
@@ -210,8 +210,23 @@ const Unlock = props => {
   const sheetOpenRef = useRef(false);
   sheetOpenRef.current = switchSheetVisible || forgotSheetVisible || enableBiometricsInfoVisible;
   const openSheet = setVisible => {
+    // Not while a prompt or an unlock runs: the sheet would open over it.
+    if (unlockBusy()) return;
     sheetOpenRef.current = true;
     setVisible(true);
+  };
+  // The unlock screen is shown (false once the user leaves it for another screen).
+  const focusedRef = useRef(true);
+  // A prompt may start for this profile now: the screen is shown, no sheet is over it, and the
+  // profile is the one shown.
+  const canPrompt = forHash =>
+    focusedRef.current && !sheetOpenRef.current && selectedHashRef.current === forHash;
+  // A profile is picked in "Switch profile". Another profile makes a pending arrival check stale at
+  // once (not at the next effect), so it starts no prompt for the profile before.
+  const pickProfile = acct => {
+    if (unlockBusy()) return false;
+    if (acct?.accountHash !== selectedHashRef.current) arrivalRef.current += 1;
+    return true;
   };
 
   const sortedAccounts = useMemo(
@@ -277,19 +292,42 @@ const Unlock = props => {
     ]).start();
   }, [shakeAnim]);
 
+  // The user leaves for another screen (this one stays in the stack): a pending arrival check starts
+  // no prompt, and a prompt result is not used.
+  const leaveScreen = useCallback(() => {
+    focusedRef.current = false;
+    arrivalRef.current += 1;
+  }, []);
+
+  useEffect(() => {
+    const nav = props.navigation;
+    if (typeof nav?.addListener !== 'function') return undefined;
+    const offBlur = nav.addListener('blur', leaveScreen);
+    const offFocus = nav.addListener('focus', () => {
+      focusedRef.current = true;
+    });
+    return () => {
+      if (typeof offBlur === 'function') offBlur();
+      if (typeof offFocus === 'function') offFocus();
+    };
+  }, [props.navigation, leaveScreen]);
+
   const handleRecoverSeed = useCallback(() => {
+    leaveScreen();
     props.navigation.navigate('RecoverSeeds');
-  }, [props.navigation]);
+  }, [props.navigation, leaveScreen]);
 
   const handleRevokeRecover = useCallback(() => {
+    leaveScreen();
     props.navigation.navigate('RevokeRecover');
-  }, [props.navigation]);
+  }, [props.navigation, leaveScreen]);
 
   const handleCreateProfile = useCallback(() => {
+    leaveScreen();
     setForgotSheetVisible(false);
     setSwitchSheetVisible(false);
     props.navigation.navigate('CreateProfile');
-  }, [props.navigation]);
+  }, [props.navigation, leaveScreen]);
 
   const tryUnlockAccount = useCallback(
     async (key, {deviceLock = false} = {}) => {
@@ -345,14 +383,16 @@ const Unlock = props => {
     try {
       const supported = await getSupportedBiometryType();
       if (!supported?.biometry) return;
+      // A sheet opened, the user left or chose another profile meanwhile: no prompt.
+      if (!canPrompt(forHash)) return;
 
       const key = await getBiometricPassword(
         selectedAccount.accountHash,
         BIOMETRIC_PROMPT,
       );
 
-      // Another profile was chosen meanwhile: this answer is not for it.
-      if (selectedHashRef.current !== forHash) return;
+      // Another profile was chosen, or the user left, meanwhile: this answer is not for it.
+      if (selectedHashRef.current !== forHash || !focusedRef.current) return;
       if (key != null) {
         setPassword(key);
         await tryUnlockAccount(key);
@@ -383,14 +423,16 @@ const Unlock = props => {
   const tryDeviceLockUnlock = useCallback(
     async ({tapped = false} = {}) => {
       if (!deviceLocked || unlockInFlightRef.current || promptInFlightRef.current) return;
-      if (tapped) arrivalRef.current += 1;
       const forHash = selectedAccount.accountHash;
+      // Not over a sheet, after the user left, or for a profile no longer shown.
+      if (!canPrompt(forHash)) return;
+      if (tapped) arrivalRef.current += 1;
       promptInFlightRef.current = true;
       setPromptPending(true);
       clearErrors();
       try {
         const read = await readSecret(DEVICE_LOCK_PROMPT);
-        if (selectedHashRef.current !== forHash) return;
+        if (selectedHashRef.current !== forHash || !focusedRef.current) return;
         if (read.secret != null) {
           setLockState(null);
           await tryUnlockAccount(read.secret, {deviceLock: true});
@@ -419,12 +461,14 @@ const Unlock = props => {
       return undefined;
     }
     const arrival = ++arrivalRef.current;
+    const forHash = selectedAccount?.accountHash;
     setLockState(null);
     lockStateAtStart()
       .then(state => {
-        if (arrival !== arrivalRef.current) return;
+        if (arrival !== arrivalRef.current || selectedHashRef.current !== forHash) return;
         setLockState(state);
-        if (state == null && !suppressRef.current && !sheetOpenRef.current) tryDeviceLockUnlock();
+        // tryDeviceLockUnlock starts no prompt over a sheet or after the user left (canPrompt).
+        if (state == null && !suppressRef.current) tryDeviceLockUnlock();
       })
       .catch(() => {});
     return () => {
@@ -842,7 +886,7 @@ const Unlock = props => {
                           style={styles.optionMain}
                           activeOpacity={0.75}
                           onPress={() => {
-                            if (unlockBusy()) return;
+                            if (!pickProfile(acct)) return;
                             setSelectedAccount(acct);
                             setPassword('');
                             clearErrors();
@@ -864,7 +908,7 @@ const Unlock = props => {
                         <View style={styles.optionRight}>
                           <TouchableOpacity
                             onPress={() => {
-                              if (unlockBusy()) return;
+                              if (!pickProfile(acct)) return;
                               setDefaultProfile(acct.accountHash);
                               setSelectedAccount(acct);
                               setPassword('');
@@ -929,7 +973,7 @@ const Unlock = props => {
                         style={styles.optionMain}
                         activeOpacity={0.75}
                         onPress={() => {
-                          if (unlockBusy()) return;
+                          if (!pickProfile(acct)) return;
                           setSelectedAccount(acct);
                           setPassword('');
                           clearErrors();
@@ -951,7 +995,7 @@ const Unlock = props => {
                       <View style={styles.optionRight}>
                         <TouchableOpacity
                           onPress={() => {
-                            if (unlockBusy()) return;
+                            if (!pickProfile(acct)) return;
                             setDefaultProfile(acct.accountHash);
                             setSelectedAccount(acct);
                             setPassword('');

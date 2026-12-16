@@ -98,14 +98,19 @@ const flush = () => act(async () => {
   for (let i = 0; i < 8; i++) await Promise.resolve();
 });
 
-const mount = async ({accounts = [lockAccount], defaultAccount = accounts[0].accountHash, suppress = false} = {}) => {
+const mount = async ({
+  accounts = [lockAccount],
+  defaultAccount = accounts[0].accountHash,
+  suppress = false,
+  navigation = {navigate: jest.fn()},
+} = {}) => {
   mockState = {
     authentication: {accounts, suppressUnlockAutoBiometrics: suppress, activeAccount: null},
     settings: {generalWalletSettings: {defaultAccount}},
   };
   let view;
   await act(async () => {
-    view = create(<Unlock navigation={{navigate: jest.fn()}} />);
+    view = create(<Unlock navigation={navigation} />);
   });
   await flush();
   return view;
@@ -299,28 +304,101 @@ describe('classic Unlock, Codex round 4', () => {
     return {promise, resolve};
   };
 
-  it('"Switch profile" during the arrival check: no prompt over the picker, and the chosen profile is the one opened', async () => {
-    const status = deferred();
-    getDeviceLockSecretStatus.mockReturnValueOnce(status.promise);
-    getBiometricPassword.mockResolvedValue(null);
-    const view = await mount({accounts: [lockAccount, pwAccount]});
+  const PW_KEY = 'synthetic-pw-key';
+  const openPicker = async view => {
     await act(async () => {
       view.root.find(n => n.props.testID === 'unlock-profile-picker' && n.props.onPress).props.onPress();
     });
+  };
+  const pressText = async (view, label) => {
+    let node = view.root.findAll(n => n.type === 'Text' && n.props.children === label)[0];
+    while (node && !node.props.onPress) node = node.parent;
+    await act(async () => node.props.onPress());
+    await flush();
+  };
+  const expectOnlyPasswordProfileOpened = () => {
+    expect(readDeviceLockSecret).not.toHaveBeenCalled();
+    expect(getBiometricPassword).toHaveBeenCalledWith('pw-hash', 'Authenticate to unlock profile');
+    expect(initializeAccountData).toHaveBeenCalledTimes(1);
+    expect(initializeAccountData).toHaveBeenCalledWith(pwAccount, PW_KEY, false, undefined, {alertOnFail: false});
+  };
+
+  it('"Switch profile" during the arrival check, the check ends, then another profile: no prompt over the picker; the chosen profile opens', async () => {
+    const status = deferred();
+    getDeviceLockSecretStatus.mockReturnValueOnce(status.promise);
+    getBiometricPassword.mockResolvedValue(PW_KEY);
+    const view = await mount({accounts: [lockAccount, pwAccount]});
+    await openPicker(view);
     expect(texts(view)).toContain('Switch profile');
     await act(async () => status.resolve('present'));
     await flush();
     expect(readDeviceLockSecret).not.toHaveBeenCalled();
-    // Choose the password profile in "All profiles".
-    const row = view.root
-      .findAll(n => n.props.children === 'Other' && n.type === 'Text')[0];
-    let node = row;
-    while (node && !node.props.onPress) node = node.parent;
-    await act(async () => node.props.onPress());
+    await pressText(view, 'Other');
+    expectOnlyPasswordProfileOpened();
+  });
+
+  it('"Switch profile" during the arrival check, another profile, then the check ends: the chosen profile opens', async () => {
+    const status = deferred();
+    getDeviceLockSecretStatus.mockReturnValueOnce(status.promise);
+    getBiometricPassword.mockResolvedValue(PW_KEY);
+    const view = await mount({accounts: [lockAccount, pwAccount]});
+    await openPicker(view);
+    await pressText(view, 'Other');
+    await act(async () => status.resolve('present'));
+    await flush();
+    expectOnlyPasswordProfileOpened();
+  });
+
+  it('"Lost access?", then "Create new profile" during the arrival check: the late check opens nothing', async () => {
+    const status = deferred();
+    getDeviceLockSecretStatus.mockReturnValueOnce(status.promise);
+    const navigation = {navigate: jest.fn()};
+    const view = await mount({navigation});
+    await pressText(view, 'Lost access?');
+    await press(view, 'Create new profile');
+    expect(navigation.navigate).toHaveBeenCalledWith('CreateProfile');
+    await act(async () => status.resolve('present'));
     await flush();
     expect(readDeviceLockSecret).not.toHaveBeenCalled();
-    expect(initializeAccountData).not.toHaveBeenCalledWith(lockAccount, expect.anything(), false, undefined, expect.anything());
-    expect(getBiometricPassword).toHaveBeenCalledWith('pw-hash', 'Authenticate to unlock profile');
+    expect(initializeAccountData).not.toHaveBeenCalled();
+  });
+
+  it('the screen loses focus during the arrival check: no prompt; back on it, the button opens', async () => {
+    const status = deferred();
+    getDeviceLockSecretStatus.mockReturnValueOnce(status.promise);
+    const listeners = {};
+    const navigation = {
+      navigate: jest.fn(),
+      addListener: jest.fn((event, fn) => {
+        listeners[event] = fn;
+        return () => {};
+      }),
+    };
+    const view = await mount({navigation});
+    await act(async () => listeners.blur());
+    await act(async () => status.resolve('present'));
+    await flush();
+    expect(readDeviceLockSecret).not.toHaveBeenCalled();
+    await act(async () => listeners.focus());
+    await press(view, 'Unlock with Face ID');
+    expect(readDeviceLockSecret).toHaveBeenCalledTimes(1);
+    expect(initializeAccountData).toHaveBeenCalledWith(lockAccount, SECRET, false, undefined, {alertOnFail: false});
+  });
+
+  it('password account: "Lost access?" does not open while the Face ID lookup runs', async () => {
+    const {getSupportedBiometryType} = require('../../../utils/keychain/keychain');
+    const lookup = deferred();
+    const supported = {biometry: true, display_name: 'Face ID', type: 'FaceID'};
+    // The first lookup is the icon; the second is the automatic Face ID attempt.
+    getSupportedBiometryType.mockResolvedValueOnce(supported).mockReturnValueOnce(lookup.promise);
+    getBiometricPassword.mockResolvedValue(null);
+    const view = await mount({accounts: [pwAccount]});
+    await pressText(view, 'Lost access?');
+    expect(view.root.findAll(n => n.props.testID === 'sheet')).toHaveLength(0);
+    await act(async () => lookup.resolve(supported));
+    await flush();
+    expect(getBiometricPassword).toHaveBeenCalledTimes(1);
+    expect(view.root.findAll(n => n.props.testID === 'sheet')).toHaveLength(0);
   });
 
   it('a gone secret found while "Switch profile" is open still shows the restore text', async () => {
