@@ -112,7 +112,7 @@ describe('Creating with the phone lock', () => {
     const [user] = await storedUsers();
     expect(Object.prototype.hasOwnProperty.call(user, 'deviceLock')).toBe(false);
     expect(decryptkey('typed fixture password', user.encryptedKeys.electrum)).toBe(PHRASE);
-    expect(storeBiometricPassword).toHaveBeenCalledWith('valu.accounts.shared', 'typed fixture password');
+    expect(storeBiometricPassword).toHaveBeenCalledWith('valu.accounts.shared', 'typed fixture password', {vaultHandle: null});
   });
 
   it('Add profile in a phone lock session: the new account uses the session secret and is a phone lock account', async () => {
