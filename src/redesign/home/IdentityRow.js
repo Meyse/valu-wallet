@@ -30,7 +30,7 @@ const TRAIL_ICON = 24;
 const CLOSE_ICON = 20;
 // The status line colour (textSecondary at 80 %) in the stroke itself: an opacity on the SVG view
 // applied twice on Android (64 %, Android QA 2026-12-16).
-const TRAIL_COLOR = 'rgba(235, 235, 235, 0.8)';
+const TRAIL_COLOR = '#EBEBEBCC';
 // The motion of a close: the fade, then the fold (none with Reduce Motion).
 export const CLOSE_FADE_MS = 180;
 export const CLOSE_FOLD_MS = 220;
