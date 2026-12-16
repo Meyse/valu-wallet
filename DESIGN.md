@@ -77,6 +77,7 @@ same subject.
 | 2026-12-16 | "I'm new to Valu" onboarding v2 (Max approved the mockup): one button shape in the whole flow, the [Primary button](#primary-button) (height 50; not Paper's 56 pill). The card screens ("What's your name?", "Create a Valu@ address") have a centred heading (20 / 14) and one card with the field's title and the field, in DESIGN.md tokens ([Glass panel](#glass-panel) fill and edge, no shadow; [Text field](#text-field)); the only Paper-only part is the gradient tag of the prepared address (`#21CBFF` to `#45FC7E`, dark text). A field that checks itself has a status line of fixed room under it, empty until there is a result (no hint before an error), so nothing moves while it checks; success `--color-success`, error `--color-error`. No "Registering" in onboarding: only Home's [Valu ID row](#valu-id-row) says the ID is being made. No badge on the onboarding photo before HumanPass. |
 | 2026-12-16 | Forced dark until light mode (Max): the app is dark, so the keyboard and all system UI it shows are dark too, in the redesign and the old wallet UI. iOS: Info.plist `UIUserInterfaceStyle` `Dark` (with only the per-window override of `darkSystemStyle.js`, iOS 26.5 QA still showed a light keyboard). Android: forced night mode in `MainApplication.java`; the keyboard colour stays the keyboard app's choice. One place per platform to undo. See [Character](#character). |
 | 2026-12-16 | Home: Activity at the bottom; Profile tab shows the icon (Max, on his phone, after the Figma "Screens V4" Home): the Home content fills the screen, so the Activity section sits at the bottom above the tab bar. The top rows and cards (Valu ID row, identity check row, backup card, open requests) stay at the top; the space between them and Activity stays empty. With no row or card, the "Requests & Credentials" empty state is centred in that space (at least 343 high). A long Home, a small phone or large text scrolls as before. The Profile tab shows the profile icon (emoji on its colour), also when the profile has a photo; the photo shows on the Profile screen. This replaces the photo-first tab of the morning ("Option B"). |
+| 2026-12-16 | Native button labels and Home card marks (Max, after the report `native-buttons-1216` with Apple setup screens and Android 16 captures): the text button label is the size of the filled button label, per platform. iOS: both 17 / 22 / 600 (Apple's buttons; ours were 16 and 14). Android: both 16 / 19 / 600 (Material uses one label style for the filled and the text button; the app has no medium weight), text button touch area 48 dp, stacked under the primary button as on iOS (not the setup-wizard row). The primary button stays 50 high on both platforms. Home cards (Valu ID row, identity check row): the chevron, the spinner and the close mark share one trailing slot, centred in the card, its centre 28 from the card edge; chevron (24, glyph 6 × 12) and close mark (20, glyph 10 × 10) in the status line colour with a 2 stroke, on both platforms. Replaces the TipKit-style X on the title line. See [Text button](#text-button), [Primary button](#primary-button) and [Identity check row and pass cards](#identity-check-row-and-pass-cards). |
 
 ### Artboards
 
@@ -382,8 +383,10 @@ Mixed sizes inside one line:
   "." at 28 px `#737373`, then "valuid@" at 16 px `#737373`. Same baseline.
 - Zero balance (Crypto): "$" at `#FFFFFF`, then "0.00" at `#FFFFFF66`.
 
-Text button: 14 / 18 / 400, `#FAFAFA`, no underline (decision 2026-12-15,
-Max; the Figma "Recover vault" on 02 is underlined, the rule wins).
+Text button: the size of the filled button label (`type.button`): iOS
+17 / 22 / 600, Android 16 / 19 / 600, `#FAFAFA`, no underline (decisions
+2026-12-15 and 2026-12-16, Max; the Figma "Recover vault" on 02 is 14 and
+underlined, the rule wins).
 
 Rules:
 
@@ -522,7 +525,8 @@ Sizes are in px (pt/dp). Tokens refer to the tables above.
   in the designs).
 - Tokens: fill `--color-primary` (`#FAFAFA`), border 1 px
   `--color-border-on-light` (`#0000001A`), radius `--radius-lg` (24), label
-  `--text-label` 16 / 19 / 600 in `--color-text-on-primary` (`#3D3D3D`).
+  `type.button` in `--color-text-on-primary` (`#3D3D3D`): iOS 17 / 22 / 600
+  (Apple's button label), Android 16 / 19 / 600 (decision 2026-12-16).
 - Position: at the bottom of the screen above the home indicator, or at the
   bottom of a card, panel or sheet.
 - States in the designs: default only. On 05 the button shows through the
@@ -548,11 +552,13 @@ Sizes are in px (pt/dp). Tokens refer to the tables above.
   30 % while pressed); Android draws the Material 3 text button (a
   full-radius pill around the label, padding 12 at the sides, with the
   ripple, no fill).
-- Size: minimum height 44 plus a 4 px hit slop; the width hugs the label
-  (the pill of the ripple on Android), centred in the column.
-- Tokens: `--text-body` 14 / 18 / 400, colour `--color-primary` (`#FAFAFA`).
-  No underline (the Figma "Recover vault" on 02 is underlined; the rule
-  wins).
+- Size: minimum height 44 (iOS) / 48 (Android) plus a 4 px hit slop; the
+  width hugs the label (the pill of the ripple on Android), centred in the
+  column.
+- Tokens: `type.button`, the label of the filled button (iOS 17 / 22 / 600,
+  Android 16 / 19 / 600; decision 2026-12-16), colour `--color-primary`
+  (`#FAFAFA`). No underline (the Figma "Recover vault" on 02 is 14 and
+  underlined; the rule wins).
 - Use: a secondary path under the primary button ("Wallet recovery", "Skip",
   "Change photo", "Do it later"). It is the quiet second action in a view
   that already has a filled button (decision 2026-12-15).
@@ -952,6 +958,8 @@ Material 3 modal bottom sheets, and Scan QR code is a full-screen page. See
   `--color-fill-subtle`, radius 24) in the Home card slot, one thing at a
   time (the backup card first). 40 px tile (`#3D3D3D`, radius 12) with the
   pass-card fan, title 16 / 19 / 600, one status line 13 / 16, chevron. The
+  chevron, the spinner and the close mark share one trailing slot, centred
+  in the card (decision 2026-12-16). The
   title and the status line wrap; they are never cut off (a 360 dp phone,
   larger text). One
   screen reader element: title and status line, hint "Opens details".

@@ -13,7 +13,8 @@ import {RIPPLE, RIPPLE_ON_LIGHT, pressedStyle, rippleClip} from './press';
 // Heights (minimum) of the filled button and of the text button's touch area. Sheet.js places its
 // buttons by them.
 export const BUTTON_HEIGHT = 50;
-export const TEXT_LINK_HEIGHT = 44;
+// The text button: 44 pt on iOS (HIG), 48 dp on Android (Material touch target).
+export const TEXT_LINK_HEIGHT = Platform.OS === 'android' ? 48 : 44;
 
 export default function ValuButton({
   label,
@@ -58,7 +59,7 @@ export default function ValuButton({
         ) : (
           <>
             {icon}
-            <Text style={[type.label, styles.label, {color: textColor}]} numberOfLines={1}>
+            <Text style={[type.button, styles.label, {color: textColor}]} numberOfLines={1}>
               {label}
             </Text>
           </>
@@ -117,8 +118,8 @@ export function PairRow({style, fixed, children}) {
 
 // The text button (DESIGN.md, Text button; Max 2026-12-15: native, no underline, app-wide). iOS: a
 // plain borderless button: the label alone, dimmed while pressed. Android: the Material 3 text
-// button: the label in a pill that shows the ripple, no fill. Both hug their label and keep a
-// 44 pt / 48 dp touch area (minHeight + hitSlop).
+// button: the label in a pill that shows the ripple, no fill. The label is the size of the filled
+// button's label (type.button, Max 2026-12-16). Both hug their label; touch area 44 pt / 48 dp.
 export function TextLink({label, onPress, style, testID, align = 'center'}) {
   return (
     <Pressable
@@ -129,7 +130,7 @@ export function TextLink({label, onPress, style, testID, align = 'center'}) {
       hitSlop={4}
       android_ripple={RIPPLE}
       style={({pressed}) => [rippleClip, styles.link, {alignSelf: align === 'center' ? 'center' : 'flex-start'}, pressedStyle(pressed, styles.linkPressed), style]}>
-      <Text style={[type.body, styles.linkText]}>{label}</Text>
+      <Text style={[type.button, styles.linkText]}>{label}</Text>
     </Pressable>
   );
 }

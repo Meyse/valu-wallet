@@ -85,6 +85,10 @@ export const type = {
   // Android: the title of a full-screen page and of a tall sheet, next to the back or close button.
   titlePage: t(fonts.semibold, 22, 28),
   label: t(fonts.semibold, 16, 19),
+  // Button labels (Max, 2026-12-16): the filled button and the text button share one size. iOS: 17
+  // semibold, as Apple's buttons. Android: 16, our label size (the setup wizard and Material use one
+  // label style for both buttons; the app has no medium weight, so semibold).
+  button: Platform.OS === 'ios' ? t(fonts.semibold, 17, 22) : t(fonts.semibold, 16, 19),
   bodyLarge: t(fonts.regular, 16, 19),
   body: t(fonts.regular, 14, 18),
   bodyStrong: t(fonts.semibold, 14, 18),

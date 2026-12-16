@@ -6,25 +6,28 @@
 // place of the chevron, and screen readers hear it as busy (it stays focusable).
 // Close (Max, 2026-12-16): a success row (Valu ID ready) and "Verify your identity" have a close
 // button in the place of the chevron, a control of its own after the row (row.close,
-// credentials/valuIdRow.js and identityRow.js). iOS: the bare xmark of a TipKit tip
-// (TipView, secondary label colour, no circle), 48 pt touch area. Android: a 48 dp Material icon button with the round ripple. The
+// credentials/valuIdRow.js and identityRow.js). The chevron, the spinner and the xmark share one
+// trailing slot, centred in the card (Max, 2026-12-16): a bare xmark in the chevron's colour and
+// stroke, 48 pt / dp touch area; Android adds the round Material ripple. The
 // row then fades and folds up, the rows below move up; with Reduce Motion it only fades. Failure
 // and in-progress rows have no close button.
 import React, {useRef, useState} from 'react';
-import {ActivityIndicator, Animated, Easing, Platform, Pressable, StyleSheet, View} from 'react-native';
-import {SvgXml} from 'react-native-svg';
+import {ActivityIndicator, Animated, Easing, Pressable, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import Icon from '../components/Icon';
 import {RIPPLE, RIPPLE_ICON, pressedStyle, rippleClip} from '../components/press';
 import {useReduceMotion} from '../components/stackMotion';
 import {colors, radius, type} from '../theme/tokens';
-import {HOME_SVG} from './homeArt';
 import PassFan from '../credentials/PassFan';
 import {breakableId} from '../credentials/breakableId';
 import {identityRowLabel} from '../credentials/identityRow';
 import {rowCloseHint, rowCloseLabel} from '../credentials/rowClose';
 
-const IS_ANDROID = Platform.OS === 'android';
+// The trailing slot and its marks: a 24 chevron (glyph 6 x 12) and a 20 close mark (glyph 10 x 10),
+// both with a 2 stroke in the status line colour.
+const TRAIL = 24;
+const TRAIL_ICON = 24;
+const CLOSE_ICON = 20;
 // The motion of a close: the fade, then the fold (none with Reduce Motion).
 export const CLOSE_FADE_MS = 180;
 export const CLOSE_FOLD_MS = 220;
@@ -71,26 +74,29 @@ export default function IdentityRow({row, loadError, busy = false, onPress, onCl
           accessibilityHint={off ? undefined : 'Opens details'}
           accessibilityState={{busy}}
           android_ripple={off ? undefined : RIPPLE}
-          style={({pressed}) => [rippleClip, styles.row, closable && styles.rowClosable, !off && pressedStyle(pressed, {opacity: 0.7})]}>
+          style={({pressed}) => [rippleClip, styles.row, !off && pressedStyle(pressed, {opacity: 0.7})]}>
           <View style={styles.tileSlot}>
             {art ?? <PassFan state={row.state} loadError={loadError} size="tile" testID={`${testID}-art`} />}
           </View>
           <View style={styles.text}>
-            <View style={styles.titleRow}>
-              {/* The title and the status line wrap (a 360 dp phone, larger text): never cut off. */}
-              <Text style={[type.label, styles.title]}>{row.title}</Text>
-              {busy ? (
-                <View style={styles.spinner}>
-                  <ActivityIndicator size="small" color={colors.textSecondary} testID={`${testID}-busy`} />
-                </View>
-              ) : closable ? null : (
-                <View style={styles.chevron}>
-                  <SvgXml xml={HOME_SVG.rowChevron} />
-                </View>
-              )}
-            </View>
+            {/* The title and the status line wrap (a 360 dp phone, larger text): never cut off. */}
+            <Text style={[type.label, styles.title]}>{row.title}</Text>
             <Text style={[type.bodySmall, styles.muted]}>{row.fqn && row.line === row.fqn ? breakableId(row.line) : row.line}</Text>
           </View>
+          {/* The trailing slot (Max, 2026-12-16): the chevron, the spinner or (as its own button
+              below) the close mark, centred in the card and on one vertical line, as the chevron
+              of the Apple setup cards. */}
+          {busy ? (
+            <View style={styles.trail}>
+              <ActivityIndicator size="small" color={colors.textSecondary} testID={`${testID}-busy`} />
+            </View>
+          ) : closable ? (
+            <View style={styles.trail} />
+          ) : (
+            <View style={styles.trail}>
+              <Icon name="chevronRightSmall" size={TRAIL_ICON} color={colors.textSecondary} style={styles.trailIcon} />
+            </View>
+          )}
         </Pressable>
         {closable && !busy ? (
           <Pressable
@@ -101,9 +107,9 @@ export default function IdentityRow({row, loadError, busy = false, onPress, onCl
             testID={`${testID}-close`}
             android_ripple={RIPPLE_ICON}
             style={({pressed}) => [styles.close, pressedStyle(pressed, {opacity: 0.7})]}>
-            {/* iOS: a bare xmark in the secondary label colour, as the close of a TipKit tip (no circle,
-                so no conflict with the Liquid Glass rule for round buttons). Android: Material icon. */}
-            <Icon name="close" size={IS_ANDROID ? 24 : 14} color={IS_ANDROID ? undefined : colors.textSecondary} />
+            {/* A bare xmark in the colour and stroke of the chevron (no circle, so no conflict with the
+                Liquid Glass rule for round buttons); Android keeps the round Material ripple. */}
+            <Icon name="close" size={CLOSE_ICON} color={colors.textSecondary} style={styles.trailIcon} />
           </Pressable>
         ) : null}
       </View>
@@ -116,17 +122,16 @@ export default function IdentityRow({row, loadError, busy = false, onPress, onCl
 const styles = StyleSheet.create({
   card: {marginTop: 33, marginHorizontal: 16, borderRadius: radius.lg, backgroundColor: colors.surfaceCard, overflow: 'hidden'},
   row: {flexDirection: 'row', gap: 16, paddingTop: 16, paddingHorizontal: 16},
-  // Room for the close button at the right of the title (it sits over the row, a control of its own).
-  rowClosable: {paddingRight: 52},
-  // The touch area, 48 on both platforms (iOS needs 44 pt), centred on the title line. iOS
-  // (TipView): a 24 round button in it. Android: the Material 3 icon button, the 24 icon in it.
-  close: {position: 'absolute', top: 4, right: 4, width: 48, height: 48, alignItems: 'center', justifyContent: 'center'},
   tileSlot: {paddingBottom: 16},
   text: {flex: 1, paddingBottom: 16, gap: 4},
-  titleRow: {flexDirection: 'row', justifyContent: 'space-between', gap: 8, minHeight: 24},
-  title: {flex: 1, color: colors.text},
-  chevron: {width: 16, height: 24, paddingTop: 2, alignItems: 'flex-end'},
-  // The small system spinner (20) in the place of the chevron.
-  spinner: {width: 20, height: 24, alignItems: 'flex-end', justifyContent: 'center'},
+  title: {color: colors.text},
+  // The trailing slot: 24 wide at 16 from the card edge, so its centre is 28 from the edge. The
+  // close button below has the same centre. paddingBottom 16 matches the text, so the slot centre is
+  // the card centre.
+  trail: {width: TRAIL, paddingBottom: 16, alignItems: 'center', justifyContent: 'center'},
+  trailIcon: {opacity: 0.8},
+  // The touch area of the close mark, 48 on both platforms (iOS needs 44 pt): over the empty
+  // trailing slot, centred in the card (top and bottom 0), its centre 28 from the card edge.
+  close: {position: 'absolute', top: 0, bottom: 0, right: 4, width: 48, alignItems: 'center', justifyContent: 'center'},
   muted: {color: colors.textSecondary, opacity: 0.8},
 });
