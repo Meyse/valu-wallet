@@ -70,6 +70,7 @@ same subject.
 | 2026-12-15 | Identity check, design A3 (approved by Max): on Home one row in the card slot (the Activity row form, the pass-card fan as its 40 px tile); one tap opens the system sheet with the fan, the title, the text and at most two buttons (one white, the other quiet; no blue). The pass-card graphic is "8 Gradient line art": three outline cards in a fan with the blue-to-green stroke of the "Your ID" ring, a dashed HumanPass before the pass exists, a decorative badge per state. The onboarding intro shows the fan large with the "Fan out" entry motion (`credentials/passFanMotion.js`, one place for its values). The app signs in to Valu for the check only after the user pressed Verify now for that profile. See [Identity check row and pass cards](#identity-check-row-and-pass-cards). |
 | 2026-12-15 | Native text buttons, no underline (Max, review of "I'm new to Valu"): the text button has no underline anywhere in the app. iOS: a plain borderless button (the label alone, dimmed to 30 % while pressed). Android: the Material 3 text button (the label in a full-radius pill with the ripple, no fill). One shared component (`TextLink` in `src/redesign/components/ValuButton.js`) for every use: "Wallet recovery", "Do it later", "Change photo", "Skip" and the second action of a sheet. Label 14 / 18 / 400 `#FAFAFA`; touch area 44 pt / 48 dp. This replaces "underline 1 px" from the Figma "Recover vault" text button; the Figma differs and this rule wins. See [Text button](#text-button). |
 | 2026-12-16 | "I'm new to Valu" onboarding v2 (Max approved the mockup): one button shape in the whole flow, the [Primary button](#primary-button) (height 50; not Paper's 56 pill). The card screens ("What's your name?", "Create a Valu@ address") have a centred heading (20 / 14) and one card with the field's title and the field, in DESIGN.md tokens ([Glass panel](#glass-panel) fill and edge, no shadow; [Text field](#text-field)); the only Paper-only part is the gradient tag of the prepared address (`#21CBFF` to `#45FC7E`, dark text). A field that checks itself has a status line of fixed room under it, empty until there is a result (no hint before an error), so nothing moves while it checks; success `--color-success`, error `--color-error`. No "Registering" in onboarding: only Home's [Valu ID row](#valu-id-row) says the ID is being made. No badge on the onboarding photo before HumanPass. |
+| 2026-12-16 | Forced dark until light mode (Max): the app is dark, so the keyboard and all system UI it shows are dark too, in the redesign and the old wallet UI. iOS: Info.plist `UIUserInterfaceStyle` `Dark` (with only the per-window override of `darkSystemStyle.js`, iOS 26.5 QA still showed a light keyboard). Android: forced night mode in `MainApplication.java`; the keyboard colour stays the keyboard app's choice. One place per platform to undo. See [Character](#character). |
 
 ### Artboards
 
@@ -98,6 +99,14 @@ into tokens.
 ## Character
 
 - Dark only. Every artboard uses a near-black neutral background (`#292929`).
+- Forced dark until light mode (decision 2026-12-16): the whole app runs dark,
+  so the keyboard and all system UI it shows (alerts, action sheets, pickers,
+  sheets, bar icons) are dark, also in the old wallet UI. iOS:
+  `UIUserInterfaceStyle` `Dark` in `ios/verusMobile/Info.plist`. Android:
+  `AppCompatDelegate.setDefaultNightMode(MODE_NIGHT_YES)` in
+  `MainApplication.java` (AppTheme stays DayNight; SplashTheme has a dark
+  parent). To undo, change those lines. The Android keyboard colour stays the
+  choice of the keyboard app. Native change: it needs a new build.
 - One colour moment per screen. The onboarding screens share one large, soft,
   slowly changing gradient background at the top. The tab screens use no
   glow; small coloured icon discs carry the colour.
@@ -657,8 +666,8 @@ Android 14 and older, keyboard: the window is not edge to edge, so no IME inset 
   and a clear background, so the system Liquid Glass shows. Every redesigned
   root (the new Home, onboarding, the unlock screen) runs in the dark system
   style (`src/redesign/components/darkSystemStyle.js`), so the glass, the dim
-  and the keyboard are dark. No tint of our own. The old wallet UI stays in
-  the light style.
+  and the keyboard are dark. No tint of our own. Since 2026-12-16 the whole
+  app is dark (see [Character](#character), forced dark until light mode).
 - iOS 15.1 to 18: the same system sheet with the Valu colour `#292929` (no
   glass exists there). The version check is in app code (`HAS_GLASS`).
 - Android: the Material 3 system bottom sheet, see
@@ -797,7 +806,8 @@ full-height sheet on iOS uses the same setup (`NATIVE_SHEET_OPTIONS` in
 - Do not: add a dim, a blur or a scale of our own behind a system sheet.
 - Do not: expect the screen behind to move back. iOS 26 only dims it (seen
   on 2026-12-11, also in Apple Contacts). iOS 18 and earlier moved it back.
-- The old wallet UI stays in the light system style.
+- The old wallet UI also runs in the dark system style (forced dark until
+  light mode, see [Character](#character)).
 
 This section is about the full-height sheets. The partial sheets (in-app
 questions and choices) are system sheets too since 2026-12-11; see

@@ -98,9 +98,10 @@ export function Text({fixedLines = false, numberOfLines, maxFontSizeMultiplier, 
   );
 }
 
-// keyboardAppearance: the redesign is dark, but the app runs in Light (Info.plist
-// UIUserInterfaceStyle, for the old UI), so iOS would show a light keyboard. Android ignores it:
-// there the keyboard app and the system theme pick the keyboard colour.
+// keyboardAppearance: the redesign is dark. QA on iOS 26.5 still showed a light keyboard with this
+// alone, so the app also runs in Dark (Info.plist UIUserInterfaceStyle; forced dark until light mode, DESIGN.md,
+// Character). Android ignores it: there the keyboard app picks the keyboard colour.
+// Every redesign text field is this one (src/redesign/__tests__/darkSystemUi.unit.test.js).
 export function TextInput({maxFontSizeMultiplier, ...props}) {
   return (
     <NativeTextInput
