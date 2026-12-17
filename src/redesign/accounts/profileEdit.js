@@ -43,7 +43,8 @@ const sameIcon = (a, b) => (a?.emoji ?? null) === (b?.emoji ?? null) && (a?.colo
 //   result: the rename check ({name, status}, status 'same' for an unchanged name).
 export const editState = ({value = null, current = '', others = [], start = {}, now = {}, busy = false, error = null}) => {
   const raw = value ?? current;
-  const nameChanged = raw.trim() !== current;
+  // Spaces at both ends do not count (a name kept from an older rule may have them).
+  const nameChanged = raw.trim() !== (current ?? '').trim();
   // An unchanged name passes whatever its length (a name of the older 50 character rule).
   const result = nameChanged ? checkProfileRename(raw, others, current) : {name: current, status: 'same'};
   const dirty = nameChanged || !sameIcon(start.icon, now.icon) || (start.photo ?? null) !== (now.photo ?? null);
@@ -60,7 +61,8 @@ export const editState = ({value = null, current = '', others = [], start = {}, 
 // Android: the error (the empty name too: "Enter a name.") in the place of the help text; the count
 // ("9/16") at the right.
 export const nameFooter = ({ios, raw = '', nameError}) => {
-  const count = Array.from(raw).length;
+  // UTF-16 units, as the field's maxLength and the name rule count them.
+  const count = raw.length;
   const error = nameError === 'empty' ? (ios ? null : EDIT_COPY.empty) : nameError ? EDIT_COPY[nameError] : null;
   if (ios) {
     if (error) return {error, help: null, count: null};

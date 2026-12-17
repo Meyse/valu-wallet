@@ -1,0 +1,21 @@
+diff --git a/node_modules/react-native-image-crop-picker/android/src/main/java/com/reactnative/ivpusic/imagepicker/ImageCropPicker.java b/node_modules/react-native-image-crop-picker/android/src/main/java/com/reactnative/ivpusic/imagepicker/ImageCropPicker.java
+--- a/node_modules/react-native-image-crop-picker/android/src/main/java/com/reactnative/ivpusic/imagepicker/ImageCropPicker.java
++++ b/node_modules/react-native-image-crop-picker/android/src/main/java/com/reactnative/ivpusic/imagepicker/ImageCropPicker.java
+@@ -412,13 +412,10 @@
+         resultCollector.setup(promise, false);
+ 
+         final Uri uri = Uri.parse(options.getString("path"));
+-        permissionsCheck(activity, promise, Collections.singletonList(Manifest.permission.WRITE_EXTERNAL_STORAGE), new Callable<Void>() {
+-            @Override
+-            public Void call() {
+-                startCropping(activity, uri);
+-                return null;
+-            }
+-        });
++        // Valu Wallet patch: the crop reads and writes only app-owned files (the picker's copy in the
++        // cache, the crop output in the cache dir), so no storage permission is asked (Android 7-10
++        // showed a storage prompt and failed on a denial).
++        startCropping(activity, uri);
+     }
+ 
+     private String getBase64StringFromFile(String absoluteFilePath) {

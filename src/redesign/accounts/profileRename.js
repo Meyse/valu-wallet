@@ -61,8 +61,9 @@ export async function saveProfileEdit(accountHash, raw, look = {}, deps = {}) {
     throw error;
   }
   const current = names[index];
-  // An unchanged name passes whatever its length (a name of the older 50 character rule).
-  const same = (raw ?? '').trim() === current;
+  // An unchanged name (spaces at both ends not counted) passes whatever its length (a name of the
+  // older 50 character rule) and is not written.
+  const same = (raw ?? '').trim() === (current ?? '').trim();
   const result = same ? {name: current, status: 'same'} : checkProfileRename(raw, names.filter((_, i) => i !== index), current);
   if (result.status !== 'valid' && result.status !== 'same') return result;
   await d.edit(accountHash, {

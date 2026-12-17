@@ -200,11 +200,20 @@ export default function EditProfile({navigation}) {
   const [emoji, setEmoji] = useState(null);
   const [color, setColor] = useState(null);
   // undefined: the photo the page opened with; null: removed; a URI: a new pick (a copy, not saved).
-  const [photoChoice, setPhotoChoice] = useState(undefined);
+  const [photoChoice, setChoiceState] = useState(undefined);
+  // The latest choice, also between renders: a save that waited for a photo copy reads it.
+  const choiceRef = useRef(undefined);
+  const setPhotoChoice = next => {
+    choiceRef.current = next;
+    setChoiceState(next);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [photoSheet, setPhotoSheet] = useState(false);
   const leaving = useRef(false);
+  // The save ran to its end: the chosen photo is the profile's now, never discarded.
+  const saved = useRef(false);
+  const busyRef = useRef(false);
   const next = useAfterDismiss();
 
   const raw = value ?? current;
@@ -214,18 +223,21 @@ export default function EditProfile({navigation}) {
   const footer = nameFooter({ios: IS_IOS, raw, nameError: state.nameError});
   const shownLetterName = raw.trim() || current;
 
-  // A pick that was not saved: its copy goes when the page goes.
+  // A pick that was not saved (Cancel, Discard, Back): its copy goes when the page goes.
+  const startPhoto = useRef(first.photo);
   const pending = useRef(null);
-  pending.current = photoChoice && photoChoice !== first.photo ? photoChoice : null;
+  pending.current = photoChoice && photoChoice !== startPhoto.current ? photoChoice : null;
   useEffect(
     () => () => {
-      if (!leaving.current && pending.current) discardPhoto(pending.current);
+      if (!saved.current && pending.current) discardPhoto(pending.current);
     },
     [],
   );
 
-  // Cancel, Back, a swipe down: with changes, ask first (as iOS Contacts).
-  usePreventRemove(state.dirty && !leaving.current, ({data}) => {
+  // Cancel, Back, a swipe down: with changes, ask first (as iOS Contacts). While a save runs the
+  // page stays: it leaves once the save has ended.
+  usePreventRemove((state.dirty || busy) && !leaving.current, ({data}) => {
+    if (busyRef.current) return;
     if (leaving.current) {
       navigation.dispatch(data.action);
       return;
@@ -250,6 +262,8 @@ export default function EditProfile({navigation}) {
     if (picked.error) return showPhotoError(picked.error);
     if (!picked.uri) return;
     const cropped = await cropProfilePhoto(picked.uri);
+    // The picker's copy (in the cache folder) is not needed after the crop.
+    cleanCrop(picked.uri);
     if (cropped.cancelled) return;
     if (cropped.error || !cropped.uri) return showPhotoError('failed');
     try {
@@ -317,19 +331,24 @@ export default function EditProfile({navigation}) {
   };
 
   const save = async () => {
-    if (!state.canSave || leaving.current || !openHash) return;
+    if (!state.canSave || leaving.current || busyRef.current || !openHash) return;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     await copying.current.catch(() => {});
+    // The photo chosen last (a copy that ended while the save waited).
+    const photoNow = choiceRef.current === undefined ? first.photo : choiceRef.current;
     try {
       const iconChanged = icon.emoji !== first.icon.emoji || icon.color !== first.icon.color;
-      const photoChanged = (photo ?? null) !== (first.photo ?? null);
+      const photoChanged = (photoNow ?? null) !== (first.photo ?? null);
       const done = await saveProfileEdit(openHash, raw, {
         ...(iconChanged ? {icon} : null),
-        ...(photoChanged ? {photo: photo ?? null} : null),
+        ...(photoChanged ? {photo: photoNow ?? null} : null),
       });
       if (done.status === 'valid' || done.status === 'same') {
+        saved.current = true;
         leaving.current = true;
+        busyRef.current = false;
         navigation.goBack();
         return;
       }
@@ -337,7 +356,10 @@ export default function EditProfile({navigation}) {
     } catch (e) {
       setError('failed');
     } finally {
-      if (!leaving.current) setBusy(false);
+      if (!leaving.current) {
+        busyRef.current = false;
+        setBusy(false);
+      }
     }
   };
 

@@ -94,6 +94,8 @@ describe('the Done / Save rule', () => {
     expect(PROFILE_NAME_MAX).toBe(16);
     expect(editState({...base, value: 'Wedding week pot'}).canSave).toBe(true);
     expect(editState({...base, value: 'Wedding week pots'})).toMatchObject({canSave: false, nameError: 'tooLong'});
+    // Spaces at both ends of a kept name are no change.
+    expect(editState({...base, current: ' Main ', value: null}).dirty).toBe(false);
     const old = {...base, current: 'A name from the older longer rule'};
     expect(editState({...old, now: {icon: {...ICON, emoji: '⚽'}, photo: PHOTO}}).canSave).toBe(true);
   });
@@ -201,11 +203,73 @@ describe('Edit profile page (iOS)', () => {
     alert.mockRestore();
   });
 
+  it('Discard after a new photo removes the unsaved copy; a running save blocks leaving', async () => {
+    const look = require('../../state/profileLook');
+    const photos = require('../../onboarding/profilePhoto');
+    photos.pickProfilePhoto.mockResolvedValue({uri: 'file:///tmp/pick.jpg'});
+    photos.cropProfilePhoto.mockResolvedValue({uri: 'file:///cache/crop.jpg'});
+    look.keepPickedPhoto.mockResolvedValue(`file:///docs/profilePhotos/${HASH}-2.jpg`);
+    const sheet = jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation((o, done) => done(1));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const tree = render();
+    await act(async () => tree.root.findByProps({testID: 'edit-profile-photo'}).props.onPress());
+    expect(photos.cropProfilePhoto).toHaveBeenCalledWith('file:///tmp/pick.jpg');
+    expect(photos.cleanCrop).toHaveBeenCalledWith('file:///cache/crop.jpg');
+    expect(doneOff(tree)).toBe(false);
+    // A save that never ends: Back is ignored meanwhile (no Discard prompt).
+    mockSave.mockReturnValue(new Promise(() => {}));
+    await act(async () => {
+      tree.root.findByProps({testID: 'sheet-done'}).props.onPress();
+    });
+    expect(mockSave).toHaveBeenCalledWith(HASH, 'Profile 1', {photo: `file:///docs/profilePhotos/${HASH}-2.jpg`});
+    act(() => mockPrevent.callback({data: {action: {type: 'GO_BACK'}}}));
+    expect(alert).not.toHaveBeenCalled();
+    expect(navigation.dispatch).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+    sheet.mockRestore();
+    alert.mockRestore();
+  });
+
+  it('Discard after a new photo deletes the copy', async () => {
+    const look = require('../../state/profileLook');
+    const photos = require('../../onboarding/profilePhoto');
+    photos.pickProfilePhoto.mockResolvedValue({uri: 'file:///tmp/pick.jpg'});
+    photos.cropProfilePhoto.mockResolvedValue({uri: 'file:///cache/crop.jpg'});
+    const copy = `file:///docs/profilePhotos/${HASH}-3.jpg`;
+    look.keepPickedPhoto.mockResolvedValue(copy);
+    const sheet = jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation((o, done) => done(1));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const tree = render();
+    await act(async () => tree.root.findByProps({testID: 'edit-profile-photo'}).props.onPress());
+    act(() => mockPrevent.callback({data: {action: {type: 'GO_BACK'}}}));
+    act(() => alert.mock.calls[0][2][1].onPress());
+    act(() => tree.unmount());
+    expect(look.discardPhoto).toHaveBeenCalledWith(copy);
+    sheet.mockRestore();
+    alert.mockRestore();
+  });
+
   it('an empty name keeps Done off and shows "Required"', () => {
     const tree = render();
     const input = () => tree.root.findByProps({testID: 'edit-profile-name'});
     act(() => input().props.onChangeText(''));
     expect(input().props.placeholder).toBe('Required');
     expect(doneOff(tree)).toBe(true);
+  });
+});
+
+describe('the round crop step', () => {
+  const {cropProfilePhoto} = jest.requireActual('../../onboarding/profilePhoto');
+  it('opens a round crop with Set, gives a file URI, and reads Cancel as cancelled', async () => {
+    const openCropper = jest.fn().mockResolvedValue({path: '/cache/crop.jpg'});
+    expect(await cropProfilePhoto('file:///tmp/pick.jpg', () => ({openCropper}), 'android')).toEqual({uri: 'file:///cache/crop.jpg'});
+    const options = openCropper.mock.calls[0][0];
+    expect(options).toMatchObject({path: 'file:///tmp/pick.jpg', cropperCircleOverlay: true, cropperChooseText: 'Set', width: 512, height: 512});
+    // One output file (no second compression).
+    expect(options.compressImageQuality).toBeUndefined();
+    openCropper.mockRejectedValueOnce(Object.assign(new Error('x'), {code: 'E_PICKER_CANCELLED'}));
+    expect(await cropProfilePhoto('file:///tmp/pick.jpg', () => ({openCropper}), 'android')).toEqual({cancelled: true});
+    openCropper.mockRejectedValueOnce(new Error('broken'));
+    expect(await cropProfilePhoto('file:///tmp/pick.jpg', () => ({openCropper}), 'android')).toEqual({error: 'failed'});
   });
 });

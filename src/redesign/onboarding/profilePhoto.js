@@ -2,6 +2,7 @@
 // system photo picker), with react-native-image-picker (already in the app). The picker gives a
 // small JPEG (at most 512 px) in a temporary folder; state/profileLook.js keeps a copy.
 // Returns {uri} | {cancelled: true} | {error: 'denied' | 'noCamera' | 'failed'}. Never throws.
+import {Platform} from 'react-native';
 import {requestCameraPermission} from '../components/safeCamera';
 
 const OPTIONS = {
@@ -50,8 +51,14 @@ const cropLib = () => {
   return m?.default ?? m;
 };
 
-export async function cropProfilePhoto(uri, lib = cropLib) {
+// iOS: the photo picker can answer before its own dismissal has ended; the crop screen is presented
+// after it is gone (a present during the dismissal can fail and leave the crop's promise open).
+const IOS_PICKER_GONE_MS = 600;
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+export async function cropProfilePhoto(uri, lib = cropLib, os = Platform.OS) {
   try {
+    if (os === 'ios') await wait(IOS_PICKER_GONE_MS);
     const cropper = lib();
     const image = await cropper.openCropper({
       path: uri,
@@ -69,7 +76,8 @@ export async function cropProfilePhoto(uri, lib = cropLib) {
       cropperNavigationBarLight: false,
       cropperToolbarWidgetColor: '#FFFFFF',
       cropperActiveWidgetColor: '#2E91FA',
-      compressImageQuality: 0.8,
+      // No second compression: the crop's own JPEG (at most 512 px) is the result, one file that
+      // cleanCrop removes (Android: a compression wrote a second file in external app storage).
       forceJpg: true,
       includeBase64: false,
       includeExif: false,
