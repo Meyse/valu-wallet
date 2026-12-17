@@ -21,14 +21,18 @@ describe('Home slot', () => {
 });
 
 describe('identity row and sheet per state', () => {
-  it('a row for S0 to S6 (and S9), none for proof ready (S7, phase 3) or done (S8)', () => {
+  it('a row for S0 to S6 (and S9); S7 until the HumanPass card is on Home; none for done (S8)', () => {
     ROW_STATES.forEach(state => {
       const row = identityRowFor({state});
       expect(row.title).toBeTruthy();
       expect(row.line).toBeTruthy();
       expect(row.sheet.body).toBeTruthy();
     });
-    expect(identityRowFor({state: IDENTITY.PROOF_READY})).toBeNull();
+    // S7: the pass is being fetched (or the fetch failed): the plain approved row, no button.
+    expect(identityRowFor({state: IDENTITY.PROOF_READY})).toMatchObject({title: 'Identity verified', line: 'We are making your HumanPass.'});
+    expect(identityRowFor({state: IDENTITY.PROOF_READY}).sheet.primary).toBeUndefined();
+    // The offer card is on Home (or the pass is stored): the row goes.
+    expect(identityRowFor({state: IDENTITY.PROOF_READY, passOffered: true})).toBeNull();
     expect(identityRowFor({state: IDENTITY.DONE})).toBeNull();
   });
 

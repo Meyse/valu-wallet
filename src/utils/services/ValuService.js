@@ -372,9 +372,11 @@ class ValuService {
     });
   };
 
-  getValuAttestationStatus = async (address) => {
+  // body (optional): {credential: "humanpass"} asks for the HumanPass offer; the old UI sends none.
+  // options (optional): request options, {valuSessionScope, valuGuard} (see signConfig).
+  getValuAttestationStatus = async (body = undefined, options = undefined) => {
     return await ValuService.formatCall(() => {
-      return this.service.post(`${this.url}/get-attestation`,address);
+      return this.service.post(`${this.url}/get-attestation`, body, options);
     });
   };
 

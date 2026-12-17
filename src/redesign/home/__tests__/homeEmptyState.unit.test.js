@@ -50,7 +50,19 @@ const mockAttestation = jest.fn(async () => {
 });
 jest.mock('../../../utils/services/ValuProvider', () => ({
   __esModule: true,
-  default: {checkAttestationStatus: (...a) => mockAttestation(...a), getSumsubSdkToken: jest.fn()},
+  default: {
+    checkAttestationStatus: (...a) => mockAttestation(...a),
+    getValuAttestationStatus: (...a) => mockGetAttestation(...a),
+    getSumsubSdkToken: jest.fn(),
+  },
+}));
+// POST /get-attestation (the HumanPass offer, S7) and the offer check of the Receive sheet.
+const mockGetAttestation = jest.fn(async () => ({success: false, error: 'Applicant has no valid date of birth'}));
+const mockCheckOffer = jest.fn();
+jest.mock('../../credentials/ReceiveCredential', () => ({
+  __esModule: true,
+  default: () => null,
+  checkOfferRequest: (...a) => mockCheckOffer(...a),
 }));
 const mockLaunch = jest.fn();
 // The NetInfo check of sumsubSdk.js (isPhoneOffline).
@@ -288,18 +300,71 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
     act(() => renderer.unmount());
   });
 
-  it('a profile that pressed Verify now: no row when the status cannot be read, or once the proof is ready (S7 comes in phase 3)', async () => {
+  it('a profile that pressed Verify now: no row when the status cannot be read', async () => {
     await markIdentityStarted(hash());
     mockAttestation.mockRejectedValue(new Error('offline'));
-    let renderer = await renderHome();
+    const renderer = await renderHome();
     expect(has(renderer, 'home-identity-row')).toBe(false);
     expect(has(renderer, 'home-welcome')).toBe(true);
     act(() => renderer.unmount());
-    resetIdentityCheckMemory();
-    mockAttestation.mockResolvedValue({reply: {success: true, data: {status: 'VALU_POL_READY', identity: {linked: true}}}});
-    renderer = await renderHome();
-    expect(has(renderer, 'home-identity-row')).toBe(false);
-    act(() => renderer.unmount());
+  });
+
+  describe('S7 (proof ready): the HumanPass offer', () => {
+    const {resetHumanPassMemory} = require('../../credentials/humanPassOffer');
+    const {clearRequests} = require('../../credentials/credentialRequests');
+    const {describeCredential} = require('../../credentials/credentialFormat');
+    const {decodeHostedPacket, hostedBytes} = require('../../credentials/credentialOffer');
+    const humanPass = require('../../credentials/__tests__/fixtures/humanpass-none.json');
+    beforeEach(async () => {
+      resetIdentityCheckMemory();
+      resetHumanPassMemory();
+      clearRequests();
+      mockGetAttestation.mockClear();
+      mockCheckOffer.mockReset();
+      await markIdentityStarted(hash());
+      mockAttestation.mockResolvedValue({reply: {success: true, data: {status: 'VALU_POL_READY', identity: {linked: true}}}});
+    });
+
+    it('asks once for the HumanPass; a failed fetch keeps "Identity verified" and shows no server text; the next visit sends nothing', async () => {
+      let renderer = await renderHome();
+      expect(mockGetAttestation).toHaveBeenCalledTimes(1);
+      const [body, options] = mockGetAttestation.mock.calls[0];
+      expect(body).toEqual({credential: 'humanpass'});
+      expect(options.valuSessionScope).toEqual({sessionScoped: true, accountHash: hash(), sessionEpoch: expect.any(Number)});
+      expect(textOf(renderer)).toContain('Identity verified');
+      expect(textOf(renderer)).toContain('We are making your HumanPass.');
+      expect(textOf(renderer)).not.toContain('date of birth');
+      act(() => renderer.unmount());
+      // Back to Home within the retry gap: no second record on the server.
+      renderer = await renderHome();
+      expect(mockGetAttestation).toHaveBeenCalledTimes(1);
+      act(() => renderer.unmount());
+    });
+
+    it('shows the checked offer as a Pass card named HumanPass with the issuer; the identity row goes; See more opens Receive', async () => {
+      mockGetAttestation.mockResolvedValue({data: humanPass.deeplink});
+      const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(humanPass.dataHex));
+      const card = {...describeCredential(mmrDescriptor), name: 'HumanPass', issuer: {iAddress: humanPass.issuer, name: 'ValuAttestation@'}};
+      mockCheckOffer.mockResolvedValue({phase: 'ready', result: {card, mmrDescriptor, signatureData}});
+      let renderer = await renderHome();
+      expect(mockGetAttestation).toHaveBeenCalledTimes(1);
+      expect(mockCheckOffer).toHaveBeenCalledTimes(1);
+      const text = textOf(renderer);
+      expect(has(renderer, 'home-requests')).toBe(true);
+      expect(text).toContain('ValuAttestation@');
+      expect(text).toContain('HumanPass');
+      // The tag of the card, as its own text.
+      expect(text.split('\n')).toContain('Pass');
+      expect(has(renderer, 'home-identity-row')).toBe(false);
+      const seeMore = renderer.root.find(n => n.props.testID === 'home-request-open' && typeof n.props.onPress === 'function');
+      act(() => seeMore.props.onPress());
+      expect(navigation.navigate).toHaveBeenCalledWith('RedesignReceiveCredential', {requestHex: expect.any(String)});
+      act(() => renderer.unmount());
+      // The card is open: the next visit sends nothing.
+      renderer = await renderHome();
+      expect(mockGetAttestation).toHaveBeenCalledTimes(1);
+      act(() => renderer.unmount());
+    });
   });
 
   // Review 2026-12-15: a check started in the old UI (or before this build) has no Verify now flag,

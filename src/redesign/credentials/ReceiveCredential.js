@@ -80,6 +80,43 @@ export async function download(url, {testnet} = {}) {
   return hostedBytes(res.data);
 }
 
+// The whole check of an offer request before Accept: the request (signature, network, times), the
+// download address, the download, then verifyOffer (hash, MMR, issuer signature, recipient,
+// expiry). Resolves to {phase: 'ready', result} or {phase: 'refused', problem, card?, reason?}.
+// The Receive sheet runs it, and Home runs it for the HumanPass offer before it shows the card.
+// offer: readOffer() of the request, or null.
+export async function checkOfferRequest({hex, offer, ownIdentityIds, accountIsTestnet}) {
+  if (!offer) return {phase: 'refused', problem: 'request'};
+  try {
+    await validateIncomingRequest(parseRequestHex(hex));
+  } catch (e) {
+    if (isNetworkFailure(e)) return {phase: 'refused', problem: 'network'};
+    return {phase: 'refused', problem: 'request', reason: e?.message};
+  }
+  // No data hash: refused before the download (verifyOffer refuses it too), so a host that
+  // is down does not offer Try again for an offer that cannot pass.
+  if (!offer.dataHash) return {phase: 'refused', problem: OFFER_PROBLEM.noHash};
+  if (!downloadAllowed(offer.url, {testnet: offer.isTestnet && accountIsTestnet})) {
+    return {phase: 'refused', problem: 'insecure'};
+  }
+  let bytes;
+  try {
+    bytes = await download(offer.url, {testnet: offer.isTestnet && accountIsTestnet});
+  } catch (e) {
+    return {phase: 'refused', problem: e?.code === 'INSECURE' ? 'insecure' : 'download'};
+  }
+  const {verifyIssuerSignature, verifyPacketSignature} = require('./issuerSignature');
+  const result = await verifyOffer({
+    offer,
+    bytes,
+    verifyIssuer: verifyIssuerSignature,
+    verifyPacket: verifyPacketSignature,
+    ownIdentityIds,
+    accountIsTestnet,
+  });
+  return result.problem ? {phase: 'refused', problem: result.problem, card: result.card} : {phase: 'ready', result};
+}
+
 export default function ReceiveCredential({navigation, route}) {
   // Bound to the request this sheet opened with: a later request never changes an open review.
   const [hex] = useState(() => route.params?.requestHex);
@@ -103,37 +140,7 @@ export default function ReceiveCredential({navigation, route}) {
   useEffect(() => {
     if (!linked.loaded) return undefined;
     let alive = true;
-    const check = async () => {
-      if (!offer) return {phase: 'refused', problem: 'request'};
-      try {
-        await validateIncomingRequest(parseRequestHex(hex));
-      } catch (e) {
-        if (isNetworkFailure(e)) return {phase: 'refused', problem: 'network'};
-        return {phase: 'refused', problem: 'request', reason: e?.message};
-      }
-      // No data hash: refused before the download (verifyOffer refuses it too), so a host that
-      // is down does not offer Try again for an offer that cannot pass.
-      if (!offer.dataHash) return {phase: 'refused', problem: OFFER_PROBLEM.noHash};
-      if (!downloadAllowed(offer.url, {testnet: offer.isTestnet && accountIsTestnet})) {
-        return {phase: 'refused', problem: 'insecure'};
-      }
-      let bytes;
-      try {
-        bytes = await download(offer.url, {testnet: offer.isTestnet && accountIsTestnet});
-      } catch (e) {
-        return {phase: 'refused', problem: e?.code === 'INSECURE' ? 'insecure' : 'download'};
-      }
-      const {verifyIssuerSignature, verifyPacketSignature} = require('./issuerSignature');
-      const result = await verifyOffer({
-        offer,
-        bytes,
-        verifyIssuer: verifyIssuerSignature,
-        verifyPacket: verifyPacketSignature,
-        ownIdentityIds: linked.ids.map(i => i.iAddress),
-        accountIsTestnet,
-      });
-      return result.problem ? {phase: 'refused', problem: result.problem, card: result.card} : {phase: 'ready', result};
-    };
+    const check = () => checkOfferRequest({hex, offer, ownIdentityIds: linked.ids.map(i => i.iAddress), accountIsTestnet});
     setState({phase: 'checking'});
     withTimeLimit(check()).then(
       next => {

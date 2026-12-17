@@ -44,7 +44,7 @@ import {
   sharedFields,
   userDataDetailOf,
 } from './shareResponse';
-import {leafValueKind, plainTypeWord} from './credentialFormat';
+import {leafValueKind, plainTypeWord, shownValue} from './credentialFormat';
 import {NETWORK_SYSTEM} from './credentialOffer';
 import {CredentialTile} from './HomeRequests';
 import {useIdentityNamesOn} from './identityNames';
@@ -534,7 +534,7 @@ export default function ShareRequest({navigation, route}) {
       setConfirm(false);
       setSend({phase: 'done', delivered});
       closeRequest(hex);
-      rememberShare(hex, check.requester, delivered === 'none');
+      rememberShare(hex, check.requester, delivered === 'none', item.card?.name);
     } catch (e) {
       if (!mounted.current) return;
       // The confirm sheet closes so the error shows; the request stays open.
@@ -629,8 +629,8 @@ export default function ShareRequest({navigation, route}) {
   };
 
   // One field that leaves the wallet, as a row of a list. A friendly word (an ID's name, the type's
-  // plain word) shows with the exact value sent on a second line. Other values show exactly as sent:
-  // the leaves have no boolean data type, so the text "false" is not shown as "No".
+  // plain word, an age leaf as "21+") shows with the exact value sent on a second line. Other values
+  // show exactly as sent: the leaves have no boolean data type, so the text "false" is not shown as "No".
   const fieldRow = (f, index) => {
     if (f.bytes !== undefined) {
       return (
@@ -640,7 +640,8 @@ export default function ShareRequest({navigation, route}) {
       );
     }
     const kind = leafValueKind(f.leafKey);
-    const friendly = kind === 'identity' ? nameOf(f.value, chosenSystem) : kind === 'type' ? plainTypeWord(f.value) : f.value;
+    const friendly =
+      kind === 'identity' ? nameOf(f.value, chosenSystem) : kind === 'type' ? plainTypeWord(f.value) : kind === 'age' ? shownValue(f.value, f.leafKey) : f.value;
     const differs = friendly !== f.value;
     return (
       <View key={f.key} style={index > 0 && styles.rowDivider}>

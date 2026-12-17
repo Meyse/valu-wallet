@@ -39,6 +39,7 @@ import {HomeRequests, useCredentialActivity} from '../credentials/HomeRequests';
 import {useOpenRequests} from '../credentials/credentialRequests';
 import {RIPPLE_ICON} from '../components/press';
 import {useIdentityCheck} from '../credentials/useIdentityCheck';
+import {useHumanPassOffer} from '../credentials/useHumanPassOffer';
 import {IDENTITY} from '../credentials/proofOfPersonhoodStatus';
 import {homeSlotFor, identityRowFor} from '../credentials/identityRow';
 import PassFan from '../credentials/PassFan';
@@ -199,6 +200,15 @@ export default function HomeScreen({navigation}) {
     }, [accountHash]),
   );
 
+  // S7: the HumanPass offer card (credentials/humanPassOffer.js), fetched at a Home focus.
+  const humanPass = useHumanPassOffer({state: identity.state, focused});
+  // The HumanPass was accepted: the state reads as done at once (the proof is in the wallet, so the
+  // read is local, no Valu request).
+  useEffect(() => {
+    if (humanPass.hasPass && identity.state && identity.state !== IDENTITY.DONE) identity.reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [humanPass.hasPass, identity.state]);
+
   // The identity check status: on focus (at most every 30 s) and when the app comes back to the
   // front while Home is shown. No read once the proof is in the wallet.
   const identityDone = identity.state === IDENTITY.DONE;
@@ -274,7 +284,7 @@ export default function HomeScreen({navigation}) {
   // Debug builds: a state chosen in Settings (device QA) instead of the real one.
   const preview = useIdentityPreview();
   const identityShown = preview ?? (identity.status ? {...identity.status, loadError: identity.loadError} : null);
-  const identityRow = identityShown ? identityRowFor(identityShown) : null;
+  const identityRow = identityShown ? identityRowFor({...identityShown, passOffered: !preview && (humanPass.offerOpen || humanPass.hasPass)}) : null;
   const identityError = !!identityShown?.loadError;
   const slot = homeSlotFor({backupCard, identity: identityRow, hidden: preview ? [] : identityHidden});
   // The identity sheet follows the state while it is open, and keeps its last text while it closes

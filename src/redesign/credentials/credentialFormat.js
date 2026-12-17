@@ -111,7 +111,7 @@ export const readLeaves = mmrDescriptor =>
 // ("vrsc::identity.drivinglicence.idnumber" -> "Licence number").
 const WORDS = {
   firstname: 'First name', middlename: 'Middle name', lastname: 'Last name', dateofbirth: 'Date of birth',
-  nationality: 'Nationality', gender: 'Sex', over18: 'Over 18', over21: 'Over 21', over25: 'Over 25',
+  nationality: 'Nationality', gender: 'Sex', over18: 'Age', over21: 'Age', over25: 'Age',
   email: 'Email', phonenumber: 'Phone number', category: 'Categories', issuingcountry: 'Issuing country',
   issuingregion: 'Issuing region', expirationdate: 'Expiry date', street1: 'Address', street2: 'Address line 2',
   city: 'City', region: 'Region', postcode: 'Postcode', country: 'Country',
@@ -201,6 +201,8 @@ export function describeCredential(mmrDescriptor) {
   return {
     kind: text(DERIVED_KEYS.passKind) != null ? 'pass' : 'credential',
     name: text(ATTESTATION_NAME.vdxfid) || 'Credential',
+    // The type leaf ("pass/humanpass"), or null.
+    type: text(ATTESTATION_TYPE.vdxfid) || null,
     attestationId: text(ATTESTATION_ID.vdxfid) || null,
     // Claimed in the data, not checked: not shown as the issuer.
     attestor: text(IDENTITY_ATTESTOR.vdxfid) || null,
@@ -246,16 +248,31 @@ const META_LABELS = {
 export const shareLabel = key => ownLabel(META_LABELS, key) || fieldLabel(key);
 
 // How the share list shows a leaf value: 'type' (the attestation type, as a plain word), 'identity'
-// (an i-address, shown by its on-chain name) or 'plain'.
+// (an i-address, shown by its on-chain name), 'age' (an age leaf, "21+": shownValue) or 'plain'.
 export const leafValueKind = leafKey =>
-  leafKey === ATTESTATION_TYPE.vdxfid
+  typeof leafKey === 'string' && Object.prototype.hasOwnProperty.call(AGE_OF_KEY, leafKey)
+    ? 'age'
+    : leafKey === ATTESTATION_TYPE.vdxfid
     ? 'type'
     : leafKey === IDENTITY_ATTESTATION_RECIPIENT.vdxfid || leafKey === IDENTITY_ATTESTOR.vdxfid || leafKey === 'receiving_identity'
       ? 'identity'
       : 'plain';
 
-// A signed yes/no value as the wallet shows it (the data itself is not changed).
-export const shownValue = value => (value === 'true' ? 'Yes' : value === 'false' ? 'No' : value);
+// The age leaves (label "Age"): the age each one is about.
+const AGE_OF_KEY = {
+  [IDENTITY_KEYS.IDENTITY_OVER18.vdxfid]: 18,
+  [IDENTITY_KEYS.IDENTITY_OVER21.vdxfid]: 21,
+  [IDENTITY_KEYS.IDENTITY_OVER25.vdxfid]: 25,
+};
+
+// A signed yes/no value as the wallet shows it (the data itself is not changed). key (optional): the
+// leaf key; an age leaf reads "21+" for "true" and "Under 21" for "false" (HumanPass: "Age: 21+").
+export const shownValue = (value, key) => {
+  const age = typeof key === 'string' && Object.prototype.hasOwnProperty.call(AGE_OF_KEY, key) ? AGE_OF_KEY[key] : null;
+  if (age && value === 'true') return `${age}+`;
+  if (age && value === 'false') return `Under ${age}`;
+  return value === 'true' ? 'Yes' : value === 'false' ? 'No' : value;
+};
 
 // "pass/humanpass" -> "Pass", "credential/..." -> "Credential"; anything else as it is.
 export const plainTypeWord = value => {

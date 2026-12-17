@@ -19,8 +19,14 @@ const VERIFY = {label: 'Verify now', action: 'verify'};
 const NOT_NOW = {label: 'Not now', action: 'hide'};
 
 // state, reasonCode: the shown status. loadError: the last read failed (S9 for an approved check).
+// passOffered (S7): the HumanPass offer card is on Home, or the HumanPass is in the wallet.
 // Returns {state, title, line, sheet: {body, primary?, quiet?}} or null (no row).
-export const identityRowFor = ({state, reasonCode, loadError = false} = {}) => {
+const MAKING_PASS = {
+  title: 'Identity verified',
+  line: 'We are making your HumanPass.',
+  sheet: {body: 'We are making your HumanPass. This takes a few minutes.'},
+};
+export const identityRowFor = ({state, reasonCode, loadError = false, passOffered = false} = {}) => {
   switch (state) {
     case IDENTITY.NOT_STARTED:
       return {
@@ -78,16 +84,13 @@ export const identityRowFor = ({state, reasonCode, loadError = false} = {}) => {
             line: 'We could not read the status.',
             sheet: {body: 'Check your connection and try again.', primary: {label: 'Try again', action: 'read'}},
           }
-        : {
-            state,
-            title: 'Identity verified',
-            line: 'We are making your HumanPass.',
-            sheet: {body: 'We are making your HumanPass. This takes a few minutes.'},
-          };
-    // TODO(Phase 3, S7): PROOF_READY shows the HumanPass offer ("Your HumanPass is ready" / "Tap to
-    // receive it.", the Receive Pass sheet), fetched with getValuAttestationStatus
-    // (credential=humanpass). Until then Home shows no identity row for it. S8 (DONE): the row goes.
+        : {state, ...MAKING_PASS};
+    // S7: Home fetches the HumanPass offer (humanPassOffer.js) and shows it as an open request card
+    // under "Requests & Credentials"; "See more" opens the Receive sheet. Until that card is there
+    // (the fetch runs, or failed: nothing alarming, no server text) the row says the pass is being
+    // made. Once the card is there, or the pass is in the wallet, the row goes. S8 (DONE): no row.
     case IDENTITY.PROOF_READY:
+      return passOffered ? null : {state, ...MAKING_PASS};
     case IDENTITY.DONE:
     default:
       return null;

@@ -130,7 +130,7 @@ export function useCredentialActivity() {
     key: s.key,
     at: s.at,
     title: s.title,
-    body: s.signedOnly ? 'Signed' : 'Shared',
+    body: s.signedOnly ? 'Signed' : s.itemName ? `You shared your ${s.itemName}` : 'Shared',
     tile: {logo: s.title.charAt(0).toUpperCase()},
   }));
   const rows = items

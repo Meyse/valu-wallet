@@ -21,7 +21,7 @@ describe('first page fields', () => {
 
   it('shows what the front of a pass shows', () => {
     const {card, fields} = load('humanpass-none');
-    expect(labels(firstPageFields(fields, card))).toEqual(['Real human', 'Over 18', 'Over 21']);
+    expect(labels(firstPageFields(fields, card))).toEqual(['Real human', 'Age', 'Age']);
   });
 
   it('does not let a repeated card-front key take a second slot from a personal field', () => {

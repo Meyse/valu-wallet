@@ -144,7 +144,7 @@ describe('Share Request sheet', () => {
     expect(text).toContain('Each field also carries a random salt');
     // No field carries key data: no key data row.
     expect(find(tree, 'share-key-note')).toBeUndefined();
-    for (const label of ['Real human', 'Over 18', 'Over 21', 'Issued to', 'Expiry date', 'Credential name']) {
+    for (const label of ['Real human', 'Age', '18+', '21+', 'Issued to', 'Expiry date', 'Credential name']) {
       expect(text).toContain(label);
     }
     await press(tree, 'share-request-back');

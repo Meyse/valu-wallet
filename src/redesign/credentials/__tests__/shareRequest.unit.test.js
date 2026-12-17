@@ -42,7 +42,7 @@ describe('share response', () => {
     const detail = askDetail();
     const store = storedPass();
     const items = listCredentials(store);
-    expect(describeAsk(detail)).toMatchObject({labels: ['Over 18'], supported: true});
+    expect(describeAsk(detail)).toMatchObject({labels: ['Age'], supported: true});
 
     const [candidate] = shareCandidates({detail, storeData: store, items, identityID: passFixture.recipient});
     expect(candidate.card.kind).toBe('pass');
