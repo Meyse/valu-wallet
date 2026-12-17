@@ -34,6 +34,20 @@ export const nextProfileName = (taken = []) => {
   }
 };
 
+// A profile restored from a cloud backup shows the name stored in the backup (Max, 2026-12-17). When
+// another profile on the phone shows that name (the rule of the rename: an exact match with a shown
+// name), it gets the next free number: "Main 2", "Main 3". The name stays within PROFILE_NAME_MAX.
+// shown: the shown names of the profiles on the phone (the look's name, else the stored name).
+export const uniqueShownName = (name, shown = []) => {
+  const used = new Set((shown ?? []).filter(n => typeof n === 'string'));
+  if (!used.has(name)) return name;
+  for (let n = 2; ; n += 1) {
+    const tail = ` ${n}`;
+    const candidate = `${name.slice(0, PROFILE_NAME_MAX - tail.length).trimEnd()}${tail}`;
+    if (!used.has(candidate)) return candidate;
+  }
+};
+
 // Rename (Profile tab, Edit profile): the rule of checkProfileName, with a duplicate being an exact
 // match with the shown name of another profile. The stored name (account.id) never changes, so it
 // is not compared. others: the shown names of the other profiles. current: this profile's shown

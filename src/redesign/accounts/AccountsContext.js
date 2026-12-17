@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   Modal,
   Platform,
+  Pressable,
   StyleSheet,
   View,
 } from 'react-native';
@@ -24,6 +25,8 @@ import {AccountRow, ProfileIcon, ProfilePhoto} from './AccountUi';
 import {accountAfterRemoval, accountRows, otherPasswordBody, problemBody, profileDisplayName, switchProblemOf} from './accountList';
 import {useProfileLooks} from '../state/profileLook';
 import {useModalHandover} from './modalHandover';
+import {addAccountParams, addProfileIsTest} from './addProfileNetwork';
+import TestnetSheet, {TESTNET_TAPS} from '../onboarding/TestnetSheet';
 import {
   fillOpenAccountPublicId,
   isSwitchRunning,
@@ -203,6 +206,16 @@ export function AccountsProvider({navigation, children}) {
   const [backups, setBackups] = useState({});
   const [select, setSelect] = useState(false);
   const [add, setAdd] = useState(false);
+  // Add profile, the hidden testnet switch: 7 taps on the sheet's title open TestnetSheet (one Modal
+  // at a time: the Add profile sheet leaves and comes back). addTest: true, false or null (not
+  // chosen: the next profile takes the network of the open profile). It holds for one Add profile:
+  // opening the sheet again, or starting a profile, clears it.
+  const [addTest, setAddTest] = useState(null);
+  const [testSheet, setTestSheet] = useState(false);
+  const addTaps = useRef(0);
+  const openIsTest = useSelector(
+    state => Object.keys(state.authentication.activeAccount?.testnetOverrides ?? {}).length > 0,
+  );
   // R1: the account and the session the sheet shows; the removal is bound to them.
   const [remove, setRemove] = useState(null);
   const [opening, setOpening] = useState(null);
@@ -229,11 +242,13 @@ export function AccountsProvider({navigation, children}) {
             ? 'already'
             : remove != null
               ? 'remove'
-              : add
-                ? 'add'
-                : select
-                  ? 'select'
-                  : null;
+              : testSheet
+                ? 'testnet'
+                : add
+                  ? 'add'
+                  : select
+                    ? 'select'
+                    : null;
   const modals = useModalHandover(wanted);
   const dismissed = key => () => modals.onDismiss(key);
 
@@ -387,8 +402,23 @@ export function AccountsProvider({navigation, children}) {
 
   // A1 -> the first step of Add profile, once the sheet is gone (QA D2).
   const startAdd = path => {
+    const chosen = addTest;
     setAdd(false);
-    modals.afterIdle(() => navigation.navigate('RedesignAddAccount', {path}));
+    setAddTest(null);
+    modals.afterIdle(() => navigation.navigate('RedesignAddAccount', addAccountParams(path, chosen)));
+  };
+  const onAddTitleTap = () => {
+    addTaps.current += 1;
+    if (addTaps.current >= TESTNET_TAPS) {
+      addTaps.current = 0;
+      setAdd(false);
+      setTestSheet(true);
+    }
+  };
+  // After the switch sheet (Use testnet / Use mainnet / Cancel / swipe away): Add profile again.
+  const closeTestSheet = () => {
+    setTestSheet(false);
+    setAdd(true);
   };
 
   const value = useMemo(
@@ -401,6 +431,8 @@ export function AccountsProvider({navigation, children}) {
       },
       openAdd: () => {
         setSelect(false);
+        setAddTest(null);
+        addTaps.current = 0;
         setAdd(true);
       },
       askRemove: () => {
@@ -456,14 +488,29 @@ export function AccountsProvider({navigation, children}) {
           onClose={() => setAdd(false)}
           grabber
           cardStyle={styles.addCard} testID="account-add-sheet">
-          <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
-            Add profile
-          </Text>
+          <Pressable accessible={false} focusable={false} onPress={onAddTitleTap} testID="account-add-title-tap">
+            <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
+              Add profile
+            </Text>
+          </Pressable>
+          {addProfileIsTest(addTest, openIsTest) ? (
+            <Text style={[type.body, styles.test]} testID="account-add-testnet-label">
+              Testnet profile
+            </Text>
+          ) : null}
           <PairRow style={styles.buttons}>
             <ValuButton label="Create a new profile" variant="accent" onPress={() => startAdd('create')} style={pairButton} testID="account-add-create" />
             <ValuButton label="Recover a profile" variant="subtle" onPress={() => startAdd('import')} style={pairButton} testID="account-add-recover" />
           </PairRow>
         </SheetFrame>
+        <TestnetSheet
+          visible={modals.visible('testnet')}
+          onDismiss={dismissed('testnet')}
+          onClose={closeTestSheet}
+          testProfile={addProfileIsTest(addTest, openIsTest)}
+          onConfirm={setAddTest}
+          testID="account-add-testnet-confirm"
+        />
         <Sheet
           visible={modals.visible('remove')}
           onDismiss={dismissed('remove')}
@@ -516,6 +563,7 @@ export function AccountsProvider({navigation, children}) {
 const styles = StyleSheet.create({
   root: {flex: 1, backgroundColor: colors.surface},
   text: {color: colors.text},
+  test: {color: colors.highlight},
   selectCard: {padding: 24, gap: 20},
   addCard: {padding: 24, gap: 24},
   // Figma: card fill #00000052, radius 24, 16 inside on each side; rows 16 above and below, 8 at
