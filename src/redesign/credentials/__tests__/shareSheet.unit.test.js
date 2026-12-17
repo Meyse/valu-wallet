@@ -156,7 +156,8 @@ describe('Share Request sheet', () => {
     await press(tree, 'share-continue');
     const confirm = tree.root.findAll(n => n.props.testID === 'share-confirm')[0].props;
     expect(confirm.title).toBe('Send selected attributes?');
-    expect(confirm.body).toBe('Are you sure you want to send your selected data to:');
+    // A whole credential: the body says that every field goes.
+    expect(confirm.body).toBe('Are you sure you want to send all 15 fields of your HumanPass (test) to:');
     expect(labelOf(tree, 'share-destination')).toBe('CredentialLab@, signature valid');
     expect(find(tree, 'share-next-step').props.children).toBe('ValuMe sends it to example.test.');
     expect(confirm.buttons.map(b => [b.label, b.variant])).toEqual([

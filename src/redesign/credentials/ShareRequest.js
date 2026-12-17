@@ -285,7 +285,7 @@ function AskedRow({label, value, sub, required}) {
           {value}
         </Text>
         {sub ? (
-          <Text style={[type.caption, styles.muted]} numberOfLines={open ? undefined : 1} ellipsizeMode="middle">
+          <Text style={[type.caption, styles.muted]} numberOfLines={long && !open ? 1 : undefined} ellipsizeMode="middle">
             {sub}
           </Text>
         ) : null}
@@ -345,6 +345,10 @@ function Choice({label, detail, selected, onPress, testID}) {
     </Pressable>
   );
 }
+
+// A search value of a plain fact (an age, real human) as the sheet shows it ("21+", "Yes"), never the
+// raw "true" (display only: the request is matched with the value it holds).
+const plainCriterion = c => (c?.text != null && plainFactShown(c.text, c.key) != null ? {...c, text: plainFactShown(c.text, c.key)} : c);
 
 // The refusal as the user reads it: the request validator's internal wording for a request type the
 // wallet does not answer becomes plain words. Other reasons show as they are.
@@ -735,7 +739,7 @@ export default function ShareRequest({navigation, route}) {
       </View>
     );
   };
-  const firstFields = useMemo(() => (chosen && !partial ? firstPageFields(sentFields, chosen.card) : orderAskedFields(sentFields)), [chosen, partial, sentFields]);
+  const firstFields = useMemo(() => (chosen && !partial ? orderAskedFields(firstPageFields(sentFields, chosen.card)) : orderAskedFields(sentFields)), [chosen, partial, sentFields]);
   const fieldGroups = useMemo(() => groupSentFields(sentFields, {saltNote, keyNote}), [sentFields, saltNote, keyNote]);
 
   // A page one level down needs what it shows: the request checked (Requester), an item chosen (All
@@ -786,7 +790,7 @@ export default function ShareRequest({navigation, route}) {
             .filter(c => c.text != null)
             .map((c, i) => (
               <Text key={`criterion-${i}`} style={[type.caption, styles.muted]} testID="share-criterion">
-                {criterionSentence(c)}
+                {criterionSentence(plainCriterion(c))}
               </Text>
             ))}
           {ask.issuerID ? (
@@ -854,7 +858,7 @@ export default function ShareRequest({navigation, route}) {
             .filter(c => !c.shared)
             .map((c, i) => (
               <Text key={`confirms-${i}`} style={[type.caption, styles.text]} testID="share-confirms">
-                {confirmSentence(c, kindWord)}
+                {confirmSentence(plainCriterion(c), kindWord)}
               </Text>
             ))}
           {/* A request for some fields: every one of them here. A whole credential: the personal
@@ -966,7 +970,14 @@ export default function ShareRequest({navigation, route}) {
         // Figma "Send selected attributes?": the question, then who gets it. Every field and its value
         // was on the page before; the line under the requester says where the answer goes.
         title={signOnly ? 'Sign response?' : 'Send selected attributes?'}
-        body={signOnly ? 'Are you sure you want to sign your selected data for:' : 'Are you sure you want to send your selected data to:'}
+        // A whole credential says that every field goes (the first page shows at most five of them).
+        body={
+          signOnly
+            ? 'Are you sure you want to sign your selected data for:'
+            : partial || !itemName
+              ? 'Are you sure you want to send your selected data to:'
+              : `Are you sure you want to send all ${fieldsWord(sentFields.length)} of your ${itemName} to:`
+        }
         testID="share-confirm"
         buttons={[
           {label: signOnly ? 'Sign' : 'Send', variant: 'accent', onPress: doSend, loading: send.phase === 'sending', testID: 'share-send'},
