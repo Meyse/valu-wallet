@@ -67,7 +67,7 @@ export default function ImportCloud({navigation}) {
       // Replace: the backup is open and the file is dropped, so Back from the next step goes to
       // Welcome with the import sheet, not to this screen with nothing to unlock.
       ob.sheetReturn.current = 'ways';
-      navigation.replace(nextRoute('import', ROUTES.importCloud, ob.flow));
+      navigation.replace(nextRoute('import', ROUTES.importCloud, ob.importFlow()));
     } catch (e) {
       if (mine !== attempt.current) return;
       const kind = cloudErrorKind(e);

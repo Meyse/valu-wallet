@@ -137,7 +137,7 @@ export default function Welcome({navigation, route}) {
     onPhrase: phrase => {
       ob.setRecoverySecret(phrase);
       // The chip lane joins the import path where the phrase screen leaves it.
-      navigation.navigate(nextRoute('import', ROUTES.importPhrase, ob.flow));
+      navigation.navigate(nextRoute('import', ROUTES.importPhrase, ob.importFlow()));
     },
     onLocked: ordinal => {
       ob.setNfcBackup(ordinal);
@@ -212,11 +212,15 @@ export default function Welcome({navigation, route}) {
   // goes straight to Creating (no name step since 2026-12-17: Creating names the profile).
   // "Wallet recovery" opens the import sheet.
   const starting = useRef(false);
+  // Each start counts: a later choice (Profile recovery during the wait) drops the wait's result.
+  const startCount = useRef(0);
   const startNew = async () => {
     if (starting.current) return;
     starting.current = true;
+    const mine = startCount.current;
     try {
       const lock = ob.deviceLock ?? (await ob.whenDeviceLockKnown());
+      if (mine !== startCount.current) return;
       ob.sheetReturn.current = 'start';
       navigation.navigate(nextRoute('create', ROUTES.welcome, {...ob.flow, deviceLock: lock?.supported === true, lockChoice: null}));
     } finally {
@@ -224,6 +228,7 @@ export default function Welcome({navigation, route}) {
     }
   };
   const start = path => {
+    startCount.current += 1;
     ob.reset();
     ob.setPath(path);
     clearTimeout(later.current);
@@ -239,6 +244,7 @@ export default function Welcome({navigation, route}) {
   };
 
   const choose = way => {
+    startCount.current += 1;
     setWaySheet(false);
     ob.reset();
     ob.setPath('import');

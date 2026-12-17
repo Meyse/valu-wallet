@@ -49,7 +49,7 @@ export default function ImportKey({navigation}) {
       return;
     }
     ob.setRecoverySecret(result.key);
-    navigation.navigate(nextRoute('import', ROUTES.importKey, ob.flow));
+    navigation.navigate(nextRoute('import', ROUTES.importKey, ob.importFlow()));
   };
 
   return (

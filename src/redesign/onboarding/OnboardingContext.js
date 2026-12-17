@@ -121,6 +121,20 @@ export function OnboardingProvider({
         deviceLock: mode !== 'add' && deviceLock?.supported === true,
         lockChoice,
       },
+      // The options of nextRoute for the step after an import lane. The phone lock probe has not
+      // answered yet (a very fast lane): the password path, chosen explicitly, so the steps after it
+      // keep Use Face ID when the probe answers later (no Lock step then).
+      importFlow: () => {
+        const now = {
+          biometry: biometry?.biometry === true,
+          add: mode === 'add',
+          deviceLock: mode !== 'add' && deviceLock?.supported === true,
+          lockChoice,
+        };
+        if (mode === 'add' || deviceLock != null) return now;
+        setLockChoice('password');
+        return {...now, deviceLock: false, lockChoice: 'password'};
+      },
       testProfile,
       setTestProfile,
       valuIdChoice,

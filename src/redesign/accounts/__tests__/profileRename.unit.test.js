@@ -11,7 +11,7 @@ import {P1, hashOf, passwordOfAccount, seedAccounts, seedOf, storedUsers} from '
 import {AUTO_PROFILE_NAME, PROFILE_NAME_MAX, checkProfileRename, nextProfileName} from '../../logic/profileName';
 import {readProfileLook, resetProfileLookCache, setValuIdOffer, writeValuId} from '../../state/profileLook';
 import {readBackup, recordNeedsBackup} from '../../state/backupState';
-import {freeProfileName} from '../../onboarding/createWallet';
+import {freeProfileName, oneCreationAtATime} from '../../onboarding/createWallet';
 import {renameProfile} from '../profileRename';
 
 jest.setTimeout(60000);
@@ -132,5 +132,46 @@ describe('rename at the storage boundary', () => {
     // A profile shown as "Profile 2" takes that number too.
     await renameProfile(oldHash, 'Profile 2');
     expect(await freeProfileName()).toBe('Profile 3');
+  });
+
+  it('a look that does not read fails the rename (never a check against the stored name); nothing is written', async () => {
+    await renameProfile(oldHash, 'Bob');
+    // The storage mock's own read (getItem is a jest.fn already: spying on it would call itself).
+    const getItem = AsyncStorage.getItem.getMockImplementation();
+    AsyncStorage.getItem.mockImplementation(key =>
+      key === `valu.redesign.profile.${oldHash}` ? Promise.reject(new Error('read failed')) : getItem(key),
+    );
+    try {
+      await expect(renameProfile(newHash, 'Bob')).rejects.toThrow('read failed');
+      await expect(freeProfileName()).rejects.toThrow('read failed');
+    } finally {
+      AsyncStorage.getItem.mockImplementation(getItem);
+    }
+    resetProfileLookCache();
+    expect((await readProfileLook(newHash)).name).toBe(NEW);
+  });
+});
+
+describe('one creation at a time', () => {
+  it('the next creation starts only after the one before ended, also after a failure', async () => {
+    const order = [];
+    let endFirst;
+    const first = oneCreationAtATime(
+      () =>
+        new Promise((resolve, reject) => {
+          order.push('first start');
+          endFirst = () => {
+            order.push('first end');
+            reject(new Error('failed'));
+          };
+        }),
+    );
+    const second = oneCreationAtATime(async () => order.push('second start'));
+    await Promise.resolve();
+    expect(order).toEqual(['first start']);
+    endFirst();
+    await expect(first).rejects.toThrow('failed');
+    await second;
+    expect(order).toEqual(['first start', 'first end', 'second start']);
   });
 });

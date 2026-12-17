@@ -25,7 +25,7 @@ jest.mock('../../components/Icon', () => ({__esModule: true, default: () => null
 jest.mock('../../components/Layout', () => ({FadeView: () => null, LogoTile: () => null, useBottomGap: () => 0, useColumnWidth: () => 300}));
 jest.mock('../../components/Sheet', () => ({__esModule: true, default: () => null}));
 jest.mock('../../components/ValuButton', () => ({__esModule: true, default: () => null, TextLink: () => null}));
-jest.mock('../createWallet', () => ({createWallet: jest.fn(), freeProfileName: jest.fn()}));
+jest.mock('../createWallet', () => ({createWallet: jest.fn(), freeProfileName: jest.fn(), oneCreationAtATime: task => task()}));
 jest.mock('../../../utils/asyncStore/authDataStorage', () => ({readStoredAccounts: jest.fn()}));
 jest.mock('../../accounts/walletIdentity', () => ({publicIdsForSecret: jest.fn()}));
 jest.mock('../../accounts/accountList', () => ({accountHoldingWallet: jest.fn()}));

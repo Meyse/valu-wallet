@@ -6,14 +6,16 @@
 // stored name typed on the old name step) is renamed the same way.
 import {readStoredAccounts} from '../../utils/asyncStore/authDataStorage';
 import {checkProfileRename} from '../logic/profileName';
-import {readProfileLook, renameProfileLook} from '../state/profileLook';
+import {readProfileNameStrict, renameProfileLook} from '../state/profileLook';
 import {profileDisplayName} from './accountList';
 
 // The shown names of the profiles on the phone, read from durable storage: {accounts, names}.
 async function shownNames(d) {
   const accounts = await d.readAccounts();
-  const looks = await Promise.all(accounts.map(a => d.readLook(a.accountHash)));
-  return {accounts, names: accounts.map((a, i) => profileDisplayName(a, looks[i]))};
+  // Strict: a look that does not read fails the rename (the user tries again), never a check that
+  // takes a renamed profile for its stored name.
+  const names = await Promise.all(accounts.map(a => d.readName(a.accountHash)));
+  return {accounts, names: accounts.map((a, i) => profileDisplayName(a, {name: names[i]}))};
 }
 
 // Checks the name against the other profiles (logic/profileName.js checkProfileRename) and, when it
@@ -23,7 +25,7 @@ async function shownNames(d) {
 export async function renameProfile(accountHash, raw, deps = {}) {
   const d = {
     readAccounts: deps.readAccounts ?? readStoredAccounts,
-    readLook: deps.readLook ?? readProfileLook,
+    readName: deps.readName ?? readProfileNameStrict,
     rename: deps.rename ?? renameProfileLook,
   };
   const {accounts, names} = await shownNames(d);

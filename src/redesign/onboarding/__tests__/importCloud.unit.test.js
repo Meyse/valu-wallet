@@ -12,6 +12,7 @@ const mockOb = {
   setRecoverySecret: jest.fn(),
   setCloudBackup: jest.fn(),
   sheetReturn: {current: null},
+  importFlow: () => ({biometry: false, add: false, deviceLock: false, lockChoice: null}),
 };
 jest.mock('../OnboardingContext', () => ({useOnboarding: () => mockOb}));
 jest.mock('../../../utils/cloudBackup/cloudBackup', () => ({

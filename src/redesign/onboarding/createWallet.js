@@ -2,7 +2,7 @@
 // unchanged) and the first-run record. The screen keeps the phases, the navigation and the secrets.
 import {assertProfileNameFree, readStoredAccounts} from '../../utils/asyncStore/authDataStorage';
 import {nextProfileName} from '../logic/profileName';
-import {readProfileLook} from '../state/profileLook';
+import {readProfileNameStrict} from '../state/profileLook';
 import {createProfileFromSeed} from '../../utils/profile/createProfileFromSeed';
 import {hashAccountId} from '../../utils/crypto/hash';
 import {getKey} from '../../utils/keyGenerator/keyGenerator';
@@ -25,14 +25,23 @@ import {saveGeneralSettings} from '../../actions/actions/WalletSettings';
 // The name of a new profile (no name step since 2026-12-17, Max): "Profile 1" or the next free
 // number, free among the stored names (durable storage, not the store: it can be empty after a
 // startup that failed) and the shown names of their looks (a renamed profile). Throws when the
-// stored list does not read (damage): no wallet is made then. A look that does not read counts as
-// no shown name: a shown name can then repeat, but never a stored name (createWallet checks that
-// again before its first write).
+// stored list or a look does not read: no wallet is made then (Creating says it; Try again).
 export async function freeProfileName(deps = {}) {
   const accounts = await (deps.readAccounts ?? readStoredAccounts)();
-  const readLook = deps.readLook ?? readProfileLook;
-  const looks = await Promise.all(accounts.map(a => readLook(a.accountHash).catch(() => null)));
-  return nextProfileName([...accounts.map(a => a.id), ...looks.map(look => look?.name)]);
+  const readName = deps.readName ?? readProfileNameStrict;
+  const names = await Promise.all(accounts.map(a => readName(a.accountHash)));
+  return nextProfileName([...accounts.map(a => a.id), ...names]);
+}
+
+// One creation at a time in this app run (Creating.js): the name is picked and the profile saved
+// before the next creation picks its name, so two creations never take the same name and a losing
+// one never clears the records of the winner (createWallet clears the leftovers of its name before
+// storeUser refuses a duplicate).
+let creationChain = Promise.resolve();
+export function oneCreationAtATime(task) {
+  const run = creationChain.then(task, task);
+  creationChain = run.catch(() => {});
+  return run;
 }
 
 // run: the onboarding values of this attempt ({path, profileName, secret, password, seedHasZ,

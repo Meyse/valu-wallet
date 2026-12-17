@@ -124,6 +124,20 @@ async function readLookNow(accountHash) {
   }
 }
 
+// The shown name of a profile's look (a rename), or null when it has none. Throws when the storage
+// does not read, so a name check never takes a renamed profile for one shown by its stored name. A
+// record that does not parse shows as no look (lookOf), so it counts as no name here too.
+export async function readProfileNameStrict(accountHash) {
+  const raw = await AsyncStorage.getItem(keyFor(accountHash));
+  let record = null;
+  try {
+    record = raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+  return typeof record?.name === 'string' && record.name.trim().length > 0 ? record.name : null;
+}
+
 // The free ValuID of a profile (valuIdOf form) or null. Throws when the storage does not read (a
 // claim must not start on a guess).
 export async function readValuIdStrict(accountHash) {

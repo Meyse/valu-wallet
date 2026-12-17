@@ -41,7 +41,7 @@ export default function ImportNfcPassword({navigation}) {
       // Replace: the chip is open and its record is dropped, so Back from Name your account goes
       // to Welcome with the import sheet, not to this screen with nothing to unlock.
       ob.sheetReturn.current = 'ways';
-      navigation.replace(nextRoute('import', ROUTES.importNfcPassword, ob.flow));
+      navigation.replace(nextRoute('import', ROUTES.importNfcPassword, ob.importFlow()));
     } catch (e) {
       setWrong(true);
     } finally {

@@ -28,7 +28,7 @@ import ValuButton, {TextLink} from '../../components/ValuButton';
 import {colors, type} from '../../theme/tokens';
 import {hashAccountId} from '../../../utils/crypto/hash';
 import {setHoldOnboarding} from '../../state/redesignState';
-import {createWallet, freeProfileName} from '../createWallet';
+import {createWallet, freeProfileName, oneCreationAtATime} from '../createWallet';
 import {readStoredAccounts} from '../../../utils/asyncStore/authDataStorage';
 import {publicIdsForSecret} from '../../accounts/walletIdentity';
 import {accountHoldingWallet} from '../../accounts/accountList';
@@ -144,36 +144,40 @@ export default function Creating({navigation}) {
     const newUser = !add && ob.path === 'create';
     const choice = newUser ? ob.valuIdChoice : null;
     try {
-      for (let tries = 1; ; tries += 1) {
-        profileName = await freeProfileName();
-        try {
-          await createWallet(
-            {
-              mode: ob.mode,
-              path: ob.path,
-              profileName,
-              secret: ob.secret,
-              password: ob.password,
-              seedHasZ: ob.seedHasZ,
-              testProfile: ob.testProfile,
-              useBiometrics: ob.useBiometrics,
-              // Android: the vault prompt of the Use Face ID step; the write asks again only without it.
-              biometricHandle: ob.biometricHandle?.current ?? null,
-              // "Lock your wallet" (option B): ob.password holds the phone lock secret.
-              deviceLock: !add && ob.lockChoice === 'device',
-              cloudBackupId: ob.cloudBackupId,
-              cloudWalletId: ob.cloudWalletId,
-            },
-            {getState: store.getState, dispatch},
-          );
-          break;
-        } catch (e) {
-          // Another creation took this name first. Nothing was written (createWallet checks the
-          // name before its first write): pick the next free name.
-          if (e?.code === 'DUPLICATE_ACCOUNT' && tries < NAME_TRIES) continue;
-          throw e;
+      // One creation at a time (createWallet.js): no other creation can take the picked name, or
+      // save under it, before this one has saved.
+      await oneCreationAtATime(async () => {
+        for (let tries = 1; ; tries += 1) {
+          profileName = await freeProfileName();
+          try {
+            await createWallet(
+              {
+                mode: ob.mode,
+                path: ob.path,
+                profileName,
+                secret: ob.secret,
+                password: ob.password,
+                seedHasZ: ob.seedHasZ,
+                testProfile: ob.testProfile,
+                useBiometrics: ob.useBiometrics,
+                // Android: the vault prompt of the Use Face ID step; the write asks again only without it.
+                biometricHandle: ob.biometricHandle?.current ?? null,
+                // "Lock your wallet" (option B): ob.password holds the phone lock secret.
+                deviceLock: !add && ob.lockChoice === 'device',
+                cloudBackupId: ob.cloudBackupId,
+                cloudWalletId: ob.cloudWalletId,
+              },
+              {getState: store.getState, dispatch},
+            );
+            break;
+          } catch (e) {
+            // Another creation took this name first. Nothing was written (createWallet checks the
+            // name before its first write): pick the next free name.
+            if (e?.code === 'DUPLICATE_ACCOUNT' && tries < NAME_TRIES) continue;
+            throw e;
+          }
         }
-      }
+      });
       // An imported wallet already has a backup (the words, key, QR code, chip or cloud file): no
       // reminder. Its record was written or deleted above, before the wallet was made.
       // The phrase and the password are encrypted and stored now: drop the plain copies.

@@ -105,7 +105,7 @@ export default function ImportPhrase({navigation}) {
     if (!canContinue) return;
     // Also sets the shielded (Z) seed flag (24 words) and clears a name confirmed for another phrase.
     ob.setRecoverySecret(result.phrase);
-    navigation.navigate(nextRoute('import', ROUTES.importPhrase, ob.flow));
+    navigation.navigate(nextRoute('import', ROUTES.importPhrase, ob.importFlow()));
   };
 
   return (

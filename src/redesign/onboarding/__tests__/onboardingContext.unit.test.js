@@ -91,6 +91,27 @@ describe('whenDeviceLockKnown', () => {
     unmount();
   });
 
+  it('importFlow: before the probe answers, the password path is chosen, so Use Face ID stays after Create password', () => {
+    const {ob, unmount} = renderOnboarding();
+    let flow;
+    act(() => {
+      flow = ob.current.importFlow();
+    });
+    expect(flow).toMatchObject({deviceLock: false, lockChoice: 'password'});
+    expect(ob.current.lockChoice).toBe('password');
+    // The probe answers later: the flow keeps the password path and its Face ID step.
+    act(() => ob.current.setDeviceLock({supported: true}));
+    expect(ob.current.flow).toMatchObject({deviceLock: true, lockChoice: 'password'});
+    unmount();
+  });
+
+  it('importFlow: once the probe answered, the flow as it is (Lock ValuMe when the phone can do it)', () => {
+    const {ob, unmount} = renderOnboarding();
+    act(() => ob.current.setDeviceLock({supported: true}));
+    expect(ob.current.importFlow()).toMatchObject({deviceLock: true, lockChoice: null});
+    unmount();
+  });
+
   it('gives null after the time limit (then no Lock step)', async () => {
     const {ob, unmount} = renderOnboarding();
     await expect(ob.current.whenDeviceLockKnown(5)).resolves.toBeNull();

@@ -67,7 +67,7 @@ jest.mock('../../components/useSecureScreen', () => ({afterSecureScreens: fn => 
 jest.mock('../../accounts/accountActions', () => ({lockWallet: () => {}}));
 jest.mock('../../state/redesignState', () => ({setHoldOnboarding: (...a) => mockHold(...a)}));
 const mockFreeName = jest.fn();
-jest.mock('../createWallet', () => ({createWallet: (...a) => mockCreate(...a), freeProfileName: (...a) => mockFreeName(...a)}));
+jest.mock('../createWallet', () => ({createWallet: (...a) => mockCreate(...a), freeProfileName: (...a) => mockFreeName(...a), oneCreationAtATime: task => task()}));
 // A5 (Add profile, recover): the lookup of a profile that holds the wallet, at its storage boundary.
 let mockStored = [];
 let mockPublicIds = [];
