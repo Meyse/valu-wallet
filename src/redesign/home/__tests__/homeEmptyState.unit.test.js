@@ -1,6 +1,6 @@
 // Home with the demo switch off (DEMO_HOME = false, Max 2026-12-12): an account with no real content
-// sees the designed Home (welcome card and "Profile created" row, then the "Requests & Credentials"
-// empty state), never the sample rows.
+// sees the designed Home (the "Requests & Credentials" empty state and the "Profile created" row; no
+// welcome card since Max's decision of 2026-12-17), never the sample rows.
 jest.setTimeout(60000);
 
 import React from 'react';
@@ -130,17 +130,19 @@ describe('Home without the demo rows', () => {
     expect(DEMO_HOME).toBe(false);
   });
 
-  it('a new wallet: the welcome card and the "Profile created" row, no sample rows', async () => {
+  it('a new wallet: no welcome card; the "Requests & Credentials" empty state and the "Profile created" row, no sample rows', async () => {
     await recordWalletMade(hashOf('Main wallet'), 'created');
     const renderer = await renderHome();
 
-    expect(has(renderer, 'home-welcome')).toBe(true);
+    expect(has(renderer, 'home-welcome')).toBe(false);
+    expect(textOf(renderer)).not.toContain('Welcome to ValuMe');
+    expect(has(renderer, 'home-requests-empty')).toBe(true);
     expect(textOf(renderer)).toContain('Profile created');
     expectNoSamples(renderer);
     act(() => renderer.unmount());
   });
 
-  it('after Dismiss: the "Requests & Credentials" empty state and the "Profile created" row', async () => {
+  it('a record from a build with the welcome card (dismissed): the same Home', async () => {
     await recordWalletMade(hashOf('Main wallet'), 'created');
     const key = `valu.redesign.welcome.${hashOf('Main wallet')}`;
     await AsyncStorage.setItem(key, JSON.stringify({...JSON.parse(await AsyncStorage.getItem(key)), dismissed: true}));
@@ -207,7 +209,7 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
     await act(async () => open.buttons[1].onPress());
     expect(sheet('home-identity-sheet').visible).toBe(false);
     expect(has(renderer, 'home-identity-row')).toBe(false);
-    expect(has(renderer, 'home-welcome')).toBe(true);
+    expect(has(renderer, 'home-requests-empty')).toBe(true);
     act(() => renderer.unmount());
 
     // Same app run: still hidden. Next start: back.
@@ -305,7 +307,7 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
     mockAttestation.mockRejectedValue(new Error('offline'));
     const renderer = await renderHome();
     expect(has(renderer, 'home-identity-row')).toBe(false);
-    expect(has(renderer, 'home-welcome')).toBe(true);
+    expect(has(renderer, 'home-requests-empty')).toBe(true);
     act(() => renderer.unmount());
   });
 
@@ -341,7 +343,7 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
       act(() => renderer.unmount());
     });
 
-    it('shows the checked offer as a Pass card named HumanPass with the issuer; the identity row goes; See more opens Receive', async () => {
+    it('shows the checked offer as a Pass card named HumanPass with the issuer; the identity row goes; a tap on the row opens Receive', async () => {
       mockGetAttestation.mockResolvedValue({data: humanPass.deeplink});
       const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(humanPass.dataHex));
       const card = {...describeCredential(mmrDescriptor), name: 'HumanPass', issuer: {iAddress: humanPass.issuer, name: 'ValuAttestation@'}};
@@ -356,8 +358,10 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
       // The tag of the card, as its own text.
       expect(text.split('\n')).toContain('Pass');
       expect(has(renderer, 'home-identity-row')).toBe(false);
-      const seeMore = renderer.root.find(n => n.props.testID === 'home-request-open' && typeof n.props.onPress === 'function');
-      act(() => seeMore.props.onPress());
+      // A row with no buttons: the row opens the sheet (Max, 2026-12-17).
+      expect(renderer.root.findAll(n => n.props.label === 'See more' || n.props.label === 'Dismiss')).toHaveLength(0);
+      const row = renderer.root.find(n => n.props.testID === 'home-request-open' && typeof n.props.onPress === 'function');
+      act(() => row.props.onPress());
       expect(navigation.navigate).toHaveBeenCalledWith('RedesignReceiveCredential', {requestHex: expect.any(String)});
       act(() => renderer.unmount());
       // The card is open: the next visit sends nothing.

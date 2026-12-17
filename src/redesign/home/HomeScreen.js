@@ -1,6 +1,6 @@
 // New Home (R16, with the team's Crypto "Total Balance" block from Paper p-1-0).
-// First run: the welcome card (R16). After "Dismiss": the balance of this wallet, from the same
-// redux data and refresh calls as the old Home. Activity shows how this wallet was made.
+// No welcome card (Max, 2026-12-17): the balance of this wallet (off for now, SHOW_BALANCES), from
+// the same redux data and refresh calls as the old Home. Activity shows how this wallet was made.
 // Backup (Paper p-5-0): the first funds open a sheet one time; after "Later" a card stays on top
 // of Home until the backup is done. Neither blocks the wallet.
 // Identity check (design A3): one row in the same card slot, one thing at a time, the backup card
@@ -26,7 +26,7 @@ import Sheet, {BackdropSourceContext} from '../components/Sheet';
 import {formatCrypto, formatFiat, rateFor, summarizeBalances} from '../logic/balances';
 import {assetPresentation} from '../logic/assetPresentation';
 import {CoinAvatar} from '../money/parts';
-import {dismissWelcome, readWelcome, timeAgo} from '../state/welcomeState';
+import {readWelcome, timeAgo} from '../state/welcomeState';
 import {backupPrompt, markFundsSheetShown, readBackup} from '../state/backupState';
 import {colors, type} from '../theme/tokens';
 import {TAB_BAR_CLEARANCE} from './tabBarMetrics';
@@ -113,7 +113,8 @@ export default function HomeScreen({navigation}) {
   const hexSize = {width: screenWidth, height: Math.round(screenWidth / HEX_BACKGROUND.aspectRatio)};
   const dispatch = useDispatch();
   const store = useStore();
-  const [welcome, setWelcome] = useState(undefined); // undefined while loading
+  // How this wallet was made (the Activity row "Profile created"); undefined while loading.
+  const [welcome, setWelcome] = useState(undefined);
   const [backup, setBackup] = useState(null);
   const [fundsSheet, setFundsSheet] = useState(false);
   const root = useRef(null);
@@ -388,11 +389,9 @@ export default function HomeScreen({navigation}) {
         },
       ]
     : [];
-  // Paper p-5-0: the backup card takes the place of the welcome card, and Home after the backup
-  // (09) has no card. The identity card takes it too (one card at a time), and so does the Valu ID
-  // row. The demo Home (team reference) has no welcome card.
-  const showWelcome = !DEMO_HOME && welcome && !welcome.dismissed && !slot && !valuRow && !backup?.backedUpAt;
-  const showBalances = SHOW_BALANCES && !showWelcome && welcome !== undefined;
+  // Paper p-5-0: Home after the backup (09) has no card. One card at a time in the slot (backup or
+  // identity check), the Valu ID row above it.
+  const showBalances = SHOW_BALANCES && welcome !== undefined;
   const {rows: credentialActivity, count: credentialCount, loaded: credentialsLoaded} = useCredentialActivity();
   const openRequests = useOpenRequests().filter(r => r.title);
   const real = [...credentialActivity];
@@ -412,11 +411,6 @@ export default function HomeScreen({navigation}) {
     ...(showSamples ? DEMO_ACTIVITY : []),
   ];
   const openActivity = row => navigation.navigate('RedesignCredentialDetail', {id: row.id});
-
-  const onDismiss = () => {
-    setWelcome(w => ({...w, dismissed: true}));
-    dismissWelcome(accountHash);
-  };
 
   return (
     <BackdropSourceContext.Provider value={root}>
@@ -490,20 +484,6 @@ export default function HomeScreen({navigation}) {
             onClose={() => onIdentityAction('hide')}
           />
         ) : null}
-        {showWelcome ? (
-          <View style={styles.card} testID="home-welcome">
-            <View style={{gap: 16}}>
-              <Icon name="welcomeCard" />
-              <View style={{gap: 16}}>
-                <Text style={[type.titleCard, styles.text]} accessibilityRole="header">
-                  Welcome to ValuMe
-                </Text>
-                <Text style={[type.body, styles.text]}>Your profile is set up. Receive funds to get started.</Text>
-              </View>
-            </View>
-            <ValuButton label="Dismiss" onPress={onDismiss} testID="home-welcome-dismiss" />
-          </View>
-        ) : null}
         {showBalances ? (
           <View style={styles.balance} testID="home-balance">
             <Text style={[type.labelSmall, styles.text]}>Total Balance</Text>
@@ -542,11 +522,10 @@ export default function HomeScreen({navigation}) {
           </View>
         ) : null}
 
-        {/* Backup and welcome card each have a white button: then "See more" is quiet (one filled button per view). */}
         {/* The free space between the top cards and Activity: requests at its top, or the empty state
             in its middle when nothing else is on Home. Activity stays at the bottom. */}
         <View style={styles.middle}>
-          <HomeRequests navigation={navigation} showEmpty={!showWelcome && !slot && !valuRow} otherFilledButton={slot === 'backup' || !!showWelcome} />
+          <HomeRequests navigation={navigation} showEmpty={!slot && !valuRow} below={!!slot || !!valuRow} />
         </View>
 
         <View style={styles.section}>
