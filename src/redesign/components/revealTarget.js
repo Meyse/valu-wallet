@@ -36,3 +36,19 @@ export const revealTarget = ({fieldTop, fieldHeight, extra = 0, visible, end = 0
   const fieldRoom = fieldTop + fieldHeight + REVEAL_MARGIN + extra - visible;
   return Math.min(Math.max(fieldRoom, end), labelTop);
 };
+
+// The field wins (Max, 2026-12-18, import screens at the largest text): whatever else the scroll
+// would show (a hint, the button, the label), the focused field's own box stays in view, its edge
+// FIELD_EDGE inside the scroll area. When the area is shorter than the field, its top wins (the
+// start of the key, the slot number). to: the target so far; visible: the scroll area's height.
+export const FIELD_EDGE = 4;
+export const fieldInView = ({to, fieldTop, fieldHeight, visible}) =>
+  Math.min(Math.max(to, fieldTop + fieldHeight + FIELD_EDGE - visible), fieldTop - FIELD_EDGE);
+
+// Android, pinFooter (the import screens): with the keyboard open, the scroll area between the top
+// bar and the pinned Continue (and the word bar) cannot hold the focused field with a little room
+// (360 x 640 at font 2.0 and the largest display size: about 55 dp under the top bar, a key field of
+// 80). Then the screen is cramped: Continue ends the content and the top bar scrolls with it
+// (DenseScreenAndroid), until the keyboard closes.
+export const CRAMPED_ROOM = FIELD_LABEL_ROOM_MIN + 2 * FIELD_EDGE;
+export const isCramped = ({visible, fieldHeight}) => visible < fieldHeight + CRAMPED_ROOM;

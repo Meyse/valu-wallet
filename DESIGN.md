@@ -1304,6 +1304,14 @@ Decision of 2026-12-17 (Max). Files: `onboarding/import/ImportWaySheet.js`,
   screen leaves out the step icon, has 16 between its parts and a field of 80
   (112 elsewhere), so field, hint, Scan QR and "Use words instead" show
   without a scroll at text size 1.
+- The field wins (re-check of 2026-12-18, largest text): a focused field is
+  always in full above the keyboard (and the word bar), before its label,
+  hint or Continue. Android, when it does not fit between the top bar and
+  the pinned Continue (`isCramped`; 360 x 640 at font 2.0 and the largest
+  display size: about 55 dp under the top bar), until the keyboard closes
+  Continue ends the content (under the field, reachable by scroll) and the
+  top bar scrolls with the content (scroll up for Back and Paste; system
+  Back works). iOS fits again once the scroll area has its keyboard size.
 - A private key pasted on the phrase screen (top bar Paste, or into a slot)
   shows the notice "This is a private key, not words." under the title, with
   the dark button "Use as private key"; it opens the key screen with the key
