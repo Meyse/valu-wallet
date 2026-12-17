@@ -5,7 +5,8 @@
 */
 
 import Store from '../../../../../store/index'
-import { getSynchronizerInstance } from 'react-native-verus'
+/* global performance */
+import { getSynchronizerInstance, Synchronizer } from 'react-native-verus'
 import BigNumber from 'bignumber.js'
 import { satsToCoins } from '../../../../../utils/math'
 import {
@@ -711,8 +712,9 @@ export const closeDlightWallet = async (
     if (accountClose && pendingNativeTeardowns.has(nativeTeardownKey)) return closeUncertain();
 
     // A delete has one deadline for the retry stop, the open and the erase: after it, the account
-    // reports the failure, so no erase may start later.
-    let deadline = Date.now() + timeoutMs;
+    // reports the failure, so no erase may start later. The deadline uses the monotonic clock:
+    // a wall clock set back must not extend it.
+    let deadline = performance.now() + timeoutMs;
     let attempt = 0;
     if (
       clearDb &&
@@ -767,8 +769,10 @@ export const closeDlightWallet = async (
 
     while (true) {
       // A retry the user asked for (the alert) gets its own deadline.
-      if (attempt++ > 0) deadline = Date.now() + timeoutMs;
+      if (attempt++ > 0) deadline = performance.now() + timeoutMs;
       let attemptTimedOut = false;
+      // Set when the deadline passed before the erase: the delete fails, also when the timer fires late.
+      let expired = false;
       try {
         const nativeClose = (async () => {
           // A native initialize/open may resolve after Redux still reports the
@@ -830,9 +834,12 @@ export const closeDlightWallet = async (
 
           if (clearDb && !teardownWalletIsOpen) await openWithCapturedSeed();
 
-          if (clearDb && (attemptTimedOut || Date.now() >= deadline)) {
+          if (clearDb && (attemptTimedOut || performance.now() >= deadline)) {
             // The delete already failed. No erase: stop the wallet instead (this stays tracked).
-            if (teardownWalletIsOpen) return closeWallet(id, accountHash, proto);
+            // Stop it through its own instance: the shared wrapper may already belong to the
+            // next profile, and a stop through it would remove that profile's listeners.
+            expired = true;
+            if (teardownWalletIsOpen) return new Synchronizer(accountHash, id).stop();
             return undefined;
           }
 
@@ -855,7 +862,7 @@ export const closeDlightWallet = async (
           return closeResult;
         })();
         trackNativeTeardown(nativeTeardownKey, nativeClose);
-        await withTimeout(nativeClose, Math.max(0, deadline - Date.now()), () => {
+        await withTimeout(nativeClose, Math.max(0, deadline - performance.now()), () => {
           attemptTimedOut = true;
           return makeDlightCloseError(
             'DLIGHT_TEARDOWN_TIMEOUT',
@@ -864,6 +871,10 @@ export const closeDlightWallet = async (
             clearDb,
           );
         });
+        // A delete returns "erased" only when the erase was issued and reported done.
+        if (expired) {
+          throw makeDlightCloseError('DLIGHT_TEARDOWN_TIMEOUT', id, accountHash, clearDb);
+        }
 
         publishClosed();
         return {

@@ -24,6 +24,10 @@ jest.mock('../../../store/index', () => ({
 }));
 jest.mock('react-native-verus', () => ({
   getSynchronizerInstance: jest.fn(() => ({subscribe: jest.fn()})),
+  // An own wrapper of one wallet: its stop is a native stop of that wallet.
+  Synchronizer: jest.fn().mockImplementation((alias, network) => ({
+    stop: () => mockNative.closeWallet(network, alias, 'vrsc'),
+  })),
 }));
 jest.mock('../../api/channels/dlight/callCreators', () => mockNative);
 jest.mock('../../keys', () => ({isDlightSpendingKey: jest.fn(() => false)}));
@@ -307,6 +311,45 @@ describe('a dlight stop that does not complete (D1)', () => {
         .toBeGreaterThan(mockNative.openWallet.mock.invocationCallOrder[0]);
     });
 
+    it('J01: the stop of the late wallet ends 3 ms after the deadline, the timer fires 16 ms late: the delete fails, no erase', async () => {
+      await unlockWithoutZ();
+      let stops = 0;
+      mockNative.closeWallet.mockImplementation(() => after(++stops === 1 ? 9000 : 3)());
+      mockNative.openWallet.mockImplementation(after(21001, {result: true}));
+      // The delete's timer (21 s left after the 9 s stop) runs one 16 ms frame late.
+      const realSetTimeout = global.setTimeout;
+      const lateTimer = jest.spyOn(global, 'setTimeout').mockImplementation(
+        (callback, ms, ...args) => realSetTimeout(callback, ms === 21000 ? 21016 : ms, ...args),
+      );
+      let timerDelays;
+      try {
+        await expect(deleteProfile(accountA)).rejects.toMatchObject({code: 'ACCOUNT_TEARDOWN_FAILED'});
+      } finally {
+        timerDelays = lateTimer.mock.calls.map(([, ms]) => ms);
+        lateTimer.mockRestore();
+      }
+      expect(timerDelays).toContain(21000);
+      expect(mockNative.eraseWallet).not.toHaveBeenCalled();
+      expect(stops).toBe(2);
+    });
+
+    it('J03: the wall clock goes back 10 s during the retry stop: no erase after the reported failure', async () => {
+      await unlockWithoutZ();
+      mockNative.closeWallet.mockImplementation(after(9000));
+      mockNative.openWallet.mockImplementation(after(27000, {result: true}));
+
+      const deleting = deleteProfile(accountA);
+      const outcome = deleting.catch(error => error);
+      await jest.advanceTimersByTimeAsync(5000);
+      jest.setSystemTime(Date.now() - 10000);
+      expect(await outcome).toMatchObject({code: 'ACCOUNT_TEARDOWN_FAILED'});
+      for (let i = 0; i < 60; i++) await jest.advanceTimersByTimeAsync(1000);
+      expect(mockNative.openWallet).toHaveBeenCalledTimes(1);
+      expect(mockNative.eraseWallet).not.toHaveBeenCalled();
+    });
+
+    // Guards the other side of the deadline: a normal delete must still erase (it cannot detect
+    // the removal of the H01 fix, which only changes slow deletes).
     it('a fast stop and open: the delete erases', async () => {
       await unlockWithoutZ();
       mockNative.closeWallet.mockImplementation(after(1000));
