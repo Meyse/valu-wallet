@@ -9,9 +9,9 @@ import Icon from '../components/Icon';
 import {RIPPLE, RIPPLE_ICON, pressedStyle, rippleClip} from '../components/press';
 import {colors, radius, type} from '../theme/tokens';
 import {timeAgo} from '../state/welcomeState';
-import {closeRequest, useOpenRequests, useSharedActivity} from './credentialRequests';
+import {closeRequest, orderedRequests, useOpenRequests, useSharedActivity} from './credentialRequests';
 import {useStoredCredentials} from './useStoredCredentials';
-import {cardTextColour, NEUTRAL_CARD_COLOUR} from './credentialFormat';
+import {cardTextColour, NEUTRAL_CARD_COLOUR, shownName} from './credentialFormat';
 import {rowCloseLabel} from './rowClose';
 import {HOME_SVG} from '../home/homeArt';
 
@@ -125,7 +125,7 @@ function RequestRow({item, onOpen, first}) {
 export function HomeRequests({navigation, showEmpty, below = false}) {
   // Only checked requests: the sheet names them (issuer or requester, and the item) once the check
   // has passed. A request still being checked or refused has no title and is not shown.
-  const requests = useOpenRequests().filter(r => r.title);
+  const requests = orderedRequests(useOpenRequests().filter(r => r.title));
   const open = item => navigation.navigate(item.route, {requestHex: item.hex});
   if (requests.length === 0) {
     return showEmpty ? (
@@ -168,12 +168,12 @@ export function useCredentialActivity() {
       key: `credential-${i.id}`,
       id: i.id,
       at: i.receivedAt,
-      title: i.card.name,
+      title: shownName(i.card),
       body: i.card.kind === 'pass' ? 'Pass Accepted' : 'You accepted a credential',
       // Data that fails its integrity check is not issuer-branded: the neutral tile, no issuer colour or logo image.
       tile: i.verified
-        ? {colour: i.card.colour, logo: i.card.logo, logoImage: i.card.logoImage, title: i.card.name}
-        : {logo: (i.card.name || '').charAt(0).toUpperCase()},
+        ? {colour: i.card.colour, logo: i.card.logo, logoImage: i.card.logoImage, title: shownName(i.card)}
+        : {logo: (shownName(i.card) || '').charAt(0).toUpperCase()},
     }))
     .concat(sharedRows);
   // count: every stored item, also one without a time (it has no activity row but is real content), and each Shared row.

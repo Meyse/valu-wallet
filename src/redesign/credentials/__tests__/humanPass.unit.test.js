@@ -174,7 +174,7 @@ describe('one fetch per profile per app run', () => {
   let check;
   let clock;
   let stored;
-  const deps = () => ({valu, check, linkedIds: async () => [HOLDER], hasProof: async () => stored, dev: false, now: () => clock});
+  const deps = () => ({valu, check, linkedIds: async () => [HOLDER], hasStored: async () => stored, dev: false, now: () => clock});
   beforeEach(() => {
     resetHumanPassMemory();
     clearRequests();

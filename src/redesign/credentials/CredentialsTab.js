@@ -18,12 +18,12 @@ import {colors, radius, type} from '../theme/tokens';
 import {HEX_BACKGROUND, HOME_SVG} from '../home/homeArt';
 import CredentialCard, {CardGradient} from './CredentialCard';
 import {credentialSections, rowStatus} from './credentialSections';
-import {cardPalette} from './credentialFormat';
+import {cardPalette, shownName} from './credentialFormat';
 import {useStoredCredentials} from './useStoredCredentials';
 import {useExpiryClock} from './useExpiryClock';
 import {TAB_BAR_CLEARANCE} from '../home/tabBarMetrics';
 
-const cardLabel = item => `${item.card.name}${!item.verified ? ', not verified' : item.expired ? ', expired' : ''}`;
+const cardLabel = item => `${shownName(item.card)}${!item.verified ? ', not verified' : item.expired ? ', expired' : ''}`;
 
 function Stack({items, onOpen, testID}) {
   return (
@@ -94,7 +94,7 @@ function CardRow({item, onOpen, last, hideExpired, testID}) {
         <View style={[styles.rowMain, stacked && stackStyles.column]}>
           <View style={[styles.rowLabel, stacked && stackStyles.part]}>
             <Text style={[type.label, styles.text]} numberOfLines={1}>
-              {item.card.name}
+              {shownName(item.card)}
             </Text>
             {line ? <Text style={[type.bodySmall, styles.muted]}>{line}</Text> : null}
           </View>

@@ -10,7 +10,7 @@ import {colors, radius, type} from '../theme/tokens';
 import CredentialCard from './CredentialCard';
 import {useStoredCredentials} from './useStoredCredentials';
 import {useIdentityName} from './identityNames';
-import {isExpired} from './credentialFormat';
+import {isExpired, shownName} from './credentialFormat';
 import {useExpiryClock} from './useExpiryClock';
 
 const longDate = date =>
@@ -57,6 +57,8 @@ export default function CredentialDetail({navigation, route}) {
             {item.card.issueDate ? <Row label="Issued" value={longDate(item.card.issueDate)} /> : null}
             {item.card.expiryDate ? <Row label={item.expired ? 'Expired' : 'Expires'} value={longDate(item.card.expiryDate)} /> : null}
             <Row label="Type" value={item.card.kind === 'pass' ? 'Pass' : 'Credential'} />
+            {/* A card shown under a plain name (the identity credential) keeps its signed name here. */}
+            {shownName(item.card) !== item.card.name ? <Row label="Name" value={item.card.name} /> : null}
           </View>
         </>
       ) : null}

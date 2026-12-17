@@ -201,14 +201,16 @@ export default function HomeScreen({navigation}) {
     }, [accountHash]),
   );
 
-  // S7: the HumanPass offer card (credentials/humanPassOffer.js), fetched at a Home focus.
+  // S7: the HumanPass and identity credential offer rows (credentials/humanPassOffer.js), fetched at
+  // a Home focus.
   const humanPass = useHumanPassOffer({state: identity.state, focused, active: appActive, reload: identity.reload});
-  // The HumanPass was accepted: the state reads as done at once (the proof is in the wallet, so the
-  // read is local, no Valu request).
+  // The HumanPass or the identity credential was accepted: the state reads as done at once (the
+  // proof is in the wallet, so the read is local, no Valu request).
+  const proofStored = humanPass.hasPass || humanPass.hasIdentityCredential;
   useEffect(() => {
-    if (humanPass.hasPass && identity.state && identity.state !== IDENTITY.DONE) identity.reload();
+    if (proofStored && identity.state && identity.state !== IDENTITY.DONE) identity.reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [humanPass.hasPass, identity.state]);
+  }, [proofStored, identity.state]);
 
   // The identity check status: on focus (at most every 30 s) and when the app comes back to the
   // front while Home is shown. No read once the proof is in the wallet.

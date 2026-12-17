@@ -1,13 +1,16 @@
-// Home's part of the HumanPass offer (humanPassOffer.js): at each Home focus while the identity
-// check is PROOF_READY and no HumanPass is stored, offerHumanPass decides whether to fetch, show the
-// kept offer again, or do nothing. Returns {offerOpen, hasPass}: the HumanPass card of this profile
-// is open on Home; a HumanPass is in the wallet (the identity check is then done).
+// Home's part of the two offers of the identity check (humanPassOffer.js): at each Home focus,
+// offerHumanPass (PROOF_READY, no HumanPass stored; at DONE only the kept offer of this run) and
+// then offerIdentityCredential (PROOF_READY or DONE, no identity credential stored) decide whether
+// to fetch, show the kept offer again, or do nothing. Returns {offerOpen, hasPass,
+// hasIdentityCredential}: the HumanPass row of this profile is open on Home; a HumanPass is in the
+// wallet; the identity credential is in the wallet (either one: the identity check is done).
 import {useEffect, useRef} from 'react';
 import {useSelector, useStore} from 'react-redux';
 import {IDENTITY} from './proofOfPersonhoodStatus';
 import {useOpenRequests} from './credentialRequests';
 import {useStoredCredentials} from './useStoredCredentials';
-import {isHumanPassCard, offerHumanPass} from './humanPassOffer';
+import {isHumanPassCard, offerHumanPass, offerIdentityCredential} from './humanPassOffer';
+import {isIdentityCredentialCard} from './credentialFormat';
 
 // While Home is open and in front and the check is APPROVED (the Valu ID is not linked yet), the
 // status is read again every 10 s until it is PROOF_READY (the effect below then fetches the offer),
@@ -22,11 +25,18 @@ export function useHumanPassOffer({state, focused, active = true, reload}) {
   // Only a read of this profile's store that worked says "no HumanPass" (else nothing is fetched).
   const storedKnown = stored.loaded && stored.current && !stored.error;
   const hasPass = storedKnown && stored.items.some(i => isHumanPassCard(i.card));
+  const hasIdentityCredential = storedKnown && stored.items.some(i => isIdentityCredentialCard(i.card));
   const offerOpen = useOpenRequests().some(r => r.humanPassOf === accountHash && !!r.title);
   useEffect(() => {
-    if (!focused || state !== IDENTITY.PROOF_READY || !storedKnown || hasPass) return;
-    offerHumanPass({getState: store.getState, hasPass}).catch(() => {});
-  }, [focused, state, storedKnown, hasPass, store]);
+    const done = state === IDENTITY.DONE;
+    if (!focused || (state !== IDENTITY.PROOF_READY && !done) || !storedKnown || (hasPass && hasIdentityCredential)) return;
+    const getState = store.getState;
+    // The HumanPass first: its fetch ends before the identity credential's starts.
+    (async () => {
+      if (!hasPass) await offerHumanPass({getState, hasPass, keptOnly: done}).catch(() => {});
+      if (!hasIdentityCredential) await offerIdentityCredential({getState, hasCredential: hasIdentityCredential, hasPass});
+    })().catch(() => {});
+  }, [focused, state, storedKnown, hasPass, hasIdentityCredential, store]);
   const waiting = focused && active && state === IDENTITY.APPROVED && !hasPass && !!reload;
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
@@ -39,5 +49,5 @@ export function useHumanPassOffer({state, focused, active = true, reload}) {
     }, OFFER_POLL_MS);
     return () => clearInterval(timer);
   }, [waiting]);
-  return {offerOpen, hasPass};
+  return {offerOpen, hasPass, hasIdentityCredential};
 }

@@ -343,30 +343,38 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
       act(() => renderer.unmount());
     });
 
-    it('shows the checked offer as a Pass card named HumanPass with the issuer; the identity row goes; a tap on the row opens Receive', async () => {
-      mockGetAttestation.mockResolvedValue({data: humanPass.deeplink});
+    it('shows the checked offers as rows, the HumanPass first, then "Identity credential", with the issuer; the identity row goes; a tap on the row opens Receive', async () => {
+      // The HumanPass with {credential: "humanpass"}; the identity credential with no body (another offer).
+      const identity = require('../../credentials/__tests__/fixtures/uk-passport-none.json');
+      mockGetAttestation.mockImplementation(async body => ({data: body ? humanPass.deeplink : identity.deeplink}));
       const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(humanPass.dataHex));
       const card = {...describeCredential(mmrDescriptor), name: 'HumanPass', issuer: {iAddress: humanPass.issuer, name: 'ValuAttestation@'}};
-      mockCheckOffer.mockResolvedValue({phase: 'ready', result: {card, mmrDescriptor, signatureData}});
+      const idCard = {...card, kind: 'credential', type: null, name: 'Valu Proof of Personhood'};
+      const humanPassHex = require('../../credentials/humanPassOffer').offerHexOf(humanPass.deeplink);
+      mockCheckOffer.mockImplementation(async ({hex}) => ({phase: 'ready', result: {card: hex === humanPassHex ? card : idCard, mmrDescriptor, signatureData}}));
       let renderer = await renderHome();
-      expect(mockGetAttestation).toHaveBeenCalledTimes(1);
-      expect(mockCheckOffer).toHaveBeenCalledTimes(1);
+      expect(mockGetAttestation.mock.calls.map(c => c[0])).toEqual([{credential: 'humanpass'}, undefined]);
+      expect(mockCheckOffer).toHaveBeenCalledTimes(2);
       const text = textOf(renderer);
       expect(has(renderer, 'home-requests')).toBe(true);
       expect(text).toContain('ValuAttestation@');
-      expect(text).toContain('HumanPass');
-      // The tag of the card, as its own text.
-      expect(text.split('\n')).toContain('Pass');
+      expect(text).not.toContain('Valu Proof of Personhood');
+      const lines = text.split('\n');
+      expect(lines.indexOf('HumanPass')).toBeGreaterThan(-1);
+      expect(lines.indexOf('Identity credential')).toBeGreaterThan(lines.indexOf('HumanPass'));
+      // The tag of each row, as its own text.
+      expect(lines).toContain('Pass');
+      expect(lines).toContain('Credential');
       expect(has(renderer, 'home-identity-row')).toBe(false);
       // A row with no buttons: the row opens the sheet (Max, 2026-12-17).
       expect(renderer.root.findAll(n => n.props.label === 'See more' || n.props.label === 'Dismiss')).toHaveLength(0);
-      const row = renderer.root.find(n => n.props.testID === 'home-request-open' && typeof n.props.onPress === 'function');
+      const row = renderer.root.findAll(n => n.props.testID === 'home-request-open' && typeof n.props.onPress === 'function')[0];
       act(() => row.props.onPress());
-      expect(navigation.navigate).toHaveBeenCalledWith('RedesignReceiveCredential', {requestHex: expect.any(String)});
+      expect(navigation.navigate).toHaveBeenCalledWith('RedesignReceiveCredential', {requestHex: humanPassHex});
       act(() => renderer.unmount());
-      // The card is open: the next visit sends nothing.
+      // The rows are open: the next visit sends nothing.
       renderer = await renderHome();
-      expect(mockGetAttestation).toHaveBeenCalledTimes(1);
+      expect(mockGetAttestation).toHaveBeenCalledTimes(2);
       act(() => renderer.unmount());
     });
   });

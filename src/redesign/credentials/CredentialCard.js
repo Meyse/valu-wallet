@@ -14,7 +14,8 @@ import {Image, StyleSheet, View} from 'react-native';
 import {Text, useStacked} from '../components/Text';
 import Svg, {Circle, Defs, LinearGradient, Path, Rect, Stop} from 'react-native-svg';
 import {fonts, radius, type} from '../theme/tokens';
-import {cardPalette, CARD_TEXT_DARK, PASS_QR_ECL, PASS_QR_QUIET_MODULES, passQrPayload, qrModuleCount, shortDate, shownValue} from './credentialFormat';
+import {cardFieldGroups} from './shareFields';
+import {cardPalette, CARD_TEXT_DARK, PASS_QR_ECL, PASS_QR_QUIET_MODULES, passQrPayload, qrModuleCount, shortDate, shownName, shownValue} from './credentialFormat';
 
 export const STRIP_HEIGHT = 52;
 
@@ -226,7 +227,7 @@ export default function CredentialCard({
   // An open pass shows its number under the code, not again as a field.
   const codeField = openPass && !notVerified ? passQrPayload(card)?.field : null;
   const shownFields = full ? card.fields.filter(f => f !== codeField) : isPass ? card.fields.slice(0, 4) : [];
-  const label = `${card.name}, ${isPass ? 'pass' : 'credential'}${notVerified ? ', not verified' : expired ? ', expired' : notValid ? ', not valid' : ''}`;
+  const label = `${shownName(card)}, ${isPass ? 'pass' : 'credential'}${notVerified ? ', not verified' : expired ? ', expired' : notValid ? ', not valid' : ''}`;
   const mark = notVerified ? 'NOT VERIFIED' : expired ? 'EXPIRED' : notValid ? 'NOT VALID' : null;
   const palette = cardPalette(card.colour);
   const {ink} = palette;
@@ -264,7 +265,7 @@ export default function CredentialCard({
       {full ? stamp : null}
       <View style={styles.header}>
         <Text style={[type.label, styles.title, {color: ink}]} numberOfLines={strip ? 1 : 2} accessibilityRole="header">
-          {card.name}
+          {shownName(card)}
         </Text>
         <Logo card={card} ink={ink} full={full} />
       </View>
@@ -279,7 +280,22 @@ export default function CredentialCard({
               accessibilityLabel="Photo"
             />
           ) : null}
-          {shownFields.length > 0 ? (
+          {shownFields.length > 0 && full && !openPass ? (
+            // An open credential: its fields in groups (personal data, document, technical data
+            // last), with a heading per group when there is more than one.
+            cardFieldGroups(shownFields).map(g => (
+              <View key={g.title ?? 'fields'} style={styles.fieldList} testID={g.title ? `card-group-${g.title.split(' ')[0].toLowerCase()}` : undefined}>
+                {g.title ? (
+                  <Text style={[type.labelSmall, {color: ink}]} accessibilityRole="header">
+                    {g.title}
+                  </Text>
+                ) : null}
+                {g.fields.map(f => (
+                  <Field key={f.key} label={f.label} value={f.value} fieldKey={f.key} wide ink={ink} />
+                ))}
+              </View>
+            ))
+          ) : shownFields.length > 0 ? (
             <View style={full && (!openPass || stacked) ? styles.fieldList : styles.fieldGrid}>
               {shownFields.map(f => (
                 <Field key={f.key} label={f.label} value={f.value} fieldKey={f.key} wide={full && (!openPass || stacked)} ink={ink} />

@@ -7,7 +7,7 @@
 // after the store was read). Returns {passes, expiredPasses, credentials}: passes and credentials in
 // store order (the tab shows them oldest first: the passes stack with the newest in front); expiredPasses newest expiry first, a
 // pass whose expiry does not read as a date last, and the newest received first between equal dates.
-import {isExpired, shortDate} from './credentialFormat';
+import {isExpired, shortDate, shownName} from './credentialFormat';
 
 const expiryTime = item => (item.card.expiryUnreadable || !item.card.expiryDate ? -Infinity : item.card.expiryDate.getTime());
 
@@ -38,6 +38,6 @@ export function rowStatus(item, {hideExpired = false} = {}) {
   const date = card.expiryUnreadable ? null : shortDate(card.expiryDate);
   const line = item.expired ? (date ? `Expired ${date}` : 'Expired') : date ? `Expires ${date}` : null;
   const mark = !item.verified ? 'NOT VERIFIED' : item.expired && !hideExpired ? 'EXPIRED' : null;
-  const label = [card.name, line, !item.verified ? 'not verified' : null].filter(Boolean).join(', ');
+  const label = [shownName(card), line, !item.verified ? 'not verified' : null].filter(Boolean).join(', ');
   return {line, mark, label};
 }

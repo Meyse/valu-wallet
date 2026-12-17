@@ -50,6 +50,25 @@ const DERIVED_FIELD_LABELS = {
   iMKqcJ4KM3qR4vkXm2UTpgNHxxKFZ6ZVTR: 'Valid for',
 };
 
+// Leaves of the identity check (the full Valu credential): plain labels, never the last word of
+// the key ("Createdat", "Status"). Their values show in plain words (shownValue).
+const CHECK_LEAF_LABELS = {
+  [IDENTITY_KEYS.IDENTITY_ACCOUNT_ID.vdxfid]: 'Valu account',
+  [IDENTITY_KEYS.IDENTITY_ACCOUNT_CREATEDAT.vdxfid]: 'Account created',
+  [IDENTITY_KEYS.IDENTITY_ACCOUNT_COMPLETEDAT.vdxfid]: 'Checked on',
+  [IDENTITY_KEYS.IDENTITY_VERIFICATION_STATUS.vdxfid]: 'Identity check',
+  [IDENTITY_KEYS.IDENTITY_IDNUMBER_VALUE.vdxfid]: 'Document number',
+  [IDENTITY_KEYS.IDENTITY_IDNUMBER_TYPE.vdxfid]: 'Document type',
+};
+const DATE_KEYS = new Set([IDENTITY_KEYS.IDENTITY_ACCOUNT_CREATEDAT.vdxfid, IDENTITY_KEYS.IDENTITY_ACCOUNT_COMPLETEDAT.vdxfid]);
+const STATUS_KEY = IDENTITY_KEYS.IDENTITY_VERIFICATION_STATUS.vdxfid;
+const DOCUMENT_TYPE_KEY = IDENTITY_KEYS.IDENTITY_IDNUMBER_TYPE.vdxfid;
+const GENDER_KEY = IDENTITY_KEYS.IDENTITY_GENDER.vdxfid;
+// The check's answer (Sumsub reviewAnswer) and document types (Sumsub idDocType) in plain words.
+const STATUS_WORDS = {GREEN: 'Verified', RED: 'Not verified'};
+const DOCUMENT_TYPE_WORDS = {PASSPORT: 'Passport', ID_CARD: 'ID card', DRIVERS: 'Driving licence', RESIDENCE_PERMIT: 'Residence permit'};
+const GENDER_WORDS = {M: 'Male', F: 'Female'};
+
 // The HumanPass leaf "Real human": a plain yes/no fact, shown as Yes / No (the pass and Receive do too).
 const REAL_HUMAN_KEY = 'iEZpGqf2LPJhsJ9F8gktPb1iNR7ttAHUdJ';
 
@@ -74,6 +93,15 @@ export const NEUTRAL_CARD_COLOUR = '#3A3F52';
 export const HUMANPASS_NAME = 'HumanPass';
 export const HUMANPASS_TYPE = 'pass/humanpass';
 export const isHumanPassCard = card => card?.name === HUMANPASS_NAME || card?.type === HUMANPASS_TYPE;
+
+// The full credential of the identity check (server /get-attestation without `credential`; the old
+// UI's proof). Its signed name stays as it is (stored, matched, shared); the wallet shows it as
+// "Identity credential" (Max, 2026-12-17), and the credential view keeps the real name in its rows.
+export const IDENTITY_CREDENTIAL_NAME = 'Valu Proof of Personhood';
+export const IDENTITY_CREDENTIAL_SHOWN_NAME = 'Identity credential';
+export const isIdentityCredentialCard = card => !!card && card.name === IDENTITY_CREDENTIAL_NAME && !isHumanPassCard(card);
+// The name a screen shows for a card (the card's own name for any other card).
+export const shownName = card => (isIdentityCredentialCard(card) ? IDENTITY_CREDENTIAL_SHOWN_NAME : card?.name);
 
 // Own-property lookup: a key from the data (for example "__proto__" or "constructor") never reads an
 // inherited value. Returns a string or undefined.
@@ -141,7 +169,8 @@ Object.values(IDENTITY_KEYS).forEach(entry => {
 });
 
 // Always a string.
-export const fieldLabel = key => ownLabel(DERIVED_FIELD_LABELS, key) || ownLabel(STANDARD_LABELS, key) || String(key ?? '');
+export const fieldLabel = key =>
+  ownLabel(DERIVED_FIELD_LABELS, key) || ownLabel(CHECK_LEAF_LABELS, key) || ownLabel(STANDARD_LABELS, key) || String(key ?? '');
 
 const isHexColour = value => typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
 
@@ -284,12 +313,37 @@ const AGE_OF_KEY = {
 
 // A signed yes/no value as the wallet shows it (the data itself is not changed). key (optional): the
 // leaf key; an age leaf reads "21+" for "true" and "Under 21" for "false" (HumanPass: "Age: 21+").
+// The leaves of the identity check read in plain words: the check's answer ("GREEN" -> "Verified";
+// another answer is "Not verified"), its dates ("17 Dec 2026"), the document type and the sex.
 export const shownValue = (value, key) => {
   const age = typeof key === 'string' && Object.prototype.hasOwnProperty.call(AGE_OF_KEY, key) ? AGE_OF_KEY[key] : null;
   if (age && value === 'true') return `${age}+`;
   if (age && value === 'false') return `Under ${age}`;
+  if (typeof value === 'string') {
+    const word = checkLeafWord(value, key);
+    if (word != null) return word;
+  }
   return value === 'true' ? 'Yes' : value === 'false' ? 'No' : value;
 };
+
+const DAY_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function checkLeafWord(value, key) {
+  if (key === STATUS_KEY) return ownLabel(STATUS_WORDS, value.trim().toUpperCase()) ?? 'Not verified';
+  if (DATE_KEYS.has(key)) {
+    // An ISO time or a date; a number of seconds or milliseconds since 1970.
+    const n = /^\d{9,13}$/.test(value.trim()) ? Number(value.trim()) : null;
+    const time = n != null ? (n < 1e11 ? n * 1000 : n) : Date.parse(value);
+    if (Number.isNaN(time)) return null;
+    const d = new Date(time);
+    return `${d.getUTCDate()} ${DAY_MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  }
+  if (key === DOCUMENT_TYPE_KEY) {
+    const code = value.trim().toUpperCase();
+    return ownLabel(DOCUMENT_TYPE_WORDS, code) ?? (/^[A-Z_]+$/.test(code) ? code.charAt(0) + code.slice(1).toLowerCase().replace(/_/g, ' ') : null);
+  }
+  if (key === GENDER_KEY) return ownLabel(GENDER_WORDS, value.trim().toUpperCase()) ?? null;
+  return null;
+}
 
 // The two plain facts of a HumanPass as the sheets show them ("Yes", "21+", "Under 21"), or null for any
 // other leaf. Nothing else is shown under them: the sent bytes do not change.
@@ -297,6 +351,10 @@ export const plainFactShown = (value, leafKey) => {
   const kind = leafValueKind(leafKey);
   return kind === 'age' || kind === 'fact' ? shownValue(value, leafKey) : null;
 };
+
+// A leaf of the identity check whose value has a plain word ("Verified", "17 Dec 2026"), or null.
+// The share list shows the word with the exact value sent under it.
+export const checkLeafShown = (value, leafKey) => (typeof value === 'string' ? checkLeafWord(value, leafKey) : null);
 
 // "pass/humanpass" -> "Pass", "credential/..." -> "Credential"; anything else as it is.
 export const plainTypeWord = value => {

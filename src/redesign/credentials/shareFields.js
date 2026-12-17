@@ -111,6 +111,14 @@ export function groupSentFields(sentFields, {saltNote = false, keyNote = null} =
   ].filter(g => g.fields.length > 0 || g.note || g.keyNote);
 }
 
+// The fields of an open credential card in the same groups ({title, fields}): personal data, the
+// document, technical data last. One group comes back without a title (the card then shows no
+// headings, as before).
+export function cardFieldGroups(fields) {
+  const groups = groupSentFields((fields || []).map(f => ({...f, leafKey: f.key}))).map(g => ({title: g.title, fields: g.fields}));
+  return groups.length > 1 ? groups : [{title: null, fields: fields || []}];
+}
+
 // What happens after Send, from the request's real response address (describeDestination).
 export function nextStepLine(destination) {
   if (destination?.kind === 'post') return `ValuMe sends it to ${destination.host}.`;

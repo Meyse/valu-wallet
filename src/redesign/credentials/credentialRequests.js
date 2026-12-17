@@ -4,6 +4,25 @@
 import {useEffect, useState} from 'react';
 import {GenericRequest} from 'verus-typescript-primitives';
 import {classifyRequest, REQUEST_KIND} from './credentialOffer';
+import {isHumanPassCard, isIdentityCredentialCard} from './credentialFormat';
+
+// The field of a Home row that marks it as this profile's offer of the identity check (the value is
+// the profile's accountHash): Home fetches no second offer of that item while the row is open
+// (humanPassOffer.js).
+export const OFFER_MARKER = Object.freeze({humanPass: 'humanPassOf', identity: 'identityCredentialOf'});
+export const offerMarkerOf = (card, accountHash) =>
+  !accountHash
+    ? null
+    : isHumanPassCard(card)
+      ? {[OFFER_MARKER.humanPass]: accountHash}
+      : isIdentityCredentialCard(card)
+        ? {[OFFER_MARKER.identity]: accountHash}
+        : null;
+
+// Home's order of the open rows (Max, 2026-12-17): the HumanPass first, then the identity
+// credential, then the rest as they came (newest first).
+const offerRank = r => (r[OFFER_MARKER.humanPass] ? 0 : r[OFFER_MARKER.identity] ? 1 : 2);
+export const orderedRequests = list => [...list].sort((a, b) => offerRank(a) - offerRank(b));
 
 export const ROUTE_FOR_KIND = {
   [REQUEST_KIND.offer]: 'RedesignReceiveCredential',

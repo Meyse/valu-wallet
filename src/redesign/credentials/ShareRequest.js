@@ -46,7 +46,7 @@ import {
   sharedFields,
   userDataDetailOf,
 } from './shareResponse';
-import {leafValueKind, plainFactShown, plainTypeWord} from './credentialFormat';
+import {checkLeafShown, leafValueKind, plainFactShown, plainTypeWord, shownName} from './credentialFormat';
 import {NETWORK_SYSTEM} from './credentialOffer';
 import {CredentialTile} from './HomeRequests';
 import {useIdentityNamesOn} from './identityNames';
@@ -628,7 +628,7 @@ export default function ShareRequest({navigation, route}) {
       setConfirm(false);
       setSend({phase: 'done', delivered, count: sentFields.length});
       closeRequest(hex);
-      rememberShare(hex, check.requester, delivered === 'none', item.card?.name);
+      rememberShare(hex, check.requester, delivered === 'none', item.card ? shownName(item.card) : null);
     } catch (e) {
       if (!mounted.current) return;
       // The confirm sheet closes so the error shows; the request stays open.
@@ -691,7 +691,7 @@ export default function ShareRequest({navigation, route}) {
     </Text>
   ) : null;
 
-  const itemName = chosen?.card.name ?? null;
+  const itemName = chosen ? shownName(chosen.card) ?? null : null;
   // The heading says what is asked ("Request: Proof of age"), the line under it who asks (Figma
   // "Share Request"; the request data has no title or reason of the requester, so the wallet writes
   // it).
@@ -712,7 +712,7 @@ export default function ShareRequest({navigation, route}) {
   };
 
   // One field that leaves the wallet, as a row of a list. A friendly word (an ID's name, the type's
-  // plain word, an age leaf as "21+") shows with the exact value sent on a second line. Other values
+  // plain word, an age leaf as "21+", a leaf of the identity check as "Verified" or a date) shows with the exact value sent on a second line. Other values
   // show exactly as sent: the leaves have no boolean data type, so the text "false" is not shown as "No".
   // asked: the first page (the Figma row form, "Required" for a field the request names); else a
   // row of "All fields".
@@ -726,7 +726,11 @@ export default function ShareRequest({navigation, route}) {
     }
     const kind = leafValueKind(f.leafKey);
     const friendly =
-      kind === 'identity' ? nameOf(f.value, chosenSystem) : kind === 'type' ? plainTypeWord(f.value) : plainFactShown(f.value, f.leafKey) ?? f.value;
+      kind === 'identity'
+        ? nameOf(f.value, chosenSystem)
+        : kind === 'type'
+          ? plainTypeWord(f.value)
+          : plainFactShown(f.value, f.leafKey) ?? checkLeafShown(f.value, f.leafKey) ?? f.value;
     // Age and Real human are plain facts: no raw "true" under them (the bytes sent do not change).
     const differs = friendly !== f.value && plainFactShown(f.value, f.leafKey) == null;
     return (
@@ -834,14 +838,14 @@ export default function ShareRequest({navigation, route}) {
                 disabled={!pickable}
                 accessibilityRole={pickable ? 'radio' : undefined}
                 accessibilityState={pickable ? {checked: selected} : undefined}
-                accessibilityLabel={`${c.card.name}${issuer ? `, ${issuer.charAt(0).toLowerCase()}${issuer.slice(1)}` : ''}`}
+                accessibilityLabel={`${shownName(c.card)}${issuer ? `, ${issuer.charAt(0).toLowerCase()}${issuer.slice(1)}` : ''}`}
                 testID={`share-item-${c.id.slice(0, 8)}`}
                 android_ripple={pickable ? RIPPLE : undefined}
                 style={[rippleClip, pickable ? styles.choice : styles.item, pickable && selected && styles.choiceSelected]}>
-                <CredentialTile colour={c.card.colour} logo={c.card.logo} logoImage={c.card.logoImage} title={c.card.name} />
+                <CredentialTile colour={c.card.colour} logo={c.card.logo} logoImage={c.card.logoImage} title={shownName(c.card)} />
                 <View style={styles.flex}>
                   <Text style={[type.label, styles.text]} numberOfLines={1}>
-                    {c.card.name}
+                    {shownName(c.card)}
                   </Text>
                   {issuer ? (
                     <Text style={[type.caption, styles.muted]} numberOfLines={1} ellipsizeMode="middle">

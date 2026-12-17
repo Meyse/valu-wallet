@@ -20,9 +20,9 @@ import {VALU_POL_PENDING, VALU_POL_READY} from '../../utils/constants/services';
 import {SUMSUB_OUTCOME} from '../../utils/sumsub/sumsubOutcome';
 import {parseStoredAttestationHex} from '../../utils/attestations/serializedAttestation';
 import {ATTESTATION_TYPE} from 'verus-typescript-primitives';
-import {HUMANPASS_NAME, HUMANPASS_TYPE, readLeaves} from './credentialFormat';
+import {HUMANPASS_NAME, HUMANPASS_TYPE, IDENTITY_CREDENTIAL_NAME, readLeaves} from './credentialFormat';
 
-export const PROOF_NAME = 'Valu Proof of Personhood';
+export const PROOF_NAME = IDENTITY_CREDENTIAL_NAME;
 // The credential onboarding issues (Max, 2026-12-15). Phase 3 fetches it (/get-attestation with
 // credential=humanpass); Phase 1 only names it.
 export const ONBOARDING_CREDENTIAL = HUMANPASS_NAME;
@@ -135,14 +135,22 @@ export const isProofEntry = item =>
   typeof item === 'object' &&
   (item.name === PROOF_NAME || item.name === HUMANPASS_NAME || storedTypeOf(item) === HUMANPASS_TYPE);
 
-export const hasProof = async () => {
+// One of the two items the identity check gives (Home offers each, credentials/humanPassOffer.js).
+const isEntry = item => !!item && typeof item === 'object';
+export const isHumanPassEntry = item => isEntry(item) && (item.name === HUMANPASS_NAME || storedTypeOf(item) === HUMANPASS_TYPE);
+export const isIdentityCredentialEntry = item => isEntry(item) && item.name === PROOF_NAME && !isHumanPassEntry(item);
+
+const anyStored = async test => {
   try {
     const attestations = await requestAttestationData(ATTESTATIONS_PROVISIONED);
-    return Object.values(attestations || {}).some(isProofEntry);
+    return Object.values(attestations || {}).some(test);
   } catch (e) {
     return false;
   }
 };
+export const hasProof = () => anyStored(isProofEntry);
+export const hasHumanPass = () => anyStored(isHumanPassEntry);
+export const hasIdentityCredential = () => anyStored(isIdentityCredentialEntry);
 
 // The state with no Valu request (sign-in only when needed, state/identityState.js): done with the
 // proof in the wallet, else not started (S0).

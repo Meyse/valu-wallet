@@ -10,9 +10,9 @@ import {colors, fonts, radius, type} from '../theme/tokens';
 import CredentialCard from './CredentialCard';
 import SheetScreen, {SheetButton} from './SheetScreen';
 import {hostedBytes, OFFER_PROBLEM, readOffer, verifyOffer} from './credentialOffer';
-import {isExpired, isHumanPassCard} from './credentialFormat';
+import {isExpired, shownName} from './credentialFormat';
 import {isTestProfile} from '../../utils/deeplink/requestAccounts';
-import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, validateIncomingRequest, withTimeLimit} from './credentialRequests';
+import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, offerMarkerOf, parseRequestHex, rememberRequest, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {buildStoreEntry, saveCredential} from './credentialStore';
 import {attestationFileErrorText} from '../../utils/nativeStore/attestationDataStorage';
 import {useLinkedIdentities} from './useLinkedIdentities';
@@ -150,9 +150,9 @@ export default function ReceiveCredential({navigation, route}) {
           const c = next.result.card;
           // The checked issuer's on-chain name, for the screens that show this issuer later.
           rememberIdentityName(next.result.signatureData?.systemID, c.issuer?.iAddress, c.issuer?.name);
-          // A HumanPass from a scan or a deeplink is this profile's HumanPass card too: Home then
-          // fetches no second offer while it is open (humanPassOffer.js).
-          rememberRequest(hex, {kind: c.kind, title: c.issuer?.name || c.name, body: c.name, ...(isHumanPassCard(c) && accountHash ? {humanPassOf: accountHash} : null)});
+          // A HumanPass or identity credential from a scan or a deeplink is this profile's row of
+          // that item too: Home then fetches no second offer while it is open (humanPassOffer.js).
+          rememberRequest(hex, {kind: c.kind, title: c.issuer?.name || shownName(c), body: shownName(c), ...offerMarkerOf(c, accountHash)});
         }
         setState(next);
       },
