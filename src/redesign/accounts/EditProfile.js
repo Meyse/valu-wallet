@@ -38,6 +38,9 @@ import {saveProfileEdit} from './profileRename';
 
 const IS_IOS = Platform.OS === 'ios';
 const PHOTO = 112;
+// The placeholder on the iOS inset row (surface on the sheet): white at 52 %, 5.1:1 (the field
+// placeholder colour, white at 47 %, gave 4.47:1 there; theme/contrastPairs.js).
+const PLACEHOLDER_IOS = '#FFFFFF85';
 const CHIP = 40;
 
 const NO_AUTOFILL = Platform.select({
@@ -82,7 +85,7 @@ function NameRowIos({value, onChangeText, onSubmit, footer, invalid}) {
           onChangeText={onChangeText}
           maxLength={Math.max(PROFILE_NAME_MAX, value.length)}
           placeholder={EDIT_COPY.placeholderIos}
-          placeholderTextColor={colors.textPlaceholder}
+          placeholderTextColor={PLACEHOLDER_IOS}
           clearButtonMode="while-editing"
           autoCapitalize="sentences"
           returnKeyType="done"
@@ -408,7 +411,7 @@ const styles = StyleSheet.create({
   page: {flex: 1, backgroundColor: colors.surface},
   // DESIGN.md, Full-screen page: the circle's left edge at 20, the title next to it, Save at the
   // right.
-  topRow: {flexDirection: 'row', alignItems: 'center', paddingLeft: BACK_LEFT_ANDROID - 4, paddingRight: 8, gap: 4, minHeight: 48},
+  topRow: {flexDirection: 'row', alignItems: 'center', paddingLeft: BACK_LEFT_ANDROID, paddingRight: 8, gap: 4, minHeight: 48},
   title: {flex: 1, color: colors.text, marginLeft: 8},
   pageContent: {paddingHorizontal: 20, paddingTop: 16, gap: 24},
   head: {alignItems: 'center', gap: 4},

@@ -175,42 +175,42 @@ function PhotoCircle({photo, icon, size, chip, onPress}) {
 export function IconColorRows({emoji, color, onEmoji, onColor, headingStyle}) {
   return (
     <>
-    <Text style={[type.label, styles.sectionText, headingStyle]} accessibilityRole="header">
-      Icon
-    </Text>
-    <Row label="Icon" selectedIndex={PROFILE_EMOJIS.findIndex(e => e.emoji === emoji)} count={PROFILE_EMOJIS.length}>
-      {PROFILE_EMOJIS.map(e => (
-        <Choice
-          key={e.emoji}
-          label={e.label}
-          selected={emoji === e.emoji}
-          onPress={() => onEmoji(e.emoji)}
-          fill={EMOJI_FILL}
-          check={colors.text}
-          testID={`icon-emoji-${e.label}`}>
-          {/* a11y-reason: the icon is a picture in a fixed circle; the radio label names it. */}
-          <Text style={styles.itemEmoji} maxFontSizeMultiplier={1} accessible={false}>
-            {e.emoji}
-          </Text>
-        </Choice>
-      ))}
-    </Row>
-    <Text style={[type.label, styles.sectionText, headingStyle]} accessibilityRole="header">
-      Color
-    </Text>
-    <Row label="Color" selectedIndex={PROFILE_COLORS.findIndex(c => c.color === color)} count={PROFILE_COLORS.length}>
-      {PROFILE_COLORS.map(c => (
-        <Choice
-          key={c.color}
-          label={c.label}
-          selected={color === c.color}
-          onPress={() => onColor(c.color)}
-          fill={c.color}
-          check={checkColorOn(c.color)}
-          testID={`icon-color-${c.label}`}
-        />
-      ))}
-    </Row>
+      <Text style={[type.label, styles.sectionText, headingStyle]} accessibilityRole="header">
+        Icon
+      </Text>
+      <Row label="Icon" selectedIndex={PROFILE_EMOJIS.findIndex(e => e.emoji === emoji)} count={PROFILE_EMOJIS.length}>
+        {PROFILE_EMOJIS.map(e => (
+          <Choice
+            key={e.emoji}
+            label={e.label}
+            selected={emoji === e.emoji}
+            onPress={() => onEmoji(e.emoji)}
+            fill={EMOJI_FILL}
+            check={colors.text}
+            testID={`icon-emoji-${e.label}`}>
+            {/* a11y-reason: the icon is a picture in a fixed circle; the radio label names it. */}
+            <Text style={styles.itemEmoji} maxFontSizeMultiplier={1} accessible={false}>
+              {e.emoji}
+            </Text>
+          </Choice>
+        ))}
+      </Row>
+      <Text style={[type.label, styles.sectionText, headingStyle]} accessibilityRole="header">
+        Color
+      </Text>
+      <Row label="Color" selectedIndex={PROFILE_COLORS.findIndex(c => c.color === color)} count={PROFILE_COLORS.length}>
+        {PROFILE_COLORS.map(c => (
+          <Choice
+            key={c.color}
+            label={c.label}
+            selected={color === c.color}
+            onPress={() => onColor(c.color)}
+            fill={c.color}
+            check={checkColorOn(c.color)}
+            testID={`icon-color-${c.label}`}
+          />
+        ))}
+      </Row>
     </>
   );
 }

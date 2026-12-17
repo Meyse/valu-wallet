@@ -1363,6 +1363,8 @@ const styles = StyleSheet.create({
   },
   right: {marginLeft: 'auto'},
   headerLabelOff: {opacity: 0.4},
+  // a11y-reason: HeaderButton disabled (Edit profile Save before a change; an inactive control, WCAG
+  // 1.4.3 exception) dims the label to 40 %; screen readers read its state.
   headerLabel: {color: colors.text},
   confirmLabelOff: {color: colors.textSecondary},
   headerIos: {minHeight: 44, minWidth: 44, borderRadius: 22, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center'},
