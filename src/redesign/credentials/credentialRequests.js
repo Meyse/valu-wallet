@@ -3,7 +3,7 @@
 // In memory for the open session, and kept per profile (Max 2026-12-17: "that should indeed
 // survive"; see "Kept per profile" below), so an app restart shows them again. No server or push
 // channel exists for them.
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {useSelector, useStore} from 'react-redux';
 import createHash from 'create-hash';
 import {GenericRequest} from 'verus-typescript-primitives';
@@ -33,8 +33,19 @@ let open = [];
 const listeners = new Set();
 const emit = () => listeners.forEach(l => l(open));
 
+// owner: the account hash of the profile the caller (a sheet, the HumanPass offer) works for. A
+// result that arrives after another profile or a lock took over goes nowhere: not into the memory
+// of the next profile, not into its kept copy. null: no owner known (unit tests, no store).
+const ownerIsCurrent = owner => {
+  if (owner == null) return true;
+  const a = lastScope?.getState?.()?.authentication;
+  if (!a) return true;
+  return a.signedIn === true && a.activeAccount?.accountHash === owner && (!keptScope || keptScope.accountHash === owner);
+};
+
 // summary: {title, body, kind} as Home shows it; the sheet fills it once it knows the issuer.
-export function rememberRequest(hex, summary = {}) {
+export function rememberRequest(hex, summary = {}, owner = null) {
+  if (!ownerIsCurrent(owner)) return;
   const existing = open.find(r => r.hex === hex);
   const kind = summary.kind ?? existing?.kind;
   const entry = {...existing, ...summary, kind, hex, receivedAt: existing?.receivedAt ?? Date.now()};
@@ -58,8 +69,10 @@ export function closeRequest(hex) {
 let shared = [];
 const sharedListeners = new Set();
 const emitShared = () => sharedListeners.forEach(l => l(shared));
-export function rememberShare(hex, requester, signedOnly = false, itemName = null) {
-  const name = typeof itemName === 'string' && itemName ? itemName : null;
+export function rememberShare(hex, requester, signedOnly = false, itemName = null, owner = null) {
+  if (!ownerIsCurrent(owner)) return;
+  // A signed-only row says "Signed", never the item: its name is not kept.
+  const name = !signedOnly && typeof itemName === 'string' && itemName ? itemName : null;
   const at = Date.now();
   const ref = requestRef(hex);
   const entry = {key: `share-${ref}-${at}`, title: requester || 'The requester', at, signedOnly: signedOnly === true, itemName: name};
@@ -76,6 +89,19 @@ export function rememberShare(hex, requester, signedOnly = false, itemName = nul
     shared: [entry, ...doc.shared.filter(e => e.key !== entry.key)],
     answered: [{ref, at}, ...doc.answered.filter(a => a.ref !== ref)],
   }));
+}
+
+// The response address says the request has an answer already (HTTP 409): it is marked answered and
+// leaves Home, without an Activity row (this wallet did not deliver it now).
+export function markAnswered(hex, owner = null) {
+  if (!ownerIsCurrent(owner)) return;
+  const at = Date.now();
+  const ref = requestRef(hex);
+  answered.set(ref, at);
+  open = open.filter(r => r.hex !== hex);
+  closed.add(hex);
+  emit();
+  keep(doc => ({...doc, open: doc.open.filter(r => r.hex !== hex), answered: [{ref, at}, ...doc.answered.filter(a => a.ref !== ref)]}));
 }
 
 // The share request was answered from this wallet (this session, or kept for the profile): the
@@ -156,6 +182,8 @@ const closed = new Set();
 // The open profile session the kept copy belongs to ({accountHash, sessionEpoch, getState}), set by
 // useKeptRequests on Home. Without it nothing is read or written.
 let keptScope = null;
+// The last bound session: its getState tells whether a late result's profile is still open.
+let lastScope = null;
 // The session whose kept copy was read (or could not be read): until then Home fetches no HumanPass
 // offer, as a kept one may be in that copy.
 let keptRead = null;
@@ -236,16 +264,31 @@ function keep(change) {
   }
 }
 
+// The profile's kept copy, read from the encrypted file itself (not from the Redux copy, which a
+// profile switch fills only later in the sign-in) and decrypted with the password of this session.
+// Throws when the file or the entry cannot be read.
+async function readKeptCopy(scope) {
+  const {loadAttestationData} = require('../../utils/nativeStore/attestationDataStorage');
+  const {requestPassword} = require('../../utils/auth/authBox');
+  const {decryptkey} = require('../../utils/seedCrypt');
+  const all = await loadAttestationData();
+  const encrypted = all?.[scope.accountHash]?.[KEPT_REQUESTS_TYPE];
+  if (encrypted == null) return {};
+  if (typeof encrypted !== 'string') throw new Error('unreadable');
+  const password = await requestPassword({sessionScoped: true, accountHash: scope.accountHash, sessionEpoch: scope.sessionEpoch});
+  const text = decryptkey(password, encrypted);
+  if (text === false) throw new Error('unreadable');
+  return JSON.parse(text);
+}
+
 // The kept copy of the open profile, merged into the session's lists (a request closed or answered
 // in this session stays so). Resolves to true when it was read.
 export async function loadKeptRequests(scope) {
   if (!scopeIsCurrent(scope)) return false;
   let doc;
   try {
-    const {requestAttestationData} = require('../../utils/auth/authBox');
-    doc = await requestAttestationData(KEPT_REQUESTS_TYPE);
+    doc = await readKeptCopy(scope);
   } catch (e) {
-    if (keptScope === scope && scopeIsCurrent(scope)) setKeptRead(scope);
     return false;
   }
   // The profile or the session changed during the read: nothing of it is shown.
@@ -276,7 +319,30 @@ export async function loadKeptRequests(scope) {
   return true;
 }
 
-// True once the kept copy of this profile's open session was read (or could not be read).
+// Reads the kept copy of the bound session; a read that fails is tried again (KEEP_READ_TRIES, a
+// short wait between). Only after that does the session count as read without it (Home then goes on:
+// a kept copy that cannot be read must not hold the HumanPass offer back for good).
+export const KEEP_READ_TRIES = 3;
+export const KEEP_READ_RETRY_MS = 2000;
+export function startKeptLoad(scope) {
+  const run = (async () => {
+    for (let i = 0; i < KEEP_READ_TRIES; i++) {
+      if (keptScope !== scope || !scopeIsCurrent(scope)) return false;
+      if (await loadKeptRequests(scope).catch(() => false)) return true;
+      if (i < KEEP_READ_TRIES - 1) await new Promise(r => setTimeout(r, KEEP_READ_RETRY_MS));
+    }
+    if (keptScope === scope && scopeIsCurrent(scope)) setKeptRead(scope);
+    return false;
+  })();
+  scope.loading = run;
+  return run;
+}
+
+// Settles when the read of the bound session's kept copy has ended (the answered marks are known
+// then). No bound session: at once.
+export const keptRequestsSettled = () => Promise.resolve(keptScope?.loading).catch(() => {});
+
+// True once the kept copy of this profile's open session was read (or could not be read after its tries).
 export function useKeptRequestsRead(accountHash) {
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -290,6 +356,7 @@ export function useKeptRequestsRead(accountHash) {
 // Binds the kept copy to a profile session ({accountHash, sessionEpoch, getState}); returns the unbind.
 export function bindKeptRequests(scope) {
   keptScope = scope;
+  lastScope = scope;
   return () => {
     if (keptScope === scope) keptScope = null;
   };
@@ -307,11 +374,19 @@ export function useKeptRequests() {
   useEffect(() => {
     if (!signedIn || !accountHash) return undefined;
     const next = {accountHash, sessionEpoch, getState: store.getState};
+    const unbind = bindKeptRequests(next);
+    startKeptLoad(next);
     setScope(next);
-    return bindKeptRequests(next);
+    return unbind;
   }, [signedIn, accountHash, sessionEpoch, store]);
+  // Read again when the kept copy changes (a write of this session).
+  const first = useRef(true);
   useEffect(() => {
-    if (scope && keptScope === scope) loadKeptRequests(scope).catch(() => {});
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    if (scope && keptScope === scope) startKeptLoad(scope);
   }, [scope, encrypted]);
 }
 

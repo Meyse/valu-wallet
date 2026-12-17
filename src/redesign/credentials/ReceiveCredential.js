@@ -38,10 +38,11 @@ const PROBLEM_TEXT = {
   timeout: `The check did not finish within ${CHECK_TIME_LIMIT_MS / 1000} seconds. Check your connection and try again.`,
   request: 'This request is not valid.',
   held: 'This credential is already in your wallet. This request was answered.',
+  store: 'ValuMe could not read your saved credentials, so it cannot tell whether you have this one. Try again.',
 };
 
 // Problems a new attempt can solve: the sheet shows Try again for these.
-const RETRYABLE = new Set([OFFER_PROBLEM.unverified, 'download', 'network', 'timeout']);
+const RETRYABLE = new Set([OFFER_PROBLEM.unverified, 'download', 'network', 'timeout', 'store']);
 
 const PROBLEM_TITLE = {
   [OFFER_PROBLEM.expired]: 'Expired',
@@ -59,6 +60,7 @@ const PROBLEM_TITLE = {
   network: 'Not checked',
   timeout: 'Taking too long',
   held: 'Already in your wallet',
+  store: 'Not checked',
 };
 
 // https only; plain http only when the request and the open account are both on testnet.
@@ -124,6 +126,8 @@ export default function ReceiveCredential({navigation, route}) {
   // Bound to the request this sheet opened with: a later request never changes an open review.
   const [hex] = useState(() => route.params?.requestHex);
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
+  // The profile this sheet opened under: a check that ends after a switch is not kept for another.
+  const [owner] = useState(accountHash ?? null);
   const accountIsTestnet = useSelector(state => isTestProfile(state.authentication.activeAccount));
   const linked = useLinkedIdentities();
   const [checked, setState] = useState({phase: 'checking'});
@@ -155,7 +159,7 @@ export default function ReceiveCredential({navigation, route}) {
           rememberIdentityName(next.result.signatureData?.systemID, c.issuer?.iAddress, c.issuer?.name);
           // A HumanPass from a scan or a deeplink is this profile's HumanPass card too: Home then
           // fetches no second offer while it is open (humanPassOffer.js).
-          rememberRequest(hex, {kind: c.kind, title: c.issuer?.name || c.name, body: c.name, ...(isHumanPassCard(c) && accountHash ? {humanPassOf: accountHash} : null)});
+          rememberRequest(hex, {kind: c.kind, title: c.issuer?.name || c.name, body: c.name, ...(isHumanPassCard(c) && accountHash ? {humanPassOf: accountHash} : null)}, owner);
         }
         setState(next);
       },
@@ -164,7 +168,7 @@ export default function ReceiveCredential({navigation, route}) {
     return () => {
       alive = false;
     };
-  }, [offer, linked, hex, attempt, accountIsTestnet, accountHash]);
+  }, [offer, linked, hex, attempt, accountIsTestnet, accountHash, owner]);
 
   // Already answered: the checked credential is in this profile's store already (Accept was done,
   // here or in an earlier app run, for a request kept on Home). No second Accept. Until the store
@@ -181,9 +185,11 @@ export default function ReceiveCredential({navigation, route}) {
   const state =
     heldKey && storedKnown && stored.items.some(i => i.id === heldKey)
       ? {phase: 'refused', problem: 'held', card: checked.result.card}
-      : checked.phase === 'ready' && !storedKnown && !stored.error
-        ? {phase: 'checking'}
-        : checked;
+      : checked.phase === 'ready' && stored.error
+        ? {phase: 'refused', problem: 'store', card: checked.result.card}
+        : checked.phase === 'ready' && !storedKnown
+          ? {phase: 'checking'}
+          : checked;
   const card = state.result?.card ?? state.card;
   const isPass = card?.kind === 'pass';
   const recipientName =
@@ -248,7 +254,7 @@ export default function ReceiveCredential({navigation, route}) {
   const confirm = ready ? {label: acceptLabel, onPress: accept, loading: state.phase === 'saving', testID: 'receive-accept'} : null;
   const footer = state.phase === 'checking' ? null : refused ? (
     <>
-      {RETRYABLE.has(state.problem) ? <SheetButton label="Try again" onPress={() => setAttempt(a => a + 1)} testID="receive-retry" /> : null}
+      {RETRYABLE.has(state.problem) ? <SheetButton label="Try again" onPress={() => (state.problem === 'store' ? stored.retry?.() : setAttempt(a => a + 1))} testID="receive-retry" /> : null}
       <SheetButton second alone={!RETRYABLE.has(state.problem)} label="Close" onPress={decline} testID="receive-close-refused" />
     </>
   ) : (

@@ -785,7 +785,7 @@ async function signAndDeliver({request, response, sessionScope, assertActive, si
       try {
         await axios.post(target, body, {headers: {'Content-Type': 'application/octet-stream'}, signal});
       } catch (e) {
-        throw new Error(deliveryErrorMessage(e));
+        throw Object.assign(new Error(deliveryErrorMessage(e)), e?.response?.status === 409 ? {code: 'ALREADY_ANSWERED'} : null);
       }
       return 'post';
     }

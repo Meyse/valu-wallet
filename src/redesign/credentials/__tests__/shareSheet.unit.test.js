@@ -257,7 +257,10 @@ describe('Share Request sheet', () => {
     await press(tree, 'share-send');
     expect(mockDeliver).toHaveBeenCalledTimes(1);
     expect(hexOf(mockDeliver.mock.calls[0][0].request)).toBe(hexOf(first));
-    expect(mockClose).toHaveBeenCalledWith(hexOf(first));
+    // The sent request leaves Home and is answered (one change with its Activity row).
+    const kept = jest.requireActual('../credentialRequests');
+    expect(kept.openRequests().some(r => r.hex === hexOf(first))).toBe(false);
+    expect(kept.requestAnswered(hexOf(first))).toBe(true);
   });
 
   it('does not send a pass that expired while the sheet was open', async () => {

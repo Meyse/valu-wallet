@@ -290,6 +290,19 @@ describe('Share Request sheet, partial data', () => {
     require('../credentialRequests').clearRequests();
   });
 
+  it('a 409 reply (answered elsewhere) marks the request answered: no Send again, no Activity row', async () => {
+    const kept = require('../credentialRequests');
+    const hex = hexOf(askRequest());
+    mockDeliver.mockImplementationOnce(() => Promise.reject(Object.assign(new Error('This request was already answered.'), {code: 'ALREADY_ANSWERED'})));
+    const {tree} = await open(hex);
+    await press(tree, 'share-continue');
+    await press(tree, 'share-send');
+    expect(textOf(tree)).toContain('This request was already answered.');
+    expect(find(tree, 'share-continue')).toBeUndefined();
+    expect(kept.requestAnswered(hex)).toBe(true);
+    expect(kept.sharedActivity()).toEqual([]);
+  });
+
   it('says before Send what a search on a field that is not sent confirms', async () => {
     const {IDENTITY_PASSPORT_DATEOFBIRTH} = require('verus-typescript-primitives/dist/vdxf/identitydatakeys');
     const request = askRequest();

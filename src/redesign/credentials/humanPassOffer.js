@@ -205,7 +205,7 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
       body: card.name,
       route: ROUTE_FOR_KIND[REQUEST_KIND.offer],
       humanPassOf: accountHash,
-    });
+    }, accountHash);
     keep();
     return 'shown';
   } catch (e) {
