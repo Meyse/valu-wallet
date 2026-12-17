@@ -17,23 +17,35 @@ export function OnboardingProvider({
   initialTestProfile = false,
 }) {
   const [path, setPath] = useState(initialPath); // 'create' | 'import'
-  const [profileName, setProfileName] = useState(''); // V11, already cut (logic/profileName.js)
   const [secret, setSecret] = useState(null); // recovery phrase or private key
   const [password, setPassword] = useState('');
   const [useBiometrics, setUseBiometrics] = useState(false);
   // "Lock ValuMe" (option B): what this phone allows ({supported, reason, biometric}, null until
   // read) and the user's choice ('device' | 'password' | null). With 'device', `password` holds the
   // phone lock secret (made and stored on the Lock step): in memory only, as a typed password.
-  const [deviceLock, setDeviceLock] = useState(null);
+  const [deviceLock, setDeviceLockState] = useState(null);
+  // Welcome waits for the probe before the first step (the Lock step or Create password): the
+  // name step that gave it time is gone (Max, 2026-12-17). Resolves with the probe's answer.
+  const deviceLockKnown = useRef(null);
+  if (deviceLockKnown.current == null) {
+    let resolve;
+    const promise = new Promise(r => {
+      resolve = r;
+    });
+    deviceLockKnown.current = {promise, resolve};
+  }
+  const setDeviceLock = lock => {
+    setDeviceLockState(lock);
+    deviceLockKnown.current.resolve(lock);
+  };
   const [lockChoice, setLockChoice] = useState(null);
   const [testProfile, setTestProfile] = useState(initialTestProfile);
-  // "I'm new to Valu": the Valu ID chosen on Create a Valu@ address ({label, name, from}: the free
-  // ID label with its four digits, its name part, and the profile name it was prepared from),
-  // claimed at Creating. null: no ID (Skip).
+  // "I'm new to Valu": the Valu ID chosen on Choose your Valu ID ({label, name}: the free ID label
+  // with its four digits, and its name part), claimed at Creating. null: no ID (Skip).
   const [valuIdChoice, setValuIdChoice] = useState(null);
-  // Create a Valu@ address while it is open: {from, part, digits}, the profile name it was
-  // prepared from, the name part as the user left it and the four digits. Back and forward again
-  // keep them for the run (Android QA of mockup v2: the edited name was lost and new digits drawn).
+  // Choose your Valu ID while it is open: {part, digits}, the name as the user left it and the four
+  // digits. Back and forward again keep them for the run (Android QA of mockup v2: the edited name
+  // was lost and new digits drawn).
   const valuIdDraft = useRef(null);
   const [biometry, setBiometry] = useState(null); // result of getSupportedBiometryType()
   // NFC import: the encrypted chip record until its password opens it, and whether the phrase
@@ -45,9 +57,12 @@ export function OnboardingProvider({
   const [cloudBackup, setCloudBackup] = useState(null);
   const [cloudBackupId, setCloudBackupId] = useState(null);
   const [cloudWalletId, setCloudWalletId] = useState(null);
+  // The profile name stored in the opened cloud backup (already cleaned), or null: Creating shows it
+  // as the restored profile's name (createWallet.js restoredShownName).
+  const [cloudName, setCloudName] = useState(null);
   const creationStarted = useRef(false);
   // Set when a step goes back to Welcome: Welcome opens that sheet again. 'ways' (the import sheet,
-  // from the first screen of an import lane) or 'choose' (V10, from the name step of the create path).
+  // from the first screen of an import lane) or 'choose' (Add profile, "Create").
   const sheetReturn = useRef(null);
   // The secret of the last setRecoverySecret call, also before React shows it.
   const secretRef = useRef(null);
@@ -75,14 +90,12 @@ export function OnboardingProvider({
       restoring,
       path,
       setPath,
-      profileName,
-      setProfileName,
       secret,
       // Every recover way gives its phrase or key here, never to separate setters: the shielded
-      // seed flag and the cloud file id follow the secret by one rule (logic/recoverySecret.js),
-      // and a different secret clears the confirmed name. cloudBackupId, cloudWalletId and name:
-      // only the cloud way (the ids of the opened file and the account name in it, already cleaned).
-      // The name step then shows that name; the user can keep or change it.
+      // seed flag and the cloud file id follow the secret by one rule (logic/recoverySecret.js).
+      // cloudBackupId, cloudWalletId and name: only the cloud way (the ids of the opened file and the
+      // profile name in it, already cleaned). The stored name (the key) is still the auto name; the
+      // backup's name becomes the shown name (Creating).
       setRecoverySecret: (next, {cloudBackupId: id = null, cloudWalletId: walletId = null, name = null} = {}) => {
         const change = recoverySecretChange(secretRef.current, next, id);
         secretRef.current = next;
@@ -90,8 +103,7 @@ export function OnboardingProvider({
         setSeedHasZ(change.seedHasZ);
         setCloudBackupId(change.cloudBackupId);
         setCloudWalletId(change.cloudBackupId ? walletId : null);
-        if (change.cloudBackupId && name) setProfileName(name);
-        else if (change.clearName) setProfileName('');
+        setCloudName(change.cloudBackupId && name ? name : null);
       },
       password,
       setPassword,
@@ -101,6 +113,10 @@ export function OnboardingProvider({
       setBiometricHandle,
       deviceLock,
       setDeviceLock,
+      // The probe's answer once it came; at most `ms` later, null (then no Lock step: Create
+      // password, as on a phone where B cannot work).
+      whenDeviceLockKnown: (ms = 3000) =>
+        Promise.race([deviceLockKnown.current.promise, new Promise(r => setTimeout(() => r(null), ms))]),
       lockChoice,
       setLockChoice,
       // The options of nextRoute (logic/steps.js) for this run.
@@ -109,6 +125,20 @@ export function OnboardingProvider({
         add: mode === 'add',
         deviceLock: mode !== 'add' && deviceLock?.supported === true,
         lockChoice,
+      },
+      // The options of nextRoute for the step after an import lane. The phone lock probe has not
+      // answered yet (a very fast lane): the password path, chosen explicitly, so the steps after it
+      // keep Use Face ID when the probe answers later (no Lock step then).
+      importFlow: () => {
+        const now = {
+          biometry: biometry?.biometry === true,
+          add: mode === 'add',
+          deviceLock: mode !== 'add' && deviceLock?.supported === true,
+          lockChoice,
+        };
+        if (mode === 'add' || deviceLock != null) return now;
+        setLockChoice('password');
+        return {...now, deviceLock: false, lockChoice: 'password'};
       },
       testProfile,
       setTestProfile,
@@ -124,11 +154,11 @@ export function OnboardingProvider({
       setCloudBackup,
       cloudBackupId,
       cloudWalletId,
+      cloudName,
       creationStarted,
       sheetReturn,
       background,
       reset: () => {
-        setProfileName('');
         setValuIdChoice(null);
         valuIdDraft.current = null;
         setSecret(null);
@@ -142,6 +172,7 @@ export function OnboardingProvider({
         setCloudBackup(null);
         setCloudBackupId(null);
         setCloudWalletId(null);
+        setCloudName(null);
         creationStarted.current = false;
       },
     }),
@@ -149,7 +180,6 @@ export function OnboardingProvider({
       mode,
       restoring,
       path,
-      profileName,
       secret,
       password,
       useBiometrics,
@@ -163,6 +193,7 @@ export function OnboardingProvider({
       cloudBackup,
       cloudBackupId,
       cloudWalletId,
+      cloudName,
       background,
     ],
   );

@@ -2,9 +2,10 @@
 // the end of "I'm new to Valu". The V4 hexagon card (293 x 326, hexagon.svg of the spec): fill black
 // at 32 %, a 4 pt stroke inside the edge in the chosen profile colour. In it the photo in the
 // blue-to-green ring with the icon chip under the texts, or, with no photo, the icon on its colour
-// (no chip then: the icon shows once); the profile name and the Valu ID. No "Registering" (Home's
-// Valu ID row says the ID is being made) and no blue badge on the photo (it reads as "verified"
-// before HumanPass). A short text and "Get started", which ends onboarding (Home opens).
+// (no chip then: the icon shows once); under it the full Valu ID of the claim (Max 2026-12-17, as
+// Home's Valu ID row shows it, <name>_<4 digits>.valuid@) in the place of the profile name, or the
+// profile name when there is no ID (skipped, refused, failed): one line, never both. No "Registering"
+// (Home's row says it) and no blue badge on the photo (it reads as "verified" before HumanPass). A short text and "Get started", which ends onboarding (Home opens).
 // The chain is checked while this screen shows (state/valuIdClaim.js useValuIdRecheck); after the
 // user leaves, Home and the Profile tab keep checking. No way back.
 // Large system text: the hexagon frame takes the column's width and grows taller around the card
@@ -12,13 +13,19 @@
 // A short phone (QA 2, 360 x 640): the hexagon, the photo, the icon and the gaps are made smaller
 // (down to HEX_SCALE_MIN) so the text and "Get started" show with them; the texts keep their size
 // (never under the accessibility minimum). Below that the screen scrolls (the scroll bar shows).
+// A refused or failed claim (Android QA 360 x 640, 2026-12-18: the system gesture bar lay over "Get
+// started", the error text touched the hexagon's lower outline): the buttons are the step's bottom
+// action area (Layout.js useBottomActions, as StepScreen's pinned actions and DenseScreen's footer:
+// filled button, text button row under it, above the inset) and the content above scrolls. The
+// hexagon frame grows around the card (hexFrameFor) with room at the bottom for the error text,
+// which is the widest line of the card (errorRoom), so the text stays inside the outline.
 import React, {useRef, useState} from 'react';
 import {ScrollView, StyleSheet, View} from 'react-native';
 import Svg, {ClipPath, Defs, G, Path} from 'react-native-svg';
 import {Text, useStacked} from '../../components/Text';
 import {useSelector} from 'react-redux';
 import ValuButton, {TextLink} from '../../components/ValuButton';
-import {ErrorText, FadeView, useBottomGap, useColumnWidth, useTopBarTop} from '../../components/Layout';
+import {ErrorText, FadeView, useBottomActions, useBottomGap, useColumnWidth, useTopBarTop} from '../../components/Layout';
 import {GradientOutline, ProfileIcon, ProfilePhoto, useShownProfile} from '../../accounts/AccountUi';
 import {setHoldOnboarding} from '../../state/redesignState';
 import {useValuIdRecheck} from '../../state/valuIdClaim';
@@ -81,12 +88,9 @@ export default function WelcomeValuMe({navigation}) {
   const ob = useOnboarding();
   const top = useTopBarTop();
   const bottomGap = useBottomGap();
+  const bottomActions = useBottomActions();
   const column = useColumnWidth();
   const stacked = useStacked();
-  // The frame: always (taller with large text, hexFrameFor).
-  const tall = stacked;
-  const [cardHeight, setCardHeight] = useState(0);
-  const frame = tall ? hexFrameFor({column, cardHeight}) : null;
   const {name, icon, photo, valuId} = useShownProfile();
   // The icon once: without a photo the large picture is the icon, so the chip comes only with a photo.
   const chip = !!photo;
@@ -95,6 +99,14 @@ export default function WelcomeValuMe({navigation}) {
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash ?? null);
   const stored = useProfileLook(accountHash)?.valuId;
   const refused = stored?.status === 'refused';
+  // The frame grows taller around the card (hexFrameFor) with large text and in the error state;
+  // the scale is then 1.
+  const tall = stacked || refused;
+  // Large text without an error: the buttons end the scrolling content (see the top of the file).
+  // With an error they are the pinned bottom action area.
+  const inline = stacked && !refused;
+  const [cardHeight, setCardHeight] = useState(0);
+  const frame = tall ? hexFrameFor({column, cardHeight, errorRoom: refused}) : null;
   useValuIdRecheck();
   const leaving = useRef(false);
   const [going, setGoing] = useState(false);
@@ -106,7 +118,7 @@ export default function WelcomeValuMe({navigation}) {
   const viewport = useRef(0);
   const columnH = useRef(0);
   const fit = () => {
-    if (stacked) return;
+    if (tall) return;
     const pad = top + 24 + 24;
     const next = hexScaleFor({viewport: viewport.current, rest: columnH.current - HEX_H * scaleNow.current + pad, hexHeight: HEX_H});
     if (Math.abs(next - scaleNow.current) >= 0.01) setScale(next);
@@ -122,7 +134,7 @@ export default function WelcomeValuMe({navigation}) {
   };
 
   // The scale of the pictures and gaps in the card (1 with large text: the frame grows instead).
-  const shown = stacked ? 1 : scale;
+  const shown = tall ? 1 : scale;
   const card = (
     <View
       style={[styles.card, {gap: 16 * shown, maxWidth: frame ? frame.width - 64 : (HEX_W - 64) * shown, paddingTop: 16 * shown}]}
@@ -141,10 +153,14 @@ export default function WelcomeValuMe({navigation}) {
         )}
       </View>
       <View style={styles.texts}>
-        <Text style={[type.label, styles.name]} numberOfLines={2} testID="welcome-done-name">
-          {name}
-        </Text>
-        <ValuIdLine valuId={valuId} testID="welcome-done-id" />
+        {valuId ? (
+          // The full ID wraps at its break points and shows every line (large text: the frame grows).
+          <ValuIdLine valuId={valuId} textStyle={type.label} lines={null} testID="welcome-done-id" />
+        ) : (
+          <Text style={[type.label, styles.name]} numberOfLines={2} testID="welcome-done-name">
+            {name}
+          </Text>
+        )}
       </View>
       {refused ? <ErrorText style={styles.center}>{ID_REFUSALS[stored.refusal] ?? ID_REFUSALS.failed}</ErrorText> : null}
       {chip ? <ProfileIcon icon={icon} size={Math.round(48 * shown)} /> : null}
@@ -164,7 +180,7 @@ export default function WelcomeValuMe({navigation}) {
     <FadeView style={styles.root}>
       <ScrollView
         contentContainerStyle={[styles.scroll, {paddingTop: top + 24}]}
-        showsVerticalScrollIndicator={stacked || scale <= HEX_SCALE_MIN}
+        showsVerticalScrollIndicator={tall || scale <= HEX_SCALE_MIN}
         onLayout={e => {
           viewport.current = e.nativeEvent.layout.height;
           fit();
@@ -176,21 +192,31 @@ export default function WelcomeValuMe({navigation}) {
             fit();
           }}>
           <CenteredTitle>Welcome to ValuMe</CenteredTitle>
-          <View style={[styles.hex, frame ?? {width: HEX_W * scale, height: HEX_H * scale}]} testID="welcome-done-hexagon">
+          <View style={[styles.hex, frame ? {width: frame.width, height: frame.height, paddingTop: frame.padTop, paddingBottom: frame.padBottom} : {width: HEX_W * scale, height: HEX_H * scale}]} testID="welcome-done-hexagon">
             <Hexagon color={icon?.color ?? colors.textMuted} scale={scale} frame={frame} />
             {card}
           </View>
           <View style={styles.body}>
             <Text style={[type.body, styles.bodyText]}>Welcome to ValuMe, the home of your digital identity and self sovereignty.</Text>
-            <Text style={[type.body, styles.bodyText]}>You can add or create a new ID at any time.</Text>
+            <Text style={[type.body, styles.bodyText]}>You can add another profile at any time.</Text>
           </View>
-          {stacked ? <View style={{width: column, paddingBottom: bottomGap}}>{buttons}</View> : null}
+          {inline ? (
+            <View style={{width: column, paddingBottom: bottomGap}} testID="welcome-done-buttons-inline">
+              {buttons}
+            </View>
+          ) : null}
         </View>
       </ScrollView>
       {/* Large text: the buttons end the scrolling content, so a pinned button never covers the
           hexagon (iOS re-check, SE at the largest text: it covered the bottom point). */}
-      {stacked ? null : (
-        <View style={[styles.footer, {paddingBottom: bottomGap}]}>{buttons}</View>
+      {inline ? null : refused ? (
+        <View style={[styles.footer, {paddingBottom: bottomActions.pad}]} testID="welcome-done-buttons-pinned">
+          <View onLayout={bottomActions.onLayout}>{buttons}</View>
+        </View>
+      ) : (
+        <View style={[styles.footer, {paddingBottom: bottomGap}]} testID="welcome-done-buttons-pinned">
+          {buttons}
+        </View>
       )}
     </FadeView>
   );

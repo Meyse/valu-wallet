@@ -44,9 +44,9 @@ import {deleteAttestationDataForUser} from '../../utils/nativeStore/attestationD
 import {clearRequests} from '../credentials/credentialRequests';
 import {clearBackupRecord} from '../state/backupState';
 import {removeWelcome} from '../state/welcomeState';
-import {accountAfterRemoval, canRemoveAccount} from './accountList';
+import {accountAfterRemoval, canRemoveAccount, profileDisplayName} from './accountList';
 import {clearIdentityRecord} from '../state/identityState';
-import {clearProfileLook} from '../state/profileLook';
+import {clearProfileLook, readProfileLook} from '../state/profileLook';
 
 const PREVIOUS_KEY = 'valu.redesign.accounts.previous';
 
@@ -725,15 +725,22 @@ const accountsOpeningWith = async (d, password) =>
 // The entries of the accounts a password does not open (changePasswordCopy.js kept): the name of an
 // account with its own password, or {name, phoneLock: true} for a phone lock account (option B). A
 // switch moves only the first kind to the shared password; a phone lock account keeps its phone lock.
+// The name the user sees (a renamed profile: its shown name; else the stored name).
+const shownNameOf = async account => profileDisplayName(account, await readProfileLook(account.accountHash).catch(() => null));
 const keptEntries = accounts =>
-  accounts.map(account => (account.deviceLock === true ? {name: account.id, phoneLock: true} : account.id));
+  Promise.all(
+    accounts.map(async account => {
+      const name = await shownNameOf(account);
+      return account.deviceLock === true ? {name, phoneLock: true} : name;
+    }),
+  );
 
 // Change password, before the change: the accounts that the session password does not open. They
 // keep their own password or their phone lock (keptEntries).
 export async function accountsWithOwnPassword({deps = null} = {}) {
   const d = withDeps(deps);
   const password = await sessionPassword(d);
-  return keptEntries((await splitByPassword(d, password)).other);
+  return await keptEntries((await splitByPassword(d, password)).other);
 }
 
 // Shown on the unlock screen after a change that set the new password but locked the wallet.
@@ -855,8 +862,8 @@ async function runChangePassword(oldPassword, newPassword, d) {
   } catch (e) {
     split = null;
   }
-  const opened = split ? split.opens.map(account => account.id) : null;
-  const kept = split ? keptEntries(split.other) : null;
+  const opened = split ? await Promise.all(split.opens.map(shownNameOf)) : null;
+  const kept = split ? await keptEntries(split.other) : null;
 
   // Option B: the secret no longer opens any account (they changed in one journal): remove it.
   // Best effort: a left secret opens nothing.

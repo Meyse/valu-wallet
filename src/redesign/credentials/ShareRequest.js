@@ -121,7 +121,7 @@ function AnsweringIdRow({identity}) {
   const named = !!profile?.name && profile.name !== identity.name;
   return (
     <View style={styles.idRow} accessible accessibilityLabel={`Share as ${identity.name}${named ? `, profile ${profile.name}` : ''}`} testID="share-as">
-      <ProfilePhoto size={40} uri={profile?.photo ?? null} />
+      <ProfilePhoto size={40} uri={profile?.photo ?? null} name={profile?.name ?? identity.name} />
       <View style={styles.flex}>
         <Text style={[type.label, styles.text]}>{named ? profile.name : identity.name}</Text>
         {named ? (

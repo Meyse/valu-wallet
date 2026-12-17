@@ -124,6 +124,20 @@ async function readLookNow(accountHash) {
   }
 }
 
+// The shown name of a profile's look (a rename), or null when it has none. Throws when the storage
+// does not read, so a name check never takes a renamed profile for one shown by its stored name. A
+// record that does not parse shows as no look (lookOf), so it counts as no name here too.
+export async function readProfileNameStrict(accountHash) {
+  const raw = await AsyncStorage.getItem(keyFor(accountHash));
+  let record = null;
+  try {
+    record = raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+  return typeof record?.name === 'string' && record.name.trim().length > 0 ? record.name : null;
+}
+
 // The free ValuID of a profile (valuIdOf form) or null. Throws when the storage does not read (a
 // claim must not start on a guess).
 export async function readValuIdStrict(accountHash) {
@@ -240,6 +254,78 @@ async function saveLookNow(accountHash, look) {
   cache.set(accountHash, lookOf(record, id));
   notify();
   await removeOtherPhotos(accountHash, photo);
+}
+
+// Rename (Profile tab, Profile name; Max 2026-12-17): sets only the shown name of the look. The
+// stored name (account.id) and its hash, the key of the keys, the credentials file, the Valu ID
+// record, the backup and lock records, never change, so nothing moves. The icon, colour, photo and
+// the ID offer stay as stored (the record is read again inside the write queue and only `name` is
+// replaced; a photo file is never touched). A profile with no look yet (made before the look
+// existed) gets a record with the name only: its icon stays the placeholder of its hash. Throws on a
+// failed read or write: the caller says it and keeps the screen; nothing was changed then.
+export function renameProfileLook(accountHash, name) {
+  if (!accountHash) return Promise.reject(new Error('No profile.'));
+  if (typeof name !== 'string' || name.trim().length === 0) return Promise.reject(new Error('No name.'));
+  return queued(async () => {
+    const raw = await AsyncStorage.getItem(keyFor(accountHash));
+    let before = null;
+    try {
+      before = raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      // A record that does not parse shows as no look (lookOf): the name is all it gets.
+      before = null;
+    }
+    const record = {...(before && typeof before === 'object' && !Array.isArray(before) ? before : {}), name};
+    await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify(record));
+    // The ID record is not written here; a failed read of it keeps the ID the app showed.
+    let look;
+    try {
+      look = lookOf(record, await readIdRecord(accountHash));
+    } catch (e) {
+      look = {...lookOf(record, null), valuId: cache.get(accountHash)?.valuId ?? null};
+    }
+    cache.set(accountHash, look);
+    notify();
+    return name;
+  });
+}
+
+// Edit profile (Profile tab, Max 2026-12-17): sets the shown name, the icon and the photo of the
+// look in one write. As renameProfileLook, the stored name (account.id) and its hash never change,
+// and the other fields of the record (the ID offer) stay. change: {name, icon, photo}; a field left
+// out (undefined) keeps the stored value; photo null removes the photo (the letter placeholder
+// shows). The photo is a copy of keepPickedPhoto; the other photo files of the profile go after the
+// write. Throws on a failed read or write: nothing was changed then.
+export function editProfileLook(accountHash, change = {}) {
+  if (!accountHash) return Promise.reject(new Error('No profile.'));
+  const {name, icon, photo} = change;
+  if (name !== undefined && (typeof name !== 'string' || name.trim().length === 0)) return Promise.reject(new Error('No name.'));
+  const photoFile = photo ? fileOfUri(photo) : null;
+  if (photo && !photoFile) return Promise.reject(new Error('No photo.'));
+  return queued(async () => {
+    const raw = await AsyncStorage.getItem(keyFor(accountHash));
+    let before = null;
+    try {
+      before = raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      before = null;
+    }
+    const record = {...(before && typeof before === 'object' && !Array.isArray(before) ? before : {})};
+    if (name !== undefined) record.name = name;
+    if (icon !== undefined) record.icon = icon ? {emoji: icon.emoji, color: icon.color} : null;
+    if (photo !== undefined) record.photo = photoFile;
+    await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify(record));
+    let look;
+    try {
+      look = lookOf(record, await readIdRecord(accountHash));
+    } catch (e) {
+      look = {...lookOf(record, null), valuId: cache.get(accountHash)?.valuId ?? null};
+    }
+    cache.set(accountHash, look);
+    notify();
+    if (photo !== undefined) await removeOtherPhotos(accountHash, photoFile);
+    return look;
+  });
 }
 
 // "I'm new to Valu" without an ID (Skip): Home offers "Create your Valu ID" (credentials/

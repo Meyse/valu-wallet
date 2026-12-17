@@ -1,6 +1,6 @@
 // Customize your profile ("I'm new to Valu", mockup v2, Max 2026-12-16; replaces the photo step and
-// the icon step). After the identity check step: the wallet is made and signed in under the name of
-// "What's your name?". One screen: the big photo circle first (a tap opens the photo sheet: iOS the
+// the icon step). After the identity check step: the wallet is made and signed in under the name the
+// app gave it ("Profile 1", Creating.js). One screen: the big photo circle first (a tap opens the photo sheet: iOS the
 // system action sheet, Android the Material 3 bottom sheet, with Take photo and Choose photo), with a
 // small chip on it that shows the chosen icon on the chosen colour; under it the Icon row and the
 // Color row, which scroll sideways (items 64, gap 8). A pair is chosen at the start (the profile's
@@ -170,6 +170,51 @@ function PhotoCircle({photo, icon, size, chip, onPress}) {
   );
 }
 
+// The Icon row and the Color row with their headings (also on Edit profile, accounts/
+// EditProfile.js). headingStyle: the place of the headings on the screen.
+export function IconColorRows({emoji, color, onEmoji, onColor, headingStyle}) {
+  return (
+    <>
+      <Text style={[type.label, styles.sectionText, headingStyle]} accessibilityRole="header">
+        Icon
+      </Text>
+      <Row label="Icon" selectedIndex={PROFILE_EMOJIS.findIndex(e => e.emoji === emoji)} count={PROFILE_EMOJIS.length}>
+        {PROFILE_EMOJIS.map(e => (
+          <Choice
+            key={e.emoji}
+            label={e.label}
+            selected={emoji === e.emoji}
+            onPress={() => onEmoji(e.emoji)}
+            fill={EMOJI_FILL}
+            check={colors.text}
+            testID={`icon-emoji-${e.label}`}>
+            {/* a11y-reason: the icon is a picture in a fixed circle; the radio label names it. */}
+            <Text style={styles.itemEmoji} maxFontSizeMultiplier={1} accessible={false}>
+              {e.emoji}
+            </Text>
+          </Choice>
+        ))}
+      </Row>
+      <Text style={[type.label, styles.sectionText, headingStyle]} accessibilityRole="header">
+        Color
+      </Text>
+      <Row label="Color" selectedIndex={PROFILE_COLORS.findIndex(c => c.color === color)} count={PROFILE_COLORS.length}>
+        {PROFILE_COLORS.map(c => (
+          <Choice
+            key={c.color}
+            label={c.label}
+            selected={color === c.color}
+            onPress={() => onColor(c.color)}
+            fill={c.color}
+            check={checkColorOn(c.color)}
+            testID={`icon-color-${c.label}`}
+          />
+        ))}
+      </Row>
+    </>
+  );
+}
+
 // Large text: the label wraps after "Continue", not inside "without a photo" (Android re-check: a
 // single word alone on the second line).
 const NO_PHOTO_WRAPPED = 'Continue without\u00A0a\u00A0photo';
@@ -308,42 +353,13 @@ export default function CustomizeProfile({navigation}) {
             <CenteredTitle>Customize your profile</CenteredTitle>
             <PhotoCircle photo={photo} icon={{emoji, color}} size={circle} chip={short ? CHIP_SHORT : CHIP} onPress={openPhotoSheet} />
           </View>
-          <Text style={[type.label, styles.section, short && styles.sectionShort, {width: column}]} accessibilityRole="header">
-            Icon
-          </Text>
-          <Row label="Icon" selectedIndex={PROFILE_EMOJIS.findIndex(e => e.emoji === emoji)} count={PROFILE_EMOJIS.length}>
-            {PROFILE_EMOJIS.map(e => (
-              <Choice
-                key={e.emoji}
-                label={e.label}
-                selected={emoji === e.emoji}
-                onPress={() => setEmoji(e.emoji)}
-                fill={EMOJI_FILL}
-                check={colors.text}
-                testID={`icon-emoji-${e.label}`}>
-                {/* a11y-reason: the icon is a picture in a fixed circle; the radio label names it. */}
-                <Text style={styles.itemEmoji} maxFontSizeMultiplier={1} accessible={false}>
-                  {e.emoji}
-                </Text>
-              </Choice>
-            ))}
-          </Row>
-          <Text style={[type.label, styles.section, short && styles.sectionShort, {width: column}]} accessibilityRole="header">
-            Color
-          </Text>
-          <Row label="Color" selectedIndex={PROFILE_COLORS.findIndex(c => c.color === color)} count={PROFILE_COLORS.length}>
-            {PROFILE_COLORS.map(c => (
-              <Choice
-                key={c.color}
-                label={c.label}
-                selected={color === c.color}
-                onPress={() => setColor(c.color)}
-                fill={c.color}
-                check={checkColorOn(c.color)}
-                testID={`icon-color-${c.label}`}
-              />
-            ))}
-          </Row>
+          <IconColorRows
+            emoji={emoji}
+            color={color}
+            onEmoji={setEmoji}
+            onColor={setColor}
+            headingStyle={[styles.section, short && styles.sectionShort, {width: column}]}
+          />
           <View style={{width: column}}>
             <ErrorText reveal>{failed ? 'Your profile was not saved. Try again.' : null}</ErrorText>
           </View>
@@ -409,7 +425,8 @@ const styles = StyleSheet.create({
   scrollTight: {paddingBottom: 12},
   columnShort: {gap: 16, paddingBottom: 8},
   sectionShort: {marginTop: 0},
-  section: {color: colors.text, marginTop: 8},
+  sectionText: {color: colors.text},
+  section: {marginTop: 8},
   circle: {alignItems: 'center', justifyContent: 'center'},
   circleFill: {backgroundColor: colors.surfaceCard, alignItems: 'center', justifyContent: 'center', overflow: 'hidden'},
   // The chip's edge in the page colour sets it off the ring.

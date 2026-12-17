@@ -2,7 +2,7 @@
 // that did not read). One row per wallet, newest first, as listCloudBackups gives them. The name
 // and the ids come from the clear header and are not checked before the password: a row is only
 // what the file says it is. "Already on this phone" is a hint; after the password the wallet itself
-// is looked up (NameProfile, A5) and an account that holds it opens.
+// is looked up (Creating, A5) and an account that holds it opens.
 import {backupDateText} from '../../utils/cloudBackup/cloudBackup';
 import {readStoredAccounts} from '../../utils/asyncStore/authDataStorage';
 import {accountInitial} from '../accounts/accountList';

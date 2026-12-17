@@ -1,5 +1,6 @@
 // Start screen (Figma na-01 "Take control of your identity"; Max 2026-12-15): three choices. "I'm new
-// to Valu" is the one filled button and opens Create your Valu ID; "I have a Valu account" shows off and
+// to Valu" is the one filled button and opens the first step of the create path (no name step since
+// 2026-12-17: Lock ValuMe when the phone can do it, else Create password); "I have a Valu account" shows off and
 // cannot be pressed (no action, no press feedback, read as disabled); "Profile recovery" opens the
 // import sheet, as "Recover a wallet" did.
 import React from 'react';
@@ -94,6 +95,9 @@ describe('start screen: I am new to Valu, I have a Valu account, Profile recover
       testProfile: false,
       sheetReturn: {current: null},
       background: {fadeTo: jest.fn()},
+      flow: {biometry: true, add: false, deviceLock: false, lockChoice: null},
+      deviceLock: {supported: false},
+      whenDeviceLockKnown: jest.fn(async () => null),
     };
     navigation = navigationMock();
     await act(async () => {
@@ -121,12 +125,25 @@ describe('start screen: I am new to Valu, I have a Valu account, Profile recover
     expect(navigation.navigate).not.toHaveBeenCalled();
   });
 
-  it('"I\'m new to Valu" starts the create path at "What\'s your name?" (mockup v2, Max 2026-12-16)', () => {
-    act(() => pressable(tree, 'welcome-new').props.onPress());
+  it('"I\'m new to Valu" starts the create path with no name step: Create password on a phone without the phone lock way', async () => {
+    await act(async () => pressable(tree, 'welcome-new').props.onPress());
     expect(mockOb.reset).toHaveBeenCalled();
     expect(mockOb.setPath).toHaveBeenCalledWith('create');
-    expect(navigation.navigate).toHaveBeenCalledWith('NameProfile');
-    expect(navigation.navigate).not.toHaveBeenCalledWith('CreatePassword');
+    expect(navigation.navigate).toHaveBeenCalledWith('CreatePassword');
+    expect(navigation.navigate).not.toHaveBeenCalledWith('NameProfile');
+    expect(mockOb.sheetReturn.current).toBe('start');
+  });
+
+  it('"I\'m new to Valu" waits for the phone lock probe, then opens Lock ValuMe when the phone can do it', async () => {
+    mockOb.deviceLock = null;
+    let answer;
+    mockOb.whenDeviceLockKnown = jest.fn(() => new Promise(r => (answer = r)));
+    await act(async () => {
+      pressable(tree, 'welcome-new').props.onPress();
+    });
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    await act(async () => answer({supported: true}));
+    expect(navigation.navigate).toHaveBeenCalledWith('LockWallet');
   });
 
   it('"Profile recovery" opens the import sheet, as before', () => {

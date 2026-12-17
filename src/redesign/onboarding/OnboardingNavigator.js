@@ -15,6 +15,7 @@ import {SheetHost} from '../components/systemSheet';
 import {useDarkSystemStyle} from '../components/darkSystemStyle';
 import {ContentFadeContext, SharedBack} from '../components/Layout';
 import {ROUTES} from '../logic/steps';
+import {addProfileIsTest} from '../accounts/addProfileNetwork';
 import {refreshBiometry} from '../logic/biometryCache';
 import {OnboardingProvider, useOnboarding} from './OnboardingContext';
 import {useDeeplinkForward} from '../state/useDeeplinkForward';
@@ -26,7 +27,6 @@ import ImportKey from './screens/ImportKey';
 import ImportNfcPassword from './screens/ImportNfcPassword';
 import ImportCloud from './screens/ImportCloud';
 import ScanQr from './screens/ScanQr';
-import NameProfile from './screens/NameProfile';
 import CreatePassword from './screens/CreatePassword';
 import UseFaceId from './screens/UseFaceId';
 import LockWallet from './screens/LockWallet';
@@ -46,7 +46,6 @@ export const SCENE_FOR = {
   [ROUTES.importKey]: SCENES.dense,
   [ROUTES.importNfcPassword]: SCENES.dense,
   [ROUTES.importCloud]: SCENES.dense,
-  [ROUTES.name]: SCENES.dense,
   [ROUTES.lock]: SCENES.icon,
   [ROUTES.password]: SCENES.dense,
   [ROUTES.faceId]: SCENES.icon,
@@ -137,7 +136,6 @@ function Screens({background, onRoute, add, path}) {
       <Stack.Screen name={ROUTES.importNfcPassword} component={ImportNfcPassword} />
       <Stack.Screen name={ROUTES.importCloud} component={ImportCloud} />
       <Stack.Screen name={ROUTES.scanQr} component={ScanQr} />
-      <Stack.Screen name={ROUTES.name} component={NameProfile} />
       {add ? null : <Stack.Screen name={ROUTES.lock} component={LockWallet} />}
       {add ? null : <Stack.Screen name={ROUTES.password} component={CreatePassword} />}
       {add ? null : <Stack.Screen name={ROUTES.faceId} component={UseFaceId} />}
@@ -184,7 +182,7 @@ export default function OnboardingNavigator({navigation, route: shellRoute, mode
         mode={mode}
         restoring={restoring}
         initialPath={add ? addPath : 'create'}
-        initialTestProfile={add && openIsTest}>
+        initialTestProfile={add && addProfileIsTest(shellRoute?.params?.testProfile, openIsTest)}>
         <BiometryProbe />
         <TextFieldWarmup />
         <StatusBar barStyle="light-content" />

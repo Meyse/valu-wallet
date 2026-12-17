@@ -49,7 +49,9 @@ export function SheetButton({second = false, alone = false, ...props}) {
 // X; the card names itself. The title stays the sheet's name for VoiceOver: an empty header element
 // in the place of the title (iOS 26 and later: the title view of the system bar). Android keeps its
 // title next to the X.
-export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID, iosTitle = true, confirmAtBottom = false}) {
+// cancelLabel (Edit profile, Max 2026-12-17, as iOS Contacts): iOS 26 and later, the bar's left
+// button is this text ("Cancel") instead of the xmark. Earlier iOS and Android keep the close mark.
+export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID, iosTitle = true, confirmAtBottom = false, cancelLabel, scrollProps}) {
   const visibleTitle = TITLE_LEFT || iosTitle;
   const insets = useSafeAreaInsets();
   const confirmInBar = !FOOTER_ROW && !!confirm && !confirmAtBottom;
@@ -83,14 +85,16 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
       headerTitle,
       headerTitleStyle: titleStyle,
       unstable_headerLeftItems: () => [
-        {type: 'button', label: 'Close', icon: {type: 'sfSymbol', name: 'xmark'}, tintColor: colors.text, onPress: () => actions.current.close?.()},
+        cancelLabel
+          ? {type: 'button', label: cancelLabel, tintColor: colors.text, labelStyle: {fontFamily: type.label.fontFamily, fontSize: type.label.fontSize, color: colors.text}, onPress: () => actions.current.close?.()}
+          : {type: 'button', label: 'Close', icon: {type: 'sfSymbol', name: 'xmark'}, tintColor: colors.text, onPress: () => actions.current.close?.()},
       ],
       unstable_headerRightItems: () =>
         confirmLabel
           ? [{type: 'button', label: confirmLabel, variant: 'prominent', tintColor: colors.accentFill, labelStyle: {fontFamily: type.label.fontFamily, fontSize: type.label.fontSize, fontWeight: '600', color: colors.text}, disabled: confirmOff, onPress: () => actions.current.confirm?.()}]
           : [],
     });
-  }, [navigation, systemBar, isBack, title, iosTitle, testID, confirmLabel, confirmOff]);
+  }, [navigation, systemBar, isBack, title, iosTitle, testID, confirmLabel, confirmOff, cancelLabel]);
   // Android: Back on a page one level down returns to the page before; it does not close the sheet.
   // (A swap of content inside one screen; on iOS 26 the native stack pops by itself.)
   // Only while this route has focus: another sheet over this one (a second request opened by a
@@ -210,7 +214,7 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
           nothing is drawn behind them. */}
       {/* Android: nestedScrollEnabled lets the system bottom sheet see this scroll. Without it, a
           swipe down inside scrolled content closed the sheet (seen on 2026-12-11). */}
-      <ScrollView ref={scrollRef} nestedScrollEnabled {...watch} style={styles.scroll} contentInsetAdjustmentBehavior={systemBar ? 'automatic' : undefined} contentContainerStyle={[styles.content, !pinned && !notice && {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
+      <ScrollView ref={scrollRef} nestedScrollEnabled {...scrollProps} {...watch} style={styles.scroll} contentInsetAdjustmentBehavior={systemBar ? 'automatic' : undefined} contentContainerStyle={[styles.content, !pinned && !notice && {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
         {children}
         {confirmInBar && footer ? <View style={styles.footer}>{footer}</View> : null}
       </ScrollView>

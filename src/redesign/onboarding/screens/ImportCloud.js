@@ -57,22 +57,18 @@ export default function ImportCloud({navigation}) {
     setOpening(true);
     setError(null);
     try {
-      const {seed, backupId, createdAt, walletId, name} = await openCloudBackup(found, password, {
+      const {seed, backupId, walletId, name} = await openCloudBackup(found, password, {
         isCancelled: () => mine !== attempt.current,
       });
       if (mine !== attempt.current) return;
-      // The name step shows the account name of the backup; the user can keep or change it.
+      // The name in the backup is the shown name of the restored profile (Creating).
       ob.setRecoverySecret(seed, {cloudBackupId: backupId, cloudWalletId: walletId ?? null, name: name ?? null});
       ob.setCloudBackup(null);
       setPassword('');
-      // Replace: the backup is open and the file is dropped, so Back from Name your account goes to
+      // Replace: the backup is open and the file is dropped, so Back from the next step goes to
       // Welcome with the import sheet, not to this screen with nothing to unlock.
       ob.sheetReturn.current = 'ways';
-      // The open can give an older file of the row (the newest did not open with this password, or
-      // is damaged): the next screen says which backup came back.
-      navigation.replace(nextRoute('import', ROUTES.importCloud), {
-        restored: {date: backupDateText(createdAt), name: name ?? null},
-      });
+      navigation.replace(nextRoute('import', ROUTES.importCloud, ob.importFlow()));
     } catch (e) {
       if (mine !== attempt.current) return;
       const kind = cloudErrorKind(e);

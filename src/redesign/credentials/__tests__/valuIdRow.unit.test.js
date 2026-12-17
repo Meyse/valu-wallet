@@ -21,7 +21,9 @@ describe('Home Valu ID row', () => {
   it('claiming or registering for under 10 minutes: Registering, no button', () => {
     for (const status of ['claiming', 'registering']) {
       const row = valuIdRowFor(id(status), NOW);
-      expect(row).toMatchObject({state: VALU_ID_ROW.REGISTERING, title: 'Making your Valu ID', line: 'Usually about 5 minutes.'});
+      expect(row).toMatchObject({state: VALU_ID_ROW.REGISTERING, title: 'Making your Valu ID', line: row.fqn});
+      // The full ID shows here first (the Valu ID step shows only the name).
+      expect(row.line).toMatch(/_\d{4}\.valuid@$/);
       expect(row.sheet.body).toBe('Started 2 min ago. It usually takes about 5 minutes. You can close the app.');
       expect(row.sheet.primary).toBeUndefined();
     }
@@ -29,7 +31,7 @@ describe('Home Valu ID row', () => {
 
   it('after 10 minutes, or at once when the server has no job: Taking longer, no button', () => {
     const late = valuIdRowFor(id('registering', {claimedAt: NOW - TAKING_LONGER_MS}), NOW);
-    expect(late).toMatchObject({state: VALU_ID_ROW.TAKING_LONGER, title: 'Your Valu ID is taking longer', line: 'No action needed.'});
+    expect(late).toMatchObject({state: VALU_ID_ROW.TAKING_LONGER, title: 'Your Valu ID is taking longer', line: late.fqn});
     expect(late.sheet).toEqual({title: 'Taking longer than usual', body: 'Started 10 min ago. We keep trying. You can close the app.'});
     expect(valuIdRowFor(id('claiming', {server: 'none'}), NOW).state).toBe(VALU_ID_ROW.TAKING_LONGER);
     expect(valuIdRowFor(id('registering', {claimedAt: NOW - TAKING_LONGER_MS + 1}), NOW).state).toBe(VALU_ID_ROW.REGISTERING);

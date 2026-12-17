@@ -1,12 +1,12 @@
 // Step order of the redesigned onboarding (flow note, rounds 5 to 7; Valu login draft 2026-12-08;
 // "I'm new to Valu" path, Max 2026-12-15; mockup v2, Max 2026-12-16).
-// Create ("I'm new to Valu", mockup v2): What's your name? (the profile name), password, Face ID,
-// Create a Valu@ address (prefilled from the name), Creating (the ID claim starts there, in the
-// background, state/valuIdClaim.js), the identity check, Customize your profile, Welcome to ValuMe.
-// No recovery phrase in onboarding: the backup comes later, inside the wallet. Import ("Wallet
-// recovery"): a way from the sheet on Welcome (phrase or key, QR, NFC chip, cloud backup), then
-// name, password and Face ID. The first screen of each lane counts as the import step. The name
-// comes after the import step, so a wrong phrase, key or chip fails before the user types a name.
+// Create ("I'm new to Valu", mockup v2): password, Face ID, Choose your Valu ID, Creating (the ID
+// claim starts there, in the background, state/valuIdClaim.js), the identity check, Customize your
+// profile, Welcome to ValuMe. No recovery phrase in onboarding: the backup comes later, inside the
+// wallet. Import ("Wallet recovery"): a way from the sheet on Welcome (phrase or key, QR, NFC chip,
+// cloud backup), then password and Face ID. The first screen of each lane counts as the import step.
+// No name step (Max, 2026-12-17): Creating names the profile "Profile 1", or the next free number
+// (logic/profileName.js nextProfileName); the user renames it on the Profile tab.
 export const ROUTES = {
   welcome: 'Welcome',
   valuId: 'CreateValuId',
@@ -15,7 +15,6 @@ export const ROUTES = {
   importKey: 'ImportKey',
   importNfcPassword: 'ImportNfcPassword',
   importCloud: 'ImportCloud',
-  name: 'NameProfile',
   lock: 'LockWallet',
   password: 'CreatePassword',
   faceId: 'UseFaceId',
@@ -31,7 +30,6 @@ export const ROUTES = {
 // after the check.
 export const CREATE_PATH = [
   ROUTES.welcome,
-  ROUTES.name,
   ROUTES.lock,
   ROUTES.password,
   ROUTES.faceId,
@@ -53,7 +51,6 @@ const IMPORT_LANES = [
 export const IMPORT_PATH = [
   ROUTES.welcome,
   ROUTES.importPhrase,
-  ROUTES.name,
   ROUTES.lock,
   ROUTES.password,
   ROUTES.faceId,
@@ -61,7 +58,7 @@ export const IMPORT_PATH = [
   ROUTES.verifyIdentity,
 ];
 
-// "Lock ValuMe" (option B, Max 2026-12-16): one step after the name. Face ID or the phone
+// "Lock ValuMe" (option B, Max 2026-12-16): the first step after Welcome or the import step. Face ID or the phone
 // passcode (Android: the screen lock) opens the wallet with a secret the app makes; "Use a password
 // instead" goes on to Create password and Use Face ID, as before. A phone where B cannot work (no
 // passcode or screen lock, Android below 11) has no Lock step: Create password and Use Face ID.
@@ -75,13 +72,13 @@ const inFlow = (route, {biometry = true, deviceLock = false, lockChoice = null} 
 };
 
 // Next route after `current`. The Face ID step is skipped when the device has no biometry.
-// add: Add profile inside the app (A2): no password and no Face ID step, the name step leads to
-// Creating, and Creating ends it (no identity check step; the Home card asks). Add profile keeps its
-// name step: Welcome opens it for "Create" (Welcome.js).
-// The name step always leads to the Lock step when B can work (also after "Use a password instead"
-// and back: the user chooses again there).
+// add: Add profile inside the app (A2): no password and no Face ID step: "Create" (Welcome) and
+// the import step lead to Creating, and Creating ends it (no identity check step; the Home card
+// asks).
+// Welcome and the import step always lead to the Lock step when B can work (also after "Use a
+// password instead" and back: the user chooses again there).
 export const nextRoute = (path, current, {biometry = true, add = false, deviceLock = false, lockChoice = null} = {}) => {
-  if (add && current === ROUTES.name) return ROUTES.creating;
+  if (add && (current === ROUTES.welcome || IMPORT_LANES.includes(current))) return ROUTES.creating;
   if (add && current === ROUTES.creating) return null;
   const order = path === 'import' ? IMPORT_PATH : CREATE_PATH;
   // The key, QR and NFC lanes join the import path where the phrase screen leaves it.

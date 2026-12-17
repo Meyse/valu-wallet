@@ -60,18 +60,17 @@ describe('setRecoverySecret: shielded seed flag', () => {
   });
 });
 
-// A cloud restore: the account takes the name of the backup (the name step shows it, the user can
-// change it) and the wallet id of the file. Another secret drops both.
-describe('setRecoverySecret: cloud backup name and wallet id', () => {
+// A cloud restore: the wallet id of the file goes with its file id; another secret drops both. No
+// name: Creating names every new profile (Max, 2026-12-17); the run holds no profile name.
+describe('setRecoverySecret: cloud wallet id, no name', () => {
   const WALLET = '11111111111111111111111111111111';
-  it('offers the backup name and keeps the wallet id with the file id', () => {
+  it('keeps the wallet id with the file id and holds no profile name', () => {
     const {ob, unmount} = renderOnboarding();
-    act(() => ob.current.setProfileName('Typed before'));
     act(() => ob.current.setRecoverySecret(PHRASE_24, {cloudBackupId: 'file-B', cloudWalletId: WALLET, name: 'Savings'}));
-    expect(ob.current.profileName).toBe('Savings');
+    expect(ob.current.profileName).toBeUndefined();
+    expect(ob.current.setProfileName).toBeUndefined();
     expect(ob.current.cloudWalletId).toBe(WALLET);
     act(() => ob.current.setRecoverySecret(PHRASE_12));
-    expect(ob.current.profileName).toBe('');
     expect(ob.current.cloudWalletId).toBeNull();
     act(() => ob.current.setRecoverySecret(PHRASE_24, {cloudBackupId: 'file-A', cloudWalletId: WALLET}));
     act(() => ob.current.reset());
@@ -80,24 +79,42 @@ describe('setRecoverySecret: cloud backup name and wallet id', () => {
   });
 });
 
-// Review finding 2: phrase A, a confirmed name, Back to the phrase, phrase B. The name belonged to
-// A: it must not go on with B.
-describe('setRecoverySecret: confirmed name', () => {
-  it('clears the name when the secret changes', () => {
+// The first step after Welcome waits for the phone lock probe (Welcome.js).
+describe('whenDeviceLockKnown', () => {
+  it('gives the probe answer once it is set, also to a wait that started before', async () => {
     const {ob, unmount} = renderOnboarding();
-    act(() => ob.current.setRecoverySecret(PHRASE_24));
-    act(() => ob.current.setProfileName('Savings'));
-    act(() => ob.current.setRecoverySecret(PHRASE_12));
-    expect(ob.current.profileName).toBe('');
+    const waiting = ob.current.whenDeviceLockKnown(10000);
+    act(() => ob.current.setDeviceLock({supported: true}));
+    await expect(waiting).resolves.toEqual({supported: true});
+    await expect(ob.current.whenDeviceLockKnown(10000)).resolves.toEqual({supported: true});
+    expect(ob.current.deviceLock).toEqual({supported: true});
     unmount();
   });
 
-  it('keeps the name when the same secret comes again (Back and forward)', () => {
+  it('importFlow: before the probe answers, the password path is chosen, so Use Face ID stays after Create password', () => {
     const {ob, unmount} = renderOnboarding();
-    act(() => ob.current.setRecoverySecret(PHRASE_24));
-    act(() => ob.current.setProfileName('Savings'));
-    act(() => ob.current.setRecoverySecret(scanned(PHRASE_24)));
-    expect(ob.current.profileName).toBe('Savings');
+    let flow;
+    act(() => {
+      flow = ob.current.importFlow();
+    });
+    expect(flow).toMatchObject({deviceLock: false, lockChoice: 'password'});
+    expect(ob.current.lockChoice).toBe('password');
+    // The probe answers later: the flow keeps the password path and its Face ID step.
+    act(() => ob.current.setDeviceLock({supported: true}));
+    expect(ob.current.flow).toMatchObject({deviceLock: true, lockChoice: 'password'});
+    unmount();
+  });
+
+  it('importFlow: once the probe answered, the flow as it is (Lock ValuMe when the phone can do it)', () => {
+    const {ob, unmount} = renderOnboarding();
+    act(() => ob.current.setDeviceLock({supported: true}));
+    expect(ob.current.importFlow()).toMatchObject({deviceLock: true, lockChoice: null});
+    unmount();
+  });
+
+  it('gives null after the time limit (then no Lock step)', async () => {
+    const {ob, unmount} = renderOnboarding();
+    await expect(ob.current.whenDeviceLockKnown(5)).resolves.toBeNull();
     unmount();
   });
 });

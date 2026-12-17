@@ -54,7 +54,8 @@ export function BigTile({icon, title, body, onPress, testID, pending = false}) {
 }
 
 // Paper: the 72-high dark row with the icon at the left (Import 02, "Import phrase").
-export function RowTile({icon, title, body, onPress, testID}) {
+// danger: a destructive action (Edit profile, Remove photo): the title and the icon in the error red.
+export function RowTile({icon, title, body, onPress, testID, danger = false}) {
   return (
     <Pressable
       onPress={onPress}
@@ -63,9 +64,9 @@ export function RowTile({icon, title, body, onPress, testID}) {
       testID={testID}
       android_ripple={RIPPLE}
       style={({pressed}) => [rippleClip, styles.rowTile, pressedStyle(pressed, styles.smallPressed)]}>
-      <Icon name={icon} />
+      <Icon name={icon} size={danger ? 28 : undefined} color={danger ? colors.error : undefined} />
       <View style={styles.rowTexts}>
-        <Text style={[type.label, styles.smallLabel]}>{title}</Text>
+        <Text style={[type.label, danger ? styles.dangerLabel : styles.smallLabel]}>{title}</Text>
         <Text style={[type.body, styles.rowBody]}>{body}</Text>
       </View>
     </Pressable>
@@ -164,6 +165,7 @@ const styles = StyleSheet.create({
   smallStacked: {flexGrow: 0, flexShrink: 0, flexBasis: 'auto'},
   smallPressed: {backgroundColor: '#FFFFFF14'},
   smallLabel: {color: colors.text},
+  dangerLabel: {color: colors.error},
   rowTile: {
     minHeight: 72,
     padding: 16,

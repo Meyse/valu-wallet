@@ -77,14 +77,17 @@ export const valuIdRowFor = (id, now = Date.now()) => {
         ? {
             state: VALU_ID_ROW.TAKING_LONGER,
             title: 'Your Valu ID is taking longer',
-            line: 'No action needed.',
+            // The full ID (Max, 2026-12-17: Home shows it first); the sheet says no action is needed.
+            line: id.fqn,
             fqn: id.fqn,
             sheet: {title: 'Taking longer than usual', body: `${startedText(id.claimedAt, now)}We keep trying. You can close the app.`},
           }
         : {
             state: VALU_ID_ROW.REGISTERING,
             title: 'Making your Valu ID',
-            line: 'Usually about 5 minutes.',
+            // The full ID shows first here (Max, 2026-12-17: the Valu ID step shows only the name).
+            // The sheet says how long it takes.
+            line: id.fqn,
             fqn: id.fqn,
             sheet: {title: 'Making your Valu ID', body: `${startedText(id.claimedAt, now)}It usually takes about 5 minutes. You can close the app.`},
           };

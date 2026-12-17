@@ -28,10 +28,9 @@ const walk = (path, opts, from = ROUTES.welcome) => {
 const B = {biometry: true, deviceLock: true};
 
 describe('Lock ValuMe: step order', () => {
-  it('B path (create): name, Lock ValuMe, then the Valu ID; no password and no Face ID step', () => {
+  it('B path (create): Lock ValuMe first, then the Valu ID; no password and no Face ID step', () => {
     expect(walk('create', {...B, lockChoice: 'device'})).toEqual([
       'Welcome',
-      'NameProfile',
       'LockWallet',
       'CreateValuId',
       'Creating',
@@ -41,10 +40,9 @@ describe('Lock ValuMe: step order', () => {
     ]);
   });
 
-  it('B path (import): Import wallet, name, Lock ValuMe, Creating', () => {
+  it('B path (import): Import wallet, Lock ValuMe, Creating', () => {
     expect(walk('import', {...B, lockChoice: 'device'}, ROUTES.importKey)).toEqual([
       'ImportKey',
-      'NameProfile',
       'LockWallet',
       'Creating',
       'VerifyIdentity',
@@ -67,16 +65,15 @@ describe('Lock ValuMe: step order', () => {
     expect(nextRoute('create', ROUTES.password, {...B, biometry: false, lockChoice: 'password'})).toBe('CreateValuId');
   });
 
-  it('the name step always leads to the Lock step when B works, also after a password choice and back', () => {
-    expect(nextRoute('create', ROUTES.name, {...B, lockChoice: null})).toBe('LockWallet');
-    expect(nextRoute('create', ROUTES.name, {...B, lockChoice: 'password'})).toBe('LockWallet');
-    expect(nextRoute('import', ROUTES.name, {...B, lockChoice: 'device'})).toBe('LockWallet');
+  it('Welcome and the import step always lead to the Lock step when B works, also after a password choice and back', () => {
+    expect(nextRoute('create', ROUTES.welcome, {...B, lockChoice: null})).toBe('LockWallet');
+    expect(nextRoute('create', ROUTES.welcome, {...B, lockChoice: 'password'})).toBe('LockWallet');
+    expect(nextRoute('import', ROUTES.importPhrase, {...B, lockChoice: 'device'})).toBe('LockWallet');
   });
 
   it('a phone without B (no passcode, Android below 11): today\'s order, no Lock step', () => {
     expect(walk('create', {biometry: true, deviceLock: false})).toEqual([
       'Welcome',
-      'NameProfile',
       'CreatePassword',
       'UseFaceId',
       'CreateValuId',
@@ -86,12 +83,13 @@ describe('Lock ValuMe: step order', () => {
       'WelcomeValuMe',
     ]);
     // The defaults are a phone without B: callers that pass no flag keep today's order.
-    expect(walk('import', {}, ROUTES.importPhrase)).toEqual(['ImportPhrase', 'NameProfile', 'CreatePassword', 'UseFaceId', 'Creating', 'VerifyIdentity']);
-    expect(walk('import', {biometry: false}, ROUTES.importPhrase)).toEqual(['ImportPhrase', 'NameProfile', 'CreatePassword', 'Creating', 'VerifyIdentity']);
+    expect(walk('import', {}, ROUTES.importPhrase)).toEqual(['ImportPhrase', 'CreatePassword', 'UseFaceId', 'Creating', 'VerifyIdentity']);
+    expect(walk('import', {biometry: false}, ROUTES.importPhrase)).toEqual(['ImportPhrase', 'CreatePassword', 'Creating', 'VerifyIdentity']);
   });
 
   it('Add profile: no Lock, password or Face ID step', () => {
-    expect(nextRoute('create', ROUTES.name, {...B, add: true})).toBe('Creating');
+    expect(nextRoute('create', ROUTES.welcome, {...B, add: true})).toBe('Creating');
+    expect(nextRoute('import', ROUTES.importPhrase, {...B, add: true})).toBe('Creating');
   });
 
   it('the Lock step is called "Lock ValuMe" (Max 2026-12-16: the lock opens the app, all profiles)', () => {

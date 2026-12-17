@@ -30,6 +30,16 @@ const ANDROID_BAR = ['androidBar'];
 const ANDROID_PILL = ['androidBar', 'androidActivePill'];
 
 export const PAIRS = [
+  // Edit profile (Max 2026-12-17). iOS: the inset Name and Valu ID rows (surface) on the sheet
+  // (surfaceCard); the placeholder "Required" is white at 52 % (textPlaceholder, 47 %, gave 4.47:1
+  // on this row). The letter placeholder of the profile photo: white on the grey gradient (#5E5E61
+  // at the top, the lighter end).
+  {fg: 'text', bg: ['surfaceCard', 'surface'], kind: 'text', where: 'Edit profile (iOS): Name and Valu ID row text'},
+  {fg: '#FFFFFF85', bg: ['surfaceCard', 'surface'], kind: 'text', where: 'Edit profile (iOS): Name row placeholder "Required"'},
+  {fg: 'error', bg: ['surfaceCard', 'surface'], kind: 'graphic', where: 'Edit profile (iOS): Name row edge with an error'},
+  {fg: 'textSecondary', bg: CARD, kind: 'text', where: 'Edit profile (iOS): section headers and footers on the sheet'},
+  {fg: 'error', bg: CARD, kind: 'text', where: 'Edit profile (iOS): Name footer error on the sheet'},
+  {fg: 'text', bg: ['#5E5E61'], kind: 'large', where: 'Profile photo placeholder: the letter on the grey gradient (lighter end)'},
   // Create a Valu@ address (mockup v2): the added part after the typed name, the prepared tag (its
   // gradient stops), the status line and the marks at the end of the field.
   {fg: 'idSuffix', bg: [...SCREEN, ...FIELD], kind: 'text', where: 'Create a Valu@ address: "_4821.valuid@" after the name'},

@@ -155,7 +155,7 @@ describe('phrase and key checks', () => {
   });
 });
 
-describe('step order ("I\'m new to Valu", Max 2026-12-15; recover: name before password)', () => {
+describe('step order ("I\'m new to Valu", Max 2026-12-15; no name step since 2026-12-17)', () => {
   const walk = (path, opts) => {
     const order = [ROUTES.welcome];
     let r = ROUTES.welcome;
@@ -163,10 +163,9 @@ describe('step order ("I\'m new to Valu", Max 2026-12-15; recover: name before p
     return order;
   };
 
-  it("I'm new to Valu (mockup v2, Max 2026-12-16): the name first, then password, Face ID, the Valu@ address, creating, the identity check, Customize your profile, Welcome to ValuMe; no recovery phrase step", () => {
+  it("I'm new to Valu (Max 2026-12-17): no name step: password, Face ID, the Valu ID, creating, the identity check, Customize your profile, Welcome to ValuMe; no recovery phrase step", () => {
     expect(walk('create')).toEqual([
       'Welcome',
-      'NameProfile',
       'CreatePassword',
       'UseFaceId',
       'CreateValuId',
@@ -183,7 +182,6 @@ describe('step order ("I\'m new to Valu", Max 2026-12-15; recover: name before p
     expect(walk('import')).toEqual([
       'Welcome',
       'ImportPhrase',
-      'NameProfile',
       'CreatePassword',
       'UseFaceId',
       'Creating',
@@ -191,7 +189,6 @@ describe('step order ("I\'m new to Valu", Max 2026-12-15; recover: name before p
     ]);
     expect(walk('create', {biometry: false})).toEqual([
       'Welcome',
-      'NameProfile',
       'CreatePassword',
       'CreateValuId',
       'Creating',
@@ -200,8 +197,8 @@ describe('step order ("I\'m new to Valu", Max 2026-12-15; recover: name before p
       'WelcomeValuMe',
     ]);
     // The Valu ID is chosen before the wallet exists; the claim runs at Creating (after the keys).
-    expect(nextRoute('create', ROUTES.welcome)).toBe('NameProfile');
-    expect(nextRoute('create', ROUTES.name)).toBe('CreatePassword');
+    expect(nextRoute('create', ROUTES.welcome)).toBe('CreatePassword');
+    expect(Object.values(ROUTES)).not.toContain('NameProfile');
     expect(nextRoute('create', ROUTES.faceId)).toBe('CreateValuId');
     expect(nextRoute('create', ROUTES.password, {biometry: false})).toBe('CreateValuId');
     expect(nextRoute('create', ROUTES.valuId)).toBe('Creating');
@@ -212,19 +209,22 @@ describe('step order ("I\'m new to Valu", Max 2026-12-15; recover: name before p
     expect(nextRoute('create', ROUTES.welcomeDone)).toBeNull();
     // Recover ends with the identity check (its ready sheet), as before.
     expect(nextRoute('import', ROUTES.verifyIdentity)).toBeNull();
-    expect(nextRoute('create', ROUTES.name, {add: true})).toBe('Creating');
+    // Add profile: "Create" and every recover way go straight to Creating (it names the profile).
+    expect(nextRoute('create', ROUTES.welcome, {add: true})).toBe('Creating');
+    for (const lane of [ROUTES.importPhrase, ROUTES.importKey, ROUTES.scanQr, ROUTES.importNfcPassword, ROUTES.importCloud]) {
+      expect(nextRoute('import', lane, {add: true})).toBe('Creating');
+    }
     expect(nextRoute('create', ROUTES.creating, {add: true})).toBeNull();
     expect(nextRoute('import', ROUTES.creating, {add: true})).toBeNull();
   });
 
-  it('recover: each lane (phrase, key, QR, NFC chip password, cloud) joins at the name, then the password', () => {
+  it('recover: each lane (phrase, key, QR, NFC chip password, cloud) goes on to the password (no name step)', () => {
     expect(nextRoute('import', ROUTES.welcome)).toBe('ImportPhrase');
-    expect(nextRoute('import', ROUTES.importPhrase)).toBe('NameProfile');
-    expect(nextRoute('import', ROUTES.importKey)).toBe('NameProfile');
-    expect(nextRoute('import', ROUTES.scanQr)).toBe('NameProfile');
-    expect(nextRoute('import', ROUTES.importNfcPassword)).toBe('NameProfile');
-    expect(nextRoute('import', ROUTES.importCloud)).toBe('NameProfile');
-    expect(nextRoute('import', ROUTES.name)).toBe('CreatePassword');
+    expect(nextRoute('import', ROUTES.importPhrase)).toBe('CreatePassword');
+    expect(nextRoute('import', ROUTES.importKey)).toBe('CreatePassword');
+    expect(nextRoute('import', ROUTES.scanQr)).toBe('CreatePassword');
+    expect(nextRoute('import', ROUTES.importNfcPassword)).toBe('CreatePassword');
+    expect(nextRoute('import', ROUTES.importCloud)).toBe('CreatePassword');
     expect(nextRoute('import', ROUTES.password)).toBe('UseFaceId');
     expect(nextRoute('import', ROUTES.faceId)).toBe('Creating');
   });
@@ -247,20 +247,20 @@ describe('profile name rule (V11)', () => {
     expect(checkProfileName('    ', []).status).toBe('empty');
   });
 
-  it('takes 1 and 50 characters, and refuses 51', () => {
+  it('takes 1 and 16 characters, and refuses 17', () => {
     expect(checkProfileName('a', []).status).toBe('valid');
-    expect(checkProfileName('a'.repeat(50), []).status).toBe('valid');
-    expect(checkProfileName('a'.repeat(51), []).status).toBe('tooLong');
+    expect(checkProfileName('a'.repeat(16), []).status).toBe('valid');
+    expect(checkProfileName('a'.repeat(17), []).status).toBe('tooLong');
     // The spaces at the ends do not count.
-    expect(checkProfileName(` ${'a'.repeat(50)} `, []).status).toBe('valid');
+    expect(checkProfileName(` ${'a'.repeat(16)} `, []).status).toBe('valid');
   });
 
-  it('the field stops at 50 characters', () => {
-    expect(PROFILE_NAME_MAX).toBe(50);
+  it('the field stops at 16 characters (Max 2026-12-17)', () => {
+    expect(PROFILE_NAME_MAX).toBe(16);
   });
 
   it('has no character rule', () => {
-    expect(checkProfileName('Ünïcødé ☕ #1 / test', []).status).toBe('valid');
+    expect(checkProfileName('Ünïcødé ☕ #1 / t', []).status).toBe('valid');
   });
 
   it('finds an exact duplicate, also with spaces at the ends', () => {

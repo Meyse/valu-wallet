@@ -1,6 +1,6 @@
 // T1, T2, T3: the Account tab, the place of the open account (Paper page "Accounts - switcher and
 // Add profile", draft 2026-12-08). The pill opens "Select profile". The Settings rows live here
-// (Max, 2026-12-08): Recovery, Security, Lock wallet, Old wallet UI. Remove account: the open
+// (Max, 2026-12-08): Edit profile (2026-12-17), Recovery, Security, Lock wallet, Old wallet UI. Remove account: the open
 // account only, never the last one ("Only account").
 import React, {useCallback, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, View} from 'react-native';
@@ -92,6 +92,8 @@ export default function AccountTab({navigation}) {
   const bioName = biometryName(biometry);
   const security = securityRowValue(record, biometry, bioName);
 
+  const editProfile = () => navigation.navigate('RedesignEditProfile');
+
   const lock = async () => {
     setLocking(true);
     await lockWallet();
@@ -107,10 +109,20 @@ export default function AccountTab({navigation}) {
             icon, the name and a chevron (opens "Select profile"), then the Valu ID. Photo, icon and
             Valu ID are placeholders for now (Max, 2026-12-15). */}
         <View style={styles.head}>
+          {/* A tap on the photo opens Edit profile (Max 2026-12-17), as the Edit profile row. The
+              ripple stays inside the photo's circle; the ring and the badge are outside the button. */}
           <View style={styles.photoRing}>
-            <ProfilePhoto size={124} uri={photo} />
+            <Pressable
+              onPress={editProfile}
+              accessibilityRole="button"
+              accessibilityLabel="Profile photo. Edit profile"
+              testID="account-photo"
+              android_ripple={RIPPLE}
+              style={({pressed}) => [rippleClip, styles.photoPress, pressedStyle(pressed, styles.pressed)]}>
+              <ProfilePhoto size={124} uri={photo} name={name} />
+            </Pressable>
             <GradientOutline radius={70} width={4} />
-            <View style={styles.badge} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <View style={styles.badge} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
               <Icon name="valuMark" size={15} />
             </View>
           </View>
@@ -139,6 +151,10 @@ export default function AccountTab({navigation}) {
         </View>
 
         <Card>
+          {/* Edit profile (Max, 2026-12-17): photo, name, icon and colour (EditProfile.js). A rename
+              changes only the shown name. */}
+          <Row title="Edit profile" onPress={editProfile} testID="account-edit-profile" />
+          <Divider />
           <Row
             title="Recovery"
             value={!known ? null : notBackedUp ? 'Not backed up' : 'Backed up'}
@@ -200,6 +216,7 @@ const styles = StyleSheet.create({
   // Figma: a 140 ring (4 px gradient stroke, 4 px gap) around the 124 photo; the 28 Valu badge sits
   // at the lower right (left 101, top 107 in the ring), blue with a 1.75 px black edge.
   photoRing: {width: 140, height: 140, alignItems: 'center', justifyContent: 'center'},
+  photoPress: {width: 124, height: 124, borderRadius: 62},
   badge: {
     position: 'absolute',
     left: 101,
