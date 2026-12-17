@@ -20,7 +20,7 @@ import {Text, TextInput, useStacked} from './Text';
 import {revealTarget} from './revealTarget';
 import {BUTTON_HEIGHT, TEXT_LINK_HEIGHT} from './ValuButton';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import Reanimated, {useAnimatedKeyboard, useAnimatedStyle} from 'react-native-reanimated';
+import Reanimated, {useAnimatedKeyboard, useAnimatedStyle, useSharedValue} from 'react-native-reanimated';
 import {colors, radius, type} from '../theme/tokens';
 import GlassSurface, {GLASS_SUPPORTED} from './GlassSurface';
 import Icon from './Icon';
@@ -839,14 +839,16 @@ export function useRevealOnFocus(extra = 0, tailRoom = undefined) {
   }, [reveal, extra, tailRoom]);
 }
 
-function DenseScreenIos({topBar, children, footer, scrollRef}) {
+function DenseScreenIos({topBar, children, footer, scrollRef, keyboardBar = null}) {
   const top = useTopBarTop();
   const column = useColumnWidth();
   // The footer is the step's bottom action area (useBottomActions); with the keyboard open it rides
-  // KEYBOARD_GAP above the keyboard.
+  // KEYBOARD_GAP above the keyboard (and above the keyboard bar, when the screen has one).
   const {pad: bottomGap, onLayout: footerLayout} = useBottomActions();
   const keyboard = useAnimatedKeyboard();
-  const lift = h => (h > 0 ? Math.max(0, h + KEYBOARD_GAP - bottomGap) : 0);
+  const keyboardHeight = useKeyboardHeight();
+  const bar = useKeyboardBarHeight(keyboardBar, keyboardHeight > 0);
+  const lift = h => (h > 0 ? Math.max(0, h + bar.height + KEYBOARD_GAP - bottomGap) : 0);
   const ownScroll = useRef(null);
   const content = useRef(null);
   const title = useRef(null);
@@ -857,12 +859,11 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
     if (typeof scrollRef === 'function') scrollRef(node);
     else if (scrollRef) scrollRef.current = node;
   };
-  const keyboardHeight = useKeyboardHeight();
   // Large system text with the keyboard open: the button is the end of the scrolling content, not a
   // bar on the keyboard, so the fields keep the room (a large button left a window of a few lines).
   const stacked = useStacked();
   const inline = stacked && keyboardHeight > 0 && !!footer;
-  const margin = inline ? keyboardHeight : lift(keyboardHeight);
+  const margin = inline ? keyboardHeight + bar.height : lift(keyboardHeight);
   marginNow.current = margin;
   const inlineNow = useRef(false);
   inlineNow.current = inline;
@@ -944,9 +945,15 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
       alive = false;
     };
   }, [margin, fit]);
+  const barShared = bar.shared;
   const ride = useAnimatedStyle(() => {
     const h = keyboard.height.value;
-    return {transform: [{translateY: -(h > 0 ? Math.max(0, h + KEYBOARD_GAP - bottomGap) : 0)}]};
+    return {transform: [{translateY: -(h > 0 ? Math.max(0, h + barShared.value + KEYBOARD_GAP - bottomGap) : 0)}]};
+  });
+  // The keyboard bar sits on the keyboard's top edge and moves with it, frame by frame.
+  const barRide = useAnimatedStyle(() => {
+    const h = keyboard.height.value;
+    return {opacity: h > 0 ? 1 : 0, transform: [{translateY: -h}]};
   });
   return (
     <View style={styles.flex}>
@@ -991,10 +998,31 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
             </View>
           </Reanimated.View>
         ) : null}
+        {bar.shown ? (
+          <Reanimated.View style={[styles.keyboardBarIos, barRide]} onLayout={bar.onLayout}>
+            {keyboardBar}
+          </Reanimated.View>
+        ) : null}
       </FadeView>
       {topBar}
     </View>
   );
+}
+
+// keyboardBar (optional): a bar on the top edge of the keyboard while it is open (the word
+// suggestions of the phrase screen), as the iOS input accessory bar and the Android suggestion strip.
+// The button then sits KEYBOARD_GAP above the bar. The screen passes null when no field needs it.
+// iOS: the bar's measured height, both for layout (state) and for the frame-by-frame ride (shared).
+function useKeyboardBarHeight(keyboardBar, keyboardOpen) {
+  const shown = !!keyboardBar && keyboardOpen;
+  const [measured, setMeasured] = useState(0);
+  const shared = useSharedValue(0);
+  const height = shown ? measured : 0;
+  useEffect(() => {
+    shared.value = height;
+  }, [height, shared]);
+  const onLayout = useCallback(e => setMeasured(Math.ceil(e.nativeEvent.layout.height)), []);
+  return {shown, height, shared, onLayout};
 }
 
 export function DenseScreen(props) {
@@ -1043,7 +1071,7 @@ function useNoWindowPan() {
   }, [navigation]);
 }
 
-function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
+function DenseScreenAndroid({topBar, children, footer, scrollRef, keyboardBar = null}) {
   useNoWindowPan();
   const top = useTopBarTop();
   const column = useColumnWidth();
@@ -1180,6 +1208,8 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
               </View>
             </View>
           ) : null}
+          {/* The keyboard bar: on the keyboard's top edge, under the button. */}
+          {keyboardBar && keyboardOpen ? <View style={styles.keyboardBarAndroid}>{keyboardBar}</View> : null}
         </View>
       </FadeView>
       {topBar}
@@ -1393,6 +1423,8 @@ const styles = StyleSheet.create({
   },
   footer: {alignItems: 'center', paddingTop: 12},
   inlineFooter: {marginTop: 24},
+  keyboardBarIos: {position: 'absolute', left: 0, right: 0, bottom: 0},
+  keyboardBarAndroid: {alignSelf: 'stretch'},
   logoFrame: {width: 112, height: 112, alignItems: 'center', justifyContent: 'center'},
   tile: {
     width: 96,

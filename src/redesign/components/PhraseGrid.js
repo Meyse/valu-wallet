@@ -3,7 +3,9 @@ import React, {forwardRef} from 'react';
 import {Platform, Pressable, StyleSheet, View} from 'react-native';
 import {Text, TextInput, useStacked} from './Text';
 import {colors, radius, type} from '../theme/tokens';
-import {RIPPLE, rippleClip} from './press';
+import {RIPPLE, pressedStyle, rippleClip} from './press';
+
+const IS_ANDROID = Platform.OS === 'android';
 
 const NO_AUTOFILL = Platform.select({
   ios: {textContentType: 'none', spellCheck: false, autoCorrect: false},
@@ -80,28 +82,42 @@ export function Grid({children}) {
   );
 }
 
-// Pill-outline switch (R03): "12 words" / "24 words".
-export function Segmented({options, value, onChange}) {
+// The word suggestion bar on the keyboard's top edge (DenseScreen keyboardBar; Max, 2026-12-17): the
+// count of list words so far ("4 of 24"), then up to 3 list words for the focused slot. A tap fills
+// the slot. Only list words show; the system keyboard still learns nothing (NO_AUTOFILL).
+// iOS: the input accessory bar (the place of the QuickType bar, which is off on these fields): words
+// side by side, a thin line between them, the label dims while pressed.
+// Android: Material 3 suggestion chips in a row (outline, radius 8, height 32 in a 48 dp touch area,
+// the ripple inside).
+export function WordSuggestionBar({done, total, words, slot, onPick}) {
+  const stacked = useStacked();
   return (
-    <View style={styles.seg} accessibilityRole="radiogroup">
-      {options.map(o => {
-        const on = o.value === value;
-        return (
+    <View style={[styles.bar, IS_ANDROID ? styles.barAndroid : styles.barIos, stacked && styles.barStacked]} testID="word-suggestions">
+      <Text
+        style={[type.body, styles.barCount]}
+        accessibilityLabel={`${done} of ${total} words entered`}
+        testID="word-count">
+        {`${done} of ${total}`}
+      </Text>
+      <View style={[styles.barWords, IS_ANDROID && styles.chips]}>
+        {words.map((w, i) => (
           <Pressable
-            hitSlop={2}
-            key={o.value}
-            onPress={() => onChange(o.value)}
-            accessibilityRole="radio"
-            accessibilityState={{checked: on}}
-            testID={`segment-${o.value}`}
+            key={w}
+            onPress={() => onPick(w)}
+            accessibilityRole="button"
+            accessibilityLabel={`Use ${w} for word ${slot + 1}`}
+            hitSlop={IS_ANDROID ? 8 : 0}
             android_ripple={RIPPLE}
-            style={[rippleClip, styles.segItem, on && styles.segOn]}>
-            <Text style={[on ? type.bodyStrong : type.body, {color: on ? colors.text : colors.textSecondary}]}>
-              {o.label}
-            </Text>
+            testID={`word-suggestion-${i}`}
+            style={({pressed}) => [
+              rippleClip,
+              IS_ANDROID ? styles.chip : [styles.suggestion, i > 0 && styles.suggestionLine],
+              pressedStyle(pressed, styles.suggestionPressed),
+            ]}>
+            <Text style={[IS_ANDROID ? type.bodyStrong : type.bodyLarge, styles.suggestionText]}>{w}</Text>
           </Pressable>
-        );
-      })}
+        ))}
+      </View>
     </View>
   );
 }
@@ -128,23 +144,24 @@ const styles = StyleSheet.create({
   number: {minWidth: 20, color: colors.textSecondary, opacity: 0.6, fontVariant: ['tabular-nums']},
   input: {flex: 1, color: colors.text, padding: 0, margin: 0, minHeight: 50},
   word: {flex: 1, color: colors.text},
-  seg: {
-    minHeight: 56,
-    padding: 5,
-    gap: 4,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    flexDirection: 'row',
-  },
-  segItem: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    alignItems: 'center',
+  bar: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 12},
+  // Under a stacked (large) text the count takes its own line.
+  barStacked: {flexWrap: 'wrap', paddingVertical: 4},
+  barIos: {minHeight: 44, backgroundColor: colors.surfaceRaised},
+  barAndroid: {minHeight: 48, backgroundColor: colors.androidBar, paddingHorizontal: 12},
+  barCount: {color: colors.textSecondary, fontVariant: ['tabular-nums']},
+  barWords: {flex: 1, flexDirection: 'row', alignItems: 'center', minWidth: 160},
+  chips: {gap: 8, flexWrap: 'wrap', paddingVertical: 8},
+  suggestion: {flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4},
+  suggestionLine: {borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.border},
+  suggestionPressed: {opacity: 0.3},
+  chip: {
+    minHeight: 32,
+    paddingHorizontal: 16,
     justifyContent: 'center',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.borderField,
   },
-  segOn: {backgroundColor: '#FFFFFF1A', borderColor: colors.text},
+  suggestionText: {color: colors.text, textAlign: 'center'},
 });

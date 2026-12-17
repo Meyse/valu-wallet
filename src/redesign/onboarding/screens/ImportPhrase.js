@@ -1,22 +1,34 @@
 // Import phrase 03 - Enter phrase, and its invalid-word state. Word 1 is focused when it opens.
-// Opened from the import sheet on Welcome. "Use a private key" opens 03b. Scan QR lives on the sheet.
+// Opened from the import sheet on Welcome ("Recovery phrase"). Max, 2026-12-17: 24 slots (the Verus
+// standard) and a small link for 12; Paste in the top bar; word suggestions above the keyboard; a
+// pasted private key is caught and opens the key screen. "Use a private key" opens 03b.
 import React, {useMemo, useRef, useState} from 'react';
-import {StyleSheet, View} from 'react-native';
-// Same clipboard API as the rest of the app (SendWizardRecipient, AddressBook).
-import {Clipboard} from 'react-native';
+import {AccessibilityInfo, Keyboard, Platform, StyleSheet, View} from 'react-native';
+import {Text} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
-import {DenseScreen, ErrorText, Heading, StepBlock, TopBar, useFocusOnArrival} from '../../components/Layout';
+import {DenseScreen, ErrorText, HeaderButton, Heading, StepBlock, TopBar, useFocusOnArrival} from '../../components/Layout';
 import StepIcon from '../../components/StepIcons';
-import {Grid, Segmented, WordSlot} from '../../components/PhraseGrid';
-import {checkPhrase, normalizeWord, parsePastedPhrase, placeWords} from '../../logic/importValidation';
+import {Grid, WordSlot, WordSuggestionBar} from '../../components/PhraseGrid';
+import {
+  DEFAULT_PHRASE_LENGTH,
+  absorbAfterFill,
+  checkPhrase,
+  classifyPaste,
+  countListWords,
+  normalizeWord,
+  placeWords,
+  wordHelp,
+} from '../../logic/importValidation';
 import {ROUTES, nextRoute} from '../../logic/steps';
+import {colors, radius, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
 import useSecureScreen from '../../components/useSecureScreen';
+import {clearPastedSecret, readClipboard} from '../import/pasteSecret';
+import {switchLane} from '../import/lanes';
 
-const SWITCH = [
-  {value: 12, label: '12 words'},
-  {value: 24, label: '24 words'},
-];
+// Text this long with no space can be a private key (a WIF key has 51 or 52 characters); shorter
+// text is a word being typed and is not checked as a key.
+const KEY_CHECK_LENGTH = 20;
 
 // Paper round 8 has two takes of this screen: with the step list and the import icon ("Alternative -
 // Import phrase 03 - step list, scrolls"), and the title only ("Import phrase 03 - Enter phrase").
@@ -25,30 +37,40 @@ const SWITCH = [
 export default function ImportPhrase({navigation}) {
   useSecureScreen();
   const ob = useOnboarding();
-  const [count, setCount] = useState(12);
-  const [words, setWords] = useState(() => Array(12).fill(''));
+  const [count, setCount] = useState(DEFAULT_PHRASE_LENGTH);
+  const [words, setWords] = useState(() => Array(DEFAULT_PHRASE_LENGTH).fill(''));
   const [focus, setFocus] = useState(0);
   const [pasteError, setPasteError] = useState(null);
+  // A private key that was pasted here (not words): the notice offers the key screen.
+  const [pastedKey, setPastedKey] = useState(null);
   const refs = useRef([]);
+  const scroll = useRef(null);
+  // After a unique word filled a slot: {slot, rest, typed} (absorbAfterFill).
+  const carry = useRef(null);
 
   useFocusOnArrival(() => refs.current[0]?.focus());
 
   const result = useMemo(() => checkPhrase(words), [words]);
-  // A slot shows its error once the user has left it.
-  const shownUnknown = result.unknownIndexes.filter(i => i !== focus);
+  const help = focus >= 0 && focus < count ? wordHelp(words[focus]) : null;
+  // A slot shows its error once the user has left it, or at once when no list word starts with it.
+  const shownUnknown = result.unknownIndexes.filter(i => i !== focus || help?.unknown);
   const allFilled = words.every(w => normalizeWord(w).length > 0);
 
   let error = null;
   if (pasteError) error = pasteError;
   else if (shownUnknown.length > 0) {
-    error = `Word ${shownUnknown[0] + 1} is not a valid word. Check the spelling.`;
+    const n = shownUnknown[0];
+    error =
+      n === focus && help?.words.length
+        ? `Word ${n + 1} is not a valid word. Pick a word above the keyboard.`
+        : `Word ${n + 1} is not a valid word. Check the spelling.`;
   } else if (allFilled && result.status === 'checksum') {
     error = 'These words are not a valid recovery phrase. Check each word and the order.';
   }
 
   const setLength = n => {
-    // The selected length again changes nothing: it must not clear a refused-paste error.
     if (n === count) return;
+    carry.current = null;
     setCount(n);
     setWords(prev => Array.from({length: n}, (_, i) => prev[i] ?? ''));
     setPasteError(null);
@@ -56,20 +78,67 @@ export default function ImportPhrase({navigation}) {
   };
 
   const fill = list => {
+    carry.current = null;
     setCount(list.length);
     setWords(list);
     setPasteError(null);
-    refs.current[list.length - 1]?.blur();
+    setPastedKey(null);
+    refs.current[focus]?.blur();
     setFocus(-1);
+    // A pasted phrase that is taken leaves the clipboard (DESIGN.md: a secret does not stay there).
+    if (checkPhrase(list).status === 'valid') clearPastedSecret();
   };
 
-  const onChange = (i, text) => {
+  // A private key, not words: the notice under the title, with the keyboard closed.
+  const showKey = key => {
+    carry.current = null;
     setPasteError(null);
-    // A full phrase in one slot (any whitespace: spaces, tabs, line breaks) replaces the grid.
-    const pasted = parsePastedPhrase(text);
-    if (pasted) {
-      fill(pasted);
-      return;
+    setPastedKey(key);
+    clearPastedSecret();
+    Keyboard.dismiss();
+    scroll.current?.scrollTo({y: 0, animated: true});
+    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility?.(KEY_NOTICE);
+  };
+
+  // Puts `word` in slot i and moves on. rest: the letters of the word the user did not type (a
+  // unique match); keys for them that land in the next slot are swallowed.
+  const pick = (i, word, rest = null) => {
+    setWords(prev => prev.map((w, k) => (k === i ? word : w)));
+    if (i < count - 1) {
+      carry.current = rest != null && !normalizeWord(words[i + 1]) ? {slot: i + 1, rest, typed: ''} : null;
+      refs.current[i + 1]?.focus();
+    } else {
+      carry.current = null;
+    }
+  };
+
+  const onChange = (i, input) => {
+    let text = input;
+    setPasteError(null);
+    setPastedKey(null);
+    if (carry.current?.slot === i) {
+      const absorbed = absorbAfterFill(carry.current, text);
+      carry.current = absorbed.carry ? {...absorbed.carry, slot: i} : null;
+      if (absorbed.swallow) {
+        // A new array: the slot shows empty again.
+        setWords(prev => [...prev]);
+        return;
+      }
+      text = absorbed.text;
+    }
+    // A full phrase in one slot (any whitespace: spaces, tabs, line breaks) replaces the grid; a
+    // private key opens the key notice.
+    if (text.trim().length > KEY_CHECK_LENGTH) {
+      const found = classifyPaste(text);
+      if (found.kind === 'phrase') {
+        fill(found.words);
+        return;
+      }
+      if (found.kind === 'key') {
+        setWords(prev => [...prev]);
+        showKey(found.key);
+        return;
+      }
     }
     // A space or a line break ends the word and moves to the next slot. Words that do not fit are
     // refused, never dropped: a cut phrase can pass the checksum and open a different wallet.
@@ -83,19 +152,27 @@ export default function ImportPhrase({navigation}) {
       refs.current[placed.focus]?.focus();
       return;
     }
-    setWords(prev => prev.map((w, k) => (k === i ? text.replace(/\s/g, '').toLowerCase() : w)));
+    const clean = text.replace(/\s/g, '').toLowerCase();
+    const before = normalizeWord(words[i]);
+    // Typed on (not deleted): when only one list word starts with the text, it fills the slot.
+    if (clean.length > before.length && clean.startsWith(before)) {
+      const {unique} = wordHelp(clean);
+      if (unique) {
+        pick(i, unique, unique.slice(clean.length));
+        return;
+      }
+    }
+    setWords(prev => prev.map((w, k) => (k === i ? clean : w)));
   };
 
   const paste = async () => {
-    let text = '';
-    try {
-      text = await Clipboard.getString();
-    } catch (e) {
-      text = '';
+    const found = classifyPaste(await readClipboard());
+    if (found.kind === 'phrase') fill(found.words);
+    else if (found.kind === 'key') showKey(found.key);
+    else {
+      setPastedKey(null);
+      setPasteError('The copied text is not a recovery phrase or a private key.');
     }
-    const list = parsePastedPhrase(text);
-    if (list) fill(list);
-    else setPasteError('The copied text is not a recovery phrase of 12 to 24 words.');
   };
 
   // A refused paste leaves the earlier words in the grid: they must not go on as the phrase.
@@ -108,61 +185,111 @@ export default function ImportPhrase({navigation}) {
     navigation.navigate(nextRoute('import', ROUTES.importPhrase));
   };
 
+  const useKey = () => {
+    const key = pastedKey;
+    setPastedKey(null);
+    switchLane(navigation, ROUTES.importKey, {key});
+  };
+
+  const bar =
+    help != null ? (
+      <WordSuggestionBar
+        done={countListWords(words)}
+        total={count}
+        words={help.words}
+        slot={focus}
+        onPick={w => {
+          setPasteError(null);
+          pick(focus, w);
+        }}
+      />
+    ) : null;
+
   return (
     <DenseScreen
-        topBar={<TopBar onBack={() => navigation.goBack()} />}
-        footer={
-          <ValuButton
-            label="Continue"
-            onPress={next}
-            disabled={!canContinue}
-            testID="import-continue"
+      scrollRef={scroll}
+      keyboardBar={bar}
+      topBar={
+        <TopBar
+          onBack={() => navigation.goBack()}
+          right={<HeaderButton label="Paste" onPress={paste} testID="import-paste" />}
+        />
+      }
+      footer={<ValuButton label="Continue" onPress={next} disabled={!canContinue} testID="import-continue" />}>
+      <StepBlock>
+        <View style={styles.content}>
+          <Heading
+            icon={<StepIcon name="import" />}
+            title={`Enter your ${count} words`}
+            body="Type each word, or paste all of them."
           />
-        }>
-        <StepBlock>
-          <View style={styles.content}>
-            <Heading
-              icon={<StepIcon name="import" />}
-              title="Enter your phrase"
-              body="Type each word in order, or paste the phrase."
-            />
-            <Segmented options={SWITCH} value={count} onChange={setLength} />
-            <View>
-              <Grid>
-                {words.map((w, i) => (
-                  <WordSlot
-                    key={`${count}-${i}`}
-                    ref={el => (refs.current[i] = el)}
-                    index={i}
-                    value={w}
-                    focused={focus === i}
-                    error={shownUnknown.includes(i)}
-                    onChangeText={text => onChange(i, text)}
-                    onFocus={() => setFocus(i)}
-                    onBlur={() => setFocus(f => (f === i ? -1 : f))}
-                    onSubmit={() => (i < count - 1 ? refs.current[i + 1]?.focus() : next())}
-                    last={i === count - 1}
-                  />
-                ))}
-              </Grid>
-              <ErrorText>{error}</ErrorText>
+          {pastedKey ? (
+            <View style={styles.notice} testID="import-key-notice">
+              <Text style={[type.bodyLarge, styles.noticeText]} accessibilityLiveRegion="polite">
+                {KEY_NOTICE}
+              </Text>
+              <ValuButton label="Use as private key" variant="subtle" onPress={useKey} testID="import-use-pasted-key" />
             </View>
-            <View style={styles.links}>
-              <TextLink label="Paste" onPress={paste} testID="import-paste" />
-              <TextLink
-                label="Use a private key"
-                onPress={() => navigation.navigate(ROUTES.importKey)}
-                testID="import-use-key"
-              />
-            </View>
+          ) : null}
+          <View>
+            <Grid>
+              {words.map((w, i) => (
+                <WordSlot
+                  key={`${count}-${i}`}
+                  ref={el => (refs.current[i] = el)}
+                  index={i}
+                  value={w}
+                  focused={focus === i}
+                  error={shownUnknown.includes(i)}
+                  onChangeText={text => onChange(i, text)}
+                  onFocus={() => {
+                    setFocus(i);
+                    if (carry.current && carry.current.slot !== i) carry.current = null;
+                  }}
+                  onBlur={() => setFocus(f => (f === i ? -1 : f))}
+                  onSubmit={() => {
+                    // Next right after a filled word ends that word: it must not skip a slot.
+                    if (carry.current?.slot === i) {
+                      carry.current = null;
+                      return;
+                    }
+                    if (i < count - 1) refs.current[i + 1]?.focus();
+                    else next();
+                  }}
+                  last={i === count - 1}
+                />
+              ))}
+            </Grid>
+            <ErrorText>{error}</ErrorText>
           </View>
-        </StepBlock>
+          <View style={styles.links}>
+            {count !== 24 ? (
+              <TextLink label="My phrase has 24 words" onPress={() => setLength(24)} testID="import-length-24" />
+            ) : null}
+            {count !== 12 ? (
+              <TextLink label="My phrase has 12 words" onPress={() => setLength(12)} testID="import-length-12" />
+            ) : null}
+            <TextLink label="Use a private key" onPress={() => switchLane(navigation, ROUTES.importKey)} testID="import-use-key" />
+          </View>
+        </View>
+      </StepBlock>
     </DenseScreen>
   );
 }
 
+const KEY_NOTICE = 'This is a private key, not words.';
+
 const styles = StyleSheet.create({
   content: {gap: 24},
-  // flexWrap: at large system text the two links take a line each (accessibility rule 6).
-  links: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 32, minHeight: 44},
+  notice: {
+    gap: 16,
+    padding: 16,
+    borderRadius: radius.md,
+    backgroundColor: colors.fillSubtle,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  noticeText: {color: colors.text},
+  // At large system text each link takes its own line (accessibility rule 6).
+  links: {alignItems: 'center'},
 });

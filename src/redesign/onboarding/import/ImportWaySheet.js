@@ -1,9 +1,10 @@
 // Import 02 - Choose a way (Paper p-2-0): a sheet with a grabber over Welcome. A swipe down, a tap
 // on the backdrop or Back closes it.
 // With cloud backup (Paper "Import 02 - Choose a way"): the large light tile "From iCloud" (Android:
-// "From Google Drive"), the row "Import phrase", and the small tiles Scan QR and From NFC chip.
-// Without cloud ("Alternative - Import 02 - Choose a way, without cloud"): the large light tile is
-// "Import phrase", with the same two small tiles.
+// "From Google Drive"), the rows "Recovery phrase" and "Private key", and the small tiles Scan QR and
+// From NFC chip. Without cloud ("Alternative - Import 02 - Choose a way, without cloud"): the large
+// light tile is "Recovery phrase", then the row "Private key" and the same two small tiles.
+// (Paper had one "Import phrase" choice for words or key; two choices since Max, 2026-12-17.)
 // The tiles are shared with the backup sheet (BackupWaySheet).
 import React from 'react';
 import {ActivityIndicator, Pressable, StyleSheet, View} from 'react-native';
@@ -79,6 +80,11 @@ export function SmallTileRow({children}) {
   return <View style={[sheetStyles.row, stacked && styles.rowStacked]}>{children}</View>;
 }
 
+// Words and key are two choices (Max, 2026-12-17): a private key no longer hides behind the phrase
+// screen. 24 words is the Verus standard; the phrase screen has a link for 12.
+const PHRASE = {title: 'Recovery phrase', body: '24 words'};
+const KEY = {title: 'Private key', body: 'One long code'};
+
 // cloud: null for the sheet without cloud, else {title, body} of the cloud tile.
 export default function ImportWaySheet({visible, onClose, onChoose, cloud = null}) {
   return (
@@ -93,23 +99,12 @@ export default function ImportWaySheet({visible, onClose, onChoose, cloud = null
             onPress={() => onChoose('cloud')}
             testID="import-way-cloud"
           />
-          <RowTile
-            icon="wayPaper"
-            title="Import phrase"
-            body="Words or private key"
-            onPress={() => onChoose('phrase')}
-            testID="import-way-phrase"
-          />
+          <RowTile icon="wayPaper" {...PHRASE} onPress={() => onChoose('phrase')} testID="import-way-phrase" />
         </>
       ) : (
-        <BigTile
-          icon="wayPhrase"
-          title="Import phrase"
-          body="Words or private key"
-          onPress={() => onChoose('phrase')}
-          testID="import-way-phrase"
-        />
+        <BigTile icon="wayPhrase" {...PHRASE} onPress={() => onChoose('phrase')} testID="import-way-phrase" />
       )}
+      <RowTile icon="wayKey" {...KEY} onPress={() => onChoose('key')} testID="import-way-key" />
       <SmallTileRow>
         <SmallTile icon="wayQr" label="Scan QR" onPress={() => onChoose('qr')} testID="import-way-qr" />
         <SmallTile icon="wayNfc" label="From NFC chip" onPress={() => onChoose('nfc')} testID="import-way-nfc" />

@@ -1,46 +1,59 @@
-// R03e Import private key and R03f invalid key.
-import React, {useRef, useState} from 'react';
-import {Platform, StyleSheet, View} from 'react-native';
+// R03e Import private key and R03f invalid key. Opened from the import sheet ("Private key"), from
+// the phrase screen ("Use a private key"), or with a key the phrase screen caught in a paste
+// (params.key, "Use as private key"). Max, 2026-12-17: Paste in the top bar, a hint of what a key
+// looks like, Scan QR (the import sheet's camera lane) and "Use words instead".
+import React, {useEffect, useRef, useState} from 'react';
+import {Keyboard, Platform, StyleSheet, View} from 'react-native';
 import {TEXT_FIELD_LABEL, Text, TextInput} from '../../components/Text';
-// Same clipboard API as the rest of the app (SendWizardRecipient, AddressBook).
-import {Clipboard} from 'react-native';
 import ValuButton, {TextLink} from '../../components/ValuButton';
-import {DenseScreen, ErrorText, Heading, StepBlock, TopBar, useFocusOnArrival} from '../../components/Layout';
+import {DenseScreen, ErrorText, HeaderButton, Heading, StepBlock, TopBar, useFocusOnArrival} from '../../components/Layout';
 import StepIcon from '../../components/StepIcons';
 import {checkPrivateKey} from '../../logic/importValidation';
 import {ROUTES, nextRoute} from '../../logic/steps';
 import {colors, radius, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
 import useSecureScreen from '../../components/useSecureScreen';
+import {useCameraGate} from '../import/cameraGate';
+import {clearPastedSecret, readClipboard} from '../import/pasteSecret';
+import {switchLane} from '../import/lanes';
 
 const NO_AUTOFILL = Platform.select({
   ios: {textContentType: 'none', spellCheck: false, autoCorrect: false},
   default: {autoComplete: 'off', importantForAutofill: 'no', autoCorrect: false, keyboardType: 'visible-password'},
 });
 
-export default function ImportKey({navigation}) {
+export default function ImportKey({navigation, route}) {
   useSecureScreen();
   const ob = useOnboarding();
-  const [key, setKey] = useState('');
+  const camera = useCameraGate(navigation);
+  const prefill = route?.params?.key;
+  const [key, setKey] = useState(prefill ?? '');
   const [focused, setFocused] = useState(false);
-  const [checked, setChecked] = useState(false);
+  const [checked, setChecked] = useState(!!prefill);
   const input = useRef(null);
+  const arrivedWithKey = useRef(!!prefill);
 
-  useFocusOnArrival(() => input.current?.focus());
+  // A key handed over by the phrase screen fills the field once; it does not stay in the route.
+  useEffect(() => {
+    if (!prefill) return;
+    setKey(prefill);
+    setChecked(true);
+    navigation.setParams({key: undefined});
+  }, [prefill, navigation]);
+
+  // With a key handed over, the keyboard stays closed: Continue is the next step.
+  useFocusOnArrival(() => !arrivedWithKey.current && input.current?.focus());
 
   const result = checkPrivateKey(key);
   // The error shows when the user leaves the field or pastes a key, not on every keystroke.
   const invalid = checked && result.status === 'invalid';
 
   const paste = async () => {
-    let text = '';
-    try {
-      text = await Clipboard.getString();
-    } catch (e) {
-      text = '';
-    }
-    setKey(text.trim());
+    const text = (await readClipboard()).trim();
+    setKey(text);
     setChecked(true);
+    // A pasted key that is taken leaves the clipboard (DESIGN.md: a secret does not stay there).
+    if (checkPrivateKey(text).status === 'valid') clearPastedSecret();
   };
 
   const next = () => {
@@ -52,9 +65,20 @@ export default function ImportKey({navigation}) {
     navigation.navigate(nextRoute('import', ROUTES.importKey));
   };
 
+  const scan = () => {
+    Keyboard.dismiss();
+    camera.open();
+  };
+
   return (
-    <DenseScreen
-        topBar={<TopBar onBack={() => navigation.goBack()} />}
+    <>
+      <DenseScreen
+        topBar={
+          <TopBar
+            onBack={() => navigation.goBack()}
+            right={<HeaderButton label="Paste" onPress={paste} testID="key-paste" />}
+          />
+        }
         footer={
           <ValuButton label="Continue" onPress={next} disabled={result.status !== 'valid'} testID="key-continue" />
         }>
@@ -63,7 +87,7 @@ export default function ImportKey({navigation}) {
             <Heading
               icon={<StepIcon name="import" />}
               title="Enter your private key"
-              body="Type or paste the key of your profile."
+              body="Type, paste or scan the key of your profile."
             />
             <View>
               <Text {...TEXT_FIELD_LABEL} style={[type.bodyStrong, styles.label]}>Private key</Text>
@@ -72,8 +96,13 @@ export default function ImportKey({navigation}) {
                   ref={input}
                   value={key}
                   onChangeText={text => {
+                    // A whole key pasted into the field (more than one character at a time).
+                    const pasted = text.length - key.length > 1 && checkPrivateKey(text).status === 'valid';
                     setKey(text);
-                    if (checked && checkPrivateKey(text).status === 'valid') setChecked(false);
+                    if (pasted) {
+                      setChecked(true);
+                      clearPastedSecret();
+                    } else if (checked && checkPrivateKey(text).status === 'valid') setChecked(false);
                   }}
                   onFocus={() => setFocused(true)}
                   onBlur={() => {
@@ -89,23 +118,32 @@ export default function ImportKey({navigation}) {
                   selectionColor={colors.accent}
                   cursorColor={colors.accent}
                   accessibilityLabel="Private key"
+                  accessibilityHint={HINT}
                   style={[type.label, styles.input]}
                   testID="key-input"
                   {...NO_AUTOFILL}
                 />
               </View>
+              <Text style={[type.body, styles.hint]} importantForAccessibility="no" accessibilityElementsHidden>
+                {HINT}
+              </Text>
               <ErrorText reveal style={{marginTop: 8}}>
                 {invalid ? 'This key is not valid. Check it and try again.' : null}
               </ErrorText>
             </View>
             <View style={styles.links}>
-              <TextLink label="Paste key" onPress={paste} testID="key-paste" />
+              <TextLink label="Scan QR" onPress={scan} testID="key-scan" />
+              <TextLink label="Use words instead" onPress={() => switchLane(navigation, ROUTES.importPhrase)} testID="key-use-words" />
             </View>
           </View>
         </StepBlock>
-    </DenseScreen>
+      </DenseScreen>
+      {camera.element}
+    </>
   );
 }
+
+const HINT = 'One long code of letters and numbers.';
 
 const styles = StyleSheet.create({
   content: {gap: 24},
@@ -120,8 +158,10 @@ const styles = StyleSheet.create({
     borderColor: colors.borderField,
   },
   label: {color: colors.textSecondary, marginBottom: 8},
+  hint: {color: colors.textSecondary, marginTop: 8},
   focused: {borderColor: colors.accent},
   error: {borderColor: colors.error},
   input: {flex: 1, color: colors.text, lineHeight: 22, padding: 0, textAlignVertical: 'top'},
-  links: {flexDirection: 'row', justifyContent: 'center', minHeight: 44},
+  // flexWrap: at large system text the two links take a line each (accessibility rule 6).
+  links: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 32, minHeight: 44},
 });
