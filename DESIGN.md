@@ -1292,11 +1292,18 @@ Decision of 2026-12-17 (Max). Files: `onboarding/import/ImportWaySheet.js`,
   a word never breaks. From 130 % it shows 2 words, from 160 % 1 word
   (`suggestionCount`), the row scrolls sideways when they still do not fit
   (iOS bar and Android chips alike). Continue stays on the keyboard on the
-  phrase screen at every text size (`DenseScreen` `pinFooter`); other dense
-  screens keep the button at the end of the content at large text. Both import
-  screens open with the heading (icon, title, body) in view: with the keyboard
-  open the screen scrolls only as far as the focused field needs
-  (`DenseScreen` `keepHeading`), not "title to the top".
+  phrase and the key screen at every text size (`DenseScreen` `pinFooter`;
+  key screen since the re-check of 2026-12-18); other dense screens keep the
+  button at the end of the content at large text. Both import screens open
+  with the heading (icon, title, body) in view: with the keyboard open the
+  screen scrolls only as far as the focused field needs (`DenseScreen`
+  `keepHeading`), not "title to the top", and never past the field's own top.
+- Short phone (`isShortScreen`, under 680; Android re-check of 2026-12-18 on
+  360 x 640): the phrase screen opens with the keyboard closed (one slot row
+  fits above the bar and Continue; the heading would scroll away). The key
+  screen leaves out the step icon, has 16 between its parts and a field of 80
+  (112 elsewhere), so field, hint, Scan QR and "Use words instead" show
+  without a scroll at text size 1.
 - A private key pasted on the phrase screen (top bar Paste, or into a slot)
   shows the notice "This is a private key, not words." under the title, with
   the dark button "Use as private key"; it opens the key screen with the key

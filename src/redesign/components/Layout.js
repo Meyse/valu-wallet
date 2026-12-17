@@ -17,7 +17,7 @@ import {
 } from 'react-native';
 import {actionsBottomPad, linkBottomGap} from './shortScreen';
 import {Text, TextInput, useStacked} from './Text';
-import {REVEAL_MARGIN, revealTarget} from './revealTarget';
+import {FIELD_LABEL_ROOM_MIN, REVEAL_MARGIN, revealTarget} from './revealTarget';
 import {BUTTON_HEIGHT, TEXT_LINK_HEIGHT} from './ValuButton';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Reanimated, {useAnimatedKeyboard, useAnimatedStyle, useSharedValue} from 'react-native-reanimated';
@@ -883,11 +883,15 @@ function DenseScreenIos({topBar, children, footer, scrollRef, keyboardBar = null
     const input = TextInput.State.currentlyFocusedInput?.();
     if (!input || !content.current) return go(base);
     // keepHeading: only as far as the focused field needs, never to bring it to the top, so the
-    // heading stays where it is (the phrase and key screens, long forms of one kind of field).
+    // heading stays where it is (the phrase and key screens, long forms of one kind of field). The
+    // field's own top stays in view: a hint under it that does not fit gives way (largest text).
     if (keepHeading) {
       return input.measureLayout(
         content.current,
-        (x, y, w, h) => go(Math.max(base, CONTENT_TOP + y + h + REVEAL_MARGIN + extraRoom.current - visible)),
+        (x, y, w, h) => {
+          const need = CONTENT_TOP + y + h + REVEAL_MARGIN + extraRoom.current - visible;
+          go(Math.max(base, Math.min(need, CONTENT_TOP + y - FIELD_LABEL_ROOM_MIN)));
+        },
         () => go(base),
       );
     }
@@ -1116,6 +1120,8 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef, keyboardBar = 
   if (!inline) inlineTop.current = 0;
   const inlineNow = useRef(false);
   inlineNow.current = inline;
+  const pinned = useRef(pinFooter);
+  pinned.current = pinFooter;
   const setScroll = node => {
     scroll.current = node;
     if (typeof scrollRef === 'function') scrollRef(node);
@@ -1137,7 +1143,14 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef, keyboardBar = 
       (x, y, w, h) => {
         const {height, y: offset, content: full} = view.current;
         if (!(height > 0)) return;
-        const own = inlineNow.current && tailRoom.current !== undefined ? {tailRoom: tailRoom.current} : {};
+        // pinFooter: no button follows the field in the content, so the field keeps its top in view
+        // (FIELD_LABEL_ROOM_MIN above it) and a hint under it gives way (the key screen, 360 x 640,
+        // largest text: about 106 dp above Continue for an 80 dp field).
+        const own = pinned.current
+          ? {tailRoom: Infinity}
+          : inlineNow.current && tailRoom.current !== undefined
+            ? {tailRoom: tailRoom.current}
+            : {};
         // A field with its own tail room (the address) shows the button whole, KEYBOARD_GAP above
         // the keyboard, not the whole content: a status of 2 or more lines under the field put
         // Continue under the keyboard while the scroll stopped at the field (Android QA, 360 x 640,
@@ -1223,8 +1236,15 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef, keyboardBar = 
               </View>
             </View>
           ) : null}
-          {/* The keyboard bar: on the keyboard's top edge, under the button. */}
-          {keyboardBar && keyboardOpen ? <View style={styles.keyboardBarAndroid}>{keyboardBar}</View> : null}
+          {/* The keyboard bar: on the keyboard's top edge, under the button. Its arrival shrinks the
+              scroll area, and Android's own ScrollView then scrolls the focused input just into view,
+              flush with the area's end (the slot's border cut under the button, 360 x 640 check of
+              2026-12-18): reveal again once the bar has its place. */}
+          {keyboardBar && keyboardOpen ? (
+            <View style={styles.keyboardBarAndroid} onLayout={() => requestAnimationFrame(() => reveal())}>
+              {keyboardBar}
+            </View>
+          ) : null}
         </View>
       </FadeView>
       {topBar}

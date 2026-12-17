@@ -4,8 +4,11 @@
 // looks like, Scan QR (the import sheet's camera lane) and "Use words instead". No auto-focus
 // (Max, Android device check of 2026-12-17): the screen opens with the keyboard closed, so the
 // heading, field, hint and both links show at once; a tap on the field or Paste starts the input.
+// Short phone (shortScreen.js; Android re-check of 2026-12-18, 360 x 640): no step icon, smaller gaps
+// and a shorter field, so Scan QR and "Use words instead" show without a scroll. Continue stays on
+// the keyboard at every text size (pinFooter), as on the phrase screen.
 import React, {useEffect, useState} from 'react';
-import {Keyboard, Platform, StyleSheet, View} from 'react-native';
+import {Keyboard, Platform, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {TEXT_FIELD_LABEL, Text, TextInput} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {DenseScreen, ErrorText, HeaderButton, Heading, StepBlock, TopBar, useRevealOnFocus} from '../../components/Layout';
@@ -13,6 +16,7 @@ import StepIcon from '../../components/StepIcons';
 import {checkPrivateKey} from '../../logic/importValidation';
 import {ROUTES, nextRoute} from '../../logic/steps';
 import {REVEAL_MARGIN} from '../../components/revealTarget';
+import {isShortScreen} from '../../components/shortScreen';
 import {colors, radius, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
 import useSecureScreen from '../../components/useSecureScreen';
@@ -34,10 +38,12 @@ export default function ImportKey({navigation, route}) {
   const [focused, setFocused] = useState(false);
   const [checked, setChecked] = useState(!!prefill);
   const [hintHeight, setHintHeight] = useState(0);
-  // With the field focused, the hint under it stays fully in view above Continue: the room under
-  // a field (REVEAL_MARGIN, 40) plus what the hint needs beyond it (a hint of 2 lines at large text).
-  // extra > 0 lets the label scroll away before the hint does (revealTarget).
-  const revealField = useRevealOnFocus(Math.max(1, Math.ceil(hintHeight) + HINT_GAP - REVEAL_MARGIN));
+  const short = isShortScreen(useWindowDimensions().height);
+  // With the field focused, the hint under it stays fully in view above Continue. The reveal measures
+  // the input (the field inside its 1 dp border); under it: the border, the gap, the hint and
+  // HINT_ROOM. Beyond the room every field has (REVEAL_MARGIN) that is the extra; extra > 0 lets the
+  // label scroll away before the hint does (revealTarget).
+  const revealField = useRevealOnFocus(Math.max(1, 1 + HINT_GAP + Math.ceil(hintHeight) + HINT_ROOM - REVEAL_MARGIN));
 
   // A key handed over by the phrase screen fills the field once; it does not stay in the route.
   useEffect(() => {
@@ -77,6 +83,7 @@ export default function ImportKey({navigation, route}) {
     <>
       <DenseScreen
         keepHeading
+        pinFooter
         topBar={
           <TopBar
             onBack={() => navigation.goBack()}
@@ -87,15 +94,15 @@ export default function ImportKey({navigation, route}) {
           <ValuButton label="Continue" onPress={next} disabled={result.status !== 'valid'} testID="key-continue" />
         }>
         <StepBlock>
-          <View style={styles.content}>
+          <View style={[styles.content, short && styles.contentShort]}>
             <Heading
-              icon={<StepIcon name="import" />}
+              icon={short ? undefined : <StepIcon name="import" />}
               title="Enter your private key"
               body="Type, paste or scan the key of your profile."
             />
             <View>
               <Text {...TEXT_FIELD_LABEL} style={[type.bodyStrong, styles.label]}>Private key</Text>
-              <View style={[styles.field, focused && styles.focused, invalid && styles.error]}>
+              <View style={[styles.field, short && styles.fieldShort, focused && styles.focused, invalid && styles.error]}>
                 <TextInput
                   value={key}
                   onChangeText={text => {
@@ -126,7 +133,7 @@ export default function ImportKey({navigation, route}) {
                   cursorColor={colors.accent}
                   accessibilityLabel="Private key"
                   accessibilityHint={HINT}
-                  style={[type.label, styles.input]}
+                  style={[type.label, styles.input, short && styles.inputShort]}
                   testID="key-input"
                   {...NO_AUTOFILL}
                 />
@@ -158,13 +165,18 @@ export default function ImportKey({navigation, route}) {
 
 const HINT = 'One long code of letters and numbers.';
 const HINT_GAP = 8; // styles.hint marginTop
+const HINT_ROOM = 12; // room under the revealed hint
+// The field's least height: 112, on a short phone 80 (2 lines of a key at text size 1, 1 at the
+// largest size; it grows with more). The input fills it inside the 1 dp border, its padding included, so the reveal
+// measures the whole field and a tap anywhere in it focuses the input.
+const FIELD_MIN = 112;
+const FIELD_MIN_SHORT = 80;
 
 const styles = StyleSheet.create({
   content: {gap: 24},
+  contentShort: {gap: 16},
   field: {
-    minHeight: 112,
-    paddingHorizontal: 20,
-    paddingVertical: 16,
+    minHeight: FIELD_MIN,
     borderRadius: radius.lg,
     backgroundColor: colors.fillSubtle,
     borderWidth: 1,
@@ -175,7 +187,16 @@ const styles = StyleSheet.create({
   hint: {color: colors.textSecondary, marginTop: 8},
   focused: {borderColor: colors.accent},
   error: {borderColor: colors.error},
-  input: {flex: 1, color: colors.text, lineHeight: 22, padding: 0, textAlignVertical: 'top'},
+  fieldShort: {minHeight: FIELD_MIN_SHORT},
+  input: {
+    minHeight: FIELD_MIN - 2,
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    color: colors.text,
+    lineHeight: 22,
+    textAlignVertical: 'top',
+  },
+  inputShort: {minHeight: FIELD_MIN_SHORT - 2},
   // flexWrap: at large system text the two links take a line each (accessibility rule 6).
   links: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 32, minHeight: 44, marginTop: 8},
 });

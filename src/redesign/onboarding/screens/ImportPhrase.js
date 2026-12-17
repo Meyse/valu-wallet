@@ -1,16 +1,19 @@
-// Import phrase 03 - Enter phrase, and its invalid-word state. Word 1 is focused when it opens.
+// Import phrase 03 - Enter phrase, and its invalid-word state. Word 1 is focused when it opens, but
+// not on a short phone (shortScreen.js; Android re-check of 2026-12-18, 360 x 640): there the room
+// above the suggestion bar and Continue holds one slot row, and the heading would scroll away.
 // Opened from the import sheet on Welcome ("Recovery phrase"). Max, 2026-12-17: 24 slots (the Verus
 // standard) and a small link for 12; Paste in the top bar; word suggestions above the keyboard; a
 // pasted private key is caught and opens the key screen. "Use a private key" opens 03b. The heading stays
 // in view when the keyboard opens (DenseScreen keepHeading) and Continue stays on the keyboard at large
 // text (pinFooter).
 import React, {useMemo, useRef, useState} from 'react';
-import {AccessibilityInfo, Keyboard, Platform, StyleSheet, View} from 'react-native';
+import {AccessibilityInfo, Keyboard, Platform, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {Text} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {DenseScreen, ErrorText, HeaderButton, Heading, StepBlock, TopBar, useFocusOnArrival, useRevealOnFocus} from '../../components/Layout';
 import StepIcon from '../../components/StepIcons';
 import {Grid, WordSlot, WordSuggestionBar} from '../../components/PhraseGrid';
+import {isShortScreen} from '../../components/shortScreen';
 import {
   DEFAULT_PHRASE_LENGTH,
   absorbAfterFill,
@@ -50,7 +53,8 @@ export default function ImportPhrase({navigation}) {
   // After a unique word filled a slot: {slot, rest, typed} (absorbAfterFill).
   const carry = useRef(null);
 
-  useFocusOnArrival(() => refs.current[0]?.focus());
+  const short = isShortScreen(useWindowDimensions().height);
+  useFocusOnArrival(() => !short && refs.current[0]?.focus());
   // The focused slot shows in full above the suggestion bar and Continue, also when the screen is
   // small (Android 360 x 640 check of 2026-12-17: one slot row above the bar).
   const revealSlot = useRevealOnFocus();
