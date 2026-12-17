@@ -26,7 +26,7 @@ import Sheet, {BackdropSourceContext} from '../components/Sheet';
 import {formatCrypto, formatFiat, rateFor, summarizeBalances} from '../logic/balances';
 import {assetPresentation} from '../logic/assetPresentation';
 import {CoinAvatar} from '../money/parts';
-import {readWelcome, timeAgo} from '../state/welcomeState';
+import {readWelcome, timeAgo, walletActivityCopy} from '../state/welcomeState';
 import {backupPrompt, markFundsSheetShown, readBackup} from '../state/backupState';
 import {colors, type} from '../theme/tokens';
 import {TAB_BAR_CLEARANCE} from './tabBarMetrics';
@@ -73,10 +73,6 @@ function HeaderButton({icon, label, onPress, testID}) {
   );
 }
 
-const ACTIVITY_COPY = {
-  created: {title: 'Profile created', body: 'On this phone'},
-  imported: {title: 'Profile imported', body: 'On this phone'},
-};
 // Paper round 9 (Backup 09): one row for both ways (words or chip). Real state, not demo content.
 const BACKUP_ROW = {title: 'Profile backup', body: 'You backed up your profile'};
 // button (optional): the main action. link (optional): a text action under it.
@@ -113,7 +109,7 @@ export default function HomeScreen({navigation}) {
   const hexSize = {width: screenWidth, height: Math.round(screenWidth / HEX_BACKGROUND.aspectRatio)};
   const dispatch = useDispatch();
   const store = useStore();
-  // How this wallet was made (the Activity row "Profile created"); undefined while loading.
+  // How this wallet was made (the Activity row "Profile created", "Profile imported" or "Profile restored"); undefined while loading.
   const [welcome, setWelcome] = useState(undefined);
   const [backup, setBackup] = useState(null);
   const [fundsSheet, setFundsSheet] = useState(false);
@@ -399,7 +395,8 @@ export default function HomeScreen({navigation}) {
   // The ready Valu ID stays here after its Home row went (Max, 2026-12-16).
   const valuActivity = valuIdActivityRow(valuId);
   if (valuActivity) real.push(valuActivity);
-  if (!DEMO_HOME && welcome && ACTIVITY_COPY[welcome.kind]) real.push({...ACTIVITY_COPY[welcome.kind], at: welcome.at, key: 'wallet'});
+  const walletCopy = DEMO_HOME ? null : walletActivityCopy(welcome);
+  if (walletCopy) real.push({...walletCopy, at: welcome.at, key: 'wallet'});
   real.sort((x, y) => y.at - x.at);
   // Sample content only for an account with nothing real yet: one real request or activity row
   // and Home shows only real rows in the request and activity areas. Only once the stored

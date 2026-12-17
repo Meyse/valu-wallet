@@ -149,6 +149,28 @@ describe('Home without the demo rows', () => {
     act(() => renderer.unmount());
   });
 
+  it('a cloud restore: "Profile restored" with the backup date, not "Profile created"', async () => {
+    await recordWalletMade(hashOf('Main wallet'), 'restored', {backupAt: Date.parse('2026-12-12T12:00:00Z')});
+    const renderer = await renderHome();
+
+    const text = textOf(renderer);
+    expect(text).toContain('Profile restored');
+    expect(text).toContain('From your cloud backup of');
+    expect(text).toContain('Just now');
+    expect(text).not.toContain('Profile created');
+    expectNoSamples(renderer);
+    act(() => renderer.unmount());
+  });
+
+  it('a cloud restore with no known date: the short second line', async () => {
+    await recordWalletMade(hashOf('Main wallet'), 'restored');
+    const renderer = await renderHome();
+
+    expect(textOf(renderer)).toContain('From your cloud backup');
+    expect(textOf(renderer)).not.toContain('From your cloud backup of');
+    act(() => renderer.unmount());
+  });
+
   it('a record from a build with the welcome card (dismissed): the same Home', async () => {
     await recordWalletMade(hashOf('Main wallet'), 'created');
     const key = `valu.redesign.welcome.${hashOf('Main wallet')}`;

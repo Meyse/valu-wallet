@@ -168,6 +168,7 @@ export default function Creating({navigation}) {
                 deviceLock: !add && ob.lockChoice === 'device',
                 cloudBackupId: ob.cloudBackupId,
                 cloudWalletId: ob.cloudWalletId,
+                cloudBackupAt: ob.cloudBackupAt,
                 shownName,
               },
               {getState: store.getState, dispatch},
