@@ -21,7 +21,9 @@ describe('Home Valu ID row', () => {
   it('claiming or registering for under 10 minutes: Registering, no button', () => {
     for (const status of ['claiming', 'registering']) {
       const row = valuIdRowFor(id(status), NOW);
-      expect(row).toMatchObject({state: VALU_ID_ROW.REGISTERING, title: 'Making your Valu ID', line: 'Usually about 5 minutes.'});
+      expect(row).toMatchObject({state: VALU_ID_ROW.REGISTERING, title: 'Making your Valu ID', line: row.fqn});
+      // The full ID shows here first (the Valu ID step shows only the name).
+      expect(row.line).toMatch(/_\d{4}\.valuid@$/);
       expect(row.sheet.body).toBe('Started 2 min ago. It usually takes about 5 minutes. You can close the app.');
       expect(row.sheet.primary).toBeUndefined();
     }

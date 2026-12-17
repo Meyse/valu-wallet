@@ -66,7 +66,17 @@ jest.mock('../../components/useAfterDismiss', () => ({useAfterDismiss: () => ({a
 jest.mock('../../components/useSecureScreen', () => ({afterSecureScreens: fn => fn()}));
 jest.mock('../../accounts/accountActions', () => ({lockWallet: () => {}}));
 jest.mock('../../state/redesignState', () => ({setHoldOnboarding: (...a) => mockHold(...a)}));
-jest.mock('../createWallet', () => ({createWallet: (...a) => mockCreate(...a)}));
+const mockFreeName = jest.fn();
+jest.mock('../createWallet', () => ({createWallet: (...a) => mockCreate(...a), freeProfileName: (...a) => mockFreeName(...a)}));
+// A5 (Add profile, recover): the lookup of a profile that holds the wallet, at its storage boundary.
+let mockStored = [];
+let mockPublicIds = [];
+const mockShowAlready = jest.fn();
+const mockAdopt = jest.fn(async () => {});
+jest.mock('../../../utils/asyncStore/authDataStorage', () => ({readStoredAccounts: async () => mockStored}));
+jest.mock('../../accounts/walletIdentity', () => ({publicIdsForSecret: async () => mockPublicIds}));
+jest.mock('../../state/backupState', () => ({adoptCloudBackupIds: (...a) => mockAdopt(...a)}));
+jest.mock('../../accounts/AccountsContext', () => ({useAccounts: () => ({showAlreadyHave: (...a) => mockShowAlready(...a)})}));
 jest.mock('../OnboardingContext', () => ({useOnboarding: () => mockOb}));
 jest.mock('../../logic/biometry', () => ({biometryName: () => 'Face ID'}));
 jest.mock('../../../utils/crypto/hash', () => ({hashAccountId: x => x}));
@@ -146,6 +156,9 @@ beforeEach(async () => {
   mockSheets = [];
   mockStep = null;
   mockOb = {mode: 'onboarding', path: 'create', biometry: {biometry: true}, creationStarted: {current: false}, reset: jest.fn(), sheetReturn: {current: null}};
+  mockFreeName.mockResolvedValue('Profile 1');
+  mockStored = [];
+  mockPublicIds = [];
   mockStatus.mockResolvedValue({reply: {success: true, data: {status: undefined, review: null}}});
 });
 
@@ -178,20 +191,58 @@ describe('Creating -> identity check', () => {
     expect(navigation.replace).not.toHaveBeenCalled();
   });
 
-  it('a name already on the phone: the Face ID handle is released before the name step opens', async () => {
-    const order = [];
-    mockOb.setBiometricHandle = jest.fn(next => order.push(['release', next]));
-    mockCreate.mockRejectedValue(Object.assign(new Error('taken'), {code: 'DUPLICATE_ACCOUNT'}));
+  it('names the profile itself: no name step, the name comes from freeProfileName ("Profile 1")', async () => {
+    mockCreate.mockResolvedValue('new');
     const navigation = navigationMock();
-    navigation.popTo.mockImplementation(route => order.push(['popTo', route]));
     await act(async () => {
       tree = create(<Creating navigation={navigation} />);
     });
-    expect(order).toEqual([
-      ['release', null],
-      ['popTo', 'NameProfile'],
-    ]);
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+    expect(mockCreate.mock.calls[0][0].profileName).toBe('Profile 1');
+    expect(navigation.replace).toHaveBeenCalledWith('VerifyIdentity');
+  });
+
+  it('a name another creation took first: the next free name is picked and the creation goes on (no name step)', async () => {
+    mockFreeName.mockResolvedValueOnce('Profile 1').mockResolvedValueOnce('Profile 2');
+    mockCreate
+      .mockRejectedValueOnce(Object.assign(new Error('taken'), {code: 'DUPLICATE_ACCOUNT'}))
+      .mockResolvedValueOnce('new');
+    const navigation = navigationMock();
+    await act(async () => {
+      tree = create(<Creating navigation={navigation} />);
+    });
+    expect(mockCreate.mock.calls.map(c => c[0].profileName)).toEqual(['Profile 1', 'Profile 2']);
+    expect(navigation.popTo).not.toHaveBeenCalled();
+    expect(navigation.replace).toHaveBeenCalledWith('VerifyIdentity');
+  });
+
+  it('a name taken on every try: stops after three and shows "Profile not created"', async () => {
+    mockCreate.mockRejectedValue(Object.assign(new Error('taken'), {code: 'DUPLICATE_ACCOUNT'}));
+    const navigation = navigationMock();
+    await act(async () => {
+      tree = create(<Creating navigation={navigation} />);
+    });
+    expect(mockCreate).toHaveBeenCalledTimes(3);
     expect(navigation.replace).not.toHaveBeenCalled();
+    expect(tree.root.findAllByProps({children: 'Profile not created'}).length).toBeGreaterThan(0);
+  });
+
+  it('Add profile, recover: a profile on the phone holds this wallet: it opens instead, nothing is made (A5)', async () => {
+    mockOb = {...mockOb, mode: 'add', path: 'import', secret: 'test secret', cloudBackupId: 'file-A', cloudWalletId: 'w'};
+    mockPublicIds = ['pub-1'];
+    mockStored = [{id: 'Main', accountHash: 'held', publicId: 'pub-1'}];
+    const navigation = navigationMock();
+    const parent = {popTo: jest.fn(), goBack: jest.fn()};
+    navigation.getParent = () => parent;
+    await act(async () => {
+      tree = create(<Creating navigation={navigation} />);
+    });
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(mockFreeName).not.toHaveBeenCalled();
+    expect(mockAdopt).toHaveBeenCalledWith('held', {cloudBackupId: 'file-A', cloudWalletId: 'w'});
+    expect(mockOb.reset).toHaveBeenCalled();
+    expect(parent.goBack).toHaveBeenCalled();
+    expect(mockShowAlready).toHaveBeenCalledWith(mockStored[0]);
   });
 
   it('Add account has no check step: it goes to Home', async () => {

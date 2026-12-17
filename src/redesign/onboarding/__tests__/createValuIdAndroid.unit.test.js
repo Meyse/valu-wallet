@@ -1,10 +1,10 @@
-// Create a Valu@ address on Android (Android QA of mockup v2): the pencil opens a field that focuses
-// itself once it is in the window (autoFocus) and asks again when the keyboard has not come up; the
-// keyboard closing leaves the field (blur), so a tap on the pill opens the keyboard again.
+// Choose your Valu ID on Android (Android QA of mockup v2): the keyboard closing leaves the field
+// (blur), so a tap on the pill opens the keyboard again. (The pencil and its autoFocus retry went with
+// the prepared tag, 2026-12-17: the field is always there.)
 import React from 'react';
 
 const mockState = {authentication: {activeAccount: {accountHash: 'ab12cd34ef56', testnetOverrides: {VRSC: 'VRSCTEST'}}}};
-const mockOb = {testProfile: true, biometry: {biometry: true}, profileName: 'Bob Stones', valuIdChoice: null, setValuIdChoice: jest.fn()};
+const mockOb = {testProfile: true, biometry: {biometry: true}, valuIdChoice: null, setValuIdChoice: jest.fn()};
 jest.mock('react-redux', () => ({useSelector: fn => fn(mockState), useStore: () => ({getState: () => mockState})}));
 jest.mock('../OnboardingContext', () => ({useOnboarding: () => mockOb}));
 jest.mock('../../credentials/freeValuId', () => ({
@@ -13,7 +13,6 @@ jest.mock('../../credentials/freeValuId', () => ({
   checkFreeIdPublic: () => Promise.resolve(undefined),
 }));
 jest.mock('../../state/valuIdClaim', () => ({startValuIdClaim: jest.fn()}));
-jest.mock('../../accounts/AccountUi', () => ({useShownProfile: () => ({name: 'Penelope'})}));
 jest.mock('../../components/Layout', () => {
   const {View} = require('react-native');
   return {
@@ -57,7 +56,7 @@ const input = tree => tree.root.findAll(n => n.props.testID === 'valu-id-input' 
 const bind = tree => Object.assign(tree.root.findAll(n => n.props.testID === 'valu-id-input' && n.instance)[0].instance, {focus: node.focus, blur: node.blur, isFocused: node.isFocused});
 const pressable = (tree, id) => tree.root.findAll(n => n.props.testID === id && typeof n.props.onPress === 'function')[0];
 
-describe('Create a Valu@ address, Android focus', () => {
+describe('Choose your Valu ID, Android focus', () => {
   let tree;
   beforeEach(async () => {
     jest.useFakeTimers();
@@ -74,37 +73,7 @@ describe('Create a Valu@ address, Android focus', () => {
     jest.useRealTimers();
   });
 
-  it('the pencil gives the field autoFocus, and asks for focus again when the keyboard has not come up', async () => {
-    act(() => pressable(tree, 'valu-id-edit').props.onPress());
-    bind(tree);
-    expect(input(tree).props.autoFocus).toBe(true);
-    // The native autoFocus focused the view, but the keyboard did not open.
-    node.focused = true;
-    await act(async () => jest.advanceTimersByTime(800));
-    expect(node.blur).toHaveBeenCalledTimes(1);
-    expect(node.focus).toHaveBeenCalledTimes(1);
-  });
-
-  it('a keyboard the user closed before the retry stays closed (Codex review)', async () => {
-    act(() => pressable(tree, 'valu-id-edit').props.onPress());
-    bind(tree);
-    node.focused = true;
-    act(() => listeners.keyboardDidShow());
-    act(() => listeners.keyboardDidHide());
-    await act(async () => jest.advanceTimersByTime(800));
-    expect(node.focus).not.toHaveBeenCalled();
-  });
-
-  it('no second ask when the keyboard is up', async () => {
-    act(() => pressable(tree, 'valu-id-edit').props.onPress());
-    bind(tree);
-    keyboardUp = true;
-    await act(async () => jest.advanceTimersByTime(800));
-    expect(node.focus).not.toHaveBeenCalled();
-  });
-
   it('the keyboard closing blurs the field; a tap on the pill focuses it again (also when it kept the focus)', async () => {
-    act(() => pressable(tree, 'valu-id-edit').props.onPress());
     bind(tree);
     keyboardUp = true;
     await act(async () => jest.advanceTimersByTime(800));
