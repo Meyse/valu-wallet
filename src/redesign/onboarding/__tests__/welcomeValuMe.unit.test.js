@@ -24,6 +24,8 @@ jest.mock('../../components/Layout', () => {
     FadeView: ({children}) => <View>{children}</View>,
     ErrorText: ({children}) => (children ? <Text testID="error-text">{children}</Text> : null),
     useBottomGap: () => 0,
+    // The shared bottom action area (Layout.js useBottomActions): a distinct pad shows the footer uses it.
+    useBottomActions: () => ({pad: 38, onLayout: () => {}}),
     useColumnWidth: () => 360,
     useTopBarTop: () => 0,
   };
@@ -112,49 +114,79 @@ describe('Welcome to ValuMe: the ID or the profile name', () => {
     expect(texts.some(t => /new ID/.test(t))).toBe(false);
   });
 
-  // A short phone (360 x 640, 2026-12-18): the error text and "Choose another Valu ID" cut the last
-  // body line under the pinned buttons. In the error state the content scrolls with the buttons at
-  // its end, and the hexagon box grows around the card (no fixed height around text).
-  it('a refused claim on a short phone: the buttons end the scrolling content, the frame holds the card', async () => {
-    mockShort = true;
-    mockStacked = false;
-    try {
+  // Android QA 360 x 640, 2026-12-18: the gesture bar lay over "Get started" and the error text
+  // touched the hexagon's lower outline. The error state uses the step's bottom action area.
+  describe.each([
+    ['a short phone', true, false],
+    ['a tall phone', false, false],
+    ['large text', false, true],
+  ])('a refused claim, %s', (_n, short, stacked) => {
+    beforeEach(() => {
+      mockShort = short;
+      mockStacked = stacked;
+    });
+    afterEach(() => {
+      mockShort = false;
+      mockStacked = null;
+    });
+
+    it('both buttons are in the pinned bottom action area (inset and room of the text button), outside the scroll area', async () => {
       await writeValuId(HASH, {fqn: FQN, label: 'bob_stones_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'refused', refusal: 'failed'});
       tree = await mount();
       expect(tree.root.findAll(n => typeof n.type === 'string' && n.props.testID === 'error-text')).toHaveLength(1);
-      const inline = byId(tree, 'welcome-done-buttons-inline');
-      expect(inline).toBeTruthy();
-      expect(tree.root.findAll(n => typeof n.type === 'string' && n.props.testID === 'welcome-done-buttons-pinned')).toHaveLength(0);
-      // The buttons are inside the scroll view, after the body text.
+      const pinned = byId(tree, 'welcome-done-buttons-pinned');
+      expect(pinned).toBeTruthy();
+      const style = Object.assign({}, ...[pinned.props.style].flat(Infinity).filter(Boolean));
+      expect(style.paddingBottom).toBe(38);
+      expect(pinned.findAll(n => n.props.testID === 'welcome-done-start').length).toBeGreaterThan(0);
+      expect(pinned.findAll(n => n.props.testID === 'welcome-done-other-id').length).toBeGreaterThan(0);
+      expect(tree.root.findAll(n => typeof n.type === 'string' && n.props.testID === 'welcome-done-buttons-inline')).toHaveLength(0);
+      // The content (hexagon, error text, body) scrolls above it; the buttons are not in it.
+      const scroll = tree.root.findAll(n => n.type === 'RCTScrollView')[0];
+      expect(scroll.findAll(n => n.props.testID === 'welcome-done-start')).toHaveLength(0);
+      expect(scroll.findAll(n => n.props.testID === 'error-text').length).toBeGreaterThan(0);
+    });
+
+    it('the hexagon frame grows around the card with room for the error text at the bottom', async () => {
+      await writeValuId(HASH, {fqn: FQN, label: 'bob_stones_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'refused', refusal: 'failed'});
+      tree = await mount();
+      const card = byId(tree, 'welcome-done-hexagon').findAll(n => typeof n.type === 'string' && typeof n.props.onLayout === 'function')[0];
+      await act(async () => card.props.onLayout({nativeEvent: {layout: {height: 300}}}));
+      const box = Object.assign({}, ...[byId(tree, 'welcome-done-hexagon').props.style].flat(Infinity).filter(Boolean));
+      expect(box.height).toBe(300 + box.paddingTop + box.paddingBottom);
+      expect(box.paddingBottom).toBeGreaterThan(box.paddingTop);
+    });
+  });
+
+  it('large text without an error keeps the buttons at the end of the scrolling content', async () => {
+    mockShort = false;
+    mockStacked = true;
+    try {
+      await writeValuId(HASH, {fqn: FQN, label: 'bob_stones_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'registering'});
+      tree = await mount();
       const scroll = tree.root.findAll(n => n.type === 'RCTScrollView')[0];
       expect(scroll.findAll(n => typeof n.type === 'string' && n.props.testID === 'welcome-done-buttons-inline')).toHaveLength(1);
-      expect(inline.findAll(n => n.props.testID === 'welcome-done-start').length).toBeGreaterThan(0);
-      expect(inline.findAll(n => n.props.testID === 'welcome-done-other-id').length).toBeGreaterThan(0);
-      // The hexagon box takes its height from the card (hexFrameFor), not the fixed scaled one.
-      const card = byId(tree, 'welcome-done-hexagon').findAll(n => typeof n.type === 'string' && typeof n.props.onLayout === 'function')[0];
-      await act(async () => card.props.onLayout({nativeEvent: {layout: {height: 400}}}));
-      const box = Object.assign({}, ...[byId(tree, 'welcome-done-hexagon').props.style].flat(Infinity).filter(Boolean));
-      expect(box.height).toBeGreaterThan(400);
+      expect(tree.root.findAll(n => typeof n.type === 'string' && n.props.testID === 'welcome-done-buttons-pinned')).toHaveLength(0);
     } finally {
-      mockShort = false;
       mockStacked = null;
     }
   });
 
-  it('not refused on a short phone, or refused on a tall one: the buttons stay pinned', async () => {
+  it('not refused: the buttons stay pinned with the normal gap, and the hexagon box is the fixed one', async () => {
     mockShort = true;
     mockStacked = false;
     try {
       await writeValuId(HASH, {fqn: FQN, label: 'bob_stones_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'registering'});
       tree = await mount();
-      expect(byId(tree, 'welcome-done-buttons-pinned')).toBeTruthy();
+      const pinned = byId(tree, 'welcome-done-buttons-pinned');
+      expect(pinned).toBeTruthy();
+      const style = Object.assign({}, ...[pinned.props.style].flat(Infinity).filter(Boolean));
+      expect(style.paddingBottom).toBe(0);
+      const box = Object.assign({}, ...[byId(tree, 'welcome-done-hexagon').props.style].flat(Infinity).filter(Boolean));
+      expect(box.paddingTop).toBeUndefined();
     } finally {
       mockShort = false;
+      mockStacked = null;
     }
-    act(() => tree.unmount());
-    await writeValuId(HASH, {fqn: FQN, label: 'bob_stones_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'refused', refusal: 'failed'});
-    tree = await mount();
-    expect(byId(tree, 'welcome-done-buttons-pinned')).toBeTruthy();
-    mockStacked = null;
   });
 });
