@@ -1,6 +1,8 @@
 // Share Pass & Credentials (Figma "Screens V3" 2078:31607, 2078:31784, 2078:32133; the proposal
-// Max approved on 2026-12-15): who asks, what they ask, the ID that answers, the credential to send,
-// a confirm sheet, and the result.
+// Max approved on 2026-12-15; the Figma "Share Request" layout, Max 2026-12-17): who asks (a pill
+// with the tile, the name and a lock), "Request: <what>", the ID that answers (photo, profile name,
+// the ID, profile icon), the credential to send, one row per field that leaves (round icon, the
+// label, the value, "Required"), one Continue at the bottom, a confirm sheet, and the result.
 // Supported: what shareResponse.js says (one credential, whole or only the asked fields). Before Send
 // the sheet shows every field that leaves the wallet (from the same function that builds the
 // response): the personal fields on the first page, every field on "All fields" one level down
@@ -10,6 +12,7 @@
 // the slide and the edge swipe). Android and iOS 15.1 to 18: the content of the sheet changes in
 // place, the close button becomes a back button, and Android Back returns to the first page.
 import React, {createContext, useContext, useEffect, useMemo, useRef, useState} from 'react';
+import {ReactReduxContext} from 'react-redux';
 import {ActivityIndicator, Image, Pressable, StyleSheet, View} from 'react-native';
 import {NavigationContext} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
@@ -20,8 +23,7 @@ import Icon from '../components/Icon';
 import ValuButton from '../components/ValuButton';
 import {colors, radius, type} from '../theme/tokens';
 import SheetScreen, {SheetButton} from './SheetScreen';
-import IdentityPill from './IdentityPill';
-import {fieldsWord, firstPageFields, groupSentFields, keyDataNote, nextStepLine, signedAtText} from './shareFields';
+import {fieldsWord, firstPageFields, groupSentFields, keyDataNote, nextStepLine, orderAskedFields, requestTopic, sharedWithLine, signedAtText} from './shareFields';
 import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, rememberShare, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {
   answeringIdentities,
@@ -44,7 +46,7 @@ import {
   sharedFields,
   userDataDetailOf,
 } from './shareResponse';
-import {leafValueKind, plainTypeWord} from './credentialFormat';
+import {leafValueKind, plainFactShown, plainTypeWord} from './credentialFormat';
 import {NETWORK_SYSTEM} from './credentialOffer';
 import {CredentialTile} from './HomeRequests';
 import {useIdentityNamesOn} from './identityNames';
@@ -53,6 +55,9 @@ import {jpegHasLocationData} from './photoMetadata';
 import {useLinkedIdentities} from './useLinkedIdentities';
 import {useStoredCredentials} from './useStoredCredentials';
 import {RIPPLE, rippleClip} from '../components/press';
+import {ProfileIcon, ProfilePhoto} from '../accounts/AccountUi';
+import {profileShown} from '../accounts/accountList';
+import {useProfileLook} from '../state/profileLook';
 
 // The requested issuer's name is looked up on the request's network.
 const MAINNET_SYSTEM = NETWORK_SYSTEM.mainnet;
@@ -60,18 +65,13 @@ const TESTNET_SYSTEM = NETWORK_SYSTEM.testnet;
 
 const initialOf = name => (name || '?').charAt(0).toUpperCase();
 
-// Who asks: one compact row with the result of the signature check (every request that reaches
-// `ready` passed it: validateIncomingRequest). A tap opens the Requester page.
-function RequesterRow({name, onPress}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${name}, signature valid`}
-      accessibilityHint="Shows who asks"
-      android_ripple={RIPPLE}
-      style={[rippleClip, styles.requester]}
-      testID="share-requester">
+// Who asks (Figma "Share Request"): a pill with the tile, the name, the result of the signature
+// check (every request that reaches `ready` passed it: validateIncomingRequest) and a lock. On the
+// first page a tap opens the Requester page (chevron); in the confirm and result sheets it is plain
+// (no sheet on a sheet).
+function RequesterPill({name, onPress, testID = 'share-requester'}) {
+  const content = (
+    <>
       <View style={styles.requesterTile}>
         <Text style={[type.label, styles.text]}>{initialOf(name)}</Text>
       </View>
@@ -81,8 +81,57 @@ function RequesterRow({name, onPress}) {
         </Text>
         <Text style={[type.caption, styles.muted]}>Signature valid</Text>
       </View>
-      <Icon name="chevronRightSmall" />
+      <Icon name="lockSmall" />
+      {onPress ? <Icon name="chevronRightSmall" /> : null}
+    </>
+  );
+  if (!onPress) {
+    return (
+      <View style={styles.requester} accessible accessibilityLabel={`${name}, signature valid`} testID={testID}>
+        {content}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${name}, signature valid`}
+      accessibilityHint="Shows who asks"
+      android_ripple={RIPPLE}
+      style={[rippleClip, styles.requester]}
+      testID={testID}>
+      {content}
     </Pressable>
+  );
+}
+
+// The open profile (photo, name, icon), read once from the store: the sheet does not outlive a
+// profile switch (the session check at Send). No store (unit tests): null.
+function useOpenProfile() {
+  const active = useContext(ReactReduxContext)?.store?.getState?.()?.authentication?.activeAccount ?? null;
+  const look = useProfileLook(active?.accountHash ?? null);
+  return active ? profileShown({id: active.id, accountHash: active.accountHash}, look) : null;
+}
+
+// The ID that answers (Figma "Share Request"): the profile photo, the profile name, the ID that
+// signs the answer, and the profile icon. One screen reader element.
+function AnsweringIdRow({identity}) {
+  const profile = useOpenProfile();
+  const named = !!profile?.name && profile.name !== identity.name;
+  return (
+    <View style={styles.idRow} accessible accessibilityLabel={`Share as ${identity.name}${named ? `, profile ${profile.name}` : ''}`} testID="share-as">
+      <ProfilePhoto size={40} uri={profile?.photo ?? null} />
+      <View style={styles.flex}>
+        <Text style={[type.label, styles.text]}>{named ? profile.name : identity.name}</Text>
+        {named ? (
+          <Text style={[type.bodySmall, styles.muted]} numberOfLines={1} ellipsizeMode="middle">
+            {identity.name}
+          </Text>
+        ) : null}
+      </View>
+      {profile?.icon ? <ProfileIcon icon={profile.icon} size={32} /> : null}
+    </View>
   );
 }
 
@@ -205,6 +254,48 @@ function DataRow({label, value, sub, note}) {
   );
 }
 
+// One field that leaves the wallet, in the row form of the Figma request (round icon tile, the label,
+// the value under it, "Required" at the right for an asked field). A long value with no spaces shows
+// on one line, shortened in the middle; a tap shows it in full. `sub`: the exact value sent, when the
+// row shows a friendly word for it. One screen reader element.
+function AskedRow({label, value, sub, required}) {
+  const [open, setOpen] = useState(false);
+  // Large system text (130 % and up): "Required" goes under the value, so the value keeps the width.
+  const stacked = useStacked();
+  const requiredText = required ? <Text style={[type.bodySmall, styles.muted]}>Required</Text> : null;
+  const long = LONG_TOKEN.test(value) || (!!sub && LONG_TOKEN.test(sub));
+  const spoken = [label, value, sub, required ? 'required' : null].filter(Boolean).join(', ');
+  return (
+    // No `disabled` on a row that does not expand: a screen reader would read it as dimmed.
+    <Pressable
+      onPress={long ? () => setOpen(o => !o) : undefined}
+      accessible
+      accessibilityRole={long ? 'button' : 'text'}
+      accessibilityLabel={spoken}
+      accessibilityHint={long ? (open ? 'Shortens the value' : 'Shows the full value') : undefined}
+      android_ripple={long ? RIPPLE : undefined}
+      style={[rippleClip, styles.askedRow]}
+      testID="share-asked-row">
+      <View style={styles.askedDisc}>
+        <Icon name="lockSmall" size={20} color="#FFFFFF" />
+      </View>
+      <View style={styles.askedText}>
+        <Text style={[type.label, styles.text]}>{label}</Text>
+        <Text style={[type.body, styles.muted]} numberOfLines={long && !open ? 1 : undefined} ellipsizeMode="middle">
+          {value}
+        </Text>
+        {sub ? (
+          <Text style={[type.caption, styles.muted]} numberOfLines={long && !open ? 1 : undefined} ellipsizeMode="middle">
+            {sub}
+          </Text>
+        ) : null}
+        {stacked ? requiredText : null}
+      </View>
+      {stacked ? null : requiredText}
+    </Pressable>
+  );
+}
+
 // A binary field that leaves the wallet: an image as the picture; other data as its type and size,
 // with the exact bytes as hex on a second line (shortened; a tap shows it in full).
 function BinaryRow({label, bytes, mimetype}) {
@@ -254,6 +345,10 @@ function Choice({label, detail, selected, onPress, testID}) {
     </Pressable>
   );
 }
+
+// A search value of a plain fact (an age, real human) as the sheet shows it ("21+", "Yes"), never the
+// raw "true" (display only: the request is matched with the value it holds).
+const plainCriterion = c => (c?.text != null && plainFactShown(c.text, c.key) != null ? {...c, text: plainFactShown(c.text, c.key)} : c);
 
 // The refusal as the user reads it: the request validator's internal wording for a request type the
 // wallet does not answer becomes plain words. Other reasons show as they are.
@@ -458,7 +553,6 @@ export default function ShareRequest({navigation, route}) {
   };
   const kindWord = chosen?.card.kind === 'pass' ? 'pass' : 'credential';
   const partial = !!ask?.partial;
-  const fieldCount = `${sentFields.length} ${sentFields.length === 1 ? 'field' : 'fields'}`;
   // The item the user reviews: the chosen one until the confirm sheet opens, then fixed.
   const reviewedRef = useRef(null);
   if (!confirm) reviewedRef.current = chosen ? {id: chosen.id, data: chosen.entry?.data} : null;
@@ -532,9 +626,9 @@ export default function ShareRequest({navigation, route}) {
       const delivered = await deliverShareResponse({request, response, sessionScope, assertActive, deadline});
       if (!mounted.current) return;
       setConfirm(false);
-      setSend({phase: 'done', delivered});
+      setSend({phase: 'done', delivered, count: sentFields.length});
       closeRequest(hex);
-      rememberShare(hex, check.requester, delivered === 'none');
+      rememberShare(hex, check.requester, delivered === 'none', item.card?.name);
     } catch (e) {
       if (!mounted.current) return;
       // The confirm sheet closes so the error shows; the request stays open.
@@ -597,30 +691,19 @@ export default function ShareRequest({navigation, route}) {
     </Text>
   ) : null;
 
-  const askedCount = ask?.requested?.length ?? 0;
   const itemName = chosen?.card.name ?? null;
-  // The headline says what is asked, the line under it how much (decision of 2026-12-15: the request
-  // data has no title or reason of the requester, so the wallet writes it). Before an item matches:
-  // what the request asks in general.
-  const headline = chosen
-    ? partial
-      ? `Asks for ${fieldCount} of your ${itemName}`
-      : `Asks for your ${itemName}`
-    : partial
-      ? `Asks for ${fieldsWord(askedCount)}`
-      : 'Asks for a credential or pass';
-  // The confirm title names the credential unless the wallet only signs ("Sign response?"): then the
-  // What row says which one.
-  const titleNamesItem = !signOnly && !!itemName;
-  const subline = chosen ? (partial ? 'Only these fields leave ValuMe.' : `The whole ${kindWord}, ${fieldCount}.`) : null;
-  // No action before the check and the lookups have finished.
-  const footer = loading ? null : blocked ? (
+  // The heading says what is asked ("Request: Proof of age"), the line under it who asks (Figma
+  // "Share Request"; the request data has no title or reason of the requester, so the wallet writes
+  // it).
+  const headline = `Request: ${requestTopic(ask, itemName)}`;
+  const subline = `${check.requester} asks for the details below to continue.`;
+  // No action before the check and the lookups have finished. The one action of the page is Continue
+  // at the bottom (Figma); X, a swipe down and Back leave, and a refusal has its own buttons.
+  const footer = loading || !blocked ? null : (
     <>
       {check.retry ? <SheetButton label="Try again" onPress={() => setCheckAttempt(a => a + 1)} testID="share-retry" /> : null}
       <SheetButton second alone={!check.retry} label="Close" onPress={decline} testID="share-close-blocked" />
     </>
-  ) : (
-    <SheetButton second label="Decline" onPress={decline} testID="share-decline" />
   );
   const confirmAction = loading || blocked ? null : {label: 'Continue', onPress: () => setConfirm(true), disabled: !chosen || !identity, testID: 'share-continue'};
   const pickIdentity = key => {
@@ -629,9 +712,11 @@ export default function ShareRequest({navigation, route}) {
   };
 
   // One field that leaves the wallet, as a row of a list. A friendly word (an ID's name, the type's
-  // plain word) shows with the exact value sent on a second line. Other values show exactly as sent:
-  // the leaves have no boolean data type, so the text "false" is not shown as "No".
-  const fieldRow = (f, index) => {
+  // plain word, an age leaf as "21+") shows with the exact value sent on a second line. Other values
+  // show exactly as sent: the leaves have no boolean data type, so the text "false" is not shown as "No".
+  // asked: the first page (the Figma row form, "Required" for a field the request names); else a
+  // row of "All fields".
+  const fieldRow = (f, index, asked = false) => {
     if (f.bytes !== undefined) {
       return (
         <View key={f.key} style={index > 0 && styles.rowDivider}>
@@ -640,15 +725,21 @@ export default function ShareRequest({navigation, route}) {
       );
     }
     const kind = leafValueKind(f.leafKey);
-    const friendly = kind === 'identity' ? nameOf(f.value, chosenSystem) : kind === 'type' ? plainTypeWord(f.value) : f.value;
-    const differs = friendly !== f.value;
+    const friendly =
+      kind === 'identity' ? nameOf(f.value, chosenSystem) : kind === 'type' ? plainTypeWord(f.value) : plainFactShown(f.value, f.leafKey) ?? f.value;
+    // Age and Real human are plain facts: no raw "true" under them (the bytes sent do not change).
+    const differs = friendly !== f.value && plainFactShown(f.value, f.leafKey) == null;
     return (
       <View key={f.key} style={index > 0 && styles.rowDivider}>
-        <DataRow label={f.label} value={friendly} sub={differs ? f.value : null} />
+        {asked ? (
+          <AskedRow label={f.label} value={friendly} sub={differs ? f.value : null} required={partial} />
+        ) : (
+          <DataRow label={f.label} value={friendly} sub={differs ? f.value : null} />
+        )}
       </View>
     );
   };
-  const firstFields = useMemo(() => (chosen && !partial ? firstPageFields(sentFields, chosen.card) : sentFields), [chosen, partial, sentFields]);
+  const firstFields = useMemo(() => (chosen && !partial ? orderAskedFields(firstPageFields(sentFields, chosen.card)) : orderAskedFields(sentFields)), [chosen, partial, sentFields]);
   const fieldGroups = useMemo(() => groupSentFields(sentFields, {saltNote, keyNote}), [sentFields, saltNote, keyNote]);
 
   // A page one level down needs what it shows: the request checked (Requester), an item chosen (All
@@ -663,23 +754,19 @@ export default function ShareRequest({navigation, route}) {
 
   const mainContent = nav => (
     <>
-      {ready ? <RequesterRow name={check.requester} onPress={() => open('requester', nav)} /> : null}
+      {ready ? <RequesterPill name={check.requester} onPress={() => open('requester', nav)} /> : null}
       {loading ? <ActivityIndicator color={colors.text} /> : null}
       {ready && !blocked && !loading ? (
-        <View style={styles.summary}>
-          <View style={styles.headline}>
-            <Text style={[type.titleSmall, styles.text]} accessibilityRole="header" testID="share-headline">
-              {headline}
-            </Text>
-            {subline ? (
-              <Text style={[type.body, styles.muted]} testID="share-summary">
-                {subline}
-              </Text>
-            ) : null}
-          </View>
-          {ids.length === 1 ? <IdentityPill name={ids[0].name} prefix="Share as" start testID="share-as" /> : null}
+        <View style={styles.headline}>
+          <Text style={[type.titleSmall, styles.text]} accessibilityRole="header" testID="share-headline">
+            {headline}
+          </Text>
+          <Text style={[type.body, styles.muted]} testID="share-summary">
+            {subline}
+          </Text>
         </View>
       ) : null}
+      {ready && !blocked && !loading && ids.length === 1 ? <AnsweringIdRow identity={ids[0]} /> : null}
       {ready && !blocked && ids.length > 1 ? (
         <View style={styles.group}>
           <Text style={[type.label, styles.text]}>Share as</Text>
@@ -703,7 +790,7 @@ export default function ShareRequest({navigation, route}) {
             .filter(c => c.text != null)
             .map((c, i) => (
               <Text key={`criterion-${i}`} style={[type.caption, styles.muted]} testID="share-criterion">
-                {criterionSentence(c)}
+                {criterionSentence(plainCriterion(c))}
               </Text>
             ))}
           {ask.issuerID ? (
@@ -771,13 +858,13 @@ export default function ShareRequest({navigation, route}) {
             .filter(c => !c.shared)
             .map((c, i) => (
               <Text key={`confirms-${i}`} style={[type.caption, styles.text]} testID="share-confirms">
-                {confirmSentence(c, kindWord)}
+                {confirmSentence(plainCriterion(c), kindWord)}
               </Text>
             ))}
           {/* A request for some fields: every one of them here. A whole credential: the personal
               fields, and every field one level down. */}
           <View style={styles.rows} testID={partial ? 'share-sent-fields' : 'share-first-fields'}>
-            {firstFields.map(fieldRow)}
+            {firstFields.map((f, index) => fieldRow(f, index, true))}
             {partial ? null : (
               <View style={firstFields.length > 0 && styles.rowDivider}>
                 <AllFieldsRow count={sentFields.length} onPress={() => open('fields', nav)} />
@@ -809,7 +896,7 @@ export default function ShareRequest({navigation, route}) {
             {g.title}
           </Text>
           <View style={styles.rows}>
-            {g.fields.map(fieldRow)}
+            {g.fields.map((f, index) => fieldRow(f, index))}
             {g.note ? (
               <View style={g.fields.length > 0 && styles.rowDivider} testID="share-salt-note">
                 <Text style={[type.body, styles.muted, styles.noteRow]}>{g.note}</Text>
@@ -879,24 +966,26 @@ export default function ShareRequest({navigation, route}) {
         swipe={send.phase !== 'sending'}
         // Android: drawn by the app, so no drag hides it while the response is signed and sent.
         holdsAction
-        icon={<Icon name="shieldCheck" />}
-        title={signOnly ? 'Sign response?' : !itemName ? `Send this ${kindWord}?` : partial ? `Send ${fieldCount} of your ${itemName}?` : `Send your ${itemName}?`}
+        icon={<Icon name="send48" />}
+        // Figma "Send selected attributes?": the question, then who gets it. Every field and its value
+        // was on the page before; the line under the requester says where the answer goes.
+        title={signOnly ? 'Sign response?' : 'Send selected attributes?'}
+        // A whole credential says that every field goes (the first page shows at most five of them).
+        body={
+          signOnly
+            ? 'Are you sure you want to sign your selected data for:'
+            : partial || !itemName
+              ? 'Are you sure you want to send your selected data to:'
+              : `Are you sure you want to send all ${fieldsWord(sentFields.length)} of your ${itemName} to:`
+        }
         testID="share-confirm"
         buttons={[
           {label: signOnly ? 'Sign' : 'Send', variant: 'accent', onPress: doSend, loading: send.phase === 'sending', testID: 'share-send'},
           {label: 'Cancel', onPress: () => setConfirm(false), disabled: send.phase === 'sending', testID: 'share-cancel'},
         ]}>
-        {/* The requester is plain text here: a tap would need a sheet on a sheet, and the user has
-            seen who asks on the page before. */}
-        <View style={styles.rows} testID="share-destination">
-          <DataRow label="To" value={check.requester ?? ''} />
-          <View style={styles.rowDivider}>
-            <DataRow label="From" value={identity?.name ?? ''} />
-          </View>
-          <View style={styles.rowDivider}>
-            <DataRow label="What" value={titleNamesItem ? (partial ? fieldCount : `All ${fieldCount}`) : `${itemName ?? kindWord}, ${partial ? fieldCount : `all ${fieldCount}`}`} />
-          </View>
-        </View>
+        {/* The requester is plain here: a tap would need a sheet on a sheet, and the user has seen who
+            asks on the page before. */}
+        <RequesterPill name={check.requester ?? ''} testID="share-destination" />
         <Text style={[type.body, styles.muted]} testID="share-next-step">
           {nextStepLine(destination)}
         </Text>
@@ -906,28 +995,25 @@ export default function ShareRequest({navigation, route}) {
         onClose={close}
         // The result of the action: drawn like the confirm sheet before it (Android).
         holdsAction
-        icon={<Icon name="personCheckWhite" />}
+        icon={<Icon name="personBadgeCheck" />}
         title={
           send.delivered === 'none'
             ? 'Response signed'
             : send.delivered === 'redirect'
               ? `${itemName ?? (kindWord === 'pass' ? 'Pass' : 'Credential')} opened in the browser`
-              : partial
-                ? 'Fields shared'
-                : `${itemName ?? (kindWord === 'pass' ? 'Pass' : 'Credential')} sent`
+              : 'Attributes shared'
         }
         body={
           send.delivered === 'none'
             ? 'The response is signed, but this request gives no address to send it to.'
             : send.delivered === 'redirect'
               ? `Finish on ${destination?.host ?? 'the requester'}.`
-              : partial
-                ? `${check.requester} has ${fieldCount} of your ${itemName ?? kindWord}.`
-                : `${check.requester} has all ${fieldCount}.`
+              : sharedWithLine(send.count ?? sentFields.length)
         }
         testID="share-done"
-        buttons={[{label: 'Done', onPress: close, testID: 'share-done-button'}]}
-      />
+        buttons={[{label: 'Done', onPress: close, testID: 'share-done-button'}]}>
+        {send.delivered === 'post' ? <RequesterPill name={check.requester ?? ''} testID="share-done-requester" /> : null}
+      </Sheet>
     </React.Fragment>
   );
 
@@ -940,7 +1026,7 @@ export default function ShareRequest({navigation, route}) {
     ];
     if (name === 'main') {
       return (
-        <SheetScreen title="Share Request" onClose={close} page={PageStack ? undefined : 'main'} footer={footer} confirm={confirmAction} notice={loading || blocked ? null : sendError} testID="share-request">
+        <SheetScreen title="Share Request" onClose={close} page={PageStack ? undefined : 'main'} footer={footer} confirm={confirmAction} confirmAtBottom notice={loading || blocked ? null : sendError} testID="share-request">
           {children}
         </SheetScreen>
       );
@@ -973,23 +1059,30 @@ const styles = StyleSheet.create({
   text: {color: colors.text},
   muted: {color: colors.textSecondary},
   center: {textAlign: 'center'},
-  // The requester row: one compact row, the whole row is the touch target (at least 56 high).
+  // The requester pill (Figma item row): 58 high, padding 8 12 8 8, 1 px light line, radius 20, no
+  // fill; on the first page the whole pill is the touch target.
   requester: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    minHeight: 56,
-    padding: 12,
+    minHeight: 58,
+    paddingVertical: 8,
+    paddingLeft: 8,
+    paddingRight: 12,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.fillSubtle,
+    borderColor: colors.borderSubtle,
   },
-  requesterTile: {width: 40, height: 40, borderRadius: 10, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center'},
+  requesterTile: {width: 40, height: 40, borderRadius: 12, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center'},
+  // The ID that answers: photo, names, profile icon (Figma: no card, 16 at the sides).
+  idRow: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, minHeight: 48},
+  // A field row in the Figma request form: a 32 round tile (the Buy disc colour), label and value,
+  // "Required" at the right.
+  askedRow: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, minHeight: 64},
+  askedDisc: {width: 32, height: 32, borderRadius: 16, backgroundColor: '#899BFF', alignItems: 'center', justifyContent: 'center'},
+  askedText: {flex: 1, gap: 2},
   requesterTileLarge: {width: 56, height: 56, borderRadius: 14},
   requesterHead: {alignItems: 'center', gap: 8},
-  // The headline, the size of the request and the "Share as" pill.
-  summary: {gap: 16},
   headline: {gap: 4},
   group: {gap: 12},
   // The one credential that answers: a plain row (with more than one: the choice rows below).

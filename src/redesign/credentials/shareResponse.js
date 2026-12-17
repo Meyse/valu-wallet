@@ -104,7 +104,8 @@ export const confirmSentence = (c, kindWord) => {
   if (c.text != null) {
     return isTitleKey(c) ? `Sending also confirms that this ${kindWord} is named “${c.text}”.` : `Sending also confirms that ${fieldWords(c)} is “${c.text}”.`;
   }
-  return `Sending also confirms that this ${kindWord} has ${c.known ? `a ${c.label.toLowerCase()}` : `the field ${c.label}`}.`;
+  const article = /^[aeiou]/i.test(c.label) ? 'an' : 'a';
+  return `Sending also confirms that this ${kindWord} has ${c.known ? `${article} ${c.label.toLowerCase()}` : `the field ${c.label}`}.`;
 };
 
 // A delivery error as the sheet shows it: plain words, never the library's text. HTTP 409 from the

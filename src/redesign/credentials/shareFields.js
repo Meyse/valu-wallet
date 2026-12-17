@@ -3,7 +3,7 @@
 // builds the response from the same list. Every field shows on the first page or on "All fields".
 import {ATTESTATION_ID, ATTESTATION_TYPE, IDENTITY_ATTESTOR} from 'verus-typescript-primitives';
 import * as IDENTITY_KEYS from 'verus-typescript-primitives/dist/vdxf/identitydatakeys';
-import {DERIVED_KEYS, RECIPIENT_KEY} from './credentialFormat';
+import {DERIVED_KEYS, RECIPIENT_KEY, leafValueKind} from './credentialFormat';
 
 // The most fields the first page shows with their values (decision of 2026-12-15).
 export const FIRST_PAGE_MAX = 5;
@@ -120,6 +120,27 @@ export function nextStepLine(destination) {
 
 // "1 field", "20 fields".
 export const fieldsWord = n => `${n} ${n === 1 ? 'field' : 'fields'}`;
+
+// What a request asks, after "Request: " in the first page heading (Figma "Share Request", Max
+// 2026-12-17). An ask of only plain facts with an age among them (a HumanPass "over 21") is a "Proof
+// of age"; else the name of the credential that answers; else the size of the ask. The request data
+// has no title of its own (checked on 2026-12-15), so the wallet names it.
+const isAgeFact = key => leafValueKind(key) === 'age';
+const isPlainFact = key => isAgeFact(key) || leafValueKind(key) === 'fact';
+export function requestTopic(ask, itemName = null) {
+  const asked = ask?.partial ? ask.requested ?? [] : [];
+  if (asked.length > 0 && asked.some(isAgeFact) && asked.every(isPlainFact)) return 'Proof of age';
+  if (itemName) return itemName;
+  return ask?.partial ? fieldsWord(asked.length) : 'A credential or pass';
+}
+
+// The asked rows of the first page in the order the person reads them: an age first (it names the
+// request, "Proof of age"), then the rest in the order they are sent. Presentation only: the
+// response is built from sharedFields() as before.
+export const orderAskedFields = fields => [...fields.filter(f => isAgeFact(f.leafKey)), ...fields.filter(f => !isAgeFact(f.leafKey))];
+
+// The line of the result sheet (Figma "Attributes shared"): "3 attributes have been shared with:".
+export const sharedWithLine = n => `${n} ${n === 1 ? 'attribute has' : 'attributes have'} been shared with:`;
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 // The time of the block of the request signature (seconds), in the phone's time zone:

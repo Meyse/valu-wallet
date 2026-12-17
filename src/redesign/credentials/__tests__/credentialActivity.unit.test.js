@@ -267,11 +267,70 @@ it('tries a new logo image on a reused Home tile after the previous one failed, 
   expect(JSON.stringify(tree.toJSON())).toContain('G');
 });
 
-// DESIGN.md, Primary button: Home is a full screen, so "See more" is never blue; it is the white
-// button only when it is the one filled button on Home.
-it('makes "See more" white only when it is the one filled button on Home, else the dark button', () => {
-  const {seeMoreVariant} = require('../HomeRequests');
-  expect(seeMoreVariant({requestCount: 1, otherFilledButton: false})).toBe('primary');
-  expect(seeMoreVariant({requestCount: 1, otherFilledButton: true})).toBe('subtle');
-  expect(seeMoreVariant({requestCount: 2, otherFilledButton: false})).toBe('subtle');
+// Home request rows (Max, 2026-12-17: no buttons on the card): an offer by its item name with the
+// issuer and the time under it; a share request by its requester with the ask. One screen reader
+// label with the name, the kind and the issuer.
+it('names an open request as a Home row: title, issuer and time, tag, one label', () => {
+  const {requestRowFor} = require('../HomeRequests');
+  const now = 1_000_000_000;
+  const offer = requestRowFor({kind: 'pass', title: 'ValuAttestation@', body: 'HumanPass', receivedAt: now - 2 * 60000}, now);
+  expect(offer).toEqual({
+    title: 'HumanPass',
+    line: 'ValuAttestation@ · 2 min ago',
+    tag: 'Pass',
+    share: false,
+    label: 'HumanPass, pass from ValuAttestation@, 2 min ago',
+  });
+  const share = requestRowFor({kind: 'share', title: 'verification@', body: 'Asks for Over 21, Real human', receivedAt: now}, now);
+  expect(share.title).toBe('verification@');
+  expect(share.line).toBe('Asks for Over 21, Real human · Just now');
+  expect(share.tag).toBe('Request');
+  expect(share.label).toBe('verification@, request, Asks for Over 21, Real human, Just now');
+  // A credential whose title is its own issuer: no repeat on the line.
+  expect(requestRowFor({kind: 'credential', title: 'Gym', body: 'Gym', receivedAt: now}, now).line).toBe('Just now');
+});
+
+// The close mark dismisses the request (as "Dismiss" did); the row opens its sheet.
+it('a Home request row: the row opens the sheet, its close mark dismisses the request', async () => {
+  const {HomeRequests} = require('../HomeRequests');
+  const {rememberRequest, openRequests, clearRequests} = require('../credentialRequests');
+  const hex = 'ab'.repeat(40);
+  act(() => {
+    clearRequests();
+    rememberRequest(hex, {kind: 'pass', title: 'ValuAttestation@', body: 'HumanPass'});
+  });
+  const navigation = {navigate: jest.fn()};
+  let tree;
+  await act(async () => {
+    tree = create(<HomeRequests navigation={navigation} showEmpty />);
+  });
+  const row = tree.root.find(n => n.props.testID === 'home-request-open' && typeof n.props.onPress === 'function');
+  expect(row.props.accessibilityLabel).toBe('HumanPass, pass from ValuAttestation@, Just now');
+  expect(row.props.accessibilityHint).toBe('Opens details');
+  act(() => row.props.onPress());
+  expect(navigation.navigate.mock.calls[0][1]).toEqual({requestHex: hex});
+  // No filled buttons on the card any more.
+  expect(tree.root.findAll(n => n.props.label === 'See more' || n.props.label === 'Dismiss')).toHaveLength(0);
+  const close = tree.root.find(n => n.props.testID === 'home-request-dismiss' && typeof n.props.onPress === 'function');
+  expect(close.props.accessibilityLabel).toBe('Dismiss, HumanPass');
+  await act(async () => close.props.onPress());
+  expect(openRequests().some(r => r.hex === hex)).toBe(false);
+  expect(tree.root.findAll(n => n.props.testID === 'home-request-open')).toHaveLength(0);
+  act(() => tree.unmount());
+});
+
+it('names the shared item: "<requester>" / "You shared your HumanPass"', async () => {
+  const {rememberShare, clearRequests} = require('../credentialRequests');
+  mockState.attestation = {};
+  let tree;
+  await act(async () => {
+    tree = create(<Probe />);
+  });
+  await act(async () => mockFinish && mockFinish({}));
+  await act(async () => {
+    rememberShare('cc'.repeat(20), 'age-check.example', false, 'HumanPass');
+  });
+  expect(seen.rows.map(r => [r.title, r.body])).toEqual([['age-check.example', 'You shared your HumanPass']]);
+  await act(async () => clearRequests());
+  await act(async () => tree.unmount());
 });

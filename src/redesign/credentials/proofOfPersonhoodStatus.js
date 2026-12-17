@@ -18,11 +18,14 @@ import {requestAttestationData} from '../../utils/auth/authBox';
 import {ATTESTATIONS_PROVISIONED} from '../../utils/constants/attestations';
 import {VALU_POL_PENDING, VALU_POL_READY} from '../../utils/constants/services';
 import {SUMSUB_OUTCOME} from '../../utils/sumsub/sumsubOutcome';
+import {parseStoredAttestationHex} from '../../utils/attestations/serializedAttestation';
+import {ATTESTATION_TYPE} from 'verus-typescript-primitives';
+import {HUMANPASS_NAME, HUMANPASS_TYPE, readLeaves} from './credentialFormat';
 
 export const PROOF_NAME = 'Valu Proof of Personhood';
 // The credential onboarding issues (Max, 2026-12-15). Phase 3 fetches it (/get-attestation with
 // credential=humanpass); Phase 1 only names it.
-export const ONBOARDING_CREDENTIAL = 'HumanPass';
+export const ONBOARDING_CREDENTIAL = HUMANPASS_NAME;
 
 // Stored statuses the server keeps for a Sumsub RED answer (plugins/sumsub/sumsub.js). The route
 // does not forward them yet, but a stored users.status can hold them.
@@ -115,10 +118,27 @@ export const stateAfterOutcome = (server, result) => {
   }
 };
 
+// The type leaf of a stored entry's data, or null when it does not read.
+const storedTypeOf = entry => {
+  try {
+    const {mmrDescriptor} = parseStoredAttestationHex(entry?.data);
+    return readLeaves(mmrDescriptor).find(l => l.key === ATTESTATION_TYPE.vdxfid && typeof l.text === 'string')?.text ?? null;
+  } catch (e) {
+    return null;
+  }
+};
+
+// The proof: the old "Valu Proof of Personhood", or the HumanPass (by its name or its type leaf).
+// Entries reach the store only through Accept, after the offer check.
+export const isProofEntry = item =>
+  !!item &&
+  typeof item === 'object' &&
+  (item.name === PROOF_NAME || item.name === HUMANPASS_NAME || storedTypeOf(item) === HUMANPASS_TYPE);
+
 export const hasProof = async () => {
   try {
     const attestations = await requestAttestationData(ATTESTATIONS_PROVISIONED);
-    return Object.values(attestations || {}).some(item => item && typeof item === 'object' && item.name === PROOF_NAME);
+    return Object.values(attestations || {}).some(isProofEntry);
   } catch (e) {
     return false;
   }

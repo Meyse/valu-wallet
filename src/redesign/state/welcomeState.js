@@ -1,5 +1,6 @@
-// First-run record for the new Home: how the wallet was made, when, and whether the welcome card
-// was dismissed. It holds no key material. One record per account hash.
+// First-run record for the new Home: how the wallet was made and when (the Activity row "Profile
+// created"). It holds no key material. One record per account hash. The welcome card it once
+// served is gone (Max, 2026-12-17); an older record may still hold `dismissed`, which nothing reads.
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const keyFor = accountHash => `valu.redesign.welcome.${accountHash}`;
@@ -7,9 +8,9 @@ const keyFor = accountHash => `valu.redesign.welcome.${accountHash}`;
 // kind: 'created' | 'imported'
 export async function recordWalletMade(accountHash, kind) {
   try {
-    await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify({kind, at: Date.now(), dismissed: false}));
+    await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify({kind, at: Date.now()}));
   } catch (e) {
-    // The welcome card is optional; a failed write only hides it.
+    // Optional; a failed write only leaves out the Activity row.
   }
 }
 
@@ -20,14 +21,6 @@ export async function readWelcome(accountHash) {
   } catch (e) {
     return null;
   }
-}
-
-export async function dismissWelcome(accountHash) {
-  const current = await readWelcome(accountHash);
-  if (!current) return;
-  try {
-    await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify({...current, dismissed: true}));
-  } catch (e) {}
 }
 
 // Account removed (R1): its record goes with it.

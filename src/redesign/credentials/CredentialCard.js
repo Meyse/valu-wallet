@@ -99,12 +99,12 @@ function Logo({card, ink, full}) {
   );
 }
 
-function Field({label, value, wide, ink}) {
+function Field({label, value, fieldKey, wide, ink}) {
   return (
     <View style={wide ? styles.fieldWide : styles.field}>
       <Text style={[type.caption, {color: ink}]}>{label}</Text>
       <Text style={[wide ? type.label : type.bodyStrong, {color: ink}]} selectable={false}>
-        {shownValue(value)}
+        {shownValue(value, fieldKey)}
       </Text>
     </View>
   );
@@ -282,7 +282,7 @@ export default function CredentialCard({
           {shownFields.length > 0 ? (
             <View style={full && (!openPass || stacked) ? styles.fieldList : styles.fieldGrid}>
               {shownFields.map(f => (
-                <Field key={f.key} label={f.label} value={f.value} wide={full && (!openPass || stacked)} ink={ink} />
+                <Field key={f.key} label={f.label} value={f.value} fieldKey={f.key} wide={full && (!openPass || stacked)} ink={ink} />
               ))}
             </View>
           ) : null}

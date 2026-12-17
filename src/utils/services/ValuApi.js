@@ -432,8 +432,10 @@ export class ValuApi extends AccountBasedFintechApiTemplate {
     return await this.service.getValuIdDeepLink(payload, options);
   }
 
-  getValuAttestationStatus = async () => {
-    return await this.service.getValuAttestationStatus();
+  // body (optional): {credential: "humanpass"} asks for the HumanPass offer (the new UI); the old
+  // UI callers send no body. options (optional): {valuSessionScope, valuGuard} (ValuService.signConfig).
+  getValuAttestationStatus = async (body = undefined, options = undefined) => {
+    return await this.service.getValuAttestationStatus(body, options);
   }
 
   getOnRampOptions = async (payload) => {
