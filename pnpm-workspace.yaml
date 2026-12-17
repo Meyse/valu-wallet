@@ -119,7 +119,7 @@ overrides:
 allowBuilds:
   react-native-verus@0.6.10: true
   react-native-verus@https://codeload.github.com/VerusCoin/react-native-verus/tar.gz/971a75cdd4d2efdf0097c9f0ad379d478a6ca68f: true
-  react-native-verus@https://codeload.github.com/Meyse/react-native-verus/tar.gz/a6d001f0b53679d47d22a017021df22ba0e67211: true
+  react-native-verus@https://codeload.github.com/Meyse/react-native-verus/tar.gz/0755da38554e864b1cf952f33afcbf4f59eaaca3: true
   react-native-vector-icons@10.3.0: true
   core-js-pure: true
   keccak: true
