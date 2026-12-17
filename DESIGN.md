@@ -81,6 +81,9 @@ same subject.
 | 2026-12-16 | Profile = wallet in user text; the app lock is "ValuMe" (Max): a profile IS a wallet, and one password or one Face ID opens all profiles, so the lock belongs to the app. User text in the redesign says "profile" where it said "wallet" ("Profile created", "Back up your profile", "Recover your profile", "Profile backed up", "These words restore your profile", "You already have this profile"), and "ValuMe" for the lock and for the app that acts ("Lock ValuMe", "ValuMe is locked.", "ValuMe password", "Unlock ValuMe", "ValuMe could not reach Valu."). Kept: "Old wallet UI" (the name of the old interface) and "another wallet user" (a wallet of another person, Money Transfer). Code names, routes and test IDs keep "wallet". Replaces the sheet titles of 2026-12-14 ("Back up your wallet", "Recover your wallet") and the text button label "Wallet recovery" (now "Profile recovery"). |
 | 2026-12-16 | No step list on onboarding steps (Max): an onboarding step screen shows only the current step (icon, title, body, fields) and its actions; no done steps with check marks and no next steps. The step block keeps its place above the actions. The backup steps keep their step list for now. Replaces the onboarding part of [Step screen and step marks](#step-screen-and-step-marks-stepper). |
 | 2026-12-17 | HumanPass on Home (handoff of 2026-12-17, Max's flow decisions): at S7 (proof ready) Home fetches the HumanPass offer once and, after the full offer check, shows it as an open request card under "Requests & Credentials" (tag Pass, the issuer, "HumanPass"); "See more" opens the Receive sheet, which names the ID and has Accept. No extra "Add credential" screen. Until the card is there the identity row says "Identity verified" / "We are making your HumanPass."; with the card or the stored pass the row goes. An age leaf shows as one plain fact, "Age: 21+" ("Age: Under 21" for false); in Share Request the exact value sent stays on the second line. The name is "HumanPass" everywhere. |
+| 2026-12-17 | Share Request follows the Figma "Share Request" frames (Max: "make the share request look more like how it is in Figma"); the sheet chrome stays native. First page: the requester pill (tile, name, "Signature valid", lock; a tap opens Requester), "Request: <what>" ("Proof of age" for an ask of only plain facts with an age, else the name of the credential that answers), "<Requester> asks for the details below to continue.", the ID that answers (profile photo, profile name, the ID, profile icon), the credential row, one row per field that leaves (round tile, label, the value, "Required" for an asked field; an age first), "All N fields" as before. One blue "Continue" at the bottom on both platforms (in a sheet the confirm button is blue); no "Decline" (the X leaves; the Home row has its own close mark). Confirm: the send mark, "Send selected attributes?", "Are you sure you want to send your selected data to:", the requester pill, where the answer goes, blue "Send" and the dark "Cancel". Result: "Attributes shared", "N attributes have been shared with:", the requester pill, "Done". Replaces the top-row "Continue", the headline "Asks for …", the To / From / What rows and "<credential> sent" of 2026-12-15. The Figma "Select Attributes" step is not built: the one match is picked by itself. See [Share Request](#share-request). |
+| 2026-12-17 | No "Welcome to ValuMe" card on Home (Max: "get rid of that from the app"). The card, its "Dismiss" and its stored flag are gone; the Activity row "Profile created" stays. Onboarding does not change. Replaces [Card (welcome card)](#card-welcome-card) on Home. |
+| 2026-12-17 | An open request on Home is a row, not a card with buttons (Max: "Dismiss" and "See more" "look pretty bad", "don't feel native"). The row has the form of the Home rows (decision 2026-12-16): the issuer tile (40), the name ("HumanPass"; a share request: the requester), one line with the issuer and the time ("ValuAttestation@ · 2 min ago"; a share request: what it asks), the tag ("Pass", "Credential", "Request") after the title, and the close mark in the trailing slot. A tap on the row opens the sheet; the close mark dismisses the request (as "Dismiss" did). Several open requests are rows of one card with the Activity line between them. Replaces the "See more" button of the HumanPass row above and the "one filled button on Home" rule for request cards. See [Identity check row and pass cards](#identity-check-row-and-pass-cards). |
 
 ### Artboards
 
@@ -846,8 +849,9 @@ full-height sheet on iOS uses the same setup (`NATIVE_SHEET_OPTIONS` in
   on 2026-12-11, also in Apple Contacts). iOS 18 and earlier moved it back.
 - The old wallet UI also runs in the dark system style (forced dark until
   light mode, see [Character](#character)).
-- Do: put the confirm action of a full-height sheet ("Accept", "Accept Pass",
-  "Continue") in the top row, at the right, as a capsule of Liquid Glass with
+- Do: put the confirm action of a full-height sheet ("Accept", "Accept Pass")
+  in the top row, at the right (Share Request: one "Continue" at the bottom
+  instead, decision 2026-12-17, `confirmAtBottom` in `SheetScreen.js`), as a capsule of Liquid Glass with
   the accent tint (`SheetConfirmButton`; Max, 2026-12-15, as the confirm
   button of an iOS 26 sheet such as New Contact). The second action
   ("Decline") is the dark button at the end of the content and scrolls with
@@ -873,20 +877,33 @@ questions and choices) are system sheets too since 2026-12-11; see
 
 #### Share Request
 
-The proposal of 2026-12-15 (Max: "build it"). Code:
-`src/redesign/credentials/ShareRequest.js` and `shareFields.js`.
+The proposal of 2026-12-15 (Max: "build it"), in the Figma "Share Request"
+form since 2026-12-17. Code: `src/redesign/credentials/ShareRequest.js` and
+`shareFields.js`.
 
-First page, top to bottom: the requester row (initial, name, "Signature
-valid", chevron; the whole row opens Requester), the headline ("Asks for
-your UK passport"; for some fields "Asks for 2 fields of your UK passport")
-and one line with the size ("The whole credential, 20 fields." or "Only
-these fields leave the wallet."), the "Share as" pill (`IdentityPill`; with
-more than one ID, the choice rows), the credential as a small row (tile,
-name, "Issued by …"), and one card of rows: the personal fields with their
-values, then "All N fields". The personal fields are the fields of the card
-front and the plain personal attributes (names, date of birth, document
-number, nationality), at most five (`firstPageFields`). A request for some
-fields lists all of them on the first page and has no "All N fields" row.
+First page, top to bottom: the requester pill (the [Sheet](#sheet-and-alert)
+item row: 40 tile with the initial, the name, "Signature valid", the lock and
+a chevron; 58 high, 1 px `#FFFFFF14` line, radius 20, no fill; the whole pill
+opens Requester), the heading "Request: <what>" ("Request: Proof of age" for
+an ask of only plain facts with an age among them, such as the HumanPass
+over-21 ask; else the name of the credential that answers, "Request: UK
+passport"), the line "<Requester> asks for the details below to continue.",
+the ID that answers (profile photo 40, the profile name, the ID that signs the
+answer under it, the profile icon 32; with more than one ID, the "Share as"
+choice rows), the credential as a small row (tile, name, "Issued by …"; one
+match is picked by itself, several are choice rows), and one card of rows:
+each field that leaves, in the Figma row form (a 32 round tile in `#899BFF`
+with the lock, the label 16 / 19 / 600, the value under it, "Required" at
+the right for a field the request names; an age first), then "All N fields"
+for a whole credential. The personal fields of a whole credential are the
+fields of the card front and the plain personal attributes (names, date of
+birth, document number, nationality), at most five (`firstPageFields`). A
+request for some fields lists all of them on the first page and has no "All
+N fields" row. Values are plain ("Yes", "21+"); a friendly word (an ID's
+name, the type's word) shows the exact value sent on a line under it. One
+blue "Continue" at the bottom, on iOS too (Figma; not in the top row). No
+"Decline": the X, a swipe down and Back leave, and the request stays on Home
+while it can be answered (its row has a close mark).
 
 - Do: open "All fields" and "Requester" inside the same sheet, as a page one
   level down. iOS 26 and later: a page of a native stack inside the sheet,
@@ -900,28 +917,39 @@ fields lists all of them on the first page and has no "All N fields" row.
   the first page or on "All fields". "All fields" groups the fields:
   Personal data, Document, Technical data (the long IDs and the type at the
   end).
-- Do not: put "Continue" or "Decline" on a page one level down. The person
-  decides on the first page.
+- Do not: put "Continue" on a page one level down. The person decides on the
+  first page.
 - Do: show on "Requester" only what the wallet knows from the request: the
   name, the ID address, the signature check, the sign time, the network, and
   where the answer goes. Leave out a row with no data. Invent nothing.
-- Do: write the headline in the wallet's words. The request data has no
+- Do: write the heading in the wallet's words. The request data has no
   title or reason from the requester (checked on 2026-12-15).
-- Do: name the thing in the confirm sheet ("Send your UK passport?"; "Sign
-  response?" when the request gives no response address), with three rows
-  To, From, What, and one line for what happens next that follows the
-  response mode: "The wallet sends it to <host>." (POST), "Then the wallet
-  opens <host> to finish." (redirect), "The wallet only signs. Nothing is
-  sent." (none). The requester is plain text there.
-- Do: close with the result sheet: "<credential> sent", "<requester> has all
-  N fields.", and "Done".
+- Do: confirm in a sheet (Figma "Send selected attributes?"): the send mark,
+  the title "Send selected attributes?" ("Sign response?" when the request
+  gives no response address), "Are you sure you want to send your selected
+  data to:" ("… sign your selected data for:"), the requester pill (plain, no
+  tap), and one line for what happens next that follows the response mode:
+  "ValuMe sends it to <host>." (POST), "Then ValuMe opens <host> to finish."
+  (redirect), "ValuMe only signs. Nothing is sent." (none). Blue "Send"
+  ("Sign") and the dark "Cancel".
+- Do: close with the result sheet (Figma "Attributes shared"): the person
+  with the check badge, "Attributes shared", "N attributes have been shared
+  with:", the requester pill, and "Done". A redirect: "<credential> opened in
+  the browser"; no response address: "Response signed".
 - Do not: add a Face ID step (not built, 2026-12-15).
+- Not built: the Figma "Select Attributes" step (the pass with a check per
+  field). The wallet sends what the request asks, and the first page shows
+  each of those fields with its value.
 
 Android: Receive Credential, Share Request and the credential view are
 Material 3 modal bottom sheets, and Scan QR code is a full-screen page. See
 [Platform: Android](#platform-android).
 
 ### Card (welcome card)
+
+Not on Home since 2026-12-17 (Max: no "Welcome to ValuMe" card). The values
+below stay as the reference of the Paper artboard; the backup card on Home
+("Your funds have no backup") keeps this form.
 
 - Anatomy: 48 px icon, title, body, primary button.
 - Size: width 361, padding 24, gap 48 between content and button, gap 16
@@ -972,6 +1000,19 @@ Material 3 modal bottom sheets, and Scan QR code is a full-screen page. See
   screen reader element: title and status line, hint "Opens details".
   (`src/redesign/home/IdentityRow.js`, texts in
   `src/redesign/credentials/identityRow.js`.)
+- Open requests (decision 2026-12-17; `src/redesign/credentials/HomeRequests.js`):
+  the rows of one card in the same form, under the Valu ID and identity
+  rows (12 under a row above, else 33 under the header). A row: the issuer
+  tile (40), the name (an offer: "HumanPass"; a share request: the
+  requester), one line with the issuer and the time ("ValuAttestation@ · 2
+  min ago"; a share request: what it asks), the tag after the title ("Pass",
+  "Credential" in `--color-highlight`, "Request" in the Android active blue;
+  under the title at large text), and the close mark in the trailing slot.
+  No buttons. A tap on the row opens the sheet (hint "Opens details"); the
+  close mark ("Dismiss, <name>", 48 touch area, Android round ripple)
+  dismisses the request. One screen reader element per row: the name, the
+  kind with the issuer, and the time. Several requests: one card, the 1 px
+  Activity line (`--color-border-subtle`) between the rows, under the text.
 - Sheet: the [Sheet](#sheet-and-alert) with the fan (150 wide) in place of
   the 48 icon, title, text, then Verify now / Continue (blue, the sheet
   exception) with "Not now" (the dark button), or one blue "Try again", or no button (the app reads the
