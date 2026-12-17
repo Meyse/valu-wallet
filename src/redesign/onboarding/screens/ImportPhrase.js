@@ -8,7 +8,7 @@ import React, {useMemo, useRef, useState} from 'react';
 import {AccessibilityInfo, Keyboard, Platform, StyleSheet, View} from 'react-native';
 import {Text} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
-import {DenseScreen, ErrorText, HeaderButton, Heading, StepBlock, TopBar, useFocusOnArrival} from '../../components/Layout';
+import {DenseScreen, ErrorText, HeaderButton, Heading, StepBlock, TopBar, useFocusOnArrival, useRevealOnFocus} from '../../components/Layout';
 import StepIcon from '../../components/StepIcons';
 import {Grid, WordSlot, WordSuggestionBar} from '../../components/PhraseGrid';
 import {
@@ -51,6 +51,9 @@ export default function ImportPhrase({navigation}) {
   const carry = useRef(null);
 
   useFocusOnArrival(() => refs.current[0]?.focus());
+  // The focused slot shows in full above the suggestion bar and Continue, also when the screen is
+  // small (Android 360 x 640 check of 2026-12-17: one slot row above the bar).
+  const revealSlot = useRevealOnFocus();
 
   const result = useMemo(() => checkPhrase(words), [words]);
   const help = focus >= 0 && focus < count ? wordHelp(words[focus]) : null;
@@ -255,6 +258,7 @@ export default function ImportPhrase({navigation}) {
                   onChangeText={text => onChange(i, text)}
                   onFocus={() => {
                     setFocus(i);
+                    revealSlot();
                     if (carry.current && carry.current.slot !== i) carry.current = null;
                   }}
                   onBlur={() => setFocus(f => (f === i ? -1 : f))}

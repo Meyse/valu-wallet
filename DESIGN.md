@@ -1304,7 +1304,12 @@ Decision of 2026-12-17 (Max). Files: `onboarding/import/ImportWaySheet.js`,
 - Key screen: hint "One long code of letters and numbers." under the field;
   text buttons "Scan QR" (the camera access sheet, then the scanner of the
   import sheet; a scanned phrase or key goes on as from the sheet) and "Use
-  words instead".
+  words instead". The key screen does not open the keyboard on arrival (iOS
+  and Android; Android device check of 2026-12-17): the heading, field, hint,
+  Scan QR and "Use words instead" show at once, the links right under the hint
+  in the scrolling content; a tap on the field or Paste starts the input, and
+  with the field focused it stays in full with its hint above Continue. The
+  phrase screen reveals the focused slot in full above the suggestion bar.
 - Clipboard: after a pasted phrase or key is taken (a valid phrase in the
   grid, a valid key in the field or caught on the phrase screen), the app
   empties the clipboard, as for a copied phrase (Copy button).
