@@ -113,6 +113,7 @@ async function open(hex) {
 
 describe('Share Request sheet, partial data', () => {
   beforeEach(() => {
+    jest.requireActual('../credentialRequests').clearRequests();
     mockDeliver.mockReset();
     mockDeliver.mockImplementation(() => Promise.resolve('post'));
     mockClose.mockClear();
@@ -277,6 +278,16 @@ describe('Share Request sheet, partial data', () => {
     expect(text).not.toContain('is named');
     expect(tree.root.findAll(n => n.props?.testID === 'share-confirms' && typeof n.type === 'string')).toHaveLength(0);
     expect(find(tree, 'share-continue')).toBeTruthy();
+  });
+
+  it('a request answered already (kept from an earlier run) offers no Continue and no Send', async () => {
+    const hex = hexOf(askRequest());
+    require('../credentialRequests').rememberShare(hex, 'CredentialLab@');
+    const {tree} = await open(hex);
+    expect(textOf(tree)).toContain('This request was already answered.');
+    expect(find(tree, 'share-continue')).toBeUndefined();
+    expect(mockDeliver).not.toHaveBeenCalled();
+    require('../credentialRequests').clearRequests();
   });
 
   it('says before Send what a search on a field that is not sent confirms', async () => {

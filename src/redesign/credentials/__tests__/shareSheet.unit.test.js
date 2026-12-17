@@ -115,6 +115,8 @@ async function open(hex) {
 
 describe('Share Request sheet', () => {
   beforeEach(() => {
+    // A new run: no request answered yet (a sent request is refused when opened again).
+    jest.requireActual('../credentialRequests').clearRequests();
     mockDeliver.mockReset();
     mockDeliver.mockImplementation(() => Promise.resolve('post'));
     mockClose.mockClear();
@@ -175,7 +177,8 @@ describe('Share Request sheet', () => {
     const done = tree.root.findAll(n => n.props.testID === 'share-done')[0].props;
     expect(done.title).toBe('HumanPass (test) opened in the browser');
     expect(done.body).toBe('Finish on bank.example.');
-    // The POST result keeps its words.
+    // The POST result keeps its words (a new run: the same request answered above is refused now).
+    jest.requireActual('../credentialRequests').clearRequests();
     mockDestination = {kind: 'post', host: 'bank.example'};
     mockDeliver.mockImplementation(() => Promise.resolve('post'));
     const posted = await open(hexOf(askRequest()));

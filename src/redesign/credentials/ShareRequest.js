@@ -24,7 +24,7 @@ import ValuButton from '../components/ValuButton';
 import {colors, radius, type} from '../theme/tokens';
 import SheetScreen, {SheetButton} from './SheetScreen';
 import {fieldsWord, firstPageFields, groupSentFields, keyDataNote, nextStepLine, orderAskedFields, requestTopic, sharedWithLine, signedAtText} from './shareFields';
-import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, rememberShare, validateIncomingRequest, withTimeLimit} from './credentialRequests';
+import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, rememberShare, requestAnswered, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {
   answeringIdentities,
   anyItemMatchesSearch,
@@ -358,6 +358,9 @@ export const plainRefusal = reason =>
     ? {title: 'Request not supported', text: 'ValuMe cannot answer this type of request.'}
     : {title: null, text: reason};
 
+// A share request this wallet answered already (the words of the 409 reply, shareResponse.js).
+const ANSWERED = 'This request was already answered.';
+
 export default function ShareRequest({navigation, route}) {
   // Bound to the request this sheet opened with: a later request never changes an open review, and
   // Send acts only on the request that was checked and shown.
@@ -415,6 +418,8 @@ export default function ShareRequest({navigation, route}) {
           })(),
         );
         if (!alive) return;
+        // Answered from this wallet already (this session, or kept for the profile): no second Send.
+        if (requestAnswered(hex)) return setCheck({phase: 'refused', reason: ANSWERED});
         if (!leavingRef.current) rememberRequest(hex, {kind: 'share', title: requester.name, body: `Asks for ${ask.labels.join(', ')}`});
         setCheck({phase: 'ready', requester: requester.name, signer: requester.signer});
       } catch (e) {
@@ -581,6 +586,12 @@ export default function ShareRequest({navigation, route}) {
     } catch (e) {
       setConfirm(false);
       setCheck({phase: 'refused', reason: e?.message || 'This request is not valid.'});
+      return;
+    }
+    // Answered meanwhile (another sheet of the same request): nothing is sent twice.
+    if (requestAnswered(hex)) {
+      setConfirm(false);
+      setCheck({phase: 'refused', reason: ANSWERED});
       return;
     }
     // Checked again at Send: the item can expire while the sheet is open, and it goes out only under

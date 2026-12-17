@@ -13,7 +13,8 @@ import {hostedBytes, OFFER_PROBLEM, readOffer, verifyOffer} from './credentialOf
 import {isExpired, isHumanPassCard} from './credentialFormat';
 import {isTestProfile} from '../../utils/deeplink/requestAccounts';
 import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, validateIncomingRequest, withTimeLimit} from './credentialRequests';
-import {buildStoreEntry, saveCredential} from './credentialStore';
+import {buildStoreEntry, saveCredential, storeKeyOf} from './credentialStore';
+import {useStoredCredentials} from './useStoredCredentials';
 import {attestationFileErrorText} from '../../utils/nativeStore/attestationDataStorage';
 import {useLinkedIdentities} from './useLinkedIdentities';
 import IdentityPill from './IdentityPill';
@@ -36,6 +37,7 @@ const PROBLEM_TEXT = {
   network: 'ValuMe could not check this request. Check your connection and try again.',
   timeout: `The check did not finish within ${CHECK_TIME_LIMIT_MS / 1000} seconds. Check your connection and try again.`,
   request: 'This request is not valid.',
+  held: 'This credential is already in your wallet. This request was answered.',
 };
 
 // Problems a new attempt can solve: the sheet shows Try again for these.
@@ -56,6 +58,7 @@ const PROBLEM_TITLE = {
   download: 'No connection',
   network: 'Not checked',
   timeout: 'Taking too long',
+  held: 'Already in your wallet',
 };
 
 // https only; plain http only when the request and the open account are both on testnet.
@@ -123,7 +126,7 @@ export default function ReceiveCredential({navigation, route}) {
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
   const accountIsTestnet = useSelector(state => isTestProfile(state.authentication.activeAccount));
   const linked = useLinkedIdentities();
-  const [state, setState] = useState({phase: 'checking'});
+  const [checked, setState] = useState({phase: 'checking'});
   const [full, setFull] = useState(false);
   const [attempt, setAttempt] = useState(0);
   // Set when the user leaves the sheet: a check that ends later does not put the request on Home.
@@ -163,6 +166,24 @@ export default function ReceiveCredential({navigation, route}) {
     };
   }, [offer, linked, hex, attempt, accountIsTestnet, accountHash]);
 
+  // Already answered: the checked credential is in this profile's store already (Accept was done,
+  // here or in an earlier app run, for a request kept on Home). No second Accept. Until the store
+  // is read, the sheet is still checking.
+  const stored = useStoredCredentials();
+  const storedKnown = stored.loaded && stored.current && !stored.error;
+  const heldKey = useMemo(() => {
+    try {
+      return checked.phase === 'ready' ? storeKeyOf(checked.result.mmrDescriptor) : null;
+    } catch (e) {
+      return null;
+    }
+  }, [checked]);
+  const state =
+    heldKey && storedKnown && stored.items.some(i => i.id === heldKey)
+      ? {phase: 'refused', problem: 'held', card: checked.result.card}
+      : checked.phase === 'ready' && !storedKnown && !stored.error
+        ? {phase: 'checking'}
+        : checked;
   const card = state.result?.card ?? state.card;
   const isPass = card?.kind === 'pass';
   const recipientName =
@@ -272,7 +293,7 @@ export default function ReceiveCredential({navigation, route}) {
             variant={full ? 'full' : 'front'}
             corner={full ? 'close' : 'info'}
             expired={state.problem === OFFER_PROBLEM.expired || state.problem === OFFER_PROBLEM.badExpiry}
-            notValid={refused && !RETRYABLE.has(state.problem)}
+            notValid={refused && !RETRYABLE.has(state.problem) && state.problem !== 'held'}
             testID="receive-card"
           />
         </Pressable>

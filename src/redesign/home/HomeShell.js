@@ -46,7 +46,7 @@ import ActivityScreen from './ActivityScreen';
 import ReceiveCredential from '../credentials/ReceiveCredential';
 import ShareRequest from '../credentials/ShareRequest';
 import ScanRequest from '../credentials/ScanRequest';
-import {clearRequests} from '../credentials/credentialRequests';
+import {clearRequests, useKeptRequests} from '../credentials/credentialRequests';
 import CreateValuId from '../onboarding/screens/CreateValuId';
 import IdentityCheck from '../credentials/IdentityCheck';
 
@@ -188,7 +188,9 @@ function Tabs() {
 export default function HomeShell({navigation}) {
   // Credential offers and share requests open the redesigned sheets (credentials/).
   useDeeplinkForward(navigation, {redesignRequests: true});
-  // Open requests are of this session only: a lock or a sign-out ends them.
+  // Open requests and shared Activity: kept per profile (encrypted), read again for each session of
+  // the open profile; the memory of a session ends with a lock or a sign-out.
+  useKeptRequests();
   useEffect(() => clearRequests, []);
   // iOS: the dark system style (components/darkSystemStyle.js). The light dim left the screen
   // behind a system sheet as bright as the sheet.

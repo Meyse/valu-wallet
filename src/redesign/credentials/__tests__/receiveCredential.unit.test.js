@@ -23,6 +23,9 @@ jest.mock('../useLinkedIdentities', () => {
   const linked = {loaded: true, ids: [{iAddress: 'iQjVunnXvHswZhmNnqT4ucbRmvDkr5hBAg', name: 'TestAlice@', chainId: 'VRSCTEST'}]};
   return {useLinkedIdentities: () => linked};
 });
+// The accepted credentials of the profile (none unless a test puts one there).
+const mockStored = {loaded: true, current: true, error: false, items: []};
+jest.mock('../useStoredCredentials', () => ({useStoredCredentials: () => mockStored}));
 jest.mock('../credentialRequests', () => ({
   ...jest.requireActual('../credentialRequests'),
   validateIncomingRequest: jest.fn(() => Promise.resolve()),
@@ -66,7 +69,21 @@ async function open(name) {
 const ONLY_DATE = {doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'hrtime', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback']};
 
 describe('Receive Credential sheet', () => {
-  beforeEach(() => mockSave.mockClear());
+  beforeEach(() => {
+    mockSave.mockClear();
+    mockStored.items = [];
+  });
+
+  it('an offer whose credential is stored already (answered, kept from an earlier run) offers no Accept', async () => {
+    const {decodeHostedPacket, hostedBytes} = require('../credentialOffer');
+    const {storeKeyOf} = require('../credentialStore');
+    const {mmrDescriptor} = decodeHostedPacket(hostedBytes(require('./fixtures/gym-membership-none.json').dataHex));
+    mockStored.items = [{id: storeKeyOf(mmrDescriptor)}];
+    const tree = await open('gym-membership-none');
+    expect(JSON.stringify(tree.toJSON())).toContain('This credential is already in your wallet.');
+    expect(find(tree, 'receive-accept')).toBeUndefined();
+    expect(mockSave).not.toHaveBeenCalled();
+  });
 
   it('refuses a credential with a broken issuer signature and offers no Accept', async () => {
     const tree = await open('uk-driving-licence-broken-signature');

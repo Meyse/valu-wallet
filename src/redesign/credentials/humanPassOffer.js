@@ -10,8 +10,9 @@
 // open. The offer of that fetch is kept in memory: when its card went (Dismiss, Decline, lock) it
 // comes back at a later Home focus without a new call, and a check that could not finish (no
 // connection) is tried again on the same offer. A new call happens only after a failed fetch or a
-// refused offer, at a later Home focus, with a growing gap. Nothing here is stored, and no server
-// text is ever shown.
+// refused offer, at a later Home focus, with a growing gap. The open card is kept for the profile
+// with the other open requests (credentialRequests.js), so after an app restart it is the kept
+// offer (keepHumanPassOffer). No server text is ever shown.
 import {DEEPLINK_PROTOCOL_URL_STRING, GenericRequest, VERUS_MOBILE_GENERIC_REQUEST_HANDLER_ID} from 'verus-typescript-primitives';
 import {hasProof, isOfferDeeplink} from './proofOfPersonhoodStatus';
 import {HUMANPASS_NAME, HUMANPASS_TYPE, isHumanPassCard} from './credentialFormat';
@@ -44,6 +45,15 @@ export const resetHumanPassMemory = () => {
 export const clearHumanPassMemory = accountHash => {
   memory.delete(accountHash);
   generations.set(accountHash, (generations.get(accountHash) ?? 0) + 1);
+};
+
+// A HumanPass offer kept for the profile from an earlier app run (credentialRequests.js, kept
+// requests) is the offer of this profile: after a Dismiss it comes back at a later Home focus after
+// its check, as the offer of a fetch in this run does, and no new one is fetched (no new record on
+// the server) while it may still pass. An offer of this run that is known already stays.
+export const keepHumanPassOffer = (accountHash, hex) => {
+  if (!accountHash || typeof hex !== 'string' || memory.has(accountHash)) return;
+  memory.set(accountHash, {phase: 'offered', hex, failures: 0, at: Date.now()});
 };
 
 // Check results that say "could not check" (ReceiveCredential.js RETRYABLE): the offer is kept.
