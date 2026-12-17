@@ -10,9 +10,9 @@
 // open. The offer of that fetch is kept in memory: when its card went (Dismiss, Decline, lock) it
 // comes back at a later Home focus without a new call, and a check that could not finish (no
 // connection) is tried again on the same offer. A new call happens only after a failed fetch or a
-// refused offer, at a later Home focus, with a growing gap. The open card is kept for the profile
-// with the other open requests (credentialRequests.js), so after an app restart it is the kept
-// offer (keepHumanPassOffer). No server text is ever shown.
+// refused offer, with a growing gap: at a later Home focus, or by itself while Home stays in front.
+// The open card is kept for the profile with the other open requests (credentialRequests.js), so
+// after an app restart it is the kept offer (keepHumanPassOffer). No server text is ever shown.
 import {DEEPLINK_PROTOCOL_URL_STRING, GenericRequest, VERUS_MOBILE_GENERIC_REQUEST_HANDLER_ID} from 'verus-typescript-primitives';
 import {hasProof, isOfferDeeplink} from './proofOfPersonhoodStatus';
 import {HUMANPASS_NAME, HUMANPASS_TYPE, isHumanPassCard} from './credentialFormat';
@@ -25,10 +25,30 @@ export const HUMANPASS_REQUEST = Object.freeze({credential: 'humanpass'});
 export {HUMANPASS_NAME, HUMANPASS_TYPE, isHumanPassCard};
 
 // After a failed fetch or check: the next try waits at least this long (doubled each time, at most
-// RETRY_MAX_MS), and only at a later Home focus.
+// RETRY_MAX_MS). Home tries again by itself while it stays in front (useHumanPassOffer.js).
 export const RETRY_MIN_MS = 60 * 1000;
 export const RETRY_MAX_MS = 30 * 60 * 1000;
-const retryGap = failures => Math.min(RETRY_MIN_MS * 2 ** Math.max(0, failures - 1), RETRY_MAX_MS);
+// A fetch that brought no offer made no record on the server. The usual cause: the Valu ID was just
+// registered and the chain does not show this wallet as its owner yet ("identity not ready"). The
+// first RETRY_QUICK_COUNT such tries come close together (5 s, 10 s, 20 s, 40 s), then the gaps above.
+export const RETRY_QUICK_MS = 5 * 1000;
+export const RETRY_QUICK_COUNT = 4;
+const retryGap = (failures, quick = false) => {
+  if (quick && failures <= RETRY_QUICK_COUNT) return RETRY_QUICK_MS * 2 ** Math.max(0, failures - 1);
+  const n = quick ? failures - RETRY_QUICK_COUNT : failures;
+  return Math.min(RETRY_MIN_MS * 2 ** Math.max(0, n - 1), RETRY_MAX_MS);
+};
+
+// For Home: in how many ms the next try may run by itself after a failure (0: now); RETRY_QUICK_MS
+// while a run is in flight (asked again then); null when no try is due without a new Home focus: an
+// offer is kept or shown, nothing ran yet, or a refused offer (its fetch made a record: the next
+// fetch waits for a later Home focus, as before).
+export function humanPassRetryIn(accountHash, now = Date.now()) {
+  const last = memory.get(accountHash);
+  if (last?.phase === 'inFlight') return RETRY_QUICK_MS;
+  if (last?.phase !== 'failed' || (!last.quick && !last.hex)) return null;
+  return Math.max(0, last.at + retryGap(last.failures, last.quick) - now);
+}
 
 // accountHash -> {phase: 'inFlight' | 'offered' | 'failed', hex (the kept offer, or null), failures,
 // at}. Memory of this app run only.
@@ -125,7 +145,7 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
   const last = memory.get(accountHash);
   if (last?.phase === 'inFlight') return 'busy';
   if (cardOpenFor(accountHash)) return 'open';
-  if (last?.phase === 'failed' && now() - last.at < retryGap(last.failures)) return 'wait';
+  if (last?.phase === 'failed' && now() - last.at < retryGap(last.failures, last.quick)) return 'wait';
   // The offer of the last fetch, kept while it may still pass: shown again (after its check)
   // without a new record.
   const kept = last?.hex ?? null;
@@ -141,8 +161,9 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
   let hex = kept;
   // keepHex: the check could not finish (connection, time limit): the same offer is checked again
   // next time, no new record. A refused offer is dropped: the next try fetches a new one.
-  const fail = (keepHex = false) => {
-    write({phase: 'failed', hex: keepHex ? hex : null, failures: failures + 1, at: now()});
+  // quick: the fetch brought no offer (no record on the server): the first tries come soon.
+  const fail = (keepHex = false, quick = false) => {
+    write({phase: 'failed', hex: keepHex ? hex : null, failures: failures + 1, at: now(), quick});
     return 'failed';
   };
   try {
@@ -155,7 +176,7 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
       write(last ?? {phase: 'failed', hex: null, failures: 0, at: 0});
       return 'stale';
     }
-    return fail();
+    return fail(false, true);
   }
   // From here the offer exists on the server: it is kept for this profile (memory keyed by the
   // profile), also when the session changed meanwhile. It is shown only in a session of this
