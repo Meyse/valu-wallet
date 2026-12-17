@@ -11,8 +11,10 @@
 // - Each try is a whole claimFreeValuId of the same label for the same profile and session: a new
 //   deep link, a new signature, the same key (the session's profile) and so the same ID address
 //   (freeIdAddress of the label).
-// - At most RETRY_DELAYS_MS.length (3) tries after the first. Waits: 1 s plus a random 0.5 to 2 s
-//   (two phones that failed together do not try again together), then 5 s, then 15 s.
+// - At most RETRY_DELAYS_MS.length (3) tries after the first. Waits: 1 s plus a random 0 to 4 s
+//   (two phones that failed together do not try again together; a live test with three claims at
+//   the same moment had two losers retry 2.8 s and 2.9 s after the failure and collide again), then
+//   5 s plus a random 0 to 2 s, then 15 s plus a random 0 to 2 s.
 // - The profile and session are checked before and after each wait: another one, a profile no
 //   longer in the profile list (a removal in progress), or another network or signing address of
 //   the profile than at the first try stops it (SESSION_CHANGED with notSent: nothing of the next
@@ -26,16 +28,14 @@ import {claimFreeValuId} from './freeValuId';
 import {valuNetworkOf} from './devNetworkGuard';
 import {captureSessionScope, sessionScopeIsCurrent} from '../../actions/actions/updates/sessionRequests';
 
-// The fixed part of each wait; the first one also gets RETRY_JITTER_MS times a random number.
+// The fixed part of each wait, and the random part added to it (0 to RETRY_JITTER_MS[retry]).
 export const RETRY_DELAYS_MS = [1000, 5000, 15000];
-export const RETRY_JITTER_MS = {min: 500, max: 2000};
+export const RETRY_JITTER_MS = [4000, 2000, 2000];
 
 // The wait before try number `retry` (0 for the first retry). random: a number in [0, 1).
 export const retryDelay = (retry, random = Math.random) => {
-  const base = RETRY_DELAYS_MS[retry];
-  if (retry !== 0) return base;
   const r = Math.min(1, Math.max(0, Number(random()) || 0));
-  return base + RETRY_JITTER_MS.min + r * (RETRY_JITTER_MS.max - RETRY_JITTER_MS.min);
+  return RETRY_DELAYS_MS[retry] + r * RETRY_JITTER_MS[retry];
 };
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));

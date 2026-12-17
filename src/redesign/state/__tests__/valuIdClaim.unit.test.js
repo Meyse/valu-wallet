@@ -394,7 +394,7 @@ describe('free ValuID claim: the server\'s transient failure is tried again', ()
     expect(claim).toHaveBeenCalledTimes(2);
     expect(claim.mock.calls.map(c => c[0])).toEqual(['bob_4821', 'bob_4821']);
     expect(claim.mock.calls[1][1].sessionScope).toEqual(claim.mock.calls[0][1].sessionScope);
-    expect(wait).toHaveBeenCalledWith(1500);
+    expect(wait).toHaveBeenCalledWith(1000);
     expect(seen[0]).toMatchObject({status: 'claiming', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', sent: false});
     expect(await readValuId(HASH)).toMatchObject({status: 'registering', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', sent: true});
   });
@@ -415,12 +415,12 @@ describe('free ValuID claim: the server\'s transient failure is tried again', ()
     expect(wait).not.toHaveBeenCalled();
   });
 
-  it('three failed retries end in refused "failed", after waits of 1 s + random 0.5-2 s, 5 s and 15 s', async () => {
+  it('three failed retries end in refused "failed", after waits of 1 s + random 0-4 s, 5 s and 15 s each + random 0-2 s', async () => {
     const claim = tries([transient(), transient(), transient(), transient(), accepted('bob_4821')]);
     const wait = jest.fn(async () => {});
-    expect(await startValuIdClaim('bob_4821', {getState}, {check: jest.fn(), claim, wait, random: () => 1 / 3})).toBe('refused');
+    expect(await startValuIdClaim('bob_4821', {getState}, {check: jest.fn(), claim, wait, random: () => 0.25})).toBe('refused');
     expect(claim).toHaveBeenCalledTimes(4);
-    expect(wait.mock.calls.map(c => c[0])).toEqual([2000, 5000, 15000]);
+    expect(wait.mock.calls.map(c => c[0])).toEqual([2000, 5500, 15500]);
     expect(await readValuId(HASH)).toMatchObject({status: 'refused', refusal: 'failed'});
   });
 

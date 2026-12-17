@@ -3,7 +3,7 @@
 // error: "The name commitment for <label>.ValuID.VRSCTEST@ failed: Unable to prepare offer tx:
 // bad-txns-inputs-spent"}. Expected values come from the brief of 2026-12-18 (retry only that
 // reply, same label, key and ID address, a fresh deep link and signature per try, at most 3
-// retries, waits 1 s + random 0.5-2 s, 5 s, 15 s; a profile change stops).
+// retries, waits 1 s + random 0-4 s, 5 s + random 0-2 s, 15 s + random 0-2 s; a profile change stops).
 jest.mock('verusid-ts-client', () => {
   class Plain {
     constructor(v) {
@@ -164,16 +164,24 @@ describe('free ValuID: the server\'s transient failure is tried again with the s
     expect(t.waits).toHaveLength(3);
   });
 
-  it('waits: 1 s plus a random 0.5 to 2 s, then 5 s, then 15 s', async () => {
+  it('waits: 1 s plus a random 0 to 4 s, then 5 s and 15 s each plus a random 0 to 2 s', async () => {
     const t = setup([TRANSIENT, TRANSIENT, TRANSIENT, TRANSIENT]);
     await t.run.catch(() => {});
-    // random 0.5 -> 1000 + 500 + 0.5 x 1500
-    expect(t.waits).toEqual([2250, 5000, 15000]);
-    expect(retryDelay(0, () => 0)).toBe(1500);
-    expect(retryDelay(0, () => 0.999999)).toBeCloseTo(3000, 0);
-    expect(retryDelay(0, () => 0.999999)).toBeLessThan(3000);
-    expect(retryDelay(1, () => 0.7)).toBe(5000);
-    expect(retryDelay(2, () => 0.7)).toBe(15000);
+    // random 0.5 -> 1000 + 0.5 x 4000, 5000 + 0.5 x 2000, 15000 + 0.5 x 2000
+    expect(t.waits).toEqual([3000, 6000, 16000]);
+    expect(retryDelay(0, () => 0)).toBe(1000);
+    expect(retryDelay(0, () => 0.999999)).toBeCloseTo(5000, 0);
+    expect(retryDelay(0, () => 0.999999)).toBeLessThan(5000);
+    expect(retryDelay(1, () => 0)).toBe(5000);
+    expect(retryDelay(1, () => 0.999999)).toBeLessThan(7000);
+    expect(retryDelay(1, () => 0.75)).toBe(6500);
+    expect(retryDelay(2, () => 0)).toBe(15000);
+    expect(retryDelay(2, () => 0.999999)).toBeLessThan(17000);
+    expect(retryDelay(2, () => 0.75)).toBe(16500);
+    // A random source out of range or not a number is clamped (never a negative or a longer wait).
+    expect(retryDelay(0, () => -3)).toBe(1000);
+    expect(retryDelay(0, () => 9)).toBe(5000);
+    expect(retryDelay(0, () => NaN)).toBe(1000);
   });
 
   it('a profile change during a wait stops: nothing more is sent', async () => {
