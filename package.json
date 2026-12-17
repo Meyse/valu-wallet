@@ -18,6 +18,7 @@
     "test": "jest",
     "test:identity-upload-daemon": "node debug/runIdentityUploadDaemonTests.cjs",
     "lint": "eslint src/redesign",
+    "check": "bash scripts/check.sh",
     "a11y": "node scripts/a11y/run.js",
     "a11y:matrix": "node scripts/a11y/matrix.js",
     "update-verus-libs": "node tools/update-verus-libs.cjs"
