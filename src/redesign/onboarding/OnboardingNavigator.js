@@ -15,6 +15,7 @@ import {SheetHost} from '../components/systemSheet';
 import {useDarkSystemStyle} from '../components/darkSystemStyle';
 import {ContentFadeContext, SharedBack} from '../components/Layout';
 import {ROUTES} from '../logic/steps';
+import {addProfileIsTest} from '../accounts/addProfileNetwork';
 import {refreshBiometry} from '../logic/biometryCache';
 import {OnboardingProvider, useOnboarding} from './OnboardingContext';
 import {useDeeplinkForward} from '../state/useDeeplinkForward';
@@ -181,7 +182,7 @@ export default function OnboardingNavigator({navigation, route: shellRoute, mode
         mode={mode}
         restoring={restoring}
         initialPath={add ? addPath : 'create'}
-        initialTestProfile={add && openIsTest}>
+        initialTestProfile={add && addProfileIsTest(shellRoute?.params?.testProfile, openIsTest)}>
         <BiometryProbe />
         <TextFieldWarmup />
         <StatusBar barStyle="light-content" />
