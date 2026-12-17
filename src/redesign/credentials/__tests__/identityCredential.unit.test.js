@@ -4,12 +4,18 @@
 // document, email, phone, home address, account id, account dates, the check's answer, over 21).
 import * as crypto from 'crypto';
 import {
+  ATTESTATION_ID,
   ATTESTATION_NAME,
+  ATTESTATION_TYPE,
   BigNumber,
   DataDescriptor,
   GenericRequest,
   IDENTITY_ATTESTATION_RECIPIENT,
+  IDENTITY_ATTESTOR,
   MMRDescriptor,
+  MMRDescriptorKey,
+  SignatureDataKey,
+  VdxfUniValue,
   UserDataRequestDetails,
   UserDataRequestOrdinalVDXFObject,
   VectorUint256Key,
@@ -21,9 +27,9 @@ import {primitives} from 'verusid-ts-client';
 jest.mock('../../../utils/auth/authBox', () => ({requestAttestationData: (...a) => mockStoreRead(...a)}));
 const mockStoreRead = jest.fn();
 
-const {decodeHostedPacket, hostedBytes} = require('../credentialOffer');
+const {decodeHostedPacket, hostedBytes, verifyOffer} = require('../credentialOffer');
 const {buildStoreEntry, listCredentials} = require('../credentialStore');
-const {describeCredential, shownName, shownValue, checkLeafShown} = require('../credentialFormat');
+const {describeCredential, isIdentityCredentialCard, shownName, shownValue, checkLeafShown} = require('../credentialFormat');
 const {sharedFields, shareCandidates} = require('../shareResponse');
 const {cardFieldGroups, firstPageFields} = require('../shareFields');
 const {rowStatus} = require('../credentialSections');
@@ -40,6 +46,10 @@ const labAsk = require('./fixtures/first-last-name-attestation-partial.json');
 
 const LEAVES = [
   [ATTESTATION_NAME.vdxfid, 'Valu Proof of Personhood'],
+  // The offer check needs these (credentialOffer.js REQUIRED_LABELS); the server's must carry them.
+  [ATTESTATION_TYPE.vdxfid, 'credential/identity'],
+  [ATTESTATION_ID.vdxfid, '6761f0c2a9b1e3d4c5f60799'],
+  [IDENTITY_ATTESTOR.vdxfid, ISSUER],
   [IDENTITY_ATTESTATION_RECIPIENT.vdxfid, HOLDER],
   [K.IDENTITY_FIRSTNAME.vdxfid, 'Hanna'],
   [K.IDENTITY_LASTNAME.vdxfid, 'Pass'],
@@ -104,6 +114,22 @@ const RAW_KEY = /\bi[1-9A-HJ-NP-Za-km-z]{33}\b/;
 describe('the identity credential as the wallet shows it', () => {
   const [stored] = listCredentials(storedCredential());
 
+  it('passes the full offer check (hash, MMR, issuer signature, recipient) as a credential, not a pass', async () => {
+    const {mmrDescriptor, signatureData} = serverCredential();
+    const bytes = new DataDescriptor({
+      version: DataDescriptor.DEFAULT_VERSION,
+      objectdata: new VdxfUniValue({values: [{[MMRDescriptorKey.vdxfid]: mmrDescriptor}, {[SignatureDataKey.vdxfid]: signatureData}]}).toBuffer(),
+    }).toBuffer();
+    const offer = {dataHash: crypto.createHash('sha256').update(bytes).digest(), isTestnet: true, systemID: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq', requiredRecipient: HOLDER, packet: null};
+    const verifyIssuer = async () => ({signed: true, issuer: {iAddress: ISSUER, name: 'ValuAttestation@'}});
+    const result = await verifyOffer({offer, bytes, verifyIssuer, ownIdentityIds: [HOLDER], accountIsTestnet: true});
+    expect(result.problem).toBeNull();
+    expect(result.card).toMatchObject({kind: 'credential', name: 'Valu Proof of Personhood'});
+    expect(isIdentityCredentialCard(result.card)).toBe(true);
+    // A pass of that name is not the identity credential.
+    expect(isIdentityCredentialCard({...result.card, kind: 'pass'})).toBe(false);
+  });
+
   it('is named "Identity credential" on screen; the signed name stays in the data and the store', () => {
     expect(stored.verified).toBe(true);
     expect(stored.card.name).toBe('Valu Proof of Personhood');
@@ -122,6 +148,8 @@ describe('the identity credential as the wallet shows it', () => {
       expect.arrayContaining([
         'First name: Hanna',
         'Sex: Female',
+        'Nationality: Germany',
+        'Country: Germany',
         'Document number: C01X00T47',
         'Document type: Passport',
         'Valu account: 6761f0c2a9b1e3d4c5f60718',
@@ -247,6 +275,16 @@ describe('two offers per profile', () => {
     clearRequests();
     expect(await offerHumanPass({getState, keptOnly: true}, deps())).toBe('none');
     expect(valu.getValuAttestationStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits while the HumanPass offer is not checked; sends nothing when the store already holds the item', async () => {
+    check.mockResolvedValueOnce({phase: 'refused', problem: 'download'});
+    expect(await offerHumanPass({getState}, deps())).toBe('failed');
+    expect(await offerIdentityCredential({getState}, deps())).toBe('later');
+    resetHumanPassMemory();
+    // An entry the card list cannot read (an old UI proof) still counts: no new record.
+    expect(await offerIdentityCredential({getState, hasPass: true}, {...deps(), hasStored: async () => true})).toBe('none');
+    expect(valu.getValuAttestationStatus).toHaveBeenCalledTimes(1);
   });
 
   it('a HumanPass offer reply that is not the identity credential is refused as the identity credential', async () => {

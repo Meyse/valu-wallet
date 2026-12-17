@@ -68,6 +68,21 @@ const GENDER_KEY = IDENTITY_KEYS.IDENTITY_GENDER.vdxfid;
 const STATUS_WORDS = {GREEN: 'Verified', RED: 'Not verified'};
 const DOCUMENT_TYPE_WORDS = {PASSPORT: 'Passport', ID_CARD: 'ID card', DRIVERS: 'Driving licence', RESIDENCE_PERMIT: 'Residence permit'};
 const GENDER_WORDS = {M: 'Male', F: 'Female'};
+// Country leaves (Sumsub gives ISO 3166 alpha-3 codes, "DEU"): the country's name.
+const COUNTRY_KEYS = new Set([IDENTITY_KEYS.IDENTITY_NATIONALITY.vdxfid, IDENTITY_KEYS.IDENTITY_HOMEADDRESS_COUNTRY.vdxfid]);
+let countryNames = null;
+const countryName = code => {
+  if (!countryNames) {
+    countryNames = {};
+    const {ISO_3166_COUNTRIES} = require('../../utils/constants/iso3166');
+    Object.values(ISO_3166_COUNTRIES).forEach(c => {
+      if (typeof c?.name !== 'string') return;
+      if (c['alpha-2']) countryNames[c['alpha-2']] = c.name;
+      if (c['alpha-3']) countryNames[c['alpha-3']] = c.name;
+    });
+  }
+  return ownLabel(countryNames, code) ?? null;
+};
 
 // The HumanPass leaf "Real human": a plain yes/no fact, shown as Yes / No (the pass and Receive do too).
 const REAL_HUMAN_KEY = 'iEZpGqf2LPJhsJ9F8gktPb1iNR7ttAHUdJ';
@@ -99,7 +114,8 @@ export const isHumanPassCard = card => card?.name === HUMANPASS_NAME || card?.ty
 // "Identity credential" (Max, 2026-12-17), and the credential view keeps the real name in its rows.
 export const IDENTITY_CREDENTIAL_NAME = 'Valu Proof of Personhood';
 export const IDENTITY_CREDENTIAL_SHOWN_NAME = 'Identity credential';
-export const isIdentityCredentialCard = card => !!card && card.name === IDENTITY_CREDENTIAL_NAME && !isHumanPassCard(card);
+export const isIdentityCredentialCard = card =>
+  !!card && card.name === IDENTITY_CREDENTIAL_NAME && card.kind !== 'pass' && !isHumanPassCard(card);
 // The name a screen shows for a card (the card's own name for any other card).
 export const shownName = card => (isIdentityCredentialCard(card) ? IDENTITY_CREDENTIAL_SHOWN_NAME : card?.name);
 
@@ -342,6 +358,7 @@ function checkLeafWord(value, key) {
     return ownLabel(DOCUMENT_TYPE_WORDS, code) ?? (/^[A-Z_]+$/.test(code) ? code.charAt(0) + code.slice(1).toLowerCase().replace(/_/g, ' ') : null);
   }
   if (key === GENDER_KEY) return ownLabel(GENDER_WORDS, value.trim().toUpperCase()) ?? null;
+  if (COUNTRY_KEYS.has(key) && /^[A-Za-z]{2,3}$/.test(value.trim())) return countryName(value.trim().toUpperCase());
   return null;
 }
 

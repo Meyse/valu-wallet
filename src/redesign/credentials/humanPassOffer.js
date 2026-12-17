@@ -72,9 +72,13 @@ const CHECK_NOT_FINISHED = new Set(['unverified', 'download', 'network', 'timeou
 const rowOpenFor = (offer, accountHash) => openRequests().some(r => r[OFFERS[offer].marker] === accountHash && r.title);
 export const humanPassCardOpen = accountHash => rowOpenFor(OFFER.humanPass, accountHash);
 
-// The HumanPass offer of this run is there for the profile (kept in memory): the identity
-// credential may be fetched.
-const humanPassFetched = accountHash => !!memory.get(keyOf(OFFER.humanPass, accountHash))?.hex;
+// The HumanPass offer of this run passed its check for the profile (kept in memory): the identity
+// credential may be fetched. An offer whose check could not finish does not count, so the
+// identity credential never shows before the HumanPass.
+const humanPassFetched = accountHash => {
+  const entry = memory.get(keyOf(OFFER.humanPass, accountHash));
+  return !!entry?.hex && entry.checked === true;
+};
 
 // The deeplink of the reply as the hex of its GenericRequest (as the deeplink saga parses it: the
 // internal handler scheme reads as verus://). Throws unless it is one credential offer.
@@ -175,10 +179,16 @@ async function offerItem(offerKind, {getState, stored = false, keptOnly = false}
   // keepHex: the check could not finish (connection, time limit): the same offer is checked again
   // next time, no new record. A refused offer is dropped: the next try fetches a new one.
   const fail = (keepHex = false) => {
-    write({phase: 'failed', hex: keepHex ? hex : null, failures: failures + 1, at: now()});
+    write({phase: 'failed', hex: keepHex ? hex : null, checked: keepHex && hex === kept && last?.checked === true, failures: failures + 1, at: now()});
     return 'failed';
   };
   try {
+    // A new record only for a profile whose store holds no such item (also an entry the card list
+    // cannot read, such as an old UI proof).
+    if (!hex && (await (deps.hasStored ?? def.stored)())) {
+      write(last ?? {phase: 'failed', hex: null, failures: 0, at: 0});
+      return 'none';
+    }
     if (!hex) {
       const {default: ValuProvider} = deps.valu ? {default: deps.valu} : require('../../utils/services/ValuProvider');
       hex = await fetchOffer(offerKind, {scope, guard}, ValuProvider);
@@ -193,7 +203,8 @@ async function offerItem(offerKind, {getState, stored = false, keptOnly = false}
   // From here the offer exists on the server: it is kept for this profile (memory keyed by the
   // profile), also when the session changed meanwhile. It is shown only in a session of this
   // profile, after a full check against that session's linked IDs.
-  const keep = () => write({phase: 'offered', hex, failures: 0, at: now()});
+  // checked: the offer passed its full check in this run (set by the shown path below).
+  const keep = (checked = last?.checked === true && hex === kept) => write({phase: 'offered', hex, checked, failures: 0, at: now()});
   if (!current()) {
     keep();
     return 'stale';
@@ -222,7 +233,7 @@ async function offerItem(offerKind, {getState, stored = false, keptOnly = false}
     if (!def.matches(next.result?.card)) return fail();
     // Accepted or opened elsewhere meanwhile (a scan of the same item): no second row.
     if ((await (deps.hasStored ?? def.stored)()) || cardOpenFor(accountHash)) {
-      keep();
+      keep(true);
       return 'none';
     }
     if (!current()) {
@@ -239,7 +250,7 @@ async function offerItem(offerKind, {getState, stored = false, keptOnly = false}
       route: ROUTE_FOR_KIND[REQUEST_KIND.offer],
       [def.marker]: accountHash,
     });
-    keep();
+    keep(true);
     return 'shown';
   } catch (e) {
     return fail();

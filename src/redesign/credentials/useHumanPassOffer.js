@@ -18,6 +18,8 @@ import {isIdentityCredentialCard} from './credentialFormat';
 export const OFFER_POLL_MS = 10000;
 export const OFFER_POLL_MAX_MS = 10 * 60 * 1000;
 
+const mayRead = accountHash => require('../state/identityState').mayReadIdentityStatus(accountHash);
+
 export function useHumanPassOffer({state, focused, active = true, reload}) {
   const store = useStore();
   const accountHash = useSelector(s => s.authentication.activeAccount?.accountHash ?? null);
@@ -31,10 +33,22 @@ export function useHumanPassOffer({state, focused, active = true, reload}) {
     const done = state === IDENTITY.DONE;
     if (!focused || (state !== IDENTITY.PROOF_READY && !done) || !storedKnown || (hasPass && hasIdentityCredential)) return;
     const getState = store.getState;
+    // The flags above are this profile's and this session's: nothing more once another is active.
+    const auth = getState().authentication;
+    const scope = {accountHash: auth?.activeAccount?.accountHash, sessionEpoch: auth?.sessionEpoch || 0};
+    const same = () => {
+      const a = getState().authentication;
+      return !!a?.signedIn && a.activeAccount?.accountHash === scope.accountHash && (a.sessionEpoch || 0) === scope.sessionEpoch;
+    };
     // The HumanPass first: its fetch ends before the identity credential's starts.
     (async () => {
       if (!hasPass) await offerHumanPass({getState, hasPass, keptOnly: done}).catch(() => {});
-      if (!hasIdentityCredential) await offerIdentityCredential({getState, hasCredential: hasIdentityCredential, hasPass});
+      if (hasIdentityCredential || !same()) return;
+      // DONE is a local state (a stored HumanPass, also one from a scan): Valu is asked only for a
+      // profile that may read its check status (it pressed Verify now), as everywhere else.
+      if (done && !(await mayRead(scope.accountHash))) return;
+      if (!same()) return;
+      await offerIdentityCredential({getState, hasCredential: hasIdentityCredential, hasPass});
     })().catch(() => {});
   }, [focused, state, storedKnown, hasPass, hasIdentityCredential, store]);
   const waiting = focused && active && state === IDENTITY.APPROVED && !hasPass && !!reload;
