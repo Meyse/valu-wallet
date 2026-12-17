@@ -5,7 +5,8 @@
 // makes the full label "<name>_<4 digits>" (credentials/freeValuId.js freeIdLabel, randomIdDigits)
 // and checks it (credentials/freeIdCheck.js: debounced, the existing public name check); the full
 // ID shows first on Home (credentials/valuIdRow.js). The status line has a fixed place, so nothing
-// moves while it checks, and it is empty until there is a result. Continue keeps the choice in the
+// moves while it checks, and it is empty until there is an error: a free name shows no message and no
+// mark (Max, 2026-12-17), and Continue turns on. Continue keeps the choice in the
 // onboarding run: the claim itself starts at Creating, once the keys exist (state/valuIdClaim.js).
 // Skip: no ID; Home then offers "Create your Valu ID".
 // retry (route param): opened from Home (Choose another Valu ID after a refused or failed claim, or
@@ -57,20 +58,12 @@ export const VALU_ID_COPY = {
 };
 
 const IS_ANDROID = Platform.OS === 'android';
-// The status line's colours on the card (success and error: DESIGN.md tokens).
-const TONE = {muted: colors.textSecondary, ok: colors.success, error: colors.error};
+// The status line's colours on the card (DESIGN.md tokens). A free name shows no message and no mark.
+const TONE = {muted: colors.textSecondary, error: colors.error};
 
-// The mark at the end of the field: a spinner while it checks, a check when free, "!" on an error.
+// The mark at the end of the field: a spinner while it checks, "!" on an error. Nothing when free.
 function StatusMark({status}) {
   if (status === 'checking') return <ActivityIndicator size="small" color={colors.text} testID="valu-id-mark-checking" />;
-  if (status === 'ok') {
-    return (
-      <Svg width={20} height={20} viewBox="0 0 20 20" fill="none" accessible={false} testID="valu-id-mark-ok">
-        <Circle cx={10} cy={10} r={9} fill={colors.success} />
-        <Path d="M6 10.2l2.6 2.6L14 7.4" stroke={colors.surfaceCard} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
-      </Svg>
-    );
-  }
   if (status === 'error') {
     return (
       <Svg width={20} height={20} viewBox="0 0 20 20" fill="none" accessible={false} testID="valu-id-mark-error">
@@ -200,11 +193,9 @@ export default function CreateValuId({navigation, route}) {
     ? {text: ID_CHECK_TEXT.short, tone: 'error', mark: 'error'}
     : current.status === 'checking'
       ? {text: ID_CHECK_TEXT.checking, tone: 'muted', mark: 'checking'}
-      : current.status === 'available'
-        ? {text: ID_CHECK_TEXT.available, tone: 'ok', mark: 'ok'}
-        : current.status === 'error'
-          ? {text: ID_CHECK_TEXT[current.error] ?? ID_CHECK_TEXT.failed, tone: 'error', mark: 'error'}
-          : {text: '', tone: 'muted', mark: null};
+      : current.status === 'error'
+        ? {text: ID_CHECK_TEXT[current.error] ?? ID_CHECK_TEXT.failed, tone: 'error', mark: 'error'}
+        : {text: '', tone: 'muted', mark: null};
   const available = current.status === 'available';
   // A check that did not answer (offline, a server error): Continue asks again.
   const canRetry = current.status === 'error' && (current.error === 'offline' || current.error === 'failed');

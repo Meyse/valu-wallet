@@ -16,7 +16,6 @@ export const IDLE = Object.freeze({status: 'idle', error: null, label: null});
 // until there is a result: no hint before an error.
 export const ID_CHECK_TEXT = {
   checking: 'Checking…',
-  available: 'Available',
   short: 'Use at least 3 characters.',
   unavailable: 'This name is taken. Try another one.',
   offline: ID_REFUSALS.offline,

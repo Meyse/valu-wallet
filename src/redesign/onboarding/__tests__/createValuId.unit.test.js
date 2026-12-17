@@ -132,7 +132,7 @@ describe('Choose your Valu ID', () => {
     await wait(1);
     expect(mockPublic).toHaveBeenCalledTimes(1);
     expect(mockPublic).toHaveBeenCalledWith('bob_stones_4821', 'VRSCTEST');
-    expect(status()).toBe(ID_CHECK_TEXT.available);
+    expect(status()).toBe('');
     // No suffix and no digits anywhere, also not for screen readers.
     noSuffix(tree);
     expect(input(tree).props.accessibilityHint).toBeUndefined();
@@ -141,6 +141,18 @@ describe('Choose your Valu ID', () => {
     expect(navigation.navigate).toHaveBeenCalledWith('Creating');
     // The claim waits for the keys (Creating).
     expect(mockClaim).not.toHaveBeenCalled();
+  });
+
+  it('a free name shows no message and no check mark; Continue is on', async () => {
+    await mount();
+    await type('bob_stones');
+    await wait();
+    expect(mockPublic).toHaveBeenCalledTimes(1);
+    expect(status()).toBe('');
+    expect(allText(tree)).not.toMatch(/available/i);
+    expect(ID_CHECK_TEXT.available).toBeUndefined();
+    expect(tree.root.findAll(n => n.props.testID === 'valu-id-mark-ok' || n.props.testID === 'valu-id-mark-checking' || n.props.testID === 'valu-id-mark-error')).toHaveLength(0);
+    expect(continueDisabled()).toBe(false);
   });
 
   it('a taken (or banned) name shows the taken message; Continue stays off', async () => {
@@ -196,7 +208,7 @@ describe('Choose your Valu ID', () => {
     expect(continueDisabled()).toBe(false);
     await act(async () => pressable(tree, 'valu-id-continue').props.onPress());
     expect(mockPublic).toHaveBeenCalledTimes(2);
-    expect(status()).toBe(ID_CHECK_TEXT.available);
+    expect(status()).toBe('');
     expect(navigation.navigate).not.toHaveBeenCalled();
   });
 
