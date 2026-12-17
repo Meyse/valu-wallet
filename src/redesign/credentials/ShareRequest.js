@@ -44,7 +44,7 @@ import {
   sharedFields,
   userDataDetailOf,
 } from './shareResponse';
-import {leafValueKind, plainTypeWord, shownValue} from './credentialFormat';
+import {leafValueKind, plainFactShown, plainTypeWord} from './credentialFormat';
 import {NETWORK_SYSTEM} from './credentialOffer';
 import {CredentialTile} from './HomeRequests';
 import {useIdentityNamesOn} from './identityNames';
@@ -641,8 +641,9 @@ export default function ShareRequest({navigation, route}) {
     }
     const kind = leafValueKind(f.leafKey);
     const friendly =
-      kind === 'identity' ? nameOf(f.value, chosenSystem) : kind === 'type' ? plainTypeWord(f.value) : kind === 'age' ? shownValue(f.value, f.leafKey) : f.value;
-    const differs = friendly !== f.value;
+      kind === 'identity' ? nameOf(f.value, chosenSystem) : kind === 'type' ? plainTypeWord(f.value) : plainFactShown(f.value, f.leafKey) ?? f.value;
+    // Age and Real human are plain facts: no raw "true" under them (the bytes sent do not change).
+    const differs = friendly !== f.value && plainFactShown(f.value, f.leafKey) == null;
     return (
       <View key={f.key} style={index > 0 && styles.rowDivider}>
         <DataRow label={f.label} value={friendly} sub={differs ? f.value : null} />

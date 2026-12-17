@@ -131,6 +131,15 @@ describe('the HumanPass built like the server', () => {
     expect(facts('false')).toEqual(['Real human: Yes', 'Age: Under 21']);
     expect(JSON.stringify(facts('true'))).not.toMatch(/humanpass|iDTZUX/i);
   });
+
+  it('the Share Request sheet shows the same two facts and no raw true/false for them', () => {
+    const {everyLeaf, plainFactShown} = require('../credentialFormat');
+    const leaves = serverHumanPass({over21: 'true'}).mmrDescriptor;
+    const rows = everyLeaf(leaves).filter(l => plainFactShown(l.value, l.leafKey) != null);
+    expect(rows.map(l => `${l.label}: ${plainFactShown(l.value, l.leafKey)}`).sort()).toEqual(['Age: 21+', 'Real human: Yes']);
+    expect(plainFactShown('false', OVER_21)).toBe('Under 21');
+    expect(plainFactShown('true', 'iSomethingElse')).toBeNull();
+  });
 });
 
 describe('POST /get-attestation for the HumanPass', () => {

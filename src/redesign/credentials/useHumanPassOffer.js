@@ -2,14 +2,20 @@
 // check is PROOF_READY and no HumanPass is stored, offerHumanPass decides whether to fetch, show the
 // kept offer again, or do nothing. Returns {offerOpen, hasPass}: the HumanPass card of this profile
 // is open on Home; a HumanPass is in the wallet (the identity check is then done).
-import {useEffect} from 'react';
+import {useEffect, useRef} from 'react';
 import {useSelector, useStore} from 'react-redux';
 import {IDENTITY} from './proofOfPersonhoodStatus';
 import {useOpenRequests} from './credentialRequests';
 import {useStoredCredentials} from './useStoredCredentials';
 import {isHumanPassCard, offerHumanPass} from './humanPassOffer';
 
-export function useHumanPassOffer({state, focused}) {
+// While Home is open and in front and the check is APPROVED (the Valu ID is not linked yet), the
+// status is read again every 10 s until it is PROOF_READY (the effect below then fetches the offer),
+// for at most 10 minutes. No read when Home loses focus or the app goes to the background.
+export const OFFER_POLL_MS = 10000;
+export const OFFER_POLL_MAX_MS = 10 * 60 * 1000;
+
+export function useHumanPassOffer({state, focused, active = true, reload}) {
   const store = useStore();
   const accountHash = useSelector(s => s.authentication.activeAccount?.accountHash ?? null);
   const stored = useStoredCredentials();
@@ -21,5 +27,17 @@ export function useHumanPassOffer({state, focused}) {
     if (!focused || state !== IDENTITY.PROOF_READY || !storedKnown || hasPass) return;
     offerHumanPass({getState: store.getState, hasPass}).catch(() => {});
   }, [focused, state, storedKnown, hasPass, store]);
+  const waiting = focused && active && state === IDENTITY.APPROVED && !hasPass && !!reload;
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (Date.now() - started >= OFFER_POLL_MAX_MS) clearInterval(timer);
+      else Promise.resolve(reloadRef.current?.()).catch(() => {});
+    }, OFFER_POLL_MS);
+    return () => clearInterval(timer);
+  }, [waiting]);
   return {offerOpen, hasPass};
 }

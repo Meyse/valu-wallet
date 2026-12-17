@@ -50,6 +50,9 @@ const DERIVED_FIELD_LABELS = {
   iMKqcJ4KM3qR4vkXm2UTpgNHxxKFZ6ZVTR: 'Valid for',
 };
 
+// The HumanPass leaf "Real human": a plain yes/no fact, shown as Yes / No (the pass and Receive do too).
+const REAL_HUMAN_KEY = 'iEZpGqf2LPJhsJ9F8gktPb1iNR7ttAHUdJ';
+
 export const RECIPIENT_KEY = IDENTITY_ATTESTATION_RECIPIENT.vdxfid;
 
 // Leaves that describe the card or the attestation itself: not shown as fields.
@@ -264,6 +267,8 @@ export const shareLabel = key =>
 export const leafValueKind = leafKey =>
   typeof leafKey === 'string' && Object.prototype.hasOwnProperty.call(AGE_OF_KEY, leafKey)
     ? 'age'
+    : leafKey === REAL_HUMAN_KEY
+    ? 'fact'
     : leafKey === ATTESTATION_TYPE.vdxfid
     ? 'type'
     : leafKey === IDENTITY_ATTESTATION_RECIPIENT.vdxfid || leafKey === IDENTITY_ATTESTOR.vdxfid || leafKey === 'receiving_identity'
@@ -284,6 +289,13 @@ export const shownValue = (value, key) => {
   if (age && value === 'true') return `${age}+`;
   if (age && value === 'false') return `Under ${age}`;
   return value === 'true' ? 'Yes' : value === 'false' ? 'No' : value;
+};
+
+// The two plain facts of a HumanPass as the sheets show them ("Yes", "21+", "Under 21"), or null for any
+// other leaf. Nothing else is shown under them: the sent bytes do not change.
+export const plainFactShown = (value, leafKey) => {
+  const kind = leafValueKind(leafKey);
+  return kind === 'age' || kind === 'fact' ? shownValue(value, leafKey) : null;
 };
 
 // "pass/humanpass" -> "Pass", "credential/..." -> "Credential"; anything else as it is.
