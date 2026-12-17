@@ -46,9 +46,12 @@ export const fieldInView = ({to, fieldTop, fieldHeight, visible}) =>
   Math.min(Math.max(to, fieldTop + fieldHeight + FIELD_EDGE - visible), fieldTop - FIELD_EDGE);
 
 // Android, pinFooter (the import screens): with the keyboard open, the scroll area between the top
-// bar and the pinned Continue (and the word bar) cannot hold the focused field with a little room
-// (360 x 640 at font 2.0 and the largest display size: about 55 dp under the top bar, a key field of
-// 80). Then the screen is cramped: Continue ends the content and the top bar scrolls with it
-// (DenseScreenAndroid), until the keyboard closes.
-export const CRAMPED_ROOM = FIELD_LABEL_ROOM_MIN + 2 * FIELD_EDGE;
+// bar and the pinned Continue (and the word bar) cannot hold the focused field's own box with its
+// FIELD_EDGE on both sides, the room fieldInView keeps (360 x 640 at font 2.0 and the largest display
+// size: about 55 dp under the top bar, a key field of 80). Then the screen is cramped: Continue ends
+// the content and the top bar scrolls with it (DenseScreenAndroid), until the keyboard closes.
+// The label room is no part of the fit: the pinned layout gives it up (fieldInView) before the top
+// bar or Continue. A check that asked for it too made the phrase screen cramped at default text on
+// 360 x 640 (62 dp for the 50 dp slot input: Android check of f14042ea, the top bar scrolled away).
+export const CRAMPED_ROOM = 2 * FIELD_EDGE;
 export const isCramped = ({visible, fieldHeight}) => visible < fieldHeight + CRAMPED_ROOM;
