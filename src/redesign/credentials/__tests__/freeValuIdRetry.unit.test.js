@@ -3,7 +3,7 @@
 // error: "The name commitment for <label>.ValuID.VRSCTEST@ failed: Unable to prepare offer tx:
 // bad-txns-inputs-spent"}. Expected values come from the brief of 2026-12-18 (retry only that
 // reply, same label, key and ID address, a fresh deep link and signature per try, at most 3
-// retries, waits 1 s + random 0.5-2 s, 5 s, 15 s; a profile change stops).
+// retries, waits 1 s + random 0-4 s, 5 s + random 0-2 s, 15 s + random 0-2 s; a profile change stops).
 jest.mock('verusid-ts-client', () => {
   class Plain {
     constructor(v) {
@@ -46,7 +46,7 @@ const makeState = () => ({
 });
 
 // replies: one per provisioning request, in order (an Error is thrown).
-const setup = (replies, {onWait} = {}) => {
+const setup = (replies, {onWait, verify = async () => true} = {}) => {
   const state = makeState();
   let link = 0;
   const waits = [];
@@ -69,7 +69,7 @@ const setup = (replies, {onWait} = {}) => {
         if (onWait) onWait(state, waits.length);
       }),
       random: () => 0.5,
-      claimDeps: {valu, sign, setRequested: jest.fn(async () => {}), updatePending: async () => {}, findCoin: id => ({id}), verify: async () => true, uid: () => 'u'},
+      claimDeps: {valu, sign, setRequested: jest.fn(async () => {}), updatePending: async () => {}, findCoin: id => ({id}), verify, uid: () => 'u'},
     },
   );
   return {run, valu, sign, onSend, waits, state};
@@ -96,6 +96,9 @@ describe('free ValuID: the server\'s transient failure is tried again with the s
     expect(isTransientProvisionFailure({...TRANSIENT, decision: {}})).toBe(false);
     expect(isTransientProvisionFailure({...TRANSIENT, success: true})).toBe(false);
     expect(isTransientProvisionFailure({success: false, error: 'Something else failed'})).toBe(false);
+    // A refusal in the reply's code or message is never transient.
+    expect(isTransientProvisionFailure({...TRANSIENT, code: 'BUSY'})).toBe(false);
+    expect(isTransientProvisionFailure({...TRANSIENT, message: 'Name not available'})).toBe(false);
   });
 
   it('the transient reply is tried again; the second try succeeds with the same label and ID address, a fresh deep link and signature', async () => {
@@ -136,9 +139,14 @@ describe('free ValuID: the server\'s transient failure is tried again with the s
     expect(t.valu.provisionIdentityRequest).toHaveBeenCalledTimes(1);
   });
 
-  it('an unknown outcome (timeout, server error, unverified decision) is not tried again', async () => {
+  it('an unknown outcome (unverified decision, timeout, server error, empty reply) is not tried again', async () => {
     const timeout = Object.assign(new Error('timeout of 15000ms exceeded'), {status: undefined});
     const outage = Object.assign(new Error(TRANSIENT.error), {status: 502});
+    // A decision whose signature does not verify: the server may be registering the ID.
+    const unverified = setup([ACCEPTED, ACCEPTED], {verify: async () => false});
+    await expect(unverified.run).rejects.toMatchObject({outcomeUnknown: true});
+    expect(unverified.valu.provisionIdentityRequest).toHaveBeenCalledTimes(1);
+    expect(unverified.waits).toEqual([]);
     for (const first of [timeout, outage, {}]) {
       const t = setup([first, ACCEPTED]);
       await expect(t.run).rejects.toMatchObject({outcomeUnknown: true});
@@ -156,16 +164,24 @@ describe('free ValuID: the server\'s transient failure is tried again with the s
     expect(t.waits).toHaveLength(3);
   });
 
-  it('waits: 1 s plus a random 0.5 to 2 s, then 5 s, then 15 s', async () => {
+  it('waits: 1 s plus a random 0 to 4 s, then 5 s and 15 s each plus a random 0 to 2 s', async () => {
     const t = setup([TRANSIENT, TRANSIENT, TRANSIENT, TRANSIENT]);
     await t.run.catch(() => {});
-    // random 0.5 -> 1000 + 500 + 0.5 x 1500
-    expect(t.waits).toEqual([2250, 5000, 15000]);
-    expect(retryDelay(0, () => 0)).toBe(1500);
-    expect(retryDelay(0, () => 0.999999)).toBeCloseTo(3000, 0);
-    expect(retryDelay(0, () => 0.999999)).toBeLessThan(3000);
-    expect(retryDelay(1, () => 0.7)).toBe(5000);
-    expect(retryDelay(2, () => 0.7)).toBe(15000);
+    // random 0.5 -> 1000 + 0.5 x 4000, 5000 + 0.5 x 2000, 15000 + 0.5 x 2000
+    expect(t.waits).toEqual([3000, 6000, 16000]);
+    expect(retryDelay(0, () => 0)).toBe(1000);
+    expect(retryDelay(0, () => 0.999999)).toBeCloseTo(5000, 0);
+    expect(retryDelay(0, () => 0.999999)).toBeLessThan(5000);
+    expect(retryDelay(1, () => 0)).toBe(5000);
+    expect(retryDelay(1, () => 0.999999)).toBeLessThan(7000);
+    expect(retryDelay(1, () => 0.75)).toBe(6500);
+    expect(retryDelay(2, () => 0)).toBe(15000);
+    expect(retryDelay(2, () => 0.999999)).toBeLessThan(17000);
+    expect(retryDelay(2, () => 0.75)).toBe(16500);
+    // A random source out of range or not a number is clamped (never a negative or a longer wait).
+    expect(retryDelay(0, () => -3)).toBe(1000);
+    expect(retryDelay(0, () => 9)).toBe(5000);
+    expect(retryDelay(0, () => NaN)).toBe(1000);
   });
 
   it('a profile change during a wait stops: nothing more is sent', async () => {
@@ -185,5 +201,35 @@ describe('free ValuID: the server\'s transient failure is tried again with the s
     });
     await expect(s.run).rejects.toMatchObject({code: 'SESSION_CHANGED', notSent: true});
     expect(s.valu.provisionIdentityRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('a profile removal in progress, another network or another signing address during a wait stops: nothing more is sent', async () => {
+    const changes = [
+      // Removed from the profile list (the session changes later).
+      state => {
+        state.authentication.accounts = [{accountHash: 'h2'}];
+      },
+      // Another signing address of the same profile and session.
+      state => {
+        state.authentication.activeAccount = {...state.authentication.activeAccount, keys: {VRSCTEST: {vrpc: {addresses: ['RAnotherAddress']}}}};
+      },
+      // Another network of the same profile and session.
+      state => {
+        state.authentication.activeAccount = {...state.authentication.activeAccount, testnetOverrides: {}};
+      },
+    ];
+    for (const change of changes) {
+      const t = setup([TRANSIENT, ACCEPTED], {onWait: change});
+      await expect(t.run).rejects.toMatchObject({code: 'SESSION_CHANGED', notSent: true});
+      expect(t.valu.provisionIdentityRequest).toHaveBeenCalledTimes(1);
+      expect(t.valu.getValuIdDeepLink).toHaveBeenCalledTimes(1);
+    }
+    // A listed profile goes on.
+    const listed = setup([TRANSIENT, ACCEPTED], {
+      onWait: state => {
+        state.authentication.accounts = [{accountHash: 'h1'}, {accountHash: 'h2'}];
+      },
+    });
+    await expect(listed.run).resolves.toMatchObject({identityAddress: derived});
   });
 });

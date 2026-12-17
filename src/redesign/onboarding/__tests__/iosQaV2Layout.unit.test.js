@@ -55,6 +55,24 @@ describe('Welcome to ValuMe hexagon with large text (iOS)', () => {
     expect(hexFrameFor({column: 600, cardHeight: 0}).width).toBe(Math.round(HEX_W * 1.15));
   });
 
+  it('errorRoom: the error text, the widest line of the card, stays inside the lower slanted sides', () => {
+    for (const column of [234, 258, 293, 330, 337]) {
+      const normal = hexFrameFor({column, cardHeight: 300});
+      expect(normal.padTop).toBe(0);
+      expect(normal.padBottom).toBe(0);
+      const frame = hexFrameFor({column, cardHeight: 300, errorRoom: true});
+      expect(frame.height).toBe(300 + frame.padTop + frame.padBottom);
+      // The card is as wide as the frame minus 64 (WelcomeValuMe card maxWidth); at the distance r
+      // from the bottom point the hexagon is width * r / slant wide inside its outline.
+      const cardWidth = frame.width - 64;
+      const slant = frame.width * HEX_SLANT;
+      const inner = (frame.width * frame.padBottom) / slant;
+      // 4 pt stroke and 12 of room on each side (rounding of the padding: 1).
+      expect(inner).toBeGreaterThanOrEqual(cardWidth + 2 * 16 - 2);
+      expect(frame.padBottom).toBeLessThanOrEqual(Math.round(slant));
+    }
+  });
+
   it('the taller path stays inside its box', () => {
     const d = hexPathSized(335, 520);
     const numbers = d.match(/-?\d+(\.\d+)?/g).map(Number);

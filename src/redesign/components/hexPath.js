@@ -45,10 +45,22 @@ const HEX_END_ROOM = 0.65;
 
 // The frame of the large-text hexagon: as wide as the column allows, and tall enough that the card
 // (cardHeight) sits inside, between the pointed ends. Never smaller than the Figma proportions.
-export const hexFrameFor = ({column, cardHeight}) => {
+// errorRoom: the card ends with its widest line (the error text, the card's maxWidth of width - 64).
+// The lower slanted sides are width * r / slant apart at the distance r from the bottom point, so r
+// is chosen for that line plus the 4 pt stroke and 12 of space on each side (r = slant * (width - 32)
+// / width); the top keeps the normal room. padTop / padBottom are the rooms to put around the card
+// (0 when not errorRoom: the card is then centred with the same room at both ends).
+export const HEX_ERROR_SIDE = 16;
+export const hexFrameFor = ({column, cardHeight, errorRoom = false}) => {
   const width = Math.max(HEX_W * 0.8, Math.min(column || HEX_W, HEX_W * HEX_WIDE_MAX));
   const base = (width * HEX_H) / HEX_W;
-  const height = Math.max(base, (cardHeight || 0) + width * HEX_SLANT * HEX_END_ROOM * 2);
-  return {width: Math.round(width), height: Math.round(height)};
+  const slant = width * HEX_SLANT;
+  if (!errorRoom) {
+    const height = Math.max(base, (cardHeight || 0) + slant * HEX_END_ROOM * 2);
+    return {width: Math.round(width), height: Math.round(height), padTop: 0, padBottom: 0};
+  }
+  const padTop = Math.round(slant * HEX_END_ROOM);
+  const padBottom = Math.max(padTop, Math.ceil(HEX_SLANT * (width - 2 * HEX_ERROR_SIDE)));
+  const height = Math.max(Math.round(base), Math.ceil(cardHeight || 0) + padTop + padBottom);
+  return {width: Math.round(width), height, padTop, padBottom};
 };
-
