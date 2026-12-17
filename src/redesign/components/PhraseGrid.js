@@ -148,7 +148,7 @@ const styles = StyleSheet.create({
   // Under a stacked (large) text the count takes its own line.
   barStacked: {flexWrap: 'wrap', paddingVertical: 4},
   barIos: {minHeight: 44, backgroundColor: colors.surfaceRaised},
-  barAndroid: {minHeight: 48, backgroundColor: colors.androidBar, paddingHorizontal: 12},
+  barAndroid: {minHeight: 48, backgroundColor: colors.surfaceCard, paddingHorizontal: 12},
   barCount: {color: colors.textSecondary, fontVariant: ['tabular-nums']},
   barWords: {flex: 1, flexDirection: 'row', alignItems: 'center', minWidth: 160},
   chips: {gap: 8, flexWrap: 'wrap', paddingVertical: 8},

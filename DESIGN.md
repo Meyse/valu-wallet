@@ -86,6 +86,7 @@ same subject.
 | 2026-12-17 | An open request on Home is a row, not a card with buttons (Max: "Dismiss" and "See more" "look pretty bad", "don't feel native"). The row has the form of the Home rows (decision 2026-12-16): the issuer tile (40), the name ("HumanPass"; a share request: the requester), one line with the issuer and the time ("ValuAttestation@ · 2 min ago"; a share request: what it asks), the tag ("Pass", "Credential", "Request") after the title, and the close mark in the trailing slot. A tap on the row opens the sheet; the close mark dismisses the request (as "Dismiss" did). Several open requests are rows of one card with the Activity line between them. Replaces the "See more" button of the HumanPass row above and the "one filled button on Home" rule for request cards. See [Identity check row and pass cards](#identity-check-row-and-pass-cards). |
 | 2026-12-17 | Share Request: no "Sending also confirms" line for a search on the credential's own name (Max: "I don't want us to show that"); the credential row already shows the name. A search on a field that does not leave keeps its line ("Sending also confirms that the date of birth is …"), because it says what else the answer reveals. With no such line left, nothing stays in its place. |
 | 2026-12-17 | Open requests and shared Activity survive an app restart (Max: "that should indeed survive"); until now they were memory only, for one session. Kept per profile in the encrypted credentials file (the profile's own entry, its password, removed with the profile); a locked app or another profile shows none. Kept: an open request as it came (to open it again) with its row words (name, issuer or ask, time), at most 20 and 30 days; a share as its Activity row only (requester, "You shared your <name>", time, Signed), the newest 50, never a shared value or the response; a mark of each answered share request. A request opened again is checked again as a new scan; one that expired or was answered (a share sent before, a request the requester answers with "already answered", a credential already in the wallet: "Already in your wallet") offers no Send or Accept, and its row goes when the sheet closes. A kept HumanPass offer is the profile's offer: no new one is fetched while it is open. A read or write that fails keeps the rows of the session. |
+| 2026-12-17 | Import with words or a private key (Max approved six picks of the report "Importing words or a private key"): the Recover sheet has two choices, "Recovery phrase · 24 words" and "Private key · One long code" (Paper had one "Import phrase" choice); the phrase screen opens on 24 words, the Verus standard, and a small link "My phrase has 12 words" replaces the 12/24 switch; Paste is a top bar action on the phrase and the key screen; word suggestions sit on the keyboard's top edge; a pasted private key on the phrase screen is caught and opens the key screen; the key screen has a hint, Scan QR and "Use words instead"; a pasted phrase or key that is taken leaves the clipboard. See [Import: recovery phrase and private key](#import-recovery-phrase-and-private-key). |
 
 ### Artboards
 
@@ -1249,6 +1250,55 @@ See Open points for back navigation.
 - Four corner marks: 18 × 18, 3 px white, radius 4, at (92, 328), (292, 328),
   (92, 528), (292, 528). The marked square is 218 × 218.
 - No title, no hint text, no close button in the design.
+
+### Import: recovery phrase and private key
+
+Decision of 2026-12-17 (Max). Files: `onboarding/import/ImportWaySheet.js`,
+`onboarding/screens/ImportPhrase.js`, `onboarding/screens/ImportKey.js`,
+`components/PhraseGrid.js` (`WordSuggestionBar`), `logic/importValidation.js`.
+
+- Recover sheet: words and key are two choices you can see. With cloud
+  backup: the cloud tile, the row "Recovery phrase · 24 words", the row
+  "Private key · One long code", then the small tiles Scan QR and From NFC
+  chip. Without cloud: "Recovery phrase" is the large light tile, "Private
+  key" a row under it. The key row opens the key screen; Back from it
+  returns to the sheet, as from the phrase screen. Add profile > Recover
+  uses the same sheet.
+- Phrase screen: 24 slots when it opens (every Verus wallet makes 24 words;
+  only 24 words give the private Z address). Title "Enter your 24 words"
+  (or the count in use). No 12/24 switch: a text button "My phrase has 12
+  words" (and back, "My phrase has 24 words") and "Use a private key" under
+  the grid. A pasted phrase of 12, 15, 18, 21 or 24 words sets the slot
+  count by itself.
+- Paste: a text action at the right of the top bar on the phrase and the key
+  screen (`HeaderButton`: the iOS bar button capsule; the Android top app bar
+  text button). Always in view; no Paste link under the grid.
+- Word suggestions: a bar on the keyboard's top edge while a word slot has
+  focus (`DenseScreen` `keyboardBar`; the button rides above it). It shows
+  the count of list words so far ("4 of 24") and, from 2 letters, up to 3
+  BIP39 list words that start with the text; a tap fills the slot and moves
+  to the next one. When only one list word starts with the text, it fills
+  the slot and the focus moves on; the rest of that word, and a space or
+  Next, typed after it are not taken into the next slot. When no list word
+  starts with the text, the slot shows its error at once and the bar shows
+  the closest list words (the longest shared start). iOS: the input
+  accessory bar (`surfaceRaised`, words side by side, thin lines between
+  them), in the place of the QuickType bar, which is off on these fields.
+  Android: Material 3 suggestion chips (outline `borderField`, radius 8, 32
+  high in a 48 dp touch area, the ripple) on `surfaceCard`. Only list words
+  show; the system keyboard still learns nothing (autocorrect off,
+  `visible-password` on Android).
+- A private key pasted on the phrase screen (top bar Paste, or into a slot)
+  shows the notice "This is a private key, not words." under the title, with
+  the dark button "Use as private key"; it opens the key screen with the key
+  in it.
+- Key screen: hint "One long code of letters and numbers." under the field;
+  text buttons "Scan QR" (the camera access sheet, then the scanner of the
+  import sheet; a scanned phrase or key goes on as from the sheet) and "Use
+  words instead".
+- Clipboard: after a pasted phrase or key is taken (a valid phrase in the
+  grid, a valid key in the field or caught on the phrase screen), the app
+  empties the clipboard, as for a copied phrase (Copy button).
 
 ## Platform: iOS
 
