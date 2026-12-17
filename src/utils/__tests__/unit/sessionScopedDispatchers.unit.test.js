@@ -19,6 +19,12 @@ jest.mock('../../../store/index', () => ({
   },
 }));
 
+// A synchronizer that subscribes, so a successful init really succeeds (no hidden cleanup).
+const mockSubscribe = jest.fn();
+jest.mock('react-native-verus', () => ({
+  getSynchronizerInstance: jest.fn(() => ({subscribe: mockSubscribe})),
+}));
+
 jest.mock('../../api/channels/dlight/callCreators', () => ({
   closeWallet: mockCloseWallet,
   eraseWallet: mockEraseWallet,
@@ -383,7 +389,19 @@ describe('account-scoped wallet initialization', () => {
 
   it('delete fails with the wallet forgotten by native, lock stops it, unlock works, the next delete erases', async () => {
     mockGetState.mockReturnValue(accountState('account-db', 22));
-    mockEraseWallet.mockRejectedValueOnce(new Error('CLEAR_ERROR: files remain'));
+    // Native state of the wallet alias: registered or not. A stop of an absent alias resolves; an
+    // erase needs a registered wallet. The first erase fails after native forgot the wallet.
+    let registered = true;
+    let eraseFails = true;
+    mockInitializeWallet.mockImplementation(async () => { registered = true; return {result: true}; });
+    mockOpenWallet.mockImplementation(async () => { registered = true; return {result: true}; });
+    mockCloseWallet.mockImplementation(async () => undefined);
+    mockEraseWallet.mockImplementation(async () => {
+      if (!registered) throw new Error('Wallet not found');
+      registered = false;
+      if (eraseFails) { eraseFails = false; throw new Error('CLEAR_ERROR: files remain'); }
+      return true;
+    });
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
     // 1. The delete fails; the profile flow keeps the profile and locks.
@@ -394,16 +412,23 @@ describe('account-scoped wallet initialization', () => {
     // 2. The lock stops the wallet; native resolves a stop of an alias it does not hold.
     await expect(closeDlightWallet(coinObj, false, teardownContext('account-db', 22)))
       .resolves.toMatchObject({status: 'closed'});
-    // 3. Unlock: the init reaches native (no recovery block).
+    // 3. Unlock: a clean login, the wallet is registered again, no init error and no cleanup.
     mockGetAddresses.mockResolvedValueOnce({result: 'zs-db'});
+    const closesBeforeUnlock = mockCloseWallet.mock.calls.length;
+    mockDispatch.mockClear();
     await expect(initDlightWallet(coinObj)).resolves.toBeUndefined();
-    expect(mockInitializeWallet).toHaveBeenCalledTimes(1);
-    await new Promise(resolve => setImmediate(resolve));
-    // 4. The next delete erases.
+    const unlockTypes = mockDispatch.mock.calls.map(([action]) => action.type);
+    expect(unlockTypes).toContain(INIT_DLIGHT_CHANNEL_START);
+    expect(unlockTypes).not.toContain(ERROR_DLIGHT_INIT);
+    expect(mockSubscribe).toHaveBeenCalledTimes(1);
+    expect(mockCloseWallet.mock.calls.length).toBe(closesBeforeUnlock);
+    expect(registered).toBe(true);
+    // 4. The next delete erases the reopened wallet.
     await expect(closeDlightWallet(coinObj, true, teardownContext('account-db', 22, {
       dlightSeed: 'seed words db',
     }))).resolves.toMatchObject({status: 'erased'});
     expect(mockEraseWallet).toHaveBeenCalledTimes(2);
+    expect(registered).toBe(false);
     warnSpy.mockRestore();
   });
 
@@ -603,8 +628,15 @@ describe('account-scoped wallet initialization', () => {
 
     jest.useRealTimers();
     mockGetAddresses.mockResolvedValueOnce({result: 'zs-ov'});
+    const closesBeforeLogin = mockCloseWallet.mock.calls.length;
+    mockDispatch.mockClear();
     await expect(initDlightWallet(coinObj)).resolves.toBeUndefined();
     expect(mockInitializeWallet).toHaveBeenCalledTimes(2);
+    // A clean login: no init error, no cleanup close.
+    const loginTypes = mockDispatch.mock.calls.map(([action]) => action.type);
+    expect(loginTypes).toContain(INIT_DLIGHT_CHANNEL_START);
+    expect(loginTypes).not.toContain(ERROR_DLIGHT_INIT);
+    expect(mockCloseWallet.mock.calls.length).toBe(closesBeforeLogin);
     warnSpy.mockRestore();
   });
 
