@@ -202,6 +202,28 @@ const makeDlightInitBlockedError = (code, coinId, accountHash) => {
   return error;
 };
 
+// A stop that timed out or failed (a dense scan batch) usually ends soon after: stop once more and
+// wait. A success clears the uncertain mark (trackNativeTeardown). True when no mark remains.
+const retryUncertainStop = async (walletKey, id, accountHash, proto) => {
+  if (!uncertainWalletTeardowns.has(walletKey)) return true;
+  try {
+    await withTimeout(
+      trackNativeTeardown(walletKey, closeWallet(id, accountHash, proto)),
+      DLIGHT_TEARDOWN_TIMEOUT_MS,
+      () => new Error('Timed out while stopping dlight wallet'),
+    );
+  } catch (cause) {
+    console.warn(makeDlightCloseError(
+      'DLIGHT_STALE_INITIALIZATION_CLEANUP_FAILED',
+      id,
+      accountHash,
+      false,
+      cause,
+    ));
+  }
+  return !uncertainWalletTeardowns.has(walletKey);
+};
+
 // The stored account record (it holds the dlight birthdays), else the open account.
 const dlightBirthdayOf = (state, accountHash, coinId) => {
   const record = (state?.authentication?.accounts || []).find(
@@ -227,6 +249,8 @@ export const initDlightWallet = async (coinObj, requestContext = null) => {
   )
   const walletKey = walletOperationKey(accountHash, id);
 
+  // Each blocked init below ends as a native init error does: ERROR_DLIGHT_INIT, and the login
+  // goes on without this wallet. The next login tries again.
   if (pendingNativeTeardowns.has(walletKey)) {
     const error = makeDlightInitBlockedError(
       'DLIGHT_TEARDOWN_PENDING',
@@ -237,7 +261,7 @@ export const initDlightWallet = async (coinObj, requestContext = null) => {
       type: ERROR_DLIGHT_INIT,
       payload: {chainTicker: id, error},
     }, sessionScope));
-    throw error;
+    return;
   }
 
   if (getPendingNativeInitializations(walletKey).length > 0) {
@@ -250,30 +274,10 @@ export const initDlightWallet = async (coinObj, requestContext = null) => {
       type: ERROR_DLIGHT_INIT,
       payload: {chainTicker: id, error},
     }, sessionScope));
-    throw error;
+    return;
   }
 
-  if (uncertainWalletTeardowns.has(walletKey)) {
-    // A stop that timed out (a dense scan batch) usually ends soon after: stop once more and wait.
-    // A success clears the uncertain mark (trackNativeTeardown).
-    try {
-      await withTimeout(
-        trackNativeTeardown(walletKey, closeWallet(id, accountHash, proto)),
-        DLIGHT_TEARDOWN_TIMEOUT_MS,
-        () => new Error('Timed out while stopping dlight wallet'),
-      );
-    } catch (cause) {
-      console.warn(makeDlightCloseError(
-        'DLIGHT_STALE_INITIALIZATION_CLEANUP_FAILED',
-        id,
-        accountHash,
-        false,
-        cause,
-      ));
-    }
-  }
-
-  if (uncertainWalletTeardowns.has(walletKey)) {
+  if (!(await retryUncertainStop(walletKey, id, accountHash, proto))) {
     const error = makeDlightInitBlockedError(
       'DLIGHT_TEARDOWN_RECOVERY_REQUIRED',
       id,
@@ -283,7 +287,7 @@ export const initDlightWallet = async (coinObj, requestContext = null) => {
       type: ERROR_DLIGHT_INIT,
       payload: {chainTicker: id, error},
     }, sessionScope));
-    throw error;
+    return;
   }
 
   const {operation: initializationOperation} =
@@ -636,7 +640,14 @@ export const closeDlightWallet = async (
     }
 
     const nativeTeardownKey = walletOperationKey(accountHash, id);
-    if (pendingNativeTeardowns.has(nativeTeardownKey)) {
+    // An account close (lock, switch, add profile) ends also when the native stop does not: the
+    // alias stays marked pending or uncertain, so no init and no delete of it runs until a stop works.
+    const accountClose = !clearDb && requestContext?.accountTeardown === true;
+    const closeUncertain = () => {
+      publishClosed();
+      return {status: 'close_uncertain', accountHash, coinId: id, clearDb};
+    };
+    if (pendingNativeTeardowns.has(nativeTeardownKey) && !accountClose) {
       throw makeDlightCloseError(
         'DLIGHT_TEARDOWN_PENDING',
         id,
@@ -685,6 +696,21 @@ export const closeDlightWallet = async (
         payload: { chainTicker: id }
       })
     };
+
+    if (accountClose && pendingNativeTeardowns.has(nativeTeardownKey)) return closeUncertain();
+
+    if (
+      clearDb &&
+      capturedSocketState !== true &&
+      !(await retryUncertainStop(nativeTeardownKey, id, accountHash, proto))
+    ) {
+      throw makeDlightCloseError(
+        'DLIGHT_TEARDOWN_RECOVERY_REQUIRED',
+        id,
+        accountHash,
+        clearDb,
+      );
+    }
 
     if (
       !clearDb &&
@@ -832,6 +858,10 @@ export const closeDlightWallet = async (
                 cause,
               );
 
+        if (accountClose) {
+          console.warn(error);
+          return closeUncertain();
+        }
         if (error.code === 'DLIGHT_TEARDOWN_TIMEOUT') throw error;
         if (!allowRetryPrompt) throw error;
 

@@ -40,7 +40,8 @@ let accountResourceInitializationQueue = Promise.resolve();
 let sessionCredentialQueue = Promise.resolve();
 const pendingTimedOutTeardownOperations = new Set();
 
-export const ACCOUNT_TEARDOWN_TIMEOUT_MS = 30000;
+// Longer than the dlight close's own 30 s limit, so that close decides first (close_uncertain).
+export const ACCOUNT_TEARDOWN_TIMEOUT_MS = 35000;
 
 const beginAccountInitialization = () => ++accountInitializationSequence;
 
@@ -213,6 +214,7 @@ const runAccountTeardown = async (teardownContext, suppliedDlightSeed = null) =>
           const closerContext = {...teardownContext};
           if (channel === DLIGHT_PRIVATE) {
             setDlightTeardownSeed(closerContext, dlightSeed);
+            closerContext.accountTeardown = true;
           }
           closerPromises.push(
             Promise.resolve().then(() =>

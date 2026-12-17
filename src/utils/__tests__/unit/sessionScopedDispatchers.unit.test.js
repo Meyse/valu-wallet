@@ -80,6 +80,20 @@ const deferred = () => {
   return {promise, reject, resolve};
 };
 
+// A blocked init does not throw (D1): it publishes ERROR_DLIGHT_INIT with the block code, as a
+// native init error does, so the login goes on without this wallet.
+const expectBlockedInit = async code => {
+  const before = mockDispatch.mock.calls.length;
+  await expect(initDlightWallet(coinObj)).resolves.toBeUndefined();
+  const initErrors = mockDispatch.mock.calls
+    .slice(before)
+    .map(([action]) => action)
+    .filter(action => action.type === ERROR_DLIGHT_INIT);
+  expect(initErrors).toHaveLength(1);
+  expect(initErrors[0].payload.error).toMatchObject({name: 'DlightInitializationError', code});
+  return initErrors[0];
+};
+
 const accountState = (accountHash, sessionEpoch) => ({
   authentication: {
     activeAccount: {
@@ -202,9 +216,7 @@ describe('account-scoped wallet initialization', () => {
     expect(teardownSettled).toBe(false);
     expect(mockCloseWallet).not.toHaveBeenCalled();
 
-    await expect(initDlightWallet(coinObj)).rejects.toMatchObject({
-      code: 'DLIGHT_TEARDOWN_PENDING',
-    });
+    await expectBlockedInit('DLIGHT_TEARDOWN_PENDING');
     expect(mockInitializeWallet).toHaveBeenCalledTimes(1);
 
     nativeWallet.resolve({result: true});
@@ -218,9 +230,7 @@ describe('account-scoped wallet initialization', () => {
 
     // Even after the old open resolves, a replacement stays blocked until the
     // final native close and stale initializer unwind have both completed.
-    await expect(initDlightWallet(coinObj)).rejects.toMatchObject({
-      code: 'DLIGHT_TEARDOWN_PENDING',
-    });
+    await expectBlockedInit('DLIGHT_TEARDOWN_PENDING');
 
     finalClose.resolve();
     await expect(teardown).resolves.toMatchObject({status: 'closed'});
@@ -309,14 +319,8 @@ describe('account-scoped wallet initialization', () => {
       ),
     ).toBe(false);
 
-    await expect(initDlightWallet(coinObj)).rejects.toMatchObject({
-      name: 'DlightInitializationError',
-      code: 'DLIGHT_TEARDOWN_RECOVERY_REQUIRED',
-    });
+    const blockedInitAction = await expectBlockedInit('DLIGHT_TEARDOWN_RECOVERY_REQUIRED');
     expect(mockInitializeWallet).not.toHaveBeenCalled();
-    const blockedInitAction = mockDispatch.mock.calls
-      .map(([action]) => action)
-      .find(action => action.type === ERROR_DLIGHT_INIT);
     expect(blockedInitAction.payload.error).toMatchObject({
       name: 'DlightInitializationError',
       code: 'DLIGHT_TEARDOWN_RECOVERY_REQUIRED',
@@ -569,9 +573,7 @@ describe('account-scoped wallet initialization', () => {
     jest.advanceTimersByTime(11);
     await timedOut;
 
-    await expect(initDlightWallet(coinObj)).rejects.toMatchObject({
-      code: 'DLIGHT_TEARDOWN_PENDING',
-    });
+    await expectBlockedInit('DLIGHT_TEARDOWN_PENDING');
     expect(mockInitializeWallet).not.toHaveBeenCalled();
 
     nativeErase.resolve(true);
