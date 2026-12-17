@@ -2,9 +2,10 @@
 // the end of "I'm new to Valu". The V4 hexagon card (293 x 326, hexagon.svg of the spec): fill black
 // at 32 %, a 4 pt stroke inside the edge in the chosen profile colour. In it the photo in the
 // blue-to-green ring with the icon chip under the texts, or, with no photo, the icon on its colour
-// (no chip then: the icon shows once); the profile name. No Valu ID (Max, 2026-12-17: the full ID
-// with its four digits shows first on Home, in the Valu ID row) and no blue badge on the photo (it reads as "verified"
-// before HumanPass). A short text and "Get started", which ends onboarding (Home opens).
+// (no chip then: the icon shows once); under it the full Valu ID of the claim (Max 2026-12-17, as
+// Home's Valu ID row shows it, <name>_<4 digits>.valuid@) in the place of the profile name, or the
+// profile name when there is no ID (skipped, refused, failed): one line, never both. No "Registering"
+// (Home's row says it) and no blue badge on the photo (it reads as "verified" before HumanPass). A short text and "Get started", which ends onboarding (Home opens).
 // The chain is checked while this screen shows (state/valuIdClaim.js useValuIdRecheck); after the
 // user leaves, Home and the Profile tab keep checking. No way back.
 // Large system text: the hexagon frame takes the column's width and grows taller around the card
@@ -30,7 +31,7 @@ export {HEX_H, HEX_W};
 import {ID_REFUSALS} from '../../credentials/freeValuId';
 import {ROUTES} from '../../logic/steps';
 import {useOnboarding} from '../OnboardingContext';
-import {CenteredTitle, useNoWayBack} from '../profileParts';
+import {CenteredTitle, ValuIdLine, useNoWayBack} from '../profileParts';
 import {colors, type} from '../../theme/tokens';
 
 const AVATAR = 112;
@@ -87,7 +88,7 @@ export default function WelcomeValuMe({navigation}) {
   const tall = stacked;
   const [cardHeight, setCardHeight] = useState(0);
   const frame = tall ? hexFrameFor({column, cardHeight}) : null;
-  const {name, icon, photo} = useShownProfile();
+  const {name, icon, photo, valuId} = useShownProfile();
   // The icon once: without a photo the large picture is the icon, so the chip comes only with a photo.
   const chip = !!photo;
   // A claim refused after Customize your profile (it runs in the background): say so here, with
@@ -141,9 +142,14 @@ export default function WelcomeValuMe({navigation}) {
         )}
       </View>
       <View style={styles.texts}>
-        <Text style={[type.label, styles.name]} numberOfLines={2} testID="welcome-done-name">
-          {name}
-        </Text>
+        {valuId ? (
+          // The full ID wraps at its break points and shows every line (large text: the frame grows).
+          <ValuIdLine valuId={valuId} textStyle={type.label} lines={null} testID="welcome-done-id" />
+        ) : (
+          <Text style={[type.label, styles.name]} numberOfLines={2} testID="welcome-done-name">
+            {name}
+          </Text>
+        )}
       </View>
       {refused ? <ErrorText style={styles.center}>{ID_REFUSALS[stored.refusal] ?? ID_REFUSALS.failed}</ErrorText> : null}
       {chip ? <ProfileIcon icon={icon} size={Math.round(48 * shown)} /> : null}

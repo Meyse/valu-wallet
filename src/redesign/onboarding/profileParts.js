@@ -5,14 +5,15 @@ import {breakableId} from '../credentials/breakableId';
 import {Text} from '../components/Text';
 import {colors, type} from '../theme/tokens';
 
-// The Valu ID under the profile name on Welcome to ValuMe: the ID only (mockup v2: no
-// "Registering" in onboarding; Home's Valu ID row says it is being made). Nothing when the profile
-// has no ID (Skip, refused, failed).
-export function ValuIdLine({valuId, style, testID = 'profile-valu-id'}) {
+// The Valu ID on Welcome to ValuMe, in the place of the profile name (Max 2026-12-17): the full ID
+// as Home's Valu ID row shows it (no "Registering" in onboarding). Nothing when the profile has no
+// ID (Skip, refused, failed): the screen shows the name then. textStyle: the text style (default
+// caption); lines: its line limit (default 3 on iOS, 2 on Android; null: all lines, never cut).
+export function ValuIdLine({valuId, style, textStyle = type.caption, lines, testID = 'profile-valu-id'}) {
   if (!valuId?.fqn || !['claiming', 'registering', 'registered'].includes(valuId.status)) return null;
   return (
     <View style={[styles.idLine, style]} accessible accessibilityLabel={`Valu ID ${valuId.fqn}`} testID={testID}>
-      <Text style={[type.caption, styles.idText]} numberOfLines={Platform.OS === 'ios' ? 3 : 2}>
+      <Text style={[textStyle, styles.idText]} numberOfLines={lines === undefined ? (Platform.OS === 'ios' ? 3 : 2) : lines ?? undefined}>
         {breakableId(valuId.fqn)}
       </Text>
     </View>
