@@ -89,6 +89,12 @@ const textOf = renderer =>
 const has = (renderer, testID) => renderer.root.findAll(node => node.props.testID === testID).length > 0;
 
 let navigation;
+// HomeShell's part: the kept requests of the profile are read before Home fetches a HumanPass offer.
+function KeptRequests() {
+  require('../../credentials/credentialRequests').useKeptRequests();
+  return null;
+}
+
 const renderHome = async () => {
   navigation = {navigate: jest.fn(), isFocused: () => true};
   let renderer;
@@ -96,6 +102,7 @@ const renderHome = async () => {
     renderer = TestRenderer.create(
       // The app store of the tests has no subscribe: the state is set before Home renders.
       <Provider store={{getState: () => store.getState(), dispatch: action => store.dispatch(action), subscribe: () => () => {}}}>
+        <KeptRequests />
         <HomeScreen navigation={navigation} />
       </Provider>,
     );

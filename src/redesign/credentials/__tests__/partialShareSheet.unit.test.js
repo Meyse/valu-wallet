@@ -113,6 +113,7 @@ async function open(hex) {
 
 describe('Share Request sheet, partial data', () => {
   beforeEach(() => {
+    jest.requireActual('../credentialRequests').clearRequests();
     mockDeliver.mockReset();
     mockDeliver.mockImplementation(() => Promise.resolve('post'));
     mockClose.mockClear();
@@ -273,7 +274,33 @@ describe('Share Request sheet, partial data', () => {
     expect(text).toContain('UK passport (test)');
     expect(text).toContain('Issued by iLDXrgGXHxQRaQ9x7AAWKortf7T98YZ1Tn');
     expect(text).not.toContain('From a credential');
+    // The row shows the name: no "Sending also confirms that this credential is named …" (Max 2026-12-17), and no empty line.
+    expect(text).not.toContain('is named');
+    expect(tree.root.findAll(n => n.props?.testID === 'share-confirms' && typeof n.type === 'string')).toHaveLength(0);
     expect(find(tree, 'share-continue')).toBeTruthy();
+  });
+
+  it('a request answered already (kept from an earlier run) offers no Continue and no Send', async () => {
+    const hex = hexOf(askRequest());
+    require('../credentialRequests').rememberShare(hex, 'CredentialLab@');
+    const {tree} = await open(hex);
+    expect(textOf(tree)).toContain('This request was already answered.');
+    expect(find(tree, 'share-continue')).toBeUndefined();
+    expect(mockDeliver).not.toHaveBeenCalled();
+    require('../credentialRequests').clearRequests();
+  });
+
+  it('a 409 reply (answered elsewhere) marks the request answered: no Send again, no Activity row', async () => {
+    const kept = require('../credentialRequests');
+    const hex = hexOf(askRequest());
+    mockDeliver.mockImplementationOnce(() => Promise.reject(Object.assign(new Error('This request was already answered.'), {code: 'ALREADY_ANSWERED'})));
+    const {tree} = await open(hex);
+    await press(tree, 'share-continue');
+    await press(tree, 'share-send');
+    expect(textOf(tree)).toContain('This request was already answered.');
+    expect(find(tree, 'share-continue')).toBeUndefined();
+    expect(kept.requestAnswered(hex)).toBe(true);
+    expect(kept.sharedActivity()).toEqual([]);
   });
 
   it('says before Send what a search on a field that is not sent confirms', async () => {

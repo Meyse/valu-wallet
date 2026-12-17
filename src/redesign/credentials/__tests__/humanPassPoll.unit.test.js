@@ -7,7 +7,7 @@ import {OFFER_POLL_MAX_MS, OFFER_POLL_MS, useHumanPassOffer} from '../useHumanPa
 
 jest.mock('react-redux', () => ({useSelector: () => 'acc1', useStore: () => ({getState: () => ({})})}));
 jest.mock('../useStoredCredentials', () => ({useStoredCredentials: () => ({loaded: true, current: true, error: null, items: []})}));
-jest.mock('../credentialRequests', () => ({useOpenRequests: () => []}));
+jest.mock('../credentialRequests', () => ({useOpenRequests: () => [], useKeptRequestsRead: () => true}));
 jest.mock('../humanPassOffer', () => ({isHumanPassCard: () => false, offerHumanPass: jest.fn(async () => 'shown')}));
 
 function Probe(props) {

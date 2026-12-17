@@ -24,7 +24,7 @@ import ValuButton from '../components/ValuButton';
 import {colors, radius, type} from '../theme/tokens';
 import SheetScreen, {SheetButton} from './SheetScreen';
 import {fieldsWord, firstPageFields, groupSentFields, keyDataNote, nextStepLine, orderAskedFields, requestTopic, sharedWithLine, signedAtText} from './shareFields';
-import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, rememberShare, validateIncomingRequest, withTimeLimit} from './credentialRequests';
+import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, keptRequestsSettled, markAnswered, parseRequestHex, rememberRequest, rememberShare, requestAnswered, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {
   answeringIdentities,
   anyItemMatchesSearch,
@@ -358,10 +358,16 @@ export const plainRefusal = reason =>
     ? {title: 'Request not supported', text: 'ValuMe cannot answer this type of request.'}
     : {title: null, text: reason};
 
+// A share request this wallet answered already (the words of the 409 reply, shareResponse.js).
+const ANSWERED = 'This request was already answered.';
+
 export default function ShareRequest({navigation, route}) {
   // Bound to the request this sheet opened with: a later request never changes an open review, and
   // Send acts only on the request that was checked and shown.
   const [hex] = useState(() => route.params?.requestHex);
+  // The profile this sheet opened under: a result that ends after a switch is not kept for another.
+  const reduxStore = useContext(ReactReduxContext)?.store;
+  const [owner] = useState(() => reduxStore?.getState?.()?.authentication?.activeAccount?.accountHash ?? null);
   const request = useMemo(() => {
     try {
       return parseRequestHex(hex);
@@ -415,7 +421,12 @@ export default function ShareRequest({navigation, route}) {
           })(),
         );
         if (!alive) return;
-        if (!leavingRef.current) rememberRequest(hex, {kind: 'share', title: requester.name, body: `Asks for ${ask.labels.join(', ')}`});
+        // Answered from this wallet already (this session, or kept for the profile, once its kept
+        // copy is read): no second Send.
+        await keptRequestsSettled();
+        if (!alive) return;
+        if (requestAnswered(hex)) return setCheck({phase: 'refused', reason: ANSWERED});
+        if (!leavingRef.current) rememberRequest(hex, {kind: 'share', title: requester.name, body: `Asks for ${ask.labels.join(', ')}`}, owner);
         setCheck({phase: 'ready', requester: requester.name, signer: requester.signer});
       } catch (e) {
         if (!alive) return;
@@ -431,7 +442,7 @@ export default function ShareRequest({navigation, route}) {
     return () => {
       alive = false;
     };
-  }, [request, detail, ask, hex, checkAttempt]);
+  }, [request, detail, ask, hex, checkAttempt, owner]);
 
   const storeData = useMemo(() => Object.fromEntries(stored.items.map(i => [i.id, i.entry])), [stored.items]);
   // Recipients written as friendly names, resolved before they are compared: only after the request
@@ -583,6 +594,12 @@ export default function ShareRequest({navigation, route}) {
       setCheck({phase: 'refused', reason: e?.message || 'This request is not valid.'});
       return;
     }
+    // Answered meanwhile (another sheet of the same request): nothing is sent twice.
+    if (requestAnswered(hex)) {
+      setConfirm(false);
+      setCheck({phase: 'refused', reason: ANSWERED});
+      return;
+    }
     // Checked again at Send: the item can expire while the sheet is open, and it goes out only under
     // the ID it was issued to.
     if (!shareableBy(item, identity.iAddress, new Date(), names.map)) {
@@ -627,8 +644,8 @@ export default function ShareRequest({navigation, route}) {
       if (!mounted.current) return;
       setConfirm(false);
       setSend({phase: 'done', delivered, count: sentFields.length});
-      closeRequest(hex);
-      rememberShare(hex, check.requester, delivered === 'none', item.card?.name);
+      // One change: the Activity row, the answered mark and the end of the open request.
+      rememberShare(hex, check.requester, delivered === 'none', item.card?.name, owner);
     } catch (e) {
       if (!mounted.current) return;
       // The confirm sheet closes so the error shows; the request stays open.
@@ -636,6 +653,12 @@ export default function ShareRequest({navigation, route}) {
       // The account changed while the sheet stays open: the lock ends too. The check runs before the
       // send starts, so nothing was sent.
       if (e?.code === 'SESSION_CHANGED') return setSend({phase: 'idle', error: 'The profile changed. Nothing was sent.'});
+      // The response address has an answer to this request already (HTTP 409): it is answered.
+      if (e?.code === 'ALREADY_ANSWERED') {
+        markAnswered(hex, owner);
+        setSend({phase: 'idle'});
+        return setCheck({phase: 'refused', reason: ANSWERED});
+      }
       setSend({phase: 'idle', error: e?.message || 'ValuMe could not send the response.'});
     }
   };
@@ -856,9 +879,11 @@ export default function ShareRequest({navigation, route}) {
           {/* A search key that is not sent still tells the requester something when the credential matches. */}
           {ask.criteria
             .filter(c => !c.shared)
-            .map((c, i) => (
+            .map(c => confirmSentence(plainCriterion(c), kindWord))
+            .filter(Boolean)
+            .map((sentence, i) => (
               <Text key={`confirms-${i}`} style={[type.caption, styles.text]} testID="share-confirms">
-                {confirmSentence(plainCriterion(c), kindWord)}
+                {sentence}
               </Text>
             ))}
           {/* A request for some fields: every one of them here. A whole credential: the personal

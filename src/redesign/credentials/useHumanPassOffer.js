@@ -5,7 +5,7 @@
 import {useEffect, useRef} from 'react';
 import {useSelector, useStore} from 'react-redux';
 import {IDENTITY} from './proofOfPersonhoodStatus';
-import {useOpenRequests} from './credentialRequests';
+import {useKeptRequestsRead, useOpenRequests} from './credentialRequests';
 import {useStoredCredentials} from './useStoredCredentials';
 import {isHumanPassCard, offerHumanPass} from './humanPassOffer';
 
@@ -23,10 +23,13 @@ export function useHumanPassOffer({state, focused, active = true, reload}) {
   const storedKnown = stored.loaded && stored.current && !stored.error;
   const hasPass = storedKnown && stored.items.some(i => isHumanPassCard(i.card));
   const offerOpen = useOpenRequests().some(r => r.humanPassOf === accountHash && !!r.title);
+  // The kept requests of the profile are read first: a HumanPass offer kept from an earlier app run
+  // is shown again, and no new one is fetched (no new record on the server).
+  const keptRead = useKeptRequestsRead(accountHash);
   useEffect(() => {
-    if (!focused || state !== IDENTITY.PROOF_READY || !storedKnown || hasPass) return;
+    if (!focused || state !== IDENTITY.PROOF_READY || !storedKnown || hasPass || !keptRead) return;
     offerHumanPass({getState: store.getState, hasPass}).catch(() => {});
-  }, [focused, state, storedKnown, hasPass, store]);
+  }, [focused, state, storedKnown, hasPass, keptRead, store]);
   const waiting = focused && active && state === IDENTITY.APPROVED && !hasPass && !!reload;
   const reloadRef = useRef(reload);
   reloadRef.current = reload;

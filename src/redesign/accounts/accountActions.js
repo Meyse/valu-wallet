@@ -225,8 +225,9 @@ export const clearClosedAccountState = deps => {
   d.store.dispatch(scopeSessionAction(setWidgets({}), scope));
   d.store.dispatch(scopeSessionAction({type: ACCOUNT_CLOSED}, scope));
   d.store.dispatch(scopeSessionAction({type: SIGN_OUT_COMPLETE}, scope));
-  // The open requests and the Shared rows of Home activity (memory only) belong to the closed
-  // account: Home stays mounted through a switch, so they are cleared here, not on unmount only.
+  // The open requests and the Shared rows of Home activity in memory belong to the closed account
+  // (its kept copy stays in its own encrypted entry): Home stays mounted through a switch, so they
+  // are cleared here, not on unmount only.
   clearRequests();
 };
 
