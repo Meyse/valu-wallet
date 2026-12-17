@@ -348,7 +348,7 @@ describe('Share Request sheet', () => {
 
   it('shows the exact value of every sent field, also where the row shows a friendly word', async () => {
     const {decodeHostedPacket, hostedBytes} = require('../credentialOffer');
-    const {everyLeaf} = require('../credentialFormat');
+    const {everyLeaf, plainFactShown} = require('../credentialFormat');
     const {ATTESTATION_TYPE, DataDescriptor} = require('verus-typescript-primitives');
     const {serializeStoredAttestation} = require('../../../utils/attestations/serializedAttestation');
     const {__state} = require('../useStoredCredentials');
@@ -379,8 +379,14 @@ describe('Share Request sheet', () => {
       expect(text).toContain(JSON.stringify(typeField.value));
       for (const f of fields) {
         if (f.bytes) continue;
+        // Real human and Age show as plain facts, with no raw true/false under them.
+        if (plainFactShown(f.value, f.leafKey) != null) {
+          expect(text).toContain(JSON.stringify(plainFactShown(f.value, f.leafKey)));
+          continue;
+        }
         expect(text).toContain(JSON.stringify(f.value));
       }
+      expect(text).not.toMatch(/"(true|false)"/);
       // The picture shows as the image sent; other data as its type, size and exact bytes (hex).
       const images = list.findAll(n => n.type === 'Image' && n.props.source?.uri);
       expect(images.map(i => i.props.source.uri)).toEqual([`data:image/png;base64,${PNG.toString('base64')}`]);
