@@ -96,9 +96,6 @@ const find = (tree, id) => tree.root.findAll(n => n.props.testID === id && typeo
 const textOf = tree => JSON.stringify(tree.toJSON());
 // The screen reader label of the element with this test ID.
 const labelOf = (tree, id) => tree.root.findAll(n => n.props.testID === id && n.props.accessibilityLabel)[0]?.props.accessibilityLabel;
-  for (let i = 0; i < texts.length; i += 2) rows[texts[i]] = texts[i + 1];
-  return rows;
-};
 const press = async (tree, id) => {
   await act(async () => {
     find(tree, id).props.onPress();
