@@ -1,8 +1,8 @@
 // The stored steps of Create 06 (Creating.js): the backup record, the profile (createProfileFromSeed,
 // unchanged) and the first-run record. The screen keeps the phases, the navigation and the secrets.
 import {assertProfileNameFree, readStoredAccounts} from '../../utils/asyncStore/authDataStorage';
-import {nextProfileName} from '../logic/profileName';
-import {readProfileNameStrict} from '../state/profileLook';
+import {nextProfileName, uniqueShownName} from '../logic/profileName';
+import {readProfileNameStrict, renameProfileLook} from '../state/profileLook';
 import {createProfileFromSeed} from '../../utils/profile/createProfileFromSeed';
 import {hashAccountId} from '../../utils/crypto/hash';
 import {getKey} from '../../utils/keyGenerator/keyGenerator';
@@ -33,6 +33,18 @@ export async function freeProfileName(deps = {}) {
   return nextProfileName([...accounts.map(a => a.id), ...names]);
 }
 
+// The shown name of a profile restored from a cloud backup: the name stored in the backup, made
+// unique against the shown names on the phone (profileName.js uniqueShownName), or null when the
+// backup holds no name (the profile then shows its auto name). Reads like freeProfileName and throws
+// the same way.
+export async function restoredShownName(backupName, deps = {}) {
+  if (typeof backupName !== 'string' || backupName.trim().length === 0) return null;
+  const accounts = await (deps.readAccounts ?? readStoredAccounts)();
+  const readName = deps.readName ?? readProfileNameStrict;
+  const names = await Promise.all(accounts.map(async a => (await readName(a.accountHash)) ?? a.id));
+  return uniqueShownName(backupName.trim(), names);
+}
+
 // One creation at a time in this app run (Creating.js): the name is picked and the profile saved
 // before the next creation picks its name, so two creations never take the same name and a losing
 // one never clears the records of the winner (createWallet clears the leftovers of its name before
@@ -45,7 +57,8 @@ export function oneCreationAtATime(task) {
 }
 
 // run: the onboarding values of this attempt ({path, profileName, secret, password, seedHasZ,
-// testProfile, useBiometrics, biometricHandle, deviceLock, cloudBackupId, cloudWalletId}). deviceLock (option B):
+// testProfile, useBiometrics, biometricHandle, deviceLock, cloudBackupId, cloudWalletId, shownName}). shownName: the name
+// a cloud restore shows (restoredShownName), written to the profile's look only; profileName stays the key. deviceLock (option B):
 // `password` is the phone lock secret, not a typed password. Returns the account hash. Throws when no wallet
 // was made, or when a step after the profile failed (the caller checks the store).
 // run.mode 'add' (Add account, A2-A4): the wallet is a further account, made inside the app. Its
@@ -179,6 +192,11 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
   // the one of another creation that saved first, so this attempt must not write its file id.
   // A wallet of this attempt that was saved before the error has no file id then: its next cloud
   // backup makes a new file.
+  // A cloud restore shows the name of the backup. Only the look's name is written: profileName (the
+  // key of the records) stays. A failed write leaves the auto name; the wallet is made.
+  if (path === 'import' && run.shownName && run.shownName !== profileName) {
+    await (deps.renameLook ?? renameProfileLook)(accountHash, run.shownName).catch(() => {});
+  }
   await recordCloudFile();
   await recordWalletMade(accountHash, path === 'import' ? 'imported' : 'created');
   return accountHash;

@@ -28,7 +28,7 @@ import ValuButton, {TextLink} from '../../components/ValuButton';
 import {colors, type} from '../../theme/tokens';
 import {hashAccountId} from '../../../utils/crypto/hash';
 import {setHoldOnboarding} from '../../state/redesignState';
-import {createWallet, freeProfileName, oneCreationAtATime} from '../createWallet';
+import {createWallet, freeProfileName, oneCreationAtATime, restoredShownName} from '../createWallet';
 import {readStoredAccounts} from '../../../utils/asyncStore/authDataStorage';
 import {publicIdsForSecret} from '../../accounts/walletIdentity';
 import {accountHoldingWallet} from '../../accounts/accountList';
@@ -149,6 +149,8 @@ export default function Creating({navigation}) {
       await oneCreationAtATime(async () => {
         for (let tries = 1; ; tries += 1) {
           profileName = await freeProfileName();
+          // A cloud restore shows the backup's name (made unique); null: the auto name.
+          const shownName = ob.path === 'import' && ob.cloudName ? await restoredShownName(ob.cloudName) : null;
           try {
             await createWallet(
               {
@@ -166,6 +168,7 @@ export default function Creating({navigation}) {
                 deviceLock: !add && ob.lockChoice === 'device',
                 cloudBackupId: ob.cloudBackupId,
                 cloudWalletId: ob.cloudWalletId,
+                shownName,
               },
               {getState: store.getState, dispatch},
             );

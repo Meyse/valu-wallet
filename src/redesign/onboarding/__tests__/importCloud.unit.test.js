@@ -69,7 +69,7 @@ const bodyText = tree =>
     .find(s => s.startsWith('The backup is from') || s.startsWith('Enter the backup password'));
 
 describe('Import iCloud 03', () => {
-  it('opens the file and goes on to the next step; the name in the backup is not used (Creating names the profile)', async () => {
+  it('opens the file and goes on to the next step; the name in the backup goes to the run (Creating shows it)', async () => {
     mockOb.cloudBackup = {
       kind: 'icloud',
       backupId: 'b'.repeat(32),
@@ -89,7 +89,7 @@ describe('Import iCloud 03', () => {
     const input = tree.root.findByProps({testID: 'cloud-unlock-input'});
     await act(async () => input.props.onChangeText('pw'));
     await act(async () => input.props.onSubmitEditing());
-    expect(mockOb.setRecoverySecret).toHaveBeenCalledWith('test seed', {cloudBackupId: 'a'.repeat(32), cloudWalletId: null});
+    expect(mockOb.setRecoverySecret).toHaveBeenCalledWith('test seed', {cloudBackupId: 'a'.repeat(32), cloudWalletId: null, name: 'Main'});
     expect(navigation.replace).toHaveBeenCalledWith('Name');
   });
 

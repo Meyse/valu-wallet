@@ -67,7 +67,8 @@ jest.mock('../../components/useSecureScreen', () => ({afterSecureScreens: fn => 
 jest.mock('../../accounts/accountActions', () => ({lockWallet: () => {}}));
 jest.mock('../../state/redesignState', () => ({setHoldOnboarding: (...a) => mockHold(...a)}));
 const mockFreeName = jest.fn();
-jest.mock('../createWallet', () => ({createWallet: (...a) => mockCreate(...a), freeProfileName: (...a) => mockFreeName(...a), oneCreationAtATime: task => task()}));
+const mockShownName = jest.fn();
+jest.mock('../createWallet', () => ({createWallet: (...a) => mockCreate(...a), freeProfileName: (...a) => mockFreeName(...a), restoredShownName: (...a) => mockShownName(...a), oneCreationAtATime: task => task()}));
 // A5 (Add profile, recover): the lookup of a profile that holds the wallet, at its storage boundary.
 let mockStored = [];
 let mockPublicIds = [];
@@ -200,6 +201,33 @@ describe('Creating -> identity check', () => {
     expect(mockCreate).toHaveBeenCalledTimes(1);
     expect(mockCreate.mock.calls[0][0].profileName).toBe('Profile 1');
     expect(navigation.replace).toHaveBeenCalledWith('VerifyIdentity');
+  });
+
+  it('a cloud restore: the backup name (made unique) goes to createWallet as the shown name; the key stays "Profile 1"', async () => {
+    mockOb = {...mockOb, path: 'import', secret: 'test secret', cloudName: 'Savings'};
+    mockShownName.mockResolvedValue('Savings 2');
+    mockCreate.mockResolvedValue('new');
+    const navigation = navigationMock();
+    await act(async () => {
+      tree = create(<Creating navigation={navigation} />);
+    });
+    expect(mockShownName).toHaveBeenCalledWith('Savings');
+    expect(mockCreate.mock.calls[0][0]).toMatchObject({profileName: 'Profile 1', shownName: 'Savings 2'});
+  });
+
+  it('no name in the backup, or another way to recover: no shown name (the auto name shows)', async () => {
+    mockCreate.mockResolvedValue('new');
+    for (const ob of [{path: 'import', secret: 's', cloudName: null}, {path: 'create'}]) {
+      mockCreate.mockClear();
+      mockOb = {...mockOb, ...ob, creationStarted: {current: false}};
+      const navigation = navigationMock();
+      await act(async () => {
+        tree = create(<Creating navigation={navigation} />);
+      });
+      expect(mockCreate.mock.calls[0][0].shownName).toBeNull();
+      act(() => tree.unmount());
+    }
+    expect(mockShownName).not.toHaveBeenCalled();
   });
 
   it('a name another creation took first: the next free name is picked and the creation goes on (no name step)', async () => {
