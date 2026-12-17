@@ -6,6 +6,7 @@ import {
   classifyPaste,
   countListWords,
   parsePastedPhrase,
+  suggestionCount,
   wordHelp,
 } from '../importValidation';
 
@@ -98,5 +99,25 @@ describe('paste on the phrase screen', () => {
   it('finds neither in other text', () => {
     expect(classifyPaste('legal winner thank').kind).toBe('none');
     expect(classifyPaste(EXAMPLE_WIF.slice(0, -1) + 'K').kind).toBe('none');
+  });
+});
+
+describe('suggestionCount (the bar stays one row at large system text)', () => {
+  it.each([
+    [1, 3],
+    [1.15, 3],
+    [1.29, 3],
+    [1.3, 2],
+    [1.35, 2],
+    [1.59, 2],
+    [1.6, 1],
+    [2, 1],
+    [3.1, 1],
+  ])('text scale %s shows %s suggestions', (scale, count) => {
+    expect(suggestionCount(scale)).toBe(count);
+  });
+  it('shows 3 when the scale is unknown', () => {
+    expect(suggestionCount(undefined)).toBe(3);
+    expect(suggestionCount(NaN)).toBe(3);
   });
 });

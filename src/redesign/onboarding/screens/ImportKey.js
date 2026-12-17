@@ -73,6 +73,7 @@ export default function ImportKey({navigation, route}) {
   return (
     <>
       <DenseScreen
+        keepHeading
         topBar={
           <TopBar
             onBack={() => navigation.goBack()}

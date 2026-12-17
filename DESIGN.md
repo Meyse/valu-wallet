@@ -1288,6 +1288,15 @@ Decision of 2026-12-17 (Max). Files: `onboarding/import/ImportWaySheet.js`,
   high in a 48 dp touch area, the ripple) on `surfaceCard`. Only list words
   show; the system keyboard still learns nothing (autocorrect off,
   `visible-password` on Android).
+- Large system text (iOS device check of 2026-12-17): the bar stays one row and
+  a word never breaks. From 130 % it shows 2 words, from 160 % 1 word
+  (`suggestionCount`), the row scrolls sideways when they still do not fit
+  (iOS bar and Android chips alike). Continue stays on the keyboard on the
+  phrase screen at every text size (`DenseScreen` `pinFooter`); other dense
+  screens keep the button at the end of the content at large text. Both import
+  screens open with the heading (icon, title, body) in view: with the keyboard
+  open the screen scrolls only as far as the focused field needs
+  (`DenseScreen` `keepHeading`), not "title to the top".
 - A private key pasted on the phrase screen (top bar Paste, or into a slot)
   shows the notice "This is a private key, not words." under the title, with
   the dark button "Use as private key"; it opens the key screen with the key

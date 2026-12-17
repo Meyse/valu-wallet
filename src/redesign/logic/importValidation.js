@@ -11,6 +11,15 @@ export const DEFAULT_PHRASE_LENGTH = 24;
 // Suggestions above the keyboard: at most this many words.
 export const SUGGESTION_LIMIT = 3;
 
+// How many suggestions the bar shows at a system text size (fontScale). The bar stays one row: from
+// 130 % (the stacked size, components/Text.js STACK_SCALE) a word is wide, so fewer show; the rest
+// of the list is one more letter away. iOS: 135 % is the largest normal size, the accessibility sizes
+// go on from 160 %.
+export const suggestionCount = fontScale => {
+  if (!(fontScale >= 1.3)) return SUGGESTION_LIMIT;
+  return fontScale >= 1.6 ? 1 : 2;
+};
+
 const WORDLIST = wordlists.EN;
 const WORDSET = new Set(WORDLIST);
 

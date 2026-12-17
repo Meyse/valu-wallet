@@ -1,7 +1,9 @@
 // Import phrase 03 - Enter phrase, and its invalid-word state. Word 1 is focused when it opens.
 // Opened from the import sheet on Welcome ("Recovery phrase"). Max, 2026-12-17: 24 slots (the Verus
 // standard) and a small link for 12; Paste in the top bar; word suggestions above the keyboard; a
-// pasted private key is caught and opens the key screen. "Use a private key" opens 03b.
+// pasted private key is caught and opens the key screen. "Use a private key" opens 03b. The heading stays
+// in view when the keyboard opens (DenseScreen keepHeading) and Continue stays on the keyboard at large
+// text (pinFooter).
 import React, {useMemo, useRef, useState} from 'react';
 import {AccessibilityInfo, Keyboard, Platform, StyleSheet, View} from 'react-native';
 import {Text} from '../../components/Text';
@@ -215,6 +217,8 @@ export default function ImportPhrase({navigation}) {
     <DenseScreen
       scrollRef={scroll}
       keyboardBar={bar}
+      keepHeading
+      pinFooter
       topBar={
         <TopBar
           onBack={() => navigation.goBack()}

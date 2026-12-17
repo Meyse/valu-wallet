@@ -1,8 +1,9 @@
 // Recovery phrase grid (R03, R11): 2 columns, gap 8, slot H52, radius 24, fill #00000052.
 import React, {forwardRef} from 'react';
-import {Platform, Pressable, StyleSheet, View} from 'react-native';
+import {Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {Text, TextInput, useStacked} from './Text';
 import {colors, radius, type} from '../theme/tokens';
+import {suggestionCount} from '../logic/importValidation';
 import {RIPPLE, pressedStyle, rippleClip} from './press';
 
 const IS_ANDROID = Platform.OS === 'android';
@@ -89,35 +90,52 @@ export function Grid({children}) {
 // side by side, a thin line between them, the label dims while pressed.
 // Android: Material 3 suggestion chips in a row (outline, radius 8, height 32 in a 48 dp touch area,
 // the ripple inside).
+//
+// Large system text (useStacked, 130 % and up): the bar stays one row. A word never breaks: fewer
+// words show (suggestionCount: 2, then 1) and the row scrolls sideways when they still do not fit.
 export function WordSuggestionBar({done, total, words, slot, onPick}) {
   const stacked = useStacked();
+  const {fontScale} = useWindowDimensions();
+  const shown = words.slice(0, suggestionCount(fontScale));
+  const items = shown.map((w, i) => (
+    <Pressable
+      key={w}
+      onPress={() => onPick(w)}
+      accessibilityRole="button"
+      accessibilityLabel={`Use ${w} for word ${slot + 1}`}
+      hitSlop={IS_ANDROID ? 8 : 0}
+      android_ripple={RIPPLE}
+      testID={`word-suggestion-${i}`}
+      style={({pressed}) => [
+        rippleClip,
+        IS_ANDROID ? styles.chip : [styles.suggestion, i > 0 && styles.suggestionLine],
+        stacked && styles.suggestionStacked,
+        pressedStyle(pressed, styles.suggestionPressed),
+      ]}>
+      <Text style={[IS_ANDROID ? type.bodyStrong : type.bodyLarge, styles.suggestionText]}>{w}</Text>
+    </Pressable>
+  ));
   return (
-    <View style={[styles.bar, IS_ANDROID ? styles.barAndroid : styles.barIos, stacked && styles.barStacked]} testID="word-suggestions">
+    <View style={[styles.bar, IS_ANDROID ? styles.barAndroid : styles.barIos]} testID="word-suggestions">
       <Text
-        style={[type.body, styles.barCount]}
+        style={[type.body, styles.barCount, stacked && styles.barCountStacked]}
         accessibilityLabel={`${done} of ${total} words entered`}
         testID="word-count">
         {`${done} of ${total}`}
       </Text>
-      <View style={[styles.barWords, IS_ANDROID && styles.chips]}>
-        {words.map((w, i) => (
-          <Pressable
-            key={w}
-            onPress={() => onPick(w)}
-            accessibilityRole="button"
-            accessibilityLabel={`Use ${w} for word ${slot + 1}`}
-            hitSlop={IS_ANDROID ? 8 : 0}
-            android_ripple={RIPPLE}
-            testID={`word-suggestion-${i}`}
-            style={({pressed}) => [
-              rippleClip,
-              IS_ANDROID ? styles.chip : [styles.suggestion, i > 0 && styles.suggestionLine],
-              pressedStyle(pressed, styles.suggestionPressed),
-            ]}>
-            <Text style={[IS_ANDROID ? type.bodyStrong : type.bodyLarge, styles.suggestionText]}>{w}</Text>
-          </Pressable>
-        ))}
-      </View>
+      {stacked ? (
+        <ScrollView
+          horizontal
+          // A tap on a word must not close the keyboard.
+          keyboardShouldPersistTaps="always"
+          showsHorizontalScrollIndicator={false}
+          style={styles.barScroll}
+          contentContainerStyle={[styles.barScrollContent, IS_ANDROID && styles.chipsRow]}>
+          {items}
+        </ScrollView>
+      ) : (
+        <View style={[styles.barWords, IS_ANDROID && styles.chips]}>{items}</View>
+      )}
     </View>
   );
 }
@@ -145,11 +163,15 @@ const styles = StyleSheet.create({
   input: {flex: 1, color: colors.text, padding: 0, margin: 0, minHeight: 50},
   word: {flex: 1, color: colors.text},
   bar: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 12},
-  // Under a stacked (large) text the count takes its own line.
-  barStacked: {flexWrap: 'wrap', paddingVertical: 4},
   barIos: {minHeight: 44, backgroundColor: colors.surfaceRaised},
   barAndroid: {minHeight: 48, backgroundColor: colors.surfaceCard, paddingHorizontal: 12},
   barCount: {color: colors.textSecondary, fontVariant: ['tabular-nums']},
+  // The count keeps its one line; the words next to it scroll when they do not fit.
+  barCountStacked: {flexShrink: 0},
+  barScroll: {flex: 1},
+  barScrollContent: {alignItems: 'center', flexGrow: 1},
+  chipsRow: {gap: 8, paddingVertical: 8},
+  suggestionStacked: {flex: 0, flexShrink: 0, paddingHorizontal: 16},
   barWords: {flex: 1, flexDirection: 'row', alignItems: 'center', minWidth: 160},
   chips: {gap: 8, flexWrap: 'wrap', paddingVertical: 8},
   suggestion: {flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4},
