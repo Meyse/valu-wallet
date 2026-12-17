@@ -46,7 +46,7 @@ const makeState = () => ({
 });
 
 // replies: one per provisioning request, in order (an Error is thrown).
-const setup = (replies, {onWait} = {}) => {
+const setup = (replies, {onWait, verify = async () => true} = {}) => {
   const state = makeState();
   let link = 0;
   const waits = [];
@@ -69,7 +69,7 @@ const setup = (replies, {onWait} = {}) => {
         if (onWait) onWait(state, waits.length);
       }),
       random: () => 0.5,
-      claimDeps: {valu, sign, setRequested: jest.fn(async () => {}), updatePending: async () => {}, findCoin: id => ({id}), verify: async () => true, uid: () => 'u'},
+      claimDeps: {valu, sign, setRequested: jest.fn(async () => {}), updatePending: async () => {}, findCoin: id => ({id}), verify, uid: () => 'u'},
     },
   );
   return {run, valu, sign, onSend, waits, state};
@@ -96,6 +96,9 @@ describe('free ValuID: the server\'s transient failure is tried again with the s
     expect(isTransientProvisionFailure({...TRANSIENT, decision: {}})).toBe(false);
     expect(isTransientProvisionFailure({...TRANSIENT, success: true})).toBe(false);
     expect(isTransientProvisionFailure({success: false, error: 'Something else failed'})).toBe(false);
+    // A refusal in the reply's code or message is never transient.
+    expect(isTransientProvisionFailure({...TRANSIENT, code: 'BUSY'})).toBe(false);
+    expect(isTransientProvisionFailure({...TRANSIENT, message: 'Name not available'})).toBe(false);
   });
 
   it('the transient reply is tried again; the second try succeeds with the same label and ID address, a fresh deep link and signature', async () => {
@@ -136,9 +139,14 @@ describe('free ValuID: the server\'s transient failure is tried again with the s
     expect(t.valu.provisionIdentityRequest).toHaveBeenCalledTimes(1);
   });
 
-  it('an unknown outcome (timeout, server error, unverified decision) is not tried again', async () => {
+  it('an unknown outcome (unverified decision, timeout, server error, empty reply) is not tried again', async () => {
     const timeout = Object.assign(new Error('timeout of 15000ms exceeded'), {status: undefined});
     const outage = Object.assign(new Error(TRANSIENT.error), {status: 502});
+    // A decision whose signature does not verify: the server may be registering the ID.
+    const unverified = setup([ACCEPTED, ACCEPTED], {verify: async () => false});
+    await expect(unverified.run).rejects.toMatchObject({outcomeUnknown: true});
+    expect(unverified.valu.provisionIdentityRequest).toHaveBeenCalledTimes(1);
+    expect(unverified.waits).toEqual([]);
     for (const first of [timeout, outage, {}]) {
       const t = setup([first, ACCEPTED]);
       await expect(t.run).rejects.toMatchObject({outcomeUnknown: true});
@@ -185,5 +193,35 @@ describe('free ValuID: the server\'s transient failure is tried again with the s
     });
     await expect(s.run).rejects.toMatchObject({code: 'SESSION_CHANGED', notSent: true});
     expect(s.valu.provisionIdentityRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('a profile removal in progress, another network or another signing address during a wait stops: nothing more is sent', async () => {
+    const changes = [
+      // Removed from the profile list (the session changes later).
+      state => {
+        state.authentication.accounts = [{accountHash: 'h2'}];
+      },
+      // Another signing address of the same profile and session.
+      state => {
+        state.authentication.activeAccount = {...state.authentication.activeAccount, keys: {VRSCTEST: {vrpc: {addresses: ['RAnotherAddress']}}}};
+      },
+      // Another network of the same profile and session.
+      state => {
+        state.authentication.activeAccount = {...state.authentication.activeAccount, testnetOverrides: {}};
+      },
+    ];
+    for (const change of changes) {
+      const t = setup([TRANSIENT, ACCEPTED], {onWait: change});
+      await expect(t.run).rejects.toMatchObject({code: 'SESSION_CHANGED', notSent: true});
+      expect(t.valu.provisionIdentityRequest).toHaveBeenCalledTimes(1);
+      expect(t.valu.getValuIdDeepLink).toHaveBeenCalledTimes(1);
+    }
+    // A listed profile goes on.
+    const listed = setup([TRANSIENT, ACCEPTED], {
+      onWait: state => {
+        state.authentication.accounts = [{accountHash: 'h1'}, {accountHash: 'h2'}];
+      },
+    });
+    await expect(listed.run).resolves.toMatchObject({identityAddress: derived});
   });
 });

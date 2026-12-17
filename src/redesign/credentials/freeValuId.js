@@ -228,7 +228,8 @@ export const isTransientProvisionFailure = reply =>
   typeof reply.error === 'string' &&
   TRANSIENT_PROVISION_ERROR.test(reply.error) &&
   // The name in the text is left out first: a label such as "taken_1234" is no refusal.
-  refusalOf({error: reply.error.replace(/name commitment for \S+/gi, 'name commitment')}) === 'failed';
+  // The reply's other fields (code, message) still count: a refusal in them is no transient failure.
+  refusalOf({...reply, error: reply.error.replace(/name commitment for \S+/gi, 'name commitment')}) === 'failed';
 
 // What a failed step logs in a dev build: the HTTP status, an error code of the allowed form and
 // a local reason that this file wrote ({local}). Never a server text (it could echo a token), a

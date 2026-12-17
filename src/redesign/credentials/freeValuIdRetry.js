@@ -13,14 +13,17 @@
 //   (freeIdAddress of the label).
 // - At most RETRY_DELAYS_MS.length (3) tries after the first. Waits: 1 s plus a random 0.5 to 2 s
 //   (two phones that failed together do not try again together), then 5 s, then 15 s.
-// - The profile and session are checked before and after each wait: another one stops it
-//   (SESSION_CHANGED with notSent: nothing of the next try went out).
+// - The profile and session are checked before and after each wait: another one, a profile no
+//   longer in the profile list (a removal in progress), or another network or signing address of
+//   the profile than at the first try stops it (SESSION_CHANGED with notSent: nothing of the next
+//   try went out).
 // - beforeRetry (optional): awaited before each wait; the caller records that no request is out
 //   (valuIdClaim.js clears the sent mark). When it throws, no more tries: the last error stands.
 // - After the last try fails, its error stands (refusal 'failed').
 // The caller (state/valuIdClaim.js startValuIdClaim) is the one claim path of Creating, "Choose
 // another Valu ID" and the claim from Home.
 import {claimFreeValuId} from './freeValuId';
+import {valuNetworkOf} from './devNetworkGuard';
 import {captureSessionScope, sessionScopeIsCurrent} from '../../actions/actions/updates/sessionRequests';
 
 // The fixed part of each wait; the first one also gets RETRY_JITTER_MS times a random number.
@@ -57,7 +60,21 @@ export async function claimFreeValuIdRetrying(label, {getState, sessionScope: st
   const claimOnce = deps.claimOnce ?? claimFreeValuId;
   const wait = deps.wait ?? sleep;
   const random = deps.random ?? Math.random;
-  const current = () => sessionScopeIsCurrent(getState(), sessionScope);
+  // The network and the signing address of the first try: the same key and so the same ID address.
+  const anchorOf = state => {
+    const account = state?.authentication?.activeAccount;
+    const network = valuNetworkOf(account);
+    return `${network}|${account?.keys?.[network]?.vrpc?.addresses?.[0] ?? ''}`;
+  };
+  const anchor = anchorOf(getState());
+  const current = () => {
+    const state = getState();
+    if (!sessionScopeIsCurrent(state, sessionScope)) return false;
+    // A profile being removed leaves the list before the session changes.
+    const accounts = state.authentication?.accounts;
+    if (Array.isArray(accounts) && !accounts.some(a => a?.accountHash === sessionScope.accountHash)) return false;
+    return anchorOf(state) === anchor;
+  };
   for (let retry = 0; ; retry++) {
     try {
       return await claimOnce(label, {getState, sessionScope, onSend}, deps.claimDeps);
