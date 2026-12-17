@@ -96,8 +96,9 @@ export default function ImportKey({navigation, route}) {
                   ref={input}
                   value={key}
                   onChangeText={text => {
-                    // A whole key pasted into the field (more than one character at a time).
-                    const pasted = text.length - key.length > 1 && checkPrivateKey(text).status === 'valid';
+                    // A whole key pasted into the field (not one typed character), also over a
+                    // selected text of the same length.
+                    const pasted = text.length - key.length !== 1 && checkPrivateKey(text).status === 'valid';
                     setKey(text);
                     if (pasted) {
                       setChecked(true);

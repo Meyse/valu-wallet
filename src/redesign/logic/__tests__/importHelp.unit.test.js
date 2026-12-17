@@ -73,6 +73,14 @@ describe('keys typed after a filled word', () => {
     expect(absorbAfterFill(a.carry, 'r')).toEqual({swallow: false, carry: null, text: 'ir'});
   });
 
+  it('keeps swallowed letters that start a new list word ("orb", then "item")', () => {
+    expect(absorbAfterFill({rest: 'it', typed: 'it'}, 'e')).toEqual({swallow: false, carry: null, text: 'ite'});
+  });
+
+  it('takes a paste as it is, not as the rest of the word', () => {
+    expect(absorbAfterFill({rest: 'it', typed: 'i'}, 'abandon')).toEqual({swallow: false, carry: null, text: 'abandon'});
+  });
+
   it('does nothing without a filled word', () => {
     expect(absorbAfterFill(null, 'a')).toEqual({swallow: false, carry: null, text: 'a'});
   });

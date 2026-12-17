@@ -62,12 +62,19 @@ export const absorbAfterFill = (carry, text) => {
   const raw = String(text ?? '');
   if (!carry) return {swallow: false, carry: null, text: raw};
   if (raw.trim().length === 0) return {swallow: true, carry: null, text: ''};
+  // More than one character at once is a paste, not the rest of the word: it goes in as it is.
+  if (normalizeWord(raw).length > 1) return {swallow: false, carry: null, text: raw};
   const typed = carry.typed + normalizeWord(raw);
   if (carry.typed.length < carry.rest.length && carry.rest.startsWith(typed)) {
     return {swallow: true, carry: {...carry, typed}, text: ''};
   }
-  // The filled word was typed to its end: these letters start the next word.
-  if (carry.typed === carry.rest) return {swallow: false, carry: null, text: raw};
+  // The swallowed letters were the whole rest of the filled word, and a letter follows. Mostly the
+  // user typed the word to its end and starts the next one. But "orb" (orbit) then "item" also
+  // swallows "it": when the swallowed letters and this one start a list word, keep them all.
+  if (carry.typed === carry.rest) {
+    const joined = typed;
+    return {swallow: false, carry: null, text: carry.typed && suggestWords(joined, 1).length > 0 ? joined : raw};
+  }
   // The letters were not the rest of the filled word: they are a new word, keep all of them.
   return {swallow: false, carry: null, text: carry.typed + raw};
 };

@@ -56,8 +56,10 @@ export default function ImportPhrase({navigation}) {
   const shownUnknown = result.unknownIndexes.filter(i => i !== focus || help?.unknown);
   const allFilled = words.every(w => normalizeWord(w).length > 0);
 
+  // A refused paste: {text, top}. The top bar Paste shows it under the title, near the button; a
+  // paste into a slot shows it under the grid, with the word errors.
   let error = null;
-  if (pasteError) error = pasteError;
+  if (pasteError) error = pasteError.top ? null : pasteError.text;
   else if (shownUnknown.length > 0) {
     const n = shownUnknown[0];
     error =
@@ -105,7 +107,7 @@ export default function ImportPhrase({navigation}) {
   const pick = (i, word, rest = null) => {
     setWords(prev => prev.map((w, k) => (k === i ? word : w)));
     if (i < count - 1) {
-      carry.current = rest != null && !normalizeWord(words[i + 1]) ? {slot: i + 1, rest, typed: ''} : null;
+      carry.current = rest != null ? {slot: i + 1, rest, typed: ''} : null;
       refs.current[i + 1]?.focus();
     } else {
       carry.current = null;
@@ -145,7 +147,7 @@ export default function ImportPhrase({navigation}) {
     if (/\s/.test(text) && text.trim().length > 0) {
       const placed = placeWords(words, i, text);
       if (placed.overflow) {
-        setPasteError(`The copied text has ${placed.overflow} words. Only ${count - i} fit from word ${i + 1}.`);
+        setPasteError({text: `The copied text has ${placed.overflow} words. Only ${count - i} fit from word ${i + 1}.`, top: false});
         return;
       }
       setWords(placed.words);
@@ -154,8 +156,11 @@ export default function ImportPhrase({navigation}) {
     }
     const clean = text.replace(/\s/g, '').toLowerCase();
     const before = normalizeWord(words[i]);
-    // Typed on (not deleted): when only one list word starts with the text, it fills the slot.
-    if (clean.length > before.length && clean.startsWith(before)) {
+    // Typed on (not deleted): when only one list word starts with the text, it fills the slot and
+    // the focus moves on. Only into an empty next slot: in the last slot, or before a word already
+    // there, the keys that follow would change a word (the bar still shows the word to tap).
+    const nextEmpty = i < count - 1 && !normalizeWord(words[i + 1]);
+    if (nextEmpty && clean.length > before.length && clean.startsWith(before)) {
       const {unique} = wordHelp(clean);
       if (unique) {
         pick(i, unique, unique.slice(clean.length));
@@ -171,12 +176,13 @@ export default function ImportPhrase({navigation}) {
     else if (found.kind === 'key') showKey(found.key);
     else {
       setPastedKey(null);
-      setPasteError('The copied text is not a recovery phrase or a private key.');
+      setPasteError({text: 'The copied text is not a recovery phrase or a private key.', top: true});
     }
   };
 
   // A refused paste leaves the earlier words in the grid: they must not go on as the phrase.
-  const canContinue = result.status === 'valid' && !pasteError;
+  // A caught key is not the phrase either: the words behind its notice do not go on.
+  const canContinue = result.status === 'valid' && !pasteError && !pastedKey;
 
   const next = () => {
     if (!canContinue) return;
@@ -223,6 +229,7 @@ export default function ImportPhrase({navigation}) {
             title={`Enter your ${count} words`}
             body="Type each word, or paste all of them."
           />
+          {pasteError?.top ? <ErrorText>{pasteError.text}</ErrorText> : null}
           {pastedKey ? (
             <View style={styles.notice} testID="import-key-notice">
               <Text style={[type.bodyLarge, styles.noticeText]} accessibilityLiveRegion="polite">
