@@ -660,22 +660,24 @@ export function PillButton({icon, label, onPress, testID}) {
 // each platform. iOS: the iOS 26 bar button with a title, a capsule of interactive Liquid Glass
 // (DESIGN.md, Platform: iOS; below iOS 26 a plain capsule that dims on a press). Android: a Material 3
 // text button in the top app bar, no fill, a ripple inside its 48 dp touch area (Platform: Android).
-export function HeaderButton({label, onPress, testID}) {
+export function HeaderButton({label, onPress, testID, disabled = false}) {
   const text = (
     // a11y-reason: the label sits in the fixed-height top bar (44 pt / 48 dp, it cannot grow); it
-    // stops at 150 %, as the Android tab bar labels.
-    <Text style={[type.bodyStrong, styles.headerLabel]} numberOfLines={1} maxFontSizeMultiplier={1.5}>
+    // stops at 150 %, as the Android tab bar labels. A disabled button (an inactive control, WCAG
+    // 1.4.3 exception) is dimmed to 40 %.
+    <Text style={[type.bodyStrong, styles.headerLabel, disabled && styles.headerLabelOff]} numberOfLines={1} maxFontSizeMultiplier={1.5}>
       {label}
     </Text>
   );
   if (IS_ANDROID) {
     return (
       <Pressable
-        onPress={onPress}
+        onPress={disabled ? undefined : onPress}
         accessibilityRole="button"
         accessibilityLabel={label}
+        accessibilityState={{disabled}}
         testID={testID}
-        android_ripple={RIPPLE}
+        android_ripple={disabled ? undefined : RIPPLE}
         style={[rippleClip, styles.headerAndroid]}>
         {text}
       </Pressable>
@@ -683,13 +685,14 @@ export function HeaderButton({label, onPress, testID}) {
   }
   return (
     <Pressable
-      onPress={onPress}
+      onPress={disabled ? undefined : onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{disabled}}
       hitSlop={4}
       testID={testID}
-      style={({pressed}) => [pressed && !GLASS_SUPPORTED && {opacity: 0.7}]}>
-      <GlassSurface style={styles.headerIos}>{text}</GlassSurface>
+      style={({pressed}) => [pressed && !disabled && !GLASS_SUPPORTED && {opacity: 0.7}]}>
+      <GlassSurface style={styles.headerIos} interactive={!disabled}>{text}</GlassSurface>
     </Pressable>
   );
 }
@@ -1359,6 +1362,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   right: {marginLeft: 'auto'},
+  headerLabelOff: {opacity: 0.4},
   headerLabel: {color: colors.text},
   confirmLabelOff: {color: colors.textSecondary},
   headerIos: {minHeight: 44, minWidth: 44, borderRadius: 22, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center'},

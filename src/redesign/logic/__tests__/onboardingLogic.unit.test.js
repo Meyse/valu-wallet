@@ -247,20 +247,20 @@ describe('profile name rule (V11)', () => {
     expect(checkProfileName('    ', []).status).toBe('empty');
   });
 
-  it('takes 1 and 50 characters, and refuses 51', () => {
+  it('takes 1 and 16 characters, and refuses 17', () => {
     expect(checkProfileName('a', []).status).toBe('valid');
-    expect(checkProfileName('a'.repeat(50), []).status).toBe('valid');
-    expect(checkProfileName('a'.repeat(51), []).status).toBe('tooLong');
+    expect(checkProfileName('a'.repeat(16), []).status).toBe('valid');
+    expect(checkProfileName('a'.repeat(17), []).status).toBe('tooLong');
     // The spaces at the ends do not count.
-    expect(checkProfileName(` ${'a'.repeat(50)} `, []).status).toBe('valid');
+    expect(checkProfileName(` ${'a'.repeat(16)} `, []).status).toBe('valid');
   });
 
-  it('the field stops at 50 characters', () => {
-    expect(PROFILE_NAME_MAX).toBe(50);
+  it('the field stops at 16 characters (Max 2026-12-17)', () => {
+    expect(PROFILE_NAME_MAX).toBe(16);
   });
 
   it('has no character rule', () => {
-    expect(checkProfileName('Ünïcødé ☕ #1 / test', []).status).toBe('valid');
+    expect(checkProfileName('Ünïcødé ☕ #1 / t', []).status).toBe('valid');
   });
 
   it('finds an exact duplicate, also with spaces at the ends', () => {

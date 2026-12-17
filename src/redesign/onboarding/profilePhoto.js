@@ -38,3 +38,63 @@ export async function pickProfilePhoto(source, lib = pickerLib) {
     return {error: 'failed'};
   }
 }
+
+// Edit profile (Max 2026-12-17): the round crop step after Take photo or Choose photo, with
+// react-native-image-crop-picker (iOS TOCropViewController, Android uCrop): a round mask, move and
+// zoom, then Set. The result is a square JPEG of at most 512 px; the app draws it in a circle.
+// Returns {uri} | {cancelled: true} | {error: 'failed'}. Never throws. The crop's file is removed by
+// cleanCrop once state/profileLook.js has a copy.
+const CROP_SIZE = 512;
+const cropLib = () => {
+  const m = require('react-native-image-crop-picker');
+  return m?.default ?? m;
+};
+
+export async function cropProfilePhoto(uri, lib = cropLib) {
+  try {
+    const cropper = lib();
+    const image = await cropper.openCropper({
+      path: uri,
+      mediaType: 'photo',
+      width: CROP_SIZE,
+      height: CROP_SIZE,
+      cropperCircleOverlay: true,
+      freeStyleCropEnabled: false,
+      cropperRotateButtonsHidden: true,
+      cropperToolbarTitle: 'Move and scale',
+      cropperChooseText: 'Set',
+      cropperCancelText: 'Cancel',
+      cropperToolbarColor: '#292929',
+      cropperStatusBarLight: true,
+      cropperNavigationBarLight: false,
+      cropperToolbarWidgetColor: '#FFFFFF',
+      cropperActiveWidgetColor: '#2E91FA',
+      compressImageQuality: 0.8,
+      forceJpg: true,
+      includeBase64: false,
+      includeExif: false,
+    });
+    const path = image?.path;
+    if (!path) return {error: 'failed'};
+    return {uri: path.startsWith('file://') ? path : `file://${path}`};
+  } catch (e) {
+    if (e?.code === 'E_PICKER_CANCELLED') return {cancelled: true};
+    return {error: 'failed'};
+  }
+}
+
+// Removes the crop's temporary file (in the app's cache folder). Never throws. RNFS, not the
+// library's cleanSingle: on Android that one asks for the storage permission first.
+const fsLib = () => {
+  const m = require('react-native-fs');
+  return m?.default ?? m;
+};
+
+export async function cleanCrop(uri, fs = fsLib) {
+  if (typeof uri !== 'string' || !uri) return;
+  try {
+    await fs().unlink(uri.replace(/^file:\/\//, ''));
+  } catch (e) {
+    // It stays in the cache folder, which the system clears.
+  }
+}

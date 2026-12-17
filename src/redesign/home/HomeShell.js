@@ -47,7 +47,7 @@ import ReceiveCredential from '../credentials/ReceiveCredential';
 import ShareRequest from '../credentials/ShareRequest';
 import ScanRequest from '../credentials/ScanRequest';
 import {clearRequests, useKeptRequests} from '../credentials/credentialRequests';
-import RenameProfile from '../accounts/RenameProfile';
+import EditProfile from '../accounts/EditProfile';
 import CreateValuId from '../onboarding/screens/CreateValuId';
 import IdentityCheck from '../credentials/IdentityCheck';
 
@@ -146,6 +146,9 @@ function credentialSheets() {
       <SheetStack.Screen name="RedesignShareRequest" component={ShareRequest} getId={requestIdOf} />
       {/* The credential view: the user looks at one card and goes back. */}
       <SheetStack.Screen name="RedesignCredentialDetail" component={CredentialDetail} options={BAR_SHEET_OPTIONS} />
+      {/* Edit profile (Max 2026-12-17): iOS the full-height system sheet with Cancel and Done in the
+          system bar; Android a full-screen page of the main stack (MainStack). */}
+      {NATIVE_SHEET ? <SheetStack.Screen name="RedesignEditProfile" component={EditProfile} options={BAR_SHEET_OPTIONS} /> : null}
     </SheetStack.Group>
   );
 }
@@ -274,7 +277,7 @@ function MainStack() {
         <Stack.Screen name="RedesignManageAccounts" component={ManageAccounts} />
         <Stack.Screen name="RedesignSecurity" component={SecurityScreen} />
         <Stack.Screen name="RedesignChangePassword" component={ChangePassword} />
-        <Stack.Screen name="RedesignRenameProfile" component={RenameProfile} />
+        {NATIVE_SHEET ? null : <Stack.Screen name="RedesignEditProfile" component={EditProfile} />}
         <Stack.Screen name="RedesignAddAccount" component={AddAccount} options={{gestureEnabled: false}} />
         {NATIVE_SHEET ? null : <Stack.Screen name="RedesignScanRequest" component={ScanRequest} />}
         <Stack.Screen name="RedesignActivity" component={ActivityScreen} />

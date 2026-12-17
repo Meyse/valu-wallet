@@ -2,8 +2,11 @@
 // 2026-12-08); since 2026-12-17 the rule of the rename on the Profile tab. The rule is the one the source already has (ChooseName.js, storeUser in
 // authDataStorage.js): 1 to 50 characters, no character rule, and a duplicate is an exact match
 // with the id of a profile on the phone ("Main" and "main" are two names). New here: the spaces at
-// both ends are cut, and the field stops at 50 characters.
-export const PROFILE_NAME_MAX = 50;
+// both ends are cut, and the field stops at PROFILE_NAME_MAX characters. 16 since 2026-12-17 (Max,
+// Edit profile): the narrowest row that shows the name (Select profile, 162 px on a 390 px iPhone)
+// shows 16 characters in full. Names made before (up to 50) stay as they are until a rename; the
+// cloud backup keeps its own limit (cloudBackup.js BACKUP_NAME_MAX), so they still restore.
+export const PROFILE_NAME_MAX = 16;
 
 // accounts: the profiles on the phone (state.authentication.accounts, each with its name in `id`).
 // Returns the cut name and one status: 'empty' | 'tooLong' | 'duplicate' | 'valid'.
@@ -31,7 +34,7 @@ export const nextProfileName = (taken = []) => {
   }
 };
 
-// Rename (Profile tab, Profile name): the rule of checkProfileName, with a duplicate being an exact
+// Rename (Profile tab, Edit profile): the rule of checkProfileName, with a duplicate being an exact
 // match with the shown name of another profile. The stored name (account.id) never changes, so it
 // is not compared. others: the shown names of the other profiles. current: this profile's shown
 // name. Adds the status 'same' (the name did not change).

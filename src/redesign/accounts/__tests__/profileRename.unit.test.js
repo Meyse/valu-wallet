@@ -9,10 +9,10 @@ import {accountPasswordMatches, readStoredAccounts} from '../../../utils/asyncSt
 import {checkPinForUser} from '../../../utils/asyncStore/asyncStore';
 import {P1, hashOf, passwordOfAccount, seedAccounts, seedOf, storedUsers} from '../../../tests/helpers/accountFixtures';
 import {AUTO_PROFILE_NAME, PROFILE_NAME_MAX, checkProfileRename, nextProfileName} from '../../logic/profileName';
-import {readProfileLook, resetProfileLookCache, setValuIdOffer, writeValuId} from '../../state/profileLook';
+import {readProfileLook, renameProfileLook as renameProfileLookForTest, resetProfileLookCache, setValuIdOffer, writeValuId} from '../../state/profileLook';
 import {readBackup, recordNeedsBackup} from '../../state/backupState';
 import {freeProfileName, oneCreationAtATime} from '../../onboarding/createWallet';
-import {renameProfile} from '../profileRename';
+import {renameProfile, saveProfileEdit} from '../profileRename';
 
 jest.setTimeout(60000);
 
@@ -32,12 +32,15 @@ describe('the name of a new profile (no name step)', () => {
 });
 
 describe('the rename rule', () => {
-  it('cuts the spaces at both ends; 1 to 50 characters; not the shown name of another profile', () => {
+  it('cuts the spaces at both ends; 1 to 16 characters; not the shown name of another profile', () => {
     expect(checkProfileRename('  Bob  ', ['Main'], 'Profile 1')).toEqual({name: 'Bob', status: 'valid'});
     expect(checkProfileRename('   ', [], 'Profile 1').status).toBe('empty');
     expect(checkProfileRename('', [], 'Profile 1').status).toBe('empty');
     expect(checkProfileRename('a'.repeat(PROFILE_NAME_MAX), [], 'x').status).toBe('valid');
     expect(checkProfileRename('a'.repeat(PROFILE_NAME_MAX + 1), [], 'x').status).toBe('tooLong');
+    expect(PROFILE_NAME_MAX).toBe(16);
+    expect(checkProfileRename('Wedding week pot', [], 'Profile 1').status).toBe('valid');
+    expect(checkProfileRename('Wedding week pots', [], 'Profile 1').status).toBe('tooLong');
     expect(checkProfileRename('Main', ['Main'], 'Profile 1').status).toBe('duplicate');
     // The rule of the old name step: "Main" and "main" are two names.
     expect(checkProfileRename('main', ['Main'], 'Profile 1').status).toBe('valid');
@@ -118,6 +121,32 @@ describe('rename at the storage boundary', () => {
     // A shown name taken by a rename counts too.
     await renameProfile(oldHash, 'Bob');
     expect((await renameProfile(newHash, 'Bob')).status).toBe('duplicate');
+  });
+
+  it('Edit profile: a rename, a new icon and Remove photo keep the stored account id, the keys and every record', async () => {
+    const usersBefore = await storedUsers();
+    const fox = {emoji: '🚀', color: '#899BFF'};
+    expect(await saveProfileEdit(newHash, 'Wedding week pot', {icon: fox, photo: null})).toEqual({name: 'Wedding week pot', status: 'valid'});
+    expect(await storedUsers()).toEqual(usersBefore);
+    expect((await readStoredAccounts()).find(a => a.accountHash === newHash).id).toBe(NEW);
+    expect(await accountPasswordMatches(newHash, P1)).toBe(true);
+    resetProfileLookCache();
+    const look = await readProfileLook(newHash);
+    // No photo: the letter placeholder shows (AccountUi.js ProfilePhoto).
+    expect(look).toMatchObject({name: 'Wedding week pot', icon: fox, photo: null, idOffer: true});
+    expect(look.valuId).toMatchObject({fqn: ID.fqn, status: 'registering'});
+  });
+
+  it('Edit profile: an unchanged name is not written; a taken or too long name saves nothing', async () => {
+    const before = await AsyncStorage.getItem(`valu.redesign.profile.${newHash}`);
+    expect((await saveProfileEdit(newHash, OLD, {icon: {emoji: '🚀', color: '#899BFF'}})).status).toBe('duplicate');
+    expect((await saveProfileEdit(newHash, 'x'.repeat(PROFILE_NAME_MAX + 1), {photo: null})).status).toBe('tooLong');
+    expect(await AsyncStorage.getItem(`valu.redesign.profile.${newHash}`)).toBe(before);
+    // A name of the older 50 character rule stays as it is when only the icon changes.
+    await renameProfileLookForTest(oldHash, 'A name from the older longer rule');
+    expect((await saveProfileEdit(oldHash, ' A name from the older longer rule ', {icon: {emoji: '🚀', color: '#899BFF'}})).status).toBe('same');
+    resetProfileLookCache();
+    expect(await readProfileLook(oldHash)).toMatchObject({name: 'A name from the older longer rule', icon: {emoji: '🚀', color: '#899BFF'}});
   });
 
   it('refuses a profile that is not on the phone', async () => {
