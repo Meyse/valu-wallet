@@ -713,7 +713,9 @@ describe('share sheet words', () => {
     const unknown = describeAsk(detailOf(requestWith({searchDataKey: [{[OTHER]: Buffer.from('x')}]}))).criteria[0];
     expect(criterionSentence(unknown)).toBe(`From a credential where ${OTHER} is “x”`);
     expect(confirmSentence({...unknown, text: null}, 'credential')).toBe(`Sending also confirms that this credential has the field ${OTHER}.`);
-    expect(confirmSentence(ask.criteria[0], 'credential')).toBe('Sending also confirms that this credential is named “Proof of personhood”.');
+    // The name search: the credential row shows the name, so no sentence (Max 2026-12-17).
+    expect(confirmSentence(ask.criteria[0], 'credential')).toBeNull();
+    expect(confirmSentence(first, 'pass')).toBe('Sending also confirms that the first name is “Alex”.');
   });
 
   it('says a request was already answered for HTTP 409, and never shows the library text', () => {

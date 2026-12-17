@@ -273,6 +273,9 @@ describe('Share Request sheet, partial data', () => {
     expect(text).toContain('UK passport (test)');
     expect(text).toContain('Issued by iLDXrgGXHxQRaQ9x7AAWKortf7T98YZ1Tn');
     expect(text).not.toContain('From a credential');
+    // The row shows the name: no "Sending also confirms that this credential is named …" (Max 2026-12-17), and no empty line.
+    expect(text).not.toContain('is named');
+    expect(tree.root.findAll(n => n.props?.testID === 'share-confirms' && typeof n.type === 'string')).toHaveLength(0);
     expect(find(tree, 'share-continue')).toBeTruthy();
   });
 

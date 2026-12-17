@@ -100,9 +100,12 @@ const isTitleKey = c => c.key === ATTESTATION_NAME.vdxfid;
 const fieldWords = c => (c.known ? `the ${c.label.toLowerCase()}` : c.label);
 export const criterionSentence = c =>
   isTitleKey(c) ? `From a credential named “${c.text}”` : `From a credential where ${fieldWords(c)} is “${c.text}”`;
+// What else a matching answer reveals, or null when the sheet shows it already: a search on the
+// credential's own name says nothing the credential row does not show (Max 2026-12-17: no "Sending
+// also confirms that this pass is named “HumanPass”.").
 export const confirmSentence = (c, kindWord) => {
   if (c.text != null) {
-    return isTitleKey(c) ? `Sending also confirms that this ${kindWord} is named “${c.text}”.` : `Sending also confirms that ${fieldWords(c)} is “${c.text}”.`;
+    return isTitleKey(c) ? null : `Sending also confirms that ${fieldWords(c)} is “${c.text}”.`;
   }
   const article = /^[aeiou]/i.test(c.label) ? 'an' : 'a';
   return `Sending also confirms that this ${kindWord} has ${c.known ? `${article} ${c.label.toLowerCase()}` : `the field ${c.label}`}.`;

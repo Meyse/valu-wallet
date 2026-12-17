@@ -856,9 +856,11 @@ export default function ShareRequest({navigation, route}) {
           {/* A search key that is not sent still tells the requester something when the credential matches. */}
           {ask.criteria
             .filter(c => !c.shared)
-            .map((c, i) => (
+            .map(c => confirmSentence(plainCriterion(c), kindWord))
+            .filter(Boolean)
+            .map((sentence, i) => (
               <Text key={`confirms-${i}`} style={[type.caption, styles.text]} testID="share-confirms">
-                {confirmSentence(plainCriterion(c), kindWord)}
+                {sentence}
               </Text>
             ))}
           {/* A request for some fields: every one of them here. A whole credential: the personal
