@@ -395,7 +395,8 @@ describe('Share Request sheet', () => {
       expect(text).toContain(JSON.stringify('00ff10deadbeef0102030405060708090a0b0c0d0e0f'));
       // In the list of what is sent, a text value shows as sent, never as "Yes" or "No".
       expect(fields.some(f => f.value === 'true' || f.value === 'false')).toBe(true);
-      expect(text).not.toContain('"Yes"');
+      // Only the two plain facts (Real human, Age) read as words: one "Yes", no "No".
+      expect(text.split('"Yes"')).toHaveLength(2);
       expect(text).not.toContain('"No"');
     } finally {
       __state.items = saved;
