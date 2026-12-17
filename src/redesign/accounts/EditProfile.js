@@ -13,7 +13,7 @@
 // Photo: Take photo / Choose photo (onboarding/profilePhoto.js), then the round crop step, then Set.
 // Remove photo goes back to the letter placeholder (AccountUi.js ProfilePhoto).
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {ActionSheetIOS, Alert, Platform, ScrollView, StyleSheet, View} from 'react-native';
+import {ActionSheetIOS, Alert, Keyboard, Platform, ScrollView, StyleSheet, View} from 'react-native';
 import {usePreventRemove} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {useSelector} from 'react-redux';
@@ -22,6 +22,7 @@ import {TEXT_FIELD_LABEL, Text, TextInput} from '../components/Text';
 import {TextLink} from '../components/ValuButton';
 import {BACK_LEFT_ANDROID, BackButton, ErrorText, HeaderButton, useTopBarTop} from '../components/Layout';
 import {SheetFrame} from '../components/Sheet';
+import {holdNoWindowPan} from '../components/windowPan';
 import {AFTER_DISMISS, useAfterDismiss} from '../components/useAfterDismiss';
 import SheetScreen from '../credentials/SheetScreen';
 import {PROFILE_NAME_MAX} from '../logic/profileName';
@@ -43,10 +44,15 @@ const PHOTO = 112;
 const PLACEHOLDER_IOS = '#FFFFFF85';
 const CHIP = 40;
 
+// As the Valu ID field (onboarding/screens/CreateValuId.js NO_AUTOFILL): on Android the visible-
+// password variation keeps Gboard from suggesting an email address or other personal info (QA
+// 2026-12-17: autoComplete off alone did not); the text still shows, nothing is masked.
 const NO_AUTOFILL = Platform.select({
-  ios: {textContentType: 'none', autoCorrect: false},
-  default: {autoComplete: 'off', importantForAutofill: 'no', autoCorrect: false},
+  ios: {textContentType: 'none', autoCorrect: false, spellCheck: false},
+  default: {autoComplete: 'off', importantForAutofill: 'no', autoCorrect: false, spellCheck: false, keyboardType: 'visible-password'},
 });
+// Room kept between the helper line under the Name field and the keyboard.
+const KEYBOARD_ROOM = 16;
 
 const PHOTO_ERRORS = {
   denied: {title: 'Camera access is off', body: 'Turn it on in Settings to take a photo.'},
@@ -73,7 +79,7 @@ function PhotoHead({photo, name, icon, onPress}) {
 
 // iOS: the inset grouped row (system pattern, as Settings > General > About > Name): the field
 // with the clear button; the section header above, the footer under it.
-function NameRowIos({value, onChangeText, onSubmit, footer, invalid}) {
+function NameRowIos({value, onChangeText, onSubmit, onFocus, footer, invalid}) {
   return (
     <View style={styles.group}>
       <Text {...TEXT_FIELD_LABEL} style={[type.labelSmall, styles.sectionLabel]}>
@@ -83,6 +89,7 @@ function NameRowIos({value, onChangeText, onSubmit, footer, invalid}) {
         <TextInput
           value={value}
           onChangeText={onChangeText}
+          onFocus={onFocus}
           maxLength={Math.max(PROFILE_NAME_MAX, value.length)}
           placeholder={EDIT_COPY.placeholderIos}
           placeholderTextColor={PLACEHOLDER_IOS}
@@ -113,7 +120,7 @@ function NameRowIos({value, onChangeText, onSubmit, footer, invalid}) {
 // Android: the app's own field (the field of the old name step, RenameProfile.js styles.field;
 // onboarding/fieldCard.js fieldStyles): the label above, blue edge when focused, red with an error;
 // the help text or the error under it, the count at the right.
-function NameFieldAndroid({value, onChangeText, onSubmit, footer, invalid}) {
+function NameFieldAndroid({value, onChangeText, onSubmit, onFocus, footer, invalid}) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={styles.group}>
@@ -124,7 +131,10 @@ function NameFieldAndroid({value, onChangeText, onSubmit, footer, invalid}) {
         <TextInput
           value={value}
           onChangeText={onChangeText}
-          onFocus={() => setFocused(true)}
+          onFocus={() => {
+            setFocused(true);
+            onFocus?.();
+          }}
           onBlur={() => setFocused(false)}
           maxLength={Math.max(PROFILE_NAME_MAX, value.length)}
           placeholder={EDIT_COPY.placeholderAndroid}
@@ -215,6 +225,50 @@ export default function EditProfile({navigation}) {
   const saved = useRef(false);
   const busyRef = useRef(false);
   const next = useAfterDismiss();
+
+  // The keyboard (QA 2026-12-17, 360 x 640 and iPhone): the Name field AND its helper, counter and
+  // error line stay above it, and nothing else scrolls (the photo stayed under the title bar).
+  // Android: the window does not pan (as DenseScreen, Layout.js); the page ends at the keyboard top,
+  // so the scroll area shrinks. iOS: a bottom content inset of the keyboard's height; the sheet's
+  // automatic adjustment scrolled the photo under the title.
+  const scrollRef = useRef(null);
+  const groupRef = useRef(null);
+  const offset = useRef(0);
+  const keyboardTop = useRef(0);
+  const [keyboard, setKeyboard] = useState(0);
+  useEffect(() => {
+    const release = IS_IOS ? null : holdNoWindowPan();
+    const subs = [
+      Keyboard.addListener(IS_IOS ? 'keyboardWillShow' : 'keyboardDidShow', e => {
+        keyboardTop.current = e.endCoordinates?.screenY ?? 0;
+        setKeyboard(Math.max(0, e.endCoordinates?.height ?? 0));
+      }),
+      Keyboard.addListener(IS_IOS ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboard(0)),
+    ];
+    return () => {
+      subs.forEach(sub => sub.remove());
+      release?.();
+    };
+  }, []);
+  // Scrolls only as far as the group's end needs; nothing moves when it is in view already.
+  const revealTimer = useRef(null);
+  const revealName = () => {
+    clearTimeout(revealTimer.current);
+    revealTimer.current = setTimeout(() => {
+      const scroll = scrollRef.current;
+      const group = groupRef.current;
+      if (!scroll || !group || !Keyboard.isVisible?.()) return;
+      group.measureInWindow((gx, gy, gw, gh) => {
+        scroll.measureInWindow((sx, sy, sw, sh) => {
+          const limit = IS_IOS ? keyboardTop.current : sy + sh;
+          if (!(limit > 0)) return;
+          const over = gy + gh + KEYBOARD_ROOM - limit;
+          if (over > 1) scroll.scrollTo({y: offset.current + over, animated: true});
+        });
+      });
+    }, 120);
+  };
+  useEffect(() => () => clearTimeout(revealTimer.current), []);
 
   const raw = value ?? current;
   const icon = {emoji: emoji ?? first.icon.emoji, color: color ?? first.icon.color};
@@ -363,15 +417,23 @@ export default function EditProfile({navigation}) {
     }
   };
 
+  // The helper becomes the error (and the counter changes) while the keyboard is open.
+  const footerKey = footer.error ?? footer.help;
+  useEffect(() => {
+    if (keyboard > 0) revealName();
+  }, [keyboard, footerKey]);
+
   const invalid = state.nameError != null && (state.nameError !== 'empty' || !IS_IOS);
   const content = (
     <>
       <PhotoHead photo={photo} name={shownLetterName} icon={icon} onPress={openPhotoActions} />
-      {IS_IOS ? (
-        <NameRowIos value={raw} onChangeText={changeName} onSubmit={save} footer={footer} invalid={invalid} />
-      ) : (
-        <NameFieldAndroid value={raw} onChangeText={changeName} onSubmit={save} footer={footer} invalid={invalid} />
-      )}
+      <View ref={groupRef} collapsable={false}>
+        {IS_IOS ? (
+          <NameRowIos value={raw} onChangeText={changeName} onSubmit={save} onFocus={revealName} footer={footer} invalid={invalid} />
+        ) : (
+          <NameFieldAndroid value={raw} onChangeText={changeName} onSubmit={save} onFocus={revealName} footer={footer} invalid={invalid} />
+        )}
+      </View>
       <View style={styles.rows}>
         <IconColorRows emoji={icon.emoji} color={icon.color} onEmoji={setEmoji} onColor={setColor} headingStyle={styles.rowHeading} />
       </View>
@@ -402,7 +464,16 @@ export default function EditProfile({navigation}) {
         onClose={close}
         cancelLabel={EDIT_COPY.cancel}
         confirm={{label: EDIT_COPY.done, onPress: save, disabled: !state.canSave, loading: busy, testID: 'edit-profile-done'}}
-        scrollProps={{keyboardShouldPersistTaps: 'handled', automaticallyAdjustKeyboardInsets: true}}
+        scrollProps={{
+          ref: scrollRef,
+          onScroll: e => {
+            offset.current = e.nativeEvent.contentOffset.y;
+          },
+          scrollEventThrottle: 16,
+          keyboardShouldPersistTaps: 'handled',
+          contentInset: {bottom: keyboard},
+          scrollIndicatorInsets: {bottom: keyboard},
+        }}
         testID="edit-profile">
         {content}
       </SheetScreen>
@@ -410,7 +481,7 @@ export default function EditProfile({navigation}) {
   }
 
   return (
-    <View style={styles.page} testID="edit-profile">
+    <View style={[styles.page, keyboard > 0 && {paddingBottom: keyboard + insets.bottom}]} testID="edit-profile">
       <View style={[styles.topRow, {paddingTop: barTop}]}>
         <BackButton onPress={close} icon="back" label="Back" testID="edit-profile-back" />
         <Text style={[type.titlePage, styles.title]} accessibilityRole="header" numberOfLines={1} ellipsizeMode="tail">
@@ -419,6 +490,11 @@ export default function EditProfile({navigation}) {
         <HeaderButton label={EDIT_COPY.save} onPress={save} disabled={!state.canSave} testID="edit-profile-save" />
       </View>
       <ScrollView
+        ref={scrollRef}
+        onScroll={e => {
+          offset.current = e.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={16}
         style={styles.flex}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[styles.pageContent, {paddingBottom: Math.max(insets.bottom, 16) + 24}]}>

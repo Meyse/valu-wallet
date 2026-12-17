@@ -265,6 +265,8 @@ describe('the round crop step', () => {
     expect(await cropProfilePhoto('file:///tmp/pick.jpg', () => ({openCropper}), 'android')).toEqual({uri: 'file:///cache/crop.jpg'});
     const options = openCropper.mock.calls[0][0];
     expect(options).toMatchObject({path: 'file:///tmp/pick.jpg', cropperCircleOverlay: true, cropperChooseText: 'Set', width: 512, height: 512});
+    // Dark toolbar: the status bar is not the light one (uCrop: true is dark icons).
+    expect(options.cropperStatusBarLight).toBe(false);
     // One output file (no second compression).
     expect(options.compressImageQuality).toBeUndefined();
     openCropper.mockRejectedValueOnce(Object.assign(new Error('x'), {code: 'E_PICKER_CANCELLED'}));

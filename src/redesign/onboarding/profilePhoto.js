@@ -72,7 +72,8 @@ export async function cropProfilePhoto(uri, lib = cropLib, os = Platform.OS) {
       cropperChooseText: 'Set',
       cropperCancelText: 'Cancel',
       cropperToolbarColor: '#292929',
-      cropperStatusBarLight: true,
+      // uCrop: true is a light status bar (dark icons). The toolbar is dark, so false: light icons.
+      cropperStatusBarLight: false,
       cropperNavigationBarLight: false,
       cropperToolbarWidgetColor: '#FFFFFF',
       cropperActiveWidgetColor: '#2E91FA',
