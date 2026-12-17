@@ -266,11 +266,11 @@ function AskedRow({label, value, sub, required}) {
   const long = LONG_TOKEN.test(value) || (!!sub && LONG_TOKEN.test(sub));
   const spoken = [label, value, sub, required ? 'required' : null].filter(Boolean).join(', ');
   return (
+    // No `disabled` on a row that does not expand: a screen reader would read it as dimmed.
     <Pressable
-      onPress={() => long && setOpen(o => !o)}
-      disabled={!long}
+      onPress={long ? () => setOpen(o => !o) : undefined}
       accessible
-      accessibilityRole={long ? 'button' : undefined}
+      accessibilityRole={long ? 'button' : 'text'}
       accessibilityLabel={spoken}
       accessibilityHint={long ? (open ? 'Shortens the value' : 'Shows the full value') : undefined}
       android_ripple={long ? RIPPLE : undefined}
