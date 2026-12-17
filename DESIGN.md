@@ -927,7 +927,9 @@ while it can be answered (its row has a close mark).
 - Do: confirm in a sheet (Figma "Send selected attributes?"): the send mark,
   the title "Send selected attributes?" ("Sign response?" when the request
   gives no response address), "Are you sure you want to send your selected
-  data to:" ("… sign your selected data for:"), the requester pill (plain, no
+  data to:" (a whole credential: "Are you sure you want to send all N fields
+  of your <credential> to:"; sign only: "… sign your selected data for:"), the
+  requester pill (plain, no
   tap), and one line for what happens next that follows the response mode:
   "ValuMe sends it to <host>." (POST), "Then ValuMe opens <host> to finish."
   (redirect), "ValuMe only signs. Nothing is sent." (none). Blue "Send"
