@@ -275,3 +275,19 @@ it('makes "See more" white only when it is the one filled button on Home, else t
   expect(seeMoreVariant({requestCount: 1, otherFilledButton: true})).toBe('subtle');
   expect(seeMoreVariant({requestCount: 2, otherFilledButton: false})).toBe('subtle');
 });
+
+it('names the shared item: "<requester>" / "You shared your HumanPass"', async () => {
+  const {rememberShare, clearRequests} = require('../credentialRequests');
+  mockState.attestation = {};
+  let tree;
+  await act(async () => {
+    tree = create(<Probe />);
+  });
+  await act(async () => mockFinish && mockFinish({}));
+  await act(async () => {
+    rememberShare('cc'.repeat(20), 'age-check.example', false, 'HumanPass');
+  });
+  expect(seen.rows.map(r => [r.title, r.body])).toEqual([['age-check.example', 'You shared your HumanPass']]);
+  await act(async () => clearRequests());
+  await act(async () => tree.unmount());
+});
