@@ -6,7 +6,7 @@ import React from 'react';
 import {ActionSheetIOS, Alert} from 'react-native';
 import {act, create} from 'react-test-renderer';
 import {PROFILE_NAME_MAX} from '../../logic/profileName';
-import {EDIT_COPY, askDiscard, editState, nameFooter, photoActions} from '../profileEdit';
+import {EDIT_COPY, askDiscard, editState, nameFooter, photoActions, revealOffset} from '../profileEdit';
 
 const HASH = 'ab12cd34ef56';
 const PHOTO = `file:///docs/profilePhotos/${HASH}-1.jpg`;
@@ -273,5 +273,17 @@ describe('the round crop step', () => {
     expect(await cropProfilePhoto('file:///tmp/pick.jpg', () => ({openCropper}), 'android')).toEqual({cancelled: true});
     openCropper.mockRejectedValueOnce(new Error('broken'));
     expect(await cropProfilePhoto('file:///tmp/pick.jpg', () => ({openCropper}), 'android')).toEqual({error: 'failed'});
+  });
+});
+
+describe('the Name group above the keyboard', () => {
+  it('scrolls only as far as the group, with its room, needs above the end of the visible area', () => {
+    // Group ends at 330 (+16 room), visible area 236 high at offset 0: 110 over.
+    expect(revealOffset({groupBottom: 330, offset: 0, viewport: 236, room: 16})).toBe(110);
+    // Already scrolled 42: only the rest.
+    expect(revealOffset({groupBottom: 330, offset: 42, viewport: 236, room: 16})).toBe(110);
+    // In view (with its room): nothing moves.
+    expect(revealOffset({groupBottom: 330, offset: 110, viewport: 236, room: 16})).toBeNull();
+    expect(revealOffset({groupBottom: 200, offset: 0, viewport: 236, room: 16})).toBeNull();
   });
 });

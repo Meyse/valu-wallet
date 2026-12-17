@@ -86,3 +86,11 @@ export const photoActions = hasPhoto => [
   {key: 'library', title: 'Choose photo', body: 'From your photos', icon: 'photo28'},
   ...(hasPhoto ? [{key: 'remove', title: EDIT_COPY.removePhoto, body: 'Show your first letter', icon: 'trash48', danger: true}] : []),
 ];
+
+// Where to scroll so the Name group's bottom (groupBottom, in the content) and room under it stay
+// above the end of the visible scroll area (viewport, from its layout, which ends at the keyboard
+// top). null: it is in view already, nothing moves.
+export const revealOffset = ({groupBottom, offset, viewport, room}) => {
+  const over = groupBottom + room - (offset + viewport);
+  return over > 1 ? offset + over : null;
+};

@@ -34,7 +34,7 @@ import {openSettingsThen} from '../cloud/openSettingsThen';
 import {colors, radius, type} from '../theme/tokens';
 import {ProfileIcon, ProfilePhoto} from './AccountUi';
 import {placeholderIcon, profileShown, profileValuId, validProfileIcon} from './accountList';
-import {EDIT_COPY, askDiscard, editState, nameFooter, photoActions} from './profileEdit';
+import {EDIT_COPY, askDiscard, editState, nameFooter, photoActions, revealOffset} from './profileEdit';
 import {saveProfileEdit} from './profileRename';
 
 const IS_IOS = Platform.OS === 'ios';
@@ -44,12 +44,12 @@ const PHOTO = 112;
 const PLACEHOLDER_IOS = '#FFFFFF85';
 const CHIP = 40;
 
-// As the Valu ID field (onboarding/screens/CreateValuId.js NO_AUTOFILL): on Android the visible-
-// password variation keeps Gboard from suggesting an email address or other personal info (QA
-// 2026-12-17: autoComplete off alone did not); the text still shows, nothing is masked.
+// No autofill suggestion in the Name field. Android keeps the normal text keyboard (automatic
+// capitals and suggestions): a name field without capitals is worse than a possible email
+// suggestion (Max's orchestrator, 2026-12-18; the visible-password variation was removed).
 const NO_AUTOFILL = Platform.select({
-  ios: {textContentType: 'none', autoCorrect: false, spellCheck: false},
-  default: {autoComplete: 'off', importantForAutofill: 'no', autoCorrect: false, spellCheck: false, keyboardType: 'visible-password'},
+  ios: {textContentType: 'none', autoCorrect: false},
+  default: {autoComplete: 'off', importantForAutofill: 'no', autoCorrect: false},
 });
 // Room kept between the helper line under the Name field and the keyboard.
 const KEYBOARD_ROOM = 16;
@@ -250,17 +250,46 @@ export default function EditProfile({navigation}) {
       release?.();
     };
   }, []);
+  // Android: from the layout the scroll area reports (its height after the page shrank for the
+  // keyboard) and the group's own place in the content. No window measuring and no
+  // Keyboard.isVisible(): the old UI's activateKeyboardListener removes React Native's own keyboard
+  // listeners, so isVisible() is always false there and the round 1 reveal never ran (QA 360 x 640,
+  // 2026-12-18). The same way DenseScreen (Layout.js) scrolls to a field.
+  const viewport = useRef(0);
+  const groupBox = useRef({y: 0, height: 0});
+  const keyboardNow = useRef(0);
+  keyboardNow.current = keyboard;
+  const revealAndroid = () => {
+    const scroll = scrollRef.current;
+    if (!scroll || !(keyboardNow.current > 0)) return;
+    // The scroll area's own height is what counts; the keyboard top from the keyboard event also
+    // limits it, should the page not have shrunk yet.
+    scroll.measureInWindow((x, sy) => {
+      const above = keyboardTop.current - sy;
+      const to = revealOffset({
+        groupBottom: groupBox.current.y + groupBox.current.height,
+        offset: offset.current,
+        viewport: above > 0 ? Math.min(viewport.current, above) : viewport.current,
+        room: KEYBOARD_ROOM,
+      });
+      if (viewport.current > 0 && groupBox.current.height > 0 && to != null) scroll.scrollTo({y: to, animated: true});
+    });
+  };
   // Scrolls only as far as the group's end needs; nothing moves when it is in view already.
   const revealTimer = useRef(null);
   const revealName = () => {
     clearTimeout(revealTimer.current);
     revealTimer.current = setTimeout(() => {
+      if (!IS_IOS) {
+        revealAndroid();
+        return;
+      }
       const scroll = scrollRef.current;
       const group = groupRef.current;
       if (!scroll || !group || !Keyboard.isVisible?.()) return;
       group.measureInWindow((gx, gy, gw, gh) => {
         scroll.measureInWindow((sx, sy, sw, sh) => {
-          const limit = IS_IOS ? keyboardTop.current : sy + sh;
+          const limit = keyboardTop.current;
           if (!(limit > 0)) return;
           const over = gy + gh + KEYBOARD_ROOM - limit;
           if (over > 1) scroll.scrollTo({y: offset.current + over, animated: true});
@@ -421,13 +450,24 @@ export default function EditProfile({navigation}) {
   const footerKey = footer.error ?? footer.help;
   useEffect(() => {
     if (keyboard > 0) revealName();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- revealName reads refs only; run on the keyboard and the helper line.
   }, [keyboard, footerKey]);
 
   const invalid = state.nameError != null && (state.nameError !== 'empty' || !IS_IOS);
   const content = (
     <>
       <PhotoHead photo={photo} name={shownLetterName} icon={icon} onPress={openPhotoActions} />
-      <View ref={groupRef} collapsable={false}>
+      <View
+        ref={groupRef}
+        collapsable={false}
+        onLayout={
+          IS_IOS
+            ? undefined
+            : e => {
+                groupBox.current = {y: e.nativeEvent.layout.y, height: e.nativeEvent.layout.height};
+                revealName();
+              }
+        }>
         {IS_IOS ? (
           <NameRowIos value={raw} onChangeText={changeName} onSubmit={save} onFocus={revealName} footer={footer} invalid={invalid} />
         ) : (
@@ -493,6 +533,11 @@ export default function EditProfile({navigation}) {
         ref={scrollRef}
         onScroll={e => {
           offset.current = e.nativeEvent.contentOffset.y;
+        }}
+        // The page shrank for the keyboard (or grew back): show the Name group above it.
+        onLayout={e => {
+          viewport.current = e.nativeEvent.layout.height;
+          if (keyboardNow.current > 0) revealName();
         }}
         scrollEventThrottle={16}
         style={styles.flex}
