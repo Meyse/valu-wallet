@@ -1,30 +1,41 @@
-// Home parts of the credential flows (Figma "Home"): the open requests of this session as cards
-// (issuer, what it is, time, Dismiss and See more), the "Requests & Credentials" empty state, and
-// the activity rows of accepted credentials and passes.
+// Home parts of the credential flows (Figma "Home"): the open requests of this session as rows of
+// one card (issuer tile, name, issuer and time, tag, close mark; Max 2026-12-17), the "Requests &
+// Credentials" empty state, and the activity rows of accepted credentials and passes.
 import React, {useState} from 'react';
-import {Image, StyleSheet, View} from 'react-native';
+import {Image, Pressable, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import {SvgXml} from 'react-native-svg';
-import ValuButton from '../components/ValuButton';
+import Icon from '../components/Icon';
+import {RIPPLE, RIPPLE_ICON, pressedStyle, rippleClip} from '../components/press';
 import {colors, radius, type} from '../theme/tokens';
 import {timeAgo} from '../state/welcomeState';
 import {closeRequest, useOpenRequests, useSharedActivity} from './credentialRequests';
 import {useStoredCredentials} from './useStoredCredentials';
 import {cardTextColour, NEUTRAL_CARD_COLOUR} from './credentialFormat';
+import {rowCloseLabel} from './rowClose';
 import {HOME_SVG} from '../home/homeArt';
-
-// The two buttons are 40 high (design): 4 above and below reach 48 (accessibility rule 4). Not to
-// the sides: the buttons are 8 apart.
-const BUTTON_SLOP = {top: 4, bottom: 4};
 
 const KIND_TAG = {offer: 'Credential', pass: 'Pass', credential: 'Credential', share: 'Request'};
 
-// Variant of "See more" (DESIGN.md, Primary button: one filled button per view, and a full screen has
-// no blue button). Home is a full screen: "See more" is the white primary button only when it is the
-// one filled button on Home (one request card, no card above with its own button: backup or welcome).
-// Otherwise it is the dark quiet button, as Dismiss next to it.
-export const seeMoreVariant = ({requestCount, otherFilledButton}) =>
-  requestCount === 1 && !otherFilledButton ? 'primary' : 'subtle';
+// The trailing close mark: the mark of the Home rows (home/IdentityRow.js), 20, in the status line
+// colour with a 2 stroke.
+const CLOSE_ICON = 20;
+const TRAIL_COLOR = '#EBEBEBCC';
+
+// One open request as a Home row (Max, 2026-12-17: no buttons on the card). An offer (credential or
+// pass): the item's name ("HumanPass") as the title, the issuer and the time on the line under it. A
+// share request: the requester as the title, what it asks and the time under it. `label`: the one
+// screen reader element of the row (name, kind, issuer or ask, time).
+export function requestRowFor(item, now = Date.now()) {
+  const tag = KIND_TAG[item?.kind] ?? 'Request';
+  const share = item?.kind === 'share';
+  const title = share ? item.title : item?.body || item?.title || '';
+  const from = share ? item.body : item?.body && item.title !== item.body ? item.title : null;
+  const when = item?.receivedAt != null ? timeAgo(item.receivedAt, now) : null;
+  const line = [from, when].filter(Boolean).join(' · ');
+  const label = [title, share ? 'request' : `${tag.toLowerCase()} from ${from || 'an issuer'}`, share && from ? from : null, when].filter(Boolean).join(', ');
+  return {title, line, tag, share, label};
+}
 
 // 40 x 40 tile in the card colour with the issuer mark (Figma Home "Activity") or else the logo
 // text; dark or light, whichever reads better on that colour.
@@ -61,40 +72,53 @@ export const requestTestId = hex => {
   return `home-request-${h.toString(16).padStart(8, '0')}`;
 };
 
-function RequestCard({item, onOpen, seeMore}) {
-  const tag = KIND_TAG[item.kind] ?? 'Request';
+// One request row in the form of the Home rows (home/IdentityRow.js: 40 tile, title 16 / 19 / 600,
+// one status line, one trailing slot centred in the row, its centre 28 from the card edge). A tap on
+// the row opens the sheet; the close mark is a button of its own (48 touch area) that dismisses the
+// request, as "Dismiss" did.
+function RequestRow({item, onOpen, first}) {
+  const row = requestRowFor(item);
+  const id = requestTestId(item.hex);
   return (
-    <View style={styles.card} testID={requestTestId(item.hex)}>
-      <View style={styles.cardRow}>
+    <View testID={id}>
+      {first ? null : <View style={styles.rowDivider} />}
+      <Pressable
+        onPress={() => onOpen(item)}
+        accessibilityRole="button"
+        accessibilityLabel={row.label}
+        accessibilityHint="Opens details"
+        android_ripple={RIPPLE}
+        testID="home-request-open"
+        style={({pressed}) => [rippleClip, styles.row, pressedStyle(pressed, {opacity: 0.7})]}>
         <CredentialTile logo={(item.title || '').charAt(0).toUpperCase()} />
-        <View style={styles.cardText}>
+        <View style={styles.rowText}>
           <View style={styles.titleRow}>
-            <Text style={[type.label, styles.text, styles.flex]} numberOfLines={1} ellipsizeMode="middle">
-              {item.title}
-            </Text>
-            <Text style={[type.caption, {color: item.kind === 'share' ? colors.androidActive : colors.highlight}]}>{tag}</Text>
+            {/* The title and the line wrap (a 360 dp phone, larger text): never cut off. */}
+            <Text style={[type.label, styles.text, styles.flex]}>{row.title}</Text>
+            <Text style={[type.caption, {color: row.share ? colors.androidActive : colors.highlight}]}>{row.tag}</Text>
           </View>
-          {item.body ? (
-            <Text style={[type.caption, styles.muted]} numberOfLines={2}>
-              {item.body}
-            </Text>
-          ) : null}
-          <Text style={[type.caption, styles.muted]}>{timeAgo(item.receivedAt)}</Text>
+          {row.line ? <Text style={[type.bodySmall, styles.lineText]}>{row.line}</Text> : null}
         </View>
-      </View>
-      <View style={styles.buttons}>
-        <ValuButton label="Dismiss" variant="subtle" onPress={() => closeRequest(item.hex)} style={styles.button} hitSlop={BUTTON_SLOP} testID="home-request-dismiss" />
-        <ValuButton label="See more" variant={seeMore} onPress={() => onOpen(item)} style={styles.button} hitSlop={BUTTON_SLOP} testID="home-request-open" />
-      </View>
+        <View style={styles.trail} />
+      </Pressable>
+      <Pressable
+        onPress={() => closeRequest(item.hex)}
+        accessibilityRole="button"
+        accessibilityLabel={rowCloseLabel({title: row.title})}
+        android_ripple={RIPPLE_ICON}
+        testID="home-request-dismiss"
+        style={({pressed}) => [styles.close, pressedStyle(pressed, {opacity: 0.7})]}>
+        <Icon name="close" size={CLOSE_ICON} color={TRAIL_COLOR} />
+      </Pressable>
     </View>
   );
 }
 
 // Open requests, or the empty state when there are none. showEmpty: no other card is on Home, so
-// this area has the Figma height (header to "Activity") and Activity stays in place when a request
-// card takes the place of the empty state. otherFilledButton: Home shows another filled button (the
-// backup or welcome card), so "See more" is the quiet button.
-export function HomeRequests({navigation, showEmpty, otherFilledButton = false}) {
+// this area has the Figma height (header to "Activity") and Activity stays in place when the
+// request card takes the place of the empty state. below: a Home row or card is above this one (the
+// card then sits 12 under it, as the second of two rows).
+export function HomeRequests({navigation, showEmpty, below = false}) {
   // Only checked requests: the sheet names them (issuer or requester, and the item) once the check
   // has passed. A request still being checked or refused has no title and is not shown.
   const requests = useOpenRequests().filter(r => r.title);
@@ -112,10 +136,11 @@ export function HomeRequests({navigation, showEmpty, otherFilledButton = false})
       </View>
     ) : null;
   }
+  // Several open requests: rows of one card, a 1 px line between them.
   return (
-    <View style={[styles.list, showEmpty && styles.area]} testID="home-requests">
-      {requests.map(item => (
-        <RequestCard key={item.hex} item={item} onOpen={open} seeMore={seeMoreVariant({requestCount: requests.length, otherFilledButton})} />
+    <View style={[styles.card, below && styles.cardBelow]} testID="home-requests">
+      {requests.map((item, index) => (
+        <RequestRow key={item.hex} item={item} onOpen={open} first={index === 0} />
       ))}
     </View>
   );
@@ -158,13 +183,20 @@ const styles = StyleSheet.create({
   center: {textAlign: 'center'},
   tile: {width: 40, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center'},
   tileImage: {width: 28, height: 28, resizeMode: 'contain'},
-  list: {paddingHorizontal: 16, gap: 12, marginTop: 24},
-  card: {padding: 16, gap: 20, borderRadius: radius.lg, backgroundColor: colors.surfaceCard, borderWidth: 1, borderColor: colors.border},
-  cardRow: {flexDirection: 'row', gap: 12},
-  cardText: {flex: 1, gap: 2},
-  titleRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
-  buttons: {flexDirection: 'row', gap: 8},
-  button: {flex: 1, minHeight: 40, borderRadius: 20},
+  // The card of the Home rows (home/IdentityRow.js): 33 under the header, 12 under a row above.
+  card: {marginTop: 33, marginHorizontal: 16, borderRadius: radius.lg, backgroundColor: colors.surfaceCard, overflow: 'hidden'},
+  cardBelow: {marginTop: 12},
+  row: {flexDirection: 'row', alignItems: 'center', gap: 16, padding: 16},
+  rowText: {flex: 1, gap: 4},
+  titleRow: {flexDirection: 'row', alignItems: 'flex-start', gap: 8},
+  // The status line colour of the Home rows (textSecondary at 80 %).
+  lineText: {color: colors.textSecondary, opacity: 0.8},
+  // The 1 px line between two rows, as in the Activity list: under the text column (16 + 40 + 16
+  // from the left), to the card's inner edge.
+  rowDivider: {height: 1, marginLeft: 72, marginRight: 16, backgroundColor: colors.borderSubtle},
+  // The empty trailing slot: 24 wide at 16 from the edge (centre 28); the close button covers it.
+  trail: {width: 24},
+  close: {position: 'absolute', top: 0, bottom: 0, right: 4, width: 48, alignItems: 'center', justifyContent: 'center'},
   // Figma Home 2078:34913: header bottom at 111, "Activity" at 486, with 32 above it in HomeScreen.
   // At least that height; on a taller phone the area grows (HomeScreen middle) and Activity stays at
   // the bottom (Screens V4 Home, Max 2026-12-16).
