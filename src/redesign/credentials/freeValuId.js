@@ -211,6 +211,25 @@ export const refusalOf = errorOrReply => {
   return 'failed';
 };
 
+// The server's transient failure of a provisioning request (staging, measured 2026-12-18): two
+// claims at the same moment, the second one answered with HTTP 200, no decision and
+// {success: false, error: "The name commitment for <label>... failed: Unable to prepare offer tx:
+// bad-txns-inputs-spent"}. The server leaves no job behind; the same request sent again (fresh
+// deep link and signature) about a second later succeeded. Only a reply with no decision,
+// success false, this error text and no real refusal in it (refusalOf 'failed').
+export const TRANSIENT_PROVISION_ERROR = /name commitment .* failed|Unable to prepare offer tx|bad-txns-inputs-spent/i;
+export const isTransientProvisionFailure = reply =>
+  !!reply &&
+  typeof reply === 'object' &&
+  reply.decision == null &&
+  reply.signing_id == null &&
+  reply.signature == null &&
+  reply.success === false &&
+  typeof reply.error === 'string' &&
+  TRANSIENT_PROVISION_ERROR.test(reply.error) &&
+  // The name in the text is left out first: a label such as "taken_1234" is no refusal.
+  refusalOf({error: reply.error.replace(/name commitment for \S+/gi, 'name commitment')}) === 'failed';
+
 // What a failed step logs in a dev build: the HTTP status, an error code of the allowed form and
 // a local reason that this file wrote ({local}). Never a server text (it could echo a token), a
 // key, a signature or a body.
@@ -392,7 +411,14 @@ export async function claimFreeValuId(label, {getState, sessionScope: startScope
   // A plain API refusal (no provisioning decision in it). A reply that carries a decision is
   // verified first, whatever else it says.
   const isDecision = reply.decision != null || reply.signing_id != null || reply.signature != null;
-  if (!isDecision && (reply.error || reply.success === false)) throw refused(refusalOf(reply), 'provision-identity-request', reply);
+  if (!isDecision && (reply.error || reply.success === false)) {
+    // The server's transient failure of its own name commitment (freeValuIdRetry.js): 'failed',
+    // and the same claim can be sent again.
+    const transient = isTransientProvisionFailure(reply);
+    const e = refused(transient ? 'failed' : refusalOf(reply), 'provision-identity-request', reply);
+    if (transient) e.transient = true;
+    throw e;
+  }
 
   // Valu's signature on the reply, required on every network, before any part of it is used (a
   // FAILED state included): an unverified reply changes nothing.

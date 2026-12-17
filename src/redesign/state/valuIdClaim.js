@@ -8,6 +8,8 @@
 //            -> refused {refusal}              (Customize your profile offers another name)
 //   claiming -> failed                         (the chain says "absent" PENDING_LIMIT_MS after the claim)
 //   claiming (never sent) -> refused 'failed'  (retryable: Customize your profile offers it again)
+// The server's transient failure of a claim (two claims at the same moment) is tried again with the
+// same label, up to 3 times, while the record stays "claiming" (freeValuIdRetry.js).
 // A claim whose outcome the app does not know (closed, another profile opened after the request
 // went out, the answer lost or unusable) stays "claiming": its ID address is known before the claim
 // (freeIdAddress), so the chain check decides it as well. No second claim while one is pending.
@@ -41,7 +43,8 @@ import {useCallback, useRef} from 'react';
 import {useFocusEffect} from '@react-navigation/native';
 import {useSelector, useStore} from 'react-redux';
 import {serverTextOf} from '../credentials/serverText';
-import {checkFreeId, claimFreeValuId, freeIdAddress, freeIdFqn, idRegistration} from '../credentials/freeValuId';
+import {checkFreeId, freeIdAddress, freeIdFqn, idRegistration} from '../credentials/freeValuId';
+import {claimFreeValuIdRetrying} from '../credentials/freeValuIdRetry';
 import {valuNetworkOf} from '../credentials/devNetworkGuard';
 import {captureSessionScope, scopeSessionAction, sessionScopeIsCurrent} from '../../actions/actions/updates/sessionRequests';
 import {deleteProvisionedIds, linkVerusId} from '../../actions/actions/services/dispatchers/verusid/verusid';
@@ -136,9 +139,22 @@ export async function startValuIdClaim(label, {getState, now = Date.now}, deps =
       const id = await writeValuId(accountHash, cur => (cur?.label === label && cur.status === 'claiming' ? {...cur, sent: true} : undefined));
       if (!(id?.label === label && id.status === 'claiming' && id.sent)) throw new Error('not recorded');
     };
+    // Before the wait of a retry (freeValuIdRetry.js): the server refused the last request with its
+    // transient failure and holds no job, so no request is out. The record says so (sent: false)
+    // while the claim waits; it stays "claiming" (the ID is shown as being made). An app closed
+    // during the wait then finds an unsent claim and makes it retryable (releaseUnsent). The next
+    // try marks it sent again (onSend).
+    const beforeRetry = async () => {
+      const id = await writeValuId(accountHash, cur => (cur?.label === label && cur.status === 'claiming' ? {...cur, sent: false} : undefined));
+      if (!(id?.label === label && id.status === 'claiming' && id.sent === false)) throw new Error('not recorded');
+    };
     let claimed;
     try {
-      claimed = await (deps.claim ?? claimFreeValuId)(label, {getState, sessionScope, onSend});
+      claimed = await claimFreeValuIdRetrying(
+        label,
+        {getState, sessionScope, onSend, beforeRetry},
+        {...(deps.claim ? {claimOnce: deps.claim} : {}), ...(deps.wait ? {wait: deps.wait} : {}), ...(deps.random ? {random: deps.random} : {})},
+      );
     } catch (e) {
       // The request may have gone out: the chain decides (the derived address is in the record).
       // If it never went out, the claim can be tried again.

@@ -356,3 +356,115 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
     expect(await readProfileLook(HASH)).toMatchObject({name: 'New', valuId: {fqn: 'old_1234.valuid@'}});
   });
 });
+
+// The server's transient failure of a claim (staging, measured 2026-12-18): the claim is tried
+// again with the same label in this layer, the one path of Creating, "Choose another Valu ID" and
+// the claim from Home. Expected values from the brief of 2026-12-18.
+describe('free ValuID claim: the server\'s transient failure is tried again', () => {
+  const transient = () => Object.assign(new Error('Your ID was not made.'), {refusal: 'failed', transient: true});
+  const accepted = label => ({fqn: `${label}.valuid@`, label, identityAddress: `iDerived-${label}`, network: 'VRSCTEST'});
+  // One try: the sent mark, then the reply of `outcomes` in order (an Error is thrown).
+  const tries = outcomes =>
+    jest.fn(async (label, {onSend}) => {
+      await onSend();
+      const o = outcomes.shift();
+      if (o instanceof Error) throw o;
+      return o;
+    });
+  let warn;
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    resetProfileLookCache();
+    mockCurrent = true;
+    jest.restoreAllMocks();
+    warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => warn.mockRestore());
+
+  it('a transient failure, then success: "registering" with the same label and ID address; "claiming" (unsent) during the wait', async () => {
+    const seen = [];
+    const claim = tries([transient(), accepted('bob_4821')]);
+    const wait = jest.fn(async () => {
+      seen.push(await readValuId(HASH));
+      // No second claim and no chain check while the retry runs.
+      expect(await startValuIdClaim('other_1234', {getState}, {check: jest.fn(), claim: jest.fn()})).toBeNull();
+      expect(await recheckValuId({getState, now: () => NOW}, {registration: jest.fn()})).toBe('claiming');
+    });
+    expect(await startValuIdClaim('bob_4821', {getState, now: () => NOW}, {check: jest.fn(), claim, wait, random: () => 0})).toBe('registering');
+    expect(claim).toHaveBeenCalledTimes(2);
+    expect(claim.mock.calls.map(c => c[0])).toEqual(['bob_4821', 'bob_4821']);
+    expect(claim.mock.calls[1][1].sessionScope).toEqual(claim.mock.calls[0][1].sessionScope);
+    expect(wait).toHaveBeenCalledWith(1500);
+    expect(seen[0]).toMatchObject({status: 'claiming', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', sent: false});
+    expect(await readValuId(HASH)).toMatchObject({status: 'registering', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', sent: true});
+  });
+
+  it('a real refusal or an unknown outcome is not tried again', async () => {
+    const wait = jest.fn(async () => {});
+    const no = tries([Object.assign(new Error('taken'), {refusal: 'unavailable'}), accepted('bob_4821')]);
+    expect(await startValuIdClaim('bob_4821', {getState}, {check: jest.fn(), claim: no, wait})).toBe('refused');
+    expect(no).toHaveBeenCalledTimes(1);
+    expect(await readValuId(HASH)).toMatchObject({status: 'refused', refusal: 'unavailable'});
+    await AsyncStorage.clear();
+    resetProfileLookCache();
+    // Even marked transient, an unknown outcome is never sent again: the chain decides.
+    const lost = tries([Object.assign(transient(), {outcomeUnknown: true}), accepted('bob_4821')]);
+    expect(await startValuIdClaim('bob_4821', {getState}, {check: jest.fn(), claim: lost, wait})).toBe('claiming');
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(await readValuId(HASH)).toMatchObject({status: 'claiming', sent: true});
+    expect(wait).not.toHaveBeenCalled();
+  });
+
+  it('three failed retries end in refused "failed", after waits of 1 s + random 0.5-2 s, 5 s and 15 s', async () => {
+    const claim = tries([transient(), transient(), transient(), transient(), accepted('bob_4821')]);
+    const wait = jest.fn(async () => {});
+    expect(await startValuIdClaim('bob_4821', {getState}, {check: jest.fn(), claim, wait, random: () => 1 / 3})).toBe('refused');
+    expect(claim).toHaveBeenCalledTimes(4);
+    expect(wait.mock.calls.map(c => c[0])).toEqual([2000, 5000, 15000]);
+    expect(await readValuId(HASH)).toMatchObject({status: 'refused', refusal: 'failed'});
+  });
+
+  it('a profile change during a wait stops the retries: refused "failed", nothing more sent', async () => {
+    const claim = tries([transient(), accepted('bob_4821')]);
+    const wait = jest.fn(async () => {
+      mockCurrent = false;
+    });
+    expect(await startValuIdClaim('bob_4821', {getState}, {check: jest.fn(), claim, wait})).toBe('refused');
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(await readValuId(HASH)).toMatchObject({status: 'refused', refusal: 'failed'});
+  });
+
+  it('an app closed during a wait: the next check makes the claim retryable (refused "failed"), never stuck at Making', async () => {
+    // The record as the wait leaves it.
+    let left;
+    const claim = tries([transient(), accepted('bob_4821')]);
+    const wait = jest.fn(async () => {
+      left = await readValuId(HASH);
+    });
+    await startValuIdClaim('bob_4821', {getState, now: () => NOW}, {check: jest.fn(), claim, wait});
+    await AsyncStorage.clear();
+    resetProfileLookCache();
+    await writeValuId(HASH, left);
+    const registration = jest.fn();
+    expect(await recheckValuId({getState, now: () => NOW}, {registration})).toBe('refused');
+    expect(registration).not.toHaveBeenCalled();
+    expect(await readValuId(HASH)).toMatchObject({status: 'refused', refusal: 'failed', label: 'bob_4821'});
+    // And the same name can be claimed again.
+    const again = tries([accepted('bob_4821')]);
+    expect(await startValuIdClaim('bob_4821', {getState}, {check: jest.fn(), claim: again})).toBe('registering');
+  });
+
+  it('a sent mark that cannot be cleared before the wait: no retry, refused "failed" as before', async () => {
+    const claim = jest.fn(async (label, {onSend}) => {
+      await onSend();
+      // The next write (the clear of the sent mark) fails.
+      jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('disk full'));
+      throw transient();
+    });
+    const wait = jest.fn(async () => {});
+    expect(await startValuIdClaim('bob_4821', {getState}, {check: jest.fn(), claim, wait})).toBe('refused');
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(wait).not.toHaveBeenCalled();
+    expect(await readValuId(HASH)).toMatchObject({status: 'refused', refusal: 'failed'});
+  });
+});
