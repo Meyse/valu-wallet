@@ -284,6 +284,7 @@ export default function EditProfile({navigation}) {
             {text: 'Open Settings', onPress: () => openSettingsThen(() => {})},
           ]
         : [{text: 'OK'}],
+      {userInterfaceStyle: 'dark'},
     );
   };
 
