@@ -95,12 +95,8 @@ const hexOf = request => request.toBuffer().toString('hex');
 const askRequest = () => GenericRequest.fromWalletDeeplinkUri(askFixture.deeplink);
 const find = (tree, id) => tree.root.findAll(n => n.props.testID === id && typeof n.type !== 'string')[0];
 const textOf = tree => JSON.stringify(tree.toJSON());
-// The rows of the confirm step as {label: value}: each label with its own value.
-const destinationRows = tree => {
-  const texts = find(tree, 'share-destination')
-    .findAll(n => n.type === 'Text')
-    .map(n => [].concat(n.props.children).join(''));
-  const rows = {};
+// The screen reader label of the element with this test ID.
+const labelOf = (tree, id) => tree.root.findAll(n => n.props.testID === id && n.props.accessibilityLabel)[0]?.props.accessibilityLabel;
   for (let i = 0; i < texts.length; i += 2) rows[texts[i]] = texts[i + 1];
   return rows;
 };
@@ -134,8 +130,9 @@ describe('Share Request sheet', () => {
 
   it('lists every field that leaves the wallet, and the destination before Send', async () => {
     const {tree} = await open(hexOf(askRequest()));
-    // The first page names the whole pass and its size; every field is one level down (All fields).
-    expect(textOf(tree)).toContain('The whole pass, 15 fields.');
+    // The first page names the pass that answers and the count; every field is one level down (All fields).
+    expect(find(tree, 'share-headline').props.children).toBe('Request: HumanPass (test)');
+    expect(textOf(tree)).toContain('All 15 fields');
     await press(tree, 'share-all-fields');
     expect(find(tree, 'share-sent-fields')).toBeTruthy();
     const text = textOf(tree);
@@ -150,16 +147,25 @@ describe('Share Request sheet', () => {
     await press(tree, 'share-request-back');
     await press(tree, 'share-continue');
     expect(find(tree, 'share-destination')).toBeTruthy();
-    // To is the requester, From the ID that answers. This request has no response address: the
-    // wallet only signs, so the title does not name the pass and the What row does.
-    expect(destinationRows(tree)).toEqual({To: 'CredentialLab@', From: 'TestAlice@', What: 'HumanPass (test), all 15 fields'});
+    // This request has no response address: the wallet only signs.
+    const confirm = tree.root.findAll(n => n.props.testID === 'share-confirm')[0].props;
+    expect(confirm.title).toBe('Sign response?');
+    expect(confirm.body).toBe('Are you sure you want to sign your selected data for:');
   });
 
-  it('shows To, From and What with their values when the wallet sends the whole pass', async () => {
+  it('confirm (Figma "Send selected attributes?"): the requester pill and where the answer goes', async () => {
     mockDestination = {kind: 'post', host: 'example.test'};
     const {tree} = await open(hexOf(askRequest()));
     await press(tree, 'share-continue');
-    expect(destinationRows(tree)).toEqual({To: 'CredentialLab@', From: 'TestAlice@', What: 'All 15 fields'});
+    const confirm = tree.root.findAll(n => n.props.testID === 'share-confirm')[0].props;
+    expect(confirm.title).toBe('Send selected attributes?');
+    expect(confirm.body).toBe('Are you sure you want to send your selected data to:');
+    expect(labelOf(tree, 'share-destination')).toBe('CredentialLab@, signature valid');
+    expect(find(tree, 'share-next-step').props.children).toBe('ValuMe sends it to example.test.');
+    expect(confirm.buttons.map(b => [b.label, b.variant])).toEqual([
+      ['Send', 'accent'],
+      ['Cancel', undefined],
+    ]);
   });
 
   it('says the browser was opened, and where to finish, after a redirect', async () => {
@@ -178,8 +184,8 @@ describe('Share Request sheet', () => {
     await press(posted.tree, 'share-continue');
     await press(posted.tree, 'share-send');
     const postDone = posted.tree.root.findAll(n => n.props.testID === 'share-done')[0].props;
-    expect(postDone.title).toBe('HumanPass (test) sent');
-    expect(postDone.body).toBe('CredentialLab@ has all 15 fields.');
+    expect(postDone.title).toBe('Attributes shared');
+    expect(postDone.body).toBe('15 attributes have been shared with:');
   });
 
   it('opens All fields and the requester inside the sheet; Back and the back button return to the first page', async () => {
@@ -234,7 +240,7 @@ describe('Share Request sheet', () => {
     mockDestination = {kind: 'post', host: 'example.test'};
     const withAddress = await open(hexOf(askRequest()));
     await press(withAddress.tree, 'share-continue');
-    expect(confirmProps(withAddress.tree).title).toBe('Send your HumanPass (test)?');
+    expect(confirmProps(withAddress.tree).title).toBe('Send selected attributes?');
     expect(textOf(withAddress.tree)).toContain('ValuMe sends it to example.test.');
     expect(find(withAddress.tree, 'share-send').props.label).toBe('Send');
   });
@@ -344,6 +350,36 @@ describe('Share Request sheet', () => {
     } finally {
       __state.items = saved;
     }
+  });
+
+  // The HumanPass ask of the demo (credential-lab prove-21: over 21 and real human, partial data): the
+  // Figma request form with plain facts, the age first, and the count in the result.
+  it('a HumanPass over-21 ask: "Request: Proof of age", the rows Age 21+ and Real human Yes, each Required', async () => {
+    const {UserDataRequestDetails} = require('verus-typescript-primitives');
+    const IDENTITY_KEYS = require('verus-typescript-primitives/dist/vdxf/identitydatakeys');
+    const request = askRequest();
+    const detail = request.details.find(d => d instanceof UserDataRequestOrdinalVDXFObject).data;
+    const keys = ['iEZpGqf2LPJhsJ9F8gktPb1iNR7ttAHUdJ', IDENTITY_KEYS.IDENTITY_OVER21.vdxfid];
+    const partial = new UserDataRequestDetails({...detail, flags: undefined, dataType: UserDataRequestDetails.PARTIAL_DATA, requestedKeys: keys});
+    partial.setFlags?.();
+    request.details = [new UserDataRequestOrdinalVDXFObject({data: partial})];
+    mockDestination = {kind: 'post', host: 'age.example'};
+    const {tree} = await open(hexOf(request));
+    expect(find(tree, 'share-headline').props.children).toBe('Request: Proof of age');
+    expect(find(tree, 'share-summary').props.children).toBe('CredentialLab@ asks for the details below to continue.');
+    const asked = [...new Set(tree.root.findAll(n => n.props.testID === 'share-asked-row' && n.props.accessibilityLabel).map(n => n.props.accessibilityLabel))];
+    expect(asked).toEqual(['Age, 21+, required', 'Real human, Yes, required']);
+    const text = textOf(tree);
+    expect(text).not.toMatch(/"(true|false)"/);
+    expect(text).not.toMatch(/AgePass|age pass/i);
+    // Partial: no "All fields" row; one button.
+    expect(find(tree, 'share-all-fields')).toBeUndefined();
+    expect(find(tree, 'share-decline')).toBeUndefined();
+    await press(tree, 'share-continue');
+    await press(tree, 'share-send');
+    const done = tree.root.findAll(n => n.props.testID === 'share-done')[0].props;
+    expect(done.title).toBe('Attributes shared');
+    expect(done.body).toBe('2 attributes have been shared with:');
   });
 
   it('shows the exact value of every sent field, also where the row shows a friendly word', async () => {
@@ -567,7 +603,6 @@ describe('Share Request sheet', () => {
     // Exactly one row shows as chosen: the one tapped.
     expect(rows().map(n => n.props.selected)).toEqual([false, true]);
     await press(tree, 'share-continue');
-    expect(destinationRows(tree).From).toBe(ALICE_ON_VRSC.name);
     await press(tree, 'share-send');
     expect(mockDeliver).toHaveBeenCalledTimes(1);
     expect(getGenericResponseSigner(mockDeliver.mock.calls[0][0].response)).toEqual({systemID: 'i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV', identityID: ALICE_ID.iAddress});
@@ -885,8 +920,6 @@ describe('Share Request sheet', () => {
       expect(find(tree, 'share-lookup-failed')).toBeTruthy();
       expect([checked(first.id), checked(second.id)]).toEqual([false, true]);
       await press(tree, 'share-continue');
-      // This request is only signed: the What row names the item.
-      expect(destinationRows(tree).What).toMatch(/^Second HumanPass, all \d+ fields$/);
       await press(tree, 'share-send');
       expect(mockDeliver).toHaveBeenCalledTimes(1);
     });

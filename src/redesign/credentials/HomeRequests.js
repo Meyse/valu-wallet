@@ -3,7 +3,7 @@
 // Credentials" empty state, and the activity rows of accepted credentials and passes.
 import React, {useState} from 'react';
 import {Image, Pressable, StyleSheet, View} from 'react-native';
-import {Text} from '../components/Text';
+import {Text, useStacked} from '../components/Text';
 import {SvgXml} from 'react-native-svg';
 import Icon from '../components/Icon';
 import {RIPPLE, RIPPLE_ICON, pressedStyle, rippleClip} from '../components/press';
@@ -79,6 +79,9 @@ export const requestTestId = hex => {
 function RequestRow({item, onOpen, first}) {
   const row = requestRowFor(item);
   const id = requestTestId(item.hex);
+  // Large system text (130 % and up): the tag goes under the title, so the title keeps the width.
+  const stacked = useStacked();
+  const tag = <Text style={[type.caption, {color: row.share ? colors.androidActive : colors.highlight}]}>{row.tag}</Text>;
   return (
     <View testID={id}>
       {first ? null : <View style={styles.rowDivider} />}
@@ -95,8 +98,9 @@ function RequestRow({item, onOpen, first}) {
           <View style={styles.titleRow}>
             {/* The title and the line wrap (a 360 dp phone, larger text): never cut off. */}
             <Text style={[type.label, styles.text, styles.flex]}>{row.title}</Text>
-            <Text style={[type.caption, {color: row.share ? colors.androidActive : colors.highlight}]}>{row.tag}</Text>
+            {stacked ? null : tag}
           </View>
+          {stacked ? tag : null}
           {row.line ? <Text style={[type.bodySmall, styles.lineText]}>{row.line}</Text> : null}
         </View>
         <View style={styles.trail} />

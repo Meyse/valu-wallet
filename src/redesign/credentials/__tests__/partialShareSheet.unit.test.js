@@ -94,12 +94,8 @@ const askFor = keys => {
 };
 const find = (tree, id) => tree.root.findAll(n => n.props.testID === id && typeof n.type !== 'string')[0];
 const textOf = tree => JSON.stringify(tree.toJSON());
-// The rows of the confirm step as {label: value}: each label with its own value.
-const destinationRows = tree => {
-  const texts = find(tree, 'share-destination')
-    .findAll(n => n.type === 'Text')
-    .map(n => [].concat(n.props.children).join(''));
-  const rows = {};
+// The screen reader label of the element with this test ID.
+const labelOf = (tree, id) => tree.root.findAll(n => n.props.testID === id && n.props.accessibilityLabel)[0]?.props.accessibilityLabel;
   for (let i = 0; i < texts.length; i += 2) rows[texts[i]] = texts[i + 1];
   return rows;
 };
@@ -193,13 +189,14 @@ describe('Share Request sheet, partial data', () => {
   it('lists only the asked fields with their values, and sends only those', async () => {
     const {tree} = await open(hexOf(askRequest()));
     const text = textOf(tree);
-    // Compact: a headline with how many fields of which credential, the answering ID as a pill, the
-    // credential as one row, then each field once with its value (no second list of asked fields,
-    // no full card).
-    expect(text).toContain('Asks for 2 fields of your UK passport (test)');
-    expect(text).toContain('Only these fields leave ValuMe.');
-    expect(text).not.toContain('Required');
-    expect(find(tree, 'share-as').props.name).toBe('gamemaxnormal@');
+    // The Figma request form (2026-12-17): "Request: <what>", who asks, the answering ID, the
+    // credential as one row, then each asked field once as a row with its value and "Required" (no
+    // second list of asked fields, no full card). Not a HumanPass: the layout holds for other asks.
+    expect(find(tree, 'share-headline').props.children).toBe('Request: UK passport (test)');
+    expect(find(tree, 'share-summary').props.children).toBe('CredentialLab@ asks for the details below to continue.');
+    expect(labelOf(tree, 'share-as')).toBe('Share as gamemaxnormal@');
+    const asked = [...new Set(tree.root.findAll(n => n.props.testID === 'share-asked-row' && n.props.accessibilityLabel).map(n => n.props.accessibilityLabel))];
+    expect(asked).toEqual(['First name, Alex, required', 'Last name, Sample, required']);
     expect(tree.root.findAllByType(require('../CredentialCard').default)).toHaveLength(0);
     for (const shown of ['First name', 'Alex', 'Last name', 'Sample']) expect(text).toContain(shown);
     expect(text.split('"First name"').length - 1).toBe(1);
@@ -208,10 +205,13 @@ describe('Share Request sheet, partial data', () => {
     mockDestination = {kind: 'post', host: 'example.test'};
     await press(tree, 'share-continue');
     const confirm = tree.root.findAll(n => n.props.testID === 'share-confirm')[0].props;
-    expect(confirm.title).toBe('Send 2 fields of your UK passport (test)?');
+    expect(confirm.title).toBe('Send selected attributes?');
+    expect(confirm.body).toBe('Are you sure you want to send your selected data to:');
     // main's sheet rule: the confirm and result sheets hold an action (Android: drawn by the app).
     expect(confirm.holdsAction).toBe(true);
-    expect(destinationRows(tree)).toEqual({To: 'CredentialLab@', From: 'gamemaxnormal@', What: '2 fields'});
+    // The requester as the pill of the first page, plain (no tap: no sheet on a sheet).
+    expect(labelOf(tree, 'share-destination')).toBe('CredentialLab@, signature valid');
+    expect(tree.root.findAll(n => n.props.testID === 'share-destination' && typeof n.props.onPress === 'function')).toHaveLength(0);
     expect(textOf(tree)).toContain('ValuMe sends it to lab.example.test.');
     await press(tree, 'share-send');
 
@@ -222,7 +222,10 @@ describe('Share Request sheet, partial data', () => {
     const mmr = uni.values.find(v => v[MMRDescriptorKey.vdxfid])[MMRDescriptorKey.vdxfid];
     expect(mmr.dataDescriptors).toHaveLength(2);
     expect(response.toBuffer().includes(Buffer.from('000000001'))).toBe(false);
-    expect(tree.root.findAll(n => n.props.testID === 'share-done')[0].props.title).toBe('Fields shared');
+    const done = tree.root.findAll(n => n.props.testID === 'share-done')[0].props;
+    expect(done.title).toBe('Attributes shared');
+    expect(done.body).toBe('2 attributes have been shared with:');
+    expect(labelOf(tree, 'share-done-requester')).toBe('CredentialLab@, signature valid');
     expect(tree.root.findAll(n => n.props.testID === 'share-done')[0].props.holdsAction).toBe(true);
   });
 
@@ -298,12 +301,15 @@ describe('Share Request sheet, partial data', () => {
     expect(response.toBuffer().includes(Buffer.from('1990-04-12'))).toBe(false);
   });
 
-  it('sends nothing when the user declines', async () => {
-    const request = askRequest();
-    const {tree, navigation} = await open(hexOf(request));
-    await press(tree, 'share-decline');
+  // Figma: one Continue at the bottom, no Decline (2026-12-17). The X leaves; the request stays on
+  // Home, where its row has a close mark.
+  it('has one button, Continue; Cancel in the confirm sheet sends nothing', async () => {
+    const {tree} = await open(hexOf(askRequest()));
+    expect(find(tree, 'share-decline')).toBeUndefined();
+    expect(tree.root.findAll(n => n.props.testID === 'share-continue' && n.props.variant)[0].props.variant).toBe('accent');
+    await press(tree, 'share-continue');
+    await press(tree, 'share-cancel');
     expect(mockDeliver).not.toHaveBeenCalled();
-    expect(mockClose).toHaveBeenCalledWith(hexOf(request));
-    expect(navigation.goBack).toHaveBeenCalled();
+    expect(tree.root.findAll(n => n.props.testID === 'share-confirm' && n.props.visible).length).toBe(0);
   });
 });

@@ -43,21 +43,23 @@ export function SheetButton({second = false, alone = false, ...props}) {
 // `page`: the name of the page the content shows when one screen swaps its content (Android, iOS
 // 15.1 to 18): each page keeps its own scroll position, and the screen reader focus moves to the
 // title when the page changes.
+// confirmAtBottom (Share Request, Max 2026-12-17, after the Figma frame): the confirm button is the
+// one button at the bottom on iOS too (blue, the sheet exception), not in the top row.
 // iosTitle false (the credential view, Max 2026-12-15): iOS shows no title, only the grabber and the
 // X; the card names itself. The title stays the sheet's name for VoiceOver: an empty header element
 // in the place of the title (iOS 26 and later: the title view of the system bar). Android keeps its
 // title next to the X.
-export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID, iosTitle = true}) {
+export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID, iosTitle = true, confirmAtBottom = false}) {
   const visibleTitle = TITLE_LEFT || iosTitle;
   const insets = useSafeAreaInsets();
-  const confirmInBar = !FOOTER_ROW && !!confirm;
+  const confirmInBar = !FOOTER_ROW && !!confirm && !confirmAtBottom;
   // iOS: the title stays in the middle of the row: both sides are as wide as the wider one.
   const [confirmWidth, setConfirmWidth] = useState(BACK_SIZE);
   // iOS 26 and later: the top row is the system navigation bar of the sheet (nativeSheet.js,
   // SYSTEM_BAR). Earlier iOS and Android: this screen draws the row, above the scroll view.
   const navigation = React.useContext(NavigationContext);
   const systemBar = SYSTEM_BAR && !!navigation;
-  const confirmLabel = confirm?.label;
+  const confirmLabel = confirmInBar ? confirm?.label : undefined;
   const confirmOff = !!confirm?.disabled || !!confirm?.loading;
   const actions = useRef({});
   actions.current = {close: onClose, back: onBack, confirm: confirm?.onPress};
