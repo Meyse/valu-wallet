@@ -104,6 +104,14 @@ describe('Welcome to ValuMe: the ID or the profile name', () => {
     expect(tree.root.findAll(n => n.props.testID === 'welcome-done-id')).toHaveLength(0);
   });
 
+  it('the body says another profile can be added, not another ID (one Valu ID per profile)', async () => {
+    tree = await mount();
+    const texts = tree.root.findAll(n => n.type === 'Text').map(n => plain(n));
+    expect(texts).toContain('Welcome to ValuMe, the home of your digital identity and self sovereignty.');
+    expect(texts).toContain('You can add another profile at any time.');
+    expect(texts.some(t => /new ID/.test(t))).toBe(false);
+  });
+
   // A short phone (360 x 640, 2026-12-18): the error text and "Choose another Valu ID" cut the last
   // body line under the pinned buttons. In the error state the content scrolls with the buttons at
   // its end, and the hexagon box grows around the card (no fixed height around text).

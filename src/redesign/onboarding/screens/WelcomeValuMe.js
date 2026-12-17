@@ -195,7 +195,7 @@ export default function WelcomeValuMe({navigation}) {
           </View>
           <View style={styles.body}>
             <Text style={[type.body, styles.bodyText]}>Welcome to ValuMe, the home of your digital identity and self sovereignty.</Text>
-            <Text style={[type.body, styles.bodyText]}>You can add or create a new ID at any time.</Text>
+            <Text style={[type.body, styles.bodyText]}>You can add another profile at any time.</Text>
           </View>
           {inline ? (
             <View style={{width: column, paddingBottom: bottomGap}} testID="welcome-done-buttons-inline">
