@@ -38,6 +38,14 @@ jest.mock('../../accounts/AccountUi', () => {
     useShownProfile: () => profileShown(mockState.authentication.activeAccount, useProfileLook('ab12cd34ef56')),
   };
 });
+let mockShort = false;
+// Standard text size in the layout tests (the test renderer's window says large text).
+let mockStacked = null;
+jest.mock('../../components/Text', () => {
+  const actual = jest.requireActual('../../components/Text');
+  return {...actual, useStacked: () => (mockStacked == null ? actual.useStacked() : mockStacked)};
+});
+jest.mock('../../components/shortScreen', () => ({...jest.requireActual('../../components/shortScreen'), isShortScreen: () => mockShort}));
 jest.mock('../../state/valuIdClaim', () => ({useValuIdRecheck: () => {}}));
 jest.mock('../../state/redesignState', () => ({setHoldOnboarding: jest.fn()}));
 jest.mock('../OnboardingContext', () => ({useOnboarding: () => ({reset: jest.fn()})}));
@@ -94,5 +102,51 @@ describe('Welcome to ValuMe: the ID or the profile name', () => {
     tree = await mount();
     expect(flat(byId(tree, 'welcome-done-name').props.children)).toBe('Profile 1');
     expect(tree.root.findAll(n => n.props.testID === 'welcome-done-id')).toHaveLength(0);
+  });
+
+  // A short phone (360 x 640, 2026-12-18): the error text and "Choose another Valu ID" cut the last
+  // body line under the pinned buttons. In the error state the content scrolls with the buttons at
+  // its end, and the hexagon box grows around the card (no fixed height around text).
+  it('a refused claim on a short phone: the buttons end the scrolling content, the frame holds the card', async () => {
+    mockShort = true;
+    mockStacked = false;
+    try {
+      await writeValuId(HASH, {fqn: FQN, label: 'bob_stones_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'refused', refusal: 'failed'});
+      tree = await mount();
+      expect(tree.root.findAll(n => typeof n.type === 'string' && n.props.testID === 'error-text')).toHaveLength(1);
+      const inline = byId(tree, 'welcome-done-buttons-inline');
+      expect(inline).toBeTruthy();
+      expect(tree.root.findAll(n => typeof n.type === 'string' && n.props.testID === 'welcome-done-buttons-pinned')).toHaveLength(0);
+      // The buttons are inside the scroll view, after the body text.
+      const scroll = tree.root.findAll(n => n.type === 'RCTScrollView')[0];
+      expect(scroll.findAll(n => typeof n.type === 'string' && n.props.testID === 'welcome-done-buttons-inline')).toHaveLength(1);
+      expect(inline.findAll(n => n.props.testID === 'welcome-done-start').length).toBeGreaterThan(0);
+      expect(inline.findAll(n => n.props.testID === 'welcome-done-other-id').length).toBeGreaterThan(0);
+      // The hexagon box takes its height from the card (hexFrameFor), not the fixed scaled one.
+      const card = byId(tree, 'welcome-done-hexagon').findAll(n => typeof n.type === 'string' && typeof n.props.onLayout === 'function')[0];
+      await act(async () => card.props.onLayout({nativeEvent: {layout: {height: 400}}}));
+      const box = Object.assign({}, ...[byId(tree, 'welcome-done-hexagon').props.style].flat(Infinity).filter(Boolean));
+      expect(box.height).toBeGreaterThan(400);
+    } finally {
+      mockShort = false;
+      mockStacked = null;
+    }
+  });
+
+  it('not refused on a short phone, or refused on a tall one: the buttons stay pinned', async () => {
+    mockShort = true;
+    mockStacked = false;
+    try {
+      await writeValuId(HASH, {fqn: FQN, label: 'bob_stones_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'registering'});
+      tree = await mount();
+      expect(byId(tree, 'welcome-done-buttons-pinned')).toBeTruthy();
+    } finally {
+      mockShort = false;
+    }
+    act(() => tree.unmount());
+    await writeValuId(HASH, {fqn: FQN, label: 'bob_stones_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'refused', refusal: 'failed'});
+    tree = await mount();
+    expect(byId(tree, 'welcome-done-buttons-pinned')).toBeTruthy();
+    mockStacked = null;
   });
 });

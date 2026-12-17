@@ -13,8 +13,12 @@
 // A short phone (QA 2, 360 x 640): the hexagon, the photo, the icon and the gaps are made smaller
 // (down to HEX_SCALE_MIN) so the text and "Get started" show with them; the texts keep their size
 // (never under the accessibility minimum). Below that the screen scrolls (the scroll bar shows).
+// A refused claim on a short phone (360 x 640, 2026-12-18: the error text in the card and "Choose
+// another Valu ID" under "Get started" cut the last body line under the buttons): the large-text
+// layout, the hexagon frame grown around the card and the buttons at the end of the scrolling
+// content.
 import React, {useRef, useState} from 'react';
-import {ScrollView, StyleSheet, View} from 'react-native';
+import {ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import Svg, {ClipPath, Defs, G, Path} from 'react-native-svg';
 import {Text, useStacked} from '../../components/Text';
 import {useSelector} from 'react-redux';
@@ -24,7 +28,7 @@ import {GradientOutline, ProfileIcon, ProfilePhoto, useShownProfile} from '../..
 import {setHoldOnboarding} from '../../state/redesignState';
 import {useValuIdRecheck} from '../../state/valuIdClaim';
 import {useProfileLook} from '../../state/profileLook';
-import {HEX_SCALE_MIN, hexScaleFor} from '../../components/shortScreen';
+import {HEX_SCALE_MIN, hexScaleFor, isShortScreen} from '../../components/shortScreen';
 import {HEX_H, HEX_PATH, HEX_W, hexFrameFor, hexPathSized} from '../../components/hexPath';
 
 export {HEX_H, HEX_W};
@@ -84,10 +88,7 @@ export default function WelcomeValuMe({navigation}) {
   const bottomGap = useBottomGap();
   const column = useColumnWidth();
   const stacked = useStacked();
-  // The frame: always (taller with large text, hexFrameFor).
-  const tall = stacked;
-  const [cardHeight, setCardHeight] = useState(0);
-  const frame = tall ? hexFrameFor({column, cardHeight}) : null;
+  const short = isShortScreen(useWindowDimensions().height);
   const {name, icon, photo, valuId} = useShownProfile();
   // The icon once: without a photo the large picture is the icon, so the chip comes only with a photo.
   const chip = !!photo;
@@ -96,6 +97,13 @@ export default function WelcomeValuMe({navigation}) {
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash ?? null);
   const stored = useProfileLook(accountHash)?.valuId;
   const refused = stored?.status === 'refused';
+  // The large-text layout (frame around the card, buttons in the scrolling content): large text,
+  // or a refused claim on a short phone (see the top of the file).
+  const inline = stacked || (refused && short);
+  // The frame grows taller around the card (hexFrameFor).
+  const tall = inline;
+  const [cardHeight, setCardHeight] = useState(0);
+  const frame = tall ? hexFrameFor({column, cardHeight}) : null;
   useValuIdRecheck();
   const leaving = useRef(false);
   const [going, setGoing] = useState(false);
@@ -107,7 +115,7 @@ export default function WelcomeValuMe({navigation}) {
   const viewport = useRef(0);
   const columnH = useRef(0);
   const fit = () => {
-    if (stacked) return;
+    if (inline) return;
     const pad = top + 24 + 24;
     const next = hexScaleFor({viewport: viewport.current, rest: columnH.current - HEX_H * scaleNow.current + pad, hexHeight: HEX_H});
     if (Math.abs(next - scaleNow.current) >= 0.01) setScale(next);
@@ -123,7 +131,7 @@ export default function WelcomeValuMe({navigation}) {
   };
 
   // The scale of the pictures and gaps in the card (1 with large text: the frame grows instead).
-  const shown = stacked ? 1 : scale;
+  const shown = inline ? 1 : scale;
   const card = (
     <View
       style={[styles.card, {gap: 16 * shown, maxWidth: frame ? frame.width - 64 : (HEX_W - 64) * shown, paddingTop: 16 * shown}]}
@@ -169,7 +177,7 @@ export default function WelcomeValuMe({navigation}) {
     <FadeView style={styles.root}>
       <ScrollView
         contentContainerStyle={[styles.scroll, {paddingTop: top + 24}]}
-        showsVerticalScrollIndicator={stacked || scale <= HEX_SCALE_MIN}
+        showsVerticalScrollIndicator={inline || scale <= HEX_SCALE_MIN}
         onLayout={e => {
           viewport.current = e.nativeEvent.layout.height;
           fit();
@@ -189,13 +197,19 @@ export default function WelcomeValuMe({navigation}) {
             <Text style={[type.body, styles.bodyText]}>Welcome to ValuMe, the home of your digital identity and self sovereignty.</Text>
             <Text style={[type.body, styles.bodyText]}>You can add or create a new ID at any time.</Text>
           </View>
-          {stacked ? <View style={{width: column, paddingBottom: bottomGap}}>{buttons}</View> : null}
+          {inline ? (
+            <View style={{width: column, paddingBottom: bottomGap}} testID="welcome-done-buttons-inline">
+              {buttons}
+            </View>
+          ) : null}
         </View>
       </ScrollView>
       {/* Large text: the buttons end the scrolling content, so a pinned button never covers the
           hexagon (iOS re-check, SE at the largest text: it covered the bottom point). */}
-      {stacked ? null : (
-        <View style={[styles.footer, {paddingBottom: bottomGap}]}>{buttons}</View>
+      {inline ? null : (
+        <View style={[styles.footer, {paddingBottom: bottomGap}]} testID="welcome-done-buttons-pinned">
+          {buttons}
+        </View>
       )}
     </FadeView>
   );
