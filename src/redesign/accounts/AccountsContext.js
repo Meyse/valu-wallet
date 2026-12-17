@@ -21,7 +21,7 @@ import {ErrorText} from '../components/Layout';
 import {colors, type} from '../theme/tokens';
 import {readBackupStrict} from '../state/backupState';
 import {AccountRow, ProfileIcon, ProfilePhoto} from './AccountUi';
-import {accountAfterRemoval, accountRows, otherPasswordBody, problemBody, switchProblemOf} from './accountList';
+import {accountAfterRemoval, accountRows, otherPasswordBody, problemBody, profileDisplayName, switchProblemOf} from './accountList';
 import {useProfileLooks} from '../state/profileLook';
 import {useModalHandover} from './modalHandover';
 import {
@@ -210,6 +210,12 @@ export function AccountsProvider({navigation, children}) {
   const [problem, setProblem] = useState(null);
   const [passwordRequest, setPasswordRequest] = useState(null);
   const passwordResolve = useRef(null);
+  // The looks of the profiles: a renamed profile shows its shown name in the sheets and the opening
+  // overlay, not its stored name (account.id stays the key of its records).
+  const looks = useProfileLooks((accounts ?? []).map(a => a.accountHash));
+  const looksRef = useRef(looks);
+  looksRef.current = looks;
+  const shownName = account => profileDisplayName(account, looksRef.current?.[account?.accountHash]);
   // One Modal at a time (QA D2): the next one opens once the one before is gone. Several of these
   // can be set in one step (a switch closes Select and opens Opening); the first in this order shows.
   const wanted =
@@ -310,7 +316,7 @@ export function AccountsProvider({navigation, children}) {
         }
         passwordResolve.current = resolve;
         setOpening(null);
-        setPasswordRequest({name: account.id, check, sessionDeviceLock});
+        setPasswordRequest({name: shownName(account), check, sessionDeviceLock});
       }),
     [store],
   );
@@ -331,8 +337,8 @@ export function AccountsProvider({navigation, children}) {
       const target = (store.getState().authentication.accounts ?? []).find(a => a.accountHash === accountHash);
       if (!target || isSwitchRunning()) return false;
       setSelect(false);
-      pendingName.current = target.id;
-      setOpening(target.id);
+      pendingName.current = shownName(target);
+      setOpening(shownName(target));
       try {
         const result = await switchAccount(accountHash, {askPassword});
         if (result === 'switched') {
@@ -368,7 +374,7 @@ export function AccountsProvider({navigation, children}) {
       state.activeAccount?.accountHash,
       await readPreviousAccount(),
     );
-    if (next) setOpening(next.id);
+    if (next) setOpening(shownName(next));
     try {
       await removeOpenAccount({accountHash: confirmed.accountHash, sessionEpoch: confirmed.sessionEpoch});
       goHome();
@@ -406,6 +412,7 @@ export function AccountsProvider({navigation, children}) {
           accountHash: open.accountHash,
           sessionEpoch: auth.sessionEpoch || 0,
           id: open.id,
+          name: shownName(open),
           publicId: record?.publicId,
         });
       },
@@ -426,8 +433,8 @@ export function AccountsProvider({navigation, children}) {
   );
 
   const alreadyRow = useMemo(
-    () => (already ? accountRows([already], null, {})[0] : null),
-    [already],
+    () => (already ? accountRows([already], null, {}, looks)[0] : null),
+    [already, looks],
   );
 
   return (
@@ -462,7 +469,7 @@ export function AccountsProvider({navigation, children}) {
           onDismiss={dismissed('remove')}
           onClose={() => setRemove(null)}
           icon={<Icon name="trash48" />}
-          title={`Remove ${remove?.id ?? ''}?`}
+          title={`Remove ${remove?.name ?? remove?.id ?? ''}?`}
           body="This removes the profile from this phone. You need its recovery phrase to get it back."
           grabber
           testID="account-remove-sheet"
@@ -470,7 +477,7 @@ export function AccountsProvider({navigation, children}) {
             {label: 'Keep profile', variant: 'accent', onPress: () => setRemove(null), testID: 'account-remove-keep'},
             {label: 'Remove profile', variant: 'danger', onPress: confirmRemove, testID: 'account-remove-confirm'},
           ]}>
-          {remove ? <AccountRow row={accountRows([{id: remove.id ?? '', accountHash: remove.accountHash, publicId: remove.publicId}], null, {})[0]} showBackup={false} style={styles.itemRow} testID="account-remove-item" /> : null}
+          {remove ? <AccountRow row={accountRows([{id: remove.id ?? '', accountHash: remove.accountHash, publicId: remove.publicId}], null, {}, looks)[0]} showBackup={false} style={styles.itemRow} testID="account-remove-item" /> : null}
         </Sheet>
         <Sheet
           visible={modals.visible('already')}

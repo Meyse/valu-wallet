@@ -1,6 +1,6 @@
 // T1, T2, T3: the Account tab, the place of the open account (Paper page "Accounts - switcher and
 // Add profile", draft 2026-12-08). The pill opens "Select profile". The Settings rows live here
-// (Max, 2026-12-08): Recovery, Security, Lock wallet, Old wallet UI. Remove account: the open
+// (Max, 2026-12-08): Profile name (2026-12-17), Recovery, Security, Lock wallet, Old wallet UI. Remove account: the open
 // account only, never the last one ("Only account").
 import React, {useCallback, useState} from 'react';
 import {Pressable, ScrollView, StyleSheet, View} from 'react-native';
@@ -139,6 +139,14 @@ export default function AccountTab({navigation}) {
         </View>
 
         <Card>
+          {/* Rename (Max, 2026-12-17): only the shown name changes (RenameProfile.js). */}
+          <Row
+            title="Profile name"
+            value={name}
+            onPress={() => navigation.navigate('RedesignRenameProfile')}
+            testID="account-rename"
+          />
+          <Divider />
           <Row
             title="Recovery"
             value={!known ? null : notBackedUp ? 'Not backed up' : 'Backed up'}

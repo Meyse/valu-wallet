@@ -1,6 +1,8 @@
 // The stored steps of Create 06 (Creating.js): the backup record, the profile (createProfileFromSeed,
 // unchanged) and the first-run record. The screen keeps the phases, the navigation and the secrets.
-import {assertProfileNameFree} from '../../utils/asyncStore/authDataStorage';
+import {assertProfileNameFree, readStoredAccounts} from '../../utils/asyncStore/authDataStorage';
+import {nextProfileName} from '../logic/profileName';
+import {readProfileLook} from '../state/profileLook';
 import {createProfileFromSeed} from '../../utils/profile/createProfileFromSeed';
 import {hashAccountId} from '../../utils/crypto/hash';
 import {getKey} from '../../utils/keyGenerator/keyGenerator';
@@ -19,6 +21,19 @@ import {
 import {publicIdsForSecret} from '../accounts/walletIdentity';
 import {clearActiveAccountLifecycles} from '../../actions/actions/account/dispatchers/account';
 import {saveGeneralSettings} from '../../actions/actions/WalletSettings';
+
+// The name of a new profile (no name step since 2026-12-17, Max): "Profile 1" or the next free
+// number, free among the stored names (durable storage, not the store: it can be empty after a
+// startup that failed) and the shown names of their looks (a renamed profile). Throws when the
+// stored list does not read (damage): no wallet is made then. A look that does not read counts as
+// no shown name: a shown name can then repeat, but never a stored name (createWallet checks that
+// again before its first write).
+export async function freeProfileName(deps = {}) {
+  const accounts = await (deps.readAccounts ?? readStoredAccounts)();
+  const readLook = deps.readLook ?? readProfileLook;
+  const looks = await Promise.all(accounts.map(a => readLook(a.accountHash).catch(() => null)));
+  return nextProfileName([...accounts.map(a => a.id), ...looks.map(look => look?.name)]);
+}
 
 // run: the onboarding values of this attempt ({path, profileName, secret, password, seedHasZ,
 // testProfile, useBiometrics, biometricHandle, deviceLock, cloudBackupId, cloudWalletId}). deviceLock (option B):

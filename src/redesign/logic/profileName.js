@@ -1,5 +1,5 @@
 // Profile name rule of V11 "Name your account" (Paper "Onboarding - Valu login", flow note
-// 2026-12-08). The rule is the one the source already has (ChooseName.js, storeUser in
+// 2026-12-08); since 2026-12-17 the rule of the rename on the Profile tab. The rule is the one the source already has (ChooseName.js, storeUser in
 // authDataStorage.js): 1 to 50 characters, no character rule, and a duplicate is an exact match
 // with the id of a profile on the phone ("Main" and "main" are two names). New here: the spaces at
 // both ends are cut, and the field stops at 50 characters.
@@ -12,5 +12,34 @@ export const checkProfileName = (raw, accounts = []) => {
   if (name.length === 0) return {name, status: 'empty'};
   if (name.length > PROFILE_NAME_MAX) return {name, status: 'tooLong'};
   if (accounts.some(a => a?.id === name)) return {name, status: 'duplicate'};
+  return {name, status: 'valid'};
+};
+
+// The name the app gives a new profile (Max, 2026-12-17: onboarding asks no name): "Profile 1", or
+// the next free number. taken: the names in use on the phone, both the stored names (account.id,
+// the key of the profile's records) and the shown names (the look's name, set by a rename). A
+// number is free when no name matches it, case and spaces at both ends ignored, so a new profile
+// never shares its records' key with an old one and never shows the same name as another.
+export const AUTO_PROFILE_NAME = 'Profile';
+export const nextProfileName = (taken = []) => {
+  const used = new Set(
+    (taken ?? []).filter(n => typeof n === 'string').map(n => n.trim().toLowerCase()),
+  );
+  for (let n = 1; ; n += 1) {
+    const name = `${AUTO_PROFILE_NAME} ${n}`;
+    if (!used.has(name.toLowerCase())) return name;
+  }
+};
+
+// Rename (Profile tab, Profile name): the rule of checkProfileName, with a duplicate being an exact
+// match with the shown name of another profile. The stored name (account.id) never changes, so it
+// is not compared. others: the shown names of the other profiles. current: this profile's shown
+// name. Adds the status 'same' (the name did not change).
+export const checkProfileRename = (raw, others = [], current = null) => {
+  const name = (raw ?? '').trim();
+  if (name.length === 0) return {name, status: 'empty'};
+  if (name.length > PROFILE_NAME_MAX) return {name, status: 'tooLong'};
+  if (current != null && name === current) return {name, status: 'same'};
+  if ((others ?? []).some(n => n === name)) return {name, status: 'duplicate'};
   return {name, status: 'valid'};
 };

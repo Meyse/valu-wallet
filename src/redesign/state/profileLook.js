@@ -242,6 +242,40 @@ async function saveLookNow(accountHash, look) {
   await removeOtherPhotos(accountHash, photo);
 }
 
+// Rename (Profile tab, Profile name; Max 2026-12-17): sets only the shown name of the look. The
+// stored name (account.id) and its hash, the key of the keys, the credentials file, the Valu ID
+// record, the backup and lock records, never change, so nothing moves. The icon, colour, photo and
+// the ID offer stay as stored (the record is read again inside the write queue and only `name` is
+// replaced; a photo file is never touched). A profile with no look yet (made before the look
+// existed) gets a record with the name only: its icon stays the placeholder of its hash. Throws on a
+// failed read or write: the caller says it and keeps the screen; nothing was changed then.
+export function renameProfileLook(accountHash, name) {
+  if (!accountHash) return Promise.reject(new Error('No profile.'));
+  if (typeof name !== 'string' || name.trim().length === 0) return Promise.reject(new Error('No name.'));
+  return queued(async () => {
+    const raw = await AsyncStorage.getItem(keyFor(accountHash));
+    let before = null;
+    try {
+      before = raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      // A record that does not parse shows as no look (lookOf): the name is all it gets.
+      before = null;
+    }
+    const record = {...(before && typeof before === 'object' && !Array.isArray(before) ? before : {}), name};
+    await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify(record));
+    // The ID record is not written here; a failed read of it keeps the ID the app showed.
+    let look;
+    try {
+      look = lookOf(record, await readIdRecord(accountHash));
+    } catch (e) {
+      look = {...lookOf(record, null), valuId: cache.get(accountHash)?.valuId ?? null};
+    }
+    cache.set(accountHash, look);
+    notify();
+    return name;
+  });
+}
+
 // "I'm new to Valu" without an ID (Skip): Home offers "Create your Valu ID" (credentials/
 // valuIdRow.js valuIdOfferRow) until the profile has an ID record. Never throws (no offer then).
 export async function setValuIdOffer(accountHash) {

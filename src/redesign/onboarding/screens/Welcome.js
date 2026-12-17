@@ -1,7 +1,8 @@
 // R02 Welcome, entered from the R01 splash: the logo moves up into its tile, the copy and
 // the buttons fade in, and the shared background fades in (mockup intro).
 // Start screen (Figma na-01 "Take control of your identity"; Max, 2026-12-15): the title, then three
-// choices. "I'm new to Valu" (the one filled button) starts the create path at "What's your name?".
+// choices. "I'm new to Valu" (the one filled button) starts the create path at its first step (Lock
+// ValuMe or Create password; no name step since 2026-12-17).
 // "I have a Valu account" is not built yet: shown off, with no action and no press feedback (see
 // onboardingConfig.js). "Wallet recovery" (text button) opens the import sheet, as "Recover a
 // wallet" did before.
@@ -25,7 +26,7 @@ import TestnetSheet, {TESTNET_TAPS} from '../TestnetSheet';
 import Icon from '../../components/Icon';
 import {useOnboarding} from '../OnboardingContext';
 import {setHoldOnboarding} from '../../state/redesignState';
-import {ROUTES} from '../../logic/steps';
+import {ROUTES, nextRoute} from '../../logic/steps';
 import ImportWaySheet from '../import/ImportWaySheet';
 import {VALU_LOGIN_ENABLED} from '../onboardingConfig';
 import {returnAction, useReturnFocus} from '../returnFocus';
@@ -135,8 +136,8 @@ export default function Welcome({navigation, route}) {
   const nfc = useNfcRead({
     onPhrase: phrase => {
       ob.setRecoverySecret(phrase);
-      // The chip lane joins the import path at the name step.
-      navigation.navigate(ROUTES.name);
+      // The chip lane joins the import path where the phrase screen leaves it.
+      navigation.navigate(nextRoute('import', ROUTES.importPhrase, ob.flow));
     },
     onLocked: ordinal => {
       ob.setNfcBackup(ordinal);
@@ -146,8 +147,7 @@ export default function Welcome({navigation, route}) {
   });
 
   // Back from the first screen of an import lane: Welcome shows the import sheet again; Back from
-  // "What's your name?" ("I'm new to Valu"): Welcome only drops the password of that run; Back from the
-  // name step of Add account leaves Add account. Each once the screen has come back; the first focus
+  // the first step of "I'm new to Valu": Welcome only drops the password of that run. Each once the screen has come back; the first focus
   // of the screen is not a return (returnFocus.js).
   useReturnFocus(navigation, () => {
     const which = ob.sheetReturn.current;
@@ -207,9 +207,12 @@ export default function Welcome({navigation, route}) {
     opacity: Math.max(0, Math.min(1, (p.value * 1800 - 1000) / 800)),
   }));
 
-  // "I'm new to Valu" and Add profile open the name step ("What's your name?" for a new user);
+  // "I'm new to Valu" opens the first step of the create path: Lock ValuMe when this phone can do
+  // it, else Create password (it waits for the phone lock probe, at most 3 s). Add profile "Create"
+  // goes straight to Creating (no name step since 2026-12-17: Creating names the profile).
   // "Wallet recovery" opens the import sheet.
-  const start = path => {
+  const starting = useRef(false);
+  const start = async path => {
     ob.reset();
     ob.setPath(path);
     clearTimeout(later.current);
@@ -218,10 +221,17 @@ export default function Welcome({navigation, route}) {
       later.current = setTimeout(() => setWaySheet(true), add ? AFTER_SHEET_MS : 0);
     } else if (add) {
       ob.sheetReturn.current = 'choose';
-      navigation.navigate(ROUTES.name);
+      navigation.navigate(nextRoute('create', ROUTES.welcome, ob.flow));
     } else {
-      ob.sheetReturn.current = 'start';
-      navigation.navigate(ROUTES.name);
+      if (starting.current) return;
+      starting.current = true;
+      try {
+        const lock = ob.deviceLock ?? (await ob.whenDeviceLockKnown());
+        ob.sheetReturn.current = 'start';
+        navigation.navigate(nextRoute('create', ROUTES.welcome, {...ob.flow, deviceLock: lock?.supported === true, lockChoice: null}));
+      } finally {
+        starting.current = false;
+      }
     }
   };
 
