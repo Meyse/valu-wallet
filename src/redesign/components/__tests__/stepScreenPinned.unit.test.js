@@ -11,6 +11,7 @@ jest.mock('../Layout', () => ({
   LogoTile: () => null,
   TopBar: () => null,
   useBottomGap: () => 32,
+  useBottomActions: () => ({pad: 38, onLayout: () => {}}),
   useTopBarTop: () => 32,
 }));
 

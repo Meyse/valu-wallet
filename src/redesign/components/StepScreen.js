@@ -5,18 +5,21 @@
 // page (DESIGN.md, Full-screen page). iOS keeps the glass back button alone; onboarding passes none.
 // compact: on a short phone (shortScreen.js) the logo tile is left out and the gaps are smaller, so a
 // large picture (the HumanPass intro fan) leaves room for the title and the text (QA 2, 360 x 640).
+// pinActions: the actions are the step's bottom action area (Layout.js, useBottomActions), as the
+// footer of a dense screen: the filled button is in the same place on every step.
 import React, {useState} from 'react';
 import {Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {Text} from './Text';
 import {colors, type} from '../theme/tokens';
 import {isShortScreen} from './shortScreen';
-import {BACK_LEFT_ANDROID, BACK_SIZE, FadeView, LogoTile, TopBar, useBottomGap, useTopBarTop} from './Layout';
+import {BACK_LEFT_ANDROID, BACK_SIZE, FadeView, LogoTile, TopBar, useBottomActions, useBottomGap, useTopBarTop} from './Layout';
 
 const PAGE_TITLE = Platform.OS === 'android';
 
 export default function StepScreen({onBack, icon, title, body, actions, pageTitle, pinActions = false, compact = false}) {
   const top = useTopBarTop();
   const bottomGap = useBottomGap();
+  const bottomActions = useBottomActions();
   const {width, height} = useWindowDimensions();
   const short = compact && isShortScreen(height);
   const column = Math.min(330, width - 72);
@@ -50,8 +53,10 @@ export default function StepScreen({onBack, icon, title, body, actions, pageTitl
           </View>
         </ScrollView>
         {pinActions ? (
-          <View style={[styles.pinned, {paddingBottom: bottomGap - 8}]} testID="step-actions-pinned">
-            <View style={[styles.pinnedActions, {width: column}]}>{actions}</View>
+          <View style={[styles.pinned, {paddingBottom: bottomActions.pad}]} testID="step-actions-pinned">
+            <View style={[styles.pinnedActions, {width: column}]} onLayout={bottomActions.onLayout}>
+              {actions}
+            </View>
           </View>
         ) : null}
       </FadeView>

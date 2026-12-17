@@ -15,9 +15,10 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import {actionsBottomPad, linkBottomGap} from './shortScreen';
 import {Text, TextInput, useStacked} from './Text';
 import {revealTarget} from './revealTarget';
-import {BUTTON_HEIGHT} from './ValuButton';
+import {BUTTON_HEIGHT, TEXT_LINK_HEIGHT} from './ValuButton';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Reanimated, {useAnimatedKeyboard, useAnimatedStyle} from 'react-native-reanimated';
 import {colors, radius, type} from '../theme/tokens';
@@ -57,6 +58,33 @@ export const useBottomGap = () => {
   if (IS_ANDROID) return insets.bottom + 16;
   return insets.bottom > 0 ? 32 : 16;
 };
+
+// Space under a text button that ends a pinned group of actions (Max, 2026-12-17, iPhone check of
+// "Do it later"). The filled button alone keeps bottomGap - 8. On an iPhone with a home indicator
+// that put the 44-high text button 24 above the screen edge, so its label touched the home indicator
+// zone (34). There the text button now ends 4 above that zone, as the second button of the system
+// setup screens does. Android and an iPhone with a home button do not change: the group is already
+// above the system bar.
+export const useLinkBottomGap = () => {
+  const insets = useSafeAreaInsets();
+  const bottomGap = useBottomGap();
+  return IS_ANDROID ? bottomGap - 8 : linkBottomGap(insets.bottom, bottomGap);
+};
+
+// One bottom action area for the steps (StepScreen pinned actions, DenseScreen footer; Max,
+// 2026-12-17): the filled button is in the same place on every step. The group ends at
+// useLinkBottomGap; without a text button the room of one stays empty under the filled button.
+// pad: the space under the group; onLayout: on the view that holds the group (its own height).
+export const ACTIONS_ROOM = BUTTON_HEIGHT + 6 + TEXT_LINK_HEIGHT;
+export function useBottomActions() {
+  const linkGap = useLinkBottomGap();
+  const [natural, setNatural] = useState(ACTIONS_ROOM);
+  const onLayout = useCallback(e => {
+    const h = Math.round(e.nativeEvent.layout.height);
+    setNatural(prev => (prev === h ? prev : h));
+  }, []);
+  return {pad: actionsBottomPad(linkGap, natural, ACTIONS_ROOM), onLayout};
+}
 
 // Onboarding screens cross-fade. The fade is on the content, not on the card: once a card has been
 // faded, Liquid Glass on it no longer renders (seen on iOS 26.5). The onboarding navigator turns it on.
@@ -814,7 +842,9 @@ export function useRevealOnFocus(extra = 0, tailRoom = undefined) {
 function DenseScreenIos({topBar, children, footer, scrollRef}) {
   const top = useTopBarTop();
   const column = useColumnWidth();
-  const bottomGap = useBottomGap();
+  // The footer is the step's bottom action area (useBottomActions); with the keyboard open it rides
+  // KEYBOARD_GAP above the keyboard.
+  const {pad: bottomGap, onLayout: footerLayout} = useBottomActions();
   const keyboard = useAnimatedKeyboard();
   const lift = h => (h > 0 ? Math.max(0, h + KEYBOARD_GAP - bottomGap) : 0);
   const ownScroll = useRef(null);
@@ -956,7 +986,9 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
         </ScrollView>
         {footer && !inline ? (
           <Reanimated.View style={[styles.footer, {paddingBottom: bottomGap}, ride]}>
-            <View style={{width: column}}>{footer}</View>
+            <View style={{width: column}} onLayout={footerLayout}>
+              {footer}
+            </View>
           </Reanimated.View>
         ) : null}
       </FadeView>
@@ -1029,7 +1061,8 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
   const stacked = useStacked();
   const inline = stacked && keyboardOpen && !!footer;
   // Paper: with the keyboard open, the button sits 12 above the keyboard.
-  const restGap = useBottomGap();
+  // At rest the footer is the step's bottom action area (useBottomActions).
+  const {pad: restGap, onLayout: footerLayout} = useBottomActions();
   const bottomGap = keyboardOpen ? KEYBOARD_GAP : restGap;
   const scroll = useRef(null);
   const inner = useRef(null);
@@ -1142,7 +1175,9 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
           </ScrollView>
           {footer && !inline ? (
             <View style={[styles.footer, {paddingBottom: bottomGap}]}>
-              <View style={{width: column}}>{footer}</View>
+              <View style={{width: column}} onLayout={footerLayout}>
+                {footer}
+              </View>
             </View>
           ) : null}
         </View>
