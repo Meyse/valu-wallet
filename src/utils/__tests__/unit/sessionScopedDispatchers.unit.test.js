@@ -436,6 +436,20 @@ describe('account-scoped wallet initialization', () => {
     warnSpy.mockRestore();
   });
 
+  it('H04: an init and a close in the same turn, with no uncertain mark: the Z wallet does not open', async () => {
+    mockGetState.mockReturnValue(accountState('account-h4', 30));
+
+    const initialization = initDlightWallet(coinObj);
+    const closing = closeDlightWallet(coinObj, false, teardownContext('account-h4', 30, {
+      dlightSockets: {},
+    }));
+    await closing;
+    await initialization;
+
+    expect(mockInitializeWallet).not.toHaveBeenCalled();
+    expect(mockOpenWallet).not.toHaveBeenCalled();
+  });
+
   it('opens and erases a closed on-disk wallet with the captured plaintext seed', async () => {
     mockGetState.mockReturnValue(accountState('account-a', 9));
     const requestContext = {

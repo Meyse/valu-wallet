@@ -275,4 +275,45 @@ describe('a dlight stop that does not complete (D1)', () => {
     expect(mockNative.eraseWallet).not.toHaveBeenCalled();
     expect(nativeInitsFor('account-a')).toBe(1);
   });
+
+  describe('H01: a delete has one 30 s deadline for the retry stop, the open and the erase', () => {
+    const after = (ms, value) => () => new Promise(resolve => setTimeout(() => resolve(value), ms));
+
+    const unlockWithoutZ = async () => {
+      await login(accountA);
+      mockNative.closeWallet.mockImplementation(async () => {
+        throw Object.assign(new Error('join timed out'), {code: 'STOP_ERROR'});
+      });
+      await lock();
+      await login(accountA);
+      expect(nativeInitsFor('account-a')).toBe(1);
+    };
+
+    it('a slow stop (9 s) and a slow open (27 s): no erase after the reported failure, the late wallet is stopped', async () => {
+      await unlockWithoutZ();
+      mockNative.closeWallet.mockImplementation(after(9000));
+      mockNative.openWallet.mockImplementation(after(27000, {result: true}));
+      const stopsBefore = mockNative.closeWallet.mock.calls.length;
+
+      await expect(deleteProfile(accountA)).rejects.toMatchObject({code: 'ACCOUNT_TEARDOWN_FAILED'});
+      // Let every native call settle.
+      for (let i = 0; i < 120; i++) await jest.advanceTimersByTimeAsync(1000);
+
+      expect(mockNative.openWallet).toHaveBeenCalledTimes(1);
+      expect(mockNative.eraseWallet).not.toHaveBeenCalled();
+      // The recovery stop, then the stop of the wallet that opened after the deadline.
+      expect(mockNative.closeWallet.mock.calls.length).toBe(stopsBefore + 2);
+      expect(mockNative.closeWallet.mock.invocationCallOrder.at(-1))
+        .toBeGreaterThan(mockNative.openWallet.mock.invocationCallOrder[0]);
+    });
+
+    it('a fast stop and open: the delete erases', async () => {
+      await unlockWithoutZ();
+      mockNative.closeWallet.mockImplementation(after(1000));
+      mockNative.openWallet.mockImplementation(after(1000, {result: true}));
+
+      await expect(deleteProfile(accountA)).resolves.toBeDefined();
+      expect(mockNative.eraseWallet).toHaveBeenCalledTimes(1);
+    });
+  });
 });
