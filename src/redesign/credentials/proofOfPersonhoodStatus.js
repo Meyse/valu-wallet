@@ -20,16 +20,12 @@ import {VALU_POL_PENDING, VALU_POL_READY} from '../../utils/constants/services';
 import {SUMSUB_OUTCOME} from '../../utils/sumsub/sumsubOutcome';
 import {parseStoredAttestationHex} from '../../utils/attestations/serializedAttestation';
 import {ATTESTATION_TYPE} from 'verus-typescript-primitives';
-import {readLeaves} from './credentialFormat';
+import {HUMANPASS_NAME, HUMANPASS_TYPE, readLeaves} from './credentialFormat';
 
 export const PROOF_NAME = 'Valu Proof of Personhood';
 // The credential onboarding issues (Max, 2026-12-15). Phase 3 fetches it (/get-attestation with
 // credential=humanpass); Phase 1 only names it.
-export const ONBOARDING_CREDENTIAL = 'HumanPass';
-// The HumanPass as Valu issues it (server buildHumanPassDescriptors): name "HumanPass", type
-// "pass/humanpass" (humanPassOffer.js fetches it).
-export const HUMANPASS_NAME = ONBOARDING_CREDENTIAL;
-export const HUMANPASS_TYPE = 'pass/humanpass';
+export const ONBOARDING_CREDENTIAL = HUMANPASS_NAME;
 
 // Stored statuses the server keeps for a Sumsub RED answer (plugins/sumsub/sumsub.js). The route
 // does not forward them yet, but a stored users.status can hold them.

@@ -142,6 +142,8 @@ export function useLastIdentityState(accountHash) {
 // Account removed, or its name used for a new profile. Throws on a failed delete (the caller's
 // cleanup stops before a wallet is made).
 export async function clearIdentityRecord(accountHash) {
+  // The HumanPass offer kept in memory for this hash (credentials/humanPassOffer.js).
+  require('../credentials/humanPassOffer').clearHumanPassMemory(accountHash);
   hidden.delete(accountHash);
   lastStates.delete(accountHash);
   outcomes.delete(accountHash);

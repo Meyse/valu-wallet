@@ -65,6 +65,13 @@ const META_KEYS = new Set([
 
 export const NEUTRAL_CARD_COLOUR = '#3A3F52';
 
+// The HumanPass as Valu issues it (server buildHumanPassDescriptors): name "HumanPass", type
+// "pass/humanpass". A described card (or a stored entry with a name) is the HumanPass when its name
+// or its type says so.
+export const HUMANPASS_NAME = 'HumanPass';
+export const HUMANPASS_TYPE = 'pass/humanpass';
+export const isHumanPassCard = card => card?.name === HUMANPASS_NAME || card?.type === HUMANPASS_TYPE;
+
 // Own-property lookup: a key from the data (for example "__proto__" or "constructor") never reads an
 // inherited value. Returns a string or undefined.
 export const ownLabel = (map, key) => {
@@ -245,7 +252,12 @@ const META_LABELS = {
 
 // The label of a key wherever a share names it (the request, the Home card, the sent fields): a known
 // key by its label, an unknown key as it is.
-export const shareLabel = key => ownLabel(META_LABELS, key) || fieldLabel(key);
+// An age key names its threshold here ("Over 21"), so an ask or a "Sending also confirms" sentence
+// says which age; the field itself shows as "Age" / "21+".
+export const shareLabel = key =>
+  ownLabel(META_LABELS, key) ||
+  (typeof key === 'string' && Object.prototype.hasOwnProperty.call(AGE_OF_KEY, key) ? `Over ${AGE_OF_KEY[key]}` : null) ||
+  fieldLabel(key);
 
 // How the share list shows a leaf value: 'type' (the attestation type, as a plain word), 'identity'
 // (an i-address, shown by its on-chain name), 'age' (an age leaf, "21+": shownValue) or 'plain'.

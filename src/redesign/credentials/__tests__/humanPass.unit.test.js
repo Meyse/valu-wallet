@@ -37,7 +37,7 @@ const {describeCredential, shownValue} = require('../credentialFormat');
 const {buildShareResponse, describeAsk, sharedFields, shareCandidates} = require('../shareResponse');
 const {IDENTITY, isProofEntry, loadLocalIdentityStatus} = require('../proofOfPersonhoodStatus');
 const {clearRequests, closeRequest, openRequests} = require('../credentialRequests');
-const {fetchHumanPassOffer, offerHumanPass, resetHumanPassMemory, RETRY_MIN_MS} = require('../humanPassOffer');
+const {clearHumanPassMemory, fetchHumanPassOffer, offerHumanPass, resetHumanPassMemory, RETRY_MIN_MS} = require('../humanPassOffer');
 
 // Keys from the handoff note.
 const PASS_KIND = 'iDTZUXv3dpJMVPuuZ9dp5uixUSeLrzxkY9';
@@ -164,10 +164,12 @@ describe('one fetch per profile per app run', () => {
   let valu;
   let check;
   let clock;
-  const deps = () => ({valu, check, linkedIds: async () => [HOLDER], dev: false, now: () => clock});
+  let stored;
+  const deps = () => ({valu, check, linkedIds: async () => [HOLDER], hasProof: async () => stored, dev: false, now: () => clock});
   beforeEach(() => {
     resetHumanPassMemory();
     clearRequests();
+    stored = false;
     clock = 1000000;
     state = {authentication: {signedIn: true, sessionEpoch: 3, activeAccount: {accountHash: 'acc1', testnetOverrides: {VRSC: 'VRSCTEST'}}}};
     valu = {getValuAttestationStatus: jest.fn(async () => ({data: labPass.deeplink}))};
@@ -230,6 +232,37 @@ describe('one fetch per profile per app run', () => {
     expect(valu.getValuAttestationStatus).toHaveBeenCalledTimes(2);
   });
 
+  it('a check that could not finish keeps the offer: the next try checks the same one, no new record', async () => {
+    check.mockResolvedValueOnce({phase: 'refused', problem: 'download'});
+    expect(await offerHumanPass({getState}, deps())).toBe('failed');
+    clock += RETRY_MIN_MS;
+    expect(await offerHumanPass({getState}, deps())).toBe('shown');
+    expect(valu.getValuAttestationStatus).toHaveBeenCalledTimes(1);
+    expect(check).toHaveBeenCalledTimes(2);
+  });
+
+  it('a HumanPass accepted meanwhile (a scan): no card', async () => {
+    stored = true;
+    expect(await offerHumanPass({getState}, deps())).toBe('none');
+    expect(openRequests()).toEqual([]);
+  });
+
+  it('a removed profile (its name used again): its kept offer and its wait are gone; a late run writes nothing', async () => {
+    valu.getValuAttestationStatus.mockResolvedValueOnce({success: false});
+    await offerHumanPass({getState}, deps());
+    expect(await offerHumanPass({getState}, deps())).toBe('wait');
+    clearHumanPassMemory('acc1');
+    // A run that began before the removal ends after it: it leaves nothing for the new profile.
+    let release;
+    valu.getValuAttestationStatus.mockImplementationOnce(() => new Promise(resolve => (release = resolve)));
+    const late = offerHumanPass({getState}, deps());
+    await Promise.resolve();
+    clearHumanPassMemory('acc1');
+    release({success: false});
+    await late;
+    expect(await offerHumanPass({getState}, deps())).toBe('shown');
+  });
+
   it('a dev build on a mainnet profile sends nothing (the dev mainnet guard)', async () => {
     state.authentication.activeAccount = {accountHash: 'acc1'};
     expect(await offerHumanPass({getState}, {...deps(), dev: true})).toBe('blocked');
@@ -286,7 +319,8 @@ describe('a website asks "are you 21+"', () => {
       dataType: UserDataRequestDetails[dataType],
       ...(dataType === 'FULL_DATA' ? {requestedKeys: undefined} : {}),
     });
-    expect(describeAsk(detailOf(request))).toMatchObject({labels: ['Age'], supported: true});
+    // The ask names its threshold; the sent field shows as "Age" / "21+".
+    expect(describeAsk(detailOf(request))).toMatchObject({labels: ['Over 21'], supported: true});
     const found = candidatesFor(request);
     expect(found.map(c => c.card.name)).toEqual(['HumanPass']);
     const sent = sharedFields(detailOf(request), found[0].entry.data);

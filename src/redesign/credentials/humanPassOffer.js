@@ -8,22 +8,20 @@
 // Each /get-attestation call makes a new record on the server, so the call is rare: at most one
 // successful fetch per profile per app run, only while no HumanPass is stored and no offer card is
 // open. The offer of that fetch is kept in memory: when its card went (Dismiss, Decline, lock) it
-// comes back at a later Home focus without a new call. A new call happens only after a failed fetch
-// or a failed check, at a later Home focus, with a growing gap. Nothing here is stored, and no server
+// comes back at a later Home focus without a new call, and a check that could not finish (no
+// connection) is tried again on the same offer. A new call happens only after a failed fetch or a
+// refused offer, at a later Home focus, with a growing gap. Nothing here is stored, and no server
 // text is ever shown.
 import {DEEPLINK_PROTOCOL_URL_STRING, GenericRequest, VERUS_MOBILE_GENERIC_REQUEST_HANDLER_ID} from 'verus-typescript-primitives';
-import {HUMANPASS_NAME, HUMANPASS_TYPE, isOfferDeeplink} from './proofOfPersonhoodStatus';
+import {hasProof, isOfferDeeplink} from './proofOfPersonhoodStatus';
+import {HUMANPASS_NAME, HUMANPASS_TYPE, isHumanPassCard} from './credentialFormat';
 import {classifyRequest, readOffer, REQUEST_KIND} from './credentialOffer';
 import {openRequests, parseRequestHex, rememberRequest, ROUTE_FOR_KIND, withTimeLimit} from './credentialRequests';
 import {blocksMainnetInDev} from './devNetworkGuard';
 
 // The body of POST /get-attestation that asks for the HumanPass.
 export const HUMANPASS_REQUEST = Object.freeze({credential: 'humanpass'});
-export {HUMANPASS_NAME, HUMANPASS_TYPE};
-
-// A described card (credentialFormat.describeCredential) or a stored entry is the HumanPass: its
-// name or its type says so.
-export const isHumanPassCard = card => card?.name === HUMANPASS_NAME || card?.type === HUMANPASS_TYPE;
+export {HUMANPASS_NAME, HUMANPASS_TYPE, isHumanPassCard};
 
 // After a failed fetch or check: the next try waits at least this long (doubled each time, at most
 // RETRY_MAX_MS), and only at a later Home focus.
@@ -31,11 +29,25 @@ export const RETRY_MIN_MS = 60 * 1000;
 export const RETRY_MAX_MS = 30 * 60 * 1000;
 const retryGap = failures => Math.min(RETRY_MIN_MS * 2 ** Math.max(0, failures - 1), RETRY_MAX_MS);
 
-// accountHash -> {phase: 'inFlight' | 'offered' | 'failed', hex?, failures, at}. Memory of this
-// app run only.
+// accountHash -> {phase: 'inFlight' | 'offered' | 'failed', hex (the kept offer, or null), failures,
+// at}. Memory of this app run only.
 const memory = new Map();
+// accountHash -> a number raised by clearHumanPassMemory: a run that began before it writes nothing.
+const generations = new Map();
 // Tests: a new app start.
-export const resetHumanPassMemory = () => memory.clear();
+export const resetHumanPassMemory = () => {
+  memory.clear();
+  generations.clear();
+};
+// The profile was removed, or its name (and so its hash) is used for a new profile: nothing of the
+// old one stays (state/identityState.js clearIdentityRecord).
+export const clearHumanPassMemory = accountHash => {
+  memory.delete(accountHash);
+  generations.set(accountHash, (generations.get(accountHash) ?? 0) + 1);
+};
+
+// Check results that say "could not check" (ReceiveCredential.js RETRYABLE): the offer is kept.
+const CHECK_NOT_FINISHED = new Set(['unverified', 'download', 'network', 'timeout']);
 
 // The open HumanPass card of this profile, if any.
 const cardOpenFor = accountHash => openRequests().some(r => r.humanPassOf === accountHash && r.title);
@@ -77,7 +89,7 @@ const linkedIdsOfStore = async () => {
  * while the state is PROOF_READY and no HumanPass is stored (hasPass). Resolves to what it did:
  * 'shown', 'open' (a card is open), 'busy' (a fetch runs), 'wait' (after a failure, too soon),
  * 'stale' (the profile or session changed), 'failed', 'blocked' (dev mainnet guard), 'none'.
- * deps (tests): valu, check, linkedIds, dev, now.
+ * deps (tests): valu, check, linkedIds, hasProof, dev, now.
  */
 export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
   const now = deps.now ?? Date.now;
@@ -103,16 +115,26 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
   const last = memory.get(accountHash);
   if (last?.phase === 'inFlight') return 'busy';
   if (cardOpenFor(accountHash)) return 'open';
-  const kept = last?.phase === 'offered' ? last.hex : null;
-  if (!kept && last?.phase === 'failed' && now() - last.at < retryGap(last.failures)) return 'wait';
+  if (last?.phase === 'failed' && now() - last.at < retryGap(last.failures)) return 'wait';
+  // The offer of the last fetch, kept while it may still pass: shown again (after its check)
+  // without a new record.
+  const kept = last?.hex ?? null;
 
-  memory.set(accountHash, {...last, phase: 'inFlight'});
+  // Writes for this profile only while its memory was not cleared meanwhile (profile removed, or
+  // its name used again: clearHumanPassMemory).
+  const generation = generations.get(accountHash) ?? 0;
+  const write = entry => {
+    if ((generations.get(accountHash) ?? 0) === generation) memory.set(accountHash, entry);
+  };
+  write({...last, phase: 'inFlight'});
   const failures = last?.phase === 'failed' ? last.failures : 0;
-  const fail = () => {
-    memory.set(accountHash, {phase: 'failed', failures: failures + 1, at: now()});
+  let hex = kept;
+  // keepHex: the check could not finish (connection, time limit): the same offer is checked again
+  // next time, no new record. A refused offer is dropped: the next try fetches a new one.
+  const fail = (keepHex = false) => {
+    write({phase: 'failed', hex: keepHex ? hex : null, failures: failures + 1, at: now()});
     return 'failed';
   };
-  let hex = kept;
   try {
     if (!hex) {
       const {default: ValuProvider} = deps.valu ? {default: deps.valu} : require('../../utils/services/ValuProvider');
@@ -120,14 +142,15 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
     }
   } catch (e) {
     if (e?.code === 'SESSION_CHANGED') {
-      memory.set(accountHash, last ?? {phase: 'failed', failures: 0, at: 0});
+      write(last ?? {phase: 'failed', hex: null, failures: 0, at: 0});
       return 'stale';
     }
     return fail();
   }
-  // From here the offer exists on the server: it is kept for this profile, also when the profile
-  // changed meanwhile (it is shown only once this profile is open again, after its own check).
-  const keep = () => memory.set(accountHash, {phase: 'offered', hex, failures: 0, at: now()});
+  // From here the offer exists on the server: it is kept for this profile (memory keyed by the
+  // profile), also when the session changed meanwhile. It is shown only in a session of this
+  // profile, after a full check against that session's linked IDs.
+  const keep = () => write({phase: 'offered', hex, failures: 0, at: now()});
   if (!current()) {
     keep();
     return 'stale';
@@ -141,14 +164,28 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
     }
     const check = deps.check ?? require('./ReceiveCredential').checkOfferRequest;
     const offer = readOffer(parseRequestHex(hex));
-    const next = await withTimeLimit(check({hex, offer, ownIdentityIds, accountIsTestnet: isTestProfile(account)}));
+    let next;
+    try {
+      next = await withTimeLimit(check({hex, offer, ownIdentityIds, accountIsTestnet: isTestProfile(account)}));
+    } catch (e) {
+      return fail(true);
+    }
     if (!current()) {
       keep();
       return 'stale';
     }
-    // A refused offer is never shown; the next try fetches a new one. The offer must be the
-    // HumanPass (the reply of this request is nothing else).
-    if (next?.phase !== 'ready' || !isHumanPassCard(next.result?.card)) return fail();
+    if (next?.phase !== 'ready') return fail(CHECK_NOT_FINISHED.has(next?.problem));
+    // The offer must be the HumanPass (the reply of this request is nothing else).
+    if (!isHumanPassCard(next.result?.card)) return fail();
+    // Accepted or opened elsewhere meanwhile (a scan of the same pass): no second card.
+    if ((await (deps.hasProof ?? hasProof)()) || cardOpenFor(accountHash)) {
+      keep();
+      return 'none';
+    }
+    if (!current()) {
+      keep();
+      return 'stale';
+    }
     const card = next.result.card;
     const {rememberIdentityName} = require('./identityNames');
     rememberIdentityName(next.result.signatureData?.systemID, card.issuer?.iAddress, card.issuer?.name);

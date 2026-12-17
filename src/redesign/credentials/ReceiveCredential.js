@@ -10,7 +10,7 @@ import {colors, fonts, radius, type} from '../theme/tokens';
 import CredentialCard from './CredentialCard';
 import SheetScreen, {SheetButton} from './SheetScreen';
 import {hostedBytes, OFFER_PROBLEM, readOffer, verifyOffer} from './credentialOffer';
-import {isExpired} from './credentialFormat';
+import {isExpired, isHumanPassCard} from './credentialFormat';
 import {isTestProfile} from '../../utils/deeplink/requestAccounts';
 import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {buildStoreEntry, saveCredential} from './credentialStore';
@@ -150,7 +150,9 @@ export default function ReceiveCredential({navigation, route}) {
           const c = next.result.card;
           // The checked issuer's on-chain name, for the screens that show this issuer later.
           rememberIdentityName(next.result.signatureData?.systemID, c.issuer?.iAddress, c.issuer?.name);
-          rememberRequest(hex, {kind: c.kind, title: c.issuer?.name || c.name, body: c.name});
+          // A HumanPass from a scan or a deeplink is this profile's HumanPass card too: Home then
+          // fetches no second offer while it is open (humanPassOffer.js).
+          rememberRequest(hex, {kind: c.kind, title: c.issuer?.name || c.name, body: c.name, ...(isHumanPassCard(c) && accountHash ? {humanPassOf: accountHash} : null)});
         }
         setState(next);
       },
@@ -159,7 +161,7 @@ export default function ReceiveCredential({navigation, route}) {
     return () => {
       alive = false;
     };
-  }, [offer, linked, hex, attempt, accountIsTestnet]);
+  }, [offer, linked, hex, attempt, accountIsTestnet, accountHash]);
 
   const card = state.result?.card ?? state.card;
   const isPass = card?.kind === 'pass';
