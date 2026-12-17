@@ -86,8 +86,8 @@ function WelcomeLayout({stacked, top, group, actions}) {
 }
 
 // Add account (A1 inside the app): this screen starts the chosen way at once and draws only its
-// sheets. "Recover a wallet" opens the import sheet; "Create a new wallet" the name step. Closing the
-// import sheet, or Back to here from the name step, leaves Add account.
+// sheets. "Recover a wallet" opens the import sheet; "Create a new wallet" goes straight to Creating
+// (no name step since 2026-12-17). Closing the import sheet leaves Add account.
 export default function Welcome({navigation, route}) {
   const ob = useOnboarding();
   const reduce = useReducedMotion();

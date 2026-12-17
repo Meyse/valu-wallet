@@ -1,6 +1,6 @@
 // Customize your profile ("I'm new to Valu", mockup v2, Max 2026-12-16; replaces the photo step and
-// the icon step). After the identity check step: the wallet is made and signed in under the name of
-// "What's your name?". One screen: the big photo circle first (a tap opens the photo sheet: iOS the
+// the icon step). After the identity check step: the wallet is made and signed in under the name the
+// app gave it ("Profile 1", Creating.js). One screen: the big photo circle first (a tap opens the photo sheet: iOS the
 // system action sheet, Android the Material 3 bottom sheet, with Take photo and Choose photo), with a
 // small chip on it that shows the chosen icon on the chosen colour; under it the Icon row and the
 // Color row, which scroll sideways (items 64, gap 8). A pair is chosen at the start (the profile's

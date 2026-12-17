@@ -59,8 +59,8 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
     epoch = auth.sessionEpoch || 0;
     password = await sessionPassword(deps.session);
   }
-  // The name check of the name step uses the store, which can be empty after a startup that failed
-  // before it loaded the accounts. Check durable storage before the first write: the records below
+  // freeProfileName read durable storage, but another creation can have saved this name since.
+  // Check durable storage again before the first write: the records below
   // are keyed by the name, and a refused duplicate must leave the records of that account as they are.
   await assertProfileNameFree(profileName);
   // No account has this name: contacts or attestations under its hash belong to a removed account.
