@@ -45,3 +45,10 @@ export const hexScaleFor = ({viewport, rest, hexHeight, min = HEX_SCALE_MIN}) =>
 // useLinkBottomGap). With a home indicator the button ends 4 above its zone; never less than the
 // space under a filled button (bottomGap - 8).
 export const linkBottomGap = (insetBottom, bottomGap) => Math.max(bottomGap - 8, insetBottom > 0 ? insetBottom + 4 : 0);
+
+// The bottom actions of a step (Max, 2026-12-17: the buttons moved between Lock ValuMe and Create a
+// Valu@ address). The room is a filled button, 6, and a text button. The filled button keeps one
+// place on every step: when the group is shorter (no text button), the missing height goes under it.
+// linkGap: the space under a text button that ends the group (useLinkBottomGap); natural: the
+// height of the group; room: the height of a filled button, 6 and a text button.
+export const actionsBottomPad = (linkGap, natural, room) => linkGap + Math.max(0, room - natural);

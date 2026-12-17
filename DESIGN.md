@@ -571,8 +571,16 @@ Sizes are in px (pt/dp). Tokens refer to the tables above.
 - Do: when it ends a group of buttons at the bottom of a screen, keep its
   touch area above the home indicator zone of the iPhone: bottom inset + 4
   under it (`useLinkBottomGap` in `src/redesign/components/Layout.js`; Max,
-  2026-12-17). Android does not change: the group is already above the
-  system bar. Applied to the step screens (`StepScreen` `linkLast`).
+  2026-12-17). On Android the group ends bottom inset + 8 above the screen
+  edge.
+- Do: keep the bottom actions of every step in one place (Max, 2026-12-17:
+  the buttons moved between Lock ValuMe and Create a Valu@ address). The
+  step screens (`StepScreen` `pinActions`) and the dense screens
+  (`DenseScreen` footer) share one bottom action area (`useBottomActions` in
+  `src/redesign/components/Layout.js`). Its room is a filled button, 6 and a
+  text button. A step without a text button keeps that room empty under the
+  filled button, so the filled button does not move from step to step. With
+  the keyboard open the group still sits 12 above the keyboard.
 - Do not: use it for a destructive action.
 
 ### Icon button
