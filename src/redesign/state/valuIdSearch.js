@@ -58,8 +58,10 @@ export const RECHECK_GAP_MS = 2 * 60 * 1000;
 export const OFFER_CHECK_FRESH_MS = 30000;
 export const OFFER_CHECK_WAIT_MS = 8000;
 
-// accountHash -> {status, ids, at, quiet, wallet}. ids: [{fqn, label, identityAddress, network,
-// height}], newest first. quiet: a search after an earlier "none" (Home keeps the offer row).
+// accountHash -> {status, ids, at, quiet, wallet, unsaved}. ids: [{fqn, label, identityAddress,
+// network, height}], newest first. quiet: a search after an earlier "none" (Home keeps the offer row).
+// unsaved: one ID found whose record could not be stored (a storage failure): the answer stays, it is
+// searched again as an unknown one, and creation stays closed (review 2026-12-18).
 // wallet: the network and the owner address the answer is for (walletOf). Account hashes come from
 // profile names, and a name can be used again for another wallet (Astra review): an answer counts
 // only for the same wallet on the same network.
@@ -85,6 +87,8 @@ export const valuIdSearchOf = (accountHash, wallet) => {
 // The search running per profile, wallet and session ("hash|wallet|epoch"): a second caller gets it.
 const running = new Map();
 const runningFor = accountHash => [...running.keys()].some(k => k.startsWith(`${accountHash}|`));
+// One or several IDs found (stored or not).
+const isFound = cur => cur?.status === SEARCH.ONE || cur?.status === SEARCH.SEVERAL;
 // Profiles (hash|wallet) with an offer of the search that were searched again in this app run.
 const searchedAgain = new Set();
 
@@ -193,7 +197,7 @@ export const searchDue = (cur, reason, now) => {
     if (reason !== 'start' && reason !== 'focus' && reason !== 'foreground') return false;
     return !Number.isFinite(cur.at) || now - cur.at >= RECHECK_GAP_MS;
   }
-  if (cur.status !== SEARCH.UNKNOWN) return false;
+  if (cur.status !== SEARCH.UNKNOWN && !cur.unsaved) return false;
   if (reason === 'focus' || reason === 'foreground') return !Number.isFinite(cur.at) || now - cur.at >= SEARCH_GAP_MS;
   return true;
 };
@@ -276,6 +280,8 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
   // Another profile or session, or another network: the answer is not this profile's. Dropped.
   if (!same()) {
     if (states.get(accountHash)?.wallet === wallet) setState(accountHash, null);
+    // Not searched in effect: the next Home focus searches again (review 2026-12-18).
+    searchedAgain.delete(again);
     onDrop();
     return null;
   }
@@ -299,6 +305,10 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
   }
   setState(accountHash, {status: SEARCH.ONE, ids, at: now(), quiet, wallet});
   const used = await applyFoundId(accountHash, ids[0], {getState, now, scope, same}, deps);
+  if (used === UNSAVED) {
+    keepUnsaved(accountHash, {status: SEARCH.ONE, ids, at: now(), quiet, wallet});
+    return SEARCH.ONE;
+  }
   if (!used) {
     // Not written (the profile changed, a claim or a record came first): nothing of it stays.
     setState(accountHash, null);
@@ -322,9 +332,10 @@ export async function searchBeforeOffer({getState, now = Date.now}, deps = {}) {
     const wallet = walletOf(account);
     const cur = accountHash && wallet ? valuIdSearchOf(accountHash, wallet) : null;
     if (!cur) return 'go';
+    if (isFound(cur) && !cur.unsaved) return 'found';
     if (cur.status === SEARCH.NONE || cur.status === SEARCH.UNKNOWN) {
       if (Number.isFinite(cur.at) && now() - cur.at < OFFER_CHECK_FRESH_MS) return 'go';
-    } else if (cur.status !== SEARCH.SEARCHING) {
+    } else if (cur.status !== SEARCH.SEARCHING && !cur.unsaved) {
       return 'go';
     }
     let timer;
@@ -334,7 +345,8 @@ export async function searchBeforeOffer({getState, now = Date.now}, deps = {}) {
     try {
       // A running search is returned as it is (single flight); else a new quiet one starts.
       const result = await Promise.race([runValuIdSearch({getState, now}, {reason: 'press'}, deps), limit]);
-      return result === SEARCH.ONE || result === SEARCH.SEVERAL ? 'found' : 'go';
+      // Too slow, but an ID was found meanwhile (its link or the wallet refresh still runs): found.
+      return result === SEARCH.ONE || result === SEARCH.SEVERAL || isFound(valuIdSearchOf(accountHash, wallet)) ? 'found' : 'go';
     } finally {
       clearTimeout(timer);
     }
@@ -343,9 +355,32 @@ export async function searchBeforeOffer({getState, now = Date.now}, deps = {}) {
   }
 }
 
+// Before a fresh claim from Home (the Valu ID step opened by "Create your Valu ID"): whether the chain
+// search of the open profile has found one or several IDs since the step opened (stored or not). Then
+// no claim starts: Home shows the found ID or the pick list. Synchronous: a profile with no search
+// state (a new user) waits for nothing. A search still running does not hold the claim.
+export const idFoundBeforeClaim = ({getState}) => {
+  try {
+    const account = getState().authentication.activeAccount;
+    const wallet = walletOf(account);
+    return !!(account?.accountHash && wallet && isFound(valuIdSearchOf(account.accountHash, wallet)));
+  } catch (e) {
+    return false;
+  }
+};
+
+// applyFoundId: the ID record could not be stored (a storage failure).
+const UNSAVED = 'unsaved';
+// A found ID that is not stored: kept as the answer and searched again on the next trigger
+// (searchDue), with no once-per-run hold.
+const keepUnsaved = (accountHash, next) => {
+  searchedAgain.delete(`${accountHash}|${next.wallet}`);
+  setState(accountHash, {...next, unsaved: true});
+};
+
 // Writes the found ID as the profile's registered ID, then links it. Resolves to true when the record
-// was written for this profile. Never throws. Held as the profile's chain check (valuIdClaim.js
-// holdValuIdCheck): the re-check that a registered, not linked record starts waits for this link
+// was written for this profile, UNSAVED when the write failed, else false. Never throws. Held as the
+// profile's chain check (valuIdClaim.js holdValuIdCheck): the re-check that a registered, not linked record starts waits for this link
 // instead of linking the same ID a second time (Astra review).
 function applyFoundId(accountHash, id, ctx, deps) {
   return holdValuIdCheck(accountHash, () => applyFoundIdNow(accountHash, id, ctx, deps)).catch(() => false);
@@ -368,7 +403,7 @@ async function applyFoundIdNow(accountHash, id, {getState, now, scope, same}, de
     // In the write queue: only while no record exists, no claim runs and the profile is still open.
     written = await writeValuId(accountHash, cur => (cur || claimRunning(accountHash) || !same() ? undefined : record));
   } catch (e) {
-    return false;
+    return UNSAVED;
   }
   if (!(written && written.found && written.identityAddress === id.identityAddress && written.status === 'registered')) return false;
   // The link is bound to the session of the search (linkVerusId refuses another one). A failed link
@@ -415,7 +450,9 @@ export async function chooseValuId({getState, now = Date.now}, identityAddress, 
         return null;
       }
       setState(accountHash, {...cur, status: SEARCH.ONE, ids: [id], at: now()});
-      if (await applyFoundId(accountHash, id, {getState, now, scope, same}, deps)) return SEARCH.ONE;
+      const used = await applyFoundId(accountHash, id, {getState, now, scope, same}, deps);
+      if (used === UNSAVED) keepUnsaved(accountHash, {...cur, status: SEARCH.ONE, ids: [id], at: now()});
+      if (used) return SEARCH.ONE;
       setState(accountHash, null);
       return null;
     })()

@@ -19,6 +19,8 @@ jest.mock('../../credentials/freeValuId', () => ({
   checkFreeIdPublic: (...a) => mockPublic(...a),
 }));
 jest.mock('../../state/valuIdClaim', () => ({startValuIdClaim: (...a) => mockClaim(...a)}));
+const mockFoundBeforeClaim = jest.fn(() => false);
+jest.mock('../../state/valuIdSearch', () => ({idFoundBeforeClaim: (...a) => mockFoundBeforeClaim(...a)}));
 jest.mock('../../components/Layout', () => {
   const {View, Text} = require('react-native');
   return {
@@ -99,6 +101,7 @@ describe('Choose your Valu ID', () => {
     mockPublic.mockReset().mockResolvedValue(undefined);
     mockDigits.mockReset().mockResolvedValueOnce('4821').mockResolvedValue('7302');
     mockClaim.mockReset();
+    mockFoundBeforeClaim.mockReset().mockReturnValue(false);
     mockOb.setValuIdChoice.mockReset();
     mockOb.valuIdChoice = null;
     mockOb.testProfile = true;
@@ -278,6 +281,17 @@ describe('Choose your Valu ID', () => {
     expect(mockClaim).toHaveBeenCalledWith('penelope_4821', expect.objectContaining({getState: expect.any(Function)}));
     expect(navigation.goBack).toHaveBeenCalled();
     expect(mockOb.setValuIdChoice).not.toHaveBeenCalled();
+  });
+
+  it('retry for a restored profile whose chain search found its ID (or several) while the step was open: no claim, back to Home', async () => {
+    await mount({retry: true, fresh: true});
+    await type('penelope');
+    await wait();
+    mockFoundBeforeClaim.mockReturnValue(true);
+    act(() => pressable(tree, 'valu-id-continue').props.onPress());
+    expect(mockFoundBeforeClaim).toHaveBeenCalledWith(expect.objectContaining({getState: expect.any(Function)}));
+    expect(mockClaim).not.toHaveBeenCalled();
+    expect(navigation.goBack).toHaveBeenCalled();
   });
 
   it('opened from the Home offer after Skip: "Choose your Valu ID"', async () => {

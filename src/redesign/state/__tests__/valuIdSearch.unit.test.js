@@ -52,6 +52,7 @@ import {
   SEARCH_GAP_MS,
   chooseValuId,
   findProfileValuIds,
+  idFoundBeforeClaim,
   readySheetValuId,
   resetValuIdSearch,
   runValuIdSearch,
@@ -676,6 +677,125 @@ describe('a Valu ID registered after "none": quiet searches again, without an ap
     expect(await readValuId(HASH)).toBeNull();
     expect(await readValuId(HASH_B)).toBeNull();
     expect(mockLinkVerusId).not.toHaveBeenCalled();
+  });
+});
+
+// Review of the quiet search (2026-12-18): a user who has a Valu ID on the chain is never led to
+// create a second one.
+describe('review: a found Valu ID is never lost before the user creates another', () => {
+  const ID_KEY = `valu.redesign.valuid.${HASH}`;
+  const afterNone = async () => {
+    list();
+    expect(await runValuIdSearch({getState, now: () => NOW}, {reason: 'restore'}, deps())).toBe(SEARCH.NONE);
+    mockGetIdentitiesWithAddress.mockClear();
+  };
+  const idAppears = (...labels) => {
+    mockGetIdentitiesWithAddress.mockImplementation(async () => ({result: listed}));
+    list(...(labels.length ? labels : ['late_9999']).map(l => freeId(l)));
+  };
+  // The ID record cannot be stored (a storage failure); other writes work. Returns the undo.
+  const failIdWrites = () => {
+    const realSet = AsyncStorage.setItem;
+    AsyncStorage.setItem = (k, v) => (k === ID_KEY ? Promise.reject(new Error('storage full')) : realSet.call(AsyncStorage, k, v));
+    return () => (AsyncStorage.setItem = realSet);
+  };
+
+  it('a profile switch during a quiet search, then back: the next Home focus searches again, and the press waits for it', async () => {
+    await afterNone();
+    onChain(freeId('late_9999'));
+    let release;
+    mockGetIdentitiesWithAddress.mockImplementationOnce(() => new Promise(r => (release = () => r({result: [freeId('late_9999')]}))));
+    const run = runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS}, {reason: 'focus'}, deps());
+    await new Promise(r => setTimeout(r, 20));
+    mockState = stateFor(account(HASH_B, {address: OTHER_WALLET}));
+    release();
+    expect(await run).toBeNull();
+    // Back to the first profile: Home gets focus, and the user presses "Create your Valu ID".
+    mockState = stateFor();
+    idAppears();
+    let answer;
+    mockGetIdentitiesWithAddress.mockImplementationOnce(() => new Promise(r => (answer = () => r({result: listed}))));
+    const at = {getState, now: () => NOW + RECHECK_GAP_MS + 1000};
+    const focus = runValuIdSearch(at, {reason: 'focus'}, deps());
+    await new Promise(r => setTimeout(r, 20));
+    const press = searchBeforeOffer(at, deps());
+    answer();
+    expect(await press).toBe('found');
+    expect(await focus).toBe(SEARCH.ONE);
+    expect(await readValuId(HASH)).toMatchObject({label: 'late_9999', status: 'registered', found: true});
+  });
+
+  it('found, but the record cannot be stored: the answer stays, the press does not open creation, the next trigger stores it', async () => {
+    await afterNone();
+    idAppears();
+    const undo = failIdWrites();
+    try {
+      expect(await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS}, {reason: 'focus'}, deps())).toBe(SEARCH.ONE);
+      expect(valuIdSearchOf(HASH)).toMatchObject({status: SEARCH.ONE, ids: [expect.objectContaining({label: 'late_9999'})]});
+      expect(await readValuId(HASH)).toBeNull();
+      // The press searches again (still not stored): the Valu ID step does not open.
+      expect(await searchBeforeOffer({getState, now: () => NOW + RECHECK_GAP_MS + 1000}, deps())).toBe('found');
+      expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(2);
+      // A fresh claim from the Valu ID step would not go on either.
+      expect(idFoundBeforeClaim({getState})).toBe(true);
+    } finally {
+      undo();
+    }
+    // Storage works again: the next Home focus (after the short gap) stores and links it.
+    expect(await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS + 1000 + SEARCH_GAP_MS}, {reason: 'focus'}, deps())).toBe(SEARCH.ONE);
+    expect(await readValuId(HASH)).toMatchObject({label: 'late_9999', status: 'registered', found: true});
+    expect(mockLinkVerusId).toHaveBeenCalledTimes(1);
+  });
+
+  it('the press times out, then the search finds several IDs before Continue: no fresh claim (the pick list shows on Home)', async () => {
+    await afterNone();
+    jest.useFakeTimers();
+    let release;
+    try {
+      mockGetIdentitiesWithAddress.mockImplementationOnce(() => new Promise(r => (release = r)));
+      const check = searchBeforeOffer({getState, now: () => NOW + RECHECK_GAP_MS}, deps());
+      await jest.advanceTimersByTimeAsync(OFFER_CHECK_WAIT_MS + 10);
+      expect(await check).toBe('go');
+      // Still searching when the step opens: nothing found yet, the claim may go on.
+      expect(idFoundBeforeClaim({getState})).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+    list(freeId('late_9999'), freeId('late_8888'));
+    release({result: listed});
+    await new Promise(r => setTimeout(r, 20));
+    expect(valuIdSearchOf(HASH)).toMatchObject({status: SEARCH.SEVERAL});
+    expect(await readValuId(HASH)).toBeNull();
+    expect(idFoundBeforeClaim({getState})).toBe(true);
+  });
+
+  it('a new user (never searched) and a profile whose search found none: the claim goes on at once', async () => {
+    expect(idFoundBeforeClaim({getState})).toBe(false);
+    await afterNone();
+    expect(idFoundBeforeClaim({getState})).toBe(false);
+    // Another wallet under the same name does not count.
+    mockState = stateFor(account(HASH, {address: OTHER_WALLET}));
+    expect(idFoundBeforeClaim({getState})).toBe(false);
+  });
+
+  it('found and stored within the time limit, but the link takes longer: the press says found', async () => {
+    await afterNone();
+    idAppears();
+    let linked;
+    mockLinkVerusId.mockImplementation(() => new Promise(r => (linked = r)));
+    jest.useFakeTimers();
+    try {
+      const check = searchBeforeOffer({getState, now: () => NOW + RECHECK_GAP_MS}, deps());
+      let answer = null;
+      check.then(a => (answer = a));
+      await jest.advanceTimersByTimeAsync(OFFER_CHECK_WAIT_MS + 10);
+      expect(await readValuId(HASH)).toMatchObject({label: 'late_9999', status: 'registered', found: true});
+      expect(answer).toBe('found');
+    } finally {
+      jest.useRealTimers();
+      linked?.();
+      await new Promise(r => setTimeout(r, 20));
+    }
   });
 });
 
