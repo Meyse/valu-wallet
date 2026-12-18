@@ -276,6 +276,7 @@
   "jest": {
     "preset": "@react-native/jest-preset",
     "testEnvironment": "./debug/reactNativeJestEnvironment.js",
+    "globalSetup": "./debug/jestGlobalSetup.js",
     "setupFiles": [
       "./global.js",
       "./debug/setupJest.js",
