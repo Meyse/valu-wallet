@@ -24,8 +24,17 @@ jest.mock('../../components/Layout', () => {
     FadeView: ({children}) => <View>{children}</View>,
     ErrorText: ({children}) => (children ? <Text testID="error-text">{children}</Text> : null),
     useBottomGap: () => 0,
-    // The shared bottom action area (Layout.js useBottomActions): a distinct pad shows the footer uses it.
-    useBottomActions: () => ({pad: 38, onLayout: () => {}}),
+    // The shared bottom action area (Layout.js useBottomActions): a distinct pad shows the footer uses
+    // it; 38 with a text button counted in it (bottomActions.js), 32 for a filled button alone.
+    useBottomActions: () => {
+      const {useCallback, useState} = require('react');
+      const [links, setLinks] = useState(0);
+      const register = useCallback(() => {
+        setLinks(n => n + 1);
+        return () => setLinks(n => n - 1);
+      }, []);
+      return {pad: links > 0 ? 38 : 32, register};
+    },
     useColumnWidth: () => 360,
     useTopBarTop: () => 0,
   };
@@ -145,6 +154,18 @@ describe('Welcome to ValuMe: the ID or the profile name', () => {
       const scroll = tree.root.findAll(n => n.type === 'RCTScrollView')[0];
       expect(scroll.findAll(n => n.props.testID === 'welcome-done-start')).toHaveLength(0);
       expect(scroll.findAll(n => n.props.testID === 'error-text').length).toBeGreaterThan(0);
+    });
+
+    it('"Get started" pressed: the text button goes, its row stays counted, so the filled button does not move', async () => {
+      await writeValuId(HASH, {fqn: FQN, label: 'bob_stones_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'refused', refusal: 'failed'});
+      tree = await mount();
+      const start = tree.root.findAll(n => n.props.testID === 'welcome-done-start' && typeof n.props.onPress === 'function')[0];
+      await act(async () => start.props.onPress());
+      const pinned = byId(tree, 'welcome-done-buttons-pinned');
+      const style = Object.assign({}, ...[pinned.props.style].flat(Infinity).filter(Boolean));
+      expect(style.paddingBottom).toBe(38);
+      expect(pinned.findAll(n => n.props.testID === 'welcome-done-other-id')).toHaveLength(0);
+      expect(pinned.findAll(n => n.props.testID === 'welcome-done-link-room').length).toBeGreaterThan(0);
     });
 
     it('the hexagon frame grows around the card with room for the error text at the bottom', async () => {

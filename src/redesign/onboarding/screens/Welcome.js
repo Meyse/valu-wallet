@@ -251,6 +251,7 @@ export default function Welcome({navigation, route}) {
     ob.sheetReturn.current = 'ways';
     clearTimeout(later.current);
     if (way === 'phrase') navigation.navigate(ROUTES.importPhrase);
+    else if (way === 'key') navigation.navigate(ROUTES.importKey);
     else if (way === 'cloud') findBackup();
     else later.current = setTimeout(way === 'qr' ? camera.open : nfc.read, AFTER_SHEET_MS);
   };

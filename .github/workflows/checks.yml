@@ -1,0 +1,36 @@
+# All checks in one command (scripts/check.sh): the patch check, lint, the accessibility gate and jest,
+# on each pull request and each push to main. No secrets, no deploy.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: corepack pnpm check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      # pnpm comes from the packageManager field of package.json, through Corepack (pinned, so it
+      # knows the signing keys of pnpm 12).
+      - name: Corepack
+        run: npm install --global corepack@0.36.0 && corepack enable
+      - name: Install
+        run: corepack pnpm install --frozen-lockfile
+      - name: Checks
+        run: corepack pnpm check
