@@ -29,6 +29,10 @@ import {colors, type} from '../../theme/tokens';
 
 const IS_IOS = Platform.OS === 'ios';
 
+// No single word alone on the last line: a no-break space joins the last two words. Render only on
+// this page; the shared string (the Valu ID sheet uses it) and the screen reader text stay as they are.
+const noOrphan = line => line.replace(/ (\S+)$/, '\u00A0$1');
+
 export default function MakingValuId({navigation, route}) {
   const fqn = route?.params?.fqn ?? '';
   // Home loses the focus to this page, so the page runs the chain check of the pending ID (as the
@@ -92,9 +96,10 @@ export default function MakingValuId({navigation, route}) {
             {page.title}
           </Text>
           {fqn ? (
-            // The full ID in the style of the Valu ID sheet (small, secondary), one screen reader
-            // element with the plain ID (the break points show nothing).
-            <Text style={[type.bodySmall, styles.muted]} accessibilityLabel={fqn} testID="making-id">
+            // The full ID, the main fact of the page: type.label (16, one step under the title),
+            // primary colour. One screen reader element with the plain ID (the break points show
+            // nothing).
+            <Text style={[type.label, styles.id]} accessibilityLabel={fqn} testID="making-id">
               {breakableId(fqn)}
             </Text>
           ) : null}
@@ -105,7 +110,7 @@ export default function MakingValuId({navigation, route}) {
           </View>
         ) : null}
         <Text style={[type.bodySmall, styles.muted]} accessibilityLiveRegion="polite" testID="making-detail">
-          {page.detail}
+          {noOrphan(page.detail)}
         </Text>
       </View>
     </DenseScreen>
@@ -117,6 +122,7 @@ const styles = StyleSheet.create({
   text: {alignItems: 'center', gap: 8, alignSelf: 'stretch'},
   bar: {alignSelf: 'stretch'},
   title: {color: colors.text, textAlign: 'center'},
+  id: {color: colors.text, textAlign: 'center'},
   muted: {color: colors.textSecondary, textAlign: 'center'},
   footer: {gap: 6},
 });

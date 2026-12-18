@@ -66,8 +66,9 @@ describe('Making your Valu ID page', () => {
     expect(textOf(tree, 'making-id')).toBe(FQN);
     expect(find(tree, 'making-id').props.accessibilityLabel).toBe(FQN);
     expect(find(tree, 'making-bar')).toBeDefined();
-    expect(textOf(tree, 'making-detail')).toBe('Usually about 5 minutes. You can close the app.');
-    expect(textOf(tree, 'making-detail')).toBe(VALU_ID_SHEET_TEXT.makingDetail);
+    // A no-break space joins the last two words (no orphan "app."); the shared string is unchanged.
+    expect(textOf(tree, 'making-detail')).toBe('Usually about 5 minutes. You can close the\u00A0app.');
+    expect(textOf(tree, 'making-detail').replace(/\u00A0/g, ' ')).toBe(VALU_ID_SHEET_TEXT.makingDetail);
     expect(find(tree, 'making-title').props.accessibilityRole).toBe('header');
     expect(button(tree, 'making-next').props.accessibilityLabel).toBe('Next: identity check');
     expect(button(tree, 'making-home').props.accessibilityLabel).toBe('Back to Home');
