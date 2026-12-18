@@ -79,7 +79,12 @@ describe('WritePhrase layout', () => {
     for (const height of [640, 915]) {
       mockHeight = height;
       const tree = render();
-      expect(shownWords(tree)).toHaveLength(8);
+      // Each page: its own 8 words; "Next words" (the footer button) goes to the next page.
+      for (const page of [0, 1, 2]) {
+        expect(shownWords(tree)).toEqual(mockWords.slice(page * 8, page * 8 + 8));
+        expect(mockDense.footer.props.label).toBe(page < 2 ? 'Next words' : 'Continue');
+        if (page < 2) act(() => mockDense.footer.props.onPress());
+      }
       act(() => tree.unmount());
     }
   });
