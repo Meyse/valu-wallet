@@ -294,6 +294,17 @@ describe('Choose your Valu ID', () => {
     expect(navigation.goBack).toHaveBeenCalled();
   });
 
+  it('opened from the Home offer (fresh) and the search found nothing: Continue starts the claim and goes back', async () => {
+    await mount({retry: true, fresh: true});
+    await type('penelope');
+    await wait();
+    act(() => pressable(tree, 'valu-id-continue').props.onPress());
+    expect(mockFoundBeforeClaim).toHaveBeenCalledWith(expect.objectContaining({getState: expect.any(Function)}));
+    expect(mockClaim).toHaveBeenCalledWith('penelope_4821', expect.objectContaining({getState: expect.any(Function)}));
+    expect(navigation.goBack).toHaveBeenCalled();
+    expect(mockOb.setValuIdChoice).not.toHaveBeenCalled();
+  });
+
   it('opened from the Home offer after Skip: "Choose your Valu ID"', async () => {
     await mount({retry: true, fresh: true});
     expect(textOf(tree, 'heading')).toBe('Choose your Valu ID');
