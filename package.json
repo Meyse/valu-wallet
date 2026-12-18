@@ -26,6 +26,7 @@
   "dependencies": {
     "@bitgo/utxo-lib": "github:VerusCoin/BitGoJS#1603126ee9b19d922b76050ed5965b7bc9bd0fa7",
     "@callstack/liquid-glass": "0.8.2",
+    "@moonpay/react-native-moonpay-sdk": "1.1.8",
     "@noble/curves": "1.9.7",
     "@noble/hashes": "1.8.0",
     "@react-native-async-storage/async-storage": "2.2.0",
@@ -120,6 +121,7 @@
     "react-native-verus": "https://github.com/VerusCoin/react-native-verus.git",
     "react-native-video": "^6.17.0",
     "react-native-vision-camera": "4.7.3",
+    "react-native-webview": "14.0.1",
     "react-native-worklets": "0.14.0",
     "react-redux": "8.0.2",
     "readable-stream": "1.0.33",
