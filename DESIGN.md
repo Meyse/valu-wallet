@@ -89,6 +89,7 @@ same subject.
 | 2026-12-17 | Edit profile (Max, spec "Edit profile, option A"): one page to change the photo, the profile name, the icon and its colour after sign-up (`accounts/EditProfile.js`). Opened from the Profile tab: a tap on the photo, and the "Edit profile" row (it replaces the "Profile name" row and its page; no Settings row). iOS: the full-height system sheet with Cancel and Done in the system navigation bar; Done is off until something changes. Android: a full-screen page with the back arrow in its 40 dp circle, the title next to it on the left, and Save (off until a change). Order: the photo with Add photo / Change photo, Name (iOS: the inset grouped row with a clear button; Android: the app's own field, label above, count under it; footer "Only you see this name."), the Icon and Color rows of Customize your profile, and the Valu ID, read only ("Your Valu ID name can't be changed. Others see it."; left out without an ID). Cancel or Back with changes asks "Discard changes?" (native alert). Photo: Take photo / Choose photo, then a round crop (react-native-image-crop-picker), then Set; Remove photo goes back to the placeholder. The placeholder photo is the first letter of the profile name, white, on a soft grey gradient (`#5E5E61` to `#363638`); it replaces the grey dithered figure. Profile name limit: 16 characters. |
 | 2026-12-17 | Import with words or a private key (Max approved six picks of the report "Importing words or a private key"): the Recover sheet has two choices, "Recovery phrase · 24 words" and "Private key · One long code" (Paper had one "Import phrase" choice); the phrase screen opens on 24 words, the Verus standard, and a small link "My phrase has 12 words" replaces the 12/24 switch; Paste is a top bar action on the phrase and the key screen; word suggestions sit on the keyboard's top edge; a pasted private key on the phrase screen is caught and opens the key screen; the key screen has a hint, Scan QR and "Use words instead"; a pasted phrase or key that is taken leaves the clipboard. See [Import: recovery phrase and private key](#import-recovery-phrase-and-private-key). |
 | 2026-12-18 | Bottom action area of a step (Max): a filled button with no text button under it sits at the Paper spot (`useBottomGap`), no longer one empty text button row higher, so the content has the room. A step with a text button keeps the group of 2026-12-17: the text button ends at `useLinkBottomGap` (above the iPhone home indicator zone), the filled button one row higher. The import screens (`pinFooter`) pin Continue with the keyboard closed only while the heading and the first field show above it; else it ends the content until the keyboard opens. See [Text button](#text-button) and [Import: recovery phrase and private key](#import-recovery-phrase-and-private-key). |
+| 2026-12-18 | Valu ID sheet with three slides (Max, spec of 2026-12-18): the Home Valu ID row opens one tall sheet (detent 1.0, the platform chrome of the credential view: iOS grabber and X, Android handle and X, no visible title) in the states "Create your Valu ID" (offer; row line "Free. No more passwords."), "Making your Valu ID" and "Taking longer". It is the one tall sheet with a pager and dots: three slides (gradient line art, title 28 / 36, one line 16 / 22), three page dots that follow the swipe, and a fixed bottom part that does not move with it (one filled white button "Create your free Valu ID", or the status with the moving bar, or "Your Valu ID is ready", the ID and a white "Done" when the ID is made while it is open). Ready, Not made and Name not available keep the small sheet. The ready moment on Home is one shine across the row (variation 3 of `celebrations-part.html`), once per ID, none with Reduce Motion. The identity check row of a profile that skipped both steps opens the small sheet "First, create your Valu ID" (one white button), which leads to Create a Valu@ address and then to the same intro screen as in onboarding before the Sumsub check ("Get your HumanPass", the pass fan, Verify now and Do it later; `VerifyIdentity` in its Home mode). On this path "Do it later", Continue and Back go to Home. (Later the same day: that intro is a tall sheet over Home, see [Valu ID sheet](#valu-id-sheet).) For this sheet only, this replaces "no full height detent for a new sheet", the "no pager, no dots, no sideways swipe" of the Credentials tab, and the blue lone sheet button (the buttons of these Valu ID sheets are white). See [Valu ID sheet](#valu-id-sheet). |
 
 ### Artboards
 
@@ -1038,7 +1039,10 @@ below stay as the reference of the Paper artboard; the backup card on Home
   dismisses the request. One screen reader element per row: the name, the
   kind with the issuer, and the time. Several requests: one card, the 1 px
   Activity line (`--color-border-subtle`) between the rows, under the text.
-- Sheet: the [Sheet](#sheet-and-alert) with the fan (150 wide) in place of
+- Sheet: not started, not finished and try again open the tall
+  ["Get your HumanPass" sheet](#valu-id-sheet) (2026-12-18); the small
+  sheet below stays for the other states and for the debug preview.
+  The [Sheet](#sheet-and-alert) with the fan (150 wide) in place of
   the 48 icon, title, text, then Verify now / Continue (blue, the sheet
   exception) with "Not now" (the dark button), or one blue "Try again", or no button (the app reads the
   status by itself). S5 (rejected for good) has one quiet "Hide"
@@ -1169,10 +1173,20 @@ sections in `credentials/credentialSections.js`, sheet
   is busy as the identity row.
 - Sheet: the [Sheet](#sheet-and-alert) with the hexagon (96 wide) as its
   picture, the title, the text with the start time, and the ID.
-- Skipped (onboarding v2, 2026-12-16): after Skip on Create a Valu@
-  address, the row "Create your Valu ID" / "Choose your address any
-  time." (dashed hexagon, no mark) opens Create a Valu@ address directly
-  (no sheet) until the profile has an ID.
+- Skipped (onboarding v2, 2026-12-16; line and tap of 2026-12-18): after
+  Skip on Create a Valu@ address, the row "Create your Valu ID" / "Free.
+  No more passwords." (dashed hexagon, no mark) opens the
+  [Valu ID sheet](#valu-id-sheet) until the profile has an ID.
+- Registering and Taking longer open the [Valu ID sheet](#valu-id-sheet)
+  too (2026-12-18); Ready, Not made and Name not available keep the small
+  sheet above.
+- Ready moment (2026-12-18): the first time Home shows a ready row (the
+  moment it is stored as seen), one band of light crosses the card from
+  left to right (about 900 ms), a thin blue-to-green edge shows around the
+  card for a moment, and the hexagon changes to its ready look (solid,
+  check). Never twice for one ID; no shine and no change motion with
+  Reduce Motion. No confetti, no size change, no sound
+  (`src/redesign/home/IdentityRow.js` `shine`, `ValuIdHex` `reveal`).
 - Restored or recovered profile (Max, 2026-12-18, direction B of the
   handoff "Getting the Valu ID back after a restore"): the app looks for the
   profile's free Valu IDs on the chain (`src/redesign/state/valuIdSearch.js`)
@@ -1188,8 +1202,87 @@ sections in `credentials/credentialSections.js`, sheet
   filled radio mark, never a bar on the left edge; blue "Use this ID" and
   "Not now"); none found: the Skip row. "Your profile is ready" shows "Your
   Valu ID" and the ID when the search already found exactly one.
-- Not built yet: the slow dash motion and the success motion of the
-  mockup; the count inside the hexagon of "Choose your Valu ID".
+- Not built yet: the slow dash motion of the mockup; the count inside the
+  hexagon of "Choose your Valu ID".
+
+### Valu ID sheet
+
+Decision of 2026-12-18 (Max). Screen `src/redesign/home/ValuIdSheet.js`,
+art `src/redesign/home/ValuIdSlideArt.js`, texts in
+`src/redesign/credentials/valuIdRow.js`. The one tall sheet with a pager
+and dots; no other sheet gets them.
+
+- Form: the full-height system sheet of the credential view
+  (`RedesignValuIdSheet` in `HomeShell.js`, `SheetScreen` with `fill`): iOS
+  the system grabber and the X (iOS 26: in the system bar), Android the
+  handle and the X. No visible title on either platform; "Valu ID" is the
+  screen reader header.
+- Slides (sideways swipe, paging): art (box 354 × 400, the hexagon of
+  "Gradient line art" with "18+" and a green check, an open padlock, or a
+  coin with an arrow), title Inter 600 28 / 36 centred, one line Inter 400
+  16 / 22 secondary, centred, 300 wide at most. Each slide is one screen
+  reader element ("title, line"); the art is hidden.
+- Dots: 8, gap 10, active `#FFFFFF`, others `#FFFFFF57` (3:1 for graphics); they follow the
+  swipe. One control (48 dp / 44 pt high): a tap on a dot opens its page
+  (the button for the swipe); screen readers hear "Page, N of 3",
+  adjustable.
+- Bottom part (does not move with the swipe): offer: one filled white
+  button "Create your free Valu ID"; being made: "Making your Valu ID"
+  (600 14 / 18) and "Usually about 5 minutes. You can close the app."
+  (400 13 / 16, secondary), then the moving bar; taking longer: "Taking
+  longer than usual" / "We keep trying. You can close the app." and the bar;
+  made while open: "Your Valu ID is ready", the ID and a white "Done".
+  Not made while open: the title, text and button of the row's small sheet.
+- Moving bar: track 4 high, radius 2, `#FFFFFF1F`, full width; a white
+  segment 30 % wide goes left to right and back without end (1.6 s per
+  pass, ease in-out). Not a progress value. Reduce Motion: the segment
+  stays still in the middle.
+- Fit: the art scales down (never up) so the slides, dots and bottom part
+  fit the sheet, also on a 360 × 640 dp phone; only at a very large text
+  size, with the art at its smallest, does the content scroll.
+- Do not: add a pager or dots to any other sheet.
+- "Get your HumanPass" sheet (2026-12-18, Max): on Home the identity check
+  intro is a tall sheet in this form (`SheetScreen` with `fill`, detent
+  1.0, the same platform chrome and closing; no visible title, "Identity
+  check" is the screen reader header), route `RedesignVerifyIdentitySheet`
+  (`IDENTITY_INTRO_SHEET`). Content: the onboarding step itself
+  (`VerifyIdentity`, mode `sheet`): the pass fan, "Get your HumanPass", the
+  text, then the step's button group pinned at the bottom above the bottom
+  inset (white "Verify now", "Do it later" text button; the content scrolls
+  above it at a large text size). No logo tile. Behind the whole sheet, up
+  to its top corners: the onboarding glow (`OnboardingBackground`, the scene
+  of this step), cut by the sheet's corners; Reduce Motion as in
+  onboarding; the hexagon of the glow is drawn inside the glow, so it fades
+  into the sheet colour with no grey cloud. Fit (default text size): a phone
+  that cannot hold the full fan (300) with the normal spacing (24 above the
+  content, 24 above the block) cuts that spacing first (8 and 0), then the
+  fan gets smaller (360 × 640: 263), so the content fits with no scroll and
+  the button bar has no panel and no line; at a very large text size the
+  content scrolls above the pinned buttons, and Android's bar over scrolled
+  content has the sheet colour with the line (`sheetFanLayout`). The identity check row opens it in a state that starts a
+  check (not started, not finished, try again) when the profile has a Valu
+  ID (also while it is made); this replaces the small "Verify now" / "Not
+  now" sheet (`identityRowOpens`). With no Valu ID, "First, create your
+  Valu ID" leads to the name screen, whose Continue opens the "Making your
+  Valu ID" page (below), which leads to Home and raises this sheet. "Do it later", the X, a drag down and Back close it
+  (Home). The other row states keep their small sheet; the debug preview of
+  a state too. Onboarding keeps its full-screen step.
+- "Making your Valu ID" page (2026-12-18, Max, idea A): after Continue on
+  the name screen of the identity check path, a full-screen page in the form
+  of the name screen (`DenseScreen`, Home stack route `RedesignMakingValuId`,
+  `onboarding/screens/MakingValuId.js`; the name screen is replaced, so Back
+  cannot return to it: the claim has started). Centred: the Valu ID hexagon
+  in its "being made" look (`ValuIdHex`, sheet size), the title "Making your
+  Valu ID" (20 / 24, the words of the Home row and the sheet), the full ID
+  (13 / 16, secondary, as in the sheet), the moving bar of this sheet
+  (`components/MovingBar.js`, still with Reduce Motion) and "Usually about 5
+  minutes. You can close the app." (13 / 16, secondary). Bottom action area:
+  the white "Next: identity check" (Home, then the tall "Get your HumanPass"
+  sheet) and the text button "Back to Home". The top-bar Back and the system
+  Back go to Home with no sheet. The page follows the ID: made, it says "Your
+  Valu ID is ready" with the ready hexagon and no bar; not made, the words of
+  the row's sheet; the buttons stay. Onboarding and the Valu ID row's own
+  flow are unchanged.
 
 ### Asset row
 

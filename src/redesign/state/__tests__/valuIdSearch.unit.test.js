@@ -303,7 +303,7 @@ describe('runValuIdSearch: what each answer does', () => {
     expect(await runValuIdSearch({getState, now: () => NOW}, {}, deps())).toBe(SEARCH.NONE);
     const look = await readProfileLook(HASH);
     expect(look).toMatchObject({idOffer: true, idOfferFrom: 'search', valuId: null});
-    expect(homeValuIdRow(look, NOW, null, valuIdSearchOf(HASH))).toMatchObject({state: 'offer', title: 'Create your Valu ID', line: 'Choose your address any time.'});
+    expect(homeValuIdRow(look, NOW, null, valuIdSearchOf(HASH))).toMatchObject({state: 'offer', title: 'Create your Valu ID', line: 'Free. No more passwords.'});
   });
 
   it('none, then: not again in this app run; once more (silently) at the next app start, which can still find the ID', async () => {
