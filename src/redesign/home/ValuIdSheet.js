@@ -14,10 +14,11 @@
 // the bottom part fit the sheet; only at a very large text size, with the art at its smallest, does
 // the content scroll (nothing is cut).
 import React, {useEffect, useRef, useState} from 'react';
-import {AccessibilityInfo, Animated, Easing, Platform, Pressable, StyleSheet, View} from 'react-native';
+import {AccessibilityInfo, Animated, Platform, Pressable, StyleSheet, View} from 'react-native';
 import {useSelector} from 'react-redux';
 import {Text} from '../components/Text';
 import ValuButton from '../components/ValuButton';
+import MovingBar from '../components/MovingBar';
 import {useReduceMotion} from '../components/stackMotion';
 import {RIPPLE, rippleClip} from '../components/press';
 import SheetScreen from '../credentials/SheetScreen';
@@ -52,55 +53,7 @@ const DOTS_H = IS_ANDROID ? 48 : 44;
 const DOTS_W = 3 * 48;
 // At least this much room between the dots and the bottom part.
 const SPACER_MIN = 16;
-// The moving bar: one pass of the white segment, left to right or back.
-export const BAR_PASS_MS = 1600;
-const BAR_SEGMENT = 0.3;
 const PENDING = ['claiming', 'registering'];
-
-// The moving bar (not a progress value): a white segment 30 % wide goes from left to right and
-// back without end. Reduce Motion: the segment stays still in the middle. Decorative: the label
-// above says the state.
-function MovingBar() {
-  const reduceMotion = useReduceMotion();
-  const [width, setWidth] = useState(0);
-  // Starts at 0 (the left end): a loop resets its passes to the value the Animated.Value was made
-  // with before each round, so any other start value made the segment jump (Codex review).
-  const t = useRef(new Animated.Value(0)).current;
-  const still = reduceMotion || !width;
-  useEffect(() => {
-    if (still) {
-      t.stopAnimation();
-      return undefined;
-    }
-    t.setValue(0);
-    const ease = Easing.inOut(Easing.ease);
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(t, {toValue: 1, duration: BAR_PASS_MS, easing: ease, useNativeDriver: true}),
-        Animated.timing(t, {toValue: 0, duration: BAR_PASS_MS, easing: ease, useNativeDriver: true}),
-      ]),
-      {resetBeforeIteration: false},
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [still, t]);
-  const travel = width * (1 - BAR_SEGMENT);
-  // Reduce Motion: still, in the middle.
-  const translateX = still ? travel / 2 : t.interpolate({inputRange: [0, 1], outputRange: [0, travel]});
-  return (
-    <View
-      style={styles.track}
-      onLayout={e => setWidth(Math.round(e.nativeEvent.layout.width))}
-      accessible={false}
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      testID="valu-id-sheet-bar">
-      {width ? (
-        <Animated.View style={[styles.segment, {width: width * BAR_SEGMENT, transform: [{translateX}]}]} />
-      ) : null}
-    </View>
-  );
-}
 
 // The fixed bottom part of a state (valuIdSheetBottom). onAction(action): 'create', 'done', 'choose'.
 function Bottom({bottom, onAction}) {
@@ -340,6 +293,4 @@ const styles = StyleSheet.create({
   spacer: {flexGrow: 1, minHeight: SPACER_MIN},
   bottom: {gap: 12},
   status: {gap: 2},
-  track: {height: 4, borderRadius: 2, backgroundColor: '#FFFFFF1F', overflow: 'hidden'},
-  segment: {position: 'absolute', top: 0, bottom: 0, left: 0, borderRadius: 2, backgroundColor: '#FFFFFF'},
 });

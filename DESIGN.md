@@ -1240,10 +1240,26 @@ and dots; no other sheet gets them.
   check (not started, not finished, try again) when the profile has a Valu
   ID (also while it is made); this replaces the small "Verify now" / "Not
   now" sheet (`identityRowOpens`). With no Valu ID, "First, create your
-  Valu ID" leads to the name screen, whose Continue goes back to Home and
-  raises this sheet. "Do it later", the X, a drag down and Back close it
+  Valu ID" leads to the name screen, whose Continue opens the "Making your
+  Valu ID" page (below), which leads to Home and raises this sheet. "Do it later", the X, a drag down and Back close it
   (Home). The other row states keep their small sheet; the debug preview of
   a state too. Onboarding keeps its full-screen step.
+- "Making your Valu ID" page (2026-12-18, Max, idea A): after Continue on
+  the name screen of the identity check path, a full-screen page in the form
+  of the name screen (`DenseScreen`, Home stack route `RedesignMakingValuId`,
+  `onboarding/screens/MakingValuId.js`; the name screen is replaced, so Back
+  cannot return to it: the claim has started). Centred: the Valu ID hexagon
+  in its "being made" look (`ValuIdHex`, sheet size), the title "Making your
+  Valu ID" (20 / 24, the words of the Home row and the sheet), the full ID
+  (13 / 16, secondary, as in the sheet), the moving bar of this sheet
+  (`components/MovingBar.js`, still with Reduce Motion) and "Usually about 5
+  minutes. You can close the app." (13 / 16, secondary). Bottom action area:
+  the white "Next: identity check" (Home, then the tall "Get your HumanPass"
+  sheet) and the text button "Back to Home". The top-bar Back and the system
+  Back go to Home with no sheet. The page follows the ID: made, it says "Your
+  Valu ID is ready" with the ready hexagon and no bar; not made, the words of
+  the row's sheet; the buttons stay. Onboarding and the Valu ID row's own
+  flow are unchanged.
 
 ### Asset row
 

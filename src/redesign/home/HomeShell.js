@@ -49,6 +49,8 @@ import ScanRequest from '../credentials/ScanRequest';
 import {clearRequests, useKeptRequests} from '../credentials/credentialRequests';
 import EditProfile from '../accounts/EditProfile';
 import CreateValuId from '../onboarding/screens/CreateValuId';
+import MakingValuId from '../onboarding/screens/MakingValuId';
+import {MAKING_VALU_ID_ROUTE} from '../credentials/valuIdRow';
 import IdentityCheck from '../credentials/IdentityCheck';
 import VerifyIdentity from '../onboarding/screens/VerifyIdentity';
 import ValuIdSheet from './ValuIdSheet';
@@ -158,7 +160,7 @@ function credentialSheets() {
       <SheetStack.Screen name="RedesignValuIdSheet" component={ValuIdSheet} options={BAR_SHEET_OPTIONS} />
       {/* The tall sheet "Get your HumanPass" (Max 2026-12-18): the onboarding intro with its glow,
           in the form of the Valu ID sheet. The Home identity check row opens it (a state that
-          starts a check), and the name screen raises it over Home (CreateValuId, then). */}
+          starts a check), and the "Making your Valu ID" page raises it over Home (CreateValuId, then). */}
       <SheetStack.Screen name={IDENTITY_INTRO_SHEET} component={VerifyIdentitySheet} options={BAR_SHEET_OPTIONS} />
     </SheetStack.Group>
   );
@@ -296,8 +298,10 @@ function MainStack() {
         {/* "Choose another Valu ID" of the Home Valu ID row (the ID was not made), and "Create your
             free Valu ID" of the Valu ID sheet and of the identity check row's sheet: Create your
             Valu ID in retry mode; the claim starts there and the page goes back to Home (from the
-            identity check row, param then: and raises the tall sheet "Get your HumanPass"). */}
+            identity check row, param then: it is replaced by "Making your Valu ID", which leads to
+            Home and the tall sheet "Get your HumanPass"). */}
         <Stack.Screen name="RedesignChooseValuId" component={CreateValuId} initialParams={{retry: true}} />
+        <Stack.Screen name={MAKING_VALU_ID_ROUTE} component={MakingValuId} />
       </Stack.Navigator>
     </SharedBack>
   );

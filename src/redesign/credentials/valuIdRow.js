@@ -216,6 +216,33 @@ export const valuIdSheetBottom = (look, now = Date.now()) => {
   }
 };
 
+// The "Making your Valu ID" page (Max, 2026-12-18, idea A): after Continue on the name screen of the
+// identity check path (onboarding/screens/MakingValuId.js, route MAKING_VALU_ID_ROUTE in the Home
+// stack). Its title, line and ready title are the words of the Valu ID sheet above; only the two
+// buttons are new.
+export const MAKING_VALU_ID_ROUTE = 'RedesignMakingValuId';
+export const VALU_ID_MAKING_PAGE = Object.freeze({next: 'Next: identity check', home: 'Back to Home'});
+
+// What the page shows for the profile look and the ID it was opened for (fqn): {phase: 'making' |
+// 'ready' | 'failed', hex: the ValuIdHex state, title, detail}. Until the look has that ID (the claim
+// writes it a moment after Continue) the page is in the making state.
+export const valuIdMakingPage = (look, fqn, now = Date.now()) => {
+  const own = fqn && look?.valuId?.fqn === fqn ? look : null;
+  const bottom = own ? valuIdSheetBottom(own, now) : null;
+  const id = own?.valuId;
+  const row = id ? valuIdRowFor(id.status === 'registered' ? {...id, seen: false} : id, now) : null;
+  switch (bottom?.kind) {
+    case 'ready':
+      return {phase: 'ready', hex: VALU_ID_ROW.READY, title: bottom.label, detail: row.sheet.body};
+    case 'failed':
+      return {phase: 'failed', hex: row.state, title: bottom.label, detail: bottom.detail};
+    case 'status':
+      return {phase: 'making', hex: row.state, title: bottom.label, detail: bottom.detail};
+    default:
+      return {phase: 'making', hex: VALU_ID_ROW.REGISTERING, title: VALU_ID_SHEET_TEXT.making, detail: VALU_ID_SHEET_TEXT.makingDetail};
+  }
+};
+
 // The screen reader text of the bottom part (one element; the bar is decorative).
 export const valuIdSheetBottomLabel = bottom =>
   !bottom ? '' : bottom.kind === 'ready' ? `${bottom.label}, ${bottom.fqn}` : bottom.detail ? `${bottom.label}, ${bottom.detail}` : '';

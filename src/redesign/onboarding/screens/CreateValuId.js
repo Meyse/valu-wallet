@@ -13,8 +13,10 @@
 // Create your Valu ID after Skip; fresh: true). The wallet exists: Continue starts the claim at once
 // and goes back. No Skip.
 // then: 'identityCheck' (Max, 2026-12-18: "First, create your Valu ID" of the Home identity check
-// row): after Continue the page goes back to Home and the tall sheet "Get your HumanPass"
-// (IDENTITY_INTRO_SHEET: VerifyIdentity.js, mode sheet) rises over Home; every way out of it is Home.
+// row): after Continue the claim starts and this page is replaced by "Making your Valu ID"
+// (MakingValuId.js, MAKING_VALU_ID_ROUTE; idea A, 2026-12-18), so Back cannot return here: the name
+// cannot be changed. That page leads to Home and the tall sheet "Get your HumanPass"
+// (IDENTITY_INTRO_SHEET: VerifyIdentity.js, mode sheet); every way out of it is Home.
 // DESIGN.md: the white primary button (height 50), the text button, the DESIGN.md field and card.
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {AccessibilityInfo, ActivityIndicator, Keyboard, Platform, Pressable, StyleSheet, View} from 'react-native';
@@ -24,12 +26,13 @@ import {Text, TextInput} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {DenseScreen, Heading, TopBar, useFocusOnArrival, useRevealOnFocus} from '../../components/Layout';
 import Sheet from '../../components/Sheet';
-import {IDENTITY_INTRO_SHEET} from '../../credentials/identityRow';
+import {MAKING_VALU_ID_ROUTE} from '../../credentials/valuIdRow';
 import Icon from '../../components/Icon';
 import {
   FREE_ID,
   FREE_ID_NAME_MAX,
   checkFreeIdPublic,
+  freeIdFqn,
   freeIdLabel,
   freeIdNameLongEnough,
   freeIdNamePart,
@@ -231,13 +234,10 @@ export default function CreateValuId({navigation, route}) {
     if (retry) {
       startValuIdClaim(label, {getState: store.getState});
       if (thenCheck) {
-        // The sheet is a screen of the sheet stack around the Home stack (HomeShell.js): the page
-        // leaves the Home stack, then the sheet stack raises the sheet over Home. The keyboard goes
-        // first, so it never stays over the sheet.
-        const sheets = navigation.getParent?.();
+        // The keyboard goes first, so it never stays over the next page. replace: the name is
+        // chosen and the claim has started, so Back from the page goes to Home, not to this screen.
         Keyboard.dismiss();
-        navigation.goBack();
-        (sheets ?? navigation).navigate(IDENTITY_INTRO_SHEET);
+        navigation.replace(MAKING_VALU_ID_ROUTE, {fqn: freeIdFqn(label)});
       } else navigation.goBack();
       return;
     }
