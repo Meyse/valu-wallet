@@ -50,8 +50,9 @@
 // registered, or an ID linked), making (the job committed), none (not linked, and no job or a failed
 // one) or unknown (offline, an error, HTTP 429, SERVER_LIMIT_MS, any other form). homeAnswer holds
 // the table: found on the chain wins;
-// else making is "Making your Valu ID"; has (the chain says none or does not answer) is "Your Valu ID
-// is taking longer"; "Create your Valu ID" only when the chain says none and the server says none;
+// else making is "Making your Valu ID"; has (the chain says none or does not answer) is "Making your
+// Valu ID" too in the first MAKING_WINDOW_MS after the profile was restored here (its welcome record's
+// time, else the first search of this run), then "Your Valu ID is taking longer"; "Create your Valu ID" only when the chain says none and the server says none;
 // any other is "Waiting for a connection." with "Try again". When either answer is unknown there is
 // no Create row, also for a profile whose offer row was set earlier (review 2026-12-18: the server
 // may have said "committed" since).
@@ -92,6 +93,10 @@ export const SEARCH_GAP_MS = 30000;
 // app back in front): an ID made late shows up without a restart, and the chain is not asked each
 // time Home shows.
 export const RECHECK_GAP_MS = 2 * 60 * 1000;
+// How long after the profile was restored on this phone the server's "has" with no ID on the chain yet
+// still shows "Making your Valu ID" (the server marks the ID registered before the chain search sees
+// it); later it shows "Your Valu ID is taking longer" (homeAnswer).
+export const MAKING_WINDOW_MS = 15 * 60 * 1000;
 // The press on the offer row "Create your Valu ID": searches first when the last search is older
 // than OFFER_CHECK_FRESH_MS, and waits at most OFFER_CHECK_WAIT_MS for the answer.
 export const OFFER_CHECK_FRESH_MS = 30000;
@@ -113,6 +118,9 @@ export const SEARCH_LIMIT_MS = 20000;
 const states = new Map();
 // accountHash -> {wallet, answer, at}: the last server answer kept by a run (askServerForValuId).
 const serverAnswers = new Map();
+// accountHash -> time of the first search of this app run (the start of the MAKING_WINDOW_MS window
+// for a profile whose welcome record has no time).
+const firstSearches = new Map();
 const serverAnswerOf = (accountHash, wallet) => {
   const cur = serverAnswers.get(accountHash);
   return cur && cur.wallet === wallet ? cur : null;
@@ -151,6 +159,7 @@ const searchedAgain = new Set();
 export const resetValuIdSearch = () => {
   states.clear();
   serverAnswers.clear();
+  firstSearches.clear();
   running.clear();
   searchedAgain.clear();
   notify();
@@ -231,11 +240,15 @@ export async function askServerForValuId(sessionScope, network) {
 
 // The table (owner rule, 2026-12-18), in one place: the search status Home shows for the chain's
 // answer (SEARCH.ONE, SEVERAL, NONE, UNKNOWN) and the server's (SERVER).
-export const homeAnswer = (chain, server) => {
+// since, now: the start of the window and the time (ms); in the first MAKING_WINDOW_MS the server's
+// "has" with no ID on the chain is still "making" (owner rule, 2026-12-18).
+export const homeAnswer = (chain, server, {since, now} = {}) => {
   if (chain === SEARCH.ONE || chain === SEARCH.SEVERAL) return chain;
   if (server === SERVER.MAKING) return SEARCH.MAKING;
   // The server answer is known: the chain not answering does not make it "Waiting" (review 2026-12-18).
-  if (server === SERVER.HAS) return SEARCH.HAS;
+  if (server === SERVER.HAS) {
+    return Number.isFinite(since) && Number.isFinite(now) && now - since < MAKING_WINDOW_MS ? SEARCH.MAKING : SEARCH.HAS;
+  }
   if (chain === SEARCH.NONE && server === SERVER.NONE) return SEARCH.NONE;
   return SEARCH.UNKNOWN;
 };
@@ -363,7 +376,7 @@ async function eligibility(accountHash, again, reason, deps, recheck) {
     if (offer.idOffer && offer.idOfferFrom !== 'search') return {ok: false, decided: true};
     // A profile with the answer "none" is searched again by the gap in searchDue, not once per run.
     if (offer.idOffer && !recheck && searchedAgain.has(again) && reason !== 'retry' && reason !== 'online' && reason !== 'press') return {ok: false};
-    return {ok: true, quiet: offer.idOffer, server: welcome?.kind === 'restored' || welcome?.kind === 'imported'};
+    return {ok: true, quiet: offer.idOffer, server: welcome?.kind === 'restored' || welcome?.kind === 'imported', since: welcome?.at};
   } catch (e) {
     return {ok: false};
   }
@@ -423,13 +436,14 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
     valuNetworkOf(getState().authentication.activeAccount) === network &&
     walletOf(getState().authentication.activeAccount) === wallet;
   const again = `${accountHash}|${wallet}`;
-  const {ok, quiet, decided, server: serverOk} = await eligibility(accountHash, again, reason, deps, recheck);
+  const {ok, quiet, decided, server: serverOk, since: welcomeAt} = await eligibility(accountHash, again, reason, deps, recheck);
   if (!ok || !same()) {
     // An ID record, a claim or an offer decides the row now.
     if (decided && states.has(accountHash)) setState(accountHash, null);
     return null;
   }
   const run = ++runCount;
+  const start0 = now();
   // What the marker covers; a found answer is never covered (it stays while the search runs).
   const prev = settledState(accountHash, wallet);
   const found = isFound(prev) ? prev : null;
@@ -471,7 +485,9 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
   // Kept only by a run that still owns the profile (a late answer of an ended run writes nothing).
   if (asking) serverAnswers.set(accountHash, {wallet, answer: asked, at: now()});
   const server = asking ? asked : cachedServer?.answer ?? SERVER.UNKNOWN;
-  const shown = homeAnswer(result, server);
+  if (!firstSearches.has(accountHash)) firstSearches.set(accountHash, start0);
+  const since = Number.isFinite(welcomeAt) ? welcomeAt : firstSearches.get(accountHash);
+  const shown = homeAnswer(result, server, {since, now: now()});
   if (result === SEARCH.UNKNOWN && found) {
     // No chain answer: a found answer stays (searched again on the next trigger, creation closed).
     if (quiet) searchedAgain.delete(again);

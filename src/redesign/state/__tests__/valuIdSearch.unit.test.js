@@ -63,6 +63,7 @@ import {
   SERVER_LIMIT_MS,
   OFFER_CHECK_FRESH_MS,
   OFFER_CHECK_WAIT_MS,
+  MAKING_WINDOW_MS,
   RECHECK_GAP_MS,
   SEARCH_GAP_MS,
   SEARCH_LIMIT_MS,
@@ -1211,6 +1212,10 @@ describe('the server answer: "Create your Valu ID" only when the server says no 
     expect(homeAnswer(SEARCH.SEVERAL, SERVER.UNKNOWN)).toBe(SEARCH.SEVERAL);
     expect(homeAnswer(SEARCH.NONE, SERVER.HAS)).toBe(SEARCH.HAS);
     expect(homeAnswer(SEARCH.UNKNOWN, SERVER.HAS)).toBe(SEARCH.HAS);
+    expect(homeAnswer(SEARCH.NONE, SERVER.HAS, {since: 0, now: MAKING_WINDOW_MS - 1})).toBe(SEARCH.MAKING);
+    expect(homeAnswer(SEARCH.UNKNOWN, SERVER.HAS, {since: 0, now: MAKING_WINDOW_MS - 1})).toBe(SEARCH.MAKING);
+    expect(homeAnswer(SEARCH.NONE, SERVER.HAS, {since: 0, now: MAKING_WINDOW_MS})).toBe(SEARCH.HAS);
+    expect(homeAnswer(SEARCH.ONE, SERVER.HAS, {since: 0, now: 1})).toBe(SEARCH.ONE);
     expect(homeAnswer(SEARCH.NONE, SERVER.MAKING)).toBe(SEARCH.MAKING);
     expect(homeAnswer(SEARCH.NONE, SERVER.NONE)).toBe(SEARCH.NONE);
     expect(homeAnswer(SEARCH.NONE, SERVER.UNKNOWN)).toBe(SEARCH.UNKNOWN);
@@ -1256,6 +1261,34 @@ describe('the server answer: "Create your Valu ID" only when the server says no 
     expect(await run).toBe(SEARCH.HAS);
     expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(1);
     await noOffer();
+  });
+
+  it('registered or linked, the chain says none: in the first MAKING_WINDOW_MS after the restore "Making your Valu ID", after it "Your Valu ID is taking longer"; the chain finding it wins at any time', async () => {
+    const MIN = 60 * 1000;
+    welcome = {kind: 'restored', at: NOW};
+    mockAttestationStatus.mockImplementation(async () => serverSays('registered'));
+    list();
+    expect(await restore(NOW + 3 * MIN)).toBe(SEARCH.MAKING);
+    const row = await rowOf(NOW + 3 * MIN);
+    expect(row).toMatchObject(MAKING);
+    expect(row.sheet).toMatchObject({title: 'Making your Valu ID'});
+    await noOffer();
+    // The quiet search 16 minutes in: the server answer is kept, the chain still shows none.
+    expect(await runValuIdSearch({getState, now: () => NOW + 16 * MIN}, {reason: 'focus'}, deps())).toBe(SEARCH.HAS);
+    expect(await rowOf(NOW + 16 * MIN)).toMatchObject(HAS);
+    // Found on the chain at any time (here 3 minutes in, a new profile state).
+    await clearProfileLook(HASH);
+    resetValuIdSearch();
+    list(freeId('bob_4821'));
+    expect(await restore(NOW + 3 * MIN)).toBe(SEARCH.ONE);
+    expect(await rowOf(NOW + 3 * MIN)).toMatchObject({state: 'ready', title: 'Valu ID found'});
+    // A welcome record with no time: counted from the first search of this run.
+    await clearProfileLook(HASH);
+    resetValuIdSearch();
+    welcome = {kind: 'restored'};
+    list();
+    expect(await restore(NOW)).toBe(SEARCH.MAKING);
+    expect(await runValuIdSearch({getState, now: () => NOW + 16 * MIN}, {reason: 'focus'}, deps())).toBe(SEARCH.HAS);
   });
 
   it('registered or linked, the chain does not answer: "Your Valu ID is taking longer" (the server answer is known); no Create row', async () => {
