@@ -340,11 +340,12 @@ export function editProfileLook(accountHash, change = {}) {
 // from: 'search' when the chain search found no Valu ID for the profile (state/valuIdSearch.js).
 // when (optional): a check inside the write queue; false writes nothing (the search's profile is no
 // longer open, or the profile has an ID record now).
+// Resolves to true when the offer was written, else false.
 export async function setValuIdOffer(accountHash, {from = null, when = null} = {}) {
-  if (!accountHash) return;
+  if (!accountHash) return false;
   try {
-    await queued(async () => {
-      if (when && !(await when())) return;
+    return await queued(async () => {
+      if (when && !(await when())) return false;
       const record = (await readJson(keyFor(accountHash))) ?? {};
       const next = {...record, idOffer: true};
       if (from === 'search') next.idOfferFrom = 'search';
@@ -352,9 +353,11 @@ export async function setValuIdOffer(accountHash, {from = null, when = null} = {
       await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify(next));
       cache.set(accountHash, lookOf(next, await readIdRecord(accountHash)));
       notify();
+      return true;
     });
   } catch (e) {
     // Home shows no offer; the Profile tab and Add account still lead to a Valu ID later.
+    return false;
   }
 }
 

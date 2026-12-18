@@ -129,11 +129,12 @@ onProfileLookCleared(accountHash => {
   [...searchedAgain].forEach(k => k.startsWith(`${accountHash}|`) && searchedAgain.delete(k));
   if (states.has(accountHash)) setState(accountHash, null);
 });
-// The promise, or fallback after SEARCH_LIMIT_MS. The timer is cleared when it settles.
+// The promise, or fallback after SEARCH_LIMIT_MS (a function: its value then). The timer is cleared
+// when it settles.
 const withLimit = (promise, fallback) => {
   let timer;
   const limit = new Promise(resolve => {
-    timer = setTimeout(() => resolve(fallback), SEARCH_LIMIT_MS);
+    timer = setTimeout(() => resolve(typeof fallback === 'function' ? fallback() : fallback), SEARCH_LIMIT_MS);
   });
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 };
@@ -181,8 +182,10 @@ async function checkFreeId(id, owner, deps) {
 }
 
 // The free Valu IDs of the open profile on its network. Resolves to {result, ids} (ids newest first).
-// Never throws: any error is 'unknown'.
-export async function findProfileValuIds({getState}, deps = {}) {
+// Never throws: any error is 'unknown'. IDs verified before a later step fails are kept (last
+// review, 2026-12-18): a failed read of another candidate leaves them found, and progress.found (when
+// given) holds them for a run that ends at its time limit.
+export async function findProfileValuIds({getState}, deps = {}, progress = {}) {
   const unknown = {result: SEARCH.UNKNOWN, ids: []};
   try {
     const account = getState().authentication.activeAccount;
@@ -202,14 +205,16 @@ export async function findProfileValuIds({getState}, deps = {}) {
       .map(row => ({row, label: labelOf(row.fullyQualifiedName)}))
       .filter(({row, label}) => label && freeIdAddress(label, network) === row.identityAddress);
     const found = [];
+    progress.found = found;
+    let missed = false;
     for (const {row, label} of candidates) {
       const id = {identityAddress: row.identityAddress, network, label};
       const {answer, blockheight} = await checkFreeId(id, owner, deps);
-      // One ID the chain did not answer for: the count is not known.
-      if (answer === 'unknown') return unknown;
+      // An ID the chain did not answer for: with no other verified, the count is not known.
+      if (answer === 'unknown') missed = true;
       if (answer === 'registered') found.push({fqn: freeIdFqn(label), label, identityAddress: row.identityAddress, network, height: blockheight});
     }
-    if (found.length === 0) return {result: SEARCH.NONE, ids: []};
+    if (found.length === 0) return missed ? unknown : {result: SEARCH.NONE, ids: []};
     if (found.length === 1) return {result: SEARCH.ONE, ids: found};
     const systemId = context.systemId;
     const dated = [];
@@ -325,7 +330,14 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
   // The stored state is still the one this run set or kept (no other session's run or a removal
   // replaced it).
   const own = () => (found ? states.get(accountHash) === found : states.get(accountHash)?.run === run);
-  const {result, ids} = await withLimit(findProfileValuIds({getState}, deps), {result: SEARCH.UNKNOWN, ids: []});
+  // At the time limit, the IDs already verified count, in the order of their known heights (a hung
+  // history read for "newest" does not drop them).
+  const progress = {};
+  const {result, ids} = await withLimit(findProfileValuIds({getState}, deps, progress), () => {
+    const verified = progress.found ?? [];
+    if (verified.length === 0) return {result: SEARCH.UNKNOWN, ids: []};
+    return {result: verified.length === 1 ? SEARCH.ONE : SEARCH.SEVERAL, ids: newestFirst(verified)};
+  });
   // Another profile or session, or another network: the answer is not this profile's. Dropped;
   // what the marker covered is back, unless a newer run or a removal changed it.
   if (!same()) {
@@ -351,7 +363,16 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
   if (quiet) searchedAgain.add(again);
   if (result === SEARCH.NONE) {
     if (!quiet) {
-      await setValuIdOffer(accountHash, {from: 'search', when: async () => same() && !(await readValuIdStrict(accountHash))});
+      const saved = await setValuIdOffer(accountHash, {from: 'search', when: async () => same() && !(await readValuIdStrict(accountHash))});
+      // "None" is kept only with its offer saved, by a run that still owns the profile (a switch
+      // during the write, a failed write): else what the marker covered is back, and the next
+      // trigger searches again (last review, 2026-12-18).
+      if (!saved || !same() || !own()) {
+        if (!found && states.get(accountHash)?.run === run) setState(accountHash, prev);
+        searchedAgain.delete(again);
+        if (!same()) onDrop();
+        return null;
+      }
     }
     setState(accountHash, {status: SEARCH.NONE, ids: [], at: now(), quiet, wallet});
     return SEARCH.NONE;

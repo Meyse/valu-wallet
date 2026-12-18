@@ -218,9 +218,11 @@ describe('findProfileValuIds: the result classes', () => {
     expect(await findProfileValuIds({getState}, deps())).toEqual({result: SEARCH.UNKNOWN, ids: []});
   });
 
-  it('unknown when the identity read of a candidate does not answer (the count is not known)', async () => {
-    list(freeId('bob_4821'), freeId('ann_5555'));
+  it('unknown when the identity read of a candidate does not answer and no other was verified; a verified one is kept (last review)', async () => {
+    list(freeId('ann_5555'), freeId('bob_4821'));
     const flaky = jest.fn(async (systemId, address) => (address === freeIdAddress('ann_5555', 'VRSCTEST') ? {error: {code: -1, message: 'timeout'}} : getIdentity(systemId, address)));
+    expect(await findProfileValuIds({getState}, deps({getIdentity: flaky}))).toMatchObject({result: SEARCH.ONE, ids: [expect.objectContaining({label: 'bob_4821'})]});
+    list(freeId('ann_5555'));
     expect((await findProfileValuIds({getState}, deps({getIdentity: flaky}))).result).toBe(SEARCH.UNKNOWN);
   });
 
@@ -1079,5 +1081,91 @@ describe('useValuIdSearch (Home): the focus and the foreground start the quiet s
     await settle();
     expect(mockGetIdentitiesWithAddress).not.toHaveBeenCalled();
     expect(await readValuId(HASH)).toBeNull();
+  });
+});
+
+describe('last review: a found ID survives a later failure of its run; no dead row; "none" only with a saved offer', () => {
+  const ID_KEY = `valu.redesign.valuid.${HASH}`;
+  const failIdWrites = () => {
+    const realSet = AsyncStorage.setItem;
+    AsyncStorage.setItem = (k, v) => (k === ID_KEY ? Promise.reject(new Error('storage full')) : realSet.call(AsyncStorage, k, v));
+    return () => (AsyncStorage.setItem = realSet);
+  };
+
+  it('one ID verified, then the identity read of another fails: the verified ID is found and stored, never unknown', async () => {
+    list(freeId('bob_4821'), freeId('ann_5555'));
+    const flaky = jest.fn(async (systemId, address) => (address === freeIdAddress('ann_5555', 'VRSCTEST') ? {error: {code: -1, message: 'timeout'}} : getIdentity(systemId, address)));
+    expect(await runValuIdSearch({getState, now: () => NOW}, {reason: 'restore'}, deps({getIdentity: flaky}))).toBe(SEARCH.ONE);
+    expect(await readValuId(HASH)).toMatchObject({label: 'bob_4821', status: 'registered', found: true});
+    expect(await readProfileLook(HASH)).not.toMatchObject({idOffer: true});
+  });
+
+  it('two IDs verified, then the history read for "newest" hangs: after SEARCH_LIMIT_MS the pick list shows, ordered by the known heights', async () => {
+    const a = freeId('alpha_1111');
+    const b = freeId('beta_2222');
+    listed = [a, b];
+    onChain(a, {blockheight: 3000});
+    onChain(b, {blockheight: 4000});
+    jest.useFakeTimers();
+    try {
+      const run = runValuIdSearch({getState, now: () => NOW}, {reason: 'restore'}, deps({identityHistory: () => new Promise(() => {})}));
+      let answer = null;
+      run.then(x => (answer = x));
+      await jest.advanceTimersByTimeAsync(SEARCH_LIMIT_MS + 100);
+      expect(answer).toBe(SEARCH.SEVERAL);
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(valuIdSearchOf(HASH).ids.map(i => i.label)).toEqual(['beta_2222', 'alpha_1111']);
+    expect(homeValuIdRow(await readProfileLook(HASH), NOW, null, valuIdSearchOf(HASH))).toMatchObject({title: 'Choose your Valu ID'});
+    expect(idFoundBeforeClaim({getState})).toBe(true);
+  });
+
+  it('after a restore the found ID cannot be stored: Home shows a row the user can press to try again (not a busy row); creation stays closed', async () => {
+    list(freeId('bob_4821'));
+    const undo = failIdWrites();
+    try {
+      expect(await runValuIdSearch({getState, now: () => NOW}, {reason: 'restore'}, deps())).toBe(SEARCH.ONE);
+      const row = homeValuIdRow(await readProfileLook(HASH), NOW, null, valuIdSearchOf(HASH));
+      expect(row.busy).not.toBe(true);
+      expect(row).toMatchObject({title: 'Valu ID found'});
+      expect(row.sheet.primary).toEqual({label: 'Try again', action: 'retry'});
+      expect(idFoundBeforeClaim({getState})).toBe(true);
+    } finally {
+      undo();
+    }
+    // "Try again" with storage working: stored.
+    expect(await runValuIdSearch({getState, now: () => NOW + 1000}, {reason: 'retry'}, deps())).toBe(SEARCH.ONE);
+    expect(await readValuId(HASH)).toMatchObject({label: 'bob_4821', status: 'registered', found: true});
+  });
+
+  it('a profile switch while the first "Create your Valu ID" offer is written: no "none" is kept; back on the profile the next focus searches again and the Create row shows', async () => {
+    const B_ID_KEY = `valu.redesign.valuid.${HASH_B}`;
+    const realGet = AsyncStorage.getItem;
+    let releaseB;
+    // Another write of the profile records holds the queue while the switch happens.
+    AsyncStorage.getItem = k =>
+      k === B_ID_KEY ? new Promise(r => (releaseB = () => r(realGet.call(AsyncStorage, k)))) : realGet.call(AsyncStorage, k);
+    const capture = () => ({chain: 'VRSCTEST', systemId: SYSTEM});
+    const discover = async () => {
+      writeValuId(HASH_B, () => undefined).catch(() => {});
+      return [];
+    };
+    try {
+      const run = runValuIdSearch({getState, now: () => NOW}, {reason: 'restore'}, deps({capture, discover}));
+      await new Promise(r => setTimeout(r, 20));
+      mockState = stateFor(account(HASH_B, {address: OTHER_WALLET}), 2);
+      releaseB();
+      await run;
+    } finally {
+      AsyncStorage.getItem = realGet;
+    }
+    expect(await readProfileLook(HASH)).toBeNull();
+    // Back on the first profile: Home gets focus a moment later.
+    mockState = stateFor(account(), 3);
+    list();
+    expect(await runValuIdSearch({getState, now: () => NOW + 1000}, {reason: 'focus'}, deps())).toBe(SEARCH.NONE);
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(1);
+    expect(homeValuIdRow(await readProfileLook(HASH), NOW + 1000, null, valuIdSearchOf(HASH))).toMatchObject({title: 'Create your Valu ID'});
   });
 });

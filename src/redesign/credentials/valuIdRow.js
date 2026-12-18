@@ -146,6 +146,9 @@ export const valuIdRowFor = (id, now = Date.now()) => {
 //   looking:  the search runs (or is about to): a busy row, no tap
 //   waiting:  no answer (offline, an error): a tap opens "No connection" with "Try again"
 //   choose:   several IDs: a tap opens the pick list
+//   one found that could not be stored (unsaved): the "Try again" pattern of the waiting row, with
+//             its own words; creation stays closed (last review, 2026-12-18: the busy row had no
+//             way on once the search had ended)
 //   none:     the offer row of Skip (look.idOffer, set by the search)
 export const VALU_ID_LOOKING_ROW = Object.freeze({
   state: VALU_ID_ROW.LOOKING,
@@ -161,6 +164,13 @@ export const VALU_ID_WAITING_ROW = Object.freeze({
   line: 'Waiting for a connection.',
   fqn: null,
   sheet: {title: 'No connection', body: 'We look for your Valu ID again when you are online.', primary: {label: 'Try again', action: 'retry'}},
+});
+export const VALU_ID_UNSAVED_ROW = Object.freeze({
+  state: VALU_ID_ROW.WAITING,
+  title: 'Valu ID found',
+  line: 'Not saved on this phone yet.',
+  fqn: null,
+  sheet: {title: 'Valu ID not saved', body: 'We found your Valu ID, but this phone could not save it.', primary: {label: 'Try again', action: 'retry'}},
 });
 export const valuIdChooseRow = count => ({
   state: VALU_ID_ROW.CHOOSE,
@@ -181,7 +191,9 @@ export const valuIdChooseRow = count => ({
 export const valuIdSearchRow = search => {
   switch (search?.status) {
     case 'searching':
+      return search.quiet ? undefined : VALU_ID_LOOKING_ROW;
     case 'one':
+      if (search.unsaved) return VALU_ID_UNSAVED_ROW;
       return search.quiet ? undefined : VALU_ID_LOOKING_ROW;
     case 'unknown':
       return search.quiet ? undefined : VALU_ID_WAITING_ROW;
