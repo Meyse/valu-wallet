@@ -62,7 +62,12 @@ export function SheetButton({second = false, alone = false, ...props}) {
 // and the iOS 26 system bar) to its bottom edge. The system cuts it at the sheet's corners (iOS: the
 // sheet's own mask; Android: react-native-screens clips the sheet to its 28 dp outline). Decorative:
 // hidden from screen readers and touches.
-export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID, iosTitle = true, androidTitle = true, fill = false, confirmAtBottom = false, cancelLabel, scrollProps, background}) {
+// contentStyle (the "Get your HumanPass" sheet on a short phone): added to the content container, to
+// take the top padding and the gap away when the content must fit.
+// barFill (the same sheet, Android): the fill of the button bar while content is under it. The
+// default is the shared lighter fill (surfaceRaised) of every sheet; this sheet passes its own
+// surface colour, so the bar does not stand out from the glow sheet. The line stays.
+export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID, iosTitle = true, androidTitle = true, fill = false, confirmAtBottom = false, cancelLabel, scrollProps, background, contentStyle, barFill}) {
   const visibleTitle = TITLE_LEFT ? androidTitle : iosTitle;
   const headerHeight = React.useContext(HeaderHeightContext) ?? 0;
   const insets = useSafeAreaInsets();
@@ -249,12 +254,13 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
           !pinned && !notice && {paddingBottom: Math.max(insets.bottom, 16) + 8},
           fill && styles.fill,
           fill && systemBar && {paddingTop: styles.content.paddingTop + headerHeight},
+          contentStyle,
         ]}>
         {children}
         {confirmInBar && footer ? <View style={styles.footer}>{footer}</View> : null}
       </ScrollView>
       {pinned || notice ? (
-        <View style={[styles.footerBar, FOOTER_ROW && styles.footerBarRow, FOOTER_ROW && pinned && covered && styles.footerBarCovered, {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
+        <View style={[styles.footerBar, FOOTER_ROW && styles.footerBarRow, FOOTER_ROW && pinned && covered && styles.footerBarCovered, FOOTER_ROW && pinned && covered && barFill && {backgroundColor: barFill}, {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
           {notice ? <View style={pinned ? styles.notice : null}>{notice}</View> : null}
           {pinned ? <PairRow style={pairRow ? null : styles.footer}>{pinned}</PairRow> : null}
         </View>

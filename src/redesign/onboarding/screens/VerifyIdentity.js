@@ -19,7 +19,8 @@
 // and Back close the sheet (Home); there is no ready sheet and no hold. No logo tile: the sheet's
 // own top row (grabber or handle, the X) is there.
 import React, {useEffect, useRef, useState} from 'react';
-import {BackHandler, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {BackHandler, StatusBar, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {useSharedValue} from 'react-native-reanimated';
 import StepScreen, {StepBlock} from '../../components/StepScreen';
 import SheetScreen from '../../credentials/SheetScreen';
@@ -35,7 +36,8 @@ import {useIdentityCheck} from '../../credentials/useIdentityCheck';
 import {IDENTITY, reasonText} from '../../credentials/proofOfPersonhoodStatus';
 import {identityRowFor} from '../../credentials/identityRow';
 import PassFan from '../../credentials/PassFan';
-import {introFanWidth} from '../../components/shortScreen';
+import {introFanWidth, sheetFanLayout} from '../../components/shortScreen';
+import {FULL_SHEET_FILL} from '../../components/nativeSheet';
 import {usePassFanMotion} from '../../credentials/passFanMotion';
 
 // Plain fixed texts (C.4). Never a server or SDK text.
@@ -84,7 +86,7 @@ export const VERIFY_SHEET_NAME = 'Identity check';
 // moves up with the sheet; Reduce Motion as in onboarding (OnboardingBackground).
 function SheetGlow() {
   const scene = useSharedValue(SCENES.icon);
-  return <OnboardingBackground scene={scene} />;
+  return <OnboardingBackground scene={scene} hexInGlow />;
 }
 
 export default function VerifyIdentity({navigation, mode = 'onboarding'}) {
@@ -98,7 +100,12 @@ export default function VerifyIdentity({navigation, mode = 'onboarding'}) {
   // The intro size (300), smaller on a narrow phone (the step column) and on a short one, where the
   // title and the text must still show above the pinned buttons (QA 2, 360 x 640; shortScreen.js).
   const {width: screenW, height: screenH, fontScale} = useWindowDimensions();
-  const fanWidth = introFanWidth({width: screenW, height: screenH, fontScale});
+  // The sheet has its own budget (sheetFanLayout): the top rows and the button bar are part of it.
+  const insets = useSafeAreaInsets();
+  const sheetLayout = sheet
+    ? sheetFanLayout({width: screenW, height: screenH, fontScale, insetTop: Math.max(insets.top || 0, StatusBar.currentHeight || 0), insetBottom: Math.max(insets.bottom || 0, 16)})
+    : null;
+  const fanWidth = sheetLayout ? sheetLayout.fanWidth : introFanWidth({width: screenW, height: screenH, fontScale});
   const motion = usePassFanMotion({width: fanWidth, navigation});
 
   // No way back: the wallet is made (as on Creating). The step ends with the ready sheet. In the
@@ -192,6 +199,8 @@ export default function VerifyIdentity({navigation, mode = 'onboarding'}) {
           fill
           onClose={finish}
           background={<SheetGlow />}
+          contentStyle={sheetLayout.tight ? styles.sheetTight : null}
+          barFill={FULL_SHEET_FILL}
           footer={<View style={styles.sheetActions}>{actions}</View>}
           testID="verify-sheet">
           <View style={styles.sheetSpacer} />
@@ -225,6 +234,8 @@ const styles = StyleSheet.create({
   // The sheet: the free room above the block (the step's spacer); the block keeps the step's gaps.
   sheetSpacer: {flexGrow: 1},
   sheetBlock: {alignSelf: 'center'},
+  // A short phone: no room above the block (the sheet's content has 24 above it and a 24 gap).
+  sheetTight: {paddingTop: 8, gap: 0},
   // The step's button group: the filled button, then the text button, 6 apart. Full width of the
   // sheet's button bar (Android: one child of its row).
   sheetActions: {width: '100%', gap: 6},
