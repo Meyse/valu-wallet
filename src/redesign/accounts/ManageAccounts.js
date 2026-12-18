@@ -20,7 +20,7 @@ import {BACK_SIZE, HeaderButton, TopBar, useTopBarTop} from '../components/Layou
 import Icon from '../components/Icon';
 import {colors, type} from '../theme/tokens';
 import {AccountRow, ProfileIcon, ProfilePhoto} from './AccountUi';
-import {moveAccount, movedText} from './accountList';
+import {moveAccount, movedText, storeRowHeight} from './accountList';
 import {useAccountRows, useAccounts} from './AccountsContext';
 import {RIPPLE_ICON, pressedStyle} from '../components/press';
 
@@ -154,7 +154,7 @@ export default function ManageAccounts({navigation}) {
   const dragTo = useSharedValue(-1);
   // The measured height of each row (by account); the step is the highest one.
   const [heights, setHeights] = useState({});
-  const onHeight = useCallback((hash, h) => setHeights(prev => (prev[hash] === Math.ceil(h) ? prev : {...prev, [hash]: Math.ceil(h)})), []);
+  const onHeight = useCallback((hash, h) => setHeights(prev => storeRowHeight(prev, hash, h)), []);
 
   useEffect(() => {
     setOrder(rows.map(r => r.accountHash));
