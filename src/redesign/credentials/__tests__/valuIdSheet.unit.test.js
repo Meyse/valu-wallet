@@ -1,0 +1,108 @@
+// The tall Valu ID sheet (Max, 2026-12-18): what a tap on the Home row opens, the three slides, the
+// fixed bottom part for each state, and the identity check row's "First, create your Valu ID".
+import {
+  IDENTITY_NEEDS_VALU_ID,
+  TAKING_LONGER_MS,
+  VALU_ID_OFFER_ROW,
+  VALU_ID_ROW,
+  VALU_ID_SLIDES,
+  identityNeedsValuId,
+  valuIdPageText,
+  valuIdRowFor,
+  valuIdRowOpens,
+  valuIdSheetBottom,
+  valuIdSheetBottomLabel,
+  valuIdSlideLabel,
+} from '../valuIdRow';
+
+const NOW = 1_800_000_000_000;
+const FQN = 'bob_stones_4821.valuid@';
+const id = (status, extra = {}) => ({fqn: FQN, label: 'bob_stones_4821', status, claimedAt: NOW - 2 * 60000, server: null, seen: false, ...extra});
+// The states that start the check (proofOfPersonhoodStatus.js CAN_VERIFY), as strings here.
+const CAN = ['notStarted', 'started', 'retry'];
+
+describe('Valu ID row: what a tap opens', () => {
+  it('offer, registering and taking longer open the tall sheet; ready, failed and not available the small sheet', () => {
+    expect(valuIdRowOpens(VALU_ID_OFFER_ROW)).toBe('tall');
+    expect(valuIdRowOpens(valuIdRowFor(id('registering'), NOW))).toBe('tall');
+    expect(valuIdRowOpens(valuIdRowFor(id('claiming', {server: 'none'}), NOW))).toBe('tall');
+    expect(valuIdRowOpens(valuIdRowFor(id('registered'), NOW))).toBe('sheet');
+    expect(valuIdRowOpens(valuIdRowFor(id('failed'), NOW))).toBe('sheet');
+    expect(valuIdRowOpens(valuIdRowFor(id('refused', {refusal: 'unavailable'}), NOW))).toBe('sheet');
+    expect(valuIdRowOpens(null)).toBeNull();
+  });
+
+  it('the offer row says "Create your Valu ID" / "Free. No more passwords."', () => {
+    expect(VALU_ID_OFFER_ROW).toMatchObject({state: VALU_ID_ROW.OFFER, title: 'Create your Valu ID', line: 'Free. No more passwords.'});
+  });
+});
+
+describe('Valu ID sheet slides', () => {
+  it('three slides with the exact texts; one screen reader element each; the pager says "N of 3"', () => {
+    expect(VALU_ID_SLIDES.map(s => [s.title, s.line])).toEqual([
+      ["Share only what's needed", 'Prove you are over 18. Your birthday stays private.'],
+      ['No more passwords', "Scan, approve, you're in."],
+      ['Money finds you', 'Share your Valu ID. No long address.'],
+    ]);
+    expect(valuIdSlideLabel(VALU_ID_SLIDES[1])).toBe("No more passwords, Scan, approve, you're in.");
+    expect(valuIdPageText(0)).toBe('1 of 3');
+    expect(valuIdPageText(2)).toBe('3 of 3');
+  });
+});
+
+describe('Valu ID sheet bottom part', () => {
+  it('offer: one button "Create your free Valu ID"', () => {
+    expect(valuIdSheetBottom({valuId: null, idOffer: true}, NOW)).toEqual({kind: 'offer', button: {label: 'Create your free Valu ID', action: 'create'}});
+    expect(valuIdSheetBottom({valuId: null, idOffer: false}, NOW)).toBeNull();
+    expect(valuIdSheetBottom(null, NOW)).toBeNull();
+  });
+
+  it('registering: the status with no start time; taking longer: its own status', () => {
+    const making = valuIdSheetBottom({valuId: id('claiming')}, NOW);
+    expect(making).toEqual({kind: 'status', label: 'Making your Valu ID', detail: 'Usually about 5 minutes. You can close the app.'});
+    expect(valuIdSheetBottomLabel(making)).toBe('Making your Valu ID, Usually about 5 minutes. You can close the app.');
+    const late = valuIdSheetBottom({valuId: id('registering', {claimedAt: NOW - TAKING_LONGER_MS})}, NOW);
+    expect(late).toEqual({kind: 'status', label: 'Taking longer than usual', detail: 'We keep trying. You can close the app.'});
+    expect(JSON.stringify([making, late])).not.toMatch(/Started/);
+  });
+
+  it('ready (also once stored as seen): the label, the ID and "Done"', () => {
+    for (const seen of [false, true]) {
+      const ready = valuIdSheetBottom({valuId: id('registered', {seen})}, NOW);
+      expect(ready).toEqual({kind: 'ready', label: 'Your Valu ID is ready', fqn: FQN, button: {label: 'Done', action: 'done'}});
+      expect(valuIdSheetBottomLabel(ready)).toBe(`Your Valu ID is ready, ${FQN}`);
+    }
+  });
+
+  it('failed or refused while open: the texts and the button of the row sheet', () => {
+    const failed = valuIdSheetBottom({valuId: id('failed')}, NOW);
+    expect(failed).toMatchObject({kind: 'failed', label: 'Your Valu ID was not made', button: {label: 'Choose another Valu ID', action: 'choose'}});
+    expect(valuIdSheetBottom({valuId: id('refused', {refusal: 'unavailable'})}, NOW)).toMatchObject({kind: 'failed', label: 'Name not available'});
+  });
+});
+
+describe('identity check row with no Valu ID', () => {
+  it('asks for a Valu ID only after Skip of both steps and in a state that starts the check', () => {
+    const skipped = {valuId: null, idOffer: true};
+    for (const state of CAN) expect(identityNeedsValuId(skipped, state, CAN)).toBe(true);
+    expect(identityNeedsValuId(skipped, 'inReview', CAN)).toBe(false);
+    expect(identityNeedsValuId(skipped, null, CAN)).toBe(false);
+    // No offer (a profile made before the offer, or recovered): as before.
+    expect(identityNeedsValuId({valuId: null, idOffer: false}, 'notStarted', CAN)).toBe(false);
+    expect(identityNeedsValuId(null, 'notStarted', CAN)).toBe(false);
+  });
+
+  it('an ID in any state, also refused or failed, keeps the row as before', () => {
+    for (const status of ['claiming', 'registering', 'registered', 'refused', 'failed']) {
+      expect(identityNeedsValuId({valuId: id(status), idOffer: true}, 'notStarted', CAN)).toBe(false);
+    }
+  });
+
+  it('the sheet texts', () => {
+    expect(IDENTITY_NEEDS_VALU_ID).toEqual({
+      title: 'First, create your Valu ID',
+      body: 'Your identity check is linked to your Valu ID. It is free.',
+      button: 'Create your free Valu ID',
+    });
+  });
+});
