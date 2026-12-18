@@ -16,7 +16,9 @@
 // A refused or failed claim (Android QA 360 x 640, 2026-12-18: the system gesture bar lay over "Get
 // started", the error text touched the hexagon's lower outline): the buttons are the step's bottom
 // action area (Layout.js useBottomActions, as StepScreen's pinned actions and DenseScreen's footer:
-// filled button, text button row under it, above the inset) and the content above scrolls. The
+// filled button, text button row under it, above the inset; the text button counts itself through
+// ActionsLinkContext, bottomActions.js) and the content above scrolls. While "Get started" works the
+// text button goes but its row stays counted (LinkRoom), so the filled button does not move. The
 // hexagon frame grows around the card (hexFrameFor) with room at the bottom for the error text,
 // which is the widest line of the card (errorRoom), so the text stays inside the outline.
 import React, {useRef, useState} from 'react';
@@ -24,7 +26,8 @@ import {ScrollView, StyleSheet, View} from 'react-native';
 import Svg, {ClipPath, Defs, G, Path} from 'react-native-svg';
 import {Text, useStacked} from '../../components/Text';
 import {useSelector} from 'react-redux';
-import ValuButton, {TextLink} from '../../components/ValuButton';
+import ValuButton, {TEXT_LINK_HEIGHT, TextLink} from '../../components/ValuButton';
+import {ActionsLinkContext, useCountAsActionsLink} from '../../components/bottomActions';
 import {ErrorText, FadeView, useBottomActions, useBottomGap, useColumnWidth, useTopBarTop} from '../../components/Layout';
 import {GradientOutline, ProfileIcon, ProfilePhoto, useShownProfile} from '../../accounts/AccountUi';
 import {setHoldOnboarding} from '../../state/redesignState';
@@ -82,6 +85,12 @@ export function Hexagon({color, scale = 1, frame = null}) {
       </G>
     </Svg>
   );
+}
+
+// The text button's row, empty, still counted as the text button of the bottom action area.
+function LinkRoom() {
+  useCountAsActionsLink();
+  return <View style={{height: TEXT_LINK_HEIGHT}} testID="welcome-done-link-room" />;
 }
 
 export default function WelcomeValuMe({navigation}) {
@@ -170,9 +179,11 @@ export default function WelcomeValuMe({navigation}) {
   const buttons = (
     <View style={{width: column, gap: 6}}>
       <ValuButton label="Get started" onPress={getStarted} loading={going} testID="welcome-done-start" />
-      {refused && !going ? (
+      {!refused ? null : going ? (
+        <LinkRoom />
+      ) : (
         <TextLink label="Choose another Valu ID" onPress={() => navigation.navigate(ROUTES.valuId, {retry: true})} testID="welcome-done-other-id" />
-      ) : null}
+      )}
     </View>
   );
 
@@ -211,7 +222,7 @@ export default function WelcomeValuMe({navigation}) {
           hexagon (iOS re-check, SE at the largest text: it covered the bottom point). */}
       {inline ? null : refused ? (
         <View style={[styles.footer, {paddingBottom: bottomActions.pad}]} testID="welcome-done-buttons-pinned">
-          <View onLayout={bottomActions.onLayout}>{buttons}</View>
+          <ActionsLinkContext.Provider value={bottomActions.register}>{buttons}</ActionsLinkContext.Provider>
         </View>
       ) : (
         <View style={[styles.footer, {paddingBottom: bottomGap}]} testID="welcome-done-buttons-pinned">
