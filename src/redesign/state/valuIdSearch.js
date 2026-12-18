@@ -49,11 +49,11 @@
 // for the account of the signed-in wallet, on the network and session of the search): has (the job
 // registered, or an ID linked), making (the job committed), none (no job, or a failed one) or unknown
 // (offline, an error, HTTP 429, SERVER_LIMIT_MS). homeAnswer holds the table: found on the chain wins;
-// else making is "Making your Valu ID"; "Create your Valu ID" only when the chain says none and the
-// server says none; has with chain none is "Your Valu ID is taking longer"; any other is "Waiting for
-// a connection." with "Try again". When either answer is unknown there is no Create row, also for a
-// profile whose offer row was set earlier (review 2026-12-18: the server may have said "committed"
-// since).
+// else making is "Making your Valu ID"; has (the chain says none or does not answer) is "Your Valu ID
+// is taking longer"; "Create your Valu ID" only when the chain says none and the server says none;
+// any other is "Waiting for a connection." with "Try again". When either answer is unknown there is
+// no Create row, also for a profile whose offer row was set earlier (review 2026-12-18: the server
+// may have said "committed" since).
 // How often (the server limits sign-in challenges per internet address): at most once per run, in
 // parallel with the chain, never on the press of the offer row and never while a found answer is
 // kept; not again in this app run after has or none; after making with the quiet search (at most
@@ -226,10 +226,9 @@ export async function askServerForValuId(sessionScope, network) {
 export const homeAnswer = (chain, server) => {
   if (chain === SEARCH.ONE || chain === SEARCH.SEVERAL) return chain;
   if (server === SERVER.MAKING) return SEARCH.MAKING;
-  if (chain === SEARCH.NONE) {
-    if (server === SERVER.NONE) return SEARCH.NONE;
-    if (server === SERVER.HAS) return SEARCH.HAS;
-  }
+  // The server answer is known: the chain not answering does not make it "Waiting" (review 2026-12-18).
+  if (server === SERVER.HAS) return SEARCH.HAS;
+  if (chain === SEARCH.NONE && server === SERVER.NONE) return SEARCH.NONE;
   return SEARCH.UNKNOWN;
 };
 

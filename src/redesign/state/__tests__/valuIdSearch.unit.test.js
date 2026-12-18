@@ -1206,7 +1206,7 @@ describe('the server answer: "Create your Valu ID" only when the server says no 
     expect(homeAnswer(SEARCH.ONE, SERVER.NONE)).toBe(SEARCH.ONE);
     expect(homeAnswer(SEARCH.SEVERAL, SERVER.UNKNOWN)).toBe(SEARCH.SEVERAL);
     expect(homeAnswer(SEARCH.NONE, SERVER.HAS)).toBe(SEARCH.HAS);
-    expect(homeAnswer(SEARCH.UNKNOWN, SERVER.HAS)).toBe(SEARCH.UNKNOWN);
+    expect(homeAnswer(SEARCH.UNKNOWN, SERVER.HAS)).toBe(SEARCH.HAS);
     expect(homeAnswer(SEARCH.NONE, SERVER.MAKING)).toBe(SEARCH.MAKING);
     expect(homeAnswer(SEARCH.NONE, SERVER.NONE)).toBe(SEARCH.NONE);
     expect(homeAnswer(SEARCH.NONE, SERVER.UNKNOWN)).toBe(SEARCH.UNKNOWN);
@@ -1254,14 +1254,17 @@ describe('the server answer: "Create your Valu ID" only when the server says no 
     await noOffer();
   });
 
-  it('registered or linked, the chain does not answer: "Waiting for a connection." with "Try again"; no Create row', async () => {
-    mockAttestationStatus.mockImplementation(async () => serverSays(null, true));
-    chainOffline();
-    expect(await restore()).toBe(SEARCH.UNKNOWN);
-    const row = await rowOf();
-    expect(row).toMatchObject(WAITING);
-    expect(row.sheet.primary).toEqual({label: 'Try again', action: 'retry'});
-    await noOffer();
+  it('registered or linked, the chain does not answer: "Your Valu ID is taking longer" (the server answer is known); no Create row', async () => {
+    for (const reply of [serverSays('registered'), serverSays(null, true)]) {
+      await clearProfileLook(HASH);
+      resetValuIdSearch();
+      mockAttestationStatus.mockImplementation(async () => reply);
+      chainOffline();
+      expect(await restore()).toBe(SEARCH.HAS);
+      expect(await rowOf()).toMatchObject(HAS);
+      expect(idFoundBeforeClaim({getState})).toBe(true);
+      await noOffer();
+    }
   });
 
   it('committed, the chain has none yet: "Making your Valu ID" / "It usually takes about 5 minutes." (no name); no Create row', async () => {
