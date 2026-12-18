@@ -254,6 +254,43 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
     act(() => renderer.unmount());
   });
 
+  it('the small sheet "in review" is open and the status turns to try again (app back from the background): the sheet closes; "Try again" is not offered there; the next row tap raises the tall sheet', async () => {
+    const {AppState} = require('react-native');
+    let onAppState;
+    // Assigned and put back by hand: mockRestore would also reset the setup's own jest.fn.
+    const realListen = AppState.addEventListener;
+    AppState.addEventListener = (type, fn) => {
+      if (type === 'change') onAppState = fn;
+      return {remove: () => {}};
+    };
+    await markIdentityStarted(hash());
+    mockAttestation.mockResolvedValue({
+      reply: {success: true, data: {status: 'VALU_POL_PENDING', review: {reviewStatus: 'pending', reviewAnswer: null, reviewRejectType: null, reasonCode: null}}},
+    });
+    const renderer = await renderHome();
+    await press(renderer, 'home-identity-row');
+    expect(sheet('home-identity-sheet').visible).toBe(true);
+
+    mockAttestation.mockResolvedValue({
+      reply: {success: true, data: {review: {reviewStatus: 'completed', reviewAnswer: 'RED', reviewRejectType: 'RETRY', reasonCode: 'selfie'}}},
+    });
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now + 60000);
+    await act(async () => onAppState('active'));
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+    clock.mockRestore();
+    expect(textOf(renderer)).toContain('Check your ID again');
+    expect(sheet('home-identity-sheet').visible).toBe(false);
+    expect(mockLaunch).not.toHaveBeenCalled();
+    await press(renderer, 'home-identity-row');
+    expect(navigation.navigate).toHaveBeenCalledWith('RedesignVerifyIdentitySheet');
+    expect(sheet('home-identity-sheet').visible).toBe(false);
+    AppState.addEventListener = realListen;
+    act(() => renderer.unmount());
+  });
+
   it('S4: the row raises the tall sheet too (its "Try again" starts the check there)', async () => {
     await markIdentityStarted(hash());
     mockAttestation.mockResolvedValue({

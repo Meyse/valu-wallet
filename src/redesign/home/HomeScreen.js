@@ -41,7 +41,7 @@ import {RIPPLE_ICON} from '../components/press';
 import {useIdentityCheck} from '../credentials/useIdentityCheck';
 import {useHumanPassOffer} from '../credentials/useHumanPassOffer';
 import {CAN_VERIFY, IDENTITY} from '../credentials/proofOfPersonhoodStatus';
-import {IDENTITY_INTRO_SHEET, homeSlotFor, identityRowFor, identityRowOpens} from '../credentials/identityRow';
+import {IDENTITY_INTRO_SHEET, homeSlotFor, identityRowFor, identityRowOpens, identitySheetStale} from '../credentials/identityRow';
 import PassFan from '../credentials/PassFan';
 import IdentityRow from './IdentityRow';
 import {useIdentityPreview} from '../credentials/identityPreview';
@@ -330,6 +330,12 @@ export default function HomeScreen({navigation}) {
   // The identity check row of a profile with no Valu ID (Skip of both steps): the debug preview of
   // a state keeps the normal sheet.
   const needsValuId = !preview && identityNeedsValuId(look, identityRow?.state, CAN_VERIFY);
+  // The open small sheet follows the state. A state that now opens the tall sheet (try again,
+  // after the app was in the background) closes it: the next row tap follows identityRowOpens.
+  const sheetStale = identitySheet && identitySheetStale({row: identityRow, needsValuId, preview: !!preview});
+  useEffect(() => {
+    if (sheetStale) setIdentitySheet(false);
+  }, [sheetStale]);
   const needsIdOpen = needsIdSheet && needsValuId && slot === 'identity';
   useEffect(() => {
     if (needsIdSheet && !(needsValuId && slot === 'identity')) setNeedsIdSheet(false);

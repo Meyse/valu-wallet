@@ -154,3 +154,10 @@ export const identityRowOpens = ({row, needsValuId = false, preview = false}) =>
   if (!preview && CAN_VERIFY.includes(row.state)) return 'intro';
   return 'sheet';
 };
+
+// An open small sheet follows the state of its row. When the state changes to one that opens
+// something else (try again: the tall sheet), the small sheet closes: the next row tap follows the
+// normal routing (identityRowOpens), so "Try again" never starts the check from the small sheet.
+// The debug preview keeps its small sheet.
+export const identitySheetStale = ({row, needsValuId = false, preview = false}) =>
+  !preview && !!row && identityRowOpens({row, needsValuId, preview}) !== 'sheet';

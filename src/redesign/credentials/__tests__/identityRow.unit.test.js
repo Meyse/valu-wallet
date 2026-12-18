@@ -2,7 +2,7 @@
 // card slot (one thing at a time, the backup card first), and the sign-in gate (Valu only after
 // Verify now). Replaces the Phase 1 Home card tests (identityCard.unit.test.js): the card became a
 // row with a sheet, so the card's button/link fields became the sheet's primary/quiet actions.
-import {homeSlotFor, identityRowFor, identityRowLabel, identityRowOpens} from '../identityRow';
+import {homeSlotFor, identityRowFor, identityRowLabel, identityRowOpens, identitySheetStale} from '../identityRow';
 import {identityNeedsValuId} from '../valuIdRow';
 import {CAN_VERIFY} from '../proofOfPersonhoodStatus';
 import {IDENTITY} from '../proofOfPersonhoodStatus';
@@ -52,6 +52,21 @@ describe('what a tap on the identity row opens', () => {
     });
     expect(opens(IDENTITY.NOT_STARTED, ready, true)).toBe('sheet');
     expect(identityRowOpens({row: null})).toBeNull();
+  });
+});
+
+describe('an open small sheet whose state now opens something else', () => {
+  const stale = (state, extra = {}) => identitySheetStale({row: identityRowFor({state}), ...extra});
+
+  it('closes for the states that start a check (the tall sheet or "First, create your Valu ID" takes over)', () => {
+    [IDENTITY.NOT_STARTED, IDENTITY.STARTED, IDENTITY.RETRY].forEach(state => expect(stale(state)).toBe(true));
+    expect(stale(IDENTITY.IN_REVIEW, {needsValuId: true})).toBe(true);
+  });
+
+  it('stays for the states with a small sheet, for the debug preview, and when there is no row', () => {
+    [IDENTITY.IN_REVIEW, IDENTITY.ON_HOLD, IDENTITY.REJECTED, IDENTITY.APPROVED].forEach(state => expect(stale(state)).toBe(false));
+    expect(stale(IDENTITY.RETRY, {preview: true})).toBe(false);
+    expect(identitySheetStale({row: null})).toBe(false);
   });
 });
 
