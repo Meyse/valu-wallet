@@ -169,7 +169,12 @@ export function AccountTile({initial, size = 32, active = false, style}) {
 // element inside an accessible view cannot be reached).
 // Large system text (components/Text.js, STACK_SCALE): own buttons in `trailing` go to a line of their
 // own under the name, so the name column keeps its width (accessibility rule 6).
-export function AccountRow({row, onPress, onLongPress, leading, trailing, trailingControls = false, showBackup = true, disabled, testID, style}) {
+// rowPress (with trailingControls): the whole row presses, and the trailing controls keep their own
+// touch targets. The press layer lies behind the content, so a control (the drag handle) is never
+// inside the row's button and a drag does not press the row. Without onPress (the open profile) the
+// layer is a selected, not a button, and gives no feedback.
+export function AccountRow({row, onPress, onLongPress, leading, trailing, trailingControls = false, rowPress = false, showBackup = true, disabled, testID, style}) {
+  const [held, setHeld] = useState(false);
   const notes = row.notes ?? [];
   const below = useStacked() && trailingControls && trailing;
   const label = [
@@ -181,10 +186,17 @@ export function AccountRow({row, onPress, onLongPress, leading, trailing, traili
   ]
     .filter(Boolean)
     .join(', ');
+  const layered = rowPress && trailingControls;
+  const None = layered ? View : React.Fragment;
+  const noneProps = layered ? {pointerEvents: 'none'} : null;
   const Body = (
     <>
-      {leading ?? <AccountTile initial={row.initial} size={32} />}
-      <View style={styles.texts} accessible={trailingControls} accessibilityLabel={trailingControls ? label : undefined}>
+      <None {...noneProps}>{leading ?? <AccountTile initial={row.initial} size={32} />}</None>
+      <View
+        style={styles.texts}
+        pointerEvents={layered ? 'none' : undefined}
+        accessible={trailingControls && !layered}
+        accessibilityLabel={trailingControls && !layered ? label : undefined}>
         <Text style={[type.label, styles.name]} numberOfLines={1}>
           {row.name}
         </Text>
@@ -211,6 +223,37 @@ export function AccountRow({row, onPress, onLongPress, leading, trailing, traili
         ) : null)}
     </>
   );
+  if (layered) {
+    const pressable = !!onPress && !disabled;
+    return (
+      <View
+        style={[styles.row, below && styles.rowWrap, style, pressable && held ? pressedStyle(true, styles.pressed) : null]}
+        testID={testID}>
+        {pressable ? (
+          <Pressable
+            onPress={onPress}
+            onPressIn={() => setHeld(true)}
+            onPressOut={() => setHeld(false)}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            accessibilityState={{selected: !!row.open}}
+            android_ripple={RIPPLE}
+            style={[StyleSheet.absoluteFill, rippleClip]}
+            testID={testID ? `${testID}-press` : undefined}
+          />
+        ) : (
+          <View
+            style={StyleSheet.absoluteFill}
+            accessible
+            accessibilityLabel={label}
+            accessibilityState={{selected: !!row.open}}
+            testID={testID ? `${testID}-press` : undefined}
+          />
+        )}
+        {Body}
+      </View>
+    );
+  }
   if (!onPress && !onLongPress) {
     return (
       <View style={[styles.row, below && styles.rowWrap, style]} testID={testID} accessible={!trailingControls} accessibilityLabel={trailingControls ? undefined : label}>
