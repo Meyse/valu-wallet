@@ -13,6 +13,9 @@ import { requestServiceStoredData } from '../auth/authBox';
 // Keychain service name for one profile's v2 credentials on one network
 const credentialService = (accountHash, network) => `valu.api.v2.${accountHash}.${network}`;
 
+// The networks a profile can have a Valu login for (networkContext).
+const LOGIN_NETWORKS = ['VRSC', 'VRSCTEST'];
+
 // Refresh the attestation challenge this long before the server expires it
 const ATTESTATION_CHALLENGE_MARGIN_MS = 60 * 1000;
 
@@ -167,6 +170,22 @@ export class ValuApi extends AccountBasedFintechApiTemplate {
     }
   };
 
+  // A profile removed, or its name taken by a new profile: its login goes from memory and secure
+  // storage. Account hashes come from profile names, so another wallet under this name would else
+  // sign its requests with this login (review 2026-12-18). Throws when a stored login could not be
+  // removed; logs nothing.
+  forgetLogin = async (accountHash) => {
+    if (!accountHash) return;
+    for (const network of LOGIN_NETWORKS) {
+      const key = this.credentialKey(network, accountHash);
+      delete this.credentials[key];
+      delete this.attestationChallenges[key];
+    }
+    await Promise.all(
+      LOGIN_NETWORKS.map(network => Keychain.resetGenericPassword({ service: credentialService(accountHash, network) }))
+    );
+  };
+
   // Old app versions kept the seed-derived login's apiKey in the service's stored data.
   // It is useless now (and its secret leaked), so drop it once the wallet login works.
   async removeLegacyLoginDetails() {
@@ -211,6 +230,18 @@ export class ValuApi extends AccountBasedFintechApiTemplate {
     }
 
     return await this.walletLogin(network, { sessionScope: scope });
+  };
+
+  // Whether a request for the profile of sessionScope (default the active one) on `network` needs no
+  // new wallet login now: its credentials are in memory (a login or a stored login read in this app
+  // run). Never throws; reads no storage.
+  hasSession = (network = this.network, sessionScope = null) => {
+    try {
+      const scope = this.scopeForCall(sessionScope, LOGIN_SCOPE_CHANGED);
+      return this.credentials[this.credentialKey(network, scope.accountHash)] != null;
+    } catch (e) {
+      return false;
+    }
   };
 
   // Proves wallet ownership to the server and gets apiKey + apiSecret.

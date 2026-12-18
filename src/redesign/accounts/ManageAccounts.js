@@ -1,6 +1,9 @@
 // M1 "Manage profiles": reorder or add accounts (Paper page "Accounts - switcher and Add account",
 // draft 2026-12-08). A drag on the handle changes the order; the stored list is the order of the
-// sheet and of this screen. A tap on a row does nothing here. "Reorder" in the top bar shows a
+// sheet and of this screen. A tap on the row of another profile switches to it, through the same
+// `switchTo` as "Select profile" (unlock prompt, "Opening" overlay, result, then Home); the open
+// profile's row does nothing and gives no press feedback ("Select profile" closes its sheet there;
+// this page has none). The handle and the Move buttons sit outside the row's press. "Reorder" in the top bar shows a
 // "Move up" and a "Move down" button on each row (accessibility rule 12: a visible way without a
 // drag); "Done" hides them, so at rest the name keeps its width. The handle drags in both states;
 // screen readers always get the two moves as actions of the handle.
@@ -49,7 +52,7 @@ function MoveButton({up, name, disabled, onPress, testID}) {
 
 // dragFrom, dragTo: the index of the dragged row and the index it would land on (-1: no drag).
 // step: the distance between two rows. onHeight: the row's own height, to set the step.
-function DraggableRow({row, index, count, step, dragFrom, dragTo, onDrop, onMove, onHeight, reordering}) {
+function DraggableRow({row, index, count, step, dragFrom, dragTo, onDrop, onMove, onHeight, reordering, onPick}) {
   const STEP = step;
   const offset = useSharedValue(0);
   const active = useSharedValue(false);
@@ -107,6 +110,8 @@ function DraggableRow({row, index, count, step, dragFrom, dragTo, onDrop, onMove
         showBackup={false}
         style={styles.row}
         trailingControls
+        rowPress
+        onPress={row.open ? undefined : () => onPick(row)}
         testID={`manage-row-${row.name}`}
         trailing={
           <View style={styles.trailing}>
@@ -212,6 +217,7 @@ export default function ManageAccounts({navigation}) {
                 step={STEP}
                 onHeight={onHeight}
                 reordering={reordering}
+                onPick={r => ctx?.switchTo(r.accountHash)}
                 dragFrom={dragFrom}
                 dragTo={dragTo}
                 onDrop={commit}

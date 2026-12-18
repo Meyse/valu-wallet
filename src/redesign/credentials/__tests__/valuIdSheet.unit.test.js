@@ -4,6 +4,8 @@ import {
   IDENTITY_NEEDS_VALU_ID,
   TAKING_LONGER_MS,
   VALU_ID_OFFER_ROW,
+  VALU_ID_HAS_ROW,
+  VALU_ID_MAKING_ROW,
   VALU_ID_ROW,
   VALU_ID_SLIDES,
   identityNeedsValuId,
@@ -47,6 +49,38 @@ describe('Valu ID sheet slides', () => {
     expect(valuIdSlideLabel(VALU_ID_SLIDES[1])).toBe("No more passwords, Scan, approve, you're in.");
     expect(valuIdPageText(0)).toBe('1 of 3');
     expect(valuIdPageText(2)).toBe('3 of 3');
+  });
+});
+
+describe('restored profile, the server rows (no name, no ID record)', () => {
+  it('"Making your Valu ID" and "Your Valu ID is taking longer" of the server open the tall sheet', () => {
+    expect(valuIdRowOpens(VALU_ID_MAKING_ROW)).toBe('tall');
+    expect(valuIdRowOpens(VALU_ID_HAS_ROW)).toBe('tall');
+  });
+
+  it('the tall sheet shows the status of the search answer, without a name and with no button, also over an earlier offer', () => {
+    const making = {kind: 'status', label: 'Making your Valu ID', detail: 'Usually about 5 minutes. You can close the app.'};
+    const late = {kind: 'status', label: 'Taking longer than usual', detail: 'We keep trying. You can close the app.'};
+    for (const idOffer of [false, true]) {
+      expect(valuIdSheetBottom({valuId: null, idOffer}, NOW, {status: 'making'})).toEqual(making);
+      expect(valuIdSheetBottom({valuId: null, idOffer}, NOW, {status: 'has'})).toEqual(late);
+      // A quiet search over that answer keeps it.
+      expect(valuIdSheetBottom({valuId: null, idOffer}, NOW, {status: 'searching', quiet: true, prev: {status: 'has'}})).toEqual(late);
+    }
+  });
+
+  it('looking, waiting, several or an unsaved find: nothing new (the open sheet keeps its last part); none: the offer', () => {
+    const look = {valuId: null, idOffer: true};
+    expect(valuIdSheetBottom(look, NOW, {status: 'searching'})).toBeNull();
+    expect(valuIdSheetBottom(look, NOW, {status: 'unknown'})).toBeNull();
+    expect(valuIdSheetBottom(look, NOW, {status: 'several', ids: [{}, {}]})).toBeNull();
+    expect(valuIdSheetBottom(look, NOW, {status: 'one', unsaved: true, ids: [{}]})).toBeNull();
+    expect(valuIdSheetBottom(look, NOW, {status: 'none'})).toEqual({kind: 'offer', button: {label: 'Create your free Valu ID', action: 'create'}});
+    expect(valuIdSheetBottom(look, NOW, {status: 'searching', quiet: true})).toMatchObject({kind: 'offer'});
+  });
+
+  it('an ID record decides, whatever the search says', () => {
+    expect(valuIdSheetBottom({valuId: id('registered')}, NOW, {status: 'making'})).toMatchObject({kind: 'ready', fqn: FQN});
   });
 });
 

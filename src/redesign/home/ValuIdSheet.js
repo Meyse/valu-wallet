@@ -9,7 +9,9 @@
 // 12), and a fixed bottom part that does not move with the swipe (valuIdSheetBottom): the button
 // "Create your free Valu ID", or the status with the moving bar, or, once the ID is made while the
 // sheet is open, "Your Valu ID is ready", the ID and "Done". The sheet reads the profile's ID
-// record itself, so it follows the state while it is open; no second sheet opens.
+// record itself, so it follows the state while it is open; no second sheet opens. A restored profile
+// with no ID record whose search has the server's answer (being made, has one; state/valuIdSearch.js)
+// gets the status of that answer, without a name and with no button.
 // Fit: the art scales down (never up past the mock-up's 354 x 400) so that the slides, the dots and
 // the bottom part fit the sheet; only at a very large text size, with the art at its smallest, does
 // the content scroll (nothing is cut).
@@ -33,6 +35,7 @@ import {
 } from '../credentials/valuIdRow';
 import {useProfileLook, writeValuId} from '../state/profileLook';
 import {useValuIdRecheck} from '../state/valuIdClaim';
+import {useValuIdSearchState} from '../state/valuIdSearch';
 import {noteValuIdSheetClosed} from './valuIdSheetClosed';
 import {DOT_GAP, DOT_SIZE as DOT, dotsTapPage} from './valuIdDotsTap';
 import {colors, type} from '../theme/tokens';
@@ -138,7 +141,10 @@ export default function ValuIdSheet({navigation}) {
     return () => clearInterval(timer);
   }, [pending]);
   // The bottom part follows the ID; it keeps its last state while the look reloads (null).
-  const current = valuIdSheetBottom(look, now);
+  // A restored profile with no ID record: the server's answer of its search (being made, has one)
+  // shows as the status without a name; the search itself runs on Home (useValuIdSearch).
+  const search = useValuIdSearchState(accountHash);
+  const current = valuIdSheetBottom(look, now, search);
   const kept = useRef(current);
   if (current) kept.current = current;
   const bottom = kept.current;

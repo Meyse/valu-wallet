@@ -109,6 +109,9 @@ export async function clearAccountLeftovers(accountHash, userName = null) {
   await step(() => clearIdentityRecord(accountHash));
   // The look (shown name, icon, photo) of a removed account with this name.
   await step(() => clearProfileLook(accountHash));
+  // Its Valu login (stored under the account hash): another wallet under this name never uses it.
+  // Required here: ValuProvider loads the Valu service.
+  await step(() => require('../../utils/services/ValuProvider').default.forgetLogin(accountHash));
   if (first != null) throw first;
 }
 

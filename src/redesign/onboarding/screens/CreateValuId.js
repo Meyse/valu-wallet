@@ -42,6 +42,7 @@ import {
 import {ID_CHECK_TEXT, IDLE, createIdChecker} from '../../credentials/freeIdCheck';
 import {DEV_MAINNET_BLOCK, blocksNetworkInDev, valuNetworkOf} from '../../credentials/devNetworkGuard';
 import {startValuIdClaim} from '../../state/valuIdClaim';
+import {idFoundBeforeClaim} from '../../state/valuIdSearch';
 import {ROUTES, nextRoute} from '../../logic/steps';
 import {useOnboarding} from '../OnboardingContext';
 import {FieldCard, fieldStyles} from '../fieldCard';
@@ -232,6 +233,13 @@ export default function CreateValuId({navigation, route}) {
     }
     if (!available || !label) return;
     if (retry) {
+      // A restored profile whose chain search found its ID (or several) while this step was open: no
+      // second ID and no "Making your Valu ID" page; Home shows the found one or the pick list
+      // (state/valuIdSearch.js). No wait.
+      if (idFoundBeforeClaim({getState: store.getState})) {
+        navigation.goBack();
+        return;
+      }
       startValuIdClaim(label, {getState: store.getState});
       if (thenCheck) {
         // The keyboard goes first, so it never stays over the next page. replace: the name is
