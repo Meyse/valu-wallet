@@ -51,8 +51,18 @@ export function useHumanPassOffer({state, focused, active = true, reload, valuId
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
   const idWaiting = idWaitingOf(valuId);
-  const idWaitingRef = useRef(idWaiting);
-  idWaitingRef.current = idWaiting;
+  const waitingIdRef = useRef(null);
+  waitingIdRef.current = idWaiting ? valuId.identityAddress ?? null : null;
+  // The offer effect starts no fetch in the background (a status read that ended there, say): it
+  // runs again when the app comes to the front.
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const [deferred, setDeferred] = useState(false);
+  useEffect(() => {
+    if (!active || !deferred) return;
+    setDeferred(false);
+    setRetry(n => n + 1);
+  }, [active, deferred]);
   // The ready moment of the Valu ID (waiting, then registered and linked), for this profile: ready
   // is {accountHash, n} until Home in front has acted on it.
   const [ready, setReady] = useState(null);
@@ -76,8 +86,12 @@ export function useHumanPassOffer({state, focused, active = true, reload, valuId
   }, [ready, accountHash, focused, active, state]);
   useEffect(() => {
     if (!focused || state !== IDENTITY.PROOF_READY || !storedKnown || hasPass || !keptRead) return undefined;
+    if (!activeRef.current) {
+      setDeferred(true);
+      return undefined;
+    }
     let alive = true;
-    offerHumanPass({getState: store.getState, hasPass, idWaiting: idWaitingRef.current})
+    offerHumanPass({getState: store.getState, hasPass, waitingId: waitingIdRef.current})
       .then(r => alive && setDue(n => (RETRY_AFTER.has(r) ? n + 1 : 0)))
       .catch(() => {});
     return () => {

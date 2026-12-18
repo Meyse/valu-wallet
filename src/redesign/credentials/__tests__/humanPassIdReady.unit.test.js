@@ -31,8 +31,9 @@ jest.mock('../humanPassOffer', () => {
 });
 
 const {clearRequests} = require('../credentialRequests');
-const {ID_WAIT_MS, ID_WAIT_TRIES, RETRY_MIN_MS, VALU_HUMANPASS_ISSUER, resetHumanPassMemory} = require('../humanPassOffer');
-const {decodeHostedPacket, hostedBytes} = require('../credentialOffer');
+const {ID_WAIT_MS, ID_WAIT_TRIES, RETRY_MIN_MS, VALU_HUMANPASS_ISSUER, offerHexOf, resetHumanPassMemory} = require('../humanPassOffer');
+const {decodeHostedPacket, hostedBytes, readOffer} = require('../credentialOffer');
+const {parseRequestHex} = require('../credentialRequests');
 const {describeCredential} = require('../credentialFormat');
 const labPass = require('./fixtures/humanpass-none.json');
 
@@ -45,8 +46,10 @@ const checkedPass = () => {
   signatureData.identityID = VALU_HUMANPASS_ISSUER.VRSCTEST;
   return {phase: 'ready', result: {card: {...describeCredential(mmrDescriptor), name: 'HumanPass', issuer: {iAddress: signatureData.identityID}}, mmrDescriptor, signatureData}};
 };
-const MAKING = {status: 'registering', linked: false};
-const READY = {status: 'registered', linked: true};
+// The new Valu ID: the recipient of the lab pass.
+const ID = readOffer(parseRequestHex(offerHexOf(labPass.deeplink))).requiredRecipient;
+const MAKING = {status: 'registering', linked: false, identityAddress: ID};
+const READY = {status: 'registered', linked: true, identityAddress: ID};
 
 function Probe(props) {
   useHumanPassOffer(props);
@@ -177,10 +180,46 @@ describe('the HumanPass right after the Valu ID is ready', () => {
   it('an offer for the new ID before the app linked it: kept (no new record), and stored at the ready moment', async () => {
     valu.getValuAttestationStatus.mockResolvedValue({data: labPass.deeplink});
     check.mockResolvedValueOnce({phase: 'refused', problem: 'not-mine', card});
-    await render({valuId: {status: 'registered', linked: false}});
+    await render({valuId: {...READY, linked: false}});
     expect(stored()).toBe(0);
     await update({valuId: READY});
     expect(check).toHaveBeenCalledTimes(2);
+    expect(fetches()).toBe(1);
+    expect(stored()).toBe(1);
+  });
+
+  it('the same after the 10 minutes of short tries: the kept offer is checked at once at the ready moment', async () => {
+    await render();
+    await wait(ID_WAIT_TRIES * ID_WAIT_MS);
+    expect(fetches()).toBe(ID_WAIT_TRIES + 1);
+    valu.getValuAttestationStatus.mockResolvedValue({data: labPass.deeplink});
+    check.mockResolvedValueOnce({phase: 'refused', problem: 'not-mine', card});
+    await wait(5000);
+    expect(fetches()).toBe(ID_WAIT_TRIES + 2);
+    expect(stored()).toBe(0);
+    await update({valuId: READY});
+    expect(fetches()).toBe(ID_WAIT_TRIES + 2);
+    expect(stored()).toBe(1);
+  });
+
+  it('an offer for another ID while the ID is being made is refused as before (not kept)', async () => {
+    valu.getValuAttestationStatus.mockResolvedValue({data: labPass.deeplink});
+    check.mockResolvedValueOnce({phase: 'refused', problem: 'not-mine', card});
+    await render({valuId: {...MAKING, identityAddress: 'iOtherId'}});
+    await update({valuId: {...READY, identityAddress: 'iOtherId'}});
+    await wait(30 * 60 * 1000);
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(fetches()).toBe(1);
+  });
+
+  it('PROOF_READY read while the app is in the background: no fetch there; one at once when it comes to the front', async () => {
+    valu.getValuAttestationStatus.mockResolvedValue({data: labPass.deeplink});
+    await render({state: IDENTITY.APPROVED});
+    await update({state: IDENTITY.APPROVED, active: false});
+    await update({active: false});
+    await wait(60 * 1000);
+    expect(fetches()).toBe(0);
+    await update({});
     expect(fetches()).toBe(1);
     expect(stored()).toBe(1);
   });
