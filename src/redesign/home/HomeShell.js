@@ -7,7 +7,7 @@
 // around the JS stack (components/nativeSheet.js). Scan QR: a system sheet on iOS, a full-screen
 // page of the JS stack on Android (DESIGN.md, Platform: Android).
 import React, {useEffect, useMemo, useState} from 'react';
-import {Platform, StatusBar} from 'react-native';
+import {Platform, StatusBar, StyleSheet, View} from 'react-native';
 import {CardStyleInterpolators, TransitionPresets, createStackNavigator} from '@react-navigation/stack';
 import {ThemeProvider, useTheme} from '@react-navigation/native';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
@@ -19,6 +19,9 @@ import {FULL_SHEET_FILL, NATIVE_SHEET, SYSTEM_BAR} from '../components/nativeShe
 import {useDarkSystemStyle} from '../components/darkSystemStyle';
 import {SheetHost} from '../components/systemSheet';
 import {SharedBack} from '../components/Layout';
+import OnboardingBackground from '../components/OnboardingBackground';
+import {SCENES} from '../components/gradientMorph';
+import {useSharedValue} from 'react-native-reanimated';
 import {androidPageOptions, useReduceMotion} from '../components/stackMotion';
 import {HOME_PREVIEW, PreviewStackState, usePreviewController} from '../components/usePredictiveBack';
 import BackupNavigator from '../backup/BackupNavigator';
@@ -80,7 +83,27 @@ function HomeOfOpenAccount(props) {
 
 const TAB_SCREENS = {Home: HomeOfOpenAccount, Credentials: CredentialsTab, Money: MoneyScreen, Account: AccountTab};
 
-const HomeVerifyIdentity = props => <VerifyIdentity {...props} mode="home" />;
+// The onboarding intro outside onboarding: the same shared background (OnboardingBackground, scene
+// "icon" as in SCENE_FOR of the onboarding navigator), inside the card, so it slides in with the
+// screen (no flat frame) and covers the status bar area as in onboarding. No fade-in: it is there
+// from the first frame. The theme is clear, as in onboarding, so the screen does not paint over it.
+function HomeVerifyIdentity(props) {
+  const theme = useTheme();
+  const clearTheme = useMemo(
+    () => ({...theme, dark: true, colors: {...theme.colors, background: 'transparent'}}),
+    [theme],
+  );
+  const scene = useSharedValue(SCENES.icon);
+  return (
+    <View collapsable={false} style={verifyStyles.root}>
+      <OnboardingBackground scene={scene} />
+      <ThemeProvider value={clearTheme}>
+        <VerifyIdentity {...props} mode="home" />
+      </ThemeProvider>
+    </View>
+  );
+}
+const verifyStyles = StyleSheet.create({root: {flex: 1, backgroundColor: colors.surface}});
 const AddAccount = props => <OnboardingNavigator {...props} mode="add" />;
 
 // Backup over the open tab (Paper Backup 04): a transparent card, so the "Choose a way" sheet opens
