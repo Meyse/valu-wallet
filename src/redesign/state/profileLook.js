@@ -290,6 +290,44 @@ export function renameProfileLook(accountHash, name) {
   });
 }
 
+// Edit profile (Profile tab, Max 2026-12-17): sets the shown name, the icon and the photo of the
+// look in one write. As renameProfileLook, the stored name (account.id) and its hash never change,
+// and the other fields of the record (the ID offer) stay. change: {name, icon, photo}; a field left
+// out (undefined) keeps the stored value; photo null removes the photo (the letter placeholder
+// shows). The photo is a copy of keepPickedPhoto; the other photo files of the profile go after the
+// write. Throws on a failed read or write: nothing was changed then.
+export function editProfileLook(accountHash, change = {}) {
+  if (!accountHash) return Promise.reject(new Error('No profile.'));
+  const {name, icon, photo} = change;
+  if (name !== undefined && (typeof name !== 'string' || name.trim().length === 0)) return Promise.reject(new Error('No name.'));
+  const photoFile = photo ? fileOfUri(photo) : null;
+  if (photo && !photoFile) return Promise.reject(new Error('No photo.'));
+  return queued(async () => {
+    const raw = await AsyncStorage.getItem(keyFor(accountHash));
+    let before = null;
+    try {
+      before = raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      before = null;
+    }
+    const record = {...(before && typeof before === 'object' && !Array.isArray(before) ? before : {})};
+    if (name !== undefined) record.name = name;
+    if (icon !== undefined) record.icon = icon ? {emoji: icon.emoji, color: icon.color} : null;
+    if (photo !== undefined) record.photo = photoFile;
+    await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify(record));
+    let look;
+    try {
+      look = lookOf(record, await readIdRecord(accountHash));
+    } catch (e) {
+      look = {...lookOf(record, null), valuId: cache.get(accountHash)?.valuId ?? null};
+    }
+    cache.set(accountHash, look);
+    notify();
+    if (photo !== undefined) await removeOtherPhotos(accountHash, photoFile);
+    return look;
+  });
+}
+
 // "I'm new to Valu" without an ID (Skip): Home offers "Create your Valu ID" (credentials/
 // valuIdRow.js valuIdOfferRow) until the profile has an ID record. Never throws (no offer then).
 export async function setValuIdOffer(accountHash) {

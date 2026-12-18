@@ -5,12 +5,12 @@ import React, {useRef, useState} from 'react';
 import {Image, Pressable, StyleSheet, View} from 'react-native';
 import {Text, useStacked} from '../components/Text';
 import {useSelector} from 'react-redux';
-import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
+import Svg, {Defs, LinearGradient, Rect, Stop, Text as SvgText} from 'react-native-svg';
 import Icon from '../components/Icon';
 import {OUTLINE_GRADIENT, colors, fonts, type} from '../theme/tokens';
 import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
 import {useProfileLook} from '../state/profileLook';
-import {profileShown} from './accountList';
+import {accountInitial, profileShown} from './accountList';
 
 // The Figma stroke of the open account: blue on the left to green on the right (brand stops).
 const OUTLINE_STOPS = OUTLINE_GRADIENT;
@@ -48,13 +48,15 @@ export function GradientOutline({radius, width = 1.5}) {
   );
 }
 
-// PLACEHOLDER photo (Max, 2026-12-15): a grey dithered figure, so it is clear that it is not a
-// real photo. uri: the photo the user chose on Customize your profile (state/profileLook.js); it
-// replaces the placeholder. Hidden from screen readers: the name next to it carries the information.
-const FACE = require('../assets/profile/placeholderFace.png');
-const FACE_SMALL = require('../assets/profile/placeholderFaceSmall.png');
+// The photo of a profile. uri: the photo the user chose (Customize your profile, Edit profile;
+// state/profileLook.js). Without one, the placeholder (Max, 2026-12-17, option B): the first letter
+// of the shown name, white, on a soft grey (a vertical #5E5E61 to #363638 gradient, as a contact
+// without a photo). The letter follows a rename. Hidden from screen readers: the name next to it
+// carries the information. name: the shown name of the profile.
+const LETTER_TOP = '#5E5E61';
+const LETTER_BOTTOM = '#363638';
 
-export function ProfilePhoto({size = 40, style, uri = null}) {
+export function ProfilePhoto({size = 40, style, uri = null, name = ''}) {
   if (uri) {
     return (
       <Image
@@ -69,17 +71,31 @@ export function ProfilePhoto({size = 40, style, uri = null}) {
       />
     );
   }
+  const initial = accountInitial(name);
   return (
-    <Image
-      source={size >= 64 ? FACE : FACE_SMALL}
-      style={[{width: size, height: size, borderRadius: size / 2}, style]}
-      resizeMode="cover"
-      accessibilityIgnoresInvertColors
+    <View
+      style={[styles.letter, {width: size, height: size, borderRadius: size / 2}, style]}
       accessible={false}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      testID="profile-photo-placeholder"
-    />
+      testID="profile-photo-placeholder">
+      {/* A drawn picture (SVG text): it keeps its size in the fixed circle at every system text size;
+          the profile name next to it follows the system text size. */}
+      <Svg width={size} height={size} viewBox="0 0 100 100">
+        <Defs>
+          <LinearGradient id="profileLetter" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={LETTER_TOP} />
+            <Stop offset="1" stopColor={LETTER_BOTTOM} />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100" height="100" fill="url(#profileLetter)" />
+        {initial !== '?' ? (
+          <SvgText x="50" y="66" textAnchor="middle" fontSize="46" fontFamily={fonts.semibold} fontWeight="600" fill="#FFFFFF" testID="profile-photo-letter">
+            {initial}
+          </SvgText>
+        ) : null}
+      </Svg>
+    </View>
   );
 }
 
@@ -222,6 +238,7 @@ export const ROW_RADIUS = 24;
 
 const styles = StyleSheet.create({
   tile: {backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center'},
+  letter: {overflow: 'hidden'},
   tileActive: {borderWidth: 1, borderColor: colors.accent},
   row: {
     minHeight: 48,

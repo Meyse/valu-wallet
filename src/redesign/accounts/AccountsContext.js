@@ -84,7 +84,7 @@ function SelectAccountSheet({visible, onClose, onDismiss, onPick, onAdd}) {
               }>
               <AccountRow
                 row={{...row, line: row.valuId}}
-                leading={<ProfilePhoto size={40} uri={row.photo} />}
+                leading={<ProfilePhoto size={40} uri={row.photo} name={row.name} />}
                 trailing={
                   <View style={styles.rowEnd}>
                     <ProfileIcon icon={row.icon} size={32} />
