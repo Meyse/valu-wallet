@@ -47,6 +47,8 @@ const ART_MIN = 80;
 // The dot row: 8 dots, 10 apart, in a row with the touch height of a control.
 const DOT = 8;
 const DOT_GAP = 10;
+// Inactive dot: white at 0x57 / 255 (#FFFFFF57), 3:1 on the sheet surface (graphics).
+const DOT_IDLE = 87 / 255;
 const DOTS_H = IS_ANDROID ? 48 : 44;
 const DOTS_W = 3 * 48;
 // At least this much room between the dots and the bottom part.
@@ -154,10 +156,10 @@ function Dots({scrollX, pageWidth, page, onPage}) {
             styles.dot,
             {
               opacity: pageWidth
-                ? scrollX.interpolate({inputRange: [(i - 1) * pageWidth, i * pageWidth, (i + 1) * pageWidth], outputRange: [0.3, 1, 0.3], extrapolate: 'clamp'})
+                ? scrollX.interpolate({inputRange: [(i - 1) * pageWidth, i * pageWidth, (i + 1) * pageWidth], outputRange: [DOT_IDLE, 1, DOT_IDLE], extrapolate: 'clamp'})
                 : i === page
                   ? 1
-                  : 0.3,
+                  : DOT_IDLE,
             },
           ]}
         />

@@ -1196,7 +1196,7 @@ and dots; no other sheet gets them.
   coin with an arrow), title Inter 600 28 / 36 centred, one line Inter 400
   16 / 22 secondary, centred, 300 wide at most. Each slide is one screen
   reader element ("title, line"); the art is hidden.
-- Dots: 8, gap 10, active `#FFFFFF`, others `#FFFFFF4D`; they follow the
+- Dots: 8, gap 10, active `#FFFFFF`, others `#FFFFFF57` (3:1 for graphics); they follow the
   swipe. One control (48 dp / 44 pt high): a tap on a dot opens its page
   (the button for the swipe); screen readers hear "Page, N of 3",
   adjustable.
