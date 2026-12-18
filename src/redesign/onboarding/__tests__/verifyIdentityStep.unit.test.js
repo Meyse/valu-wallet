@@ -64,6 +64,7 @@ jest.mock('../../components/StepScreen', () => ({
     return null;
   },
 }));
+jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 24, bottom: 24, left: 0, right: 0})}));
 // The tall sheet on Home (mode sheet): its props, and its content rendered.
 jest.mock('../../credentials/SheetScreen', () => props => {
   mockSheetScreen = props;
@@ -353,6 +354,8 @@ describe('Verify your identity step', () => {
       create(mockSheetScreen.background);
     });
     expect(mockGlow.scene.value).toBe(SCENES.icon);
+    // The hexagon is drawn inside the glow, so it leaves no grey cloud past the glow's soft edge.
+    expect(mockGlow.hexInGlow).toBe(true);
     // Do it later closes the sheet (Home); a second tap while it leaves does nothing.
     await act(async () => doLater.props.onPress());
     await act(async () => mockSheetScreen.onClose());

@@ -1229,7 +1229,14 @@ and dots; no other sheet gets them.
   above it at a large text size). No logo tile. Behind the whole sheet, up
   to its top corners: the onboarding glow (`OnboardingBackground`, the scene
   of this step), cut by the sheet's corners; Reduce Motion as in
-  onboarding. The identity check row opens it in a state that starts a
+  onboarding; the hexagon of the glow is drawn inside the glow, so it fades
+  into the sheet colour with no grey cloud. Fit (default text size): a phone
+  that cannot hold the full fan (300) with the normal spacing (24 above the
+  content, 24 above the block) cuts that spacing first (8 and 0), then the
+  fan gets smaller (360 × 640: 263), so the content fits with no scroll and
+  the button bar has no panel and no line; at a very large text size the
+  content scrolls above the pinned buttons, and Android's bar over scrolled
+  content has the sheet colour with the line (`sheetFanLayout`). The identity check row opens it in a state that starts a
   check (not started, not finished, try again) when the profile has a Valu
   ID (also while it is made); this replaces the small "Verify now" / "Not
   now" sheet (`identityRowOpens`). With no Valu ID, "First, create your

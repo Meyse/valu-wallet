@@ -35,7 +35,7 @@ describe('the HumanPass sheet fan (SheetScreen with a pinned button bar)', () =>
   });
   it('a phone a little too low for the full fan only cuts the spacing', () => {
     expect(sheetFanLayout({width: 360, height: 700, ...bars})).toEqual({fanWidth: 300, tight: true});
-    expect(sheetFanLayout({width: 360, height: 706, ...bars}).tight).toBe(false);
+    expect(sheetFanLayout({width: 360, height: 710, ...bars}).tight).toBe(false);
   });
   it('a larger bottom inset or text size shrinks the fan, never under the minimum', () => {
     expect(sheetFanLayout({width: 360, height: 640, insetTop: 24, insetBottom: 48}).fanWidth).toBeLessThan(263);
