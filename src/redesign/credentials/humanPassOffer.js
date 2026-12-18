@@ -14,12 +14,14 @@
 // comes back at a later Home focus without a new call, and a check that could not finish (no
 // connection) is tried again on the same offer. A new call happens only after a failed fetch or a
 // refused offer, with a growing gap: at a later Home focus, or by itself while Home stays in front.
+// While the profile's Valu ID is still being made the gap is short and does not grow (ID_WAIT_MS),
+// and the moment it is ready Home tries at once (Max, 2026-12-18: no long wait).
 // The open card is kept for the profile with the other open requests (credentialRequests.js), so
 // after an app restart it is the kept offer (keepHumanPassOffer). No server text is ever shown.
 import {DEEPLINK_PROTOCOL_URL_STRING, GenericRequest, VERUS_MOBILE_GENERIC_REQUEST_HANDLER_ID} from 'verus-typescript-primitives';
 import {hasProof, isOfferDeeplink, isProofEntry} from './proofOfPersonhoodStatus';
 import {HUMANPASS_NAME, HUMANPASS_TYPE, isHumanPassCard} from './credentialFormat';
-import {classifyRequest, readOffer, REQUEST_KIND} from './credentialOffer';
+import {classifyRequest, OFFER_PROBLEM, readOffer, REQUEST_KIND} from './credentialOffer';
 import {openRequests, parseRequestHex, rememberRequest, ROUTE_FOR_KIND, withTimeLimit} from './credentialRequests';
 import {blocksMainnetInDev} from './devNetworkGuard';
 import {acceptRefusal, buildStoreEntry, saveCredentialOnce} from './credentialStore';
@@ -53,6 +55,14 @@ const retryGap = (failures, quick = false) => {
   const n = quick ? failures - RETRY_QUICK_COUNT : failures;
   return Math.min(RETRY_MIN_MS * 2 ** Math.max(0, n - 1), RETRY_MAX_MS);
 };
+// While the profile's Valu ID is still being made (Max, 2026-12-18; the app's own ID record, not
+// the server text: Home passes idWaiting), the server answers "no offer" until the chain has the ID
+// and the app links it. Then each try comes ID_WAIT_MS after the last, with no growth, for at most
+// ID_WAIT_TRIES tries (10 minutes); then the gaps above. The moment the ID is ready, Home tries at
+// once (resetHumanPassWait). A try sends one signed request and no new sign-in challenge.
+export const ID_WAIT_MS = 15 * 1000;
+export const ID_WAIT_TRIES = 40;
+const gapOf = last => (last.soon ? ID_WAIT_MS : retryGap(last.failures, last.quick));
 
 // For Home: in how many ms the next try may run by itself after a failure (0: now); RETRY_QUICK_MS
 // while a run is in flight (asked again then); null when no try is due without a new Home focus: an
@@ -62,12 +72,24 @@ export function humanPassRetryIn(accountHash, now = Date.now()) {
   const last = memory.get(accountHash);
   if (last?.phase === 'inFlight') return RETRY_QUICK_MS;
   if (last?.phase !== 'failed' || (!last.quick && !last.hex)) return null;
-  return Math.max(0, last.at + retryGap(last.failures, last.quick) - now);
+  return Math.max(0, last.at + gapOf(last) - now);
+}
+
+// The profile's Valu ID is ready now (Home, useHumanPassOffer.js): a wait after a fetch that
+// brought no offer, or after an offer kept because the ID was not linked yet, ends; the next try
+// runs at once and the gaps start again. A refused offer (its fetch made a record) still waits for
+// a later Home focus, and a kept or shown offer stays as it is. Returns true when it ended a wait.
+export function resetHumanPassWait(accountHash) {
+  const last = memory.get(accountHash);
+  if (last?.phase !== 'failed' || !(last.quick || last.soon)) return false;
+  memory.set(accountHash, {...last, failures: 0, idWaits: 0, soon: false, at: 0});
+  return true;
 }
 
 // accountHash -> {phase: 'inFlight' | 'offered' | 'failed', hex (the kept offer, or null), own (hex
-// came from a fetch of this app run: it may be stored by itself), failures, at}. Memory of this app
-// run only.
+// came from a fetch of this app run: it may be stored by itself), failures, at, soon (the last
+// failure came while the Valu ID was being made: the next try after ID_WAIT_MS), idWaits (such
+// tries so far)}. Memory of this app run only.
 const memory = new Map();
 // accountHash -> a number raised by clearHumanPassMemory: a run that began before it writes nothing.
 const generations = new Map();
@@ -118,7 +140,13 @@ export async function fetchHumanPassOffer({scope, guard}, valu) {
   guard();
   const reply = await valu.getValuAttestationStatus(HUMANPASS_REQUEST, {valuSessionScope: scope, valuGuard: guard});
   guard();
-  if (!reply || reply.success === false || !isOfferDeeplink(reply.data)) throw new Error('no offer');
+  if (reply?.success === false) {
+    // The server answered and made no offer (for example the Valu ID is not on the chain yet).
+    const e = new Error('no offer');
+    e.code = 'NO_OFFER';
+    throw e;
+  }
+  if (!reply || !isOfferDeeplink(reply.data)) throw new Error('no offer');
   return offerHexOf(reply.data);
 }
 
@@ -136,9 +164,11 @@ const linkedIdsOfStore = async () => {
  * fetched pass is in the wallet), 'shown' (a kept offer is an open request card again), 'open' (a
  * card is open), 'busy' (a fetch runs), 'wait' (after a failure, too soon), 'stale' (the profile or
  * session changed), 'failed', 'blocked' (dev mainnet guard), 'none'.
+ * idWaiting: the profile's Valu ID is still being made, or is not linked to the profile yet (its
+ * record, state/profileLook.js): a "no offer" answer, or an offer for that ID, waits ID_WAIT_MS.
  * deps (tests): valu, check, linkedIds, hasProof, dev, now.
  */
-export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
+export async function offerHumanPass({getState, hasPass = false, idWaiting = false}, deps = {}) {
   const now = deps.now ?? Date.now;
   const auth = getState().authentication;
   const account = auth?.activeAccount;
@@ -170,7 +200,7 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
   const last = memory.get(accountHash);
   if (last?.phase === 'inFlight') return 'busy';
   if (cardOpenFor(accountHash)) return 'open';
-  if (last?.phase === 'failed' && now() - last.at < retryGap(last.failures, last.quick)) return 'wait';
+  if (last?.phase === 'failed' && now() - last.at < gapOf(last)) return 'wait';
   // The offer of the last fetch, kept while it may still pass: shown again (after its check)
   // without a new record.
   const kept = last?.hex ?? null;
@@ -182,6 +212,7 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
   };
   write({...last, phase: 'inFlight'});
   const failures = last?.phase === 'failed' ? last.failures : 0;
+  const idWaits = (last?.phase === 'failed' && last.idWaits) || 0;
   let hex = kept;
   // own: the offer came from a fetch of this app run (not a kept request row of an earlier run).
   let own = kept ? last.own === true : true;
@@ -189,8 +220,20 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
   // or written: the same offer is tried again next time, no new record. A refused offer is
   // dropped: the next try fetches a new one.
   // quick: the fetch brought no offer (no record on the server): the first tries come soon.
-  const fail = (keepHex = false, quick = false) => {
-    write({phase: 'failed', hex: keepHex ? hex : null, own: keepHex && own, failures: failures + 1, at: now(), quick});
+  // idNotReady: the reply says the Valu ID is not ready, by the app's own record (idWaiting): the
+  // next try after ID_WAIT_MS, with no growth, for at most ID_WAIT_TRIES tries.
+  const fail = (keepHex = false, quick = false, idNotReady = false) => {
+    const soon = idNotReady && idWaiting && idWaits < ID_WAIT_TRIES;
+    write({
+      phase: 'failed',
+      hex: keepHex ? hex : null,
+      own: keepHex && own,
+      failures: soon ? failures : failures + 1,
+      idWaits: soon ? idWaits + 1 : idWaits,
+      soon,
+      at: now(),
+      quick,
+    });
     return 'failed';
   };
   try {
@@ -204,7 +247,7 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
       write(last ?? {phase: 'failed', hex: null, failures: 0, at: 0});
       return 'stale';
     }
-    return fail(false, true);
+    return fail(false, true, e?.code === 'NO_OFFER');
   }
   // From here the offer exists on the server: it is kept for this profile (memory keyed by the
   // profile), also when the session changed meanwhile. It is shown only in a session of this
@@ -266,6 +309,9 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
       keep();
       return 'stale';
     }
+    // An offer for a Valu ID that the app has not linked to the profile yet (the server saw the
+    // chain first): kept, and checked again once the ID is linked, with no new record.
+    if (next?.problem === OFFER_PROBLEM.notMine && idWaiting) return fail(true, false, true);
     if (next?.phase !== 'ready') return fail(CHECK_NOT_FINISHED.has(next?.problem));
     // The offer must be the HumanPass (the reply of this request is nothing else).
     if (!isHumanPassCard(next.result?.card)) return fail();

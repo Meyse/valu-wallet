@@ -241,7 +241,7 @@ export default function HomeScreen({navigation}) {
   );
 
   // S7: the HumanPass offer card (credentials/humanPassOffer.js), fetched at a Home focus.
-  const humanPass = useHumanPassOffer({state: identity.state, focused, active: appActive, reload: identity.reload});
+  const humanPass = useHumanPassOffer({state: identity.state, focused, active: appActive, reload: identity.reload, valuId});
   // The HumanPass was accepted: the state reads as done at once (the proof is in the wallet, so the
   // read is local, no Valu request).
   useEffect(() => {
