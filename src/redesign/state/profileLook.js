@@ -396,6 +396,14 @@ export async function markValuIdRegistered(accountHash, identityAddress, {linked
   }
 }
 
+// Called with the account hash when its records are cleared (state/valuIdSearch.js forgets the
+// profile's chain answer). Returns the undo.
+const clearedListeners = new Set();
+export const onProfileLookCleared = fn => {
+  clearedListeners.add(fn);
+  return () => clearedListeners.delete(fn);
+};
+
 // Account removed, or its name used for a new profile. Throws on a failed delete of the record (the
 // caller's cleanup stops before a wallet is made); the photo files go with no error.
 export async function clearProfileLook(accountHash) {
@@ -407,6 +415,13 @@ async function clearLookNow(accountHash) {
   cache.delete(accountHash);
   if ((await AsyncStorage.getItem(keyFor(accountHash))) != null) await AsyncStorage.removeItem(keyFor(accountHash));
   if ((await AsyncStorage.getItem(idKeyFor(accountHash))) != null) await AsyncStorage.removeItem(idKeyFor(accountHash));
+  clearedListeners.forEach(fn => {
+    try {
+      fn(accountHash);
+    } catch (e) {
+      // A listener never stops the removal.
+    }
+  });
   notify();
   await removeOtherPhotos(accountHash, null);
   // The iOS Profile tab images may hold this profile's photo (Astra review). Never throws.

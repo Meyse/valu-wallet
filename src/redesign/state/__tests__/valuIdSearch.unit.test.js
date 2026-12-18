@@ -50,6 +50,7 @@ import {
   OFFER_CHECK_WAIT_MS,
   RECHECK_GAP_MS,
   SEARCH_GAP_MS,
+  SEARCH_LIMIT_MS,
   chooseValuId,
   findProfileValuIds,
   idFoundBeforeClaim,
@@ -61,7 +62,7 @@ import {
   useValuIdSearch,
   valuIdSearchOf,
 } from '../valuIdSearch';
-import {readProfileLook, readValuId, resetProfileLookCache, setValuIdOffer, writeValuId} from '../profileLook';
+import {clearProfileLook, readProfileLook, readValuId, resetProfileLookCache, setValuIdOffer, writeValuId} from '../profileLook';
 import {recordWalletMade} from '../welcomeState';
 import {startValuIdClaim} from '../valuIdClaim';
 import {homeValuIdRow, valuIdSearchRow} from '../../credentials/valuIdRow';
@@ -298,7 +299,7 @@ describe('runValuIdSearch: what each answer does', () => {
     expect(await readValuId(HASH)).toBeNull();
   });
 
-  it('"Use this ID" offline: waiting for a connection; "Try again" searches again, also after a quiet search', async () => {
+  it('"Use this ID" offline: the pick list stays (creation closed); "Try again" searches again, also after a quiet search', async () => {
     await setValuIdOffer(HASH, {from: 'search'});
     const a = freeId('alpha_1111');
     const b = freeId('beta_2222');
@@ -306,6 +307,9 @@ describe('runValuIdSearch: what each answer does', () => {
     expect(await runValuIdSearch({getState}, {reason: 'start'}, deps())).toBe(SEARCH.SEVERAL);
     const offline = jest.fn(async () => ({error: {code: -1, message: 'timeout'}}));
     expect(await chooseValuId({getState}, a.identityaddress, deps({getIdentity: offline}))).toBe(SEARCH.UNKNOWN);
+    expect(homeValuIdRow(await readProfileLook(HASH), NOW, null, valuIdSearchOf(HASH))).toMatchObject({title: 'Choose your Valu ID'});
+    expect(await searchBeforeOffer({getState}, deps({getIdentity: offline}))).toBe('found');
+    expect(idFoundBeforeClaim({getState})).toBe(true);
     mockGetIdentitiesWithAddress.mockClear();
     expect(await runValuIdSearch({getState}, {reason: 'retry'}, deps())).toBe(SEARCH.SEVERAL);
     expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(1);
@@ -773,8 +777,14 @@ describe('review: a found Valu ID is never lost before the user creates another'
     expect(idFoundBeforeClaim({getState})).toBe(false);
     await afterNone();
     expect(idFoundBeforeClaim({getState})).toBe(false);
-    // Another wallet under the same name does not count.
-    mockState = stateFor(account(HASH, {address: OTHER_WALLET}));
+  });
+
+  it('IDs found for one wallet do not hold the claim of another wallet under the same name', async () => {
+    list(freeId('alpha_1111'), freeId('beta_2222'));
+    expect(await runValuIdSearch({getState, now: () => NOW}, {reason: 'restore'}, deps())).toBe(SEARCH.SEVERAL);
+    expect(idFoundBeforeClaim({getState})).toBe(true);
+    // Same hash (same name), another wallet: the found answer is not this wallet's.
+    mockState = stateFor(account(HASH, {address: OTHER_WALLET}), 2);
     expect(idFoundBeforeClaim({getState})).toBe(false);
   });
 
@@ -796,6 +806,109 @@ describe('review: a found Valu ID is never lost before the user creates another'
       linked?.();
       await new Promise(r => setTimeout(r, 20));
     }
+  });
+});
+
+// Second review (2026-12-18): a search state counts only for the wallet and the run that made it,
+// and a found answer is replaced only by a definitive chain answer.
+describe('second review: search states that outlive their run', () => {
+  const ID_KEY = `valu.redesign.valuid.${HASH}`;
+  const afterNone = async () => {
+    list();
+    expect(await runValuIdSearch({getState, now: () => NOW}, {reason: 'restore'}, deps())).toBe(SEARCH.NONE);
+    mockGetIdentitiesWithAddress.mockClear();
+  };
+  const idAppears = (...labels) => {
+    mockGetIdentitiesWithAddress.mockImplementation(async () => ({result: listed}));
+    list(...(labels.length ? labels : ['late_9999']).map(l => freeId(l)));
+  };
+  const failIdWrites = () => {
+    const realSet = AsyncStorage.setItem;
+    AsyncStorage.setItem = (k, v) => (k === ID_KEY ? Promise.reject(new Error('storage full')) : realSet.call(AsyncStorage, k, v));
+    return () => (AsyncStorage.setItem = realSet);
+  };
+
+  it('a found ID that could not be stored is kept when the next search gets no answer: the press and Continue stay closed', async () => {
+    await afterNone();
+    idAppears();
+    const undo = failIdWrites();
+    try {
+      expect(await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS}, {reason: 'focus'}, deps())).toBe(SEARCH.ONE);
+      // Offline now: the next search gets no answer.
+      mockGetIdentitiesWithAddress.mockRejectedValue(new Error('offline'));
+      await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS + SEARCH_GAP_MS}, {reason: 'focus'}, deps());
+      expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(2);
+      expect(valuIdSearchOf(HASH)).toMatchObject({status: SEARCH.ONE, ids: [expect.objectContaining({label: 'late_9999'})]});
+      expect(await searchBeforeOffer({getState, now: () => NOW + RECHECK_GAP_MS + SEARCH_GAP_MS + 1000}, deps())).toBe('found');
+      expect(idFoundBeforeClaim({getState})).toBe(true);
+    } finally {
+      undo();
+    }
+    // A definitive answer replaces it: online again, the ID is stored.
+    mockGetIdentitiesWithAddress.mockImplementation(async () => ({result: listed}));
+    expect(await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS + SEARCH_GAP_MS * 3}, {reason: 'retry'}, deps())).toBe(SEARCH.ONE);
+    expect(await readValuId(HASH)).toMatchObject({label: 'late_9999', status: 'registered', found: true});
+  });
+
+  it.each([
+    ['a quiet search after "none" (Home focus)', 'focus'],
+    ['the first quiet search of the app run (app start)', 'start'],
+  ])('a profile switch and back while %s of the earlier session still runs: the press searches again, creation stays closed', async (_, reason) => {
+    if (reason === 'focus') await afterNone();
+    else await setValuIdOffer(HASH, {from: 'search'});
+    const at = reason === 'focus' ? NOW + RECHECK_GAP_MS : NOW;
+    // The search of session 1 hangs.
+    mockGetIdentitiesWithAddress.mockImplementationOnce(() => new Promise(() => {}));
+    runValuIdSearch({getState, now: () => at}, {reason}, deps());
+    await new Promise(r => setTimeout(r, 20));
+    expect(valuIdSearchOf(HASH)).toMatchObject({status: SEARCH.SEARCHING});
+    // Another profile (session 2), then back (session 3). The ID is on the chain by now.
+    mockState = stateFor(account(HASH_B, {address: OTHER_WALLET}), 2);
+    mockState = stateFor(account(), 3);
+    idAppears();
+    expect(await searchBeforeOffer({getState, now: () => at + 1000}, deps())).toBe('found');
+    expect(await readValuId(HASH)).toMatchObject({label: 'late_9999', status: 'registered', found: true});
+  });
+
+  it('a first search that hangs ends after SEARCH_LIMIT_MS: "Waiting for a connection." with "Try again", which searches again', async () => {
+    expect(SEARCH_LIMIT_MS).toBe(20000);
+    jest.useFakeTimers();
+    try {
+      mockGetIdentitiesWithAddress.mockImplementationOnce(() => new Promise(() => {}));
+      const run = runValuIdSearch({getState, now: () => NOW}, {reason: 'restore'}, deps());
+      let answer = null;
+      run.then(a => (answer = a));
+      await jest.advanceTimersByTimeAsync(SEARCH_LIMIT_MS - 100);
+      expect(answer).toBeNull();
+      expect(homeValuIdRow(null, NOW, null, valuIdSearchOf(HASH))).toMatchObject({title: 'Looking for your Valu ID', line: 'This takes a few seconds.'});
+      await jest.advanceTimersByTimeAsync(200);
+      expect(answer).toBe(SEARCH.UNKNOWN);
+    } finally {
+      jest.useRealTimers();
+    }
+    const row = homeValuIdRow(await readProfileLook(HASH), NOW, null, valuIdSearchOf(HASH));
+    expect(row).toMatchObject({title: 'Looking for your Valu ID', line: 'Waiting for a connection.'});
+    expect(row.sheet.primary).toEqual({label: 'Try again', action: 'retry'});
+    // "Try again": the chain answers now.
+    list();
+    expect(await runValuIdSearch({getState, now: () => NOW + 1000}, {reason: 'retry'}, deps())).toBe(SEARCH.NONE);
+    expect(await readProfileLook(HASH)).toMatchObject({idOffer: true, idOfferFrom: 'search'});
+  });
+
+  it('a profile removed and restored (same wallet, same name) without an app restart: its ID is found and stored again', async () => {
+    list(freeId('bob_4821'));
+    expect(await runValuIdSearch({getState, now: () => NOW}, {reason: 'restore'}, deps())).toBe(SEARCH.ONE);
+    expect(await readValuId(HASH)).toMatchObject({label: 'bob_4821', found: true});
+    // Removal clears the profile's records; the same wallet is restored under the same name.
+    await clearProfileLook(HASH);
+    expect(await readValuId(HASH)).toBeNull();
+    mockState = stateFor(account(), 2);
+    mockGetIdentitiesWithAddress.mockClear();
+    mockLinkVerusId.mockClear();
+    expect(await runValuIdSearch({getState, now: () => NOW + 1000}, {reason: 'restore'}, deps())).toBe(SEARCH.ONE);
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(1);
+    expect(await readValuId(HASH)).toMatchObject({label: 'bob_4821', status: 'registered', found: true});
+    expect(mockLinkVerusId).toHaveBeenCalledTimes(1);
   });
 });
 
