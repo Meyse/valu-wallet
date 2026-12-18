@@ -4,6 +4,7 @@ import {
   hostOf,
   messageWords,
   modesFor,
+  ownEvmAddress,
   pickOption,
   pushEvent,
   spikeLine,
@@ -22,6 +23,12 @@ describe('MoonPay spike logic', () => {
     expect(destinationCheck(base, account)).toBe('none');
     const many = encodeURIComponent(JSON.stringify({eth: OWN, btc: 'bc1other'}));
     expect(destinationCheck(`${base}&walletAddresses=${many}`, account)).toBe('other');
+  });
+
+  it('picks the account\'s EVM address, none without one', () => {
+    expect(ownEvmAddress(account)).toBe(OWN);
+    expect(ownEvmAddress({keys: {VRSCTEST: {vrpc: {addresses: ['RTestAddress']}}}})).toBeNull();
+    expect(ownEvmAddress(null)).toBeNull();
   });
 
   it('logs host and flags, never the query', () => {

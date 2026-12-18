@@ -91,6 +91,22 @@ export function ownAddresses(activeAccount) {
   return set;
 }
 
+// The account's own EVM address (the ETH / ERC20 channel address the wallet derives; the same
+// keys[coin][channel].addresses[0] that the ERC20 requests read). The ETH coin first, then any
+// other eth / erc20 channel. null when there is none: never the Verus address.
+const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+export function ownEvmAddress(activeAccount) {
+  const keys = activeAccount?.keys ?? {};
+  const pick = ch => (ch?.addresses ?? []).find(a => typeof a === 'string' && EVM_ADDRESS.test(a));
+  const first = pick(keys.ETH?.eth) ?? pick(keys.ETH?.erc20);
+  if (first) return first;
+  for (const channels of Object.values(keys)) {
+    const found = pick(channels?.eth) ?? pick(channels?.erc20);
+    if (found) return found;
+  }
+  return null;
+}
+
 // Max: Valu never holds funds. The widget may only pay to this wallet's own address.
 // 'own': every destination is one of the wallet's addresses. 'none': the URL names none (MoonPay
 // asks the user). 'other': at least one is not the wallet's (a server wallet): do not load.

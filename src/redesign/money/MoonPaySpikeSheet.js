@@ -31,6 +31,7 @@ import {
   hostOf,
   messageWords,
   modesFor,
+  ownEvmAddress,
   pickOption,
   pushEvent,
   spikeLine,
@@ -132,7 +133,7 @@ function DirectWidget({url, note, applePay}) {
   );
 }
 
-async function signedSession({partnerUserId, allSubWallets}, note) {
+async function signedSession({partnerUserId, address}, note) {
   let partner = partnerUserId;
   if (!partner) {
     note('partnerUserId', 'missing; logging in');
@@ -150,8 +151,6 @@ async function signedSession({partnerUserId, allSubWallets}, note) {
   const {option, index, providers} = pickOption(reply?.options);
   note('options', `count=${providers.length} providers=${providers.join(',') || '-'} picked=${index}`);
   if (!option) throw new Error('The backend returned no on-ramp option.');
-  // The same address choice as ValuOnRampChooseSource (its first VRSCTEST card).
-  const address = (allSubWallets?.VRSCTEST ?? [])[0]?.id;
   note('session', 'requesting');
   const session = await ValuProvider.getOnRampURL({option, amount: AMOUNT, countryCode, address, partnerUserId: partner});
   if (!session?.url) throw new Error('The backend returned no URL.');
@@ -160,7 +159,6 @@ async function signedSession({partnerUserId, allSubWallets}, note) {
 
 export default function MoonPaySpikeSheet({navigation}) {
   const activeAccount = useSelector(s => s.authentication.activeAccount);
-  const allSubWallets = useSelector(s => s.coinMenus.allSubWallets);
   const partnerUserId = useSelector(s => s.channelStore_valu_service?.partnerUserId);
   const [events, setEvents] = useState([]);
   const [session, setSession] = useState(null);
@@ -184,7 +182,18 @@ export default function MoonPaySpikeSheet({navigation}) {
         () => note('androidCamera', 'unknown'),
       );
     }
-    signedSession({partnerUserId, allSubWallets}, note).then(
+    // The backend pays to this address when it is an EVM address (its direct route): the wallet's own
+    // ETH / ERC20 address, never the Verus address. Not logged.
+    const address = ownEvmAddress(activeAccount);
+    if (!address) {
+      note('noEvmAddress');
+      setProblem('This account has no Ethereum (EVM) address, so MoonPay cannot pay to this wallet. Nothing was requested.');
+      return () => {
+        alive.current = false;
+        note('closed');
+      };
+    }
+    signedSession({partnerUserId, address}, note).then(
       s => {
         requestId.current = s.requestId ?? null;
         const facts = urlFacts(s.url);
