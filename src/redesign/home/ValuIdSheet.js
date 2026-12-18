@@ -33,6 +33,7 @@ import {
 import {useProfileLook, writeValuId} from '../state/profileLook';
 import {useValuIdRecheck} from '../state/valuIdClaim';
 import {noteValuIdSheetClosed} from './valuIdSheetClosed';
+import {DOT_GAP, DOT_SIZE as DOT, dotsTapPage} from './valuIdDotsTap';
 import {colors, type} from '../theme/tokens';
 import ValuIdSlideArt, {SLIDE_ART_H, slideArtSize} from './ValuIdSlideArt';
 
@@ -45,8 +46,6 @@ const TEXT_GAP = 8;
 // The art at its smallest (a very large text size on a short phone); then the content scrolls.
 const ART_MIN = 80;
 // The dot row: 8 dots, 10 apart, in a row with the touch height of a control.
-const DOT = 8;
-const DOT_GAP = 10;
 // Inactive dot: white at 0x57 / 255 (#FFFFFF57), 3:1 on the sheet surface (graphics).
 const DOT_IDLE = 87 / 255;
 const DOTS_H = IS_ANDROID ? 48 : 44;
@@ -128,14 +127,15 @@ function Bottom({bottom, onAction}) {
 }
 
 // The page dots: they follow the swipe (scrollX). One control for screen readers ("Page", "2 of 3",
-// adjustable); a tap on a dot opens its page. Each dot owns one third of the row (48 wide), so each
-// tap target is 48 x 48 although the dots are 18 apart. The dots take no touches of their own, so
+// adjustable); a tap on a dot opens its page. The tap zones follow the dots (valuIdDotsTap.js): the
+// zone of dot N is centred on dot N, split at the midpoints, the outer ones reach the row's edges
+// (dot 1 and 3: 63 wide, dot 2: 18 wide; all 48 high, the dots are 18 apart). The dots take no touches of their own, so
 // locationX is always in the row (Codex review).
 function Dots({scrollX, pageWidth, page, onPage}) {
   const count = VALU_ID_SLIDES.length;
   const onPress = e => {
     const x = e.nativeEvent.locationX;
-    onPage(Math.max(0, Math.min(count - 1, Math.floor((x / DOTS_W) * count))));
+    onPage(dotsTapPage(x, DOTS_W, count));
   };
   return (
     <Pressable
