@@ -308,6 +308,29 @@ describe('Verify your identity step', () => {
     expect(mockLaunch).not.toHaveBeenCalled();
   });
 
+  it('Home mode (identity check row, no Valu ID): the same intro without onboarding; Do it later and Back go back to Home', async () => {
+    mockOb = null;
+    const navigation = navigationMock();
+    navigation.goBack = jest.fn();
+    await act(async () => {
+      tree = create(<VerifyIdentity navigation={navigation} mode="home" />);
+    });
+    expect(mockStep.title).toBe('Get your HumanPass');
+    expect(mockStep.body).toBe('Check your ID once. Then prove you are a real person without showing it. It is free.');
+    expect(primary().props.label).toBe('Verify now');
+    expect(later().props.label).toBe('Do it later');
+    await act(async () => later().props.onPress());
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(mockHold).not.toHaveBeenCalled();
+    // Back is not blocked (the onboarding mode blocks it).
+    const prevent = jest.fn();
+    act(() => navigation.emit('beforeRemove'));
+    const listener = navigation.addListener.mock.calls.find(c => c[0] === 'beforeRemove')[1];
+    listener({preventDefault: prevent});
+    expect(prevent).not.toHaveBeenCalled();
+  });
+
   it('recover: Do it later ends onboarding through the ready sheet, as before', async () => {
     mockOb.path = 'import';
     const navigation = await openStep();

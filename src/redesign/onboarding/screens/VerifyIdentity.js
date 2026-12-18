@@ -9,6 +9,11 @@
 // one sentence, Verify now and Do it later; no step rows. The fan opens once, when the screen has
 // ended its transition in (passFanMotion.js). The state is local until the user presses Verify now: no Valu sign-in before
 // (sign-in only when needed, state/identityState.js).
+// mode "home" (Max, 2026-12-18): the same screen outside onboarding, in the Home stack as
+// RedesignVerifyIdentity (HomeShell.js), after the name screen of the Home identity check row of a
+// profile with no Valu ID. Same view, same texts, same fan, same Verify now (useIdentityCheck). No
+// onboarding context: "Do it later", Continue and Back go back to Home (the name screen was
+// replaced by this one); there is no ready sheet and no hold.
 import React, {useEffect, useRef, useState} from 'react';
 import {BackHandler, StyleSheet, View, useWindowDimensions} from 'react-native';
 import StepScreen from '../../components/StepScreen';
@@ -62,7 +67,8 @@ const bodyOf = (state, reasonCode) => {
   }
 };
 
-export default function VerifyIdentity({navigation}) {
+export default function VerifyIdentity({navigation, mode = 'onboarding'}) {
+  const home = mode === 'home';
   const ob = useOnboarding();
   // Set by "Do it later" and Continue: a token that arrives after that does not open the SDK.
   const went = useRef(false);
@@ -75,22 +81,28 @@ export default function VerifyIdentity({navigation}) {
   const fanWidth = introFanWidth({width: screenW, height: screenH, fontScale});
   const motion = usePassFanMotion({width: fanWidth, navigation});
 
-  // No way back: the wallet is made (as on Creating). The step ends with the ready sheet.
+  // No way back: the wallet is made (as on Creating). The step ends with the ready sheet. In the
+  // Home mode Back leaves (to Home) and a check token that arrives after it does not open the SDK.
   useEffect(
     () =>
       navigation.addListener('beforeRemove', e => {
+        if (home) {
+          went.current = true;
+          return;
+        }
         if (!leaving.current) e.preventDefault();
       }),
-    [navigation],
+    [navigation, home],
   );
 
   // Android back: this step is the first route of the stack now (the earlier steps hold secrets and
   // are gone). Back would leave the app in the middle of onboarding; it does nothing here, as on
   // Creating's "no way back". The buttons go on.
   useEffect(() => {
+    if (home) return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
     return () => sub.remove();
-  }, []);
+  }, [home]);
 
   // The first read: local for a profile that never pressed Verify now (no Valu request), so the
   // intro shows at once. Verify waits for it (Do it later does not). A failed read keeps S0.
@@ -102,9 +114,13 @@ export default function VerifyIdentity({navigation}) {
 
   // "Do it later" and every outcome: the wallet is ready. Create path: Customize your profile next;
   // recover: onboarding ends. The check result does not block it.
-  const after = nextRoute(ob.path, ROUTES.verifyIdentity);
+  const after = home ? null : nextRoute(ob.path, ROUTES.verifyIdentity);
   const finish = () => {
     went.current = true;
+    if (home) {
+      navigation.goBack();
+      return;
+    }
     if (after) {
       leaving.current = true;
       navigation.replace(after);

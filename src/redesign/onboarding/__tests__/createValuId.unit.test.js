@@ -102,7 +102,7 @@ describe('Choose your Valu ID', () => {
     mockOb.setValuIdChoice.mockReset();
     mockOb.valuIdChoice = null;
     mockOb.testProfile = true;
-    navigation = {navigate: jest.fn(), goBack: jest.fn()};
+    navigation = {navigate: jest.fn(), goBack: jest.fn(), replace: jest.fn()};
   });
   afterEach(() => {
     act(() => tree.unmount());
@@ -278,6 +278,16 @@ describe('Choose your Valu ID', () => {
     expect(mockClaim).toHaveBeenCalledWith('penelope_4821', expect.objectContaining({getState: expect.any(Function)}));
     expect(navigation.goBack).toHaveBeenCalled();
     expect(mockOb.setValuIdChoice).not.toHaveBeenCalled();
+  });
+
+  it('then identityCheck (Home identity check row, no Valu ID): the claim starts and the onboarding intro opens in place of this page', async () => {
+    await mount({retry: true, fresh: true, then: 'identityCheck'});
+    await type('penelope');
+    await wait();
+    act(() => pressable(tree, 'valu-id-continue').props.onPress());
+    expect(mockClaim).toHaveBeenCalledWith('penelope_4821', expect.anything());
+    expect(navigation.replace).toHaveBeenCalledWith('RedesignVerifyIdentity');
+    expect(navigation.goBack).not.toHaveBeenCalled();
   });
 
   it('opened from the Home offer after Skip: "Choose your Valu ID"', async () => {

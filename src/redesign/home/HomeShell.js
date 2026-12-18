@@ -50,6 +50,7 @@ import {clearRequests, useKeptRequests} from '../credentials/credentialRequests'
 import EditProfile from '../accounts/EditProfile';
 import CreateValuId from '../onboarding/screens/CreateValuId';
 import IdentityCheck from '../credentials/IdentityCheck';
+import VerifyIdentity from '../onboarding/screens/VerifyIdentity';
 import ValuIdSheet from './ValuIdSheet';
 
 const IS_IOS = Platform.OS === 'ios';
@@ -79,6 +80,7 @@ function HomeOfOpenAccount(props) {
 
 const TAB_SCREENS = {Home: HomeOfOpenAccount, Credentials: CredentialsTab, Money: MoneyScreen, Account: AccountTab};
 
+const HomeVerifyIdentity = props => <VerifyIdentity {...props} mode="home" />;
 const AddAccount = props => <OnboardingNavigator {...props} mode="add" />;
 
 // Backup over the open tab (Paper Backup 04): a transparent card, so the "Choose a way" sheet opens
@@ -286,10 +288,14 @@ function MainStack() {
         {NATIVE_SHEET ? null : <Stack.Screen name="RedesignScanRequest" component={ScanRequest} />}
         <Stack.Screen name="RedesignActivity" component={ActivityScreen} />
         <Stack.Screen name="RedesignIdentityCheck" component={IdentityCheck} />
+        {/* The onboarding intro "Get your HumanPass" (VerifyIdentity, mode home), after the name
+            screen of the identity check row of a profile with no Valu ID. Back and every button
+            go back to Home. */}
+        <Stack.Screen name="RedesignVerifyIdentity" component={HomeVerifyIdentity} />
         {/* "Choose another Valu ID" of the Home Valu ID row (the ID was not made), and "Create your
             free Valu ID" of the Valu ID sheet and of the identity check row's sheet: Create your
             Valu ID in retry mode; the claim starts there and the page goes back to Home (from the
-            identity check row: on to the identity check, param then). */}
+            identity check row: on to the intro RedesignVerifyIdentity, param then). */}
         <Stack.Screen name="RedesignChooseValuId" component={CreateValuId} initialParams={{retry: true}} />
       </Stack.Navigator>
     </SharedBack>

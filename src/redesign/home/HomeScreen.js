@@ -183,7 +183,8 @@ export default function HomeScreen({navigation}) {
     return () => sub.remove();
   }, []);
   // "First, create your Valu ID" (Max, 2026-12-18): the identity check row of a profile that
-  // skipped both steps opens this sheet; its button opens Create a Valu@ address, then the check.
+  // skipped both steps opens this sheet; its button opens Create a Valu@ address, then the
+  // onboarding intro "Get your HumanPass" (RedesignVerifyIdentity), whose buttons and Back go to Home.
   const [needsIdSheet, setNeedsIdSheet] = useState(false);
   const uncovered = appActive && !fundsSheet && !identitySheet && !needsIdSheet && !identity.sheetProps.visible && !identityStarting;
   const markSeen = valuIdToMarkSeen(valuRow, valuId, focused && uncovered);

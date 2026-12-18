@@ -13,8 +13,8 @@
 // Create your Valu ID after Skip; fresh: true). The wallet exists: Continue starts the claim at once
 // and goes back. No Skip.
 // then: 'identityCheck' (Max, 2026-12-18: "First, create your Valu ID" of the Home identity check
-// row): after Continue the page is replaced by the identity check (RedesignIdentityCheck), so Back
-// from there goes to Home.
+// row): after Continue the page is replaced by the onboarding intro "Get your HumanPass"
+// (RedesignVerifyIdentity: VerifyIdentity.js, mode home), so Back and every button there go to Home.
 // DESIGN.md: the white primary button (height 50), the text button, the DESIGN.md field and card.
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {AccessibilityInfo, ActivityIndicator, Keyboard, Platform, Pressable, StyleSheet, View} from 'react-native';
@@ -229,7 +229,7 @@ export default function CreateValuId({navigation, route}) {
     if (!available || !label) return;
     if (retry) {
       startValuIdClaim(label, {getState: store.getState});
-      if (thenCheck) navigation.replace('RedesignIdentityCheck');
+      if (thenCheck) navigation.replace('RedesignVerifyIdentity');
       else navigation.goBack();
       return;
     }
