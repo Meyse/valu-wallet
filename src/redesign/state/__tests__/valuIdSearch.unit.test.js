@@ -35,9 +35,12 @@ jest.mock('../../../actions/actions/notifications/dispatchers/notifications', ()
 // The Valu server (ValuApi): the status read of the signed-in wallet's account, on the network of the
 // open profile (ValuApi networkContext). Default: no ID and no request (provisioning null).
 const mockAttestationStatus = jest.fn();
+// Whether the open profile has a Valu session now (a read that needs no new sign-in).
+const mockHasSession = jest.fn();
 let mockValuNetwork = null;
 jest.mock('../../../utils/services/ValuProvider', () => ({
   checkAttestationStatus: (...a) => mockAttestationStatus(...a),
+  hasSession: (...a) => mockHasSession(...a),
   get network() {
     if (mockValuNetwork) return mockValuNetwork;
     return Object.keys(mockState?.authentication?.activeAccount?.testnetOverrides ?? {}).length > 0 ? 'VRSCTEST' : 'VRSC';
@@ -154,6 +157,7 @@ beforeEach(async () => {
   mockReadStored.mockResolvedValue({linked_ids: {}});
   mockLinkVerusId.mockResolvedValue(undefined);
   mockAttestationStatus.mockImplementation(async () => serverSays(null));
+  mockHasSession.mockReturnValue(false);
   mockValuNetwork = null;
 });
 
@@ -1395,8 +1399,9 @@ describe('the server answer: "Create your Valu ID" only when the server says no 
     expect(mockAttestationStatus).not.toHaveBeenCalled();
   });
 
-  it('the server is asked once per trigger, not on each quiet re-search while it says registered or none; committed again after the gap; no answer on the next trigger', async () => {
-    // None: one read for two callers at once, none on the quiet re-searches or the press.
+  it('the server is asked once per trigger, not on each quiet re-search while it says registered; none and committed again after the gap; no answer on the next trigger', async () => {
+    // None: one read for two callers at once; again with the quiet re-search after RECHECK_GAP_MS
+    // (review 2026-12-18), never within it; not on the press with no Valu session.
     list();
     const [a, b] = await Promise.all([restore(), runValuIdSearch({getState, now: () => NOW}, {reason: 'focus'}, deps())]);
     expect([a, b]).toEqual([SEARCH.NONE, SEARCH.NONE]);
@@ -1405,7 +1410,7 @@ describe('the server answer: "Create your Valu ID" only when the server says no 
     await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS * 2}, {reason: 'foreground'}, deps());
     expect(await searchBeforeOffer({getState, now: () => NOW + RECHECK_GAP_MS * 3}, deps())).toBe('go');
     expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(4);
-    expect(mockAttestationStatus).toHaveBeenCalledTimes(1);
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(3);
     // Registered: the same.
     await clearProfileLook(HASH);
     resetValuIdSearch();
@@ -1587,5 +1592,37 @@ describe('the server answer: "Create your Valu ID" only when the server says no 
     welcome = {kind: 'imported', at: 1};
     expect(await restore()).toBe(SEARCH.NONE);
     expect(mockAttestationStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('a kept server "none" is asked again with the quiet re-search (at most every RECHECK_GAP_MS): a request made on another phone shows', async () => {
+    list();
+    expect(await restore()).toBe(SEARCH.NONE);
+    expect(await rowOf()).toMatchObject({title: 'Create your Valu ID'});
+    // Another phone starts a request.
+    mockAttestationStatus.mockImplementation(async () => serverSays('committed'));
+    for (const reason of ['start', 'focus', 'foreground']) {
+      expect(await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS - 1}, {reason}, deps())).toBe(SEARCH.NONE);
+    }
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(1);
+    expect(await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS}, {reason: 'focus'}, deps())).toBe(SEARCH.MAKING);
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(2);
+    expect(await rowOf()).toMatchObject(MAKING);
+    expect(idFoundBeforeClaim({getState})).toBe(true);
+  });
+
+  it('the press on "Create your Valu ID" asks the server again only with a Valu session (no new sign-in)', async () => {
+    list();
+    expect(await restore()).toBe(SEARCH.NONE);
+    mockAttestationStatus.mockImplementation(async () => serverSays('committed'));
+    // No session: the chain alone, the step opens.
+    expect(await searchBeforeOffer({getState, now: () => NOW + OFFER_CHECK_FRESH_MS}, deps())).toBe('go');
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(1);
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(2);
+    // A session of this profile on its network: asked; being made: the step stays closed.
+    mockHasSession.mockReturnValue(true);
+    expect(await searchBeforeOffer({getState, now: () => NOW + OFFER_CHECK_FRESH_MS * 2}, deps())).toBe('found');
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(2);
+    expect(mockHasSession).toHaveBeenCalledWith('VRSCTEST', expect.objectContaining({sessionScoped: true, accountHash: HASH, sessionEpoch: 1}));
+    expect(await rowOf()).toMatchObject(MAKING);
   });
 });

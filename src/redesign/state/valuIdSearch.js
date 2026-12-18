@@ -59,9 +59,11 @@
 // (an old profile, or a creation stopped before its welcome record) the chain alone decides, and its
 // "none" shows no row (no offer, no "Waiting").
 // How often (the server limits sign-in challenges per internet address): at most once per run, in
-// parallel with the chain, never on the press of the offer row and never while a found answer is
-// kept; not again in this app run after has or none; after making with the quiet search (at most
-// every RECHECK_GAP_MS); after no answer on the next trigger (the gaps of an unknown answer). The
+// parallel with the chain, and never while a found answer is kept; not again in this app run after
+// has; after none or making with the quiet search (at most every RECHECK_GAP_MS: a request started on
+// another phone shows before it is registered, review 2026-12-18); after no answer on the next
+// trigger (the gaps of an unknown answer). On the press of the offer row only when it costs no new
+// sign-in (ValuApi hasSession: a login of this profile in memory); else the chain alone. The
 // answer is kept in memory per profile and wallet, only by a run that still owns the profile.
 import {useCallback, useEffect, useRef, useSyncExternalStore} from 'react';
 import {AppState} from 'react-native';
@@ -239,11 +241,21 @@ export const homeAnswer = (chain, server) => {
 };
 
 // Whether the server is asked in this run (see the top of the file). cached: the kept answer.
-const serverDue = (cached, reason, now) => {
-  if (reason === 'press') return false;
+// session(): the read needs no new sign-in.
+const serverDue = (cached, reason, now, session) => {
+  if (reason === 'press') return session();
   if (!cached || cached.answer === SERVER.UNKNOWN) return true;
-  if (cached.answer === SERVER.MAKING) return !Number.isFinite(cached.at) || now - cached.at >= RECHECK_GAP_MS;
+  if (cached.answer === SERVER.MAKING || cached.answer === SERVER.NONE) return !Number.isFinite(cached.at) || now - cached.at >= RECHECK_GAP_MS;
   return false;
+};
+// The Valu server has a session of the search's profile on its network: a read with no new sign-in.
+// Never throws.
+const hasValuSession = (sessionScope, network) => {
+  try {
+    return ValuProvider.network === network && ValuProvider.hasSession(network, sessionScope) === true;
+  } catch (e) {
+    return false;
+  }
 };
 
 // Newest first; the same height: by name.
@@ -431,7 +443,7 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
   const progress = {};
   // The server, side by side with the chain (not for a found answer kept: the chain decides it).
   const cachedServer = serverAnswerOf(accountHash, wallet);
-  const asking = !found && serverOk && serverDue(cachedServer, reason, now());
+  const asking = !found && serverOk && serverDue(cachedServer, reason, now(), () => hasValuSession(scope, network));
   const [{result, ids}, asked] = await Promise.all([
     withLimit(findProfileValuIds({getState}, deps, progress), () => {
       const verified = progress.found ?? [];
@@ -522,7 +534,8 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
 // (a second ID would be a mistake). Searches when the last answer is older than OFFER_CHECK_FRESH_MS
 // (a search that runs now is waited for instead), and waits at most OFFER_CHECK_WAIT_MS. Resolves to
 // 'found' (one or several IDs, or an ID the server says exists or is being made: Home shows its row
-// or the pick list, the Valu ID step stays closed; the server is not asked here) or 'go' (none, no answer, too slow, nothing to search: open the Valu ID step as before).
+// or the pick list, the Valu ID step stays closed; the server is asked here only with a session, see
+// the top of the file) or 'go' (none, no answer, too slow, nothing to search: open the Valu ID step as before).
 // A profile with no search state (a new user, a Skip offer, not searched yet) is never searched here.
 // Never throws.
 export async function searchBeforeOffer({getState, now = Date.now}, deps = {}) {

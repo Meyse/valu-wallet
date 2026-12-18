@@ -213,6 +213,18 @@ export class ValuApi extends AccountBasedFintechApiTemplate {
     return await this.walletLogin(network, { sessionScope: scope });
   };
 
+  // Whether a request for the profile of sessionScope (default the active one) on `network` needs no
+  // new wallet login now: its credentials are in memory (a login or a stored login read in this app
+  // run). Never throws; reads no storage.
+  hasSession = (network = this.network, sessionScope = null) => {
+    try {
+      const scope = this.scopeForCall(sessionScope, LOGIN_SCOPE_CHANGED);
+      return this.credentials[this.credentialKey(network, scope.accountHash)] != null;
+    } catch (e) {
+      return false;
+    }
+  };
+
   // Proves wallet ownership to the server and gets apiKey + apiSecret.
   // Only one login runs per profile and network; parallel callers share it.
   // sessionScope (optional): the profile and session to log in for; default the active ones. The
