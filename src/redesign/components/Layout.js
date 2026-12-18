@@ -17,8 +17,9 @@ import {
 } from 'react-native';
 import {actionsBottomPad, linkBottomGap} from './shortScreen';
 import {Text, TextInput, useStacked} from './Text';
-import {FIELD_LABEL_ROOM_MIN, REVEAL_MARGIN, fieldInView, isCramped, revealTarget} from './revealTarget';
-import {BUTTON_HEIGHT, TEXT_LINK_HEIGHT} from './ValuButton';
+import {FIELD_EDGE, FIELD_LABEL_ROOM_MIN, REVEAL_MARGIN, fieldInView, footerInContentAtRest, isCramped, revealTarget} from './revealTarget';
+import {BUTTON_HEIGHT} from './ValuButton';
+import {ActionsLinkContext} from './bottomActions';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Reanimated, {useAnimatedKeyboard, useAnimatedStyle, useSharedValue} from 'react-native-reanimated';
 import {colors, radius, type} from '../theme/tokens';
@@ -71,19 +72,20 @@ export const useLinkBottomGap = () => {
   return IS_ANDROID ? bottomGap - 8 : linkBottomGap(insets.bottom, bottomGap);
 };
 
-// One bottom action area for the steps (StepScreen pinned actions, DenseScreen footer; Max,
-// 2026-12-17): the filled button is in the same place on every step. The group ends at
-// useLinkBottomGap; without a text button the room of one stays empty under the filled button.
-// pad: the space under the group; onLayout: on the view that holds the group (its own height).
-export const ACTIONS_ROOM = BUTTON_HEIGHT + 6 + TEXT_LINK_HEIGHT;
+// One bottom action area for the steps (StepScreen actions, DenseScreen footer; Max, 2026-12-17 and
+// 2026-12-18). A filled button alone ends at useBottomGap, the Paper spot. A group that ends with a
+// text button ends at useLinkBottomGap, so its filled button sits one row higher. The area knows its
+// text button by itself: a TextLink inside it counts itself (bottomActions.js).
+// pad: the space under the group; register: the value of ActionsLinkContext around the group.
 export function useBottomActions() {
+  const bottomGap = useBottomGap();
   const linkGap = useLinkBottomGap();
-  const [natural, setNatural] = useState(ACTIONS_ROOM);
-  const onLayout = useCallback(e => {
-    const h = Math.round(e.nativeEvent.layout.height);
-    setNatural(prev => (prev === h ? prev : h));
+  const [links, setLinks] = useState(0);
+  const register = useCallback(() => {
+    setLinks(n => n + 1);
+    return () => setLinks(n => n - 1);
   }, []);
-  return {pad: actionsBottomPad(linkGap, natural, ACTIONS_ROOM), onLayout};
+  return {pad: actionsBottomPad({link: links > 0, bottomGap, linkGap}), register};
 }
 
 // Onboarding screens cross-fade. The fade is on the content, not on the card: once a card has been
@@ -839,12 +841,49 @@ export function useRevealOnFocus(extra = 0, tailRoom = undefined) {
   }, [reveal, extra, tailRoom]);
 }
 
-function DenseScreenIos({topBar, children, footer, scrollRef, keyboardBar = null, keepHeading = false, pinFooter = false}) {
+// pinFooter with the keyboard closed (footerInContentAtRest; Max, 2026-12-18): true when what must
+// show on arrival does not fit above the pinned footer; the footer then ends the scrolling content
+// until the keyboard opens. restEnd (DenseScreen prop): returns the view whose end must show (the
+// first field, under the heading); content: the scrolling column. The heights are taken with the
+// keyboard closed: onRoot (the whole screen), onFooter (the pinned footer, its gaps included).
+function useFooterInContentAtRest({pinFooter, restEnd, keyboardOpen, content}) {
+  const enabled = !!pinFooter && typeof restEnd === 'function';
+  const [inContent, setInContent] = useState(false);
+  const now = useRef(false);
+  now.current = inContent;
+  const open = useRef(keyboardOpen);
+  open.current = keyboardOpen;
+  const sizes = useRef({root: 0, footer: 0});
+  const scrollTop = useTopBarTop() + BACK_SIZE + 8;
+  const check = useCallback(() => {
+    if (!enabled || open.current || !content.current) return;
+    const node = restEnd();
+    const {root, footer} = sizes.current;
+    if (!node || !(root > 0) || !(footer > 0)) return;
+    node.measureLayout(
+      content.current,
+      (x, y, w, h) => {
+        if (open.current) return;
+        const next = footerInContentAtRest({end: CONTENT_TOP + y + h + FIELD_EDGE, area: root - scrollTop, footer});
+        if (next !== now.current) setInContent(next);
+      },
+      () => {},
+    );
+  }, [enabled, restEnd, content, scrollTop]);
+  const measure = key => e => {
+    if (open.current) return;
+    sizes.current[key] = e.nativeEvent.layout.height;
+    check();
+  };
+  return {inContent: enabled && inContent && !keyboardOpen, check, onRoot: measure('root'), onFooter: measure('footer')};
+}
+
+function DenseScreenIos({topBar, children, footer, scrollRef, keyboardBar = null, keepHeading = false, pinFooter = false, restEnd}) {
   const top = useTopBarTop();
   const column = useColumnWidth();
   // The footer is the step's bottom action area (useBottomActions); with the keyboard open it rides
   // KEYBOARD_GAP above the keyboard (and above the keyboard bar, when the screen has one).
-  const {pad: bottomGap, onLayout: footerLayout} = useBottomActions();
+  const {pad: bottomGap, register: countLink} = useBottomActions();
   const keyboard = useAnimatedKeyboard();
   const keyboardHeight = useKeyboardHeight();
   const bar = useKeyboardBarHeight(keyboardBar, keyboardHeight > 0);
@@ -863,6 +902,10 @@ function DenseScreenIos({topBar, children, footer, scrollRef, keyboardBar = null
   // bar on the keyboard, so the fields keep the room (a large button left a window of a few lines).
   const stacked = useStacked();
   const inline = stacked && keyboardHeight > 0 && !!footer && !pinFooter;
+  // pinFooter, keyboard closed: the footer ends the content when the heading and the first field do
+  // not fit above it (useFooterInContentAtRest).
+  const rest = useFooterInContentAtRest({pinFooter, restEnd, keyboardOpen: keyboardHeight > 0, content});
+  const footerInContent = inline || (!!footer && rest.inContent);
   const margin = inline ? keyboardHeight + bar.height : lift(keyboardHeight);
   marginNow.current = margin;
   const inlineNow = useRef(false);
@@ -970,7 +1013,7 @@ function DenseScreenIos({topBar, children, footer, scrollRef, keyboardBar = null
     return {opacity: h > 0 ? 1 : 0, transform: [{translateY: -h}]};
   });
   return (
-    <View style={styles.flex}>
+    <View style={styles.flex} onLayout={rest.onRoot}>
       <FadeView style={styles.flex}>
         <ScrollView
           ref={setScroll}
@@ -985,7 +1028,10 @@ function DenseScreenIos({topBar, children, footer, scrollRef, keyboardBar = null
             // largest text, key screen tapped with the keyboard closed). Fit again once it has.
             if (keepHeading && marginNow.current > 0) requestAnimationFrame(() => fit(Math.max(offset.current, goal.current)));
           }}
-          onContentSizeChange={(w, h) => (size.current.content = h)}
+          onContentSizeChange={(w, h) => {
+            size.current.content = h;
+            rest.check();
+          }}
           scrollEventThrottle={16}
           onScroll={e => {
             offset.current = e.nativeEvent.contentOffset.y;
@@ -1004,17 +1050,19 @@ function DenseScreenIos({topBar, children, footer, scrollRef, keyboardBar = null
                 </RevealFocusedContext.Provider>
               </RevealViewContext.Provider>
             </TitleAnchorContext.Provider>
-            {inline ? (
+            {footerInContent ? (
               <View style={styles.inlineFooter}>
-                <InlineFooterContext.Provider value={inline}>{footer}</InlineFooterContext.Provider>
+                <ActionsLinkContext.Provider value={countLink}>
+                  <InlineFooterContext.Provider value={inline}>{footer}</InlineFooterContext.Provider>
+                </ActionsLinkContext.Provider>
               </View>
             ) : null}
           </View>
         </ScrollView>
-        {footer && !inline ? (
-          <Reanimated.View style={[styles.footer, {paddingBottom: bottomGap}, ride]}>
-            <View style={{width: column}} onLayout={footerLayout}>
-              {footer}
+        {footer && !footerInContent ? (
+          <Reanimated.View style={[styles.footer, {paddingBottom: bottomGap}, ride]} onLayout={rest.onFooter}>
+            <View style={{width: column}}>
+              <ActionsLinkContext.Provider value={countLink}>{footer}</ActionsLinkContext.Provider>
             </View>
           </Reanimated.View>
         ) : null}
@@ -1051,6 +1099,9 @@ function useKeyboardBarHeight(keyboardBar, keyboardOpen) {
 // pinFooter: at large system text too the footer stays on the keyboard (above the keyboard bar)
 //   instead of ending the scrolling content. For a screen whose content is long (24 word slots, one
 //   per row at large text): the end of it is a whole screen away.
+// restEnd (with pinFooter): a function that returns the first field. With the keyboard closed the
+//   footer is pinned only while the heading and that field show above it; else (short phone, large
+//   text) it ends the scrolling content until the keyboard opens (Max, 2026-12-18).
 export function DenseScreen(props) {
   if (!IS_ANDROID) return <DenseScreenIos {...props} />;
   return <DenseScreenAndroid {...props} />;
@@ -1097,7 +1148,7 @@ function useNoWindowPan() {
   }, [navigation]);
 }
 
-function DenseScreenAndroid({topBar, children, footer, scrollRef, keyboardBar = null, pinFooter = false}) {
+function DenseScreenAndroid({topBar, children, footer, scrollRef, keyboardBar = null, pinFooter = false, restEnd}) {
   useNoWindowPan();
   const top = useTopBarTop();
   const column = useColumnWidth();
@@ -1134,10 +1185,14 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef, keyboardBar = 
   contentTopNow.current = contentTop;
   // Paper: with the keyboard open, the button sits 12 above the keyboard.
   // At rest the footer is the step's bottom action area (useBottomActions).
-  const {pad: restGap, onLayout: footerLayout} = useBottomActions();
+  const {pad: restGap, register: countLink} = useBottomActions();
   const bottomGap = keyboardOpen ? KEYBOARD_GAP : restGap;
   const scroll = useRef(null);
   const inner = useRef(null);
+  // pinFooter, keyboard closed: the footer ends the content when the heading and the first field do
+  // not fit above it (useFooterInContentAtRest).
+  const rest = useFooterInContentAtRest({pinFooter, restEnd, keyboardOpen, content: inner});
+  const footerInContent = inline || (!!footer && rest.inContent);
   const view = useRef({height: 0, y: 0, content: 0});
   const extraRoom = useRef(0); // the focused field's extra room (useRevealOnFocus)
   const tailRoom = useRef(undefined); // the focused field's tail room (useRevealOnFocus)
@@ -1217,7 +1272,7 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef, keyboardBar = 
     });
   }, []);
   return (
-    <View style={styles.flex}>
+    <View style={styles.flex} onLayout={rest.onRoot}>
       {/* The padding lifts the fields and the button above the keyboard. The window does not pan
           (useNoWindowPan): a pan moved the top bar off the screen and hid the next field. */}
       <FadeView style={styles.flex}>
@@ -1236,6 +1291,7 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef, keyboardBar = 
             }}
             onContentSizeChange={(w, h) => {
               view.current.content = h;
+              rest.check();
               // The button just moved into the content: its end is known now.
               if (inlineNow.current) reveal();
             }}
@@ -1249,15 +1305,18 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef, keyboardBar = 
                   <InlineFooterContext.Provider value={inline}>{children}</InlineFooterContext.Provider>
                 </RevealFocusedContext.Provider>
               </RevealViewContext.Provider>
-              {inline ? (
+              {footerInContent ? (
                 <View
                   style={styles.inlineFooter}
                   // The button's place is known only now (it can come after the content size): reveal again.
                   onLayout={e => {
+                    if (!inlineNow.current) return;
                     inlineTop.current = e.nativeEvent.layout.y;
                     reveal();
                   }}>
-                  <InlineFooterContext.Provider value={inline}>{footer}</InlineFooterContext.Provider>
+                  <ActionsLinkContext.Provider value={countLink}>
+                    <InlineFooterContext.Provider value={inline}>{footer}</InlineFooterContext.Provider>
+                  </ActionsLinkContext.Provider>
                 </View>
               ) : null}
             </View>
@@ -1269,10 +1328,10 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef, keyboardBar = 
               </View>
             ) : null}
           </ScrollView>
-          {footer && !inline ? (
-            <View style={[styles.footer, {paddingBottom: bottomGap}]}>
-              <View style={{width: column}} onLayout={footerLayout}>
-                {footer}
+          {footer && !footerInContent ? (
+            <View style={[styles.footer, {paddingBottom: bottomGap}]} onLayout={rest.onFooter}>
+              <View style={{width: column}}>
+                <ActionsLinkContext.Provider value={countLink}>{footer}</ActionsLinkContext.Provider>
               </View>
             </View>
           ) : null}

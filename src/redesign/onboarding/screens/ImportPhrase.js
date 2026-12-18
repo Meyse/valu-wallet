@@ -5,8 +5,9 @@
 // standard) and a small link for 12; Paste in the top bar; word suggestions above the keyboard; a
 // pasted private key is caught and opens the key screen. "Use a private key" opens 03b. The heading stays
 // in view when the keyboard opens (DenseScreen keepHeading) and Continue stays on the keyboard at large
-// text (pinFooter).
-import React, {useMemo, useRef, useState} from 'react';
+// text (pinFooter). With the keyboard closed Continue is pinned only while the heading and word 1 show
+// above it (restEnd).
+import React, {useCallback, useMemo, useRef, useState} from 'react';
 import {AccessibilityInfo, Keyboard, Platform, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {Text} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
@@ -58,6 +59,9 @@ export default function ImportPhrase({navigation}) {
   // The focused slot shows in full above the suggestion bar and Continue, also when the screen is
   // small (Android 360 x 640 check of 2026-12-17: one slot row above the bar).
   const revealSlot = useRevealOnFocus();
+  // The heading and word 1 show on arrival: else Continue ends the content until the keyboard opens
+  // (DenseScreen restEnd; Max, 2026-12-18, 360 x 640 at the largest text and display size).
+  const firstSlot = useCallback(() => refs.current[0], []);
 
   const result = useMemo(() => checkPhrase(words), [words]);
   const help = focus >= 0 && focus < count ? wordHelp(words[focus]) : null;
@@ -226,6 +230,7 @@ export default function ImportPhrase({navigation}) {
       keyboardBar={bar}
       keepHeading
       pinFooter
+      restEnd={firstSlot}
       topBar={
         <TopBar
           onBack={() => navigation.goBack()}

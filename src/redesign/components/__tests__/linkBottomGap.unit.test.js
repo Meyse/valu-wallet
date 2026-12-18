@@ -13,22 +13,35 @@ describe('linkBottomGap (iOS)', () => {
   });
 });
 
-// One bottom action area (Max, 2026-12-17): the filled button keeps one place on every step. Worked
-// by hand: the room is button 50 + 6 + text button (44 iOS, 48 Android).
+// The bottom action area (Max, 2026-12-18). Expected values from the Paper numbers (Layout.js,
+// useBottomGap): the button ends 32 above the screen edge on an iPhone with a home indicator (T792 +
+// 50 on 874), 16 on an iPhone with a home button, bottom inset + 16 on Android. With a text button
+// the group ends at the text button's gap (linkBottomGap: 38 and 8; Android inset + 8) and the
+// filled button sits one row higher: 6 and the text button (44 pt iOS, 48 dp Android).
 describe('actionsBottomPad', () => {
-  it('iPhone with a home indicator, button and text button (100): the group ends 38 above the edge', () => {
-    expect(actionsBottomPad(38, 100, 100)).toBe(38);
+  it('iPhone with a home indicator, filled button alone: at the Paper spot, 32 above the edge', () => {
+    expect(actionsBottomPad({link: false, bottomGap: 32, linkGap: 38})).toBe(32);
   });
 
-  it('iPhone with a home indicator, filled button only (50): 88, so the button ends 88 above the edge as with a text button', () => {
-    expect(actionsBottomPad(38, 50, 100)).toBe(88);
+  it('iPhone with a home button, filled button alone: 16 above the edge', () => {
+    expect(actionsBottomPad({link: false, bottomGap: 16, linkGap: 8})).toBe(16);
   });
 
-  it('Android, 3-button bar (inset 48, gap inset + 8 = 56), filled button only: 110', () => {
-    expect(actionsBottomPad(56, 50, 104)).toBe(110);
+  it('Android, gesture bar (inset 24), filled button alone: inset + 16 = 40', () => {
+    expect(actionsBottomPad({link: false, bottomGap: 24 + 16, linkGap: 24 + 8})).toBe(40);
   });
 
-  it('a taller group (an error above, large text): no room is added, the group ends at the gap', () => {
-    expect(actionsBottomPad(38, 160, 100)).toBe(38);
+  it('iPhone with a home indicator, with a text button: the group ends 38 above the edge, the filled button 88', () => {
+    const pad = actionsBottomPad({link: true, bottomGap: 32, linkGap: 38});
+    expect(pad).toBe(38);
+    // The text button's touch area ends 4 above the home indicator zone (34).
+    expect(pad).toBeGreaterThanOrEqual(34 + 4);
+    expect(pad + 44 + 6).toBe(88);
+  });
+
+  it('Android, 3-button bar (inset 48), with a text button: the group ends at 56, the filled button at 110', () => {
+    const pad = actionsBottomPad({link: true, bottomGap: 48 + 16, linkGap: 48 + 8});
+    expect(pad).toBe(56);
+    expect(pad + 48 + 6).toBe(110);
   });
 });

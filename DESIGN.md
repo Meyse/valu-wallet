@@ -87,6 +87,7 @@ same subject.
 | 2026-12-17 | Share Request: no "Sending also confirms" line for a search on the credential's own name (Max: "I don't want us to show that"); the credential row already shows the name. A search on a field that does not leave keeps its line ("Sending also confirms that the date of birth is …"), because it says what else the answer reveals. With no such line left, nothing stays in its place. |
 | 2026-12-17 | Open requests and shared Activity survive an app restart (Max: "that should indeed survive"); until now they were memory only, for one session. Kept per profile in the encrypted credentials file (the profile's own entry, its password, removed with the profile); a locked app or another profile shows none. Kept: an open request as it came (to open it again) with its row words (name, issuer or ask, time), at most 20 and 30 days; a share as its Activity row only (requester, "You shared your <name>", time, Signed), the newest 50, never a shared value or the response; a mark of each answered share request. A request opened again is checked again as a new scan; one that expired or was answered (a share sent before, a request the requester answers with "already answered", a credential already in the wallet: "Already in your wallet") offers no Send or Accept, and its row goes when the sheet closes. A kept HumanPass offer is the profile's offer: no new one is fetched while it is open. A read or write that fails keeps the rows of the session. |
 | 2026-12-17 | Import with words or a private key (Max approved six picks of the report "Importing words or a private key"): the Recover sheet has two choices, "Recovery phrase · 24 words" and "Private key · One long code" (Paper had one "Import phrase" choice); the phrase screen opens on 24 words, the Verus standard, and a small link "My phrase has 12 words" replaces the 12/24 switch; Paste is a top bar action on the phrase and the key screen; word suggestions sit on the keyboard's top edge; a pasted private key on the phrase screen is caught and opens the key screen; the key screen has a hint, Scan QR and "Use words instead"; a pasted phrase or key that is taken leaves the clipboard. See [Import: recovery phrase and private key](#import-recovery-phrase-and-private-key). |
+| 2026-12-18 | Bottom action area of a step (Max): a filled button with no text button under it sits at the Paper spot (`useBottomGap`), no longer one empty text button row higher, so the content has the room. A step with a text button keeps the group of 2026-12-17: the text button ends at `useLinkBottomGap` (above the iPhone home indicator zone), the filled button one row higher. The import screens (`pinFooter`) pin Continue with the keyboard closed only while the heading and the first field show above it; else it ends the content until the keyboard opens. See [Text button](#text-button) and [Import: recovery phrase and private key](#import-recovery-phrase-and-private-key). |
 
 ### Artboards
 
@@ -580,14 +581,18 @@ Sizes are in px (pt/dp). Tokens refer to the tables above.
   under it (`useLinkBottomGap` in `src/redesign/components/Layout.js`; Max,
   2026-12-17). On Android the group ends bottom inset + 8 above the screen
   edge.
-- Do: keep the bottom actions of every step in one place (Max, 2026-12-17:
-  the buttons moved between Lock ValuMe and Create a Valu@ address). The
-  step screens (`StepScreen` `pinActions`) and the dense screens
-  (`DenseScreen` footer) share one bottom action area (`useBottomActions` in
-  `src/redesign/components/Layout.js`). Its room is a filled button, 6 and a
-  text button. A step without a text button keeps that room empty under the
-  filled button, so the filled button does not move from step to step. With
-  the keyboard open the group still sits 12 above the keyboard.
+- Do: give every step one bottom action area (Max, 2026-12-17; rule of
+  2026-12-18). The step screens (`StepScreen`) and the dense screens
+  (`DenseScreen` footer) share it (`useBottomActions` in
+  `src/redesign/components/Layout.js`). A filled button alone sits at the
+  Paper spot (`useBottomGap`: 32 above the screen edge on an iPhone with a
+  home indicator, 16 with a home button, bottom inset + 16 on Android), so
+  the content has the room. With a text button under it the group ends at
+  the text button's gap above (iPhone with a home indicator 38, home button
+  8, Android inset + 8) and the filled button sits one row (6 and the text
+  button) higher: 88, 58, inset + 62. The area finds its text button by
+  itself (a `TextLink` inside it counts itself). With the keyboard open the
+  group still sits 12 above the keyboard.
 - Do not: use it for a destructive action.
 
 ### Icon button
@@ -1294,7 +1299,12 @@ Decision of 2026-12-17 (Max). Files: `onboarding/import/ImportWaySheet.js`,
   (iOS bar and Android chips alike). Continue stays on the keyboard on the
   phrase and the key screen at every text size (`DenseScreen` `pinFooter`;
   key screen since the re-check of 2026-12-18); other dense screens keep the
-  button at the end of the content at large text. Both import screens open
+  button at the end of the content at large text. With the keyboard closed
+  Continue is pinned only while the heading and the first field (word 1, the
+  key field) show above it (`DenseScreen` `restEnd`; Max, 2026-12-18: on
+  360 x 640 at the largest text and display size only the icon, half the
+  title and Continue showed). Else (short phone or large text) it ends the
+  scrolling content and is pinned again while the keyboard is open. Both import screens open
   with the heading (icon, title, body) in view: with the keyboard open the
   screen scrolls only as far as the focused field needs (`DenseScreen`
   `keepHeading`), not "title to the top", and never past the field's own top.
