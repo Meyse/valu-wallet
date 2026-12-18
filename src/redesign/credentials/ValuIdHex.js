@@ -1,6 +1,7 @@
 // The Valu ID picture (valuid-status.html, "The picture"): the hexagon of Welcome to ValuMe with the
 // blue-to-green outline of the HumanPass cards. Dashed while the ID is not ready, solid once it is
-// ready. A small mark in the middle says the state (clock, check, "!"); decorative only: the row
+// ready. A small mark in the middle says the state (clock, check, "!", a magnifier while the chain
+// search of a restored profile runs or waits); decorative only: the row
 // and the sheet say the state in words. Sizes: 'tile' (the 40 row tile, as PassFan) and 'sheet'.
 import React from 'react';
 import {StyleSheet, View} from 'react-native';
@@ -21,8 +22,12 @@ const MARK = {
   [VALU_ID_ROW.READY]: 'check',
   [VALU_ID_ROW.FAILED]: 'alert',
   [VALU_ID_ROW.NOT_AVAILABLE]: 'alert',
+  [VALU_ID_ROW.LOOKING]: 'search',
+  [VALU_ID_ROW.WAITING]: 'search',
 };
-const MARK_COLOR = {clock: colors.textSecondary, check: colors.success, alert: colors.highlight};
+const MARK_COLOR = {clock: colors.textSecondary, check: colors.success, alert: colors.highlight, search: colors.text};
+// Solid (not dashed): an ID that is on the chain (ready, found, or several to choose from).
+const SOLID = [VALU_ID_ROW.READY, VALU_ID_ROW.CHOOSE];
 
 let count = 0;
 
@@ -37,6 +42,12 @@ function Mark({kind, size}) {
         </>
       ) : null}
       {kind === 'check' ? <Path d="M2.4 6.3L5 8.8L9.6 3.4" stroke={ink} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" /> : null}
+      {kind === 'search' ? (
+        <>
+          <Circle cx={5.3} cy={5.3} r={3.4} stroke={ink} strokeWidth={1.2} />
+          <Path d="M7.8 7.8L10.2 10.2" stroke={ink} strokeWidth={1.2} strokeLinecap="round" />
+        </>
+      ) : null}
       {kind === 'alert' ? (
         <>
           <Path d="M6 2.2V6.6" stroke={ink} strokeWidth={1.6} strokeLinecap="round" />
@@ -53,7 +64,7 @@ export default function ValuIdHex({state, size = 'sheet', testID}) {
   const s = SIZE[size];
   const k = s.width / HEX_W; // px per hexagon unit
   const h = HEX_H * k;
-  const dashed = state !== VALU_ID_ROW.READY;
+  const dashed = !SOLID.includes(state);
   const mark = MARK[state];
   const hex = (
     <View style={{width: s.width, height: h, alignItems: 'center', justifyContent: 'center'}}>

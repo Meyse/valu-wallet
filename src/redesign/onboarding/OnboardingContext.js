@@ -60,6 +60,8 @@ export function OnboardingProvider({
   // The profile name stored in the opened cloud backup (already cleaned), or null: Creating shows it
   // as the restored profile's name (createWallet.js restoredShownName).
   const [cloudName, setCloudName] = useState(null);
+  // The date (ms) of the opened cloud backup, for the Activity row "Profile restored"; null if unknown.
+  const [cloudBackupAt, setCloudBackupAt] = useState(null);
   const creationStarted = useRef(false);
   // Set when a step goes back to Welcome: Welcome opens that sheet again. 'ways' (the import sheet,
   // from the first screen of an import lane) or 'choose' (Add profile, "Create").
@@ -96,7 +98,7 @@ export function OnboardingProvider({
       // cloudBackupId, cloudWalletId and name: only the cloud way (the ids of the opened file and the
       // profile name in it, already cleaned). The stored name (the key) is still the auto name; the
       // backup's name becomes the shown name (Creating).
-      setRecoverySecret: (next, {cloudBackupId: id = null, cloudWalletId: walletId = null, name = null} = {}) => {
+      setRecoverySecret: (next, {cloudBackupId: id = null, cloudWalletId: walletId = null, name = null, createdAt = null} = {}) => {
         const change = recoverySecretChange(secretRef.current, next, id);
         secretRef.current = next;
         setSecret(change.secret);
@@ -104,6 +106,8 @@ export function OnboardingProvider({
         setCloudBackupId(change.cloudBackupId);
         setCloudWalletId(change.cloudBackupId ? walletId : null);
         setCloudName(change.cloudBackupId && name ? name : null);
+        const backupTime = Date.parse(createdAt);
+        setCloudBackupAt(change.cloudBackupId && Number.isFinite(backupTime) ? backupTime : null);
       },
       password,
       setPassword,
@@ -155,6 +159,7 @@ export function OnboardingProvider({
       cloudBackupId,
       cloudWalletId,
       cloudName,
+      cloudBackupAt,
       creationStarted,
       sheetReturn,
       background,
@@ -173,6 +178,7 @@ export function OnboardingProvider({
         setCloudBackupId(null);
         setCloudWalletId(null);
         setCloudName(null);
+        setCloudBackupAt(null);
         creationStarted.current = false;
       },
     }),
@@ -194,6 +200,7 @@ export function OnboardingProvider({
       cloudBackupId,
       cloudWalletId,
       cloudName,
+      cloudBackupAt,
       background,
     ],
   );

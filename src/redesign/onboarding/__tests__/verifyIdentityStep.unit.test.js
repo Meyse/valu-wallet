@@ -100,6 +100,15 @@ jest.mock('../../../utils/sumsub/sumsubSdk', () => ({
   launchSumsubSdk: (...a) => mockLaunch(...a),
 }));
 
+// The chain search of a restored profile's Valu ID (state/valuIdSearch.js, tested on its own).
+const mockStartSearch = jest.fn();
+let mockSearchState = null;
+jest.mock('../../state/valuIdSearch', () => ({
+  startValuIdSearch: (...a) => mockStartSearch(...a),
+  useValuIdSearchState: () => mockSearchState,
+  readySheetValuId: (search, valuId) => jest.requireActual('../../state/valuIdSearch').readySheetValuId(search, valuId),
+}));
+
 import Creating from '../screens/Creating';
 import VerifyIdentity from '../screens/VerifyIdentity';
 import {resetIdentityCheckMemory} from '../../credentials/useIdentityCheck';
@@ -158,6 +167,8 @@ beforeEach(async () => {
   mockStep = null;
   mockOb = {mode: 'onboarding', path: 'create', biometry: {biometry: true}, creationStarted: {current: false}, reset: jest.fn(), sheetReturn: {current: null}};
   mockFreeName.mockResolvedValue('Profile 1');
+  mockSearchState = null;
+  mockState.authentication.activeAccount.accountHash = 'new';
   mockStored = [];
   mockPublicIds = [];
   mockStatus.mockResolvedValue({reply: {success: true, data: {status: undefined, review: null}}});
@@ -213,6 +224,35 @@ describe('Creating -> identity check', () => {
     });
     expect(mockShownName).toHaveBeenCalledWith('Savings');
     expect(mockCreate.mock.calls[0][0]).toMatchObject({profileName: 'Profile 1', shownName: 'Savings 2'});
+  });
+
+  it('a recovered profile (any way): the Valu ID search starts once it exists and is open; a new profile: no search', async () => {
+    mockCreate.mockResolvedValue('Profile 1');
+    // hashAccountId is the identity here: the new profile's hash is its name.
+    mockState.authentication.activeAccount.accountHash = 'Profile 1';
+    for (const [ob, searched] of [
+      [{path: 'import', secret: 's', cloudBackupId: 'file'}, true],
+      [{path: 'import', secret: 's'}, true],
+      [{path: 'create'}, false],
+    ]) {
+      mockStartSearch.mockClear();
+      mockOb = {...mockOb, ...ob, creationStarted: {current: false}};
+      const navigation = navigationMock();
+      await act(async () => {
+        tree = create(<Creating navigation={navigation} />);
+      });
+      expect(mockStartSearch).toHaveBeenCalledTimes(searched ? 1 : 0);
+      if (searched) expect(mockStartSearch).toHaveBeenCalledWith({getState: expect.any(Function)});
+      act(() => tree.unmount());
+    }
+    // Another profile open after the creation: no search for it.
+    mockStartSearch.mockClear();
+    mockState.authentication.activeAccount.accountHash = 'other';
+    mockOb = {...mockOb, path: 'import', secret: 's', creationStarted: {current: false}};
+    await act(async () => {
+      tree = create(<Creating navigation={navigationMock()} />);
+    });
+    expect(mockStartSearch).not.toHaveBeenCalled();
   });
 
   it('no name in the backup, or another way to recover: no shown name (the auto name shows)', async () => {
@@ -317,6 +357,32 @@ describe('Verify your identity step', () => {
     expect(mockHold).not.toHaveBeenCalled();
     await act(async () => sheet('ready-sheet').buttons[0].onPress());
     expect(mockHold).toHaveBeenCalledWith(false);
+  });
+
+  it('recover: the ready sheet shows "Your Valu ID" and the ID only when the search has already found exactly one', async () => {
+    mockOb.path = 'import';
+    mockSearchState = {status: 'one', ids: [{fqn: 'bob_4821.valuid@'}]};
+    await openStep();
+    await act(async () => later().props.onPress());
+    const ready = sheet('ready-sheet');
+    expect(ready).toMatchObject({visible: true, title: 'Your profile is ready', body: 'You can now receive and send funds.'});
+    expect(ready.children.props.accessibilityLabel).toBe('Your Valu ID, bob_4821.valuid@');
+    expect(ready.buttons.map(b => b.label)).toEqual(['Go to Home']);
+  });
+
+  it.each([
+    ['searching', {status: 'searching', ids: []}],
+    ['several', {status: 'several', ids: [{fqn: 'a_1.valuid@'}, {fqn: 'b_2.valuid@'}]}],
+    ['none', {status: 'none', ids: []}],
+    ['unknown', {status: 'unknown', ids: []}],
+    ['no search', null],
+  ])('recover: the ready sheet is as before while the search is %s (it never waits for it)', async (_, search) => {
+    mockOb.path = 'import';
+    mockSearchState = search;
+    await openStep();
+    await act(async () => later().props.onPress());
+    expect(sheet('ready-sheet').visible).toBe(true);
+    expect(sheet('ready-sheet').children).toBeNull();
   });
 
   it('Do it later while the token loads: the SDK screens do not open', async () => {

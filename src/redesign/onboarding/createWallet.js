@@ -57,7 +57,7 @@ export function oneCreationAtATime(task) {
 }
 
 // run: the onboarding values of this attempt ({path, profileName, secret, password, seedHasZ,
-// testProfile, useBiometrics, biometricHandle, deviceLock, cloudBackupId, cloudWalletId, shownName}). shownName: the name
+// testProfile, useBiometrics, biometricHandle, deviceLock, cloudBackupId, cloudWalletId, cloudBackupAt (ms, or null), shownName}). shownName: the name
 // a cloud restore shows (restoredShownName), written to the profile's look only; profileName stays the key. deviceLock (option B):
 // `password` is the phone lock secret, not a typed password. Returns the account hash. Throws when no wallet
 // was made, or when a step after the profile failed (the caller checks the store).
@@ -198,6 +198,11 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
     await (deps.renameLook ?? renameProfileLook)(accountHash, run.shownName).catch(() => {});
   }
   await recordCloudFile();
-  await recordWalletMade(accountHash, path === 'import' ? 'imported' : 'created');
+  // A cloud restore says so (Activity row "Profile restored", with the date of the opened backup);
+  // a phrase, key, QR or chip import stays "Profile imported", a new wallet "Profile created".
+  const fromCloud = path === 'import' && run.cloudBackupId;
+  await recordWalletMade(accountHash, fromCloud ? 'restored' : path === 'import' ? 'imported' : 'created', {
+    backupAt: run.cloudBackupAt,
+  });
   return accountHash;
 }

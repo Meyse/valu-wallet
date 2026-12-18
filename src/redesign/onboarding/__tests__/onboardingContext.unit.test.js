@@ -79,6 +79,25 @@ describe('setRecoverySecret: cloud wallet id, no name', () => {
   });
 });
 
+// The date of the opened cloud backup (Activity row "Profile restored"): as a time, only with the
+// cloud file; another secret, an unreadable date or a reset drops it.
+describe('setRecoverySecret: cloud backup date', () => {
+  it('keeps the date of the backup in ms, and drops it with the file', () => {
+    const {ob, unmount} = renderOnboarding();
+    act(() => ob.current.setRecoverySecret(PHRASE_24, {cloudBackupId: 'file-B', createdAt: '2026-12-12T10:00:00Z'}));
+    expect(ob.current.cloudBackupAt).toBe(Date.parse('2026-12-12T10:00:00Z'));
+    act(() => ob.current.setRecoverySecret(PHRASE_24, {cloudBackupId: 'file-B', createdAt: 'nonsense'}));
+    expect(ob.current.cloudBackupAt).toBeNull();
+    act(() => ob.current.setRecoverySecret(PHRASE_24, {cloudBackupId: 'file-B', createdAt: '2026-12-12T10:00:00Z'}));
+    act(() => ob.current.setRecoverySecret(PHRASE_12, {createdAt: '2026-12-12T10:00:00Z'}));
+    expect(ob.current.cloudBackupAt).toBeNull();
+    act(() => ob.current.setRecoverySecret(PHRASE_24, {cloudBackupId: 'file-B', createdAt: '2026-12-12T10:00:00Z'}));
+    act(() => ob.current.reset());
+    expect(ob.current.cloudBackupAt).toBeNull();
+    unmount();
+  });
+});
+
 // The first step after Welcome waits for the phone lock probe (Welcome.js).
 describe('whenDeviceLockKnown', () => {
   it('gives the probe answer once it is set, also to a wait that started before', async () => {

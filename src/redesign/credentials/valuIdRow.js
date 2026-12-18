@@ -21,6 +21,9 @@
 // offer:        no ID: the user skipped Create a Valu@ address in onboarding (profileLook idOffer).
 //               A tap opens Create a Valu@ address (no sheet).
 // No row: no ID and no offer, registered and seen.
+// Search (state/valuIdSearch.js, a restored or recovered profile with no ID record): looking,
+// waiting, choose (valuIdSearchRow); one found is a registered record with `found` (title "Valu ID
+// found"), none is the offer row.
 // Sheet buttons (DESIGN.md): at most one filled white button; registering and taking longer have
 // none (the app reads the state by itself).
 
@@ -35,6 +38,10 @@ export const VALU_ID_ROW = Object.freeze({
   FAILED: 'failed',
   NOT_AVAILABLE: 'notAvailable',
   OFFER: 'offer',
+  // The chain search of a restored or recovered profile (state/valuIdSearch.js).
+  LOOKING: 'looking',
+  WAITING: 'waiting',
+  CHOOSE: 'choose',
 });
 
 // The row after Skip (mockup v2): it opens Create a Valu@ address.
@@ -92,17 +99,20 @@ export const valuIdRowFor = (id, now = Date.now()) => {
             sheet: {title: 'Making your Valu ID', body: `${startedText(id.claimedAt, now)}It usually takes about 5 minutes. You can close the app.`},
           };
     }
-    case 'registered':
+    case 'registered': {
+      // An ID the chain search found (state/valuIdSearch.js): "Valu ID found", the same row.
+      const title = id.found ? 'Valu ID found' : 'Your Valu ID is ready';
       return id.seen
         ? null
         : {
             state: VALU_ID_ROW.READY,
-            title: 'Your Valu ID is ready',
+            title,
             line: id.fqn,
             fqn: id.fqn,
-            sheet: {title: 'Your Valu ID is ready', body: 'It now shows on your profile.', primary: {label: 'Done', action: 'done'}},
+            sheet: {title, body: 'It now shows on your profile.', primary: {label: 'Done', action: 'done'}},
             close: ROW_CLOSE.DISMISS,
           };
+    }
     case 'refused':
       if (id.refusal === 'unavailable') {
         return {
@@ -132,6 +142,56 @@ export const valuIdRowFor = (id, now = Date.now()) => {
   }
 };
 
+// The rows of the chain search (state/valuIdSearch.js), for a profile with no ID record:
+//   looking:  the search runs (or is about to): a busy row, no tap
+//   waiting:  no answer (offline, an error): a tap opens "No connection" with "Try again"
+//   choose:   several IDs: a tap opens the pick list
+//   none:     the offer row of Skip (look.idOffer, set by the search)
+export const VALU_ID_LOOKING_ROW = Object.freeze({
+  state: VALU_ID_ROW.LOOKING,
+  title: 'Looking for your Valu ID',
+  line: 'This takes a few seconds.',
+  fqn: null,
+  sheet: null,
+  busy: true,
+});
+export const VALU_ID_WAITING_ROW = Object.freeze({
+  state: VALU_ID_ROW.WAITING,
+  title: 'Looking for your Valu ID',
+  line: 'Waiting for a connection.',
+  fqn: null,
+  sheet: {title: 'No connection', body: 'We look for your Valu ID again when you are online.', primary: {label: 'Try again', action: 'retry'}},
+});
+export const valuIdChooseRow = count => ({
+  state: VALU_ID_ROW.CHOOSE,
+  title: 'Choose your Valu ID',
+  line: `We found ${count}. A profile uses one.`,
+  fqn: null,
+  count,
+  sheet: {
+    title: 'Choose your Valu ID',
+    body: `We found ${count} for this profile. A profile uses one. The others stay yours.`,
+    choose: true,
+  },
+});
+
+// The row of a search state ({status, ids, quiet} of valuIdSearch.js) for a profile with no ID
+// record, or undefined (the search says nothing: the look decides). A quiet search (after an earlier
+// "none") keeps the offer row.
+export const valuIdSearchRow = search => {
+  switch (search?.status) {
+    case 'searching':
+    case 'one':
+      return search.quiet ? undefined : VALU_ID_LOOKING_ROW;
+    case 'unknown':
+      return search.quiet ? undefined : VALU_ID_WAITING_ROW;
+    case 'several':
+      return valuIdChooseRow(search.ids?.length ?? 0);
+    default:
+      return undefined;
+  }
+};
+
 // The screen reader text of the row: one element, the title and the status line.
 export const valuIdRowLabel = row => (row ? `${row.title}, ${row.line}` : '');
 
@@ -139,9 +199,15 @@ export const valuIdRowLabel = row => (row ? `${row.title}, ${row.line}` : '');
 // visit (kept: its fqn, cleared when Home loses focus or the row is closed).
 // The Valu ID row Home shows: as valuIdRowOfLook, and the ready row of the kept ID although it is
 // stored as seen (it was first shown in this visit).
-export const homeValuIdRow = (look, now = Date.now(), kept = null) => {
+// search (optional): the chain search state of the profile (state/valuIdSearch.js); it counts only
+// while the profile has no ID record.
+export const homeValuIdRow = (look, now = Date.now(), kept = null, search = null) => {
   const id = look?.valuId ?? null;
   if (id?.status === 'registered' && id.seen && kept != null && kept === id.fqn) return valuIdRowFor({...id, seen: false}, now);
+  if (!id) {
+    const row = valuIdSearchRow(search);
+    if (row !== undefined) return row;
+  }
   return valuIdRowOfLook(look, now);
 };
 
@@ -158,5 +224,5 @@ export const valuIdActivityRow = id => {
   if (id?.status !== 'registered' || !id.fqn) return null;
   const at = Number.isFinite(id.readyAt) ? id.readyAt : Number.isFinite(id.claimedAt) ? id.claimedAt : null;
   if (at == null) return null;
-  return {key: 'valuId', title: 'Valu ID ready', body: id.fqn, at, avatar: 'valuId'};
+  return {key: 'valuId', title: id.found ? 'Valu ID found' : 'Valu ID ready', body: id.fqn, at, avatar: 'valuId'};
 };

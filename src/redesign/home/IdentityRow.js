@@ -75,7 +75,8 @@ export default function IdentityRow({row, loadError, busy = false, onPress, onCl
           accessibilityRole="button"
           accessibilityLabel={identityRowLabel(row)}
           accessibilityHint={off ? undefined : 'Opens details'}
-          accessibilityState={{busy}}
+          // A row with no action while busy (the Valu ID search's "Looking" row) is also disabled.
+          accessibilityState={row?.busy === true ? {busy, disabled: true} : {busy}}
           android_ripple={off ? undefined : RIPPLE}
           style={({pressed}) => [rippleClip, styles.row, !off && pressedStyle(pressed, {opacity: 0.7})]}>
           <View style={styles.tileSlot}>

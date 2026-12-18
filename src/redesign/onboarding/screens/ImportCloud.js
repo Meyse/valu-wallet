@@ -57,12 +57,12 @@ export default function ImportCloud({navigation}) {
     setOpening(true);
     setError(null);
     try {
-      const {seed, backupId, walletId, name} = await openCloudBackup(found, password, {
+      const {seed, backupId, walletId, name, createdAt} = await openCloudBackup(found, password, {
         isCancelled: () => mine !== attempt.current,
       });
       if (mine !== attempt.current) return;
       // The name in the backup is the shown name of the restored profile (Creating).
-      ob.setRecoverySecret(seed, {cloudBackupId: backupId, cloudWalletId: walletId ?? null, name: name ?? null});
+      ob.setRecoverySecret(seed, {cloudBackupId: backupId, cloudWalletId: walletId ?? null, name: name ?? null, createdAt});
       ob.setCloudBackup(null);
       setPassword('');
       // Replace: the backup is open and the file is dropped, so Back from the next step goes to
