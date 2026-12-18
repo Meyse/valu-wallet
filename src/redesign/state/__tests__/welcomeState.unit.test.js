@@ -2,6 +2,13 @@
 // imported" for a phrase, key, QR or chip, "Profile restored" for a cloud restore (with the date of
 // the backup that was opened). Real storage code on the AsyncStorage mock; the app store is not
 // involved. createWallet decides the kind; Home shows what the record says.
+// The account start (network calls and the coin update timers) is a system boundary here: without
+// this mock the timers keep the test process open after the run.
+jest.mock('../../../actions/actionDispatchers', () => ({
+  initializeAccountData: jest.fn(async () => {}),
+  clearActiveAccountLifecycles: jest.fn(async () => {}),
+}));
+
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {hashAccountId} from '../../../utils/crypto/hash';
 import {createWallet} from '../../onboarding/createWallet';
