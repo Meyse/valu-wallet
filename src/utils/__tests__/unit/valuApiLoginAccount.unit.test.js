@@ -46,6 +46,21 @@ it('keeps nothing when another profile opened while the login ran', async () => 
   expect(api.credentials).toEqual({});
 });
 
+it('hasSession: only with a login of this profile and network in memory, never for another profile or session', async () => {
+  const api = apiWithLogin(() => {});
+  const scopeA = {sessionScoped: true, accountHash: 'hashA', sessionEpoch: 0};
+  expect(api.hasSession('VRSCTEST', scopeA)).toBe(false);
+  await api.walletLogin('VRSCTEST');
+  expect(api.hasSession('VRSCTEST', scopeA)).toBe(true);
+  expect(api.hasSession('VRSC', scopeA)).toBe(false);
+  expect(api.hasSession('VRSCTEST', {...scopeA, sessionEpoch: 1})).toBe(false);
+  mockState.authentication.activeAccount = {accountHash: 'hashB', testnetOverrides: {VRSC: 'VRSCTEST'}};
+  expect(api.hasSession('VRSCTEST', scopeA)).toBe(false);
+  expect(api.hasSession('VRSCTEST')).toBe(false);
+  mockState.authentication.activeAccount = null;
+  expect(api.hasSession('VRSCTEST')).toBe(false);
+});
+
 describe('the login stays with the profile and session it began for', () => {
   const profileB = () => {
     mockState.authentication.activeAccount = {accountHash: 'hashB', testnetOverrides: {VRSC: 'VRSCTEST'}};

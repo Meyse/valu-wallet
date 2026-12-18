@@ -893,7 +893,7 @@ function useFooterInContentAtRest({pinFooter, restEnd, keyboardOpen, content, pa
   return {inContent: enabled && inContent && !keyboardOpen, check, onRoot: measure('root'), onFooter: measure('footer')};
 }
 
-function DenseScreenIos({topBar, children, footer, scrollRef, keyboardBar = null, keepHeading = false, pinFooter = false, restEnd}) {
+function DenseScreenIos({topBar, children, footer, scrollRef, keyboardBar = null, keepHeading = false, pinFooter = false, restEnd, scrollBar = false}) {
   const top = useTopBarTop();
   const column = useColumnWidth();
   // The footer is the step's bottom action area (useBottomActions); with the keyboard open it rides
@@ -1055,7 +1055,7 @@ function DenseScreenIos({topBar, children, footer, scrollRef, keyboardBar = null
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           // Large system text: the scroll bar shows that more content is below (Android test, round 3b).
-          showsVerticalScrollIndicator={stacked}>
+          showsVerticalScrollIndicator={stacked || scrollBar}>
           <View ref={content} style={{width: column}}>
             <TitleAnchorContext.Provider value={title}>
               <RevealViewContext.Provider value={revealView}>
@@ -1118,6 +1118,8 @@ function useKeyboardBarHeight(keyboardBar, keyboardOpen) {
 // restEnd (with pinFooter): a function that returns the first field. With the keyboard closed the
 //   footer is pinned only while the heading and that field show above it; else (short phone, large
 //   text) it ends the scrolling content until the keyboard opens (Max, 2026-12-18).
+// scrollBar: the scroll bar always shows (it shows at large system text anyway), for a page whose
+//   content may be longer than the room and has no field to tell it (the backup words).
 export function DenseScreen(props) {
   if (!IS_ANDROID) return <DenseScreenIos {...props} />;
   return <DenseScreenAndroid {...props} />;
@@ -1164,7 +1166,7 @@ function useNoWindowPan() {
   }, [navigation]);
 }
 
-function DenseScreenAndroid({topBar, children, footer, scrollRef, keyboardBar = null, pinFooter = false, restEnd}) {
+function DenseScreenAndroid({topBar, children, footer, scrollRef, keyboardBar = null, pinFooter = false, restEnd, scrollBar = false}) {
   useNoWindowPan();
   const top = useTopBarTop();
   const column = useColumnWidth();
@@ -1302,7 +1304,7 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef, keyboardBar = 
             contentContainerStyle={{paddingTop: contentTop, paddingBottom: rest.inContent ? restGap : 24, alignItems: 'center'}}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="interactive"
-            showsVerticalScrollIndicator={stacked}
+            showsVerticalScrollIndicator={stacked || scrollBar}
             scrollEventThrottle={16}
             onScroll={e => {
               view.current.y = e.nativeEvent.contentOffset.y;

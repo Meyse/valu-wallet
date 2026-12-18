@@ -282,6 +282,13 @@ describe('profile deletion durability', () => {
     expect(await require('@react-native-async-storage/async-storage').getItem('valu.redesign.identity.account-a')).toBeNull();
   });
 
+  it('removes the stored Valu login of the removed profile (a new profile with its name never uses it)', async () => {
+    const Keychain = require('react-native-keychain');
+    await deleteProfile({id: 'alice', accountHash: 'account-a'}, mockDispatch);
+    const services = Keychain.resetGenericPassword.mock.calls.map(([options]) => options?.service);
+    expect(services).toEqual(expect.arrayContaining(['valu.api.v2.account-a.VRSC', 'valu.api.v2.account-a.VRSCTEST']));
+  });
+
   it('removes the identity check memory kept in memory this app run', async () => {
     const identity = require('../../../redesign/state/identityState');
     await identity.markIdentityStarted('account-a');

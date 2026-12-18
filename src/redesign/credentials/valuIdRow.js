@@ -26,7 +26,8 @@
 // No row: no ID and no offer, registered and seen.
 // Search (state/valuIdSearch.js, a restored or recovered profile with no ID record): looking,
 // waiting, choose (valuIdSearchRow); one found is a registered record with `found` (title "Valu ID
-// found"), none is the offer row.
+// found"), none is the offer row. The server's answer (owner rule 2026-12-18): making and has, the
+// registering and taking-longer rows without a name.
 // Sheet buttons (DESIGN.md): at most one filled white button; registering and taking longer have
 // none (the app reads the state by itself).
 
@@ -149,7 +150,16 @@ export const valuIdRowFor = (id, now = Date.now()) => {
 //   looking:  the search runs (or is about to): a busy row, no tap
 //   waiting:  no answer (offline, an error): a tap opens "No connection" with "Try again"
 //   choose:   several IDs: a tap opens the pick list
-//   none:     the offer row of Skip (look.idOffer, set by the search)
+//   one found that could not be stored (unsaved): the "Try again" pattern of the waiting row, with
+//             its own words; creation stays closed (last review, 2026-12-18: the busy row had no
+//             way on once the search had ended)
+//   none:     the offer row of Skip (look.idOffer, set by the search), only when the server also
+//             said no ID and no request (valuIdSearch.js homeAnswer)
+//   making:   the chain has none yet and the server says the wallet's ID is being made: the
+//             registering row without a name (no button; the search goes on quietly)
+//   has:      the chain has none and the server says the wallet has an ID: the taking-longer row
+//             without a name (the least alarming row; no button, the search goes on quietly)
+//   While a quiet search runs over making or has, that row stays.
 export const VALU_ID_LOOKING_ROW = Object.freeze({
   state: VALU_ID_ROW.LOOKING,
   title: 'Looking for your Valu ID',
@@ -164,6 +174,28 @@ export const VALU_ID_WAITING_ROW = Object.freeze({
   line: 'Waiting for a connection.',
   fqn: null,
   sheet: {title: 'No connection', body: 'We look for your Valu ID again when you are online.', primary: {label: 'Try again', action: 'retry'}},
+});
+export const VALU_ID_UNSAVED_ROW = Object.freeze({
+  state: VALU_ID_ROW.WAITING,
+  title: 'Valu ID found',
+  line: 'Not saved on this phone yet.',
+  fqn: null,
+  sheet: {title: 'Valu ID not saved', body: 'We found your Valu ID, but this phone could not save it.', primary: {label: 'Try again', action: 'retry'}},
+});
+// The server's rows (no name: the server's answer carries none).
+export const VALU_ID_MAKING_ROW = Object.freeze({
+  state: VALU_ID_ROW.REGISTERING,
+  title: 'Making your Valu ID',
+  line: 'It usually takes about 5 minutes.',
+  fqn: null,
+  sheet: {title: 'Making your Valu ID', body: 'It usually takes about 5 minutes. You can close the app.'},
+});
+export const VALU_ID_HAS_ROW = Object.freeze({
+  state: VALU_ID_ROW.TAKING_LONGER,
+  title: 'Your Valu ID is taking longer',
+  line: 'No action needed.',
+  fqn: null,
+  sheet: {title: 'Taking longer than usual', body: 'We keep trying. You can close the app.'},
 });
 export const valuIdChooseRow = count => ({
   state: VALU_ID_ROW.CHOOSE,
@@ -184,7 +216,14 @@ export const valuIdChooseRow = count => ({
 export const valuIdSearchRow = search => {
   switch (search?.status) {
     case 'searching':
+      if (search.prev?.status === 'making' || search.prev?.status === 'has') return valuIdSearchRow(search.prev);
+      return search.quiet ? undefined : VALU_ID_LOOKING_ROW;
+    case 'making':
+      return VALU_ID_MAKING_ROW;
+    case 'has':
+      return VALU_ID_HAS_ROW;
     case 'one':
+      if (search.unsaved) return VALU_ID_UNSAVED_ROW;
       return search.quiet ? undefined : VALU_ID_LOOKING_ROW;
     case 'unknown':
       return search.quiet ? undefined : VALU_ID_WAITING_ROW;
@@ -254,6 +293,12 @@ export const valuIdPageText = (index, count = VALU_ID_SLIDES.length) => `${index
 //   {kind: 'failed', label, detail, button}: not made, or refused, while the sheet was open: the
 //     title and text of the row's own sheet and its "Choose another Valu ID".
 //   null: nothing to show (no ID and no offer).
+// search (optional): the search state of a restored or recovered profile with no ID record
+// (state/valuIdSearch.js, as homeValuIdRow takes it). The server's rows of that search (making, has:
+// VALU_ID_MAKING_ROW, VALU_ID_HAS_ROW, no name) give the status of the same words as a claim of this
+// phone; the offer shows only while the search says nothing (none, or a quiet search after it);
+// another search row (looking, waiting, found, choose) gives null, so the open sheet keeps its last
+// bottom part.
 export const VALU_ID_SHEET_TEXT = Object.freeze({
   create: 'Create your free Valu ID',
   making: 'Making your Valu ID',
@@ -263,8 +308,14 @@ export const VALU_ID_SHEET_TEXT = Object.freeze({
   ready: 'Your Valu ID is ready',
   done: 'Done',
 });
-export const valuIdSheetBottom = (look, now = Date.now()) => {
+export const valuIdSheetBottom = (look, now = Date.now(), search = null) => {
   const id = look?.valuId ?? null;
+  if (!id) {
+    const searchRow = valuIdSearchRow(search);
+    if (searchRow?.state === VALU_ID_ROW.REGISTERING) return {kind: 'status', label: VALU_ID_SHEET_TEXT.making, detail: VALU_ID_SHEET_TEXT.makingDetail};
+    if (searchRow?.state === VALU_ID_ROW.TAKING_LONGER) return {kind: 'status', label: VALU_ID_SHEET_TEXT.longer, detail: VALU_ID_SHEET_TEXT.longerDetail};
+    if (searchRow !== undefined) return null;
+  }
   if (!id?.fqn) return look?.idOffer === true ? {kind: 'offer', button: {label: VALU_ID_SHEET_TEXT.create, action: 'create'}} : null;
   const row = valuIdRowFor(id.status === 'registered' ? {...id, seen: false} : id, now);
   switch (row?.state) {

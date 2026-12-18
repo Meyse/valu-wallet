@@ -36,6 +36,16 @@ describe('short phone sizes (QA 2, 360 x 640)', () => {
   });
 });
 
+describe('Write down your phrase on a short phone', () => {
+  const {compactPhrasePage} = require('../shortScreen');
+  it('only a short phone (360 x 640, an iPhone SE) leaves out the step icon and the step list', () => {
+    expect(compactPhrasePage(640)).toBe(true);
+    expect(compactPhrasePage(667)).toBe(true);
+    expect(compactPhrasePage(915)).toBe(false);
+    expect(compactPhrasePage(923)).toBe(false);
+  });
+});
+
 describe('the HumanPass sheet fan (SheetScreen with a pinned button bar)', () => {
   const bars = {insetTop: 24, insetBottom: 24};
   it('a normal phone keeps the full fan and the normal spacing', () => {
