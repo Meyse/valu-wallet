@@ -265,7 +265,7 @@ async function applyFoundId(accountHash, id, {getState, now, scope, same}, deps)
   // The link is bound to the session of the search (linkVerusId refuses another one). A failed link
   // is done again by the chain re-check (valuIdClaim.js: a registered ID not linked).
   if (!same()) return true;
-  const {linked, cleaned} = await (deps.link ?? linkToProfile)(written, scope, deps);
+  const {linked, cleaned} = await (deps.linkToProfile ?? linkToProfile)(written, scope, deps);
   if (linked) await markValuIdRegistered(accountHash, id.identityAddress, {linked: true, cleanup: !cleaned});
   return true;
 }
