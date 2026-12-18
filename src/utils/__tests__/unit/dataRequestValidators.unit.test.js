@@ -218,7 +218,11 @@ describe('generic data request validators', () => {
     ).not.toThrow();
   });
 
-  it('rejects data packet requests without the user-signature flag', () => {
+  // The validator refused these two until 3bdb8c9b ("updates for datapacket transmittal"). Since then
+  // the wallet handles a packet that hands data to the user: dataPacketRequestHandler.js sends it to
+  // the transmittal screen, and the redesign credential offer (credentials/credentialOffer.js) is
+  // such a packet.
+  it('accepts data packet requests without the user-signature flag', () => {
     const detail = new DataPacketRequestOrdinalVDXFObject({
       data: new DataPacketRequestDetails({
         signableObjects: ['message'],
@@ -227,10 +231,10 @@ describe('generic data request validators', () => {
 
     expect(() =>
       validateDataPacketRequestVDXFObject(requestForDetail(detail), 0),
-    ).toThrow("for the user's signature");
+    ).not.toThrow();
   });
 
-  it('rejects data packet transmittal requests', () => {
+  it('accepts data packet transmittal requests', () => {
     const detail = new DataPacketRequestOrdinalVDXFObject({
       data: new DataPacketRequestDetails({
         flags: DataPacketRequestDetails.FLAG_FOR_TRANSMITTAL_TO_USER,
@@ -240,7 +244,20 @@ describe('generic data request validators', () => {
 
     expect(() =>
       validateDataPacketRequestVDXFObject(requestForDetail(detail), 0),
-    ).toThrow('transmittal to the user is not supported');
+    ).not.toThrow();
+  });
+
+  it('rejects data packet requests with no signable object', () => {
+    const detail = new DataPacketRequestOrdinalVDXFObject({
+      data: new DataPacketRequestDetails({
+        flags: DataPacketRequestDetails.FLAG_FOR_TRANSMITTAL_TO_USER,
+        signableObjects: [],
+      }),
+    });
+
+    expect(() =>
+      validateDataPacketRequestVDXFObject(requestForDetail(detail), 0),
+    ).toThrow();
   });
 
   it('allows encrypted responses for non-user-data requests', async () => {

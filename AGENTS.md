@@ -53,5 +53,6 @@ Follow these steps each time Max asks for a pull request into upstream. Max agre
 - Metro: `corepack pnpm start`
 - Test: `corepack pnpm test`
 - Lint: `corepack pnpm lint`
+- All checks (patches, lint, a11y, tests; about 3 minutes): `corepack pnpm check`. It must exit 0 before a branch merges into `main`. The same command runs on GitHub on each pull request and each push to `main`.
 - iOS: `corepack pnpm ios`
 - Android: `corepack pnpm android`
