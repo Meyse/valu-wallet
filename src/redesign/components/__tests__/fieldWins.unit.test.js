@@ -1,7 +1,7 @@
 // The field wins (Max, 2026-12-18): on the import screens a focused field stays in view above the
 // keyboard at the largest text, before its label, hint or Continue. Android 360 x 640 at font 2.0
 // and the largest display size: about 159 dp from the screen top to the keyboard, 55 under the top bar.
-import {CRAMPED_ROOM, FIELD_EDGE, fieldInView, isCramped, revealTarget} from '../revealTarget';
+import {CRAMPED_ROOM, FIELD_EDGE, fieldInView, footerInContentAtRest, isCramped, revealTarget} from '../revealTarget';
 
 describe('fieldInView', () => {
   it('leaves a target that already shows the field alone', () => {
@@ -67,5 +67,42 @@ describe('isCramped (Android, pinFooter)', () => {
     expect(isCramped({visible: 50 + 2 * FIELD_EDGE, fieldHeight: 50})).toBe(false);
     expect(isCramped({visible: 50 + 2 * FIELD_EDGE - 1, fieldHeight: 50})).toBe(true);
     expect(CRAMPED_ROOM).toBe(2 * FIELD_EDGE);
+  });
+});
+
+// pinFooter at rest (Max, 2026-12-18): with the keyboard closed Continue is pinned only while the
+// heading and the first field show above it. Heights in dp, worked by hand from the styles:
+// the scroll area starts at top + BACK_SIZE + 8 (Layout.js: status bar 24 + 8, 48, 8 = 88); the
+// content at CONTENT_TOP 32; Heading: StepIcon 48, gap 16, title (type.title line 36, at most 150 %:
+// 54), gap 8, body (type.bodyLarge line 19, at most 200 %: 38); ImportPhrase content gap 24; the
+// slot's input 50 inside its 1 dp border. The pinned footer: styles.footer paddingTop 12, Continue,
+// then the Paper spot (useBottomGap: gesture bar inset 24 + 16).
+describe('footerInContentAtRest (phrase screen, Android 360 x 640)', () => {
+  const scrollTop = 24 + 8 + 48 + 8;
+  const slotEnd = heading => 32 + heading + 24 + 1 + 50 + FIELD_EDGE;
+
+  it('default text: the heading (title on two lines) and word 1 show, Continue stays pinned', () => {
+    const heading = 48 + 16 + 2 * 36 + 8 + 19;
+    const area = 640 - scrollTop;
+    const footer = 12 + 50 + 24 + 16;
+    expect(slotEnd(heading)).toBe(274);
+    expect(footerInContentAtRest({end: slotEnd(heading), area, footer})).toBe(false);
+  });
+
+  it("Max's case, largest text and display size (about 303 x 536): Continue ends the content, the heading shows whole", () => {
+    // Title "Enter / your 24 / words" (3 lines of 54), body 3 lines of 38; Continue about 60 high
+    // with its 200 % label (Max's screenshot, 1.48 px a dp).
+    const heading = 48 + 16 + 3 * 54 + 8 + 3 * 38;
+    const area = 536 - scrollTop;
+    const footer = 12 + 60 + 24 + 16;
+    expect(footerInContentAtRest({end: slotEnd(heading), area, footer})).toBe(true);
+    // In the content, nothing is pinned under the scroll area: the whole heading is above its end.
+    expect(32 + heading).toBeLessThanOrEqual(area);
+  });
+
+  it('the edge: the end on the pinned footer top still fits, one more dp does not', () => {
+    // Area 448 (536 - 88), footer 112: the pinned footer starts 336 below the scroll area top.
+    expect(footerInContentAtRest({end: 336, area: 448, footer: 112})).toBe(false);
+    expect(footerInContentAtRest({end: 337, area: 448, footer: 112})).toBe(true);
   });
 });

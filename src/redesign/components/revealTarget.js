@@ -55,3 +55,12 @@ export const fieldInView = ({to, fieldTop, fieldHeight, visible}) =>
 // 360 x 640 (62 dp for the 50 dp slot input: Android check of f14042ea, the top bar scrolled away).
 export const CRAMPED_ROOM = 2 * FIELD_EDGE;
 export const isCramped = ({visible, fieldHeight}) => visible < fieldHeight + CRAMPED_ROOM;
+
+// pinFooter at rest (Max, 2026-12-18: the largest text on 360 x 640, keyboard closed: the pinned
+// Continue and its room took the screen, only the icon and half the title showed). The footer stays
+// pinned while what must show on arrival (the heading and the first field: end, from the top of the
+// scrolling content) fits above it. Else it ends the scrolling content until the keyboard opens.
+// area: the height from the top of the scroll area to the screen's end with the footer in the
+// content; footer: the height of the pinned footer (its gaps included). The two add up the same in
+// either place, so the answer does not change when the footer moves.
+export const footerInContentAtRest = ({end, area, footer}) => end > area - footer;

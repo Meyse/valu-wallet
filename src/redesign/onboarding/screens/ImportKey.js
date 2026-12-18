@@ -6,8 +6,9 @@
 // heading, field, hint and both links show at once; a tap on the field or Paste starts the input.
 // Short phone (shortScreen.js; Android re-check of 2026-12-18, 360 x 640): no step icon, smaller gaps
 // and a shorter field, so Scan QR and "Use words instead" show without a scroll. Continue stays on
-// the keyboard at every text size (pinFooter), as on the phrase screen.
-import React, {useEffect, useState} from 'react';
+// the keyboard at every text size (pinFooter), as on the phrase screen; with the keyboard closed it
+// is pinned only while the heading and the field show above it (restEnd).
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {Keyboard, Platform, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {TEXT_FIELD_LABEL, Text, TextInput} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
@@ -39,6 +40,10 @@ export default function ImportKey({navigation, route}) {
   const [checked, setChecked] = useState(!!prefill);
   const [hintHeight, setHintHeight] = useState(0);
   const short = isShortScreen(useWindowDimensions().height);
+  // The heading and the key field show on arrival: else Continue ends the content until the keyboard
+  // opens (DenseScreen restEnd; Max, 2026-12-18).
+  const input = useRef(null);
+  const field = useCallback(() => input.current, []);
   // With the field focused, the hint under it stays fully in view above Continue. The reveal measures
   // the input (the field inside its 1 dp border); under it: the border, the gap, the hint and
   // HINT_ROOM. Beyond the room every field has (REVEAL_MARGIN) that is the extra; extra > 0 lets the
@@ -84,6 +89,7 @@ export default function ImportKey({navigation, route}) {
       <DenseScreen
         keepHeading
         pinFooter
+        restEnd={field}
         topBar={
           <TopBar
             onBack={() => navigation.goBack()}
@@ -104,6 +110,7 @@ export default function ImportKey({navigation, route}) {
               <Text {...TEXT_FIELD_LABEL} style={[type.bodyStrong, styles.label]}>Private key</Text>
               <View style={[styles.field, short && styles.fieldShort, focused && styles.focused, invalid && styles.error]}>
                 <TextInput
+                  ref={input}
                   value={key}
                   onChangeText={text => {
                     // A whole key pasted into the field (not one typed character), also over a
