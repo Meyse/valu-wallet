@@ -11,6 +11,7 @@ import {colors, radius, type} from '../theme/tokens';
 import {timeAgo} from '../state/welcomeState';
 import {closeRequest, useOpenRequests, useSharedActivity} from './credentialRequests';
 import {useStoredCredentials} from './useStoredCredentials';
+import {isAutoStored} from './credentialStore';
 import {cardTextColour, NEUTRAL_CARD_COLOUR} from './credentialFormat';
 import {rowCloseLabel} from './rowClose';
 import {HOME_SVG} from '../home/homeArt';
@@ -169,7 +170,8 @@ export function useCredentialActivity() {
       id: i.id,
       at: i.receivedAt,
       title: i.card.name,
-      body: i.card.kind === 'pass' ? 'Pass Accepted' : 'You accepted a credential',
+      // A pass Home stored by itself (the HumanPass, no Accept): "Pass received" (Max, 2026-12-18).
+      body: i.card.kind === 'pass' ? (isAutoStored(i.entry) ? 'Pass received' : 'Pass Accepted') : 'You accepted a credential',
       // Data that fails its integrity check is not issuer-branded: the neutral tile, no issuer colour or logo image.
       tile: i.verified
         ? {colour: i.card.colour, logo: i.card.logo, logoImage: i.card.logoImage, title: i.card.name}

@@ -41,11 +41,19 @@ import {RIPPLE_ICON} from '../components/press';
 import {useIdentityCheck} from '../credentials/useIdentityCheck';
 import {useHumanPassOffer} from '../credentials/useHumanPassOffer';
 import {CAN_VERIFY, IDENTITY} from '../credentials/proofOfPersonhoodStatus';
-import {IDENTITY_INTRO_SHEET, homeSlotFor, identityRowFor, identityRowOpens, identitySheetStale} from '../credentials/identityRow';
+import {
+  IDENTITY_INTRO_SHEET,
+  homeSlotFor,
+  humanPassReadyRow,
+  humanPassToMarkSeen,
+  identityRowFor,
+  identityRowOpens,
+  identitySheetStale,
+} from '../credentials/identityRow';
 import PassFan from '../credentials/PassFan';
 import IdentityRow from './IdentityRow';
 import {useIdentityPreview} from '../credentials/identityPreview';
-import {dismissIdentityCard, readIdentityDismissed} from '../state/identityState';
+import {dismissIdentityCard, markHumanPassSeen, readHumanPassSeen, readIdentityDismissed} from '../state/identityState';
 import {useValuIdRecheck} from '../state/valuIdClaim';
 import {chooseValuId, useValuIdSearch} from '../state/valuIdSearch';
 import ValuIdChoiceList from '../credentials/ValuIdChoiceList';
@@ -160,6 +168,20 @@ export default function HomeScreen({navigation}) {
   // The ready moment (Max, 2026-12-18): one shine across the row the first time Home shows a ready
   // row (the moment it is stored as seen, so never twice for one ID). None with Reduce Motion.
   const [shineValu, setShineValu] = useState(null);
+  // The HumanPass ready row (Max, 2026-12-18), by the same rules: keptPass and shinePass hold the
+  // store key of the pass shown in this visit; passSeen the key stored as seen for the profile
+  // (undefined until read: no row before that).
+  const [keptPass, setKeptPass] = useState(null);
+  const [shinePass, setShinePass] = useState(null);
+  const [passSeen, setPassSeen] = useState(undefined);
+  useEffect(() => {
+    let alive = true;
+    setPassSeen(undefined);
+    if (accountHash) readHumanPassSeen(accountHash).then(seen => alive && setPassSeen(seen));
+    return () => {
+      alive = false;
+    };
+  }, [accountHash]);
   const reduceMotion = useReduceMotion();
   useFocusEffect(
     useCallback(() => {
@@ -168,6 +190,8 @@ export default function HomeScreen({navigation}) {
         setFocused(false);
         setKeptValu(null);
         setShineValu(null);
+        setKeptPass(null);
+        setShinePass(null);
       };
     }, []),
   );
@@ -318,7 +342,32 @@ export default function HomeScreen({navigation}) {
   const identityShown = preview ?? (identity.status ? {...identity.status, loadError: identity.loadError} : null);
   const identityRow = identityShown ? identityRowFor({...identityShown, passOffered: !preview && (humanPass.offerOpen || humanPass.hasPass)}) : null;
   const identityError = !!identityShown?.loadError;
-  const slot = homeSlotFor({backupCard, identity: identityRow, hidden: preview ? [] : identityHidden});
+  // The HumanPass that Home stored by itself: its ready row takes the slot of the identity row.
+  const passRow = preview ? null : humanPassReadyRow({item: humanPass.autoPass, seen: passSeen, kept: keptPass});
+  const slot = homeSlotFor({backupCard, identity: identityRow, hidden: preview ? [] : identityHidden, passReady: passRow});
+  // Shown one time, as the Valu ID ready row: stored as seen the first time Home shows it.
+  const markPass = humanPassToMarkSeen(slot === 'passReady' ? passRow : null, passSeen, focused && uncovered);
+  useEffect(() => {
+    if (!markPass || !accountHash) return;
+    setKeptPass(markPass);
+    setPassSeen(markPass);
+    if (!reduceMotion) setShinePass(markPass);
+    // A failed write shows the row again on the next start (never hides it by mistake).
+    markHumanPassSeen(accountHash, markPass).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [markPass, accountHash]);
+  const passShining = !!passRow && (shinePass === passRow.id || (!reduceMotion && markPass === passRow.id));
+  // The close mark removes the row at once; a tap opens the pass (the screen of its Activity row)
+  // and counts as shown.
+  const passSeenNow = id => {
+    setPassSeen(id);
+    if (accountHash) markHumanPassSeen(accountHash, id).catch(() => {});
+  };
+  const dismissPass = row => {
+    if (!row?.id) return;
+    setKeptPass(null);
+    passSeenNow(row.id);
+  };
   // The identity sheet follows the state while it is open, and keeps its last text while it closes
   // (the row may go meanwhile, S8).
   const identityOpen = identitySheet && slot === 'identity';
@@ -541,6 +590,24 @@ export default function HomeScreen({navigation}) {
             button="Back up now"
             onPress={openBackup}
             testID="home-backup-card"
+          />
+        ) : null}
+        {slot === 'passReady' ? (
+          <IdentityRow
+            key={`pass-ready-${passRow.id}`}
+            row={passRow}
+            style={valuRow ? styles.secondRow : null}
+            art={<PassFan state={IDENTITY.PROOF_READY} size="tile" testID="home-pass-ready-row-art" />}
+            busy={identityStarting}
+            onPress={() => {
+              if (identityStarting) return;
+              passSeenNow(passRow.id);
+              navigation.navigate('RedesignCredentialDetail', {id: passRow.id});
+            }}
+            hint="Opens your HumanPass"
+            shine={passShining}
+            onClose={() => dismissPass(passRow)}
+            testID="home-pass-ready-row"
           />
         ) : null}
         {slot === 'identity' ? (

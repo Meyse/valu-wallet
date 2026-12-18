@@ -5,6 +5,8 @@ import {ATTESTATIONS_PROVISIONED} from '../../utils/constants/attestations';
 import {parseStoredAttestationHex, serializeStoredAttestation} from '../../utils/attestations/serializedAttestation';
 import {validateMMRfromMmrDatadescriptor} from '../../utils/attestations/validateMmr';
 import {describeCredential, isExpired} from './credentialFormat';
+import {OFFER_PROBLEM} from './credentialOffer';
+import {assertRequestTimesValid, parseRequestHex} from './credentialRequests';
 
 // The field check of an offer (one hash per data descriptor, the hashes give the root), run again
 // on every read: an entry that fails shows as not verified and is not offered for share.
@@ -22,7 +24,10 @@ export const storeKeyOf = mmrDescriptor => Buffer.from(mmrDescriptor.mmrRoot.obj
 // signer: the checked issuer's friendly name (card.issuer from verifyOffer), never a name from the
 // credential data. signerID (an extra field; old screens ignore it) says which identity that name is
 // for, so a stored item shows the name only when it belongs to the identity that signed the data.
-export function buildStoreEntry({mmrDescriptor, signatureData, card, recipientId, now = Date.now()}) {
+// auto: the wallet stored it by itself, with no Accept (the HumanPass that Home fetched from Valu,
+// humanPassOffer.js): the extra field autoStored (old screens ignore it) gives Activity "Pass
+// received" and the Home ready row.
+export function buildStoreEntry({mmrDescriptor, signatureData, card, recipientId, now = Date.now(), auto = false}) {
   return {
     [storeKeyOf(mmrDescriptor)]: {
       name: card.name,
@@ -34,8 +39,27 @@ export function buildStoreEntry({mmrDescriptor, signatureData, card, recipientId
       validated: true,
       internal_id: card.attestationId,
       recipientId: recipientId ?? null,
+      ...(auto ? {autoStored: true} : null),
     },
   };
+}
+
+// True for a stored entry that the wallet stored by itself (buildStoreEntry auto).
+export const isAutoStored = entry => entry?.autoStored === true;
+
+// The last checks before a checked offer is stored, the same for Accept (ReceiveCredential.js) and
+// the HumanPass that Home stores by itself (humanPassOffer.js): the request times are still valid
+// and the credential has not expired (both can change after the check). hex: the offer request.
+// Returns null, or the refusal {problem, reason?, card?}. "Not stored already" is the caller's
+// check (the sheet reads the store as it shows; Home reads it before the write).
+export function acceptRefusal({hex, card, now = new Date()}) {
+  try {
+    assertRequestTimesValid(parseRequestHex(hex));
+  } catch (e) {
+    return {problem: 'request', reason: e?.message};
+  }
+  if (isExpired(card, now)) return {problem: card.expiryUnreadable ? OFFER_PROBLEM.badExpiry : OFFER_PROBLEM.expired, card};
+  return null;
 }
 
 export async function saveCredential(entry, accountHash) {

@@ -10,6 +10,8 @@
 //   the wallet).
 // - The last state read in this app run (memory only), for the status line on the Profile tab
 //   (Max, 2026-12-16): the Profile tab makes no Valu request of its own.
+// - The HumanPass ready row seen (stored, `passSeen`): the store key of the pass (a hash of its
+//   data, no field of it) whose Home ready row was shown (credentials/identityRow.js).
 // Account hashes come from profile names: clearIdentityRecord (account removal, name reuse) drops
 // all of it, so a new profile with an old name starts clean.
 import {useEffect, useState} from 'react';
@@ -68,6 +70,23 @@ export async function dismissIdentityCard(accountHash, state) {
   } catch (e) {
     hidden.set(accountHash, new Set([...(hidden.get(accountHash) ?? []), state]));
   }
+}
+
+// The store key of the HumanPass whose ready row Home showed, or null. A failed read is null: the
+// row shows again, never hidden by mistake.
+export async function readHumanPassSeen(accountHash) {
+  if (!accountHash) return null;
+  try {
+    const seen = (await readRecord(accountHash)).passSeen;
+    return typeof seen === 'string' ? seen : null;
+  } catch (e) {
+    return null;
+  }
+}
+// Throws on a failed write (the row then shows again on the next read).
+export async function markHumanPassSeen(accountHash, id) {
+  if (!accountHash || typeof id !== 'string') return;
+  await writeRecord(accountHash, {passSeen: id});
 }
 
 // The user pressed Verify now (or Continue, Try again) for this profile: from now on the app may

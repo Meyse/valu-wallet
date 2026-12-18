@@ -10,10 +10,10 @@ import {colors, fonts, radius, type} from '../theme/tokens';
 import CredentialCard from './CredentialCard';
 import SheetScreen, {SheetButton} from './SheetScreen';
 import {hostedBytes, OFFER_PROBLEM, readOffer, verifyOffer} from './credentialOffer';
-import {isExpired, isHumanPassCard} from './credentialFormat';
+import {isHumanPassCard} from './credentialFormat';
 import {isTestProfile} from '../../utils/deeplink/requestAccounts';
-import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, validateIncomingRequest, withTimeLimit} from './credentialRequests';
-import {buildStoreEntry, saveCredential, storeKeyOf} from './credentialStore';
+import {CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, parseRequestHex, rememberRequest, validateIncomingRequest, withTimeLimit} from './credentialRequests';
+import {acceptRefusal, buildStoreEntry, saveCredential, storeKeyOf} from './credentialStore';
 import {useStoredCredentials} from './useStoredCredentials';
 import {attestationFileErrorText} from '../../utils/nativeStore/attestationDataStorage';
 import {useLinkedIdentities} from './useLinkedIdentities';
@@ -217,16 +217,11 @@ export default function ReceiveCredential({navigation, route}) {
   const accept = async () => {
     if (state.phase !== 'ready' || !accountHash) return;
     const {result} = state;
-    // Checked again: the request can expire while the sheet is open. Refused as a new review would.
-    try {
-      assertRequestTimesValid(parseRequestHex(hex));
-    } catch (e) {
-      setState({phase: 'refused', problem: 'request', reason: e?.message});
-      return;
-    }
-    // Checked again: the credential can expire while the sheet is open.
-    if (isExpired(result.card, new Date())) {
-      setState({phase: 'refused', problem: result.card.expiryUnreadable ? OFFER_PROBLEM.badExpiry : OFFER_PROBLEM.expired, card: result.card});
+    // Checked again: the request and the credential can expire while the sheet is open. Refused as
+    // a new review would.
+    const refusal = acceptRefusal({hex, card: result.card});
+    if (refusal) {
+      setState({phase: 'refused', ...refusal});
       return;
     }
     setState(s => ({...s, phase: 'saving'}));

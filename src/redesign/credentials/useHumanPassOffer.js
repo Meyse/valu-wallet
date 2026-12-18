@@ -2,13 +2,15 @@
 // check is PROOF_READY and no HumanPass is stored, offerHumanPass decides whether to fetch, show the
 // kept offer again, or do nothing. After a fetch that brought no offer (for example refused because
 // the new Valu ID is not on chain yet), it tries again by itself while Home stays in front
-// (humanPassRetryIn). Returns {offerOpen, hasPass}: the HumanPass card of this profile
-// is open on Home; a HumanPass is in the wallet (the identity check is then done).
+// (humanPassRetryIn). Returns {offerOpen, hasPass, autoPass}: the HumanPass card of this profile
+// is open on Home; a HumanPass is in the wallet (the identity check is then done); the stored
+// HumanPass that Home stored by itself (for the ready row), or null.
 import {useEffect, useRef, useState} from 'react';
 import {useSelector, useStore} from 'react-redux';
 import {IDENTITY} from './proofOfPersonhoodStatus';
 import {useKeptRequestsRead, useOpenRequests} from './credentialRequests';
 import {useStoredCredentials} from './useStoredCredentials';
+import {isAutoStored} from './credentialStore';
 import {humanPassRetryIn, isHumanPassCard, offerHumanPass} from './humanPassOffer';
 
 // While Home is open and in front and the check is APPROVED (the Valu ID is not linked yet), the
@@ -26,6 +28,7 @@ export function useHumanPassOffer({state, focused, active = true, reload}) {
   // Only a read of this profile's store that worked says "no HumanPass" (else nothing is fetched).
   const storedKnown = stored.loaded && stored.current && !stored.error;
   const hasPass = storedKnown && stored.items.some(i => isHumanPassCard(i.card));
+  const autoPass = (storedKnown && stored.items.find(i => isHumanPassCard(i.card) && isAutoStored(i.entry))) || null;
   const offerOpen = useOpenRequests().some(r => r.humanPassOf === accountHash && !!r.title);
   // The kept requests of the profile are read first: a HumanPass offer kept from an earlier app run
   // is shown again, and no new one is fetched (no new record on the server).
@@ -67,5 +70,5 @@ export function useHumanPassOffer({state, focused, active = true, reload}) {
     }, OFFER_POLL_MS);
     return () => clearInterval(timer);
   }, [waiting]);
-  return {offerOpen, hasPass};
+  return {offerOpen, hasPass, autoPass};
 }

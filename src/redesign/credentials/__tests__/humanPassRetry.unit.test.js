@@ -3,6 +3,8 @@
 // identity is not controlled by this wallet", {error, success: false}, no record). Home stayed in
 // front for 8 minutes without the row; only a tab switch fetched again. Now a fetch that brought no
 // offer is tried again after 5 s, 10 s, 20 s, 40 s, then the usual gaps, while Home stays in front.
+// Max, 2026-12-18: the fetched pass is then stored by itself (no request row): these tests expected
+// the request row (offerOpen) for the fetched offer before; now they count the store writes.
 import React from 'react';
 import {act, create} from 'react-test-renderer';
 import {IDENTITY} from '../proofOfPersonhoodStatus';
@@ -15,17 +17,30 @@ const mockStore = {getState: () => mockState};
 jest.mock('react-redux', () => ({useSelector: fn => fn(mockState), useStore: () => mockStore}));
 jest.mock('../useStoredCredentials', () => ({useStoredCredentials: () => mockStored}));
 jest.mock('../credentialRequests', () => ({...jest.requireActual('../credentialRequests'), useKeptRequestsRead: () => true}));
+// The store (credentialStore.saveCredential, the attestation dispatcher, and its read).
+jest.mock('../../../actions/actions/attestations/dispatchers/attestations', () => ({modifyAttestationDataForUser: (...a) => mockSave(...a)}));
+jest.mock('../../../utils/auth/authBox', () => ({requestAttestationData: async () => mockStoreData}));
+let mockStoreData;
+const mockSave = jest.fn();
 jest.mock('../humanPassOffer', () => {
   const actual = jest.requireActual('../humanPassOffer');
   return {...actual, offerHumanPass: args => actual.offerHumanPass(args, mockDeps)};
 });
 
 const {clearRequests, closeRequest, openRequests} = require('../credentialRequests');
-const {RETRY_MIN_MS, resetHumanPassMemory} = require('../humanPassOffer');
+const {RETRY_MIN_MS, VALU_HUMANPASS_ISSUER, keepHumanPassOffer, offerHexOf, resetHumanPassMemory} = require('../humanPassOffer');
+const {decodeHostedPacket, hostedBytes} = require('../credentialOffer');
+const {describeCredential} = require('../credentialFormat');
 const labPass = require('./fixtures/humanpass-none.json');
 
 const NOT_READY = {error: 'Your linked identity is not controlled by this wallet', success: false};
 const card = {name: 'HumanPass', type: 'pass/humanpass', kind: 'pass', issuer: {name: 'ValuAttestation@'}};
+// The lab pass as the check gives it, signed by the Valu identity of testnet (the profiles here).
+const checkedPass = () => {
+  const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(labPass.dataHex));
+  signatureData.identityID = VALU_HUMANPASS_ISSUER.VRSCTEST;
+  return {phase: 'ready', result: {card: {...describeCredential(mmrDescriptor), name: 'HumanPass', issuer: {iAddress: signatureData.identityID}}, mmrDescriptor, signatureData}};
+};
 const account = hash => ({accountHash: hash, testnetOverrides: {VRSC: 'VRSCTEST'}});
 
 let last;
@@ -64,6 +79,7 @@ describe('the HumanPass offer is tried again while Home stays in front', () => {
     }
   };
   const fetches = () => valu.getValuAttestationStatus.mock.calls.length;
+  const stored = () => mockSave.mock.calls.length;
 
   beforeEach(() => {
     jest.useFakeTimers();
@@ -72,7 +88,10 @@ describe('the HumanPass offer is tried again while Home stays in front', () => {
     mockState = {authentication: {signedIn: true, sessionEpoch: 1, activeAccount: account('acc1')}};
     mockStored = {loaded: true, current: true, error: null, items: []};
     valu = {getValuAttestationStatus: jest.fn(async () => ({data: labPass.deeplink}))};
-    check = jest.fn(async () => ({phase: 'ready', result: {card, signatureData: {}}}));
+    check = jest.fn(async () => checkedPass());
+    mockStoreData = {};
+    mockSave.mockReset();
+    mockSave.mockImplementation(async entry => Object.assign(mockStoreData, entry));
     mockDeps = {valu, check, linkedIds: async () => ['iHolder'], hasProof: async () => false, dev: false};
   });
   afterEach(() => {
@@ -81,15 +100,16 @@ describe('the HumanPass offer is tried again while Home stays in front', () => {
     jest.useRealTimers();
   });
 
-  it('a first fetch refused as "identity not ready": tried again after 5 s, and the row shows', async () => {
+  it('a first fetch refused as "identity not ready": tried again after 5 s, and the pass is stored', async () => {
     valu.getValuAttestationStatus.mockResolvedValueOnce(NOT_READY);
     await render();
     expect(fetches()).toBe(1);
-    expect(last.offerOpen).toBe(false);
+    expect(stored()).toBe(0);
     await wait(5000);
     expect(fetches()).toBe(2);
-    expect(last.offerOpen).toBe(true);
-    // One successful fetch only: nothing more while the row is open.
+    expect(stored()).toBe(1);
+    expect(last.offerOpen).toBe(false);
+    // One successful fetch only: nothing more after it.
     await wait(30 * 60 * 1000);
     expect(fetches()).toBe(2);
   });
@@ -105,7 +125,7 @@ describe('the HumanPass offer is tried again while Home stays in front', () => {
     }
     seen.push(fetches());
     expect(seen).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    expect(last.offerOpen).toBe(false);
+    expect(stored()).toBe(0);
   });
 
   it.each([
@@ -121,7 +141,7 @@ describe('the HumanPass offer is tried again while Home stays in front', () => {
     await update({});
     await wait(1000);
     expect(fetches()).toBe(2);
-    expect(last.offerOpen).toBe(true);
+    expect(stored()).toBe(1);
   });
 
   it('stops when a HumanPass is stored', async () => {
@@ -153,11 +173,11 @@ describe('the HumanPass offer is tried again while Home stays in front', () => {
     await render();
     await wait(30 * 60 * 1000);
     expect(fetches()).toBe(1);
-    expect(last.offerOpen).toBe(false);
+    expect(stored()).toBe(0);
     await update({focused: false});
     await update({});
     expect(fetches()).toBe(2);
-    expect(last.offerOpen).toBe(true);
+    expect(stored()).toBe(1);
   });
 
   it('a check that could not finish: the kept offer is checked again by itself, no new fetch', async () => {
@@ -166,13 +186,23 @@ describe('the HumanPass offer is tried again while Home stays in front', () => {
     await wait(RETRY_MIN_MS);
     expect(check).toHaveBeenCalledTimes(2);
     expect(fetches()).toBe(1);
-    expect(last.offerOpen).toBe(true);
+    expect(stored()).toBe(1);
   });
 
-  it('a dismissed row stays away while Home stays in front, and comes back at a later focus', async () => {
-    valu.getValuAttestationStatus.mockResolvedValueOnce(NOT_READY);
+  it('a failed store write: the same offer is stored by itself at the next gap, no new fetch', async () => {
+    mockSave.mockRejectedValueOnce(new Error('disk full'));
     await render();
-    await wait(5000);
+    expect(stored()).toBe(1);
+    expect(Object.keys(mockStoreData)).toEqual([]);
+    await wait(RETRY_MIN_MS);
+    expect(stored()).toBe(2);
+    expect(Object.keys(mockStoreData)).toHaveLength(1);
+    expect(fetches()).toBe(1);
+  });
+
+  it('a request row kept from an earlier version stays a row (no store); dismissed, it stays away while Home stays in front, and comes back at a later focus', async () => {
+    keepHumanPassOffer('acc1', offerHexOf(labPass.deeplink));
+    await render();
     expect(last.offerOpen).toBe(true);
     await act(async () => {
       closeRequest(openRequests()[0].hex);
@@ -187,6 +217,7 @@ describe('the HumanPass offer is tried again while Home stays in front', () => {
     await update({focused: false});
     await update({});
     expect(last.offerOpen).toBe(true);
-    expect(fetches()).toBe(2);
+    expect(fetches()).toBe(0);
+    expect(stored()).toBe(0);
   });
 });

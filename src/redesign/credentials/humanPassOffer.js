@@ -2,8 +2,11 @@
 // linked (PROOF_READY), the wallet asks Valu for the HumanPass (POST /get-attestation with
 // {credential: "humanpass"}). The reply is a verus:// deeplink of a signed offer request. The wallet
 // checks it as the Receive sheet does (checkOfferRequest: request signature, hash, MMR, issuer
-// signature, recipient, expiry) and only then shows it as an open request card on Home; "See more"
-// opens the Receive sheet, which has Accept.
+// signature, recipient, expiry). An offer of a fetch of this app run that the pinned Valu identity
+// signed (VALU_HUMANPASS_ISSUER) is then stored at once, with the last checks of Accept (Max,
+// 2026-12-18: no Receive sheet, no Accept); Home shows "Your HumanPass is ready". A HumanPass offer
+// kept from an earlier app run (an open request row of an earlier version, or of a scan) stays an
+// open request row, as before: its Receive sheet has Accept. Scans and deeplinks never come here.
 //
 // Each /get-attestation call makes a new record on the server, so the call is rare: at most one
 // successful fetch per profile per app run, only while no HumanPass is stored and no offer card is
@@ -14,14 +17,26 @@
 // The open card is kept for the profile with the other open requests (credentialRequests.js), so
 // after an app restart it is the kept offer (keepHumanPassOffer). No server text is ever shown.
 import {DEEPLINK_PROTOCOL_URL_STRING, GenericRequest, VERUS_MOBILE_GENERIC_REQUEST_HANDLER_ID} from 'verus-typescript-primitives';
-import {hasProof, isOfferDeeplink} from './proofOfPersonhoodStatus';
+import {hasProof, isOfferDeeplink, isProofEntry} from './proofOfPersonhoodStatus';
 import {HUMANPASS_NAME, HUMANPASS_TYPE, isHumanPassCard} from './credentialFormat';
 import {classifyRequest, readOffer, REQUEST_KIND} from './credentialOffer';
 import {openRequests, parseRequestHex, rememberRequest, ROUTE_FOR_KIND, withTimeLimit} from './credentialRequests';
 import {blocksMainnetInDev} from './devNetworkGuard';
+import {acceptRefusal, buildStoreEntry, saveCredential, storeKeyOf} from './credentialStore';
+import {isTestProfile} from '../../utils/deeplink/requestAccounts';
 
 // The body of POST /get-attestation that asks for the HumanPass.
 export const HUMANPASS_REQUEST = Object.freeze({credential: 'humanpass'});
+
+// The Valu identity that signs the HumanPass, per network (the i-address of the checked issuer
+// signature, signatureData.identityID). Home stores a fetched HumanPass by itself only when the
+// identity of the open profile's network signed it; any other signer is refused. Source: the Valu
+// API server code (routes/account.js, branch Staging1) and a chain lookup of each name (2026-12-18).
+export const VALU_HUMANPASS_ISSUER = Object.freeze({
+  VRSCTEST: 'iRausUgB2qZBkGg9ooE1VmbDApvGLi7AZg', // ValuAttestation.VRSCTEST@
+  VRSC: 'i8mq7inkLvNRwYQNTtt3uaaJCs5YkKxjGg', // ValuLogin.VRSC@
+});
+export const valuIssuerFor = account => VALU_HUMANPASS_ISSUER[isTestProfile(account) ? 'VRSCTEST' : 'VRSC'];
 export {HUMANPASS_NAME, HUMANPASS_TYPE, isHumanPassCard};
 
 // After a failed fetch or check: the next try waits at least this long (doubled each time, at most
@@ -50,8 +65,9 @@ export function humanPassRetryIn(accountHash, now = Date.now()) {
   return Math.max(0, last.at + retryGap(last.failures, last.quick) - now);
 }
 
-// accountHash -> {phase: 'inFlight' | 'offered' | 'failed', hex (the kept offer, or null), failures,
-// at}. Memory of this app run only.
+// accountHash -> {phase: 'inFlight' | 'offered' | 'failed', hex (the kept offer, or null), own (hex
+// came from a fetch of this app run: it may be stored by itself), failures, at}. Memory of this app
+// run only.
 const memory = new Map();
 // accountHash -> a number raised by clearHumanPassMemory: a run that began before it writes nothing.
 const generations = new Map();
@@ -114,11 +130,20 @@ const linkedIdsOfStore = async () => {
   return flattenLinkedIds(data?.linked_ids).map(i => i.iAddress);
 };
 
+// The decrypted store of the open profile. Throws when it cannot be read (hasProof says "none" then,
+// which is not enough before a write).
+const readStore = async () => {
+  const {requestAttestationData} = require('../../utils/auth/authBox');
+  const {ATTESTATIONS_PROVISIONED} = require('../../utils/constants/attestations');
+  return (await requestAttestationData(ATTESTATIONS_PROVISIONED)) || {};
+};
+
 /**
- * Shows the HumanPass offer card on Home when the rules above allow it. Call it at each Home focus
- * while the state is PROOF_READY and no HumanPass is stored (hasPass). Resolves to what it did:
- * 'shown', 'open' (a card is open), 'busy' (a fetch runs), 'wait' (after a failure, too soon),
- * 'stale' (the profile or session changed), 'failed', 'blocked' (dev mainnet guard), 'none'.
+ * Gets the HumanPass on Home when the rules above allow it. Call it at each Home focus while the
+ * state is PROOF_READY and no HumanPass is stored (hasPass). Resolves to what it did: 'stored' (the
+ * fetched pass is in the wallet), 'shown' (a kept offer is an open request card again), 'open' (a
+ * card is open), 'busy' (a fetch runs), 'wait' (after a failure, too soon), 'stale' (the profile or
+ * session changed), 'failed', 'blocked' (dev mainnet guard), 'none'.
  * deps (tests): valu, check, linkedIds, hasProof, dev, now.
  */
 export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
@@ -159,17 +184,21 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
   write({...last, phase: 'inFlight'});
   const failures = last?.phase === 'failed' ? last.failures : 0;
   let hex = kept;
-  // keepHex: the check could not finish (connection, time limit): the same offer is checked again
-  // next time, no new record. A refused offer is dropped: the next try fetches a new one.
+  // own: the offer came from a fetch of this app run (not a kept request row of an earlier run).
+  let own = kept ? last.own === true : true;
+  // keepHex: the check could not finish (connection, time limit), or the store could not be read
+  // or written: the same offer is tried again next time, no new record. A refused offer is
+  // dropped: the next try fetches a new one.
   // quick: the fetch brought no offer (no record on the server): the first tries come soon.
   const fail = (keepHex = false, quick = false) => {
-    write({phase: 'failed', hex: keepHex ? hex : null, failures: failures + 1, at: now(), quick});
+    write({phase: 'failed', hex: keepHex ? hex : null, own: keepHex && own, failures: failures + 1, at: now(), quick});
     return 'failed';
   };
   try {
     if (!hex) {
       const {default: ValuProvider} = deps.valu ? {default: deps.valu} : require('../../utils/services/ValuProvider');
       hex = await fetchHumanPassOffer({scope, guard}, ValuProvider);
+      own = true;
     }
   } catch (e) {
     if (e?.code === 'SESSION_CHANGED') {
@@ -181,13 +210,46 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
   // From here the offer exists on the server: it is kept for this profile (memory keyed by the
   // profile), also when the session changed meanwhile. It is shown only in a session of this
   // profile, after a full check against that session's linked IDs.
-  const keep = () => write({phase: 'offered', hex, failures: 0, at: now()});
+  const keep = () => write({phase: 'offered', hex, own, failures: 0, at: now()});
+  // The fetched HumanPass into the store, with the last checks of Accept (acceptRefusal) and the
+  // entry of Accept, marked as stored by itself. A store that cannot be read or written stores
+  // nothing and keeps the offer for the next try. Written only for this profile and session.
+  const storeOwn = async (result, recipientId) => {
+    const card = result.card;
+    let data;
+    try {
+      data = await readStore();
+    } catch (e) {
+      return fail(true);
+    }
+    if (!current()) {
+      keep();
+      return 'stale';
+    }
+    // Stored already (a scan of the same pass, or a pass from before), or a card of it is open.
+    if (Object.values(data).some(isProofEntry) || storeKeyOf(result.mmrDescriptor) in data || cardOpenFor(accountHash)) {
+      keep();
+      return 'none';
+    }
+    if (acceptRefusal({hex, card})) return fail();
+    if (!current()) {
+      keep();
+      return 'stale';
+    }
+    try {
+      await saveCredential(buildStoreEntry({...result, recipientId, auto: true}), accountHash);
+    } catch (e) {
+      return fail(true);
+    }
+    require('./identityNames').rememberIdentityName(result.signatureData?.systemID, card.issuer?.iAddress, card.issuer?.name);
+    keep();
+    return 'stored';
+  };
   if (!current()) {
     keep();
     return 'stale';
   }
   try {
-    const {isTestProfile} = require('../../utils/deeplink/requestAccounts');
     const ownIdentityIds = await (deps.linkedIds ?? linkedIdsOfStore)();
     if (!current()) {
       keep();
@@ -208,6 +270,14 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
     if (next?.phase !== 'ready') return fail(CHECK_NOT_FINISHED.has(next?.problem));
     // The offer must be the HumanPass (the reply of this request is nothing else).
     if (!isHumanPassCard(next.result?.card)) return fail();
+    if (own) {
+      // Stored by itself only when the Valu identity of this network signed it (the checked
+      // signer). Any other signer is refused as a refused offer is.
+      if (next.result.signatureData?.identityID !== valuIssuerFor(account)) return fail();
+      return await storeOwn(next.result, offer.requiredRecipient);
+    }
+    const card = next.result.card;
+    const {rememberIdentityName} = require('./identityNames');
     // Accepted or opened elsewhere meanwhile (a scan of the same pass): no second card.
     if ((await (deps.hasProof ?? hasProof)()) || cardOpenFor(accountHash)) {
       keep();
@@ -217,8 +287,6 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
       keep();
       return 'stale';
     }
-    const card = next.result.card;
-    const {rememberIdentityName} = require('./identityNames');
     rememberIdentityName(next.result.signatureData?.systemID, card.issuer?.iAddress, card.issuer?.name);
     rememberRequest(hex, {
       kind: card.kind,
