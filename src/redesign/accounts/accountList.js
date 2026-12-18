@@ -149,6 +149,17 @@ export const accountAfterRemoval = (accounts = [], removedHash, previousHash) =>
   return rest.find(account => account.accountHash === previousHash) ?? rest[0] ?? null;
 };
 
+// M1: the stored row heights (by account) after a row measured `height` (dp). Android puts a row on
+// whole pixels, so at a non-integer density the same row measures up to one pixel more or less at
+// another place. A change of 1 dp or less is kept out: else the step and the row positions feed
+// each other and the card moves up and down on each frame.
+export const storeRowHeight = (heights, accountHash, height) => {
+  const next = Math.ceil(height);
+  const prev = heights[accountHash];
+  if (prev != null && Math.abs(next - prev) <= 1) return heights;
+  return {...heights, [accountHash]: next};
+};
+
 // M1: the list order after moving the account at `from` to `to`.
 // What a screen reader says after a move in Manage profiles. to: the new index (from 0).
 export const movedText = (name, to, count) => `${name} moved to position ${to + 1} of ${count}`;
