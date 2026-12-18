@@ -31,6 +31,8 @@ import {
   valuIdSlideLabel,
 } from '../credentials/valuIdRow';
 import {useProfileLook, writeValuId} from '../state/profileLook';
+import {useValuIdRecheck} from '../state/valuIdClaim';
+import {noteValuIdSheetClosed} from './valuIdSheetClosed';
 import {colors, type} from '../theme/tokens';
 import ValuIdSlideArt, {SLIDE_ART_H, slideArtSize} from './ValuIdSlideArt';
 
@@ -158,6 +160,9 @@ function Dots({scrollX, pageWidth, page, onPage}) {
 }
 
 export default function ValuIdSheet({navigation}) {
+  // The chain check of a pending ID runs while a screen that shows it has focus; Home loses the
+  // focus to this sheet, so the sheet runs it (one check at a time per profile, valuIdClaim.js).
+  useValuIdRecheck();
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
   const look = useProfileLook(accountHash);
   const id = look?.valuId ?? null;
@@ -189,12 +194,22 @@ export default function ValuIdSheet({navigation}) {
   const seenFqn = useRef(null);
   seenFqn.current = bottom?.kind === 'ready' ? bottom.fqn : null;
   const hash = useRef(accountHash);
-  useEffect(
-    () => () => {
-      if (seenFqn.current && hash.current) writeValuId(hash.current, markValuIdSeen(seenFqn.current)).catch(() => {});
-    },
-    [],
-  );
+  useEffect(() => {
+    const markSeen = () => {
+      const fqn = seenFqn.current;
+      if (!fqn || !hash.current) return;
+      noteValuIdSheetClosed(fqn);
+      // A failed write shows the row again on the next Home visit (never hides it by mistake).
+      writeValuId(hash.current, markValuIdSeen(fqn)).catch(() => {});
+    };
+    // beforeRemove: before Home gets the focus back (Done, the X, a drag down, Back). The unmount
+    // covers a sheet that goes with its whole stack (lock, sign-out).
+    const off = navigation.addListener?.('beforeRemove', markSeen);
+    return () => {
+      off?.();
+      markSeen();
+    };
+  }, [navigation]);
 
   const close = () => navigation.goBack();
   const leaving = useRef(false);

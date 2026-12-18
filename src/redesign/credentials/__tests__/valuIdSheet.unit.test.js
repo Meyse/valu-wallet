@@ -106,3 +106,14 @@ describe('identity check row with no Valu ID', () => {
     });
   });
 });
+
+describe('ready ID closed in the tall sheet', () => {
+  it('Home leaves out that row at once (before the stored "seen" lands), and only that one', () => {
+    const {noteValuIdSheetClosed, valuIdClosedInSheet} = require('../../home/valuIdSheetClosed');
+    expect(valuIdClosedInSheet(FQN)).toBe(false);
+    noteValuIdSheetClosed(FQN);
+    expect(valuIdClosedInSheet(FQN)).toBe(true);
+    expect(valuIdClosedInSheet('other_1234.valuid@')).toBe(false);
+    expect(valuIdClosedInSheet(null)).toBe(false);
+  });
+});
