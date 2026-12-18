@@ -1529,4 +1529,29 @@ describe('the server answer: "Create your Valu ID" only when the server says no 
     expect(await rowOf()).toMatchObject(WAITING);
     await noOffer();
   });
+
+  it('a lock during a search starts no second server read while signed out; no search starts while signed out', async () => {
+    list();
+    let release;
+    mockAttestationStatus.mockImplementationOnce(() => new Promise(r => (release = () => r(serverSays(null)))));
+    const run = restore();
+    await new Promise(r => setTimeout(r, 20));
+    // The lock: signed out, a new session; the account is still there during the teardown.
+    mockState = {...mockState, authentication: {...mockState.authentication, signedIn: false, sessionEpoch: 2}};
+    release();
+    expect(await run).toBeNull();
+    await new Promise(r => setTimeout(r, 20));
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(1);
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(1);
+    for (const reason of ['start', 'focus', 'retry', 'online', 'restore']) {
+      expect(await runValuIdSearch({getState, now: () => NOW + 1000}, {reason}, deps())).toBeNull();
+    }
+    expect(await searchBeforeOffer({getState, now: () => NOW + RECHECK_GAP_MS}, deps())).toBe('go');
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(1);
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(1);
+    // Signed in again: the search runs.
+    mockState = stateFor(account(), 3);
+    expect(await runValuIdSearch({getState, now: () => NOW + 2000}, {reason: 'focus'}, deps())).toBe(SEARCH.NONE);
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(2);
+  });
 });

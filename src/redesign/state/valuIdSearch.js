@@ -18,7 +18,7 @@
 // Home focus (at most every SEARCH_GAP_MS while the answer is unknown), when the connection returns
 // (NetInfo), and by "Try again". Never for a new-user profile (welcome kind 'created': its claim or
 // Skip owns the record), never while a claim runs, never for a profile with an ID record in any
-// state.
+// state, never while signed out (a lock).
 // After "none" (and the server's none, see below): the offer of a Valu ID is set (Home shows "Create
 // your Valu ID", as after Skip) with idOfferFrom 'search'. Such a profile is searched again, silently (the offer row stays while it
 // runs; an unknown answer shows "Waiting for a connection.", never the offer row): at each app start, on a Home focus and when the app comes
@@ -363,6 +363,9 @@ export function runValuIdSearch(ctx, {reason = 'focus'} = {}, deps = {}) {
   }
   if (!accountHash) return Promise.resolve(null);
   const state = ctx.getState();
+  // Signed in only: a lock signs out first and drops the account later (review 2026-12-18: a search
+  // in that gap asked the server for a closed session).
+  if (state.authentication.signedIn !== true) return Promise.resolve(null);
   const wallet = walletOf(state.authentication.activeAccount);
   if (!wallet) return Promise.resolve(null);
   // An answer for another wallet under this hash (a removed profile's name used again): gone.
@@ -384,7 +387,8 @@ export function runValuIdSearch(ctx, {reason = 'focus'} = {}, deps = {}) {
       running.delete(key);
       // Dropped by a new session of the same profile (a lock and unlock during the search): the
       // open session gets its own search (Astra review: none started until the next focus).
-      if (dropped && ctx.getState().authentication.activeAccount?.accountHash === accountHash) {
+      const after = ctx.getState().authentication;
+      if (dropped && after.signedIn === true && after.activeAccount?.accountHash === accountHash) {
         setTimeout(() => runValuIdSearch(ctx, {reason: 'retry'}, deps), 0);
       }
     });
