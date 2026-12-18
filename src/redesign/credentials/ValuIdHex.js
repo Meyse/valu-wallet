@@ -138,5 +138,8 @@ function HexLook({state, size, bare = false, testID}) {
 const styles = StyleSheet.create({
   // The 40 x 40 row tile (as PassFan's tile and the Activity row avatars).
   tile: {width: 40, height: 40, borderRadius: 12, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center'},
-  over: {...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center'},
+  // absoluteFill, not absoluteFillObject: React Native 0.88 has no absoluteFillObject, and its spread
+  // left this layer in the flow, under the first one, so the ready hexagon sat half a hexagon low in
+  // its tile (QA 2026-12-18).
+  over: {...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center'},
 });
