@@ -87,7 +87,7 @@ same subject.
 | 2026-12-17 | Share Request: no "Sending also confirms" line for a search on the credential's own name (Max: "I don't want us to show that"); the credential row already shows the name. A search on a field that does not leave keeps its line ("Sending also confirms that the date of birth is …"), because it says what else the answer reveals. With no such line left, nothing stays in its place. |
 | 2026-12-17 | Open requests and shared Activity survive an app restart (Max: "that should indeed survive"); until now they were memory only, for one session. Kept per profile in the encrypted credentials file (the profile's own entry, its password, removed with the profile); a locked app or another profile shows none. Kept: an open request as it came (to open it again) with its row words (name, issuer or ask, time), at most 20 and 30 days; a share as its Activity row only (requester, "You shared your <name>", time, Signed), the newest 50, never a shared value or the response; a mark of each answered share request. A request opened again is checked again as a new scan; one that expired or was answered (a share sent before, a request the requester answers with "already answered", a credential already in the wallet: "Already in your wallet") offers no Send or Accept, and its row goes when the sheet closes. A kept HumanPass offer is the profile's offer: no new one is fetched while it is open. A read or write that fails keeps the rows of the session. |
 | 2026-12-17 | Edit profile (Max, spec "Edit profile, option A"): one page to change the photo, the profile name, the icon and its colour after sign-up (`accounts/EditProfile.js`). Opened from the Profile tab: a tap on the photo, and the "Edit profile" row (it replaces the "Profile name" row and its page; no Settings row). iOS: the full-height system sheet with Cancel and Done in the system navigation bar; Done is off until something changes. Android: a full-screen page with the back arrow in its 40 dp circle, the title next to it on the left, and Save (off until a change). Order: the photo with Add photo / Change photo, Name (iOS: the inset grouped row with a clear button; Android: the app's own field, label above, count under it; footer "Only you see this name."), the Icon and Color rows of Customize your profile, and the Valu ID, read only ("Your Valu ID name can't be changed. Others see it."; left out without an ID). Cancel or Back with changes asks "Discard changes?" (native alert). Photo: Take photo / Choose photo, then a round crop (react-native-image-crop-picker), then Set; Remove photo goes back to the placeholder. The placeholder photo is the first letter of the profile name, white, on a soft grey gradient (`#5E5E61` to `#363638`); it replaces the grey dithered figure. Profile name limit: 16 characters. |
-| 2026-12-18 | Valu ID sheet with three slides (Max, spec of 2026-12-18): the Home Valu ID row opens one tall sheet (detent 1.0, the platform chrome of the credential view: iOS grabber and X, Android handle and X, no visible title) in the states "Create your Valu ID" (offer; row line "Free. No more passwords."), "Making your Valu ID" and "Taking longer". It is the one tall sheet with a pager and dots: three slides (gradient line art, title 28 / 36, one line 16 / 22), three page dots that follow the swipe, and a fixed bottom part that does not move with it (one filled white button "Create your free Valu ID", or the status with the moving bar, or "Your Valu ID is ready", the ID and a white "Done" when the ID is made while it is open). Ready, Not made and Name not available keep the small sheet. The ready moment on Home is one shine across the row (variation 3 of `celebrations-part.html`), once per ID, none with Reduce Motion. The identity check row of a profile that skipped both steps opens the small sheet "First, create your Valu ID" (one white button), which leads to Create a Valu@ address and then to the same intro screen as in onboarding before the Sumsub check ("Get your HumanPass", the pass fan, Verify now and Do it later; `VerifyIdentity` in its Home mode). On this path "Do it later", Continue and Back go to Home. For this sheet only, this replaces "no full height detent for a new sheet", the "no pager, no dots, no sideways swipe" of the Credentials tab, and the blue lone sheet button (the buttons of these Valu ID sheets are white). See [Valu ID sheet](#valu-id-sheet). |
+| 2026-12-18 | Valu ID sheet with three slides (Max, spec of 2026-12-18): the Home Valu ID row opens one tall sheet (detent 1.0, the platform chrome of the credential view: iOS grabber and X, Android handle and X, no visible title) in the states "Create your Valu ID" (offer; row line "Free. No more passwords."), "Making your Valu ID" and "Taking longer". It is the one tall sheet with a pager and dots: three slides (gradient line art, title 28 / 36, one line 16 / 22), three page dots that follow the swipe, and a fixed bottom part that does not move with it (one filled white button "Create your free Valu ID", or the status with the moving bar, or "Your Valu ID is ready", the ID and a white "Done" when the ID is made while it is open). Ready, Not made and Name not available keep the small sheet. The ready moment on Home is one shine across the row (variation 3 of `celebrations-part.html`), once per ID, none with Reduce Motion. The identity check row of a profile that skipped both steps opens the small sheet "First, create your Valu ID" (one white button), which leads to Create a Valu@ address and then to the same intro screen as in onboarding before the Sumsub check ("Get your HumanPass", the pass fan, Verify now and Do it later; `VerifyIdentity` in its Home mode). On this path "Do it later", Continue and Back go to Home. (Later the same day: that intro is a tall sheet over Home, see [Valu ID sheet](#valu-id-sheet).) For this sheet only, this replaces "no full height detent for a new sheet", the "no pager, no dots, no sideways swipe" of the Credentials tab, and the blue lone sheet button (the buttons of these Valu ID sheets are white). See [Valu ID sheet](#valu-id-sheet). |
 
 ### Artboards
 
@@ -1032,7 +1032,10 @@ below stay as the reference of the Paper artboard; the backup card on Home
   dismisses the request. One screen reader element per row: the name, the
   kind with the issuer, and the time. Several requests: one card, the 1 px
   Activity line (`--color-border-subtle`) between the rows, under the text.
-- Sheet: the [Sheet](#sheet-and-alert) with the fan (150 wide) in place of
+- Sheet: not started, not finished and try again open the tall
+  ["Get your HumanPass" sheet](#valu-id-sheet) (2026-12-18); the small
+  sheet below stays for the other states and for the debug preview.
+  The [Sheet](#sheet-and-alert) with the fan (150 wide) in place of
   the 48 icon, title, text, then Verify now / Continue (blue, the sheet
   exception) with "Not now" (the dark button), or one blue "Try again", or no button (the app reads the
   status by itself). S5 (rejected for good) has one quiet "Hide"
@@ -1215,6 +1218,25 @@ and dots; no other sheet gets them.
   fit the sheet, also on a 360 × 640 dp phone; only at a very large text
   size, with the art at its smallest, does the content scroll.
 - Do not: add a pager or dots to any other sheet.
+- "Get your HumanPass" sheet (2026-12-18, Max): on Home the identity check
+  intro is a tall sheet in this form (`SheetScreen` with `fill`, detent
+  1.0, the same platform chrome and closing; no visible title, "Identity
+  check" is the screen reader header), route `RedesignVerifyIdentitySheet`
+  (`IDENTITY_INTRO_SHEET`). Content: the onboarding step itself
+  (`VerifyIdentity`, mode `sheet`): the pass fan, "Get your HumanPass", the
+  text, then the step's button group pinned at the bottom above the bottom
+  inset (white "Verify now", "Do it later" text button; the content scrolls
+  above it at a large text size). No logo tile. Behind the whole sheet, up
+  to its top corners: the onboarding glow (`OnboardingBackground`, the scene
+  of this step), cut by the sheet's corners; Reduce Motion as in
+  onboarding. The identity check row opens it in a state that starts a
+  check (not started, not finished, try again) when the profile has a Valu
+  ID (also while it is made); this replaces the small "Verify now" / "Not
+  now" sheet (`identityRowOpens`). With no Valu ID, "First, create your
+  Valu ID" leads to the name screen, whose Continue goes back to Home and
+  raises this sheet. "Do it later", the X, a drag down and Back close it
+  (Home). The other row states keep their small sheet; the debug preview of
+  a state too. Onboarding keeps its full-screen step.
 
 ### Asset row
 

@@ -13,8 +13,8 @@
 // Create your Valu ID after Skip; fresh: true). The wallet exists: Continue starts the claim at once
 // and goes back. No Skip.
 // then: 'identityCheck' (Max, 2026-12-18: "First, create your Valu ID" of the Home identity check
-// row): after Continue the page is replaced by the onboarding intro "Get your HumanPass"
-// (RedesignVerifyIdentity: VerifyIdentity.js, mode home), so Back and every button there go to Home.
+// row): after Continue the page goes back to Home and the tall sheet "Get your HumanPass"
+// (IDENTITY_INTRO_SHEET: VerifyIdentity.js, mode sheet) rises over Home; every way out of it is Home.
 // DESIGN.md: the white primary button (height 50), the text button, the DESIGN.md field and card.
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {AccessibilityInfo, ActivityIndicator, Keyboard, Platform, Pressable, StyleSheet, View} from 'react-native';
@@ -24,6 +24,7 @@ import {Text, TextInput} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {DenseScreen, Heading, TopBar, useFocusOnArrival, useRevealOnFocus} from '../../components/Layout';
 import Sheet from '../../components/Sheet';
+import {IDENTITY_INTRO_SHEET} from '../../credentials/identityRow';
 import Icon from '../../components/Icon';
 import {
   FREE_ID,
@@ -229,8 +230,15 @@ export default function CreateValuId({navigation, route}) {
     if (!available || !label) return;
     if (retry) {
       startValuIdClaim(label, {getState: store.getState});
-      if (thenCheck) navigation.replace('RedesignVerifyIdentity');
-      else navigation.goBack();
+      if (thenCheck) {
+        // The sheet is a screen of the sheet stack around the Home stack (HomeShell.js): the page
+        // leaves the Home stack, then the sheet stack raises the sheet over Home. The keyboard goes
+        // first, so it never stays over the sheet.
+        const sheets = navigation.getParent?.();
+        Keyboard.dismiss();
+        navigation.goBack();
+        (sheets ?? navigation).navigate(IDENTITY_INTRO_SHEET);
+      } else navigation.goBack();
       return;
     }
     ob.setValuIdChoice({label, name: freeIdNamePart(label)});

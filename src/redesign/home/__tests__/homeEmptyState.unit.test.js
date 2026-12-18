@@ -193,8 +193,13 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
     await recordWalletMade(hashOf('Main wallet'), 'created');
   });
 
-  it('a skipped check: the S0 row from local state, with no Valu request; one tap opens the sheet; "Not now" hides it until the next start', async () => {
-    let renderer = await renderHome();
+  // Max, 2026-12-18: a state that starts a check opens the tall sheet "Get your HumanPass" (it
+  // replaces the small "Verify now" / "Not now" sheet; the row's close button still hides the row).
+  // The check itself runs in that sheet (VerifyIdentity, mode sheet; useIdentityCheck), so the
+  // Home tests of Verify now in the small sheet went (identityCheck.unit and verifyIdentityStep
+  // cover the check).
+  it('a skipped check: the S0 row from local state, with no Valu request; one tap raises the tall sheet "Get your HumanPass", no small sheet', async () => {
+    const renderer = await renderHome();
     expect(mockAttestation).not.toHaveBeenCalled();
     expect(has(renderer, 'home-identity-row')).toBe(true);
     expect(has(renderer, 'home-welcome')).toBe(false);
@@ -203,63 +208,12 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
     expect(row.props.accessibilityHint).toBe('Opens details');
 
     await press(renderer, 'home-identity-row');
-    const open = sheet('home-identity-sheet');
-    expect(open.visible).toBe(true);
-    expect(open.title).toBe('Verify your identity');
-    expect(open.body).toBe('Get your HumanPass. It is free and takes a few minutes.');
-    // In a sheet the confirm button is blue, the second the dark button (Max, 2026-12-15).
-    expect(open.buttons.map(b => [b.label, b.variant])).toEqual([
-      ['Verify now', 'accent'],
-      ['Not now', 'subtle'],
-    ]);
-
-    await act(async () => open.buttons[1].onPress());
-    expect(sheet('home-identity-sheet').visible).toBe(false);
-    expect(has(renderer, 'home-identity-row')).toBe(false);
-    expect(has(renderer, 'home-requests-empty')).toBe(true);
-    act(() => renderer.unmount());
-
-    // Same app run: still hidden. Next start: back.
-    renderer = await renderHome();
-    expect(has(renderer, 'home-identity-row')).toBe(false);
-    act(() => renderer.unmount());
-    resetIdentityHidden();
-    renderer = await renderHome();
-    expect(has(renderer, 'home-identity-row')).toBe(true);
-    expect(mockAttestation).not.toHaveBeenCalled();
-    act(() => renderer.unmount());
-  });
-
-  it('Verify now: the sheet closes, then the check opens; from then on Home reads Valu for this profile', async () => {
-    mockLaunch.mockResolvedValue({outcome: 'pending', status: 'Pending'});
-    // The read before the check (no check on the server yet), then the read after it.
-    mockAttestation.mockResolvedValueOnce(NOT_STARTED_REPLY);
-    mockAttestation.mockResolvedValue({
-      reply: {success: true, data: {status: 'VALU_POL_PENDING', review: {reviewStatus: 'pending', reviewAnswer: null, reviewRejectType: null, reasonCode: null}}},
-    });
-    let renderer = await renderHome();
-    await press(renderer, 'home-identity-row');
-    await act(async () => sheet('home-identity-sheet').buttons[0].onPress());
-    expect(sheet('home-identity-sheet').visible).toBe(false);
-    // The SDK screens open only once the sheet is gone.
+    expect(navigation.navigate).toHaveBeenCalledWith('RedesignVerifyIdentitySheet');
+    expect(sheet('home-identity-sheet')?.visible).not.toBe(true);
+    expect(sheet('home-needs-valu-id-sheet')?.visible).not.toBe(true);
+    // Home starts no check itself: the sheet does.
     expect(mockLaunch).not.toHaveBeenCalled();
-    await act(async () => sheet('home-identity-sheet').onDismiss());
-    expect(mockLaunch).toHaveBeenCalledTimes(1);
-    expect(await readIdentityStarted(hash())).toBe(true);
-    expect(textOf(renderer)).toContain('Identity check in review');
-    // Each read is bound to this profile and session (the request goes out for no other).
-    mockAttestation.mock.calls.forEach(([options]) =>
-      expect(options).toEqual({sessionScope: {sessionScoped: true, accountHash: hash(), sessionEpoch: store.getState().authentication.sessionEpoch || 0}}),
-    );
-    act(() => renderer.unmount());
-
-    // A new app start: the stored flag makes Home read Valu.
-    resetIdentityHidden();
-    resetIdentityCheckMemory();
-    const reads = mockAttestation.mock.calls.length;
-    renderer = await renderHome();
-    expect(mockAttestation.mock.calls.length).toBe(reads + 1);
-    expect(textOf(renderer)).toContain('Identity check in review');
+    expect(mockAttestation).not.toHaveBeenCalled();
     act(() => renderer.unmount());
   });
 
@@ -277,35 +231,17 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
     act(() => renderer.unmount());
   });
 
-  it('S4: Try again in the sheet opens the check again', async () => {
+  it('S4: the row raises the tall sheet too (its "Try again" starts the check there)', async () => {
     await markIdentityStarted(hash());
     mockAttestation.mockResolvedValue({
       reply: {success: true, data: {review: {reviewStatus: 'completed', reviewAnswer: 'RED', reviewRejectType: 'RETRY', reasonCode: 'selfie'}}},
     });
-    mockLaunch.mockResolvedValue({outcome: 'pending', status: 'Pending'});
     const renderer = await renderHome();
     expect(textOf(renderer)).toContain('Check your ID again');
     await press(renderer, 'home-identity-row');
-    const open = sheet('home-identity-sheet');
-    expect(open.body).toBe('Your face did not match your document.');
-    expect(open.buttons.map(b => [b.label, b.variant])).toEqual([['Try again', 'accent']]);
-    await act(async () => open.buttons[0].onPress());
-    await act(async () => sheet('home-identity-sheet').onDismiss());
-    expect(mockLaunch).toHaveBeenCalledTimes(1);
-    act(() => renderer.unmount());
-  });
-
-  it('S10: the check could not start: one blue Try again, no Close button (the handle closes it)', async () => {
-    mockAttestation.mockResolvedValue(NOT_STARTED_REPLY);
-    mockLaunch.mockRejectedValue(new Error('Payment not received'));
-    const renderer = await renderHome();
-    await press(renderer, 'home-identity-row');
-    await act(async () => sheet('home-identity-sheet').buttons[0].onPress());
-    await act(async () => sheet('home-identity-sheet').onDismiss());
-    const error = sheet('identity-error-sheet');
-    expect(error.visible).toBe(true);
-    expect(error.title).toBe('The identity check could not start');
-    expect(error.buttons.map(b => [b.label, b.variant])).toEqual([['Try again', 'accent']]);
+    expect(navigation.navigate).toHaveBeenCalledWith('RedesignVerifyIdentitySheet');
+    expect(sheet('home-identity-sheet')?.visible).not.toBe(true);
+    expect(mockLaunch).not.toHaveBeenCalled();
     act(() => renderer.unmount());
   });
 
@@ -378,38 +314,12 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
     });
   });
 
-  // Review 2026-12-15: a check started in the old UI (or before this build) has no Verify now flag,
-  // so Home shows S0 from local state. Verify now reads the server first.
-  it('Verify now on S0 when the server already has a check: shows its state and does not open the SDK', async () => {
-    mockAttestation.mockResolvedValue({
-      reply: {success: true, data: {status: 'VALU_POL_PENDING', review: {reviewStatus: 'pending', reviewAnswer: null, reviewRejectType: null, reasonCode: null}}},
-    });
-    const renderer = await renderHome();
-    expect(mockAttestation).not.toHaveBeenCalled();
-    expect(textOf(renderer)).toContain('Verify your identity');
-    await press(renderer, 'home-identity-row');
-    await act(async () => sheet('home-identity-sheet').buttons[0].onPress());
-    await act(async () => sheet('home-identity-sheet').onDismiss());
-    expect(mockAttestation).toHaveBeenCalledTimes(1);
-    expect(mockLaunch).not.toHaveBeenCalled();
-    expect(textOf(renderer)).toContain('Identity check in review');
-    expect(textOf(renderer)).not.toContain('Verify your identity');
-    expect(sheet('identity-error-sheet')?.visible).not.toBe(true);
-    act(() => renderer.unmount());
-  });
-
-  it('Verify now on S0: the status cannot be read: the error sheet, and no SDK', async () => {
-    mockAttestation.mockRejectedValue(new Error('offline'));
-    const renderer = await renderHome();
-    await press(renderer, 'home-identity-row');
-    await act(async () => sheet('home-identity-sheet').buttons[0].onPress());
-    await act(async () => sheet('home-identity-sheet').onDismiss());
-    expect(mockLaunch).not.toHaveBeenCalled();
-    expect(sheet('identity-error-sheet').visible).toBe(true);
-    act(() => renderer.unmount());
-  });
-
-  it('while the check starts the row does not open its sheet again; it stays focusable and says busy', async () => {
+  // The small sheet with Verify now is left only for the debug preview of a state
+  // (identityPreview.js; a real S0 raises the tall sheet).
+  it('debug preview S0: the small sheet keeps Verify now; while the check starts the row does not open its sheet again; it stays focusable and says busy', async () => {
+    const {nextIdentityPreview, identityPreview, PREVIEW_STATES} = require('../../credentials/identityPreview');
+    act(() => nextIdentityPreview());
+    expect(identityPreview().state).toBe('notStarted');
     mockAttestation.mockResolvedValue(NOT_STARTED_REPLY);
     let finish;
     mockLaunch.mockImplementation(() => new Promise(resolve => (finish = resolve)));
@@ -441,7 +351,11 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
     expect(has(renderer, 'home-identity-row-busy')).toBe(false);
     await press(renderer, 'home-identity-row');
     expect(sheet('home-identity-sheet').visible).toBe(true);
+    expect(navigation.navigate).not.toHaveBeenCalledWith('RedesignVerifyIdentitySheet');
     act(() => renderer.unmount());
+    // The preview off again (memory only).
+    act(() => PREVIEW_STATES.slice(1).forEach(() => nextIdentityPreview()));
+    expect(identityPreview()).toBeNull();
   });
 
   it('S5 rejected for good: the only button is a quiet "Hide" text button; it hides the row for this profile for good', async () => {

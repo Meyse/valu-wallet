@@ -280,14 +280,21 @@ describe('Choose your Valu ID', () => {
     expect(mockOb.setValuIdChoice).not.toHaveBeenCalled();
   });
 
-  it('then identityCheck (Home identity check row, no Valu ID): the claim starts and the onboarding intro opens in place of this page', async () => {
+  // Max, 2026-12-18: the intro is a tall sheet over Home now, not a page in place of this one.
+  it('then identityCheck (Home identity check row, no Valu ID): the claim starts, the page goes back to Home, then the sheet stack raises "Get your HumanPass"', async () => {
+    const sheets = {navigate: jest.fn()};
+    navigation.getParent = () => sheets;
     await mount({retry: true, fresh: true, then: 'identityCheck'});
     await type('penelope');
     await wait();
     act(() => pressable(tree, 'valu-id-continue').props.onPress());
     expect(mockClaim).toHaveBeenCalledWith('penelope_4821', expect.anything());
-    expect(navigation.replace).toHaveBeenCalledWith('RedesignVerifyIdentity');
-    expect(navigation.goBack).not.toHaveBeenCalled();
+    expect(navigation.goBack).toHaveBeenCalledTimes(1);
+    expect(sheets.navigate).toHaveBeenCalledWith('RedesignVerifyIdentitySheet');
+    expect(sheets.navigate).toHaveBeenCalledTimes(1);
+    expect(navigation.goBack.mock.invocationCallOrder[0]).toBeLessThan(sheets.navigate.mock.invocationCallOrder[0]);
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(navigation.navigate).not.toHaveBeenCalled();
   });
 
   it('opened from the Home offer after Skip: "Choose your Valu ID"', async () => {

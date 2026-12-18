@@ -7,7 +7,7 @@
 // around the JS stack (components/nativeSheet.js). Scan QR: a system sheet on iOS, a full-screen
 // page of the JS stack on Android (DESIGN.md, Platform: Android).
 import React, {useEffect, useMemo, useState} from 'react';
-import {Platform, StatusBar, StyleSheet, View} from 'react-native';
+import {Platform, StatusBar} from 'react-native';
 import {CardStyleInterpolators, TransitionPresets, createStackNavigator} from '@react-navigation/stack';
 import {ThemeProvider, useTheme} from '@react-navigation/native';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
@@ -19,9 +19,6 @@ import {FULL_SHEET_FILL, NATIVE_SHEET, SYSTEM_BAR} from '../components/nativeShe
 import {useDarkSystemStyle} from '../components/darkSystemStyle';
 import {SheetHost} from '../components/systemSheet';
 import {SharedBack} from '../components/Layout';
-import OnboardingBackground from '../components/OnboardingBackground';
-import {SCENES} from '../components/gradientMorph';
-import {useSharedValue} from 'react-native-reanimated';
 import {androidPageOptions, useReduceMotion} from '../components/stackMotion';
 import {HOME_PREVIEW, PreviewStackState, usePreviewController} from '../components/usePredictiveBack';
 import BackupNavigator from '../backup/BackupNavigator';
@@ -55,6 +52,7 @@ import CreateValuId from '../onboarding/screens/CreateValuId';
 import IdentityCheck from '../credentials/IdentityCheck';
 import VerifyIdentity from '../onboarding/screens/VerifyIdentity';
 import ValuIdSheet from './ValuIdSheet';
+import {IDENTITY_INTRO_SHEET} from '../credentials/identityRow';
 
 const IS_IOS = Platform.OS === 'ios';
 const Tab = IS_IOS ? createNativeBottomTabNavigator() : createBottomTabNavigator();
@@ -83,28 +81,8 @@ function HomeOfOpenAccount(props) {
 
 const TAB_SCREENS = {Home: HomeOfOpenAccount, Credentials: CredentialsTab, Money: MoneyScreen, Account: AccountTab};
 
-// The onboarding intro outside onboarding: the same shared background (OnboardingBackground, scene
-// "icon" as in SCENE_FOR of the onboarding navigator), inside the card, so it slides in with the
-// screen (no flat frame) and covers the status bar area as in onboarding. No fade-in: it is there
-// from the first frame. The theme is clear, as in onboarding, so the screen does not paint over it.
-function HomeVerifyIdentity(props) {
-  const theme = useTheme();
-  const clearTheme = useMemo(
-    () => ({...theme, dark: true, colors: {...theme.colors, background: 'transparent'}}),
-    [theme],
-  );
-  const scene = useSharedValue(SCENES.icon);
-  return (
-    <View collapsable={false} style={verifyStyles.root}>
-      <OnboardingBackground scene={scene} />
-      <ThemeProvider value={clearTheme}>
-        <VerifyIdentity {...props} mode="home" />
-      </ThemeProvider>
-    </View>
-  );
-}
-const verifyStyles = StyleSheet.create({root: {flex: 1, backgroundColor: colors.surface}});
 const AddAccount = props => <OnboardingNavigator {...props} mode="add" />;
+const VerifyIdentitySheet = props => <VerifyIdentity {...props} mode="sheet" />;
 
 // Backup over the open tab (Paper Backup 04): a transparent card, so the "Choose a way" sheet opens
 // over the Account tab or Home with no screen first. BackupNavigator draws its own surface when a
@@ -178,6 +156,10 @@ function credentialSheets() {
       {/* The tall Valu ID sheet (Max 2026-12-18): three slides and the state of the profile's Valu
           ID, opened by the Home Valu ID row (offer, registering, taking longer). */}
       <SheetStack.Screen name="RedesignValuIdSheet" component={ValuIdSheet} options={BAR_SHEET_OPTIONS} />
+      {/* The tall sheet "Get your HumanPass" (Max 2026-12-18): the onboarding intro with its glow,
+          in the form of the Valu ID sheet. The Home identity check row opens it (a state that
+          starts a check), and the name screen raises it over Home (CreateValuId, then). */}
+      <SheetStack.Screen name={IDENTITY_INTRO_SHEET} component={VerifyIdentitySheet} options={BAR_SHEET_OPTIONS} />
     </SheetStack.Group>
   );
 }
@@ -311,14 +293,10 @@ function MainStack() {
         {NATIVE_SHEET ? null : <Stack.Screen name="RedesignScanRequest" component={ScanRequest} />}
         <Stack.Screen name="RedesignActivity" component={ActivityScreen} />
         <Stack.Screen name="RedesignIdentityCheck" component={IdentityCheck} />
-        {/* The onboarding intro "Get your HumanPass" (VerifyIdentity, mode home), after the name
-            screen of the identity check row of a profile with no Valu ID. Back and every button
-            go back to Home. */}
-        <Stack.Screen name="RedesignVerifyIdentity" component={HomeVerifyIdentity} />
         {/* "Choose another Valu ID" of the Home Valu ID row (the ID was not made), and "Create your
             free Valu ID" of the Valu ID sheet and of the identity check row's sheet: Create your
             Valu ID in retry mode; the claim starts there and the page goes back to Home (from the
-            identity check row: on to the intro RedesignVerifyIdentity, param then). */}
+            identity check row, param then: and raises the tall sheet "Get your HumanPass"). */}
         <Stack.Screen name="RedesignChooseValuId" component={CreateValuId} initialParams={{retry: true}} />
       </Stack.Navigator>
     </SharedBack>

@@ -6,6 +6,9 @@ import React from 'react';
 import {act, create} from 'react-test-renderer';
 
 let mockStep;
+let mockBlock;
+let mockSheetScreen;
+let mockGlow;
 let mockSheets = [];
 const mockLaunch = jest.fn();
 const mockStatus = jest.fn();
@@ -50,8 +53,24 @@ jest.mock('react-native-reanimated', () => {
 // and the listeners of its change.
 let mockReduceMotion = true;
 const mockMotionListeners = new Set();
-jest.mock('../../components/StepScreen', () => props => {
-  mockStep = props;
+jest.mock('../../components/StepScreen', () => ({
+  __esModule: true,
+  default: props => {
+    mockStep = props;
+    return null;
+  },
+  StepBlock: props => {
+    mockBlock = props;
+    return null;
+  },
+}));
+// The tall sheet on Home (mode sheet): its props, and its content rendered.
+jest.mock('../../credentials/SheetScreen', () => props => {
+  mockSheetScreen = props;
+  return props.children ?? null;
+});
+jest.mock('../../components/OnboardingBackground', () => props => {
+  mockGlow = props;
   return null;
 });
 jest.mock('../../components/Sheet', () => props => {
@@ -156,6 +175,9 @@ beforeEach(async () => {
   mockProof = {};
   mockSheets = [];
   mockStep = null;
+  mockBlock = null;
+  mockSheetScreen = null;
+  mockGlow = null;
   mockOb = {mode: 'onboarding', path: 'create', biometry: {biometry: true}, creationStarted: {current: false}, reset: jest.fn(), sheetReturn: {current: null}};
   mockFreeName.mockResolvedValue('Profile 1');
   mockStored = [];
@@ -308,24 +330,37 @@ describe('Verify your identity step', () => {
     expect(mockLaunch).not.toHaveBeenCalled();
   });
 
-  it('Home mode (identity check row, no Valu ID): the same intro without onboarding; Do it later and Back go back to Home', async () => {
+  // Max, 2026-12-18: on Home the intro is a tall sheet (was a full-screen page, mode "home").
+  it('Home sheet: the same intro in the tall sheet (no title shown, the onboarding glow behind it); Do it later, the X and Back close it once', async () => {
     mockOb = null;
     const navigation = navigationMock();
     navigation.goBack = jest.fn();
     await act(async () => {
-      tree = create(<VerifyIdentity navigation={navigation} mode="home" />);
+      tree = create(<VerifyIdentity navigation={navigation} mode="sheet" />);
     });
-    expect(mockStep.title).toBe('Get your HumanPass');
-    expect(mockStep.body).toBe('Check your ID once. Then prove you are a real person without showing it. It is free.');
-    expect(primary().props.label).toBe('Verify now');
-    expect(later().props.label).toBe('Do it later');
-    await act(async () => later().props.onPress());
+    // Not the onboarding step: the sheet form of the Valu ID sheet.
+    expect(mockStep).toBeNull();
+    expect(mockSheetScreen).toMatchObject({title: 'Identity check', iosTitle: false, androidTitle: false, fill: true});
+    // The same block and buttons as the step.
+    expect(mockBlock.title).toBe('Get your HumanPass');
+    expect(mockBlock.body).toBe('Check your ID once. Then prove you are a real person without showing it. It is free.');
+    const [verify, doLater] = mockSheetScreen.footer.props.children.props.children;
+    expect(verify.props.label).toBe('Verify now');
+    expect(doLater.props.label).toBe('Do it later');
+    // The glow: the one onboarding background, with the scene of this step in onboarding.
+    const {SCENES} = require('../../components/gradientMorph');
+    act(() => {
+      create(mockSheetScreen.background);
+    });
+    expect(mockGlow.scene.value).toBe(SCENES.icon);
+    // Do it later closes the sheet (Home); a second tap while it leaves does nothing.
+    await act(async () => doLater.props.onPress());
+    await act(async () => mockSheetScreen.onClose());
     expect(navigation.goBack).toHaveBeenCalledTimes(1);
     expect(navigation.replace).not.toHaveBeenCalled();
     expect(mockHold).not.toHaveBeenCalled();
-    // Back is not blocked (the onboarding mode blocks it).
+    // A drag down or Back is not blocked (the onboarding mode blocks it).
     const prevent = jest.fn();
-    act(() => navigation.emit('beforeRemove'));
     const listener = navigation.addListener.mock.calls.find(c => c[0] === 'beforeRemove')[1];
     listener({preventDefault: prevent});
     expect(prevent).not.toHaveBeenCalled();

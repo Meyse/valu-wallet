@@ -57,7 +57,12 @@ export function SheetButton({second = false, alone = false, ...props}) {
 // fill (the Valu ID sheet): the content is at least as high as the place between the top row and
 // the bottom, so it can lay itself out to fit (it scrolls only when it is higher). iOS 26 and later:
 // the content starts under the system bar (no automatic inset that would make it scroll).
-export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID, iosTitle = true, androidTitle = true, fill = false, confirmAtBottom = false, cancelLabel, scrollProps}) {
+// background (the "Get your HumanPass" sheet, Max 2026-12-18: the onboarding glow): a picture that
+// fills the whole sheet behind everything else, from its top edge (under the handle, the top corners
+// and the iOS 26 system bar) to its bottom edge. The system cuts it at the sheet's corners (iOS: the
+// sheet's own mask; Android: react-native-screens clips the sheet to its 28 dp outline). Decorative:
+// hidden from screen readers and touches.
+export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID, iosTitle = true, androidTitle = true, fill = false, confirmAtBottom = false, cancelLabel, scrollProps, background}) {
   const visibleTitle = TITLE_LEFT ? androidTitle : iosTitle;
   const headerHeight = React.useContext(HeaderHeightContext) ?? 0;
   const insets = useSafeAreaInsets();
@@ -211,6 +216,17 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
   const paddingTop = (NATIVE_SHEET && !systemBar ? NATIVE_SHEET_TOP : 0) + tallSheetTopInset({ios: Platform.OS === 'ios', apiLevel: Platform.Version, topInset: Math.max(insets.top || 0, StatusBar.currentHeight || 0)});
   const body = (
     <View ref={root} collapsable={false} style={[styles.root, paddingTop > 0 && {paddingTop}]} testID={testID}>
+      {background ? (
+        <View
+          pointerEvents="none"
+          style={styles.background}
+          accessible={false}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          testID={testID ? `${testID}-background` : undefined}>
+          {background}
+        </View>
+      ) : null}
       {NATIVE_SHEET ? null : (
         <View style={styles.handleRow}>
           <View style={styles.handle} />
@@ -250,6 +266,8 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
 
 const styles = StyleSheet.create({
   root: {flex: 1, backgroundColor: FULL_SHEET_FILL},
+  // The whole sheet, also the top padding (an absolute child is placed in the padding box).
+  background: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, overflow: 'hidden'},
   // Material 3 drag handle: 32 x 4, in a row that is 36 high.
   handleRow: {height: 36, alignItems: 'center', justifyContent: 'center'},
   handle: {width: 32, height: 4, borderRadius: 2, backgroundColor: '#FFFFFF66'},

@@ -41,7 +41,7 @@ import {RIPPLE_ICON} from '../components/press';
 import {useIdentityCheck} from '../credentials/useIdentityCheck';
 import {useHumanPassOffer} from '../credentials/useHumanPassOffer';
 import {CAN_VERIFY, IDENTITY} from '../credentials/proofOfPersonhoodStatus';
-import {homeSlotFor, identityRowFor} from '../credentials/identityRow';
+import {IDENTITY_INTRO_SHEET, homeSlotFor, identityRowFor, identityRowOpens} from '../credentials/identityRow';
 import PassFan from '../credentials/PassFan';
 import IdentityRow from './IdentityRow';
 import {useIdentityPreview} from '../credentials/identityPreview';
@@ -183,8 +183,8 @@ export default function HomeScreen({navigation}) {
     return () => sub.remove();
   }, []);
   // "First, create your Valu ID" (Max, 2026-12-18): the identity check row of a profile that
-  // skipped both steps opens this sheet; its button opens Create a Valu@ address, then the
-  // onboarding intro "Get your HumanPass" (RedesignVerifyIdentity), whose buttons and Back go to Home.
+  // skipped both steps opens this sheet; its button opens Create a Valu@ address, which goes back
+  // to Home after Continue and raises the tall sheet "Get your HumanPass" (IDENTITY_INTRO_SHEET).
   const [needsIdSheet, setNeedsIdSheet] = useState(false);
   const uncovered = appActive && !fundsSheet && !identitySheet && !needsIdSheet && !identity.sheetProps.visible && !identityStarting;
   const markSeen = valuIdToMarkSeen(valuRow, valuId, focused && uncovered);
@@ -520,7 +520,12 @@ export default function HomeScreen({navigation}) {
             busy={identityStarting}
             onPress={() => {
               if (identityStarting) return;
-              if (needsValuId) setNeedsIdSheet(true);
+              // Max, 2026-12-18: a state that starts a check opens the tall sheet "Get your
+              // HumanPass" (no Valu ID yet: "First, create your Valu ID" before it); the other
+              // states keep their small sheet (identityRowOpens).
+              const opens = identityRowOpens({row: identityRow, needsValuId, preview: !!preview});
+              if (opens === 'needsValuId') setNeedsIdSheet(true);
+              else if (opens === 'intro') navigation.navigate(IDENTITY_INTRO_SHEET);
               else setIdentitySheet(true);
             }}
             // "Verify your identity": the same as "Not now" (until the next app start).

@@ -12,7 +12,7 @@
 // action: 'verify' opens the check (the Sumsub screens), 'hide' hides the row (dismissIdentityCard:
 // until the next app start for "Not now", for good for a final rejection), 'read' reads the status
 // again.
-import {IDENTITY, reasonText} from './proofOfPersonhoodStatus';
+import {CAN_VERIFY, IDENTITY, reasonText} from './proofOfPersonhoodStatus';
 import {ROW_CLOSE} from './rowClose';
 
 const VERIFY = {label: 'Verify now', action: 'verify'};
@@ -131,4 +131,26 @@ export const homeSlotFor = ({backupCard, identity, hidden = []}) => {
   if (backupCard) return 'backup';
   if (identity && !hidden.includes(identity.state)) return 'identity';
   return null;
+};
+
+// The tall sheet "Get your HumanPass" on Home (Max, 2026-12-18; onboarding/screens/VerifyIdentity.js,
+// mode sheet): the route in the sheet stack of home/HomeShell.js.
+export const IDENTITY_INTRO_SHEET = 'RedesignVerifyIdentitySheet';
+
+// What a tap on the Home identity check row opens (Max, 2026-12-18):
+// - 'needsValuId': the small sheet "First, create your Valu ID" (a state that starts a check, and
+//   no Valu ID yet: needsValuId, valuIdRow.js identityNeedsValuId). Its button opens the name screen,
+//   which raises the tall sheet over Home after Continue (CreateValuId.js, then 'identityCheck').
+// - 'intro': the tall sheet IDENTITY_INTRO_SHEET, for a state that starts a check (CAN_VERIFY: not
+//   started, not finished, try again) of a profile with a Valu ID, also one still being made. It
+//   replaces the small "Verify now" / "Not now" sheet.
+// - 'sheet': the small sheet of the state (in review, rejected, verified, the read failed), as
+//   before. The debug preview of a state (identityPreview.js) keeps the small sheet: the tall sheet
+//   reads the real state.
+// row: identityRowFor(...) or null (no row: nothing opens).
+export const identityRowOpens = ({row, needsValuId = false, preview = false}) => {
+  if (!row) return null;
+  if (needsValuId) return 'needsValuId';
+  if (!preview && CAN_VERIFY.includes(row.state)) return 'intro';
+  return 'sheet';
 };

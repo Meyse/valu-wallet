@@ -2,7 +2,9 @@
 // card slot (one thing at a time, the backup card first), and the sign-in gate (Valu only after
 // Verify now). Replaces the Phase 1 Home card tests (identityCard.unit.test.js): the card became a
 // row with a sheet, so the card's button/link fields became the sheet's primary/quiet actions.
-import {homeSlotFor, identityRowFor, identityRowLabel} from '../identityRow';
+import {homeSlotFor, identityRowFor, identityRowLabel, identityRowOpens} from '../identityRow';
+import {identityNeedsValuId} from '../valuIdRow';
+import {CAN_VERIFY} from '../proofOfPersonhoodStatus';
 import {IDENTITY} from '../proofOfPersonhoodStatus';
 import {badgeFor} from '../PassFan';
 
@@ -17,6 +19,39 @@ describe('Home slot', () => {
     // Hidden at S0, the check starts later: the S1 row shows.
     expect(homeSlotFor({backupCard: false, identity: identityRowFor({state: IDENTITY.STARTED}), hidden: [IDENTITY.NOT_STARTED]})).toBe('identity');
     expect(homeSlotFor({backupCard: false, identity: null})).toBeNull();
+  });
+});
+
+// Max, 2026-12-18: a row tap in a state that starts a check opens the tall "Get your HumanPass"
+// sheet; with no Valu ID the small "First, create your Valu ID" comes first; every other state
+// keeps its small sheet. needsValuId is computed as HomeScreen does (valuIdRow.js).
+describe('what a tap on the identity row opens', () => {
+  const opens = (state, look, preview = false) => {
+    const row = identityRowFor({state});
+    const needsValuId = !preview && identityNeedsValuId(look, row?.state, CAN_VERIFY);
+    return identityRowOpens({row, needsValuId, preview});
+  };
+  const noId = {valuId: null, idOffer: true};
+  const making = {valuId: {status: 'registering', fqn: 'max_4821.valuid@'}, idOffer: true};
+  const ready = {valuId: {status: 'ready', fqn: 'max_4821.valuid@'}};
+
+  it('no Valu ID: "First, create your Valu ID" for each state that starts a check', () => {
+    [IDENTITY.NOT_STARTED, IDENTITY.STARTED, IDENTITY.RETRY].forEach(state => expect(opens(state, noId)).toBe('needsValuId'));
+  });
+
+  it('a Valu ID, also one being made: the tall sheet for not started, not finished and try again', () => {
+    [making, ready].forEach(look =>
+      [IDENTITY.NOT_STARTED, IDENTITY.STARTED, IDENTITY.RETRY].forEach(state => expect(opens(state, look)).toBe('intro')),
+    );
+  });
+
+  it('every other state keeps its small sheet, with or without a Valu ID; the debug preview too; no row opens nothing', () => {
+    [IDENTITY.IN_REVIEW, IDENTITY.ON_HOLD, IDENTITY.REJECTED, IDENTITY.APPROVED].forEach(state => {
+      expect(opens(state, noId)).toBe('sheet');
+      expect(opens(state, ready)).toBe('sheet');
+    });
+    expect(opens(IDENTITY.NOT_STARTED, ready, true)).toBe('sheet');
+    expect(identityRowOpens({row: null})).toBeNull();
   });
 });
 
