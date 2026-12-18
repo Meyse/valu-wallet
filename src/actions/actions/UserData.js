@@ -105,7 +105,17 @@ const removeAttestationsOfDeletedAccount = async accountHash => {
   } catch (error) {
     console.warn('The profile look of the removed account could not be removed');
   }
+  // Its Valu login: addUser removes it too before an account with this name is made again.
+  try {
+    await forgetValuLogin(accountHash);
+  } catch (error) {
+    // Nothing logged (credentials).
+  }
 };
+
+// The stored and kept Valu login of an account hash (ValuApi forgetLogin). Required when used, as
+// ValuApi requires the services dispatcher: no import cycle at load.
+const forgetValuLogin = accountHash => require('../../utils/services/ValuProvider').default.forgetLogin(accountHash);
 
 export const addUser = async (
   userName,
@@ -132,6 +142,8 @@ export const addUser = async (
   await clearIdentityRecord(hashAccountId(userName));
   // The look (shown name, icon, photo) of a removed account with this name.
   await clearProfileLook(hashAccountId(userName));
+  // The Valu login of a removed account with this name (stored under the account hash).
+  await forgetValuLogin(hashAccountId(userName));
   const res = await storeUser(
     {
       seeds,
