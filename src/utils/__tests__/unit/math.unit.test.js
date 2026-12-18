@@ -39,7 +39,8 @@ describe("Number processing operations", () => {
   })
 
   it('can convert a unix value to a date string', () => {
-    expect(unixToDate(0)).toBe("1/1/1970, 1:00:00 AM")
+    // Unix time 0 is midnight UTC. The tests run in UTC (debug/jestGlobalSetup.js).
+    expect(unixToDate(0)).toBe("1/1/1970, 12:00:00 AM")
   })
 
   it('can calculate KMD interest from locktime and utxo value', () => {

@@ -54,9 +54,14 @@ describe('rule 6: redesign text follows the system text size', () => {
     const file = path.join(SRC, 'components/Text.js');
     const real = fs.readFileSync(file, 'utf8');
     expect(fails(real, file)).toEqual([]);
-    const broken = real.replace('allowFontScaling />;\n}\n\n// Focus', '/>;\n}\n\n// Focus');
-    expect(broken).not.toBe(real);
-    expect(fails(broken, file).map((f) => f.rule)).toEqual([6]);
+    // Text and TextInput each turn it on with a prop on its own line. Take one out at a time.
+    const lines = real.split('\n');
+    const on = lines.flatMap((line, i) => (line.trim() === 'allowFontScaling' ? [i] : []));
+    expect(on).toHaveLength(2);
+    for (const i of on) {
+      const broken = lines.filter((_, j) => j !== i).join('\n');
+      expect(fails(broken, file).map((f) => f.rule)).toEqual([6]);
+    }
   });
 });
 
