@@ -51,3 +51,12 @@ export const linkBottomGap = (insetBottom, bottomGap) => Math.max(bottomGap - 8,
 // (useBottomGap). With a text button the group ends at linkGap (useLinkBottomGap), so the filled
 // button sits one row (6 and the text button) higher. link: the group ends with a text button.
 export const actionsBottomPad = ({link, bottomGap, linkGap}) => (link ? linkGap : bottomGap);
+
+// Backup > Write down your phrase (backup/screens/WritePhrase.js) on a short phone (QA, 2026-12-18,
+// Android 360 x 640, default text: 4 of the 8 words of a page showed under the step icon, the done
+// step, the text and the next step, above the pinned button). On a short phone the page leaves out
+// the step icon and the step list, so the heading and the 8 words come first (about 400 dp of
+// content at default text, which the room between the top bar and the button holds); at larger text
+// the words scroll inside the page, with a scroll bar that shows there is more. A tall phone keeps
+// the design as it is.
+export const compactPhrasePage = height => isShortScreen(height);

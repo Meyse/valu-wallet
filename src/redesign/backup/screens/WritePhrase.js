@@ -1,18 +1,24 @@
 // Backup words 06 - Write down (Paper p-5-0): 8 words per page, 3 pages ("Next words"), then Verify.
+// A short phone (360 x 640, QA 2026-12-18) leaves out the step icon and the step list so the 8 words
+// of a page fit (shortScreen.js compactPhrasePage); the page scrolls where they still do not fit
+// (large text), with its scroll bar showing. Only the backup uses this screen: the onboarding has
+// no write-down step (Import phrase takes words in, ImportPhrase.js).
 // Moved from the v1 onboarding (R11). The words come from the backup run, after the wallet check.
 import React, {useEffect, useRef, useState} from 'react';
-import {StyleSheet, View} from 'react-native';
+import {StyleSheet, View, useWindowDimensions} from 'react-native';
 import ValuButton from '../../components/ValuButton';
 import {DenseScreen, Heading, StepList, TopBar} from '../../components/Layout';
 import StepIcon from '../../components/StepIcons';
 import {Grid, WordCell} from '../../components/PhraseGrid';
 import {BACKUP_ROUTES, BACKUP_STEPS, useBackup} from '../BackupContext';
 import useSecureScreen from '../../components/useSecureScreen';
+import {compactPhrasePage} from '../../components/shortScreen';
 
 const PER_PAGE = 8;
 
 export default function WritePhrase({navigation, route}) {
   useSecureScreen();
+  const compact = compactPhrasePage(useWindowDimensions().height);
   const {phrase} = useBackup();
   const words = phrase ?? [];
   const pages = Math.max(1, Math.ceil(words.length / PER_PAGE));
@@ -58,9 +64,25 @@ export default function WritePhrase({navigation, route}) {
     }
   };
 
+  const body = (
+    <View style={styles.content}>
+      <Heading
+        icon={compact ? null : <StepIcon name="write" />}
+        title="Write down your phrase"
+        body={`Words ${from}–${to} of ${words.length}. Write them on paper in this order.`}
+      />
+      <Grid>
+        {shown.map((w, i) => (
+          <WordCell key={`${page}-${i}`} index={page * PER_PAGE + i} word={w} />
+        ))}
+      </Grid>
+    </View>
+  );
+
   return (
     <DenseScreen
       scrollRef={scroll}
+      scrollBar={compact}
       topBar={<TopBar onBack={back} />}
       footer={
         <ValuButton
@@ -69,20 +91,13 @@ export default function WritePhrase({navigation, route}) {
           testID="phrase-next"
         />
       }>
-      <StepList done={[BACKUP_STEPS.words[0]]} next={[BACKUP_STEPS.words[2]]}>
-        <View style={styles.content}>
-          <Heading
-            icon={<StepIcon name="write" />}
-            title="Write down your phrase"
-            body={`Words ${from}–${to} of ${words.length}. Write them on paper in this order.`}
-          />
-          <Grid>
-            {shown.map((w, i) => (
-              <WordCell key={`${page}-${i}`} index={page * PER_PAGE + i} word={w} />
-            ))}
-          </Grid>
-        </View>
-      </StepList>
+      {compact ? (
+        body
+      ) : (
+        <StepList done={[BACKUP_STEPS.words[0]]} next={[BACKUP_STEPS.words[2]]}>
+          {body}
+        </StepList>
+      )}
     </DenseScreen>
   );
 }
