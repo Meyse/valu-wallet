@@ -54,6 +54,7 @@ import {MAKING_VALU_ID_ROUTE} from '../credentials/valuIdRow';
 import IdentityCheck from '../credentials/IdentityCheck';
 import VerifyIdentity from '../onboarding/screens/VerifyIdentity';
 import ValuIdSheet from './ValuIdSheet';
+import MoonPaySpikeSheet from '../money/MoonPaySpikeSheet';
 import {IDENTITY_INTRO_SHEET} from '../credentials/identityRow';
 
 const IS_IOS = Platform.OS === 'ios';
@@ -162,6 +163,9 @@ function credentialSheets() {
           in the form of the Valu ID sheet. The Home identity check row opens it (a state that
           starts a check), and the "Making your Valu ID" page raises it over Home (CreateValuId, then). */}
       <SheetStack.Screen name={IDENTITY_INTRO_SHEET} component={VerifyIdentitySheet} options={BAR_SHEET_OPTIONS} />
+      {/* MoonPay sheet spike (throwaway, 2026-12-18): the Buy card on Money opens the MoonPay widget
+          in this tall sheet, on a VRSCTEST profile only (money/MoonPaySpikeSheet.js). */}
+      <SheetStack.Screen name="RedesignMoonPaySpike" component={MoonPaySpikeSheet} options={BAR_SHEET_OPTIONS} />
     </SheetStack.Group>
   );
 }

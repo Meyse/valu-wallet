@@ -1,0 +1,140 @@
+// MoonPay sheet spike (throwaway, 2026-12-18): logic of MoonPaySpikeSheet.js without React.
+// The spike loads the widget URL that the Valu backend signs (POST /onramp/getonrampsession) in our
+// own system sheet. Nothing here logs a URL query, an address or a token: only event names, hosts
+// and status words (AGENTS.md: addresses and deeplink payloads are sensitive).
+import {URL} from 'react-native-url-polyfill';
+
+export const SPIKE_TAG = '[MoonPaySpike]';
+
+// How many event names the sheet shows (the QA line).
+export const EVENT_LINE_MAX = 5;
+
+// The ways the sheet shows the widget, so QA can compare them on one device.
+// sdk: @moonpay/react-native-moonpay-sdk, flow 'legacy' (the SDK loads the signed URL as it is and
+// adds its postMessage handlers). direct: a plain react-native-webview with the same URL and our
+// own onMessage. applePay (iOS): react-native-webview enableApplePay, which turns off all script
+// injection and messaging, so only navigation events arrive. browser: the current in-app browser
+// (react-native-inappbrowser-reborn), as ValuOnRampChooseSource opens it.
+export const MODES = ['sdk', 'direct', 'applePay', 'browser'];
+export const MODE_LABELS = {sdk: 'SDK', direct: 'WebView', applePay: 'Apple Pay WebView', browser: 'In-app browser'};
+export const modesFor = os => MODES.filter(m => m !== 'applePay' || os === 'ios');
+
+// One log line: "[MoonPaySpike] <event> <status>". Status is a short word list, never a payload.
+export function spikeLine(event, status) {
+  return status ? `${SPIKE_TAG} ${event} ${status}` : `${SPIKE_TAG} ${event}`;
+}
+
+// The host of a URL, or '' (no path, no query).
+export function hostOf(url) {
+  if (typeof url !== 'string') return '';
+  const m = url.match(/^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i);
+  return m ? m[1].replace(/^[^@]*@/, '') : url.split(':')[0];
+}
+
+// The destination addresses a widget URL names (walletAddress, walletAddresses JSON). Kept in
+// memory only, to compare with the wallet's own addresses.
+export function urlDestinations(url) {
+  let params;
+  try {
+    params = new URL(url).searchParams;
+  } catch (e) {
+    return [];
+  }
+  const out = [];
+  const one = params.get('walletAddress');
+  if (one) out.push(one);
+  const many = params.get('walletAddresses');
+  if (many) {
+    try {
+      const parsed = JSON.parse(many);
+      if (parsed && typeof parsed === 'object') Object.values(parsed).forEach(v => typeof v === 'string' && out.push(v));
+    } catch (e) {
+      out.push('(unreadable walletAddresses)');
+    }
+  }
+  return out;
+}
+
+// What the signed URL holds, as words that are safe to log: the host, which style parameters the
+// backend signed in, and whether it has a signature.
+export function urlFacts(url) {
+  let params;
+  try {
+    params = new URL(url).searchParams;
+  } catch (e) {
+    return {host: hostOf(url), signed: false, sandbox: false, theme: false, colorCode: false, lockAmount: false, amount: false};
+  }
+  const host = hostOf(url);
+  return {
+    host,
+    signed: !!params.get('signature'),
+    sandbox: /sandbox/i.test(host),
+    theme: !!params.get('theme'),
+    colorCode: !!params.get('colorCode'),
+    lockAmount: params.get('lockAmount') === 'true',
+    amount: !!(params.get('baseCurrencyAmount') || params.get('quoteCurrencyAmount')),
+  };
+}
+
+export const factsText = f =>
+  `host=${f.host} signed=${f.signed} sandbox=${f.sandbox} theme=${f.theme} colorCode=${f.colorCode} lockAmount=${f.lockAmount} amount=${f.amount}`;
+
+// Every address of the account's keys (all coins, all channels), lower case.
+export function ownAddresses(activeAccount) {
+  const set = new Set();
+  const keys = activeAccount?.keys ?? {};
+  Object.values(keys).forEach(channels => {
+    Object.values(channels ?? {}).forEach(ch => {
+      (ch?.addresses ?? []).forEach(a => typeof a === 'string' && a && set.add(a.toLowerCase()));
+    });
+  });
+  return set;
+}
+
+// Max: Valu never holds funds. The widget may only pay to this wallet's own address.
+// 'own': every destination is one of the wallet's addresses. 'none': the URL names none (MoonPay
+// asks the user). 'other': at least one is not the wallet's (a server wallet): do not load.
+export function destinationCheck(url, activeAccount) {
+  const dest = urlDestinations(url);
+  if (dest.length === 0) return 'none';
+  const own = ownAddresses(activeAccount);
+  return dest.every(d => own.has(d.toLowerCase())) ? 'own' : 'other';
+}
+
+// The style the spike asks for: dark theme, the accent colour. These are query parameters, and
+// MoonPay signs the whole query, so adding them after the backend signed the URL may break the
+// signature. 'styled' tests exactly that; 'asSigned' keeps the URL byte for byte.
+export function withStyle(url, colorHex) {
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}theme=dark&colorCode=${encodeURIComponent(colorHex)}`;
+}
+
+// The option the spike picks from /onramp/getonrampoptions: MoonPay if listed, else the first.
+// Returns {option, index, providers} (provider names are safe to log).
+export function pickOption(options) {
+  const list = Array.isArray(options) ? options : [];
+  const providers = list.map(o => String(o?.provider ?? o?.name ?? '?'));
+  let index = providers.findIndex(p => /moonpay/i.test(p));
+  if (index < 0) index = list.length ? 0 : -1;
+  return {option: index >= 0 ? list[index] : null, index, providers};
+}
+
+// The safe status words of a widget message (direct mode): its MoonPay protocol action and type.
+export function messageWords(data) {
+  if (typeof data !== 'string') return 'non-string';
+  try {
+    const m = JSON.parse(data);
+    if (!m || typeof m !== 'object') return 'non-object';
+    const action = typeof m.action === 'string' ? m.action.slice(0, 40) : '-';
+    const kind = typeof m.type === 'string' ? m.type.slice(0, 20) : '-';
+    return `action=${action} type=${kind}`;
+  } catch (e) {
+    return `text len=${data.length}`;
+  }
+}
+
+// The testnet check of the entry point (same test as OnboardingNavigator).
+export const isTestProfile = activeAccount => Object.keys(activeAccount?.testnetOverrides ?? {}).length > 0;
+
+// A list of the last event names, newest last.
+export const pushEvent = (list, name) => [...list, name].slice(-EVENT_LINE_MAX);
