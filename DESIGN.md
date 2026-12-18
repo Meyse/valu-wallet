@@ -1166,8 +1166,23 @@ sections in `credentials/credentialSections.js`, sheet
   address, the row "Create your Valu ID" / "Choose your address any
   time." (dashed hexagon, no mark) opens Create a Valu@ address directly
   (no sheet) until the profile has an ID.
+- Restored or recovered profile (Max, 2026-12-18, direction B of the
+  handoff "Getting the Valu ID back after a restore"): the app looks for the
+  profile's free Valu IDs on the chain (`src/redesign/state/valuIdSearch.js`)
+  and the same row slot answers: "Looking for your Valu ID" / "This takes a
+  few seconds." (busy, magnifier mark, no tap); "Looking for your Valu ID" /
+  "Waiting for a connection." (sheet "No connection", "We look for your Valu
+  ID again when you are online.", "Try again"); "Valu ID found" / the ID
+  (the Ready row and sheet with this title, Activity "Valu ID found");
+  "Choose your Valu ID" / "We found N. A profile uses one." (solid hexagon;
+  the pick list sheet: "We found N for this profile. A profile uses one. The
+  others stay yours.", one row per ID newest first with "Newest" on the
+  first, the selected row with the soft fill, the full blue outline and a
+  filled radio mark, never a bar on the left edge; blue "Use this ID" and
+  "Not now"); none found: the Skip row. "Your profile is ready" shows "Your
+  Valu ID" and the ID when the search already found exactly one.
 - Not built yet: the slow dash motion and the success motion of the
-  mockup.
+  mockup; the count inside the hexagon of "Choose your Valu ID".
 
 ### Asset row
 
