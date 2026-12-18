@@ -55,6 +55,9 @@
 // any other is "Waiting for a connection." with "Try again". When either answer is unknown there is
 // no Create row, also for a profile whose offer row was set earlier (review 2026-12-18: the server
 // may have said "committed" since).
+// Only a profile with the welcome kind 'restored' or 'imported' asks the server; for another one
+// (an old profile, or a creation stopped before its welcome record) the chain alone decides, and its
+// "none" shows no row (no offer, no "Waiting").
 // How often (the server limits sign-in challenges per internet address): at most once per run, in
 // parallel with the chain, never on the press of the offer row and never while a found answer is
 // kept; not again in this app run after has or none; after making with the quiet search (at most
@@ -332,9 +335,12 @@ export const searchDue = (cur, reason, now) => {
 
 // Whether the profile may be searched: no ID record in any state, no claim running, not a new-user
 // profile, no offer of Skip, and an offer of the search once per app run (again only by "Try again",
-// the connection's return, or while that search has no answer). Resolves to {ok, quiet, decided}:
-// decided, the profile's records decide its row (the search state is dropped). A storage read that
-// fails: no search (never on a guess), and the search state stays.
+// the connection's return, or while that search has no answer). Resolves to {ok, quiet, decided,
+// server}: decided, the profile's records decide its row (the search state is dropped); server, the
+// Valu server may be asked: only for the welcome kind 'restored' or 'imported' (review 2026-12-18: a
+// profile with no welcome record, such as a new wallet whose creation stopped before the record was
+// written, signs in to nothing). A storage read that fails: no search (never on a guess), and the
+// search state stays.
 async function eligibility(accountHash, again, reason, deps, recheck) {
   try {
     if (await readValuIdStrict(accountHash)) return {ok: false, decided: true};
@@ -345,7 +351,7 @@ async function eligibility(accountHash, again, reason, deps, recheck) {
     if (offer.idOffer && offer.idOfferFrom !== 'search') return {ok: false, decided: true};
     // A profile with the answer "none" is searched again by the gap in searchDue, not once per run.
     if (offer.idOffer && !recheck && searchedAgain.has(again) && reason !== 'retry' && reason !== 'online' && reason !== 'press') return {ok: false};
-    return {ok: true, quiet: offer.idOffer};
+    return {ok: true, quiet: offer.idOffer, server: welcome?.kind === 'restored' || welcome?.kind === 'imported'};
   } catch (e) {
     return {ok: false};
   }
@@ -405,7 +411,7 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
     valuNetworkOf(getState().authentication.activeAccount) === network &&
     walletOf(getState().authentication.activeAccount) === wallet;
   const again = `${accountHash}|${wallet}`;
-  const {ok, quiet, decided} = await eligibility(accountHash, again, reason, deps, recheck);
+  const {ok, quiet, decided, server: serverOk} = await eligibility(accountHash, again, reason, deps, recheck);
   if (!ok || !same()) {
     // An ID record, a claim or an offer decides the row now.
     if (decided && states.has(accountHash)) setState(accountHash, null);
@@ -415,7 +421,8 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
   // What the marker covers; a found answer is never covered (it stays while the search runs).
   const prev = settledState(accountHash, wallet);
   const found = isFound(prev) ? prev : null;
-  if (!found) setState(accountHash, {status: SEARCH.SEARCHING, ids: [], at: now(), quiet, wallet, run, prev});
+  // After a "none" with no row (a profile the server is not asked for), no busy row either.
+  if (!found) setState(accountHash, {status: SEARCH.SEARCHING, ids: [], at: now(), quiet: quiet || prev?.status === SEARCH.NONE, wallet, run, prev});
   // The stored state is still the one this run set or kept (no other session's run or a removal
   // replaced it).
   const own = () => (found ? states.get(accountHash) === found : states.get(accountHash)?.run === run);
@@ -424,7 +431,7 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
   const progress = {};
   // The server, side by side with the chain (not for a found answer kept: the chain decides it).
   const cachedServer = serverAnswerOf(accountHash, wallet);
-  const asking = !found && serverDue(cachedServer, reason, now());
+  const asking = !found && serverOk && serverDue(cachedServer, reason, now());
   const [{result, ids}, asked] = await Promise.all([
     withLimit(findProfileValuIds({getState}, deps, progress), () => {
       const verified = progress.found ?? [];
@@ -443,6 +450,12 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
     return null;
   }
   if (!own()) return null;
+  if (!serverOk && result === SEARCH.NONE) {
+    // No server answer can come (see eligibility): no offer, no Create row and no "Waiting" row (the
+    // look decides); searched again quietly like a "none".
+    setState(accountHash, {status: SEARCH.NONE, ids: [], at: now(), quiet: true, wallet});
+    return SEARCH.NONE;
+  }
   // Kept only by a run that still owns the profile (a late answer of an ended run writes nothing).
   if (asking) serverAnswers.set(accountHash, {wallet, answer: asked, at: now()});
   const server = asking ? asked : cachedServer?.answer ?? SERVER.UNKNOWN;

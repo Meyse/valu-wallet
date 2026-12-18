@@ -1554,4 +1554,38 @@ describe('the server answer: "Create your Valu ID" only when the server says no 
     expect(await runValuIdSearch({getState, now: () => NOW + 2000}, {reason: 'focus'}, deps())).toBe(SEARCH.NONE);
     expect(mockAttestationStatus).toHaveBeenCalledTimes(2);
   });
+
+  it('a profile with no welcome record (a creation stopped before it was written) or another kind: the chain search only, no server read; none shows no row', async () => {
+    list();
+    let t = NOW;
+    for (const record of [null, undefined, {}, {kind: 'something', at: 1}]) {
+      resetValuIdSearch();
+      welcome = record;
+      t += 1000;
+      expect(await runValuIdSearch({getState, now: () => t}, {reason: 'start'}, deps())).toBe(SEARCH.NONE);
+      expect(await rowOf(t)).toBeNull();
+      await noOffer();
+      // The quiet re-search shows no busy row while it runs.
+      let release;
+      mockGetIdentitiesWithAddress.mockImplementationOnce(() => new Promise(r => (release = () => r({result: []}))));
+      const run = runValuIdSearch({getState, now: () => t + RECHECK_GAP_MS}, {reason: 'focus'}, deps());
+      await new Promise(r => setTimeout(r, 20));
+      expect(await rowOf(t)).toBeNull();
+      release();
+      expect(await run).toBe(SEARCH.NONE);
+      for (const reason of ['retry', 'online']) expect(await runValuIdSearch({getState, now: () => t + RECHECK_GAP_MS}, {reason}, deps())).toBe(SEARCH.NONE);
+    }
+    expect(mockAttestationStatus).not.toHaveBeenCalled();
+    // Found on the chain: as for any profile.
+    list(freeId('bob_4821'));
+    expect(await runValuIdSearch({getState, now: () => t + RECHECK_GAP_MS * 2}, {reason: 'focus'}, deps())).toBe(SEARCH.ONE);
+    expect(mockAttestationStatus).not.toHaveBeenCalled();
+    // Imported: the server is asked.
+    await clearProfileLook(HASH);
+    resetValuIdSearch();
+    list();
+    welcome = {kind: 'imported', at: 1};
+    expect(await restore()).toBe(SEARCH.NONE);
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(1);
+  });
 });
