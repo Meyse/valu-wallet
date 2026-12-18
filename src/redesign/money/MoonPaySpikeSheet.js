@@ -29,10 +29,12 @@ import {
   destinationCheck,
   factsText,
   hostOf,
+  isPublicMode,
   messageWords,
   modesFor,
   ownEvmAddress,
   pickOption,
+  publicSandboxUrl,
   pushEvent,
   spikeLine,
   urlFacts,
@@ -228,7 +230,10 @@ export default function MoonPaySpikeSheet({navigation}) {
   }, []);
 
   const close = useCallback(() => navigation.goBack(), [navigation]);
-  const url = session ? (styled ? withStyle(session.url, colors.accent) : session.url) : null;
+  const pub = isPublicMode(mode);
+  // No destination guard for the public modes: their URL has no walletAddress (destinationCheck
+  // would say 'none'), MoonPay asks for one on its page, and QA types the wallet's own testnet ETH address.
+  const url = pub ? publicSandboxUrl(colors.accent) : session ? (styled ? withStyle(session.url, colors.accent) : session.url) : null;
 
   const openBrowser = async () => {
     if (!url) return;
@@ -261,7 +266,15 @@ export default function MoonPaySpikeSheet({navigation}) {
   };
 
   let body;
-  if (problem) {
+  if (pub) {
+    // Keyed by mode: the SDK and the WebView are separate mounts. The URL query is never logged.
+    body =
+      mode === 'pubSdk' ? (
+        <SdkWidget key="pubSdk" url={url} note={note} onWidgetClose={close} />
+      ) : (
+        <DirectWidget key={mode} url={url} note={note} applePay={mode === 'pubApplePay'} />
+      );
+  } else if (problem) {
     body = <Text style={[type.body, styles.problem]}>{problem}</Text>;
   } else if (!url) {
     body = <Text style={[type.body, styles.muted]}>Asking the Valu backend for the signed MoonPay URL…</Text>;
@@ -293,7 +306,7 @@ export default function MoonPaySpikeSheet({navigation}) {
               setMode(m);
             }} testID={`moonpay-spike-mode-${m}`} />
         ))}
-        <Chip
+        {!pub && <Chip
           label={styled ? 'Dark theme added' : 'URL as signed'}
           on={styled}
           onPress={() => {
@@ -301,7 +314,7 @@ export default function MoonPaySpikeSheet({navigation}) {
             setStyled(!styled);
           }}
           testID="moonpay-spike-style"
-        />
+        />}
       </View>
       <View style={styles.widget}>{body}</View>
       <Text style={[type.caption, styles.events]} numberOfLines={2} testID="moonpay-spike-events">

@@ -15,9 +15,26 @@ export const EVENT_LINE_MAX = 5;
 // own onMessage. applePay (iOS): react-native-webview enableApplePay, which turns off all script
 // injection and messaging, so only navigation events arrive. browser: the current in-app browser
 // (react-native-inappbrowser-reborn), as ValuOnRampChooseSource opens it.
-export const MODES = ['sdk', 'direct', 'applePay', 'browser'];
-export const MODE_LABELS = {sdk: 'SDK', direct: 'WebView', applePay: 'Apple Pay WebView', browser: 'In-app browser'};
-export const modesFor = os => MODES.filter(m => m !== 'applePay' || os === 'ios');
+// pubDirect, pubSdk, pubApplePay: the UNSIGNED public sandbox widget (publicSandboxUrl), no backend
+// session; for QA while the backend-signed URL fails with MoonPay 5_PARTNERS_IP_MISSING.
+export const MODES = ['sdk', 'direct', 'applePay', 'browser', 'pubDirect', 'pubSdk', 'pubApplePay'];
+export const MODE_LABELS = {
+  sdk: 'SDK',
+  direct: 'WebView',
+  applePay: 'Apple Pay WebView',
+  browser: 'In-app browser',
+  pubDirect: 'Public sandbox',
+  pubSdk: 'Public sandbox SDK',
+  pubApplePay: 'Public sandbox Apple Pay',
+};
+export const modesFor = os => MODES.filter(m => (m !== 'applePay' && m !== 'pubApplePay') || os === 'ios');
+export const isPublicMode = m => m === 'pubDirect' || m === 'pubSdk' || m === 'pubApplePay';
+
+// MoonPay's public sandbox widget, no apiKey, no signature, no walletAddress (MoonPay asks for the
+// address on its page; QA types the wallet's own testnet ETH address). colorCode is URL-encoded.
+export const publicSandboxUrl = colorHex =>
+  'https://buy-sandbox.moonpay.com/?currencyCode=eth&baseCurrencyCode=usd&baseCurrencyAmount=100' +
+  `&theme=dark&colorCode=${encodeURIComponent(colorHex)}`;
 
 // One log line: "[MoonPaySpike] <event> <status>". Status is a short word list, never a payload.
 export function spikeLine(event, status) {
