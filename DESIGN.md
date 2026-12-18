@@ -87,6 +87,8 @@ same subject.
 | 2026-12-17 | Share Request: no "Sending also confirms" line for a search on the credential's own name (Max: "I don't want us to show that"); the credential row already shows the name. A search on a field that does not leave keeps its line ("Sending also confirms that the date of birth is …"), because it says what else the answer reveals. With no such line left, nothing stays in its place. |
 | 2026-12-17 | Open requests and shared Activity survive an app restart (Max: "that should indeed survive"); until now they were memory only, for one session. Kept per profile in the encrypted credentials file (the profile's own entry, its password, removed with the profile); a locked app or another profile shows none. Kept: an open request as it came (to open it again) with its row words (name, issuer or ask, time), at most 20 and 30 days; a share as its Activity row only (requester, "You shared your <name>", time, Signed), the newest 50, never a shared value or the response; a mark of each answered share request. A request opened again is checked again as a new scan; one that expired or was answered (a share sent before, a request the requester answers with "already answered", a credential already in the wallet: "Already in your wallet") offers no Send or Accept, and its row goes when the sheet closes. A kept HumanPass offer is the profile's offer: no new one is fetched while it is open. A read or write that fails keeps the rows of the session. |
 | 2026-12-17 | Edit profile (Max, spec "Edit profile, option A"): one page to change the photo, the profile name, the icon and its colour after sign-up (`accounts/EditProfile.js`). Opened from the Profile tab: a tap on the photo, and the "Edit profile" row (it replaces the "Profile name" row and its page; no Settings row). iOS: the full-height system sheet with Cancel and Done in the system navigation bar; Done is off until something changes. Android: a full-screen page with the back arrow in its 40 dp circle, the title next to it on the left, and Save (off until a change). Order: the photo with Add photo / Change photo, Name (iOS: the inset grouped row with a clear button; Android: the app's own field, label above, count under it; footer "Only you see this name."), the Icon and Color rows of Customize your profile, and the Valu ID, read only ("Your Valu ID name can't be changed. Others see it."; left out without an ID). Cancel or Back with changes asks "Discard changes?" (native alert). Photo: Take photo / Choose photo, then a round crop (react-native-image-crop-picker), then Set; Remove photo goes back to the placeholder. The placeholder photo is the first letter of the profile name, white, on a soft grey gradient (`#5E5E61` to `#363638`); it replaces the grey dithered figure. Profile name limit: 16 characters. |
+| 2026-12-17 | Import with words or a private key (Max approved six picks of the report "Importing words or a private key"): the Recover sheet has two choices, "Recovery phrase · 24 words" and "Private key · One long code" (Paper had one "Import phrase" choice); the phrase screen opens on 24 words, the Verus standard, and a small link "My phrase has 12 words" replaces the 12/24 switch; Paste is a top bar action on the phrase and the key screen; word suggestions sit on the keyboard's top edge; a pasted private key on the phrase screen is caught and opens the key screen; the key screen has a hint, Scan QR and "Use words instead"; a pasted phrase or key that is taken leaves the clipboard. See [Import: recovery phrase and private key](#import-recovery-phrase-and-private-key). |
+| 2026-12-18 | Bottom action area of a step (Max): a filled button with no text button under it sits at the Paper spot (`useBottomGap`), no longer one empty text button row higher, so the content has the room. A step with a text button keeps the group of 2026-12-17: the text button ends at `useLinkBottomGap` (above the iPhone home indicator zone), the filled button one row higher. The import screens (`pinFooter`) pin Continue with the keyboard closed only while the heading and the first field show above it; else it ends the content until the keyboard opens. See [Text button](#text-button) and [Import: recovery phrase and private key](#import-recovery-phrase-and-private-key). |
 | 2026-12-18 | Valu ID sheet with three slides (Max, spec of 2026-12-18): the Home Valu ID row opens one tall sheet (detent 1.0, the platform chrome of the credential view: iOS grabber and X, Android handle and X, no visible title) in the states "Create your Valu ID" (offer; row line "Free. No more passwords."), "Making your Valu ID" and "Taking longer". It is the one tall sheet with a pager and dots: three slides (gradient line art, title 28 / 36, one line 16 / 22), three page dots that follow the swipe, and a fixed bottom part that does not move with it (one filled white button "Create your free Valu ID", or the status with the moving bar, or "Your Valu ID is ready", the ID and a white "Done" when the ID is made while it is open). Ready, Not made and Name not available keep the small sheet. The ready moment on Home is one shine across the row (variation 3 of `celebrations-part.html`), once per ID, none with Reduce Motion. The identity check row of a profile that skipped both steps opens the small sheet "First, create your Valu ID" (one white button), which leads to Create a Valu@ address and then to the same intro screen as in onboarding before the Sumsub check ("Get your HumanPass", the pass fan, Verify now and Do it later; `VerifyIdentity` in its Home mode). On this path "Do it later", Continue and Back go to Home. (Later the same day: that intro is a tall sheet over Home, see [Valu ID sheet](#valu-id-sheet).) For this sheet only, this replaces "no full height detent for a new sheet", the "no pager, no dots, no sideways swipe" of the Credentials tab, and the blue lone sheet button (the buttons of these Valu ID sheets are white). See [Valu ID sheet](#valu-id-sheet). |
 
 ### Artboards
@@ -581,14 +583,19 @@ Sizes are in px (pt/dp). Tokens refer to the tables above.
   under it (`useLinkBottomGap` in `src/redesign/components/Layout.js`; Max,
   2026-12-17). On Android the group ends bottom inset + 8 above the screen
   edge.
-- Do: keep the bottom actions of every step in one place (Max, 2026-12-17:
-  the buttons moved between Lock ValuMe and Create a Valu@ address). The
-  step screens (`StepScreen` `pinActions`) and the dense screens
-  (`DenseScreen` footer) share one bottom action area (`useBottomActions` in
-  `src/redesign/components/Layout.js`). Its room is a filled button, 6 and a
-  text button. A step without a text button keeps that room empty under the
-  filled button, so the filled button does not move from step to step. With
-  the keyboard open the group still sits 12 above the keyboard.
+- Do: give every step one bottom action area (Max, 2026-12-17; rule of
+  2026-12-18). The step screens (`StepScreen`) and the dense screens
+  (`DenseScreen` footer) share it (`useBottomActions` in
+  `src/redesign/components/Layout.js`). A filled button alone sits at the
+  Paper spot (`useBottomGap`: 32 above the screen edge on an iPhone with a
+  home indicator, 16 with a home button, bottom inset + 16 on Android), so
+  the content has the room. With a text button under it the group ends at
+  the text button's gap above (iPhone with a home indicator 38, home button
+  8, Android inset + 8) and the filled button sits one row (6 and the text
+  button) higher: 88, 58, inset + 62. The area finds its text button by
+  itself (a `TextLink` inside it counts itself). With the keyboard open the
+  group still sits 12 above the keyboard, unless it ends the scrolling
+  content (large text; on the import screens a cramped field on Android).
 - Do not: use it for a destructive action.
 
 ### Icon button
@@ -1180,7 +1187,23 @@ sections in `credentials/credentialSections.js`, sheet
   check). Never twice for one ID; no shine and no change motion with
   Reduce Motion. No confetti, no size change, no sound
   (`src/redesign/home/IdentityRow.js` `shine`, `ValuIdHex` `reveal`).
-- Not built yet: the slow dash motion of the mockup.
+- Restored or recovered profile (Max, 2026-12-18, direction B of the
+  handoff "Getting the Valu ID back after a restore"): the app looks for the
+  profile's free Valu IDs on the chain (`src/redesign/state/valuIdSearch.js`)
+  and the same row slot answers: "Looking for your Valu ID" / "This takes a
+  few seconds." (busy, magnifier mark, no tap); "Looking for your Valu ID" /
+  "Waiting for a connection." (sheet "No connection", "We look for your Valu
+  ID again when you are online.", "Try again"); "Valu ID found" / the ID
+  (the Ready row and sheet with this title, Activity "Valu ID found");
+  "Choose your Valu ID" / "We found N. A profile uses one." (solid hexagon;
+  the pick list sheet: "We found N for this profile. A profile uses one. The
+  others stay yours.", one row per ID newest first with "Newest" on the
+  first, the selected row with the soft fill, the full blue outline and a
+  filled radio mark, never a bar on the left edge; blue "Use this ID" and
+  "Not now"); none found: the Skip row. "Your profile is ready" shows "Your
+  Valu ID" and the ID when the search already found exactly one.
+- Not built yet: the slow dash motion of the mockup; the count inside the
+  hexagon of "Choose your Valu ID".
 
 ### Valu ID sheet
 
@@ -1342,6 +1365,93 @@ See Open points for back navigation.
 - Four corner marks: 18 × 18, 3 px white, radius 4, at (92, 328), (292, 328),
   (92, 528), (292, 528). The marked square is 218 × 218.
 - No title, no hint text, no close button in the design.
+
+### Import: recovery phrase and private key
+
+Decision of 2026-12-17 (Max). Files: `onboarding/import/ImportWaySheet.js`,
+`onboarding/screens/ImportPhrase.js`, `onboarding/screens/ImportKey.js`,
+`components/PhraseGrid.js` (`WordSuggestionBar`), `logic/importValidation.js`.
+
+- Recover sheet: words and key are two choices you can see. With cloud
+  backup: the cloud tile, the row "Recovery phrase · 24 words", the row
+  "Private key · One long code", then the small tiles Scan QR and From NFC
+  chip. Without cloud: "Recovery phrase" is the large light tile, "Private
+  key" a row under it. The key row opens the key screen; Back from it
+  returns to the sheet, as from the phrase screen. Add profile > Recover
+  uses the same sheet.
+- Phrase screen: 24 slots when it opens (every Verus wallet makes 24 words;
+  only 24 words give the private Z address). Title "Enter your 24 words"
+  (or the count in use). No 12/24 switch: a text button "My phrase has 12
+  words" (and back, "My phrase has 24 words") and "Use a private key" under
+  the grid. A pasted phrase of 12, 15, 18, 21 or 24 words sets the slot
+  count by itself.
+- Paste: a text action at the right of the top bar on the phrase and the key
+  screen (`HeaderButton`: the iOS bar button capsule; the Android top app bar
+  text button). Always in view; no Paste link under the grid.
+- Word suggestions: a bar on the keyboard's top edge while a word slot has
+  focus (`DenseScreen` `keyboardBar`; the button rides above it). It shows
+  the count of list words so far ("4 of 24") and, from 2 letters, up to 3
+  BIP39 list words that start with the text; a tap fills the slot and moves
+  to the next one. When only one list word starts with the text, it fills
+  the slot and the focus moves on; the rest of that word, and a space or
+  Next, typed after it are not taken into the next slot. When no list word
+  starts with the text, the slot shows its error at once and the bar shows
+  the closest list words (the longest shared start). iOS: the input
+  accessory bar (`surfaceRaised`, words side by side, thin lines between
+  them), in the place of the QuickType bar, which is off on these fields.
+  Android: Material 3 suggestion chips (outline `borderField`, radius 8, 32
+  high in a 48 dp touch area, the ripple) on `surfaceCard`. Only list words
+  show; the system keyboard still learns nothing (autocorrect off,
+  `visible-password` on Android).
+- Large system text (iOS device check of 2026-12-17): the bar stays one row and
+  a word never breaks. From 130 % it shows 2 words, from 160 % 1 word
+  (`suggestionCount`), the row scrolls sideways when they still do not fit
+  (iOS bar and Android chips alike). Continue stays on the keyboard on the
+  phrase and the key screen at every text size (`DenseScreen` `pinFooter`;
+  key screen since the re-check of 2026-12-18); other dense screens keep the
+  button at the end of the content at large text. With the keyboard closed
+  Continue is pinned only while the heading and the first field (word 1, the
+  key field) show above it (`DenseScreen` `restEnd`; Max, 2026-12-18: on
+  360 x 640 at the largest text and display size only the icon, half the
+  title and Continue showed). Else (short phone or large text) it ends the
+  scrolling content, with the space of the bottom action area under it, and
+  goes back on the keyboard while the keyboard is open (Android: unless the
+  field is cramped, see "The field wins" below). Both import screens open
+  with the heading (icon, title, body) in view: with the keyboard open the
+  screen scrolls only as far as the focused field needs (`DenseScreen`
+  `keepHeading`), not "title to the top", and never past the field's own top.
+- Short phone (`isShortScreen`, under 680; Android re-check of 2026-12-18 on
+  360 x 640): the phrase screen opens with the keyboard closed (one slot row
+  fits above the bar and Continue; the heading would scroll away). The key
+  screen leaves out the step icon, has 16 between its parts and a field of 80
+  (112 elsewhere), so field, hint, Scan QR and "Use words instead" show
+  without a scroll at text size 1.
+- The field wins (re-check of 2026-12-18, largest text): a focused field is
+  always in full above the keyboard (and the word bar), before its label,
+  hint or Continue. Android, when the field box itself (its label not
+  counted) does not fit between the top bar and the pinned Continue
+  (`isCramped`; 360 x 640 at font 2.0 and the largest display size: about
+  55 dp under the top bar; at text size 1 the phrase slot fits in the 62 dp
+  above Continue and the word chips, so nothing moves), until the keyboard closes
+  Continue ends the content (under the field, reachable by scroll) and the
+  top bar scrolls with the content (scroll up for Back and Paste; system
+  Back works). iOS fits again once the scroll area has its keyboard size.
+- A private key pasted on the phrase screen (top bar Paste, or into a slot)
+  shows the notice "This is a private key, not words." under the title, with
+  the dark button "Use as private key"; it opens the key screen with the key
+  in it.
+- Key screen: hint "One long code of letters and numbers." under the field;
+  text buttons "Scan QR" (the camera access sheet, then the scanner of the
+  import sheet; a scanned phrase or key goes on as from the sheet) and "Use
+  words instead". The key screen does not open the keyboard on arrival (iOS
+  and Android; Android device check of 2026-12-17): the heading, field, hint,
+  Scan QR and "Use words instead" show at once, the links right under the hint
+  in the scrolling content; a tap on the field or Paste starts the input, and
+  with the field focused it stays in full with its hint above Continue. The
+  phrase screen reveals the focused slot in full above the suggestion bar.
+- Clipboard: after a pasted phrase or key is taken (a valid phrase in the
+  grid, a valid key in the field or caught on the phrase screen), the app
+  empties the clipboard, as for a copied phrase (Copy button).
 
 ## Platform: iOS
 

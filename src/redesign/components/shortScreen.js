@@ -71,9 +71,56 @@ export const hexScaleFor = ({viewport, rest, hexHeight, min = HEX_SCALE_MIN}) =>
 // space under a filled button (bottomGap - 8).
 export const linkBottomGap = (insetBottom, bottomGap) => Math.max(bottomGap - 8, insetBottom > 0 ? insetBottom + 4 : 0);
 
-// The bottom actions of a step (Max, 2026-12-17: the buttons moved between Lock ValuMe and Create a
-// Valu@ address). The room is a filled button, 6, and a text button. The filled button keeps one
-// place on every step: when the group is shorter (no text button), the missing height goes under it.
-// linkGap: the space under a text button that ends the group (useLinkBottomGap); natural: the
-// height of the group; room: the height of a filled button, 6 and a text button.
-export const actionsBottomPad = (linkGap, natural, room) => linkGap + Math.max(0, room - natural);
+// The space under the bottom actions of a step (Max, 2026-12-18, after "one bottom action area" of
+// 2026-12-17). A filled button without a text button under it ends at bottomGap, the Paper spot
+// (useBottomGap). With a text button the group ends at linkGap (useLinkBottomGap), so the filled
+// button sits one row (6 and the text button) higher. link: the group ends with a text button.
+export const actionsBottomPad = ({link, bottomGap, linkGap}) => (link ? linkGap : bottomGap);
+
+// Welcome at large text (its one scrolling column, Welcome.js WelcomeLayout): true when the column is
+// taller than the scroll area, so the actions are reached by a scroll. content and viewport: the
+// heights of the scrolling content (at least the area, flexGrow) and of the scroll area.
+export const flowOverflows = ({content, viewport}) => viewport > 0 && content > viewport + 1;
+
+// The end of that column (Max, 2026-12-18; Android 360 x 640 at font 2.0 and the largest display
+// size: "Profile recovery" sat under the gesture bar at the screen's foot, 18 dp of it showing). When
+// the column scrolls, the scroll area ends at the system bar (marginBottom: the bottom inset), so no
+// action is ever drawn in its zone, and the actions end bottomGap above the screen edge as before
+// (paddingBottom: what is left of bottomGap above the bar). When it fits, nothing changes: the area
+// runs to the screen edge and the actions end bottomGap above it.
+export const flowEnd = ({overflow, insetBottom, bottomGap}) =>
+  overflow
+    ? {marginBottom: insetBottom, paddingBottom: Math.max(0, bottomGap - insetBottom)}
+    : {marginBottom: 0, paddingBottom: bottomGap};
+
+// Welcome at large text, a column taller than the screen (Max, 2026-12-18; Android 320 x 569 dp at
+// font 2.0: "Profile recovery" was below the fold on arrival). The column gives up, in this order
+// and only as much as it must: the space under the title (group paddingBottom 54 down to 0; the 24
+// of centerFlow stays above the buttons), the logo-to-title gap (40 down to 24), then the logo
+// frame (112 down to 84, the tile scales with it). The 12 between the buttons and the 6 above
+// "Profile recovery" stay. need: how much taller than the screen the full column is (dp), measured
+// from parts the cuts do not change, so the result does not feed back into the next measure. miss:
+// what is still too tall after every cut; the column then scrolls (flowEnd).
+export const WELCOME_COLUMN = {pad: 54, gap: 40, gapMin: 24, logo: 112, logoMin: 84};
+export const welcomeColumnFit = need => {
+  const {pad, gap, gapMin, logo, logoMin} = WELCOME_COLUMN;
+  // The same 1 dp slack as flowOverflows: a column that fits by that is left as it is.
+  let left = need > 1 ? Math.ceil(need) : 0;
+  const cut = most => {
+    const c = Math.min(left, most);
+    left -= c;
+    return c;
+  };
+  return {pad: pad - cut(pad), gap: gap - cut(gap - gapMin), logo: logo - cut(logo - logoMin), miss: left};
+};
+
+// That need: the column as drawn at full size (paddingTop, logo, gap, the title block, the space
+// under it, the actions without their bottom pad) plus the space the actions end above the screen
+// edge, less the height of the screen area. endGap: Math.max(bottomGap, insetBottom), the larger of
+// the two ends of flowEnd, so a column that fits here also fits once it stops scrolling.
+export const welcomeColumnNeed = ({screen, paddingTop, copy, actions, endGap}) => {
+  if (!(screen > 0) || !(copy > 0) || !(actions > 0)) return 0;
+  const {pad, gap, logo} = WELCOME_COLUMN;
+  const under = 24; // centerFlow paddingBottom, kept
+  return paddingTop + logo + gap + copy + pad + under + actions + endGap - screen;
+};

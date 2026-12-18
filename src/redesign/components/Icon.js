@@ -81,6 +81,9 @@ export const ICONS = {
   photo28: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="3" y="4" width="18" height="16" rx="2.5" stroke="#FFFFFF" stroke-width="1.6"/><circle cx="8.5" cy="9.5" r="1.7" stroke="#FFFFFF" stroke-width="1.6"/><path d="M3.5 17.5L9 12.5L13 16L16 13.5L20.5 17.5" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   // The icon picker (Figma ap-21): the empty icon place, a hot-air balloon outline.
   balloon48: '<svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M24 6C17.4 6 12 11.2 12 17.6C12 24.6 18.6 29.4 21 33H27C29.4 29.4 36 24.6 36 17.6C36 11.2 30.6 6 24 6Z" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/><path d="M24 6C21 9.5 19.5 13.5 19.5 17.6C19.5 23 21.5 28.5 22 33M24 6C27 9.5 28.5 13.5 28.5 17.6C28.5 23 26.5 28.5 26 33" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/><rect x="21" y="36" width="6" height="5" rx="1" stroke="#FFFFFF" stroke-width="2"/></svg>',
+  // The import sheet's "Private key" row (2026-12-17): the key of the backup sheets at the 28 size of
+  // the other sheet rows.
+  wayKey: '<svg width="28" height="28" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M29.98 36H41.98M35.98 30V42" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M24.83 20.69C27.95 23.81 33.02 23.81 36.14 20.69C39.26 17.56 39.26 12.5 36.14 9.37C33.02 6.25 27.95 6.25 24.83 9.37C21.7 12.5 21.7 17.56 24.83 20.69ZM24.83 20.69L7.86 37.66L12.1 41.9M13.51 32L17.75 36.24" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 
 const sizeOf = xml => {

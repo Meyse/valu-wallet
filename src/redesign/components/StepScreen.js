@@ -5,14 +5,17 @@
 // page (DESIGN.md, Full-screen page). iOS keeps the glass back button alone; onboarding passes none.
 // compact: on a short phone (shortScreen.js) the logo tile is left out and the gaps are smaller, so a
 // large picture (the HumanPass intro fan) leaves room for the title and the text (QA 2, 360 x 640).
-// pinActions: the actions are the step's bottom action area (Layout.js, useBottomActions), as the
-// footer of a dense screen: the filled button is in the same place on every step.
+// The actions are the step's bottom action area (Layout.js, useBottomActions), as the footer of a
+// dense screen: a filled button alone ends at the Paper spot, one with a text button under it one row
+// higher (Max, 2026-12-18). pinActions: they sit under the scroll area; without it they end the
+// scrolling content, with the same space under them.
 import React, {useState} from 'react';
 import {Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {Text} from './Text';
 import {colors, type} from '../theme/tokens';
 import {isShortScreen} from './shortScreen';
-import {BACK_LEFT_ANDROID, BACK_SIZE, FadeView, LogoTile, TopBar, useBottomActions, useBottomGap, useTopBarTop} from './Layout';
+import {ActionsLinkContext} from './bottomActions';
+import {BACK_LEFT_ANDROID, BACK_SIZE, FadeView, LogoTile, TopBar, useBottomActions, useTopBarTop} from './Layout';
 
 const PAGE_TITLE = Platform.OS === 'android';
 
@@ -32,7 +35,6 @@ export function StepBlock({icon, title, body, style}) {
 
 export default function StepScreen({onBack, icon, title, body, actions, pageTitle, pinActions = false, compact = false}) {
   const top = useTopBarTop();
-  const bottomGap = useBottomGap();
   const bottomActions = useBottomActions();
   const {width, height} = useWindowDimensions();
   const short = compact && isShortScreen(height);
@@ -46,7 +48,7 @@ export default function StepScreen({onBack, icon, title, body, actions, pageTitl
         <ScrollView
           contentContainerStyle={[
             styles.scroll,
-            {paddingTop: top + BACK_SIZE + 13 + (showTitle ? titleExtra : 0), paddingBottom: pinActions ? 16 : bottomGap - 8},
+            {paddingTop: top + BACK_SIZE + 13 + (showTitle ? titleExtra : 0), paddingBottom: pinActions ? 16 : bottomActions.pad},
           ]}
           showsVerticalScrollIndicator={pinActions}>
           {short ? null : (
@@ -57,13 +59,17 @@ export default function StepScreen({onBack, icon, title, body, actions, pageTitl
           <View style={short ? styles.spacerShort : styles.spacer} />
           <View style={{width: column, alignSelf: 'center'}}>
             <StepBlock icon={icon} title={title} body={body} style={[styles.current, short && styles.currentShort, {width: Math.min(342, width - 60)}]} />
-            {pinActions ? null : <View style={styles.actions}>{actions}</View>}
+            {pinActions ? null : (
+              <View style={styles.actions}>
+                <ActionsLinkContext.Provider value={bottomActions.register}>{actions}</ActionsLinkContext.Provider>
+              </View>
+            )}
           </View>
         </ScrollView>
         {pinActions ? (
           <View style={[styles.pinned, {paddingBottom: bottomActions.pad}]} testID="step-actions-pinned">
-            <View style={[styles.pinnedActions, {width: column}]} onLayout={bottomActions.onLayout}>
-              {actions}
+            <View style={[styles.pinnedActions, {width: column}]}>
+              <ActionsLinkContext.Provider value={bottomActions.register}>{actions}</ActionsLinkContext.Provider>
             </View>
           </View>
         ) : null}
@@ -93,8 +99,8 @@ const styles = StyleSheet.create({
   current: {marginTop: 40, marginBottom: 32},
   spacerShort: {flex: 1, minHeight: 0},
   currentShort: {gap: 12, marginTop: 0, marginBottom: 16},
-  // R07 has a button and a 48-high link; R09 keeps the same button position without the link.
-  actions: {marginTop: 40, gap: 6, minHeight: 50 + 6 + 48},
+  // R07 has a button and a text button; a button alone ends lower (useBottomActions).
+  actions: {marginTop: 40, gap: 6},
   pinned: {alignItems: 'center', paddingTop: 12},
   pinnedActions: {gap: 6},
 });

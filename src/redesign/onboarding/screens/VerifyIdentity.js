@@ -39,6 +39,14 @@ import PassFan from '../../credentials/PassFan';
 import {introFanWidth, sheetFanLayout} from '../../components/shortScreen';
 import {FULL_SHEET_FILL} from '../../components/nativeSheet';
 import {usePassFanMotion} from '../../credentials/passFanMotion';
+import {useSelector} from 'react-redux';
+import {Text} from '../../components/Text';
+import {colors, type} from '../../theme/tokens';
+import ValuIdHex from '../../credentials/ValuIdHex';
+import {VALU_ID_ROW} from '../../credentials/valuIdRow';
+import {breakableId} from '../../credentials/breakableId';
+import {useProfileLook} from '../../state/profileLook';
+import {readySheetValuId, useValuIdSearchState} from '../../state/valuIdSearch';
 
 // Plain fixed texts (C.4). Never a server or SDK text.
 export const VERIFY_COPY = {
@@ -97,6 +105,13 @@ export default function VerifyIdentity({navigation, mode = 'onboarding'}) {
   const check = useIdentityCheck({navigation, canLaunch: () => !went.current});
   const [ready, setReady] = useState(false);
   const leaving = useRef(false);
+  // The Valu ID of a restored or recovered profile (state/valuIdSearch.js, started at Creating): the
+  // ready sheet shows it only when the search has already found exactly one when the sheet opens.
+  // The sheet never waits for the search.
+  const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash ?? null);
+  const valuSearch = useValuIdSearchState(accountHash);
+  const look = useProfileLook(accountHash);
+  const [readyId, setReadyId] = useState(null);
   // The intro size (300), smaller on a narrow phone (the step column) and on a short one, where the
   // title and the text must still show above the pinned buttons (QA 2, 360 x 640; shortScreen.js).
   const {width: screenW, height: screenH, fontScale} = useWindowDimensions();
@@ -156,6 +171,7 @@ export default function VerifyIdentity({navigation, mode = 'onboarding'}) {
       navigation.replace(after);
       return;
     }
+    setReadyId(readySheetValuId(valuSearch, look?.valuId));
     setReady(true);
   };
   const goToWallet = () => {
@@ -222,8 +238,17 @@ export default function VerifyIdentity({navigation, mode = 'onboarding'}) {
         title="Your profile is ready"
         body="You can now receive and send funds."
         testID="ready-sheet"
-        buttons={[{label: 'Go to Home', variant: 'accent', onPress: goToWallet, testID: 'ready-go'}]}
-      />
+        buttons={[{label: 'Go to Home', variant: 'accent', onPress: goToWallet, testID: 'ready-go'}]}>
+        {readyId ? (
+          <View style={styles.idLine} accessible accessibilityLabel={`Your Valu ID, ${readyId}`} testID="ready-valu-id">
+            <ValuIdHex state={VALU_ID_ROW.READY} size="tile" />
+            <View style={styles.idTexts}>
+              <Text style={[type.bodySmall, styles.idLabel]}>Your Valu ID</Text>
+              <Text style={[type.label, styles.idText]}>{breakableId(readyId)}</Text>
+            </View>
+          </View>
+        ) : null}
+      </Sheet>
     </>
   );
 }
@@ -239,4 +264,9 @@ const styles = StyleSheet.create({
   // The step's button group: the filled button, then the text button, 6 apart. Full width of the
   // sheet's button bar (Android: one child of its row).
   sheetActions: {width: '100%', gap: 6},
+  // The found Valu ID on the ready sheet: the hexagon tile, "Your Valu ID" and the ID.
+  idLine: {flexDirection: 'row', alignItems: 'center', gap: 12, alignSelf: 'stretch'},
+  idTexts: {flex: 1, gap: 2},
+  idLabel: {color: colors.textSecondary},
+  idText: {color: colors.text},
 });

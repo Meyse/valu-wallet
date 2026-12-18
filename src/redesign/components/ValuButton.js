@@ -4,6 +4,7 @@ import {ActivityIndicator, Platform, Pressable, StyleSheet, View} from 'react-na
 import {Text} from './Text';
 import {colors, radius, type} from '../theme/tokens';
 import {RIPPLE, RIPPLE_ON_LIGHT, pressedStyle, rippleClip} from './press';
+import {useCountAsActionsLink} from './bottomActions';
 
 // variant: 'primary' (white, screen level), 'accent' (blue, the confirm button of a sheet),
 // 'secondary' (white, no border; no sheet uses it since 2026-12-15: a lone sheet button is 'accent'),
@@ -121,7 +122,9 @@ export function PairRow({style, fixed, children}) {
 // plain borderless button: the label alone, dimmed while pressed. Android: the Material 3 text
 // button: the label in a pill that shows the ripple, no fill. The label is the size of the filled
 // button's label (type.button, Max 2026-12-16). Both hug their label; touch area 44 pt / 48 dp.
+// In the bottom action area of a step it counts as its text button (bottomActions.js).
 export function TextLink({label, onPress, style, testID, align = 'center'}) {
+  useCountAsActionsLink();
   return (
     <Pressable
       testID={testID}

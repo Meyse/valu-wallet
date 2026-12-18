@@ -33,6 +33,7 @@ jest.mock('../../state/backupState', () => ({adoptCloudBackupIds: jest.fn()}));
 jest.mock('../../accounts/AccountsContext', () => ({useAccounts: () => null}));
 jest.mock('../../state/profileLook', () => ({setValuIdOffer: jest.fn()}));
 jest.mock('../../state/valuIdClaim', () => ({startValuIdClaim: jest.fn()}));
+jest.mock('../../state/valuIdSearch', () => ({startValuIdSearch: jest.fn()}));
 jest.mock('../OnboardingContext', () => ({useOnboarding: () => ({})}));
 jest.mock('../../components/useSecureScreen', () => ({afterSecureScreens: () => {}}));
 jest.mock('../../accounts/accountActions', () => ({lockWallet: () => {}}));

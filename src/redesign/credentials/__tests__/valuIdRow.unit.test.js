@@ -57,3 +57,52 @@ describe('Home Valu ID row', () => {
     expect(startedText(null, NOW)).toBe('');
   });
 });
+
+describe('the chain search of a restored profile (state/valuIdSearch.js)', () => {
+  const {valuIdSearchRow, valuIdActivityRow, homeValuIdRow, valuIdRowFor} = require('../valuIdRow');
+  const ids = n => Array.from({length: n}, (_, i) => ({fqn: `id_${i}.valuid@`, identityAddress: `i${i}`}));
+
+  it('searching: Looking, busy, no sheet (no tap)', () => {
+    expect(valuIdSearchRow({status: 'searching'})).toMatchObject({state: 'looking', title: 'Looking for your Valu ID', line: 'This takes a few seconds.', busy: true, sheet: null});
+    // While the found ID is written.
+    expect(valuIdSearchRow({status: 'one', ids: ids(1)}).state).toBe('looking');
+  });
+
+  it('unknown: Waiting, its sheet "No connection" with "Try again"', () => {
+    expect(valuIdSearchRow({status: 'unknown'})).toMatchObject({
+      state: 'waiting',
+      title: 'Looking for your Valu ID',
+      line: 'Waiting for a connection.',
+      sheet: {title: 'No connection', body: 'We look for your Valu ID again when you are online.', primary: {label: 'Try again', action: 'retry'}},
+    });
+  });
+
+  it('several: the real count', () => {
+    expect(valuIdSearchRow({status: 'several', ids: ids(3)})).toMatchObject({
+      state: 'choose',
+      title: 'Choose your Valu ID',
+      line: 'We found 3. A profile uses one.',
+      sheet: {title: 'Choose your Valu ID', body: 'We found 3 for this profile. A profile uses one. The others stay yours.'},
+    });
+    expect(valuIdSearchRow({status: 'several', ids: ids(2)}).line).toBe('We found 2. A profile uses one.');
+  });
+
+  it('none: the look decides (the offer row); a quiet search keeps the offer row', () => {
+    expect(valuIdSearchRow({status: 'none'})).toBeUndefined();
+    expect(homeValuIdRow({valuId: null, idOffer: true}, 0, null, {status: 'none'})).toMatchObject({state: 'offer', title: 'Create your Valu ID'});
+    expect(homeValuIdRow({valuId: null, idOffer: true}, 0, null, {status: 'searching', quiet: true})).toMatchObject({state: 'offer'});
+  });
+
+  it('an ID record always wins over the search state', () => {
+    const id = {fqn: 'x_1234.valuid@', status: 'registering', claimedAt: 0};
+    expect(homeValuIdRow({valuId: id}, 0, null, {status: 'unknown'}).state).toBe('registering');
+  });
+
+  it('one found: "Valu ID found" row, sheet and Activity; a claimed ID keeps "ready"', () => {
+    const found = {fqn: 'bob_4821.valuid@', status: 'registered', found: true, readyAt: 5};
+    expect(valuIdRowFor(found)).toMatchObject({state: 'ready', title: 'Valu ID found', line: 'bob_4821.valuid@', sheet: {title: 'Valu ID found', body: 'It now shows on your profile.', primary: {label: 'Done'}}, close: 'dismiss'});
+    expect(valuIdActivityRow(found)).toMatchObject({title: 'Valu ID found', body: 'bob_4821.valuid@', at: 5});
+    expect(valuIdRowFor({...found, found: false}).title).toBe('Your Valu ID is ready');
+    expect(valuIdActivityRow({...found, found: false}).title).toBe('Valu ID ready');
+  });
+});

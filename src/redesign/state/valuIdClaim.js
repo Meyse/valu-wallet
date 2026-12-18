@@ -335,6 +335,24 @@ export const resetServerReads = () => {
 // twice by two checks at once.
 const checking = new Map();
 
+// Runs task as the profile's chain check: a recheckValuId that starts meanwhile gets this run (it
+// resolves to null) instead of checking and linking by itself; the task waits for a check that runs.
+// Used by the chain search of a restored profile (valuIdSearch.js) while it writes and links a found
+// ID. Resolves or rejects as task.
+export function holdValuIdCheck(accountHash, task) {
+  const before = checking.get(accountHash) ?? Promise.resolve();
+  const run = before.catch(() => null).then(task);
+  const held = run.then(
+    () => null,
+    () => null,
+  );
+  checking.set(accountHash, held);
+  held.finally(() => {
+    if (checking.get(accountHash) === held) checking.delete(accountHash);
+  });
+  return run;
+}
+
 // One chain check of the open profile's pending ID. Resolves to its status after the check (or null
 // with no ID). Expires only a claim the server never confirmed ("claiming"), and only on a
 // conclusive answer of the chain ("absent"), never when the chain did not answer or the key is not
