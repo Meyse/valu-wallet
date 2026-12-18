@@ -17,10 +17,10 @@ import {
 } from 'react-native';
 import {actionsBottomPad, linkBottomGap} from './shortScreen';
 import {Text, TextInput, useStacked} from './Text';
-import {revealTarget} from './revealTarget';
+import {FIELD_LABEL_ROOM_MIN, REVEAL_MARGIN, fieldInView, isCramped, revealTarget} from './revealTarget';
 import {BUTTON_HEIGHT, TEXT_LINK_HEIGHT} from './ValuButton';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import Reanimated, {useAnimatedKeyboard, useAnimatedStyle} from 'react-native-reanimated';
+import Reanimated, {useAnimatedKeyboard, useAnimatedStyle, useSharedValue} from 'react-native-reanimated';
 import {colors, radius, type} from '../theme/tokens';
 import GlassSurface, {GLASS_SUPPORTED} from './GlassSurface';
 import Icon from './Icon';
@@ -842,14 +842,16 @@ export function useRevealOnFocus(extra = 0, tailRoom = undefined) {
   }, [reveal, extra, tailRoom]);
 }
 
-function DenseScreenIos({topBar, children, footer, scrollRef}) {
+function DenseScreenIos({topBar, children, footer, scrollRef, keyboardBar = null, keepHeading = false, pinFooter = false}) {
   const top = useTopBarTop();
   const column = useColumnWidth();
   // The footer is the step's bottom action area (useBottomActions); with the keyboard open it rides
-  // KEYBOARD_GAP above the keyboard.
+  // KEYBOARD_GAP above the keyboard (and above the keyboard bar, when the screen has one).
   const {pad: bottomGap, onLayout: footerLayout} = useBottomActions();
   const keyboard = useAnimatedKeyboard();
-  const lift = h => (h > 0 ? Math.max(0, h + KEYBOARD_GAP - bottomGap) : 0);
+  const keyboardHeight = useKeyboardHeight();
+  const bar = useKeyboardBarHeight(keyboardBar, keyboardHeight > 0);
+  const lift = h => (h > 0 ? Math.max(0, h + bar.height + KEYBOARD_GAP - bottomGap) : 0);
   const ownScroll = useRef(null);
   const content = useRef(null);
   const title = useRef(null);
@@ -860,12 +862,11 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
     if (typeof scrollRef === 'function') scrollRef(node);
     else if (scrollRef) scrollRef.current = node;
   };
-  const keyboardHeight = useKeyboardHeight();
   // Large system text with the keyboard open: the button is the end of the scrolling content, not a
   // bar on the keyboard, so the fields keep the room (a large button left a window of a few lines).
   const stacked = useStacked();
-  const inline = stacked && keyboardHeight > 0 && !!footer;
-  const margin = inline ? keyboardHeight : lift(keyboardHeight);
+  const inline = stacked && keyboardHeight > 0 && !!footer && !pinFooter;
+  const margin = inline ? keyboardHeight + bar.height : lift(keyboardHeight);
   marginNow.current = margin;
   const inlineNow = useRef(false);
   inlineNow.current = inline;
@@ -884,6 +885,20 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
     };
     const input = TextInput.State.currentlyFocusedInput?.();
     if (!input || !content.current) return go(base);
+    // keepHeading: only as far as the focused field needs, never to bring it to the top, so the
+    // heading stays where it is (the phrase and key screens, long forms of one kind of field). The
+    // field's own top stays in view: a hint under it that does not fit gives way (largest text).
+    if (keepHeading) {
+      return input.measureLayout(
+        content.current,
+        (x, y, w, h) => {
+          const need = CONTENT_TOP + y + h + REVEAL_MARGIN + extraRoom.current - visible;
+          const to = Math.min(need, CONTENT_TOP + y - FIELD_LABEL_ROOM_MIN);
+          go(fieldInView({to: Math.max(base, to), fieldTop: CONTENT_TOP + y, fieldHeight: h, visible}));
+        },
+        () => go(base),
+      );
+    }
     const toField = end =>
       input.measureLayout(
         content.current,
@@ -899,7 +914,7 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
       (x, y, w, h) => toField(Math.min(max, CONTENT_TOP + y + h + VIEW_MARGIN - visible)),
       () => toField(max),
     );
-  }, []);
+  }, [keepHeading]);
   // A field gets focus while the keyboard is open: show it, without moving the title back down.
   const reveal = useCallback(
     extra => {
@@ -936,7 +951,7 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
     let alive = true;
     requestAnimationFrame(() => {
       if (!alive || !content.current) return;
-      if (!title.current) return fit(offset.current);
+      if (!title.current || keepHeading) return fit(offset.current);
       title.current.measureLayout(
         content.current,
         (x, y) => fit(y + CONTENT_TOP - TITLE_TOP),
@@ -946,10 +961,16 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
     return () => {
       alive = false;
     };
-  }, [margin, fit]);
+  }, [margin, fit, keepHeading]);
+  const barShared = bar.shared;
   const ride = useAnimatedStyle(() => {
     const h = keyboard.height.value;
-    return {transform: [{translateY: -(h > 0 ? Math.max(0, h + KEYBOARD_GAP - bottomGap) : 0)}]};
+    return {transform: [{translateY: -(h > 0 ? Math.max(0, h + barShared.value + KEYBOARD_GAP - bottomGap) : 0)}]};
+  });
+  // The keyboard bar sits on the keyboard's top edge and moves with it, frame by frame.
+  const barRide = useAnimatedStyle(() => {
+    const h = keyboard.height.value;
+    return {opacity: h > 0 ? 1 : 0, transform: [{translateY: -h}]};
   });
   return (
     <View style={styles.flex}>
@@ -960,7 +981,13 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
           style={[styles.flex, {marginTop: top + BACK_SIZE + 8, marginBottom: margin, overflow: 'hidden'}]}
           contentInsetAdjustmentBehavior="never"
           contentContainerStyle={{paddingTop: CONTENT_TOP, paddingBottom: 24, alignItems: 'center'}}
-          onLayout={e => (size.current.full = e.nativeEvent.layout.height + marginNow.current)}
+          onLayout={e => {
+            size.current.full = e.nativeEvent.layout.height + marginNow.current;
+            // keepHeading: the scroll for the field can come before the scroll area has its smaller
+            // size, and iOS then cuts it to the old end (no scroll at all: iOS check of 2026-12-18,
+            // largest text, key screen tapped with the keyboard closed). Fit again once it has.
+            if (keepHeading && marginNow.current > 0) requestAnimationFrame(() => fit(Math.max(offset.current, goal.current)));
+          }}
           onContentSizeChange={(w, h) => (size.current.content = h)}
           scrollEventThrottle={16}
           onScroll={e => {
@@ -994,12 +1021,39 @@ function DenseScreenIos({topBar, children, footer, scrollRef}) {
             </View>
           </Reanimated.View>
         ) : null}
+        {bar.shown ? (
+          <Reanimated.View style={[styles.keyboardBarIos, barRide]} onLayout={bar.onLayout}>
+            {keyboardBar}
+          </Reanimated.View>
+        ) : null}
       </FadeView>
       {topBar}
     </View>
   );
 }
 
+// keyboardBar (optional): a bar on the top edge of the keyboard while it is open (the word
+// suggestions of the phrase screen), as the iOS input accessory bar and the Android suggestion strip.
+// The button then sits KEYBOARD_GAP above the bar. The screen passes null when no field needs it.
+// iOS: the bar's measured height, both for layout (state) and for the frame-by-frame ride (shared).
+function useKeyboardBarHeight(keyboardBar, keyboardOpen) {
+  const shown = !!keyboardBar && keyboardOpen;
+  const [measured, setMeasured] = useState(0);
+  const shared = useSharedValue(0);
+  const height = shown ? measured : 0;
+  useEffect(() => {
+    shared.value = height;
+  }, [height, shared]);
+  const onLayout = useCallback(e => setMeasured(Math.ceil(e.nativeEvent.layout.height)), []);
+  return {shown, height, shared, onLayout};
+}
+
+// DenseScreen props for the import screens (Max, iOS device check of 2026-12-17):
+// keepHeading: the screen opens with its heading (icon, title, body) in view and the keyboard never
+//   scrolls it away: iOS scrolls only as far as the focused field needs, not "title to the top".
+// pinFooter: at large system text too the footer stays on the keyboard (above the keyboard bar)
+//   instead of ending the scrolling content. For a screen whose content is long (24 word slots, one
+//   per row at large text): the end of it is a whole screen away.
 export function DenseScreen(props) {
   if (!IS_ANDROID) return <DenseScreenIos {...props} />;
   return <DenseScreenAndroid {...props} />;
@@ -1046,7 +1100,7 @@ function useNoWindowPan() {
   }, [navigation]);
 }
 
-function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
+function DenseScreenAndroid({topBar, children, footer, scrollRef, keyboardBar = null, pinFooter = false}) {
   useNoWindowPan();
   const top = useTopBarTop();
   const column = useColumnWidth();
@@ -1062,7 +1116,25 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
   const keyboardInset = keyboardOpen ? keyboardHeight + insets.bottom : 0;
   // Large system text with the keyboard open: the button ends the scrolling content (as on iOS).
   const stacked = useStacked();
-  const inline = stacked && keyboardOpen && !!footer;
+  // pinFooter, cramped (isCramped; Max, 2026-12-18: the field wins): the focused field does not fit
+  // between the top bar and the pinned button. Until the keyboard closes, the button ends the content
+  // (reachable by scroll, or right under the field) and the top bar is the start of the content: it
+  // scrolls away with the heading and comes back with a scroll up (Back, Paste). The scroll area
+  // then starts under the status bar.
+  const [cramped, setCramped] = useState(false);
+  const crampedNow = useRef(false);
+  crampedNow.current = cramped && keyboardOpen;
+  const keyboardOpenNow = useRef(keyboardOpen);
+  keyboardOpenNow.current = keyboardOpen;
+  useEffect(() => {
+    if (!keyboardOpen) setCramped(false);
+  }, [keyboardOpen]);
+  const barInContent = !!pinFooter && cramped && keyboardOpen;
+  const inline = keyboardOpen && !!footer && ((stacked && !pinFooter) || barInContent);
+  // Where the column starts in the scrolling content.
+  const contentTop = CONTENT_TOP + (barInContent ? BACK_SIZE + 16 : 0);
+  const contentTopNow = useRef(contentTop);
+  contentTopNow.current = contentTop;
   // Paper: with the keyboard open, the button sits 12 above the keyboard.
   // At rest the footer is the step's bottom action area (useBottomActions).
   const {pad: restGap, onLayout: footerLayout} = useBottomActions();
@@ -1076,6 +1148,8 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
   if (!inline) inlineTop.current = 0;
   const inlineNow = useRef(false);
   inlineNow.current = inline;
+  const pinned = useRef(pinFooter);
+  pinned.current = pinFooter;
   const setScroll = node => {
     scroll.current = node;
     if (typeof scrollRef === 'function') scrollRef(node);
@@ -1096,15 +1170,30 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
       inner.current,
       (x, y, w, h) => {
         const {height, y: offset, content: full} = view.current;
+        if (pinned.current && keyboardOpenNow.current && !crampedNow.current && isCramped({visible: height, fieldHeight: h})) {
+          // The new layout reveals again (onLayout).
+          setCramped(true);
+          return;
+        }
         if (!(height > 0)) return;
-        const own = inlineNow.current && tailRoom.current !== undefined ? {tailRoom: tailRoom.current} : {};
+        const start = contentTopNow.current;
+        // pinFooter: no button follows the field in the content, so the field keeps its top in view
+        // (FIELD_LABEL_ROOM_MIN above it) and a hint under it gives way (the key screen, 360 x 640,
+        // largest text: about 106 dp above Continue for an 80 dp field).
+        const own = pinned.current
+          ? {tailRoom: Infinity}
+          : inlineNow.current && tailRoom.current !== undefined
+            ? {tailRoom: tailRoom.current}
+            : {};
         // A field with its own tail room (the address) shows the button whole, KEYBOARD_GAP above
         // the keyboard, not the whole content: a status of 2 or more lines under the field put
         // Continue under the keyboard while the scroll stopped at the field (Android QA, 360 x 640,
         // largest text: 3 status lines, Continue's top 10 dp above the keyboard top).
-        const buttonEnd = CONTENT_TOP + inlineTop.current + BUTTON_HEIGHT + KEYBOARD_GAP - height;
+        const buttonEnd = start + inlineTop.current + BUTTON_HEIGHT + KEYBOARD_GAP - height;
         const end = !inlineNow.current ? 0 : own.tailRoom !== undefined ? Math.max(0, buttonEnd) : Math.max(0, full - height);
-        const to = Math.max(0, revealTarget({fieldTop: CONTENT_TOP + y, fieldHeight: h, extra: extraRoom.current, visible: height, end, ...own}));
+        const target = revealTarget({fieldTop: start + y, fieldHeight: h, extra: extraRoom.current, visible: height, end, ...own});
+        // pinFooter: the field itself stays in view, before its label, hint or the button.
+        const to = Math.max(0, pinned.current ? fieldInView({to: target, fieldTop: start + y, fieldHeight: h, visible: height}) : target);
         if (to > offset + 1) scroll.current?.scrollTo({y: to, animated: true});
       },
       () => {},
@@ -1122,7 +1211,7 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
       node.measureLayout(
         inner.current,
         (x, y, w, h) => {
-          const bottom = CONTENT_TOP + y + h + VIEW_MARGIN;
+          const bottom = contentTopNow.current + y + h + VIEW_MARGIN;
           const {height, y: offset} = view.current;
           if (height > 0 && bottom > offset + height) scroll.current?.scrollTo({y: bottom - height, animated: true});
         },
@@ -1139,8 +1228,8 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
           {/* The scroll area starts under the top bar, so scrolled content never runs into it. */}
           <ScrollView
             ref={setScroll}
-            style={[styles.flex, {marginTop: top + BACK_SIZE + 8}]}
-            contentContainerStyle={{paddingTop: CONTENT_TOP, paddingBottom: 24, alignItems: 'center'}}
+            style={[styles.flex, {marginTop: barInContent ? top - 8 : top + BACK_SIZE + 8}]}
+            contentContainerStyle={{paddingTop: contentTop, paddingBottom: 24, alignItems: 'center'}}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="interactive"
             showsVerticalScrollIndicator={stacked}
@@ -1175,6 +1264,13 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
                 </View>
               ) : null}
             </View>
+            {/* Cramped: the top bar at its usual place on the screen while the content is not
+                scrolled (the frame starts at the screen's top edge), and it scrolls with it. */}
+            {barInContent ? (
+              <View style={[styles.topBarInContent, {top: 8 - top, height: top + BACK_SIZE}]} pointerEvents="box-none">
+                {topBar}
+              </View>
+            ) : null}
           </ScrollView>
           {footer && !inline ? (
             <View style={[styles.footer, {paddingBottom: bottomGap}]}>
@@ -1183,9 +1279,18 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef}) {
               </View>
             </View>
           ) : null}
+          {/* The keyboard bar: on the keyboard's top edge, under the button. Its arrival shrinks the
+              scroll area, and Android's own ScrollView then scrolls the focused input just into view,
+              flush with the area's end (the slot's border cut under the button, 360 x 640 check of
+              2026-12-18): reveal again once the bar has its place. */}
+          {keyboardBar && keyboardOpen ? (
+            <View style={styles.keyboardBarAndroid} onLayout={() => requestAnimationFrame(() => reveal())}>
+              {keyboardBar}
+            </View>
+          ) : null}
         </View>
       </FadeView>
-      {topBar}
+      {barInContent ? null : topBar}
     </View>
   );
 }
@@ -1399,6 +1504,9 @@ const styles = StyleSheet.create({
   },
   footer: {alignItems: 'center', paddingTop: 12},
   inlineFooter: {marginTop: 24},
+  keyboardBarIos: {position: 'absolute', left: 0, right: 0, bottom: 0},
+  keyboardBarAndroid: {alignSelf: 'stretch'},
+  topBarInContent: {position: 'absolute', left: 0, right: 0},
   logoFrame: {width: 112, height: 112, alignItems: 'center', justifyContent: 'center'},
   tile: {
     width: 96,
