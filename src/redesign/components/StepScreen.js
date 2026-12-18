@@ -19,6 +19,20 @@ import {BACK_LEFT_ANDROID, BACK_SIZE, FadeView, LogoTile, TopBar, useBottomActio
 
 const PAGE_TITLE = Platform.OS === 'android';
 
+// The step block: the picture, the title (the screen's header) and the text. Also the content of the
+// tall "Get your HumanPass" sheet on Home (VerifyIdentity.js, mode sheet), so both show the same.
+export function StepBlock({icon, title, body, style}) {
+  return (
+    <View style={[styles.block, style]}>
+      {icon}
+      <Text style={[type.title, {color: colors.text}]} accessibilityRole="header">
+        {title}
+      </Text>
+      <Text style={[type.bodyLarge, {color: colors.textSecondary}]}>{body}</Text>
+    </View>
+  );
+}
+
 export default function StepScreen({onBack, icon, title, body, actions, pageTitle, pinActions = false, compact = false}) {
   const top = useTopBarTop();
   const bottomActions = useBottomActions();
@@ -44,13 +58,7 @@ export default function StepScreen({onBack, icon, title, body, actions, pageTitl
           )}
           <View style={short ? styles.spacerShort : styles.spacer} />
           <View style={{width: column, alignSelf: 'center'}}>
-            <View style={[styles.current, short && styles.currentShort, {width: Math.min(342, width - 60)}]}>
-              {icon}
-              <Text style={[type.title, {color: colors.text}]} accessibilityRole="header">
-                {title}
-              </Text>
-              <Text style={[type.bodyLarge, {color: colors.textSecondary}]}>{body}</Text>
-            </View>
+            <StepBlock icon={icon} title={title} body={body} style={[styles.current, short && styles.currentShort, {width: Math.min(342, width - 60)}]} />
             {pinActions ? null : (
               <View style={styles.actions}>
                 <ActionsLinkContext.Provider value={bottomActions.register}>{actions}</ActionsLinkContext.Provider>
@@ -87,7 +95,8 @@ const styles = StyleSheet.create({
   spacer: {flex: 1, minHeight: 24},
   // The block keeps Paper R07's 40 above it (there under the done steps) and 32 under it (there
   // above the next steps): with the flexible spacer it sits low, above the actions.
-  current: {gap: 16, marginTop: 40, marginBottom: 32},
+  block: {gap: 16},
+  current: {marginTop: 40, marginBottom: 32},
   spacerShort: {flex: 1, minHeight: 0},
   currentShort: {gap: 12, marginTop: 0, marginBottom: 16},
   // R07 has a button and a text button; a button alone ends lower (useBottomActions).

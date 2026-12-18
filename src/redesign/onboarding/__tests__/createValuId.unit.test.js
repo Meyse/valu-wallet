@@ -105,7 +105,7 @@ describe('Choose your Valu ID', () => {
     mockOb.setValuIdChoice.mockReset();
     mockOb.valuIdChoice = null;
     mockOb.testProfile = true;
-    navigation = {navigate: jest.fn(), goBack: jest.fn()};
+    navigation = {navigate: jest.fn(), goBack: jest.fn(), replace: jest.fn()};
   });
   afterEach(() => {
     act(() => tree.unmount());
@@ -303,6 +303,47 @@ describe('Choose your Valu ID', () => {
     expect(mockClaim).toHaveBeenCalledWith('penelope_4821', expect.objectContaining({getState: expect.any(Function)}));
     expect(navigation.goBack).toHaveBeenCalled();
     expect(mockOb.setValuIdChoice).not.toHaveBeenCalled();
+  });
+
+  // Max, 2026-12-18 (idea A): the claim starts, then the page "Making your Valu ID" replaces this
+  // screen (Back cannot return to the name); the sheet is raised by that page, not here.
+  it('then identityCheck (Home identity check row, no Valu ID): the claim starts, the page "Making your Valu ID" replaces the name screen with the chosen ID; this screen raises no sheet', async () => {
+    const sheets = {navigate: jest.fn()};
+    navigation.getParent = () => sheets;
+    await mount({retry: true, fresh: true, then: 'identityCheck'});
+    await type('penelope');
+    await wait();
+    act(() => pressable(tree, 'valu-id-continue').props.onPress());
+    expect(mockClaim).toHaveBeenCalledWith('penelope_4821', expect.anything());
+    expect(navigation.replace).toHaveBeenCalledTimes(1);
+    expect(navigation.replace).toHaveBeenCalledWith('RedesignMakingValuId', {fqn: 'penelope_4821.valuid@'});
+    expect(sheets.navigate).not.toHaveBeenCalled();
+    expect(navigation.goBack).not.toHaveBeenCalled();
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    // The claim started before the page opens.
+    expect(mockClaim.mock.invocationCallOrder[0]).toBeLessThan(navigation.replace.mock.invocationCallOrder[0]);
+  });
+
+  it('then identityCheck for a restored profile whose search found its ID while the step was open: no claim, no "Making your Valu ID" page, back to Home', async () => {
+    await mount({retry: true, fresh: true, then: 'identityCheck'});
+    await type('penelope');
+    await wait();
+    mockFoundBeforeClaim.mockReturnValue(true);
+    act(() => pressable(tree, 'valu-id-continue').props.onPress());
+    expect(mockFoundBeforeClaim).toHaveBeenCalledWith(expect.objectContaining({getState: expect.any(Function)}));
+    expect(mockClaim).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(navigation.goBack).toHaveBeenCalled();
+  });
+
+  it('then identityCheck: a name that is not free keeps the user on this screen (no page)', async () => {
+    mockPublic.mockRejectedValue(Object.assign(new Error('taken'), {refusal: 'unavailable'}));
+    await mount({retry: true, fresh: true, then: 'identityCheck'});
+    await type('penelope');
+    await wait();
+    act(() => pressable(tree, 'valu-id-continue').props.onPress());
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(mockClaim).not.toHaveBeenCalled();
   });
 
   it('opened from the Home offer after Skip: "Choose your Valu ID"', async () => {

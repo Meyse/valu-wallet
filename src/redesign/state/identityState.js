@@ -25,6 +25,10 @@ const outcomes = new Map(); // accountHash -> {server, state}
 const started = new Set(); // accountHash: pressed Verify now (memory mirror of the stored flag)
 const lastStates = new Map(); // accountHash -> the last state shown (useIdentityCheck)
 const stateListeners = new Set();
+// The newest server read of any useIdentityCheck instance (Home, the HumanPass sheet), per account:
+// {raw, rev}. An instance that did not make it adopts it on focus (publishIdentityRead).
+const sharedReads = new Map();
+let sharedRev = 0;
 
 const readRecord = async accountHash => {
   const raw = await AsyncStorage.getItem(keyFor(accountHash));
@@ -117,6 +121,16 @@ export const withOutcome = (accountHash, server) => {
   return kept.state;
 };
 
+// A server read ({state, reasonCode}) of this profile: other instances take it over on focus, with no
+// new request. Returns its revision.
+export const publishIdentityRead = (accountHash, raw) => {
+  if (!accountHash) return 0;
+  sharedRev += 1;
+  sharedReads.set(accountHash, {raw, rev: sharedRev});
+  return sharedRev;
+};
+export const sharedIdentityRead = accountHash => sharedReads.get(accountHash) ?? null;
+
 // The state the check showed last for this profile (Home, Identity check): for the Profile tab.
 export const noteIdentityState = (accountHash, state) => {
   if (!accountHash || !state || lastStates.get(accountHash) === state) return;
@@ -147,6 +161,7 @@ export async function clearIdentityRecord(accountHash) {
   hidden.delete(accountHash);
   lastStates.delete(accountHash);
   outcomes.delete(accountHash);
+  sharedReads.delete(accountHash);
   started.delete(accountHash);
   if ((await AsyncStorage.getItem(keyFor(accountHash))) != null) await AsyncStorage.removeItem(keyFor(accountHash));
 }
@@ -155,6 +170,7 @@ export async function clearIdentityRecord(accountHash) {
 export const resetIdentityHidden = () => {
   hidden.clear();
   outcomes.clear();
+  sharedReads.clear();
   started.clear();
   lastStates.clear();
 };

@@ -13,7 +13,7 @@ import {SUMSUB_OUTCOME, isPhoneOffline, isSumsubOffline, launchSumsubSdk} from '
 import {AFTER_DISMISS, useAfterDismiss} from '../components/useAfterDismiss';
 import {DEV_MAINNET_BLOCK, blocksMainnetInDev} from './devNetworkGuard';
 import {CAN_VERIFY, IDENTITY, loadIdentityStatus, loadLocalIdentityStatus, stateAfterOutcome} from './proofOfPersonhoodStatus';
-import {markIdentityStarted, mayReadIdentityStatus, noteIdentityState, rememberOutcome, resetIdentityHidden, withOutcome} from '../state/identityState';
+import {markIdentityStarted, mayReadIdentityStatus, noteIdentityState, publishIdentityRead, rememberOutcome, resetIdentityHidden, sharedIdentityRead, withOutcome} from '../state/identityState';
 
 // Tests: a new app start.
 export const resetIdentityCheckMemory = resetIdentityHidden;
@@ -87,9 +87,12 @@ export function useIdentityCheck({navigation, canLaunch} = {}) {
   // When the last read ended with an answer of this session. A read cancelled or failed does not
   // count, so the next focus reads again.
   const lastRead = useRef(0);
+  // The revision of the newest shared read this instance has (own or taken over).
+  const seenRev = useRef(0);
   const show = useCallback(
     (account, fresh) => {
       raw.current = fresh;
+      seenRev.current = publishIdentityRead(account, fresh);
       setStatus({reasonCode: fresh.reasonCode ?? null, state: withOutcome(account, fresh.state)});
       setLoadError(false);
       lastRead.current = Date.now();
@@ -125,8 +128,16 @@ export function useIdentityCheck({navigation, canLaunch} = {}) {
   // The SDK outcome kept for this account (another screen ran the check) over the last read, with
   // no new read.
   const applyKept = useCallback(() => {
-    if (!raw.current) return;
     const account = accountOf();
+    // Another instance (the HumanPass sheet) read newer: take that read over, and count it as a
+    // fresh read here (no 30 s wait for the next one). The kept SDK outcome belongs to that read.
+    const shared = sharedIdentityRead(account);
+    if (shared && shared.rev > seenRev.current) {
+      seenRev.current = shared.rev;
+      raw.current = shared.raw;
+      lastRead.current = Date.now();
+    }
+    if (!raw.current) return;
     const fresh = raw.current;
     setStatus(s => ({reasonCode: s?.reasonCode ?? fresh.reasonCode ?? null, state: withOutcome(account, fresh.state)}));
   }, [accountOf]);

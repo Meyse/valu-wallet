@@ -40,8 +40,8 @@ import {useOpenRequests} from '../credentials/credentialRequests';
 import {RIPPLE_ICON} from '../components/press';
 import {useIdentityCheck} from '../credentials/useIdentityCheck';
 import {useHumanPassOffer} from '../credentials/useHumanPassOffer';
-import {IDENTITY} from '../credentials/proofOfPersonhoodStatus';
-import {homeSlotFor, identityRowFor} from '../credentials/identityRow';
+import {CAN_VERIFY, IDENTITY} from '../credentials/proofOfPersonhoodStatus';
+import {IDENTITY_INTRO_SHEET, homeSlotFor, identityRowFor, identityRowOpens, identitySheetStale} from '../credentials/identityRow';
 import PassFan from '../credentials/PassFan';
 import IdentityRow from './IdentityRow';
 import {useIdentityPreview} from '../credentials/identityPreview';
@@ -50,7 +50,19 @@ import {useValuIdRecheck} from '../state/valuIdClaim';
 import {chooseValuId, searchBeforeOffer, useValuIdSearch} from '../state/valuIdSearch';
 import ValuIdChoiceList from '../credentials/ValuIdChoiceList';
 import {useProfileLook, writeValuId} from '../state/profileLook';
-import {VALU_ID_LOOKING_ROW, VALU_ID_ROW, homeValuIdRow, markValuIdSeen, valuIdActivityRow, valuIdToMarkSeen} from '../credentials/valuIdRow';
+import {
+  IDENTITY_NEEDS_VALU_ID,
+  VALU_ID_LOOKING_ROW,
+  VALU_ID_ROW,
+  homeValuIdRow,
+  identityNeedsValuId,
+  markValuIdSeen,
+  valuIdActivityRow,
+  valuIdRowOpens,
+  valuIdToMarkSeen,
+} from '../credentials/valuIdRow';
+import {useReduceMotion} from '../components/stackMotion';
+import {valuIdClosedInSheet} from './valuIdSheetClosed';
 import ValuIdHex from '../credentials/ValuIdHex';
 import {breakableId} from '../credentials/breakableId';
 
@@ -147,21 +159,28 @@ export default function HomeScreen({navigation}) {
   // Auto-clear (Max, 2026-12-16): a ready ID is stored as seen the first time Home shows its row;
   // the row stays for the rest of this visit (keptValu: its fqn) and is gone on the next.
   const [keptValu, setKeptValu] = useState(null);
+  // The ready moment (Max, 2026-12-18): one shine across the row the first time Home shows a ready
+  // row (the moment it is stored as seen, so never twice for one ID). None with Reduce Motion.
+  const [shineValu, setShineValu] = useState(null);
+  const reduceMotion = useReduceMotion();
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
       return () => {
         setFocused(false);
         setKeptValu(null);
+        setShineValu(null);
       };
     }, []),
   );
-  // No ID after Skip in onboarding: the row offers one (it opens Create a Valu@ address).
+  // No ID after Skip in onboarding: the row offers one (it opens the tall Valu ID sheet).
   // The offer row was pressed and the profile is searched once first (searchBeforeOffer): the
   // "Looking" row (busy, no tap) shows until the answer, at most about 8 seconds.
   const [offerChecking, setOfferChecking] = useState(false);
-  const offerRow = homeValuIdRow(look, now, keptValu, valuSearch);
-  const valuRow = offerChecking && offerRow?.state === VALU_ID_ROW.OFFER ? VALU_ID_LOOKING_ROW : offerRow;
+  // A ready row whose tall sheet was just closed goes at once (as "Done" of its small sheet).
+  const homeRow = homeValuIdRow(look, now, keptValu, valuSearch);
+  const offerRow = offerChecking && homeRow?.state === VALU_ID_ROW.OFFER ? VALU_ID_LOOKING_ROW : homeRow;
+  const valuRow = offerRow?.state === VALU_ID_ROW.READY && valuIdClosedInSheet(accountHash, offerRow.fqn) ? null : offerRow;
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -170,7 +189,9 @@ export default function HomeScreen({navigation}) {
     };
   }, []);
   // "Create your Valu ID": a profile whose search found none looks once more first; an ID found then
-  // is shown (its row or the pick list) and the Valu ID step stays closed.
+  // is shown (its row or the pick list) and nothing opens. Else the tall Valu ID sheet opens (Max,
+  // 2026-12-18), whose button opens the Valu ID step. A profile with no search (a new user) does not
+  // wait (searchBeforeOffer answers 'go' at once).
   const openValuOffer = async () => {
     const hash = accountHash;
     setOfferChecking(true);
@@ -185,7 +206,7 @@ export default function HomeScreen({navigation}) {
     if (outcome === 'found') return;
     // The user left Home or changed the profile while it looked: no screen opens on its own.
     if (store.getState().authentication.activeAccount?.accountHash !== hash || navigation.isFocused?.() === false) return;
-    navigation.navigate('RedesignChooseValuId', {retry: true, fresh: true});
+    navigation.navigate('RedesignValuIdSheet');
   };
   // Shown = on the screen: the app in front, and no Home sheet or identity check screen over Home
   // (Astra review: the first-funds sheet led to Backup and the row was gone unseen).
@@ -195,14 +216,10 @@ export default function HomeScreen({navigation}) {
     const sub = AppState.addEventListener('change', next => setAppActive(next !== 'background'));
     return () => sub.remove();
   }, []);
-  const uncovered = appActive && !fundsSheet && !identitySheet && !identity.sheetProps.visible && !identityStarting;
-  const markSeen = valuIdToMarkSeen(valuRow, valuId, focused && uncovered);
-  useEffect(() => {
-    if (!markSeen || !accountHash) return;
-    setKeptValu(markSeen);
-    // A failed write shows the row again on the next visit (never hides it by mistake).
-    writeValuId(accountHash, markValuIdSeen(markSeen)).catch(() => {});
-  }, [markSeen, accountHash]);
+  // "First, create your Valu ID" (Max, 2026-12-18): the identity check row of a profile that
+  // skipped both steps opens this sheet; its button opens Create a Valu@ address, which goes back
+  // to Home after Continue and raises the tall sheet "Get your HumanPass" (IDENTITY_INTRO_SHEET).
+  const [needsIdSheet, setNeedsIdSheet] = useState(false);
   const [valuSheet, setValuSheet] = useState(false);
   const coins = useObjectSelector(state => state.coins.activeCoinsForUser);
   const balances = useObjectSelector(state => extractLedgerData(state, 'balances', API_GET_BALANCES));
@@ -288,16 +305,32 @@ export default function HomeScreen({navigation}) {
   // Any reported funds count, also when another sub-wallet of the coin has not loaded.
   const hasFunds = assets.some(a => a.crypto.isGreaterThan(0));
   const prompt = backupPrompt(backup, hasFunds);
+  // A first-funds sheet that is due (it opens once Home has focus) counts as over the row too.
+  const uncovered = appActive && !fundsSheet && !identitySheet && !needsIdSheet && !identity.sheetProps.visible && !identityStarting && prompt !== 'sheet';
+  const markSeen = valuIdToMarkSeen(valuRow, valuId, focused && uncovered);
+  useEffect(() => {
+    if (!markSeen || !accountHash) return;
+    setKeptValu(markSeen);
+    if (!reduceMotion) setShineValu(markSeen);
+    // A failed write shows the row again on the next visit (never hides it by mistake).
+    writeValuId(accountHash, markValuIdSeen(markSeen)).catch(() => {});
+    // reduceMotion: read at the moment only (a later change does not replay the shine).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [markSeen, accountHash]);
+  // The row shines in the render where it is first shown (markSeen), not one frame later.
+  const shining = !!valuRow && valuRow.state === VALU_ID_ROW.READY && (shineValu === valuRow.fqn || (!reduceMotion && markSeen === valuRow.fqn));
 
   // First funds: the sheet, one time. It is marked as shown when it opens, so a restart while it
   // is open shows the card, not the sheet again.
-  // It waits while the identity check starts (it opens once the check settled).
+  // It waits while the identity check starts (it opens once the check settled) and while another
+  // screen or sheet is over Home (the tall HumanPass sheet, a Sumsub screen): it opens, and is
+  // recorded as shown, only when Home has focus again.
   useEffect(() => {
-    if (prompt !== 'sheet' || identityStarting) return;
+    if (prompt !== 'sheet' || identityStarting || !focused) return;
     setFundsSheet(true);
     setBackup(r => ({...r, fundsSheetShown: true}));
     markFundsSheetShown(accountHash);
-  }, [prompt, accountHash, identityStarting]);
+  }, [prompt, accountHash, identityStarting, focused]);
 
   // From the funds sheet: navigate once this sheet is gone (iOS onDismiss), so iOS never drops the
   // "Choose a way" sheet and leaves the clear backup card over Home. Android: at once, as before.
@@ -328,6 +361,24 @@ export default function HomeScreen({navigation}) {
   }, [identitySheet, slot]);
   const shownRow = useRef(null);
   if (identityOpen) shownRow.current = {row: identityRow, loadError: identityError};
+  // The identity check row of a profile with no Valu ID (Skip of both steps): the debug preview of
+  // a state keeps the normal sheet.
+  const needsValuId = !preview && identityNeedsValuId(look, identityRow?.state, CAN_VERIFY);
+  // The open small sheet follows the state. A state that now opens the tall sheet (try again,
+  // after the app was in the background) closes it: the next row tap follows identityRowOpens.
+  const sheetStale = identitySheet && identitySheetStale({row: identityRow, needsValuId, preview: !!preview});
+  useEffect(() => {
+    if (sheetStale) setIdentitySheet(false);
+  }, [sheetStale]);
+  const needsIdOpen = needsIdSheet && needsValuId && slot === 'identity';
+  useEffect(() => {
+    if (needsIdSheet && !(needsValuId && slot === 'identity')) setNeedsIdSheet(false);
+  }, [needsIdSheet, needsValuId, slot]);
+  const needsIdNext = useAfterDismiss();
+  const createIdThenCheck = () => {
+    setNeedsIdSheet(false);
+    needsIdNext.after('needsId', () => navigation.navigate('RedesignChooseValuId', {retry: true, fresh: true, then: 'identityCheck'}), AFTER_DISMISS);
+  };
   const identityNext = useAfterDismiss();
   const [reading, setReading] = useState(false);
   const onIdentityAction = action => {
@@ -502,13 +553,18 @@ export default function HomeScreen({navigation}) {
             // A new state is a new row: a close motion never carries over to it (Astra review).
             key={`valu-${valuRow.state}`}
             row={valuRow}
-            art={<ValuIdHex state={valuRow.state} size="tile" testID="home-valu-id-row-art" />}
+            art={<ValuIdHex state={valuRow.state} size="tile" reveal={shining} testID="home-valu-id-row-art" />}
             busy={identityStarting || valuRow.busy === true}
             onPress={() => {
               if (identityStarting || !valuRow) return;
+              // Offer: search first (openValuOffer), then the tall Valu ID sheet. Registering and taking
+              // longer (also the server's rows of a restored profile, no name): the tall sheet (Max,
+              // 2026-12-18).
               if (valuRow.state === VALU_ID_ROW.OFFER) openValuOffer();
+              else if (valuIdRowOpens(valuRow) === 'tall') navigation.navigate('RedesignValuIdSheet');
               else if (valuRow.sheet) setValuSheet(true);
             }}
+            shine={shining}
             onClose={() => dismissValu(valuRow)}
             testID="home-valu-id-row"
           />
@@ -531,7 +587,14 @@ export default function HomeScreen({navigation}) {
             loadError={identityError}
             busy={identityStarting}
             onPress={() => {
-              if (!identityStarting) setIdentitySheet(true);
+              if (identityStarting) return;
+              // Max, 2026-12-18: a state that starts a check opens the tall sheet "Get your
+              // HumanPass" (no Valu ID yet: "First, create your Valu ID" before it); the other
+              // states keep their small sheet (identityRowOpens).
+              const opens = identityRowOpens({row: identityRow, needsValuId, preview: !!preview});
+              if (opens === 'needsValuId') setNeedsIdSheet(true);
+              else if (opens === 'intro') navigation.navigate(IDENTITY_INTRO_SHEET);
+              else setIdentitySheet(true);
             }}
             // "Verify your identity": the same as "Not now" (until the next app start).
             onClose={() => onIdentityAction('hide')}
@@ -627,6 +690,18 @@ export default function HomeScreen({navigation}) {
           </Text>
         ) : null}
       </Sheet>
+      {/* The identity check row with no Valu ID: one white button, as the Valu ID sheets (Max,
+          2026-12-18). Closes by the handle, a drag down, a tap outside and Android Back. */}
+      <Sheet
+        visible={needsIdOpen}
+        onClose={() => setNeedsIdSheet(false)}
+        onDismiss={() => needsIdNext.dismissed('needsId')}
+        art={<ValuIdHex state={VALU_ID_ROW.OFFER} size="sheet" testID="home-needs-valu-id-art" />}
+        title={IDENTITY_NEEDS_VALU_ID.title}
+        body={IDENTITY_NEEDS_VALU_ID.body}
+        buttons={[{label: IDENTITY_NEEDS_VALU_ID.button, variant: 'secondary', onPress: createIdThenCheck, testID: 'home-needs-valu-id-create'}]}
+        testID="home-needs-valu-id-sheet"
+      />
       {/* S10: the check could not start (useIdentityCheck). */}
       <Sheet {...identity.sheetProps} icon={<Icon name="shieldAlert" />} />
       <Sheet

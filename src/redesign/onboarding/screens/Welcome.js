@@ -21,7 +21,14 @@ import {colors, type} from '../../theme/tokens';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {FadeView, LogoTile, TopBar, useBottomGap, useColumnWidth} from '../../components/Layout';
 import Sheet from '../../components/Sheet';
-import {isShortScreen} from '../../components/shortScreen';
+import {
+  WELCOME_COLUMN,
+  flowEnd,
+  flowOverflows,
+  isShortScreen,
+  welcomeColumnFit,
+  welcomeColumnNeed,
+} from '../../components/shortScreen';
 import TestnetSheet, {TESTNET_TAPS} from '../TestnetSheet';
 import Icon from '../../components/Icon';
 import {useOnboarding} from '../OnboardingContext';
@@ -67,8 +74,13 @@ const cloudSheetContent = (kind, copy) =>
 let introPlayed = false;
 
 // Default text size: the artboard layout (the group centred on the screen, the buttons at the bottom
-// edge). Large system text: the same parts in one scrolling column (accessibility rule 6).
-function WelcomeLayout({stacked, top, group, actions}) {
+// edge). Large system text: the same parts in one scrolling column (accessibility rule 6). When that
+// column is taller than the screen (onOverflow), the scroll area ends at the system bar and shows its
+// scroll bar (flowEnd: marginBottom). onScreen: the height of the area the column is drawn in (its
+// wrapper, which the scroll area's marginBottom does not change).
+function WelcomeLayout({stacked, top, group, actions, marginBottom = 0, overflow = false, onOverflow, onScreen}) {
+  const size = useRef({content: 0, viewport: 0});
+  const check = () => onOverflow?.(flowOverflows(size.current));
   if (!stacked) {
     return (
       <>
@@ -78,10 +90,23 @@ function WelcomeLayout({stacked, top, group, actions}) {
     );
   }
   return (
-    <ScrollView contentContainerStyle={[styles.flowScroll, {paddingTop: top + 16}]} showsVerticalScrollIndicator={false}>
-      <View style={styles.centerFlow}>{group}</View>
-      {actions}
-    </ScrollView>
+    <View style={styles.flowArea} onLayout={e => onScreen?.(e.nativeEvent.layout.height)}>
+      <ScrollView
+        style={{marginBottom}}
+        contentContainerStyle={[styles.flowScroll, {paddingTop: top + 16}]}
+        onLayout={e => {
+          size.current.viewport = e.nativeEvent.layout.height;
+          check();
+        }}
+        onContentSizeChange={(w, h) => {
+          size.current.content = h;
+          check();
+        }}
+        showsVerticalScrollIndicator={overflow}>
+        <View style={styles.centerFlow}>{group}</View>
+        {actions}
+      </ScrollView>
+    </View>
   );
 }
 
@@ -92,7 +117,7 @@ export default function Welcome({navigation, route}) {
   const ob = useOnboarding();
   const reduce = useReducedMotion();
   const bottomGap = useBottomGap();
-  const column = useColumnWidth();
+  const columnWidth = useColumnWidth();
   // Large system text (components/Text.js, STACK_SCALE): the logo and the headline above the buttons
   // in one scrolling column, as the artboard layout would put the headline over the buttons (and
   // the logo, with its testnet taps, under the status bar).
@@ -102,6 +127,25 @@ export default function Welcome({navigation, route}) {
   const shortScreen = isShortScreen(useWindowDimensions().height);
   const stacked = stackedText || (ob.testProfile && shortScreen);
   const insets = useSafeAreaInsets();
+  // Large text, a column taller than the screen: the scroll area ends at the system bar (flowEnd).
+  const [overflow, setOverflow] = useState(false);
+  const flow = flowEnd({overflow: stacked && overflow, insetBottom: insets.bottom, bottomGap});
+  // Large text, a column taller than the screen: it gives up the space under the title, then part of
+  // the logo-to-title gap, then logo size, so all three actions show on arrival (welcomeColumnFit;
+  // 320 x 569 dp at font 2.0). Measured from the title block and the actions, which the cuts do not
+  // change. A column that fits keeps the full sizes; one past every cut still scrolls.
+  const [measured, setMeasured] = useState({screen: 0, copy: 0, actions: 0});
+  const setMeasure = key => value => setMeasured(m => (m[key] === value ? m : {...m, [key]: value}));
+  const measure = key => e => setMeasure(key)(e.nativeEvent.layout.height);
+  const column = stacked
+    ? welcomeColumnFit(
+        welcomeColumnNeed({
+          ...measured,
+          paddingTop: insets.top + 16,
+          endGap: Math.max(bottomGap, insets.bottom),
+        }),
+      )
+    : null;
   // Fixed for the life of the screen: a re-render after the intro started must not detach the
   // animated styles (the copy then kept the opacity it had at that moment, often 0).
   const [play] = useState(() => !introPlayed && !reduce);
@@ -412,14 +456,32 @@ export default function Welcome({navigation, route}) {
         <WelcomeLayout
           stacked={stacked}
           top={insets.top}
+          marginBottom={flow.marginBottom}
+          overflow={stacked && overflow}
+          onOverflow={setOverflow}
+          onScreen={setMeasure('screen')}
           group={
             // Large text: the whole column and no forced line break (iOS QA of mockup v2, SE at the
             // largest text: "Take control / of / your identity").
-            <View style={[styles.group, {width: stackedText ? column : Math.min(298, column)}]}>
+            <View
+              style={[
+                styles.group,
+                {width: stackedText ? columnWidth : Math.min(298, columnWidth)},
+                column && {paddingBottom: column.pad, gap: column.gap},
+              ]}>
               <Animated.View style={logoStyle}>
-                <LogoTile onPress={onLogoTap} tileStyle={tileStyle} />
+                {column && column.logo < WELCOME_COLUMN.logo ? (
+                  // The frame takes the smaller size in the column; the tile scales inside it.
+                  <View style={[styles.logoFit, {width: column.logo, height: column.logo}]}>
+                    <View style={{transform: [{scale: column.logo / WELCOME_COLUMN.logo}]}}>
+                      <LogoTile onPress={onLogoTap} tileStyle={tileStyle} />
+                    </View>
+                  </View>
+                ) : (
+                  <LogoTile onPress={onLogoTap} tileStyle={tileStyle} />
+                )}
               </Animated.View>
-              <Animated.View style={[styles.copy, copyStyle]}>
+              <Animated.View style={[styles.copy, copyStyle]} onLayout={stacked ? measure('copy') : undefined}>
                 <Text style={[type.title, styles.title]} accessibilityRole="header">
                   {stackedText ? 'Take control of your identity' : 'Take control of\nyour identity'}
                 </Text>
@@ -430,8 +492,8 @@ export default function Welcome({navigation, route}) {
           actions={
             /* Figma na-01 with the button rule (DESIGN.md, 2026-12-15: one filled button per view):
                two 50 high buttons, 12 apart, then the text button 6 under them. */
-            <Animated.View style={[stacked ? styles.actionsFlow : styles.actions, {paddingBottom: bottomGap}, buttonStyle]}>
-              <View style={{width: Math.min(362, column + 32)}}>
+            <Animated.View style={[stacked ? styles.actionsFlow : styles.actions, {paddingBottom: flow.paddingBottom}, buttonStyle]}>
+              <View style={{width: Math.min(362, columnWidth + 32)}} onLayout={stacked ? measure('actions') : undefined}>
                 <View style={styles.buttons}>
                   <ValuButton label="I'm new to Valu" onPress={() => start('create')} testID="welcome-new" />
                   {/* Not built yet: the button shows, off, with no action, until VALU_LOGIN_ENABLED. */}
@@ -544,12 +606,14 @@ const styles = StyleSheet.create({
   root: {flex: 1},
   center: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center'},
   // Large text: one scrolling column, the group centred in the room above the buttons.
+  flowArea: {flex: 1},
   flowScroll: {flexGrow: 1},
   centerFlow: {flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 24},
   actionsFlow: {alignItems: 'center'},
   // Paper V01-A: the logo frame top at 298 on 874, so its centre is 83 above the screen centre, where
   // the splash logo sits (the intro moves it up 83). Without the old body line, the bottom pad keeps it.
   group: {alignItems: 'center', gap: 40, paddingBottom: 54},
+  logoFit: {alignItems: 'center', justifyContent: 'center'},
   copy: {alignItems: 'center', gap: 16},
   title: {color: colors.text, textAlign: 'center'},
   test: {color: colors.highlight, textAlign: 'center'},

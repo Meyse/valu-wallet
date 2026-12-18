@@ -9,9 +9,23 @@
 // one sentence, Verify now and Do it later; no step rows. The fan opens once, when the screen has
 // ended its transition in (passFanMotion.js). The state is local until the user presses Verify now: no Valu sign-in before
 // (sign-in only when needed, state/identityState.js).
+// mode "sheet" (Max, 2026-12-18): the same intro on Home as a tall sheet (DESIGN.md, "Valu ID
+// sheet": the same form), route IDENTITY_INTRO_SHEET in HomeShell.js. The Home identity check row
+// opens it in a state that starts a check (credentials/identityRow.js identityRowOpens), and the
+// name screen of a profile with no Valu ID raises it over Home after Continue (CreateValuId.js,
+// then 'identityCheck'). One component for both: the same view, texts, fan, buttons and Verify now
+// (useIdentityCheck); the sheet has the onboarding glow (OnboardingBackground, the scene of this
+// step) behind its whole surface. No onboarding context: "Do it later", Continue, the X, a drag down
+// and Back close the sheet (Home); there is no ready sheet and no hold. No logo tile: the sheet's
+// own top row (grabber or handle, the X) is there.
 import React, {useEffect, useRef, useState} from 'react';
-import {BackHandler, StyleSheet, View, useWindowDimensions} from 'react-native';
-import StepScreen from '../../components/StepScreen';
+import {BackHandler, StatusBar, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {useSharedValue} from 'react-native-reanimated';
+import StepScreen, {StepBlock} from '../../components/StepScreen';
+import SheetScreen from '../../credentials/SheetScreen';
+import OnboardingBackground from '../../components/OnboardingBackground';
+import {SCENES} from '../../components/gradientMorph';
 import Icon from '../../components/Icon';
 import Sheet from '../../components/Sheet';
 import ValuButton, {TextLink} from '../../components/ValuButton';
@@ -22,7 +36,8 @@ import {useIdentityCheck} from '../../credentials/useIdentityCheck';
 import {IDENTITY, reasonText} from '../../credentials/proofOfPersonhoodStatus';
 import {identityRowFor} from '../../credentials/identityRow';
 import PassFan from '../../credentials/PassFan';
-import {introFanWidth} from '../../components/shortScreen';
+import {introFanWidth, sheetFanLayout} from '../../components/shortScreen';
+import {FULL_SHEET_FILL} from '../../components/nativeSheet';
 import {usePassFanMotion} from '../../credentials/passFanMotion';
 import {useSelector} from 'react-redux';
 import {Text} from '../../components/Text';
@@ -70,7 +85,20 @@ const bodyOf = (state, reasonCode) => {
   }
 };
 
-export default function VerifyIdentity({navigation}) {
+// The name of the sheet for screen readers (the sheet shows no title; the intro's title is the
+// visible header).
+export const VERIFY_SHEET_NAME = 'Identity check';
+
+// The onboarding glow in the sheet: the one shared background with the scene of this step in
+// onboarding (OnboardingNavigator SCENE_FOR: SCENES.icon). It is there from the first frame and
+// moves up with the sheet; Reduce Motion as in onboarding (OnboardingBackground).
+function SheetGlow() {
+  const scene = useSharedValue(SCENES.icon);
+  return <OnboardingBackground scene={scene} hexInGlow />;
+}
+
+export default function VerifyIdentity({navigation, mode = 'onboarding'}) {
+  const sheet = mode === 'sheet';
   const ob = useOnboarding();
   // Set by "Do it later" and Continue: a token that arrives after that does not open the SDK.
   const went = useRef(false);
@@ -87,25 +115,37 @@ export default function VerifyIdentity({navigation}) {
   // The intro size (300), smaller on a narrow phone (the step column) and on a short one, where the
   // title and the text must still show above the pinned buttons (QA 2, 360 x 640; shortScreen.js).
   const {width: screenW, height: screenH, fontScale} = useWindowDimensions();
-  const fanWidth = introFanWidth({width: screenW, height: screenH, fontScale});
+  // The sheet has its own budget (sheetFanLayout): the top rows and the button bar are part of it.
+  const insets = useSafeAreaInsets();
+  const sheetLayout = sheet
+    ? sheetFanLayout({width: screenW, height: screenH, fontScale, insetTop: Math.max(insets.top || 0, StatusBar.currentHeight || 0), insetBottom: Math.max(insets.bottom || 0, 16)})
+    : null;
+  const fanWidth = sheetLayout ? sheetLayout.fanWidth : introFanWidth({width: screenW, height: screenH, fontScale});
   const motion = usePassFanMotion({width: fanWidth, navigation});
 
-  // No way back: the wallet is made (as on Creating). The step ends with the ready sheet.
+  // No way back: the wallet is made (as on Creating). The step ends with the ready sheet. In the
+  // sheet Back, a drag down and the X leave (to Home) and a check token that arrives after it does
+  // not open the SDK.
   useEffect(
     () =>
       navigation.addListener('beforeRemove', e => {
+        if (sheet) {
+          went.current = true;
+          return;
+        }
         if (!leaving.current) e.preventDefault();
       }),
-    [navigation],
+    [navigation, sheet],
   );
 
   // Android back: this step is the first route of the stack now (the earlier steps hold secrets and
   // are gone). Back would leave the app in the middle of onboarding; it does nothing here, as on
   // Creating's "no way back". The buttons go on.
   useEffect(() => {
+    if (sheet) return undefined;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
     return () => sub.remove();
-  }, []);
+  }, [sheet]);
 
   // The first read: local for a profile that never pressed Verify now (no Valu request), so the
   // intro shows at once. Verify waits for it (Do it later does not). A failed read keeps S0.
@@ -117,9 +157,15 @@ export default function VerifyIdentity({navigation}) {
 
   // "Do it later" and every outcome: the wallet is ready. Create path: Customize your profile next;
   // recover: onboarding ends. The check result does not block it.
-  const after = nextRoute(ob.path, ROUTES.verifyIdentity);
+  const after = sheet ? null : nextRoute(ob.path, ROUTES.verifyIdentity);
   const finish = () => {
+    // The sheet closes once (a second tap while it leaves must not go back past Home).
+    if (sheet && went.current) return;
     went.current = true;
+    if (sheet) {
+      navigation.goBack();
+      return;
+    }
     if (after) {
       leaving.current = true;
       navigation.replace(after);
@@ -137,34 +183,54 @@ export default function VerifyIdentity({navigation}) {
 
   const view = viewOf(check.state, check.status?.reasonCode);
   const icon = (
-    <PassFan state={check.state ?? IDENTITY.NOT_STARTED} loadError={false} size="intro" width={fanWidth} testID="verify-art" {...motion} />
+    <View style={styles.art}>
+      <PassFan state={check.state ?? IDENTITY.NOT_STARTED} loadError={false} size="intro" width={fanWidth} testID="verify-art" {...motion} />
+    </View>
   );
+  const actions = view.check ? (
+    <>
+      <ValuButton
+        label={view.button}
+        onPress={check.verify}
+        loading={check.busy || !check.settled}
+        testID="verify-now"
+      />
+      <TextLink label="Do it later" onPress={finish} testID="verify-later" />
+    </>
+  ) : (
+    <ValuButton label={view.button} onPress={finish} testID="verify-continue" />
+  );
+  const errorSheet = <Sheet {...check.sheetProps} icon={<Icon name="shieldAlert" />} />;
+
+  // The tall sheet (SheetScreen at detent 1.0, as the Valu ID sheet): the block sits low, above the
+  // buttons, as on the step; the buttons are the sheet's pinned bottom part (above the bottom inset),
+  // and the content scrolls above them at a large text size.
+  if (sheet) {
+    return (
+      <>
+        <SheetScreen
+          title={VERIFY_SHEET_NAME}
+          iosTitle={false}
+          androidTitle={false}
+          fill
+          onClose={finish}
+          background={<SheetGlow />}
+          contentStyle={sheetLayout.tight ? styles.sheetTight : null}
+          barFill={FULL_SHEET_FILL}
+          footer={<View style={styles.sheetActions}>{actions}</View>}
+          testID="verify-sheet">
+          <View style={styles.sheetSpacer} />
+          <StepBlock icon={icon} title={view.title} body={view.body} style={[styles.sheetBlock, {width: Math.min(342, screenW - 60)}]} />
+        </SheetScreen>
+        {errorSheet}
+      </>
+    );
+  }
 
   return (
     <>
-      <StepScreen
-        icon={<View style={styles.art}>{icon}</View>}
-        title={view.title}
-        body={view.body}
-        pinActions
-        compact
-        actions={
-          view.check ? (
-            <>
-              <ValuButton
-                label={view.button}
-                onPress={check.verify}
-                loading={check.busy || !check.settled}
-                testID="verify-now"
-              />
-              <TextLink label="Do it later" onPress={finish} testID="verify-later" />
-            </>
-          ) : (
-            <ValuButton label={view.button} onPress={finish} testID="verify-continue" />
-          )
-        }
-      />
-      <Sheet {...check.sheetProps} icon={<Icon name="shieldAlert" />} />
+      <StepScreen icon={icon} title={view.title} body={view.body} pinActions compact actions={actions} />
+      {errorSheet}
       <Sheet
         visible={ready}
         onClose={goToWallet}
@@ -190,6 +256,14 @@ export default function VerifyIdentity({navigation}) {
 const styles = StyleSheet.create({
   // The fan sits centred above the left-aligned title (design "A Fan").
   art: {alignSelf: 'center', marginBottom: 8},
+  // The sheet: the free room above the block (the step's spacer); the block keeps the step's gaps.
+  sheetSpacer: {flexGrow: 1},
+  sheetBlock: {alignSelf: 'center'},
+  // A short phone: no room above the block (the sheet's content has 24 above it and a 24 gap).
+  sheetTight: {paddingTop: 8, gap: 0},
+  // The step's button group: the filled button, then the text button, 6 apart. Full width of the
+  // sheet's button bar (Android: one child of its row).
+  sheetActions: {width: '100%', gap: 6},
   // The found Valu ID on the ready sheet: the hexagon tile, "Your Valu ID" and the ID.
   idLine: {flexDirection: 'row', alignItems: 'center', gap: 12, alignSelf: 'stretch'},
   idTexts: {flex: 1, gap: 2},

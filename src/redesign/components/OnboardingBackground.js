@@ -10,7 +10,7 @@
 // - a new target during a move keeps the current speed (Back, two fast taps: no jump).
 // Reduce Motion: no drift, and a screen change dissolves from the old place to the new one.
 // Drawn with Skia: one SkPicture per frame, built on the UI thread.
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {StyleSheet, useWindowDimensions} from 'react-native';
 import {
   BlendMode,
@@ -25,7 +25,6 @@ import {
   Easing,
   useDerivedValue,
   useFrameCallback,
-  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
@@ -33,6 +32,7 @@ import {SCENES, nextMotion, initialMotion} from './gradientMorph';
 import {ARTBOARD} from '../theme/tokens';
 import {CYCLE, FIELDS, frameAt} from './gradientMotion';
 import {HEX_PATH} from './gradientData';
+import {useReduceMotion} from './stackMotion';
 
 const BOX_W = 614;
 const BOX_H = 699;
@@ -51,9 +51,21 @@ const col = (rgb, a) => {
   return Float32Array.of(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, a);
 };
 
-export default function OnboardingBackground({scene, opacity, debugSpeed = 1}) {
+// hexInGlow (the "Get your HumanPass" sheet): the hexagon is drawn inside the glow layer, under the
+// soft edge, so it can only lighten where the glow is. The default draws it after the glow, over
+// whatever the canvas holds. The canvas is transparent, and Overlay over a transparent pixel is the
+// plain source (white at 50 %), so where the blurred hexagon (sigma 50) reaches past the glow's soft
+// edge it left a grey cloud (#6F8582 on the sheet's #292929). Onboarding keeps the default.
+export default function OnboardingBackground({scene, opacity, debugSpeed = 1, hexInGlow = false}) {
   const {width} = useWindowDimensions();
-  const reduceMotion = useReducedMotion();
+  // The live system setting (also a change while the app runs), not Reanimated's useReducedMotion
+  // (the value from app start). A shared value, so the frame callback and the picture, which run on
+  // the UI thread, read the current value.
+  const reduceOn = useReduceMotion();
+  const reduceShared = useSharedValue(reduceOn);
+  useEffect(() => {
+    reduceShared.value = reduceOn;
+  }, [reduceOn, reduceShared]);
   const scale = width / ARTBOARD.width;
 
   // Wall-clock seconds, so a remount never restarts the colour cycle.
@@ -66,6 +78,7 @@ export default function OnboardingBackground({scene, opacity, debugSpeed = 1}) {
   useFrameCallback(frame => {
     'worklet';
     const dt = Math.min(0.05, Math.max(0, (frame.timeSincePreviousFrame ?? 16) / 1000));
+    const reduceMotion = reduceShared.value;
     if (!reduceMotion) time.value = time.value + dt * debugSpeed;
     motion.value = nextMotion(motion.value, scene ? scene.value : SCENES.hero, dt, reduceMotion);
   });
@@ -73,9 +86,21 @@ export default function OnboardingBackground({scene, opacity, debugSpeed = 1}) {
   const hexPath = Skia.Path.MakeFromSVGString(HEX_PATH);
 
   const picture = useDerivedValue(() => {
-    const f = frameAt(time.value, reduceMotion);
+    const f = frameAt(time.value, reduceShared.value);
     const m = motion.value;
     const alpha = opacity ? opacity.value : 1;
+
+    const drawHex = (canvas, st) => {
+      if (!hexPath) return;
+      const hp = Skia.Paint();
+      hp.setColor(Float32Array.of(0.98, 0.98, 0.98, 0.5));
+      hp.setBlendMode(BlendMode.Overlay);
+      hp.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, 50, true));
+      canvas.save();
+      canvas.translate(f.hex[0] - 100, f.hex[1] - 100 + st.hex);
+      canvas.drawPath(hexPath, hp);
+      canvas.restore();
+    };
 
     const drawGlow = (canvas, st, a) => {
       if (a <= 0.001) return;
@@ -121,6 +146,16 @@ export default function OnboardingBackground({scene, opacity, debugSpeed = 1}) {
         canvas.restore();
       }
 
+      // Inside the glow: the hexagon is in screen space, so undo the box transform first.
+      if (hexInGlow) {
+        canvas.save();
+        canvas.translate(BOX_W / 2, BOX_H / 2);
+        canvas.rotate(-ROTATE_DEG, 0, 0);
+        canvas.translate(-f.centre[0], -(f.centre[1] + st.box));
+        drawHex(canvas, st);
+        canvas.restore();
+      }
+
       // Soft elliptical edge (alpha mask), stretched with the speed of the move.
       const mask = Skia.Paint();
       mask.setBlendMode(BlendMode.DstIn);
@@ -142,16 +177,7 @@ export default function OnboardingBackground({scene, opacity, debugSpeed = 1}) {
       canvas.restore(); // glow transform
 
       // Hex overlay: blurred hexagon, overlay blend, part of the background.
-      if (hexPath) {
-        const hp = Skia.Paint();
-        hp.setColor(Float32Array.of(0.98, 0.98, 0.98, 0.5));
-        hp.setBlendMode(BlendMode.Overlay);
-        hp.setMaskFilter(Skia.MaskFilter.MakeBlur(BlurStyle.Normal, 50, true));
-        canvas.save();
-        canvas.translate(f.hex[0] - 100, f.hex[1] - 100 + st.hex);
-        canvas.drawPath(hexPath, hp);
-        canvas.restore();
-      }
+      if (!hexInGlow) drawHex(canvas, st);
       canvas.restore(); // outer opacity layer
     };
 

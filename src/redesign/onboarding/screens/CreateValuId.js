@@ -12,6 +12,11 @@
 // retry (route param): opened from Home (Choose another Valu ID after a refused or failed claim, or
 // Create your Valu ID after Skip; fresh: true). The wallet exists: Continue starts the claim at once
 // and goes back. No Skip.
+// then: 'identityCheck' (Max, 2026-12-18: "First, create your Valu ID" of the Home identity check
+// row): after Continue the claim starts and this page is replaced by "Making your Valu ID"
+// (MakingValuId.js, MAKING_VALU_ID_ROUTE; idea A, 2026-12-18), so Back cannot return here: the name
+// cannot be changed. That page leads to Home and the tall sheet "Get your HumanPass"
+// (IDENTITY_INTRO_SHEET: VerifyIdentity.js, mode sheet); every way out of it is Home.
 // DESIGN.md: the white primary button (height 50), the text button, the DESIGN.md field and card.
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {AccessibilityInfo, ActivityIndicator, Keyboard, Platform, Pressable, StyleSheet, View} from 'react-native';
@@ -21,11 +26,13 @@ import {Text, TextInput} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {DenseScreen, Heading, TopBar, useFocusOnArrival, useRevealOnFocus} from '../../components/Layout';
 import Sheet from '../../components/Sheet';
+import {MAKING_VALU_ID_ROUTE} from '../../credentials/valuIdRow';
 import Icon from '../../components/Icon';
 import {
   FREE_ID,
   FREE_ID_NAME_MAX,
   checkFreeIdPublic,
+  freeIdFqn,
   freeIdLabel,
   freeIdNameLongEnough,
   freeIdNamePart,
@@ -93,6 +100,7 @@ export default function CreateValuId({navigation, route}) {
   const store = useStore();
   const retry = route?.params?.retry === true;
   const fresh = route?.params?.fresh === true;
+  const thenCheck = retry && route?.params?.then === 'identityCheck';
   const openAccount = useSelector(state => state.authentication.activeAccount);
   // The network of the profile: the one that will be made (the hidden testnet switch on the start
   // screen), or after the wallet exists, its own.
@@ -226,9 +234,19 @@ export default function CreateValuId({navigation, route}) {
     if (!available || !label) return;
     if (retry) {
       // A restored profile whose chain search found its ID (or several) while this step was open: no
-      // second ID; Home shows the found one or the pick list (state/valuIdSearch.js). No wait.
-      if (!idFoundBeforeClaim({getState: store.getState})) startValuIdClaim(label, {getState: store.getState});
-      navigation.goBack();
+      // second ID and no "Making your Valu ID" page; Home shows the found one or the pick list
+      // (state/valuIdSearch.js). No wait.
+      if (idFoundBeforeClaim({getState: store.getState})) {
+        navigation.goBack();
+        return;
+      }
+      startValuIdClaim(label, {getState: store.getState});
+      if (thenCheck) {
+        // The keyboard goes first, so it never stays over the next page. replace: the name is
+        // chosen and the claim has started, so Back from the page goes to Home, not to this screen.
+        Keyboard.dismiss();
+        navigation.replace(MAKING_VALU_ID_ROUTE, {fqn: freeIdFqn(label)});
+      } else navigation.goBack();
       return;
     }
     ob.setValuIdChoice({label, name: freeIdNamePart(label)});

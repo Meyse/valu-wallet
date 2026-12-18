@@ -9,6 +9,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BACK_LEFT_ANDROID, BackButton, BACK_SIZE, SheetConfirmButton} from '../components/Layout';
 import ValuButton, {PairRow, pairButton, pairRow} from '../components/ValuButton';
 import {NavigationContext} from '@react-navigation/native';
+import {HeaderHeightContext} from '@react-navigation/elements';
 import {BackdropSourceContext} from '../components/backdropSource';
 import {tallSheetTopInset} from '../components/sheetKind';
 import {FULL_SHEET_FILL, NATIVE_SHEET, NATIVE_SHEET_TOP, SYSTEM_BAR} from '../components/nativeSheet';
@@ -51,8 +52,24 @@ export function SheetButton({second = false, alone = false, ...props}) {
 // title next to the X.
 // cancelLabel (Edit profile, Max 2026-12-17, as iOS Contacts): iOS 26 and later, the bar's left
 // button is this text ("Cancel") instead of the xmark. Earlier iOS and Android keep the close mark.
-export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID, iosTitle = true, confirmAtBottom = false, cancelLabel, scrollProps}) {
-  const visibleTitle = TITLE_LEFT || iosTitle;
+// androidTitle false (the Valu ID sheet, Max 2026-12-18): Android shows only the X too; the title
+// stays the screen reader header, as iosTitle false on iOS.
+// fill (the Valu ID sheet): the content is at least as high as the place between the top row and
+// the bottom, so it can lay itself out to fit (it scrolls only when it is higher). iOS 26 and later:
+// the content starts under the system bar (no automatic inset that would make it scroll).
+// background (the "Get your HumanPass" sheet, Max 2026-12-18: the onboarding glow): a picture that
+// fills the whole sheet behind everything else, from its top edge (under the handle, the top corners
+// and the iOS 26 system bar) to its bottom edge. The system cuts it at the sheet's corners (iOS: the
+// sheet's own mask; Android: react-native-screens clips the sheet to its 28 dp outline). Decorative:
+// hidden from screen readers and touches.
+// contentStyle (the "Get your HumanPass" sheet on a short phone): added to the content container, to
+// take the top padding and the gap away when the content must fit.
+// barFill (the same sheet, Android): the fill of the button bar while content is under it. The
+// default is the shared lighter fill (surfaceRaised) of every sheet; this sheet passes its own
+// surface colour, so the bar does not stand out from the glow sheet. The line stays.
+export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID, iosTitle = true, androidTitle = true, fill = false, confirmAtBottom = false, cancelLabel, scrollProps, background, contentStyle, barFill}) {
+  const visibleTitle = TITLE_LEFT ? androidTitle : iosTitle;
+  const headerHeight = React.useContext(HeaderHeightContext) ?? 0;
   const insets = useSafeAreaInsets();
   const confirmInBar = !FOOTER_ROW && !!confirm && !confirmAtBottom;
   // iOS: the title stays in the middle of the row: both sides are as wide as the wider one.
@@ -204,6 +221,17 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
   const paddingTop = (NATIVE_SHEET && !systemBar ? NATIVE_SHEET_TOP : 0) + tallSheetTopInset({ios: Platform.OS === 'ios', apiLevel: Platform.Version, topInset: Math.max(insets.top || 0, StatusBar.currentHeight || 0)});
   const body = (
     <View ref={root} collapsable={false} style={[styles.root, paddingTop > 0 && {paddingTop}]} testID={testID}>
+      {background ? (
+        <View
+          pointerEvents="none"
+          style={styles.background}
+          accessible={false}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          testID={testID ? `${testID}-background` : undefined}>
+          {background}
+        </View>
+      ) : null}
       {NATIVE_SHEET ? null : (
         <View style={styles.handleRow}>
           <View style={styles.handle} />
@@ -214,12 +242,25 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
           nothing is drawn behind them. */}
       {/* Android: nestedScrollEnabled lets the system bottom sheet see this scroll. Without it, a
           swipe down inside scrolled content closed the sheet (seen on 2026-12-11). */}
-      <ScrollView ref={scrollRef} nestedScrollEnabled {...scrollProps} {...watch} style={styles.scroll} contentInsetAdjustmentBehavior={systemBar ? 'automatic' : undefined} contentContainerStyle={[styles.content, !pinned && !notice && {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
+      <ScrollView
+        ref={scrollRef}
+        nestedScrollEnabled
+        {...scrollProps}
+        {...watch}
+        style={styles.scroll}
+        contentInsetAdjustmentBehavior={systemBar ? (fill ? 'never' : 'automatic') : undefined}
+        contentContainerStyle={[
+          styles.content,
+          !pinned && !notice && {paddingBottom: Math.max(insets.bottom, 16) + 8},
+          fill && styles.fill,
+          fill && systemBar && {paddingTop: styles.content.paddingTop + headerHeight},
+          contentStyle,
+        ]}>
         {children}
         {confirmInBar && footer ? <View style={styles.footer}>{footer}</View> : null}
       </ScrollView>
       {pinned || notice ? (
-        <View style={[styles.footerBar, FOOTER_ROW && styles.footerBarRow, FOOTER_ROW && pinned && covered && styles.footerBarCovered, {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
+        <View style={[styles.footerBar, FOOTER_ROW && styles.footerBarRow, FOOTER_ROW && pinned && covered && styles.footerBarCovered, FOOTER_ROW && pinned && covered && barFill && {backgroundColor: barFill}, {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
           {notice ? <View style={pinned ? styles.notice : null}>{notice}</View> : null}
           {pinned ? <PairRow style={pairRow ? null : styles.footer}>{pinned}</PairRow> : null}
         </View>
@@ -231,6 +272,8 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
 
 const styles = StyleSheet.create({
   root: {flex: 1, backgroundColor: FULL_SHEET_FILL},
+  // The whole sheet, also the top padding (an absolute child is placed in the padding box).
+  background: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, overflow: 'hidden'},
   // Material 3 drag handle: 32 x 4, in a row that is 36 high.
   handleRow: {height: 36, alignItems: 'center', justifyContent: 'center'},
   handle: {width: 32, height: 4, borderRadius: 2, backgroundColor: '#FFFFFF66'},
@@ -248,6 +291,7 @@ const styles = StyleSheet.create({
   titleLeft: {...type.titlePage, textAlign: 'left', marginLeft: 8},
   side: {width: BACK_SIZE},
   scroll: {flex: 1},
+  fill: {flexGrow: 1},
   content: {paddingHorizontal: 20, paddingTop: 24, paddingBottom: 24, gap: 24},
   footerBar: {paddingTop: 16, paddingHorizontal: 20},
   notice: {marginBottom: 12},
