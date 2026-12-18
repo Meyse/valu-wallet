@@ -62,11 +62,13 @@ const PENDING = ['claiming', 'registering'];
 function MovingBar() {
   const reduceMotion = useReduceMotion();
   const [width, setWidth] = useState(0);
-  const t = useRef(new Animated.Value(0.5)).current;
+  // Starts at 0 (the left end): a loop resets its passes to the value the Animated.Value was made
+  // with before each round, so any other start value made the segment jump (Codex review).
+  const t = useRef(new Animated.Value(0)).current;
+  const still = reduceMotion || !width;
   useEffect(() => {
-    if (reduceMotion || !width) {
+    if (still) {
       t.stopAnimation();
-      t.setValue(0.5);
       return undefined;
     }
     t.setValue(0);
@@ -76,11 +78,14 @@ function MovingBar() {
         Animated.timing(t, {toValue: 1, duration: BAR_PASS_MS, easing: ease, useNativeDriver: true}),
         Animated.timing(t, {toValue: 0, duration: BAR_PASS_MS, easing: ease, useNativeDriver: true}),
       ]),
+      {resetBeforeIteration: false},
     );
     loop.start();
     return () => loop.stop();
-  }, [reduceMotion, width, t]);
+  }, [still, t]);
   const travel = width * (1 - BAR_SEGMENT);
+  // Reduce Motion: still, in the middle.
+  const translateX = still ? travel / 2 : t.interpolate({inputRange: [0, 1], outputRange: [0, travel]});
   return (
     <View
       style={styles.track}
@@ -90,7 +95,7 @@ function MovingBar() {
       importantForAccessibility="no-hide-descendants"
       testID="valu-id-sheet-bar">
       {width ? (
-        <Animated.View style={[styles.segment, {width: width * BAR_SEGMENT, transform: [{translateX: t.interpolate({inputRange: [0, 1], outputRange: [0, travel]})}]}]} />
+        <Animated.View style={[styles.segment, {width: width * BAR_SEGMENT, transform: [{translateX}]}]} />
       ) : null}
     </View>
   );
@@ -121,13 +126,14 @@ function Bottom({bottom, onAction}) {
 }
 
 // The page dots: they follow the swipe (scrollX). One control for screen readers ("Page", "2 of 3",
-// adjustable); a tap on a dot opens its page.
+// adjustable); a tap on a dot opens its page. Each dot owns one third of the row (48 wide), so each
+// tap target is 48 x 48 although the dots are 18 apart. The dots take no touches of their own, so
+// locationX is always in the row (Codex review).
 function Dots({scrollX, pageWidth, page, onPage}) {
   const count = VALU_ID_SLIDES.length;
-  const step = DOT + DOT_GAP;
   const onPress = e => {
-    const x = e.nativeEvent.locationX - DOTS_W / 2;
-    onPage(Math.max(0, Math.min(count - 1, Math.round(x / step) + (count - 1) / 2)));
+    const x = e.nativeEvent.locationX;
+    onPage(Math.max(0, Math.min(count - 1, Math.floor((x / DOTS_W) * count))));
   };
   return (
     <Pressable
@@ -143,6 +149,7 @@ function Dots({scrollX, pageWidth, page, onPage}) {
       {VALU_ID_SLIDES.map((s, i) => (
         <Animated.View
           key={s.key}
+          pointerEvents="none"
           style={[
             styles.dot,
             {
@@ -198,9 +205,10 @@ export default function ValuIdSheet({navigation}) {
     const markSeen = () => {
       const fqn = seenFqn.current;
       if (!fqn || !hash.current) return;
-      noteValuIdSheetClosed(fqn);
-      // A failed write shows the row again on the next Home visit (never hides it by mistake).
-      writeValuId(hash.current, markValuIdSeen(fqn)).catch(() => {});
+      // Home leaves the row out until the write settles; a failed write shows it again (never hides
+      // it by mistake).
+      const done = noteValuIdSheetClosed(hash.current, fqn);
+      writeValuId(hash.current, markValuIdSeen(fqn)).then(done, done);
     };
     // beforeRemove: before Home gets the focus back (Done, the X, a drag down, Back). The unmount
     // covers a sheet that goes with its whole stack (lock, sign-out).
@@ -227,17 +235,25 @@ export default function ValuIdSheet({navigation}) {
     }
   };
 
-  // Layout: measured heights of the content (root), each slide's text, and the bottom part.
+  // Layout: the place the content has (the scroll view's height less the content padding, measured
+  // as the content height less the root height), each slide's text, and the bottom part. The art is
+  // fitted to the place, never to the content: a taller bottom part (ready, with Done) shrinks the
+  // art instead of pushing Done down (Codex review).
   const [rootH, setRootH] = useState(0);
+  const [viewH, setViewH] = useState(0);
+  const [contentH, setContentH] = useState(0);
+  const pad = contentH > rootH && rootH > 0 ? contentH - rootH : 0;
+  const place = viewH > 0 && contentH > 0 ? viewH - pad : rootH;
   const [pageW, setPageW] = useState(0);
   const [textH, setTextH] = useState({});
   const [bottomH, setBottomH] = useState(0);
   const maxText = Math.max(0, ...Object.values(textH));
-  const measured = rootH > 0 && pageW > 0 && Object.keys(textH).length === VALU_ID_SLIDES.length;
-  const artBox = measured ? Math.max(ART_MIN, Math.min(SLIDE_ART_H, rootH - maxText - TEXT_GAP - DOTS_H - SPACER_MIN - bottomH)) : 0;
+  const measured = place > 0 && pageW > 0 && Object.keys(textH).length === VALU_ID_SLIDES.length;
+  const artBox = measured ? Math.max(ART_MIN, Math.min(SLIDE_ART_H, place - maxText - TEXT_GAP - DOTS_H - SPACER_MIN - bottomH)) : 0;
   const art = slideArtSize(pageW - 2 * SIDE, artBox);
   const pagerH = artBox + TEXT_GAP + maxText;
 
+  const reduceMotion = useReduceMotion();
   const scrollX = useRef(new Animated.Value(0)).current;
   const pager = useRef(null);
   const [page, setPage] = useState(0);
@@ -249,7 +265,7 @@ export default function ValuIdSheet({navigation}) {
   };
   const goTo = i => {
     showPage(i);
-    pager.current?.scrollTo({x: i * pageW, animated: true});
+    pager.current?.scrollTo({x: i * pageW, animated: !reduceMotion});
   };
   const onScroll = Animated.event([{nativeEvent: {contentOffset: {x: scrollX}}}], {
     useNativeDriver: true,
@@ -259,7 +275,17 @@ export default function ValuIdSheet({navigation}) {
   });
 
   return (
-    <SheetScreen title="Valu ID" iosTitle={false} androidTitle={false} fill onClose={close} testID="valu-id-sheet">
+    <SheetScreen
+      title="Valu ID"
+      iosTitle={false}
+      androidTitle={false}
+      fill
+      onClose={close}
+      scrollProps={{
+        onLayout: e => setViewH(Math.round(e.nativeEvent.layout.height)),
+        onContentSizeChange: (w, h) => setContentH(Math.round(h)),
+      }}
+      testID="valu-id-sheet">
       <View style={styles.root} onLayout={e => setRootH(Math.round(e.nativeEvent.layout.height))}>
         <Animated.ScrollView
           ref={pager}

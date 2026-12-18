@@ -173,7 +173,7 @@ export default function HomeScreen({navigation}) {
   // No ID after Skip in onboarding: the row offers one (it opens Create a Valu@ address).
   // A ready row whose tall sheet was just closed goes at once (as "Done" of its small sheet).
   const homeRow = homeValuIdRow(look, now, keptValu);
-  const valuRow = homeRow?.state === VALU_ID_ROW.READY && valuIdClosedInSheet(homeRow.fqn) ? null : homeRow;
+  const valuRow = homeRow?.state === VALU_ID_ROW.READY && valuIdClosedInSheet(accountHash, homeRow.fqn) ? null : homeRow;
   // Shown = on the screen: the app in front, and no Home sheet or identity check screen over Home
   // (Astra review: the first-funds sheet led to Backup and the row was gone unseen).
   // In front: not in the background (an unknown state at start counts as in front).

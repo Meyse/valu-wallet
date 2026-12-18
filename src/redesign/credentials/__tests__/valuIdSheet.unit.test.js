@@ -108,12 +108,20 @@ describe('identity check row with no Valu ID', () => {
 });
 
 describe('ready ID closed in the tall sheet', () => {
-  it('Home leaves out that row at once (before the stored "seen" lands), and only that one', () => {
+  it('Home leaves out that row of that profile only while the seen write runs', () => {
     const {noteValuIdSheetClosed, valuIdClosedInSheet} = require('../../home/valuIdSheetClosed');
-    expect(valuIdClosedInSheet(FQN)).toBe(false);
-    noteValuIdSheetClosed(FQN);
-    expect(valuIdClosedInSheet(FQN)).toBe(true);
-    expect(valuIdClosedInSheet('other_1234.valuid@')).toBe(false);
-    expect(valuIdClosedInSheet(null)).toBe(false);
+    expect(valuIdClosedInSheet('acct1', FQN)).toBe(false);
+    const done = noteValuIdSheetClosed('acct1', FQN);
+    expect(valuIdClosedInSheet('acct1', FQN)).toBe(true);
+    expect(valuIdClosedInSheet('acct2', FQN)).toBe(false);
+    expect(valuIdClosedInSheet('acct1', 'other_1234.valuid@')).toBe(false);
+    expect(valuIdClosedInSheet('acct1', null)).toBe(false);
+    // Two closes (beforeRemove, then the unmount): the mark stays until both writes settled.
+    const second = noteValuIdSheetClosed('acct1', FQN);
+    done();
+    done();
+    expect(valuIdClosedInSheet('acct1', FQN)).toBe(true);
+    second();
+    expect(valuIdClosedInSheet('acct1', FQN)).toBe(false);
   });
 });

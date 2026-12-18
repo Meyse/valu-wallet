@@ -189,7 +189,7 @@ export default function IdentityRow({row, loadError, busy = false, onPress, onCl
             <Icon name="close" size={CLOSE_ICON} color={TRAIL_COLOR} />
           </Pressable>
         ) : null}
-        {(shine || shone) && cardSize ? <Shine width={cardSize.width} height={cardSize.height} /> : null}
+        {(shine || shone) && cardSize && !reduceMotion ? <Shine width={cardSize.width} height={cardSize.height} /> : null}
       </View>
     </Animated.View>
   );
