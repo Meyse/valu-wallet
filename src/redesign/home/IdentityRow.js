@@ -11,13 +11,18 @@
 // stroke, 48 pt / dp touch area; Android adds the round Material ripple. The
 // row then fades and folds up, the rows below move up; with Reduce Motion it only fades. Failure
 // and in-progress rows have no close button.
-import React, {useRef, useState} from 'react';
+// shine (Max, 2026-12-18, variation 3 of celebrations-part.html): the ready moment of the Valu ID
+// row. One band of light moves across the card from left to right, one time (about 900 ms), and a
+// thin blue-to-green edge shows around the card for a moment. No size change. The caller passes it
+// only once per ID and never with Reduce Motion. Decorative: hidden from screen readers.
+import React, {useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, Animated, Easing, Pressable, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import Icon from '../components/Icon';
 import {RIPPLE, RIPPLE_ICON, pressedStyle, rippleClip} from '../components/press';
 import {useReduceMotion} from '../components/stackMotion';
-import {colors, radius, type} from '../theme/tokens';
+import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
+import {OUTLINE_GRADIENT, colors, radius, type} from '../theme/tokens';
 import PassFan from '../credentials/PassFan';
 import {breakableId} from '../credentials/breakableId';
 import {identityRowLabel} from '../credentials/identityRow';
@@ -34,17 +39,81 @@ const TRAIL_COLOR = '#EBEBEBCC';
 // The motion of a close: the fade, then the fold (none with Reduce Motion).
 export const CLOSE_FADE_MS = 180;
 export const CLOSE_FOLD_MS = 220;
+// The shine: the band crosses in SHINE_MS after SHINE_DELAY_MS; the edge shows for EDGE_MS.
+export const SHINE_MS = 900;
+export const SHINE_DELAY_MS = 100;
+export const EDGE_MS = 3500;
+const BAND_W = 150;
+const HIDDEN = {accessible: false, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants', pointerEvents: 'none'};
+
+// The band and the edge over the card (absolute, clipped by the card's round corners).
+function Shine({width, height}) {
+  const band = useRef(new Animated.Value(0)).current;
+  const edge = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const run = Animated.parallel([
+      Animated.timing(band, {toValue: 1, duration: SHINE_MS, delay: SHINE_DELAY_MS, easing: Easing.inOut(Easing.ease), useNativeDriver: true}),
+      Animated.timing(edge, {toValue: 1, duration: EDGE_MS, easing: Easing.linear, useNativeDriver: true}),
+    ]);
+    run.start();
+    return () => run.stop();
+  }, [band, edge]);
+  return (
+    <View style={StyleSheet.absoluteFill} {...HIDDEN} testID="home-row-shine">
+      <Animated.View style={[StyleSheet.absoluteFill, {opacity: edge.interpolate({inputRange: [0, 0.07, 0.77, 0.97, 1], outputRange: [0, 1, 1, 0, 0]})}]}>
+        <Svg width={width} height={height}>
+          <Defs>
+            <LinearGradient id="rowShineEdge" x1="0" y1="0" x2="1" y2="1">
+              {OUTLINE_GRADIENT.map((c, i) => (
+                <Stop key={c} offset={i / (OUTLINE_GRADIENT.length - 1)} stopColor={c} />
+              ))}
+            </LinearGradient>
+          </Defs>
+          <Rect x={0.5} y={0.5} width={Math.max(0, width - 1)} height={Math.max(0, height - 1)} rx={radius.lg - 0.5} stroke="url(#rowShineEdge)" strokeWidth={1} fill="none" />
+        </Svg>
+      </Animated.View>
+      <Animated.View
+        style={[
+          styles.band,
+          {
+            opacity: band.interpolate({inputRange: [0, 0.12, 0.88, 1], outputRange: [0, 1, 1, 0]}),
+            transform: [{translateX: band.interpolate({inputRange: [0, 1], outputRange: [-BAND_W - 20, width + 20]})}, {skewX: '-18deg'}],
+          },
+        ]}>
+        <Svg width={BAND_W} height="100%">
+          <Defs>
+            <LinearGradient id="rowShineBand" x1="0" y1="0" x2="1" y2="0">
+              <Stop offset="0" stopColor="#FFFFFF" stopOpacity="0" />
+              <Stop offset="0.3" stopColor="#78C8FF" stopOpacity="0.18" />
+              <Stop offset="0.5" stopColor="#FFFFFF" stopOpacity="0.34" />
+              <Stop offset="0.7" stopColor="#6EFFAA" stopOpacity="0.18" />
+              <Stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
+            </LinearGradient>
+          </Defs>
+          <Rect x={0} y={0} width={BAND_W} height="100%" fill="url(#rowShineBand)" />
+        </Svg>
+      </Animated.View>
+    </View>
+  );
+}
 
 // row: identityRowFor(...) (or valuIdRowFor(...), credentials/valuIdRow.js: the Valu ID row in the
 // same form). loadError: S9 (the badge). art (optional): the tile in place of the pass-card fan.
 // style (optional): the card's place (the second of two rows sits closer).
 // onClose (optional): the row has a close button (row.close); called once the row has gone.
-export default function IdentityRow({row, loadError, busy = false, onPress, onClose, art, style, testID = 'home-identity-row'}) {
+export default function IdentityRow({row, loadError, busy = false, onPress, onClose, art, style, shine = false, testID = 'home-identity-row'}) {
   const reduceMotion = useReduceMotion();
   const closable = !!(onClose && row?.close);
   const fade = useRef(new Animated.Value(1)).current;
   const fold = useRef(new Animated.Value(0)).current;
   const height = useRef(0);
+  // The card size for the shine; a shine started once runs to its end (it is not cut off by a
+  // re-render that no longer asks for it).
+  const [cardSize, setCardSize] = useState(null);
+  const [shone, setShone] = useState(false);
+  useEffect(() => {
+    if (shine) setShone(true);
+  }, [shine]);
   // The height and top margin the fold starts from, once the close was pressed.
   const [closing, setClosing] = useState(null);
   const {marginTop = 0, ...cardStyle} = StyleSheet.flatten([styles.card, style]);
@@ -68,7 +137,12 @@ export default function IdentityRow({row, loadError, busy = false, onPress, onCl
   const off = busy || !!closing;
   return (
     <Animated.View style={place} onLayout={e => !closing && (height.current = e.nativeEvent.layout.height)}>
-      <View style={cardStyle}>
+      <View
+        style={cardStyle}
+        onLayout={e => {
+          const {width, height: h} = e.nativeEvent.layout;
+          setCardSize(c => (c && c.width === width && c.height === h ? c : {width, height: h}));
+        }}>
         <Pressable
           testID={testID}
           onPress={off ? undefined : onPress}
@@ -115,6 +189,7 @@ export default function IdentityRow({row, loadError, busy = false, onPress, onCl
             <Icon name="close" size={CLOSE_ICON} color={TRAIL_COLOR} />
           </Pressable>
         ) : null}
+        {(shine || shone) && cardSize ? <Shine width={cardSize.width} height={cardSize.height} /> : null}
       </View>
     </Animated.View>
   );
@@ -136,4 +211,5 @@ const styles = StyleSheet.create({
   // trailing slot, centred in the card (top and bottom 0), its centre 28 from the card edge.
   close: {position: 'absolute', top: 0, bottom: 0, right: 4, width: 48, alignItems: 'center', justifyContent: 'center'},
   muted: {color: colors.textSecondary, opacity: 0.8},
+  band: {position: 'absolute', top: -6, bottom: -6, left: 0, width: BAND_W},
 });

@@ -2,8 +2,12 @@
 // blue-to-green outline of the HumanPass cards. Dashed while the ID is not ready, solid once it is
 // ready. A small mark in the middle says the state (clock, check, "!"); decorative only: the row
 // and the sheet say the state in words. Sizes: 'tile' (the 40 row tile, as PassFan) and 'sheet'.
+// reveal (Max, 2026-12-18, with the shine of the Home row, celebrations-part.html variation 3): a
+// ready hexagon starts in the look of "being made" (dashed, clock) and changes to its ready look
+// (solid, check) in REVEAL_MS after REVEAL_DELAY_MS. The caller passes it once, never with Reduce
+// Motion.
 import React from 'react';
-import {StyleSheet, View} from 'react-native';
+import {Animated, Easing, StyleSheet, View} from 'react-native';
 import Svg, {Circle, Defs, LinearGradient, Path, Stop} from 'react-native-svg';
 import {HEX_H, HEX_PATH, HEX_W} from '../components/hexPath';
 import {OUTLINE_GRADIENT, colors} from '../theme/tokens';
@@ -25,6 +29,8 @@ const MARK = {
 const MARK_COLOR = {clock: colors.textSecondary, check: colors.success, alert: colors.highlight};
 
 let count = 0;
+export const REVEAL_DELAY_MS = 300;
+export const REVEAL_MS = 260;
 
 function Mark({kind, size}) {
   const ink = MARK_COLOR[kind];
@@ -47,8 +53,44 @@ function Mark({kind, size}) {
   );
 }
 
-// state: VALU_ID_ROW. size: 'tile' | 'sheet'.
-export default function ValuIdHex({state, size = 'sheet', testID}) {
+// state: VALU_ID_ROW. size: 'tile' | 'sheet'. reveal: see above (ready only).
+export default function ValuIdHex({state, size = 'sheet', reveal = false, testID}) {
+  const revealing = reveal && state === VALU_ID_ROW.READY;
+  const shown = useReveal(revealing);
+  if (revealing || shown.started) {
+    // The look before (being made) fades out while the ready look fades in; the tile stays.
+    return (
+      <View {...HIDDEN} style={size === 'tile' ? styles.tile : null} testID={testID}>
+        <Animated.View style={{opacity: shown.value.interpolate({inputRange: [0, 1], outputRange: [1, 0]})}}>
+          <HexLook state={VALU_ID_ROW.REGISTERING} size={size} bare />
+        </Animated.View>
+        <Animated.View style={[styles.over, {opacity: shown.value}]}>
+          <HexLook state={state} size={size} bare />
+        </Animated.View>
+      </View>
+    );
+  }
+  return <HexLook state={state} size={size} testID={testID} />;
+}
+
+// The reveal value: 0 (the look before) to 1 (ready), run once when `on` turns true.
+function useReveal(on) {
+  const value = React.useRef(new Animated.Value(0)).current;
+  const [started, setStarted] = React.useState(false);
+  React.useEffect(() => {
+    if (!on) return undefined;
+    setStarted(true);
+    const run = Animated.timing(value, {toValue: 1, duration: REVEAL_MS, delay: REVEAL_DELAY_MS, easing: Easing.out(Easing.quad), useNativeDriver: true});
+    run.start();
+    return undefined;
+  }, [on, value]);
+  return {value, started};
+}
+
+const HIDDEN = {accessible: false, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants', pointerEvents: 'none'};
+
+// bare: the hexagon alone (no tile, no screen reader props): a layer of the reveal.
+function HexLook({state, size, bare = false, testID}) {
   const [id] = React.useState(() => `valuIdHex${++count}`);
   const s = SIZE[size];
   const k = s.width / HEX_W; // px per hexagon unit
@@ -77,7 +119,8 @@ export default function ValuIdHex({state, size = 'sheet', testID}) {
       {mark ? <Mark kind={mark} size={s.mark} /> : null}
     </View>
   );
-  const hidden = {accessible: false, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants', pointerEvents: 'none'};
+  if (bare) return hex;
+  const hidden = HIDDEN;
   if (size === 'tile') {
     return (
       <View {...hidden} style={styles.tile} testID={testID}>
@@ -95,4 +138,5 @@ export default function ValuIdHex({state, size = 'sheet', testID}) {
 const styles = StyleSheet.create({
   // The 40 x 40 row tile (as PassFan's tile and the Activity row avatars).
   tile: {width: 40, height: 40, borderRadius: 12, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center'},
+  over: {...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center'},
 });

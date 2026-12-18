@@ -9,6 +9,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BACK_LEFT_ANDROID, BackButton, BACK_SIZE, SheetConfirmButton} from '../components/Layout';
 import ValuButton, {PairRow, pairButton, pairRow} from '../components/ValuButton';
 import {NavigationContext} from '@react-navigation/native';
+import {HeaderHeightContext} from '@react-navigation/elements';
 import {BackdropSourceContext} from '../components/backdropSource';
 import {tallSheetTopInset} from '../components/sheetKind';
 import {FULL_SHEET_FILL, NATIVE_SHEET, NATIVE_SHEET_TOP, SYSTEM_BAR} from '../components/nativeSheet';
@@ -51,8 +52,14 @@ export function SheetButton({second = false, alone = false, ...props}) {
 // title next to the X.
 // cancelLabel (Edit profile, Max 2026-12-17, as iOS Contacts): iOS 26 and later, the bar's left
 // button is this text ("Cancel") instead of the xmark. Earlier iOS and Android keep the close mark.
-export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID, iosTitle = true, confirmAtBottom = false, cancelLabel, scrollProps}) {
-  const visibleTitle = TITLE_LEFT || iosTitle;
+// androidTitle false (the Valu ID sheet, Max 2026-12-18): Android shows only the X too; the title
+// stays the screen reader header, as iosTitle false on iOS.
+// fill (the Valu ID sheet): the content is at least as high as the place between the top row and
+// the bottom, so it can lay itself out to fit (it scrolls only when it is higher). iOS 26 and later:
+// the content starts under the system bar (no automatic inset that would make it scroll).
+export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID, iosTitle = true, androidTitle = true, fill = false, confirmAtBottom = false, cancelLabel, scrollProps}) {
+  const visibleTitle = TITLE_LEFT ? androidTitle : iosTitle;
+  const headerHeight = React.useContext(HeaderHeightContext) ?? 0;
   const insets = useSafeAreaInsets();
   const confirmInBar = !FOOTER_ROW && !!confirm && !confirmAtBottom;
   // iOS: the title stays in the middle of the row: both sides are as wide as the wider one.
@@ -214,7 +221,19 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
           nothing is drawn behind them. */}
       {/* Android: nestedScrollEnabled lets the system bottom sheet see this scroll. Without it, a
           swipe down inside scrolled content closed the sheet (seen on 2026-12-11). */}
-      <ScrollView ref={scrollRef} nestedScrollEnabled {...scrollProps} {...watch} style={styles.scroll} contentInsetAdjustmentBehavior={systemBar ? 'automatic' : undefined} contentContainerStyle={[styles.content, !pinned && !notice && {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
+      <ScrollView
+        ref={scrollRef}
+        nestedScrollEnabled
+        {...scrollProps}
+        {...watch}
+        style={styles.scroll}
+        contentInsetAdjustmentBehavior={systemBar ? (fill ? 'never' : 'automatic') : undefined}
+        contentContainerStyle={[
+          styles.content,
+          !pinned && !notice && {paddingBottom: Math.max(insets.bottom, 16) + 8},
+          fill && styles.fill,
+          fill && systemBar && {paddingTop: styles.content.paddingTop + headerHeight},
+        ]}>
         {children}
         {confirmInBar && footer ? <View style={styles.footer}>{footer}</View> : null}
       </ScrollView>
@@ -248,6 +267,7 @@ const styles = StyleSheet.create({
   titleLeft: {...type.titlePage, textAlign: 'left', marginLeft: 8},
   side: {width: BACK_SIZE},
   scroll: {flex: 1},
+  fill: {flexGrow: 1},
   content: {paddingHorizontal: 20, paddingTop: 24, paddingBottom: 24, gap: 24},
   footerBar: {paddingTop: 16, paddingHorizontal: 20},
   notice: {marginBottom: 12},
