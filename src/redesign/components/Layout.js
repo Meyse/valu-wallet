@@ -17,7 +17,7 @@ import {
 } from 'react-native';
 import {actionsBottomPad, linkBottomGap} from './shortScreen';
 import {Text, TextInput, useStacked} from './Text';
-import {FIELD_EDGE, FIELD_LABEL_ROOM_MIN, REVEAL_MARGIN, fieldInView, footerInContentAtRest, isCramped, revealTarget} from './revealTarget';
+import {FIELD_EDGE, FIELD_LABEL_ROOM_MIN, REVEAL_MARGIN, fieldInView, footerInContentAtRest, isCramped, revealScrollTo, revealTarget} from './revealTarget';
 import {BUTTON_HEIGHT} from './ValuButton';
 import {ActionsLinkContext} from './bottomActions';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -1262,7 +1262,8 @@ function DenseScreenAndroid({topBar, children, footer, scrollRef, keyboardBar = 
         const target = revealTarget({fieldTop: start + y, fieldHeight: h, extra: extraRoom.current, visible: height, end, ...own});
         // pinFooter: the field itself stays in view, before its label, hint or the button.
         const to = Math.max(0, pinned.current ? fieldInView({to: target, fieldTop: start + y, fieldHeight: h, visible: height}) : target);
-        if (to > offset + 1) scroll.current?.scrollTo({y: to, animated: true});
+        const goTo = pinned.current ? revealScrollTo({to, offset, fieldTop: start + y}) : to > offset + 1 ? to : null;
+        if (goTo != null) scroll.current?.scrollTo({y: Math.max(0, goTo), animated: true});
       },
       () => {},
     );
