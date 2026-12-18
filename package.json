@@ -181,7 +181,7 @@
     "bs58check": "2.1.2",
     "braces": "3.0.3",
     "tar": "4.4.18",
-    "semver": "6.3.1",
+    "semver": "6.3.2",
     "level-filesystem": "1.2.0",
     "levelup": "4.1.0",
     "mem": "5.1.1",
