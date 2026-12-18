@@ -87,6 +87,7 @@ same subject.
 | 2026-12-17 | Share Request: no "Sending also confirms" line for a search on the credential's own name (Max: "I don't want us to show that"); the credential row already shows the name. A search on a field that does not leave keeps its line ("Sending also confirms that the date of birth is …"), because it says what else the answer reveals. With no such line left, nothing stays in its place. |
 | 2026-12-17 | Open requests and shared Activity survive an app restart (Max: "that should indeed survive"); until now they were memory only, for one session. Kept per profile in the encrypted credentials file (the profile's own entry, its password, removed with the profile); a locked app or another profile shows none. Kept: an open request as it came (to open it again) with its row words (name, issuer or ask, time), at most 20 and 30 days; a share as its Activity row only (requester, "You shared your <name>", time, Signed), the newest 50, never a shared value or the response; a mark of each answered share request. A request opened again is checked again as a new scan; one that expired or was answered (a share sent before, a request the requester answers with "already answered", a credential already in the wallet: "Already in your wallet") offers no Send or Accept, and its row goes when the sheet closes. A kept HumanPass offer is the profile's offer: no new one is fetched while it is open. A read or write that fails keeps the rows of the session. |
 | 2026-12-17 | Edit profile (Max, spec "Edit profile, option A"): one page to change the photo, the profile name, the icon and its colour after sign-up (`accounts/EditProfile.js`). Opened from the Profile tab: a tap on the photo, and the "Edit profile" row (it replaces the "Profile name" row and its page; no Settings row). iOS: the full-height system sheet with Cancel and Done in the system navigation bar; Done is off until something changes. Android: a full-screen page with the back arrow in its 40 dp circle, the title next to it on the left, and Save (off until a change). Order: the photo with Add photo / Change photo, Name (iOS: the inset grouped row with a clear button; Android: the app's own field, label above, count under it; footer "Only you see this name."), the Icon and Color rows of Customize your profile, and the Valu ID, read only ("Your Valu ID name can't be changed. Others see it."; left out without an ID). Cancel or Back with changes asks "Discard changes?" (native alert). Photo: Take photo / Choose photo, then a round crop (react-native-image-crop-picker), then Set; Remove photo goes back to the placeholder. The placeholder photo is the first letter of the profile name, white, on a soft grey gradient (`#5E5E61` to `#363638`); it replaces the grey dithered figure. Profile name limit: 16 characters. |
+| 2026-12-18 | Valu ID sheet with three slides (Max, spec of 2026-12-18): the Home Valu ID row opens one tall sheet (detent 1.0, the platform chrome of the credential view: iOS grabber and X, Android handle and X, no visible title) in the states "Create your Valu ID" (offer; row line "Free. No more passwords."), "Making your Valu ID" and "Taking longer". It is the one tall sheet with a pager and dots: three slides (gradient line art, title 28 / 36, one line 16 / 22), three page dots that follow the swipe, and a fixed bottom part that does not move with it (one filled white button "Create your free Valu ID", or the status with the moving bar, or "Your Valu ID is ready", the ID and a white "Done" when the ID is made while it is open). Ready, Not made and Name not available keep the small sheet. The ready moment on Home is one shine across the row (variation 3 of `celebrations-part.html`), once per ID, none with Reduce Motion. The identity check row of a profile that skipped both steps opens the small sheet "First, create your Valu ID" (one white button), which leads to Create a Valu@ address and then straight to the identity check. For this sheet only, this replaces "no full height detent for a new sheet", the "no pager, no dots, no sideways swipe" of the Credentials tab, and the blue lone sheet button (the buttons of these Valu ID sheets are white). See [Valu ID sheet](#valu-id-sheet). |
 
 ### Artboards
 
@@ -1162,12 +1163,58 @@ sections in `credentials/credentialSections.js`, sheet
   is busy as the identity row.
 - Sheet: the [Sheet](#sheet-and-alert) with the hexagon (96 wide) as its
   picture, the title, the text with the start time, and the ID.
-- Skipped (onboarding v2, 2026-12-16): after Skip on Create a Valu@
-  address, the row "Create your Valu ID" / "Choose your address any
-  time." (dashed hexagon, no mark) opens Create a Valu@ address directly
-  (no sheet) until the profile has an ID.
-- Not built yet: the slow dash motion and the success motion of the
-  mockup.
+- Skipped (onboarding v2, 2026-12-16; line and tap of 2026-12-18): after
+  Skip on Create a Valu@ address, the row "Create your Valu ID" / "Free.
+  No more passwords." (dashed hexagon, no mark) opens the
+  [Valu ID sheet](#valu-id-sheet) until the profile has an ID.
+- Registering and Taking longer open the [Valu ID sheet](#valu-id-sheet)
+  too (2026-12-18); Ready, Not made and Name not available keep the small
+  sheet above.
+- Ready moment (2026-12-18): the first time Home shows a ready row (the
+  moment it is stored as seen), one band of light crosses the card from
+  left to right (about 900 ms), a thin blue-to-green edge shows around the
+  card for a moment, and the hexagon changes to its ready look (solid,
+  check). Never twice for one ID; no shine and no change motion with
+  Reduce Motion. No confetti, no size change, no sound
+  (`src/redesign/home/IdentityRow.js` `shine`, `ValuIdHex` `reveal`).
+- Not built yet: the slow dash motion of the mockup.
+
+### Valu ID sheet
+
+Decision of 2026-12-18 (Max). Screen `src/redesign/home/ValuIdSheet.js`,
+art `src/redesign/home/ValuIdSlideArt.js`, texts in
+`src/redesign/credentials/valuIdRow.js`. The one tall sheet with a pager
+and dots; no other sheet gets them.
+
+- Form: the full-height system sheet of the credential view
+  (`RedesignValuIdSheet` in `HomeShell.js`, `SheetScreen` with `fill`): iOS
+  the system grabber and the X (iOS 26: in the system bar), Android the
+  handle and the X. No visible title on either platform; "Valu ID" is the
+  screen reader header.
+- Slides (sideways swipe, paging): art (box 354 × 400, the hexagon of
+  "Gradient line art" with "18+" and a green check, an open padlock, or a
+  coin with an arrow), title Inter 600 28 / 36 centred, one line Inter 400
+  16 / 22 secondary, centred, 300 wide at most. Each slide is one screen
+  reader element ("title, line"); the art is hidden.
+- Dots: 8, gap 10, active `#FFFFFF`, others `#FFFFFF4D`; they follow the
+  swipe. One control (48 dp / 44 pt high): a tap on a dot opens its page
+  (the button for the swipe); screen readers hear "Page, N of 3",
+  adjustable.
+- Bottom part (does not move with the swipe): offer: one filled white
+  button "Create your free Valu ID"; being made: "Making your Valu ID"
+  (600 14 / 18) and "Usually about 5 minutes. You can close the app."
+  (400 13 / 16, secondary), then the moving bar; taking longer: "Taking
+  longer than usual" / "We keep trying. You can close the app." and the bar;
+  made while open: "Your Valu ID is ready", the ID and a white "Done".
+  Not made while open: the title, text and button of the row's small sheet.
+- Moving bar: track 4 high, radius 2, `#FFFFFF1F`, full width; a white
+  segment 30 % wide goes left to right and back without end (1.6 s per
+  pass, ease in-out). Not a progress value. Reduce Motion: the segment
+  stays still in the middle.
+- Fit: the art scales down (never up) so the slides, dots and bottom part
+  fit the sheet, also on a 360 × 640 dp phone; only at a very large text
+  size, with the art at its smallest, does the content scroll.
+- Do not: add a pager or dots to any other sheet.
 
 ### Asset row
 

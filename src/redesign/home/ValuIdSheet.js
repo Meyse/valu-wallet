@@ -204,7 +204,8 @@ export default function ValuIdSheet({navigation}) {
       // Create a Valu@ address (Choose another Valu ID after a failed claim), as the offer row and
       // the row sheet open it: the sheet closes and the page opens on the Home stack.
       leaving.current = true;
-      navigation.navigate('RedesignMain', {screen: 'RedesignChooseValuId', params: action === 'create' ? {retry: true, fresh: true} : {retry: true}});
+      // popTo: React Navigation 7's navigate would push a second RedesignMain instead of going back.
+      navigation.popTo('RedesignMain', {screen: 'RedesignChooseValuId', params: action === 'create' ? {retry: true, fresh: true} : {retry: true}});
     } else {
       leaving.current = true;
       close();

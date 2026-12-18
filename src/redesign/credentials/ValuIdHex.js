@@ -61,10 +61,10 @@ export default function ValuIdHex({state, size = 'sheet', reveal = false, testID
     // The look before (being made) fades out while the ready look fades in; the tile stays.
     return (
       <View {...HIDDEN} style={size === 'tile' ? styles.tile : null} testID={testID}>
-        <Animated.View style={{opacity: shown.value.interpolate({inputRange: [0, 1], outputRange: [1, 0]})}}>
+        <Animated.View style={{opacity: shown.progress.interpolate({inputRange: [0, 1], outputRange: [1, 0]})}}>
           <HexLook state={VALU_ID_ROW.REGISTERING} size={size} bare />
         </Animated.View>
-        <Animated.View style={[styles.over, {opacity: shown.value}]}>
+        <Animated.View style={[styles.over, {opacity: shown.progress}]}>
           <HexLook state={state} size={size} bare />
         </Animated.View>
       </View>
@@ -84,7 +84,7 @@ function useReveal(on) {
     run.start();
     return undefined;
   }, [on, value]);
-  return {value, started};
+  return {progress: value, started};
 }
 
 const HIDDEN = {accessible: false, accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants', pointerEvents: 'none'};
