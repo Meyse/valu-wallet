@@ -67,3 +67,35 @@ export const flowEnd = ({overflow, insetBottom, bottomGap}) =>
   overflow
     ? {marginBottom: insetBottom, paddingBottom: Math.max(0, bottomGap - insetBottom)}
     : {marginBottom: 0, paddingBottom: bottomGap};
+
+// Welcome at large text, a column taller than the screen (Max, 2026-12-18; Android 320 x 569 dp at
+// font 2.0: "Profile recovery" was below the fold on arrival). The column gives up, in this order
+// and only as much as it must: the space under the title (group paddingBottom 54 down to 0; the 24
+// of centerFlow stays above the buttons), the logo-to-title gap (40 down to 24), then the logo
+// frame (112 down to 84, the tile scales with it). The 12 between the buttons and the 6 above
+// "Profile recovery" stay. need: how much taller than the screen the full column is (dp), measured
+// from parts the cuts do not change, so the result does not feed back into the next measure. miss:
+// what is still too tall after every cut; the column then scrolls (flowEnd).
+export const WELCOME_COLUMN = {pad: 54, gap: 40, gapMin: 24, logo: 112, logoMin: 84};
+export const welcomeColumnFit = need => {
+  const {pad, gap, gapMin, logo, logoMin} = WELCOME_COLUMN;
+  // The same 1 dp slack as flowOverflows: a column that fits by that is left as it is.
+  let left = need > 1 ? Math.ceil(need) : 0;
+  const cut = most => {
+    const c = Math.min(left, most);
+    left -= c;
+    return c;
+  };
+  return {pad: pad - cut(pad), gap: gap - cut(gap - gapMin), logo: logo - cut(logo - logoMin), miss: left};
+};
+
+// That need: the column as drawn at full size (paddingTop, logo, gap, the title block, the space
+// under it, the actions without their bottom pad) plus the space the actions end above the screen
+// edge, less the height of the screen area. endGap: Math.max(bottomGap, insetBottom), the larger of
+// the two ends of flowEnd, so a column that fits here also fits once it stops scrolling.
+export const welcomeColumnNeed = ({screen, paddingTop, copy, actions, endGap}) => {
+  if (!(screen > 0) || !(copy > 0) || !(actions > 0)) return 0;
+  const {pad, gap, logo} = WELCOME_COLUMN;
+  const under = 24; // centerFlow paddingBottom, kept
+  return paddingTop + logo + gap + copy + pad + under + actions + endGap - screen;
+};
