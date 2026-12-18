@@ -64,3 +64,13 @@ export const isCramped = ({visible, fieldHeight}) => visible < fieldHeight + CRA
 // content; footer: the height of the pinned footer (its gaps included). The two add up the same in
 // either place, so the answer does not change when the footer moves.
 export const footerInContentAtRest = ({end, area, footer}) => end > area - footer;
+
+// Where a reveal scrolls to (pinFooter, Android): on to when that is further down than the scroll
+// now, and back up when the field's top has gone above the area's top (Android check, 360 x 640,
+// word 23 focused, "ac" typed: the slot's top edge was cut under the top bar, because a reveal only
+// ever scrolled down). Else null: stay. offset: the scroll position now.
+export const revealScrollTo = ({to, offset, fieldTop}) => {
+  if (to > offset + 1) return to;
+  const topEdge = fieldTop - FIELD_EDGE;
+  return offset > topEdge + 1 ? Math.min(to, topEdge) : null;
+};

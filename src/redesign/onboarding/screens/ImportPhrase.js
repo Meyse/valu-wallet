@@ -288,12 +288,12 @@ export default function ImportPhrase({navigation}) {
           </View>
           <View style={styles.links}>
             {count !== 24 ? (
-              <TextLink label="My phrase has 24 words" onPress={() => setLength(24)} testID="import-length-24" />
+              <TextLink label="My phrase has 24 words" onPress={() => setLength(24)} style={styles.linkPad} testID="import-length-24" />
             ) : null}
             {count !== 12 ? (
-              <TextLink label="My phrase has 12 words" onPress={() => setLength(12)} testID="import-length-12" />
+              <TextLink label="My phrase has 12 words" onPress={() => setLength(12)} style={styles.linkPad} testID="import-length-12" />
             ) : null}
-            <TextLink label="Use a private key" onPress={() => switchLane(navigation, ROUTES.importKey)} testID="import-use-key" />
+            <TextLink label="Use a private key" onPress={() => switchLane(navigation, ROUTES.importKey)} style={styles.linkPad} testID="import-use-key" />
           </View>
         </View>
       </StepBlock>
@@ -314,6 +314,10 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   noticeText: {color: colors.text},
-  // At large system text each link takes its own line (accessibility rule 6).
-  links: {alignItems: 'center'},
+  // At large system text each link takes its own line (accessibility rule 6) and wraps to two or
+  // more. The gap sits between the touch targets (each keeps its 44 / 48 minimum); linkPad keeps the
+  // lines of one link together and off the next link (Android check at 303 dp wide, font 2.0: two
+  // wrapped links read as one paragraph).
+  links: {alignItems: 'center', gap: 8},
+  linkPad: {paddingVertical: 8},
 });

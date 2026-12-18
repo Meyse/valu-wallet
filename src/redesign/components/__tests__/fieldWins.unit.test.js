@@ -1,7 +1,7 @@
 // The field wins (Max, 2026-12-18): on the import screens a focused field stays in view above the
 // keyboard at the largest text, before its label, hint or Continue. Android 360 x 640 at font 2.0
 // and the largest display size: about 159 dp from the screen top to the keyboard, 55 under the top bar.
-import {CRAMPED_ROOM, FIELD_EDGE, fieldInView, footerInContentAtRest, isCramped, revealTarget} from '../revealTarget';
+import {CRAMPED_ROOM, FIELD_EDGE, fieldInView, footerInContentAtRest, isCramped, revealScrollTo, revealTarget} from '../revealTarget';
 
 describe('fieldInView', () => {
   it('leaves a target that already shows the field alone', () => {
@@ -104,5 +104,24 @@ describe('footerInContentAtRest (phrase screen, Android 360 x 640)', () => {
     // Area 448 (536 - 88), footer 112: the pinned footer starts 336 below the scroll area top.
     expect(footerInContentAtRest({end: 336, area: 448, footer: 112})).toBe(false);
     expect(footerInContentAtRest({end: 337, area: 448, footer: 112})).toBe(true);
+  });
+});
+
+describe('revealScrollTo (pinFooter, Android)', () => {
+  it('scrolls down when the target is further down', () => {
+    expect(revealScrollTo({to: 300, offset: 200, fieldTop: 400})).toBe(300);
+  });
+
+  it('scrolls back up when the field top is above the area (the cut edge)', () => {
+    // Field top 400: its edge shows from 396. At 405 the top is cut by 9: back to 396.
+    expect(revealScrollTo({to: 396, offset: 405, fieldTop: 400})).toBe(396);
+    expect(revealScrollTo({to: 380, offset: 405, fieldTop: 400})).toBe(380);
+    expect(revealScrollTo({to: 500, offset: 405, fieldTop: 400})).toBe(500);
+  });
+
+  it('stays when the field shows', () => {
+    expect(revealScrollTo({to: 396, offset: 396, fieldTop: 400})).toBeNull();
+    expect(revealScrollTo({to: 396, offset: 397, fieldTop: 400})).toBeNull();
+    expect(revealScrollTo({to: 390, offset: 350, fieldTop: 400})).toBe(390);
   });
 });
