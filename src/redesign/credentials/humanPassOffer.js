@@ -22,7 +22,7 @@ import {HUMANPASS_NAME, HUMANPASS_TYPE, isHumanPassCard} from './credentialForma
 import {classifyRequest, readOffer, REQUEST_KIND} from './credentialOffer';
 import {openRequests, parseRequestHex, rememberRequest, ROUTE_FOR_KIND, withTimeLimit} from './credentialRequests';
 import {blocksMainnetInDev} from './devNetworkGuard';
-import {acceptRefusal, buildStoreEntry, saveCredential, storeKeyOf} from './credentialStore';
+import {acceptRefusal, buildStoreEntry, saveCredentialOnce} from './credentialStore';
 import {isTestProfile} from '../../utils/deeplink/requestAccounts';
 
 // The body of POST /get-attestation that asks for the HumanPass.
@@ -130,14 +130,6 @@ const linkedIdsOfStore = async () => {
   return flattenLinkedIds(data?.linked_ids).map(i => i.iAddress);
 };
 
-// The decrypted store of the open profile. Throws when it cannot be read (hasProof says "none" then,
-// which is not enough before a write).
-const readStore = async () => {
-  const {requestAttestationData} = require('../../utils/auth/authBox');
-  const {ATTESTATIONS_PROVISIONED} = require('../../utils/constants/attestations');
-  return (await requestAttestationData(ATTESTATIONS_PROVISIONED)) || {};
-};
-
 /**
  * Gets the HumanPass on Home when the rules above allow it. Call it at each Home focus while the
  * state is PROOF_READY and no HumanPass is stored (hasPass). Resolves to what it did: 'stored' (the
@@ -155,9 +147,17 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
   // A dev or QA build sends no mainnet request (devNetworkGuard.js); release builds do.
   if (blocksMainnetInDev(account, deps.dev)) return 'blocked';
   const scope = {sessionScoped: true, accountHash, sessionEpoch: auth.sessionEpoch || 0};
+  // The memory of this profile at the start: a run that began before clearHumanPassMemory (profile
+  // removed, or its name used again) writes nothing, in memory or in the store.
+  const generation = generations.get(accountHash) ?? 0;
   const current = () => {
     const a = getState().authentication;
-    return !!a?.signedIn && a.activeAccount?.accountHash === accountHash && (a.sessionEpoch || 0) === scope.sessionEpoch;
+    return (
+      !!a?.signedIn &&
+      a.activeAccount?.accountHash === accountHash &&
+      (a.sessionEpoch || 0) === scope.sessionEpoch &&
+      (generations.get(accountHash) ?? 0) === generation
+    );
   };
   const guard = () => {
     if (!current()) {
@@ -177,7 +177,6 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
 
   // Writes for this profile only while its memory was not cleared meanwhile (profile removed, or
   // its name used again: clearHumanPassMemory).
-  const generation = generations.get(accountHash) ?? 0;
   const write = entry => {
     if ((generations.get(accountHash) ?? 0) === generation) memory.set(accountHash, entry);
   };
@@ -212,34 +211,28 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
   // profile, after a full check against that session's linked IDs.
   const keep = () => write({phase: 'offered', hex, own, failures: 0, at: now()});
   // The fetched HumanPass into the store, with the last checks of Accept (acceptRefusal) and the
-  // entry of Accept, marked as stored by itself. A store that cannot be read or written stores
-  // nothing and keeps the offer for the next try. Written only for this profile and session.
+  // entry of Accept, marked as stored by itself. "Not stored already" (a scan of the same pass, or a
+  // pass from before) and the profile and session are checked again on the file itself, under its
+  // lock (saveCredentialOnce). A store that cannot be read or written stores nothing and keeps the
+  // offer for the next try. Written only for this profile and session.
   const storeOwn = async (result, recipientId) => {
     const card = result.card;
-    let data;
-    try {
-      data = await readStore();
-    } catch (e) {
-      return fail(true);
-    }
-    if (!current()) {
-      keep();
-      return 'stale';
-    }
-    // Stored already (a scan of the same pass, or a pass from before), or a card of it is open.
-    if (Object.values(data).some(isProofEntry) || storeKeyOf(result.mmrDescriptor) in data || cardOpenFor(accountHash)) {
+    // A card of it is open (a scan meanwhile): that sheet has Accept.
+    if (cardOpenFor(accountHash)) {
       keep();
       return 'none';
     }
     if (acceptRefusal({hex, card})) return fail();
-    if (!current()) {
-      keep();
-      return 'stale';
-    }
+    let outcome;
     try {
-      await saveCredential(buildStoreEntry({...result, recipientId, auto: true}), accountHash);
+      const entry = buildStoreEntry({...result, recipientId, auto: true});
+      outcome = await saveCredentialOnce(entry, accountHash, {held: existing => Object.values(existing).some(isProofEntry), current});
     } catch (e) {
       return fail(true);
+    }
+    if (outcome !== 'stored') {
+      keep();
+      return outcome === 'held' ? 'none' : 'stale';
     }
     require('./identityNames').rememberIdentityName(result.signatureData?.systemID, card.issuer?.iAddress, card.issuer?.name);
     keep();
@@ -250,7 +243,13 @@ export async function offerHumanPass({getState, hasPass = false}, deps = {}) {
     return 'stale';
   }
   try {
-    const ownIdentityIds = await (deps.linkedIds ?? linkedIdsOfStore)();
+    let ownIdentityIds;
+    try {
+      ownIdentityIds = await (deps.linkedIds ?? linkedIdsOfStore)();
+    } catch (e) {
+      // The linked IDs could not be read: the same offer is checked again next time.
+      return fail(true);
+    }
     if (!current()) {
       keep();
       return 'stale';

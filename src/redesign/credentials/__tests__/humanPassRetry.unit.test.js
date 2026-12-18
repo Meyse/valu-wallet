@@ -17,9 +17,15 @@ const mockStore = {getState: () => mockState};
 jest.mock('react-redux', () => ({useSelector: fn => fn(mockState), useStore: () => mockStore}));
 jest.mock('../useStoredCredentials', () => ({useStoredCredentials: () => mockStored}));
 jest.mock('../credentialRequests', () => ({...jest.requireActual('../credentialRequests'), useKeptRequestsRead: () => true}));
-// The store (credentialStore.saveCredential, the attestation dispatcher, and its read).
-jest.mock('../../../actions/actions/attestations/dispatchers/attestations', () => ({modifyAttestationDataForUser: (...a) => mockSave(...a)}));
-jest.mock('../../../utils/auth/authBox', () => ({requestAttestationData: async () => mockStoreData}));
+// The store (credentialStore.saveCredentialOnce: the locked update of the attestation dispatcher).
+jest.mock('../../../actions/actions/attestations/dispatchers/attestations', () => ({
+  updateAttestationTypeForUser: async (hash, type, build) => {
+    const next = build({...mockStoreData});
+    await mockSave(next);
+    mockStoreData = next;
+    return next;
+  },
+}));
 let mockStoreData;
 const mockSave = jest.fn();
 jest.mock('../humanPassOffer', () => {
@@ -91,7 +97,7 @@ describe('the HumanPass offer is tried again while Home stays in front', () => {
     check = jest.fn(async () => checkedPass());
     mockStoreData = {};
     mockSave.mockReset();
-    mockSave.mockImplementation(async entry => Object.assign(mockStoreData, entry));
+    mockSave.mockImplementation(async () => {});
     mockDeps = {valu, check, linkedIds: async () => ['iHolder'], hasProof: async () => false, dev: false};
   });
   afterEach(() => {

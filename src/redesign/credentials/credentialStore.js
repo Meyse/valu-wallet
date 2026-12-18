@@ -68,6 +68,30 @@ export async function saveCredential(entry, accountHash) {
   return modifyAttestationDataForUser(entry, ATTESTATIONS_PROVISIONED, accountHash);
 }
 
+// The write of the HumanPass that Home stores by itself (humanPassOffer.js): the check "not stored
+// already" and the caller's guard run again under the file lock, on the decrypted file itself (the
+// Redux copy can be behind the file, for example after a failed read at sign-in), so no stored entry
+// is replaced. held(existing): a pass of this kind is there. current(): the run may still write.
+// Resolves 'stored', 'held' or 'stale' (nothing written); throws when the file cannot be read or
+// written (nothing written).
+const NOT_WRITTEN = Symbol('not written');
+export async function saveCredentialOnce(entry, accountHash, {held, current}) {
+  const {updateAttestationTypeForUser} = require('../../actions/actions/attestations/dispatchers/attestations');
+  let outcome = 'stored';
+  try {
+    await updateAttestationTypeForUser(accountHash, ATTESTATIONS_PROVISIONED, existing => {
+      if (!current()) outcome = 'stale';
+      else if (Object.keys(entry).some(key => key in existing) || held(existing)) outcome = 'held';
+      if (outcome !== 'stored') throw NOT_WRITTEN;
+      return {...existing, ...entry};
+    });
+  } catch (e) {
+    if (e === NOT_WRITTEN) return outcome;
+    throw e;
+  }
+  return outcome;
+}
+
 // The decrypted store as cards, newest first. An entry that does not parse is left out; an entry
 // whose MMR check fails has verified: false.
 export function listCredentials(storeData, now = new Date()) {

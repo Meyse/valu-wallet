@@ -346,7 +346,8 @@ export default function HomeScreen({navigation}) {
   const passRow = preview ? null : humanPassReadyRow({item: humanPass.autoPass, seen: passSeen, kept: keptPass});
   const slot = homeSlotFor({backupCard, identity: identityRow, hidden: preview ? [] : identityHidden, passReady: passRow});
   // Shown one time, as the Valu ID ready row: stored as seen the first time Home shows it.
-  const markPass = humanPassToMarkSeen(slot === 'passReady' ? passRow : null, passSeen, focused && uncovered);
+  // Not under the small Valu ID sheet either (both can be ready close together).
+  const markPass = humanPassToMarkSeen(slot === 'passReady' ? passRow : null, passSeen, focused && uncovered && !valuSheet);
   useEffect(() => {
     if (!markPass || !accountHash) return;
     setKeptPass(markPass);

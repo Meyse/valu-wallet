@@ -29,8 +29,10 @@ import {primitives} from 'verusid-ts-client';
 
 jest.mock('../../../utils/auth/authBox', () => ({requestAttestationData: (...a) => mockStoreRead(...a)}));
 const mockStoreRead = jest.fn();
-// The store write of Accept (credentialStore.saveCredential): the attestation dispatcher.
-jest.mock('../../../actions/actions/attestations/dispatchers/attestations', () => ({modifyAttestationDataForUser: (...a) => mockSave(...a)}));
+// The store write (credentialStore.saveCredentialOnce): the locked update of the attestation
+// dispatcher. mockSave records each entry that reached the file.
+jest.mock('../../../actions/actions/attestations/dispatchers/attestations', () => ({updateAttestationTypeForUser: (...a) => mockUpdate(...a)}));
+const mockUpdate = jest.fn();
 const mockSave = jest.fn();
 
 const {validateMMRfromMmrDatadescriptor} = require('../../../utils/attestations/validateMmr');
@@ -39,7 +41,7 @@ const {buildStoreEntry, listCredentials} = require('../credentialStore');
 const {describeCredential, shownValue} = require('../credentialFormat');
 const {buildShareResponse, describeAsk, sharedFields, shareCandidates} = require('../shareResponse');
 const {IDENTITY, isProofEntry, loadLocalIdentityStatus} = require('../proofOfPersonhoodStatus');
-const {clearRequests, closeRequest, openRequests} = require('../credentialRequests');
+const {clearRequests, openRequests} = require('../credentialRequests');
 const {clearHumanPassMemory, fetchHumanPassOffer, offerHumanPass, resetHumanPassMemory, RETRY_MIN_MS, VALU_HUMANPASS_ISSUER} = require('../humanPassOffer');
 
 // Keys from the handoff note.
@@ -186,17 +188,25 @@ describe('one fetch per profile per app run; the fetched pass is stored by itsel
   let check;
   let clock;
   let storeData;
-  const deps = () => ({valu, check, linkedIds: async () => [HOLDER], dev: false, now: () => clock});
+  let linkedIds;
+  const deps = () => ({valu, check, linkedIds, dev: false, now: () => clock});
   const savedNames = () => mockSave.mock.calls.map(([entry, type, hash]) => [Object.values(entry)[0].name, Object.values(entry)[0].autoStored, type, hash]);
   beforeEach(() => {
     resetHumanPassMemory();
     clearRequests();
     clock = 1000000;
     storeData = {};
-    mockStoreRead.mockReset();
-    mockStoreRead.mockImplementation(async () => storeData);
+    linkedIds = jest.fn(async () => [HOLDER]);
     mockSave.mockReset();
-    mockSave.mockImplementation(async entry => Object.assign(storeData, entry));
+    // The file under its lock: build gets the decrypted entries; a throw writes nothing.
+    mockUpdate.mockReset();
+    mockUpdate.mockImplementation(async (hash, type, build) => {
+      const next = build({...storeData});
+      const added = Object.fromEntries(Object.entries(next).filter(([k]) => !(k in storeData)));
+      mockSave(added, type, hash);
+      storeData = next;
+      return next;
+    });
     state = {authentication: {signedIn: true, sessionEpoch: 3, activeAccount: {accountHash: 'acc1', testnetOverrides: {VRSC: 'VRSCTEST'}}}};
     valu = {getValuAttestationStatus: jest.fn(async () => ({data: labPass.deeplink}))};
     check = jest.fn(async () => checked());
@@ -236,9 +246,10 @@ describe('one fetch per profile per app run; the fetched pass is stored by itsel
   });
 
   it.each([
-    ['a failed store write', () => mockSave.mockRejectedValueOnce(new Error('disk full'))],
-    ['a store that cannot be read', () => mockStoreRead.mockRejectedValueOnce(new Error('Unable to decrypt attestation data'))],
-  ])('%s: nothing stored, no row; the next try uses the same offer (no new record)', async (name, breakIt) => {
+    ['a failed store write', () => mockUpdate.mockRejectedValueOnce(new Error('disk full')), 2],
+    ['a store that cannot be read', () => mockUpdate.mockRejectedValueOnce(Object.assign(new Error('unreadable'), {code: 'ATTESTATIONS_UNREADABLE'})), 2],
+    ['linked IDs that cannot be read', () => linkedIds.mockRejectedValueOnce(new Error('Unable to decrypt service data')), 1],
+  ])('%s: nothing stored, no row; the next try uses the same offer (no new record)', async (name, breakIt, checks) => {
     breakIt();
     expect(await offerHumanPass({getState}, deps())).toBe('failed');
     expect(Object.keys(storeData)).toEqual([]);
@@ -247,13 +258,14 @@ describe('one fetch per profile per app run; the fetched pass is stored by itsel
     clock += RETRY_MIN_MS;
     expect(await offerHumanPass({getState}, deps())).toBe('stored');
     expect(valu.getValuAttestationStatus).toHaveBeenCalledTimes(1);
-    expect(check).toHaveBeenCalledTimes(2);
+    expect(check).toHaveBeenCalledTimes(checks);
   });
 
-  it('the profile changes while the store is read: nothing is written for the other profile', async () => {
-    mockStoreRead.mockImplementationOnce(async () => {
+  it('the profile changes before the locked write: nothing is written for the other profile', async () => {
+    const write = mockUpdate.getMockImplementation();
+    mockUpdate.mockImplementationOnce(async (...a) => {
       state = {authentication: {...state.authentication, activeAccount: {accountHash: 'acc2', testnetOverrides: {VRSC: 'VRSCTEST'}}}};
-      return {};
+      return write(...a);
     });
     expect(await offerHumanPass({getState}, deps())).toBe('stale');
     expect(mockSave).not.toHaveBeenCalled();
@@ -309,9 +321,22 @@ describe('one fetch per profile per app run; the fetched pass is stored by itsel
     expect(check).toHaveBeenCalledTimes(2);
   });
 
-  it('a HumanPass accepted meanwhile (a scan): nothing written', async () => {
+  it('a HumanPass in the file (accepted from a scan; the Redux copy may be behind): nothing written, nothing replaced', async () => {
     Object.assign(storeData, storedHumanPass());
+    const before = JSON.stringify(storeData);
     expect(await offerHumanPass({getState}, deps())).toBe('none');
+    expect(mockSave).not.toHaveBeenCalled();
+    expect(JSON.stringify(storeData)).toBe(before);
+  });
+
+  it('a profile removed while its check runs (its name used again): the late run stores nothing', async () => {
+    let release;
+    check.mockImplementationOnce(() => new Promise(resolve => (release = resolve)));
+    const late = offerHumanPass({getState}, deps());
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    clearHumanPassMemory('acc1');
+    release(checked());
+    expect(await late).toBe('stale');
     expect(mockSave).not.toHaveBeenCalled();
   });
 
