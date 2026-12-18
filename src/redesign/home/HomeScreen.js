@@ -186,20 +186,7 @@ export default function HomeScreen({navigation}) {
   // skipped both steps opens this sheet; its button opens Create a Valu@ address, which goes back
   // to Home after Continue and raises the tall sheet "Get your HumanPass" (IDENTITY_INTRO_SHEET).
   const [needsIdSheet, setNeedsIdSheet] = useState(false);
-  const uncovered = appActive && !fundsSheet && !identitySheet && !needsIdSheet && !identity.sheetProps.visible && !identityStarting;
-  const markSeen = valuIdToMarkSeen(valuRow, valuId, focused && uncovered);
-  useEffect(() => {
-    if (!markSeen || !accountHash) return;
-    setKeptValu(markSeen);
-    if (!reduceMotion) setShineValu(markSeen);
-    // A failed write shows the row again on the next visit (never hides it by mistake).
-    writeValuId(accountHash, markValuIdSeen(markSeen)).catch(() => {});
-    // reduceMotion: read at the moment only (a later change does not replay the shine).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [markSeen, accountHash]);
   const [valuSheet, setValuSheet] = useState(false);
-  // The row shines in the render where it is first shown (markSeen), not one frame later.
-  const shining = !!valuRow && valuRow.state === VALU_ID_ROW.READY && (shineValu === valuRow.fqn || (!reduceMotion && markSeen === valuRow.fqn));
   const coins = useObjectSelector(state => state.coins.activeCoinsForUser);
   const balances = useObjectSelector(state => extractLedgerData(state, 'balances', API_GET_BALANCES));
   // All sub-wallets, not only the ones that started: a sub-wallet that failed has no balance, and
@@ -284,16 +271,32 @@ export default function HomeScreen({navigation}) {
   // Any reported funds count, also when another sub-wallet of the coin has not loaded.
   const hasFunds = assets.some(a => a.crypto.isGreaterThan(0));
   const prompt = backupPrompt(backup, hasFunds);
+  // A first-funds sheet that is due (it opens once Home has focus) counts as over the row too.
+  const uncovered = appActive && !fundsSheet && !identitySheet && !needsIdSheet && !identity.sheetProps.visible && !identityStarting && prompt !== 'sheet';
+  const markSeen = valuIdToMarkSeen(valuRow, valuId, focused && uncovered);
+  useEffect(() => {
+    if (!markSeen || !accountHash) return;
+    setKeptValu(markSeen);
+    if (!reduceMotion) setShineValu(markSeen);
+    // A failed write shows the row again on the next visit (never hides it by mistake).
+    writeValuId(accountHash, markValuIdSeen(markSeen)).catch(() => {});
+    // reduceMotion: read at the moment only (a later change does not replay the shine).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [markSeen, accountHash]);
+  // The row shines in the render where it is first shown (markSeen), not one frame later.
+  const shining = !!valuRow && valuRow.state === VALU_ID_ROW.READY && (shineValu === valuRow.fqn || (!reduceMotion && markSeen === valuRow.fqn));
 
   // First funds: the sheet, one time. It is marked as shown when it opens, so a restart while it
   // is open shows the card, not the sheet again.
-  // It waits while the identity check starts (it opens once the check settled).
+  // It waits while the identity check starts (it opens once the check settled) and while another
+  // screen or sheet is over Home (the tall HumanPass sheet, a Sumsub screen): it opens, and is
+  // recorded as shown, only when Home has focus again.
   useEffect(() => {
-    if (prompt !== 'sheet' || identityStarting) return;
+    if (prompt !== 'sheet' || identityStarting || !focused) return;
     setFundsSheet(true);
     setBackup(r => ({...r, fundsSheetShown: true}));
     markFundsSheetShown(accountHash);
-  }, [prompt, accountHash, identityStarting]);
+  }, [prompt, accountHash, identityStarting, focused]);
 
   // From the funds sheet: navigate once this sheet is gone (iOS onDismiss), so iOS never drops the
   // "Choose a way" sheet and leaves the clear backup card over Home. Android: at once, as before.

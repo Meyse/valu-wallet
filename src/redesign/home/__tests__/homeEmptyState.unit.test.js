@@ -16,8 +16,31 @@ import {recordWalletMade} from '../../state/welcomeState';
 jest.mock('../../credentials/devNetworkGuard', () => ({...jest.requireActual('../../credentials/devNetworkGuard'), blocksMainnetInDev: () => false}));
 jest.mock('@react-navigation/native', () => {
   const actual = jest.requireActual('@react-navigation/native');
-  const {useEffect} = jest.requireActual('react');
-  return {...actual, useFocusEffect: effect => useEffect(effect, [effect])};
+  const {useEffect, useState} = jest.requireActual('react');
+  // Focus is switchable (mockFocus.set(false) = another screen or sheet over Home).
+  return {
+    ...actual,
+    useFocusEffect: effect => {
+      const [on, setOn] = useState(mockFocus.on);
+      useEffect(() => {
+        mockFocus.subs.add(setOn);
+        return () => mockFocus.subs.delete(setOn);
+      }, []);
+      useEffect(() => (on ? effect() : undefined), [effect, on]);
+    },
+  };
+});
+const mockFocus = {
+  on: true,
+  subs: new Set(),
+  set(v) {
+    mockFocus.on = v;
+    mockFocus.subs.forEach(f => f(v));
+  },
+};
+beforeEach(() => {
+  mockFocus.on = true;
+  mockFocus.subs.clear();
 });
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -445,6 +468,29 @@ describe('Home rows: close button and auto-clear', () => {
     expect([...mockSheets].reverse().find(p => p.testID === 'home-funds-sheet').visible).toBe(true);
     expect((await readProfileLook(hash())).valuId.seen).toBe(false);
     spy.mockRestore();
+    act(() => renderer.unmount());
+  });
+
+  it('first funds while Home is not focused (a sheet or screen over it): not presented, not recorded; on focus: presented once', async () => {
+    await ready();
+    const backupState = require('../../state/backupState');
+    const shown = jest.spyOn(backupState, 'markFundsSheetShown').mockImplementation(async () => {});
+    // As the real one: the sheet once, then the card (the shown flag is in the Home state).
+    const spy = jest.spyOn(backupState, 'backupPrompt').mockImplementation(() => (shown.mock.calls.length ? 'card' : 'sheet'));
+    const sheet = testID => [...mockSheets].reverse().find(p => p.testID === testID);
+    mockSheets = [];
+    mockFocus.set(false);
+    const renderer = await renderHome();
+    expect(sheet('home-funds-sheet')?.visible).not.toBe(true);
+    expect(shown).not.toHaveBeenCalled();
+    await act(async () => mockFocus.set(true));
+    expect(sheet('home-funds-sheet').visible).toBe(true);
+    expect(shown).toHaveBeenCalledTimes(1);
+    await act(async () => mockFocus.set(false));
+    await act(async () => mockFocus.set(true));
+    expect(shown).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+    shown.mockRestore();
     act(() => renderer.unmount());
   });
 
