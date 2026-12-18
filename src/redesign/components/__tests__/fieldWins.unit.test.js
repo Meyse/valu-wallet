@@ -100,9 +100,8 @@ describe('footerInContentAtRest (phrase screen, Android 360 x 640)', () => {
     expect(32 + heading).toBeLessThanOrEqual(area);
   });
 
-  it('the answer does not depend on where the footer is now (no flip after the move)', () => {
-    const args = {end: 400, area: 448, footer: 112};
-    expect(footerInContentAtRest(args)).toBe(footerInContentAtRest({...args}));
+  it('the edge: the end on the pinned footer top still fits, one more dp does not', () => {
+    // Area 448 (536 - 88), footer 112: the pinned footer starts 336 below the scroll area top.
     expect(footerInContentAtRest({end: 336, area: 448, footer: 112})).toBe(false);
     expect(footerInContentAtRest({end: 337, area: 448, footer: 112})).toBe(true);
   });

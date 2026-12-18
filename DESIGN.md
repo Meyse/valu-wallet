@@ -592,7 +592,8 @@ Sizes are in px (pt/dp). Tokens refer to the tables above.
   8, Android inset + 8) and the filled button sits one row (6 and the text
   button) higher: 88, 58, inset + 62. The area finds its text button by
   itself (a `TextLink` inside it counts itself). With the keyboard open the
-  group still sits 12 above the keyboard.
+  group still sits 12 above the keyboard, unless it ends the scrolling
+  content (large text; on the import screens a cramped field on Android).
 - Do not: use it for a destructive action.
 
 ### Icon button
@@ -1304,7 +1305,9 @@ Decision of 2026-12-17 (Max). Files: `onboarding/import/ImportWaySheet.js`,
   key field) show above it (`DenseScreen` `restEnd`; Max, 2026-12-18: on
   360 x 640 at the largest text and display size only the icon, half the
   title and Continue showed). Else (short phone or large text) it ends the
-  scrolling content and is pinned again while the keyboard is open. Both import screens open
+  scrolling content, with the space of the bottom action area under it, and
+  goes back on the keyboard while the keyboard is open (Android: unless the
+  field is cramped, see "The field wins" below). Both import screens open
   with the heading (icon, title, body) in view: with the keyboard open the
   screen scrolls only as far as the focused field needs (`DenseScreen`
   `keepHeading`), not "title to the top", and never past the field's own top.
