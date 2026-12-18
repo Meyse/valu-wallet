@@ -436,12 +436,12 @@ describe('never the wrong profile, never against the new-user claim', () => {
     expect(mockLinkVerusId).not.toHaveBeenCalled();
   });
 
-  it('a quiet search (after "none") that gets no answer keeps the offer row and tries again on the next focus', async () => {
+  it('a quiet search (after "none") that gets no answer shows "Waiting for a connection." (no Create row) and tries again on the next focus', async () => {
     await setValuIdOffer(HASH, {from: 'search'});
     let t = NOW;
     mockGetIdentitiesWithAddress.mockRejectedValue(new Error('offline'));
     expect(await runValuIdSearch({getState, now: () => t}, {reason: 'start'}, deps())).toBe(SEARCH.UNKNOWN);
-    expect(homeValuIdRow(await readProfileLook(HASH), t, null, valuIdSearchOf(HASH)).title).toBe('Create your Valu ID');
+    expect(homeValuIdRow(await readProfileLook(HASH), t, null, valuIdSearchOf(HASH))).toMatchObject({title: 'Looking for your Valu ID', line: 'Waiting for a connection.'});
     t += SEARCH_GAP_MS;
     mockGetIdentitiesWithAddress.mockImplementation(async () => ({result: listed}));
     list(freeId('late_9999'));
@@ -634,7 +634,7 @@ describe('a Valu ID registered after "none": quiet searches again, without an ap
     expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(2);
   });
 
-  it('quiet: while it runs Home keeps "Create your Valu ID" (no "Looking" row); an unknown answer changes nothing', async () => {
+  it('quiet: while it runs Home keeps "Create your Valu ID" (no "Looking" row); an unknown answer shows "Waiting for a connection." (no Create row)', async () => {
     list();
     await runValuIdSearch({getState, now: () => NOW}, {reason: 'restore'}, deps());
     let release;
@@ -646,10 +646,10 @@ describe('a Valu ID registered after "none": quiet searches again, without an ap
     expect(homeValuIdRow(await readProfileLook(HASH), NOW, null, valuIdSearchOf(HASH)).title).toBe('Create your Valu ID');
     release();
     expect(await run).toBe(SEARCH.NONE);
-    // Offline on the next one: the offer row stays.
+    // Offline on the next one: no Create row (review 2026-12-18).
     mockGetIdentitiesWithAddress.mockRejectedValue(new Error('offline'));
     expect(await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS * 2}, {reason: 'focus'}, deps())).toBe(SEARCH.UNKNOWN);
-    expect(homeValuIdRow(await readProfileLook(HASH), NOW, null, valuIdSearchOf(HASH)).title).toBe('Create your Valu ID');
+    expect(homeValuIdRow(await readProfileLook(HASH), NOW, null, valuIdSearchOf(HASH))).toMatchObject({title: 'Looking for your Valu ID', line: 'Waiting for a connection.'});
   });
 
   it('a new user (never restored), a Skip offer and a profile with an ID record are not searched, on focus or foreground', async () => {
@@ -1480,5 +1480,28 @@ describe('the server answer: "Create your Valu ID" only when the server says no 
       expect(idFoundBeforeClaim({getState})).toBe(true);
       expect(await searchBeforeOffer({getState, now: () => NOW + RECHECK_GAP_MS}, deps())).toBe('found');
     }
+  });
+
+  // Review of the server answer (2026-12-18).
+  it('an offer row set earlier, then committed, then no server answer: no Create row comes back', async () => {
+    list();
+    expect(await restore()).toBe(SEARCH.NONE);
+    expect(await rowOf()).toMatchObject({title: 'Create your Valu ID'});
+    // A new app run: the server now says the ID is being made (a request from another phone).
+    resetValuIdSearch();
+    mockAttestationStatus.mockImplementation(async () => serverSays('committed'));
+    expect(await runValuIdSearch({getState, now: () => NOW + 1000}, {reason: 'start'}, deps())).toBe(SEARCH.MAKING);
+    expect(await rowOf()).toMatchObject(MAKING);
+    // The next quiet search: the server does not answer.
+    serverOffline();
+    expect(await runValuIdSearch({getState, now: () => NOW + 1000 + RECHECK_GAP_MS}, {reason: 'focus'}, deps())).toBe(SEARCH.UNKNOWN);
+    expect(await rowOf(NOW + 1000 + RECHECK_GAP_MS)).toMatchObject(WAITING);
+    // The chain does not answer either, with a server "none" kept: still no Create row.
+    resetValuIdSearch();
+    mockAttestationStatus.mockImplementation(async () => serverSays(null));
+    expect(await runValuIdSearch({getState, now: () => NOW + 2000}, {reason: 'start'}, deps())).toBe(SEARCH.NONE);
+    chainOffline();
+    expect(await runValuIdSearch({getState, now: () => NOW + 2000 + RECHECK_GAP_MS}, {reason: 'focus'}, deps())).toBe(SEARCH.UNKNOWN);
+    expect(await rowOf()).toMatchObject(WAITING);
   });
 });

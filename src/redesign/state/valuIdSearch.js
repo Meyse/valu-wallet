@@ -21,7 +21,7 @@
 // state.
 // After "none" (and the server's none, see below): the offer of a Valu ID is set (Home shows "Create
 // your Valu ID", as after Skip) with idOfferFrom 'search'. Such a profile is searched again, silently (the offer row stays while it
-// runs; an unknown answer changes nothing): at each app start, on a Home focus and when the app comes
+// runs; an unknown answer shows "Waiting for a connection.", never the offer row): at each app start, on a Home focus and when the app comes
 // back to the foreground, at most every RECHECK_GAP_MS (no timer), and before the offer row opens the
 // Valu ID step (searchBeforeOffer). An ID still being registered when the profile was restored (it
 // takes about 5 minutes) then shows up without a restart, and the user does not make a second one.
@@ -51,8 +51,9 @@
 // (offline, an error, HTTP 429, SERVER_LIMIT_MS). homeAnswer holds the table: found on the chain wins;
 // else making is "Making your Valu ID"; "Create your Valu ID" only when the chain says none and the
 // server says none; has with chain none is "Your Valu ID is taking longer"; any other is "Waiting for
-// a connection." with "Try again". A profile whose offer row was already set (both said none) keeps
-// it when the server does not answer.
+// a connection." with "Try again". When either answer is unknown there is no Create row, also for a
+// profile whose offer row was set earlier (review 2026-12-18: the server may have said "committed"
+// since).
 // How often (the server limits sign-in challenges per internet address): at most once per run, in
 // parallel with the chain, never on the press of the offer row and never while a found answer is
 // kept; not again in this app run after has or none; after making with the quiet search (at most
@@ -221,14 +222,12 @@ export async function askServerForValuId(sessionScope, network) {
 }
 
 // The table (owner rule, 2026-12-18), in one place: the search status Home shows for the chain's
-// answer (SEARCH.ONE, SEVERAL, NONE, UNKNOWN) and the server's (SERVER). offered: the profile's offer
-// row was already set by an earlier search (the chain and the server both said none then): kept when
-// the server does not answer now.
-export const homeAnswer = (chain, server, offered = false) => {
+// answer (SEARCH.ONE, SEVERAL, NONE, UNKNOWN) and the server's (SERVER).
+export const homeAnswer = (chain, server) => {
   if (chain === SEARCH.ONE || chain === SEARCH.SEVERAL) return chain;
   if (server === SERVER.MAKING) return SEARCH.MAKING;
   if (chain === SEARCH.NONE) {
-    if (server === SERVER.NONE || (offered && server === SERVER.UNKNOWN)) return SEARCH.NONE;
+    if (server === SERVER.NONE) return SEARCH.NONE;
     if (server === SERVER.HAS) return SEARCH.HAS;
   }
   return SEARCH.UNKNOWN;
@@ -441,7 +440,7 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
   // Kept only by a run that still owns the profile (a late answer of an ended run writes nothing).
   if (asking) serverAnswers.set(accountHash, {wallet, answer: asked, at: now()});
   const server = asking ? asked : cachedServer?.answer ?? SERVER.UNKNOWN;
-  const shown = homeAnswer(result, server, quiet);
+  const shown = homeAnswer(result, server);
   if (result === SEARCH.UNKNOWN && found) {
     // No chain answer: a found answer stays (searched again on the next trigger, creation closed).
     if (quiet) searchedAgain.delete(again);
@@ -455,12 +454,11 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
     return shown;
   }
   if (shown === SEARCH.UNKNOWN) {
-    // No answer from the chain, or "none" with no server answer: no Create row. After an earlier
-    // "none" (both said none then) the offer row stays, and the search tries again (focus, the
-    // connection's return): an ID registered meanwhile must not be missed (Astra review).
+    // No answer from the chain, or "none" with no server answer: no Create row, also after an
+    // earlier "none" (review 2026-12-18): "Waiting for a connection." The search tries again (focus,
+    // the connection's return): an ID registered meanwhile must not be missed (Astra review).
     if (quiet) searchedAgain.delete(again);
-    // The offer row stays only while the server has not said the wallet has an ID.
-    setState(accountHash, {status: SEARCH.UNKNOWN, ids: [], at: now(), quiet: quiet && server !== SERVER.HAS, wallet});
+    setState(accountHash, {status: SEARCH.UNKNOWN, ids: [], at: now(), quiet: false, wallet});
     return SEARCH.UNKNOWN;
   }
   if (quiet) searchedAgain.add(again);
