@@ -47,8 +47,9 @@
 // (about 5 minutes) is not on the chain yet, so the chain alone says "none". The same search also asks
 // the Valu server (askServerForValuId: the status read the claim uses, ValuApi checkAttestationStatus,
 // for the account of the signed-in wallet, on the network and session of the search): has (the job
-// registered, or an ID linked), making (the job committed), none (no job, or a failed one) or unknown
-// (offline, an error, HTTP 429, SERVER_LIMIT_MS). homeAnswer holds the table: found on the chain wins;
+// registered, or an ID linked), making (the job committed), none (not linked, and no job or a failed
+// one) or unknown (offline, an error, HTTP 429, SERVER_LIMIT_MS, any other form). homeAnswer holds
+// the table: found on the chain wins;
 // else making is "Making your Valu ID"; has (the chain says none or does not answer) is "Your Valu ID
 // is taking longer"; "Create your Valu ID" only when the chain says none and the server says none;
 // any other is "Waiting for a connection." with "Try again". When either answer is unknown there is
@@ -215,7 +216,9 @@ export async function askServerForValuId(sessionScope, network) {
     const state = job === null ? null : typeof job === 'string' ? job : job && typeof job === 'object' ? job.status ?? job.state : undefined;
     if (state === 'registered') return SERVER.HAS;
     if (state === 'committed') return SERVER.MAKING;
-    return state === null || state === 'failed' ? SERVER.NONE : SERVER.UNKNOWN;
+    // None only when the server says not linked (review 2026-12-18: linked missing or of another form
+    // is no answer).
+    return (state === null || state === 'failed') && identity.linked === false ? SERVER.NONE : SERVER.UNKNOWN;
   } catch (e) {
     return SERVER.UNKNOWN;
   }

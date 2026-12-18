@@ -1507,4 +1507,26 @@ describe('the server answer: "Create your Valu ID" only when the server says no 
     expect(await runValuIdSearch({getState, now: () => NOW + 2000 + RECHECK_GAP_MS}, {reason: 'focus'}, deps())).toBe(SEARCH.UNKNOWN);
     expect(await rowOf()).toMatchObject(WAITING);
   });
+
+  it('"none" only for linked false (with no job or a failed one); linked missing or of another form is no answer', async () => {
+    const scope = {sessionScoped: true, accountHash: HASH, sessionEpoch: 1};
+    const says = identity => async () => ({reply: {success: true, data: {identity}}});
+    for (const [identity, answer] of [
+      [{provisioning: null, linked: false}, SERVER.NONE],
+      [{provisioning: 'failed', linked: false}, SERVER.NONE],
+      [{provisioning: null}, SERVER.UNKNOWN],
+      [{provisioning: 'failed'}, SERVER.UNKNOWN],
+      [{provisioning: null, linked: 'false'}, SERVER.UNKNOWN],
+      [{provisioning: null, linked: null}, SERVER.UNKNOWN],
+      [{provisioning: null, linked: 0}, SERVER.UNKNOWN],
+    ]) {
+      mockAttestationStatus.mockImplementation(says(identity));
+      expect([identity, await askServerForValuId(scope, 'VRSCTEST')]).toEqual([identity, answer]);
+    }
+    mockAttestationStatus.mockImplementation(says({provisioning: null}));
+    list();
+    expect(await restore()).toBe(SEARCH.UNKNOWN);
+    expect(await rowOf()).toMatchObject(WAITING);
+    await noOffer();
+  });
 });
