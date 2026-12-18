@@ -76,6 +76,9 @@ export const valuIdOf = id =>
         seen: id.status === 'registered' && id.seen === true,
         // A registered ID: when the app found it on the chain (ms), for its Activity row.
         readyAt: id.status === 'registered' && Number.isFinite(id.readyAt) ? id.readyAt : null,
+        // A registered ID that the chain search found for a restored or recovered profile
+        // (state/valuIdSearch.js), not claimed on this phone: Home and Activity say "Valu ID found".
+        found: id.status === 'registered' && id.found === true,
       }
     : null;
 
@@ -93,6 +96,9 @@ const lookOf = (record, idRecord) => {
     // "I'm new to Valu" went on without an ID (Skip on Create a Valu@ address): Home offers
     // "Create your Valu ID" while the profile has no ID.
     idOffer: r.idOffer === true,
+    // Who set the offer: 'search' (the chain search found no Valu ID for a restored or recovered
+    // profile, state/valuIdSearch.js; it looks once more at each app start), else null (Skip).
+    idOfferFrom: r.idOffer === true && r.idOfferFrom === 'search' ? 'search' : null,
   };
 };
 
@@ -247,6 +253,7 @@ async function saveLookNow(accountHash, look) {
     before = null;
   }
   if (before?.idOffer === true) record.idOffer = true;
+  if (before?.idOffer === true && before.idOfferFrom === 'search') record.idOfferFrom = 'search';
   // A record of round 1 kept the ID inside the look: move it to its own record first.
   const id = await readValuIdStrict(accountHash);
   if (id && (await readIdRecord(accountHash)) === undefined) await AsyncStorage.setItem(idKeyFor(accountHash), JSON.stringify(id));
@@ -330,12 +337,18 @@ export function editProfileLook(accountHash, change = {}) {
 
 // "I'm new to Valu" without an ID (Skip): Home offers "Create your Valu ID" (credentials/
 // valuIdRow.js valuIdOfferRow) until the profile has an ID record. Never throws (no offer then).
-export async function setValuIdOffer(accountHash) {
+// from: 'search' when the chain search found no Valu ID for the profile (state/valuIdSearch.js).
+// when (optional): a check inside the write queue; false writes nothing (the search's profile is no
+// longer open, or the profile has an ID record now).
+export async function setValuIdOffer(accountHash, {from = null, when = null} = {}) {
   if (!accountHash) return;
   try {
     await queued(async () => {
+      if (when && !(await when())) return;
       const record = (await readJson(keyFor(accountHash))) ?? {};
       const next = {...record, idOffer: true};
+      if (from === 'search') next.idOfferFrom = 'search';
+      else delete next.idOfferFrom;
       await AsyncStorage.setItem(keyFor(accountHash), JSON.stringify(next));
       cache.set(accountHash, lookOf(next, await readIdRecord(accountHash)));
       notify();
@@ -343,6 +356,21 @@ export async function setValuIdOffer(accountHash) {
   } catch (e) {
     // Home shows no offer; the Profile tab and Add account still lead to a Valu ID later.
   }
+}
+
+// The offer of a Valu ID in the look record: {idOffer, idOfferFrom} (lookOf form). Throws when the
+// storage does not read (the chain search must not start on a guess); a record that does not parse
+// counts as no offer.
+export async function readValuIdOfferStrict(accountHash) {
+  const raw = await AsyncStorage.getItem(keyFor(accountHash));
+  let record = null;
+  try {
+    record = raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    record = null;
+  }
+  const look = lookOf(record && typeof record === 'object' ? record : {}, null);
+  return {idOffer: look.idOffer, idOfferFrom: look.idOfferFrom};
 }
 
 // The ID of the profile is on the chain now (linked: also linked to the profile). Never throws

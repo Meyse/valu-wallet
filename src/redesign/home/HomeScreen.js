@@ -47,6 +47,8 @@ import IdentityRow from './IdentityRow';
 import {useIdentityPreview} from '../credentials/identityPreview';
 import {dismissIdentityCard, readIdentityDismissed} from '../state/identityState';
 import {useValuIdRecheck} from '../state/valuIdClaim';
+import {chooseValuId, useValuIdSearch} from '../state/valuIdSearch';
+import ValuIdChoiceList from '../credentials/ValuIdChoiceList';
 import {useProfileLook, writeValuId} from '../state/profileLook';
 import {VALU_ID_ROW, homeValuIdRow, markValuIdSeen, valuIdActivityRow, valuIdToMarkSeen} from '../credentials/valuIdRow';
 import ValuIdHex from '../credentials/ValuIdHex';
@@ -103,6 +105,9 @@ export default function HomeScreen({navigation}) {
   // at app start and on each focus of Home until it is registered or failed (state/valuIdClaim.js).
   // Its row (direction A, credentials/valuIdRow.js) sits above the identity check row.
   useValuIdRecheck();
+  // A restored or recovered profile with no ID record: its Valu ID is looked for on the chain at app
+  // start, on each focus and when the connection returns (state/valuIdSearch.js). The row says it.
+  const {search: valuSearch, retry: retryValuSearch} = useValuIdSearch();
   const insets = useSafeAreaInsets();
   // One box for the picture and its fade: the same explicit size, clipped, so the fade covers all that is drawn.
   const {width: screenWidth} = useWindowDimensions();
@@ -151,7 +156,7 @@ export default function HomeScreen({navigation}) {
     }, []),
   );
   // No ID after Skip in onboarding: the row offers one (it opens Create a Valu@ address).
-  const valuRow = homeValuIdRow(look, now, keptValu);
+  const valuRow = homeValuIdRow(look, now, keptValu, valuSearch);
   // Shown = on the screen: the app in front, and no Home sheet or identity check screen over Home
   // (Astra review: the first-funds sheet led to Backup and the row was gone unseen).
   // In front: not in the background (an unknown state at start counts as in front).
@@ -350,12 +355,22 @@ export default function HomeScreen({navigation}) {
   // The Valu ID sheet: follows the row while open, keeps its last text while it closes. A "ready"
   // row goes once the user has opened it (seen). "Choose another Valu ID" opens Create your Valu ID
   // (retry mode) once the sheet is gone.
-  const valuOpen = valuSheet && !!valuRow;
+  // A row with no sheet (Looking) closes it: the search answered while it was open.
+  const valuOpen = valuSheet && !!valuRow?.sheet;
   useEffect(() => {
-    if (valuSheet && !valuRow) setValuSheet(false);
+    if (valuSheet && !valuRow?.sheet) setValuSheet(false);
   }, [valuSheet, valuRow]);
   const shownValu = useRef(null);
   if (valuOpen) shownValu.current = valuRow;
+  // The pick list (several IDs found): the newest is preselected each time the list opens.
+  const choiceIds = valuOpen && valuRow.state === VALU_ID_ROW.CHOOSE ? valuSearch?.ids ?? [] : null;
+  const [chosen, setChosen] = useState(null);
+  const shownChoice = useRef([]);
+  if (choiceIds) shownChoice.current = choiceIds;
+  useEffect(() => {
+    if (!valuOpen) setChosen(null);
+  }, [valuOpen]);
+  const chosenId = chosen && shownChoice.current.some(i => i.identityAddress === chosen) ? chosen : shownChoice.current[0]?.identityAddress ?? null;
   const valuNext = useAfterDismiss();
   // A ready row goes at once: its close button, "Done", or any close of its sheet.
   const dismissValu = row => {
@@ -368,14 +383,25 @@ export default function HomeScreen({navigation}) {
     dismissValu(shownValu.current);
   };
   const onValuAction = action => {
-    if (action === 'choose') {
+    if (action === 'retry') {
+      setValuSheet(false);
+      retryValuSearch();
+    } else if (action === 'use') {
+      setValuSheet(false);
+      if (chosenId) chooseValuId({getState: store.getState}, chosenId);
+    } else if (action === 'choose') {
       setValuSheet(false);
       valuNext.after('valu', () => navigation.navigate('RedesignChooseValuId', {retry: true}), AFTER_DISMISS);
     } else {
       closeValu();
     }
   };
-  const valuButtons = shownValu.current?.sheet?.primary
+  const valuButtons = shownValu.current?.sheet?.choose
+    ? [
+        {label: 'Use this ID', variant: 'accent', onPress: () => onValuAction('use'), testID: 'home-valu-id-sheet-use'},
+        {label: 'Not now', onPress: closeValu, testID: 'home-valu-id-sheet-later'},
+      ]
+    : shownValu.current?.sheet?.primary
     ? [
         {
           label: shownValu.current.sheet.primary.label,
@@ -447,11 +473,11 @@ export default function HomeScreen({navigation}) {
             key={`valu-${valuRow.state}`}
             row={valuRow}
             art={<ValuIdHex state={valuRow.state} size="tile" testID="home-valu-id-row-art" />}
-            busy={identityStarting}
+            busy={identityStarting || valuRow.busy === true}
             onPress={() => {
-              if (identityStarting) return;
+              if (identityStarting || !valuRow) return;
               if (valuRow.state === VALU_ID_ROW.OFFER) navigation.navigate('RedesignChooseValuId', {retry: true, fresh: true});
-              else setValuSheet(true);
+              else if (valuRow.sheet) setValuSheet(true);
             }}
             onClose={() => dismissValu(valuRow)}
             testID="home-valu-id-row"
@@ -558,12 +584,14 @@ export default function HomeScreen({navigation}) {
         visible={valuOpen}
         onClose={closeValu}
         onDismiss={() => valuNext.dismissed('valu')}
-        art={shownValu.current ? <ValuIdHex state={shownValu.current.state} size="sheet" testID="home-valu-id-sheet-art" /> : null}
-        title={shownValu.current?.sheet.title ?? ''}
-        body={shownValu.current?.sheet.body}
+        art={shownValu.current && !shownValu.current.sheet?.choose ? <ValuIdHex state={shownValu.current.state} size="sheet" testID="home-valu-id-sheet-art" /> : null}
+        title={shownValu.current?.sheet?.title ?? ''}
+        body={shownValu.current?.sheet?.body}
         buttons={valuButtons}
         testID="home-valu-id-sheet">
-        {shownValu.current ? (
+        {shownValu.current?.sheet?.choose ? (
+          <ValuIdChoiceList ids={shownChoice.current} selected={chosenId} onSelect={setChosen} testID="home-valu-id-choice" />
+        ) : shownValu.current?.fqn ? (
           <Text style={[type.bodyLarge, styles.text]} testID="home-valu-id-sheet-id">
             {breakableId(shownValu.current.fqn)}
           </Text>

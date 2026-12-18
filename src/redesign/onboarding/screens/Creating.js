@@ -41,6 +41,7 @@ import {afterSecureScreens} from '../../components/useSecureScreen';
 import {lockWallet} from '../../accounts/accountActions';
 import {startValuIdClaim} from '../../state/valuIdClaim';
 import {setValuIdOffer} from '../../state/profileLook';
+import {startValuIdSearch} from '../../state/valuIdSearch';
 
 export function Spinner() {
   const r = useSharedValue(0);
@@ -191,6 +192,12 @@ export default function Creating({navigation}) {
       if (choice?.label) startValuIdClaim(choice.label, {getState: store.getState});
       // Skip: Home offers "Create your Valu ID".
       else if (newUser) setValuIdOffer(hashAccountId(profileName));
+      // A restored or recovered profile (cloud, phrase, key, QR, chip): its Valu ID is looked for on
+      // the chain now, in the background, while the identity check step shows
+      // (state/valuIdSearch.js). Only for this profile: the search drops its answer if another opens.
+      if (ob.path === 'import' && store.getState().authentication.activeAccount?.accountHash === hashAccountId(profileName)) {
+        startValuIdSearch({getState: store.getState});
+      }
       if (add) {
         leaving.current = true;
         leaveAdd();

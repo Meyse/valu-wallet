@@ -77,6 +77,19 @@ jest.mock('../../../utils/sumsub/sumsubSdk', () => ({
   launchSumsubSdk: (...a) => mockLaunch(...a),
 }));
 
+// The chain search of a restored profile's Valu ID (state/valuIdSearch.js, tested on its own): its
+// state as a test sets it; no search runs here.
+let mockSearch = null;
+const mockRetrySearch = jest.fn();
+const mockChooseValuId = jest.fn(async () => 'one');
+jest.mock('../../state/valuIdSearch', () => ({
+  useValuIdSearch: () => ({search: mockSearch, retry: (...a) => mockRetrySearch(...a)}),
+  chooseValuId: (...a) => mockChooseValuId(...a),
+}));
+beforeEach(() => {
+  mockSearch = null;
+});
+
 const HomeScreen = require('../HomeScreen').default;
 const {dismissIdentityCard, markIdentityStarted, readIdentityStarted, resetIdentityHidden} = require('../../state/identityState');
 const {resetIdentityCheckMemory} = require('../../credentials/useIdentityCheck');
@@ -573,6 +586,113 @@ describe('Home rows: close button and auto-clear', () => {
     expect(closeOf(renderer, 'home-valu-id-row')).toBeUndefined();
     expect(textOf(renderer)).not.toContain('Valu ID ready');
     act(() => renderer.unmount());
+  });
+
+  describe('the chain search of a restored profile (state/valuIdSearch.js)', () => {
+    const IDS = [
+      {fqn: 'new_1111.valuid@', label: 'new_1111', identityAddress: 'iNew', network: 'VRSC', height: 300},
+      {fqn: 'mid_2222.valuid@', label: 'mid_2222', identityAddress: 'iMid', network: 'VRSC', height: 200},
+      {fqn: 'old_3333.valuid@', label: 'old_3333', identityAddress: 'iOld', network: 'VRSC', height: 100},
+    ];
+    const rowOf = renderer => renderer.root.findAll(n => n.props.testID === 'home-valu-id-row' && n.props.accessibilityRole === 'button')[0];
+    const valuSheet = () => [...mockSheets].reverse().find(p => p.testID === 'home-valu-id-sheet');
+    const order = renderer => renderer.root.findAll(n => ['home-valu-id-row', 'home-identity-row'].includes(n.props.testID) && n.props.accessibilityRole === 'button').map(n => n.props.testID).filter((id, i, all) => all.indexOf(id) === i);
+    const press = async node => act(async () => node.props.onPress());
+
+    it('searching: "Looking for your Valu ID" / "This takes a few seconds.", busy, no tap; above "Verify your identity"', async () => {
+      mockSearch = {status: 'searching', ids: [], at: Date.now()};
+      const renderer = await renderHome();
+      const row = rowOf(renderer);
+      expect(row.props.accessibilityLabel).toBe('Looking for your Valu ID, This takes a few seconds.');
+      expect(row.props.accessibilityState).toEqual({busy: true});
+      expect(row.props.onPress).toBeUndefined();
+      expect(has(renderer, 'home-valu-id-row-busy')).toBe(true);
+      expect(order(renderer)).toEqual(['home-valu-id-row', 'home-identity-row']);
+      act(() => renderer.unmount());
+    });
+
+    it('unknown: "Waiting for a connection."; a tap opens "No connection", "Try again" searches again', async () => {
+      mockSearch = {status: 'unknown', ids: [], at: Date.now()};
+      const renderer = await renderHome();
+      const row = rowOf(renderer);
+      expect(row.props.accessibilityLabel).toBe('Looking for your Valu ID, Waiting for a connection.');
+      await press(row);
+      const sheet = valuSheet();
+      expect(sheet).toMatchObject({visible: true, title: 'No connection', body: 'We look for your Valu ID again when you are online.'});
+      expect(sheet.buttons.map(b => b.label)).toEqual(['Try again']);
+      await act(async () => sheet.buttons[0].onPress());
+      expect(mockRetrySearch).toHaveBeenCalledTimes(1);
+      expect(valuSheet().visible).toBe(false);
+      act(() => renderer.unmount());
+    });
+
+    it('several: "Choose your Valu ID" / "We found 3. A profile uses one."; the pick list preselects the newest; "Use this ID" links the chosen one', async () => {
+      mockSearch = {status: 'several', ids: IDS, at: Date.now()};
+      mockChooseValuId.mockClear();
+      const renderer = await renderHome();
+      const row = rowOf(renderer);
+      expect(row.props.accessibilityLabel).toBe('Choose your Valu ID, We found 3. A profile uses one.');
+      expect(order(renderer)).toEqual(['home-valu-id-row', 'home-identity-row']);
+      await press(row);
+      let sheet = valuSheet();
+      expect(sheet).toMatchObject({visible: true, title: 'Choose your Valu ID', body: 'We found 3 for this profile. A profile uses one. The others stay yours.', art: null});
+      expect(sheet.buttons.map(b => b.label)).toEqual(['Use this ID', 'Not now']);
+      expect(sheet.buttons[0].variant).toBe('accent');
+      expect(sheet.children.props).toMatchObject({ids: IDS, selected: 'iNew'});
+      // Another choice, then "Use this ID".
+      await act(async () => sheet.children.props.onSelect('iOld'));
+      sheet = valuSheet();
+      expect(sheet.children.props.selected).toBe('iOld');
+      await act(async () => sheet.buttons[0].onPress());
+      expect(mockChooseValuId).toHaveBeenCalledWith(expect.objectContaining({getState: expect.any(Function)}), 'iOld');
+      act(() => renderer.unmount());
+    });
+
+    it('several: "Not now" closes the list and keeps the row', async () => {
+      mockSearch = {status: 'several', ids: IDS.slice(0, 2), at: Date.now()};
+      mockChooseValuId.mockClear();
+      const renderer = await renderHome();
+      expect(rowOf(renderer).props.accessibilityLabel).toBe('Choose your Valu ID, We found 2. A profile uses one.');
+      await press(rowOf(renderer));
+      await act(async () => valuSheet().buttons[1].onPress());
+      expect(valuSheet().visible).toBe(false);
+      expect(mockChooseValuId).not.toHaveBeenCalled();
+      expect(has(renderer, 'home-valu-id-row')).toBe(true);
+      act(() => renderer.unmount());
+    });
+
+    it('one found: "Valu ID found" / the ID, closable, cleared once shown; Activity says "Valu ID found"; its sheet says "It now shows on your profile." with "Done"', async () => {
+      mockSearch = {status: 'one', ids: IDS.slice(0, 1), at: Date.now()};
+      await writeValuId(hash(), {fqn: 'new_1111.valuid@', label: 'new_1111', identityAddress: 'iNew', network: 'VRSC', status: 'registered', linked: true, found: true, readyAt: Date.now()});
+      let renderer = await renderHome();
+      const row = rowOf(renderer);
+      expect(row.props.accessibilityLabel).toBe('Valu ID found, new_1111.valuid@');
+      expect(closeOf(renderer, 'home-valu-id-row').props.accessibilityLabel).toBe('Dismiss, Valu ID found');
+      expect(order(renderer)).toEqual(['home-valu-id-row', 'home-identity-row']);
+      expect(textOf(renderer)).toContain('Valu ID found');
+      expect(textOf(renderer)).not.toContain('Valu ID ready');
+      await press(row);
+      const sheet = valuSheet();
+      expect(sheet).toMatchObject({visible: true, title: 'Valu ID found', body: 'It now shows on your profile.'});
+      expect(sheet.buttons.map(b => b.label)).toEqual(['Done']);
+      expect((await readProfileLook(hash())).valuId.seen).toBe(true);
+      act(() => renderer.unmount());
+      renderer = await renderHome();
+      expect(has(renderer, 'home-valu-id-row')).toBe(false);
+      expect(textOf(renderer)).toContain('Valu ID found');
+      act(() => renderer.unmount());
+    });
+
+    it('none: the offer row of Skip ("Create your Valu ID" / "Choose your address any time.") opens Create your Valu ID', async () => {
+      mockSearch = {status: 'none', ids: [], at: Date.now()};
+      await require('../../state/profileLook').setValuIdOffer(hash(), {from: 'search'});
+      const renderer = await renderHome();
+      const row = rowOf(renderer);
+      expect(row.props.accessibilityLabel).toBe('Create your Valu ID, Choose your address any time.');
+      await press(row);
+      expect(navigation.navigate).toHaveBeenCalledWith('RedesignChooseValuId', {retry: true, fresh: true});
+      act(() => renderer.unmount());
+    });
   });
 
   it('"Verify your identity": the close button does what "Not now" does (until the next start)', async () => {
