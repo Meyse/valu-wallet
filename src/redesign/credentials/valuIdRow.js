@@ -184,7 +184,7 @@ export const valuIdSearchRow = search => {
     case 'one':
       return search.quiet ? undefined : VALU_ID_LOOKING_ROW;
     case 'unknown':
-      return VALU_ID_WAITING_ROW;
+      return search.quiet ? undefined : VALU_ID_WAITING_ROW;
     case 'several':
       return valuIdChooseRow(search.ids?.length ?? 0);
     default:

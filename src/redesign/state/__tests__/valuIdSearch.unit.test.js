@@ -265,9 +265,37 @@ describe('runValuIdSearch: what each answer does', () => {
     await runValuIdSearch({getState}, {}, deps());
     chain.get(a.identityaddress).def = {...a, primaryaddresses: [OTHER_KEY]};
     expect(await chooseValuId({getState}, a.identityaddress, deps())).toBeNull();
-    expect(await readValuId(HASH)).toBeNull();
+    expect(mockLinkVerusId).not.toHaveBeenCalledWith(a.identityaddress, expect.anything(), expect.anything(), expect.anything());
+    // The new search: only b passes now, so it is the one found.
+    await new Promise(r => setTimeout(r, 20));
+    expect(await readValuId(HASH)).toMatchObject({identityAddress: b.identityaddress, found: true, linked: true});
+    expect(mockLinkVerusId).toHaveBeenCalledTimes(1);
+  });
+
+  it('"Use this ID" on an ID locked since the search (flags): not linked', async () => {
+    const a = freeId('alpha_1111');
+    const b = freeId('beta_2222');
+    list(a, b);
+    await runValuIdSearch({getState}, {}, deps());
+    chain.get(a.identityaddress).def = {...a, flags: 2};
+    chain.get(b.identityaddress).def = {...b, flags: 2};
+    expect(await chooseValuId({getState}, a.identityaddress, deps())).toBeNull();
+    await new Promise(r => setTimeout(r, 20));
     expect(mockLinkVerusId).not.toHaveBeenCalled();
-    expect(valuIdSearchOf(HASH)).toBeNull();
+    expect(await readValuId(HASH)).toBeNull();
+  });
+
+  it('"Use this ID" offline: waiting for a connection; "Try again" searches again, also after a quiet search', async () => {
+    await setValuIdOffer(HASH, {from: 'search'});
+    const a = freeId('alpha_1111');
+    const b = freeId('beta_2222');
+    list(a, b);
+    expect(await runValuIdSearch({getState}, {reason: 'start'}, deps())).toBe(SEARCH.SEVERAL);
+    const offline = jest.fn(async () => ({error: {code: -1, message: 'timeout'}}));
+    expect(await chooseValuId({getState}, a.identityaddress, deps({getIdentity: offline}))).toBe(SEARCH.UNKNOWN);
+    mockGetIdentitiesWithAddress.mockClear();
+    expect(await runValuIdSearch({getState}, {reason: 'retry'}, deps())).toBe(SEARCH.SEVERAL);
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(1);
   });
 
   it('none: the offer of Skip is set (from the search); Home shows "Create your Valu ID"', async () => {
@@ -354,6 +382,53 @@ describe('runValuIdSearch: what each answer does', () => {
 });
 
 describe('never the wrong profile, never against the new-user claim', () => {
+  it('an answer belongs to its wallet: a removed profile\'s name used again for another wallet does not inherit it', async () => {
+    const a = freeId('alpha_1111');
+    const b = freeId('beta_2222');
+    list(a, b);
+    expect(await runValuIdSearch({getState}, {}, deps())).toBe(SEARCH.SEVERAL);
+    // Same hash (same name), another wallet: the old answer is not shown and a new search runs.
+    mockState = stateFor(account(HASH, {address: OTHER_WALLET}), 2);
+    const wallet = `VRSCTEST|${OTHER_WALLET}`;
+    expect(valuIdSearchOf(HASH, wallet)).toBeNull();
+    expect(await chooseValuId({getState}, a.identityaddress, deps())).toBeNull();
+    listed = [];
+    expect(await runValuIdSearch({getState}, {reason: 'focus'}, deps())).toBe(SEARCH.NONE);
+    expect(mockGetIdentitiesWithAddress).toHaveBeenLastCalledWith({address: OTHER_WALLET, unspent: true});
+    expect(mockLinkVerusId).not.toHaveBeenCalled();
+  });
+
+  it('a quiet search (after "none") that gets no answer keeps the offer row and tries again on the next focus', async () => {
+    await setValuIdOffer(HASH, {from: 'search'});
+    let t = NOW;
+    mockGetIdentitiesWithAddress.mockRejectedValue(new Error('offline'));
+    expect(await runValuIdSearch({getState, now: () => t}, {reason: 'start'}, deps())).toBe(SEARCH.UNKNOWN);
+    expect(homeValuIdRow(await readProfileLook(HASH), t, null, valuIdSearchOf(HASH)).title).toBe('Create your Valu ID');
+    t += SEARCH_GAP_MS;
+    mockGetIdentitiesWithAddress.mockImplementation(async () => ({result: listed}));
+    list(freeId('late_9999'));
+    expect(await runValuIdSearch({getState, now: () => t}, {reason: 'focus'}, deps())).toBe(SEARCH.ONE);
+    expect(await readValuId(HASH)).toMatchObject({label: 'late_9999', found: true});
+  });
+
+  it('while the found ID is linked, the claim re-check waits for it and does not link it a second time', async () => {
+    const {recheckValuId} = require('../valuIdClaim');
+    list(freeId('bob_4821'));
+    let releaseLink;
+    mockLinkVerusId.mockImplementationOnce(() => new Promise(r => (releaseLink = r)));
+    const run = runValuIdSearch({getState}, {}, deps());
+    await new Promise(r => setTimeout(r, 20));
+    expect(await readValuId(HASH)).toMatchObject({status: 'registered', linked: false, found: true});
+    const registration = jest.fn(async () => 'registered');
+    const check = recheckValuId({getState}, {registration, link: mockLinkVerusId, ...finish});
+    releaseLink();
+    expect(await run).toBe(SEARCH.ONE);
+    expect(await check).toBeNull();
+    expect(registration).not.toHaveBeenCalled();
+    expect(mockLinkVerusId).toHaveBeenCalledTimes(1);
+    expect(await readValuId(HASH)).toMatchObject({linked: true});
+  });
+
   it('a profile switch during the address index read: the result is dropped (no record, no link, no offer, for either profile)', async () => {
     let release;
     mockGetIdentitiesWithAddress.mockImplementation(() => new Promise(r => (release = () => r({result: [freeId('bob_4821')]}))));
@@ -390,9 +465,14 @@ describe('never the wrong profile, never against the new-user claim', () => {
     const run = runValuIdSearch({getState}, {}, deps());
     await new Promise(r => setTimeout(r, 20));
     mockState = stateFor(account(), 2);
+    mockGetIdentitiesWithAddress.mockImplementation(async () => ({result: []}));
     release();
     expect(await run).toBeNull();
-    expect(await readProfileLook(HASH)).toBeNull();
+    // The open session (same profile) gets its own search at once.
+    await new Promise(r => setTimeout(r, 30));
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(2);
+    expect(valuIdSearchOf(HASH)).toMatchObject({status: SEARCH.NONE});
+    expect(await readProfileLook(HASH)).toMatchObject({idOffer: true, idOfferFrom: 'search'});
   });
 
   it('a "none" after a switch sets no offer on either profile', async () => {

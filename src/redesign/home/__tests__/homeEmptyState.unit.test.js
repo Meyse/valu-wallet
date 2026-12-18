@@ -604,7 +604,7 @@ describe('Home rows: close button and auto-clear', () => {
       const renderer = await renderHome();
       const row = rowOf(renderer);
       expect(row.props.accessibilityLabel).toBe('Looking for your Valu ID, This takes a few seconds.');
-      expect(row.props.accessibilityState).toEqual({busy: true});
+      expect(row.props.accessibilityState).toEqual({busy: true, disabled: true});
       expect(row.props.onPress).toBeUndefined();
       expect(has(renderer, 'home-valu-id-row-busy')).toBe(true);
       expect(order(renderer)).toEqual(['home-valu-id-row', 'home-identity-row']);

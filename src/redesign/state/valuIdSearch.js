@@ -39,7 +39,7 @@ import {freeIdAddress, freeIdFqn, idRegistration} from '../credentials/freeValuI
 import {valuNetworkOf} from '../credentials/devNetworkGuard';
 import {captureSessionScope, sessionScopeIsCurrent} from '../../actions/actions/updates/sessionRequests';
 import {getIdentity} from '../../utils/api/channels/verusid/callCreators';
-import {claimRunning, linkToProfile} from './valuIdClaim';
+import {claimRunning, holdValuIdCheck, linkToProfile} from './valuIdClaim';
 import {markValuIdRegistered, readValuIdOfferStrict, readValuIdStrict, setValuIdOffer, writeValuId} from './profileLook';
 import {readWelcome} from './welcomeState';
 
@@ -47,9 +47,18 @@ export const SEARCH = Object.freeze({ONE: 'one', SEVERAL: 'several', NONE: 'none
 // The least time between two searches started by a Home focus while the answer is unknown.
 export const SEARCH_GAP_MS = 30000;
 
-// accountHash -> {status, ids, at, quiet}. ids: [{fqn, label, identityAddress, network, height}],
-// newest first. quiet: a search after an earlier "none" (Home keeps the offer row).
+// accountHash -> {status, ids, at, quiet, wallet}. ids: [{fqn, label, identityAddress, network,
+// height}], newest first. quiet: a search after an earlier "none" (Home keeps the offer row).
+// wallet: the network and the owner address the answer is for (walletOf). Account hashes come from
+// profile names, and a name can be used again for another wallet (Astra review): an answer counts
+// only for the same wallet on the same network.
 const states = new Map();
+// The network and the owner address of an account ("VRSCTEST|R..."), or null.
+export const walletOf = account => {
+  const network = valuNetworkOf(account);
+  const owner = account?.keys?.[network]?.vrpc?.addresses?.[0] ?? null;
+  return owner ? `${network}|${owner}` : null;
+};
 const listeners = new Set();
 const notify = () => listeners.forEach(fn => fn());
 const setState = (accountHash, next) => {
@@ -57,10 +66,15 @@ const setState = (accountHash, next) => {
   else states.set(accountHash, next);
   notify();
 };
-export const valuIdSearchOf = accountHash => (accountHash ? states.get(accountHash) ?? null : null);
-// The search running per profile: a second caller gets it.
+// The search state of a profile; with wallet, only an answer for that wallet.
+export const valuIdSearchOf = (accountHash, wallet) => {
+  const cur = accountHash ? states.get(accountHash) ?? null : null;
+  return cur && (wallet === undefined || cur.wallet === wallet) ? cur : null;
+};
+// The search running per profile, wallet and session ("hash|wallet|epoch"): a second caller gets it.
 const running = new Map();
-// Profiles with an offer of the search that were searched again in this app run.
+const runningFor = accountHash => [...running.keys()].some(k => k.startsWith(`${accountHash}|`));
+// Profiles (hash|wallet) with an offer of the search that were searched again in this app run.
 const searchedAgain = new Set();
 
 // Tests: a new app start.
@@ -95,6 +109,24 @@ async function registeredHeight(systemId, identityAddress, fallback, deps) {
 // Newest first; the same height: by name.
 export const newestFirst = ids => [...ids].sort((a, b) => b.height - a.height || a.fqn.localeCompare(b.fqn));
 
+// The claim's rule on the ID's current definition (idRegistration: status, parent, signatures,
+// primary addresses), and not locked or revoked by its flags (the definition may have changed since
+// the address index was read; Astra review). Resolves to {answer, blockheight}.
+async function checkFreeId(id, owner, deps) {
+  let def = null;
+  let blockheight = null;
+  const readIdentity = async (systemId, address) => {
+    const res = await (deps.getIdentity ?? getIdentity)(systemId, address);
+    def = res?.result?.identity ?? null;
+    blockheight = res?.result?.blockheight ?? null;
+    return res;
+  };
+  const answer = await idRegistration(id, owner, {getIdentity: readIdentity, ...(deps.findCoin ? {findCoin: deps.findCoin} : {})});
+  // 0x8000 revoked, 0x2 locked.
+  if (answer === 'registered' && (Number(def?.flags) & 0x8002) !== 0) return {answer: 'absent', blockheight};
+  return {answer, blockheight};
+}
+
 // The free Valu IDs of the open profile on its network. Resolves to {result, ids} (ids newest first).
 // Never throws: any error is 'unknown'.
 export async function findProfileValuIds({getState}, deps = {}) {
@@ -118,15 +150,8 @@ export async function findProfileValuIds({getState}, deps = {}) {
       .filter(({row, label}) => label && freeIdAddress(label, network) === row.identityAddress);
     const found = [];
     for (const {row, label} of candidates) {
-      let blockheight = null;
-      const readIdentity = async (systemId, address) => {
-        const res = await (deps.getIdentity ?? getIdentity)(systemId, address);
-        blockheight = res?.result?.blockheight ?? null;
-        return res;
-      };
       const id = {identityAddress: row.identityAddress, network, label};
-      // The claim's rule, on the ID's current definition: status, parent, signatures, primary addresses.
-      const answer = await idRegistration(id, owner, {getIdentity: readIdentity, ...(deps.findCoin ? {findCoin: deps.findCoin} : {})});
+      const {answer, blockheight} = await checkFreeId(id, owner, deps);
       // One ID the chain did not answer for: the count is not known.
       if (answer === 'unknown') return unknown;
       if (answer === 'registered') found.push({fqn: freeIdFqn(label), label, identityAddress: row.identityAddress, network, height: blockheight});
@@ -156,9 +181,10 @@ export const searchDue = (cur, reason, now) => {
 };
 
 // Whether the profile may be searched: no ID record in any state, no claim running, not a new-user
-// profile, no offer of Skip, and an offer of the search only once per app run. Resolves to
-// {ok, quiet}. A storage read that fails: no search (never on a guess).
-async function eligibility(accountHash, deps) {
+// profile, no offer of Skip, and an offer of the search once per app run (again only by "Try again",
+// the connection's return, or while that search has no answer). Resolves to {ok, quiet}. A storage
+// read that fails: no search (never on a guess).
+async function eligibility(accountHash, again, reason, deps) {
   try {
     if (await readValuIdStrict(accountHash)) return {ok: false};
     if (claimRunning(accountHash)) return {ok: false};
@@ -166,7 +192,7 @@ async function eligibility(accountHash, deps) {
     if (welcome?.kind === 'created') return {ok: false};
     const offer = await readValuIdOfferStrict(accountHash);
     if (offer.idOffer && offer.idOfferFrom !== 'search') return {ok: false};
-    if (offer.idOffer && searchedAgain.has(accountHash)) return {ok: false};
+    if (offer.idOffer && searchedAgain.has(again) && reason !== 'retry' && reason !== 'online') return {ok: false};
     return {ok: true, quiet: offer.idOffer};
   } catch (e) {
     return {ok: false};
@@ -184,53 +210,74 @@ export function runValuIdSearch(ctx, {reason = 'focus'} = {}, deps = {}) {
     return Promise.resolve(null);
   }
   if (!accountHash) return Promise.resolve(null);
-  const busy = running.get(accountHash);
+  const state = ctx.getState();
+  const wallet = walletOf(state.authentication.activeAccount);
+  if (!wallet) return Promise.resolve(null);
+  // An answer for another wallet under this hash (a removed profile's name used again): gone.
+  if (states.has(accountHash) && states.get(accountHash).wallet !== wallet) setState(accountHash, null);
+  const key = `${accountHash}|${wallet}|${state.authentication.sessionEpoch || 0}`;
+  const busy = running.get(key);
   if (busy) return busy;
   const now = ctx.now ?? Date.now;
   if (!searchDue(states.get(accountHash), reason, now())) return Promise.resolve(states.get(accountHash)?.status ?? null);
-  const run = searchOnce(accountHash, {getState: ctx.getState, now}, deps)
+  let dropped = false;
+  const run = searchOnce(accountHash, wallet, reason, {getState: ctx.getState, now, onDrop: () => (dropped = true)}, deps)
     .catch(() => null)
-    .finally(() => running.delete(accountHash));
-  running.set(accountHash, run);
+    .finally(() => {
+      running.delete(key);
+      // Dropped by a new session of the same profile (a lock and unlock during the search): the
+      // open session gets its own search (Astra review: none started until the next focus).
+      if (dropped && ctx.getState().authentication.activeAccount?.accountHash === accountHash) {
+        setTimeout(() => runValuIdSearch(ctx, {reason: 'retry'}, deps), 0);
+      }
+    });
+  running.set(key, run);
   return run;
 }
 
-async function searchOnce(accountHash, {getState, now}, deps) {
+async function searchOnce(accountHash, wallet, reason, {getState, now, onDrop}, deps) {
   const start = getState();
   const scope = captureSessionScope(start);
   const network = valuNetworkOf(start.authentication.activeAccount);
-  const same = () => sessionScopeIsCurrent(getState(), scope) && valuNetworkOf(getState().authentication.activeAccount) === network;
-  const {ok, quiet} = await eligibility(accountHash, deps);
+  const same = () =>
+    sessionScopeIsCurrent(getState(), scope) &&
+    valuNetworkOf(getState().authentication.activeAccount) === network &&
+    walletOf(getState().authentication.activeAccount) === wallet;
+  const again = `${accountHash}|${wallet}`;
+  const {ok, quiet} = await eligibility(accountHash, again, reason, deps);
   if (!ok || !same()) {
     // An ID record, a claim or an offer decides the row now.
     if (!ok && states.has(accountHash)) setState(accountHash, null);
     return null;
   }
-  if (quiet) searchedAgain.add(accountHash);
-  setState(accountHash, {status: SEARCH.SEARCHING, ids: [], at: now(), quiet});
+  if (quiet) searchedAgain.add(again);
+  setState(accountHash, {status: SEARCH.SEARCHING, ids: [], at: now(), quiet, wallet});
   const {result, ids} = await findProfileValuIds({getState}, deps);
   // Another profile or session, or another network: the answer is not this profile's. Dropped.
   if (!same()) {
-    setState(accountHash, null);
+    if (states.get(accountHash)?.wallet === wallet) setState(accountHash, null);
+    onDrop();
     return null;
   }
   if (result === SEARCH.UNKNOWN) {
-    // After an earlier "none" the offer stays (nothing new is known).
-    setState(accountHash, {status: quiet ? SEARCH.NONE : SEARCH.UNKNOWN, ids: [], at: now(), quiet});
-    return quiet ? SEARCH.NONE : SEARCH.UNKNOWN;
+    // After an earlier "none" the offer row stays, and the search tries again (focus, the
+    // connection's return): an ID registered meanwhile must not be missed (Astra review).
+    if (quiet) searchedAgain.delete(again);
+    setState(accountHash, {status: SEARCH.UNKNOWN, ids: [], at: now(), quiet, wallet});
+    return SEARCH.UNKNOWN;
   }
   if (result === SEARCH.NONE) {
     if (!quiet) {
       await setValuIdOffer(accountHash, {from: 'search', when: async () => same() && !(await readValuIdStrict(accountHash))});
     }
-    setState(accountHash, {status: SEARCH.NONE, ids: [], at: now(), quiet});
+    setState(accountHash, {status: SEARCH.NONE, ids: [], at: now(), quiet, wallet});
     return SEARCH.NONE;
   }
   if (result === SEARCH.SEVERAL) {
-    setState(accountHash, {status: SEARCH.SEVERAL, ids, at: now(), quiet});
+    setState(accountHash, {status: SEARCH.SEVERAL, ids, at: now(), quiet, wallet});
     return SEARCH.SEVERAL;
   }
-  setState(accountHash, {status: SEARCH.ONE, ids, at: now(), quiet});
+  setState(accountHash, {status: SEARCH.ONE, ids, at: now(), quiet, wallet});
   const used = await applyFoundId(accountHash, ids[0], {getState, now, scope, same}, deps);
   if (!used) {
     // Not written (the profile changed, a claim or a record came first): nothing of it stays.
@@ -241,8 +288,14 @@ async function searchOnce(accountHash, {getState, now}, deps) {
 }
 
 // Writes the found ID as the profile's registered ID, then links it. Resolves to true when the record
-// was written for this profile. Never throws.
-async function applyFoundId(accountHash, id, {getState, now, scope, same}, deps) {
+// was written for this profile. Never throws. Held as the profile's chain check (valuIdClaim.js
+// holdValuIdCheck): the re-check that a registered, not linked record starts waits for this link
+// instead of linking the same ID a second time (Astra review).
+function applyFoundId(accountHash, id, ctx, deps) {
+  return holdValuIdCheck(accountHash, () => applyFoundIdNow(accountHash, id, ctx, deps)).catch(() => false);
+}
+
+async function applyFoundIdNow(accountHash, id, {getState, now, scope, same}, deps) {
   if (!id || claimRunning(accountHash) || !same()) return false;
   const record = {
     fqn: id.fqn,
@@ -278,25 +331,31 @@ export async function chooseValuId({getState, now = Date.now}, identityAddress, 
   try {
     const state = getState();
     const accountHash = state.authentication.activeAccount?.accountHash;
-    const cur = valuIdSearchOf(accountHash);
+    const wallet = walletOf(state.authentication.activeAccount);
+    const cur = valuIdSearchOf(accountHash, wallet);
     const id = cur?.status === SEARCH.SEVERAL ? cur.ids.find(i => i.identityAddress === identityAddress) : null;
-    if (!id || running.has(accountHash)) return null;
+    if (!id || runningFor(accountHash)) return null;
     const scope = captureSessionScope(state);
     const network = valuNetworkOf(state.authentication.activeAccount);
     if (id.network !== network) return null;
-    const same = () => sessionScopeIsCurrent(getState(), scope) && valuNetworkOf(getState().authentication.activeAccount) === network;
+    const same = () => sessionScopeIsCurrent(getState(), scope) && walletOf(getState().authentication.activeAccount) === wallet;
     const owner = state.authentication.activeAccount?.keys?.[network]?.vrpc?.addresses?.[0] ?? null;
     if (!owner) return null;
+    const key = `${accountHash}|${wallet}|${state.authentication.sessionEpoch || 0}`;
+    let searchAgain = false;
     const run = (async () => {
-      const answer = await idRegistration(id, owner, {...(deps.getIdentity ? {getIdentity: deps.getIdentity} : {}), ...(deps.findCoin ? {findCoin: deps.findCoin} : {})});
+      const {answer} = await checkFreeId(id, owner, deps);
       if (!same()) return null;
       if (answer === 'unknown') {
+        // Waiting for a connection; "Try again" and the connection's return search again.
+        searchedAgain.delete(`${accountHash}|${wallet}`);
         setState(accountHash, {...cur, status: SEARCH.UNKNOWN, ids: [], at: now()});
         return SEARCH.UNKNOWN;
       }
       if (answer !== 'registered') {
-        // It changed on the chain since the search: search again.
+        // It changed on the chain since the search: a new search runs.
         setState(accountHash, null);
+        searchAgain = true;
         return null;
       }
       setState(accountHash, {...cur, status: SEARCH.ONE, ids: [id], at: now()});
@@ -305,8 +364,11 @@ export async function chooseValuId({getState, now = Date.now}, identityAddress, 
       return null;
     })()
       .catch(() => null)
-      .finally(() => running.delete(accountHash));
-    running.set(accountHash, run);
+      .finally(() => {
+        running.delete(key);
+        if (searchAgain) runValuIdSearch({getState, now}, {reason: 'retry'}, deps);
+      });
+    running.set(key, run);
     return run;
   } catch (e) {
     return null;
@@ -323,11 +385,12 @@ export const readySheetValuId = (search, valuId) => {
 
 // The search state of a profile, following changes.
 export function useValuIdSearchState(accountHash) {
+  const wallet = useSelector(state => (state.authentication.activeAccount?.accountHash === accountHash ? walletOf(state.authentication.activeAccount) : null));
   const subscribe = useCallback(fn => {
     listeners.add(fn);
     return () => listeners.delete(fn);
   }, []);
-  return useSyncExternalStore(subscribe, () => valuIdSearchOf(accountHash));
+  return useSyncExternalStore(subscribe, () => (wallet ? valuIdSearchOf(accountHash, wallet) : null));
 }
 
 // Home: the search of the open profile at app start, on each focus (at most every SEARCH_GAP_MS
