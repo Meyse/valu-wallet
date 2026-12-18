@@ -30,6 +30,21 @@ const NO_AUTOFILL = Platform.select({
   default: {autoComplete: 'off', importantForAutofill: 'no', autoCorrect: false, keyboardType: 'visible-password'},
 });
 
+// Inside the DenseScreen, where its reveal is (as FieldReveal of CreateValuId): called in ImportKey
+// itself, above the DenseScreen, useRevealOnFocus found no screen and did nothing, so the reveal knew
+// nothing of the hint and kept only REVEAL_MARGIN under the field (iOS check of 2026-12-18, 402 x 874
+// at the largest text, field tapped: the hint's first line cut by Continue, its second line hidden).
+// iOS only: Android reveals the field when the keyboard changes the layout, with no extra, as its
+// device checks of 2026-12-18 passed (360 x 640 at text size 1 and at the largest text, where the
+// field wins); the extra there would move that checked layout.
+function KeyReveal({target, extra}) {
+  const reveal = useRevealOnFocus(extra);
+  useEffect(() => {
+    target.current = reveal;
+  }, [reveal, target]);
+  return null;
+}
+
 export default function ImportKey({navigation, route}) {
   useSecureScreen();
   const ob = useOnboarding();
@@ -47,8 +62,9 @@ export default function ImportKey({navigation, route}) {
   // With the field focused, the hint under it stays fully in view above Continue. The reveal measures
   // the input (the field inside its 1 dp border); under it: the border, the gap, the hint and
   // HINT_ROOM. Beyond the room every field has (REVEAL_MARGIN) that is the extra; extra > 0 lets the
-  // label scroll away before the hint does (revealTarget).
-  const revealField = useRevealOnFocus(Math.max(1, 1 + HINT_GAP + Math.ceil(hintHeight) + HINT_ROOM - REVEAL_MARGIN));
+  // label scroll away before the hint does (revealTarget). KeyReveal gives the function (iOS).
+  const revealField = useRef(null);
+  const hintExtra = Math.max(1, 1 + HINT_GAP + Math.ceil(hintHeight) + HINT_ROOM - REVEAL_MARGIN);
 
   // A key handed over by the phrase screen fills the field once; it does not stay in the route.
   useEffect(() => {
@@ -99,6 +115,7 @@ export default function ImportKey({navigation, route}) {
         footer={
           <ValuButton label="Continue" onPress={next} disabled={result.status !== 'valid'} testID="key-continue" />
         }>
+        {Platform.OS === 'ios' ? <KeyReveal target={revealField} extra={hintExtra} /> : null}
         <StepBlock>
           <View style={[styles.content, short && styles.contentShort]}>
             <Heading
@@ -124,7 +141,7 @@ export default function ImportKey({navigation, route}) {
                   }}
                   onFocus={() => {
                     setFocused(true);
-                    revealField();
+                    revealField.current?.();
                   }}
                   onBlur={() => {
                     setFocused(false);

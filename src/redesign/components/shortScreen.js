@@ -51,3 +51,19 @@ export const linkBottomGap = (insetBottom, bottomGap) => Math.max(bottomGap - 8,
 // (useBottomGap). With a text button the group ends at linkGap (useLinkBottomGap), so the filled
 // button sits one row (6 and the text button) higher. link: the group ends with a text button.
 export const actionsBottomPad = ({link, bottomGap, linkGap}) => (link ? linkGap : bottomGap);
+
+// Welcome at large text (its one scrolling column, Welcome.js WelcomeLayout): true when the column is
+// taller than the scroll area, so the actions are reached by a scroll. content and viewport: the
+// heights of the scrolling content (at least the area, flexGrow) and of the scroll area.
+export const flowOverflows = ({content, viewport}) => viewport > 0 && content > viewport + 1;
+
+// The end of that column (Max, 2026-12-18; Android 360 x 640 at font 2.0 and the largest display
+// size: "Profile recovery" sat under the gesture bar at the screen's foot, 18 dp of it showing). When
+// the column scrolls, the scroll area ends at the system bar (marginBottom: the bottom inset), so no
+// action is ever drawn in its zone, and the actions end bottomGap above the screen edge as before
+// (paddingBottom: what is left of bottomGap above the bar). When it fits, nothing changes: the area
+// runs to the screen edge and the actions end bottomGap above it.
+export const flowEnd = ({overflow, insetBottom, bottomGap}) =>
+  overflow
+    ? {marginBottom: insetBottom, paddingBottom: Math.max(0, bottomGap - insetBottom)}
+    : {marginBottom: 0, paddingBottom: bottomGap};

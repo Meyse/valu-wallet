@@ -21,7 +21,7 @@ import {colors, type} from '../../theme/tokens';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {FadeView, LogoTile, TopBar, useBottomGap, useColumnWidth} from '../../components/Layout';
 import Sheet from '../../components/Sheet';
-import {isShortScreen} from '../../components/shortScreen';
+import {flowEnd, flowOverflows, isShortScreen} from '../../components/shortScreen';
 import TestnetSheet, {TESTNET_TAPS} from '../TestnetSheet';
 import Icon from '../../components/Icon';
 import {useOnboarding} from '../OnboardingContext';
@@ -67,8 +67,12 @@ const cloudSheetContent = (kind, copy) =>
 let introPlayed = false;
 
 // Default text size: the artboard layout (the group centred on the screen, the buttons at the bottom
-// edge). Large system text: the same parts in one scrolling column (accessibility rule 6).
-function WelcomeLayout({stacked, top, group, actions}) {
+// edge). Large system text: the same parts in one scrolling column (accessibility rule 6). When that
+// column is taller than the screen (onOverflow), the scroll area ends at the system bar and shows its
+// scroll bar (flowEnd: marginBottom).
+function WelcomeLayout({stacked, top, group, actions, marginBottom = 0, overflow = false, onOverflow}) {
+  const size = useRef({content: 0, viewport: 0});
+  const check = () => onOverflow?.(flowOverflows(size.current));
   if (!stacked) {
     return (
       <>
@@ -78,7 +82,18 @@ function WelcomeLayout({stacked, top, group, actions}) {
     );
   }
   return (
-    <ScrollView contentContainerStyle={[styles.flowScroll, {paddingTop: top + 16}]} showsVerticalScrollIndicator={false}>
+    <ScrollView
+      style={{marginBottom}}
+      contentContainerStyle={[styles.flowScroll, {paddingTop: top + 16}]}
+      onLayout={e => {
+        size.current.viewport = e.nativeEvent.layout.height;
+        check();
+      }}
+      onContentSizeChange={(w, h) => {
+        size.current.content = h;
+        check();
+      }}
+      showsVerticalScrollIndicator={overflow}>
       <View style={styles.centerFlow}>{group}</View>
       {actions}
     </ScrollView>
@@ -102,6 +117,9 @@ export default function Welcome({navigation, route}) {
   const shortScreen = isShortScreen(useWindowDimensions().height);
   const stacked = stackedText || (ob.testProfile && shortScreen);
   const insets = useSafeAreaInsets();
+  // Large text, a column taller than the screen: the scroll area ends at the system bar (flowEnd).
+  const [overflow, setOverflow] = useState(false);
+  const flow = flowEnd({overflow: stacked && overflow, insetBottom: insets.bottom, bottomGap});
   // Fixed for the life of the screen: a re-render after the intro started must not detach the
   // animated styles (the copy then kept the opacity it had at that moment, often 0).
   const [play] = useState(() => !introPlayed && !reduce);
@@ -412,6 +430,9 @@ export default function Welcome({navigation, route}) {
         <WelcomeLayout
           stacked={stacked}
           top={insets.top}
+          marginBottom={flow.marginBottom}
+          overflow={stacked && overflow}
+          onOverflow={setOverflow}
           group={
             // Large text: the whole column and no forced line break (iOS QA of mockup v2, SE at the
             // largest text: "Take control / of / your identity").
@@ -430,7 +451,7 @@ export default function Welcome({navigation, route}) {
           actions={
             /* Figma na-01 with the button rule (DESIGN.md, 2026-12-15: one filled button per view):
                two 50 high buttons, 12 apart, then the text button 6 under them. */
-            <Animated.View style={[stacked ? styles.actionsFlow : styles.actions, {paddingBottom: bottomGap}, buttonStyle]}>
+            <Animated.View style={[stacked ? styles.actionsFlow : styles.actions, {paddingBottom: flow.paddingBottom}, buttonStyle]}>
               <View style={{width: Math.min(362, column + 32)}}>
                 <View style={styles.buttons}>
                   <ValuButton label="I'm new to Valu" onPress={() => start('create')} testID="welcome-new" />
