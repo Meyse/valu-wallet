@@ -85,7 +85,10 @@ const mockChooseValuId = jest.fn(async () => 'one');
 jest.mock('../../state/valuIdSearch', () => ({
   useValuIdSearch: () => ({search: mockSearch, retry: (...a) => mockRetrySearch(...a)}),
   chooseValuId: (...a) => mockChooseValuId(...a),
+  searchBeforeOffer: (...a) => mockSearchBeforeOffer(...a),
 }));
+// The press on the offer row searches once first (tested on its own): 'go' or 'found'.
+const mockSearchBeforeOffer = jest.fn(async () => 'go');
 beforeEach(() => {
   mockSearch = null;
 });
@@ -690,7 +693,57 @@ describe('Home rows: close button and auto-clear', () => {
       const row = rowOf(renderer);
       expect(row.props.accessibilityLabel).toBe('Create your Valu ID, Choose your address any time.');
       await press(row);
+      expect(mockSearchBeforeOffer).toHaveBeenCalledTimes(1);
       expect(navigation.navigate).toHaveBeenCalledWith('RedesignChooseValuId', {retry: true, fresh: true});
+      act(() => renderer.unmount());
+    });
+
+    it('none, the press: the row says "Looking for your Valu ID" (busy, no tap) while it searches; no ID found: the Valu ID step opens', async () => {
+      mockSearch = {status: 'none', ids: [], at: Date.now() - 60000};
+      await require('../../state/profileLook').setValuIdOffer(hash(), {from: 'search'});
+      let release;
+      mockSearchBeforeOffer.mockImplementationOnce(() => new Promise(r => (release = () => r('go'))));
+      const renderer = await renderHome();
+      navigation.navigate.mockClear();
+      await press(rowOf(renderer));
+      const waiting = rowOf(renderer);
+      expect(waiting.props.accessibilityLabel).toBe('Looking for your Valu ID, This takes a few seconds.');
+      expect(waiting.props.accessibilityState).toEqual({busy: true, disabled: true});
+      expect(waiting.props.onPress).toBeUndefined();
+      expect(navigation.navigate).not.toHaveBeenCalled();
+      await act(async () => release());
+      expect(rowOf(renderer).props.accessibilityLabel).toBe('Create your Valu ID, Choose your address any time.');
+      expect(navigation.navigate).toHaveBeenCalledWith('RedesignChooseValuId', {retry: true, fresh: true});
+      act(() => renderer.unmount());
+    });
+
+    it('none, the press: an ID found by that search is shown ("Valu ID found") and the Valu ID step does not open', async () => {
+      mockSearch = {status: 'none', ids: [], at: Date.now() - 60000};
+      await require('../../state/profileLook').setValuIdOffer(hash(), {from: 'search'});
+      mockSearchBeforeOffer.mockImplementationOnce(async () => {
+        await writeValuId(hash(), {fqn: 'late_9999.valuid@', label: 'late_9999', identityAddress: 'iLate', network: 'VRSC', status: 'registered', linked: true, found: true, readyAt: Date.now()});
+        return 'found';
+      });
+      const renderer = await renderHome();
+      navigation.navigate.mockClear();
+      await press(rowOf(renderer));
+      expect(navigation.navigate).not.toHaveBeenCalled();
+      expect(rowOf(renderer).props.accessibilityLabel).toBe('Valu ID found, late_9999.valuid@');
+      act(() => renderer.unmount());
+    });
+
+    it('none, the press: the user left Home while it searched: no screen opens', async () => {
+      mockSearch = {status: 'none', ids: [], at: Date.now() - 60000};
+      await require('../../state/profileLook').setValuIdOffer(hash(), {from: 'search'});
+      let release;
+      mockSearchBeforeOffer.mockImplementationOnce(() => new Promise(r => (release = () => r('go'))));
+      const renderer = await renderHome();
+      navigation.navigate.mockClear();
+      await press(rowOf(renderer));
+      navigation.isFocused = () => false;
+      await act(async () => release());
+      expect(navigation.navigate).not.toHaveBeenCalled();
+      delete navigation.isFocused;
       act(() => renderer.unmount());
     });
   });

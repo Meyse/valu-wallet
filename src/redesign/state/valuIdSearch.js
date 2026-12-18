@@ -20,10 +20,12 @@
 // Skip owns the record), never while a claim runs, never for a profile with an ID record in any
 // state.
 // After "none": the offer of a Valu ID is set (Home shows "Create your Valu ID", as after Skip) with
-// idOfferFrom 'search'. Such a profile is searched once more at each app start, silently (the offer
-// row stays while it runs; an unknown answer changes nothing): an ID still being registered when the
-// old phone was lost then shows up, and the user does not make a second one. A Skip offer is never
-// searched.
+// idOfferFrom 'search'. Such a profile is searched again, silently (the offer row stays while it
+// runs; an unknown answer changes nothing): at each app start, on a Home focus and when the app comes
+// back to the foreground, at most every RECHECK_GAP_MS (no timer), and before the offer row opens the
+// Valu ID step (searchBeforeOffer). An ID still being registered when the profile was restored (it
+// takes about 5 minutes) then shows up without a restart, and the user does not make a second one.
+// A Skip offer is never searched.
 // One found: the ID record is written as registered (found: true) for the profile the search started
 // for, only while that profile and session are still open and it has no record (in the write queue,
 // so a claim and the search never both write one), then linked with the claim's link step
@@ -32,6 +34,7 @@
 // way. A profile switch, a lock or removal during the search drops its result.
 // The search state lives in memory, per account hash (the answer is on the chain).
 import {useCallback, useEffect, useRef, useSyncExternalStore} from 'react';
+import {AppState} from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import {useFocusEffect} from '@react-navigation/native';
 import {useSelector, useStore} from 'react-redux';
@@ -46,6 +49,14 @@ import {readWelcome} from './welcomeState';
 export const SEARCH = Object.freeze({ONE: 'one', SEVERAL: 'several', NONE: 'none', UNKNOWN: 'unknown', SEARCHING: 'searching'});
 // The least time between two searches started by a Home focus while the answer is unknown.
 export const SEARCH_GAP_MS = 30000;
+// The least time between two quiet searches of a profile that has the answer "none" (Home focus, the
+// app back in front): an ID made late shows up without a restart, and the chain is not asked each
+// time Home shows.
+export const RECHECK_GAP_MS = 2 * 60 * 1000;
+// The press on the offer row "Create your Valu ID": searches first when the last search is older
+// than OFFER_CHECK_FRESH_MS, and waits at most OFFER_CHECK_WAIT_MS for the answer.
+export const OFFER_CHECK_FRESH_MS = 30000;
+export const OFFER_CHECK_WAIT_MS = 8000;
 
 // accountHash -> {status, ids, at, quiet, wallet}. ids: [{fqn, label, identityAddress, network,
 // height}], newest first. quiet: a search after an earlier "none" (Home keeps the offer row).
@@ -170,13 +181,20 @@ export async function findProfileValuIds({getState}, deps = {}) {
 const FREE_PARENT_OK = network => network === 'VRSC' || network === 'VRSCTEST';
 
 // Whether a search is due now. cur: the search state of the profile (or null). reason: 'start' (app
-// start or the first Home focus), 'focus' (Home focus), 'online' (the connection returned), 'retry'
-// ("Try again"), 'restore' (Creating). Only a profile with no answer yet, or an unknown one, is
-// searched; a focus waits SEARCH_GAP_MS after the last search.
+// start or the first Home focus), 'focus' (Home focus), 'foreground' (the app is back in front while
+// Home shows), 'online' (the connection returned), 'retry' ("Try again"), 'restore' (Creating),
+// 'press' (the offer row was pressed). A profile with no answer yet, or an unknown one, is searched
+// (a focus waits SEARCH_GAP_MS after the last search). A profile with the answer "none" is searched
+// again on start, focus and foreground, RECHECK_GAP_MS after the last search, and at a press.
 export const searchDue = (cur, reason, now) => {
-  if (!cur) return true;
+  if (!cur) return reason !== 'foreground';
+  if (cur.status === SEARCH.NONE) {
+    if (reason === 'press') return true;
+    if (reason !== 'start' && reason !== 'focus' && reason !== 'foreground') return false;
+    return !Number.isFinite(cur.at) || now - cur.at >= RECHECK_GAP_MS;
+  }
   if (cur.status !== SEARCH.UNKNOWN) return false;
-  if (reason === 'focus') return !Number.isFinite(cur.at) || now - cur.at >= SEARCH_GAP_MS;
+  if (reason === 'focus' || reason === 'foreground') return !Number.isFinite(cur.at) || now - cur.at >= SEARCH_GAP_MS;
   return true;
 };
 
@@ -184,7 +202,7 @@ export const searchDue = (cur, reason, now) => {
 // profile, no offer of Skip, and an offer of the search once per app run (again only by "Try again",
 // the connection's return, or while that search has no answer). Resolves to {ok, quiet}. A storage
 // read that fails: no search (never on a guess).
-async function eligibility(accountHash, again, reason, deps) {
+async function eligibility(accountHash, again, reason, deps, recheck) {
   try {
     if (await readValuIdStrict(accountHash)) return {ok: false};
     if (claimRunning(accountHash)) return {ok: false};
@@ -192,7 +210,8 @@ async function eligibility(accountHash, again, reason, deps) {
     if (welcome?.kind === 'created') return {ok: false};
     const offer = await readValuIdOfferStrict(accountHash);
     if (offer.idOffer && offer.idOfferFrom !== 'search') return {ok: false};
-    if (offer.idOffer && searchedAgain.has(again) && reason !== 'retry' && reason !== 'online') return {ok: false};
+    // A profile with the answer "none" is searched again by the gap in searchDue, not once per run.
+    if (offer.idOffer && !recheck && searchedAgain.has(again) && reason !== 'retry' && reason !== 'online' && reason !== 'press') return {ok: false};
     return {ok: true, quiet: offer.idOffer};
   } catch (e) {
     return {ok: false};
@@ -221,7 +240,8 @@ export function runValuIdSearch(ctx, {reason = 'focus'} = {}, deps = {}) {
   const now = ctx.now ?? Date.now;
   if (!searchDue(states.get(accountHash), reason, now())) return Promise.resolve(states.get(accountHash)?.status ?? null);
   let dropped = false;
-  const run = searchOnce(accountHash, wallet, reason, {getState: ctx.getState, now, onDrop: () => (dropped = true)}, deps)
+  const recheck = states.get(accountHash)?.status === SEARCH.NONE;
+  const run = searchOnce(accountHash, wallet, reason, {getState: ctx.getState, now, recheck, onDrop: () => (dropped = true)}, deps)
     .catch(() => null)
     .finally(() => {
       running.delete(key);
@@ -235,7 +255,7 @@ export function runValuIdSearch(ctx, {reason = 'focus'} = {}, deps = {}) {
   return run;
 }
 
-async function searchOnce(accountHash, wallet, reason, {getState, now, onDrop}, deps) {
+async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, onDrop}, deps) {
   const start = getState();
   const scope = captureSessionScope(start);
   const network = valuNetworkOf(start.authentication.activeAccount);
@@ -244,7 +264,7 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, onDrop}, 
     valuNetworkOf(getState().authentication.activeAccount) === network &&
     walletOf(getState().authentication.activeAccount) === wallet;
   const again = `${accountHash}|${wallet}`;
-  const {ok, quiet} = await eligibility(accountHash, again, reason, deps);
+  const {ok, quiet} = await eligibility(accountHash, again, reason, deps, recheck);
   if (!ok || !same()) {
     // An ID record, a claim or an offer decides the row now.
     if (!ok && states.has(accountHash)) setState(accountHash, null);
@@ -285,6 +305,42 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, onDrop}, 
     return null;
   }
   return SEARCH.ONE;
+}
+
+// The press on the offer row "Create your Valu ID" of a profile whose search found none: an ID made
+// late may be on the chain by now, so the profile is searched once before the Valu ID step opens
+// (a second ID would be a mistake). Searches when the last answer is older than OFFER_CHECK_FRESH_MS
+// (a search that runs now is waited for instead), and waits at most OFFER_CHECK_WAIT_MS. Resolves to
+// 'found' (one or several IDs: Home shows the found row or the pick list, the Valu ID step stays
+// closed) or 'go' (none, no answer, too slow, nothing to search: open the Valu ID step as before).
+// A profile with no search state (a new user, a Skip offer, not searched yet) is never searched here.
+// Never throws.
+export async function searchBeforeOffer({getState, now = Date.now}, deps = {}) {
+  try {
+    const account = getState().authentication.activeAccount;
+    const accountHash = account?.accountHash;
+    const wallet = walletOf(account);
+    const cur = accountHash && wallet ? valuIdSearchOf(accountHash, wallet) : null;
+    if (!cur) return 'go';
+    if (cur.status === SEARCH.NONE || cur.status === SEARCH.UNKNOWN) {
+      if (Number.isFinite(cur.at) && now() - cur.at < OFFER_CHECK_FRESH_MS) return 'go';
+    } else if (cur.status !== SEARCH.SEARCHING) {
+      return 'go';
+    }
+    let timer;
+    const limit = new Promise(resolve => {
+      timer = setTimeout(() => resolve(null), OFFER_CHECK_WAIT_MS);
+    });
+    try {
+      // A running search is returned as it is (single flight); else a new quiet one starts.
+      const result = await Promise.race([runValuIdSearch({getState, now}, {reason: 'press'}, deps), limit]);
+      return result === SEARCH.ONE || result === SEARCH.SEVERAL ? 'found' : 'go';
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (e) {
+    return 'go';
+  }
 }
 
 // Writes the found ID as the profile's registered ID, then links it. Resolves to true when the record
@@ -394,8 +450,10 @@ export function useValuIdSearchState(accountHash) {
 }
 
 // Home: the search of the open profile at app start, on each focus (at most every SEARCH_GAP_MS
-// while unknown) and when the connection returns. Returns the search state and retry().
-export function useValuIdSearch({netInfo = NetInfo} = {}) {
+// while unknown, every RECHECK_GAP_MS after "none"), when the app comes back to the foreground while
+// Home has focus (the same gaps) and when the connection returns. No timer. Returns the search state
+// and retry().
+export function useValuIdSearch({netInfo = NetInfo, appState = AppState} = {}) {
   const store = useStore();
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash ?? null);
   const storeRef = useRef(store);
@@ -403,15 +461,28 @@ export function useValuIdSearch({netInfo = NetInfo} = {}) {
   const started = useRef(new Set());
   const search = useValuIdSearchState(accountHash);
   const run = useCallback(reason => runValuIdSearch({getState: storeRef.current.getState}, {reason}), []);
+  const focused = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      if (!accountHash) return undefined;
+      focused.current = true;
+      if (!accountHash) return () => (focused.current = false);
       const first = !started.current.has(accountHash);
       started.current.add(accountHash);
       run(first ? 'start' : 'focus');
-      return undefined;
+      return () => {
+        focused.current = false;
+      };
     }, [accountHash, run]),
   );
+  // The app comes back to the front while Home shows: a profile with the answer "none" (or none yet)
+  // is searched quietly, after the gap (searchDue).
+  useEffect(() => {
+    if (!accountHash || !appState?.addEventListener) return undefined;
+    const sub = appState.addEventListener('change', next => {
+      if (next === 'active' && focused.current) run('foreground');
+    });
+    return () => sub?.remove?.();
+  }, [accountHash, appState, run]);
   // The connection returns: search again while the answer is unknown.
   useEffect(() => {
     if (!accountHash || !netInfo?.addEventListener) return undefined;

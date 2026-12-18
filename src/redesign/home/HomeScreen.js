@@ -47,10 +47,10 @@ import IdentityRow from './IdentityRow';
 import {useIdentityPreview} from '../credentials/identityPreview';
 import {dismissIdentityCard, readIdentityDismissed} from '../state/identityState';
 import {useValuIdRecheck} from '../state/valuIdClaim';
-import {chooseValuId, useValuIdSearch} from '../state/valuIdSearch';
+import {chooseValuId, searchBeforeOffer, useValuIdSearch} from '../state/valuIdSearch';
 import ValuIdChoiceList from '../credentials/ValuIdChoiceList';
 import {useProfileLook, writeValuId} from '../state/profileLook';
-import {VALU_ID_ROW, homeValuIdRow, markValuIdSeen, valuIdActivityRow, valuIdToMarkSeen} from '../credentials/valuIdRow';
+import {VALU_ID_LOOKING_ROW, VALU_ID_ROW, homeValuIdRow, markValuIdSeen, valuIdActivityRow, valuIdToMarkSeen} from '../credentials/valuIdRow';
 import ValuIdHex from '../credentials/ValuIdHex';
 import {breakableId} from '../credentials/breakableId';
 
@@ -106,7 +106,8 @@ export default function HomeScreen({navigation}) {
   // Its row (direction A, credentials/valuIdRow.js) sits above the identity check row.
   useValuIdRecheck();
   // A restored or recovered profile with no ID record: its Valu ID is looked for on the chain at app
-  // start, on each focus and when the connection returns (state/valuIdSearch.js). The row says it.
+  // start, on each focus, when the app comes back to the front and when the connection returns
+  // (state/valuIdSearch.js). The row says it, except for the quiet searches after "none".
   const {search: valuSearch, retry: retryValuSearch} = useValuIdSearch();
   const insets = useSafeAreaInsets();
   // One box for the picture and its fade: the same explicit size, clipped, so the fade covers all that is drawn.
@@ -156,7 +157,36 @@ export default function HomeScreen({navigation}) {
     }, []),
   );
   // No ID after Skip in onboarding: the row offers one (it opens Create a Valu@ address).
-  const valuRow = homeValuIdRow(look, now, keptValu, valuSearch);
+  // The offer row was pressed and the profile is searched once first (searchBeforeOffer): the
+  // "Looking" row (busy, no tap) shows until the answer, at most about 8 seconds.
+  const [offerChecking, setOfferChecking] = useState(false);
+  const offerRow = homeValuIdRow(look, now, keptValu, valuSearch);
+  const valuRow = offerChecking && offerRow?.state === VALU_ID_ROW.OFFER ? VALU_ID_LOOKING_ROW : offerRow;
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  // "Create your Valu ID": a profile whose search found none looks once more first; an ID found then
+  // is shown (its row or the pick list) and the Valu ID step stays closed.
+  const openValuOffer = async () => {
+    const hash = accountHash;
+    setOfferChecking(true);
+    let outcome = 'go';
+    try {
+      outcome = await searchBeforeOffer({getState: store.getState});
+    } catch (e) {
+      outcome = 'go';
+    }
+    if (!mounted.current) return;
+    setOfferChecking(false);
+    if (outcome === 'found') return;
+    // The user left Home or changed the profile while it looked: no screen opens on its own.
+    if (store.getState().authentication.activeAccount?.accountHash !== hash || navigation.isFocused?.() === false) return;
+    navigation.navigate('RedesignChooseValuId', {retry: true, fresh: true});
+  };
   // Shown = on the screen: the app in front, and no Home sheet or identity check screen over Home
   // (Astra review: the first-funds sheet led to Backup and the row was gone unseen).
   // In front: not in the background (an unknown state at start counts as in front).
@@ -476,7 +506,7 @@ export default function HomeScreen({navigation}) {
             busy={identityStarting || valuRow.busy === true}
             onPress={() => {
               if (identityStarting || !valuRow) return;
-              if (valuRow.state === VALU_ID_ROW.OFFER) navigation.navigate('RedesignChooseValuId', {retry: true, fresh: true});
+              if (valuRow.state === VALU_ID_ROW.OFFER) openValuOffer();
               else if (valuRow.sheet) setValuSheet(true);
             }}
             onClose={() => dismissValu(valuRow)}

@@ -9,6 +9,10 @@ const mockGetParent = jest.fn();
 const mockReadStored = jest.fn();
 const mockLinkVerusId = jest.fn();
 
+jest.mock('@react-navigation/native', () => {
+  const {useEffect} = jest.requireActual('react');
+  return {useFocusEffect: effect => useEffect(effect, [effect])};
+});
 jest.mock('../../../store', () => ({__esModule: true, default: {getState: () => mockState, dispatch: () => {}}}));
 jest.mock('../../../utils/vrpc/vrpcInterface', () => ({
   __esModule: true,
@@ -34,18 +38,26 @@ jest.mock('../../../utils/api/channels/verusid/callCreators', () => ({getIdentit
 const mockTestCoin = {id: 'VRSCTEST', system_id: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq', currency_id: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq', testnet: true};
 const mockMainCoin = {id: 'VRSC', system_id: 'i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV', currency_id: 'i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV'};
 
+import React from 'react';
+import TestRenderer, {act} from 'react-test-renderer';
+import {Provider} from 'react-redux';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {R_ADDR_VERSION, toBase58Check} from 'verus-typescript-primitives';
 import {FREE_ID, freeIdAddress} from '../../credentials/freeValuId';
 import {
   SEARCH,
+  OFFER_CHECK_FRESH_MS,
+  OFFER_CHECK_WAIT_MS,
+  RECHECK_GAP_MS,
   SEARCH_GAP_MS,
   chooseValuId,
   findProfileValuIds,
   readySheetValuId,
   resetValuIdSearch,
   runValuIdSearch,
+  searchBeforeOffer,
   searchDue,
+  useValuIdSearch,
   valuIdSearchOf,
 } from '../valuIdSearch';
 import {readProfileLook, readValuId, resetProfileLookCache, setValuIdOffer, writeValuId} from '../profileLook';
@@ -306,11 +318,12 @@ describe('runValuIdSearch: what each answer does', () => {
     expect(homeValuIdRow(look, NOW, null, valuIdSearchOf(HASH))).toMatchObject({state: 'offer', title: 'Create your Valu ID', line: 'Choose your address any time.'});
   });
 
-  it('none, then: not again in this app run; once more (silently) at the next app start, which can still find the ID', async () => {
+  it('none, then: not again within the gap; once more (silently) at the next app start, which can still find the ID', async () => {
     list();
     await runValuIdSearch({getState, now: () => NOW}, {}, deps());
     mockGetIdentitiesWithAddress.mockClear();
-    expect(await runValuIdSearch({getState, now: () => NOW + SEARCH_GAP_MS * 10}, {reason: 'focus'}, deps())).toBe(SEARCH.NONE);
+    // A Home focus within RECHECK_GAP_MS of the last search: no search (the quiet re-search has a gap).
+    expect(await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS - 1}, {reason: 'focus'}, deps())).toBe(SEARCH.NONE);
     expect(mockGetIdentitiesWithAddress).not.toHaveBeenCalled();
     // The next app start: one quiet search. While it runs Home keeps the offer row.
     resetValuIdSearch();
@@ -543,5 +556,295 @@ describe('readySheetValuId: the "Your profile is ready" sheet shows the ID only 
     ['a claimed ID (not found by the search)', null, {status: 'registered', found: false, fqn: 'c_1.valuid@'}, null],
   ])('%s', (_, search, valuId, expected) => {
     expect(readySheetValuId(search, valuId)).toBe(expected);
+  });
+});
+
+
+// A Valu ID registered late (Max, 2026-12-18, device test): the user restored while the free ID was
+// still being made (about 5 minutes on the chain). The search answered "none"; the ID appears later.
+describe('a Valu ID registered after "none": quiet searches again, without an app restart', () => {
+  const lateId = () => {
+    mockGetIdentitiesWithAddress.mockImplementation(async () => ({result: listed}));
+    list(freeId('late_9999'));
+  };
+
+  it('none, then the ID appears on the chain, then a Home focus: found, written, linked', async () => {
+    list();
+    expect(await runValuIdSearch({getState, now: () => NOW}, {reason: 'restore'}, deps())).toBe(SEARCH.NONE);
+    expect(await readProfileLook(HASH)).toMatchObject({idOffer: true, idOfferFrom: 'search', valuId: null});
+    lateId();
+    mockGetIdentitiesWithAddress.mockClear();
+    // Home gets focus again (the same app run, no restart), after the gap.
+    expect(await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS}, {reason: 'focus'}, deps())).toBe(SEARCH.ONE);
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(1);
+    expect(await readValuId(HASH)).toMatchObject({label: 'late_9999', status: 'registered', found: true});
+    expect(mockLinkVerusId).toHaveBeenCalledTimes(1);
+    // The row now says "Valu ID found".
+    expect(homeValuIdRow(await readProfileLook(HASH), NOW, null, valuIdSearchOf(HASH))).toMatchObject({state: 'ready', title: 'Valu ID found', fqn: 'late_9999.valuid@'});
+  });
+
+  it('the app comes back to the foreground: the same quiet search', async () => {
+    list();
+    await runValuIdSearch({getState, now: () => NOW}, {reason: 'restore'}, deps());
+    lateId();
+    expect(await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS}, {reason: 'foreground'}, deps())).toBe(SEARCH.ONE);
+    expect(await readValuId(HASH)).toMatchObject({label: 'late_9999', found: true});
+  });
+
+  it('the gap: no search before RECHECK_GAP_MS (2 minutes) after the last one; the clock restarts after each search', async () => {
+    expect(RECHECK_GAP_MS).toBe(2 * 60 * 1000);
+    list();
+    await runValuIdSearch({getState, now: () => NOW}, {reason: 'restore'}, deps());
+    mockGetIdentitiesWithAddress.mockClear();
+    for (const reason of ['focus', 'foreground', 'start']) {
+      await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS - 1}, {reason}, deps());
+    }
+    expect(mockGetIdentitiesWithAddress).not.toHaveBeenCalled();
+    // Still none: one search, and the next one waits a full gap from it.
+    expect(await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS}, {reason: 'focus'}, deps())).toBe(SEARCH.NONE);
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(1);
+    await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS * 2 - 1}, {reason: 'foreground'}, deps());
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(1);
+    await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS * 2}, {reason: 'foreground'}, deps());
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(2);
+  });
+
+  it('quiet: while it runs Home keeps "Create your Valu ID" (no "Looking" row); an unknown answer changes nothing', async () => {
+    list();
+    await runValuIdSearch({getState, now: () => NOW}, {reason: 'restore'}, deps());
+    let release;
+    mockGetIdentitiesWithAddress.mockImplementationOnce(() => new Promise(r => (release = () => r({result: []}))));
+    const run = runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS}, {reason: 'focus'}, deps());
+    await new Promise(r => setTimeout(r, 20));
+    expect(valuIdSearchOf(HASH)).toMatchObject({status: SEARCH.SEARCHING, quiet: true});
+    expect(valuIdSearchRow(valuIdSearchOf(HASH))).toBeUndefined();
+    expect(homeValuIdRow(await readProfileLook(HASH), NOW, null, valuIdSearchOf(HASH)).title).toBe('Create your Valu ID');
+    release();
+    expect(await run).toBe(SEARCH.NONE);
+    // Offline on the next one: the offer row stays.
+    mockGetIdentitiesWithAddress.mockRejectedValue(new Error('offline'));
+    expect(await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS * 2}, {reason: 'focus'}, deps())).toBe(SEARCH.UNKNOWN);
+    expect(homeValuIdRow(await readProfileLook(HASH), NOW, null, valuIdSearchOf(HASH)).title).toBe('Create your Valu ID');
+  });
+
+  it('a new user (never restored), a Skip offer and a profile with an ID record are not searched, on focus or foreground', async () => {
+    lateId();
+    welcome = {kind: 'created', at: 1};
+    for (const reason of ['focus', 'foreground']) expect(await runValuIdSearch({getState, now: () => NOW}, {reason}, deps())).toBeNull();
+    welcome = {kind: 'restored', at: 1};
+    await setValuIdOffer(HASH); // Skip: not "from the search"
+    for (const reason of ['focus', 'foreground']) expect(await runValuIdSearch({getState, now: () => NOW}, {reason}, deps())).toBeNull();
+    expect(mockGetIdentitiesWithAddress).not.toHaveBeenCalled();
+    // An ID record (any state) after a "none": no search, and the search state is dropped.
+    resetValuIdSearch();
+    await setValuIdOffer(HASH, {from: 'search'});
+    await writeValuId(HASH, {fqn: 'x_1234.valuid@', label: 'x_1234', identityAddress: 'iX', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+    for (const reason of ['focus', 'foreground']) expect(await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS}, {reason}, deps())).toBeNull();
+    expect(mockGetIdentitiesWithAddress).not.toHaveBeenCalled();
+  });
+
+  it('a foreground with no search state yet starts nothing (the first Home focus does that)', async () => {
+    lateId();
+    expect(await runValuIdSearch({getState, now: () => NOW}, {reason: 'foreground'}, deps())).toBeNull();
+    expect(mockGetIdentitiesWithAddress).not.toHaveBeenCalled();
+  });
+
+  it('the rules stay: bound to the wallet, one search at a time, a profile switch drops the result', async () => {
+    list();
+    await runValuIdSearch({getState, now: () => NOW}, {reason: 'restore'}, deps());
+    lateId();
+    mockGetIdentitiesWithAddress.mockClear();
+    const at = {getState, now: () => NOW + RECHECK_GAP_MS};
+    const [a, b] = await Promise.all([runValuIdSearch(at, {reason: 'focus'}, deps()), runValuIdSearch(at, {reason: 'foreground'}, deps())]);
+    expect([a, b]).toEqual([SEARCH.ONE, SEARCH.ONE]);
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(1);
+    expect(mockLinkVerusId).toHaveBeenCalledTimes(1);
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledWith({address: WALLET, unspent: true});
+  });
+
+  it('a profile switch during the quiet search: nothing written or linked for either profile', async () => {
+    list();
+    await runValuIdSearch({getState, now: () => NOW}, {reason: 'restore'}, deps());
+    onChain(freeId('late_9999'));
+    let release;
+    mockGetIdentitiesWithAddress.mockImplementationOnce(() => new Promise(r => (release = () => r({result: [freeId('late_9999')]}))));
+    const run = runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS}, {reason: 'focus'}, deps());
+    await new Promise(r => setTimeout(r, 20));
+    mockState = stateFor(account(HASH_B, {address: OTHER_WALLET}));
+    release();
+    expect(await run).toBeNull();
+    expect(await readValuId(HASH)).toBeNull();
+    expect(await readValuId(HASH_B)).toBeNull();
+    expect(mockLinkVerusId).not.toHaveBeenCalled();
+  });
+});
+
+describe('searchBeforeOffer: the press on "Create your Valu ID" of a profile whose search found none', () => {
+  const afterNone = async () => {
+    list();
+    await runValuIdSearch({getState, now: () => NOW}, {reason: 'restore'}, deps());
+    mockGetIdentitiesWithAddress.mockClear();
+  };
+  const idAppears = () => {
+    mockGetIdentitiesWithAddress.mockImplementation(async () => ({result: listed}));
+    list(freeId('late_9999'));
+  };
+
+  it('the last search is older than 30 seconds and the ID has appeared: found, the Valu ID step does not open', async () => {
+    await afterNone();
+    idAppears();
+    expect(OFFER_CHECK_FRESH_MS).toBe(30000);
+    expect(await searchBeforeOffer({getState, now: () => NOW + OFFER_CHECK_FRESH_MS + 1}, deps())).toBe('found');
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(1);
+    expect(await readValuId(HASH)).toMatchObject({label: 'late_9999', found: true});
+    expect(mockLinkVerusId).toHaveBeenCalledTimes(1);
+  });
+
+  it('the ID is still not on the chain: go on to the Valu ID step (after one search)', async () => {
+    await afterNone();
+    expect(await searchBeforeOffer({getState, now: () => NOW + RECHECK_GAP_MS * 5}, deps())).toBe('go');
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(1);
+    expect(await readValuId(HASH)).toBeNull();
+  });
+
+  it('the last search is younger than 30 seconds: no search, go on at once', async () => {
+    await afterNone();
+    idAppears();
+    expect(await searchBeforeOffer({getState, now: () => NOW + OFFER_CHECK_FRESH_MS - 1}, deps())).toBe('go');
+    expect(mockGetIdentitiesWithAddress).not.toHaveBeenCalled();
+  });
+
+  it('several IDs found: the pick list shows, the Valu ID step does not open', async () => {
+    await afterNone();
+    mockGetIdentitiesWithAddress.mockImplementation(async () => ({result: listed}));
+    list(freeId('late_9999'), freeId('late_8888'));
+    expect(await searchBeforeOffer({getState, now: () => NOW + RECHECK_GAP_MS}, deps())).toBe('found');
+    expect(valuIdSearchOf(HASH)).toMatchObject({status: SEARCH.SEVERAL});
+    expect(await readValuId(HASH)).toBeNull();
+  });
+
+  it('no answer (offline): go on', async () => {
+    await afterNone();
+    mockGetIdentitiesWithAddress.mockRejectedValue(new Error('offline'));
+    expect(await searchBeforeOffer({getState, now: () => NOW + RECHECK_GAP_MS}, deps())).toBe('go');
+  });
+
+  it('a search that does not answer within the time limit (8 seconds): go on', async () => {
+    await afterNone();
+    jest.useFakeTimers();
+    try {
+      mockGetIdentitiesWithAddress.mockImplementation(() => new Promise(() => {}));
+      expect(OFFER_CHECK_WAIT_MS).toBe(8000);
+      const check = searchBeforeOffer({getState, now: () => NOW + RECHECK_GAP_MS}, deps());
+      let answer = null;
+      check.then(a => (answer = a));
+      await jest.advanceTimersByTimeAsync(OFFER_CHECK_WAIT_MS - 100);
+      expect(answer).toBeNull();
+      await jest.advanceTimersByTimeAsync(200);
+      expect(answer).toBe('go');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a search already running (a focus a moment ago): the press waits for it instead of starting another', async () => {
+    await afterNone();
+    idAppears();
+    let release;
+    mockGetIdentitiesWithAddress.mockImplementationOnce(() => new Promise(r => (release = () => r({result: [freeId('late_9999')]}))));
+    const at = {getState, now: () => NOW + RECHECK_GAP_MS};
+    const focus = runValuIdSearch(at, {reason: 'focus'}, deps());
+    await new Promise(r => setTimeout(r, 20));
+    const press = searchBeforeOffer(at, deps());
+    release();
+    expect(await press).toBe('found');
+    await focus;
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(1);
+  });
+
+  it('no search state (a new user, a Skip offer, a profile that was not searched): go on at once, nothing searched', async () => {
+    idAppears();
+    expect(await searchBeforeOffer({getState, now: () => NOW}, deps())).toBe('go');
+    welcome = {kind: 'created', at: 1};
+    await setValuIdOffer(HASH);
+    expect(await searchBeforeOffer({getState, now: () => NOW + RECHECK_GAP_MS}, deps())).toBe('go');
+    expect(mockGetIdentitiesWithAddress).not.toHaveBeenCalled();
+  });
+
+  it('a profile with an ID record is not searched', async () => {
+    await afterNone();
+    idAppears();
+    await writeValuId(HASH, {fqn: 'x_1234.valuid@', label: 'x_1234', identityAddress: 'iX', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+    expect(await searchBeforeOffer({getState, now: () => NOW + RECHECK_GAP_MS}, deps())).toBe('go');
+    expect(mockGetIdentitiesWithAddress).not.toHaveBeenCalled();
+  });
+});
+
+describe('useValuIdSearch (Home): the focus and the foreground start the quiet search', () => {
+  let clock;
+  let appStateHandler;
+  let renderer;
+  const appState = {addEventListener: (type, fn) => ((appStateHandler = fn), {remove: () => (appStateHandler = null)})};
+  const netInfo = {addEventListener: () => () => {}};
+  const Probe = () => {
+    useValuIdSearch({appState, netInfo});
+    return null;
+  };
+  const mount = async () => {
+    const store = {getState: () => mockState, subscribe: () => () => {}, dispatch: () => {}};
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <Provider store={store}>
+          <Probe />
+        </Provider>,
+      );
+    });
+  };
+  const settle = () => act(async () => new Promise(r => setTimeout(r, 50)));
+
+  beforeEach(() => {
+    clock = NOW;
+    jest.spyOn(Date, 'now').mockImplementation(() => clock);
+  });
+  afterEach(() => {
+    if (renderer) act(() => renderer.unmount());
+    renderer = null;
+    jest.restoreAllMocks();
+  });
+
+  it('after "none": the app comes back to the front after the gap and the ID found meanwhile shows up (no timer, no restart)', async () => {
+    await recordWalletMade(HASH, 'restored');
+    list();
+    await runValuIdSearch({getState, now: () => clock}, {reason: 'restore'}, deps());
+    await mount();
+    await settle();
+    // The first focus is inside the gap: no search.
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(1);
+    mockGetIdentitiesWithAddress.mockImplementation(async () => ({result: listed}));
+    list(freeId('late_9999'));
+    // Back to the front inside the gap: still none.
+    clock = NOW + RECHECK_GAP_MS - 1;
+    await act(async () => appStateHandler('active'));
+    await settle();
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(1);
+    // Going to the background searches nothing; back in front after the gap does.
+    await act(async () => appStateHandler('background'));
+    clock = NOW + RECHECK_GAP_MS;
+    await act(async () => appStateHandler('active'));
+    await settle();
+    // The second search ran (the hook has no injected chain reads; the result is tested above).
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(2);
+  });
+
+  it('a new user (welcome "created"): focus and foreground search nothing', async () => {
+    await recordWalletMade(HASH, 'created');
+    list(freeId('late_9999'));
+    await mount();
+    await act(async () => appStateHandler('active'));
+    clock = NOW + RECHECK_GAP_MS * 3;
+    await act(async () => appStateHandler('active'));
+    await settle();
+    expect(mockGetIdentitiesWithAddress).not.toHaveBeenCalled();
+    expect(await readValuId(HASH)).toBeNull();
   });
 });
