@@ -32,7 +32,17 @@ jest.mock('../../../utils/auth/authBox', () => ({requestServiceStoredData: (...a
 jest.mock('../../../actions/actions/services/dispatchers/verusid/verusid', () => ({linkVerusId: (...a) => mockLinkVerusId(...a), deleteProvisionedIds: jest.fn()}));
 jest.mock('../../../actions/actions/channels/verusid/dispatchers/VerusidWalletReduxManager', () => ({updatePendingVerusIds: jest.fn(), updateVerusIdWallet: jest.fn()}));
 jest.mock('../../../actions/actions/notifications/dispatchers/notifications', () => ({dispatchRemoveNotification: jest.fn()}));
-jest.mock('../../../utils/services/ValuProvider', () => ({checkAttestationStatus: jest.fn(() => Promise.reject(new Error('offline')))}));
+// The Valu server (ValuApi): the status read of the signed-in wallet's account, on the network of the
+// open profile (ValuApi networkContext). Default: no ID and no request (provisioning null).
+const mockAttestationStatus = jest.fn();
+let mockValuNetwork = null;
+jest.mock('../../../utils/services/ValuProvider', () => ({
+  checkAttestationStatus: (...a) => mockAttestationStatus(...a),
+  get network() {
+    if (mockValuNetwork) return mockValuNetwork;
+    return Object.keys(mockState?.authentication?.activeAccount?.testnetOverrides ?? {}).length > 0 ? 'VRSCTEST' : 'VRSC';
+  },
+}));
 jest.mock('../../../utils/api/channels/verusid/callCreators', () => ({getIdentity: jest.fn(() => Promise.reject(new Error('use deps.getIdentity')))}));
 
 const mockTestCoin = {id: 'VRSCTEST', system_id: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq', currency_id: 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq', testnet: true};
@@ -46,6 +56,8 @@ import {R_ADDR_VERSION, toBase58Check} from 'verus-typescript-primitives';
 import {FREE_ID, freeIdAddress} from '../../credentials/freeValuId';
 import {
   SEARCH,
+  SERVER,
+  SERVER_LIMIT_MS,
   OFFER_CHECK_FRESH_MS,
   OFFER_CHECK_WAIT_MS,
   RECHECK_GAP_MS,
@@ -55,6 +67,8 @@ import {
   findProfileValuIds,
   idFoundBeforeClaim,
   readySheetValuId,
+  askServerForValuId,
+  homeAnswer,
   resetValuIdSearch,
   runValuIdSearch,
   searchBeforeOffer,
@@ -118,6 +132,8 @@ const identityHistory = jest.fn(async (systemId, address) => {
 const finish = {readService: async () => ({}), deletePending: jest.fn(), updatePending: jest.fn(), refreshWallet: jest.fn()};
 const deps = extra => ({getIdentity, identityHistory, findCoin: () => mockTestCoin, readWelcome: async () => welcome, ...finish, ...extra});
 let welcome = {kind: 'restored', at: 1};
+// A reply of the server's status read (checkAttestationStatus): the provisioning job and linked.
+const serverSays = (provisioning, linked = false) => ({reply: {success: true, data: {identity: {provisioning, linked}}}, request: 'signed'});
 const NOW = 1_800_000_000_000;
 
 beforeEach(async () => {
@@ -137,6 +153,8 @@ beforeEach(async () => {
   );
   mockReadStored.mockResolvedValue({linked_ids: {}});
   mockLinkVerusId.mockResolvedValue(undefined);
+  mockAttestationStatus.mockImplementation(async () => serverSays(null));
+  mockValuNetwork = null;
 });
 
 const list = (...defs) => {
@@ -1167,5 +1185,300 @@ describe('last review: a found ID survives a later failure of its run; no dead r
     expect(await runValuIdSearch({getState, now: () => NOW + 1000}, {reason: 'focus'}, deps())).toBe(SEARCH.NONE);
     expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(1);
     expect(homeValuIdRow(await readProfileLook(HASH), NOW + 1000, null, valuIdSearchOf(HASH))).toMatchObject({title: 'Create your Valu ID'});
+  });
+});
+
+// Owner rule (2026-12-18): one wallet never gets a second free Valu ID, and a user who has one (or
+// one being made) never sees "Create your Valu ID". The search of a restored or recovered profile
+// also asks the Valu server (the status read of the claim, checkAttestationStatus) for the account
+// of the signed-in wallet; Home follows the table (homeAnswer).
+describe('the server answer: "Create your Valu ID" only when the server says no ID and no request and the chain says none', () => {
+  const rowOf = async (at = NOW) => homeValuIdRow(await readProfileLook(HASH), at, null, valuIdSearchOf(HASH));
+  const noOffer = async () => expect((await readProfileLook(HASH))?.idOffer ?? false).toBe(false);
+  const chainOffline = () => mockGetIdentitiesWithAddress.mockRejectedValue(new Error('Network Error'));
+  const serverOffline = () => mockAttestationStatus.mockRejectedValue(new Error('Network Error'));
+  const restore = (at = NOW) => runValuIdSearch({getState, now: () => at}, {reason: 'restore'}, deps());
+  const WAITING = {state: 'waiting', title: 'Looking for your Valu ID', line: 'Waiting for a connection.'};
+  const MAKING = {state: 'registering', title: 'Making your Valu ID', line: 'It usually takes about 5 minutes.', fqn: null};
+  const HAS = {state: 'takingLonger', title: 'Your Valu ID is taking longer', line: 'No action needed.', fqn: null};
+
+  it('the table in one place (homeAnswer)', () => {
+    expect(homeAnswer(SEARCH.ONE, SERVER.NONE)).toBe(SEARCH.ONE);
+    expect(homeAnswer(SEARCH.SEVERAL, SERVER.UNKNOWN)).toBe(SEARCH.SEVERAL);
+    expect(homeAnswer(SEARCH.NONE, SERVER.HAS)).toBe(SEARCH.HAS);
+    expect(homeAnswer(SEARCH.UNKNOWN, SERVER.HAS)).toBe(SEARCH.UNKNOWN);
+    expect(homeAnswer(SEARCH.NONE, SERVER.MAKING)).toBe(SEARCH.MAKING);
+    expect(homeAnswer(SEARCH.NONE, SERVER.NONE)).toBe(SEARCH.NONE);
+    expect(homeAnswer(SEARCH.NONE, SERVER.UNKNOWN)).toBe(SEARCH.UNKNOWN);
+    expect(homeAnswer(SEARCH.UNKNOWN, SERVER.UNKNOWN)).toBe(SEARCH.UNKNOWN);
+    expect(homeAnswer(SEARCH.UNKNOWN, SERVER.NONE)).toBe(SEARCH.UNKNOWN);
+  });
+
+  it('registered or linked, the chain finds one or several: as today ("Valu ID found" / "Choose your Valu ID")', async () => {
+    mockAttestationStatus.mockImplementation(async () => serverSays('registered', true));
+    list(freeId('bob_4821'));
+    expect(await restore()).toBe(SEARCH.ONE);
+    expect(await rowOf()).toMatchObject({state: 'ready', title: 'Valu ID found', fqn: 'bob_4821.valuid@'});
+    await clearProfileLook(HASH);
+    resetValuIdSearch();
+    mockAttestationStatus.mockImplementation(async () => serverSays(null, true));
+    list(freeId('bob_4821'), freeId('ann_1111'));
+    expect(await restore()).toBe(SEARCH.SEVERAL);
+    expect(await rowOf()).toMatchObject({state: 'choose', title: 'Choose your Valu ID'});
+  });
+
+  it('registered or linked, the chain says none: no offer, no Create row; "Your Valu ID is taking longer" / "No action needed."; the quiet search goes on and keeps the row', async () => {
+    for (const reply of [serverSays('registered'), serverSays(null, true), serverSays('failed', true)]) {
+      await clearProfileLook(HASH);
+      resetValuIdSearch();
+      mockAttestationStatus.mockImplementation(async () => reply);
+      list();
+      expect(await restore()).toBe(SEARCH.HAS);
+      await noOffer();
+      const row = await rowOf();
+      expect(row).toMatchObject(HAS);
+      expect(row.sheet).toEqual({title: 'Taking longer than usual', body: 'We keep trying. You can close the app.'});
+    }
+    // The quiet search: after RECHECK_GAP_MS, the row stays while it runs (no "Looking" row).
+    mockGetIdentitiesWithAddress.mockClear();
+    expect(await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS - 1}, {reason: 'focus'}, deps())).toBe(SEARCH.HAS);
+    expect(mockGetIdentitiesWithAddress).not.toHaveBeenCalled();
+    let release;
+    mockGetIdentitiesWithAddress.mockImplementationOnce(() => new Promise(r => (release = () => r({result: []}))));
+    const run = runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS}, {reason: 'focus'}, deps());
+    await new Promise(r => setTimeout(r, 20));
+    expect(await rowOf()).toMatchObject(HAS);
+    release();
+    expect(await run).toBe(SEARCH.HAS);
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(1);
+    await noOffer();
+  });
+
+  it('registered or linked, the chain does not answer: "Waiting for a connection." with "Try again"; no Create row', async () => {
+    mockAttestationStatus.mockImplementation(async () => serverSays(null, true));
+    chainOffline();
+    expect(await restore()).toBe(SEARCH.UNKNOWN);
+    const row = await rowOf();
+    expect(row).toMatchObject(WAITING);
+    expect(row.sheet.primary).toEqual({label: 'Try again', action: 'retry'});
+    await noOffer();
+  });
+
+  it('committed, the chain has none yet: "Making your Valu ID" / "It usually takes about 5 minutes." (no name); no Create row', async () => {
+    mockAttestationStatus.mockImplementation(async () => serverSays('committed'));
+    list();
+    expect(await restore()).toBe(SEARCH.MAKING);
+    await noOffer();
+    const row = await rowOf();
+    expect(row).toMatchObject(MAKING);
+    expect(row.sheet).toEqual({title: 'Making your Valu ID', body: 'It usually takes about 5 minutes. You can close the app.'});
+    // The chain does not answer either: still being made.
+    resetValuIdSearch();
+    chainOffline();
+    expect(await restore()).toBe(SEARCH.MAKING);
+    expect(await rowOf()).toMatchObject(MAKING);
+    await noOffer();
+  });
+
+  it('committed, then the chain has the ID on the next focus: "Valu ID found"', async () => {
+    mockAttestationStatus.mockImplementation(async () => serverSays('committed'));
+    list();
+    expect(await restore()).toBe(SEARCH.MAKING);
+    list(freeId('late_9999'));
+    mockAttestationStatus.mockImplementation(async () => serverSays('registered'));
+    expect(await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS}, {reason: 'focus'}, deps())).toBe(SEARCH.ONE);
+    expect(await readValuId(HASH)).toMatchObject({label: 'late_9999', status: 'registered', found: true, linked: true});
+    expect(await rowOf()).toMatchObject({state: 'ready', title: 'Valu ID found', fqn: 'late_9999.valuid@'});
+    await noOffer();
+  });
+
+  it('null or failed, the chain says none: "Create your Valu ID", as today (the only way to the Create row)', async () => {
+    for (const job of [null, 'failed']) {
+      await clearProfileLook(HASH);
+      resetValuIdSearch();
+      mockAttestationStatus.mockImplementation(async () => serverSays(job));
+      list();
+      expect(await restore()).toBe(SEARCH.NONE);
+      expect(await readProfileLook(HASH)).toMatchObject({idOffer: true, idOfferFrom: 'search'});
+      expect(await rowOf()).toMatchObject({state: 'offer', title: 'Create your Valu ID'});
+    }
+  });
+
+  it('null or failed, the chain finds one: found wins', async () => {
+    mockAttestationStatus.mockImplementation(async () => serverSays('failed'));
+    list(freeId('bob_4821'));
+    expect(await restore()).toBe(SEARCH.ONE);
+    expect(await rowOf()).toMatchObject({title: 'Valu ID found'});
+  });
+
+  it('no server answer, the chain finds one: found', async () => {
+    serverOffline();
+    list(freeId('bob_4821'));
+    expect(await restore()).toBe(SEARCH.ONE);
+    expect(await rowOf()).toMatchObject({title: 'Valu ID found'});
+  });
+
+  it('no server answer (offline, a refused read, an answer of another form), the chain says none or does not answer: "Waiting for a connection." with "Try again"; no Create row', async () => {
+    const replies = [
+      () => Promise.reject(new Error('Network Error')),
+      async () => ({reply: {success: false, error: 'Something failed'}}),
+      async () => ({reply: {success: true, data: {}}}),
+      async () => ({reply: {success: true, data: {identity: {provisioning: 'queued', linked: false}}}}),
+    ];
+    for (const reply of replies) {
+      for (const chainAnswers of [true, false]) {
+        await clearProfileLook(HASH);
+        resetValuIdSearch();
+        mockAttestationStatus.mockImplementation(reply);
+        if (chainAnswers) {
+          mockGetIdentitiesWithAddress.mockImplementation(async () => ({result: listed}));
+          list();
+        } else chainOffline();
+        expect(await restore()).toBe(SEARCH.UNKNOWN);
+        const row = await rowOf();
+        expect(row).toMatchObject(WAITING);
+        expect(row.sheet.primary).toEqual({label: 'Try again', action: 'retry'});
+        await noOffer();
+      }
+    }
+    // "Try again" with the server back: the Create row.
+    mockAttestationStatus.mockImplementation(async () => serverSays(null));
+    mockGetIdentitiesWithAddress.mockImplementation(async () => ({result: listed}));
+    list();
+    expect(await runValuIdSearch({getState, now: () => NOW + 1000}, {reason: 'retry'}, deps())).toBe(SEARCH.NONE);
+    expect(await rowOf()).toMatchObject({title: 'Create your Valu ID'});
+  });
+
+  it('HTTP 429 (too many sign-ins from this address) counts as no answer', async () => {
+    const tooMany = Object.assign(new Error('Too many requests to the Valu server. Please wait a moment and try again.'), {response: {status: 429}});
+    mockAttestationStatus.mockRejectedValue(tooMany);
+    expect(await askServerForValuId({sessionScoped: true, accountHash: HASH, sessionEpoch: 1}, 'VRSCTEST')).toBe(SERVER.UNKNOWN);
+    list();
+    expect(await restore()).toBe(SEARCH.UNKNOWN);
+    expect(await rowOf()).toMatchObject(WAITING);
+    await noOffer();
+  });
+
+  it('a server read that hangs ends after SERVER_LIMIT_MS, inside the search limit: no answer', async () => {
+    expect(SERVER_LIMIT_MS).toBeLessThan(SEARCH_LIMIT_MS);
+    list();
+    jest.useFakeTimers();
+    try {
+      mockAttestationStatus.mockImplementation(() => new Promise(() => {}));
+      const run = restore();
+      let answer = null;
+      run.then(a => (answer = a));
+      await jest.advanceTimersByTimeAsync(SERVER_LIMIT_MS - 100);
+      expect(answer).toBeNull();
+      await jest.advanceTimersByTimeAsync(200);
+      expect(answer).toBe(SEARCH.UNKNOWN);
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(await rowOf()).toMatchObject(WAITING);
+    await noOffer();
+  });
+
+  it('a new user, a Skip offer and a profile with an ID record never trigger the server read', async () => {
+    list();
+    welcome = {kind: 'created', at: 1};
+    expect(await restore()).toBeNull();
+    welcome = {kind: 'restored', at: 1};
+    await writeValuId(HASH, {fqn: 'x_1234.valuid@', label: 'x_1234', identityAddress: 'iX', network: 'VRSCTEST', status: 'registering'});
+    expect(await restore()).toBeNull();
+    await writeValuId(HASH, null);
+    await setValuIdOffer(HASH);
+    expect(await restore()).toBeNull();
+    expect(mockAttestationStatus).not.toHaveBeenCalled();
+  });
+
+  it('the server is asked once per trigger, not on each quiet re-search while it says registered or none; committed again after the gap; no answer on the next trigger', async () => {
+    // None: one read for two callers at once, none on the quiet re-searches or the press.
+    list();
+    const [a, b] = await Promise.all([restore(), runValuIdSearch({getState, now: () => NOW}, {reason: 'focus'}, deps())]);
+    expect([a, b]).toEqual([SEARCH.NONE, SEARCH.NONE]);
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(1);
+    await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS}, {reason: 'focus'}, deps());
+    await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS * 2}, {reason: 'foreground'}, deps());
+    expect(await searchBeforeOffer({getState, now: () => NOW + RECHECK_GAP_MS * 3}, deps())).toBe('go');
+    expect(mockGetIdentitiesWithAddress).toHaveBeenCalledTimes(4);
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(1);
+    // Registered: the same.
+    await clearProfileLook(HASH);
+    resetValuIdSearch();
+    mockAttestationStatus.mockClear();
+    mockAttestationStatus.mockImplementation(async () => serverSays('registered'));
+    expect(await restore()).toBe(SEARCH.HAS);
+    await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS}, {reason: 'focus'}, deps());
+    await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS * 2}, {reason: 'foreground'}, deps());
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(1);
+    // Committed: asked again with the quiet search, never within RECHECK_GAP_MS.
+    await clearProfileLook(HASH);
+    resetValuIdSearch();
+    mockAttestationStatus.mockClear();
+    mockAttestationStatus.mockImplementation(async () => serverSays('committed'));
+    expect(await restore()).toBe(SEARCH.MAKING);
+    for (const reason of ['focus', 'foreground', 'start', 'retry', 'online']) {
+      await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS - 1}, {reason}, deps());
+    }
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(1);
+    expect(await runValuIdSearch({getState, now: () => NOW + RECHECK_GAP_MS}, {reason: 'focus'}, deps())).toBe(SEARCH.MAKING);
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(2);
+    // No answer: the gaps of an unknown answer (a focus after SEARCH_GAP_MS; "Try again" at once).
+    await clearProfileLook(HASH);
+    resetValuIdSearch();
+    mockAttestationStatus.mockClear();
+    serverOffline();
+    expect(await restore()).toBe(SEARCH.UNKNOWN);
+    await runValuIdSearch({getState, now: () => NOW + SEARCH_GAP_MS - 1}, {reason: 'focus'}, deps());
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(1);
+    await runValuIdSearch({getState, now: () => NOW + SEARCH_GAP_MS}, {reason: 'focus'}, deps());
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(2);
+    await runValuIdSearch({getState, now: () => NOW + SEARCH_GAP_MS + 1}, {reason: 'retry'}, deps());
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(3);
+  });
+
+  it('a profile switch during the server read writes nothing; back on the profile, the next trigger asks again', async () => {
+    list();
+    let release;
+    mockAttestationStatus.mockImplementationOnce(() => new Promise(r => (release = () => r(serverSays('committed')))));
+    const run = restore();
+    await new Promise(r => setTimeout(r, 20));
+    mockState = stateFor(account(HASH_B, {address: OTHER_WALLET}), 2);
+    release();
+    expect(await run).toBeNull();
+    expect(valuIdSearchOf(HASH)).toBeNull();
+    expect(valuIdSearchOf(HASH_B)).toBeNull();
+    expect(await readProfileLook(HASH)).toBeNull();
+    expect(await readProfileLook(HASH_B)).toBeNull();
+    mockState = stateFor(account(), 3);
+    mockAttestationStatus.mockImplementation(async () => serverSays('committed'));
+    expect(await runValuIdSearch({getState, now: () => NOW + 1000}, {reason: 'focus'}, deps())).toBe(SEARCH.MAKING);
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('the network: the read is bound to the profile and session of the search; a server context of another network is not asked (no answer)', async () => {
+    list();
+    expect(await restore()).toBe(SEARCH.NONE);
+    expect(mockAttestationStatus).toHaveBeenCalledWith({sessionScope: expect.objectContaining({sessionScoped: true, accountHash: HASH, sessionEpoch: 1})});
+    await clearProfileLook(HASH);
+    resetValuIdSearch();
+    mockAttestationStatus.mockClear();
+    mockValuNetwork = 'VRSC';
+    expect(await restore()).toBe(SEARCH.UNKNOWN);
+    expect(mockAttestationStatus).not.toHaveBeenCalled();
+    expect(await rowOf()).toMatchObject(WAITING);
+  });
+
+  it('a wallet whose ID is being made or exists starts no claim: the press stays on Home, Continue starts nothing', async () => {
+    for (const reply of [serverSays('committed'), serverSays('registered')]) {
+      await clearProfileLook(HASH);
+      resetValuIdSearch();
+      mockAttestationStatus.mockImplementation(async () => reply);
+      list();
+      await restore();
+      expect(idFoundBeforeClaim({getState})).toBe(true);
+      expect(await searchBeforeOffer({getState, now: () => NOW + RECHECK_GAP_MS}, deps())).toBe('found');
+    }
   });
 });

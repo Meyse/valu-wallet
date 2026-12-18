@@ -19,8 +19,8 @@
 // (NetInfo), and by "Try again". Never for a new-user profile (welcome kind 'created': its claim or
 // Skip owns the record), never while a claim runs, never for a profile with an ID record in any
 // state.
-// After "none": the offer of a Valu ID is set (Home shows "Create your Valu ID", as after Skip) with
-// idOfferFrom 'search'. Such a profile is searched again, silently (the offer row stays while it
+// After "none" (and the server's none, see below): the offer of a Valu ID is set (Home shows "Create
+// your Valu ID", as after Skip) with idOfferFrom 'search'. Such a profile is searched again, silently (the offer row stays while it
 // runs; an unknown answer changes nothing): at each app start, on a Home focus and when the app comes
 // back to the foreground, at most every RECHECK_GAP_MS (no timer), and before the offer row opens the
 // Valu ID step (searchBeforeOffer). An ID still being registered when the profile was restored (it
@@ -42,6 +42,22 @@
 // - A found answer (one or several, stored or not) is replaced only by a definitive chain answer
 //   (one, several, none) or by the profile's ID record. No "searching" marker covers it, and no
 //   answer ("unknown", a time limit, a dropped run, a storage read that fails) leaves it as it is.
+// The server answer (owner rule, 2026-12-18: one wallet never gets a second free Valu ID, and a user
+// who has one, or one being made, never sees "Create your Valu ID"). An ID still being registered
+// (about 5 minutes) is not on the chain yet, so the chain alone says "none". The same search also asks
+// the Valu server (askServerForValuId: the status read the claim uses, ValuApi checkAttestationStatus,
+// for the account of the signed-in wallet, on the network and session of the search): has (the job
+// registered, or an ID linked), making (the job committed), none (no job, or a failed one) or unknown
+// (offline, an error, HTTP 429, SERVER_LIMIT_MS). homeAnswer holds the table: found on the chain wins;
+// else making is "Making your Valu ID"; "Create your Valu ID" only when the chain says none and the
+// server says none; has with chain none is "Your Valu ID is taking longer"; any other is "Waiting for
+// a connection." with "Try again". A profile whose offer row was already set (both said none) keeps
+// it when the server does not answer.
+// How often (the server limits sign-in challenges per internet address): at most once per run, in
+// parallel with the chain, never on the press of the offer row and never while a found answer is
+// kept; not again in this app run after has or none; after making with the quiet search (at most
+// every RECHECK_GAP_MS); after no answer on the next trigger (the gaps of an unknown answer). The
+// answer is kept in memory per profile and wallet, only by a run that still owns the profile.
 import {useCallback, useEffect, useRef, useSyncExternalStore} from 'react';
 import {AppState} from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
@@ -54,8 +70,15 @@ import {getIdentity} from '../../utils/api/channels/verusid/callCreators';
 import {claimRunning, holdValuIdCheck, linkToProfile} from './valuIdClaim';
 import {markValuIdRegistered, onProfileLookCleared, readValuIdOfferStrict, readValuIdStrict, setValuIdOffer, writeValuId} from './profileLook';
 import {readWelcome} from './welcomeState';
+import ValuProvider from '../../utils/services/ValuProvider';
 
-export const SEARCH = Object.freeze({ONE: 'one', SEVERAL: 'several', NONE: 'none', UNKNOWN: 'unknown', SEARCHING: 'searching'});
+// MAKING, HAS: the chain found none (or did not answer, for MAKING) and the server says the wallet's
+// ID is being made, or exists (homeAnswer).
+export const SEARCH = Object.freeze({ONE: 'one', SEVERAL: 'several', NONE: 'none', UNKNOWN: 'unknown', SEARCHING: 'searching', MAKING: 'making', HAS: 'has'});
+// The server answer (askServerForValuId).
+export const SERVER = Object.freeze({HAS: 'has', MAKING: 'making', NONE: 'none', UNKNOWN: 'unknown'});
+// The longest the server read may take (inside SEARCH_LIMIT_MS: the two run side by side).
+export const SERVER_LIMIT_MS = 15000;
 // The least time between two searches started by a Home focus while the answer is unknown.
 export const SEARCH_GAP_MS = 30000;
 // The least time between two quiet searches of a profile that has the answer "none" (Home focus, the
@@ -81,6 +104,12 @@ export const SEARCH_LIMIT_MS = 20000;
 // profile names, and a name can be used again for another wallet (Astra review): an answer counts
 // only for the same wallet on the same network.
 const states = new Map();
+// accountHash -> {wallet, answer, at}: the last server answer kept by a run (askServerForValuId).
+const serverAnswers = new Map();
+const serverAnswerOf = (accountHash, wallet) => {
+  const cur = serverAnswers.get(accountHash);
+  return cur && cur.wallet === wallet ? cur : null;
+};
 // The network and the owner address of an account ("VRSCTEST|R..."), or null.
 export const walletOf = account => {
   const network = valuNetworkOf(account);
@@ -104,12 +133,17 @@ const running = new Map();
 const runningFor = accountHash => [...running.keys()].some(k => k.startsWith(`${accountHash}|`));
 // One or several IDs found (stored or not).
 const isFound = cur => cur?.status === SEARCH.ONE || cur?.status === SEARCH.SEVERAL;
+// The server says the wallet's ID exists or is being made (the chain did not find it).
+const isServerKnown = cur => cur?.status === SEARCH.MAKING || cur?.status === SEARCH.HAS;
+// No claim may start: an ID found, or one the server knows (a running search: what it covers).
+const holdsClaim = cur => isFound(cur) || isServerKnown(cur) || (cur?.status === SEARCH.SEARCHING && isServerKnown(cur.prev));
 // Profiles (hash|wallet) with an offer of the search that were searched again in this app run.
 const searchedAgain = new Set();
 
 // Tests: a new app start.
 export const resetValuIdSearch = () => {
   states.clear();
+  serverAnswers.clear();
   running.clear();
   searchedAgain.clear();
   notify();
@@ -127,14 +161,15 @@ const settledState = (accountHash, wallet) => {
 // name is searched afresh.
 onProfileLookCleared(accountHash => {
   [...searchedAgain].forEach(k => k.startsWith(`${accountHash}|`) && searchedAgain.delete(k));
+  serverAnswers.delete(accountHash);
   if (states.has(accountHash)) setState(accountHash, null);
 });
 // The promise, or fallback after SEARCH_LIMIT_MS (a function: its value then). The timer is cleared
 // when it settles.
-const withLimit = (promise, fallback) => {
+const withLimit = (promise, fallback, ms = SEARCH_LIMIT_MS) => {
   let timer;
   const limit = new Promise(resolve => {
-    timer = setTimeout(() => resolve(typeof fallback === 'function' ? fallback() : fallback), SEARCH_LIMIT_MS);
+    timer = setTimeout(() => resolve(typeof fallback === 'function' ? fallback() : fallback), ms);
   });
   return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 };
@@ -159,6 +194,53 @@ async function registeredHeight(systemId, identityAddress, fallback, deps) {
   }
   return Number.isSafeInteger(fallback) ? fallback : 0;
 }
+
+// The Valu server's answer for the account of the open profile's wallet (see the top of the file):
+// SERVER.HAS, MAKING, NONE or UNKNOWN. sessionScope: the profile and session of the search (the read
+// and any sign-in stay with them; ValuApi reuses its session, else signs in with the wallet key).
+// network: the open profile's network; a ValuApi context of another network is not asked. Never
+// throws; logs nothing.
+export async function askServerForValuId(sessionScope, network) {
+  try {
+    if (ValuProvider.network !== network) return SERVER.UNKNOWN;
+    const read = Promise.resolve(ValuProvider.checkAttestationStatus({sessionScope})).catch(() => null);
+    const res = await withLimit(read, null, SERVER_LIMIT_MS);
+    const reply = res?.reply;
+    const identity = reply?.success === true && reply.data && typeof reply.data === 'object' ? reply.data.identity : null;
+    if (!identity || typeof identity !== 'object') return SERVER.UNKNOWN;
+    if (identity.linked === true) return SERVER.HAS;
+    if (!('provisioning' in identity)) return SERVER.UNKNOWN;
+    const job = identity.provisioning;
+    const state = job === null ? null : typeof job === 'string' ? job : job && typeof job === 'object' ? job.status ?? job.state : undefined;
+    if (state === 'registered') return SERVER.HAS;
+    if (state === 'committed') return SERVER.MAKING;
+    return state === null || state === 'failed' ? SERVER.NONE : SERVER.UNKNOWN;
+  } catch (e) {
+    return SERVER.UNKNOWN;
+  }
+}
+
+// The table (owner rule, 2026-12-18), in one place: the search status Home shows for the chain's
+// answer (SEARCH.ONE, SEVERAL, NONE, UNKNOWN) and the server's (SERVER). offered: the profile's offer
+// row was already set by an earlier search (the chain and the server both said none then): kept when
+// the server does not answer now.
+export const homeAnswer = (chain, server, offered = false) => {
+  if (chain === SEARCH.ONE || chain === SEARCH.SEVERAL) return chain;
+  if (server === SERVER.MAKING) return SEARCH.MAKING;
+  if (chain === SEARCH.NONE) {
+    if (server === SERVER.NONE || (offered && server === SERVER.UNKNOWN)) return SEARCH.NONE;
+    if (server === SERVER.HAS) return SEARCH.HAS;
+  }
+  return SEARCH.UNKNOWN;
+};
+
+// Whether the server is asked in this run (see the top of the file). cached: the kept answer.
+const serverDue = (cached, reason, now) => {
+  if (reason === 'press') return false;
+  if (!cached || cached.answer === SERVER.UNKNOWN) return true;
+  if (cached.answer === SERVER.MAKING) return !Number.isFinite(cached.at) || now - cached.at >= RECHECK_GAP_MS;
+  return false;
+};
 
 // Newest first; the same height: by name.
 export const newestFirst = ids => [...ids].sort((a, b) => b.height - a.height || a.fqn.localeCompare(b.fqn));
@@ -232,11 +314,13 @@ const FREE_PARENT_OK = network => network === 'VRSC' || network === 'VRSCTEST';
 // Home shows), 'online' (the connection returned), 'retry' ("Try again"), 'restore' (Creating),
 // 'press' (the offer row was pressed). A profile with no answer yet, or an unknown one, is searched
 // (a focus waits SEARCH_GAP_MS after the last search). A profile with the answer "none" is searched
-// again on start, focus and foreground, RECHECK_GAP_MS after the last search, and at a press.
+// again on start, focus and foreground, RECHECK_GAP_MS after the last search, and at a press. A
+// profile whose ID the server knows (making, has) is searched again quietly in the same way, never at
+// a press.
 export const searchDue = (cur, reason, now) => {
   if (!cur) return reason !== 'foreground';
-  if (cur.status === SEARCH.NONE) {
-    if (reason === 'press') return true;
+  if (cur.status === SEARCH.NONE || isServerKnown(cur)) {
+    if (reason === 'press') return cur.status === SEARCH.NONE;
     if (reason !== 'start' && reason !== 'focus' && reason !== 'foreground') return false;
     return !Number.isFinite(cur.at) || now - cur.at >= RECHECK_GAP_MS;
   }
@@ -292,7 +376,7 @@ export function runValuIdSearch(ctx, {reason = 'focus'} = {}, deps = {}) {
   const now = ctx.now ?? Date.now;
   if (!searchDue(settled, reason, now())) return Promise.resolve(settled?.status ?? null);
   let dropped = false;
-  const recheck = settled?.status === SEARCH.NONE;
+  const recheck = settled?.status === SEARCH.NONE || isServerKnown(settled);
   const run = searchOnce(accountHash, wallet, reason, {getState: ctx.getState, now, recheck, onDrop: () => (dropped = true)}, deps)
     .catch(() => null)
     .finally(() => {
@@ -333,11 +417,17 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
   // At the time limit, the IDs already verified count, in the order of their known heights (a hung
   // history read for "newest" does not drop them).
   const progress = {};
-  const {result, ids} = await withLimit(findProfileValuIds({getState}, deps, progress), () => {
-    const verified = progress.found ?? [];
-    if (verified.length === 0) return {result: SEARCH.UNKNOWN, ids: []};
-    return {result: verified.length === 1 ? SEARCH.ONE : SEARCH.SEVERAL, ids: newestFirst(verified)};
-  });
+  // The server, side by side with the chain (not for a found answer kept: the chain decides it).
+  const cachedServer = serverAnswerOf(accountHash, wallet);
+  const asking = !found && serverDue(cachedServer, reason, now());
+  const [{result, ids}, asked] = await Promise.all([
+    withLimit(findProfileValuIds({getState}, deps, progress), () => {
+      const verified = progress.found ?? [];
+      if (verified.length === 0) return {result: SEARCH.UNKNOWN, ids: []};
+      return {result: verified.length === 1 ? SEARCH.ONE : SEARCH.SEVERAL, ids: newestFirst(verified)};
+    }),
+    asking ? askServerForValuId(scope, network) : null,
+  ]);
   // Another profile or session, or another network: the answer is not this profile's. Dropped;
   // what the marker covered is back, unless a newer run or a removal changed it.
   if (!same()) {
@@ -348,16 +438,29 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
     return null;
   }
   if (!own()) return null;
-  if (result === SEARCH.UNKNOWN) {
-    // After an earlier "none" the offer row stays, and the search tries again (focus, the
+  // Kept only by a run that still owns the profile (a late answer of an ended run writes nothing).
+  if (asking) serverAnswers.set(accountHash, {wallet, answer: asked, at: now()});
+  const server = asking ? asked : cachedServer?.answer ?? SERVER.UNKNOWN;
+  const shown = homeAnswer(result, server, quiet);
+  if (result === SEARCH.UNKNOWN && found) {
+    // No chain answer: a found answer stays (searched again on the next trigger, creation closed).
+    if (quiet) searchedAgain.delete(again);
+    keepUnsaved(accountHash, {...found, at: now()});
+    return found.status;
+  }
+  if (isServerKnown({status: shown})) {
+    // The wallet's ID exists or is being made: no offer, no Create row; searched again quietly.
+    if (quiet) searchedAgain.add(again);
+    setState(accountHash, {status: shown, ids: [], at: now(), quiet: false, wallet});
+    return shown;
+  }
+  if (shown === SEARCH.UNKNOWN) {
+    // No answer from the chain, or "none" with no server answer: no Create row. After an earlier
+    // "none" (both said none then) the offer row stays, and the search tries again (focus, the
     // connection's return): an ID registered meanwhile must not be missed (Astra review).
     if (quiet) searchedAgain.delete(again);
-    // A found answer stays (searched again on the next trigger, creation closed).
-    if (found) {
-      keepUnsaved(accountHash, {...found, at: now()});
-      return found.status;
-    }
-    setState(accountHash, {status: SEARCH.UNKNOWN, ids: [], at: now(), quiet, wallet});
+    // The offer row stays only while the server has not said the wallet has an ID.
+    setState(accountHash, {status: SEARCH.UNKNOWN, ids: [], at: now(), quiet: quiet && server !== SERVER.HAS, wallet});
     return SEARCH.UNKNOWN;
   }
   if (quiet) searchedAgain.add(again);
@@ -401,8 +504,8 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
 // late may be on the chain by now, so the profile is searched once before the Valu ID step opens
 // (a second ID would be a mistake). Searches when the last answer is older than OFFER_CHECK_FRESH_MS
 // (a search that runs now is waited for instead), and waits at most OFFER_CHECK_WAIT_MS. Resolves to
-// 'found' (one or several IDs: Home shows the found row or the pick list, the Valu ID step stays
-// closed) or 'go' (none, no answer, too slow, nothing to search: open the Valu ID step as before).
+// 'found' (one or several IDs, or an ID the server says exists or is being made: Home shows its row
+// or the pick list, the Valu ID step stays closed; the server is not asked here) or 'go' (none, no answer, too slow, nothing to search: open the Valu ID step as before).
 // A profile with no search state (a new user, a Skip offer, not searched yet) is never searched here.
 // Never throws.
 export async function searchBeforeOffer({getState, now = Date.now}, deps = {}) {
@@ -412,7 +515,7 @@ export async function searchBeforeOffer({getState, now = Date.now}, deps = {}) {
     const wallet = walletOf(account);
     const cur = accountHash && wallet ? valuIdSearchOf(accountHash, wallet) : null;
     if (!cur) return 'go';
-    if (isFound(cur) && !cur.unsaved) return 'found';
+    if ((isFound(cur) && !cur.unsaved) || isServerKnown(cur)) return 'found';
     if (cur.status === SEARCH.NONE || cur.status === SEARCH.UNKNOWN) {
       if (Number.isFinite(cur.at) && now() - cur.at < OFFER_CHECK_FRESH_MS) return 'go';
     } else if (cur.status !== SEARCH.SEARCHING && !cur.unsaved) {
@@ -426,7 +529,8 @@ export async function searchBeforeOffer({getState, now = Date.now}, deps = {}) {
       // A running search is returned as it is (single flight); else a new quiet one starts.
       const result = await Promise.race([runValuIdSearch({getState, now}, {reason: 'press'}, deps), limit]);
       // Too slow, but an ID was found meanwhile (its link or the wallet refresh still runs): found.
-      return result === SEARCH.ONE || result === SEARCH.SEVERAL || isFound(valuIdSearchOf(accountHash, wallet)) ? 'found' : 'go';
+      const after = valuIdSearchOf(accountHash, wallet);
+      return result === SEARCH.ONE || result === SEARCH.SEVERAL || isServerKnown({status: result}) || isFound(after) || isServerKnown(after) ? 'found' : 'go';
     } finally {
       clearTimeout(timer);
     }
@@ -436,14 +540,15 @@ export async function searchBeforeOffer({getState, now = Date.now}, deps = {}) {
 }
 
 // Before a fresh claim from Home (the Valu ID step opened by "Create your Valu ID"): whether the chain
-// search of the open profile has found one or several IDs since the step opened (stored or not). Then
-// no claim starts: Home shows the found ID or the pick list. Synchronous: a profile with no search
+// search of the open profile has found one or several IDs since the step opened (stored or not), or
+// the server said the wallet's ID exists or is being made. Then no claim starts: Home shows the found
+// ID, the pick list or the server's row. Synchronous: a profile with no search
 // state (a new user) waits for nothing. A search still running does not hold the claim.
 export const idFoundBeforeClaim = ({getState}) => {
   try {
     const account = getState().authentication.activeAccount;
     const wallet = walletOf(account);
-    return !!(account?.accountHash && wallet && isFound(valuIdSearchOf(account.accountHash, wallet)));
+    return !!(account?.accountHash && wallet && holdsClaim(valuIdSearchOf(account.accountHash, wallet)));
   } catch (e) {
     return false;
   }

@@ -23,7 +23,8 @@
 // No row: no ID and no offer, registered and seen.
 // Search (state/valuIdSearch.js, a restored or recovered profile with no ID record): looking,
 // waiting, choose (valuIdSearchRow); one found is a registered record with `found` (title "Valu ID
-// found"), none is the offer row.
+// found"), none is the offer row. The server's answer (owner rule 2026-12-18): making and has, the
+// registering and taking-longer rows without a name.
 // Sheet buttons (DESIGN.md): at most one filled white button; registering and taking longer have
 // none (the app reads the state by itself).
 
@@ -149,7 +150,13 @@ export const valuIdRowFor = (id, now = Date.now()) => {
 //   one found that could not be stored (unsaved): the "Try again" pattern of the waiting row, with
 //             its own words; creation stays closed (last review, 2026-12-18: the busy row had no
 //             way on once the search had ended)
-//   none:     the offer row of Skip (look.idOffer, set by the search)
+//   none:     the offer row of Skip (look.idOffer, set by the search), only when the server also
+//             said no ID and no request (valuIdSearch.js homeAnswer)
+//   making:   the chain has none yet and the server says the wallet's ID is being made: the
+//             registering row without a name (no button; the search goes on quietly)
+//   has:      the chain has none and the server says the wallet has an ID: the taking-longer row
+//             without a name (the least alarming row; no button, the search goes on quietly)
+//   While a quiet search runs over making or has, that row stays.
 export const VALU_ID_LOOKING_ROW = Object.freeze({
   state: VALU_ID_ROW.LOOKING,
   title: 'Looking for your Valu ID',
@@ -172,6 +179,21 @@ export const VALU_ID_UNSAVED_ROW = Object.freeze({
   fqn: null,
   sheet: {title: 'Valu ID not saved', body: 'We found your Valu ID, but this phone could not save it.', primary: {label: 'Try again', action: 'retry'}},
 });
+// The server's rows (no name: the server's answer carries none).
+export const VALU_ID_MAKING_ROW = Object.freeze({
+  state: VALU_ID_ROW.REGISTERING,
+  title: 'Making your Valu ID',
+  line: 'It usually takes about 5 minutes.',
+  fqn: null,
+  sheet: {title: 'Making your Valu ID', body: 'It usually takes about 5 minutes. You can close the app.'},
+});
+export const VALU_ID_HAS_ROW = Object.freeze({
+  state: VALU_ID_ROW.TAKING_LONGER,
+  title: 'Your Valu ID is taking longer',
+  line: 'No action needed.',
+  fqn: null,
+  sheet: {title: 'Taking longer than usual', body: 'We keep trying. You can close the app.'},
+});
 export const valuIdChooseRow = count => ({
   state: VALU_ID_ROW.CHOOSE,
   title: 'Choose your Valu ID',
@@ -191,7 +213,12 @@ export const valuIdChooseRow = count => ({
 export const valuIdSearchRow = search => {
   switch (search?.status) {
     case 'searching':
+      if (search.prev?.status === 'making' || search.prev?.status === 'has') return valuIdSearchRow(search.prev);
       return search.quiet ? undefined : VALU_ID_LOOKING_ROW;
+    case 'making':
+      return VALU_ID_MAKING_ROW;
+    case 'has':
+      return VALU_ID_HAS_ROW;
     case 'one':
       if (search.unsaved) return VALU_ID_UNSAVED_ROW;
       return search.quiet ? undefined : VALU_ID_LOOKING_ROW;

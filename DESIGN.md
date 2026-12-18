@@ -90,6 +90,7 @@ same subject.
 | 2026-12-17 | Import with words or a private key (Max approved six picks of the report "Importing words or a private key"): the Recover sheet has two choices, "Recovery phrase · 24 words" and "Private key · One long code" (Paper had one "Import phrase" choice); the phrase screen opens on 24 words, the Verus standard, and a small link "My phrase has 12 words" replaces the 12/24 switch; Paste is a top bar action on the phrase and the key screen; word suggestions sit on the keyboard's top edge; a pasted private key on the phrase screen is caught and opens the key screen; the key screen has a hint, Scan QR and "Use words instead"; a pasted phrase or key that is taken leaves the clipboard. See [Import: recovery phrase and private key](#import-recovery-phrase-and-private-key). |
 | 2026-12-18 | Bottom action area of a step (Max): a filled button with no text button under it sits at the Paper spot (`useBottomGap`), no longer one empty text button row higher, so the content has the room. A step with a text button keeps the group of 2026-12-17: the text button ends at `useLinkBottomGap` (above the iPhone home indicator zone), the filled button one row higher. The import screens (`pinFooter`) pin Continue with the keyboard closed only while the heading and the first field show above it; else it ends the content until the keyboard opens. See [Text button](#text-button) and [Import: recovery phrase and private key](#import-recovery-phrase-and-private-key). |
 | 2026-12-18 | Manage profiles: a tap on a row switches (product owner): the row of another profile opens that profile through the same switch as "Select profile" (unlock prompt, "Opening" overlay, result, then Home); it replaces "a tap on a row does nothing" (the rows looked like the "Select profile" rows and felt dead). The open profile's row does nothing and has no press feedback; screen readers hear it as selected, not as a button ("Select profile" closes its sheet there, this page has none). Press feedback: the Material ripple on Android, the dimmed row (0.8) on iOS. The drag handle and the Move buttons keep their own touch targets outside the row's press; a drag does not switch. |
+| 2026-12-18 | No second free Valu ID (product owner): a user who has a Valu ID, or one being made, never sees "Create your Valu ID". The search of a restored or recovered profile also asks the Valu server (the claim's status read) and Home follows one table (`src/redesign/state/valuIdSearch.js` `homeAnswer`): found on the chain wins; the server says the ID is being made: "Making your Valu ID" / "It usually takes about 5 minutes." (no name); the server says it exists and the chain shows none: "Your Valu ID is taking longer" / "No action needed." (no name); no answer from the chain or the server: "Waiting for a connection." with "Try again"; "Create your Valu ID" only when the server says no ID and no request and the chain says none. See [Valu ID row](#valu-id-row). |
 
 ### Artboards
 
@@ -1187,8 +1188,22 @@ sections in `credentials/credentialSections.js`, sheet
   others stay yours.", one row per ID newest first with "Newest" on the
   first, the selected row with the soft fill, the full blue outline and a
   filled radio mark, never a bar on the left edge; blue "Use this ID" and
-  "Not now"); none found: the Skip row. "Your profile is ready" shows "Your
+  "Not now"); none found: the Skip row, only when the Valu server also says
+  the wallet has no ID and no request. "Your profile is ready" shows "Your
   Valu ID" and the ID when the search already found exactly one.
+- The server's answer (product owner, 2026-12-18: no second free Valu ID).
+  The same search asks the Valu server for the wallet's account (the
+  claim's status read: being made, has one, none, no answer). The chain
+  decides "found"; else: being made: the Registering row without the name
+  ("Making your Valu ID" / "It usually takes about 5 minutes."; sheet
+  "Making your Valu ID", "It usually takes about 5 minutes. You can close
+  the app.", no button); has one but the chain shows none: the Taking
+  longer row without the name ("Your Valu ID is taking longer" / "No action
+  needed."; sheet "Taking longer than usual", "We keep trying. You can
+  close the app.", no button); no answer from the chain or the server:
+  "Waiting for a connection." with "Try again". No Create row in any of
+  these; the quiet search goes on, and the row stays while it runs. Once the
+  chain has the ID: "Valu ID found".
 - Not built yet: the slow dash motion and the success motion of the
   mockup; the count inside the hexagon of "Choose your Valu ID".
 
