@@ -39,7 +39,7 @@
 //   committed, registered -> kept pending (the chain decides "registered").
 // A read that fails or answers something else changes nothing.
 // Never shows or logs a key, a signature or a token.
-import {useCallback, useRef} from 'react';
+import {useCallback, useRef, useSyncExternalStore} from 'react';
 import {useFocusEffect} from '@react-navigation/native';
 import {useSelector, useStore} from 'react-redux';
 import {serverTextOf} from '../credentials/serverText';
@@ -73,6 +73,22 @@ export const recheckDelay = (id, now = Date.now()) => {
 // Account hashes with a claim running in this app run: the chain check waits for it.
 const running = new Set();
 export const claimRunning = accountHash => running.has(accountHash);
+// The record of a claim from the moment it starts (memory, per account hash), until the claim ends:
+// Home shows "Making your Valu ID" at once (state/oneIdPerApp.js shownLook), not the old offer row
+// while the record is still being stored (QA r12: about 2 seconds after Continue).
+const starts = new Map();
+const startListeners = new Set();
+const setStart = (accountHash, pending) => {
+  if (pending) starts.set(accountHash, pending);
+  else starts.delete(accountHash);
+  startListeners.forEach(fn => fn());
+};
+export const claimStartOf = accountHash => (accountHash ? starts.get(accountHash) ?? null : null);
+const subscribeStarts = fn => {
+  startListeners.add(fn);
+  return () => startListeners.delete(fn);
+};
+export const useClaimStart = accountHash => useSyncExternalStore(subscribeStarts, () => claimStartOf(accountHash));
 
 // The statuses that block a new claim for the profile (one ID per profile). A "claiming" record that
 // never sent its request holds nothing once no claim runs (the app stopped during it).
@@ -92,6 +108,18 @@ export async function startValuIdClaim(label, {getState, now = Date.now}, deps =
   // The profile and session the claim is for: every signed request is bound to them.
   const sessionScope = captureSessionScope(state);
   running.add(accountHash);
+  const network = valuNetworkOf(account);
+  const claimedAt = now();
+  const pending = {
+    fqn: freeIdFqn(label),
+    label,
+    identityAddress: freeIdAddress(label, network) ?? '',
+    network,
+    status: 'claiming',
+    claimedAt,
+    sent: false,
+  };
+  setStart(accountHash, pending);
   try {
     let before;
     try {
@@ -100,17 +128,6 @@ export async function startValuIdClaim(label, {getState, now = Date.now}, deps =
       return null;
     }
     if (holds(before)) return null;
-    const network = valuNetworkOf(account);
-    const claimedAt = now();
-    const pending = {
-      fqn: freeIdFqn(label),
-      label,
-      identityAddress: freeIdAddress(label, network) ?? '',
-      network,
-      status: 'claiming',
-      claimedAt,
-      sent: false,
-    };
     try {
       await writeValuId(accountHash, cur => (holds(cur) ? undefined : pending));
     } catch (e) {
@@ -180,6 +197,7 @@ export async function startValuIdClaim(label, {getState, now = Date.now}, deps =
     }
   } finally {
     running.delete(accountHash);
+    setStart(accountHash, null);
   }
 }
 
