@@ -38,15 +38,13 @@ jest.mock('../../../utils/keychain/deviceLock', () => ({
     FAILED: 'DEVICE_LOCK_FAILED',
   },
   createDeviceLockSecret: (...a) => mockCreate(...a),
-  getDeviceLockSecretStatus: jest.fn(),
+  getDeviceLockSecretStatus: async () => (mockPhone.secret == null ? 'missing' : 'present'),
   getDeviceLockSupport: jest.fn(),
 }));
-let mockReplaceable = true;
-jest.mock('../deviceLockProbe', () => ({
-  ...jest.requireActual('../deviceLockProbe'),
-  secretReplaceable: async () => mockReplaceable,
-}));
-jest.mock('../../../utils/asyncStore/authDataStorage', () => ({readStoredAccounts: jest.fn(async () => [])}));
+// The phone the REAL guard (deviceLockProbe.secretReplaceable) reads: the durable account list and
+// the stored phone lock secret. Nothing of the guard is mocked.
+let mockPhone;
+jest.mock('../../../utils/asyncStore/authDataStorage', () => ({readStoredAccounts: async () => mockPhone.accounts}));
 import LockWallet from '../screens/LockWallet';
 
 const SECRET = Buffer.alloc(32, 1).toString('base64');
@@ -68,6 +66,16 @@ const makeOb = changes => ({
   ...changes,
 });
 const failWith = code => Object.assign(new Error('x'), {code});
+// The native setup (createDeviceLockSecret) as the keychain runs it: beforeStore, then the write of
+// the new secret (no prompt), then the system prompt; `prompt` is what the prompt does.
+const nativeSetup = (prompt = 'ok') => async (title, {beforeStore}) => {
+  const secret = SECRET;
+  if (!(await beforeStore())) throw failWith('DEVICE_LOCK_CANCELLED');
+  mockPhone.secret = secret;
+  if (prompt !== 'ok') throw failWith(prompt);
+  return secret;
+};
+const restoredPhone = () => ({accounts: [{accountHash: 'old', deviceLock: true}, {accountHash: 'pw'}], secret: null});
 
 const render = async () => {
   const listeners = {};
@@ -91,7 +99,7 @@ const render = async () => {
 describe('Lock ValuMe step', () => {
   beforeEach(() => {
     mockCreate.mockReset();
-    mockReplaceable = true;
+    mockPhone = {accounts: [], secret: null};
   });
 
   it('Use Face ID: proves the secret with the system prompt, keeps it as the password, skips the password steps', async () => {
@@ -210,7 +218,7 @@ describe('Lock ValuMe step', () => {
 
   it('a wallet on this phone still uses the stored secret: nothing is written, the run goes on to Create password', async () => {
     mockOb = makeOb();
-    mockReplaceable = false;
+    mockPhone = {accounts: [{accountHash: 'a', deviceLock: true}], secret: 'theirs'};
     const {tree, navigation} = await render();
     await act(async () => {
       await byId(tree, 'lock-device')[0].props.onPress();
@@ -222,14 +230,15 @@ describe('Lock ValuMe step', () => {
     expect(navigation.navigate).not.toHaveBeenCalled();
   });
 
-  it('retry after a closed prompt: the second tap runs the setup again and goes on', async () => {
+  it('retry after a closed prompt (no phone lock profile on the phone): the second tap writes again and goes on', async () => {
     mockOb = makeOb();
-    mockCreate.mockRejectedValueOnce(failWith('DEVICE_LOCK_CANCELLED')).mockResolvedValueOnce(SECRET);
+    mockCreate.mockImplementationOnce(nativeSetup('DEVICE_LOCK_CANCELLED')).mockImplementationOnce(nativeSetup());
     const {tree, navigation} = await render();
     await act(async () => {
       await byId(tree, 'lock-device')[0].props.onPress();
     });
     expect(navigation.navigate).not.toHaveBeenCalled();
+    expect(mockPhone.secret).toBe(SECRET);
     await act(async () => {
       await byId(tree, 'lock-device')[0].props.onPress();
     });
@@ -239,15 +248,54 @@ describe('Lock ValuMe step', () => {
     expect(mockOb.setDeviceLock).not.toHaveBeenCalled();
   });
 
+  it('restore: a prompt closed after the write stays on the step; the retry never writes again, it goes to Create password', async () => {
+    mockOb = makeOb({path: 'import'});
+    mockPhone = restoredPhone();
+    mockCreate.mockImplementation(nativeSetup('DEVICE_LOCK_CANCELLED'));
+    const {tree, navigation} = await render();
+    await act(async () => {
+      await byId(tree, 'lock-device')[0].props.onPress();
+    });
+    // The cancel stays on Lock (product rule), the secret was written.
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(mockOb.setDeviceLock).not.toHaveBeenCalled();
+    expect(mockPhone.secret).toBe(SECRET);
+    // The stored secret is present next to a phone lock profile: no proof it opens nothing.
+    await act(async () => {
+      await byId(tree, 'lock-device')[0].props.onPress();
+    });
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+    expect(mockOb.setDeviceLock).toHaveBeenCalledWith({supported: false, reason: 'in-use', biometric: false});
+    expect(navigation.replace).toHaveBeenCalledWith('CreatePassword');
+  });
+
+  it('restore: the last-moment check refuses when the secret came back meanwhile: nothing written, Create password', async () => {
+    mockOb = makeOb({path: 'import'});
+    mockPhone = restoredPhone();
+    mockCreate.mockImplementation(async (title, opts) => {
+      // Another setup wrote a secret between the tap and this write.
+      mockPhone.secret = 'other';
+      return nativeSetup()(title, opts);
+    });
+    const {tree, navigation} = await render();
+    await act(async () => {
+      await byId(tree, 'lock-device')[0].props.onPress();
+    });
+    expect(mockPhone.secret).toBe('other');
+    expect(mockOb.setPassword).not.toHaveBeenCalledWith(SECRET);
+    expect(navigation.replace).toHaveBeenCalledWith('CreatePassword');
+  });
+
   it('closed prompts never send the run to the password steps, however many', async () => {
     mockOb = makeOb();
-    mockCreate.mockRejectedValue(failWith('DEVICE_LOCK_CANCELLED'));
+    mockCreate.mockImplementation(nativeSetup('DEVICE_LOCK_CANCELLED'));
     const {tree, navigation} = await render();
     for (let i = 0; i < 3; i += 1) {
       await act(async () => {
         await byId(tree, 'lock-device')[0].props.onPress();
       });
     }
+    expect(mockCreate).toHaveBeenCalledTimes(3);
     expect(mockOb.setDeviceLock).not.toHaveBeenCalled();
     expect(navigation.replace).not.toHaveBeenCalled();
   });
@@ -284,18 +332,56 @@ describe('Lock ValuMe step', () => {
     expect(navigation.replace).toHaveBeenCalledWith('CreatePassword');
   });
 
+  it('failure, closed prompt, failure: not twice in a row, the step stays (re-review finding 2)', async () => {
+    mockOb = makeOb();
+    mockCreate
+      .mockImplementationOnce(nativeSetup('DEVICE_LOCK_FAILED'))
+      .mockImplementationOnce(nativeSetup('DEVICE_LOCK_CANCELLED'))
+      .mockImplementationOnce(nativeSetup('DEVICE_LOCK_FAILED'))
+      .mockImplementationOnce(nativeSetup('DEVICE_LOCK_FAILED'));
+    const {tree, navigation} = await render();
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        await byId(tree, 'lock-device')[0].props.onPress();
+      });
+    }
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(mockOb.setDeviceLock).not.toHaveBeenCalled();
+    expect(byId(tree, 'error-text')[0].props.children).toBe('The phone lock did not work. Try again.');
+    // The next failure is the second in a row: confirmed.
+    await act(async () => {
+      await byId(tree, 'lock-device')[0].props.onPress();
+    });
+    expect(navigation.replace).toHaveBeenCalledWith('CreatePassword');
+  });
+
+  it('a success ends a run of failures', async () => {
+    mockOb = makeOb();
+    mockCreate.mockImplementationOnce(nativeSetup('DEVICE_LOCK_FAILED')).mockImplementationOnce(nativeSetup());
+    const {tree, navigation} = await render();
+    await act(async () => {
+      await byId(tree, 'lock-device')[0].props.onPress();
+    });
+    await act(async () => {
+      await byId(tree, 'lock-device')[0].props.onPress();
+    });
+    expect(navigation.navigate).toHaveBeenCalledWith('CreateValuId');
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
   it('a secret that became used between the tap and the write: nothing written, Create password', async () => {
     mockOb = makeOb();
-    mockCreate.mockImplementation(async (title, {beforeStore}) => {
-      mockReplaceable = false;
-      if (!(await beforeStore())) throw failWith('DEVICE_LOCK_CANCELLED');
-      return SECRET;
+    mockCreate.mockImplementation(async (title, opts) => {
+      // A phone lock profile appeared since the tap (its secret is the stored one).
+      mockPhone = {accounts: [{accountHash: 'a', deviceLock: true}], secret: 'theirs'};
+      return nativeSetup()(title, opts);
     });
     const {tree, navigation} = await render();
     await act(async () => {
       await byId(tree, 'lock-device')[0].props.onPress();
     });
     expect(mockOb.setPassword).not.toHaveBeenCalledWith(SECRET);
+    expect(mockPhone.secret).toBe('theirs');
     expect(navigation.replace).toHaveBeenCalledWith('CreatePassword');
   });
 });

@@ -14,7 +14,6 @@ import {
   deviceLockButton,
   deviceLockLead,
   deviceLockWords,
-  forgetSecretWrite,
   lockCopy,
   probeDeviceLock,
   secretReplaceable,
@@ -149,59 +148,76 @@ describe('Lock ValuMe: a phone lock confirmed not to work (review findings 1 and
   });
 });
 
-describe('Lock ValuMe: restore, a closed prompt after a replacement secret was written (review finding 1)', () => {
-  const restoreDeps = () => {
-    const state = {status: 'missing'};
+describe('Lock ValuMe: a write never replaces a secret that opens a profile on the phone (re-review finding 1)', () => {
+  // A small model of the phone: the durable account list (hashes come from profile names, so a
+  // removed and re-added profile has the same hash) and the stored phone lock secret.
+  const phone = () => {
+    const state = {accounts: [], secret: null};
+    const hash = name => `hash(${name})`;
     return {
       state,
-      deps: {
-        readStoredAccounts: jest.fn(async () => [{accountHash: 'old', deviceLock: true}, {accountHash: 'pw'}]),
-        getDeviceLockSecretStatus: jest.fn(async () => state.status),
+      add: (name, secret) => {
+        state.accounts.push({accountHash: hash(name), deviceLock: secret != null, secret});
       },
+      remove: name => {
+        state.accounts = state.accounts.filter(a => a.accountHash !== hash(name));
+      },
+      deps: {
+        readStoredAccounts: jest.fn(async () => state.accounts.map(({accountHash, deviceLock}) => ({accountHash, deviceLock}))),
+        getDeviceLockSecretStatus: jest.fn(async () => (state.secret == null ? 'missing' : 'present')),
+      },
+      // The write the Lock step makes when the check allows it (the old forWrite call shape).
+      write: async (secret, deps) => {
+        const ok = await secretReplaceable({deps, forWrite: true});
+        if (ok) state.secret = secret;
+        return ok;
+      },
+      opens: () => state.accounts.filter(a => a.deviceLock && a.secret === state.secret).map(a => a.accountHash),
     };
   };
-  beforeEach(() => forgetSecretWrite());
 
-  it('the replacement this run wrote may be written over again: a retry after a cancel works', async () => {
-    const {state, deps} = restoreDeps();
-    await expect(secretReplaceable({deps})).resolves.toBe(true);
-    await expect(secretReplaceable({deps, forWrite: true})).resolves.toBe(true);
-    // The write happened; the prompt was closed: the stored secret is now present.
-    state.status = 'present';
-    await expect(secretReplaceable({deps})).resolves.toBe(true);
-    await expect(probeDeviceLock({deps: {...deps, getDeviceLockSupport: async () => ({supported: true, biometric: true})}})).resolves.toMatchObject({
-      supported: true,
+  it('restore with dead A and B, create C, remove A, a new A on C\'s secret, remove C, restore B: never writes over A\'s secret', async () => {
+    const p = phone();
+    // Restore from backup: A and B are phone lock profiles whose secret is gone for good.
+    p.add('A', 'old');
+    p.add('B', 'old');
+    expect(await p.write('s1', p.deps)).toBe(true);
+    // Create C with that secret; remove A; Add profile makes a new A on the same secret; remove C.
+    p.add('C', 's1');
+    p.remove('A');
+    p.add('A', 's1');
+    p.remove('C');
+    expect(p.opens()).toEqual(['hash(A)']);
+    // Restore B again in the same app run: the Lock step must not write.
+    await expect(secretReplaceable({deps: p.deps})).resolves.toBe(false);
+    expect(await p.write('s2', p.deps)).toBe(false);
+    expect(p.state.secret).toBe('s1');
+    expect(p.opens()).toEqual(['hash(A)']);
+  });
+
+  it('restore: a prompt closed after the write leaves a present secret: the retry is refused (then Create password)', async () => {
+    const p = phone();
+    p.add('old', 'gone');
+    p.add('pw', null);
+    expect(await p.write('s1', p.deps)).toBe(true);
+    await expect(secretReplaceable({deps: p.deps})).resolves.toBe(false);
+    await expect(probeDeviceLock({deps: {...p.deps, getDeviceLockSupport: async () => ({supported: true, biometric: true})}})).resolves.toMatchObject({
+      supported: false,
+      reason: 'in-use',
     });
   });
 
-  it('a new phone lock profile made with that secret: never written over again', async () => {
-    const {state, deps} = restoreDeps();
-    await expect(secretReplaceable({deps, forWrite: true})).resolves.toBe(true);
-    state.status = 'present';
-    deps.readStoredAccounts.mockImplementation(async () => [{accountHash: 'old', deviceLock: true}, {accountHash: 'new', deviceLock: true}]);
-    await expect(secretReplaceable({deps})).resolves.toBe(false);
-  });
-
-  it('a check that was not for a write records nothing: a present secret still refuses', async () => {
-    const {state, deps} = restoreDeps();
-    await expect(secretReplaceable({deps})).resolves.toBe(true);
-    state.status = 'present';
-    await expect(secretReplaceable({deps})).resolves.toBe(false);
-  });
-
-  it('no phone lock profile on the phone: the first new one is never written over', async () => {
-    const deps = {
-      readStoredAccounts: jest.fn(async () => []),
-      getDeviceLockSecretStatus: jest.fn(async () => 'present'),
-    };
-    await expect(secretReplaceable({deps, forWrite: true})).resolves.toBe(true);
-    deps.readStoredAccounts.mockImplementation(async () => [{accountHash: 'p1', deviceLock: true}]);
-    await expect(secretReplaceable({deps})).resolves.toBe(false);
+  it('no phone lock profile on the phone: a retry may write again, and the first new one is never written over', async () => {
+    const p = phone();
+    expect(await p.write('s1', p.deps)).toBe(true);
+    expect(await p.write('s2', p.deps)).toBe(true);
+    p.add('P1', 's2');
+    expect(await p.write('s3', p.deps)).toBe(false);
+    expect(p.opens()).toEqual(['hash(P1)']);
   });
 });
 
 describe('Lock ValuMe: is it offered on this phone', () => {
-  beforeEach(() => forgetSecretWrite());
   const deps = (support, status = 'missing', stored = []) => ({
     getDeviceLockSupport: jest.fn(async () => support),
     getDeviceLockSecretStatus: jest.fn(async () => status),

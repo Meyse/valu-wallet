@@ -86,12 +86,13 @@ export default function LockWallet({navigation}) {
         createDeviceLockSecret(SETUP_PROMPT, {
           beforeStore: async () => {
             if (mine !== attempt.current) return false;
-            refused = !(await secretReplaceable({forWrite: true}));
+            refused = !(await secretReplaceable());
             return !refused;
           },
         }),
       );
       if (mine !== attempt.current) return;
+      failures.current = 0;
       ob.setPassword(secret);
       ob.setUseBiometrics(false);
       ob.setLockChoice('device');
@@ -102,8 +103,12 @@ export default function LockWallet({navigation}) {
         toPasswordFlow('in-use');
         return;
       }
-      // A closed prompt changes nothing: the button stays for a retry.
-      if (e?.code === DEVICE_LOCK_ERRORS.CANCELLED) return;
+      // A closed prompt changes nothing: the button stays for a retry. It also ends a run of
+      // failures, so only the same failure twice IN A ROW counts as confirmed.
+      if (e?.code === DEVICE_LOCK_ERRORS.CANCELLED) {
+        failures.current = 0;
+        return;
+      }
       failures.current += 1;
       if (FINAL.has(e?.code) || failures.current >= 2) {
         toPasswordFlow('setup-failed');
