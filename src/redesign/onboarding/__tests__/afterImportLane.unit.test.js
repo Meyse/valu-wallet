@@ -89,3 +89,64 @@ describe('import lane: a wait of a lane that was left never navigates', () => {
     unmount();
   });
 });
+
+// Final review, finding 2: the key or the words edited during the wait after Continue. The lane
+// gives useAfterImport the value it would import now (ImportKey, ImportPhrase); a change of it
+// cancels the wait, so the value submitted earlier never goes on.
+describe('import lane: an edit of the input during the wait cancels it', () => {
+  const renderInput = () => {
+    const ob = {current: null};
+    const nav = makeNavigation();
+    let submit;
+    function Lane({input}) {
+      const onboarding = useOnboarding();
+      const afterImport = useAfterImport(onboarding, nav, input);
+      submit = () => afterImport('ImportKey', step => nav.navigate(step));
+      return null;
+    }
+    function Probe() {
+      ob.current = useOnboarding();
+      return null;
+    }
+    let renderer;
+    const tree = input => (
+      <OnboardingProvider>
+        <Probe />
+        <Lane input={input} />
+      </OnboardingProvider>
+    );
+    act(() => {
+      renderer = create(tree('key-A'));
+    });
+    return {ob, nav, submit: () => act(() => submit()), setInput: v => act(() => renderer.update(tree(v))), unmount: () => act(() => renderer.unmount())};
+  };
+
+  it.each([
+    ['another valid value', 'key-B'],
+    ['a value that cannot go on', null],
+  ])('Continue, then the input changes to %s: the wait never navigates', async (_, edited) => {
+    const {ob, nav, submit, setInput, unmount} = renderInput();
+    submit();
+    setInput(edited);
+    await answer(ob);
+    expect(nav.navigate).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it('Continue, a render with the same input: the wait still routes; Continue after an edit routes once', async () => {
+    const {ob, nav, submit, setInput, unmount} = renderInput();
+    submit();
+    setInput('key-A');
+    await answer(ob);
+    expect(nav.navigate).toHaveBeenCalledTimes(1);
+    unmount();
+
+    const second = renderInput();
+    second.submit();
+    second.setInput('key-B');
+    second.submit();
+    await answer(second.ob);
+    expect(second.nav.navigate).toHaveBeenCalledTimes(1);
+    second.unmount();
+  });
+});

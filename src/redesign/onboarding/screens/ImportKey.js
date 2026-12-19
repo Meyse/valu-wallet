@@ -49,7 +49,6 @@ function KeyReveal({target, extra}) {
 export default function ImportKey({navigation, route}) {
   useSecureScreen();
   const ob = useOnboarding();
-  const afterImport = useAfterImport(ob, navigation);
   const camera = useCameraGate(navigation);
   const prefill = route?.params?.key;
   const [key, setKey] = useState(prefill ?? '');
@@ -77,6 +76,8 @@ export default function ImportKey({navigation, route}) {
   }, [prefill, navigation]);
 
   const result = checkPrivateKey(key);
+  // An edit of the key during the probe wait after Continue cancels that wait (useAfterImport).
+  const afterImport = useAfterImport(ob, navigation, result.status === 'valid' ? result.key : null);
   // The error shows when the user leaves the field or pastes a key, not on every keystroke.
   const invalid = checked && result.status === 'invalid';
 
