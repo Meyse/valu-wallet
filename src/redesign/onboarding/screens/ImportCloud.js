@@ -16,6 +16,7 @@ import {backupDateText, openCloudBackup} from '../../../utils/cloudBackup/cloudB
 import {cloudErrorKind} from '../../../utils/cloudBackup/cloudErrors';
 import {cloudCopy} from '../../cloud/useCloudStore';
 import {useOnboarding} from '../OnboardingContext';
+import {useAfterImport} from '../import/afterImport';
 import {RIPPLE_ICON} from '../../components/press';
 
 const PASSWORD_PROPS = Platform.select({
@@ -25,6 +26,7 @@ const PASSWORD_PROPS = Platform.select({
 
 export default function ImportCloud({navigation}) {
   const ob = useOnboarding();
+  const afterImport = useAfterImport(ob, navigation);
   const found = ob.cloudBackup;
   const copy = cloudCopy(found?.kind);
   const [password, setPassword] = useState('');
@@ -68,7 +70,7 @@ export default function ImportCloud({navigation}) {
       // Replace: the backup is open and the file is dropped, so Back from the next step goes to
       // Welcome with the import sheet, not to this screen with nothing to unlock.
       ob.sheetReturn.current = 'ways';
-      ob.afterImport(ROUTES.importCloud, step => navigation.replace(step));
+      afterImport(ROUTES.importCloud, step => navigation.replace(step));
     } catch (e) {
       if (mine !== attempt.current) return;
       const kind = cloudErrorKind(e);

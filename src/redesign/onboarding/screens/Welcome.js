@@ -32,6 +32,7 @@ import {
 import TestnetSheet, {TESTNET_TAPS} from '../TestnetSheet';
 import Icon from '../../components/Icon';
 import {useOnboarding} from '../OnboardingContext';
+import {useAfterImport} from '../import/afterImport';
 import {setHoldOnboarding} from '../../state/redesignState';
 import {ROUTES, nextRoute} from '../../logic/steps';
 import ImportWaySheet from '../import/ImportWaySheet';
@@ -115,6 +116,7 @@ function WelcomeLayout({stacked, top, group, actions, marginBottom = 0, overflow
 // (no name step since 2026-12-17). Closing the import sheet leaves Add account.
 export default function Welcome({navigation, route}) {
   const ob = useOnboarding();
+  const afterImport = useAfterImport(ob, navigation);
   const reduce = useReducedMotion();
   const bottomGap = useBottomGap();
   const columnWidth = useColumnWidth();
@@ -181,7 +183,7 @@ export default function Welcome({navigation, route}) {
     onPhrase: phrase => {
       ob.setRecoverySecret(phrase);
       // The chip lane joins the import path where the phrase screen leaves it.
-      ob.afterImport(ROUTES.importPhrase, step => navigation.navigate(step));
+      afterImport(ROUTES.importPhrase, step => navigation.navigate(step));
     },
     onLocked: ordinal => {
       ob.setNfcBackup(ordinal);

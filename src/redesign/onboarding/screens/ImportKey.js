@@ -20,6 +20,7 @@ import {REVEAL_MARGIN} from '../../components/revealTarget';
 import {isShortScreen} from '../../components/shortScreen';
 import {colors, radius, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
+import {useAfterImport} from '../import/afterImport';
 import useSecureScreen from '../../components/useSecureScreen';
 import {useCameraGate} from '../import/cameraGate';
 import {clearPastedSecret, readClipboard} from '../import/pasteSecret';
@@ -48,6 +49,7 @@ function KeyReveal({target, extra}) {
 export default function ImportKey({navigation, route}) {
   useSecureScreen();
   const ob = useOnboarding();
+  const afterImport = useAfterImport(ob, navigation);
   const camera = useCameraGate(navigation);
   const prefill = route?.params?.key;
   const [key, setKey] = useState(prefill ?? '');
@@ -92,7 +94,7 @@ export default function ImportKey({navigation, route}) {
       return;
     }
     ob.setRecoverySecret(result.key);
-    ob.afterImport(ROUTES.importKey, step => navigation.navigate(step));
+    afterImport(ROUTES.importKey, step => navigation.navigate(step));
   };
 
   const scan = () => {

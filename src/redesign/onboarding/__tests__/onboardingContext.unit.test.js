@@ -145,6 +145,27 @@ describe('whenDeviceLockKnown', () => {
     unmount();
   });
 
+  it('afterImport: a cancelled wait (the lane was left) routes nowhere; a newer lane replaces an older wait', async () => {
+    const {ob, unmount} = renderOnboarding();
+    const qr = jest.fn();
+    const key = jest.fn();
+    let cancel;
+    act(() => {
+      cancel = ob.current.afterImport('ScanQr', qr);
+    });
+    act(() => cancel());
+    act(() => {
+      ob.current.afterImport('ImportPhrase', jest.fn());
+    });
+    act(() => {
+      ob.current.afterImport('ImportKey', key);
+    });
+    await act(async () => ob.current.setDeviceLock({supported: false, reason: 'os-version', biometric: false}));
+    expect(qr).not.toHaveBeenCalled();
+    expect(key).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
   it('a phone lock without biometrics gives no Lock step and no Use Face ID step (Create password only)', () => {
     const {ob, unmount} = renderOnboarding();
     // The legacy check says biometry; the probe that answered says none: the probe decides.

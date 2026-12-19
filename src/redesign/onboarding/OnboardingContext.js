@@ -52,8 +52,8 @@ export function OnboardingProvider({
         resolve(lock);
       });
     });
-  // Each reset starts a new run: a wait of an import lane from an earlier run routes nowhere.
-  const runEpoch = useRef(0);
+  // The one wait of an import lane that may still route (a token). A newer wait, its cancel (the lane
+  // left: useAfterImport) or a reset (a new run) drops it, so only the latest lane on screen routes.
   const importWait = useRef(null);
   const [lockChoice, setLockChoice] = useState(null);
   const [testProfile, setTestProfile] = useState(initialTestProfile);
@@ -158,21 +158,26 @@ export function OnboardingProvider({
       // The step after an import lane (`lane`: its route), given to `go`. It waits for the shared
       // phone lock probe as Welcome does (at most 3 s), so a fast lane never routes before the probe
       // answered (a phone with the Lock step would get Create password). Add profile needs no probe.
-      // One wait at a time; a reset (a new run) drops it.
+      // Returns a cancel: the lane calls it when it is left (useAfterImport), so a wait of a lane that
+      // is gone (another lane, Back) never navigates. A newer call replaces the wait (a second tap
+      // routes once); a reset (a new run) drops it.
       afterImport: (lane, go) => {
         const route = lock => nextRoute('import', lane, flowFor(lock, biometryRef.current?.biometry === true, {add: mode === 'add'}));
+        importWait.current = null;
         if (mode === 'add' || deviceLockRef.current != null) {
           go(route(deviceLockRef.current));
-          return;
+          return () => {};
         }
-        if (importWait.current != null) return;
-        const epoch = runEpoch.current;
-        const wait = whenDeviceLockKnown();
-        importWait.current = wait;
-        wait.then(lock => {
-          if (importWait.current === wait) importWait.current = null;
-          if (epoch === runEpoch.current) go(route(lock));
+        const token = {};
+        importWait.current = token;
+        whenDeviceLockKnown().then(lock => {
+          if (importWait.current !== token) return;
+          importWait.current = null;
+          go(route(lock));
         });
+        return () => {
+          if (importWait.current === token) importWait.current = null;
+        };
       },
       testProfile,
       setTestProfile,
@@ -211,7 +216,6 @@ export function OnboardingProvider({
       sheetReturn,
       background,
       reset: () => {
-        runEpoch.current += 1;
         importWait.current = null;
         setValuIdChoice(null);
         valuIdDraft.current = null;

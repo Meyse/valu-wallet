@@ -28,6 +28,7 @@ import {
 import {ROUTES} from '../../logic/steps';
 import {colors, radius, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
+import {useAfterImport} from '../import/afterImport';
 import useSecureScreen from '../../components/useSecureScreen';
 import {clearPastedSecret, readClipboard} from '../import/pasteSecret';
 import {switchLane} from '../import/lanes';
@@ -43,6 +44,7 @@ const KEY_CHECK_LENGTH = 20;
 export default function ImportPhrase({navigation}) {
   useSecureScreen();
   const ob = useOnboarding();
+  const afterImport = useAfterImport(ob, navigation);
   const [count, setCount] = useState(DEFAULT_PHRASE_LENGTH);
   const [words, setWords] = useState(() => Array(DEFAULT_PHRASE_LENGTH).fill(''));
   const [focus, setFocus] = useState(0);
@@ -201,7 +203,7 @@ export default function ImportPhrase({navigation}) {
     if (!canContinue) return;
     // Also sets the shielded (Z) seed flag (24 words) and clears a name confirmed for another phrase.
     ob.setRecoverySecret(result.phrase);
-    ob.afterImport(ROUTES.importPhrase, step => navigation.navigate(step));
+    afterImport(ROUTES.importPhrase, step => navigation.navigate(step));
   };
 
   const useKey = () => {
