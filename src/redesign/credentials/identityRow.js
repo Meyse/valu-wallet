@@ -85,10 +85,11 @@ export const identityRowFor = ({state, reasonCode, loadError = false, passOffere
             sheet: {body: 'Check your connection and try again.', primary: {label: 'Try again', action: 'read'}},
           }
         : {state, ...MAKING_PASS};
-    // S7: Home fetches the HumanPass offer (humanPassOffer.js) and shows it as an open request card
-    // under "Requests & Credentials"; "See more" opens the Receive sheet. Until that card is there
-    // (the fetch runs, or failed: nothing alarming, no server text) the row says the pass is being
-    // made. Once the card is there, or the pass is in the wallet, the row goes. S8 (DONE): no row.
+    // S7: Home fetches the HumanPass and stores it by itself (humanPassOffer.js; Max, 2026-12-18);
+    // a HumanPass offer kept from an earlier app run is an open request row. Until the pass is
+    // stored or that row is there (the fetch runs, or failed: nothing alarming, no server text) the
+    // row says the pass is being made. Then the row goes (the ready row below may take its place).
+    // S8 (DONE): no row.
     case IDENTITY.PROOF_READY:
       return passOffered ? null : {state, ...MAKING_PASS};
     case IDENTITY.DONE:
@@ -124,14 +125,32 @@ export const identityStatusText = state => {
   }
 };
 
-// Which part the Home card slot shows: 'backup' first, then the identity row, else none (the
-// welcome card may show then). identity: the row (identityRowFor) or null. hidden: the states the
-// user hid ("Not now").
-export const homeSlotFor = ({backupCard, identity, hidden = []}) => {
+// Which part the Home card slot shows: 'backup' first, then the HumanPass ready row, then the
+// identity row, else none (the welcome card may show then). identity: the row (identityRowFor) or
+// null. hidden: the states the user hid ("Not now"). passReady: humanPassReadyRow(...) or null.
+export const homeSlotFor = ({backupCard, identity, hidden = [], passReady = null}) => {
   if (backupCard) return 'backup';
+  if (passReady) return 'passReady';
   if (identity && !hidden.includes(identity.state)) return 'identity';
   return null;
 };
+
+// The HumanPass ready row (Max, 2026-12-18): Home stored the HumanPass by itself (humanPassOffer.js,
+// entry autoStored), so the slot of the identity check row says so once, in the form of the Valu ID
+// ready row (solid pass with the check badge, the close mark, one shine). A tap opens the pass. As
+// the Valu ID ready row: stored as seen (per profile) the first time Home shows it, it stays for the
+// rest of that Home visit (kept: its id), and the close mark removes it at once. Not for a pass the
+// user accepted in the Receive sheet.
+export const HUMANPASS_READY = 'humanPassReady';
+// item: the stored HumanPass that Home stored by itself ({id}, useHumanPassOffer autoPass) or null.
+// seen: the id stored as seen for the profile (null: none; undefined: not read yet, no row).
+export const humanPassReadyRow = ({item, seen, kept = null}) => {
+  if (!item?.id || seen === undefined) return null;
+  if (seen === item.id && kept !== item.id) return null;
+  return {state: HUMANPASS_READY, title: 'Your HumanPass is ready', line: 'It is in Credentials.', id: item.id, close: ROW_CLOSE.DISMISS};
+};
+// The id to store as seen now: a ready row in the slot of a focused, uncovered Home, not stored yet.
+export const humanPassToMarkSeen = (row, seen, shown) => (shown && row?.id && seen !== row.id ? row.id : null);
 
 // The tall sheet "Get your HumanPass" on Home (Max, 2026-12-18; onboarding/screens/VerifyIdentity.js,
 // mode sheet): the route in the sheet stack of home/HomeShell.js.

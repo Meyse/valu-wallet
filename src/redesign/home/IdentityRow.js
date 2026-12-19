@@ -12,7 +12,7 @@
 // row then fades and folds up, the rows below move up; with Reduce Motion it only fades. Failure
 // and in-progress rows have no close button.
 // shine (Max, 2026-12-18, variation 3 of celebrations-part.html): the ready moment of the Valu ID
-// row. One band of light moves across the card from left to right, one time (about 900 ms), and a
+// row and of the HumanPass ready row. One band of light moves across the card from left to right, one time (about 900 ms), and a
 // thin blue-to-green edge shows around the card for a moment. No size change. The caller passes it
 // only once per ID and never with Reduce Motion. Decorative: hidden from screen readers.
 import React, {useEffect, useRef, useState} from 'react';
@@ -101,7 +101,8 @@ function Shine({width, height}) {
 // same form). loadError: S9 (the badge). art (optional): the tile in place of the pass-card fan.
 // style (optional): the card's place (the second of two rows sits closer).
 // onClose (optional): the row has a close button (row.close); called once the row has gone.
-export default function IdentityRow({row, loadError, busy = false, onPress, onClose, art, style, shine = false, testID = 'home-identity-row'}) {
+// hint (optional): what a tap opens, for screen readers (the HumanPass ready row opens the pass).
+export default function IdentityRow({row, loadError, busy = false, onPress, onClose, art, style, shine = false, hint = 'Opens details', testID = 'home-identity-row'}) {
   const reduceMotion = useReduceMotion();
   const closable = !!(onClose && row?.close);
   const fade = useRef(new Animated.Value(1)).current;
@@ -148,7 +149,7 @@ export default function IdentityRow({row, loadError, busy = false, onPress, onCl
           onPress={off ? undefined : onPress}
           accessibilityRole="button"
           accessibilityLabel={identityRowLabel(row)}
-          accessibilityHint={off ? undefined : 'Opens details'}
+          accessibilityHint={off ? undefined : hint}
           // A row with no action while busy (the Valu ID search's "Looking" row) is also disabled.
           accessibilityState={row?.busy === true ? {busy, disabled: true} : {busy}}
           android_ripple={off ? undefined : RIPPLE}

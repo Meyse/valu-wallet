@@ -546,30 +546,55 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
       act(() => renderer.unmount());
     });
 
-    it('shows the checked offer as a Pass card named HumanPass with the issuer; the identity row goes; a tap on the row opens Receive', async () => {
-      mockGetAttestation.mockResolvedValue({data: humanPass.deeplink});
+    // Max, 2026-12-18: the HumanPass that Home fetched is stored by itself (no Receive sheet, no
+    // Accept); Home shows "Your HumanPass is ready" once. Before: an open request row.
+    const {VALU_HUMANPASS_ISSUER} = require('../../credentials/humanPassOffer');
+    const checkedPass = identityID => {
       const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(humanPass.dataHex));
-      const card = {...describeCredential(mmrDescriptor), name: 'HumanPass', issuer: {iAddress: humanPass.issuer, name: 'ValuAttestation@'}};
-      mockCheckOffer.mockResolvedValue({phase: 'ready', result: {card, mmrDescriptor, signatureData}});
+      signatureData.identityID = identityID;
+      const card = {...describeCredential(mmrDescriptor), name: 'HumanPass', issuer: {iAddress: identityID, name: 'ValuLogin@'}};
+      return {phase: 'ready', result: {card, mmrDescriptor, signatureData}};
+    };
+    const storedNames = async () => {
+      const {requestAttestationData} = require('../../../utils/auth/authBox');
+      return Object.values(await requestAttestationData('attestations_provisioned')).map(e => [e.name, e.autoStored === true]);
+    };
+
+    it('stores the pass of the pinned Valu identity by itself: no request row; the ready row shows once, opens the pass; Activity "Pass received"', async () => {
+      mockGetAttestation.mockResolvedValue({data: humanPass.deeplink});
+      mockCheckOffer.mockResolvedValue(checkedPass(VALU_HUMANPASS_ISSUER.VRSC));
       let renderer = await renderHome();
       expect(mockGetAttestation).toHaveBeenCalledTimes(1);
-      expect(mockCheckOffer).toHaveBeenCalledTimes(1);
-      const text = textOf(renderer);
-      expect(has(renderer, 'home-requests')).toBe(true);
-      expect(text).toContain('ValuAttestation@');
-      expect(text).toContain('HumanPass');
-      // The tag of the card, as its own text.
-      expect(text.split('\n')).toContain('Pass');
+      expect(await storedNames()).toEqual([['HumanPass', true]]);
+      // No request row and no identity row: the ready row in its slot.
+      expect(has(renderer, 'home-requests')).toBe(false);
       expect(has(renderer, 'home-identity-row')).toBe(false);
-      // A row with no buttons: the row opens the sheet (Max, 2026-12-17).
-      expect(renderer.root.findAll(n => n.props.label === 'See more' || n.props.label === 'Dismiss')).toHaveLength(0);
-      const row = renderer.root.find(n => n.props.testID === 'home-request-open' && typeof n.props.onPress === 'function');
-      act(() => row.props.onPress());
-      expect(navigation.navigate).toHaveBeenCalledWith('RedesignReceiveCredential', {requestHex: expect.any(String)});
+      const row = () => renderer.root.find(n => n.props.testID === 'home-pass-ready-row' && n.props.accessibilityRole === 'button');
+      expect(row().props.accessibilityLabel).toBe('Your HumanPass is ready, It is in Credentials.');
+      expect(row().props.accessibilityHint).toBe('Opens your HumanPass');
+      expect(has(renderer, 'home-pass-ready-row-close')).toBe(true);
+      expect(textOf(renderer)).toContain('Pass received');
+      expect(textOf(renderer)).not.toContain('Pass Accepted');
+      // A tap opens the pass itself (the screen of its Activity row).
+      act(() => row().props.onPress());
+      expect(navigation.navigate).toHaveBeenCalledWith('RedesignCredentialDetail', {id: expect.stringMatching(/^[0-9a-f]{64}$/)});
       act(() => renderer.unmount());
-      // The card is open: the next visit sends nothing.
+      // Shown once: the next visit has no ready row and sends nothing.
       renderer = await renderHome();
+      expect(has(renderer, 'home-pass-ready-row')).toBe(false);
       expect(mockGetAttestation).toHaveBeenCalledTimes(1);
+      act(() => renderer.unmount());
+    });
+
+    it('a pass signed by the Valu identity of the other network: nothing stored, no row; "Identity verified" stays', async () => {
+      mockGetAttestation.mockResolvedValue({data: humanPass.deeplink});
+      mockCheckOffer.mockResolvedValue(checkedPass(VALU_HUMANPASS_ISSUER.VRSCTEST));
+      const renderer = await renderHome();
+      expect(mockCheckOffer).toHaveBeenCalledTimes(1);
+      expect(await storedNames()).toEqual([]);
+      expect(has(renderer, 'home-requests')).toBe(false);
+      expect(has(renderer, 'home-pass-ready-row')).toBe(false);
+      expect(textOf(renderer)).toContain('We are making your HumanPass.');
       act(() => renderer.unmount());
     });
   });

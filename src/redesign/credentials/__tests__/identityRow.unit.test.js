@@ -2,7 +2,7 @@
 // card slot (one thing at a time, the backup card first), and the sign-in gate (Valu only after
 // Verify now). Replaces the Phase 1 Home card tests (identityCard.unit.test.js): the card became a
 // row with a sheet, so the card's button/link fields became the sheet's primary/quiet actions.
-import {homeSlotFor, identityRowFor, identityRowLabel, identityRowOpens, identitySheetStale} from '../identityRow';
+import {homeSlotFor, humanPassReadyRow, humanPassToMarkSeen, identityRowFor, identityRowLabel, identityRowOpens, identitySheetStale} from '../identityRow';
 import {identityNeedsValuId} from '../valuIdRow';
 import {CAN_VERIFY} from '../proofOfPersonhoodStatus';
 import {IDENTITY} from '../proofOfPersonhoodStatus';
@@ -19,6 +19,25 @@ describe('Home slot', () => {
     // Hidden at S0, the check starts later: the S1 row shows.
     expect(homeSlotFor({backupCard: false, identity: identityRowFor({state: IDENTITY.STARTED}), hidden: [IDENTITY.NOT_STARTED]})).toBe('identity');
     expect(homeSlotFor({backupCard: false, identity: null})).toBeNull();
+  });
+
+  // Max, 2026-12-18: the HumanPass that Home stored by itself has one ready row, in the place of
+  // the identity row (the backup card first), shown one time as the Valu ID ready row.
+  it('the HumanPass ready row: after the backup card, before the identity row; shown once, kept for that visit', () => {
+    const item = {id: 'k1'};
+    const row = humanPassReadyRow({item, seen: null});
+    expect(row).toMatchObject({title: 'Your HumanPass is ready', line: 'It is in Credentials.', id: 'k1', close: 'dismiss'});
+    const identity = identityRowFor({state: IDENTITY.PROOF_READY});
+    expect(homeSlotFor({backupCard: true, identity, passReady: row})).toBe('backup');
+    expect(homeSlotFor({backupCard: false, identity, passReady: row})).toBe('passReady');
+    // Stored as seen when a shown Home has it in the slot; then it stays for that visit only.
+    expect(humanPassToMarkSeen(row, null, false)).toBeNull();
+    expect(humanPassToMarkSeen(row, null, true)).toBe('k1');
+    expect(humanPassReadyRow({item, seen: 'k1', kept: 'k1'})).toMatchObject({id: 'k1'});
+    expect(humanPassReadyRow({item, seen: 'k1'})).toBeNull();
+    // Not read yet, or no pass stored by itself: no row.
+    expect(humanPassReadyRow({item, seen: undefined})).toBeNull();
+    expect(humanPassReadyRow({item: null, seen: null})).toBeNull();
   });
 });
 

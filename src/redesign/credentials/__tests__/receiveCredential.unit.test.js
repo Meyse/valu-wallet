@@ -108,6 +108,26 @@ describe('Receive Credential sheet', () => {
     expect(Object.values(entry)[0]).toMatchObject({signer: 'test1.antafri.VRSCTEST@', signerID: 'i3ZLu4jgD78KBQnPdncBzRJh326GVMjmFC'});
   });
 
+  // Max, 2026-12-18: only the HumanPass that Home fetches from Valu is stored by itself. One from a
+  // scan or a deeplink keeps this sheet and its Accept, whoever signed it.
+  it('a scanned HumanPass is stored only after Accept, as an accepted pass (no auto mark)', async () => {
+    const {clearRequests, openRequests} = require('../credentialRequests');
+    clearRequests();
+    const tree = await open('humanpass-none');
+    expect(find(tree, 'receive-refusal')).toBeUndefined();
+    expect(find(tree, 'receive-accept').props.label).toBe('Accept Pass');
+    expect(mockSave).not.toHaveBeenCalled();
+    // Kept on Home as this profile's HumanPass request row until Accept.
+    expect(openRequests()).toEqual([expect.objectContaining({kind: 'pass', humanPassOf: 'acc'})]);
+    await act(async () => {
+      find(tree, 'receive-accept').props.onPress();
+    });
+    expect(mockSave).toHaveBeenCalledTimes(1);
+    const [entry] = Object.values(mockSave.mock.calls[0][0]);
+    expect(entry.name).toBe('HumanPass (test)');
+    expect(entry.autoStored).toBeUndefined();
+  });
+
   it('shows the text of the credentials file error when the save cannot read the file', async () => {
     mockSave.mockRejectedValueOnce(Object.assign(new Error('The credentials file could not be read'), {code: 'ATTESTATION_READ_ERROR'}));
     const tree = await open('gym-membership-none');

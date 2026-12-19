@@ -129,7 +129,8 @@ const storedTypeOf = entry => {
 };
 
 // The proof: the old "Valu Proof of Personhood", or the HumanPass (by its name or its type leaf).
-// Entries reach the store only through Accept, after the offer check.
+// Entries reach the store only after the offer check: through Accept, or stored by Home itself (the
+// HumanPass fetched from Valu and signed by the pinned Valu identity, humanPassOffer.js).
 export const isProofEntry = item =>
   !!item &&
   typeof item === 'object' &&
