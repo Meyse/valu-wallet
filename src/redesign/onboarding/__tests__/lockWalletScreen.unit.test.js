@@ -369,6 +369,31 @@ describe('Lock ValuMe step', () => {
     expect(navigation.replace).not.toHaveBeenCalled();
   });
 
+  it('a success resets the failure count: failure, success, Back to the step, one failure keeps the step', async () => {
+    mockOb = makeOb();
+    mockCreate
+      .mockImplementationOnce(nativeSetup('DEVICE_LOCK_FAILED'))
+      .mockImplementationOnce(nativeSetup())
+      .mockImplementationOnce(nativeSetup('DEVICE_LOCK_FAILED'));
+    const {tree, navigation} = await render();
+    await act(async () => {
+      await byId(tree, 'lock-device')[0].props.onPress();
+    });
+    await act(async () => {
+      await byId(tree, 'lock-device')[0].props.onPress();
+    });
+    expect(navigation.navigate).toHaveBeenCalledWith('CreateValuId');
+    // Back from the next step: the same step instance is on screen again (the stack keeps it).
+    act(() => navigation.fire('blur'));
+    await act(async () => {
+      await byId(tree, 'lock-device')[0].props.onPress();
+    });
+    // One failure after the success, not the second in a row: the step stays with its error.
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(mockOb.setDeviceLock).not.toHaveBeenCalled();
+    expect(byId(tree, 'error-text')[0].props.children).toBe('The phone lock did not work. Try again.');
+  });
+
   it('a secret that became used between the tap and the write: nothing written, Create password', async () => {
     mockOb = makeOb();
     mockCreate.mockImplementation(async (title, opts) => {
