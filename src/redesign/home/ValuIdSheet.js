@@ -36,6 +36,7 @@ import {
 import {useProfileLook, writeValuId} from '../state/profileLook';
 import {useValuIdRecheck} from '../state/valuIdClaim';
 import {useValuIdSearchState} from '../state/valuIdSearch';
+import {useOneIdPerApp} from '../state/useOneIdPerApp';
 import {noteValuIdSheetClosed} from './valuIdSheetClosed';
 import {DOT_GAP, DOT_SIZE as DOT, dotsTapPage} from './valuIdDotsTap';
 import {colors, type} from '../theme/tokens';
@@ -144,7 +145,9 @@ export default function ValuIdSheet({navigation}) {
   // A restored profile with no ID record: the server's answer of its search (being made, has one)
   // shows as the status without a name; the search itself runs on Home (useValuIdSearch).
   const search = useValuIdSearchState(accountHash);
-  const current = valuIdSheetBottom(look, now, search);
+  // The offer by Rule 3 (one free Valu ID per app, state/oneIdPerApp.js), as on Home.
+  const {look: shownLook} = useOneIdPerApp(navigation);
+  const current = valuIdSheetBottom(shownLook, now, search);
   const kept = useRef(current);
   if (current) kept.current = current;
   const bottom = kept.current;

@@ -50,6 +50,8 @@ import {useValuIdRecheck} from '../state/valuIdClaim';
 import {chooseValuId, searchBeforeOffer, useValuIdSearch} from '../state/valuIdSearch';
 import ValuIdChoiceList from '../credentials/ValuIdChoiceList';
 import {useProfileLook, writeValuId} from '../state/profileLook';
+import {identityRowAllowed} from '../state/oneIdPerApp';
+import {useOneIdPerApp} from '../state/useOneIdPerApp';
 import {
   IDENTITY_NEEDS_VALU_ID,
   VALU_ID_LOOKING_ROW,
@@ -146,6 +148,9 @@ export default function HomeScreen({navigation}) {
   // after 10 minutes, and the sheet says when the claim started).
   const look = useProfileLook(accountHash);
   const valuId = look?.valuId ?? null;
+  // One free Valu ID and one identity check per app (Max, 2026-12-19; state/oneIdPerApp.js): the
+  // look the rows show (a claim that started shows at once; the offer by Rule 3) and the rules.
+  const {look: shownLook, rules: appRules} = useOneIdPerApp(navigation);
   const [now, setNow] = useState(() => Date.now());
   const valuPending = valuId?.status === 'claiming' || valuId?.status === 'registering';
   useEffect(() => {
@@ -178,7 +183,7 @@ export default function HomeScreen({navigation}) {
   // "Looking" row (busy, no tap) shows until the answer, at most about 8 seconds.
   const [offerChecking, setOfferChecking] = useState(false);
   // A ready row whose tall sheet was just closed goes at once (as "Done" of its small sheet).
-  const homeRow = homeValuIdRow(look, now, keptValu, valuSearch);
+  const homeRow = homeValuIdRow(shownLook, now, keptValu, valuSearch);
   const offerRow = offerChecking && homeRow?.state === VALU_ID_ROW.OFFER ? VALU_ID_LOOKING_ROW : homeRow;
   const valuRow = offerRow?.state === VALU_ID_ROW.READY && valuIdClosedInSheet(accountHash, offerRow.fqn) ? null : offerRow;
   const mounted = useRef(true);
@@ -349,7 +354,8 @@ export default function HomeScreen({navigation}) {
   // Debug builds: a state chosen in Settings (device QA) instead of the real one.
   const preview = useIdentityPreview();
   const identityShown = preview ?? (identity.status ? {...identity.status, loadError: identity.loadError} : null);
-  const identityRow = identityShown ? identityRowFor({...identityShown, passOffered: !preview && (humanPass.offerOpen || humanPass.hasPass)}) : null;
+  // Rules 1 and 2 (state/oneIdPerApp.js): no entry that starts a check the rules leave out.
+  const identityRow = identityShown && (preview || identityRowAllowed(identityShown.state, appRules)) ? identityRowFor({...identityShown, passOffered: !preview && (humanPass.offerOpen || humanPass.hasPass)}) : null;
   const identityError = !!identityShown?.loadError;
   const slot = homeSlotFor({backupCard, identity: identityRow, hidden: preview ? [] : identityHidden});
   // The identity sheet follows the state while it is open, and keeps its last text while it closes
@@ -363,7 +369,7 @@ export default function HomeScreen({navigation}) {
   if (identityOpen) shownRow.current = {row: identityRow, loadError: identityError};
   // The identity check row of a profile with no Valu ID (Skip of both steps): the debug preview of
   // a state keeps the normal sheet.
-  const needsValuId = !preview && identityNeedsValuId(look, identityRow?.state, CAN_VERIFY);
+  const needsValuId = !preview && identityNeedsValuId(shownLook, identityRow?.state, CAN_VERIFY);
   // The open small sheet follows the state. A state that now opens the tall sheet (try again,
   // after the app was in the background) closes it: the next row tap follows identityRowOpens.
   const sheetStale = identitySheet && identitySheetStale({row: identityRow, needsValuId, preview: !!preview});

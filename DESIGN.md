@@ -92,6 +92,7 @@ same subject.
 | 2026-12-18 | Manage profiles: a tap on a row switches (product owner): the row of another profile opens that profile through the same switch as "Select profile" (unlock prompt, "Opening" overlay, result, then Home); it replaces "a tap on a row does nothing" (the rows looked like the "Select profile" rows and felt dead). The open profile's row does nothing and has no press feedback; screen readers hear it as selected, not as a button ("Select profile" closes its sheet there, this page has none). Press feedback: the Material ripple on Android, the dimmed row (0.8) on iOS. The drag handle and the Move buttons keep their own touch targets outside the row's press; a drag does not switch. |
 | 2026-12-18 | No second free Valu ID (product owner): a user who has a Valu ID, or one being made, never sees "Create your Valu ID". The search of a restored or recovered profile also asks the Valu server (the claim's status read) and Home follows one table (`src/redesign/state/valuIdSearch.js` `homeAnswer`): found on the chain wins; the server says the ID is being made: "Making your Valu ID" / "It usually takes about 5 minutes." (no name; a tap opens the tall [Valu ID sheet](#valu-id-sheet) with the making status, no name, no button); the server says it exists and the chain shows none, or does not answer: "Making your Valu ID" (as above) for the first 15 minutes after the profile was restored on this phone (the time of its welcome record; with none, from the first search of the app run; `MAKING_WINDOW_MS`), then "Your Valu ID is taking longer" / "No action needed." (no name; a tap opens the tall sheet with the taking-longer status); no other answer from the chain or the server: "Waiting for a connection." with "Try again"; "Create your Valu ID" only when the server says no ID and no request and the chain says none; its press searches once more first (the row shows "Looking for your Valu ID", busy) and opens the tall Valu ID sheet only when nothing was found. See [Valu ID row](#valu-id-row). |
 | 2026-12-18 | Valu ID sheet with three slides (Max, spec of 2026-12-18): the Home Valu ID row opens one tall sheet (detent 1.0, the platform chrome of the credential view: iOS grabber and X, Android handle and X, no visible title) in the states "Create your Valu ID" (offer; row line "Free. No more passwords."), "Making your Valu ID" and "Taking longer". It is the one tall sheet with a pager and dots: three slides (gradient line art, title 28 / 36, one line 16 / 22), three page dots that follow the swipe, and a fixed bottom part that does not move with it (one filled white button "Create your free Valu ID", or the status with the moving bar, or "Your Valu ID is ready", the ID and a white "Done" when the ID is made while it is open). Ready, Not made and Name not available keep the small sheet. The ready moment on Home is one shine across the row (variation 3 of `celebrations-part.html`), once per ID, none with Reduce Motion. The identity check row of a profile that skipped both steps opens the small sheet "First, create your Valu ID" (one white button), which leads to Create a Valu@ address and then to the same intro screen as in onboarding before the Sumsub check ("Get your HumanPass", the pass fan, Verify now and Do it later; `VerifyIdentity` in its Home mode). On this path "Do it later", Continue and Back go to Home. (Later the same day: that intro is a tall sheet over Home, see [Valu ID sheet](#valu-id-sheet).) For this sheet only, this replaces "no full height detent for a new sheet", the "no pager, no dots, no sideways swipe" of the Credentials tab, and the blue lone sheet button (the buttons of these Valu ID sheets are white). See [Valu ID sheet](#valu-id-sheet). |
+| 2026-12-19 | One free Valu ID and one identity check per app (Max): three hide-only rules, per network (a VRSCTEST and a VRSC profile do not count for each other), in `src/redesign/state/oneIdPerApp.js`. Rule 1: a profile with no Valu ID (none saved, none being made, none found by the restore search) has no entry that starts the identity check: no "Verify your identity", "Finish your identity check" or "Check your ID again" row on Home, no way into Identity check from the Profile tab (the row is left out, or dimmed with the status of a check it has), and no onboarding step (Skip of "Choose your Valu ID" goes on to Customize your profile; a recovered profile waits for its search, Verify now busy, then the step goes on by itself). An ID being made counts as one. The status of a check it has stays. So "First, create your Valu ID" is no longer reached from Home. Rule 2: when another profile on the phone has a check (a HumanPass, verified, in review, not finished: Verify now pressed, or a state past "not started" seen in this app run), this profile shows no "Verify your identity"; the profile that owns a check keeps its rows. Rule 3: "Create your Valu ID" (the Home row and the [Valu ID sheet](#valu-id-sheet)) only while no profile on the phone has a Valu ID or one being made (a saved ID, a claim, one found but not saved); a profile made with Add profile now gets this row too. A profile's own ID always shows. While the other profiles are not read yet, nothing new is offered. The rows of a claim show from the moment it starts: after Continue on "Choose your Valu ID", Home shows "Making your Valu ID" at once, never the old offer row. See [Valu ID row](#valu-id-row) and [Identity check row](#identity-check-row-and-pass-cards). |
 
 ### Artboards
 
@@ -1017,6 +1018,12 @@ below stay as the reference of the Paper artboard; the backup card on Home
 
 ### Identity check row and pass cards
 
+- One identity check per app, none without a Valu ID (Max, 2026-12-19,
+  Rules 1 and 2 of `src/redesign/state/oneIdPerApp.js`, per network): a
+  profile with no Valu ID shows no row that starts or goes on with a check;
+  a profile shows no "Verify your identity" while another profile on the
+  phone has a check. Status rows of a check it has stay.
+
 - Home row: the [List row](#list-row-activity-row) form in its own card (fill
   `--color-fill-subtle`, radius 24) in the Home card slot, one thing at a
   time (the backup card first). 40 px tile (`#3D3D3D`, radius 12) with the
@@ -1232,6 +1239,14 @@ sections in `credentials/credentialSections.js`, sheet
   from "First, create your Valu ID") starts no claim when the search found
   an ID meanwhile (`idFoundBeforeClaim`): back to Home, no "Making your Valu
   ID" page.
+- One free Valu ID per app (Max, 2026-12-19, Rule 3 of
+  `src/redesign/state/oneIdPerApp.js`): the offer row "Create your Valu ID"
+  and the offer of the Valu ID sheet show only while no profile on this
+  phone, on the same network, has a Valu ID or one being made. A profile
+  made with Add profile gets the offer row too. Rows of the profile's own
+  ID are never hidden. From Continue on "Choose your Valu ID" the row is
+  "Making your Valu ID" with the chosen ID at once (the claim's start, before
+  its record is stored).
 - Not built yet: the slow dash motion of the mockup; the count inside the
   hexagon of "Choose your Valu ID".
 
