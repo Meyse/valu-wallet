@@ -1,6 +1,7 @@
 // In-memory state of one onboarding run. The phrase, key and password live only here,
 // in React state, until createProfileFromSeed encrypts them. Nothing is persisted or logged.
 import React, {createContext, useContext, useEffect, useMemo, useRef, useState} from 'react';
+import {lockStepShown} from '../logic/steps';
 import {recoverySecretChange} from '../logic/recoverySecret';
 import {releaseBiometricPasswordStore} from '../../utils/keychain/biometrics';
 
@@ -135,7 +136,7 @@ export function OnboardingProvider({
       flow: {
         biometry: biometry?.biometry === true,
         add: mode === 'add',
-        deviceLock: mode !== 'add' && deviceLock?.supported === true,
+        deviceLock: mode !== 'add' && lockStepShown(deviceLock),
         lockChoice,
         skipValuId,
       },
@@ -146,7 +147,7 @@ export function OnboardingProvider({
         const now = {
           biometry: biometry?.biometry === true,
           add: mode === 'add',
-          deviceLock: mode !== 'add' && deviceLock?.supported === true,
+          deviceLock: mode !== 'add' && lockStepShown(deviceLock),
           lockChoice,
         };
         if (mode === 'add' || deviceLock != null) return now;

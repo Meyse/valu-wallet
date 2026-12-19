@@ -1,12 +1,12 @@
 // "Lock ValuMe" (option B, Max 2026-12-16): one step in place of Create password and Use Face
 // ID. "Use Face ID" makes the wallet secret, stores it behind the phone lock, and shows the system
 // prompt once (iOS Face ID with the passcode; Android BiometricPrompt with "Use PIN"): the flow goes
-// on only when that prompt gave the secret back. "Use a password instead": Create password, then
-// Use Face ID, as before. The secret stays in memory (the onboarding state) until Creating encrypts
-// the wallet with it, as a typed password.
+// on only when that prompt gave the secret back. The secret stays in memory (the onboarding state)
+// until Creating encrypts the wallet with it, as a typed password. No password link (Max 2026-12-19): the step is shown only
+// on a phone with biometrics; a phone without biometrics goes to Create password instead.
 import React, {useEffect, useRef, useState} from 'react';
 import StepScreen from '../../components/StepScreen';
-import ValuButton, {TextLink} from '../../components/ValuButton';
+import ValuButton from '../../components/ValuButton';
 import Icon from '../../components/Icon';
 import {ErrorText} from '../../components/Layout';
 import {LOCK_STEP_NAME, ROUTES, nextRoute} from '../../logic/steps';
@@ -51,7 +51,7 @@ export default function LockWallet({navigation}) {
     try {
       // Never write over a secret that a wallet on this phone still opens with (the durable list).
       if (!(await secretReplaceable())) {
-        if (mine === attempt.current) setError('This phone already has a profile locked this way. Use a password.');
+        if (mine === attempt.current) setError('This phone already has a profile locked this way.');
         return;
       }
       // Checked again just before the write, inside the one-at-a-time setup: a step left meanwhile
@@ -71,21 +71,13 @@ export default function LockWallet({navigation}) {
       if (mine !== attempt.current || e?.code === DEVICE_LOCK_ERRORS.CANCELLED) return;
       setError(
         e?.code === DEVICE_LOCK_ERRORS.NO_LOCK
-          ? 'This phone has no passcode or screen lock now. Set one, or use a password.'
-          : 'The phone lock did not work. Try again, or use a password.',
+          ? 'This phone has no passcode or screen lock now. Set one, then try again.'
+          : 'The phone lock did not work. Try again.',
       );
     } finally {
       running.current = false;
       if (mine === attempt.current) setBusy(false);
     }
-  };
-
-  const usePassword = () => {
-    if (running.current) return;
-    // The secret of an earlier tap is never put in the password fields.
-    if (ob.lockChoice === 'device') ob.setPassword('');
-    ob.setLockChoice('password');
-    navigation.navigate(nextRoute(ob.path, ROUTES.lock, {...ob.flow, lockChoice: 'password'}));
   };
 
   return (
@@ -100,7 +92,6 @@ export default function LockWallet({navigation}) {
         <>
           <ErrorText>{error}</ErrorText>
           <ValuButton label={copy.button} onPress={useDevice} loading={busy} testID="lock-device" />
-          <TextLink label="Use a password instead" onPress={usePassword} testID="lock-password" />
         </>
       }
     />

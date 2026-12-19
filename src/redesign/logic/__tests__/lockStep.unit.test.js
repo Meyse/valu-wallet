@@ -1,14 +1,15 @@
-// "Lock ValuMe" (option B, Max 2026-12-16): the step order of onboarding. On a phone where B
-// works, the name step leads to "Lock ValuMe"; "Use Face ID" there goes on to the Valu ID step
-// (create) or Creating (import), with no Create password and no Use Face ID step. "Use a password
-// instead" goes to Create password, then Use Face ID, as before. A phone where B cannot work keeps
-// today's order with no Lock step. Add profile has none of these steps.
+// "Lock ValuMe" (option B, Max 2026-12-16; Max 2026-12-19: biometrics OR a password, never both):
+// the step order of onboarding. On a phone with biometrics where B works, the name step leads to
+// "Lock ValuMe"; "Use Face ID" there goes on to the Valu ID step (create) or Creating (import), with
+// no Create password and no Use Face ID step, and no password link. A phone without biometrics has
+// no Lock step: Create password only. A phone with biometrics where B cannot work keeps Create
+// password, then Use Face ID. Add profile has none of these steps.
 jest.mock('../../../utils/keychain/deviceLock', () => ({
   getDeviceLockSupport: jest.fn(),
   getDeviceLockSecretStatus: jest.fn(),
 }));
 jest.mock('../../../utils/asyncStore/authDataStorage', () => ({readStoredAccounts: jest.fn(async () => [])}));
-import {LOCK_STEP_NAME, ROUTES, nextRoute} from '../steps';
+import {LOCK_STEP_NAME, ROUTES, lockStepShown, nextRoute} from '../steps';
 import {
   deviceLockButton,
   deviceLockLead,
@@ -26,6 +27,24 @@ const walk = (path, opts, from = ROUTES.welcome) => {
 };
 
 const B = {biometry: true, deviceLock: true};
+
+describe('Lock ValuMe: the Lock step is shown only with biometrics (Max 2026-12-19)', () => {
+  it('lockStepShown: phone lock works AND biometrics', () => {
+    expect(lockStepShown({supported: true, biometric: true})).toBe(true);
+    expect(lockStepShown({supported: true, biometric: false})).toBe(false);
+    expect(lockStepShown({supported: false, biometric: true})).toBe(false);
+    expect(lockStepShown(null)).toBe(false);
+  });
+
+  it('no biometrics: Create password only, no Use Face ID step', () => {
+    expect(walk('create', {biometry: false, deviceLock: lockStepShown({supported: true, biometric: false})}).slice(0, 3)).toEqual([
+      'Welcome',
+      'CreatePassword',
+      'CreateValuId',
+    ]);
+    expect(walk('import', {biometry: false, deviceLock: false}, ROUTES.importPhrase)).toEqual(['ImportPhrase', 'CreatePassword', 'Creating', 'VerifyIdentity']);
+  });
+});
 
 describe('Lock ValuMe: step order', () => {
   it('B path (create): Lock ValuMe first, then the Valu ID; no password and no Face ID step', () => {
@@ -49,7 +68,7 @@ describe('Lock ValuMe: step order', () => {
     ]);
   });
 
-  it('password path: the link on the Lock step leads to Create password, then Use Face ID (unchanged)', () => {
+  it('password path chosen by the import lane (probe answered late): Create password, then Use Face ID', () => {
     expect(walk('create', {...B, lockChoice: 'password'}, ROUTES.lock)).toEqual([
       'LockWallet',
       'CreatePassword',

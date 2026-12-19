@@ -58,15 +58,24 @@ export const IMPORT_PATH = [
   ROUTES.verifyIdentity,
 ];
 
-// "Lock ValuMe" (option B, Max 2026-12-16): the first step after Welcome or the import step. Face ID or the phone
-// passcode (Android: the screen lock) opens the wallet with a secret the app makes; "Use a password
-// instead" goes on to Create password and Use Face ID, as before. A phone where B cannot work (no
-// passcode or screen lock, Android below 11) has no Lock step: Create password and Use Face ID.
-// deviceLock: B can work on this phone. lockChoice: 'device' (B chosen), 'password' (the link), or
-// null (not chosen yet). skipValuId: another profile on this phone, on the network of the new one,
+// "Lock ValuMe" (option B, Max 2026-12-16; Max 2026-12-19: biometrics OR a password, never both): the
+// first step after Welcome or the import step, only on a phone with biometrics where the phone lock
+// works. Face ID (Touch ID, fingerprint) opens the wallet with a secret the app makes; there is no
+// password link, so no Create password and no second Use Face ID step. A phone without biometrics has
+// no Lock step: Create password only (no Use Face ID step, it has no biometrics). A phone with
+// biometrics where the phone lock cannot work (no passcode or screen lock, Android below 11) keeps
+// Create password, then Use Face ID: it is the only way there.
+// deviceLock: the Lock step is shown (lockStepShown). lockChoice: 'device' (B chosen), 'password'
+// (no link any more: only the import lane sets it, when the probe answers after the lane, so the
+// password steps stay as the run began), or null. skipValuId: another profile on this phone, on the network of the new one,
 // has a Valu ID (one free Valu ID per app, Rule 3 of state/oneIdPerApp.js; "I'm new to Valu" from
 // Restore from backup on the unlock screen): no "Choose your Valu ID" step, so Creating goes on as
 // after Skip (no identity check step, Rule 1).
+// The Lock step is shown when the phone lock works AND the phone has biometrics: the probe's
+// `biometric` (support.biometric, the same fact lockCopy uses for the button), not ob.biometry, so the
+// step's button and the flow cannot disagree.
+export const lockStepShown = lock => lock?.supported === true && lock?.biometric === true;
+
 const inFlow = (route, {biometry = true, deviceLock = false, lockChoice = null, skipValuId = false} = {}) => {
   if (route === ROUTES.valuId) return !skipValuId;
   if (route === ROUTES.lock) return deviceLock;
@@ -79,8 +88,7 @@ const inFlow = (route, {biometry = true, deviceLock = false, lockChoice = null, 
 // add: Add profile inside the app (A2): no password and no Face ID step: "Create" (Welcome) and
 // the import step lead to Creating, and Creating ends it (no identity check step; the Home card
 // asks).
-// Welcome and the import step always lead to the Lock step when B can work (also after "Use a
-// password instead" and back: the user chooses again there).
+// Welcome and the import step always lead to the Lock step when it is shown.
 export const nextRoute = (path, current, {biometry = true, add = false, deviceLock = false, lockChoice = null, skipValuId = false} = {}) => {
   if (add && (current === ROUTES.welcome || IMPORT_LANES.includes(current))) return ROUTES.creating;
   if (add && current === ROUTES.creating) return null;

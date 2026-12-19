@@ -33,7 +33,7 @@ import TestnetSheet, {TESTNET_TAPS} from '../TestnetSheet';
 import Icon from '../../components/Icon';
 import {useOnboarding} from '../OnboardingContext';
 import {setHoldOnboarding} from '../../state/redesignState';
-import {ROUTES, nextRoute} from '../../logic/steps';
+import {ROUTES, lockStepShown, nextRoute} from '../../logic/steps';
 import ImportWaySheet from '../import/ImportWaySheet';
 import {VALU_LOGIN_ENABLED} from '../onboardingConfig';
 import {returnAction, useReturnFocus} from '../returnFocus';
@@ -273,7 +273,7 @@ export default function Welcome({navigation, route}) {
       ]);
       if (mine !== startCount.current) return;
       ob.sheetReturn.current = 'start';
-      navigation.navigate(nextRoute('create', ROUTES.welcome, {...ob.flow, deviceLock: lock?.supported === true, lockChoice: null}));
+      navigation.navigate(nextRoute('create', ROUTES.welcome, {...ob.flow, deviceLock: lockStepShown(lock), lockChoice: null}));
     } finally {
       starting.current = false;
     }

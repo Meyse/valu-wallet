@@ -119,15 +119,23 @@ describe('whenDeviceLockKnown', () => {
     expect(flow).toMatchObject({deviceLock: false, lockChoice: 'password'});
     expect(ob.current.lockChoice).toBe('password');
     // The probe answers later: the flow keeps the password path and its Face ID step.
-    act(() => ob.current.setDeviceLock({supported: true}));
+    act(() => ob.current.setDeviceLock({supported: true, biometric: true}));
     expect(ob.current.flow).toMatchObject({deviceLock: true, lockChoice: 'password'});
     unmount();
   });
 
   it('importFlow: once the probe answered, the flow as it is (Lock ValuMe when the phone can do it)', () => {
     const {ob, unmount} = renderOnboarding();
-    act(() => ob.current.setDeviceLock({supported: true}));
+    act(() => ob.current.setDeviceLock({supported: true, biometric: true}));
     expect(ob.current.importFlow()).toMatchObject({deviceLock: true, lockChoice: null});
+    unmount();
+  });
+
+  it('a phone lock without biometrics gives no Lock step (Create password only)', () => {
+    const {ob, unmount} = renderOnboarding();
+    act(() => ob.current.setDeviceLock({supported: true, biometric: false}));
+    expect(ob.current.flow).toMatchObject({deviceLock: false});
+    expect(ob.current.importFlow()).toMatchObject({deviceLock: false});
     unmount();
   });
 
