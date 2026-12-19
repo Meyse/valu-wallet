@@ -181,6 +181,7 @@ export default function OnboardingNavigator({navigation, route: shellRoute, mode
         background={background}
         mode={mode}
         restoring={restoring}
+        getAccounts={() => store.getState().authentication.accounts}
         initialPath={add ? addPath : 'create'}
         initialTestProfile={add && addProfileIsTest(shellRoute?.params?.testProfile, openIsTest)}>
         <BiometryProbe />

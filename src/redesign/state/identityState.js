@@ -3,8 +3,9 @@
 //   only); "Dismiss" of a final rejection is stored, so that card does not come back.
 // - The SDK outcome of the last check, until the server state moves on from the state it had when
 //   the SDK closed (memory only): the server can be behind for a while.
-// - Sign-in only when needed (Max, 2026-12-15): `started` (stored) is set when the user presses
-//   Verify now, Continue or Try again for this profile. Only then (or while an SDK outcome is kept)
+// - Sign-in only when needed (Max, 2026-12-15): `started` (stored) is set when Verify now, Continue
+//   or Try again starts the check for this profile, or finds one on Valu (not on an offline press:
+//   state/oneIdPerApp.js counts it as a check). Only then (or while an SDK outcome is kept)
 //   does the app sign in to Valu and read the check status. A profile that never pressed it ("Do it
 //   later") makes no Valu request for the check: its state is local (S0, or done with the proof in
 //   the wallet).

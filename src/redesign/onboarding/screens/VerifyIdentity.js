@@ -46,7 +46,9 @@ import ValuIdHex from '../../credentials/ValuIdHex';
 import {VALU_ID_ROW} from '../../credentials/valuIdRow';
 import {breakableId} from '../../credentials/breakableId';
 import {useProfileLook} from '../../state/profileLook';
-import {readySheetValuId, useValuIdSearchState} from '../../state/valuIdSearch';
+import {SEARCH_LIMIT_MS, readySheetValuId, useValuIdSearchState} from '../../state/valuIdSearch';
+import {identityRowAllowed} from '../../state/oneIdPerApp';
+import {useOneIdPerApp} from '../../state/useOneIdPerApp';
 
 // Plain fixed texts (C.4). Never a server or SDK text.
 export const VERIFY_COPY = {
@@ -112,6 +114,18 @@ export default function VerifyIdentity({navigation, mode = 'onboarding'}) {
   const valuSearch = useValuIdSearchState(accountHash);
   const look = useProfileLook(accountHash);
   const [readyId, setReadyId] = useState(null);
+  // One identity check per app, none without a Valu ID (Max, 2026-12-19; state/oneIdPerApp.js). A
+  // restored or recovered profile waits for its search (started at Creating, at most SEARCH_LIMIT_MS)
+  // before the check can start: Verify now is busy meanwhile. When the rules leave the check out,
+  // the step goes on as "Do it later" does (the sheet closes).
+  const {rules: appRules, hasId, ready: rulesRead} = useOneIdPerApp(navigation);
+  const [searchWaitOver, setSearchWaitOver] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSearchWaitOver(true), SEARCH_LIMIT_MS + 5000);
+    return () => clearTimeout(timer);
+  }, []);
+  const searching = !sheet && !hasId && ob.path === 'import' && !searchWaitOver && (valuSearch == null || valuSearch.status === 'searching');
+  const ruledOut = rulesRead && !searching && !!check.state && !identityRowAllowed(check.state, appRules);
   // The intro size (300), smaller on a narrow phone (the step column) and on a short one, where the
   // title and the text must still show above the pinned buttons (QA 2, 360 x 640; shortScreen.js).
   const {width: screenW, height: screenH, fontScale} = useWindowDimensions();
@@ -174,6 +188,10 @@ export default function VerifyIdentity({navigation, mode = 'onboarding'}) {
     setReadyId(readySheetValuId(valuSearch, look?.valuId));
     setReady(true);
   };
+  useEffect(() => {
+    if (ruledOut && !went.current) finish();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ruledOut]);
   const goToWallet = () => {
     leaving.current = true;
     setReady(false);
@@ -192,7 +210,7 @@ export default function VerifyIdentity({navigation, mode = 'onboarding'}) {
       <ValuButton
         label={view.button}
         onPress={check.verify}
-        loading={check.busy || !check.settled}
+        loading={check.busy || !check.settled || searching || !rulesRead || ruledOut}
         testID="verify-now"
       />
       <TextLink label="Do it later" onPress={finish} testID="verify-later" />

@@ -126,12 +126,24 @@ let mockSearchState = null;
 jest.mock('../../state/valuIdSearch', () => ({
   startValuIdSearch: (...a) => mockStartSearch(...a),
   useValuIdSearchState: () => mockSearchState,
+  valuIdSearchOf: () => null,
+  SEARCH_LIMIT_MS: 20000,
   readySheetValuId: (search, valuId) => jest.requireActual('../../state/valuIdSearch').readySheetValuId(search, valuId),
 }));
+
+// The claim of the chosen Valu ID (state/valuIdClaim.js, tested on its own): its record is a
+// fixture in storage (one Valu ID per app, Max 2026-12-19: the check needs a Valu ID).
+const mockClaim = jest.fn();
+// The claim's start as the rules see it (valuIdClaim.js useClaimStart): null unless a test makes
+// mockClaim set it.
+let mockClaimStart = null;
+jest.mock('../../state/valuIdClaim', () => ({startValuIdClaim: (...a) => mockClaim(...a), claimStartOf: () => null, useClaimStart: () => mockClaimStart}));
+const MAKING_ID = {fqn: 'bob_1234.valuid@', label: 'bob_1234', identityAddress: 'iBob', network: 'VRSC', status: 'registering', claimedAt: 1, sent: true};
 
 import Creating from '../screens/Creating';
 import VerifyIdentity from '../screens/VerifyIdentity';
 import {resetIdentityCheckMemory} from '../../credentials/useIdentityCheck';
+import {resetProfileLookCache} from '../../state/profileLook';
 
 const sheet = testID => [...mockSheets].reverse().find(s => s.testID === testID);
 // Listeners are kept: a test can emit the card's transitionEnd (the intro motion waits for it).
@@ -182,14 +194,27 @@ beforeEach(async () => {
   resetIdentityCheckMemory();
   // A new phone: no stored identity memory (the sign-in flag is stored per profile).
   await require('@react-native-async-storage/async-storage').clear();
+  resetProfileLookCache();
+  // The profile chose a Valu ID; it is being made.
+  await require('@react-native-async-storage/async-storage').setItem('valu.redesign.valuid.new', JSON.stringify(MAKING_ID));
   mockProof = {};
   mockSheets = [];
   mockStep = null;
   mockBlock = null;
   mockSheetScreen = null;
   mockGlow = null;
-  mockOb = {mode: 'onboarding', path: 'create', biometry: {biometry: true}, creationStarted: {current: false}, reset: jest.fn(), sheetReturn: {current: null}};
+  mockOb = {
+    mode: 'onboarding',
+    path: 'create',
+    biometry: {biometry: true},
+    creationStarted: {current: false},
+    reset: jest.fn(),
+    sheetReturn: {current: null},
+    valuIdChoice: {label: 'bob_1234', name: 'bob'},
+  };
+  mockState.authentication.accounts = [];
   mockFreeName.mockResolvedValue('Profile 1');
+  mockClaimStart = null;
   mockSearchState = null;
   mockState.authentication.activeAccount.accountHash = 'new';
   mockStored = [];
@@ -422,6 +447,8 @@ describe('Verify your identity step', () => {
 
   it('recover: the ready sheet shows "Your Valu ID" and the ID only when the search has already found exactly one', async () => {
     mockOb.path = 'import';
+    // Found by the search, not stored yet.
+    await require('@react-native-async-storage/async-storage').removeItem('valu.redesign.valuid.new');
     mockSearchState = {status: 'one', ids: [{fqn: 'bob_4821.valuid@'}]};
     await openStep();
     await act(async () => later().props.onPress());
@@ -594,6 +621,82 @@ describe('Verify your identity step', () => {
 });
 
 // Review 2026-12-15: the live system setting (useReduceMotion), not only the value at launch.
+// One identity check per app, none without a Valu ID (Max, 2026-12-19; state/oneIdPerApp.js).
+describe('the identity check step and the rules of one Valu ID per app', () => {
+  const storage = () => require('@react-native-async-storage/async-storage');
+
+  it('Rule 1: Skip of "Choose your Valu ID": Creating goes on to Customize your profile, no identity check step', async () => {
+    mockOb = {...mockOb, valuIdChoice: null};
+    mockCreate.mockResolvedValue('new');
+    const navigation = navigationMock();
+    await act(async () => {
+      tree = create(<Creating navigation={navigation} />);
+    });
+    expect(navigation.replace).toHaveBeenCalledWith('CustomizeProfile');
+    expect(navigation.replace).not.toHaveBeenCalledWith('VerifyIdentity');
+  });
+
+  // Review 2026-12-19: the fixture's stored ID could hide a Creating that starts no claim. Here
+  // nothing is stored: only the claim Creating starts gives the profile its Valu ID, so the step
+  // offers Verify now; without the claim start it would go on by itself (Rule 1).
+  it('Rule 1: the chosen Valu ID counts from the claim Creating starts (no record stored yet): Verify now', async () => {
+    await storage().removeItem('valu.redesign.valuid.new');
+    mockClaim.mockImplementation(label => {
+      mockClaimStart = {fqn: `${label}.valuid@`, label, identityAddress: 'iBob', network: 'VRSC', status: 'claiming', claimedAt: 1};
+    });
+    mockCreate.mockResolvedValue('new');
+    const creating = navigationMock();
+    await act(async () => {
+      tree = create(<Creating navigation={creating} />);
+    });
+    expect(mockClaim).toHaveBeenCalledWith('bob_1234', expect.anything());
+    expect(creating.replace).toHaveBeenCalledWith('VerifyIdentity');
+    act(() => tree.unmount());
+    const navigation = await openStep();
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(primary().props.label).toBe('Verify now');
+    expect(primary().props.loading).toBe(false);
+    expect(sheet('ready-sheet').visible).toBe(false);
+  });
+
+  it('Rule 1: a recovered profile waits for its search (Verify now busy); none found: the step goes on by itself to the ready sheet', async () => {
+    mockOb.path = 'import';
+    await storage().removeItem('valu.redesign.valuid.new');
+    mockSearchState = {status: 'searching', ids: []};
+    await openStep();
+    expect(primary().props.loading).toBe(true);
+    expect(sheet('ready-sheet').visible).toBe(false);
+    mockSearchState = {status: 'none', ids: []};
+    await act(async () => tree.update(<VerifyIdentity navigation={navigationMock()} />));
+    expect(sheet('ready-sheet').visible).toBe(true);
+    expect(mockLaunch).not.toHaveBeenCalled();
+  });
+
+  it('Rule 1: a recovered profile whose search found its ID: Verify now as before', async () => {
+    mockOb.path = 'import';
+    await storage().removeItem('valu.redesign.valuid.new');
+    mockSearchState = {status: 'one', ids: [{fqn: 'bob_4821.valuid@'}]};
+    await openStep();
+    expect(primary().props.label).toBe('Verify now');
+    expect(primary().props.loading).toBe(false);
+    expect(sheet('ready-sheet').visible).toBe(false);
+  });
+
+  it('Rule 2: another profile of the same network pressed Verify now: no check here, the step goes on; another network does not count', async () => {
+    await storage().setItem('valu.redesign.identity.first', JSON.stringify({started: true}));
+    mockState.authentication.accounts = [{accountHash: 'first', testnetOverrides: {VRSC: 'VRSCTEST'}}, {accountHash: 'new', testnetOverrides: {}}];
+    let navigation = await openStep();
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(primary().props.label).toBe('Verify now');
+    act(() => tree.unmount());
+
+    mockState.authentication.accounts = [{accountHash: 'first', testnetOverrides: {}}, {accountHash: 'new', testnetOverrides: {}}];
+    navigation = await openStep();
+    expect(navigation.replace).toHaveBeenCalledWith('CustomizeProfile');
+    expect(mockLaunch).not.toHaveBeenCalled();
+  });
+});
+
 describe('the fan motion of the intro and Reduce Motion', () => {
   // The props of the pass-card graphic in the step's icon (StepScreen draws nothing here).
   const fan = () => mockStep.icon.props.children.props;

@@ -207,9 +207,13 @@ export default function Creating({navigation}) {
       // puts the new account with its keys and session in the store): the identity check can use it.
       // The onboarding hold stays on until the check step ends. After an import, the phrase or key
       // screen is removed by dropSecrets: go on after it.
+      // Skip of "Choose your Valu ID": no Valu ID, so no identity check step (Rule 1 of
+      // state/oneIdPerApp.js, Max 2026-12-19): on to Customize your profile.
+      const next = nextRoute(ob.path, ROUTES.creating);
+      const after = next === ROUTES.verifyIdentity && newUser && !choice?.label ? nextRoute(ob.path, ROUTES.verifyIdentity) : next;
       afterSecureScreens(() => {
         leaving.current = true;
-        navigation.replace(nextRoute(ob.path, ROUTES.creating));
+        navigation.replace(after);
       });
     } catch (e) {
       ob.creationStarted.current = false;

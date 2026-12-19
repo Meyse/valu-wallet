@@ -15,6 +15,8 @@ export function OnboardingProvider({
   restoring = false,
   initialPath = 'create',
   initialTestProfile = false,
+  // The stored account entries of this phone (the store's list), or none.
+  getAccounts = null,
 }) {
   const [path, setPath] = useState(initialPath); // 'create' | 'import'
   const [secret, setSecret] = useState(null); // recovery phrase or private key
@@ -43,6 +45,12 @@ export function OnboardingProvider({
   // "I'm new to Valu": the Valu ID chosen on Choose your Valu ID ({label, name}: the free ID label
   // with its four digits, and its name part), claimed at Creating. null: no ID (Skip).
   const [valuIdChoice, setValuIdChoice] = useState(null);
+  // "I'm new to Valu" while other profiles are on this phone (Restore from backup on the unlock
+  // screen): one of the new profile's network has a Valu ID, so the run has no "Choose your Valu ID"
+  // step (one free Valu ID per app, state/oneIdPerApp.js; set by Welcome when the run starts).
+  const [skipValuId, setSkipValuId] = useState(false);
+  const accountsOf = useRef(getAccounts);
+  accountsOf.current = getAccounts;
   // Choose your Valu ID while it is open: {part, digits}, the name as the user left it and the four
   // digits. Back and forward again keep them for the run (Android QA of mockup v2: the edited name
   // was lost and new digits drawn).
@@ -129,6 +137,7 @@ export function OnboardingProvider({
         add: mode === 'add',
         deviceLock: mode !== 'add' && deviceLock?.supported === true,
         lockChoice,
+        skipValuId,
       },
       // The options of nextRoute for the step after an import lane. The phone lock probe has not
       // answered yet (a very fast lane): the password path, chosen explicitly, so the steps after it
@@ -148,6 +157,23 @@ export function OnboardingProvider({
       setTestProfile,
       valuIdChoice,
       setValuIdChoice,
+      skipValuId,
+      // Sets skipValuId for a run of "I'm new to Valu" on `network` (the new profile's: VRSCTEST
+      // with the testnet switch of Welcome, else VRSC): a profile of that network on this phone has
+      // a Valu ID, one being made or one found (state/useOneIdPerApp.js profilesHaveValuId). Never
+      // in Add profile (no Valu ID step there). Resolves to the answer; never throws.
+      checkSkipValuId: async network => {
+        let skip = false;
+        try {
+          const accounts = mode === 'add' ? [] : accountsOf.current?.() ?? [];
+          // Required here: the rules read the search and claim modules (the Valu service).
+          if (accounts.length > 0) skip = await require('../state/useOneIdPerApp').profilesHaveValuId(accounts, network);
+        } catch (e) {
+          skip = false;
+        }
+        setSkipValuId(skip);
+        return skip;
+      },
       valuIdDraft,
       biometry,
       setBiometry,
@@ -193,6 +219,7 @@ export function OnboardingProvider({
       lockChoice,
       testProfile,
       valuIdChoice,
+      skipValuId,
       biometry,
       nfcBackup,
       seedHasZ,

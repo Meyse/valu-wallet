@@ -20,6 +20,9 @@ import {GradientOutline, ProfileIcon, ProfilePhoto, useShownProfile} from './Acc
 import {useValuIdRecheck} from '../state/valuIdClaim';
 import {useLastIdentityState} from '../state/identityState';
 import {identityStatusText} from '../credentials/identityRow';
+import {IDENTITY} from '../credentials/proofOfPersonhoodStatus';
+import {identityRowAllowed} from '../state/oneIdPerApp';
+import {useOneIdPerApp} from '../state/useOneIdPerApp';
 import {profileValuId, securityRowValue} from './accountList';
 import {lockWallet} from './accountActions';
 import {useAccounts} from './AccountsContext';
@@ -88,7 +91,14 @@ export default function AccountTab({navigation}) {
   const notBackedUp = backup?.needsBackup === true;
   const only = accounts.length <= 1;
   // The identity check result of this profile, as Home or Identity check last read it (no read here).
-  const identityStatus = identityStatusText(useLastIdentityState(open?.accountHash));
+  const identityState = useLastIdentityState(open?.accountHash);
+  const identityStatus = identityStatusText(identityState);
+  // One identity check per app, none without a Valu ID (Max, 2026-12-19; state/oneIdPerApp.js): the
+  // row opens Identity check only when the rules let the check start or go on. A check of its own
+  // keeps its status (dimmed, no way in); with none (or none read in this run) the row is left out.
+  const {rules: appRules} = useOneIdPerApp(navigation);
+  const identityOpens = identityRowAllowed(identityState ?? IDENTITY.NOT_STARTED, appRules);
+  const identityShown = identityOpens || (identityState != null && identityState !== IDENTITY.NOT_STARTED);
   const bioName = biometryName(biometry);
   const security = securityRowValue(record, biometry, bioName);
 
@@ -170,14 +180,18 @@ export default function AccountTab({navigation}) {
             onPress={() => navigation.navigate('RedesignSecurity')}
             testID="account-security"
           />
-          <Divider />
+          {identityShown ? <Divider /> : null}
           {/* The identity check: its status stays here after the Home row went; opens Identity check. */}
-          <Row
-            title="Identity check"
-            value={identityStatus}
-            onPress={() => navigation.navigate('RedesignIdentityCheck')}
-            testID="account-identity"
-          />
+          {identityShown ? (
+            <Row
+              title="Identity check"
+              value={identityStatus}
+              chevron={identityOpens}
+              disabled={!identityOpens}
+              onPress={() => navigation.navigate('RedesignIdentityCheck')}
+              testID="account-identity"
+            />
+          ) : null}
         </Card>
         <Card>
           <Row

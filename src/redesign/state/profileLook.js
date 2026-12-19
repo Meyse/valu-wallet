@@ -12,6 +12,7 @@ import {useEffect, useState} from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import RNFS from 'react-native-fs';
 import {clearProfileTabImages} from '../home/useProfileTabImages';
+import {oneIdMarksKey} from './oneIdMarks';
 
 const keyFor = accountHash => `valu.redesign.profile.${accountHash}`;
 // The free ValuID of the profile has its own record (state/valuIdClaim.js writes it in the
@@ -418,6 +419,8 @@ async function clearLookNow(accountHash) {
   cache.delete(accountHash);
   if ((await AsyncStorage.getItem(keyFor(accountHash))) != null) await AsyncStorage.removeItem(keyFor(accountHash));
   if ((await AsyncStorage.getItem(idKeyFor(accountHash))) != null) await AsyncStorage.removeItem(idKeyFor(accountHash));
+  // The one-per-app marks of the restore search (state/oneIdMarks.js).
+  if ((await AsyncStorage.getItem(oneIdMarksKey(accountHash))) != null) await AsyncStorage.removeItem(oneIdMarksKey(accountHash));
   clearedListeners.forEach(fn => {
     try {
       fn(accountHash);
