@@ -33,7 +33,7 @@ import TestnetSheet, {TESTNET_TAPS} from '../TestnetSheet';
 import Icon from '../../components/Icon';
 import {useOnboarding} from '../OnboardingContext';
 import {setHoldOnboarding} from '../../state/redesignState';
-import {ROUTES, lockStepShown, nextRoute} from '../../logic/steps';
+import {ROUTES, nextRoute} from '../../logic/steps';
 import ImportWaySheet from '../import/ImportWaySheet';
 import {VALU_LOGIN_ENABLED} from '../onboardingConfig';
 import {returnAction, useReturnFocus} from '../returnFocus';
@@ -181,7 +181,7 @@ export default function Welcome({navigation, route}) {
     onPhrase: phrase => {
       ob.setRecoverySecret(phrase);
       // The chip lane joins the import path where the phrase screen leaves it.
-      navigation.navigate(nextRoute('import', ROUTES.importPhrase, ob.importFlow()));
+      ob.afterImport(ROUTES.importPhrase, step => navigation.navigate(step));
     },
     onLocked: ordinal => {
       ob.setNfcBackup(ordinal);
@@ -273,7 +273,7 @@ export default function Welcome({navigation, route}) {
       ]);
       if (mine !== startCount.current) return;
       ob.sheetReturn.current = 'start';
-      navigation.navigate(nextRoute('create', ROUTES.welcome, {...ob.flow, deviceLock: lockStepShown(lock), lockChoice: null}));
+      navigation.navigate(nextRoute('create', ROUTES.welcome, {...ob.flowWith(lock), lockChoice: null}));
     } finally {
       starting.current = false;
     }

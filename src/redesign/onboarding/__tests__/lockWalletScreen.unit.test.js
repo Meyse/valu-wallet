@@ -1,6 +1,8 @@
 // The "Lock ValuMe" step (option B). "Use Face ID" makes and proves the secret (system prompt),
 // keeps it as the run's password and goes on with no password step; a cancel stays on the step with
-// no error; there is no password link.
+// no error and can be tried again; there is no password link. A phone lock confirmed not to work
+// (a final native failure, the same failure twice, a secret that cannot be replaced) goes on to
+// Create password, as a phone with no phone lock support.
 import React from 'react';
 import {act, create} from 'react-test-renderer';
 
@@ -28,7 +30,13 @@ jest.mock('../../components/Layout', () => {
   return {ErrorText: ({children}) => (children ? <Text testID="error-text">{children}</Text> : null)};
 });
 jest.mock('../../../utils/keychain/deviceLock', () => ({
-  DEVICE_LOCK_ERRORS: {CANCELLED: 'DEVICE_LOCK_CANCELLED', NO_LOCK: 'DEVICE_LOCK_NO_LOCK', FAILED: 'DEVICE_LOCK_FAILED'},
+  DEVICE_LOCK_ERRORS: {
+    CANCELLED: 'DEVICE_LOCK_CANCELLED',
+    MISSING: 'DEVICE_LOCK_MISSING',
+    NO_LOCK: 'DEVICE_LOCK_NO_LOCK',
+    UNSUPPORTED: 'DEVICE_LOCK_UNSUPPORTED',
+    FAILED: 'DEVICE_LOCK_FAILED',
+  },
   createDeviceLockSecret: (...a) => mockCreate(...a),
   getDeviceLockSecretStatus: jest.fn(),
   getDeviceLockSupport: jest.fn(),
@@ -55,13 +63,17 @@ const makeOb = changes => ({
   setPassword: jest.fn(),
   setUseBiometrics: jest.fn(),
   setLockChoice: jest.fn(),
+  setDeviceLock: jest.fn(),
+  flowWith: lock => require('../../logic/steps').flowFor(lock, true),
   ...changes,
 });
+const failWith = code => Object.assign(new Error('x'), {code});
 
 const render = async () => {
   const listeners = {};
   const navigation = {
     navigate: jest.fn(),
+    replace: jest.fn(),
     goBack: jest.fn(),
     addListener: (name, fn) => {
       listeners[name] = fn;
@@ -196,7 +208,7 @@ describe('Lock ValuMe step', () => {
     expect(order).toEqual(['first start', 'first end', 'second start']);
   });
 
-  it('a wallet on this phone still uses the stored secret: nothing is written, no password is offered', async () => {
+  it('a wallet on this phone still uses the stored secret: nothing is written, the run goes on to Create password', async () => {
     mockOb = makeOb();
     mockReplaceable = false;
     const {tree, navigation} = await render();
@@ -204,7 +216,86 @@ describe('Lock ValuMe step', () => {
       await byId(tree, 'lock-device')[0].props.onPress();
     });
     expect(mockCreate).not.toHaveBeenCalled();
+    expect(mockOb.setDeviceLock).toHaveBeenCalledWith({supported: false, reason: 'in-use', biometric: false});
+    expect(mockOb.setLockChoice).toHaveBeenCalledWith(null);
+    expect(navigation.replace).toHaveBeenCalledWith('CreatePassword');
     expect(navigation.navigate).not.toHaveBeenCalled();
-    expect(byId(tree, 'error-text')[0].props.children).toBe('This phone already has a profile locked this way.');
+  });
+
+  it('retry after a closed prompt: the second tap runs the setup again and goes on', async () => {
+    mockOb = makeOb();
+    mockCreate.mockRejectedValueOnce(failWith('DEVICE_LOCK_CANCELLED')).mockResolvedValueOnce(SECRET);
+    const {tree, navigation} = await render();
+    await act(async () => {
+      await byId(tree, 'lock-device')[0].props.onPress();
+    });
+    expect(navigation.navigate).not.toHaveBeenCalled();
+    await act(async () => {
+      await byId(tree, 'lock-device')[0].props.onPress();
+    });
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+    expect(mockOb.setPassword).toHaveBeenCalledWith(SECRET);
+    expect(navigation.navigate).toHaveBeenCalledWith('CreateValuId');
+    expect(mockOb.setDeviceLock).not.toHaveBeenCalled();
+  });
+
+  it('closed prompts never send the run to the password steps, however many', async () => {
+    mockOb = makeOb();
+    mockCreate.mockRejectedValue(failWith('DEVICE_LOCK_CANCELLED'));
+    const {tree, navigation} = await render();
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        await byId(tree, 'lock-device')[0].props.onPress();
+      });
+    }
+    expect(mockOb.setDeviceLock).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it.each(['DEVICE_LOCK_NO_LOCK', 'DEVICE_LOCK_UNSUPPORTED', 'DEVICE_LOCK_MISSING'])(
+    'a confirmed setup failure (%s) counts as no phone lock support: Create password, then Use Face ID',
+    async code => {
+      mockOb = makeOb({lockChoice: 'device'});
+      mockCreate.mockRejectedValueOnce(failWith(code));
+      const {tree, navigation} = await render();
+      await act(async () => {
+        await byId(tree, 'lock-device')[0].props.onPress();
+      });
+      expect(mockOb.setDeviceLock).toHaveBeenCalledWith({supported: false, reason: 'setup-failed', biometric: false});
+      // An earlier secret is dropped; Creating uses the typed password.
+      expect(mockOb.setPassword).toHaveBeenCalledWith('');
+      expect(mockOb.setLockChoice).toHaveBeenCalledWith(null);
+      expect(navigation.replace).toHaveBeenCalledWith('CreatePassword');
+    },
+  );
+
+  it('the same failure twice in a row is confirmed: the first says try again, the second goes to Create password', async () => {
+    mockOb = makeOb({path: 'import'});
+    mockCreate.mockRejectedValue(failWith('DEVICE_LOCK_FAILED'));
+    const {tree, navigation} = await render();
+    await act(async () => {
+      await byId(tree, 'lock-device')[0].props.onPress();
+    });
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(byId(tree, 'error-text')[0].props.children).toBe('The phone lock did not work. Try again.');
+    await act(async () => {
+      await byId(tree, 'lock-device')[0].props.onPress();
+    });
+    expect(navigation.replace).toHaveBeenCalledWith('CreatePassword');
+  });
+
+  it('a secret that became used between the tap and the write: nothing written, Create password', async () => {
+    mockOb = makeOb();
+    mockCreate.mockImplementation(async (title, {beforeStore}) => {
+      mockReplaceable = false;
+      if (!(await beforeStore())) throw failWith('DEVICE_LOCK_CANCELLED');
+      return SECRET;
+    });
+    const {tree, navigation} = await render();
+    await act(async () => {
+      await byId(tree, 'lock-device')[0].props.onPress();
+    });
+    expect(mockOb.setPassword).not.toHaveBeenCalledWith(SECRET);
+    expect(navigation.replace).toHaveBeenCalledWith('CreatePassword');
   });
 });

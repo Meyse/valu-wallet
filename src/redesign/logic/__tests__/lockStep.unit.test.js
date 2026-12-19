@@ -9,11 +9,12 @@ jest.mock('../../../utils/keychain/deviceLock', () => ({
   getDeviceLockSecretStatus: jest.fn(),
 }));
 jest.mock('../../../utils/asyncStore/authDataStorage', () => ({readStoredAccounts: jest.fn(async () => [])}));
-import {LOCK_STEP_NAME, ROUTES, lockStepShown, nextRoute} from '../steps';
+import {LOCK_STEP_NAME, ROUTES, faceIdStepShown, flowFor, lockStepShown, nextRoute} from '../steps';
 import {
   deviceLockButton,
   deviceLockLead,
   deviceLockWords,
+  forgetSecretWrite,
   lockCopy,
   probeDeviceLock,
   secretReplaceable,
@@ -68,26 +69,12 @@ describe('Lock ValuMe: step order', () => {
     ]);
   });
 
-  it('password path chosen by the import lane (probe answered late): Create password, then Use Face ID', () => {
-    expect(walk('create', {...B, lockChoice: 'password'}, ROUTES.lock)).toEqual([
-      'LockWallet',
-      'CreatePassword',
-      'UseFaceId',
-      'CreateValuId',
-      'Creating',
-      'VerifyIdentity',
-      'CustomizeProfile',
-      'WelcomeValuMe',
-    ]);
-    expect(nextRoute('import', ROUTES.lock, {...B, lockChoice: 'password'})).toBe('CreatePassword');
-    expect(nextRoute('import', ROUTES.password, {...B, lockChoice: 'password'})).toBe('UseFaceId');
-    expect(nextRoute('create', ROUTES.password, {...B, biometry: false, lockChoice: 'password'})).toBe('CreateValuId');
-  });
-
-  it('Welcome and the import step always lead to the Lock step when B works, also after a password choice and back', () => {
+  it('Welcome and the import step always lead to the Lock step when it is shown', () => {
     expect(nextRoute('create', ROUTES.welcome, {...B, lockChoice: null})).toBe('LockWallet');
-    expect(nextRoute('create', ROUTES.welcome, {...B, lockChoice: 'password'})).toBe('LockWallet');
     expect(nextRoute('import', ROUTES.importPhrase, {...B, lockChoice: 'device'})).toBe('LockWallet');
+    // With the Lock step shown, no lockChoice brings back the password steps (no password link).
+    expect(nextRoute('create', ROUTES.lock, {...B, lockChoice: 'password'})).toBe('CreateValuId');
+    expect(nextRoute('import', ROUTES.lock, {...B, lockChoice: null})).toBe('Creating');
   });
 
   it('a phone without B (no passcode, Android below 11): today\'s order, no Lock step', () => {
@@ -116,7 +103,105 @@ describe('Lock ValuMe: step order', () => {
   });
 });
 
+describe('Lock ValuMe: the probe decides both steps once it answered (review finding 4)', () => {
+  it('faceIdStepShown: the probe when it says the phone lock works, else the legacy check', () => {
+    expect(faceIdStepShown({supported: true, biometric: false}, true)).toBe(false);
+    expect(faceIdStepShown({supported: true, biometric: true}, false)).toBe(true);
+    expect(faceIdStepShown({supported: false, biometric: false}, true)).toBe(true);
+    expect(faceIdStepShown({supported: false, biometric: false}, false)).toBe(false);
+    expect(faceIdStepShown(null, true)).toBe(true);
+  });
+
+  it('phone lock without biometrics, legacy says biometry: Create password only, no Use Face ID', () => {
+    expect(walk('create', flowFor({supported: true, biometric: false}, true)).slice(0, 3)).toEqual(['Welcome', 'CreatePassword', 'CreateValuId']);
+    expect(walk('import', flowFor({supported: true, biometric: false}, true), ROUTES.importKey)).toEqual([
+      'ImportKey',
+      'CreatePassword',
+      'Creating',
+      'VerifyIdentity',
+    ]);
+  });
+
+  it('phone lock with biometrics: Lock ValuMe only, also when the legacy check says none', () => {
+    expect(walk('create', flowFor({supported: true, biometric: true}, false)).slice(0, 3)).toEqual(['Welcome', 'LockWallet', 'CreateValuId']);
+  });
+
+  it('Add profile: no Lock step, whatever the probe', () => {
+    expect(flowFor({supported: true, biometric: true}, true, {add: true}).deviceLock).toBe(false);
+  });
+});
+
+describe('Lock ValuMe: a phone lock confirmed not to work (review findings 1 and 2)', () => {
+  const NOT_WORKING = {supported: false, reason: 'setup-failed', biometric: false};
+
+  it('after the fallback, Back to Welcome and a new start go to Create password, then Use Face ID with biometrics', () => {
+    expect(nextRoute('create', ROUTES.lock, flowFor(NOT_WORKING, true))).toBe('CreatePassword');
+    expect(walk('create', flowFor(NOT_WORKING, true)).slice(0, 4)).toEqual(['Welcome', 'CreatePassword', 'UseFaceId', 'CreateValuId']);
+    expect(walk('import', flowFor(NOT_WORKING, true), ROUTES.importPhrase)).toEqual([
+      'ImportPhrase',
+      'CreatePassword',
+      'UseFaceId',
+      'Creating',
+      'VerifyIdentity',
+    ]);
+    // No biometrics at all: Create password only.
+    expect(walk('create', flowFor(NOT_WORKING, false)).slice(0, 3)).toEqual(['Welcome', 'CreatePassword', 'CreateValuId']);
+  });
+});
+
+describe('Lock ValuMe: restore, a closed prompt after a replacement secret was written (review finding 1)', () => {
+  const restoreDeps = () => {
+    const state = {status: 'missing'};
+    return {
+      state,
+      deps: {
+        readStoredAccounts: jest.fn(async () => [{accountHash: 'old', deviceLock: true}, {accountHash: 'pw'}]),
+        getDeviceLockSecretStatus: jest.fn(async () => state.status),
+      },
+    };
+  };
+  beforeEach(() => forgetSecretWrite());
+
+  it('the replacement this run wrote may be written over again: a retry after a cancel works', async () => {
+    const {state, deps} = restoreDeps();
+    await expect(secretReplaceable({deps})).resolves.toBe(true);
+    await expect(secretReplaceable({deps, forWrite: true})).resolves.toBe(true);
+    // The write happened; the prompt was closed: the stored secret is now present.
+    state.status = 'present';
+    await expect(secretReplaceable({deps})).resolves.toBe(true);
+    await expect(probeDeviceLock({deps: {...deps, getDeviceLockSupport: async () => ({supported: true, biometric: true})}})).resolves.toMatchObject({
+      supported: true,
+    });
+  });
+
+  it('a new phone lock profile made with that secret: never written over again', async () => {
+    const {state, deps} = restoreDeps();
+    await expect(secretReplaceable({deps, forWrite: true})).resolves.toBe(true);
+    state.status = 'present';
+    deps.readStoredAccounts.mockImplementation(async () => [{accountHash: 'old', deviceLock: true}, {accountHash: 'new', deviceLock: true}]);
+    await expect(secretReplaceable({deps})).resolves.toBe(false);
+  });
+
+  it('a check that was not for a write records nothing: a present secret still refuses', async () => {
+    const {state, deps} = restoreDeps();
+    await expect(secretReplaceable({deps})).resolves.toBe(true);
+    state.status = 'present';
+    await expect(secretReplaceable({deps})).resolves.toBe(false);
+  });
+
+  it('no phone lock profile on the phone: the first new one is never written over', async () => {
+    const deps = {
+      readStoredAccounts: jest.fn(async () => []),
+      getDeviceLockSecretStatus: jest.fn(async () => 'present'),
+    };
+    await expect(secretReplaceable({deps, forWrite: true})).resolves.toBe(true);
+    deps.readStoredAccounts.mockImplementation(async () => [{accountHash: 'p1', deviceLock: true}]);
+    await expect(secretReplaceable({deps})).resolves.toBe(false);
+  });
+});
+
 describe('Lock ValuMe: is it offered on this phone', () => {
+  beforeEach(() => forgetSecretWrite());
   const deps = (support, status = 'missing', stored = []) => ({
     getDeviceLockSupport: jest.fn(async () => support),
     getDeviceLockSecretStatus: jest.fn(async () => status),

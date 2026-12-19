@@ -63,11 +63,12 @@ export const IMPORT_PATH = [
 // works. Face ID (Touch ID, fingerprint) opens the wallet with a secret the app makes; there is no
 // password link, so no Create password and no second Use Face ID step. A phone without biometrics has
 // no Lock step: Create password only (no Use Face ID step, it has no biometrics). A phone with
-// biometrics where the phone lock cannot work (no passcode or screen lock, Android below 11) keeps
-// Create password, then Use Face ID: it is the only way there.
-// deviceLock: the Lock step is shown (lockStepShown). lockChoice: 'device' (B chosen), 'password'
-// (no link any more: only the import lane sets it, when the probe answers after the lane, so the
-// password steps stay as the run began), or null. skipValuId: another profile on this phone, on the network of the new one,
+// biometrics where the phone lock cannot work (no passcode or screen lock, Android below 11, or a
+// phone lock confirmed not to work: a native setup failure on the Lock step, or a replacement secret
+// that cannot be made, LockWallet.js) keeps Create password, then Use Face ID: it is the only way there.
+// deviceLock: the Lock step is shown (lockStepShown). lockChoice: 'device' (B chosen) or null; it
+// no longer changes the step order (no password link: nothing chooses the password path on a phone
+// with the Lock step). skipValuId: another profile on this phone, on the network of the new one,
 // has a Valu ID (one free Valu ID per app, Rule 3 of state/oneIdPerApp.js; "I'm new to Valu" from
 // Restore from backup on the unlock screen): no "Choose your Valu ID" step, so Creating goes on as
 // after Skip (no identity check step, Rule 1).
@@ -76,11 +77,28 @@ export const IMPORT_PATH = [
 // step's button and the flow cannot disagree.
 export const lockStepShown = lock => lock?.supported === true && lock?.biometric === true;
 
-const inFlow = (route, {biometry = true, deviceLock = false, lockChoice = null, skipValuId = false} = {}) => {
+// Is there a Use Face ID step after Create password? The probe decides when it answered that the
+// phone lock works (its `biometric`: no biometrics, no Face ID step). Only on a phone the probe calls
+// unsupported (or before it answered) the legacy detection (getSupportedBiometryType) decides: there
+// Use Face ID is the only way to biometrics (Android below 11, a confirmed phone lock failure).
+export const faceIdStepShown = (lock, legacyBiometry) =>
+  lock?.supported === true ? lock?.biometric === true : legacyBiometry === true;
+
+// The options of nextRoute for one run from the probe's answer (`lock`, or null) and the legacy
+// biometry result: one rule for Welcome, the import lanes and every step after them.
+export const flowFor = (lock, legacyBiometry, {add = false, lockChoice = null, skipValuId = false} = {}) => ({
+  biometry: faceIdStepShown(lock, legacyBiometry),
+  add,
+  deviceLock: !add && lockStepShown(lock),
+  lockChoice,
+  skipValuId,
+});
+
+const inFlow = (route, {biometry = true, deviceLock = false, skipValuId = false} = {}) => {
   if (route === ROUTES.valuId) return !skipValuId;
   if (route === ROUTES.lock) return deviceLock;
-  if (route === ROUTES.password) return !deviceLock || lockChoice === 'password';
-  if (route === ROUTES.faceId) return biometry && (!deviceLock || lockChoice === 'password');
+  if (route === ROUTES.password) return !deviceLock;
+  if (route === ROUTES.faceId) return biometry && !deviceLock;
   return true;
 };
 

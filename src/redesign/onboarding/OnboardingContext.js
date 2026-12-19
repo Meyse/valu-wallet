@@ -1,7 +1,7 @@
 // In-memory state of one onboarding run. The phrase, key and password live only here,
 // in React state, until createProfileFromSeed encrypts them. Nothing is persisted or logged.
 import React, {createContext, useContext, useEffect, useMemo, useRef, useState} from 'react';
-import {lockStepShown} from '../logic/steps';
+import {flowFor, nextRoute} from '../logic/steps';
 import {recoverySecretChange} from '../logic/recoverySecret';
 import {releaseBiometricPasswordStore} from '../../utils/keychain/biometrics';
 
@@ -37,10 +37,24 @@ export function OnboardingProvider({
     });
     deviceLockKnown.current = {promise, resolve};
   }
+  // The latest answer, also before React shows it (an import lane routes from it at once).
+  const deviceLockRef = useRef(null);
   const setDeviceLock = lock => {
+    deviceLockRef.current = lock;
     setDeviceLockState(lock);
     deviceLockKnown.current.resolve(lock);
   };
+  const whenDeviceLockKnown = (ms = 3000) =>
+    new Promise(resolve => {
+      const timer = setTimeout(() => resolve(null), ms);
+      deviceLockKnown.current.promise.then(lock => {
+        clearTimeout(timer);
+        resolve(lock);
+      });
+    });
+  // Each reset starts a new run: a wait of an import lane from an earlier run routes nowhere.
+  const runEpoch = useRef(0);
+  const importWait = useRef(null);
   const [lockChoice, setLockChoice] = useState(null);
   const [testProfile, setTestProfile] = useState(initialTestProfile);
   // "I'm new to Valu": the Valu ID chosen on Choose your Valu ID ({label, name}: the free ID label
@@ -56,7 +70,13 @@ export function OnboardingProvider({
   // digits. Back and forward again keep them for the run (Android QA of mockup v2: the edited name
   // was lost and new digits drawn).
   const valuIdDraft = useRef(null);
-  const [biometry, setBiometry] = useState(null); // result of getSupportedBiometryType()
+  const [biometry, setBiometryState] = useState(null); // result of getSupportedBiometryType()
+  // The latest result, also before React shows it (read after the wait of an import lane).
+  const biometryRef = useRef(null);
+  const setBiometry = next => {
+    biometryRef.current = next;
+    setBiometryState(next);
+  };
   // NFC import: the encrypted chip record until its password opens it, and whether the phrase
   // from the chip also gives the shielded (Z) seed (as the old NFC import).
   const [nfcBackup, setNfcBackup] = useState(null);
@@ -128,31 +148,31 @@ export function OnboardingProvider({
       setDeviceLock,
       // The probe's answer once it came; at most `ms` later, null (then no Lock step: Create
       // password, as on a phone where B cannot work).
-      whenDeviceLockKnown: (ms = 3000) =>
-        Promise.race([deviceLockKnown.current.promise, new Promise(r => setTimeout(() => r(null), ms))]),
+      whenDeviceLockKnown,
       lockChoice,
       setLockChoice,
       // The options of nextRoute (logic/steps.js) for this run.
-      flow: {
-        biometry: biometry?.biometry === true,
-        add: mode === 'add',
-        deviceLock: mode !== 'add' && lockStepShown(deviceLock),
-        lockChoice,
-        skipValuId,
-      },
-      // The options of nextRoute for the step after an import lane. The phone lock probe has not
-      // answered yet (a very fast lane): the password path, chosen explicitly, so the steps after it
-      // keep Use Face ID when the probe answers later (no Lock step then).
-      importFlow: () => {
-        const now = {
-          biometry: biometry?.biometry === true,
-          add: mode === 'add',
-          deviceLock: mode !== 'add' && lockStepShown(deviceLock),
-          lockChoice,
-        };
-        if (mode === 'add' || deviceLock != null) return now;
-        setLockChoice('password');
-        return {...now, deviceLock: false, lockChoice: 'password'};
+      flow: flowFor(deviceLock, biometry?.biometry === true, {add: mode === 'add', lockChoice, skipValuId}),
+      // The options of nextRoute for a probe answer that React may not show yet (Welcome, after its wait).
+      flowWith: lock => flowFor(lock, biometry?.biometry === true, {add: mode === 'add', lockChoice, skipValuId}),
+      // The step after an import lane (`lane`: its route), given to `go`. It waits for the shared
+      // phone lock probe as Welcome does (at most 3 s), so a fast lane never routes before the probe
+      // answered (a phone with the Lock step would get Create password). Add profile needs no probe.
+      // One wait at a time; a reset (a new run) drops it.
+      afterImport: (lane, go) => {
+        const route = lock => nextRoute('import', lane, flowFor(lock, biometryRef.current?.biometry === true, {add: mode === 'add'}));
+        if (mode === 'add' || deviceLockRef.current != null) {
+          go(route(deviceLockRef.current));
+          return;
+        }
+        if (importWait.current != null) return;
+        const epoch = runEpoch.current;
+        const wait = whenDeviceLockKnown();
+        importWait.current = wait;
+        wait.then(lock => {
+          if (importWait.current === wait) importWait.current = null;
+          if (epoch === runEpoch.current) go(route(lock));
+        });
       },
       testProfile,
       setTestProfile,
@@ -191,6 +211,8 @@ export function OnboardingProvider({
       sheetReturn,
       background,
       reset: () => {
+        runEpoch.current += 1;
+        importWait.current = null;
         setValuIdChoice(null);
         valuIdDraft.current = null;
         setSecret(null);

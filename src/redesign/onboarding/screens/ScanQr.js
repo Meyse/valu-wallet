@@ -9,7 +9,7 @@ import {CameraScope, SafeCamera} from '../../components/safeCamera';
 import Svg, {Path} from 'react-native-svg';
 import {BACK_LEFT_ANDROID, BackButton, FadeView, useTopBarTop} from '../../components/Layout';
 import {classifyScannedText} from '../../logic/importValidation';
-import {ROUTES, nextRoute} from '../../logic/steps';
+import {ROUTES} from '../../logic/steps';
 import {colors, radius, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
 
@@ -61,7 +61,7 @@ export default function ScanQr({navigation}) {
       handled.current = true;
       // The same rule as the typed way: a 24-word phrase also gives the shielded (Z) seed.
       ob.setRecoverySecret(found.secret);
-      navigation.navigate(nextRoute('import', ROUTES.scanQr, ob.importFlow()));
+      ob.afterImport(ROUTES.scanQr, step => navigation.navigate(step));
     },
   };
 

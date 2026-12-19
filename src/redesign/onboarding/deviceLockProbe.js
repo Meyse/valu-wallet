@@ -4,12 +4,21 @@ import {getDeviceLockSecretStatus, getDeviceLockSupport} from '../../utils/keych
 import {readStoredAccounts} from '../../utils/asyncStore/authDataStorage';
 import {biometryIcon, biometryName} from '../logic/biometry';
 
+// The phone lock accounts (their hashes) on the durable list when the Lock step of this app run last
+// wrote a secret, or null (no write yet). The secret it wrote opens none of them (their own secret was
+// gone for good, or there were none), so while no other phone lock account appears (a new profile is
+// one with a new hash: Creating names it "Profile N"), the stored secret is this run's own and may be
+// written over: a closed prompt after the write of a replacement (restore) can be tried again.
+let wroteFor = null;
+
 // May the Lock step write a new secret? Only when no wallet on this phone still opens with the stored
 // one. The DURABLE account list decides (the store can be empty after a startup that failed before
 // it loaded the accounts): a phone lock account there allows a new secret only when the stored one
-// is gone for good ('missing'); a list that cannot be read (a failed, null or undefined read, never
-// taken as an empty list), or a status that is not known, refuses. Resolves true or false; never throws.
-export async function secretReplaceable({deps = {}} = {}) {
+// is gone for good ('missing') or is the one this run wrote for exactly those accounts (wroteFor); a
+// list that cannot be read (a failed, null or undefined read, never taken as an empty list), or a
+// status that is not known, refuses. forWrite: the answer is for a write that follows at once, so a
+// yes records the accounts it was given for. Resolves true or false; never throws.
+export async function secretReplaceable({deps = {}, forWrite = false} = {}) {
   let stored;
   try {
     stored = await (deps.readStoredAccounts ?? readStoredAccounts)();
@@ -17,13 +26,23 @@ export async function secretReplaceable({deps = {}} = {}) {
     return false;
   }
   if (!Array.isArray(stored)) return false;
-  if (!stored.some(account => account?.deviceLock === true)) return true;
-  try {
-    return (await (deps.getDeviceLockSecretStatus ?? getDeviceLockSecretStatus)()) === 'missing';
-  } catch (e) {
-    return false;
+  const locked = stored.filter(account => account?.deviceLock === true).map(account => account?.accountHash);
+  let ok = locked.length === 0 || (wroteFor != null && locked.every(hash => hash != null && wroteFor.has(hash)));
+  if (!ok) {
+    try {
+      ok = (await (deps.getDeviceLockSecretStatus ?? getDeviceLockSecretStatus)()) === 'missing';
+    } catch (e) {
+      ok = false;
+    }
   }
+  if (ok && forWrite) wroteFor = new Set(locked);
+  return ok;
 }
+
+// Tests only: forget the write of an earlier test.
+export const forgetSecretWrite = () => {
+  wroteFor = null;
+};
 
 // {supported, reason, biometric}. A wallet on this phone already opens with the stored secret: the
 // Lock step is not offered (the onboarding after "Restore from backup" runs with the old accounts

@@ -25,7 +25,7 @@ import {
   placeWords,
   wordHelp,
 } from '../../logic/importValidation';
-import {ROUTES, nextRoute} from '../../logic/steps';
+import {ROUTES} from '../../logic/steps';
 import {colors, radius, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
 import useSecureScreen from '../../components/useSecureScreen';
@@ -201,7 +201,7 @@ export default function ImportPhrase({navigation}) {
     if (!canContinue) return;
     // Also sets the shielded (Z) seed flag (24 words) and clears a name confirmed for another phrase.
     ob.setRecoverySecret(result.phrase);
-    navigation.navigate(nextRoute('import', ROUTES.importPhrase, ob.importFlow()));
+    ob.afterImport(ROUTES.importPhrase, step => navigation.navigate(step));
   };
 
   const useKey = () => {

@@ -110,32 +110,59 @@ describe('whenDeviceLockKnown', () => {
     unmount();
   });
 
-  it('importFlow: before the probe answers, the password path is chosen, so Use Face ID stays after Create password', () => {
+  it('afterImport: a lane that ends before the probe answered waits for it (no Create password on a phone with the Lock step)', async () => {
     const {ob, unmount} = renderOnboarding();
-    let flow;
-    act(() => {
-      flow = ob.current.importFlow();
-    });
-    expect(flow).toMatchObject({deviceLock: false, lockChoice: 'password'});
-    expect(ob.current.lockChoice).toBe('password');
-    // The probe answers later: the flow keeps the password path and its Face ID step.
-    act(() => ob.current.setDeviceLock({supported: true, biometric: true}));
-    expect(ob.current.flow).toMatchObject({deviceLock: true, lockChoice: 'password'});
+    act(() => ob.current.setBiometry({biometry: true}));
+    const go = jest.fn();
+    act(() => ob.current.afterImport('ImportPhrase', go));
+    // A second tap during the wait routes once.
+    act(() => ob.current.afterImport('ImportPhrase', go));
+    expect(go).not.toHaveBeenCalled();
+    await act(async () => ob.current.setDeviceLock({supported: true, reason: null, biometric: true}));
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(go).toHaveBeenCalledWith('LockWallet');
+    expect(ob.current.lockChoice).toBeNull();
     unmount();
   });
 
-  it('importFlow: once the probe answered, the flow as it is (Lock ValuMe when the phone can do it)', () => {
+  it('afterImport: once the probe answered, it routes at once by the probe (Lock ValuMe, or Create password with the right Face ID step)', () => {
     const {ob, unmount} = renderOnboarding();
+    act(() => ob.current.setBiometry({biometry: true}));
     act(() => ob.current.setDeviceLock({supported: true, biometric: true}));
-    expect(ob.current.importFlow()).toMatchObject({deviceLock: true, lockChoice: null});
+    const go = jest.fn();
+    ob.current.afterImport('ImportKey', go);
+    expect(go).toHaveBeenCalledWith('LockWallet');
     unmount();
   });
 
-  it('a phone lock without biometrics gives no Lock step (Create password only)', () => {
+  it('afterImport: a wait of an earlier run (reset) routes nowhere', async () => {
     const {ob, unmount} = renderOnboarding();
+    const go = jest.fn();
+    act(() => ob.current.afterImport('ScanQr', go));
+    act(() => ob.current.reset());
+    await act(async () => ob.current.setDeviceLock({supported: false, reason: 'os-version', biometric: false}));
+    expect(go).not.toHaveBeenCalled();
+    unmount();
+  });
+
+  it('a phone lock without biometrics gives no Lock step and no Use Face ID step (Create password only)', () => {
+    const {ob, unmount} = renderOnboarding();
+    // The legacy check says biometry; the probe that answered says none: the probe decides.
+    act(() => ob.current.setBiometry({biometry: true}));
     act(() => ob.current.setDeviceLock({supported: true, biometric: false}));
-    expect(ob.current.flow).toMatchObject({deviceLock: false});
-    expect(ob.current.importFlow()).toMatchObject({deviceLock: false});
+    expect(ob.current.flow).toMatchObject({deviceLock: false, biometry: false});
+    const go = jest.fn();
+    ob.current.afterImport('ImportPhrase', go);
+    expect(go).toHaveBeenCalledWith('CreatePassword');
+    unmount();
+  });
+
+  it('a phone the probe calls unsupported keeps the legacy biometry for Use Face ID', () => {
+    const {ob, unmount} = renderOnboarding();
+    act(() => ob.current.setBiometry({biometry: true}));
+    act(() => ob.current.setDeviceLock({supported: false, reason: 'setup-failed', biometric: false}));
+    expect(ob.current.flow).toMatchObject({deviceLock: false, biometry: true});
+    expect(ob.current.flowWith({supported: true, biometric: true})).toMatchObject({deviceLock: true});
     unmount();
   });
 

@@ -97,6 +97,7 @@ describe('start screen: I am new to Valu, I have a Valu account, Profile recover
       background: {fadeTo: jest.fn()},
       flow: {biometry: true, add: false, deviceLock: false, lockChoice: null},
       deviceLock: {supported: false},
+      flowWith: lock => require('../../logic/steps').flowFor(lock, true),
       whenDeviceLockKnown: jest.fn(async () => null),
     };
     navigation = navigationMock();

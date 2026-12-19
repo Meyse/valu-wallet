@@ -8,7 +8,7 @@ import ValuButton, {TextLink} from '../../components/ValuButton';
 import {DenseScreen, ErrorText, Heading, StepBlock, TopBar, useFocusOnArrival} from '../../components/Layout';
 import Icon from '../../components/Icon';
 import StepIcon from '../../components/StepIcons';
-import {ROUTES, nextRoute} from '../../logic/steps';
+import {ROUTES} from '../../logic/steps';
 import {colors, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
 import {openChipBackup} from '../import/nfcImport';
@@ -41,7 +41,7 @@ export default function ImportNfcPassword({navigation}) {
       // Replace: the chip is open and its record is dropped, so Back from Name your account goes
       // to Welcome with the import sheet, not to this screen with nothing to unlock.
       ob.sheetReturn.current = 'ways';
-      navigation.replace(nextRoute('import', ROUTES.importNfcPassword, ob.importFlow()));
+      ob.afterImport(ROUTES.importNfcPassword, step => navigation.replace(step));
     } catch (e) {
       setWrong(true);
     } finally {

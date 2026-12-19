@@ -4,6 +4,11 @@
 // on only when that prompt gave the secret back. The secret stays in memory (the onboarding state)
 // until Creating encrypts the wallet with it, as a typed password. No password link (Max 2026-12-19): the step is shown only
 // on a phone with biometrics; a phone without biometrics goes to Create password instead.
+// A closed prompt stays here (the button tries again). A phone lock confirmed not to work here (the
+// native setup failed for good: no lock now, not supported, the new key gone; the same failure twice
+// in a row; or a secret a wallet still uses that cannot be replaced) counts as a phone with no phone
+// lock support: the run goes on to Create password (then Use Face ID with biometrics), and Back or a
+// new start never comes here again in this onboarding.
 import React, {useEffect, useRef, useState} from 'react';
 import StepScreen from '../../components/StepScreen';
 import ValuButton from '../../components/ValuButton';
@@ -23,11 +28,17 @@ const serialized = task => {
   return run;
 };
 
+// The probe answer after a confirmed failure: no phone lock support on this phone.
+const NOT_WORKING = Object.freeze({supported: false, reason: 'setup-failed', biometric: false});
+// Failures that a retry cannot mend; FAILED (a lockout, a busy Keystore) counts on its second time in a row.
+const FINAL = new Set([DEVICE_LOCK_ERRORS.NO_LOCK, DEVICE_LOCK_ERRORS.UNSUPPORTED, DEVICE_LOCK_ERRORS.MISSING]);
+
 export default function LockWallet({navigation}) {
   const ob = useOnboarding();
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
+  const failures = useRef(0);
   // A setup counts only while this step is on screen: Back (or any move away) during the prompt or
   // the key generation drops its result, so a late success never sets the password or navigates.
   const attempt = useRef(0);
@@ -42,23 +53,42 @@ export default function LockWallet({navigation}) {
   }, [navigation]);
   const copy = lockCopy(ob.deviceLock, ob.biometry);
 
+  // The phone lock does not work here: Create password (then Use Face ID with biometrics) in place
+  // of this step, so Back from there goes to the step before it.
+  const toPasswordFlow = reason => {
+    const lock = {...NOT_WORKING, reason};
+    ob.setDeviceLock(lock);
+    ob.setPassword('');
+    ob.setUseBiometrics(false);
+    ob.setLockChoice(null);
+    const next = nextRoute(ob.path, ROUTES.lock, {...ob.flowWith(lock), lockChoice: null});
+    if (navigation.replace) navigation.replace(next);
+    else navigation.navigate(next);
+  };
+
   const useDevice = async () => {
     if (running.current) return;
     running.current = true;
     const mine = ++attempt.current;
     setBusy(true);
     setError(null);
+    let refused = false;
     try {
       // Never write over a secret that a wallet on this phone still opens with (the durable list).
+      // A replacement that cannot be made: this phone has no phone lock for this run.
       if (!(await secretReplaceable())) {
-        if (mine === attempt.current) setError('This phone already has a profile locked this way.');
+        if (mine === attempt.current) toPasswordFlow('in-use');
         return;
       }
       // Checked again just before the write, inside the one-at-a-time setup: a step left meanwhile
       // or a wallet that now uses the stored secret writes nothing.
       const secret = await serialized(() =>
         createDeviceLockSecret(SETUP_PROMPT, {
-          beforeStore: async () => mine === attempt.current && (await secretReplaceable()),
+          beforeStore: async () => {
+            if (mine !== attempt.current) return false;
+            refused = !(await secretReplaceable({forWrite: true}));
+            return !refused;
+          },
         }),
       );
       if (mine !== attempt.current) return;
@@ -67,13 +97,19 @@ export default function LockWallet({navigation}) {
       ob.setLockChoice('device');
       navigation.navigate(nextRoute(ob.path, ROUTES.lock, {...ob.flow, lockChoice: 'device'}));
     } catch (e) {
+      if (mine !== attempt.current) return;
+      if (refused) {
+        toPasswordFlow('in-use');
+        return;
+      }
       // A closed prompt changes nothing: the button stays for a retry.
-      if (mine !== attempt.current || e?.code === DEVICE_LOCK_ERRORS.CANCELLED) return;
-      setError(
-        e?.code === DEVICE_LOCK_ERRORS.NO_LOCK
-          ? 'This phone has no passcode or screen lock now. Set one, then try again.'
-          : 'The phone lock did not work. Try again.',
-      );
+      if (e?.code === DEVICE_LOCK_ERRORS.CANCELLED) return;
+      failures.current += 1;
+      if (FINAL.has(e?.code) || failures.current >= 2) {
+        toPasswordFlow('setup-failed');
+        return;
+      }
+      setError('The phone lock did not work. Try again.');
     } finally {
       running.current = false;
       if (mine === attempt.current) setBusy(false);
