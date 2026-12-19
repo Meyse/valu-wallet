@@ -78,6 +78,8 @@ import {getIdentity} from '../../utils/api/channels/verusid/callCreators';
 import {claimRunning, holdValuIdCheck, linkToProfile} from './valuIdClaim';
 import {markValuIdRegistered, onProfileLookCleared, readValuIdOfferStrict, readValuIdStrict, setValuIdOffer, writeValuId} from './profileLook';
 import {readWelcome} from './welcomeState';
+import {writeOneIdMarks} from './oneIdMarks';
+import {IDENTITY, identityStateOf} from '../credentials/proofOfPersonhoodStatus';
 import ValuProvider from '../../utils/services/ValuProvider';
 
 // MAKING, HAS: the chain found none (or did not answer, for MAKING) and the server says the wallet's
@@ -214,14 +216,19 @@ async function registeredHeight(systemId, identityAddress, fallback, deps) {
 // The Valu server's answer for the account of the open profile's wallet (see the top of the file):
 // SERVER.HAS, MAKING, NONE or UNKNOWN. sessionScope: the profile and session of the search (the read
 // and any sign-in stay with them; ValuApi reuses its session, else signs in with the wallet key).
-// network: the open profile's network; a ValuApi context of another network is not asked. Never
-// throws; logs nothing.
-export async function askServerForValuId(sessionScope, network) {
+// network: the open profile's network; a ValuApi context of another network is not asked. seen
+// (optional): gets hasCheck (boolean) when the reply reads: the same reply's identity check state is
+// past "not started" (one identity check per app, Rule 2 of state/oneIdPerApp.js; no other field is
+// kept). Never throws; logs nothing.
+export async function askServerForValuId(sessionScope, network, seen = null) {
   try {
     if (ValuProvider.network !== network) return SERVER.UNKNOWN;
     const read = Promise.resolve(ValuProvider.checkAttestationStatus({sessionScope})).catch(() => null);
     const res = await withLimit(read, null, SERVER_LIMIT_MS);
     const reply = res?.reply;
+    if (seen && reply?.success === true && reply.data && typeof reply.data === 'object') {
+      seen.hasCheck = identityStateOf(reply.data) !== IDENTITY.NOT_STARTED;
+    }
     const identity = reply?.success === true && reply.data && typeof reply.data === 'object' ? reply.data.identity : null;
     if (!identity || typeof identity !== 'object') return SERVER.UNKNOWN;
     if (identity.linked === true) return SERVER.HAS;
@@ -458,13 +465,15 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
   // The server, side by side with the chain (not for a found answer kept: the chain decides it).
   const cachedServer = serverAnswerOf(accountHash, wallet);
   const asking = !found && serverOk && serverDue(cachedServer, reason, now(), () => hasValuSession(scope, network));
+  // The identity check of the same server reply (askServerForValuId seen.hasCheck).
+  const seen = {};
   const [{result, ids}, asked] = await Promise.all([
     withLimit(findProfileValuIds({getState}, deps, progress), () => {
       const verified = progress.found ?? [];
       if (verified.length === 0) return {result: SEARCH.UNKNOWN, ids: []};
       return {result: verified.length === 1 ? SEARCH.ONE : SEARCH.SEVERAL, ids: newestFirst(verified)};
     }),
-    asking ? askServerForValuId(scope, network) : null,
+    asking ? askServerForValuId(scope, network, seen) : null,
   ]);
   // Another profile or session, or another network: the answer is not this profile's. Dropped;
   // what the marker covered is back, unless a newer run or a removal changed it.
@@ -475,6 +484,9 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
     onDrop();
     return null;
   }
+  // One identity check per app (Rule 2 of state/oneIdPerApp.js): the profile's check, as the
+  // server said, kept for the other profiles (state/oneIdMarks.js).
+  if (typeof seen.hasCheck === 'boolean') writeOneIdMarks(accountHash, {hasCheck: seen.hasCheck});
   if (!own()) return null;
   if (!serverOk && result === SEARCH.NONE) {
     // No server answer can come (see eligibility): no offer, no Create row and no "Waiting" row (the
@@ -488,6 +500,10 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
   if (!firstSearches.has(accountHash)) firstSearches.set(accountHash, start0);
   const since = Number.isFinite(welcomeAt) ? welcomeAt : firstSearches.get(accountHash);
   const shown = homeAnswer(result, server, {since, now: now()});
+  // One free Valu ID per app (Rule 3 of state/oneIdPerApp.js): found, or known to the server, is
+  // kept for the other profiles after a restart (state/oneIdMarks.js); a real "none" removes it
+  // (below, with the offer).
+  if (shown === SEARCH.ONE || shown === SEARCH.SEVERAL || isServerKnown({status: shown})) writeOneIdMarks(accountHash, {hasId: true});
   if (result === SEARCH.UNKNOWN && found) {
     // No chain answer: a found answer stays (searched again on the next trigger, creation closed).
     if (quiet) searchedAgain.delete(again);
@@ -522,6 +538,7 @@ async function searchOnce(accountHash, wallet, reason, {getState, now, recheck, 
         return null;
       }
     }
+    writeOneIdMarks(accountHash, {hasId: false});
     setState(accountHash, {status: SEARCH.NONE, ids: [], at: now(), quiet, wallet});
     return SEARCH.NONE;
   }

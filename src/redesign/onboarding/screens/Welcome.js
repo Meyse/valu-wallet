@@ -263,7 +263,14 @@ export default function Welcome({navigation, route}) {
     starting.current = true;
     const mine = startCount.current;
     try {
-      const lock = ob.deviceLock ?? (await ob.whenDeviceLockKnown());
+      // One free Valu ID per app (state/oneIdPerApp.js Rule 3): with other profiles on this phone
+      // (Restore from backup on the unlock screen), a profile of the new one's network with a Valu
+      // ID leaves out "Choose your Valu ID" (and so the identity check step) for this run. The
+      // network is known here: the testnet switch is on this screen.
+      const [lock] = await Promise.all([
+        ob.deviceLock ?? ob.whenDeviceLockKnown(),
+        ob.checkSkipValuId?.(ob.testProfile ? 'VRSCTEST' : 'VRSC'),
+      ]);
       if (mine !== startCount.current) return;
       ob.sheetReturn.current = 'start';
       navigation.navigate(nextRoute('create', ROUTES.welcome, {...ob.flow, deviceLock: lock?.supported === true, lockChoice: null}));

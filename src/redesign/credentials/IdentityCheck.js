@@ -13,6 +13,8 @@ import ValuButton from '../components/ValuButton';
 import {useIdentityCheck} from './useIdentityCheck';
 import {CAN_VERIFY, IDENTITY} from './proofOfPersonhoodStatus';
 import {identityRowFor} from './identityRow';
+import {identityRowAllowed} from '../state/oneIdPerApp';
+import {useOneIdPerApp} from '../state/useOneIdPerApp';
 
 export const PAGE_TITLE = 'Identity check';
 
@@ -24,6 +26,10 @@ const COPY = {
 
 export default function IdentityCheck({navigation}) {
   const check = useIdentityCheck({navigation});
+  // One identity check per app, none without a Valu ID (state/oneIdPerApp.js): the Profile tab opens
+  // this screen for the status of a check the profile has; when the rules leave the check out (no
+  // Valu ID, or another profile's check), the status stays and nothing starts or resumes it.
+  const {rules: appRules} = useOneIdPerApp(navigation);
 
   // Read on open and on each return; a read in flight ends with the focus.
   const loadedOnce = useRef(false);
@@ -55,7 +61,7 @@ export default function IdentityCheck({navigation}) {
     const card = row ? {title: row.title, body: row.sheet.body, button: row.sheet.primary} : {title: 'Identity verified', body: COPY.verified};
     title = card.title;
     body = card.body;
-    if (CAN_VERIFY.includes(state)) {
+    if (CAN_VERIFY.includes(state) && identityRowAllowed(state, appRules)) {
       icon = <StepIcon name="profile" />;
       action = <ValuButton label={card.button?.label ?? 'Verify now'} onPress={check.verify} loading={check.busy} testID="identity-verify" />;
     } else {

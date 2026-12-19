@@ -333,6 +333,21 @@ export const valuIdSheetBottom = (look, now = Date.now(), search = null) => {
   }
 };
 
+// The bottom part the open sheet shows (kept: the one it showed last; current: valuIdSheetBottom
+// now). A new one replaces it; null keeps it while the look reloads or the search looks. An offer
+// is never kept over a new answer (a slow re-check that ends with several IDs, no answer or an
+// unsaved find; the offer no longer shown, Rule 3 of state/oneIdPerApp.js): null, and the sheet
+// closes (Home shows the answer). look: the stored look (null while it loads); shownLook: the look
+// the sheet shows (state/oneIdPerApp.js shownLook); ready: the rules are read (useOneIdPerApp);
+// search: the search state.
+export const valuIdSheetShown = (kept, current, {look = null, shownLook = null, ready = true, search = null} = {}) => {
+  if (current) return current;
+  if (kept?.kind !== 'offer') return kept ?? null;
+  const row = look?.valuId ? undefined : valuIdSearchRow(search);
+  if (row !== undefined) return row?.state === VALU_ID_ROW.LOOKING ? kept : null;
+  return ready && look != null && !shownLook?.valuId && shownLook?.idOffer !== true ? null : kept;
+};
+
 // The "Making your Valu ID" page (Max, 2026-12-18, idea A): after Continue on the name screen of the
 // identity check path (onboarding/screens/MakingValuId.js, route MAKING_VALU_ID_ROUTE in the Home
 // stack). Its title, line and ready title are the words of the Valu ID sheet above; only the two

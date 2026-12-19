@@ -31,11 +31,13 @@ import {
   valuIdPageText,
   valuIdSheetBottom,
   valuIdSheetBottomLabel,
+  valuIdSheetShown,
   valuIdSlideLabel,
 } from '../credentials/valuIdRow';
 import {useProfileLook, writeValuId} from '../state/profileLook';
 import {useValuIdRecheck} from '../state/valuIdClaim';
 import {useValuIdSearchState} from '../state/valuIdSearch';
+import {useOneIdPerApp} from '../state/useOneIdPerApp';
 import {noteValuIdSheetClosed} from './valuIdSheetClosed';
 import {DOT_GAP, DOT_SIZE as DOT, dotsTapPage} from './valuIdDotsTap';
 import {colors, type} from '../theme/tokens';
@@ -144,9 +146,17 @@ export default function ValuIdSheet({navigation}) {
   // A restored profile with no ID record: the server's answer of its search (being made, has one)
   // shows as the status without a name; the search itself runs on Home (useValuIdSearch).
   const search = useValuIdSearchState(accountHash);
-  const current = valuIdSheetBottom(look, now, search);
+  // The offer by Rule 3 (one free Valu ID per app, state/oneIdPerApp.js), as on Home; "Choose
+  // another Valu ID" of a refused or failed claim too (the status stays).
+  const {look: shownLook, rules: appRules, ready: rulesRead} = useOneIdPerApp(navigation);
+  const raw = valuIdSheetBottom(shownLook, now, search);
+  const current = raw?.kind === 'failed' && raw.button?.action === 'choose' && !appRules.offerValuId ? {...raw, button: null} : raw;
+  // An offer is not kept over a new answer (valuIdSheetShown): the sheet then closes (below).
   const kept = useRef(current);
-  if (current) kept.current = current;
+  const replaced = useRef(false);
+  const next = valuIdSheetShown(kept.current, current, {look, shownLook, ready: rulesRead, search});
+  if (!next && kept.current?.kind === 'offer') replaced.current = true;
+  kept.current = next;
   const bottom = kept.current;
 
   // A new state while the sheet is open is said once (Android: the live region of the status).
@@ -182,6 +192,12 @@ export default function ValuIdSheet({navigation}) {
 
   const close = () => navigation.goBack();
   const leaving = useRef(false);
+  // The offer was replaced by a new answer while the sheet was open: Home shows that answer.
+  useEffect(() => {
+    if (!replaced.current || bottom || leaving.current) return;
+    leaving.current = true;
+    close();
+  });
   const onAction = action => {
     if (leaving.current) return;
     if (action === 'create' || action === 'choose') {

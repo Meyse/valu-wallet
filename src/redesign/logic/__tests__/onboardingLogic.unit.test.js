@@ -218,6 +218,19 @@ describe('step order ("I\'m new to Valu", Max 2026-12-15; no name step since 202
     expect(nextRoute('import', ROUTES.creating, {add: true})).toBeNull();
   });
 
+  // One free Valu ID per app (review 2026-12-19): "I'm new to Valu" from Restore from backup on the
+  // unlock screen while a profile of the same network has a Valu ID: no "Choose your Valu ID" step;
+  // Creating then goes on as after Skip (no identity check step, Rule 1; Creating.js).
+  it("I'm new to Valu with skipValuId: no Valu ID step (password, Face ID, Creating)", () => {
+    expect(walk('create', {skipValuId: true}).slice(0, 5)).toEqual(['Welcome', 'CreatePassword', 'UseFaceId', 'Creating', 'VerifyIdentity']);
+    expect(walk('create', {skipValuId: true})).not.toContain('CreateValuId');
+    expect(nextRoute('create', ROUTES.faceId, {skipValuId: true})).toBe('Creating');
+    expect(nextRoute('create', ROUTES.password, {biometry: false, skipValuId: true})).toBe('Creating');
+    expect(nextRoute('create', ROUTES.lock, {deviceLock: true, lockChoice: 'device', skipValuId: true})).toBe('Creating');
+    // Without it, as before.
+    expect(nextRoute('create', ROUTES.faceId, {skipValuId: false})).toBe('CreateValuId');
+  });
+
   it('recover: each lane (phrase, key, QR, NFC chip password, cloud) goes on to the password (no name step)', () => {
     expect(nextRoute('import', ROUTES.welcome)).toBe('ImportPhrase');
     expect(nextRoute('import', ROUTES.importPhrase)).toBe('CreatePassword');

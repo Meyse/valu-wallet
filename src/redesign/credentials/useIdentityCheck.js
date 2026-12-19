@@ -168,8 +168,6 @@ export function useIdentityCheck({navigation, canLaunch} = {}) {
       if (stillHere(session)) showError(DEV_MAINNET_BLOCK);
       return null;
     }
-    // From now on Home and onboarding may sign in to Valu for this profile.
-    markIdentityStarted(account);
     // S0 can be local only (no read before Verify now): a check started in the old UI, before this
     // build, on another phone or before the profile was recovered here is on the server. Read it
     // first and show its state. The SDK screens open when that state may start a check (not
@@ -202,6 +200,10 @@ export function useIdentityCheck({navigation, canLaunch} = {}) {
         return null;
       }
       if (id === readId.current) show(account, fresh);
+      // Valu has a check of this profile: from now on Home and onboarding may sign in to Valu for it
+      // (stored only for a check that exists or starts: an offline press, or a failed read, marks
+      // nothing; one identity check per app, state/oneIdPerApp.js, counts it).
+      if (fresh.state !== IDENTITY.NOT_STARTED) markIdentityStarted(account);
       const shown = withOutcome(account, fresh.state);
       if (!CAN_VERIFY.includes(shown)) {
         setBusyBoth(false);
@@ -216,6 +218,8 @@ export function useIdentityCheck({navigation, canLaunch} = {}) {
       setBusyBoth(false);
       return latest;
     }
+    // The check starts: from now on Home and onboarding may sign in to Valu for this profile.
+    markIdentityStarted(account);
     // Also the SDK's later token refreshes: never a token of another account or session.
     const getToken = async payload => {
       if (sessionOf() !== session) throw new Error('session changed');
