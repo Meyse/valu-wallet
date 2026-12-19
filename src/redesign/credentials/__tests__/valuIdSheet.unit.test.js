@@ -14,6 +14,7 @@ import {
   valuIdRowOpens,
   valuIdSheetBottom,
   valuIdSheetBottomLabel,
+  valuIdSheetShown,
   valuIdSlideLabel,
 } from '../valuIdRow';
 
@@ -81,6 +82,36 @@ describe('restored profile, the server rows (no name, no ID record)', () => {
 
   it('an ID record decides, whatever the search says', () => {
     expect(valuIdSheetBottom({valuId: id('registered')}, NOW, {status: 'making'})).toMatchObject({kind: 'ready', fqn: FQN});
+  });
+});
+
+// Review 2026-12-19: the open sheet kept its last bottom part on any null, so a slow re-check that
+// ended with several IDs or no answer left the old "Create your free Valu ID" button.
+describe('the open sheet follows a new answer (valuIdSheetShown)', () => {
+  const offerLook = {valuId: null, idOffer: true};
+  const offer = valuIdSheetBottom(offerLook, NOW, {status: 'none'});
+
+  it('the offer is not kept over several IDs, no answer or an unsaved find (null: the sheet closes, Home shows the answer)', () => {
+    for (const search of [{status: 'several', ids: [{}, {}]}, {status: 'unknown'}, {status: 'one', unsaved: true, ids: [{}]}]) {
+      const current = valuIdSheetBottom(offerLook, NOW, search);
+      expect(current).toBeNull();
+      expect(valuIdSheetShown(offer, current, {look: offerLook, shownLook: offerLook, search})).toBeNull();
+    }
+  });
+
+  it('the offer is not kept once Rule 3 hides it (another profile got a Valu ID)', () => {
+    const hidden = {...offerLook, idOffer: false};
+    expect(valuIdSheetShown(offer, valuIdSheetBottom(hidden, NOW), {look: offerLook, shownLook: hidden, search: null})).toBeNull();
+  });
+
+  it('kept while the look reloads, the search looks, or the rules are not read yet; a new part replaces it', () => {
+    expect(valuIdSheetShown(offer, null, {look: null, shownLook: null, search: null})).toBe(offer);
+    expect(valuIdSheetShown(offer, null, {look: offerLook, shownLook: offerLook, search: {status: 'searching'}})).toBe(offer);
+    expect(valuIdSheetShown(offer, null, {look: offerLook, shownLook: {...offerLook, idOffer: false}, ready: false, search: null})).toBe(offer);
+    const making = valuIdSheetBottom(offerLook, NOW, {status: 'making'});
+    expect(valuIdSheetShown(offer, making, {look: offerLook, shownLook: offerLook, search: {status: 'making'}})).toBe(making);
+    // Another kept part (being made) stays over a reload, as before.
+    expect(valuIdSheetShown(making, null, {look: offerLook, shownLook: offerLook, search: {status: 'unknown'}})).toBe(making);
   });
 });
 

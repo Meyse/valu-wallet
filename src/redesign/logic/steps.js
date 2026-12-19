@@ -63,8 +63,12 @@ export const IMPORT_PATH = [
 // instead" goes on to Create password and Use Face ID, as before. A phone where B cannot work (no
 // passcode or screen lock, Android below 11) has no Lock step: Create password and Use Face ID.
 // deviceLock: B can work on this phone. lockChoice: 'device' (B chosen), 'password' (the link), or
-// null (not chosen yet).
-const inFlow = (route, {biometry = true, deviceLock = false, lockChoice = null} = {}) => {
+// null (not chosen yet). skipValuId: another profile on this phone, on the network of the new one,
+// has a Valu ID (one free Valu ID per app, Rule 3 of state/oneIdPerApp.js; "I'm new to Valu" from
+// Restore from backup on the unlock screen): no "Choose your Valu ID" step, so Creating goes on as
+// after Skip (no identity check step, Rule 1).
+const inFlow = (route, {biometry = true, deviceLock = false, lockChoice = null, skipValuId = false} = {}) => {
+  if (route === ROUTES.valuId) return !skipValuId;
   if (route === ROUTES.lock) return deviceLock;
   if (route === ROUTES.password) return !deviceLock || lockChoice === 'password';
   if (route === ROUTES.faceId) return biometry && (!deviceLock || lockChoice === 'password');
@@ -77,7 +81,7 @@ const inFlow = (route, {biometry = true, deviceLock = false, lockChoice = null} 
 // asks).
 // Welcome and the import step always lead to the Lock step when B can work (also after "Use a
 // password instead" and back: the user chooses again there).
-export const nextRoute = (path, current, {biometry = true, add = false, deviceLock = false, lockChoice = null} = {}) => {
+export const nextRoute = (path, current, {biometry = true, add = false, deviceLock = false, lockChoice = null, skipValuId = false} = {}) => {
   if (add && (current === ROUTES.welcome || IMPORT_LANES.includes(current))) return ROUTES.creating;
   if (add && current === ROUTES.creating) return null;
   const order = path === 'import' ? IMPORT_PATH : CREATE_PATH;
@@ -85,7 +89,7 @@ export const nextRoute = (path, current, {biometry = true, add = false, deviceLo
   const from = IMPORT_LANES.includes(current) ? ROUTES.importPhrase : current;
   const i = order.indexOf(from);
   if (i < 0) return null;
-  const flow = {biometry, deviceLock, lockChoice};
+  const flow = {biometry, deviceLock, lockChoice, skipValuId};
   for (let j = i + 1; j < order.length; j += 1) {
     if (inFlow(order[j], flow)) return order[j];
   }

@@ -483,12 +483,14 @@ export default function HomeScreen({navigation}) {
       closeValu();
     }
   };
+  // "Choose another Valu ID" after a refused or failed claim only by Rule 3 (state/oneIdPerApp.js):
+  // the status stays.
   const valuButtons = shownValu.current?.sheet?.choose
     ? [
         {label: 'Use this ID', variant: 'accent', onPress: () => onValuAction('use'), testID: 'home-valu-id-sheet-use'},
         {label: 'Not now', onPress: closeValu, testID: 'home-valu-id-sheet-later'},
       ]
-    : shownValu.current?.sheet?.primary
+    : shownValu.current?.sheet?.primary && (shownValu.current.sheet.primary.action !== 'choose' || appRules.offerValuId)
     ? [
         {
           label: shownValu.current.sheet.primary.label,

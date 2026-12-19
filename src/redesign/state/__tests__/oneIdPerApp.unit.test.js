@@ -72,6 +72,14 @@ describe('what the phone knows of a profile', () => {
     // Pressed, but the server says no check was made.
     expect(profileHasCheck({lastState: IDENTITY.NOT_STARTED, started: true})).toBe(false);
   });
+
+  it('the stored marks of the restore search (state/oneIdMarks.js) count after a restart', () => {
+    expect(profileHasValuId({marked: true})).toBe(true);
+    expect(profileHasValuId({marked: false})).toBe(false);
+    expect(profileHasCheck({marked: true})).toBe(true);
+    // A state read in this run wins.
+    expect(profileHasCheck({lastState: IDENTITY.NOT_STARTED, marked: true})).toBe(false);
+  });
 });
 
 describe('the rules', () => {
@@ -117,10 +125,17 @@ describe('the rules', () => {
   });
 
   it('while the other profiles are not read yet, nothing is offered (hide only)', () => {
+    // A profile with no Valu ID (the one that could get the offer): no offer on the first render.
+    const first = appRules({network: TEST, hasId: false}, null);
+    expect(first.offerValuId).toBe(false);
+    const offer = {name: null, icon: null, photo: null, valuId: null, idOffer: true, idOfferFrom: 'search'};
+    expect(homeValuIdRow(shownLook(offer, {welcomeKind: 'restored', rules: first}), 0, null, {status: 'none'})).toBeNull();
+    expect(homeValuIdRow(shownLook(null, {welcomeKind: 'created', rules: first}))).toBeNull();
+    // Read, and no other profile has one: the offer.
+    expect(homeValuIdRow(shownLook(offer, {welcomeKind: 'restored', rules: appRules({network: TEST, hasId: false}, [])}), 0, null, {status: 'none'})?.state).toBe(VALU_ID_ROW.OFFER);
+    // A profile with a Valu ID: no "Verify your identity" until read; its own check goes on.
     const rules = appRules({network: TEST, hasId: true}, null);
-    expect(rules.offerValuId).toBe(false);
     expect(identityRowAllowed(IDENTITY.NOT_STARTED, rules)).toBe(false);
-    // Its own check goes on.
     expect(identityRowAllowed(IDENTITY.STARTED, rules)).toBe(true);
   });
 });
@@ -191,5 +206,66 @@ describe('the flash after Continue on "Choose your Valu ID"', () => {
     // Then the record says the same.
     await new Promise(r => setTimeout(r, 0));
     expect(await readValuId(HASH)).toMatchObject({status: 'claiming', fqn: 'ann_1234.valuid@', claimedAt: 1000});
+  });
+});
+
+// Review 2026-12-19: unlock screen, Restore from backup, "I'm new to Valu" while other profiles are on
+// this phone: Rule 3 leaves out "Choose your Valu ID" (and so, by Rule 1, the identity check step)
+// when a profile of the new profile's network has a Valu ID (or the stored mark of its search).
+describe('onboarding: "I\'m new to Valu" next to other profiles', () => {
+  const React = require('react');
+  const {act, create} = require('react-test-renderer');
+  const {OnboardingProvider, useOnboarding} = require('../../onboarding/OnboardingContext');
+  const {nextRoute, ROUTES} = require('../../logic/steps');
+  const {writeValuId} = require('../profileLook');
+  const {writeOneIdMarks} = require('../oneIdMarks');
+  const first = {id: 'First', accountHash: 'f1rst', testnetOverrides: {}};
+  const testFirst = {...first, testnetOverrides: {VRSC: 'VRSCTEST'}};
+  let ob;
+  const Probe = () => {
+    ob = useOnboarding();
+    return null;
+  };
+  const run = async (accounts, network, mode = 'onboarding') => {
+    let tree;
+    await act(async () => {
+      tree = create(
+        <OnboardingProvider background={{}} mode={mode} restoring getAccounts={() => accounts}>
+          <Probe />
+        </OnboardingProvider>,
+      );
+    });
+    let skip;
+    await act(async () => {
+      skip = await ob.checkSkipValuId(network);
+    });
+    const after = nextRoute('create', ROUTES.faceId, ob.flow);
+    act(() => tree.unmount());
+    return {skip, after};
+  };
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    resetProfileLookCache();
+  });
+
+  it('a profile of the same network with a Valu ID: no "Choose your Valu ID"; another network or none: the step stays', async () => {
+    await writeValuId('f1rst', {...made, network: MAIN});
+    expect(await run([first], MAIN)).toEqual({skip: true, after: 'Creating'});
+    expect(await run([first], TEST)).toEqual({skip: false, after: 'CreateValuId'});
+    await writeValuId('f1rst', null);
+    expect(await run([first], MAIN)).toEqual({skip: false, after: 'CreateValuId'});
+    // A refused claim is no Valu ID.
+    await writeValuId('f1rst', {...made, network: MAIN, status: 'refused', refusal: 'unavailable'});
+    expect(await run([first], MAIN)).toEqual({skip: false, after: 'CreateValuId'});
+  });
+
+  it('the stored mark of a restored profile (found, or being made, after a restart) counts', async () => {
+    await writeOneIdMarks('f1rst', {hasId: true});
+    expect(await run([testFirst], TEST)).toEqual({skip: true, after: 'Creating'});
+    expect(await run([testFirst], MAIN)).toEqual({skip: false, after: 'CreateValuId'});
+  });
+
+  it('no other profile (the first onboarding): the step stays', async () => {
+    expect(await run([], MAIN)).toEqual({skip: false, after: 'CreateValuId'});
   });
 });

@@ -134,6 +134,19 @@ describe('start screen: I am new to Valu, I have a Valu account, Profile recover
     expect(mockOb.sheetReturn.current).toBe('start');
   });
 
+  // One free Valu ID per app (review 2026-12-19): the run asks whether a profile of the new
+  // profile's network has a Valu ID (OnboardingContext checkSkipValuId), before the first step.
+  it('"I\'m new to Valu" asks for the Valu ID rule on the network of the new profile (the testnet switch of this screen)', async () => {
+    mockOb.checkSkipValuId = jest.fn(async () => true);
+    await act(async () => pressable(tree, 'welcome-new').props.onPress());
+    expect(mockOb.checkSkipValuId).toHaveBeenCalledWith('VRSC');
+    expect(navigation.navigate).toHaveBeenCalledWith('CreatePassword');
+    mockOb.testProfile = true;
+    navigation.navigate.mockClear();
+    await act(async () => pressable(tree, 'welcome-new').props.onPress());
+    expect(mockOb.checkSkipValuId).toHaveBeenLastCalledWith('VRSCTEST');
+  });
+
   it('"I\'m new to Valu" waits for the phone lock probe, then opens Lock ValuMe when the phone can do it', async () => {
     mockOb.deviceLock = null;
     let answer;

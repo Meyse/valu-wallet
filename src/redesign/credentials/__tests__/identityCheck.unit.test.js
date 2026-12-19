@@ -51,7 +51,7 @@ jest.mock('../../../utils/sumsub/sumsubSdk', () => ({
 import IdentityCheck from '../IdentityCheck';
 import {IDENTITY, identityStateOf, loadIdentityStatus, stateAfterOutcome} from '../proofOfPersonhoodStatus';
 import {resetIdentityCheckMemory} from '../useIdentityCheck';
-import {clearIdentityRecord, markIdentityStarted} from '../../state/identityState';
+import {clearIdentityRecord, markIdentityStarted, readIdentityStarted, resetIdentityHidden} from '../../state/identityState';
 
 const reply = data => mockStatus.mockResolvedValue({reply: {success: true, data}});
 const review = (reviewStatus, reviewAnswer = null, reviewRejectType = null, reasonCode = null) => ({
@@ -61,6 +61,7 @@ const review = (reviewStatus, reviewAnswer = null, reviewRejectType = null, reas
   reasonCode,
 });
 
+const A1_ID = {fqn: 'ann_1234.valuid@', label: 'ann_1234', identityAddress: 'iAnn', network: 'VRSCTEST', status: 'registered', linked: true, seen: true};
 let mockFocused = true;
 let tree;
 async function open() {
@@ -89,6 +90,10 @@ beforeEach(async () => {
   // profile (sign-in only when needed, state/identityState.js). The last test covers the other.
   await require('@react-native-async-storage/async-storage').clear();
   await markIdentityStarted('a1');
+  // And has a Valu ID: one identity check per app, none without a Valu ID (state/oneIdPerApp.js).
+  // The last tests cover a profile without one.
+  require('../../state/profileLook').resetProfileLookCache();
+  await require('../../state/profileLook').writeValuId('a1', A1_ID);
 });
 
 describe('identity check state (C.4)', () => {
@@ -187,6 +192,35 @@ describe('Identity check screen', () => {
     await open();
     expect(mockStep.title).toBe('Check your ID again');
     expect(mockStep.body).toBe('Your face did not match your document.');
+    expect(mockStep.actions.props.label).toBe('Try again');
+  });
+
+  // Review 2026-12-19 (Rule 1 of state/oneIdPerApp.js): the Profile tab opens this screen for the
+  // status of a check a profile without a Valu ID has; the server then asks for a new try. The
+  // status stays, nothing starts or resumes the check.
+  it('no Valu ID: in review that turns to try again (or not finished) shows the status with Done, no "Try again"', async () => {
+    await require('../../state/profileLook').writeValuId('a1', null);
+    require('../../state/profileLook').resetProfileLookCache();
+    reply({review: review('pending')});
+    await open();
+    expect(mockStep.title).toBe('Identity check in review');
+    reply({review: review('completed', 'RED', 'RETRY', 'selfie')});
+    await act(async () => tree.unmount());
+    await open();
+    expect(mockStep.title).toBe('Check your ID again');
+    expect(mockStep.actions.props.label).toBe('Done');
+    expect(mockStep.actions.props.testID).toBe('identity-done');
+    await press();
+    expect(mockLaunch).not.toHaveBeenCalled();
+    reply({review: review('init')});
+    await act(async () => tree.unmount());
+    await open();
+    expect(mockStep.actions.props.label).toBe('Done');
+    // With its Valu ID: "Try again" as before.
+    await require('../../state/profileLook').writeValuId('a1', A1_ID);
+    reply({review: review('completed', 'RED', 'RETRY', 'selfie')});
+    await act(async () => tree.unmount());
+    await open();
     expect(mockStep.actions.props.label).toBe('Try again');
   });
 
@@ -309,6 +343,9 @@ describe('sign-in only when needed', () => {
     expect(mockLaunch).toHaveBeenCalledTimes(1);
     expect(mockStatus).toHaveBeenCalledTimes(2);
     expect(mockStep.title).toBe('Identity check in review');
+    // The check started: stored (after a restart too).
+    resetIdentityHidden();
+    expect(await readIdentityStarted('a1')).toBe(true);
   });
 
   // A check started in the old UI, or before this build, has no Verify now flag: S0 is local.
@@ -323,6 +360,9 @@ describe('sign-in only when needed', () => {
     expect(mockLaunch).not.toHaveBeenCalled();
     expect(mockStep.title).toBe('Identity check in review');
     expect(mockSheet.visible).toBe(false);
+    // Valu has a check: stored.
+    resetIdentityHidden();
+    expect(await readIdentityStarted('a1')).toBe(true);
   });
 
   // iOS round a3r5 (2026-12-15): the check was started on another phone, or before the profile was
@@ -352,6 +392,10 @@ describe('sign-in only when needed', () => {
     expect(mockLaunch).not.toHaveBeenCalled();
     expect([mockSheet.visible, mockSheet.title, mockSheet.body]).toEqual([true, 'No internet connection', 'Check your connection and try again.']);
     expect(mockSheet.buttons.map(b => b.label)).toEqual(['Try again']);
+    // No check started: nothing stored that counts as one after a restart (state/oneIdPerApp.js
+    // Rule 2 reads the stored flag of the other profiles).
+    resetIdentityHidden();
+    expect(await readIdentityStarted('a1')).toBe(false);
   });
 
   it('the connection goes during the read before the check: the offline sheet too; another failed read: could not start', async () => {
@@ -385,10 +429,12 @@ describe('a refresh while the error sheet is open', () => {
     return null;
   }
 
-  // First S0 read fails, connectivity returns, a foreground refresh records in review (S2).
+  // A profile that started a check (Valu said not started yet): the S0 read of Verify now fails,
+  // connectivity returns, a foreground refresh records in review (S2). (A failed read stores no
+  // "started": a profile that never started one makes no refresh read.)
   async function failThenReview() {
-    await clearIdentityRecord('a1');
     resetIdentityCheckMemory();
+    reply({review: null});
     await act(async () => {
       tree = create(<Harness />);
     });

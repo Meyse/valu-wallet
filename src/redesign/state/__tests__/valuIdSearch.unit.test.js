@@ -1659,3 +1659,93 @@ describe('the server answer: "Create your Valu ID" only when the server says no 
     expect(await rowOf()).toMatchObject(MAKING);
   });
 });
+
+// One free Valu ID and one identity check per app (review 2026-12-19): what the search learned that
+// is not in an ID record is kept as two booleans per profile (state/oneIdMarks.js), so the rules of
+// state/oneIdPerApp.js still count it after an app restart (the search state is memory only).
+describe('the one-per-app marks of the search (state/oneIdMarks.js)', () => {
+  const {readOneIdMarks, oneIdMarksKey} = require('../oneIdMarks');
+  const {profilesHaveValuId} = require('../useOneIdPerApp');
+  const restore = (at = NOW) => runValuIdSearch({getState, now: () => at}, {reason: 'restore'}, deps());
+  const restart = () => resetValuIdSearch();
+  const settle = () => new Promise(r => setTimeout(r, 0));
+  const pending = {reviewStatus: 'pending', reviewAnswer: null, reviewRejectType: null, reasonCode: null};
+
+  it('"making" or "has" from the server, or several IDs found and not chosen: kept after a restart; a real "none" removes it', async () => {
+    for (const reply of [serverSays('committed'), serverSays('registered')]) {
+      await AsyncStorage.clear();
+      restart();
+      mockAttestationStatus.mockImplementation(async () => reply);
+      list();
+      await restore();
+      await settle();
+      restart();
+      expect(valuIdSearchOf(HASH)).toBeNull();
+      expect(await readOneIdMarks(HASH)).toEqual({hasId: true, hasCheck: false});
+      expect(await profilesHaveValuId([account(HASH)], 'VRSCTEST')).toBe(true);
+      // Per network.
+      expect(await profilesHaveValuId([account(HASH)], 'VRSC')).toBe(false);
+    }
+    await AsyncStorage.clear();
+    restart();
+    list(freeId('bob_4821'), freeId('ann_1111'));
+    expect(await restore()).toBe(SEARCH.SEVERAL);
+    await settle();
+    restart();
+    expect(await readOneIdMarks(HASH)).toMatchObject({hasId: true});
+    // Then the chain and the server say none (the IDs were given away): the mark goes.
+    list();
+    mockAttestationStatus.mockImplementation(async () => serverSays(null));
+    expect(await restore()).toBe(SEARCH.NONE);
+    await settle();
+    expect(await readOneIdMarks(HASH)).toEqual({hasId: false, hasCheck: false});
+    expect(await AsyncStorage.getItem(oneIdMarksKey(HASH))).toBeNull();
+  });
+
+  it('no answer keeps the mark (never removed on a guess)', async () => {
+    mockAttestationStatus.mockImplementation(async () => serverSays('committed'));
+    list();
+    await restore();
+    await settle();
+    restart();
+    mockGetIdentitiesWithAddress.mockRejectedValue(new Error('Network Error'));
+    mockAttestationStatus.mockRejectedValue(new Error('Network Error'));
+    expect(await restore()).toBe(SEARCH.UNKNOWN);
+    await settle();
+    expect(await readOneIdMarks(HASH)).toMatchObject({hasId: true});
+  });
+
+  it('the identity check of the same server reply: kept as hasCheck (no other field); "not started" removes it; no extra server call', async () => {
+    mockAttestationStatus.mockImplementation(async () => ({reply: {success: true, data: {identity: {provisioning: null, linked: false}, review: pending}}}));
+    list();
+    await restore();
+    await settle();
+    expect(mockAttestationStatus).toHaveBeenCalledTimes(1);
+    restart();
+    expect(await readOneIdMarks(HASH)).toEqual({hasId: false, hasCheck: true});
+    expect(JSON.parse(await AsyncStorage.getItem(oneIdMarksKey(HASH)))).toEqual({hasId: false, hasCheck: true});
+    // An approved check (the HumanPass) counts too.
+    await AsyncStorage.clear();
+    mockAttestationStatus.mockImplementation(async () => ({
+      reply: {success: true, data: {identity: {provisioning: null, linked: false}, review: {...pending, reviewStatus: 'completed', reviewAnswer: 'GREEN'}}},
+    }));
+    await restore();
+    await settle();
+    expect(await readOneIdMarks(HASH)).toMatchObject({hasCheck: true});
+    restart();
+    mockAttestationStatus.mockImplementation(async () => ({reply: {success: true, data: {identity: {provisioning: null, linked: false}, review: null}}}));
+    await restore();
+    await settle();
+    expect(await readOneIdMarks(HASH)).toMatchObject({hasCheck: false});
+  });
+
+  it('removed with the profile (clearProfileLook)', async () => {
+    mockAttestationStatus.mockImplementation(async () => ({reply: {success: true, data: {identity: {provisioning: 'committed', linked: false}, review: pending}}}));
+    list();
+    await restore();
+    await settle();
+    expect(await readOneIdMarks(HASH)).toEqual({hasId: true, hasCheck: true});
+    await clearProfileLook(HASH);
+    expect(await AsyncStorage.getItem(oneIdMarksKey(HASH))).toBeNull();
+  });
+});

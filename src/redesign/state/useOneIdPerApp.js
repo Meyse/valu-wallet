@@ -1,9 +1,9 @@
 // The rules of state/oneIdPerApp.js for the open profile, from what this phone knows of every
 // profile on it: the profile list (each profile's network, from its stored account entry), the ID
-// records and the "Verify now was pressed" flags (AsyncStorage, no key material, read again on each
-// focus and when the profile list changes), and the memory of this run (claims, chain searches, the
-// identity check states shown). No other profile is decrypted, nothing new is stored, nothing is
-// logged.
+// records, the "Verify now was pressed" flags and the marks of the restore search (state/oneIdMarks.js;
+// AsyncStorage, no key material, read again on each focus and when the profile list changes), and
+// the memory of this run (claims, chain searches, the identity check states shown). No other profile
+// is decrypted, nothing is logged.
 // Returns {look: the shown look (oneIdPerApp.js shownLook), hasId, rules, ready (the other
 // profiles are read)}.
 import {useEffect, useState} from 'react';
@@ -15,6 +15,7 @@ import {lastIdentityState, readIdentityStarted} from './identityState';
 import {useValuIdSearchState, valuIdSearchOf} from './valuIdSearch';
 import {claimStartOf, useClaimStart} from './valuIdClaim';
 import {readWelcome} from './welcomeState';
+import {readOneIdMarks} from './oneIdMarks';
 import {
   appRules,
   profileHasCheck,
@@ -35,8 +36,9 @@ export function useOneIdPerApp(navigation = null) {
     .filter(a => a?.accountHash && a.accountHash !== open)
     .map(a => ({hash: a.accountHash, network: valuNetworkOf(a)}));
   const key = `${open}|${others.map(o => o.hash).join(',')}`;
-  // {key, ids: {hash: record}, started: {hash: bool}, welcomeKind, ownId} of the last read (ownId:
-  // the open profile's ID record, until its look is loaded).
+  // {key, ids: {hash: record}, started: {hash: bool}, marks: {hash: {hasId, hasCheck}}, welcomeKind,
+  // ownId, ownMarked} of the last read (ownId: the open profile's ID record, until its look is
+  // loaded; ownMarked: its stored mark hasId, until its search answers again).
   const [read, setRead] = useState(null);
   const [focusCount, setFocusCount] = useState(0);
   useEffect(() => {
@@ -52,21 +54,24 @@ export function useOneIdPerApp(navigation = null) {
     Promise.all([
       Promise.all(
         hashes.map(h =>
-          Promise.all([h, readValuId(h), readIdentityStarted(h)]),
+          Promise.all([h, readValuId(h), readIdentityStarted(h), readOneIdMarks(h)]),
         ),
       ),
       openHash && openHash !== 'null' ? readWelcome(openHash) : null,
       openHash && openHash !== 'null' ? readValuId(openHash) : null,
+      openHash && openHash !== 'null' ? readOneIdMarks(openHash) : null,
     ]).then(
-      ([rows, welcome, ownId]) => {
+      ([rows, welcome, ownId, ownMarks]) => {
         if (!alive) return;
         const ids = {};
         const started = {};
-        rows.forEach(([h, id, pressed]) => {
+        const marks = {};
+        rows.forEach(([h, id, pressed, marked]) => {
           ids[h] = id;
           started[h] = pressed;
+          marks[h] = marked;
         });
-        setRead({key, ids, started, welcomeKind: welcome?.kind ?? null, ownId});
+        setRead({key, ids, started, marks, welcomeKind: welcome?.kind ?? null, ownId, ownMarked: ownMarks?.hasId === true});
       },
       () => {},
     );
@@ -82,6 +87,8 @@ export function useOneIdPerApp(navigation = null) {
     valuId: look ? look.valuId : ready ? read.ownId : null,
     claim,
     search,
+    // Its stored mark counts until its search says none in this run.
+    marked: ready && read.ownMarked && search?.status !== 'none',
   });
   const known = ready
     ? others.map(o => ({
@@ -90,10 +97,12 @@ export function useOneIdPerApp(navigation = null) {
           valuId: read.ids[o.hash],
           claim: claimStartOf(o.hash),
           search: valuIdSearchOf(o.hash),
+          marked: read.marks[o.hash]?.hasId,
         }),
         hasCheck: profileHasCheck({
           lastState: lastIdentityState(o.hash),
           started: read.started[o.hash],
+          marked: read.marks[o.hash]?.hasCheck,
         }),
       }))
     : null;
@@ -108,4 +117,20 @@ export function useOneIdPerApp(navigation = null) {
     rules,
     ready,
   };
+}
+
+// Onboarding ("I'm new to Valu" while other profiles are on this phone, state/oneIdPerApp.js Rule
+// 3): whether a profile of `network` among `accounts` (stored account entries) has a Valu ID, one
+// being made, or one found (its ID record, a claim of this run, its search, its stored mark).
+// Resolves to false on a failed read (hide only). Never throws.
+export async function profilesHaveValuId(accounts, network) {
+  try {
+    const same = (accounts ?? []).filter(a => a?.accountHash && valuNetworkOf(a) === network);
+    const rows = await Promise.all(same.map(a => Promise.all([a.accountHash, readValuId(a.accountHash), readOneIdMarks(a.accountHash)])));
+    return rows.some(([h, valuId, marks]) =>
+      profileHasValuId({valuId, claim: claimStartOf(h), search: valuIdSearchOf(h), marked: marks?.hasId}),
+    );
+  } catch (e) {
+    return false;
+  }
 }

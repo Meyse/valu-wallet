@@ -301,6 +301,7 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
   describe('one Valu ID and one identity check per app', () => {
     const {setAccounts} = require('../../../actions/actionCreators');
     const {writeValuId} = require('../../state/profileLook');
+    const {writeOneIdMarks} = require('../../state/oneIdMarks');
     // A second profile on the phone; testnet: on VRSCTEST (Main wallet is on VRSC).
     const addSecond = async ({testnet = false} = {}) => {
       await seedAccounts([
@@ -317,6 +318,7 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
     const valuRowLabel = renderer => renderer.root.findAll(n => n.props.testID === 'home-valu-id-row' && n.props.accessibilityRole === 'button')[0]?.props.accessibilityLabel ?? null;
     afterEach(async () => {
       await writeValuId(hashOf('Second'), null);
+      await writeOneIdMarks(hashOf('Second'), {hasId: false, hasCheck: false});
     });
 
     it('Rule 1 and Rule 3: a profile made with Add profile (no Valu ID): no "Verify your identity"; "Create your Valu ID" instead', async () => {
@@ -378,6 +380,62 @@ describe('Home identity row (one thing in the slot) and its sheet', () => {
       store.dispatch(setAccounts(store.getState().authentication.accounts.filter(u => u.id !== 'Second')));
       renderer = await renderHome();
       expect(valuRowLabel(renderer)).toBe('Create your Valu ID, Free. No more passwords.');
+      act(() => renderer.unmount());
+    });
+    // Review 2026-12-19: what only the restore search knew (memory) is kept as a mark per profile
+    // (state/oneIdMarks.js), so it still counts after an app restart (no search state in memory).
+    it('Rule 3 after a restart: another profile whose search found an ID or heard "making" or "has" (a stored mark, nothing in memory): no "Create your Valu ID"', async () => {
+      await addSecond();
+      await writeOneIdMarks(hashOf('Second'), {hasId: true});
+      let renderer = await renderHome();
+      expect(valuRowLabel(renderer)).toBeNull();
+      act(() => renderer.unmount());
+      // A real "none" removed the mark: the offer is back.
+      await writeOneIdMarks(hashOf('Second'), {hasId: false});
+      renderer = await renderHome();
+      expect(valuRowLabel(renderer)).toBe('Create your Valu ID, Free. No more passwords.');
+      act(() => renderer.unmount());
+    });
+
+    it('Rule 2 after a restart: another profile whose server read showed a check (a stored mark, also a HumanPass made on another phone): no "Verify your identity"', async () => {
+      await addSecond();
+      await mockHasValuId(hash());
+      await writeOneIdMarks(hashOf('Second'), {hasCheck: true});
+      let renderer = await renderHome();
+      expect(has(renderer, 'home-identity-row')).toBe(false);
+      act(() => renderer.unmount());
+      await writeOneIdMarks(hashOf('Second'), {hasCheck: false});
+      renderer = await renderHome();
+      expect(has(renderer, 'home-identity-row')).toBe(true);
+      act(() => renderer.unmount());
+    });
+
+    it('a refused claim while another profile of the network has a Valu ID: the status stays, no "Choose another Valu ID"', async () => {
+      const refused = {fqn: 'bob_1234.valuid@', label: 'bob_1234', identityAddress: 'iBob', network: 'VRSC', status: 'refused', refusal: 'unavailable', claimedAt: Date.now() - 60000};
+      const openSheet = async () => {
+        mockSheets = [];
+        const renderer = await renderHome();
+        const row = renderer.root.findAll(n => n.props.testID === 'home-valu-id-row' && typeof n.props.onPress === 'function')[0];
+        await act(async () => row.props.onPress());
+        return renderer;
+      };
+      const valuSheet = () => [...mockSheets].reverse().find(p => p.testID === 'home-valu-id-sheet');
+      // Alone on the network: "Choose another Valu ID".
+      await addSecond({testnet: true});
+      await writeValuId(hash(), refused);
+      await writeValuId(hashOf('Second'), {fqn: 'sec_1.valuid@', label: 'sec_1', identityAddress: 'iSec', network: 'VRSCTEST', status: 'registered', seen: true});
+      let renderer = await openSheet();
+      expect(valuSheet().visible).toBe(true);
+      expect(valuSheet().buttons.map(b => b.label)).toEqual(['Choose another Valu ID']);
+      act(() => renderer.unmount());
+      // Another profile of the same network has one: the status, no button.
+      await addSecond();
+      await writeValuId(hash(), refused);
+      await writeValuId(hashOf('Second'), {fqn: 'sec_1.valuid@', label: 'sec_1', identityAddress: 'iSec', network: 'VRSC', status: 'registered', seen: true});
+      renderer = await openSheet();
+      expect(valuSheet().visible).toBe(true);
+      expect(valuSheet().title).toBeTruthy();
+      expect(valuSheet().buttons).toEqual([]);
       act(() => renderer.unmount());
     });
   });
@@ -602,12 +660,20 @@ describe('Home rows: close button and auto-clear', () => {
   const FQN = 'bob_stones_4821.valuid@';
   const hash = () => hashOf('Main wallet');
   const closeOf = (renderer, testID) => renderer.root.findAll(n => n.props.testID === `${testID}-close` && typeof n.props.onPress === 'function')[0];
-  // The close motion (fade, then fold) runs on timers.
+  // The close motion (fade, then fold: CLOSE_FADE_MS + CLOSE_FOLD_MS, 400 ms) runs on animation
+  // frames. Under a full parallel test run the frames come late, so a fixed wait of 700 ms was
+  // sometimes too short (1 in about 5 runs under load): wait for the end of the motion (the row's
+  // onClose), at most 5 s.
   const pressClose = async (renderer, testID) => {
     const node = closeOf(renderer, testID);
     await act(async () => node.props.onPress());
+    for (let waited = 0; waited < 5000 && has(renderer, testID); waited += 100) {
+      await act(async () => {
+        await new Promise(resolve => setTimeout(resolve, 100));
+      });
+    }
     await act(async () => {
-      await new Promise(resolve => setTimeout(resolve, 700));
+      await new Promise(resolve => setTimeout(resolve, 50));
     });
   };
 

@@ -134,7 +134,10 @@ jest.mock('../../state/valuIdSearch', () => ({
 // The claim of the chosen Valu ID (state/valuIdClaim.js, tested on its own): its record is a
 // fixture in storage (one Valu ID per app, Max 2026-12-19: the check needs a Valu ID).
 const mockClaim = jest.fn();
-jest.mock('../../state/valuIdClaim', () => ({startValuIdClaim: (...a) => mockClaim(...a), claimStartOf: () => null, useClaimStart: () => null}));
+// The claim's start as the rules see it (valuIdClaim.js useClaimStart): null unless a test makes
+// mockClaim set it.
+let mockClaimStart = null;
+jest.mock('../../state/valuIdClaim', () => ({startValuIdClaim: (...a) => mockClaim(...a), claimStartOf: () => null, useClaimStart: () => mockClaimStart}));
 const MAKING_ID = {fqn: 'bob_1234.valuid@', label: 'bob_1234', identityAddress: 'iBob', network: 'VRSC', status: 'registering', claimedAt: 1, sent: true};
 
 import Creating from '../screens/Creating';
@@ -211,6 +214,7 @@ beforeEach(async () => {
   };
   mockState.authentication.accounts = [];
   mockFreeName.mockResolvedValue('Profile 1');
+  mockClaimStart = null;
   mockSearchState = null;
   mockState.authentication.activeAccount.accountHash = 'new';
   mockStored = [];
@@ -630,6 +634,29 @@ describe('the identity check step and the rules of one Valu ID per app', () => {
     });
     expect(navigation.replace).toHaveBeenCalledWith('CustomizeProfile');
     expect(navigation.replace).not.toHaveBeenCalledWith('VerifyIdentity');
+  });
+
+  // Review 2026-12-19: the fixture's stored ID could hide a Creating that starts no claim. Here
+  // nothing is stored: only the claim Creating starts gives the profile its Valu ID, so the step
+  // offers Verify now; without the claim start it would go on by itself (Rule 1).
+  it('Rule 1: the chosen Valu ID counts from the claim Creating starts (no record stored yet): Verify now', async () => {
+    await storage().removeItem('valu.redesign.valuid.new');
+    mockClaim.mockImplementation(label => {
+      mockClaimStart = {fqn: `${label}.valuid@`, label, identityAddress: 'iBob', network: 'VRSC', status: 'claiming', claimedAt: 1};
+    });
+    mockCreate.mockResolvedValue('new');
+    const creating = navigationMock();
+    await act(async () => {
+      tree = create(<Creating navigation={creating} />);
+    });
+    expect(mockClaim).toHaveBeenCalledWith('bob_1234', expect.anything());
+    expect(creating.replace).toHaveBeenCalledWith('VerifyIdentity');
+    act(() => tree.unmount());
+    const navigation = await openStep();
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(primary().props.label).toBe('Verify now');
+    expect(primary().props.loading).toBe(false);
+    expect(sheet('ready-sheet').visible).toBe(false);
   });
 
   it('Rule 1: a recovered profile waits for its search (Verify now busy); none found: the step goes on by itself to the ready sheet', async () => {
