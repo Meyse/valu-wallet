@@ -1,7 +1,7 @@
 // "Lock your wallet" (option B): can this phone do it, and the words the Lock step uses.
 import {Platform} from 'react-native';
 import {getDeviceLockSecretStatus, getDeviceLockSupport} from '../../utils/keychain/deviceLock';
-import {readStoredAccounts} from '../../utils/asyncStore/authDataStorage';
+import {readStoredAccountList} from '../../utils/asyncStore/authDataStorage';
 import {biometryIcon, biometryName} from '../logic/biometry';
 
 // May the Lock step write a new secret? Only when the write can never replace a secret that opens a
@@ -10,19 +10,22 @@ import {biometryIcon, biometryName} from '../logic/biometry';
 // ('missing'). Nothing else is ever taken as proof: no memory of an earlier write of this app run
 // (account hashes come from profile names, which a removed and re-added profile reuses, so such a
 // note could match a live profile that opens with the stored secret: re-review finding 1). A list
-// that cannot be read (a failed, null or undefined read, never taken as an empty list), or a status
-// that is not known, refuses. The cost: after a restore, a prompt closed after the write leaves a
-// present secret next to the old phone lock accounts, so the retry goes on to Create password.
+// that cannot be read (a failed or damaged read, anything not a list) refuses, and so does a status
+// that is not known. A null record (readStoredAccountList: nothing stored, or a read that came back
+// null; storage cannot tell them apart) is never taken as "no accounts": it allows a write only when
+// the stored secret is gone for good, like a list with phone lock accounts (a new phone has no
+// secret). The cost: after a restore, a prompt closed after the write leaves a present secret next
+// to the old phone lock accounts, so the retry goes on to Create password.
 // Resolves true or false; never throws.
 export async function secretReplaceable({deps = {}} = {}) {
   let stored;
   try {
-    stored = await (deps.readStoredAccounts ?? readStoredAccounts)();
+    stored = await (deps.readStoredAccountList ?? readStoredAccountList)();
   } catch (e) {
     return false;
   }
-  if (!Array.isArray(stored)) return false;
-  if (!stored.some(account => account?.deviceLock === true)) return true;
+  if (stored !== null && !Array.isArray(stored)) return false;
+  if (stored !== null && !stored.some(account => account?.deviceLock === true)) return true;
   try {
     return (await (deps.getDeviceLockSecretStatus ?? getDeviceLockSecretStatus)()) === 'missing';
   } catch (e) {

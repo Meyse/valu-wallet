@@ -44,7 +44,7 @@ jest.mock('../../../utils/keychain/deviceLock', () => ({
 // The phone the REAL guard (deviceLockProbe.secretReplaceable) reads: the durable account list and
 // the stored phone lock secret. Nothing of the guard is mocked.
 let mockPhone;
-jest.mock('../../../utils/asyncStore/authDataStorage', () => ({readStoredAccounts: async () => mockPhone.accounts}));
+jest.mock('../../../utils/asyncStore/authDataStorage', () => ({readStoredAccountList: async () => mockPhone.accounts}));
 import LockWallet from '../screens/LockWallet';
 
 const SECRET = Buffer.alloc(32, 1).toString('base64');

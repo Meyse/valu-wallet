@@ -8,7 +8,7 @@ jest.mock('../../../utils/keychain/deviceLock', () => ({
   getDeviceLockSupport: jest.fn(),
   getDeviceLockSecretStatus: jest.fn(),
 }));
-jest.mock('../../../utils/asyncStore/authDataStorage', () => ({readStoredAccounts: jest.fn(async () => [])}));
+jest.mock('../../../utils/asyncStore/authDataStorage', () => ({readStoredAccountList: jest.fn(async () => [])}));
 import {LOCK_STEP_NAME, ROUTES, faceIdStepShown, flowFor, lockStepShown, nextRoute} from '../steps';
 import {
   deviceLockButton,
@@ -163,7 +163,7 @@ describe('Lock ValuMe: a write never replaces a secret that opens a profile on t
         state.accounts = state.accounts.filter(a => a.accountHash !== hash(name));
       },
       deps: {
-        readStoredAccounts: jest.fn(async () => state.accounts.map(({accountHash, deviceLock}) => ({accountHash, deviceLock}))),
+        readStoredAccountList: jest.fn(async () => state.accounts.map(({accountHash, deviceLock}) => ({accountHash, deviceLock}))),
         getDeviceLockSecretStatus: jest.fn(async () => (state.secret == null ? 'missing' : 'present')),
       },
       // The write the Lock step makes when the check allows it (the old forWrite call shape).
@@ -221,13 +221,13 @@ describe('Lock ValuMe: is it offered on this phone', () => {
   const deps = (support, status = 'missing', stored = []) => ({
     getDeviceLockSupport: jest.fn(async () => support),
     getDeviceLockSecretStatus: jest.fn(async () => status),
-    readStoredAccounts: jest.fn(async () => stored),
+    readStoredAccountList: jest.fn(async () => stored),
   });
 
   it('offered when the phone lock works and no wallet on the phone uses a stored secret', async () => {
     const d = deps({supported: true, reason: null, biometric: true});
     await expect(probeDeviceLock({deps: d})).resolves.toEqual({supported: true, reason: null, biometric: true});
-    expect(d.readStoredAccounts).toHaveBeenCalled();
+    expect(d.readStoredAccountList).toHaveBeenCalled();
     expect(d.getDeviceLockSecretStatus).not.toHaveBeenCalled();
   });
 
@@ -255,21 +255,29 @@ describe('Lock ValuMe: is it offered on this phone', () => {
     const d = deps({supported: true, biometric: true}, 'present', [{accountHash: 'a', deviceLock: true}]);
     await expect(secretReplaceable({deps: d})).resolves.toBe(false);
     // A list that cannot be read refuses too.
-    const broken = {...d, readStoredAccounts: jest.fn(async () => Promise.reject(new Error('busy')))};
+    const broken = {...d, readStoredAccountList: jest.fn(async () => Promise.reject(new Error('busy')))};
     await expect(secretReplaceable({deps: broken})).resolves.toBe(false);
     // Only password accounts on disk: a new secret is fine (it opens nothing else).
     await expect(secretReplaceable({deps: deps(null, 'present', [{accountHash: 'b'}])})).resolves.toBe(true);
   });
 
-  it('a null or undefined account read is never an empty list: refuses, whatever the secret status', async () => {
+  it('a null or undefined account read is never an empty list: refuses while a secret may be stored', async () => {
     for (const read of [null, undefined]) {
-      const d = {...deps(null, 'present', []), readStoredAccounts: jest.fn(async () => read)};
-      await expect(secretReplaceable({deps: d})).resolves.toBe(false);
-      await expect(probeDeviceLock({deps: {...d, getDeviceLockSupport: async () => ({supported: true, biometric: true})}})).resolves.toMatchObject({
-        supported: false,
-        reason: 'in-use',
-      });
+      for (const status of ['present', 'unknown', 'no-lock']) {
+        const d = {...deps(null, status, []), readStoredAccountList: jest.fn(async () => read)};
+        await expect(secretReplaceable({deps: d})).resolves.toBe(false);
+        await expect(probeDeviceLock({deps: {...d, getDeviceLockSupport: async () => ({supported: true, biometric: true})}})).resolves.toMatchObject({
+          supported: false,
+          reason: 'in-use',
+        });
+      }
     }
+    // A null record (nothing stored: a new phone) with no stored secret: nothing can be replaced.
+    const fresh = {...deps(null, 'missing', []), readStoredAccountList: jest.fn(async () => null)};
+    await expect(secretReplaceable({deps: fresh})).resolves.toBe(true);
+    // undefined is not a reader result: refused even then.
+    const odd = {...deps(null, 'missing', []), readStoredAccountList: jest.fn(async () => undefined)};
+    await expect(secretReplaceable({deps: odd})).resolves.toBe(false);
   });
 });
 
