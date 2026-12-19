@@ -1,6 +1,6 @@
 // The Lock step guard (secretReplaceable) with the REAL account reader of authDataStorage: only the
-// storage read and the secret status are faked. A null read of the account record (a failed read
-// looks the same as "nothing stored") is never "no accounts": with a stored secret it refuses.
+// storage read and the secret status are faked. No account record (a new phone, or an iOS reinstall
+// that kept the keychain secret) means no profile uses the phone lock: the write may go ahead.
 jest.mock('../../../utils/keychain/deviceLock', () => ({
   getDeviceLockSupport: jest.fn(),
   getDeviceLockSecretStatus: jest.fn(),
@@ -21,14 +21,20 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('Lock ValuMe guard with the real account reader', () => {
-  it('a null account read with a stored secret refuses the write (no live secret is replaced)', async () => {
-    getDeviceLockSecretStatus.mockResolvedValue('present');
-    await expect(secretReplaceable()).resolves.toBe(false);
-    getDeviceLockSecretStatus.mockResolvedValue('unknown');
+  it('no account record with a stored secret (an iOS reinstall): the write may go ahead', async () => {
+    for (const status of ['present', 'unknown', 'no-lock']) {
+      getDeviceLockSecretStatus.mockResolvedValue(status);
+      await expect(secretReplaceable()).resolves.toBe(true);
+    }
+  });
+
+  it('a read that throws refuses, whatever the secret status', async () => {
+    SecureStorage.getItem.mockRejectedValue(new Error('busy'));
+    getDeviceLockSecretStatus.mockResolvedValue('missing');
     await expect(secretReplaceable()).resolves.toBe(false);
   });
 
-  it('a null account read and no stored secret (a new phone): the write may go ahead', async () => {
+  it('no account record and no stored secret (a new phone): the write may go ahead', async () => {
     getDeviceLockSecretStatus.mockResolvedValue('missing');
     await expect(secretReplaceable()).resolves.toBe(true);
   });

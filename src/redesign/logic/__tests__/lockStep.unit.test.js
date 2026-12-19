@@ -261,23 +261,25 @@ describe('Lock ValuMe: is it offered on this phone', () => {
     await expect(secretReplaceable({deps: deps(null, 'present', [{accountHash: 'b'}])})).resolves.toBe(true);
   });
 
-  it('a null or undefined account read is never an empty list: refuses while a secret may be stored', async () => {
-    for (const read of [null, undefined]) {
-      for (const status of ['present', 'unknown', 'no-lock']) {
-        const d = {...deps(null, status, []), readStoredAccountList: jest.fn(async () => read)};
-        await expect(secretReplaceable({deps: d})).resolves.toBe(false);
-        await expect(probeDeviceLock({deps: {...d, getDeviceLockSupport: async () => ({supported: true, biometric: true})}})).resolves.toMatchObject({
-          supported: false,
-          reason: 'in-use',
-        });
-      }
+  it('a null account read (no account record) means no phone lock profile, whatever the secret status', async () => {
+    for (const status of ['present', 'unknown', 'no-lock', 'missing']) {
+      const d = {...deps(null, status, []), readStoredAccountList: jest.fn(async () => null)};
+      await expect(secretReplaceable({deps: d})).resolves.toBe(true);
     }
-    // A null record (nothing stored: a new phone) with no stored secret: nothing can be replaced.
-    const fresh = {...deps(null, 'missing', []), readStoredAccountList: jest.fn(async () => null)};
-    await expect(secretReplaceable({deps: fresh})).resolves.toBe(true);
-    // undefined is not a reader result: refused even then.
-    const odd = {...deps(null, 'missing', []), readStoredAccountList: jest.fn(async () => undefined)};
-    await expect(secretReplaceable({deps: odd})).resolves.toBe(false);
+    // undefined is not a reader result: refused, whatever the secret status.
+    for (const status of ['present', 'missing']) {
+      const odd = {...deps(null, status, []), readStoredAccountList: jest.fn(async () => undefined)};
+      await expect(secretReplaceable({deps: odd})).resolves.toBe(false);
+    }
+  });
+
+  it('iOS reinstall: no account record and a stored secret: the Lock step is shown and the write is allowed', async () => {
+    const support = {supported: true, reason: null, biometric: true};
+    const d = {...deps(support, 'present', []), readStoredAccountList: jest.fn(async () => null)};
+    const probed = await probeDeviceLock({deps: d});
+    expect(probed).toEqual(support);
+    expect(lockStepShown(probed)).toBe(true);
+    await expect(secretReplaceable({deps: d, forWrite: true})).resolves.toBe(true);
   });
 });
 

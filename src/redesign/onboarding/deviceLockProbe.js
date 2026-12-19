@@ -11,11 +11,12 @@ import {biometryIcon, biometryName} from '../logic/biometry';
 // (account hashes come from profile names, which a removed and re-added profile reuses, so such a
 // note could match a live profile that opens with the stored secret: re-review finding 1). A list
 // that cannot be read (a failed or damaged read, anything not a list) refuses, and so does a status
-// that is not known. A null record (readStoredAccountList: nothing stored, or a read that came back
-// null; storage cannot tell them apart) is never taken as "no accounts": it allows a write only when
-// the stored secret is gone for good, like a list with phone lock accounts (a new phone has no
-// secret). The cost: after a restore, a prompt closed after the write leaves a present secret next
-// to the old phone lock accounts, so the retry goes on to Create password.
+// that is not known. A null record (readStoredAccountList: no account record stored) means no
+// profile uses the phone lock, whatever the secret status: an iOS reinstall keeps the keychain
+// secret but not the account list, and must still get the Lock step (Face ID phone = Face ID only).
+// A real storage failure throws or returns damaged data, and that still refuses. The cost: after a
+// restore, a prompt closed after the write leaves a present secret next to the old phone lock
+// accounts, so the retry goes on to Create password.
 // Resolves true or false; never throws.
 export async function secretReplaceable({deps = {}} = {}) {
   let stored;
@@ -24,8 +25,9 @@ export async function secretReplaceable({deps = {}} = {}) {
   } catch (e) {
     return false;
   }
-  if (stored !== null && !Array.isArray(stored)) return false;
-  if (stored !== null && !stored.some(account => account?.deviceLock === true)) return true;
+  if (stored === null) return true;
+  if (!Array.isArray(stored)) return false;
+  if (!stored.some(account => account?.deviceLock === true)) return true;
   try {
     return (await (deps.getDeviceLockSecretStatus ?? getDeviceLockSecretStatus)()) === 'missing';
   } catch (e) {
