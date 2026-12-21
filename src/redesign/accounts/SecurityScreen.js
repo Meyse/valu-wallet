@@ -17,7 +17,7 @@ import {addPasswordKeptNote, securityCopy} from './changePasswordCopy';
 import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
 import {lockStepShown} from '../logic/steps';
 import {selectOpenDeviceLock} from '../unlock/deviceLockUnlock';
-import {useDeviceLockSupport, useDeviceLockWords} from '../unlock/useDeviceLockWords';
+import {useDeviceLockWords, useFreshDeviceLockSupport} from '../unlock/useDeviceLockWords';
 
 const RETRY_MS = 1500;
 
@@ -55,8 +55,9 @@ export default function SecurityScreen({navigation}) {
   const lockWords = useDeviceLockWords(deviceLock, biometry);
   // One lock per phone (Max 2026-12-21): a phone lock profile on a phone with biometrics has no
   // password row. "Has biometrics" is the probe's `biometric`, as the Lock step (lockStepShown).
-  // Not answered yet (null): no row, so it never appears and goes.
-  const lockSupport = useDeviceLockSupport(deviceLock, biometry);
+  // Only a fresh answer of this screen open counts (not the cached biometry), and it is asked again on
+  // focus and on foreground. Not answered yet (null): no row, so it never appears and goes.
+  const lockSupport = useFreshDeviceLockSupport(deviceLock, navigation);
   const showPasswordRow = !deviceLock || (lockSupport != null && !lockStepShown(lockSupport));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);

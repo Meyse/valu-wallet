@@ -9,7 +9,8 @@ jest.mock('react-redux', () => ({
   useSelector: fn =>
     fn({authentication: {activeAccount: {accountHash: 'a'}, accounts: [{accountHash: 'a', id: 'Main', deviceLock: mockDeviceLock}]}}),
 }));
-jest.mock('../../../utils/keychain/keychain', () => ({getSupportedBiometryType: () => Promise.resolve({biometry: false})}));
+const mockOsBiometry = jest.fn(() => Promise.resolve({biometry: false}));
+jest.mock('../../../utils/keychain/keychain', () => ({getSupportedBiometryType: () => mockOsBiometry()}));
 const mockSupport = jest.fn();
 jest.mock('../../../utils/keychain/deviceLock', () => ({getDeviceLockSupport: (...a) => mockSupport(...a)}));
 jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, TopBar: () => null, useTopBarTop: () => 40}));
@@ -34,6 +35,7 @@ describe('Security password row', () => {
     require('../../logic/biometryCache').__resetBiometryForTests();
     mockDeviceLock = true;
     mockSupport.mockReset();
+    mockOsBiometry.mockImplementation(() => Promise.resolve({biometry: false}));
   });
 
   it('phone lock + biometrics: no row', async () => {
@@ -65,5 +67,50 @@ describe('Security password row', () => {
     mockSupport.mockResolvedValue({supported: true, biometric: true});
     const tree = await render();
     expect(JSON.stringify(tree.toJSON())).toContain('Change password');
+  });
+
+  it('stale cache says no biometrics, fresh answer says biometrics: the row never renders', async () => {
+    const cache = require('../../logic/biometryCache');
+    await cache.refreshBiometry(() => Promise.resolve({biometry: false}));
+    let release;
+    mockOsBiometry.mockReturnValue(new Promise(r => (release = r)));
+    // iOS: the probe takes the biometry it is given.
+    mockSupport.mockImplementation(({biometry}) => Promise.resolve({supported: true, biometric: biometry?.biometry === true}));
+    const seen = [];
+    let tree;
+    await act(async () => {
+      tree = create(<SecurityScreen navigation={{goBack: jest.fn(), navigate: jest.fn()}} />);
+    });
+    seen.push(rows(tree).length);
+    await act(async () => release({biometry: true, display_name: 'Face ID'}));
+    seen.push(rows(tree).length);
+    expect(seen).toEqual([0, 0]);
+  });
+
+  it('probes again on focus (an Android enrolment change), and the row follows', async () => {
+    let focus;
+    const navigation = {goBack: jest.fn(), navigate: jest.fn(), addListener: (e, f) => ((focus = f), () => {})};
+    mockSupport.mockResolvedValue({supported: true, biometric: false});
+    let tree;
+    await act(async () => {
+      tree = create(<SecurityScreen navigation={navigation} />);
+    });
+    expect(rows(tree).length).toBeGreaterThan(0);
+    mockSupport.mockResolvedValue({supported: true, biometric: true});
+    await act(async () => focus());
+    expect(rows(tree)).toHaveLength(0);
+  });
+
+  it('probes again when the app comes to the foreground', async () => {
+    const {AppState} = require('react-native');
+    let change;
+    const spy = jest.spyOn(AppState, 'addEventListener').mockImplementation((e, f) => ((change = f), {remove: jest.fn()}));
+    mockSupport.mockResolvedValue({supported: true, biometric: false});
+    const tree = await render();
+    expect(rows(tree).length).toBeGreaterThan(0);
+    mockSupport.mockResolvedValue({supported: true, biometric: true});
+    await act(async () => change('active'));
+    expect(rows(tree)).toHaveLength(0);
+    spy.mockRestore();
   });
 });
