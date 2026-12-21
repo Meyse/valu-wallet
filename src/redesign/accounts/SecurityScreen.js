@@ -15,8 +15,9 @@ import {colors, type} from '../theme/tokens';
 import {accountsWithOwnPassword, setFaceIdForAllAccounts} from './accountActions';
 import {addPasswordKeptNote, securityCopy} from './changePasswordCopy';
 import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
+import {lockStepShown} from '../logic/steps';
 import {selectOpenDeviceLock} from '../unlock/deviceLockUnlock';
-import {useDeviceLockWords} from '../unlock/useDeviceLockWords';
+import {useDeviceLockSupport, useDeviceLockWords} from '../unlock/useDeviceLockWords';
 
 const RETRY_MS = 1500;
 
@@ -52,6 +53,11 @@ export default function SecurityScreen({navigation}) {
   // when the app comes back from the background (a change in the OS settings).
   const biometry = useBiometry(navigation);
   const lockWords = useDeviceLockWords(deviceLock, biometry);
+  // One lock per phone (Max 2026-12-21): a phone lock profile on a phone with biometrics has no
+  // password row. "Has biometrics" is the probe's `biometric`, as the Lock step (lockStepShown).
+  // Not answered yet (null): no row, so it never appears and goes.
+  const lockSupport = useDeviceLockSupport(deviceLock, biometry);
+  const showPasswordRow = !deviceLock || (lockSupport != null && !lockStepShown(lockSupport));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   // Names of the accounts that keep their own password (null: not known yet). The copy says "all
@@ -126,16 +132,18 @@ export default function SecurityScreen({navigation}) {
               testID="security-biometric"
             />
           ) : null}
-          <Row
-            title={deviceLock ? 'Add a password' : 'Change password'}
-            body={
-              deviceLock
-                ? `Unlock with a password as well. Your profiles are encrypted again with it.${addPasswordKeptNote(kept)}`
-                : copy.password
-            }
-            onPress={() => navigation.navigate('RedesignChangePassword')}
-            testID="security-change-password"
-          />
+          {showPasswordRow ? (
+            <Row
+              title={deviceLock ? 'Add a password' : 'Change password'}
+              body={
+                deviceLock
+                  ? `Unlock with a password as well. Your profiles are encrypted again with it.${addPasswordKeptNote(kept)}`
+                  : copy.password
+              }
+              onPress={() => navigation.navigate('RedesignChangePassword')}
+              testID="security-change-password"
+            />
+          ) : null}
           {error ? <Text style={[type.body, {color: colors.error, paddingHorizontal: 4}]}>{error}</Text> : null}
         </View>
       </ScrollView>

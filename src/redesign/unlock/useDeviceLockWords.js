@@ -4,7 +4,8 @@ import {useEffect, useState} from 'react';
 import {getDeviceLockSupport} from '../../utils/keychain/deviceLock';
 import {deviceLockWords} from '../onboarding/deviceLockProbe';
 
-export function useDeviceLockWords(active, biometry) {
+// The probe's own answer (getDeviceLockSupport), null until it answers or when it fails.
+export function useDeviceLockSupport(active, biometry) {
   const [support, setSupport] = useState(null);
   useEffect(() => {
     if (!active) return undefined;
@@ -18,6 +19,11 @@ export function useDeviceLockWords(active, biometry) {
       alive = false;
     };
   }, [active, biometry]);
+  return support;
+}
+
+export function useDeviceLockWords(active, biometry) {
+  const support = useDeviceLockSupport(active, biometry);
   // Until the check answers: the OS biometry answer (iOS: the same; Android: replaced at once).
   return deviceLockWords(support ?? {biometric: biometry?.biometry === true}, biometry);
 }
