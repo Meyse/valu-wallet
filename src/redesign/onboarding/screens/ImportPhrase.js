@@ -25,9 +25,10 @@ import {
   placeWords,
   wordHelp,
 } from '../../logic/importValidation';
-import {ROUTES, nextRoute} from '../../logic/steps';
+import {ROUTES} from '../../logic/steps';
 import {colors, radius, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
+import {useAfterImport} from '../import/afterImport';
 import useSecureScreen from '../../components/useSecureScreen';
 import {clearPastedSecret, readClipboard} from '../import/pasteSecret';
 import {switchLane} from '../import/lanes';
@@ -196,12 +197,15 @@ export default function ImportPhrase({navigation}) {
   // A refused paste leaves the earlier words in the grid: they must not go on as the phrase.
   // A caught key is not the phrase either: the words behind its notice do not go on.
   const canContinue = result.status === 'valid' && !pasteError && !pastedKey;
+  // An edit of the words (or a paste that stops them) during the probe wait after Continue cancels
+  // that wait (useAfterImport).
+  const afterImport = useAfterImport(ob, navigation, canContinue ? result.phrase : null);
 
   const next = () => {
     if (!canContinue) return;
     // Also sets the shielded (Z) seed flag (24 words) and clears a name confirmed for another phrase.
     ob.setRecoverySecret(result.phrase);
-    navigation.navigate(nextRoute('import', ROUTES.importPhrase, ob.importFlow()));
+    afterImport(ROUTES.importPhrase, step => navigation.navigate(step));
   };
 
   const useKey = () => {

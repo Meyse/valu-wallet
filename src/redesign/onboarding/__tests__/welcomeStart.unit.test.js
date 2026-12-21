@@ -97,6 +97,7 @@ describe('start screen: I am new to Valu, I have a Valu account, Profile recover
       background: {fadeTo: jest.fn()},
       flow: {biometry: true, add: false, deviceLock: false, lockChoice: null},
       deviceLock: {supported: false},
+      flowWith: lock => require('../../logic/steps').flowFor(lock, true),
       whenDeviceLockKnown: jest.fn(async () => null),
     };
     navigation = navigationMock();
@@ -155,8 +156,20 @@ describe('start screen: I am new to Valu, I have a Valu account, Profile recover
       pressable(tree, 'welcome-new').props.onPress();
     });
     expect(navigation.navigate).not.toHaveBeenCalled();
-    await act(async () => answer({supported: true}));
+    await act(async () => answer({supported: true, biometric: true}));
     expect(navigation.navigate).toHaveBeenCalledWith('LockWallet');
+  });
+
+  it('"I\'m new to Valu" on a phone without biometrics goes to Create password, no Lock step (Max 2026-12-19)', async () => {
+    mockOb.deviceLock = null;
+    let answer;
+    mockOb.whenDeviceLockKnown = jest.fn(() => new Promise(r => (answer = r)));
+    await act(async () => {
+      pressable(tree, 'welcome-new').props.onPress();
+    });
+    await act(async () => answer({supported: true, biometric: false}));
+    expect(navigation.navigate).not.toHaveBeenCalledWith('LockWallet');
+    expect(navigation.navigate).toHaveBeenCalledWith('CreatePassword');
   });
 
   it('"Profile recovery" opens the import sheet, as before', () => {

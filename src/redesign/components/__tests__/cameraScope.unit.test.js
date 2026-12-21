@@ -16,7 +16,7 @@ function load({lib, native = {CameraView: {}, CameraDevices: {getConstants: () =
   jest.doMock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
   jest.doMock('../Icon', () => () => null);
   jest.doMock('../Sheet', () => props => require('react').createElement('Sheet', props));
-  jest.doMock('../../onboarding/OnboardingContext', () => ({useOnboarding: () => ({setRecoverySecret: mockSet, importFlow: () => ({})})}));
+  jest.doMock('../../onboarding/OnboardingContext', () => ({useOnboarding: () => ({setRecoverySecret: mockSet, afterImport: (lane, go) => go('LockWallet')})}));
   if (lib) jest.doMock('react-native-vision-camera', lib);
   const RN = require('react-native');
   Object.assign(RN.NativeModules, {CameraView: undefined, CameraDevices: undefined}, native);

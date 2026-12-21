@@ -9,9 +9,10 @@ import {CameraScope, SafeCamera} from '../../components/safeCamera';
 import Svg, {Path} from 'react-native-svg';
 import {BACK_LEFT_ANDROID, BackButton, FadeView, useTopBarTop} from '../../components/Layout';
 import {classifyScannedText} from '../../logic/importValidation';
-import {ROUTES, nextRoute} from '../../logic/steps';
+import {ROUTES} from '../../logic/steps';
 import {colors, radius, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
+import {useAfterImport} from '../import/afterImport';
 
 const WINDOW = 218;
 
@@ -27,6 +28,7 @@ const IS_ANDROID = Platform.OS === 'android';
 
 export default function ScanQr({navigation}) {
   const ob = useOnboarding();
+  const afterImport = useAfterImport(ob, navigation);
   const focused = useIsFocused();
   const top = useTopBarTop();
   const {width, height} = useWindowDimensions();
@@ -61,7 +63,7 @@ export default function ScanQr({navigation}) {
       handled.current = true;
       // The same rule as the typed way: a 24-word phrase also gives the shielded (Z) seed.
       ob.setRecoverySecret(found.secret);
-      navigation.navigate(nextRoute('import', ROUTES.scanQr, ob.importFlow()));
+      afterImport(ROUTES.scanQr, step => navigation.navigate(step));
     },
   };
 

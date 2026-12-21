@@ -8,9 +8,10 @@ import ValuButton, {TextLink} from '../../components/ValuButton';
 import {DenseScreen, ErrorText, Heading, StepBlock, TopBar, useFocusOnArrival} from '../../components/Layout';
 import Icon from '../../components/Icon';
 import StepIcon from '../../components/StepIcons';
-import {ROUTES, nextRoute} from '../../logic/steps';
+import {ROUTES} from '../../logic/steps';
 import {colors, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
+import {useAfterImport} from '../import/afterImport';
 import {openChipBackup} from '../import/nfcImport';
 import {RIPPLE_ICON} from '../../components/press';
 
@@ -21,6 +22,7 @@ const PASSWORD_PROPS = Platform.select({
 
 export default function ImportNfcPassword({navigation}) {
   const ob = useOnboarding();
+  const afterImport = useAfterImport(ob, navigation);
   const [password, setPassword] = useState('');
   const [visible, setVisible] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -41,7 +43,7 @@ export default function ImportNfcPassword({navigation}) {
       // Replace: the chip is open and its record is dropped, so Back from Name your account goes
       // to Welcome with the import sheet, not to this screen with nothing to unlock.
       ob.sheetReturn.current = 'ways';
-      navigation.replace(nextRoute('import', ROUTES.importNfcPassword, ob.importFlow()));
+      afterImport(ROUTES.importNfcPassword, step => navigation.replace(step));
     } catch (e) {
       setWrong(true);
     } finally {

@@ -15,11 +15,12 @@ import ValuButton, {TextLink} from '../../components/ValuButton';
 import {DenseScreen, ErrorText, HeaderButton, Heading, StepBlock, TopBar, useRevealOnFocus} from '../../components/Layout';
 import StepIcon from '../../components/StepIcons';
 import {checkPrivateKey} from '../../logic/importValidation';
-import {ROUTES, nextRoute} from '../../logic/steps';
+import {ROUTES} from '../../logic/steps';
 import {REVEAL_MARGIN} from '../../components/revealTarget';
 import {isShortScreen} from '../../components/shortScreen';
 import {colors, radius, type} from '../../theme/tokens';
 import {useOnboarding} from '../OnboardingContext';
+import {useAfterImport} from '../import/afterImport';
 import useSecureScreen from '../../components/useSecureScreen';
 import {useCameraGate} from '../import/cameraGate';
 import {clearPastedSecret, readClipboard} from '../import/pasteSecret';
@@ -75,6 +76,8 @@ export default function ImportKey({navigation, route}) {
   }, [prefill, navigation]);
 
   const result = checkPrivateKey(key);
+  // An edit of the key during the probe wait after Continue cancels that wait (useAfterImport).
+  const afterImport = useAfterImport(ob, navigation, result.status === 'valid' ? result.key : null);
   // The error shows when the user leaves the field or pastes a key, not on every keystroke.
   const invalid = checked && result.status === 'invalid';
 
@@ -92,7 +95,7 @@ export default function ImportKey({navigation, route}) {
       return;
     }
     ob.setRecoverySecret(result.key);
-    navigation.navigate(nextRoute('import', ROUTES.importKey, ob.importFlow()));
+    afterImport(ROUTES.importKey, step => navigation.navigate(step));
   };
 
   const scan = () => {

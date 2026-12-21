@@ -1,21 +1,31 @@
 // "Lock your wallet" (option B): can this phone do it, and the words the Lock step uses.
 import {Platform} from 'react-native';
 import {getDeviceLockSecretStatus, getDeviceLockSupport} from '../../utils/keychain/deviceLock';
-import {readStoredAccounts} from '../../utils/asyncStore/authDataStorage';
+import {readStoredAccountList} from '../../utils/asyncStore/authDataStorage';
 import {biometryIcon, biometryName} from '../logic/biometry';
 
-// May the Lock step write a new secret? Only when no wallet on this phone still opens with the stored
-// one. The DURABLE account list decides (the store can be empty after a startup that failed before
-// it loaded the accounts): a phone lock account there allows a new secret only when the stored one
-// is gone for good ('missing'); a list that cannot be read (a failed, null or undefined read, never
-// taken as an empty list), or a status that is not known, refuses. Resolves true or false; never throws.
+// May the Lock step write a new secret? Only when the write can never replace a secret that opens a
+// profile now on this phone: no phone lock account on the DURABLE list (the store can be empty after
+// a startup that failed before it loaded the accounts), or the stored secret is gone for good
+// ('missing'). Nothing else is ever taken as proof: no memory of an earlier write of this app run
+// (account hashes come from profile names, which a removed and re-added profile reuses, so such a
+// note could match a live profile that opens with the stored secret: re-review finding 1). A list
+// that cannot be read (a failed or damaged read, anything not a list) refuses, and so does a status
+// that is not known. A null record (readStoredAccountList: no account record stored) means no
+// profile uses the phone lock, whatever the secret status: an iOS reinstall keeps the keychain
+// secret but not the account list, and must still get the Lock step (Face ID phone = Face ID only).
+// A real storage failure throws or returns damaged data, and that still refuses. The cost: after a
+// restore, a prompt closed after the write leaves a present secret next to the old phone lock
+// accounts, so the retry goes on to Create password.
+// Resolves true or false; never throws.
 export async function secretReplaceable({deps = {}} = {}) {
   let stored;
   try {
-    stored = await (deps.readStoredAccounts ?? readStoredAccounts)();
+    stored = await (deps.readStoredAccountList ?? readStoredAccountList)();
   } catch (e) {
     return false;
   }
+  if (stored === null) return true;
   if (!Array.isArray(stored)) return false;
   if (!stored.some(account => account?.deviceLock === true)) return true;
   try {

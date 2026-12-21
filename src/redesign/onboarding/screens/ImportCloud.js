@@ -10,12 +10,13 @@ import {DenseScreen, ErrorText, Heading, StepBlock, TopBar, useFocusOnArrival} f
 import Icon from '../../components/Icon';
 import StepIcon from '../../components/StepIcons';
 import useSecureScreen from '../../components/useSecureScreen';
-import {ROUTES, nextRoute} from '../../logic/steps';
+import {ROUTES} from '../../logic/steps';
 import {colors, type} from '../../theme/tokens';
 import {backupDateText, openCloudBackup} from '../../../utils/cloudBackup/cloudBackup';
 import {cloudErrorKind} from '../../../utils/cloudBackup/cloudErrors';
 import {cloudCopy} from '../../cloud/useCloudStore';
 import {useOnboarding} from '../OnboardingContext';
+import {useAfterImport} from '../import/afterImport';
 import {RIPPLE_ICON} from '../../components/press';
 
 const PASSWORD_PROPS = Platform.select({
@@ -25,6 +26,7 @@ const PASSWORD_PROPS = Platform.select({
 
 export default function ImportCloud({navigation}) {
   const ob = useOnboarding();
+  const afterImport = useAfterImport(ob, navigation);
   const found = ob.cloudBackup;
   const copy = cloudCopy(found?.kind);
   const [password, setPassword] = useState('');
@@ -68,7 +70,7 @@ export default function ImportCloud({navigation}) {
       // Replace: the backup is open and the file is dropped, so Back from the next step goes to
       // Welcome with the import sheet, not to this screen with nothing to unlock.
       ob.sheetReturn.current = 'ways';
-      navigation.replace(nextRoute('import', ROUTES.importCloud, ob.importFlow()));
+      afterImport(ROUTES.importCloud, step => navigation.replace(step));
     } catch (e) {
       if (mine !== attempt.current) return;
       const kind = cloudErrorKind(e);
