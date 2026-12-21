@@ -1,13 +1,14 @@
 // Money tab (Figma "Screens V3" > Money details, frame 1; approved Money mockup, screen 1):
 // Total Balance, "See details", and the four cards Receive, Transfer, Buy, Sell. The cards keep the
-// Figma texts. Receive opens the Receive sheet (asset first); Transfer and Sell do nothing yet (Max).
-// MoonPay sheet spike (throwaway, 2026-12-18): Buy opens the MoonPay spike sheet on a VRSCTEST
-// profile; on a mainnet profile it shows "Testnet only" and does nothing.
+// Figma texts. Receive opens the Receive sheet (asset first); Transfer does nothing yet (Max).
+// MoonPay spike (2026-12-21): Buy and Sell open MoonPay full screen (MoonPayPage) on a VRSCTEST
+// profile; on a mainnet profile they show "Testnet only" and do nothing (a VRSC profile reaches
+// MoonPay production).
 import React, {useRef, useState} from 'react';
 import {Alert, Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {Text} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {isTestProfile} from './moonPaySpike';
+import {MOONPAY_ROUTE, isTestProfile} from './moonPaySpike';
 import {colors, type} from '../theme/tokens';
 import {TAB_BAR_CLEARANCE, TAB_BAR_IN_LAYOUT} from '../home/tabBarMetrics';
 import {BackdropSourceContext} from '../components/Sheet';
@@ -34,14 +35,14 @@ export default function MoneyScreen({navigation}) {
   const top = Math.max(TOP_MIN, Math.min(TOP_MAX, room));
   const amount = showBalance ? fiatText(symbol, total) : '***';
   const openDetails = () => navigation.navigate('RedesignMoneyDetails');
-  const openBuySpike = () => {
+  const openMoonPay = kind => {
     // Read at the tap (the store is not part of this screen's tests).
     const store = require('../../store').default;
     if (!isTestProfile(store.getState().authentication.activeAccount)) {
       Alert.alert('Testnet only', 'The MoonPay spike opens only on a VRSCTEST profile.', [{text: 'OK'}], {userInterfaceStyle: 'dark'});
       return;
     }
-    navigation.navigate('RedesignMoonPaySpike');
+    navigation.navigate(MOONPAY_ROUTE, {kind});
   };
 
   return (
@@ -68,7 +69,7 @@ export default function MoneyScreen({navigation}) {
           </Pressable>
           <ActionGrid
             kinds={['receive', 'transfer', 'buy', 'sell']}
-            handlers={{receive: () => setReceiveOpen(true), buy: openBuySpike}}
+            handlers={{receive: () => setReceiveOpen(true), buy: () => openMoonPay('buy'), sell: () => openMoonPay('sell')}}
             testID="money-action"
           />
         </ScrollView>

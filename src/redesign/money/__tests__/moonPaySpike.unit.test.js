@@ -7,6 +7,7 @@ import {
   ownEvmAddress,
   pickOption,
   pushEvent,
+  rampCompleteKind,
   spikeLine,
   urlFacts,
   withStyle,
@@ -53,5 +54,12 @@ describe('MoonPay spike logic', () => {
     let list = [];
     for (let i = 0; i < 7; i++) list = pushEvent(list, `e${i}`);
     expect(list).toEqual(['e2', 'e3', 'e4', 'e5', 'e6']);
+  });
+
+  it('knows the backend return pages, by path only', () => {
+    expect(rampCompleteKind('https://api.example.com/onrampcomplete?requestId=1&t=x')).toBe('buy');
+    expect(rampCompleteKind('https://api.example.com/offrampcomplete?requestId=1')).toBe('sell');
+    expect(rampCompleteKind('https://buy-sandbox.moonpay.com/?redirectURL=https%3A%2F%2Fa%2Fonrampcomplete')).toBeNull();
+    expect(rampCompleteKind('not a url')).toBeNull();
   });
 });

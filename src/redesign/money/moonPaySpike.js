@@ -6,6 +6,9 @@ import {URL} from 'react-native-url-polyfill';
 
 export const SPIKE_TAG = '[MoonPaySpike]';
 
+// The full-screen MoonPay page (MoonPayPage.js; HomeShell registers it per platform).
+export const MOONPAY_ROUTE = 'RedesignMoonPay';
+
 // How many event names the sheet shows (the QA line).
 export const EVENT_LINE_MAX = 5;
 
@@ -171,3 +174,18 @@ export const isTestProfile = activeAccount => Object.keys(activeAccount?.testnet
 
 // A list of the last event names, newest last.
 export const pushEvent = (list, name) => [...list, name].slice(-EVENT_LINE_MAX);
+
+// The backend's return page after the MoonPay flow (redirectURL: <publicUrl>/onrampcomplete or
+// /offrampcomplete). The full-screen page does not load it: it shows its own result screen.
+// 'buy', 'sell' or null. Only the path counts, never the query.
+export function rampCompleteKind(url) {
+  let path;
+  try {
+    path = new URL(url).pathname;
+  } catch (e) {
+    return null;
+  }
+  if (/\/onrampcomplete\/?$/i.test(path)) return 'buy';
+  if (/\/offrampcomplete\/?$/i.test(path)) return 'sell';
+  return null;
+}

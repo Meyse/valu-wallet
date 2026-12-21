@@ -50,7 +50,7 @@ const texts = tree =>
   tree.root.findAllByType(Text).map(t => [].concat(t.props.children).filter(c => typeof c === 'string').join(''));
 const nav = {navigate: jest.fn(), goBack: jest.fn()};
 
-it('Money tab: Total Balance, See details, four Figma cards; Receive opens Receive, Buy opens the MoonPay spike (testnet only)', () => {
+it('Money tab: Total Balance, See details, four Figma cards; Receive opens Receive, Buy and Sell open the MoonPay spike (testnet only)', () => {
   let tree;
   act(() => {
     tree = create(<MoneyScreen navigation={nav} />);
@@ -70,9 +70,11 @@ it('Money tab: Total Balance, See details, four Figma cards; Receive opens Recei
       'Cash out in your preferred currency',
     ]),
   );
-  // MoonPay sheet spike (throwaway): Buy responds; Transfer and Sell stay inert.
-  expect(typeof tree.root.findByProps({testID: 'money-action-buy'}).props.onPress).toBe('function');
-  for (const kind of ['transfer', 'sell']) {
+  // MoonPay spike: Buy and Sell respond; Transfer stays inert.
+  for (const kind of ['buy', 'sell']) {
+    expect(typeof tree.root.findByProps({testID: `money-action-${kind}`}).props.onPress).toBe('function');
+  }
+  for (const kind of ['transfer']) {
     const card = tree.root.findByProps({testID: `money-action-${kind}`});
     expect(card.props.onPress).toBeUndefined();
     expect(card.findAll(n => typeof n.props.onPress === 'function')).toHaveLength(0);

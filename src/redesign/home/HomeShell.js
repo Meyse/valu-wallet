@@ -54,7 +54,7 @@ import {MAKING_VALU_ID_ROUTE} from '../credentials/valuIdRow';
 import IdentityCheck from '../credentials/IdentityCheck';
 import VerifyIdentity from '../onboarding/screens/VerifyIdentity';
 import ValuIdSheet from './ValuIdSheet';
-import MoonPaySpikeSheet from '../money/MoonPaySpikeSheet';
+import MoonPayPage, {MOONPAY_ROUTE} from '../money/MoonPayPage';
 import {IDENTITY_INTRO_SHEET} from '../credentials/identityRow';
 
 const IS_IOS = Platform.OS === 'ios';
@@ -139,6 +139,8 @@ const SHEET_OPTIONS = IS_IOS ? IOS_SHEET_OPTIONS : ANDROID_SHEET_OPTIONS;
 // iOS 26 and later: the sheets of SheetScreen have the system navigation bar from their first
 // frame (the screen sets the title and the buttons). The bar is clear: the content scrolls behind
 // it and the system draws its scroll edge effect.
+// MoonPay on iOS: a full-screen modal over Home (money/MoonPayPage.js draws its own close button).
+const MOONPAY_IOS_OPTIONS = {headerShown: false, presentation: 'fullScreenModal', contentStyle: {backgroundColor: colors.surface}};
 const BAR_SHEET_OPTIONS = SYSTEM_BAR ? {...SHEET_OPTIONS, headerShown: true, headerTransparent: true, headerShadowVisible: false, title: ''} : SHEET_OPTIONS;
 
 // The credential sheets. One screen per request: a new request opens its own sheet and never
@@ -163,9 +165,10 @@ function credentialSheets() {
           in the form of the Valu ID sheet. The Home identity check row opens it (a state that
           starts a check), and the "Making your Valu ID" page raises it over Home (CreateValuId, then). */}
       <SheetStack.Screen name={IDENTITY_INTRO_SHEET} component={VerifyIdentitySheet} options={BAR_SHEET_OPTIONS} />
-      {/* MoonPay sheet spike (throwaway, 2026-12-18): the Buy card on Money opens the MoonPay widget
-          in this tall sheet, on a VRSCTEST profile only (money/MoonPaySpikeSheet.js). */}
-      <SheetStack.Screen name="RedesignMoonPaySpike" component={MoonPaySpikeSheet} options={BAR_SHEET_OPTIONS} />
+      {/* MoonPay spike (2026-12-21): Buy and Sell on Money open MoonPay full screen, as the Sumsub
+          flow (Max). iOS: a full-screen modal with its own close button. Android: a page of the
+          main stack (below). VRSCTEST profiles only (money/MoonPayPage.js). */}
+      {IS_IOS ? <SheetStack.Screen name={MOONPAY_ROUTE} component={MoonPayPage} options={MOONPAY_IOS_OPTIONS} /> : null}
     </SheetStack.Group>
   );
 }
@@ -306,6 +309,8 @@ function MainStack() {
             Home and the tall sheet "Get your HumanPass"). */}
         <Stack.Screen name="RedesignChooseValuId" component={CreateValuId} initialParams={{retry: true}} />
         <Stack.Screen name={MAKING_VALU_ID_ROUTE} component={MakingValuId} />
+        {/* Android: MoonPay is a full-screen page with the platform motion (iOS: a modal, above). */}
+        {IS_IOS ? null : <Stack.Screen name={MOONPAY_ROUTE} component={MoonPayPage} />}
       </Stack.Navigator>
     </SharedBack>
   );
