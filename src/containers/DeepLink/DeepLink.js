@@ -38,7 +38,7 @@ import BigNumber from 'bignumber.js';
 import { blocksToTime, satsToCoins } from '../../utils/math';
 import InvoiceInfo from './InvoiceInfo/InvoiceInfo';
 import { useObjectSelector } from '../../hooks/useObjectSelector';
-import { validateGenericRequest } from '../../utils/deeplink/validator/envelopeValidator';
+import { assertSupportedGenericRequest, validateGenericRequest } from '../../utils/deeplink/validator/envelopeValidator';
 import GenericRequestHome from './GenericRequestHome/GenericRequestHome';
 import { openAuthenticateUserModal } from '../../actions/actions/sendModal/dispatchers/sendModal';
 import { AUTHENTICATE_USER_SEND_MODAL, SEND_MODAL_USER_ALLOWLIST } from '../../utils/constants/sendModal';
@@ -124,6 +124,7 @@ const DeepLink = (props) => {
   const processGenericRequest = async (operation) => {
     const request = new primitives.GenericRequest();
     request.fromBuffer(Buffer.from(deeplinkData, 'hex'));
+    assertSupportedGenericRequest(request);
 
     if (signedIn) {
       assertRequestNetworkMatchesAccount(activeAccount, request.isTestnet());

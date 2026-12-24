@@ -66,6 +66,7 @@ const request = (scope = null) => ({
   isSigned: () => true,
   isTestnet: () => false,
   hasAppOrDelegatorID: () => scope != null,
+  hasDelegatorSystemID: () => false,
   appOrDelegatorID: {toIAddress: () => scope},
   signature: {
     identityID: {toIAddress: () => signerID},

@@ -2,6 +2,7 @@ import {Buffer} from 'buffer';
 import {BN} from 'bn.js';
 import {ECPair, networks} from '@bitgo/utxo-lib';
 import {
+  APP_AUTHORIZATION_REQUEST_VDXF_KEY,
   AppEncryptionRequestDetails,
   AppEncryptionRequestOrdinalVDXFObject,
   AuthenticationRequestDetails,
@@ -17,7 +18,7 @@ import {getSignatureInfo} from '../../api/channels/vrpc/requests/getSignatureInf
 import {verifyGenericRequest} from '../../api/channels/vrpc/requests/verifyGenericRequest';
 import {requestPrivKey} from '../../auth/authBox';
 import {CoinDirectory} from '../../CoinData/CoinDirectory';
-import {validateGenericRequest} from '../../deeplink/validator/envelopeValidator';
+import {assertSupportedGenericRequest, validateGenericRequest} from '../../deeplink/validator/envelopeValidator';
 
 jest.mock('../../../store', () => ({__esModule: true, default: {getState: jest.fn()}}));
 jest.mock('../../api/channels/verusid/callCreators', () => ({getIdentity: jest.fn()}));
@@ -87,7 +88,7 @@ describe('app encryption envelope validation before key access', () => {
   it.each([false, true])('rejects a missing recipient before ownership proof (returnESK = %s)', async returnESK => {
     const value = request({
       encryptResponseToAddress: undefined,
-      derivationID: compact('channel'),
+      secondaryDerivationID: compact('channel'),
       flags: returnESK ? AppEncryptionRequestDetails.FLAG_RETURN_ESK : new BN(0),
     });
 
@@ -106,6 +107,27 @@ describe('app encryption envelope validation before key access', () => {
       .rejects.toThrow('0 to 2147483647');
     expect(requestPrivKey).not.toHaveBeenCalled();
     expect(getSignatureInfo).not.toHaveBeenCalled();
+  });
+
+  it('rejects a request for an app on another chain before any lookup or key access', async () => {
+    const value = request();
+    value.delegatorSystemID = compact('other-chain').toIAddress();
+    const received = new GenericRequest();
+    received.fromBuffer(value.toBuffer());
+
+    expect(received.hasDelegatorSystemID()).toBe(true);
+    expect(() => assertSupportedGenericRequest(received)).toThrow('another chain');
+    await expect(validateGenericRequest(received)).rejects.toThrow('another chain');
+    expect(getIdentity).not.toHaveBeenCalled();
+    expect(requestPrivKey).not.toHaveBeenCalled();
+  });
+
+  it('supports a sign-in with app encryption, but not with an app authorization', () => {
+    const value = request();
+    expect(() => assertSupportedGenericRequest(value)).not.toThrow();
+
+    value.details.push({getIAddressKey: () => APP_AUTHORIZATION_REQUEST_VDXF_KEY.vdxfid});
+    expect(() => assertSupportedGenericRequest(value)).toThrow('No validator function found');
   });
 
   it('allows a single-stage spending-key request after validating its fields and proving ownership', async () => {

@@ -77,10 +77,10 @@ export const handleAppEncryptionRequestVDXFObject = async (request, response, de
     }
   } catch (_) {}
 
-  // Resolve derivationID to FQN if present
+  // Resolve secondaryDerivationID to FQN if present
   let derivationIdFqn = null;
-  if (encryptionRequest.hasDerivationID()) {
-    const derivationIdAddr = encryptionRequest.derivationID.toIAddress();
+  if (encryptionRequest.hasSecondaryDerivationID()) {
+    const derivationIdAddr = encryptionRequest.secondaryDerivationID.toIAddress();
     derivationIdFqn = derivationIdAddr;
     try {
       const derivationIdentity = await getIdentity(systemID, derivationIdAddr);
@@ -114,14 +114,14 @@ export const handleAppEncryptionRequestVDXFObject = async (request, response, de
       appScopeID,
       appScopeFqn,
       derivationNumber: checkedNativeIndex(encryptionRequest.derivationNumber),
-      secondaryDerivationNumber: encryptionRequest.hasDerivationID()
+      secondaryDerivationNumber: encryptionRequest.hasSecondaryDerivationID()
         ? checkedNativeIndex(encryptionRequest.secondaryDerivationNumber, "secondary derivation number")
         : null,
       derivationIdFqn,
-      derivationIdentityID: encryptionRequest.hasDerivationID()
-        ? encryptionRequest.derivationID.toIAddress()
+      derivationIdentityID: encryptionRequest.hasSecondaryDerivationID()
+        ? encryptionRequest.secondaryDerivationID.toIAddress()
         : null,
-      hasDerivationID: encryptionRequest.hasDerivationID(),
+      hasDerivationID: encryptionRequest.hasSecondaryDerivationID(),
       requestIdFqn,
       hasRequestID: encryptionRequest.hasRequestID(),
       encryptResponseToAddress,
@@ -210,7 +210,7 @@ export const processAppEncryptionRequest = async ({
   );
   assertCurrent();
 
-  const nested = encryptionRequest.hasDerivationID();
+  const nested = encryptionRequest.hasSecondaryDerivationID();
   const returnESK = encryptionRequest.returnESK();
   const fromId = IdentityID.fromAddress(responseSignerID).hash.toString('hex');
   const primaryIndex = checkedNativeIndex(encryptionRequest.derivationNumber);
@@ -238,7 +238,7 @@ export const processAppEncryptionRequest = async ({
       keys = await zGetEncryptionAddress(coinObj.system_id, {
         extsk,
         fromId,
-        toId: IdentityID.fromAddress(encryptionRequest.derivationID.toIAddress()).hash.toString('hex'),
+        toId: IdentityID.fromAddress(encryptionRequest.secondaryDerivationID.toIAddress()).hash.toString('hex'),
         hdIndex: -1,
         encryptionIndex: secondaryIndex,
         returnSecret: returnESK,

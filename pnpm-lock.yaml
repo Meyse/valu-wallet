@@ -163,10 +163,10 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@bitgo/utxo-lib': github:VerusCoin/BitGoJS#1603126ee9b19d922b76050ed5965b7bc9bd0fa7
-  verus-typescript-primitives: github:VerusCoin/verus-typescript-primitives#d5e3068021cfa83e3aae489403f4d63aad0c1a6c
-  verusd-rpc-ts-client: github:VerusCoin/verusd-rpc-ts-client#f3dcd552d6940422e875f8f657ee3d8e2097b37b
-  verusid-ts-client: github:VerusCoin/verusid-ts-client#e18701f69153c9eb81927a5c9dfff794bc974a26
+  '@bitgo/utxo-lib': github:VerusCoin/BitGoJS#344d6ce16d67200963bce97c0b0b9eded35d61c7
+  verus-typescript-primitives: github:VerusCoin/verus-typescript-primitives#a89f59a21f4735a9014a7a3a6c64b5d509b0d096
+  verusd-rpc-ts-client: github:VerusCoin/verusd-rpc-ts-client#9bb548138948b2694fcf329f46bb702c0a2bae15
+  verusid-ts-client: github:VerusCoin/verusid-ts-client#249b42de8da823318e8b20a4eaf515f9e8e3e68b
   word-wrap: 1.2.4
   bs58check: 2.1.2
   braces: 3.0.3
@@ -273,8 +273,8 @@ importers:
   .:
     dependencies:
       '@bitgo/utxo-lib':
-        specifier: github:VerusCoin/BitGoJS#1603126ee9b19d922b76050ed5965b7bc9bd0fa7
-        version: https://codeload.github.com/VerusCoin/BitGoJS/tar.gz/1603126ee9b19d922b76050ed5965b7bc9bd0fa7(supports-color@8.1.1)
+        specifier: github:VerusCoin/BitGoJS#344d6ce16d67200963bce97c0b0b9eded35d61c7
+        version: https://codeload.github.com/VerusCoin/BitGoJS/tar.gz/344d6ce16d67200963bce97c0b0b9eded35d61c7(supports-color@8.1.1)
       '@callstack/liquid-glass':
         specifier: 0.8.2
         version: 0.8.2(react-native@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(@react-native-community/cli@20.2.0(supports-color@8.1.1)(typescript@5.8.3))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react@19.3.1)(supports-color@8.1.1))(react@19.3.1)
@@ -618,17 +618,17 @@ importers:
         specifier: git+https://github.com/VerusCoin/verus-pay-utils.git
         version: https://codeload.github.com/VerusCoin/verus-pay-utils/tar.gz/cc34a4cae48f30714200742eca3d43ee42e13290
       verus-typescript-primitives:
-        specifier: github:VerusCoin/verus-typescript-primitives#d5e3068021cfa83e3aae489403f4d63aad0c1a6c
-        version: https://codeload.github.com/VerusCoin/verus-typescript-primitives/tar.gz/d5e3068021cfa83e3aae489403f4d63aad0c1a6c
+        specifier: github:VerusCoin/verus-typescript-primitives#a89f59a21f4735a9014a7a3a6c64b5d509b0d096
+        version: https://codeload.github.com/VerusCoin/verus-typescript-primitives/tar.gz/a89f59a21f4735a9014a7a3a6c64b5d509b0d096
       verus-zkedid-utils:
         specifier: git+https://github.com/VerusCoin/verus-zkedid-utils.git
         version: https://codeload.github.com/VerusCoin/verus-zkedid-utils/tar.gz/70d7f5ed6b4787da14b06de5d2d669d714d1860b
       verusd-rpc-ts-client:
-        specifier: github:VerusCoin/verusd-rpc-ts-client#f3dcd552d6940422e875f8f657ee3d8e2097b37b
-        version: https://codeload.github.com/VerusCoin/verusd-rpc-ts-client/tar.gz/f3dcd552d6940422e875f8f657ee3d8e2097b37b(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1)
+        specifier: github:VerusCoin/verusd-rpc-ts-client#9bb548138948b2694fcf329f46bb702c0a2bae15
+        version: https://codeload.github.com/VerusCoin/verusd-rpc-ts-client/tar.gz/9bb548138948b2694fcf329f46bb702c0a2bae15(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1)
       verusid-ts-client:
-        specifier: github:VerusCoin/verusid-ts-client#e18701f69153c9eb81927a5c9dfff794bc974a26
-        version: https://codeload.github.com/VerusCoin/verusid-ts-client/tar.gz/e18701f69153c9eb81927a5c9dfff794bc974a26(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1)
+        specifier: github:VerusCoin/verusid-ts-client#249b42de8da823318e8b20a4eaf515f9e8e3e68b
+        version: https://codeload.github.com/VerusCoin/verusid-ts-client/tar.gz/249b42de8da823318e8b20a4eaf515f9e8e3e68b(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1)
       vm-browserify:
         specifier: 0.0.4
         version: 0.0.4
@@ -1269,8 +1269,8 @@ packages:
   '@bitgo/blake2b@3.0.1':
     resolution: {integrity: sha512-+Neg+nsqUhYOPlvyITHXYzKUTJofyxYdLQTzNjufamifBzxLGTpgn2KKUfvGNsGovlUYzlyPZj+CB6je2D7mhw==}
 
-  '@bitgo/utxo-lib@https://codeload.github.com/VerusCoin/BitGoJS/tar.gz/1603126ee9b19d922b76050ed5965b7bc9bd0fa7':
-    resolution: {gitHosted: true, integrity: sha512-pZAgTW0mhr6Eg7G34uaIpbXxTq0rWRbPmGO3yub/nnMYb/RX3sTzslXHcyE7lM7KrzuI24riXvoYvP0fNBf8nQ==, tarball: https://codeload.github.com/VerusCoin/BitGoJS/tar.gz/1603126ee9b19d922b76050ed5965b7bc9bd0fa7}
+  '@bitgo/utxo-lib@https://codeload.github.com/VerusCoin/BitGoJS/tar.gz/344d6ce16d67200963bce97c0b0b9eded35d61c7':
+    resolution: {gitHosted: true, integrity: sha512-bKoZ7XmgfJazVLhxRlD5NJY1g48ZJq1nuY41N5ah4L2dc/MBRfksrlG4om82K2JFD341lU1X9y62jOAVOei1tA==, tarball: https://codeload.github.com/VerusCoin/BitGoJS/tar.gz/344d6ce16d67200963bce97c0b0b9eded35d61c7}
     version: 1.9.6
     engines: {node: '>=10.22.0', npm: '>=3.10.10'}
 
@@ -5572,8 +5572,8 @@ packages:
     resolution: {gitHosted: true, integrity: sha512-CFDUPUQbM9uZ8rScxbYVMiQqway81P4D3MsKW/XRAWFgQUL4G7DnoQHskpdfTwuznC+VIPGv11mFdiD8HQCNag==, tarball: https://codeload.github.com/VerusCoin/verus-pay-utils/tar.gz/cc34a4cae48f30714200742eca3d43ee42e13290}
     version: 2.0.0
 
-  verus-typescript-primitives@https://codeload.github.com/VerusCoin/verus-typescript-primitives/tar.gz/d5e3068021cfa83e3aae489403f4d63aad0c1a6c:
-    resolution: {gitHosted: true, integrity: sha512-ZtefuNkknVMRvs8vMDiORh5WVyQljlpxZBPAStiAjhkteomNFNfnCCL2C+O7H/LwNsqwe+rM1VSAmQRJIbMavA==, tarball: https://codeload.github.com/VerusCoin/verus-typescript-primitives/tar.gz/d5e3068021cfa83e3aae489403f4d63aad0c1a6c}
+  verus-typescript-primitives@https://codeload.github.com/VerusCoin/verus-typescript-primitives/tar.gz/a89f59a21f4735a9014a7a3a6c64b5d509b0d096:
+    resolution: {gitHosted: true, integrity: sha512-NOd+3NLBg0QNSa5KqeddYolbTZfiE7Uu+cJ3SAdpQcsOHIy+AZoz6t/jcxDqFJAgBUvQ5Al+mfCsRdt6MTs7Kg==, tarball: https://codeload.github.com/VerusCoin/verus-typescript-primitives/tar.gz/a89f59a21f4735a9014a7a3a6c64b5d509b0d096}
     version: 1.0.0
 
   verus-zkedid-utils@https://codeload.github.com/VerusCoin/verus-zkedid-utils/tar.gz/70d7f5ed6b4787da14b06de5d2d669d714d1860b:
@@ -5584,12 +5584,12 @@ packages:
     resolution: {gitHosted: true, integrity: sha512-JqQdoadk2NORCa9hFRw00m/IxLideAbqnpcAVJJtVyKh4gJsJXHvRuoOE1hE2hAtjYAoafD2GmDjLxohB7JzXA==, tarball: https://codeload.github.com/michaeltout/verus-zkedid-utils/tar.gz/f9a97d448a0b460794132bea9789e278a0084a62}
     version: 1.0.0
 
-  verusd-rpc-ts-client@https://codeload.github.com/VerusCoin/verusd-rpc-ts-client/tar.gz/f3dcd552d6940422e875f8f657ee3d8e2097b37b:
-    resolution: {gitHosted: true, integrity: sha512-qplcZnFHB1qcNL7026QTcBG6Wgd7plP6mNwK5TzqJt3jBsuB725ntGILgX+0nTxbux3+1leer/aoQp24KIX+Fw==, tarball: https://codeload.github.com/VerusCoin/verusd-rpc-ts-client/tar.gz/f3dcd552d6940422e875f8f657ee3d8e2097b37b}
+  verusd-rpc-ts-client@https://codeload.github.com/VerusCoin/verusd-rpc-ts-client/tar.gz/9bb548138948b2694fcf329f46bb702c0a2bae15:
+    resolution: {gitHosted: true, integrity: sha512-lrn7fpBdMydxc0gagDjqf7x2p+2c18VYF+LCzhE30gTQxnTvHBqhSy6FuXTSpEf1JbLOv+MV+hceqLt57JBmJA==, tarball: https://codeload.github.com/VerusCoin/verusd-rpc-ts-client/tar.gz/9bb548138948b2694fcf329f46bb702c0a2bae15}
     version: 0.1.0
 
-  verusid-ts-client@https://codeload.github.com/VerusCoin/verusid-ts-client/tar.gz/e18701f69153c9eb81927a5c9dfff794bc974a26:
-    resolution: {gitHosted: true, integrity: sha512-QPsIvs0xIJqFu05ReBBbRG/vZ8/jxpEcZHeSJ8BeBlkodx9cz/4yagCeWJLLkJMp5AR1shcw5gAASvyoUa2eDg==, tarball: https://codeload.github.com/VerusCoin/verusid-ts-client/tar.gz/e18701f69153c9eb81927a5c9dfff794bc974a26}
+  verusid-ts-client@https://codeload.github.com/VerusCoin/verusid-ts-client/tar.gz/249b42de8da823318e8b20a4eaf515f9e8e3e68b:
+    resolution: {gitHosted: true, integrity: sha512-0ta+y8ZFTobIumijTcxCQ/xIZNCf3QlpvHWOsQ6Y7g/GGVaggpI4LVtwhQevaHEnVTLYQ1GmDRmhQNBdJl1dGg==, tarball: https://codeload.github.com/VerusCoin/verusid-ts-client/tar.gz/249b42de8da823318e8b20a4eaf515f9e8e3e68b}
     version: 0.1.0
 
   vlq@1.0.1:
@@ -6443,7 +6443,7 @@ snapshots:
       '@bitgo/blake2b-wasm': blake2b-wasm@https://codeload.github.com/VerusCoin/blake2b-wasm/tar.gz/a16070b30bb8d8aee670f0c69b642913eca79998
       nanoassert: 2.0.0
 
-  '@bitgo/utxo-lib@https://codeload.github.com/VerusCoin/BitGoJS/tar.gz/1603126ee9b19d922b76050ed5965b7bc9bd0fa7(supports-color@8.1.1)':
+  '@bitgo/utxo-lib@https://codeload.github.com/VerusCoin/BitGoJS/tar.gz/344d6ce16d67200963bce97c0b0b9eded35d61c7(supports-color@8.1.1)':
     dependencies:
       '@bitgo/blake2b': 3.0.1
       '@noble/curves': 1.9.7
@@ -6463,7 +6463,7 @@ snapshots:
       safe-buffer: 5.0.1
       typeforce: 1.11.3
       varuint-bitcoin: 1.0.4
-      verus-typescript-primitives: https://codeload.github.com/VerusCoin/verus-typescript-primitives/tar.gz/d5e3068021cfa83e3aae489403f4d63aad0c1a6c
+      verus-typescript-primitives: https://codeload.github.com/VerusCoin/verus-typescript-primitives/tar.gz/a89f59a21f4735a9014a7a3a6c64b5d509b0d096
       wif: 2.0.1
     transitivePeerDependencies:
       - supports-color
@@ -11846,7 +11846,7 @@ snapshots:
       bignumber.js: 9.1.1
       verus-zkedid-utils: https://codeload.github.com/michaeltout/verus-zkedid-utils/tar.gz/f9a97d448a0b460794132bea9789e278a0084a62
 
-  verus-typescript-primitives@https://codeload.github.com/VerusCoin/verus-typescript-primitives/tar.gz/d5e3068021cfa83e3aae489403f4d63aad0c1a6c:
+  verus-typescript-primitives@https://codeload.github.com/VerusCoin/verus-typescript-primitives/tar.gz/a89f59a21f4735a9014a7a3a6c64b5d509b0d096:
     dependencies:
       base64url: 3.0.1
       bech32: 2.0.0
@@ -11859,23 +11859,23 @@ snapshots:
 
   verus-zkedid-utils@https://codeload.github.com/michaeltout/verus-zkedid-utils/tar.gz/f9a97d448a0b460794132bea9789e278a0084a62: {}
 
-  verusd-rpc-ts-client@https://codeload.github.com/VerusCoin/verusd-rpc-ts-client/tar.gz/f3dcd552d6940422e875f8f657ee3d8e2097b37b(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1):
+  verusd-rpc-ts-client@https://codeload.github.com/VerusCoin/verusd-rpc-ts-client/tar.gz/9bb548138948b2694fcf329f46bb702c0a2bae15(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1):
     dependencies:
       axios: 1.20.0(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1)
       blake2b: https://codeload.github.com/VerusCoin/blake2b/tar.gz/578dc12b7b68a3ce76d1e1add1402b28a5890a6b
-      verus-typescript-primitives: https://codeload.github.com/VerusCoin/verus-typescript-primitives/tar.gz/d5e3068021cfa83e3aae489403f4d63aad0c1a6c
+      verus-typescript-primitives: https://codeload.github.com/VerusCoin/verus-typescript-primitives/tar.gz/a89f59a21f4735a9014a7a3a6c64b5d509b0d096
     transitivePeerDependencies:
       - debug
       - supports-color
 
-  verusid-ts-client@https://codeload.github.com/VerusCoin/verusid-ts-client/tar.gz/e18701f69153c9eb81927a5c9dfff794bc974a26(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1):
+  verusid-ts-client@https://codeload.github.com/VerusCoin/verusid-ts-client/tar.gz/249b42de8da823318e8b20a4eaf515f9e8e3e68b(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1):
     dependencies:
-      '@bitgo/utxo-lib': https://codeload.github.com/VerusCoin/BitGoJS/tar.gz/1603126ee9b19d922b76050ed5965b7bc9bd0fa7(supports-color@8.1.1)
+      '@bitgo/utxo-lib': https://codeload.github.com/VerusCoin/BitGoJS/tar.gz/344d6ce16d67200963bce97c0b0b9eded35d61c7(supports-color@8.1.1)
       axios: 1.20.0(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1)
       bignumber.js: 9.1.0
       bn.js: 5.2.3
-      verus-typescript-primitives: https://codeload.github.com/VerusCoin/verus-typescript-primitives/tar.gz/d5e3068021cfa83e3aae489403f4d63aad0c1a6c
-      verusd-rpc-ts-client: https://codeload.github.com/VerusCoin/verusd-rpc-ts-client/tar.gz/f3dcd552d6940422e875f8f657ee3d8e2097b37b(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1)
+      verus-typescript-primitives: https://codeload.github.com/VerusCoin/verus-typescript-primitives/tar.gz/a89f59a21f4735a9014a7a3a6c64b5d509b0d096
+      verusd-rpc-ts-client: https://codeload.github.com/VerusCoin/verusd-rpc-ts-client/tar.gz/9bb548138948b2694fcf329f46bb702c0a2bae15(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1)
     transitivePeerDependencies:
       - debug
       - supports-color

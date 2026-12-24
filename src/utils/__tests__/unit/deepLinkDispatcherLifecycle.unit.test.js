@@ -1,5 +1,6 @@
 let mockState;
 const mockValidate = jest.fn();
+const mockAssertSupported = jest.fn();
 const mockAlert = jest.fn();
 const mockOpenAuth = jest.fn();
 const mockDispatch = jest.fn();
@@ -55,7 +56,10 @@ jest.mock('../../CoinData/CoinDirectory', () => ({CoinDirectory: {
 }}));
 jest.mock('../../fullyqualifiedname', () => ({convertFqnToDisplayFormat: value => value}));
 jest.mock('../../math', () => ({}));
-jest.mock('../../deeplink/validator/envelopeValidator', () => ({validateGenericRequest: (...args) => mockValidate(...args)}));
+jest.mock('../../deeplink/validator/envelopeValidator', () => ({
+  assertSupportedGenericRequest: (...args) => mockAssertSupported(...args),
+  validateGenericRequest: (...args) => mockValidate(...args),
+}));
 jest.mock('../../deeplink/experimentalDeeplinks', () => ({assertExperimentalGenericRequestAllowed: jest.fn()}));
 jest.mock('../../deeplink/verusPayBurnChangePrice', () => ({}));
 jest.mock('../../deeplink/requestAccounts', () => ({assertRequestNetworkMatchesAccount: jest.fn()}));
@@ -91,6 +95,7 @@ const expectNoOldEffects = (closed = false) => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockValidate.mockReset().mockResolvedValue(true);
+  mockAssertSupported.mockReset();
   props = {navigation: {dispatch: jest.fn()}};
   views = new Set();
   mockState = {deeplink: {id: 'generic', data: hex('original'), requestId: 1},
@@ -166,6 +171,23 @@ it('rejects an unsigned explicit scope without requesting sign-in', async () => 
     expect(mockValidate).toHaveBeenCalledTimes(1);
     expect(mockOpenAuth).not.toHaveBeenCalled();
     expect(mockAlert).toHaveBeenCalledWith('Error', 'This type of request requires a signature');
+  } finally {
+    error.mockRestore();
+  }
+});
+
+it('rejects a request the wallet cannot handle without requesting sign-in', async () => {
+  jest.useFakeTimers();
+  mockState.authentication.signedIn = false;
+  mockState.deeplink.data = hex('delegated');
+  mockAssertSupported.mockImplementationOnce(() => { throw new Error('Unsupported request'); });
+  const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    await mount();
+    act(() => jest.advanceTimersByTime(1000));
+    expect(mockOpenAuth).not.toHaveBeenCalled();
+    expect(mockValidate).not.toHaveBeenCalled();
+    expect(mockAlert).toHaveBeenCalledWith('Error', 'Unsupported request');
   } finally {
     error.mockRestore();
   }
