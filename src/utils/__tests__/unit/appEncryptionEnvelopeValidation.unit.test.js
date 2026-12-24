@@ -87,7 +87,7 @@ describe('app encryption envelope validation before key access', () => {
   it.each([false, true])('rejects a missing recipient before ownership proof (returnESK = %s)', async returnESK => {
     const value = request({
       encryptResponseToAddress: undefined,
-      derivationID: compact('channel'),
+      secondaryDerivationID: compact('channel'),
       flags: returnESK ? AppEncryptionRequestDetails.FLAG_RETURN_ESK : new BN(0),
     });
 
@@ -106,6 +106,18 @@ describe('app encryption envelope validation before key access', () => {
       .rejects.toThrow('0 to 2147483647');
     expect(requestPrivKey).not.toHaveBeenCalled();
     expect(getSignatureInfo).not.toHaveBeenCalled();
+  });
+
+  it('rejects a request for an app on another chain before any lookup or key access', async () => {
+    const value = request();
+    value.delegatorSystemID = compact('other-chain').toIAddress();
+    const received = new GenericRequest();
+    received.fromBuffer(value.toBuffer());
+
+    expect(received.hasDelegatorSystemID()).toBe(true);
+    await expect(validateGenericRequest(received)).rejects.toThrow('another chain');
+    expect(getIdentity).not.toHaveBeenCalled();
+    expect(requestPrivKey).not.toHaveBeenCalled();
   });
 
   it('allows a single-stage spending-key request after validating its fields and proving ownership', async () => {

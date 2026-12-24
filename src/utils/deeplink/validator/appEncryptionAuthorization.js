@@ -123,6 +123,12 @@ const authorize = async (request, selectedIdentity, context = {}, signKey) => {
   };
 
   assertActive();
+
+  // The app scope is resolved on the signing chain only.
+  if (request.hasDelegatorSystemID()) {
+    throw new Error('Requests for an app on another chain are unsupported.');
+  }
+
   const signerID = identityAddress(request.signature.identityID.toIAddress());
   const coinObj = CoinDirectory.getBasicCoinObj(request.signature.systemID.toIAddress());
 
