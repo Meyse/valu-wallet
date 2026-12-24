@@ -56,6 +56,20 @@ export const getValidatorForDetail = (detailKey) => {
 }
 
 /**
+ * Rejects a decoded request that this wallet can never handle. Needs no profile
+ * and no lookup, so callers can run it before they ask the user to unlock.
+ * @param {GenericRequest} request 
+ */
+export const assertSupportedGenericRequest = (request) => {
+  // The app scope is resolved on the signing chain only.
+  if (request.hasDelegatorSystemID()) {
+    throw new Error('Requests for an app on another chain are unsupported.');
+  }
+
+  request.details.forEach(detail => getValidatorForDetail(detail.getIAddressKey()));
+}
+
+/**
  * Validates a generic request and all its details, 
  * throws on invalid and returns nothing.
  * @param {any} coinObj
