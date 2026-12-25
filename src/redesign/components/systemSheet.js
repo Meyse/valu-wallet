@@ -1,7 +1,7 @@
 // The in-app sheet as a system sheet (DESIGN.md, Sheet and alert; Platform: Android). Sheet.js uses it.
 // iOS: UISheetPresentationController that fits its content. iOS 26 and later: a clear background, so
-// the system Liquid Glass shows (dark in the dark system style, components/darkSystemStyle.js).
-// iOS 15.1 to 18: no glass exists, so the sheet gets the Valu colour #292929.
+// the system Liquid Glass shows (dark or light, as the phone is set).
+// iOS 15.1 to 18: no glass exists, so the sheet gets the Valu sheet colour.
 // Android: the Material 3 bottom sheet of react-native-screens (BottomSheetBehavior) that fits its
 // content: 28 top corners and the system scrim. Sheet.js draws the drag handle.
 // How: a react-native-screens ScreenStack with an empty root screen, and the sheet as a formSheet
@@ -15,13 +15,13 @@
 import React, {Component, createContext, use, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {Platform, StyleSheet, View} from 'react-native';
 import {ScreenStack, ScreenStackItem} from 'react-native-screens';
-import {colors} from '../theme/tokens';
+import {themedStyles} from '../theme/theme';
+
 
 export const IOS = Platform.OS === 'ios';
 const IOS_MAJOR = IOS ? parseInt(String(Platform.Version), 10) : 0;
 // The version check is in app code: the same build runs on iOS 15.1 to 26.
 export const HAS_GLASS = IOS && IOS_MAJOR >= 26;
-const SHEET_BACKGROUND = HAS_GLASS ? 'transparent' : colors.surface;
 // A sheet that fits its content needs iOS 16. iOS 15 gets the large detent: content is never cut.
 const DETENTS = IOS && IOS_MAJOR < 16 ? [1.0] : 'fitToContents';
 // A sheet that leaves reports that it is gone after this time at the latest, also when the system
@@ -147,6 +147,7 @@ export function SheetStackView({sheets, style}) {
 // The sheets are added two frames after the stack: a screen that comes with the stack shows without
 // the slide.
 function ActiveStack({style, sheets, onPresent, onFinishTransitioning, onNativeDismiss}) {
+  const styles = useStyles();
   const [ready, setReady] = useState(false);
   useEffect(() => {
     let second;
@@ -214,6 +215,7 @@ export const useSheetsOpen = () => {
 };
 
 export function SheetHost({children}) {
+  const styles = useStyles();
   // id -> sheet, in the order the sheets opened.
   const [sheets, setSheets] = useState(() => new Map());
   const api = useMemo(
@@ -282,8 +284,8 @@ export function ContextBridge({children}) {
   return <FiberProbe>{fiber => <ContextReader fiber={fiber}>{children}</ContextReader>}</FiberProbe>;
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   fill: {flex: 1},
   clear: {backgroundColor: 'transparent'},
-  sheet: {backgroundColor: SHEET_BACKGROUND},
-});
+  sheet: {backgroundColor: HAS_GLASS ? 'transparent' : colors.sheet},
+}));

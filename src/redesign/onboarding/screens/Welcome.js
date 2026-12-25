@@ -7,7 +7,7 @@
 // onboardingConfig.js). "Wallet recovery" (text button) opens the import sheet, as "Recover a
 // wallet" did before.
 import React, {useEffect, useRef, useState} from 'react';
-import {Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {Platform, ScrollView, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {Text, useStacked} from '../../components/Text';
 import Animated, {
@@ -17,7 +17,8 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import {colors, type} from '../../theme/tokens';
+import {type} from '../../theme/tokens';
+import {themedStyles, useColors} from '../../theme/theme';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {FadeView, LogoTile, TopBar, useBottomGap, useColumnWidth} from '../../components/Layout';
 import Sheet from '../../components/Sheet';
@@ -53,6 +54,7 @@ import {
   readDebugCloudStore,
   setDebugCloudStore,
 } from '../../../utils/cloudBackup/debugCloudStore';
+import {parseHex} from '../../theme/contrast';
 
 const IS_ANDROID = Platform.OS === 'android';
 
@@ -80,6 +82,7 @@ let introPlayed = false;
 // scroll bar (flowEnd: marginBottom). onScreen: the height of the area the column is drawn in (its
 // wrapper, which the scroll area's marginBottom does not change).
 function WelcomeLayout({stacked, top, group, actions, marginBottom = 0, overflow = false, onOverflow, onScreen}) {
+  const styles = useStyles();
   const size = useRef({content: 0, viewport: 0});
   const check = () => onOverflow?.(flowOverflows(size.current));
   if (!stacked) {
@@ -115,6 +118,8 @@ function WelcomeLayout({stacked, top, group, actions, marginBottom = 0, overflow
 // sheets. "Recover a wallet" opens the import sheet; "Create a new wallet" goes straight to Creating
 // (no name step since 2026-12-17). Closing the import sheet leaves Add account.
 export default function Welcome({navigation, route}) {
+  const colors = useColors();
+  const styles = useStyles();
   const ob = useOnboarding();
   const afterImport = useAfterImport(ob, navigation);
   const reduce = useReducedMotion();
@@ -242,8 +247,9 @@ export default function Welcome({navigation, route}) {
     const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     return {transform: [{translateY: 83 * (1 - e)}]};
   });
+  const tile = parseHex(colors.fillAppTile);
   const tileStyle = useAnimatedStyle(() => ({
-    backgroundColor: `rgba(61,61,61,${Math.max(0, Math.min(1, (p.value * 1800 - 350) / 900))})`,
+    backgroundColor: `rgba(${tile.r},${tile.g},${tile.b},${Math.max(0, Math.min(1, (p.value * 1800 - 350) / 900))})`,
   }));
   const copyStyle = useAnimatedStyle(() => {
     const t = Math.max(0, Math.min(1, (p.value * 1800 - 700) / 800));
@@ -611,7 +617,7 @@ export default function Welcome({navigation, route}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1},
   center: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center'},
   // Large text: one scrolling column, the group centred in the room above the buttons.
@@ -629,4 +635,4 @@ const styles = StyleSheet.create({
   actions: {position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center'},
   buttons: {gap: 12},
   recovery: {marginTop: 6},
-});
+}));

@@ -38,7 +38,6 @@ jest.mock('../../components/PasswordPill', () => {
   const {View} = require('react-native');
   return props => <View {...props} />;
 });
-jest.mock('../../components/darkSystemStyle', () => ({useDarkSystemStyle: () => {}}));
 jest.mock('../../components/ValuButton', () => ({__esModule: true, default: () => null, TextLink: () => null}));
 jest.mock('../../components/Layout', () => ({ErrorText: () => null, LogoTile: () => null, useBottomGap: () => 0, useColumnWidth: () => 300, useTopBarTop: () => 40}));
 jest.mock('../../components/Icon', () => () => null);

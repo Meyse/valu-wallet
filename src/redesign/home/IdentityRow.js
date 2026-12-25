@@ -19,10 +19,11 @@ import React, {useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, Animated, Easing, Pressable, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import Icon from '../components/Icon';
-import {RIPPLE, RIPPLE_ICON, pressedStyle, rippleClip} from '../components/press';
+import {pressedStyle, rippleClip, useRipples} from '../components/press';
 import {useReduceMotion} from '../components/stackMotion';
 import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
-import {OUTLINE_GRADIENT, colors, radius, type} from '../theme/tokens';
+import {outlineGradient, radius, type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import PassFan from '../credentials/PassFan';
 import {breakableId} from '../credentials/breakableId';
 import {identityRowLabel} from '../credentials/identityRow';
@@ -33,9 +34,8 @@ import {rowCloseHint, rowCloseLabel} from '../credentials/rowClose';
 const TRAIL = 24;
 const TRAIL_ICON = 24;
 const CLOSE_ICON = 20;
-// The status line colour (textSecondary at 80 %) in the stroke itself: an opacity on the SVG view
+// The marks take the token `trail`: the status line colour (textSecondary at 80 %) in the stroke itself: an opacity on the SVG view
 // applied twice on Android (64 %, Android QA 2026-12-16).
-const TRAIL_COLOR = '#EBEBEBCC';
 // The motion of a close: the fade, then the fold (none with Reduce Motion).
 export const CLOSE_FADE_MS = 180;
 export const CLOSE_FOLD_MS = 220;
@@ -48,6 +48,9 @@ const HIDDEN = {accessible: false, accessibilityElementsHidden: true, importantF
 
 // The band and the edge over the card (absolute, clipped by the card's round corners).
 function Shine({width, height}) {
+  const colors = useColors();
+  const outline = outlineGradient(colors);
+  const styles = useStyles();
   const band = useRef(new Animated.Value(0)).current;
   const edge = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -64,8 +67,8 @@ function Shine({width, height}) {
         <Svg width={width} height={height}>
           <Defs>
             <LinearGradient id="rowShineEdge" x1="0" y1="0" x2="1" y2="1">
-              {OUTLINE_GRADIENT.map((c, i) => (
-                <Stop key={c} offset={i / (OUTLINE_GRADIENT.length - 1)} stopColor={c} />
+              {outline.map((c, i) => (
+                <Stop key={c} offset={i / (outline.length - 1)} stopColor={c} />
               ))}
             </LinearGradient>
           </Defs>
@@ -103,6 +106,9 @@ function Shine({width, height}) {
 // onClose (optional): the row has a close button (row.close); called once the row has gone.
 // hint (optional): what a tap opens, for screen readers (the HumanPass ready row opens the pass).
 export default function IdentityRow({row, loadError, busy = false, onPress, onClose, art, style, shine = false, hint = 'Opens details', testID = 'home-identity-row'}) {
+  const colors = useColors();
+  const {RIPPLE, RIPPLE_ICON} = useRipples();
+  const styles = useStyles();
   const reduceMotion = useReduceMotion();
   const closable = !!(onClose && row?.close);
   const fade = useRef(new Animated.Value(1)).current;
@@ -173,7 +179,7 @@ export default function IdentityRow({row, loadError, busy = false, onPress, onCl
             <View style={styles.trail} />
           ) : (
             <View style={styles.trail}>
-              <Icon name="chevronRightSmall" size={TRAIL_ICON} color={TRAIL_COLOR} />
+              <Icon name="chevronRightSmall" size={TRAIL_ICON} color={colors.trail} />
             </View>
           )}
         </Pressable>
@@ -188,7 +194,7 @@ export default function IdentityRow({row, loadError, busy = false, onPress, onCl
             style={({pressed}) => [styles.close, pressedStyle(pressed, {opacity: 0.7})]}>
             {/* A bare xmark in the colour and stroke of the chevron (no circle, so no conflict with the
                 Liquid Glass rule for round buttons); Android keeps the round Material ripple. */}
-            <Icon name="close" size={CLOSE_ICON} color={TRAIL_COLOR} />
+            <Icon name="close" size={CLOSE_ICON} color={colors.trail} />
           </Pressable>
         ) : null}
         {(shine || shone) && cardSize && !reduceMotion ? <Shine width={cardSize.width} height={cardSize.height} /> : null}
@@ -199,7 +205,7 @@ export default function IdentityRow({row, loadError, busy = false, onPress, onCl
 
 // The Activity row measures (ActivityList.js); the card has the row radius on all sides, so the
 // ripple is cut to it.
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   card: {marginTop: 33, marginHorizontal: 16, borderRadius: radius.lg, backgroundColor: colors.surfaceCard, overflow: 'hidden'},
   row: {flexDirection: 'row', gap: 16, paddingTop: 16, paddingHorizontal: 16},
   tileSlot: {paddingBottom: 16},
@@ -214,4 +220,4 @@ const styles = StyleSheet.create({
   close: {position: 'absolute', top: 0, bottom: 0, right: 4, width: 48, alignItems: 'center', justifyContent: 'center'},
   muted: {color: colors.textSecondary, opacity: 0.8},
   band: {position: 'absolute', top: -6, bottom: -6, left: 0, width: BAND_W},
-});
+}));

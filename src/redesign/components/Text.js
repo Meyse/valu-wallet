@@ -18,6 +18,7 @@
 // body text, while a 200 % title split single words ("Credenti / als"). A caller's own lower cap
 // wins.
 import React, {createContext, useCallback, useContext, useRef} from 'react';
+import {useScheme} from '../theme/theme';
 import {Platform, PixelRatio, StyleSheet, Text as NativeText, TextInput as NativeTextInput, useWindowDimensions} from 'react-native';
 
 // a11y-reason: WCAG 1.4.4 asks for 200 %; past it the text keeps its 200 % size.
@@ -98,14 +99,14 @@ export function Text({fixedLines = false, numberOfLines, maxFontSizeMultiplier, 
   );
 }
 
-// keyboardAppearance: the redesign is dark. QA on iOS 26.5 still showed a light keyboard with this
-// alone, so the app also runs in Dark (Info.plist UIUserInterfaceStyle; forced dark until light mode, DESIGN.md,
-// Character). Android ignores it: there the keyboard app picks the keyboard colour.
-// Every redesign text field is this one (src/redesign/__tests__/darkSystemUi.unit.test.js).
+// keyboardAppearance: dark or light, as the phone is set (the app itself follows the phone too, so the
+// keyboard window agrees). Android ignores it: there the keyboard app picks the keyboard colour.
+// Every redesign text field is this one (src/redesign/__tests__/systemUi.unit.test.js).
 export function TextInput({maxFontSizeMultiplier, ...props}) {
+  const scheme = useScheme();
   return (
     <NativeTextInput
-      keyboardAppearance="dark"
+      keyboardAppearance={scheme}
       {...props}
       // a11y-reason: the default caps of this file (200 %, display text 150 %), see the top.
       maxFontSizeMultiplier={capFor(props.style, maxFontSizeMultiplier)}

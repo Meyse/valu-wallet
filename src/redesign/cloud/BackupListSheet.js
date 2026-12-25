@@ -3,15 +3,16 @@
 // (or "Backup" for a file without one) and "Backed up <date>". A tap goes to the password step of
 // that backup. The list scrolls inside a sheet that fits the screen (as "Select account").
 import React from 'react';
-import {StyleSheet} from 'react-native';
 import {Text} from '../components/Text';
 import {AccountRow} from '../accounts/AccountUi';
 import {SheetDragArea, SheetFrame, SheetScroll} from '../components/Sheet';
 import Icon from '../components/Icon';
-import {colors, type} from '../theme/tokens';
+import {type} from '../theme/tokens';
+import {themedStyles} from '../theme/theme';
 import {newerAppNote, unreadableNote} from './backupList';
 
 export default function BackupListSheet({visible, onClose, onDismiss, title, rows = [], unreadable = 0, newerApp = 0, onPick}) {
+  const styles = useStyles('sheet');
   const note = unreadableNote(unreadable);
   const update = newerAppNote(newerApp);
   return (
@@ -47,10 +48,10 @@ export default function BackupListSheet({visible, onClose, onDismiss, title, row
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   card: {padding: 24, gap: 20},
   title: {color: colors.text},
   scroll: {flexShrink: 1, flexGrow: 0},
   list: {gap: 12},
   note: {color: colors.textSecondary},
-});
+}));

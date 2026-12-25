@@ -17,6 +17,8 @@ import {fonts, radius, type} from '../theme/tokens';
 import {cardPalette, CARD_TEXT_DARK, PASS_QR_ECL, PASS_QR_QUIET_MODULES, passQrPayload, qrModuleCount, shortDate, shownValue} from './credentialFormat';
 
 export const STRIP_HEIGHT = 52;
+// The light edge of a card and of its chip in a row: part of the card picture, the same in both sets.
+export const CARD_EDGE = '#FFFFFF24';
 
 // Figma: linear-gradient(138deg, colour 33 %, end 91.5 %). The text sits on the colours that
 // cardPalette checked.
@@ -313,7 +315,7 @@ const styles = StyleSheet.create({
     gap: 24,
   },
   clip: {borderRadius: radius.sm, overflow: 'hidden'},
-  edge: {borderRadius: radius.sm, borderWidth: 1, borderColor: '#FFFFFF24'},
+  edge: {borderRadius: radius.sm, borderWidth: 1, borderColor: CARD_EDGE},
   // The next card covers the bottom 16 (CredentialsTab overlap): a title that wraps at a large
   // system text size stays clear of it.
   strip: {minHeight: STRIP_HEIGHT + 16, paddingBottom: 24, justifyContent: 'flex-start'},

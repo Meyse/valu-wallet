@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark: the redesign splash background (#292929) and the white logo. -->
+    <color name="splash_background">#292929</color>
+    <color name="splash_logo">#FFFFFF</color>
+</resources>

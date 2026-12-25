@@ -8,13 +8,14 @@
 // The secret lives only in BackupContext while this screen is open: "Done", Back and unmount drop
 // it. Android: the window is secure while the screen is mounted (useSecureScreen).
 import React, {useEffect, useRef, useState} from 'react';
-import {Platform, StyleSheet, View} from 'react-native';
+import {Platform, View} from 'react-native';
 import {Text} from '../../components/Text';
 import ValuButton from '../../components/ValuButton';
 import {DenseScreen, ErrorText, Heading, StepList, TopBar} from '../../components/Layout';
 import StepIcon from '../../components/StepIcons';
 import useSecureScreen from '../../components/useSecureScreen';
-import {colors, radius, type} from '../../theme/tokens';
+import {radius, type} from '../../theme/tokens';
+import {themedStyles} from '../../theme/theme';
 import {markBackedUp} from '../../state/backupState';
 import {copyToClipboard} from '../../../utils/clipboard/clipboard';
 import {BACKUP_STEPS, useBackup} from '../BackupContext';
@@ -57,6 +58,7 @@ const DONE_BODY = {
 };
 
 export default function ShowSecret({navigation}) {
+  const styles = useStyles();
   useSecureScreen();
   const {secret, setSecret, accountHash, finish} = useBackup();
   // The kind is not secret: the title stays while "Done" shows, after the secret is dropped.
@@ -146,7 +148,7 @@ export default function ShowSecret({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   content: {gap: 32},
   buttons: {gap: 8},
   // The fill and radius of the word cells (PhraseGrid). Monospace (a sans face on both platforms):
@@ -159,5 +161,5 @@ const styles = StyleSheet.create({
   },
   secret: {fontFamily: MONO, fontSize: 16, lineHeight: 24, color: colors.text},
   // The footnote style of the backup password screen (CloudPassword).
-  note: {color: colors.textSecondary, opacity: 0.6},
-});
+  note: {color: colors.textSecondary, opacity: colors.opacityQuiet},
+}));

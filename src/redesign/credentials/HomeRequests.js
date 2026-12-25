@@ -2,12 +2,13 @@
 // one card (issuer tile, name, issuer and time, tag, close mark; Max 2026-12-17), the "Requests &
 // Credentials" empty state, and the activity rows of accepted credentials and passes.
 import React, {useState} from 'react';
-import {Image, Pressable, StyleSheet, View} from 'react-native';
+import {Image, Pressable, View} from 'react-native';
 import {Text, useStacked} from '../components/Text';
 import {SvgXml} from 'react-native-svg';
 import Icon from '../components/Icon';
-import {RIPPLE, RIPPLE_ICON, pressedStyle, rippleClip} from '../components/press';
-import {colors, radius, type} from '../theme/tokens';
+import {pressedStyle, rippleClip, useRipples} from '../components/press';
+import {radius, type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import {timeAgo} from '../state/welcomeState';
 import {closeRequest, useOpenRequests, useSharedActivity} from './credentialRequests';
 import {useStoredCredentials} from './useStoredCredentials';
@@ -15,13 +16,13 @@ import {isAutoStored} from './credentialStore';
 import {cardTextColour, NEUTRAL_CARD_COLOUR} from './credentialFormat';
 import {rowCloseLabel} from './rowClose';
 import {HOME_SVG} from '../home/homeArt';
+import {themedSvg} from '../theme/themedSvg';
 
 const KIND_TAG = {offer: 'Credential', pass: 'Pass', credential: 'Credential', share: 'Request'};
 
 // The trailing close mark: the mark of the Home rows (home/IdentityRow.js), 20, in the status line
 // colour with a 2 stroke.
 const CLOSE_ICON = 20;
-const TRAIL_COLOR = '#EBEBEBCC';
 
 // One open request as a Home row (Max, 2026-12-17: no buttons on the card). An offer (credential or
 // pass): the item's name ("HumanPass") as the title, the issuer and the time on the line under it. A
@@ -41,6 +42,7 @@ export function requestRowFor(item, now = Date.now()) {
 // 40 x 40 tile in the card colour with the issuer mark (Figma Home "Activity") or else the logo
 // text; dark or light, whichever reads better on that colour.
 export function CredentialTile({colour = NEUTRAL_CARD_COLOUR, logo, logoImage, title}) {
+  const styles = useStyles();
   const ink = cardTextColour(colour);
   // An image the system cannot decode (for example a truncated PNG) shows the logo text, as the card does.
   // The state names the failed source, so a reused tile with a new source tries the new image.
@@ -78,6 +80,9 @@ export const requestTestId = hex => {
 // the row opens the sheet; the close mark is a button of its own (48 touch area) that dismisses the
 // request, as "Dismiss" did.
 function RequestRow({item, onOpen, first}) {
+  const colors = useColors();
+  const {RIPPLE, RIPPLE_ICON} = useRipples();
+  const styles = useStyles();
   const row = requestRowFor(item);
   const id = requestTestId(item.hex);
   // Large system text (130 % and up): the tag goes under the title, so the title keeps the width.
@@ -113,7 +118,7 @@ function RequestRow({item, onOpen, first}) {
         android_ripple={RIPPLE_ICON}
         testID="home-request-dismiss"
         style={({pressed}) => [styles.close, pressedStyle(pressed, {opacity: 0.7})]}>
-        <Icon name="close" size={CLOSE_ICON} color={TRAIL_COLOR} />
+        <Icon name="close" size={CLOSE_ICON} color={colors.trail} />
       </Pressable>
     </View>
   );
@@ -124,6 +129,8 @@ function RequestRow({item, onOpen, first}) {
 // request card takes the place of the empty state. below: a Home row or card is above this one (the
 // card then sits 12 under it, as the second of two rows).
 export function HomeRequests({navigation, showEmpty, below = false}) {
+  const colors = useColors();
+  const styles = useStyles();
   // Only checked requests: the sheet names them (issuer or requester, and the item) once the check
   // has passed. A request still being checked or refused has no title and is not shown.
   const requests = useOpenRequests().filter(r => r.title);
@@ -131,7 +138,7 @@ export function HomeRequests({navigation, showEmpty, below = false}) {
   if (requests.length === 0) {
     return showEmpty ? (
       <View style={[styles.area, styles.empty]} testID="home-requests-empty">
-        <SvgXml xml={HOME_SVG.requestsHero} />
+        <SvgXml xml={themedSvg(HOME_SVG.requestsHero, colors)} />
         <Text style={[type.titleSmall, styles.muted, styles.center]} accessibilityRole="header">
           Requests & Credentials
         </Text>
@@ -182,7 +189,7 @@ export function useCredentialActivity() {
   return {rows, count: items.length + sharedRows.length, loaded: loaded && current && !error};
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   flex: {flex: 1},
   text: {color: colors.text},
   muted: {color: colors.textSecondary},
@@ -209,4 +216,4 @@ const styles = StyleSheet.create({
   area: {minHeight: 343},
   // Text column 323 wide on 393. Centred in the area between the header and Activity.
   empty: {flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 35, gap: 16},
-});
+}));

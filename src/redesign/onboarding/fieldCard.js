@@ -2,13 +2,13 @@
 // Valu@ address"): a panel with the field's title and its field. DESIGN.md tokens (Glass panel:
 // fill #292929B3, 1 px #FFFFFF1A border, radius 24, no shadow), not Paper's black edge and shadow.
 import React from 'react';
-import {StyleSheet, View} from 'react-native';
+import {View} from 'react-native';
 import {TEXT_FIELD_LABEL, Text} from '../components/Text';
-import {colors, radius, type} from '../theme/tokens';
-
-export const CARD_FILL = '#292929B3';
+import {radius, type} from '../theme/tokens';
+import {themedStyles} from '../theme/theme';
 
 export function FieldCard({label, children, testID}) {
+  const styles = useStyles();
   return (
     <View style={styles.card} testID={testID}>
       <Text {...TEXT_FIELD_LABEL} style={[type.label, styles.label]}>
@@ -20,7 +20,7 @@ export function FieldCard({label, children, testID}) {
 }
 
 // The field of these cards (DESIGN.md Text field: the field fill, a 3:1 edge, blue when focused).
-export const fieldStyles = StyleSheet.create({
+export const useFieldStyles = themedStyles(colors => ({
   field: {
     minHeight: 52,
     flexDirection: 'row',
@@ -37,18 +37,18 @@ export const fieldStyles = StyleSheet.create({
   focused: {borderColor: colors.accent},
   error: {borderColor: colors.error},
   input: {color: colors.text, paddingVertical: 12, paddingHorizontal: 0},
-});
+}));
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   card: {
     alignSelf: 'stretch',
     gap: 16,
     padding: 20,
     borderRadius: radius.lg,
-    backgroundColor: CARD_FILL,
+    backgroundColor: colors.fillPanel,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderPanel,
   },
   label: {color: colors.text, paddingLeft: 4},
   group: {gap: 8},
-});
+}));

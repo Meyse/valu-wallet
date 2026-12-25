@@ -191,10 +191,6 @@
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
-	<!-- Forced dark until light mode (DESIGN.md, Character): the whole app, the keyboard and all
-	     system UI it shows are dark. To undo, set Light (the old UI) or remove the key (follow the phone). -->
-	<key>UIUserInterfaceStyle</key>
-	<string>Dark</string>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<false/>
 </dict>

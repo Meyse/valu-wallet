@@ -19,7 +19,7 @@
 // and Back close the sheet (Home); there is no ready sheet and no hold. No logo tile: the sheet's
 // own top row (grabber or handle, the X) is there.
 import React, {useEffect, useRef, useState} from 'react';
-import {BackHandler, StatusBar, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {BackHandler, StatusBar, View, useWindowDimensions} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {useSharedValue} from 'react-native-reanimated';
 import StepScreen, {StepBlock} from '../../components/StepScreen';
@@ -37,11 +37,11 @@ import {IDENTITY, reasonText} from '../../credentials/proofOfPersonhoodStatus';
 import {identityRowFor} from '../../credentials/identityRow';
 import PassFan from '../../credentials/PassFan';
 import {introFanWidth, sheetFanLayout} from '../../components/shortScreen';
-import {FULL_SHEET_FILL} from '../../components/nativeSheet';
 import {usePassFanMotion} from '../../credentials/passFanMotion';
 import {useSelector} from 'react-redux';
 import {Text} from '../../components/Text';
-import {colors, type} from '../../theme/tokens';
+import {type} from '../../theme/tokens';
+import {themedStyles, useColors} from '../../theme/theme';
 import ValuIdHex from '../../credentials/ValuIdHex';
 import {VALU_ID_ROW} from '../../credentials/valuIdRow';
 import {breakableId} from '../../credentials/breakableId';
@@ -100,6 +100,8 @@ function SheetGlow() {
 }
 
 export default function VerifyIdentity({navigation, mode = 'onboarding'}) {
+  const styles = useStyles();
+  const colors = useColors();
   const sheet = mode === 'sheet';
   const ob = useOnboarding();
   // Set by "Do it later" and Continue: a token that arrives after that does not open the SDK.
@@ -234,7 +236,7 @@ export default function VerifyIdentity({navigation, mode = 'onboarding'}) {
           onClose={finish}
           background={<SheetGlow />}
           contentStyle={sheetLayout.tight ? styles.sheetTight : null}
-          barFill={FULL_SHEET_FILL}
+          barFill={colors.sheetTall}
           footer={<View style={styles.sheetActions}>{actions}</View>}
           testID="verify-sheet">
           <View style={styles.sheetSpacer} />
@@ -271,7 +273,7 @@ export default function VerifyIdentity({navigation, mode = 'onboarding'}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   // The fan sits centred above the left-aligned title (design "A Fan").
   art: {alignSelf: 'center', marginBottom: 8},
   // The sheet: the free room above the block (the step's spacer); the block keeps the step's gaps.
@@ -287,4 +289,4 @@ const styles = StyleSheet.create({
   idTexts: {flex: 1, gap: 2},
   idLabel: {color: colors.textSecondary},
   idText: {color: colors.text},
-});
+}));

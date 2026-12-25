@@ -4,6 +4,7 @@
 // Returns {uri} | {cancelled: true} | {error: 'denied' | 'noCamera' | 'failed'}. Never throws.
 import {Platform} from 'react-native';
 import {requestCameraPermission} from '../components/safeCamera';
+import {currentTheme} from '../theme/theme';
 
 const OPTIONS = {
   mediaType: 'photo',
@@ -60,6 +61,8 @@ export async function cropProfilePhoto(uri, lib = cropLib, os = Platform.OS) {
   try {
     if (os === 'ios') await wait(IOS_PICKER_GONE_MS);
     const cropper = lib();
+    const {scheme, colors} = currentTheme();
+    const light = scheme === 'light';
     const image = await cropper.openCropper({
       path: uri,
       mediaType: 'photo',
@@ -71,12 +74,12 @@ export async function cropProfilePhoto(uri, lib = cropLib, os = Platform.OS) {
       cropperToolbarTitle: 'Move and scale',
       cropperChooseText: 'Set',
       cropperCancelText: 'Cancel',
-      cropperToolbarColor: '#292929',
-      // uCrop: true is a light status bar (dark icons). The toolbar is dark, so false: light icons.
-      cropperStatusBarLight: false,
-      cropperNavigationBarLight: false,
-      cropperToolbarWidgetColor: '#FFFFFF',
-      cropperActiveWidgetColor: '#2E91FA',
+      cropperToolbarColor: colors.surface,
+      // uCrop: true is a light status bar (dark icons), for the light toolbar.
+      cropperStatusBarLight: light,
+      cropperNavigationBarLight: light,
+      cropperToolbarWidgetColor: colors.text,
+      cropperActiveWidgetColor: colors.accent,
       // No second compression: the crop's own JPEG (at most 512 px) is the result, one file that
       // cleanCrop removes (Android: a compression wrote a second file in external app storage).
       forceJpg: true,

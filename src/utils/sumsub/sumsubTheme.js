@@ -19,11 +19,10 @@
 // What the SDK does not let us set: layout, line height, letter spacing, a primary button
 // border, the Android button font, Android press and disabled fills, the card border colour.
 //
-// The app is dark only, so every colour has the same value for light and dark.
+// Each colour below is the dark value; LIGHT has the light value of the same key (the light set of
+// the tokens, DESIGN.md "Light set"). The SDK takes the one of the phone's appearance setting.
 // Keys that sit under text get solid colours: the alpha tokens are blended onto the surface
 // they sit on (for example the border #FFFFFF1A on #292929 becomes #3F3F3F).
-
-const colour = (hex) => ({light: hex, dark: hex});
 
 // Max, 2026-12-14: lighter greys so they pass 4.5:1 (contrast question q0133; small text needs
 // 4.5:1, .claude/skills/accessibility/SKILL.md rule 1). Before: #737373 on #292929 (3.07:1) and
@@ -204,8 +203,78 @@ const androidFonts = {
   ...fontRoles,
 };
 
-const mapColours = (map) =>
-  Object.fromEntries(Object.entries(map).map(([key, hex]) => [key, colour(hex)]));
+// The light value of each key above.
+const LIGHT = {
+  navigationBarItem: '#111113FF',
+  alertTint: '#0A5FC6FF',
+
+  backgroundCommon: '#F2F2F7FF',
+  backgroundNeutral: '#FFFFFFFF',
+  backgroundCritical: '#F6E3E6FF', // error at 8 % on the page
+  backgroundSuccess: '#E1E9E8FF', // success at 8 % on the page
+  backgroundWarning: '#EDE7E3FF', // the warning icon colour at 8 % on the page
+  backgroundInfo: '#DFE6F3FF', // accent at 8 % on the page
+  bottomSheetBackground: '#FFFFFFFF',
+  bottomSheetHandle: '#8A8A8EFF',
+
+  // The camera keeps its dark scrim and white icons in both sets.
+  cameraBackground: '#000000FF',
+  cameraBackgroundOverlay: '#000000B3',
+  cameraContent: '#FFFFFFFF',
+  cardBorderedBackground: '#FFFFFFFF',
+  cardPlainBackground: '#FFFFFFFF',
+  contentStrong: '#111113FF',
+  contentNeutral: '#4A4A52FF',
+  contentWeak: '#67676FFF',
+  contentLink: '#0A5FC6FF',
+  contentInfo: '#0A5FC6FF',
+  contentSuccess: '#1A7F37FF',
+  contentWarning: '#9A5A00FF',
+  contentCritical: '#C4232DFF',
+
+  fieldBackground: '#FFFFFFFF',
+  fieldBackgroundInvalid: '#FAEDEEFF',
+  fieldBorder: '#84848DFF',
+  fieldContent: '#111113FF',
+  fieldPlaceholder: '#67676FFF',
+  fieldTint: '#0A5FC6FF',
+
+  listSelectedItemBackground: '#E4E4EAFF',
+  listSeparator: '#E1E1E7FF',
+
+  progressBarTint: '#0A5FC6FF',
+  progressBarBackground: '#D5D5DCFF',
+
+  // Primary button: blue fill, white label. Secondary: neutral grey.
+  primaryButtonBackground: '#0A5FC6FF',
+  primaryButtonContent: '#FFFFFFFF',
+  secondaryButtonBackground: '#E4E4EAFF',
+  secondaryButtonContent: '#111113FF',
+  linkButtonContent: '#0A5FC6FF',
+  linkButtonContentDisabled: '#84848DFF',
+
+  toolbarTint: '#111113FF',
+  toolbarBackground: '#F2F2F7FF',
+  primaryButtonBackgroundHighlighted: '#2C75CDFF', // the button at 85 % opacity
+  primaryButtonBackgroundDisabled: '#95B7E3FF', // the button at 40 % opacity
+  primaryButtonContentHighlighted: '#FFFFFFFF',
+  primaryButtonContentDisabled: '#FFFFFFFF',
+  secondaryButtonBackgroundHighlighted: '#D5D5DCFF',
+  secondaryButtonBackgroundDisabled: '#EBEBF0FF',
+  secondaryButtonContentHighlighted: '#111113FF',
+  secondaryButtonContentDisabled: '#84848DFF',
+  linkButtonBackgroundHighlighted: '#E4E4EAFF',
+
+  statusBarColor: '#F2F2F7FF',
+  fieldBorderFocused: '#0A5FC6FF',
+  fieldBorderDisabled: '#D5D5DCFF',
+};
+
+// Android: the SDK draws its own grey fill under the label of a disabled button.
+const LIGHT_ANDROID = {...LIGHT, primaryButtonContentDisabled: '#67676FFF'};
+
+const mapColours = (map, light = LIGHT) =>
+  Object.fromEntries(Object.entries(map).map(([key, dark]) => [key, {light: light[key], dark}]));
 
 export const sumsubTheme = {
   universal: {
@@ -218,7 +287,7 @@ export const sumsubTheme = {
     metrics: iosMetrics,
   },
   android: {
-    colors: mapColours(androidColors),
+    colors: mapColours(androidColors, LIGHT_ANDROID),
     fonts: androidFonts,
     metrics: androidMetrics,
   },

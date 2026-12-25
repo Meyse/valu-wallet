@@ -23,18 +23,19 @@ import {BACK_SIZE, ErrorText, FadeView, TopBar, useBottomGap, useColumnWidth, us
 import Sheet, {SheetFrame} from '../../components/Sheet';
 import Icon from '../../components/Icon';
 import {AFTER_DISMISS, useAfterDismiss} from '../../components/useAfterDismiss';
-import {RIPPLE, pressedStyle, rippleClip} from '../../components/press';
+import {pressedStyle, rippleClip, useRipples} from '../../components/press';
 import {isShortScreen} from '../../components/shortScreen';
 import {GradientOutline, ProfileIcon, ProfilePhoto, useShownProfile} from '../../accounts/AccountUi';
 import {PROFILE_COLORS, PROFILE_EMOJIS, checkColorOn, placeholderIcon, validProfileIcon} from '../../accounts/accountList';
 import {PROFILE_NAME_MAX} from '../../logic/profileName';
 import {ROUTES} from '../../logic/steps';
 import {discardPhoto, keepPickedPhoto, saveProfileLook, useProfileLook} from '../../state/profileLook';
-import {RowTile, WaySheetTitle, sheetStyles} from '../import/ImportWaySheet';
+import {RowTile, WaySheetTitle, useSheetStyles} from '../import/ImportWaySheet';
 import {pickProfilePhoto} from '../profilePhoto';
 import {CenteredTitle, useNoWayBack} from '../profileParts';
 import {openSettingsThen} from '../../cloud/openSettingsThen';
-import {colors, type} from '../../theme/tokens';
+import {type} from '../../theme/tokens';
+import {themedStyles, useColors} from '../../theme/theme';
 
 const IS_IOS = Platform.OS === 'ios';
 
@@ -50,8 +51,6 @@ const CIRCLE_TIGHT = 112;
 const RING = 4;
 const CHIP = 52;
 const CHIP_SHORT = 40;
-// The dimmed fill of an emoji item (Figma #737373 at 64 %).
-const EMOJI_FILL = '#737373A3';
 
 const PHOTO_ERRORS = {
   denied: {title: 'Camera access is off', body: 'Turn it on in Settings to take a photo.'},
@@ -74,6 +73,8 @@ function Check({color}) {
 }
 
 function Choice({label, selected, onPress, testID, fill, check, children}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   return (
     <Pressable
       onPress={onPress}
@@ -105,6 +106,7 @@ export const rowOffsetFor = ({index, count, rowWidth, pad = ROW_PAD}) => {
 };
 
 function Row({label, selectedIndex = -1, count = 0, children}) {
+  const styles = useStyles();
   const scroll = useRef(null);
   // The row runs to the screen edges: its width is the window's until it is measured.
   const windowWidth = useWindowDimensions().width;
@@ -145,6 +147,8 @@ function Row({label, selectedIndex = -1, count = 0, children}) {
 // The big photo circle: the photo, or the camera on the dark fill, in the blue-to-green ring; the
 // chip with the icon on its colour at the lower right. One button: it opens the photo sheet.
 function PhotoCircle({photo, icon, size, chip, onPress}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const inner = size - RING * 2;
   return (
     <View style={{width: size, height: size}}>
@@ -173,6 +177,8 @@ function PhotoCircle({photo, icon, size, chip, onPress}) {
 // The Icon row and the Color row with their headings (also on Edit profile, accounts/
 // EditProfile.js). headingStyle: the place of the headings on the screen.
 export function IconColorRows({emoji, color, onEmoji, onColor, headingStyle}) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <>
       <Text style={[type.label, styles.sectionText, headingStyle]} accessibilityRole="header">
@@ -185,8 +191,8 @@ export function IconColorRows({emoji, color, onEmoji, onColor, headingStyle}) {
             label={e.label}
             selected={emoji === e.emoji}
             onPress={() => onEmoji(e.emoji)}
-            fill={EMOJI_FILL}
-            check={colors.text}
+            fill={colors.fillEmoji}
+            check={colors.textOnAccent}
             testID={`icon-emoji-${e.label}`}>
             {/* a11y-reason: the icon is a picture in a fixed circle; the radio label names it. */}
             <Text style={styles.itemEmoji} maxFontSizeMultiplier={1} accessible={false}>
@@ -220,6 +226,8 @@ export function IconColorRows({emoji, color, onEmoji, onColor, headingStyle}) {
 const NO_PHOTO_WRAPPED = 'Continue without\u00A0a\u00A0photo';
 
 export default function CustomizeProfile({navigation}) {
+  const sheetStyles = useSheetStyles();
+  const styles = useStyles();
   const top = useTopBarTop();
   const bottomGap = useBottomGap();
   const column = useColumnWidth();
@@ -286,7 +294,6 @@ export default function CustomizeProfile({navigation}) {
         {
           options: [...PHOTO_ACTIONS.map(a => a.title), 'Cancel'],
           cancelButtonIndex: PHOTO_ACTIONS.length,
-          userInterfaceStyle: 'dark',
         },
         index => {
           const action = PHOTO_ACTIONS[index];
@@ -416,7 +423,7 @@ export default function CustomizeProfile({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1},
   scroll: {flexGrow: 1, alignItems: 'center', paddingBottom: 24, gap: 12},
   column: {gap: 28, alignItems: 'center', paddingBottom: 18},
@@ -446,13 +453,13 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: colors.border,
   },
-  itemOn: {borderColor: '#F7F7F7A3'},
+  itemOn: {borderColor: colors.borderEmojiChosen},
   center: {alignItems: 'center', justifyContent: 'center', borderRadius: ITEM / 2},
-  dim: {backgroundColor: '#00000052'},
+  dim: {backgroundColor: colors.dimEmoji},
   itemEmoji: {fontSize: 36, lineHeight: 48, textAlign: 'center'},
   pressed: {opacity: 0.7},
   buttons: {gap: 6, flexShrink: 0},
   // Never squeezed below its tap height (44 pt iOS, 48 dp Android), also when it wraps.
   linkWide: {alignSelf: 'stretch', flexShrink: 0, minHeight: IS_IOS ? 44 : 48, paddingVertical: 8},
   footer: {alignItems: 'center', paddingTop: 12},
-});
+}));

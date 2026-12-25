@@ -11,7 +11,8 @@ import React from 'react';
 import {Animated, Easing, StyleSheet, View} from 'react-native';
 import Svg, {Circle, Defs, LinearGradient, Path, Stop} from 'react-native-svg';
 import {HEX_H, HEX_PATH, HEX_W} from '../components/hexPath';
-import {OUTLINE_GRADIENT, colors} from '../theme/tokens';
+import {outlineGradient} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import {VALU_ID_ROW} from './valuIdRow';
 
 // Hexagon width on screen, stroke and dashes in screen px (as PassFan: 1.8 / 2.4, dashes 4.5 / 3.5
@@ -29,7 +30,7 @@ const MARK = {
   [VALU_ID_ROW.LOOKING]: 'search',
   [VALU_ID_ROW.WAITING]: 'search',
 };
-const MARK_COLOR = {clock: colors.textSecondary, check: colors.success, alert: colors.highlight, search: colors.text};
+const MARK_COLOR = {clock: 'textSecondary', check: 'success', alert: 'warningIcon', search: 'text'} // token names;
 // Solid (not dashed): an ID that is on the chain (ready, found, or several to choose from).
 const SOLID = [VALU_ID_ROW.READY, VALU_ID_ROW.CHOOSE];
 
@@ -38,7 +39,8 @@ export const REVEAL_DELAY_MS = 300;
 export const REVEAL_MS = 260;
 
 function Mark({kind, size}) {
-  const ink = MARK_COLOR[kind];
+  const colors = useColors();
+  const ink = colors[MARK_COLOR[kind]];
   return (
     <Svg width={size} height={size} viewBox="0 0 12 12" fill="none">
       {kind === 'clock' ? (
@@ -66,6 +68,7 @@ function Mark({kind, size}) {
 
 // state: VALU_ID_ROW. size: 'tile' | 'sheet'. reveal: see above (ready only).
 export default function ValuIdHex({state, size = 'sheet', reveal = false, testID}) {
+  const styles = useStyles();
   const revealing = reveal && state === VALU_ID_ROW.READY;
   const shown = useReveal(revealing);
   if (revealing || shown.started) {
@@ -102,6 +105,9 @@ const HIDDEN = {accessible: false, accessibilityElementsHidden: true, importantF
 
 // bare: the hexagon alone (no tile, no screen reader props): a layer of the reveal.
 function HexLook({state, size, bare = false, testID}) {
+  const colors = useColors();
+  const outline = outlineGradient(colors);
+  const styles = useStyles();
   const [id] = React.useState(() => `valuIdHex${++count}`);
   const s = SIZE[size];
   const k = s.width / HEX_W; // px per hexagon unit
@@ -113,8 +119,8 @@ function HexLook({state, size, bare = false, testID}) {
       <Svg width={s.width} height={h} viewBox={`-8 -8 ${HEX_W + 16} ${HEX_H + 16}`} style={StyleSheet.absoluteFill}>
         <Defs>
           <LinearGradient id={id} x1="0" y1="0" x2="1" y2="1">
-            {OUTLINE_GRADIENT.map((c, i) => (
-              <Stop key={c} offset={i / (OUTLINE_GRADIENT.length - 1)} stopColor={c} />
+            {outline.map((c, i) => (
+              <Stop key={c} offset={i / (outline.length - 1)} stopColor={c} />
             ))}
           </LinearGradient>
         </Defs>
@@ -146,11 +152,11 @@ function HexLook({state, size, bare = false, testID}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   // The 40 x 40 row tile (as PassFan's tile and the Activity row avatars).
   tile: {width: 40, height: 40, borderRadius: 12, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center'},
   // absoluteFill, not absoluteFillObject: React Native 0.88 has no absoluteFillObject, and its spread
   // left this layer in the flow, under the first one, so the ready hexagon sat half a hexagon low in
   // its tile (QA 2026-12-18).
   over: {...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center'},
-});
+}));

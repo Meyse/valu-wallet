@@ -1,12 +1,13 @@
 // The art of the three slides of the tall Valu ID sheet (Max, 2026-12-18; spec section 6, the Paper
 // component ported to react-native-svg). "Gradient line art" of DESIGN.md: the hexagon of the slides
-// with the blue-to-green stroke (OUTLINE_GRADIENT), one drawing inside it per slide. Box 354 x 400;
+// with the blue-to-green stroke (outlineGradient), one drawing inside it per slide. Box 354 x 400;
 // the caller gives the size on screen (scaled down on a short phone), the stroke stays 2.4 on screen.
 // Decorative: hidden from screen readers (the slide is one element, its title and line).
 import React from 'react';
 import {View} from 'react-native';
 import Svg, {Circle, Defs, LinearGradient, Path, Rect, Stop, Text as SvgText} from 'react-native-svg';
-import {OUTLINE_GRADIENT, colors, fonts} from '../theme/tokens';
+import {outlineGradient, fonts} from '../theme/tokens';
+import {useColors} from '../theme/theme';
 
 export const SLIDE_ART_W = 354;
 export const SLIDE_ART_H = 400;
@@ -24,6 +25,8 @@ let count = 0;
 
 // kind: 'age' | 'login' | 'money' (VALU_ID_SLIDES art). width, height: on screen.
 export default function ValuIdSlideArt({kind, width, height, testID}) {
+  const colors = useColors();
+  const outline = outlineGradient(colors);
   const [id] = React.useState(() => `valuIdSlide${++count}`);
   const k = width / SLIDE_ART_W || 1;
   const sw = STROKE / k;
@@ -39,8 +42,8 @@ export default function ValuIdSlideArt({kind, width, height, testID}) {
       <Svg width={width} height={height} viewBox={`0 0 ${SLIDE_ART_W} ${SLIDE_ART_H}`} fill="none">
         <Defs>
           <LinearGradient id={id} gradientUnits="userSpaceOnUse" x1="57" y1="66" x2="297" y2="334">
-            {OUTLINE_GRADIENT.map((c, i) => (
-              <Stop key={c} offset={i / (OUTLINE_GRADIENT.length - 1)} stopColor={c} />
+            {outline.map((c, i) => (
+              <Stop key={c} offset={i / (outline.length - 1)} stopColor={c} />
             ))}
           </LinearGradient>
         </Defs>

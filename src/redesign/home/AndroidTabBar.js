@@ -4,11 +4,12 @@
 // icon 24, label 12 / 16. The bar is part of the layout: the content ends above it.
 // A newly selected tab animates: the pill grows and the icon moves (AndroidTabIcon.js).
 import React, {useState} from 'react';
-import {Pressable, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {Pressable, View, useWindowDimensions} from 'react-native';
 import {Text} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated';
-import {colors, fonts} from '../theme/tokens';
+import {fonts} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import AndroidTabIcon, {usePillStyle, usePopStyle, useTabMotion} from './AndroidTabIcon';
 import {ANDROID_TAB_BAR_HEIGHT} from './tabBarMetrics';
 import {AccountTile, ProfileIcon, ProfilePhoto, useShownProfile} from '../accounts/AccountUi';
@@ -16,6 +17,7 @@ import {accountInitial} from '../accounts/accountList';
 import {useAccounts} from '../accounts/AccountsContext';
 
 export default function AndroidTabBar({state, descriptors, navigation}) {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const accounts = useAccounts();
   const shown = useShownProfile();
@@ -94,6 +96,8 @@ const MIN_LABEL_SIZE = 6;
 
 // One tab. The motion of the pill and the icon is in AndroidTabIcon.js.
 function Tab({route, focused, label, labelSize, navigation, accounts, openName, shown}) {
+  const colors = useColors();
+  const styles = useStyles();
   const motion = useTabMotion(focused);
   const pillStyle = usePillStyle(motion);
   const popStyle = usePopStyle(motion);
@@ -125,7 +129,7 @@ function Tab({route, focused, label, labelSize, navigation, accounts, openName, 
         <Pressable
           onPress={onPress}
           onLongPress={onLongPress}
-          android_ripple={{color: '#FFFFFF29', borderless: false}}
+          android_ripple={{color: colors.ripple, borderless: false}}
           style={styles.pillTouch}
           accessible={false}
           focusable={false}
@@ -160,6 +164,7 @@ function Tab({route, focused, label, labelSize, navigation, accounts, openName, 
 // selected tab adds a 2 dp ring in the selected label colour, 1 dp out from the look (the shape
 // cue; accessibility rule 3). The look does not move between the states.
 export function ProfileTabLook({shown, initial, focused}) {
+  const styles = useStyles();
   return (
     <View style={[styles.look, focused && styles.lookRing]} testID={focused ? 'tab-profile-look-selected' : 'tab-profile-look'}>
       {shown?.icon ? (
@@ -177,7 +182,7 @@ const RING = 2;
 const RING_GAP = 1;
 const LOOK_BOX = LOOK_SIZE + 2 * (RING + RING_GAP);
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   // The look in a box with room for the ring (30, inside the 32 high pill).
   look: {
     width: LOOK_BOX,
@@ -199,4 +204,4 @@ const styles = StyleSheet.create({
   label: {fontFamily: fonts.semibold, lineHeight: 16, includeFontPadding: false, paddingHorizontal: LABEL_SIDE},
   // Out of sight; its width is the widest label (alignItems: each label at its own width).
   measure: {position: 'absolute', left: 0, top: 0, opacity: 0, alignItems: 'flex-start'},
-});
+}));

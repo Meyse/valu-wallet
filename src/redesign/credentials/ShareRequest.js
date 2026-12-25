@@ -18,10 +18,11 @@ import {NavigationContext} from '@react-navigation/native';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {Text, useStacked} from '../components/Text';
 import Sheet from '../components/Sheet';
-import {FULL_SHEET_FILL, NATIVE_SHEET, SYSTEM_BAR} from '../components/nativeSheet';
+import {NATIVE_SHEET, SYSTEM_BAR} from '../components/nativeSheet';
 import Icon from '../components/Icon';
 import ValuButton from '../components/ValuButton';
-import {colors, radius, type} from '../theme/tokens';
+import {radius, type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import SheetScreen, {SheetButton} from './SheetScreen';
 import {fieldsWord, firstPageFields, groupSentFields, keyDataNote, nextStepLine, orderAskedFields, requestTopic, sharedWithLine, signedAtText} from './shareFields';
 import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, keptRequestsSettled, markAnswered, parseRequestHex, rememberRequest, rememberShare, requestAnswered, validateIncomingRequest, withTimeLimit} from './credentialRequests';
@@ -54,7 +55,7 @@ import {verifyIssuerSignature} from './issuerSignature';
 import {jpegHasLocationData} from './photoMetadata';
 import {useLinkedIdentities} from './useLinkedIdentities';
 import {useStoredCredentials} from './useStoredCredentials';
-import {RIPPLE, rippleClip} from '../components/press';
+import {rippleClip, useRipples} from '../components/press';
 import {ProfileIcon, ProfilePhoto} from '../accounts/AccountUi';
 import {profileShown} from '../accounts/accountList';
 import {useProfileLook} from '../state/profileLook';
@@ -70,6 +71,8 @@ const initialOf = name => (name || '?').charAt(0).toUpperCase();
 // first page a tap opens the Requester page (chevron); in the confirm and result sheets it is plain
 // (no sheet on a sheet).
 function RequesterPill({name, onPress, testID = 'share-requester'}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const content = (
     <>
       <View style={styles.requesterTile}>
@@ -117,6 +120,7 @@ function useOpenProfile() {
 // The ID that answers (Figma "Share Request"): the profile photo, the profile name, the ID that
 // signs the answer, and the profile icon. One screen reader element.
 function AnsweringIdRow({identity}) {
+  const styles = useStyles();
   const profile = useOpenProfile();
   const named = !!profile?.name && profile.name !== identity.name;
   return (
@@ -137,6 +141,8 @@ function AnsweringIdRow({identity}) {
 
 // The last row of the first page: every field, one level down.
 function AllFieldsRow({count, onPress}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const label = `All ${fieldsWord(count)}`;
   return (
     <Pressable
@@ -170,7 +176,7 @@ const RequesterPage = () => <SharePage name="requester" />;
 // the other full-height sheets, home/HomeShell.js). Each page has the sheet colour, so a page never
 // shows the one under it while it slides.
 // The title and the back button (chevron only) are set from the first frame of the slide.
-const PAGE_OPTIONS = {
+const pageOptions = colors => ({
   headerShown: true,
   headerTransparent: true,
   headerShadowVisible: false,
@@ -178,8 +184,8 @@ const PAGE_OPTIONS = {
   headerTitleStyle: {fontFamily: type.label.fontFamily, fontSize: type.label.fontSize, fontWeight: '600', color: colors.text},
   headerTintColor: colors.text,
   headerBackButtonDisplayMode: 'minimal',
-  contentStyle: {backgroundColor: FULL_SHEET_FILL},
-};
+  contentStyle: {backgroundColor: colors.sheetTall},
+});
 const FIELDS_OPTIONS = {title: 'All fields'};
 const REQUESTER_OPTIONS = {title: 'Requester'};
 
@@ -217,6 +223,8 @@ const resolveIdentityName = async (systemID, name) => {
 // than half the row and broke inside a word ("1990-04-1" / "2" at 200 % on a small phone).
 const LONG_TOKEN = /\S{18,}/;
 function DataRow({label, value, sub, note}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const [open, setOpen] = useState(false);
   const stacked = useStacked();
   const long = LONG_TOKEN.test(value) || (!!sub && LONG_TOKEN.test(sub));
@@ -259,6 +267,9 @@ function DataRow({label, value, sub, note}) {
 // on one line, shortened in the middle; a tap shows it in full. `sub`: the exact value sent, when the
 // row shows a friendly word for it. One screen reader element.
 function AskedRow({label, value, sub, required}) {
+  const colors = useColors();
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const [open, setOpen] = useState(false);
   // Large system text (130 % and up): "Required" goes under the value, so the value keeps the width.
   const stacked = useStacked();
@@ -277,7 +288,7 @@ function AskedRow({label, value, sub, required}) {
       style={[rippleClip, styles.askedRow]}
       testID="share-asked-row">
       <View style={styles.askedDisc}>
-        <Icon name="lockSmall" size={20} color="#FFFFFF" />
+        <Icon name="lockSmall" size={20} color={colors.textOnAccent} />
       </View>
       <View style={styles.askedText}>
         <Text style={[type.label, styles.text]}>{label}</Text>
@@ -299,6 +310,7 @@ function AskedRow({label, value, sub, required}) {
 // A binary field that leaves the wallet: an image as the picture; other data as its type and size,
 // with the exact bytes as hex on a second line (shortened; a tap shows it in full).
 function BinaryRow({label, bytes, mimetype}) {
+  const styles = useStyles();
   // An image the decoder cannot show: the bytes as hex, as for other data.
   const [broken, setBroken] = useState(false);
   const size = `${bytes?.length ?? 0} bytes`;
@@ -323,6 +335,8 @@ function BinaryRow({label, bytes, mimetype}) {
 }
 
 function Choice({label, detail, selected, onPress, testID}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   return (
     <Pressable
       onPress={onPress}
@@ -362,6 +376,9 @@ export const plainRefusal = reason =>
 const ANSWERED = 'This request was already answered.';
 
 export default function ShareRequest({navigation, route}) {
+  const colors = useColors('sheet');
+  const {RIPPLE} = useRipples();
+  const styles = useStyles('sheet');
   // Bound to the request this sheet opened with: a later request never changes an open review, and
   // Send acts only on the request that was checked and shown.
   const [hex] = useState(() => route.params?.requestHex);
@@ -1068,7 +1085,7 @@ export default function ShareRequest({navigation, route}) {
     // (home/HomeShell.js); each page of this stack has the system bar.
     return (
       <SharePagesContext.Provider value={(name, nav) => page(name, nav, name === 'main')}>
-        <PageStack.Navigator screenOptions={PAGE_OPTIONS}>
+        <PageStack.Navigator screenOptions={pageOptions(colors)}>
           <PageStack.Screen name={PAGE_ROUTES.main} component={MainPage} />
           <PageStack.Screen name={PAGE_ROUTES.fields} component={FieldsPage} options={FIELDS_OPTIONS} />
           <PageStack.Screen name={PAGE_ROUTES.requester} component={RequesterPage} options={REQUESTER_OPTIONS} />
@@ -1079,7 +1096,7 @@ export default function ShareRequest({navigation, route}) {
   return page(shownView, null, true);
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   flex: {flex: 1},
   text: {color: colors.text},
   muted: {color: colors.textSecondary},
@@ -1104,7 +1121,7 @@ const styles = StyleSheet.create({
   // A field row in the Figma request form: a 32 round tile (the Buy disc colour), label and value,
   // "Required" at the right.
   askedRow: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, minHeight: 64},
-  askedDisc: {width: 32, height: 32, borderRadius: 16, backgroundColor: '#899BFF', alignItems: 'center', justifyContent: 'center'},
+  askedDisc: {width: 32, height: 32, borderRadius: 16, backgroundColor: colors.actionBuy, alignItems: 'center', justifyContent: 'center'},
   askedText: {flex: 1, gap: 2},
   requesterTileLarge: {width: 56, height: 56, borderRadius: 14},
   requesterHead: {alignItems: 'center', gap: 8},
@@ -1134,7 +1151,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   pickEmpty: {width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, borderColor: colors.textMuted},
-  choiceSelected: {backgroundColor: '#1F89FA1F', borderColor: colors.accent},
+  choiceSelected: {backgroundColor: colors.fillChosenAccent, borderColor: colors.accent},
   dataRow: {flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingVertical: 12},
   dataLabel: {flexShrink: 0, maxWidth: '45%'},
   dataValue: {flex: 1, textAlign: 'right'},
@@ -1143,4 +1160,4 @@ const styles = StyleSheet.create({
   error: {color: colors.error, textAlign: 'center', width: '100%'},
   refusalText: {color: colors.textSecondary},
   refusal: {gap: 8, padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle, borderWidth: 1, borderColor: colors.error},
-});
+}));

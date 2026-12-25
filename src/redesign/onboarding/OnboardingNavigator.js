@@ -1,18 +1,17 @@
 // Redesigned onboarding (Paper p-2-0: create 01-08, import 01-04). The shared background is mounted once here, behind the
 // stack, so its clock never resets on navigation. Screens have transparent cards.
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {Platform, StatusBar, StyleSheet, View} from 'react-native';
+import {Platform, StatusBar, View} from 'react-native';
 import {TextInput} from '../components/Text';
 import {createStackNavigator} from '@react-navigation/stack';
 import {useSelector, useStore} from 'react-redux';
 import {ThemeProvider, useTheme} from '@react-navigation/native';
-import {colors} from '../theme/tokens';
+import {themedStyles, useBarStyle, useScheme} from '../theme/theme';
 import OnboardingBackground, {useBackgroundControls} from '../components/OnboardingBackground';
 import {SCENES} from '../components/gradientMorph';
 import {useGlassStackOptions} from '../components/stackMotion';
 import {BackdropSourceContext} from '../components/Sheet';
 import {SheetHost} from '../components/systemSheet';
-import {useDarkSystemStyle} from '../components/darkSystemStyle';
 import {ContentFadeContext, SharedBack} from '../components/Layout';
 import {ROUTES} from '../logic/steps';
 import {addProfileIsTest} from '../accounts/addProfileNetwork';
@@ -85,6 +84,7 @@ function BiometryProbe() {
 // simulator, Release). Without this, that cost lands in the first frames of the move to Create
 // password. One hidden, inert secure field on the start screen pays it before the user taps.
 function TextFieldWarmup() {
+  const styles = useStyles();
   if (Platform.OS !== 'ios') return null;
   return (
     <View style={styles.warmup} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -150,6 +150,7 @@ function Screens({background, onRoute, add, path}) {
 // mode 'add': Add account inside the app (HomeShell route RedesignAddAccount, params {path}). The
 // same screens without Create password and Face ID; deep links stay with the Home shell.
 export default function OnboardingNavigator({navigation, route: shellRoute, mode = 'onboarding'}) {
+  const styles = useStyles();
   const add = mode === 'add';
   const addPath = shellRoute?.params?.path === 'import' ? 'import' : 'create';
   const openIsTest = useSelector(
@@ -157,10 +158,12 @@ export default function OnboardingNavigator({navigation, route: shellRoute, mode
   );
   const root = useRef(null);
   const theme = useTheme();
+  const dark = useScheme() === 'dark';
+  const barStyle = useBarStyle();
   // The stack paints the theme background (light grey in this app); it must not cover the gradient.
   const clearTheme = useMemo(
-    () => ({...theme, dark: true, colors: {...theme.colors, background: 'transparent'}}),
-    [theme],
+    () => ({...theme, dark, colors: {...theme.colors, background: 'transparent'}}),
+    [theme, dark],
   );
   const background = useBackgroundControls();
   const [route, setRoute] = useState(ROUTES.welcome);
@@ -172,8 +175,6 @@ export default function OnboardingNavigator({navigation, route: shellRoute, mode
   // signed-in route yet: a deep link would not get back. It stays in the store, and Home opens it.
   const hold = useHoldOnboarding();
   useDeeplinkForward(hold || add ? null : navigation);
-  // iOS: the dark system style, so the glass of a system sheet and the keyboard are dark.
-  useDarkSystemStyle();
 
   return (
     <BackdropSourceContext.Provider value={root}>
@@ -186,7 +187,7 @@ export default function OnboardingNavigator({navigation, route: shellRoute, mode
         initialTestProfile={add && addProfileIsTest(shellRoute?.params?.testProfile, openIsTest)}>
         <BiometryProbe />
         <TextFieldWarmup />
-        <StatusBar barStyle="light-content" />
+        <StatusBar barStyle={barStyle} />
         <SheetHost>
         <View ref={root} collapsable={false} style={styles.root}>
           <OnboardingBackground scene={background.scene} opacity={background.opacity} />
@@ -204,7 +205,7 @@ export default function OnboardingNavigator({navigation, route: shellRoute, mode
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1, backgroundColor: colors.surface},
   warmup: {position: 'absolute', width: 1, height: 1, opacity: 0, left: -10, top: -10},
-});
+}));

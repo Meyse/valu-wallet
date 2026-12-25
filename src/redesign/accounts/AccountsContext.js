@@ -4,14 +4,7 @@
 // S1/S2 Select profile, S3 Opening <name>, A1 Add profile, A5 You already have this wallet,
 // R1 Remove <name>?, and the password sheet for an account with its own password (old wallet UI).
 import React, {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
-import {
-  ActivityIndicator,
-  Modal,
-  Platform,
-  Pressable,
-  StyleSheet,
-  View,
-} from 'react-native';
+import {ActivityIndicator, Modal, Platform, Pressable, View} from 'react-native';
 import {FIELD_LABEL, Text, TextInput} from '../components/Text';
 import {useSelector, useStore} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
@@ -19,7 +12,8 @@ import Sheet, {BackdropSourceContext, SheetDragArea, SheetFrame, SheetScroll} fr
 import ValuButton, {PairRow, pairButton} from '../components/ValuButton';
 import Icon from '../components/Icon';
 import {ErrorText} from '../components/Layout';
-import {colors, type} from '../theme/tokens';
+import {type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import {readBackupStrict} from '../state/backupState';
 import {AccountRow, ProfileIcon, ProfilePhoto} from './AccountUi';
 import {accountAfterRemoval, accountRows, otherPasswordBody, problemBody, profileDisplayName, switchProblemOf} from './accountList';
@@ -59,6 +53,8 @@ export function useAccountRows() {
 
 // S1, S2: "Select profile". A tap on the open row closes the sheet; another row switches (S3).
 function SelectAccountSheet({visible, onClose, onDismiss, onPick, onAdd}) {
+  const colors = useColors('sheet');
+  const styles = useStyles('sheet');
   const rows = useAccountRows();
   const scroll = useRef(null);
   return (
@@ -117,6 +113,8 @@ function SelectAccountSheet({visible, onClose, onDismiss, onPick, onAdd}) {
 
 // S3: "Opening Savings" while the open account closes and the other one loads.
 function OpeningOverlay({name, visible, onDismiss}) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Modal visible={visible} onDismiss={onDismiss} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent>
       <View style={styles.opening} testID="account-opening" accessibilityLiveRegion="polite">
@@ -130,6 +128,8 @@ function OpeningOverlay({name, visible, onDismiss}) {
 // An account from the old wallet UI that has its own password. Not drawn: one sheet, as the brief
 // decides. On success the account is re-encrypted with the one password, then it opens.
 function OtherPasswordSheet({request, visible, onDismiss, onDone}) {
+  const colors = useColors('sheet');
+  const styles = useStyles('sheet');
   const [value, setValue] = useState('');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -170,7 +170,7 @@ function OtherPasswordSheet({request, visible, onDismiss, onDone}) {
       ]}>
       <View style={{gap: 8}}>
         <Text {...FIELD_LABEL} style={[type.bodyStrong, {color: colors.textSecondary}]}>Password</Text>
-        <View style={[styles.field, {borderColor: error ? colors.error : colors.text}]}>
+        <View style={[styles.field, {borderColor: error ? colors.error : colors.borderFieldStrong}]}>
           <TextInput
             value={value}
             onChangeText={t => {
@@ -198,6 +198,7 @@ function OtherPasswordSheet({request, visible, onDismiss, onDone}) {
 }
 
 export function AccountsProvider({navigation, children}) {
+  const styles = useStyles();
   const store = useStore();
   const root = useRef(null);
   const accounts = useObjectSelector(state => state.authentication.accounts);
@@ -560,7 +561,7 @@ export function AccountsProvider({navigation, children}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1, backgroundColor: colors.surface},
   text: {color: colors.text},
   test: {color: colors.highlight},
@@ -586,6 +587,6 @@ const styles = StyleSheet.create({
   opening: {flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, backgroundColor: colors.openingBackdrop},
   // The input fills the field (52 high, grows with the system text size), so a tap anywhere on the
   // pill focuses it and large text is not cut (accessibility rules 4 and 6).
-  field: {minHeight: 52, justifyContent: 'center', paddingHorizontal: 20, borderRadius: 30, borderWidth: 1, backgroundColor: '#0000000F'},
+  field: {minHeight: 52, justifyContent: 'center', paddingHorizontal: 20, borderRadius: 30, borderWidth: 1, backgroundColor: colors.fillFieldSoft},
   input: {minHeight: 50, color: colors.text, padding: 0, lineHeight: 18},
-});
+}));

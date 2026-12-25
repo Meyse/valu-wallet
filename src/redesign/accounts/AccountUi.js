@@ -7,16 +7,18 @@ import {Text, useStacked} from '../components/Text';
 import {useSelector} from 'react-redux';
 import Svg, {Defs, LinearGradient, Rect, Stop, Text as SvgText} from 'react-native-svg';
 import Icon from '../components/Icon';
-import {OUTLINE_GRADIENT, colors, fonts, type} from '../theme/tokens';
-import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
+import {outlineGradient, fonts, type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
+import {pressedStyle, rippleClip, useRipples} from '../components/press';
 import {useProfileLook} from '../state/profileLook';
 import {accountInitial, profileShown} from './accountList';
 
 // The Figma stroke of the open account: blue on the left to green on the right (brand stops).
-const OUTLINE_STOPS = OUTLINE_GRADIENT;
 
 // A 1.5 px gradient outline over its parent. radius: the parent's corner radius.
 export function GradientOutline({radius, width = 1.5}) {
+  const colors = useColors();
+  const outline = outlineGradient(colors);
   const [size, setSize] = useState(null);
   return (
     <View
@@ -27,8 +29,8 @@ export function GradientOutline({radius, width = 1.5}) {
         <Svg width={size.width} height={size.height}>
           <Defs>
             <LinearGradient id="accountOutline" x1="0" y1="0" x2="1" y2="0">
-              {OUTLINE_STOPS.map((c, i) => (
-                <Stop key={c} offset={String(i / (OUTLINE_STOPS.length - 1))} stopColor={c} />
+              {outline.map((c, i) => (
+                <Stop key={c} offset={String(i / (outline.length - 1))} stopColor={c} />
               ))}
             </LinearGradient>
           </Defs>
@@ -57,6 +59,7 @@ const LETTER_TOP = '#5E5E61';
 const LETTER_BOTTOM = '#363638';
 
 export function ProfilePhoto({size = 40, style, uri = null, name = ''}) {
+  const styles = useStyles();
   if (uri) {
     return (
       <Image
@@ -139,6 +142,8 @@ export function useShownProfile() {
 
 // The letter of an account in a grey circle (row 32, avatar 124, tab 24).
 export function AccountTile({initial, size = 32, active = false, style}) {
+  const colors = useColors();
+  const styles = useStyles();
   const fontSize = size >= 100 ? 56 : size >= 32 ? 14 : 11;
   return (
     <View
@@ -174,6 +179,8 @@ export function AccountTile({initial, size = 32, active = false, style}) {
 // inside the row's button and a drag does not press the row. Without onPress (the open profile) the
 // layer is a selected, not a button, and gives no feedback.
 export function AccountRow({row, onPress, onLongPress, leading, trailing, trailingControls = false, rowPress = false, showBackup = true, disabled, testID, style}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const [held, setHeld] = useState(false);
   const notes = row.notes ?? [];
   const below = useStacked() && trailingControls && trailing;
@@ -279,7 +286,7 @@ export function AccountRow({row, onPress, onLongPress, leading, trailing, traili
 
 export const ROW_RADIUS = 24;
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   tile: {backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center'},
   letter: {overflow: 'hidden'},
   tileActive: {borderWidth: 1, borderColor: colors.accent},
@@ -304,4 +311,4 @@ const styles = StyleSheet.create({
   line: {color: colors.textSecondary},
   warn: {color: colors.highlight},
   pressed: {opacity: 0.8},
-});
+}));

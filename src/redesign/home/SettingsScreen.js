@@ -1,14 +1,15 @@
 // Settings of the new Home (not in Paper; same language as Home). Two rows for this build:
 // lock the wallet (as the old Settings "Sign out") and go back to the old wallet UI.
 import React, {useEffect, useState} from 'react';
-import {ActivityIndicator, Pressable, ScrollView, StyleSheet, View} from 'react-native';
+import {ActivityIndicator, Pressable, ScrollView, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useDispatch} from 'react-redux';
 import {signOut, setSuppressUnlockAutoBiometrics} from '../../actions/actionCreators';
 import {clearActiveAccountLifecycles} from '../../actions/actionDispatchers';
 import {BACK_SIZE, TopBar, useTopBarTop} from '../components/Layout';
 import {setRedesignEnabled} from '../state/redesignState';
-import {colors, type} from '../theme/tokens';
+import {type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import {
   DEBUG_STORE_MODES,
   debugStoreLabel,
@@ -17,7 +18,7 @@ import {
 } from '../../utils/cloudBackup/debugCloudStore';
 import {sampleChartLabel, setSampleChart, useSampleChart} from '../money/moneyPreview';
 import {identityPreviewLabel, nextIdentityPreview, useIdentityPreview} from '../credentials/identityPreview';
-import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
+import {pressedStyle, rippleClip, useRipples} from '../components/press';
 
 const DEV = typeof __DEV__ !== 'undefined' && __DEV__;
 
@@ -25,6 +26,7 @@ const DEV = typeof __DEV__ !== 'undefined' && __DEV__;
 // card only with funds), sample bars on the Money charts (the wallet keeps no balance history) and
 // the identity check row of each state on Home.
 export function DebugRows({navigation}) {
+  const colors = useColors();
   const [store, setStore] = useState(null);
   const sampleChart = useSampleChart();
   const identityPreview = useIdentityPreview();
@@ -63,6 +65,9 @@ export function DebugRows({navigation}) {
 }
 
 function Row({title, body, onPress, busy, testID}) {
+  const colors = useColors();
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   return (
     <Pressable
       onPress={busy ? undefined : onPress}
@@ -81,6 +86,8 @@ function Row({title, body, onPress, busy, testID}) {
 }
 
 export default function SettingsScreen({navigation}) {
+  const colors = useColors();
+  const styles = useStyles();
   const dispatch = useDispatch();
   const top = useTopBarTop();
   const [locking, setLocking] = useState(false);
@@ -118,7 +125,7 @@ export default function SettingsScreen({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1, backgroundColor: colors.surface},
   row: {
     minHeight: 72,
@@ -130,4 +137,4 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     backgroundColor: colors.fillSubtle,
   },
-});
+}));

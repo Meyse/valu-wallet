@@ -1,8 +1,10 @@
 // Valu Wallet redesign tokens. Values come from DESIGN.md (Paper file "Valu Wallet").
-// Components import these names, never hex literals.
+// Components use these names, never hex literals. Colours: useColors and themedStyles (theme.js).
 import {Platform} from 'react-native';
 
-export const colors = {
+// The dark set: the app as it always was. A value here changes only with a decision of Max
+// (theme/__tests__/darkUnchanged.test.js holds the values of 2026-12-24).
+const dark = {
   surface: '#292929',
   surfaceCard: '#1F1F1F',
   surfaceRaised: '#3D3D3D',
@@ -57,11 +59,213 @@ export const colors = {
   androidActivePill: '#1F89FA42',
   // Material 3 scrim behind a bottom sheet: black at 32 %.
   androidScrim: '#00000052',
+  // Android press feedback: the content colour at a low alpha (components/press.js).
+  ripple: '#FFFFFF29',
+  rippleOnPrimary: '#00000029',
+  rippleOnAccent: '#FFFFFF29',
+  // Label, icon and spinner on the accent fill, and on any other saturated fill.
+  textOnAccent: '#FFFFFF',
+  textOnDanger: '#292929',
+  // Second text on the primary fill (the big tile of a choice sheet).
+  textOnPrimaryQuiet: '#525252',
+  // A quieter text is textSecondary with a node opacity: step labels, footnotes, word numbers.
+  opacityQuiet: 0.6,
+  opacityZero: 0.53,
+  link: '#6DB4FF',
+  // Outline icons drawn in the step yellow (a graphic, 3:1); `highlight` is the text form.
+  warningIcon: '#FFD56F',
+  accentIcon: '#1F89FA',
+  accentIconSoft: '#5AB0FF',
+  // The trailing marks of a Home row: textSecondary at 80 %.
+  trail: '#EBEBEBCC',
+  // The second button of a pair.
+  buttonSubtle: '#00000052',
+  buttonSubtleBorder: '#FFFFFF1A',
+  // The softer text field (passwords, Receive amount, unlock) and its edge.
+  fillFieldSoft: '#0000000F',
+  borderFieldStrong: '#FFFFFF',
+  // Edit profile, iOS: the inset rows on the sheet and their placeholder.
+  fillInset: '#292929',
+  textPlaceholderInset: '#FFFFFF85',
+  // The panel over the onboarding glow.
+  fillPanel: '#292929B3',
+  // Rows and tiles of a choice sheet.
+  fillTile: '#FFFFFF0A',
+  fillTilePressed: '#FFFFFF14',
+  fillChosen: '#FFFFFF1A',
+  fillChosenAccent: '#1F89FA1F',
+  fillError: '#FF6B6B1A',
+  fillPending: '#FFD56F24',
+  fillConfirmed: '#90F99324',
+  // The app icon tile on the onboarding glow.
+  fillAppTile: '#3D3D3D',
+  // A round button on the page, where the system draws no glass.
+  fillGlass: '#FFFFFF1A',
+  fillAvatarBackup: '#23402C',
+  // The page behind the camera until it starts, under the 50 % scrim. The same in both sets.
+  cameraBackdrop: '#3D3D3D',
+  // A sheet: partial, and at full height (iOS: the card colour of the design).
+  sheet: '#292929',
+  sheetTall: Platform.OS === 'ios' ? '#1F1F1F' : '#292929',
+  sheetHandle: '#FFFFFF66',
+  drawnScrim: '#0000004D',
+  chartBar: '#3D3D3D',
+  chartBarSelected: '#FAFAFA',
+  movingTrack: '#FFFFFF1F',
+  movingSegment: '#FFFFFF',
+  cardShadow: '0px 4px 16px rgba(0, 0, 0, 0.32)',
+  // The 1 px gradient stroke of the Money cards: white 8 % at the top, black 8 % at the bottom.
+  cardStrokeTop: '#FFFFFF',
+  cardStrokeBottom: '#000000',
+  cardStrokeOpacity: 0.08,
+  // The identity check picture: glyph of the badge, ring of the badge on a Home row.
+  badgeInk: '#1F1F1F',
+  badgeRingRow: '#1C1C1C',
+  // Customize your profile, the icon picker.
+  fillEmoji: '#737373A3',
+  borderEmojiChosen: '#F7F7F7A3',
+  dimEmoji: '#00000052',
+  // Edge of a tile of a choice sheet, of the panel over the onboarding glow, of a chosen word, of the
+  // name pill of a request, of the Valu badge on the profile photo.
+  borderTile: '#FFFFFF14',
+  borderPanel: '#FFFFFF1A',
+  borderChosen: '#FFFFFF',
+  borderPill: '#B1FFCAE6',
+  badgeEdge: '#000000',
+  fillRowPressed: '#00000052',
+  // The blue-to-green line of the "Your ID" ring, the pass cards and the Valu ID hexagon, left to right.
+  outlineStart: '#51A4FD',
+  outlineMiddle: '#21CBFF',
+  outlineEnd: '#45FC7E',
 };
 
-// The blue-to-green stroke of the "Your ID" header ring (accounts/AccountUi.js, GradientOutline)
-// and of the identity check pass cards (credentials/PassFan.js): left to right.
-export const OUTLINE_GRADIENT = ['#51A4FD', '#21CBFF', '#45FC7E'];
+// The light set "Grouped grey" with blue main buttons (Max, 2026-12-25): white cards on a pale grey
+// page, no outline and no shadow. Same names as the dark set, so a screen needs no light code of its own.
+const light = {
+  surface: '#F2F2F7',
+  surfaceCard: '#FFFFFF',
+  surfaceRaised: '#E4E4EA',
+  fillSubtle: '#FFFFFF',
+  fillField: '#FFFFFF',
+  fillIconButton: '#EEEEF3',
+  fillBackButton: '#FFFFFFA8',
+  tabbar: '#FFFFFFBD',
+  tabActive: '#00000012',
+  text: '#111113',
+  textSecondary: '#4A4A52',
+  textMuted: '#7C7C85',
+  textOnPrimary: '#FFFFFF',
+  textPlaceholder: '#67676F',
+  border: '#E1E1E7',
+  borderOnLight: '#00000000',
+  borderSubtle: '#E1E1E7',
+  borderField: '#84848D',
+  primary: '#0A5FC6',
+  accent: '#0A5FC6',
+  accentFill: '#0A5FC6',
+  success: '#1A7F37',
+  successSoft: '#1A7F37',
+  highlight: '#9A5A00',
+  idSuffix: '#0A5FC6',
+  idTag: '#DCF5FA',
+  error: '#C4232D',
+  sheetBackdrop: '#0000004D',
+  openingBackdrop: '#F2F2F7F0',
+  progressTrack: '#D5D5DC',
+  actionReceive: '#1668D8',
+  actionTransfer: '#D0348D',
+  actionBuy: '#5563E0',
+  actionSell: '#1C7F86',
+  assetVrsc: '#3165D4',
+  androidActive: '#0A5AB8',
+  androidBar: '#FFFFFF',
+  androidActivePill: '#00000012',
+  androidScrim: '#0000004D',
+  ripple: '#0000001F',
+  rippleOnPrimary: '#FFFFFF33',
+  rippleOnAccent: '#FFFFFF33',
+  textOnAccent: '#FFFFFF',
+  textOnDanger: '#FFFFFF',
+  textOnPrimaryQuiet: '#E6EFFA',
+  opacityQuiet: 0.85,
+  opacityZero: 0.85,
+  link: '#0A5FC6',
+  warningIcon: '#B26A00',
+  accentIcon: '#0A5FC6',
+  accentIconSoft: '#0A5FC6',
+  trail: '#55555D',
+  buttonSubtle: '#E4E4EA',
+  buttonSubtleBorder: '#00000000',
+  fillFieldSoft: '#FFFFFF',
+  borderFieldStrong: '#84848D',
+  fillInset: '#F2F2F7',
+  textPlaceholderInset: '#67676F',
+  fillPanel: '#FFFFFFD9',
+  fillTile: '#FFFFFF',
+  fillTilePressed: '#E4E4EA',
+  fillChosen: '#0A5FC61A',
+  fillChosenAccent: '#0A5FC614',
+  fillError: '#C4232D14',
+  fillPending: '#B26A0014',
+  fillConfirmed: '#1A7F3714',
+  fillAppTile: '#FFFFFF',
+  fillGlass: '#FFFFFFA8',
+  fillAvatarBackup: '#DDF1E2',
+  cameraBackdrop: '#3D3D3D',
+  sheet: '#FFFFFF',
+  sheetTall: '#FFFFFF',
+  // 60 %, not the 30 % of the mockup: the handle is the Close element of a sheet and needs 3:1.
+  sheetHandle: '#3C3C4399',
+  drawnScrim: '#0000004D',
+  chartBar: '#878791',
+  chartBarSelected: '#1C1C1E',
+  movingTrack: '#D5D5DC',
+  movingSegment: '#0A5FC6',
+  cardShadow: 'none',
+  cardStrokeTop: '#FFFFFF',
+  cardStrokeBottom: '#000000',
+  cardStrokeOpacity: 0,
+  badgeInk: '#FFFFFF',
+  badgeRingRow: '#FFFFFF',
+  fillEmoji: '#E4E4EA',
+  borderEmojiChosen: '#0A5FC6',
+  dimEmoji: '#0000008C',
+  borderTile: '#00000000',
+  borderPanel: '#00000000',
+  borderChosen: '#0A5FC6',
+  borderPill: '#1A7F37',
+  badgeEdge: '#FFFFFF',
+  fillRowPressed: '#E4E4EA',
+  outlineStart: '#1668D8',
+  outlineMiddle: '#0E86B4',
+  outlineEnd: '#16934A',
+};
+
+// Light only: a sheet is white, so a card, a row or a field inside it takes the page grey, and a
+// grey fill one step more.
+const lightSheet = {
+  ...light,
+  surface: '#FFFFFF',
+  surfaceCard: '#F2F2F7',
+  fillSubtle: '#F2F2F7',
+  fillField: '#F2F2F7',
+  fillFieldSoft: '#F2F2F7',
+  fillTile: '#F2F2F7',
+  fillIconButton: '#EDEDF2',
+  buttonSubtle: '#EDEDF2',
+  badgeRingRow: '#F2F2F7',
+};
+
+// palettes[scheme][level]. Components read them with useColors and themedStyles (theme/theme.js),
+// so an open screen follows a change of the phone setting.
+export const palettes = {
+  dark: {page: dark, sheet: dark},
+  light: {page: light, sheet: lightSheet},
+};
+
+// The stops of the blue-to-green line (accounts/AccountUi.js GradientOutline, credentials/PassFan.js,
+// credentials/ValuIdHex.js, home/ValuIdSlideArt.js): left to right.
+export const outlineGradient = colors => [colors.outlineStart, colors.outlineMiddle, colors.outlineEnd];
 
 export const fonts = {
   regular: 'Inter18pt-Regular',

@@ -10,7 +10,7 @@
 // Google Drive: a save that comes back from a Google screen with no access shows one line
 // (noAccessLine) until the user types or taps Save again.
 import React, {useEffect, useRef, useState} from 'react';
-import {StyleSheet, View} from 'react-native';
+import {View} from 'react-native';
 import {Text} from '../../components/Text';
 import ValuButton from '../../components/ValuButton';
 import {DenseScreen, ErrorText, Heading, StepList, TopBar, useFocusOnArrival} from '../../components/Layout';
@@ -21,11 +21,13 @@ import {CLOUD_BACKUP_MIN_SCORE, getPasswordGate, warmPasswordScorer} from '../..
 import {ELECTRUM} from '../../../utils/constants/intervalConstants';
 import {backupLosesPrivateKey} from '../../../utils/cloudBackup/cloudBackup';
 import {mayHaveCloudBackup, readBackupStrict} from '../../state/backupState';
-import {colors, type} from '../../theme/tokens';
+import {type} from '../../theme/tokens';
+import {themedStyles} from '../../theme/theme';
 import {BACKUP_ROUTES, useBackup} from '../BackupContext';
 import {useWalletAuth} from '../useWalletAuth';
 
 export default function CloudPassword({navigation, route}) {
+  const styles = useStyles();
   const {accountHash, cloud, cloudJob} = useBackup();
   const copy = cloud.copy;
   // A second save: say that it replaces the backup (and its password) before the save. Save stays
@@ -169,8 +171,8 @@ export default function CloudPassword({navigation, route}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   content: {gap: 32},
   fields: {gap: 24},
-  footnote: {color: colors.textSecondary, opacity: 0.6},
-});
+  footnote: {color: colors.textSecondary, opacity: colors.opacityQuiet},
+}));

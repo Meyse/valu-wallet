@@ -12,7 +12,8 @@ import Svg, {Path} from 'react-native-svg';
 import {BackButton, BACK_SIZE, useTopBarTop} from '../components/Layout';
 import {NATIVE_SHEET, NATIVE_SHEET_TOP} from '../components/nativeSheet';
 import ValuButton from '../components/ValuButton';
-import {colors, type} from '../theme/tokens';
+import {type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import {setDeeplinkUrl} from '../../actions/actionCreators';
 import {classifyScan} from './credentialRequests';
 
@@ -21,6 +22,7 @@ const TITLE_LEFT = Platform.OS === 'android';
 const UNKNOWN = 'This QR code has no Verus request.';
 
 function Corner({style, rotate}) {
+  const styles = useStyles();
   return (
     <Svg width={18} height={18} style={[styles.corner, style, {transform: [{rotate}]}]}>
       <Path d="M1.5 18V5.5A4 4 0 0 1 5.5 1.5H18" stroke="#FFFFFF" strokeWidth={3} fill="none" />
@@ -37,6 +39,8 @@ function AskPermission({focused, hasPermission, requestPermission}) {
 }
 
 export default function ScanRequest({navigation}) {
+  const colors = useColors();
+  const styles = useStyles();
   const focused = useIsFocused();
   // iOS: a system sheet with its own grabber, below the status bar (components/nativeSheet.js).
   // Android: a full-screen page; the title sits next to the close mark, on the left (Material 3).
@@ -173,8 +177,8 @@ export default function ScanRequest({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
-  root: {flex: 1, backgroundColor: colors.surfaceRaised},
+const useStyles = themedStyles(colors => ({
+  root: {flex: 1, backgroundColor: colors.cameraBackdrop},
   corner: {position: 'absolute'},
   band: {position: 'absolute', left: 0, right: 0, top: 0, paddingHorizontal: 20, paddingBottom: 24, gap: 16, backgroundColor: colors.surfaceCard},
   // Android: the close circle, the title row and the hint share the left edge (the band's 20).
@@ -185,4 +189,4 @@ const styles = StyleSheet.create({
   hintLeft: {textAlign: 'left', paddingHorizontal: 0},
   hint: {textAlign: 'center', color: colors.textSecondary, paddingHorizontal: 40},
   paste: {position: 'absolute', left: 40, right: 40, bottom: 56},
-});
+}));

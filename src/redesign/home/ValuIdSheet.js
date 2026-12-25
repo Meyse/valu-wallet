@@ -16,13 +16,13 @@
 // the bottom part fit the sheet; only at a very large text size, with the art at its smallest, does
 // the content scroll (nothing is cut).
 import React, {useEffect, useRef, useState} from 'react';
-import {AccessibilityInfo, Animated, Platform, Pressable, StyleSheet, View} from 'react-native';
+import {AccessibilityInfo, Animated, Platform, Pressable, View} from 'react-native';
 import {useSelector} from 'react-redux';
 import {Text} from '../components/Text';
 import ValuButton from '../components/ValuButton';
 import MovingBar from '../components/MovingBar';
 import {useReduceMotion} from '../components/stackMotion';
-import {RIPPLE, rippleClip} from '../components/press';
+import {rippleClip, useRipples} from '../components/press';
 import SheetScreen from '../credentials/SheetScreen';
 import {breakableId} from '../credentials/breakableId';
 import {
@@ -40,7 +40,8 @@ import {useValuIdSearchState} from '../state/valuIdSearch';
 import {useOneIdPerApp} from '../state/useOneIdPerApp';
 import {noteValuIdSheetClosed} from './valuIdSheetClosed';
 import {DOT_GAP, DOT_SIZE as DOT, dotsTapPage} from './valuIdDotsTap';
-import {colors, type} from '../theme/tokens';
+import {type} from '../theme/tokens';
+import {themedStyles} from '../theme/theme';
 import ValuIdSlideArt, {SLIDE_ART_H, slideArtSize} from './ValuIdSlideArt';
 
 const IS_ANDROID = Platform.OS === 'android';
@@ -62,6 +63,7 @@ const PENDING = ['claiming', 'registering'];
 
 // The fixed bottom part of a state (valuIdSheetBottom). onAction(action): 'create', 'done', 'choose'.
 function Bottom({bottom, onAction}) {
+  const styles = useStyles();
   if (!bottom) return null;
   const text = bottom.kind === 'offer' ? null : (
     // One screen reader element: the label and its detail (or the ID). Android reads a change.
@@ -90,6 +92,8 @@ function Bottom({bottom, onAction}) {
 // (dot 1 and 3: 63 wide, dot 2: 18 wide; all 48 high, the dots are 18 apart). The dots take no touches of their own, so
 // locationX is always in the row (Codex review).
 function Dots({scrollX, pageWidth, page, onPage}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const count = VALU_ID_SLIDES.length;
   const onPress = e => {
     const x = e.nativeEvent.locationX;
@@ -127,6 +131,7 @@ function Dots({scrollX, pageWidth, page, onPage}) {
 }
 
 export default function ValuIdSheet({navigation}) {
+  const styles = useStyles('sheet');
   // The chain check of a pending ID runs while a screen that shows it has focus; Home loses the
   // focus to this sheet, so the sheet runs it (one check at a time per profile, valuIdClaim.js).
   useValuIdRecheck();
@@ -300,7 +305,7 @@ export default function ValuIdSheet({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1},
   text: {color: colors.text},
   muted: {color: colors.textSecondary},
@@ -311,8 +316,8 @@ const styles = StyleSheet.create({
   slideText: {marginTop: TEXT_GAP, paddingHorizontal: 24, alignItems: 'center', gap: 8},
   line: {maxWidth: 300},
   dots: {alignSelf: 'center', width: DOTS_W, height: DOTS_H, borderRadius: DOTS_H / 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: DOT_GAP},
-  dot: {width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: '#FFFFFF'},
+  dot: {width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: colors.text},
   spacer: {flexGrow: 1, minHeight: SPACER_MIN},
   bottom: {gap: 12},
   status: {gap: 2},
-});
+}));

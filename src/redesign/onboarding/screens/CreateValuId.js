@@ -45,8 +45,9 @@ import {startValuIdClaim} from '../../state/valuIdClaim';
 import {idFoundBeforeClaim} from '../../state/valuIdSearch';
 import {ROUTES, nextRoute} from '../../logic/steps';
 import {useOnboarding} from '../OnboardingContext';
-import {FieldCard, fieldStyles} from '../fieldCard';
-import {colors, type} from '../../theme/tokens';
+import {FieldCard, useFieldStyles} from '../fieldCard';
+import {type} from '../../theme/tokens';
+import {useColors} from '../../theme/theme';
 
 // No autocorrect and no spell check (QA 2: the keyboard changed "qa onb zed" to "saving zed").
 // Android: autoCorrect false only asks for no suggestions, which Gboard does not always honour; the
@@ -67,16 +68,17 @@ export const VALU_ID_COPY = {
 
 const IS_ANDROID = Platform.OS === 'android';
 // The status line's colours on the card (DESIGN.md tokens). A free name shows no message and no mark.
-const TONE = {muted: colors.textSecondary, error: colors.error};
+const TONE = {muted: 'textSecondary', error: 'error'}; // token names
 
 // The mark at the end of the field: a spinner while it checks, "!" on an error. Nothing when free.
 function StatusMark({status}) {
+  const colors = useColors();
   if (status === 'checking') return <ActivityIndicator size="small" color={colors.text} testID="valu-id-mark-checking" />;
   if (status === 'error') {
     return (
       <Svg width={20} height={20} viewBox="0 0 20 20" fill="none" accessible={false} testID="valu-id-mark-error">
         <Circle cx={10} cy={10} r={9} fill={colors.error} />
-        <Path d="M10 5.5v5.2M10 13.8v.2" stroke={colors.surfaceCard} strokeWidth={1.8} strokeLinecap="round" />
+        <Path d="M10 5.5v5.2M10 13.8v.2" stroke={colors.badgeInk} strokeWidth={1.8} strokeLinecap="round" />
       </Svg>
     );
   }
@@ -96,6 +98,8 @@ function FieldReveal({target}) {
 }
 
 export default function CreateValuId({navigation, route}) {
+  const fieldStyles = useFieldStyles();
+  const colors = useColors();
   const ob = useOnboarding() ?? NO_ONBOARDING;
   const store = useStore();
   const retry = route?.params?.retry === true;

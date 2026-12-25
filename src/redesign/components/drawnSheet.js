@@ -11,11 +11,10 @@ import {Keyboard, Modal, Pressable, StyleSheet, View, useWindowDimensions} from 
 import {SafeAreaProvider, useSafeAreaInsets} from 'react-native-safe-area-context';
 import Animated, {FadeIn, FadeOut, SlideInDown, SlideOutDown, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming} from 'react-native-reanimated';
 import {Gesture, GestureDetector, GestureHandlerRootView} from 'react-native-gesture-handler';
-import {colors} from '../theme/tokens';
+import {themedStyles} from '../theme/theme';
 
 const MAX_WIDTH = 640;
 const RADIUS = 28;
-const SCRIM = '#0000004D';
 
 // true while the sheet and the keyboard do not fit on the screen (a short phone, 360 x 640): the
 // content takes its tight form (Sheet.js, Question). Sheet.js gives it to the content.
@@ -51,6 +50,7 @@ function ModalInsets({children}) {
 // springs back). onGone: the sheet left. render: (tight, keyboard height) => the sheet's content, with
 // its handle row (Sheet.js limits its height by both).
 export function DrawnSheet({open, free, onBack, onScrim, onDragClose, onGone, fit, render, testID}) {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const {width: screenW, height: screenH} = useWindowDimensions();
   const drag = useSharedValue(0);
@@ -193,9 +193,9 @@ export function DrawnSheet({open, free, onBack, onScrim, onDragClose, onGone, fi
   );
 }
 
-const styles = StyleSheet.create({
-  scrim: {backgroundColor: SCRIM},
+const useStyles = themedStyles(colors => ({
+  scrim: {backgroundColor: colors.drawnScrim},
   wrap: {position: 'absolute', bottom: 0, alignSelf: 'center'},
-  card: {backgroundColor: colors.surface, borderTopLeftRadius: RADIUS, borderTopRightRadius: RADIUS, elevation: 24},
-  below: {position: 'absolute', left: 0, right: 0, top: '100%', backgroundColor: colors.surface},
-});
+  card: {backgroundColor: colors.sheet, borderTopLeftRadius: RADIUS, borderTopRightRadius: RADIUS, elevation: 24},
+  below: {position: 'absolute', left: 0, right: 0, top: '100%', backgroundColor: colors.sheet},
+}));

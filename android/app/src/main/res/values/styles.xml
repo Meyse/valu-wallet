@@ -1,7 +1,6 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Base application theme. DayNight: dark while MainApplication forces night mode (forced dark
-         until light mode, DESIGN.md, Character); it follows the phone again once that line goes. -->
+    <!-- Base application theme. DayNight: dark or light, as the phone is set (DESIGN.md, Character). -->
     <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
         <!-- Updated: Make status bar transparent by default to let content draw underneath (Android) -->
         <item name="android:statusBarColor">@android:color/transparent</item>
@@ -10,9 +9,8 @@
         <item name="android:windowBackground">@color/splash_background</item>
     </style>
 
-    <!-- Splash screen theme. Dark parent: SplashActivity is a plain Activity, so the forced night mode
-         of MainApplication does not reach it (forced dark until light mode; to undo, DayNight again). -->
-    <style name="SplashTheme" parent="Theme.AppCompat.NoActionBar">
+    <!-- Splash screen theme: the colours of values and values-night, as the phone is set. -->
+    <style name="SplashTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
       <item name="android:windowBackground">@drawable/background_splash</item>
       <item name="android:statusBarColor">@color/splash_background</item>
       <!-- Android 12+ draws its own launch screen from this colour. -->

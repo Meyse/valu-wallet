@@ -2,18 +2,19 @@
 // opens it with the existing decryption (nfcImport.js); then the import path goes on to Create
 // password. "Scan a different chip" goes back to Welcome with the import sheet open.
 import React, {useRef, useState} from 'react';
-import {Platform, Pressable, StyleSheet, View} from 'react-native';
+import {Platform, Pressable, View} from 'react-native';
 import {FIELD_LABEL, Text, TextInput} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {DenseScreen, ErrorText, Heading, StepBlock, TopBar, useFocusOnArrival} from '../../components/Layout';
 import Icon from '../../components/Icon';
 import StepIcon from '../../components/StepIcons';
 import {ROUTES} from '../../logic/steps';
-import {colors, type} from '../../theme/tokens';
+import {type} from '../../theme/tokens';
+import {themedStyles, useColors} from '../../theme/theme';
 import {useOnboarding} from '../OnboardingContext';
 import {useAfterImport} from '../import/afterImport';
 import {openChipBackup} from '../import/nfcImport';
-import {RIPPLE_ICON} from '../../components/press';
+import {useRipples} from '../../components/press';
 
 const PASSWORD_PROPS = Platform.select({
   ios: {textContentType: 'oneTimeCode', spellCheck: false, autoCorrect: false},
@@ -21,6 +22,9 @@ const PASSWORD_PROPS = Platform.select({
 });
 
 export default function ImportNfcPassword({navigation}) {
+  const colors = useColors();
+  const {RIPPLE_ICON} = useRipples();
+  const styles = useStyles();
   const ob = useOnboarding();
   const afterImport = useAfterImport(ob, navigation);
   const [password, setPassword] = useState('');
@@ -122,7 +126,7 @@ export default function ImportNfcPassword({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   content: {gap: 24},
   group: {gap: 8},
   label: {color: colors.textSecondary},
@@ -141,4 +145,4 @@ const styles = StyleSheet.create({
   bullets: {letterSpacing: 1.9},
   note: {color: colors.textSecondary},
   links: {flexDirection: 'row', justifyContent: 'center', minHeight: 44},
-});
+}));

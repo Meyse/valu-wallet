@@ -99,8 +99,8 @@ RCT_EXPORT_METHOD(setPromptOpen:(BOOL)open)
   UIView *rootView = [appDelegate.rootViewFactory viewWithModuleName:appDelegate.moduleName
                                                  initialProperties:appDelegate.initialProps
                                                      launchOptions:launchOptions];
-  // The splash colour (#292929), as the launch screen: no white frame before the first JS frame.
-  UIColor *splash = [UIColor colorWithRed:41 / 255.0 green:41 / 255.0 blue:41 / 255.0 alpha:1];
+  // The splash colour, as the launch screen: no other colour before the first JS frame.
+  UIColor *splash = [UIColor colorNamed:@"SplashBackground"];
   rootView.backgroundColor = splash;
   self.window.backgroundColor = splash;
   UIViewController *rootViewController = [appDelegate createRootViewController];
@@ -130,7 +130,9 @@ RCT_EXPORT_METHOD(setPromptOpen:(BOOL)open)
 {
   UIView *cover = [[UIView alloc] initWithFrame:self.window.bounds];
   cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-  cover.backgroundColor = [UIColor colorWithRed:41 / 255.0 green:41 / 255.0 blue:41 / 255.0 alpha:1];
+  // The colours and the picture have a dark and a light form in Images.xcassets; the cover takes the
+  // one of the phone, also when the setting changes while it is up.
+  cover.backgroundColor = [UIColor colorNamed:@"SplashBackground"];
   UIImageView *picture = [[UIImageView alloc] initWithFrame:cover.bounds];
   picture.image = [UIImage imageNamed:@"AppSwitcherCover"];
   picture.contentMode = UIViewContentModeScaleAspectFill;
@@ -149,7 +151,7 @@ RCT_EXPORT_METHOD(setPromptOpen:(BOOL)open)
   UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:28
                                                                                        weight:UIImageSymbolWeightRegular];
   UIImageView *lock = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"lock" withConfiguration:config]];
-  lock.tintColor = UIColor.whiteColor;
+  lock.tintColor = [UIColor colorNamed:@"CoverLock"];
   lock.center = CGPointMake(40, 40);
   [circle addSubview:lock];
   [cover addSubview:circle];

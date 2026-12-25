@@ -1,6 +1,7 @@
 package com.valumobile;
 // Updated: Align getMainComponentName with JS app name in app.json ("valumobile")
 
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
@@ -8,6 +9,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 
+import androidx.core.view.WindowCompat;
 import com.facebook.react.ReactActivity;
 import com.facebook.react.ReactActivityDelegate;
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint;
@@ -57,6 +59,23 @@ public class MainActivity extends ReactActivity {
       return;
     }
     mPredictiveBack.runDisabled(super::invokeDefaultOnBackPressed);
+  }
+
+  /**
+   * The phone changed between light and dark while the app runs. The activity stays (uiMode is in
+   * configChanges), so the icons of the navigation bar, which React Native sets once in onCreate
+   * (WindowUtil.enableEdgeToEdge), are set again here. JS sets the status bar icons.
+   */
+  @Override
+  public void onConfigurationChanged(Configuration newConfig) {
+    super.onConfigurationChanged(newConfig);
+    if (!WindowUtilKt.isEdgeToEdgeFeatureFlagOn()) {
+      return;
+    }
+    boolean night =
+        (newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
+        .setAppearanceLightNavigationBars(!night);
   }
 
   /**

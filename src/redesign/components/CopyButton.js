@@ -4,10 +4,11 @@
 // (Receive: "Copy address") uses a full button with the same two icons and the same hook (useCopy).
 // The copied values are sensitive: nothing here logs them.
 import React from 'react';
-import {Pressable, StyleSheet} from 'react-native';
+import {Pressable} from 'react-native';
 import {SvgXml} from 'react-native-svg';
-import {colors} from '../theme/tokens';
-import {RIPPLE, pressedStyle, rippleClip} from './press';
+import {themedStyles, useColors} from '../theme/theme';
+import {themedSvg} from '../theme/themedSvg';
+import {pressedStyle, rippleClip, useRipples} from './press';
 import {useCopy} from './useCopy';
 
 // Figma "Copy address": two overlapping rounded squares; the check mark of its "Copied" state.
@@ -18,6 +19,9 @@ export const COPIED_ICON =
 
 // value: the text to copy. label: what it is, for screen readers ("address", "transaction ID").
 export default function CopyButton({value, label, testID}) {
+  const colors = useColors();
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const {copied, copy} = useCopy(value);
   return (
     <Pressable
@@ -28,12 +32,12 @@ export default function CopyButton({value, label, testID}) {
       hitSlop={2}
       android_ripple={RIPPLE}
       style={({pressed}) => [rippleClip, styles.button, pressedStyle(pressed, styles.pressed)]}>
-      <SvgXml xml={copied ? COPIED_ICON : COPY_ICON} width={20} height={20} />
+      <SvgXml xml={themedSvg(copied ? COPIED_ICON : COPY_ICON, colors)} width={20} height={20} />
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   button: {width: 44, height: 44, borderRadius: 22, backgroundColor: colors.fillIconButton, alignItems: 'center', justifyContent: 'center'},
   pressed: {opacity: 0.8},
-});
+}));

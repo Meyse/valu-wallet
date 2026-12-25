@@ -6,7 +6,8 @@ import React from 'react';
 import {ActivityIndicator, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import SheetScreen from './SheetScreen';
-import {colors, radius, type} from '../theme/tokens';
+import {radius, type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import CredentialCard from './CredentialCard';
 import {useStoredCredentials} from './useStoredCredentials';
 import {useIdentityName} from './identityNames';
@@ -21,6 +22,7 @@ const longDate = date =>
 const breakAtDots = name => (typeof name === 'string' ? name.replace(/\./g, '.\u200B') : name);
 
 function Row({label, value, first, dots}) {
+  const styles = useStyles();
   return (
     <View style={[styles.row, !first && styles.rowDivider]}>
       <Text style={[type.body, styles.muted]}>{label}</Text>
@@ -32,6 +34,8 @@ function Row({label, value, first, dots}) {
 }
 
 export default function CredentialDetail({navigation, route}) {
+  const colors = useColors('sheet');
+  const styles = useStyles('sheet');
   const {loaded, items} = useStoredCredentials();
   const stored = items.find(i => i.id === route.params?.id);
   // A pass that expires while the sheet is open dims its code and shows the mark then.
@@ -64,11 +68,11 @@ export default function CredentialDetail({navigation, route}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   group: {borderRadius: radius.lg, backgroundColor: colors.fillSubtle, paddingHorizontal: 16},
   row: {flexDirection: 'row', justifyContent: 'space-between', gap: 16, paddingVertical: 14},
   rowDivider: {borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border},
   value: {flexShrink: 1, textAlign: 'right'},
   text: {color: colors.text},
   muted: {color: colors.textSecondary},
-});
+}));

@@ -2,14 +2,16 @@
 // frame for this page; it uses the Home card and the page form of the credential detail.
 // route.params.rows: the rows Home made (ActivityList.js).
 import React from 'react';
-import {Platform, ScrollView, StyleSheet, View} from 'react-native';
+import {Platform, ScrollView, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BACK_LEFT_ANDROID, BackButton, useTopBarTop} from '../components/Layout';
-import {colors, type} from '../theme/tokens';
+import {type} from '../theme/tokens';
+import {themedStyles} from '../theme/theme';
 import ActivityList from './ActivityList';
 
 export default function ActivityScreen({navigation, route}) {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const top = useTopBarTop();
   const rows = route.params?.rows ?? [];
@@ -34,9 +36,9 @@ export default function ActivityScreen({navigation, route}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1, backgroundColor: colors.surface},
   top: Platform.OS === 'ios' ? {paddingHorizontal: 20, paddingBottom: 4} : {paddingLeft: BACK_LEFT_ANDROID, paddingRight: 16, minHeight: 48, justifyContent: 'center'},
   content: {paddingHorizontal: 16, paddingTop: 24, gap: 16},
   title: {color: colors.text, paddingHorizontal: 4},
-});
+}));

@@ -5,7 +5,9 @@ import React from 'react';
 import {StyleSheet} from 'react-native';
 import {act, create} from 'react-test-renderer';
 import {ProfileTabLook} from '../AndroidTabBar';
-import {colors} from '../../theme/tokens';
+import {palettes} from '../../theme/tokens';
+
+const colors = palettes.dark.page;
 
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 jest.mock('../AndroidTabIcon', () => ({__esModule: true, default: () => null}));

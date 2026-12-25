@@ -17,7 +17,8 @@ import {NavigationContext} from '@react-navigation/native';
 import {AccessibilityInfo, BackHandler, Keyboard, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {HeaderRegisterContext, Text} from './Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {colors, type} from '../theme/tokens';
+import {type} from '../theme/tokens';
+import {SheetColors, themedStyles} from '../theme/theme';
 import ValuButton, {BUTTON_HEIGHT, PairRow, TEXT_LINK_HEIGHT, TextLink, pairButton} from './ValuButton';
 import {BackdropSourceContext} from './backdropSource';
 import {ContextBridge, IOS, SheetStackView, useSheetHost} from './systemSheet';
@@ -43,6 +44,7 @@ export function SheetDragArea({children, style}) {
 // plain: outside the drawn sheet (iOS, system sheet) the ScrollView has only the props the caller
 // passes in `rest` (the ScrollView it replaced on main); inside the drawn sheet it reports overflow.
 export function SheetScroll({children, style, contentContainerStyle, testID, scrollRef, indicator = true, plain = false, ...rest}) {
+  const styles = useStyles();
   const [box, setBox] = useState(0);
   const [inner, setInner] = useState(0);
   const scrolls = inner > box + 1;
@@ -111,6 +113,7 @@ const KEYBOARD_LEAVE_MS = 450;
 // readers only, the first element of the sheet. Not with `fit` (iOS: see grabberSpace below).
 const SHEET_MIN_CONTENT = 72;
 export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe = true, holdsAction = false, fit = false, ownScroll = false, cardStyle, tightCardStyle, title, children, testID}) {
+  const styles = useStyles();
   // Android below API 35 (not edge to edge): every sheet is drawn, the system sheet would not rise
   // above the keyboard there (sheetKind.js).
   const drawn = isDrawnSheet({ios: IOS, holdsAction, apiLevel: Platform.Version});
@@ -345,6 +348,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
           sheet that brings its own ScrollView keeps the behaviour it always had. */}
       {IOS ? <View collapsable={fit} style={[styles.grabberSpace, title && styles.grabberSpaceAfterTitle]} /> : srTitle}
       {IOS ? srTitle : handle}
+      <SheetColors>
       <HeaderRegisterContext.Provider value={registerTitle}>
         {fit || ownScroll ? (
           <View collapsable={false} style={[cardStyle, tightForm && tightCardStyle, styles.fitBody]}>
@@ -356,6 +360,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
           </SheetScroll>
         )}
       </HeaderRegisterContext.Provider>
+      </SheetColors>
     </View>
   );
   if (drawn) {
@@ -443,6 +448,7 @@ function HostedSheet({host, id, sheet}) {
 // button: the label's top where the filled button's top would be (48 under the content), and its
 // end as a filled button's label (it sat far below the body text: 48 plus the touch area's inset).
 function Question({icon, art, title, body, children, buttons}) {
+  const styles = useStyles();
   const tight = useContext(SheetTightContext);
   const pair = buttons.length === 2;
   const ButtonsBox = pair ? PairRow : View;
@@ -488,6 +494,7 @@ function Question({icon, art, title, body, children, buttons}) {
 
 // swipe: false while the sheet is in the middle of an action; holdsAction: see SheetFrame.
 export default function Sheet({visible, onClose, onDismiss, icon, art, title, body, children, buttons = [], testID, grabber, swipe = true, holdsAction = false}) {
+  const styles = useStyles();
   return (
     <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss} testID={testID} grabber={grabber} swipe={swipe} holdsAction={holdsAction} ownScroll cardStyle={styles.question} tightCardStyle={styles.questionTight}>
       <Question icon={icon} art={art} title={title} body={body} buttons={buttons}>
@@ -497,7 +504,7 @@ export default function Sheet({visible, onClose, onDismiss, icon, art, title, bo
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   // iOS: the stack of the system sheet is in place and takes no room.
   inline: {position: 'absolute', width: 0, height: 0},
   bodyIos: {paddingBottom: 4},
@@ -509,7 +516,7 @@ const styles = StyleSheet.create({
   // Material 3 drag handle: 32 x 4 in a 36 high row.
   handleRow: {height: 36, alignItems: 'center', justifyContent: 'center'},
   handleRowAfterTitle: {height: 35},
-  handle: {width: 32, height: 4, borderRadius: 2, backgroundColor: '#FFFFFF66'},
+  handle: {width: 32, height: 4, borderRadius: 2, backgroundColor: colors.sheetHandle},
   // The content shrinks inside the sheet when it is higher than the room (then it scrolls).
   fitBody: {flexShrink: 1},
   scroll: {flexGrow: 0, flexShrink: 1},
@@ -525,6 +532,6 @@ const styles = StyleSheet.create({
   buttons: {gap: 8},
   topEnd: {paddingBottom: LABEL_INSET},
   buttonsText: {marginTop: -LINK_INSET, paddingBottom: LABEL_INSET - LINK_INSET},
-});
+}));
 
 export const isAndroid = !IOS;
