@@ -109,8 +109,9 @@ describe('selected text on Android', () => {
     expect(field()).toMatchObject({selectionColor: light.page.selection, selectionHandleColor: '#0A5FC6'});
     act(() => tree.unmount());
     setColorScheme('dark');
-    expect(field().selectionColor).toBe('#2E91FA');
-    expect(field().selectionHandleColor).toBeUndefined();
+    const inDark = field();
+    expect(inDark.selectionColor).toBe('#2E91FA');
+    expect(inDark.selectionHandleColor).toBeUndefined();
   });
 });
 
