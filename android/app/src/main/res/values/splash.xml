@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The launch screen logo: the real logo in light (res/mipmap-*, on the 288 dp canvas of the
-     Android 12+ splash icon), the white logo in dark (drawable/splash_icon_dark.xml). Not in a
-     drawable-* folder: cleanReactNativeRes (app/build.gradle) deletes those on each build. -->
+<!-- The launch screen logo, in light and dark (res/mipmap-*, on the 288 dp canvas of the
+     Android 12+ splash icon). Not in a drawable-* folder: cleanReactNativeRes (app/build.gradle)
+     deletes those on each build. -->
 <resources>
-    <item name="splash_icon" type="drawable">@mipmap/splash_icon_light</item>
+    <item name="splash_icon" type="drawable">@mipmap/splash_icon_logo</item>
 </resources>

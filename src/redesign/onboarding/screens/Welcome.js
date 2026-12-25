@@ -249,7 +249,7 @@ export default function Welcome({navigation, route}) {
     const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     return {transform: [{translateY: 83 * (1 - e)}]};
   });
-  const tile = parseHex(colors.fillAppTile);
+  const tile = parseHex(colors.fillLogoTile);
   const tileStyle = useAnimatedStyle(() => ({
     backgroundColor: `rgba(${tile.r},${tile.g},${tile.b},${Math.max(0, Math.min(1, (p.value * 1800 - 350) / 900))})`,
   }));

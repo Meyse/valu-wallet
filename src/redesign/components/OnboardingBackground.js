@@ -9,9 +9,9 @@
 // - the soft edge stretches with the speed and is back to the Paper shape at rest;
 // - a new target during a move keeps the current speed (Back, two fast taps: no jump).
 // Reduce Motion: no drift, and a screen change dissolves from the old place to the new one.
-// The light set (Max, 2026-12-25) has the blues of the Valu icon, and on the start and lock screens
-// (scene.halo) a light behind the logo tile in place of the glow; the two cross-fade on a screen
-// change. The dark set does not change.
+// The colours are the blues of the Valu icon in both sets (Max, 2026-12-25). On the start and lock
+// screens (scene.halo) a light behind the logo tile takes the place of the glow; the two cross-fade
+// on a screen change.
 // Drawn with Skia: one SkPicture per frame, built on the UI thread.
 import React, {useEffect, useState} from 'react';
 import {StyleSheet, useWindowDimensions} from 'react-native';
@@ -34,8 +34,8 @@ import {
 import {SCENES, nextMotion, initialMotion} from './gradientMorph';
 import {ARTBOARD} from '../theme/tokens';
 import {useScheme} from '../theme/theme';
-import {CYCLE, FIELDS, LIGHT_SETS, SETS, frameAt} from './gradientMotion';
-import {drawIconHalo} from './iconHalo';
+import {CYCLE, FIELDS, frameAt} from './gradientMotion';
+import {HALO_DARK, HALO_LIGHT, drawIconHalo} from './iconHalo';
 import {HEX_PATH} from './gradientData';
 import {useReduceMotion} from './stackMotion';
 
@@ -63,7 +63,7 @@ const col = (rgb, a) => {
 // edge it left a grey cloud (#6F8582 on the sheet's #292929). Onboarding keeps the default.
 export default function OnboardingBackground({scene, opacity, iconY, debugSpeed = 1, hexInGlow = false}) {
   const {width, height} = useWindowDimensions();
-  const light = useScheme() === 'light';
+  const haloSet = useScheme() === 'light' ? HALO_LIGHT : HALO_DARK;
   // The live system setting (also a change while the app runs), not Reanimated's useReducedMotion
   // (the value from app start). A shared value, so the frame callback and the picture, which run on
   // the UI thread, read the current value.
@@ -92,7 +92,7 @@ export default function OnboardingBackground({scene, opacity, iconY, debugSpeed 
   const hexPath = Skia.Path.MakeFromSVGString(HEX_PATH);
 
   const picture = useDerivedValue(() => {
-    const f = frameAt(time.value, reduceShared.value, light ? LIGHT_SETS : SETS);
+    const f = frameAt(time.value, reduceShared.value);
     const m = motion.value;
     const alpha = opacity ? opacity.value : 1;
 
@@ -190,9 +190,8 @@ export default function OnboardingBackground({scene, opacity, iconY, debugSpeed 
     // The tile's centre in artboard units; before it is measured, its usual place (65 above the middle).
     const iconAt = ((iconY ? iconY.value : null) ?? height / 2 - 65) / scale;
     const drawScene = (canvas, st, a) => {
-      const halo = light ? st.halo : 0;
-      drawGlow(canvas, st, a * (1 - halo));
-      drawIconHalo(canvas, reduceShared.value ? 0 : time.value, iconAt, a * halo, ARTBOARD.width);
+      drawGlow(canvas, st, a * (1 - st.halo));
+      drawIconHalo(canvas, reduceShared.value ? 0 : time.value, iconAt, a * st.halo, ARTBOARD.width, haloSet);
     };
 
     return createPicture(canvas => {

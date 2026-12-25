@@ -98,6 +98,7 @@ same subject.
 | 2026-12-21 | One lock per phone (Max): Settings / Security of a phone lock profile shows no "Add a password" row when the phone has biometrics (`deviceLock.biometric` of the probe, `lockStepShown`, the same fact as the Lock step); the "Phone lock" status stays. It keeps "Add a password" only on a phone without biometrics (iPhone passcode only, a screen lock without a strong biometric). While the probe has not answered, the row is not shown (it never appears and goes). Password profiles keep "Change password" on any phone. `RedesignChangePassword` and its code stay for the no-biometrics case. |
 | 2026-12-25 | The app is called "Valu Wallet" again (Max, after word from the owner): the icon name, the system permission texts and all app text say "Valu Wallet" where they said "ValuMe" ("Lock Valu Wallet", "Valu Wallet is locked", "Welcome to Valu Wallet"). Replaces the name "ValuMe" in the rows of 2026-12-16 to 2026-12-21; their other rules stay. "Profile" for a wallet stays. The route and file name `WelcomeValuMe` stay. The start screen title is "Own your identity" (was "Take control of your identity"). |
 | 2026-12-25 | Light mode (Max: "Grouped grey, but with the blue buttons ... that will be the light mode - dark mode we keep as is"): the app follows the phone's appearance setting, with no switch in the app. Light: a pale grey page, white cards and sheets, no outline and no shadow; every main button is blue (`#0A5FC6`) with a white label, the second button is neutral grey. Dark does not change, value for value. Replaces "Forced dark until light mode" (2026-12-16) and, for the light set only, the button colours of 2026-12-15. See [Light set](#light-set). |
+| 2026-12-25 | Valu blue in dark mode too (Max: "make dark mode blue too"): the start and lock screens, the onboarding, the backup flow and the HumanPass sheet have the blue background, and the logo is the real one on a white tile, as the app icon. All other dark values stay. See [Valu blue](#valu-blue). |
 
 ### Artboards
 
@@ -380,21 +381,26 @@ colour follows the step".
   09 sets. Reason: at Paper's 02 position the step labels on 06 and 09 drop to
   contrast 1.6 when the 02 colours pass behind them.
 
-### Light set
+### Valu blue
 
 Decision of 2026-12-25 (Max: "F" for the start screen, "A colours for the
-onboarding things"). Only the light set; dark keeps the model above.
+onboarding things", then "make dark mode blue too"). Both sets.
 
 - Colours: the same 11 fields, places, cycle and drift, in the blues of the
-  Valu icon (`BLUE_SETS` in `components/gradientData.js`).
+  Valu icon (`SETS` in `components/gradientData.js`). They replace the green,
+  yellow and blue of the Paper artboards; the colours in the tables below are
+  the record of those artboards.
 - Start screen and lock screen ("Light behind the icon",
   `components/iconHalo.js`): in place of the glow, a blue light behind the logo
-  tile, with one soft white ring leaving it every 3.5 s. It follows the
-  measured place of the tile and ends above the title. Reduce Motion: a still
-  picture.
+  tile, with one soft ring leaving it every 3.5 s. It follows the measured place
+  of the tile and ends above the title. Reduce Motion: a still picture.
+- The light has its own colours per set: pale sky to azure with white rings in
+  light (`HALO_LIGHT`); deep blue to cyan with sky blue rings in dark
+  (`HALO_DARK`), because white rings turn grey on the dark page.
 - On the way to the next step the light cross-fades to the blue glow. All other
   steps, the backup flow and the "Get your HumanPass" sheet have the blue glow.
-- iOS app switcher picture: the blue glow (`appSwitcherCoverLight.jpg`).
+- iOS app switcher picture: the blue glow, one picture per set
+  (`AppSwitcherCover.imageset`).
 
 ### Colour sets
 
@@ -627,11 +633,10 @@ a full pill. Keep 24 so that the button matches the cards.
 | 16 × 16 | 1.5 px, opacity 0.6 | `#EBEBEB` | Done-step check |
 | 16 × 16 | 1 px | `#90F993` | Balance link icon |
 
-- Logo glyph: 52 × 45, white fill, three parts (left, middle circle, right).
-  In the light set it is the real logo in its brand colours, the artwork of the
-  app icon, 52 × 46 (`ValuLogo`; Max, 2026-12-25). Dark keeps the white glyph.
+- Logo: the real logo in its brand colours, the artwork of the app icon,
+  52 × 46 (`ValuLogo`; Max, 2026-12-25), in both sets.
   On the splash it sits on the background. On other onboarding screens it sits
-  in the app icon tile: 96 × 96, `#3D3D3D`, radius 32, centred in a
+  in the app icon tile: 96 × 96, white (`fillLogoTile`), radius 32, centred in a
   112 × 112 frame.
 - Avatar: 40 × 40, radius 12, brand conic gradient, white logo glyph
   26 × 22 inside.

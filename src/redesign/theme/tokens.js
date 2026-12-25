@@ -99,6 +99,8 @@ const dark = {
   fillConfirmed: '#90F99324',
   // The app icon tile on the onboarding glow.
   fillAppTile: '#3D3D3D',
+  // The same tile with the Valu logo: white, as the app icon.
+  fillLogoTile: '#FFFFFF',
   // A round button on the page, where the system draws no glass.
   fillGlass: '#FFFFFF1A',
   fillAvatarBackup: '#23402C',
@@ -223,6 +225,7 @@ const light = {
   fillPending: '#B26A0014',
   fillConfirmed: '#1A7F3714',
   fillAppTile: '#FFFFFF',
+  fillLogoTile: '#FFFFFF',
   fillGlass: '#FFFFFFA8',
   fillAvatarBackup: '#DDF1E2',
   cameraBackdrop: '#3D3D3D',
