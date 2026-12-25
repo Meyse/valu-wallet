@@ -377,7 +377,7 @@ const useStyles = themedStyles(colors => ({
     borderWidth: 1,
     borderColor: colors.borderSubtle,
   },
-  rowPressed: {backgroundColor: colors.fillTilePressed},
+  rowPressed: {backgroundColor: colors.fillTile},
   rowTile: {
     width: 40,
     height: 40,
