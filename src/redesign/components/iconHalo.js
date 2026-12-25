@@ -68,7 +68,8 @@ export const drawIconHalo = (canvas, t, cy, alpha, width) => {
     Skia.Shader.MakeLinearGradient(
       {x: 0, y: cy + FADE_FROM},
       {x: 0, y: cy + FADE_TO},
-      [Float32Array.of(0, 0, 0, 1), Float32Array.of(0, 0, 0, 0)],
+      // Eased at both ends: no visible line above the title.
+      [1, 0.85, 0.5, 0.15, 0].map(v => Float32Array.of(0, 0, 0, v)),
       null,
       TileMode.Clamp,
     ),
