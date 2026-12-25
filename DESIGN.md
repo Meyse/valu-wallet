@@ -387,7 +387,8 @@ Decision of 2026-12-25 (Max: "F" for the start screen, "A colours for the
 onboarding things", then "make dark mode blue too"). Both sets.
 
 - Colours: the same 11 fields, places, cycle and drift, in the blues of the
-  Valu icon (`SETS` in `components/gradientData.js`). They replace the green,
+  Valu icon (`components/gradientData.js`): `LIGHT_SETS`, and deeper blues in
+  dark (`DARK_SETS`), so a white title on the glow can be read. They replace the green,
   yellow and blue of the Paper artboards; the colours in the tables below are
   the record of those artboards.
 - Start screen and lock screen ("Light behind the icon",

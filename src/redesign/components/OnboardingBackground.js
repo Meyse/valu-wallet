@@ -34,7 +34,7 @@ import {
 import {SCENES, nextMotion, initialMotion} from './gradientMorph';
 import {ARTBOARD} from '../theme/tokens';
 import {useScheme} from '../theme/theme';
-import {CYCLE, FIELDS, frameAt} from './gradientMotion';
+import {CYCLE, FIELDS, SETS, frameAt} from './gradientMotion';
 import {HALO_DARK, HALO_LIGHT, drawIconHalo} from './iconHalo';
 import {HEX_PATH} from './gradientData';
 import {useReduceMotion} from './stackMotion';
@@ -63,7 +63,9 @@ const col = (rgb, a) => {
 // edge it left a grey cloud (#6F8582 on the sheet's #292929). Onboarding keeps the default.
 export default function OnboardingBackground({scene, opacity, iconY, debugSpeed = 1, hexInGlow = false}) {
   const {width, height} = useWindowDimensions();
-  const haloSet = useScheme() === 'light' ? HALO_LIGHT : HALO_DARK;
+  const light = useScheme() === 'light';
+  const haloSet = light ? HALO_LIGHT : HALO_DARK;
+  const sets = light ? SETS.light : SETS.dark;
   // The live system setting (also a change while the app runs), not Reanimated's useReducedMotion
   // (the value from app start). A shared value, so the frame callback and the picture, which run on
   // the UI thread, read the current value.
@@ -92,7 +94,7 @@ export default function OnboardingBackground({scene, opacity, iconY, debugSpeed 
   const hexPath = Skia.Path.MakeFromSVGString(HEX_PATH);
 
   const picture = useDerivedValue(() => {
-    const f = frameAt(time.value, reduceShared.value);
+    const f = frameAt(time.value, reduceShared.value, sets);
     const m = motion.value;
     const alpha = opacity ? opacity.value : 1;
 

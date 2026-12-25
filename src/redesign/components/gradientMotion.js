@@ -1,7 +1,7 @@
 // Motion model of the shared onboarding background. Ported from the accepted mockup
 // (docs/redesign/mockups/onboarding-first-screen.html): one 180 s clock drives colour,
 // glow position and field drift. Colours mix in OKLCH. All functions run as worklets.
-import {FIELDS, SETS as COLOUR_SETS} from './gradientData';
+import {DARK_SETS, FIELDS, LIGHT_SETS} from './gradientData';
 
 export const SEG = 45; // seconds per colour set
 export const CYCLE = SEG * 4; // 180 s
@@ -94,16 +94,16 @@ export const drift = (k, t) => {
 // Precomputed on the JS thread, captured by the worklets.
 const prepare = sets =>
   sets.map(set => ({centre: set.centre, hex: set.hex, lch: [set.base, ...set.cols].map(toLCh)}));
-export const SETS = prepare(COLOUR_SETS);
+export const SETS = {light: prepare(LIGHT_SETS), dark: prepare(DARK_SETS)};
 export {FIELDS};
 
 // Everything one frame needs. rgb arrays are 0..255.
-export const frameAt = (t, still) => {
+export const frameAt = (t, still, sets) => {
   'worklet';
   const ph = phaseOf(still ? 0 : t);
   const e = still ? 0 : ph.e;
-  const A = SETS[ph.i];
-  const B = SETS[ph.j];
+  const A = sets[ph.i];
+  const B = sets[ph.j];
   const colours = [];
   for (let k = 0; k < A.lch.length; k++) colours.push(mixLCh(A.lch[k], B.lch[k], e));
   const offsets = [];
