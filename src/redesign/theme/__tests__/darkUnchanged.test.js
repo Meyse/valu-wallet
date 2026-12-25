@@ -94,6 +94,8 @@ const FROM_LITERALS = {
   fillEmoji: '#737373A3',
   borderEmojiChosen: '#F7F7F7A3',
   dimEmoji: '#00000052',
+  hexagonFill: '#000000',
+  hexagonFillOpacity: 0.32,
   borderTile: '#FFFFFF14',
   borderPanel: '#FFFFFF1A',
   borderChosen: '#FFFFFF',

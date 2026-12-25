@@ -72,7 +72,8 @@ When a screen puts a token (or a literal colour) on a background that is not in 
    `{fg: 'accent', bg: ['surface', 'fillSubtle'], kind: 'text', where: 'Screen: element'}`.
    `fg` is a token name or a hex, or `{color, opacity}` for a node opacity; `bg` is the layer stack,
    bottom first (a layer with alpha paints over the ones below); `kind` is `text`, `large` or
-   `graphic`.
+   `graphic`. The test measures each pair in the dark set, in the light set and in the light set
+   inside a sheet; `set: 'light'` or `set: 'dark'` limits a pair to one.
 2. Run `corepack pnpm a11y`. The static check fails on a text colour (`color` in a `Text` or
    `TextInput` style, `placeholderTextColor`) or an `Icon` colour that is no `fg` of the table, and on
    a text style `opacity` whose colour + opacity is not in the table: a raw hex or a new opacity

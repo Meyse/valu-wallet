@@ -106,7 +106,11 @@ export function useProfileTabImages(shown, ring) {
   const spec = shown ? profileTabSpec(shown) : null;
   const scale = tabScale();
   const key = spec ? profileTabKey(spec, {ring, scale}) : null;
-  const [images, setImages] = useState(() => (key ? made.get(key) ?? null : null));
+  // The look alone. The phone changed between light and dark: only the ring colour is new, and the
+  // images of the old ring stay until the new ones are made. With the letter in between, the tab bar
+  // would be built again (HomeShell.js) and the open tab lost.
+  const look = spec ? profileTabKey(spec, {ring: null, scale}) : null;
+  const [images, setImages] = useState(() => (made.has(key) ? {...made.get(key), look} : null));
   const [gen, setGen] = useState(generation);
   useEffect(() => {
     listeners.add(setGen);
@@ -120,7 +124,7 @@ export function useProfileTabImages(shown, ring) {
     setImages(current => (current && made.has(current.key) ? current : null));
     let alive = true;
     makeProfileTabImages(spec, {ring, scale}).then(
-      next => alive && setImages(next),
+      next => alive && setImages({...next, look}),
       () => {},
     );
     return () => {
@@ -129,7 +133,7 @@ export function useProfileTabImages(shown, ring) {
     // The key covers the look, the ring and the scale.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, gen]);
-  return images && images.key === key ? images : null;
+  return images && (images.key === key || images.look === look) ? images : null;
 }
 
 // Tests: a new app start.

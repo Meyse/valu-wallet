@@ -1,7 +1,7 @@
 // One component for every in-app sheet (DESIGN.md, Sheet and alert; Platform: Android). Each sheet is a
 // system sheet that fits its content (components/systemSheet.js):
 // iOS: UISheetPresentationController with the system grabber, Liquid Glass on iOS 26 and later
-// (dark system style), the Valu colour #292929 on iOS 15.1 to 18.
+// (dark or light, as the phone is set), the Valu sheet colour on iOS 15.1 to 18.
 // Android: the Material 3 bottom sheet (BottomSheetBehavior): 28 top corners, the system scrim, the
 // drag handle drawn here.
 // The system draws the dim, the slide, the drag down and the tap outside that close the sheet.

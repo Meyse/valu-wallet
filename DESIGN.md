@@ -96,6 +96,7 @@ same subject.
 | 2026-12-19 | One free Valu ID and one identity check per app (Max): three hide-only rules, per network (a VRSCTEST and a VRSC profile do not count for each other), in `src/redesign/state/oneIdPerApp.js`. Rule 1: a profile with no Valu ID (none saved, none being made, none found by the restore search) has no entry that starts the identity check: no "Verify your identity", "Finish your identity check" or "Check your ID again" row on Home, no way into Identity check from the Profile tab (the row is left out, or dimmed with the status of a check it has), and no onboarding step (Skip of "Choose your Valu ID" goes on to Customize your profile; a recovered profile waits for its search, Verify now busy, then the step goes on by itself). An ID being made counts as one. The status of a check it has stays. So "First, create your Valu ID" is no longer reached from Home. Rule 2: when another profile on the phone has a check (a HumanPass, verified, in review, not finished: Verify now pressed and the check started or found on Valu, a state past "not started" seen in this app run, or the check state of the Valu server reply that the restore search already reads), this profile shows no "Verify your identity"; the profile that owns a check keeps its rows. Rule 3: "Create your Valu ID" (the Home row and the [Valu ID sheet](#valu-id-sheet)) only while no profile on the phone has a Valu ID or one being made (a saved ID, a claim, one found but not saved, one the server says exists or is being made); a profile made with Add profile now gets this row too. What only the restore search knew counts after an app restart too: two booleans per profile on the phone (`src/redesign/state/oneIdMarks.js`: has or is getting a Valu ID; has an identity check; no name, no address), removed by a real "none" answer and with the profile. "Choose another Valu ID" after a refused or failed claim follows Rule 3 as well (the failure status stays). "I'm new to Valu" from Restore from backup on the unlock screen: when a profile of the new profile's network (the testnet switch of that screen) has a Valu ID, the run has no "Choose your Valu ID" step and so no identity check step; the profile ends with no Valu ID, as one made with Add profile. A profile's own ID always shows. While the other profiles are not read yet, nothing new is offered. The rows of a claim show from the moment it starts: after Continue on "Choose your Valu ID", Home shows "Making your Valu ID" at once, never the old offer row. See [Valu ID row](#valu-id-row) and [Identity check row](#identity-check-row-and-pass-cards). |
 | 2026-12-19 | Lock ValuMe: biometrics OR a password, never both (Max; replaces "password optional" of option B, 2026-12-16): a phone with biometrics enrolled where the phone lock works shows "Lock ValuMe" with only "Use Face ID" (Touch ID, fingerprint); no "Use a password instead" link, so no Create password and no second Use Face ID step. A phone without biometrics has no Lock step (no "Use passcode" / "Use screen lock"): it goes to Create password. A phone with biometrics where the phone lock cannot work (Android below 11, no passcode) keeps Create password, then Use Face ID, as it is the only way. Existing password profiles, Unlock, Settings / Security and "Add a password" are unchanged. Add profile and restore/import use the same rule where they reach the Lock step. "Has biometrics" is `deviceLock.biometric` of the probe (the fact `lockCopy` already uses), via `lockStepShown` in `logic/steps.js`. The probe is the authority for both steps once it answered that the phone lock works: no biometrics there means no Lock step and no Use Face ID step; the legacy biometry check decides the Use Face ID step only on a phone the probe calls unsupported (`faceIdStepShown`). Welcome and every import lane wait for the same probe (at most 3 s) before the first step. A phone lock confirmed not to work counts as no phone lock support for the rest of the onboarding: a native setup failure on Lock ValuMe (no lock now, not supported, the new key gone, or the same failure twice in a row) or, on restore, a secret that a wallet still uses and that cannot be replaced; the run then goes on to Create password (then Use Face ID with biometrics), with no message, and Back or a new start never shows Lock ValuMe again. A closed system prompt is not a failure: the step stays, the button tries again. A write never replaces a phone lock secret while a phone lock profile is on the phone, unless that secret is gone for good: so after a restore wrote a replacement secret and the prompt was closed, the retry goes on to Create password. |
 | 2026-12-21 | One lock per phone (Max): Settings / Security of a phone lock profile shows no "Add a password" row when the phone has biometrics (`deviceLock.biometric` of the probe, `lockStepShown`, the same fact as the Lock step); the "Phone lock" status stays. It keeps "Add a password" only on a phone without biometrics (iPhone passcode only, a screen lock without a strong biometric). While the probe has not answered, the row is not shown (it never appears and goes). Password profiles keep "Change password" on any phone. `RedesignChangePassword` and its code stay for the no-biometrics case. |
+| 2026-12-25 | Light mode (Max: "Grouped grey, but with the blue buttons ... that will be the light mode - dark mode we keep as is"): the app follows the phone's appearance setting, with no switch in the app. Light: a pale grey page, white cards and sheets, no outline and no shadow; every main button is blue (`#0A5FC6`) with a white label, the second button is neutral grey. Dark does not change, value for value. Replaces "Forced dark until light mode" (2026-12-16) and, for the light set only, the button colours of 2026-12-15. See [Light set](#light-set). |
 
 ### Artboards
 
@@ -123,19 +124,21 @@ into tokens.
 
 ## Character
 
-- Dark only. Every artboard uses a near-black neutral background (`#292929`).
-- Forced dark until light mode (decision 2026-12-16): the whole app runs dark,
-  so the keyboard and all system UI it shows (alerts, action sheets, pickers,
-  sheets, bar icons) are dark, also in the old wallet UI. iOS:
-  `UIUserInterfaceStyle` `Dark` in `ios/verusMobile/Info.plist`. Android:
-  `AppCompatDelegate.setDefaultNightMode(MODE_NIGHT_YES)` in
-  `MainApplication.java` (AppTheme stays DayNight; SplashTheme has a dark
-  parent). To undo, change those lines. The Android keyboard colour stays the
-  choice of the keyboard app. Native change: it needs a new build.
+- Dark and light, as the phone is set (decision 2026-12-25). Every artboard is
+  dark (`#292929`); the light set is in [Light set](#light-set). The values in
+  the rest of this document are those of the dark set.
+- The system UI follows too: the keyboard, alerts, action sheets, pickers,
+  sheets, Liquid Glass, bar icons, launch screens and the iOS app switcher
+  cover, also in the old wallet UI (its own surfaces stay light in both
+  settings). Nothing forces a style: no `UIUserInterfaceStyle` in
+  `ios/verusMobile/Info.plist`, no `setDefaultNightMode` on Android (AppTheme
+  and SplashTheme are DayNight; `values-night` has the dark launch colours).
+  The Android keyboard colour stays the choice of the keyboard app.
 - One colour moment per screen. The onboarding screens share one large, soft,
   slowly changing gradient background at the top. The tab screens use no
   glow; small coloured icon discs carry the colour.
-- Flat neutral surfaces with a thin 1 px light outline (`#FFFFFF1A`). No
+- Flat neutral surfaces with a thin 1 px light outline (`#FFFFFF1A`; no
+  outline in the light set). No
   shadows anywhere (`find_nodes` for `boxShadow` returns 0 nodes).
 - Large rounded shapes: 24 px on buttons, cards, panels and sheets; full
   pills on the tab bar and icon buttons.
@@ -185,6 +188,81 @@ the text node, not as a new colour.
 The zero balance uses a colour with alpha, not node opacity: the digits
 "0.00" are `#FFFFFF66` (white at 40 %). Propose `--color-text-placeholder:
 #FFFFFF66` for that case.
+
+### Light set
+
+Decision of 2026-12-25 (Max: "Grouped grey, but with the blue buttons"; dark
+mode "we keep as is"). The app follows the appearance setting of the phone; it
+has no switch of its own. All values are in `src/redesign/theme/tokens.js`
+(`palettes`), and the tables above stay the source of the dark set.
+
+- The look: a pale grey page (`#F2F2F7`), white cards, lists and sheets, no
+  card outline, no shadow, a `#E1E1E7` divider.
+- Every main button is blue (`#0A5FC6`) with a white label, on a page, in a
+  card and in a sheet, also the pill buttons. The second button is neutral grey
+  with a `#111113` label and no outline. A destructive button is red.
+- A sheet is white, so a card, a row or a field inside it is `#F2F2F7`. The
+  components take these values by themselves inside a sheet (`SheetColors`).
+- The page grey and the grey of the second button are close, so the second
+  button on a page is one step darker (`#E4E4EA`) than in a sheet (`#EDEDF2`).
+- The sheet handle is `#3C3C43` at 60 %, not the 30 % of the mockup: it is the
+  "Close" element for screen readers and needs 3:1.
+
+| Token | Dark | Light | Light, in a sheet | Role |
+| --- | --- | --- | --- | --- |
+| `surface` | `#292929` | `#F2F2F7` | `#FFFFFF` | Page |
+| `surfaceCard` | `#1F1F1F` | `#FFFFFF` | `#F2F2F7` | Card |
+| `fillSubtle` | `#00000052` | `#FFFFFF` | `#F2F2F7` | List, row, action card |
+| `sheet` | `#292929` | `#FFFFFF` | same | Sheet |
+| `surfaceRaised` | `#3D3D3D` | `#E4E4EA` | same | Tile in a row, letter tile |
+| `fillIconButton` | `#FFFFFF1A` | `#EEEEF3` | `#EDEDF2` | Icon disc in a row, copy button |
+| `fillGlass` | `#FFFFFF1A` | `#FFFFFFA8` | same | Round button where the system draws no glass |
+| `borderSubtle` | `#FFFFFF14` | `#E1E1E7` | same | Divider |
+| `text` | `#FFFFFF` | `#111113` | same | Text, icons |
+| `textSecondary` | `#EBEBEB` | `#4A4A52` | same | Second text |
+| `trail` | `#EBEBEBCC` | `#55555D` | same | Chevron and close mark of a Home row |
+| `textPlaceholder` | `#FFFFFF79` | `#67676F` | same | Placeholder, zero amount |
+| `accent` | `#2E91FA` | `#0A5FC6` | same | Links, focus, selection, the selected tab (iOS) |
+| `androidActive` | `#6DB4FF` | `#0A5AB8` | same | Selected tab (Android) |
+| `primary` | `#FAFAFA` | `#0A5FC6` | same | Main button, progress bar, text button label |
+| `textOnPrimary` | `#3D3D3D` | `#FFFFFF` | same | Label on it |
+| `accentFill` | `#0573E9` | `#0A5FC6` | same | Confirm button of a sheet |
+| `buttonSubtle` | `#00000052` | `#E4E4EA` | `#EDEDF2` | Second button (no outline in light) |
+| `error` | `#FF6B6B` | `#C4232D` | same | Error text, the fill of a destructive button |
+| `textOnDanger` | `#292929` | `#FFFFFF` | same | Label on it |
+| `success` | `#42DF5E` | `#1A7F37` | same | Success, incoming amount |
+| `highlight` | `#FFD56F` | `#9A5A00` | same | Pending, "Not backed up" (text) |
+| `warningIcon` | `#FFD56F` | `#B26A00` | same | Warning icon |
+| `fillField` | `#00000052` | `#FFFFFF` | `#F2F2F7` | Text field |
+| `borderField` | `#FFFFFF55` | `#84848D` | same | Edge of a text field |
+| `actionReceive` | `#1F89FA` | `#1668D8` | same | Receive disc |
+| `actionTransfer` | `#F153AB` | `#D0348D` | same | Transfer disc |
+| `actionBuy` | `#899BFF` | `#5563E0` | same | Buy and Convert disc |
+| `actionSell` | `#5DB9BA` | `#1C7F86` | same | Sell disc |
+| `chartBar` | `#3D3D3D` | `#878791` | same | Chart bar |
+| `chartBarSelected` | `#FAFAFA` | `#1C1C1E` | same | Selected chart bar |
+| `androidBar` | `#333333` | `#FFFFFF` | same | Android tab bar |
+| `androidActivePill` | `#1F89FA42` | `#00000012` | same | Pill of the selected tab (Android) |
+| `sheetHandle` | `#FFFFFF66` | `#3C3C4399` | same | Handle of a sheet |
+| `drawnScrim` | `#0000004D` | `#0000004D` | same | Dim behind a sheet the app draws |
+
+How to use it in code:
+
+- `const useStyles = themedStyles(colors => ({...}))` in place of
+  `StyleSheet.create`, and `const styles = useStyles()` in the component.
+  `useColors()` gives a colour for JSX. Both follow a change of the setting
+  while the screen is open, with no remount (`theme/theme.js`).
+- A component that draws a sheet itself asks for `useStyles('sheet')`.
+- Ripples: `useRipples()` (`components/press.js`). Icons: `Icon` maps the design
+  colours of its markup; `onFill` keeps the white parts on a coloured fill.
+- Never write a colour in a screen (`theme/__tests__/theme.test.js`). Never
+  change a dark value (`theme/__tests__/darkUnchanged.test.js`).
+
+Fixed in both sets on purpose: credential card colours and the edge of a card,
+the ready HumanPass picture, issuer tiles, the profile colours the user picks,
+the letter picture of a profile with no photo, the Valu gradient and the
+onboarding glow, coin logos, a QR code on white, the camera with its dark scrim,
+white corner marks and light status bar icons.
 
 ### Brand and accent
 
@@ -552,6 +630,9 @@ Sizes are in px (pt/dp). Tokens refer to the tables above.
 - Do: use one primary button per screen. It is the only filled button in the
   view (decision 2026-12-15). A second action is a text button.
 - Do: write a short verb label ("Enable", "Accept", "Close", "Dismiss").
+- Light set (Max, 2026-12-25): the primary button is blue (`#0A5FC6`) with a
+  white label, everywhere. The rule below and its exception are for the dark
+  set.
 - Do not: colour any button blue, on a screen or in a sheet. Blue is for
   focus, selection, the active tab, links and the blue step. Never show a blue
   button and a white button in the same view (decision 2026-12-15; see
@@ -719,12 +800,10 @@ Android 14 and older: both Android sheet paths set `sheetShouldOverflowTopInset`
 Android 14 and older, keyboard: the window is not edge to edge, so no IME inset reaches a system sheet and it would stay under the keyboard. Below API 35 every in-app sheet is therefore the drawn sheet (`drawnSheet.js`, chosen by `sheetKind.js`), which rises by the Keyboard events; it has the same 28 dp corners, dim and Back. The tall credential sheets (detent 1.0) keep the system sheet and add the status bar height to their top padding below API 35.
 
 - iOS 26 and later: `UISheetPresentationController` with the system grabber
-  and a clear background, so the system Liquid Glass shows. Every redesigned
-  root (the new Home, onboarding, the unlock screen) runs in the dark system
-  style (`src/redesign/components/darkSystemStyle.js`), so the glass, the dim
-  and the keyboard are dark. No tint of our own. Since 2026-12-16 the whole
-  app is dark (see [Character](#character), forced dark until light mode).
-- iOS 15.1 to 18: the same system sheet with the Valu colour `#292929` (no
+  and a clear background, so the system Liquid Glass shows. The glass, the dim
+  and the keyboard are dark or light as the phone is set (see
+  [Character](#character)). No tint of our own.
+- iOS 15.1 to 18: the same system sheet with the Valu sheet colour (no
   glass exists there). The version check is in app code (`HAS_GLASS`).
 - Android: the Material 3 system bottom sheet, see
   [Platform: Android](#platform-android).
@@ -862,12 +941,11 @@ full-height sheet on iOS uses the same setup (`NATIVE_SHEET_OPTIONS` in
 - Do: keep the sheet native. iOS draws the rounded top, the grabber, the dim
   behind and the swipe down that closes.
 - Do: keep the system grabber. Apple's own sheets on iOS 26 show it.
-- Do: run the new Home in the dark system style on iOS
-  (`useDarkSystemStyle`). iOS then draws its dark dim behind the sheet. With
-  the light style, the screen behind (`#292929`) stayed as bright as the
-  sheet (`#1F1F1F`) and the two did not read as layers. The same style makes
-  the system keyboard and the system alerts dark.
-- Do: keep the sheet colour of the design (`#1F1F1F`).
+- Do: let the system style follow the phone. With dark colours under the light
+  system style, the screen behind (`#292929`) stayed as bright as the sheet
+  (`#1F1F1F`) and the two did not read as layers; colours and system style now
+  always change together.
+- Do: keep the sheet colour of the design (`#1F1F1F`; light: `#FFFFFF`).
 - The credential view has no title on iOS (decision of 2026-12-15): the
   grabber, the glass X and the card. The card names itself; the title stays
   the screen reader header of the sheet. iOS 26 and later: the system bar
@@ -877,8 +955,8 @@ full-height sheet on iOS uses the same setup (`NATIVE_SHEET_OPTIONS` in
 - Do not: add a dim, a blur or a scale of our own behind a system sheet.
 - Do not: expect the screen behind to move back. iOS 26 only dims it (seen
   on 2026-12-11, also in Apple Contacts). iOS 18 and earlier moved it back.
-- The old wallet UI also runs in the dark system style (forced dark until
-  light mode, see [Character](#character)).
+- The old wallet UI follows the phone's system style too (see
+  [Character](#character)).
 - Do: put the confirm action of a full-height sheet ("Accept", "Accept Pass")
   in the top row, at the right (Share Request: one "Continue" at the bottom
   instead, decision 2026-12-17, `confirmAtBottom` in `SheetScreen.js`), as a capsule of Liquid Glass with
@@ -1962,8 +2040,9 @@ Proposal only. No app code is written by this document.
   `primary: Colors.primaryColor` (`#00a3ce`) and `accent:
   Colors.verusGreenColor`, and sets `version: 2`.
 - `src/globals/colors.js` holds the legacy palette (`Colors`).
-- `ios/verusMobile/Info.plist` sets `UIUserInterfaceStyle` to `Light`.
-  `App.js` sets `StatusBar barStyle="dark-content"`.
+- The app follows the appearance setting of the phone (2026-12-25).
+  `App.js` sets `StatusBar barStyle="dark-content"` for the old wallet UI on
+  Android; each redesigned root sets its own (`useBarStyle`).
 - Bundled text fonts are Source Sans Pro and Avenir
   (`android/app/src/main/assets/fonts`, `UIAppFonts`). Decision of
   2026-11-25: the app bundles Inter. On 2026-11-25 no Inter font file is in
@@ -2136,7 +2215,8 @@ family name (for example `Inter-Regular`, `Inter-SemiBold`), because
 
 ### Things the designs do not define
 
-1. Light mode. All artboards are dark. The app currently forces light mode.
+1. Light mode: closed on 2026-12-25. No artboard shows it; Max chose the look
+   from a mockup. See [Light set](#light-set).
 2. Pressed, disabled, loading and error states for every component: buttons,
    text fields, rows, cards, tabs.
 3. Text field label, helper text, error text, filled value and secure-entry

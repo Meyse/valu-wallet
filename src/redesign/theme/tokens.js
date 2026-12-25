@@ -125,6 +125,9 @@ const dark = {
   fillEmoji: '#737373A3',
   borderEmojiChosen: '#F7F7F7A3',
   dimEmoji: '#00000052',
+  // Welcome to ValuMe: the hexagon card.
+  hexagonFill: '#000000',
+  hexagonFillOpacity: 0.32,
   // Edge of a tile of a choice sheet, of the panel over the onboarding glow, of a chosen word, of the
   // name pill of a request, of the Valu badge on the profile photo.
   borderTile: '#FFFFFF14',
@@ -230,6 +233,8 @@ const light = {
   fillEmoji: '#E4E4EA',
   borderEmojiChosen: '#0A5FC6',
   dimEmoji: '#0000008C',
+  hexagonFill: '#FFFFFF',
+  hexagonFillOpacity: 1,
   borderTile: '#00000000',
   borderPanel: '#00000000',
   borderChosen: '#0A5FC6',

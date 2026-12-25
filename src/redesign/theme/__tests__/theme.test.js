@@ -150,7 +150,6 @@ it('no screen has a colour of its own, except the ones that are fixed on purpose
     'money/ReceiveSheet.js': 'QR on white',
     'money/parts.js': 'icon markup, themed by theme/themedSvg.js',
     'onboarding/screens/ScanQr.js': 'camera scrim and corner marks',
-    'onboarding/screens/WelcomeValuMe.js': 'the shade on the coloured profile hexagon',
   };
   const ROOT = path.join(__dirname, '../..');
   const walk = dir =>

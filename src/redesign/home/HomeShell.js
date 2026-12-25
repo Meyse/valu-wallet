@@ -104,7 +104,7 @@ const BACKUP_OPTIONS_STILL = {...BACKUP_OPTIONS, transitionSpec: {open: OPEN_AT_
 
 // Credential sheets (Figma: sheets over Home).
 // iOS: the system sheet at full height, with the system grabber; a swipe down closes it and runs
-// the same leave logic as X and Back (the screens' beforeRemove listeners). The dark sheet colour
+// the same leave logic as X and Back (the screens' beforeRemove listeners). The sheet colour
 // of the design (the token sheetTall; white in the light set). iOS 26 dims the screen behind a sheet and
 // does not move it back; the dim follows the system style of the phone (DESIGN.md, decision of
 // 2026-12-11).

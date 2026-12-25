@@ -70,6 +70,7 @@ function IconDisc({icon, size}) {
 // The hexagon: the fill, and the stroke drawn 8 wide inside a clip of the shape (4 pt inside).
 // frame: the large-text box ({width, height}, hexFrameFor), drawn 1:1 with longer straight sides.
 export function Hexagon({color, scale = 1, frame = null}) {
+  const colors = useColors();
   const w = frame ? frame.width : HEX_W;
   const h = frame ? frame.height : HEX_H;
   const d = frame ? hexPathSized(w, h) : HEX_PATH;
@@ -81,7 +82,7 @@ export function Hexagon({color, scale = 1, frame = null}) {
         </ClipPath>
       </Defs>
       <G clipPath="url(#hexClip)">
-        <Path d={d} fill="#000000" fillOpacity={0.32} />
+        <Path d={d} fill={colors.hexagonFill} fillOpacity={colors.hexagonFillOpacity} />
         <Path d={d} fill="none" stroke={color} strokeWidth={8} />
       </G>
     </Svg>
