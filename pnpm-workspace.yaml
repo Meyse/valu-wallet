@@ -97,7 +97,7 @@ overrides:
   ajv: "6.14.0"
   micromatch: "4.0.8"
   cross-spawn: "6.0.10"
-  axios: "1.20.0"
+  axios: "1.22.0"
   bn.js: "4.12.3"
   "verus-typescript-primitives>bn.js": "5.2.3"
   "verusid-ts-client>bn.js": "5.2.3"
