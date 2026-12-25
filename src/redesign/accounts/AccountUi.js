@@ -301,7 +301,7 @@ const useStyles = themedStyles(colors => ({
     borderRadius: ROW_RADIUS,
     backgroundColor: colors.surfaceCard,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.borderTile,
   },
   texts: {flex: 1, gap: 2},
   rowWrap: {flexWrap: 'wrap'},

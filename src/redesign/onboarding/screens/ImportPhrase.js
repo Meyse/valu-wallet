@@ -317,7 +317,7 @@ const useStyles = themedStyles(colors => ({
     borderRadius: radius.md,
     backgroundColor: colors.fillSubtle,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderPanel,
   },
   noticeText: {color: colors.text},
   // At large system text each link takes its own line (accessibility rule 6) and wraps to two or

@@ -585,7 +585,7 @@ const useStyles = themedStyles(colors => ({
     borderRadius: 24,
     backgroundColor: colors.surfaceCard,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.borderTile,
   },
   rowTexts: {flex: 1, minWidth: 0, gap: 2},
   amountGroup: {gap: 8, paddingTop: 12},

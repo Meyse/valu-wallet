@@ -826,7 +826,7 @@ const useStyles = themedStyles(colors => ({
     backgroundColor: colors.surfaceCard,
     // Team Home (Paper p-1-0, "Onboarding 11 - Home"): the card has a 1 px border.
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderPanel,
   },
   cardActions: {gap: 6},
   balance: {marginTop: 44, paddingHorizontal: 16, gap: 8},
