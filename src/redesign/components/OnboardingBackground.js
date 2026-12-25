@@ -60,12 +60,14 @@ const col = (rgb, a) => {
 // soft edge, so it can only lighten where the glow is. The default draws it after the glow, over
 // whatever the canvas holds. The canvas is transparent, and Overlay over a transparent pixel is the
 // plain source (white at 50 %), so where the blurred hexagon (sigma 50) reaches past the glow's soft
-// edge it left a grey cloud (#6F8582 on the sheet's #292929). Onboarding keeps the default.
+// edge it left a grey cloud (#6F8582 on the sheet's #292929). The dark set always draws it inside;
+// on the light page the cloud is white and does not show.
 export default function OnboardingBackground({scene, opacity, iconY, debugSpeed = 1, hexInGlow = false}) {
   const {width, height} = useWindowDimensions();
   const light = useScheme() === 'light';
   const haloSet = light ? HALO_LIGHT : HALO_DARK;
   const sets = light ? SETS.light : SETS.dark;
+  const hexInside = hexInGlow || !light;
   // The live system setting (also a change while the app runs), not Reanimated's useReducedMotion
   // (the value from app start). A shared value, so the frame callback and the picture, which run on
   // the UI thread, read the current value.
@@ -155,7 +157,7 @@ export default function OnboardingBackground({scene, opacity, iconY, debugSpeed 
       }
 
       // Inside the glow: the hexagon is in screen space, so undo the box transform first.
-      if (hexInGlow) {
+      if (hexInside) {
         canvas.save();
         canvas.translate(BOX_W / 2, BOX_H / 2);
         canvas.rotate(-ROTATE_DEG, 0, 0);
@@ -185,7 +187,7 @@ export default function OnboardingBackground({scene, opacity, iconY, debugSpeed 
       canvas.restore(); // glow transform
 
       // Hex overlay: blurred hexagon, overlay blend, part of the background.
-      if (!hexInGlow) drawHex(canvas, st);
+      if (!hexInside) drawHex(canvas, st);
       canvas.restore(); // outer opacity layer
     };
 
