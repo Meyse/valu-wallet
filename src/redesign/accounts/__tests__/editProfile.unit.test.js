@@ -3,7 +3,7 @@
 // back to the letter placeholder; the name limit is 16. The storage side (a rename keeps the
 // account id) is in profileRename.unit.test.js.
 import React from 'react';
-import {ActionSheetIOS, Alert} from 'react-native';
+import {Appearance, ActionSheetIOS, Alert} from 'react-native';
 import {act, create} from 'react-test-renderer';
 import {PROFILE_NAME_MAX} from '../../logic/profileName';
 import {EDIT_COPY, askDiscard, editState, nameFooter, photoActions, revealOffset} from '../profileEdit';
@@ -40,7 +40,7 @@ jest.mock('../../state/profileLook', () => ({
 jest.mock('../profileRename', () => ({saveProfileEdit: (...a) => mockSave(...a)}));
 jest.mock('../../onboarding/profilePhoto', () => ({pickProfilePhoto: jest.fn(), cropProfilePhoto: jest.fn(), cleanCrop: jest.fn()}));
 jest.mock('../../onboarding/screens/CustomizeProfile', () => ({IconColorRows: () => null}));
-jest.mock('../../onboarding/import/ImportWaySheet', () => ({RowTile: () => null, WaySheetTitle: () => null, sheetStyles: {}}));
+jest.mock('../../onboarding/import/ImportWaySheet', () => ({RowTile: () => null, WaySheetTitle: () => null, useSheetStyles: () => ({})}));
 jest.mock('../../components/Sheet', () => ({SheetFrame: () => null}));
 jest.mock('../../components/useAfterDismiss', () => ({AFTER_DISMISS: 1, useAfterDismiss: () => ({after: (k, fn) => fn(), dismissed: () => {}})}));
 jest.mock('../../cloud/openSettingsThen', () => ({openSettingsThen: jest.fn()}));
@@ -260,13 +260,19 @@ describe('Edit profile page (iOS)', () => {
 
 describe('the round crop step', () => {
   const {cropProfilePhoto} = jest.requireActual('../../onboarding/profilePhoto');
+  afterEach(() => jest.restoreAllMocks());
   it('opens a round crop with Set, gives a file URI, and reads Cancel as cancelled', async () => {
+    const scheme = jest.spyOn(Appearance, 'getColorScheme').mockReturnValue('dark');
     const openCropper = jest.fn().mockResolvedValue({path: '/cache/crop.jpg'});
     expect(await cropProfilePhoto('file:///tmp/pick.jpg', () => ({openCropper}), 'android')).toEqual({uri: 'file:///cache/crop.jpg'});
     const options = openCropper.mock.calls[0][0];
     expect(options).toMatchObject({path: 'file:///tmp/pick.jpg', cropperCircleOverlay: true, cropperChooseText: 'Set', width: 512, height: 512});
     // Dark toolbar: the status bar is not the light one (uCrop: true is dark icons).
-    expect(options.cropperStatusBarLight).toBe(false);
+    expect(options).toMatchObject({cropperStatusBarLight: false, cropperNavigationBarLight: false, cropperToolbarColor: '#292929', cropperToolbarWidgetColor: '#FFFFFF', cropperActiveWidgetColor: '#2E91FA'});
+    // The phone in light: a light toolbar with dark icons, also in the system bars.
+    scheme.mockReturnValue('light');
+    await cropProfilePhoto('file:///tmp/pick.jpg', () => ({openCropper}), 'android');
+    expect(openCropper.mock.calls[1][0]).toMatchObject({cropperStatusBarLight: true, cropperNavigationBarLight: true, cropperToolbarColor: '#F2F2F7', cropperToolbarWidgetColor: '#111113'});
     // One output file (no second compression).
     expect(options.compressImageQuality).toBeUndefined();
     openCropper.mockRejectedValueOnce(Object.assign(new Error('x'), {code: 'E_PICKER_CANCELLED'}));

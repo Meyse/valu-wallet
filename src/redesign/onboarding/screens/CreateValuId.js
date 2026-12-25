@@ -314,7 +314,7 @@ export default function CreateValuId({navigation, route}) {
           {/* One line of fixed room: nothing moves while it checks. */}
           <View style={styles.statusRoom}>
             <Text
-              style={[type.bodySmall, {color: TONE[status.tone]}]}
+              style={[type.bodySmall, {color: colors[TONE[status.tone]]}]}
               accessibilityLiveRegion="polite"
               accessibilityRole={status.tone === 'error' ? 'alert' : undefined}
               testID="valu-id-status">
