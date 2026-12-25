@@ -66,8 +66,8 @@ export default function UseFaceId({navigation}) {
       // during the prompt releases its handle.
       const {result, handle} = await prepareBiometricPasswordStore({
         title: `Turn on ${name}`,
-        subtitle: 'ValuMe uses it to unlock your profiles.',
-        iosTitle: `Turn on ${name} for ValuMe`,
+        subtitle: 'Valu Wallet uses it to unlock your profiles.',
+        iosTitle: `Turn on ${name} for Valu Wallet`,
         isCurrent: () => mine === attempt.current,
       });
       if (mine !== attempt.current) {
@@ -98,8 +98,8 @@ export default function UseFaceId({navigation}) {
       title={`Use ${name}`}
       body={
         isFace
-          ? 'Unlock ValuMe with your face instead of your password.'
-          : `Unlock ValuMe with ${name} instead of your password.`
+          ? 'Unlock Valu Wallet with your face instead of your password.'
+          : `Unlock Valu Wallet with ${name} instead of your password.`
       }
       actions={
         <>

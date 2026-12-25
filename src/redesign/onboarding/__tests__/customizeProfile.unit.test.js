@@ -2,7 +2,7 @@
 // opens the platform photo sheet; iOS: the system action sheet with Take photo and Choose photo), a
 // chip on it with the chosen icon on the colour, the Icon and Color rows, a pair chosen at the
 // start. Without a photo: "Add a photo" and "Continue without a photo"; with one: "Continue" and
-// "Change photo". Continue keeps the name, the photo and the icon and opens Welcome to ValuMe. No
+// "Change photo". Continue keeps the name, the photo and the icon and opens Welcome to Valu Wallet. No
 // save drops the ID.
 import React from 'react';
 import {ActionSheetIOS} from 'react-native';
@@ -149,7 +149,7 @@ describe('Customize your profile', () => {
     }
   });
 
-  it('"Continue without a photo" keeps the name and the chosen icon and opens Welcome to ValuMe; the ID stays', async () => {
+  it('"Continue without a photo" keeps the name and the chosen icon and opens Welcome to Valu Wallet; the ID stays', async () => {
     await writeValuId(HASH, {fqn: 'bob_stones_4821.valuid@', label: 'bob_stones_4821', identityAddress: 'iX', network: 'VRSCTEST', status: 'registering'});
     tree = await mount(CustomizeProfile, navigation);
     act(() => pressable(tree, 'icon-emoji-Rocket').props.onPress());

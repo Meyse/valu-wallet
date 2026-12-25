@@ -17,7 +17,7 @@
 //                 says the same for both): "Choose another Valu ID"
 // A refused claim keeps its row on Home (Astra review: a retry from Home that the server refuses
 // goes back to Home before the answer; without the row the user had no way to try again).
-// Onboarding shows a refusal on Customize your profile and Welcome to ValuMe; Home comes after.
+// Onboarding shows a refusal on Customize your profile and Welcome to Valu Wallet; Home comes after.
 // offer:        no ID: the user skipped Create a Valu@ address in onboarding (profileLook idOffer).
 //               A tap opens the tall Valu ID sheet (Max, 2026-12-18), whose button opens Create a
 //               Valu@ address.

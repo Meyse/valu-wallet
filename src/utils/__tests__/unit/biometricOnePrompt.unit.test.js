@@ -70,7 +70,7 @@ const resetNative = () => {
 const turnOn = (options = {}) =>
   prepareBiometricPasswordStore({
     title: 'Turn on fingerprint unlock',
-    subtitle: 'ValuMe uses it to unlock your profiles.',
+    subtitle: 'Valu Wallet uses it to unlock your profiles.',
     ...options,
   });
 
@@ -98,7 +98,7 @@ describe('Android onboarding: one biometric prompt', () => {
     expect(native.setEnrollmentBoundCredential).toHaveBeenCalledTimes(1);
     expect(native.authorizeEnrollmentBoundCredential).toHaveBeenCalledWith(
       'Turn on fingerprint unlock',
-      'ValuMe uses it to unlock your profiles.',
+      'Valu Wallet uses it to unlock your profiles.',
     );
     expect(prompts()).toBe(1);
 
@@ -303,11 +303,11 @@ describe('iOS: no change', () => {
     Keychain.getGenericPassword.mockResolvedValueOnce({username: 'x', password: 'check'});
     const out = await prepareBiometricPasswordStore({
       title: 'Turn on Face ID',
-      iosTitle: 'Turn on Face ID for ValuMe',
+      iosTitle: 'Turn on Face ID for Valu Wallet',
     });
     expect(out).toEqual({result: BIOMETRIC_CHECK.OK, handle: null});
     expect(Keychain.getGenericPassword).toHaveBeenLastCalledWith(
-      expect.objectContaining({authenticationPrompt: {title: 'Turn on Face ID for ValuMe'}}),
+      expect.objectContaining({authenticationPrompt: {title: 'Turn on Face ID for Valu Wallet'}}),
     );
     expect(native.authorizeEnrollmentBoundCredential).not.toHaveBeenCalled();
   });

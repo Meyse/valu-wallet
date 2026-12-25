@@ -1,5 +1,5 @@
 // The lock screen, design A (Max, 2026-12-16; report https://claude.ai/artifact/Fk9vfPYZcRkt8Lo7ag3gF9):
-// the start screen, locked: logo tile, "ValuMe is locked", one Unlock button. The system prompt
+// the start screen, locked: logo tile, "Valu Wallet is locked", one Unlock button. The system prompt
 // (Face ID or the passcode; Android BiometricPrompt) does the rest. An account that kept a password
 // types it in a sheet ("Use password"). One password and one Face ID entry open all accounts, so the
 // screen names no profile. No account chooser: the app opens the account that was open last
@@ -46,7 +46,7 @@ import {useDeeplinkForward} from '../state/useDeeplinkForward';
 import {type} from '../theme/tokens';
 import {themedStyles, useBarStyle, useColors} from '../theme/theme';
 
-const PROMPT = 'Authenticate to unlock ValuMe';
+const PROMPT = 'Authenticate to unlock Valu Wallet';
 
 // Same patterns as the old Unlock screen (classifyBiometricError).
 const BIO_STORAGE = [
@@ -325,7 +325,7 @@ export default function ReturningUser({navigation}) {
       <LogoTile />
       <View style={styles.copy}>
         <Text style={[type.title, styles.center]} accessibilityRole="header">
-          {restoring ? 'Restore your wallet' : 'ValuMe is locked'}
+          {restoring ? 'Restore your wallet' : 'Valu Wallet is locked'}
         </Text>
         {body ? (
           <Text style={[type.bodyLarge, styles.center, {color: colors.textSecondary}]} testID="unlock-body">

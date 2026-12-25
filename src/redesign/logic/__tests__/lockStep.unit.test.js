@@ -1,6 +1,6 @@
-// "Lock ValuMe" (option B, Max 2026-12-16; Max 2026-12-19: biometrics OR a password, never both):
+// "Lock Valu Wallet" (option B, Max 2026-12-16; Max 2026-12-19: biometrics OR a password, never both):
 // the step order of onboarding. On a phone with biometrics where B works, the name step leads to
-// "Lock ValuMe"; "Use Face ID" there goes on to the Valu ID step (create) or Creating (import), with
+// "Lock Valu Wallet"; "Use Face ID" there goes on to the Valu ID step (create) or Creating (import), with
 // no Create password and no Use Face ID step, and no password link. A phone without biometrics has
 // no Lock step: Create password only. A phone with biometrics where B cannot work keeps Create
 // password, then Use Face ID. Add profile has none of these steps.
@@ -28,7 +28,7 @@ const walk = (path, opts, from = ROUTES.welcome) => {
 
 const B = {biometry: true, deviceLock: true};
 
-describe('Lock ValuMe: the Lock step is shown only with biometrics (Max 2026-12-19)', () => {
+describe('Lock Valu Wallet: the Lock step is shown only with biometrics (Max 2026-12-19)', () => {
   it('lockStepShown: phone lock works AND biometrics', () => {
     expect(lockStepShown({supported: true, biometric: true})).toBe(true);
     expect(lockStepShown({supported: true, biometric: false})).toBe(false);
@@ -46,8 +46,8 @@ describe('Lock ValuMe: the Lock step is shown only with biometrics (Max 2026-12-
   });
 });
 
-describe('Lock ValuMe: step order', () => {
-  it('B path (create): Lock ValuMe first, then the Valu ID; no password and no Face ID step', () => {
+describe('Lock Valu Wallet: step order', () => {
+  it('B path (create): Lock Valu Wallet first, then the Valu ID; no password and no Face ID step', () => {
     expect(walk('create', {...B, lockChoice: 'device'})).toEqual([
       'Welcome',
       'LockWallet',
@@ -59,7 +59,7 @@ describe('Lock ValuMe: step order', () => {
     ]);
   });
 
-  it('B path (import): Import wallet, Lock ValuMe, Creating', () => {
+  it('B path (import): Import wallet, Lock Valu Wallet, Creating', () => {
     expect(walk('import', {...B, lockChoice: 'device'}, ROUTES.importKey)).toEqual([
       'ImportKey',
       'LockWallet',
@@ -97,12 +97,12 @@ describe('Lock ValuMe: step order', () => {
     expect(nextRoute('import', ROUTES.importPhrase, {...B, add: true})).toBe('Creating');
   });
 
-  it('the Lock step is called "Lock ValuMe" (Max 2026-12-16: the lock opens the app, all profiles)', () => {
-    expect(LOCK_STEP_NAME).toBe('Lock ValuMe');
+  it('the Lock step is called "Lock Valu Wallet" (Max 2026-12-16: the lock opens the app, all profiles)', () => {
+    expect(LOCK_STEP_NAME).toBe('Lock Valu Wallet');
   });
 });
 
-describe('Lock ValuMe: the probe decides both steps once it answered (review finding 4)', () => {
+describe('Lock Valu Wallet: the probe decides both steps once it answered (review finding 4)', () => {
   it('faceIdStepShown: the probe when it says the phone lock works, else the legacy check', () => {
     expect(faceIdStepShown({supported: true, biometric: false}, true)).toBe(false);
     expect(faceIdStepShown({supported: true, biometric: true}, false)).toBe(true);
@@ -121,7 +121,7 @@ describe('Lock ValuMe: the probe decides both steps once it answered (review fin
     ]);
   });
 
-  it('phone lock with biometrics: Lock ValuMe only, also when the legacy check says none', () => {
+  it('phone lock with biometrics: Lock Valu Wallet only, also when the legacy check says none', () => {
     expect(walk('create', flowFor({supported: true, biometric: true}, false)).slice(0, 3)).toEqual(['Welcome', 'LockWallet', 'CreateValuId']);
   });
 
@@ -130,7 +130,7 @@ describe('Lock ValuMe: the probe decides both steps once it answered (review fin
   });
 });
 
-describe('Lock ValuMe: a phone lock confirmed not to work (review findings 1 and 2)', () => {
+describe('Lock Valu Wallet: a phone lock confirmed not to work (review findings 1 and 2)', () => {
   const NOT_WORKING = {supported: false, reason: 'setup-failed', biometric: false};
 
   it('after the fallback, Back to Welcome and a new start go to Create password, then Use Face ID with biometrics', () => {
@@ -148,7 +148,7 @@ describe('Lock ValuMe: a phone lock confirmed not to work (review findings 1 and
   });
 });
 
-describe('Lock ValuMe: a write never replaces a secret that opens a profile on the phone (re-review finding 1)', () => {
+describe('Lock Valu Wallet: a write never replaces a secret that opens a profile on the phone (re-review finding 1)', () => {
   // A small model of the phone: the durable account list (hashes come from profile names, so a
   // removed and re-added profile has the same hash) and the stored phone lock secret.
   const phone = () => {
@@ -217,7 +217,7 @@ describe('Lock ValuMe: a write never replaces a secret that opens a profile on t
   });
 });
 
-describe('Lock ValuMe: is it offered on this phone', () => {
+describe('Lock Valu Wallet: is it offered on this phone', () => {
   const deps = (support, status = 'missing', stored = []) => ({
     getDeviceLockSupport: jest.fn(async () => support),
     getDeviceLockSecretStatus: jest.fn(async () => status),
@@ -283,11 +283,11 @@ describe('Lock ValuMe: is it offered on this phone', () => {
   });
 });
 
-describe('Lock ValuMe: copy', () => {
+describe('Lock Valu Wallet: copy', () => {
   it('iOS with Face ID / Touch ID: the biometry opens it, the passcode is the backup', () => {
     expect(lockCopy({biometric: true}, {display_name: 'Face ID', biometry: true}, 'ios')).toEqual({
       button: 'Use Face ID',
-      body: 'Your profiles are encrypted on this phone. Face ID opens ValuMe. Your iPhone passcode is the backup. Nothing goes to Valu.',
+      body: 'Your profiles are encrypted on this phone. Face ID opens Valu Wallet. Your iPhone passcode is the backup. Nothing goes to Valu.',
       icon: 'faceId',
     });
     expect(lockCopy({biometric: true}, {display_name: 'Touch ID', biometry: true}, 'ios').button).toBe('Use Touch ID');
@@ -296,7 +296,7 @@ describe('Lock ValuMe: copy', () => {
   it('Android with a fingerprint: the fingerprint opens it, the screen lock is the backup', () => {
     expect(lockCopy({biometric: true}, {display_name: 'Fingerprint', biometry: true}, 'android')).toEqual({
       button: 'Use fingerprint',
-      body: 'Your profiles are encrypted on this phone. Your fingerprint opens ValuMe. Your screen lock is the backup. Nothing goes to Valu.',
+      body: 'Your profiles are encrypted on this phone. Your fingerprint opens Valu Wallet. Your screen lock is the backup. Nothing goes to Valu.',
       icon: 'fingerprint',
     });
   });
@@ -305,12 +305,12 @@ describe('Lock ValuMe: copy', () => {
     expect(lockCopy({biometric: false}, null, 'ios').button).toBe('Use passcode');
     expect(lockCopy({biometric: false}, null, 'android').button).toBe('Use screen lock');
     expect(lockCopy({biometric: false}, null, 'android').body).toBe(
-      'Your profiles are encrypted on this phone. Your screen lock opens ValuMe. Nothing goes to Valu.',
+      'Your profiles are encrypted on this phone. Your screen lock opens Valu Wallet. Nothing goes to Valu.',
     );
   });
 });
 
-describe('Lock ValuMe: unlock words (QA round 1)', () => {
+describe('Lock Valu Wallet: unlock words (QA round 1)', () => {
   const words = (support, biometry, os) => deviceLockWords(support, biometry, os);
   it('Android: a strong fingerprint the legacy check calls "no biometry" still names the fingerprint', () => {
     const w = words({biometric: true}, {display_name: 'Fingerprint', biometry: false}, 'android');

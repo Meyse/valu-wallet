@@ -1,7 +1,7 @@
 // The free ValuID of "I'm new to Valu" after Create your Valu ID (Max, 2026-12-15): the claim runs
 // at Creating, once the wallet's keys exist, in the background while the user goes on (identity
-// check intro, Customize your profile, Welcome to ValuMe). Then the chain is checked until the ID is
-// registered or failed: on Welcome to ValuMe, at app start and on each focus of Home and of the
+// check intro, Customize your profile, Welcome to Valu Wallet). Then the chain is checked until the ID is
+// registered or failed: on Welcome to Valu Wallet, at app start and on each focus of Home and of the
 // Profile tab (Astra review finding 5: an ID left at "Registering" must not stay so for ever).
 // The ID record (state/profileLook.js writeValuId) holds the status:
 //   claiming -> registering -> registered      (the chain has it; then linked to the profile)

@@ -222,7 +222,7 @@ describe('switch from a phone lock account to an own-password account (reverse)'
 
   it('the sheet names what opens the profile after the one entry', () => {
     expect(otherPasswordBody(false)).toBe(
-      'This profile still has its own password from the old wallet. Enter it once. After that, your ValuMe password opens it.',
+      'This profile still has its own password from the old wallet. Enter it once. After that, your Valu Wallet password opens it.',
     );
     expect(otherPasswordBody(true)).toBe(
       'This profile still has its own password from the old wallet. Enter it once. After that, your phone lock opens it.',

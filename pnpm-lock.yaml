@@ -249,7 +249,7 @@ overrides:
   ajv: 6.14.0
   micromatch: 4.0.8
   cross-spawn: 6.0.10
-  axios: 1.20.0
+  axios: 1.22.0
   bn.js: 4.12.3
   verus-typescript-primitives>bn.js: 5.2.3
   verusid-ts-client>bn.js: 5.2.3
@@ -336,8 +336,8 @@ importers:
         specifier: 1.1.1
         version: 1.1.1
       axios:
-        specifier: 1.20.0
-        version: 1.20.0(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1)
+        specifier: 1.22.0
+        version: 1.22.0(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1)
       base-64:
         specifier: 1.0.0
         version: 1.0.0
@@ -2113,8 +2113,8 @@ packages:
     resolution: {integrity: sha512-wvUjBtSGN7+7SjNpq/9M2Tg350UZD3q62IFZLbRAR1bSMlCo1ZaeW+BJ+D090e4hIIZLBcTDWe4Mh4jvUDajzQ==}
     engines: {node: '>= 0.4'}
 
-  axios@1.20.0:
-    resolution: {integrity: sha512-r8aOh8j9cGKpgQAqpzrUHnSIc6a59Y3Xf/cv8sy1DrHCkZHzQGEuoq1tARk6qSyDdtQGSDgpb9kFlruzPvrgwg==}
+  axios@1.22.0:
+    resolution: {integrity: sha512-lVasoE0YvI6ep7jo1dAsukB7lV6VO7uqQZv03ylIc4g7Y2Vamnl0Fim+EBPgp24gUPgqbDXRAMvynAW4KK119g==}
 
   babel-jest@29.7.0:
     resolution: {integrity: sha512-BrvGY3xZSwEcCzKvKsCi2GgHqDqsYkOP4/by5xCgIwGXQxIEh+8ew3gmrE1y7XRR6LHZIj6yLYnUi/mm2KXKBg==}
@@ -4431,10 +4431,6 @@ packages:
 
   prop-types@15.8.1:
     resolution: {integrity: sha512-oj87CgZICdulUohogVAR7AjlC0327U4el4L6eAvOqCeudMDVU0NThNaV+b9Df4dXgSP1gXMTnPdhfe/2qDH5cg==}
-
-  proxy-from-env@2.1.0:
-    resolution: {integrity: sha512-cJ+oHTW1VAEa8cJslgmUZrc+sjRKgAKl3Zyse6+PV38hZe/V6Z14TbCuXcan9F9ghlz4QrFr2c92TNF82UkYHA==}
-    engines: {node: '>=10'}
 
   prr@1.0.1:
     resolution: {integrity: sha512-yPw4Sng1gWghHQWj0B3ZggWUm4qVbPwPFcRG8KyxiU7J2OHFSoEHKS+EZ3fv5l1t9CyCiop6l/ZYeWbrgoQejw==}
@@ -7674,12 +7670,11 @@ snapshots:
     dependencies:
       possible-typed-array-names: 1.1.0
 
-  axios@1.20.0(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1):
+  axios@1.22.0(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1):
     dependencies:
       follow-redirects: 1.16.3(debug@2.6.9(supports-color@8.1.1))
       form-data: 4.0.6
       https-proxy-agent: 5.0.1(supports-color@8.1.1)
-      proxy-from-env: 2.1.0
     transitivePeerDependencies:
       - debug
       - supports-color
@@ -10576,8 +10571,6 @@ snapshots:
       object-assign: 4.1.1
       react-is: 16.13.1
 
-  proxy-from-env@2.1.0: {}
-
   prr@1.0.1: {}
 
   public-encrypt@4.0.3:
@@ -11861,7 +11854,7 @@ snapshots:
 
   verusd-rpc-ts-client@https://codeload.github.com/VerusCoin/verusd-rpc-ts-client/tar.gz/9bb548138948b2694fcf329f46bb702c0a2bae15(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1):
     dependencies:
-      axios: 1.20.0(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1)
+      axios: 1.22.0(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1)
       blake2b: https://codeload.github.com/VerusCoin/blake2b/tar.gz/578dc12b7b68a3ce76d1e1add1402b28a5890a6b
       verus-typescript-primitives: https://codeload.github.com/VerusCoin/verus-typescript-primitives/tar.gz/a89f59a21f4735a9014a7a3a6c64b5d509b0d096
     transitivePeerDependencies:
@@ -11871,7 +11864,7 @@ snapshots:
   verusid-ts-client@https://codeload.github.com/VerusCoin/verusid-ts-client/tar.gz/249b42de8da823318e8b20a4eaf515f9e8e3e68b(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1):
     dependencies:
       '@bitgo/utxo-lib': https://codeload.github.com/VerusCoin/BitGoJS/tar.gz/344d6ce16d67200963bce97c0b0b9eded35d61c7(supports-color@8.1.1)
-      axios: 1.20.0(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1)
+      axios: 1.22.0(debug@2.6.9(supports-color@8.1.1))(supports-color@8.1.1)
       bignumber.js: 9.1.0
       bn.js: 5.2.3
       verus-typescript-primitives: https://codeload.github.com/VerusCoin/verus-typescript-primitives/tar.gz/a89f59a21f4735a9014a7a3a6c64b5d509b0d096

@@ -194,7 +194,7 @@ android {
                 output.versionCodeOverride =
                         defaultConfig.versionCode * 1000 + versionCodes.get(abi)
             }
-            output.outputFileName = "ValuMe-${defaultConfig.versionName}.apk"
+            output.outputFileName = "ValuWallet-${defaultConfig.versionName}.apk"
         }
     }
 }

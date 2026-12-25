@@ -190,7 +190,7 @@ export default function Creating({navigation}) {
       // The phrase and the password are encrypted and stored now: drop the plain copies.
       dropSecrets();
       // The Valu ID chosen on Choose your Valu ID: the keys exist now, so the claim starts, in the
-      // background (state/valuIdClaim.js; Welcome to ValuMe and Home show a refusal).
+      // background (state/valuIdClaim.js; Welcome to Valu Wallet and Home show a refusal).
       if (choice?.label) startValuIdClaim(choice.label, {getState: store.getState});
       // Skip: Home offers "Create your Valu ID".
       else if (newUser) setValuIdOffer(hashAccountId(profileName));
@@ -288,7 +288,7 @@ export default function Creating({navigation}) {
                 Profile saved
               </Text>
               <Text style={[type.bodyLarge, styles.text]}>
-                Your profile is saved on this phone, but it did not open. Unlock ValuMe to continue.
+                Your profile is saved on this phone, but it did not open. Unlock Valu Wallet to continue.
               </Text>
             </View>
           ) : null}
@@ -297,7 +297,7 @@ export default function Creating({navigation}) {
       {phase === 'saved' ? (
         <View style={[styles.actions, {paddingBottom: bottomGap}]}>
           <View style={{width: column, gap: 6}}>
-            <ValuButton label="Unlock ValuMe" onPress={toUnlock} testID="creating-unlock" />
+            <ValuButton label="Unlock Valu Wallet" onPress={toUnlock} testID="creating-unlock" />
           </View>
         </View>
       ) : null}

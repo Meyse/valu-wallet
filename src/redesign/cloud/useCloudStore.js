@@ -83,8 +83,8 @@ export const cloudCopy = (kind = IS_ANDROID ? 'gdrive' : 'icloud') => {
       ? 'Your phone could not reach Google Drive. Check your connection, then try again.'
       : 'Your iPhone could not reach iCloud. Check your connection, then try again.',
     damagedTitle: 'This backup is damaged',
-    damagedBody: 'ValuMe cannot open it. Import your profile in a different way.',
-    updateTitle: 'Update ValuMe',
-    updateBody: 'A newer version of ValuMe made this backup. Update the app, then try again.',
+    damagedBody: 'Valu Wallet cannot open it. Import your profile in a different way.',
+    updateTitle: 'Update Valu Wallet',
+    updateBody: 'A newer version of Valu Wallet made this backup. Update the app, then try again.',
   };
 };

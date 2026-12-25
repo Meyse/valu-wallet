@@ -125,7 +125,7 @@ const dark = {
   fillEmoji: '#737373A3',
   borderEmojiChosen: '#F7F7F7A3',
   dimEmoji: '#00000052',
-  // Welcome to ValuMe: the hexagon card.
+  // Welcome to Valu Wallet: the hexagon card.
   hexagonFill: '#000000',
   hexagonFillOpacity: 0.32,
   // Edge of a tile of a choice sheet, of the panel over the onboarding glow, of a chosen word, of the

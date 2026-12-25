@@ -46,8 +46,8 @@ export const unreadableNote = count => {
 export const newerAppNote = count => {
   if (!(count > 0)) return null;
   return count === 1
-    ? 'A newer version of ValuMe made one backup. Update the app to open it.'
-    : `A newer version of ValuMe made ${count} backups. Update the app to open them.`;
+    ? 'A newer version of Valu Wallet made one backup. Update the app to open it.'
+    : `A newer version of Valu Wallet made ${count} backups. Update the app to open them.`;
 };
 
 // One backup and nothing to say about other files: straight to the password step, as before.

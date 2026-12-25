@@ -2,7 +2,7 @@
 // "I'm new to Valu" path, Max 2026-12-15; mockup v2, Max 2026-12-16).
 // Create ("I'm new to Valu", mockup v2): password, Face ID, Choose your Valu ID, Creating (the ID
 // claim starts there, in the background, state/valuIdClaim.js), the identity check, Customize your
-// profile, Welcome to ValuMe. No recovery phrase in onboarding: the backup comes later, inside the
+// profile, Welcome to Valu Wallet. No recovery phrase in onboarding: the backup comes later, inside the
 // wallet. Import ("Wallet recovery"): a way from the sheet on Welcome (phrase or key, QR, NFC chip,
 // cloud backup), then password and Face ID. The first screen of each lane counts as the import step.
 // No name step (Max, 2026-12-17): Creating names the profile "Profile 1", or the next free number
@@ -26,7 +26,7 @@ export const ROUTES = {
 
 // Identity check (Sumsub, Max 2026-12-15): after Creating, because the check needs the wallet key
 // and a failed check must never lose the wallet. Free, and the user can do it later (Home card). Not in Add account.
-// Create only: Customize your profile (photo, icon and colour on one screen) and Welcome to ValuMe
+// Create only: Customize your profile (photo, icon and colour on one screen) and Welcome to Valu Wallet
 // after the check.
 export const CREATE_PATH = [
   ROUTES.welcome,
@@ -58,7 +58,7 @@ export const IMPORT_PATH = [
   ROUTES.verifyIdentity,
 ];
 
-// "Lock ValuMe" (option B, Max 2026-12-16; Max 2026-12-19: biometrics OR a password, never both): the
+// "Lock Valu Wallet" (option B, Max 2026-12-16; Max 2026-12-19: biometrics OR a password, never both): the
 // first step after Welcome or the import step, only on a phone with biometrics where the phone lock
 // works. Face ID (Touch ID, fingerprint) opens the wallet with a secret the app makes; there is no
 // password link, so no Create password and no second Use Face ID step. A phone without biometrics has
@@ -122,5 +122,5 @@ export const nextRoute = (path, current, {biometry = true, add = false, deviceLo
   return null;
 };
 
-// The title of the Lock step: the lock opens ValuMe, all profiles at once (Max 2026-12-16).
-export const LOCK_STEP_NAME = 'Lock ValuMe';
+// The title of the Lock step: the lock opens Valu Wallet, all profiles at once (Max 2026-12-16).
+export const LOCK_STEP_NAME = 'Lock Valu Wallet';

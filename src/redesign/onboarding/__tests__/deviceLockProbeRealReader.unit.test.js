@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
-describe('Lock ValuMe guard with the real account reader', () => {
+describe('Lock Valu Wallet guard with the real account reader', () => {
   it('no account record with a stored secret (an iOS reinstall): the write may go ahead', async () => {
     for (const status of ['present', 'unknown', 'no-lock']) {
       getDeviceLockSecretStatus.mockResolvedValue(status);

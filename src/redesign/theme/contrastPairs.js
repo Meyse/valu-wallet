@@ -153,7 +153,7 @@ export const PAIRS = [
   {fg: 'text', bg: RAISED, kind: 'text', where: 'Profile letter; the "Add profile" plus'},
   {fg: 'warningIcon', bg: CARD, kind: 'graphic', where: 'Home: shield of the backup card'},
   {fg: 'warningIcon', bg: SCREEN, kind: 'graphic', where: 'Onboarding: step icon'},
-  {fg: 'accentIcon', bg: SCREEN, kind: 'graphic', where: 'Use Face ID, Lock ValuMe: step icon'},
+  {fg: 'accentIcon', bg: SCREEN, kind: 'graphic', where: 'Use Face ID, Lock Valu Wallet: step icon'},
   {fg: 'accentIconSoft', bg: SCREEN, kind: 'graphic', where: 'Backup words: step icon'},
   {fg: 'success', bg: ['fillAvatarBackup'], kind: 'graphic', where: 'Home: shield of the "Backed up" activity row'},
   {fg: 'badgeInk', bg: ['primary'], kind: 'graphic', where: 'Home: arrow and clock of the identity check badge'},

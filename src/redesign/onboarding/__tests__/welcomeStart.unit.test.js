@@ -1,6 +1,6 @@
 // Start screen (Figma na-01 "Take control of your identity"; Max 2026-12-15): three choices. "I'm new
 // to Valu" is the one filled button and opens the first step of the create path (no name step since
-// 2026-12-17: Lock ValuMe when the phone can do it, else Create password); "I have a Valu account" shows off and
+// 2026-12-17: Lock Valu Wallet when the phone can do it, else Create password); "I have a Valu account" shows off and
 // cannot be pressed (no action, no press feedback, read as disabled); "Profile recovery" opens the
 // import sheet, as "Recover a wallet" did.
 import React from 'react';
@@ -148,7 +148,7 @@ describe('start screen: I am new to Valu, I have a Valu account, Profile recover
     expect(mockOb.checkSkipValuId).toHaveBeenLastCalledWith('VRSCTEST');
   });
 
-  it('"I\'m new to Valu" waits for the phone lock probe, then opens Lock ValuMe when the phone can do it', async () => {
+  it('"I\'m new to Valu" waits for the phone lock probe, then opens Lock Valu Wallet when the phone can do it', async () => {
     mockOb.deviceLock = null;
     let answer;
     mockOb.whenDeviceLockKnown = jest.fn(() => new Promise(r => (answer = r)));

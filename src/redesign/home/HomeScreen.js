@@ -130,7 +130,7 @@ export default function HomeScreen({navigation}) {
   const colors = useColors();
   const scheme = useScheme();
   const styles = useStyles();
-  // A free Valu ID still registering (the user left Welcome to ValuMe early): checked on the chain
+  // A free Valu ID still registering (the user left Welcome to Valu Wallet early): checked on the chain
   // at app start and on each focus of Home until it is registered or failed (state/valuIdClaim.js).
   // Its row (direction A, credentials/valuIdRow.js) sits above the identity check row.
   useValuIdRecheck();

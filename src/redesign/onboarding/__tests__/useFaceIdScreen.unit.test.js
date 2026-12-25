@@ -98,7 +98,7 @@ describe('Use Face ID step', () => {
     expect(options.accessControl).toBe('BiometryCurrentSet');
     expect(mockKeychain.getGenericPassword).toHaveBeenCalledWith({
       service: options.service,
-      authenticationPrompt: {title: 'Turn on Face ID for ValuMe'},
+      authenticationPrompt: {title: 'Turn on Face ID for Valu Wallet'},
     });
     expect(mockKeychain.resetGenericPassword).toHaveBeenCalledWith({service: options.service});
     expect(mockOb.setUseBiometrics).toHaveBeenCalledWith(true);
@@ -249,7 +249,7 @@ describe('Use Face ID step, Android: the vault prompt at the tap', () => {
 
   const fingerprint = {biometry: true, display_name: 'Fingerprint'};
 
-  it('Turn on: one vault prompt with the ValuMe words; the handle goes to the onboarding state', async () => {
+  it('Turn on: one vault prompt with the Valu Wallet words; the handle goes to the onboarding state', async () => {
     mockOb = makeOb({biometry: fingerprint});
     const {tree, navigation} = await render();
     expect(byId(tree, 'faceid-on')[0].props.label).toBe('Turn on fingerprint unlock');
@@ -257,7 +257,7 @@ describe('Use Face ID step, Android: the vault prompt at the tap', () => {
     expect(native.authorizeEnrollmentBoundCredential).toHaveBeenCalledTimes(1);
     expect(native.authorizeEnrollmentBoundCredential).toHaveBeenCalledWith(
       'Turn on fingerprint unlock',
-      'ValuMe uses it to unlock your profiles.',
+      'Valu Wallet uses it to unlock your profiles.',
     );
     // An existing key (VALID) is kept; no check item, no other prompt.
     expect(native.setEnrollmentBoundCredential).not.toHaveBeenCalled();

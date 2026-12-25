@@ -20,7 +20,7 @@ export const PAGE_TITLE = 'Identity check';
 
 const COPY = {
   loading: 'Checking your progress.',
-  statusError: 'ValuMe could not reach Valu. Check your connection and try again.',
+  statusError: 'Valu Wallet could not reach Valu. Check your connection and try again.',
   verified: 'Your identity is verified.',
 };
 

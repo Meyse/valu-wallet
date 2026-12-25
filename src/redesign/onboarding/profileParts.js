@@ -1,4 +1,4 @@
-// Parts of Customize your profile and Welcome to ValuMe (mockup v2).
+// Parts of Customize your profile and Welcome to Valu Wallet (mockup v2).
 import React, {useEffect} from 'react';
 import {BackHandler, Platform, View} from 'react-native';
 import {breakableId} from '../credentials/breakableId';
@@ -6,7 +6,7 @@ import {Text} from '../components/Text';
 import {type} from '../theme/tokens';
 import {themedStyles} from '../theme/theme';
 
-// The Valu ID on Welcome to ValuMe, in the place of the profile name (Max 2026-12-17): the full ID
+// The Valu ID on Welcome to Valu Wallet, in the place of the profile name (Max 2026-12-17): the full ID
 // as Home's Valu ID row shows it (no "Registering" in onboarding). Nothing when the profile has no
 // ID (Skip, refused, failed): the screen shows the name then. textStyle: the text style (default
 // caption); lines: its line limit (default 3 on iOS, 2 on Android; null: all lines, never cut).

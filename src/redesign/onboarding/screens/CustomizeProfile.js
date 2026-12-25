@@ -9,7 +9,7 @@
 // colour is white or dark, whichever has more contrast on it (accountList.js checkColorOn).
 // Buttons (DESIGN.md: one white filled button, the text button under it): without a photo "Add a
 // photo" (the photo sheet) and "Continue without a photo"; with one "Continue" and "Change photo".
-// Continue keeps the look (state/profileLook.js) and opens Welcome to ValuMe. No way back: the
+// Continue keeps the look (state/profileLook.js) and opens Welcome to Valu Wallet. No way back: the
 // wallet is made.
 // A short phone (360 x 640): a smaller circle and smaller gaps; with more text the screen scrolls
 // and its scroll bar shows. Large text: the buttons end the scrolling content.
@@ -309,7 +309,7 @@ export default function CustomizeProfile({navigation}) {
     next.after('photo', () => runPick(source), AFTER_DISMISS);
   };
 
-  // Keeps the name, the photo and the icon, then Welcome to ValuMe.
+  // Keeps the name, the photo and the icon, then Welcome to Valu Wallet.
   const goOn = async () => {
     if (busy || !accountHash) return;
     setFailed(false);

@@ -1,4 +1,4 @@
-// Welcome to ValuMe (Max 2026-12-17): the label under the icon is the full Valu ID of the claim
+// Welcome to Valu Wallet (Max 2026-12-17): the label under the icon is the full Valu ID of the claim
 // (<name>_<4 digits>.valuid@, as Home's Valu ID row shows it) in the place of the profile name. With
 // no ID (the user skipped the step, or the claim was refused or failed) it is the profile name.
 // Never both. The ID has its own screen reader label; it is not cut at large text.
@@ -80,7 +80,7 @@ const mount = async () => {
   return tree;
 };
 
-describe('Welcome to ValuMe: the ID or the profile name', () => {
+describe('Welcome to Valu Wallet: the ID or the profile name', () => {
   beforeEach(async () => {
     await require('@react-native-async-storage/async-storage').clear();
     resetProfileLookCache();
@@ -118,7 +118,7 @@ describe('Welcome to ValuMe: the ID or the profile name', () => {
   it('the body says another profile can be added, not another ID (one Valu ID per profile)', async () => {
     tree = await mount();
     const texts = tree.root.findAll(n => n.type === 'Text').map(n => plain(n));
-    expect(texts).toContain('Welcome to ValuMe, the home of your digital identity and self sovereignty.');
+    expect(texts).toContain('Welcome to Valu Wallet, the home of your digital identity and self sovereignty.');
     expect(texts).toContain('You can add another profile at any time.');
     expect(texts.some(t => /new ID/.test(t))).toBe(false);
   });
