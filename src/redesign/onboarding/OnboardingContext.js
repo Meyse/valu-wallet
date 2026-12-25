@@ -23,7 +23,7 @@ export function OnboardingProvider({
   const [secret, setSecret] = useState(null); // recovery phrase or private key
   const [password, setPassword] = useState('');
   const [useBiometrics, setUseBiometrics] = useState(false);
-  // "Lock ValuMe" (option B): what this phone allows ({supported, reason, biometric}, null until
+  // "Lock Valu Wallet" (option B): what this phone allows ({supported, reason, biometric}, null until
   // read) and the user's choice ('device' | 'password' | null). With 'device', `password` holds the
   // phone lock secret (made and stored on the Lock step): in memory only, as a typed password.
   const [deviceLock, setDeviceLockState] = useState(null);

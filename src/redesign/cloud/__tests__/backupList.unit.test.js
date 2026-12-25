@@ -49,8 +49,8 @@ describe('backup rows', () => {
     expect(unreadableNote(1)).toBe('One backup could not be read.');
     expect(unreadableNote(3)).toBe('3 backups could not be read.');
     expect(newerAppNote(0)).toBeNull();
-    expect(newerAppNote(1)).toBe('A newer version of ValuMe made one backup. Update the app to open it.');
-    expect(newerAppNote(2)).toBe('A newer version of ValuMe made 2 backups. Update the app to open them.');
+    expect(newerAppNote(1)).toBe('A newer version of Valu Wallet made one backup. Update the app to open it.');
+    expect(newerAppNote(2)).toBe('A newer version of Valu Wallet made 2 backups. Update the app to open them.');
   });
 
   it('goes straight to the password only for one backup with nothing to say about others', () => {

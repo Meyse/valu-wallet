@@ -197,7 +197,7 @@ describe('Home without the demo rows', () => {
     const renderer = await renderHome();
 
     expect(has(renderer, 'home-welcome')).toBe(false);
-    expect(textOf(renderer)).not.toContain('Welcome to ValuMe');
+    expect(textOf(renderer)).not.toContain('Welcome to Valu Wallet');
     expect(has(renderer, 'home-requests-empty')).toBe(true);
     expect(textOf(renderer)).toContain('Profile created');
     expectNoSamples(renderer);

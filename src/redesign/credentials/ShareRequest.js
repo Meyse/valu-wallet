@@ -355,7 +355,7 @@ const plainCriterion = c => (c?.text != null && plainFactShown(c.text, c.key) !=
 const UNSUPPORTED_REQUEST = /user data requests (are supported|must specify)/i;
 export const plainRefusal = reason =>
   typeof reason === 'string' && UNSUPPORTED_REQUEST.test(reason)
-    ? {title: 'Request not supported', text: 'ValuMe cannot answer this type of request.'}
+    ? {title: 'Request not supported', text: 'Valu Wallet cannot answer this type of request.'}
     : {title: null, text: reason};
 
 // A share request this wallet answered already (the words of the 409 reply, shareResponse.js).
@@ -434,7 +434,7 @@ export default function ShareRequest({navigation, route}) {
           setCheck({
             phase: 'refused',
             retry: true,
-            reason: e?.code === 'TIMEOUT' ? 'The check did not finish within 20 seconds. Check your connection and try again.' : 'ValuMe could not reach the network. Check your connection and try again.',
+            reason: e?.code === 'TIMEOUT' ? 'The check did not finish within 20 seconds. Check your connection and try again.' : 'Valu Wallet could not reach the network. Check your connection and try again.',
           });
         } else setCheck({phase: 'refused', reason: e?.message || 'This request is not valid.'});
       }
@@ -461,7 +461,7 @@ export default function ShareRequest({navigation, route}) {
     const parentInTime = (systemID, iAddress) => withTimeLimit(parentOfIdentity(systemID, iAddress), Math.max(0, deadline - Date.now()));
     answeringIdentities({request, ids: linked.ids, systemOf: systemOfChain, parentOf: parentInTime}).then(
       ({ids: list, unchecked}) => alive && setAnswering({loaded: true, ids: list, unchecked, error: null}),
-      () => alive && setAnswering({loaded: true, ids: [], unchecked: [], error: 'This request limits the answering ID in a way ValuMe does not support.'}),
+      () => alive && setAnswering({loaded: true, ids: [], unchecked: [], error: 'This request limits the answering ID in a way Valu Wallet does not support.'}),
     );
     return () => {
       alive = false;
@@ -630,7 +630,7 @@ export default function ShareRequest({navigation, route}) {
       try {
         signed = await withTimeLimit(issuerSignsStoredItem(item.entry.data, verifyIssuerSignature));
       } catch (e) {
-        throw new Error(`ValuMe could not check the issuer signature of this ${kindWord}. Check your connection and try again. Nothing was sent.`);
+        throw new Error(`Valu Wallet could not check the issuer signature of this ${kindWord}. Check your connection and try again. Nothing was sent.`);
       }
       assertActive();
       if (!signed) throw new Error(`The issuer signature of this ${kindWord} does not verify. Nothing was sent.`);
@@ -659,13 +659,13 @@ export default function ShareRequest({navigation, route}) {
         setSend({phase: 'idle'});
         return setCheck({phase: 'refused', reason: ANSWERED});
       }
-      setSend({phase: 'idle', error: e?.message || 'ValuMe could not send the response.'});
+      setSend({phase: 'idle', error: e?.message || 'Valu Wallet could not send the response.'});
     }
   };
 
   const blocked =
     !ready ? check.reason
-      : !ask.supported ? 'ValuMe cannot answer this type of request.'
+      : !ask.supported ? 'Valu Wallet cannot answer this type of request.'
       : answering.error ? answering.error
       // A finished check that found no ID to answer with refuses, also when a name lookup failed.
       : answering.loaded && ids.length === 0 && answering.unchecked.length === 0 ? (linked.ids.length ? 'No ID in this profile may answer this request.' : 'This profile has no VerusID to answer with.')
@@ -832,13 +832,13 @@ export default function ShareRequest({navigation, route}) {
       ) : null}
       {ready && !blocked && !loading && lookupFailed ? (
         <View style={styles.notice} testID="share-lookup-failed" accessibilityLiveRegion="polite">
-          <Text style={[type.body, styles.text]}>ValuMe could not check all your IDs. Check your connection and try again.</Text>
+          <Text style={[type.body, styles.text]}>Valu Wallet could not check all your IDs. Check your connection and try again.</Text>
           <ValuButton label="Try again" variant="subtle" onPress={() => setCheckAttempt(a => a + 1)} testID="share-lookup-retry" />
         </View>
       ) : null}
       {ready && !blocked && !loading && stored.error ? (
         <View style={styles.notice} testID="share-store-failed" accessibilityLiveRegion="polite">
-          <Text style={[type.body, styles.text]}>ValuMe could not read your credentials and passes. Try again.</Text>
+          <Text style={[type.body, styles.text]}>Valu Wallet could not read your credentials and passes. Try again.</Text>
           <ValuButton label="Try again" variant="subtle" onPress={stored.retry} testID="share-store-retry" />
         </View>
       ) : null}
@@ -978,7 +978,7 @@ export default function ShareRequest({navigation, route}) {
           ))}
         </View>
       ) : null}
-      <Text style={[type.body, styles.muted]}>ValuMe checked the signature of this request.</Text>
+      <Text style={[type.body, styles.muted]}>Valu Wallet checked the signature of this request.</Text>
     </>
   );
 

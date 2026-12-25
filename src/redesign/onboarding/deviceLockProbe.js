@@ -57,14 +57,14 @@ export function lockCopy(support, biometry, os = Platform.OS) {
   const tail = 'Nothing goes to Valu.';
   if (!biometric) {
     return ios
-      ? {button: 'Use passcode', body: `${head} Your iPhone passcode opens ValuMe. ${tail}`, icon: 'lock48'}
-      : {button: 'Use screen lock', body: `${head} Your screen lock opens ValuMe. ${tail}`, icon: 'lock48'};
+      ? {button: 'Use passcode', body: `${head} Your iPhone passcode opens Valu Wallet. ${tail}`, icon: 'lock48'}
+      : {button: 'Use screen lock', body: `${head} Your screen lock opens Valu Wallet. ${tail}`, icon: 'lock48'};
   }
   if (ios) {
     const name = biometryName(biometry); // Face ID, Touch ID
     return {
       button: `Use ${name}`,
-      body: `${head} ${name} opens ValuMe. Your iPhone passcode is the backup. ${tail}`,
+      body: `${head} ${name} opens Valu Wallet. Your iPhone passcode is the backup. ${tail}`,
       icon: biometryIcon(biometry),
     };
   }
@@ -72,7 +72,7 @@ export function lockCopy(support, biometry, os = Platform.OS) {
   const name = fingerprint ? 'fingerprint' : biometryName(biometry);
   return {
     button: `Use ${name}`,
-    body: `${head} ${fingerprint ? 'Your fingerprint' : cap(name)} opens ValuMe. Your screen lock is the backup. ${tail}`,
+    body: `${head} ${fingerprint ? 'Your fingerprint' : cap(name)} opens Valu Wallet. Your screen lock is the backup. ${tail}`,
     icon: biometryIcon(biometry),
   };
 }
@@ -98,4 +98,4 @@ export const deviceLockLead = ({biometric, backup}) => {
 export const deviceLockButton = ({biometric, backup}) => `Unlock with ${biometric ?? backup}`;
 
 // The title of the system prompt that proves the lock at setup.
-export const SETUP_PROMPT = 'Lock ValuMe';
+export const SETUP_PROMPT = 'Lock Valu Wallet';

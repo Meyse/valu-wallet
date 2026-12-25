@@ -1818,7 +1818,7 @@ public class VerusBiometricEnrollmentModule extends ReactContextBaseJavaModule {
       promptInfo = new BiometricPrompt.PromptInfo.Builder()
         .setTitle(
           title == null || title.trim().length() == 0
-            ? "Unlock ValuMe"
+            ? "Unlock Valu Wallet"
             : title
         )
         .setAllowedAuthenticators(DEVICE_LOCK_AUTHENTICATORS)

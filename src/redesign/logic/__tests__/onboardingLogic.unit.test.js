@@ -163,7 +163,7 @@ describe('step order ("I\'m new to Valu", Max 2026-12-15; no name step since 202
     return order;
   };
 
-  it("I'm new to Valu (Max 2026-12-17): no name step: password, Face ID, the Valu ID, creating, the identity check, Customize your profile, Welcome to ValuMe; no recovery phrase step", () => {
+  it("I'm new to Valu (Max 2026-12-17): no name step: password, Face ID, the Valu ID, creating, the identity check, Customize your profile, Welcome to Valu Wallet; no recovery phrase step", () => {
     expect(walk('create')).toEqual([
       'Welcome',
       'CreatePassword',

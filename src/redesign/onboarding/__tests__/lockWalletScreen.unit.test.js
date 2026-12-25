@@ -1,4 +1,4 @@
-// The "Lock ValuMe" step (option B). "Use Face ID" makes and proves the secret (system prompt),
+// The "Lock Valu Wallet" step (option B). "Use Face ID" makes and proves the secret (system prompt),
 // keeps it as the run's password and goes on with no password step; a cancel stays on the step with
 // no error and can be tried again; there is no password link. A phone lock confirmed not to work
 // (a final native failure, the same failure twice, a secret that cannot be replaced) goes on to
@@ -96,7 +96,7 @@ const render = async () => {
   return {tree, navigation};
 };
 
-describe('Lock ValuMe step', () => {
+describe('Lock Valu Wallet step', () => {
   beforeEach(() => {
     mockCreate.mockReset();
     mockPhone = {accounts: [], secret: null};
@@ -111,7 +111,7 @@ describe('Lock ValuMe step', () => {
     await act(async () => {
       await button.props.onPress();
     });
-    expect(mockCreate).toHaveBeenCalledWith('Lock ValuMe', {beforeStore: expect.any(Function)});
+    expect(mockCreate).toHaveBeenCalledWith('Lock Valu Wallet', {beforeStore: expect.any(Function)});
     expect(mockOb.setPassword).toHaveBeenCalledWith(SECRET);
     expect(mockOb.setUseBiometrics).toHaveBeenCalledWith(false);
     expect(mockOb.setLockChoice).toHaveBeenCalledWith('device');

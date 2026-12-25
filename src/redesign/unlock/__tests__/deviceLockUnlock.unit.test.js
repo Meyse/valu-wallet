@@ -51,7 +51,7 @@ jest.mock('../../accounts/accountActions', () => ({
   unlockWithPassword: (...a) => mockUnlock(...a),
 }));
 jest.mock('../../accounts/accountList', () => ({
-  unlockPromptText: (accounts, account, o) => `${o?.lead ?? 'Enter your password'} to unlock ValuMe.`,
+  unlockPromptText: (accounts, account, o) => `${o?.lead ?? 'Enter your password'} to unlock Valu Wallet.`,
   profileDisplayName: account => account?.id ?? '',
 }));
 jest.mock('../../state/profileLook', () => ({useProfileLook: () => null}));
@@ -252,7 +252,7 @@ describe('unlock screen of a phone lock account', () => {
   it('lock screen A: names the wallet, never a profile or a password', async () => {
     mockSuppress = true;
     const tree = await render();
-    expect(text(tree)).toContain('ValuMe is locked');
+    expect(text(tree)).toContain('Valu Wallet is locked');
     expect(text(tree)).not.toMatch(/password|Main/i);
   });
 

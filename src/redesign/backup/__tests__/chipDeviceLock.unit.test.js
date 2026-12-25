@@ -1,6 +1,6 @@
 // Chip backup of a "Lock your wallet" account (option B; lead developer 2026-12-16: a chip backup
 // may always ask for its own chip password). The account has no wallet password: the screen always
-// asks for a chip password (and its repeat), offers no "Use the ValuMe password", and the phone lock
+// asks for a chip password (and its repeat), offers no "Use the Valu Wallet password", and the phone lock
 // (system prompt) unlocks the phrase. A password account keeps the wallet password default.
 import React from 'react';
 import {act, create} from 'react-test-renderer';
@@ -124,7 +124,7 @@ describe('chip backup password', () => {
       await byId(tree, 'chip-write')[0].props.onPress();
     });
     expect(mockWrite).not.toHaveBeenCalled();
-    expect(text(tree)).toContain('The phone lock did not open ValuMe.');
+    expect(text(tree)).toContain('The phone lock did not open Valu Wallet.');
   });
 
   it('a password account keeps the wallet password default and the switch (unchanged)', async () => {
@@ -132,7 +132,7 @@ describe('chip backup password', () => {
     mockCheckPin.mockResolvedValue({electrum: 'fixture phrase'});
     const tree = await render();
     expect(byId(tree, 'chip-password-mode')[0].props.label).toBe('Use a different password');
-    expect(byId(tree, 'chip-password')[0].props.label).toBe('ValuMe password');
+    expect(byId(tree, 'chip-password')[0].props.label).toBe('Valu Wallet password');
     expect(byId(tree, 'chip-password-repeat')).toHaveLength(0);
     await act(async () => {
       byId(tree, 'chip-password')[0].props.onChangeText('wallet pass');

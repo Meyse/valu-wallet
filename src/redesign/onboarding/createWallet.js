@@ -77,7 +77,7 @@ export async function createWallet(run, {getState, dispatch}, deps = {}) {
   if (add) {
     const auth = getState().authentication;
     open = auth.activeAccount;
-    if (open == null || auth.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'ValuMe is locked.');
+    if (open == null || auth.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'Valu Wallet is locked.');
     epoch = auth.sessionEpoch || 0;
     password = await sessionPassword(deps.session);
   }

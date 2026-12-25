@@ -49,7 +49,7 @@ export default function CredentialDetail({navigation, route}) {
           <CredentialCard card={item.card} variant={item.card.kind === 'pass' ? 'pass' : 'full'} showDates={false} expired={item.expired} notVerified={!item.verified} testID="credential-detail-card" />
           {!item.verified ? (
             <Text style={[type.body, styles.muted]} testID="credential-detail-not-verified">
-              The data of this card does not match what the issuer signed. ValuMe does not share it.
+              The data of this card does not match what the issuer signed. Valu Wallet does not share it.
             </Text>
           ) : null}
           <View style={styles.group}>

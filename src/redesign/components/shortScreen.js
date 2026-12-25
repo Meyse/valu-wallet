@@ -54,7 +54,7 @@ export const sheetFanLayout = ({width, height, fontScale = 1, insetTop = 0, inse
   return {fanWidth: Math.floor(Math.max(INTRO_FAN_MIN, Math.min(full, byHeight))), tight: true};
 };
 
-// Welcome to ValuMe: the scale of the hexagon, the pictures and the gaps of its card (1, smaller when
+// Welcome to Valu Wallet: the scale of the hexagon, the pictures and the gaps of its card (1, smaller when
 // the screen does not hold it with the title, the text and the button). The texts keep their size:
 // at 0.8 the card is still about 180 wide inside, room for a full Valu ID on one line. viewport: the height of the scroll area; rest: the height of
 // everything in it but the hexagon; hexHeight: the hexagon at scale 1. min: below it, the screen

@@ -123,7 +123,7 @@ function HomeCard({icon, title, body, button, onPress, link, onLink, testID}) {
 }
 
 export default function HomeScreen({navigation}) {
-  // A free Valu ID still registering (the user left Welcome to ValuMe early): checked on the chain
+  // A free Valu ID still registering (the user left Welcome to Valu Wallet early): checked on the chain
   // at app start and on each focus of Home until it is registered or failed (state/valuIdClaim.js).
   // Its row (direction A, credentials/valuIdRow.js) sits above the identity check row.
   useValuIdRecheck();

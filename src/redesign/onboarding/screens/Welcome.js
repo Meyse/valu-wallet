@@ -2,7 +2,7 @@
 // the buttons fade in, and the shared background fades in (mockup intro).
 // Start screen (Figma na-01; title "Own your identity", Max 2026-12-25): the title, then three
 // choices. "I'm new to Valu" (the one filled button) starts the create path at its first step (Lock
-// ValuMe or Create password; no name step since 2026-12-17).
+// Valu Wallet or Create password; no name step since 2026-12-17).
 // "I have a Valu account" is not built yet: shown off, with no action and no press feedback (see
 // onboardingConfig.js). "Wallet recovery" (text button) opens the import sheet, as "Recover a
 // wallet" did before.
@@ -253,7 +253,7 @@ export default function Welcome({navigation, route}) {
     opacity: Math.max(0, Math.min(1, (p.value * 1800 - 1000) / 800)),
   }));
 
-  // "I'm new to Valu" opens the first step of the create path: Lock ValuMe when this phone can do
+  // "I'm new to Valu" opens the first step of the create path: Lock Valu Wallet when this phone can do
   // it, else Create password (it waits for the phone lock probe, at most 3 s). Add profile "Create"
   // goes straight to Creating (no name step since 2026-12-17: Creating names the profile).
   // "Wallet recovery" opens the import sheet.

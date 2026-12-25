@@ -632,15 +632,15 @@ function destinationHost(text) {
     const url = new URL(text);
     if (url.host) return url.host;
     const scheme = url.protocol.replace(/:$/, '');
-    return scheme ? `the app ${scheme}` : 'an address ValuMe cannot read';
+    return scheme ? `the app ${scheme}` : 'an address Valu Wallet cannot read';
   } catch (e) {
-    return 'an address ValuMe cannot read';
+    return 'an address Valu Wallet cannot read';
   }
 }
 
 // The DataResponse detail with one stored credential: whole, or (PARTIAL_DATA) the asked fields.
 export function buildShareDetail({detail, storedHex}) {
-  if (!detail || !describeAsk(detail).supported) throw new Error('ValuMe cannot answer this request.');
+  if (!detail || !describeAsk(detail).supported) throw new Error('Valu Wallet cannot answer this request.');
   const stored = parseStoredAttestationHex(storedHex);
   const mmrDescriptor = sharedMmrDescriptor(detail, stored.mmrDescriptor, stored.signatureData);
   // PARTIAL_DATA: the issuer record rebuilt from its parsed parts (refused when it holds more).

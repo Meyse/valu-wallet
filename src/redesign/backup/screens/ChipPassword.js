@@ -147,7 +147,7 @@ export default function ChipPassword({navigation}) {
     wrong: 'This password is not right. Try again.',
     weak: 'Make it longer. Try 3 or 4 unrelated words.',
     mismatch: 'The passwords do not match. Enter the same password in both fields.',
-    lock: 'The phone lock did not open ValuMe. Try again.',
+    lock: 'The phone lock did not open Valu Wallet. Try again.',
   }[error];
 
   return (
@@ -162,7 +162,7 @@ export default function ChipPassword({navigation}) {
             body={
               own
                 ? 'Choose a password for the chip. You need it to restore from the chip.'
-                : 'Enter your ValuMe password. You need it to restore from the chip.'
+                : 'Enter your Valu Wallet password. You need it to restore from the chip.'
             }
           />
           <View style={styles.fields}>
@@ -173,7 +173,7 @@ export default function ChipPassword({navigation}) {
                 setPassword(t);
                 setWrong(false);
               }}
-              label={own ? 'Chip password' : 'ValuMe password'}
+              label={own ? 'Chip password' : 'Valu Wallet password'}
               placeholder={own ? 'Chip password' : undefined}
               error={error === 'wrong' || error === 'weak'}
               editable={!busy}
@@ -199,7 +199,7 @@ export default function ChipPassword({navigation}) {
           {deviceLock ? null : (
             <View style={styles.links}>
               <TextLink
-                label={own ? 'Use the ValuMe password' : 'Use a different password'}
+                label={own ? 'Use the Valu Wallet password' : 'Use a different password'}
                 onPress={switchMode}
                 testID="chip-password-mode"
               />

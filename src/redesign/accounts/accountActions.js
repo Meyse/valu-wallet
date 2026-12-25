@@ -181,7 +181,7 @@ export const sessionPassword = async deps => {
     password = null;
   }
   if (typeof password !== 'string' || password.length === 0) {
-    throw codedError('NO_SESSION_PASSWORD', 'ValuMe is locked. Unlock it and try again.');
+    throw codedError('NO_SESSION_PASSWORD', 'Valu Wallet is locked. Unlock it and try again.');
   }
   return password;
 };
@@ -439,7 +439,7 @@ export function switchAccount(targetHash, {askPassword = null, deps = null} = {}
 async function runSwitch(targetHash, askPassword, d) {
   const start = d.store.getState().authentication;
   const open = start.activeAccount;
-  if (open == null || start.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'ValuMe is locked.');
+  if (open == null || start.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'Valu Wallet is locked.');
   if (open.accountHash === targetHash) return 'same';
   const startEpoch = start.sessionEpoch || 0;
 
@@ -547,7 +547,7 @@ export function removeOpenAccount({accountHash = null, sessionEpoch = null, deps
 async function runRemove(d, confirmed) {
   const state = d.store.getState().authentication;
   const open = state.activeAccount;
-  if (open == null || state.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'ValuMe is locked.');
+  if (open == null || state.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'Valu Wallet is locked.');
   const epoch = sessionOf(d);
   if (
     typeof confirmed.accountHash !== 'string' ||
@@ -663,7 +663,7 @@ async function runRemoveLocked(d, accountHash) {
   // Only while the wallet is locked and no unlock runs: an open session is never closed from here.
   const assertLocked = () => {
     if (d.store.getState().authentication.signedIn === true || unlocksRunning > 0) {
-      throw codedError('SESSION_CHANGED', 'ValuMe opened. Nothing was removed.');
+      throw codedError('SESSION_CHANGED', 'Valu Wallet opened. Nothing was removed.');
     }
   };
   assertLocked();
@@ -815,7 +815,7 @@ export function changePasswordForAll(oldPassword, newPassword, {deps = null} = {
 async function runChangePassword(oldPassword, newPassword, d) {
   const auth = d.store.getState().authentication;
   const open = auth.activeAccount;
-  if (open == null || auth.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'ValuMe is locked.');
+  if (open == null || auth.signedIn !== true) throw codedError('NOT_SIGNED_IN', 'Valu Wallet is locked.');
   if (typeof newPassword !== 'string' || newPassword.length === 0) {
     throw codedError('NO_PASSWORD', 'Enter a new password.');
   }

@@ -194,7 +194,7 @@ export const unlockPromptText = (
 ) => {
   const chars = Array.from(String(account?.id ?? ''));
   if ((accounts ?? []).length < 2 || chars.length === 0) {
-    return `${lead} to unlock ValuMe.`;
+    return `${lead} to unlock Valu Wallet.`;
   }
   let name = chars.join('');
   if (!full && chars.length > UNLOCK_NAME_MAX) {
@@ -219,7 +219,7 @@ export const securityRowValue = (record, biometry, bioName) => {
 // when the open account is a phone lock account ("Lock your wallet", option B).
 export const otherPasswordBody = (sessionDeviceLock = false) =>
   `This profile still has its own password from the old wallet. Enter it once. After that, ${
-    sessionDeviceLock ? 'your phone lock' : 'your ValuMe password'
+    sessionDeviceLock ? 'your phone lock' : 'your Valu Wallet password'
   } opens it.`;
 
 // The problem sheet after a switch that did not open the profile: the kind of problem from the error

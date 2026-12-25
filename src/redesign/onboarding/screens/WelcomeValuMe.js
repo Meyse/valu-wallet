@@ -1,4 +1,4 @@
-// Welcome to ValuMe (Figma C 2224:10985 and V4 2185:39957, 2185:40256; mockup v2, Max 2026-12-16):
+// Welcome to Valu Wallet (Figma C 2224:10985 and V4 2185:39957, 2185:40256; mockup v2, Max 2026-12-16):
 // the end of "I'm new to Valu". The V4 hexagon card (293 x 326, hexagon.svg of the spec): fill black
 // at 32 %, a 4 pt stroke inside the edge in the chosen profile colour. In it the photo in the
 // blue-to-green ring with the icon chip under the texts, or, with no photo, the icon on its colour
@@ -202,13 +202,13 @@ export default function WelcomeValuMe({navigation}) {
             columnH.current = e.nativeEvent.layout.height;
             fit();
           }}>
-          <CenteredTitle>Welcome to ValuMe</CenteredTitle>
+          <CenteredTitle>Welcome to Valu Wallet</CenteredTitle>
           <View style={[styles.hex, frame ? {width: frame.width, height: frame.height, paddingTop: frame.padTop, paddingBottom: frame.padBottom} : {width: HEX_W * scale, height: HEX_H * scale}]} testID="welcome-done-hexagon">
             <Hexagon color={icon?.color ?? colors.textMuted} scale={scale} frame={frame} />
             {card}
           </View>
           <View style={styles.body}>
-            <Text style={[type.body, styles.bodyText]}>Welcome to ValuMe, the home of your digital identity and self sovereignty.</Text>
+            <Text style={[type.body, styles.bodyText]}>Welcome to Valu Wallet, the home of your digital identity and self sovereignty.</Text>
             <Text style={[type.body, styles.bodyText]}>You can add another profile at any time.</Text>
           </View>
           {inline ? (

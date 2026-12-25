@@ -1,4 +1,4 @@
-// The Valu ID picture (valuid-status.html, "The picture"): the hexagon of Welcome to ValuMe with the
+// The Valu ID picture (valuid-status.html, "The picture"): the hexagon of Welcome to Valu Wallet with the
 // blue-to-green outline of the HumanPass cards. Dashed while the ID is not ready, solid once it is
 // ready. A small mark in the middle says the state (clock, check, "!", a magnifier while the chain
 // search of a restored profile runs or waits); decorative only: the row

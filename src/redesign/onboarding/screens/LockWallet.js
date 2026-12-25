@@ -1,4 +1,4 @@
-// "Lock ValuMe" (option B, Max 2026-12-16): one step in place of Create password and Use Face
+// "Lock Valu Wallet" (option B, Max 2026-12-16): one step in place of Create password and Use Face
 // ID. "Use Face ID" makes the wallet secret, stores it behind the phone lock, and shows the system
 // prompt once (iOS Face ID with the passcode; Android BiometricPrompt with "Use PIN"): the flow goes
 // on only when that prompt gave the secret back. The secret stays in memory (the onboarding state)

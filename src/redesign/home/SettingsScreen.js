@@ -103,7 +103,7 @@ export default function SettingsScreen({navigation}) {
           Settings
         </Text>
         <View style={{gap: 8}}>
-          <Row title="Lock ValuMe" body="You unlock it again on the next screen." onPress={lock} busy={locking} testID="settings-lock" />
+          <Row title="Lock Valu Wallet" body="You unlock it again on the next screen." onPress={lock} busy={locking} testID="settings-lock" />
           <Row
             title="Old wallet UI"
             body="Use the previous design. Settings there has a way back."

@@ -35,7 +35,7 @@ export function useCameraGate(navigation) {
         onClose={() => setSheet(false)}
         icon={<Icon name="camera" />}
         title="Allow camera access"
-        body="ValuMe uses the camera only to read the QR code of your phrase or key."
+        body="Valu Wallet uses the camera only to read the QR code of your phrase or key."
         testID="camera-sheet"
         buttons={[
           {label: 'Allow camera', variant: 'accent', onPress: allow, testID: 'camera-allow'},

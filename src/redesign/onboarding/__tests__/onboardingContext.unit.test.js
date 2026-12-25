@@ -125,7 +125,7 @@ describe('whenDeviceLockKnown', () => {
     unmount();
   });
 
-  it('afterImport: once the probe answered, it routes at once by the probe (Lock ValuMe, or Create password with the right Face ID step)', () => {
+  it('afterImport: once the probe answered, it routes at once by the probe (Lock Valu Wallet, or Create password with the right Face ID step)', () => {
     const {ob, unmount} = renderOnboarding();
     act(() => ob.current.setBiometry({biometry: true}));
     act(() => ob.current.setDeviceLock({supported: true, biometric: true}));

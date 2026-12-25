@@ -1,7 +1,7 @@
 // iOS QA of mockup v2 (2026-12-16): the layout rules behind the fixes.
 // - A focused field scrolls as far as its step's content goes (the password hint, and with large
 //   text the Continue that ends the content), never so far that the field's label leaves the view.
-// - Welcome to ValuMe keeps its hexagon at every text size on iOS; with large text the frame grows
+// - Welcome to Valu Wallet keeps its hexagon at every text size on iOS; with large text the frame grows
 //   taller around the card.
 import {ADDRESS_TAIL_ROOM, revealTarget} from '../../components/revealTarget';
 import {HEX_H, HEX_SLANT, HEX_W, hexPathSized} from '../../components/hexPath';
@@ -40,7 +40,7 @@ describe('revealTarget (Android, tall field with the button at the end of the co
   });
 });
 
-describe('Welcome to ValuMe hexagon with large text (iOS)', () => {
+describe('Welcome to Valu Wallet hexagon with large text (iOS)', () => {
   it('a small card keeps the Figma proportions', () => {
     const frame = hexFrameFor({column: 293, cardHeight: 100});
     expect(frame.width).toBe(HEX_W);

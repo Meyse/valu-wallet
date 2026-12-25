@@ -133,7 +133,7 @@ describe('Share Request sheet, partial data', () => {
     expect(textOf(tree)).toContain('The issuer signature of this credential does not verify. Nothing was sent.');
   });
 
-  it('refuses a POST address ValuMe cannot send to before the user confirms', async () => {
+  it('refuses a POST address Valu Wallet cannot send to before the user confirms', async () => {
     const {tree} = await open(hexOf(withPost(askRequest(), 'http://lab.example.test/response')));
     expect(find(tree, 'share-blocked')).toBeTruthy();
     expect(textOf(tree)).toContain('Response POST URLs must use HTTPS.');
@@ -210,7 +210,7 @@ describe('Share Request sheet, partial data', () => {
     // The requester as the pill of the first page, plain (no tap: no sheet on a sheet).
     expect(labelOf(tree, 'share-destination')).toBe('CredentialLab@, signature valid');
     expect(tree.root.findAll(n => n.props.testID === 'share-destination' && typeof n.props.onPress === 'function')).toHaveLength(0);
-    expect(textOf(tree)).toContain('ValuMe sends it to lab.example.test.');
+    expect(textOf(tree)).toContain('Valu Wallet sends it to lab.example.test.');
     await press(tree, 'share-send');
 
     expect(mockDeliver).toHaveBeenCalledTimes(1);
