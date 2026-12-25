@@ -1,13 +1,10 @@
-// The Valu logo of the start, lock and step screens: white in the dark set, the real logo in its
-// brand colours (the artwork of the app icon) in the light set (Max, 2026-12-25). The Android launch
-// screen draws the same two (res/values and res/values-night, splash.xml).
+// The Valu logo of the start, lock, step and loading screens, in its brand colours (the artwork of
+// the app icon), in both sets (Max, 2026-12-25). The Android launch screen draws the same logo
+// (res/values/splash.xml).
 import React from 'react';
 import {Image} from 'react-native';
-import {useScheme} from '../theme/theme';
-import Icon from './Icon';
 
 export default function ValuLogo() {
-  if (useScheme() === 'dark') return <Icon name="valuLogo" />;
   return (
     <Image
       source={require('../assets/logo/valuLogoColor.png')}

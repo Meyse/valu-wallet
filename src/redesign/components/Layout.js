@@ -1410,13 +1410,13 @@ export function Heading({title, body, gap = 8, icon, centered = false}) {
   );
 }
 
-// App icon tile: 96 x 96, radius 32, #3D3D3D, Valu logo, in a 112 x 112 frame. Backup iCloud 06
-// (Saving) uses the same tile with the cloud icon.
+// App icon tile: 96 x 96, radius 32, white, Valu logo, in a 112 x 112 frame. Backup iCloud 06
+// (Saving) uses the same tile with the cloud icon (#3D3D3D in the dark set).
 export function LogoTile({tileStyle, onPress, icon}) {
   const styles = useStyles();
   const inner = (
     <View style={styles.logoFrame}>
-      <View style={[styles.tile, tileStyle]}>
+      <View style={[styles.tile, !icon && styles.logoTile, tileStyle]}>
         {icon ? <Icon name={icon} /> : <ValuLogo />}
       </View>
     </View>
@@ -1609,6 +1609,7 @@ const useStyles = themedStyles(colors => ({
     justifyContent: 'center',
     overflow: 'hidden',
   },
+  logoTile: {backgroundColor: colors.fillLogoTile},
   stepRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
   stepText: {color: colors.textSecondary, opacity: colors.opacityQuiet},
   error: {color: colors.error, paddingHorizontal: 4, paddingTop: 4},

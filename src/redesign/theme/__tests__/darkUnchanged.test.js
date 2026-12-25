@@ -117,8 +117,11 @@ const LIGHT_ONLY = {fillDisabled: null, textDisabled: null, fillItemRow: '#00000
 // The full-height sheet: main took surfaceCard on iOS and surface on Android (tests run as iOS).
 const PER_PLATFORM = {sheetTall: '#1F1F1F'};
 
+// The white tile behind the real logo (Max, 2026-12-25: "make dark mode blue too").
+const DECIDED = {fillLogoTile: '#FFFFFF'};
+
 it('the dark set has the values of main, and nothing else', () => {
-  expect(palettes.dark.page).toEqual({...TOKENS, ...FROM_LITERALS, ...LIGHT_ONLY, ...PER_PLATFORM});
+  expect(palettes.dark.page).toEqual({...TOKENS, ...FROM_LITERALS, ...LIGHT_ONLY, ...PER_PLATFORM, ...DECIDED});
 });
 
 it('dark has one set: the content of a sheet has the page colours', () => {
