@@ -612,6 +612,8 @@ a full pill. Keep 24 so that the button matches the cards.
 | 16 × 16 | 1 px | `#90F993` | Balance link icon |
 
 - Logo glyph: 52 × 45, white fill, three parts (left, middle circle, right).
+  In the light set it is the real logo in its brand colours, the artwork of the
+  app icon, 52 × 46 (`ValuLogo`; Max, 2026-12-25). Dark keeps the white glyph.
   On the splash it sits on the background. On other onboarding screens it sits
   in the app icon tile: 96 × 96, `#3D3D3D`, radius 32, centred in a
   112 × 112 frame.

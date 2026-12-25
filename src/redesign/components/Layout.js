@@ -15,6 +15,7 @@ import {radius, type} from '../theme/tokens';
 import {themedStyles, useColors} from '../theme/theme';
 import GlassSurface, {GLASS_SUPPORTED} from './GlassSurface';
 import Icon from './Icon';
+import ValuLogo from './ValuLogo';
 import {pressedStyle, rippleClip, useRipples} from './press';
 import {holdNoWindowPan} from './windowPan';
 
@@ -1411,12 +1412,12 @@ export function Heading({title, body, gap = 8, icon, centered = false}) {
 
 // App icon tile: 96 x 96, radius 32, #3D3D3D, Valu logo, in a 112 x 112 frame. Backup iCloud 06
 // (Saving) uses the same tile with the cloud icon.
-export function LogoTile({tileStyle, onPress, icon = 'valuLogo'}) {
+export function LogoTile({tileStyle, onPress, icon}) {
   const styles = useStyles();
   const inner = (
     <View style={styles.logoFrame}>
       <View style={[styles.tile, tileStyle]}>
-        <Icon name={icon} />
+        {icon ? <Icon name={icon} /> : <ValuLogo />}
       </View>
     </View>
   );

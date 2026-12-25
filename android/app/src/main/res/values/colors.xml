@@ -3,8 +3,7 @@
     <color name="blue">#00a3ce</color>
     <color name="dark_blue">#00a3ce</color>
     <color name="white">#FFFFFF</color>
-    <!-- The page colour of the light set and the ink of the splash logo; values-night has the dark set.
+    <!-- The page colour of the light set; values-night has the dark set.
          The app opens on its own page colour, with no flash. -->
     <color name="splash_background">#F2F2F7</color>
-    <color name="splash_logo">#111113</color>
 </resources>

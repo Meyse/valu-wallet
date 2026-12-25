@@ -3,7 +3,7 @@ import React from 'react';
 import {View} from 'react-native';
 import {useRedesignEnabled} from '../state/redesignState';
 import {themedStyles} from '../theme/theme';
-import Icon from '../components/Icon';
+import ValuLogo from '../components/ValuLogo';
 
 export const useSplashIsRedesigned = () => useRedesignEnabled();
 
@@ -12,7 +12,7 @@ export default function RedesignSplash() {
   return (
     <View style={styles.root} testID="redesign-splash">
       <View style={styles.box}>
-        <Icon name="valuLogo" />
+        <ValuLogo />
       </View>
     </View>
   );
