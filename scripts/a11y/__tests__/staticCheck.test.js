@@ -14,7 +14,7 @@ const table = tableColours();
 const check = (code, file = SCREEN) => checkFile(file, icons, table, code);
 const fails = (code, file) => check(code, file).filter((f) => f.level === 'fail');
 
-const head = `import React from 'react';\nimport {View} from 'react-native';\nimport {Text} from '../components/Text';\nimport {colors} from '../theme/tokens';\n`;
+const head = `import React from 'react';\nimport {View} from 'react-native';\nimport {Text} from '../components/Text';\nimport {themedStyles, useColors} from '../theme/theme';\n`;
 
 describe('rule 6: redesign text follows the system text size', () => {
   it('fails on Text or TextInput imported from react-native', () => {
@@ -75,6 +75,17 @@ describe('rules 1, 2: every text colour is in the contrast table', () => {
     expect(fails(`${head}const A = () => <Text style={{color: colors.textSecondary, opacity: 0.8}}>a</Text>;\n`)).toEqual([]);
   });
 
+  it('reads the styles of themedStyles, and an opacity token', () => {
+    const themed = (style) => `${head}const useStyles = themedStyles(colors => ({a: ${style}}));\nconst A = () => {\n  const styles = useStyles();\n  return <Text style={styles.a}>a</Text>;\n};\n`;
+    expect(fails(themed('{color: colors.textSecondary, opacity: colors.opacityQuiet}'))).toEqual([]);
+    expect(fails(themed('{color: colors.text, opacity: colors.opacityQuiet}')).map((f) => f.value)).toEqual(['text at opacityQuiet']);
+    expect(fails(themed("{color: '#123456'}")).map((f) => f.value)).toEqual(['#123456']);
+  });
+
+  it('fails on a hex that equals only the dark value of a token: it would not change in the light set', () => {
+    expect(fails(`${head}const A = () => <Text style={{color: '#EBEBEB'}}>a</Text>;\n`).map((f) => f.value)).toEqual(['#EBEBEB']);
+  });
+
   it('fails on an opacity that the table does not list', () => {
     expect(fails(`${head}const A = () => <Text style={{color: colors.textSecondary, opacity: 0.35}}>a</Text>;\n`).map((f) => [f.rule, f.value])).toEqual([[1, 'textSecondary at 35 %']]);
   });
@@ -89,7 +100,7 @@ describe('rules 1, 2: every text colour is in the contrast table', () => {
 
   it('checks the Android opacity too, and pairs an opacity with the colour of its own style', () => {
     expect(fails(`${head}const A = () => <Text style={{color: colors.textSecondary, opacity: Platform.OS === 'android' ? 0.1 : 0.8}}>a</Text>;\n`).map((f) => f.value)).toEqual(['textSecondary at 10 %']);
-    const either = `${head}const s = StyleSheet.create({a: {color: colors.text}, b: {color: colors.textSecondary, opacity: 0.6}});\nconst A = ({on}) => <Text style={on ? s.a : s.b}>a</Text>;\n`;
+    const either = `${head}const s = StyleSheet.create({a: {color: colors.text}, b: {color: colors.textSecondary, opacity: 0.8}});\nconst A = ({on}) => <Text style={on ? s.a : s.b}>a</Text>;\n`;
     expect(fails(either)).toEqual([]);
   });
 

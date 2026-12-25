@@ -18,17 +18,17 @@ const THEME = path.join(ROOT, 'src/redesign/theme');
 const MD = process.argv.includes('--md');
 const rel = (f) => path.relative(ROOT, f);
 
-// Every pair of the table with its ratio and level: 'fail' (below MINIMUM), 'floor' (below TARGET),
+// Every pair of the table, in each colour set (dark, light, light in a sheet), with its ratio and level: 'fail' (below MINIMUM), 'floor' (below TARGET),
 // 'top' (at TARGET, or at MINIMUM for a kind with no target). The matrix (matrix.js) reads it too.
 function pairResults() {
-  const {colors} = load(path.join(THEME, 'tokens.js'));
   const {pairRatio} = load(path.join(THEME, 'contrast.js'));
   const pairsFile = path.join(THEME, 'contrastPairs.js');
-  const {PAIRS, MINIMUM, TARGET} = load(pairsFile);
+  const {SETS, pairsOf, MINIMUM, TARGET} = load(pairsFile);
   const lines = fs.readFileSync(pairsFile, 'utf8').split('\n');
-  return PAIRS.map((p) => {
-    const ratio = Math.floor(pairRatio(p.fg, p.bg, colors) * 100) / 100;
-    const fg = typeof p.fg === 'string' ? p.fg : `${p.fg.color} at ${p.fg.opacity * 100} %`;
+  return SETS.flatMap((set) => pairsOf(set).map((p) => {
+    const ratio = Math.floor(pairRatio(p.fg, p.bg, set.colors) * 100) / 100;
+    const opacity = typeof p.fg === 'string' ? null : set.colors[p.fg.opacity] ?? p.fg.opacity;
+    const fg = opacity == null ? p.fg : `${p.fg.color} at ${opacity * 100} %`;
     const level = ratio < MINIMUM[p.kind] ? 'fail' : TARGET[p.kind] && ratio < TARGET[p.kind] ? 'floor' : 'top';
     return {
       ...p,
@@ -38,9 +38,9 @@ function pairResults() {
       target: TARGET[p.kind],
       line: lines.findIndex((l) => l.includes(p.where)) + 1,
       file: rel(pairsFile),
-      what: `${fg} on ${p.bg.join(' + ')} (${p.kind}): ${p.where}`,
+      what: `${fg} on ${p.bg.join(' + ')} (${p.kind}, ${set.name}): ${p.where}`,
     };
-  });
+  }));
 }
 
 function contrast() {
