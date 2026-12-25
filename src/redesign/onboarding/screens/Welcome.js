@@ -1,6 +1,6 @@
 // R02 Welcome, entered from the R01 splash: the logo moves up into its tile, the copy and
 // the buttons fade in, and the shared background fades in (mockup intro).
-// Start screen (Figma na-01 "Take control of your identity"; Max, 2026-12-15): the title, then three
+// Start screen (Figma na-01; title "Own your identity", Max 2026-12-25): the title, then three
 // choices. "I'm new to Valu" (the one filled button) starts the create path at its first step (Lock
 // ValuMe or Create password; no name step since 2026-12-17).
 // "I have a Valu account" is not built yet: shown off, with no action and no press feedback (see
@@ -470,8 +470,7 @@ export default function Welcome({navigation, route}) {
           onOverflow={setOverflow}
           onScreen={setMeasure('screen')}
           group={
-            // Large text: the whole column and no forced line break (iOS QA of mockup v2, SE at the
-            // largest text: "Take control / of / your identity").
+            // Large text: the title takes the whole column width.
             <View
               style={[
                 styles.group,
@@ -492,7 +491,7 @@ export default function Welcome({navigation, route}) {
               </Animated.View>
               <Animated.View style={[styles.copy, copyStyle]} onLayout={stacked ? measure('copy') : undefined}>
                 <Text style={[type.title, styles.title]} accessibilityRole="header">
-                  {stackedText ? 'Take control of your identity' : 'Take control of\nyour identity'}
+                  Own your identity
                 </Text>
                 {ob.testProfile ? <Text style={[type.body, styles.test]}>Testnet profile</Text> : null}
               </Animated.View>
