@@ -110,11 +110,15 @@ const FROM_LITERALS = {
   opacityDot: 87 / 255,
 };
 
+// Tokens of a part that only the light set draws differently: the dark set keeps the look of main
+// (null: no override; '#00000000': the transparent row of main).
+const LIGHT_ONLY = {fillDisabled: null, textDisabled: null, fillItemRow: '#00000000'};
+
 // The full-height sheet: main took surfaceCard on iOS and surface on Android (tests run as iOS).
 const PER_PLATFORM = {sheetTall: '#1F1F1F'};
 
 it('the dark set has the values of main, and nothing else', () => {
-  expect(palettes.dark.page).toEqual({...TOKENS, ...FROM_LITERALS, ...PER_PLATFORM});
+  expect(palettes.dark.page).toEqual({...TOKENS, ...FROM_LITERALS, ...LIGHT_ONLY, ...PER_PLATFORM});
 });
 
 it('dark has one set: the content of a sheet has the page colours', () => {

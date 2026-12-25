@@ -146,6 +146,11 @@ const dark = {
   selection: '#2E91FA',
   // The dots of the Valu ID sheet that are not the current page.
   opacityDot: 87 / 255,
+  // A disabled filled button. null: the dark set dims the button's own colours to 40 %.
+  fillDisabled: null,
+  textDisabled: null,
+  // The fill of the account row in a sheet (Remove profile, Already have): none, borderTile draws it.
+  fillItemRow: '#00000000',
 };
 
 // The light set "Grouped grey" with blue main buttons (Max, 2026-12-25): white cards on a pale grey
@@ -253,6 +258,9 @@ const light = {
   outlineBackOpacity: 1,
   selection: '#0A5FC640',
   opacityDot: 0.55,
+  fillDisabled: '#E4E4EA',
+  textDisabled: '#5C5C64',
+  fillItemRow: '#F2F2F7',
 };
 
 // Light only: a sheet is white, so a card, a row or a field inside it takes the page grey, and a
@@ -266,6 +274,7 @@ const lightSheet = {
   fillFieldSoft: '#F2F2F7',
   fillTile: '#F2F2F7',
   fillIconButton: '#EDEDF2',
+  fillBackButton: '#EDEDF2',
   buttonSubtle: '#EDEDF2',
   badgeRingRow: '#F2F2F7',
 };

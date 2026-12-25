@@ -172,6 +172,11 @@ export const PAIRS = [
   {fg: {color: 'text', opacity: 'opacityDot'}, bg: ['sheetTall'], kind: 'graphic', where: 'Valu ID sheet: dot of a page that is not shown'},
   {fg: {color: 'textSecondary', opacity: 'opacityQuiet'}, bg: SCREEN, kind: 'graphic', where: 'Backup: check of a done step'},
   ...['outlineStart', 'outlineMiddle', 'outlineEnd'].map(stop => ({fg: {color: stop, opacity: 'outlineBackOpacity'}, bg: RAISED, kind: 'graphic', where: 'Home: back cards of the identity check tile'})),
+  // Android QA of the light set (2026-12-25). A disabled control is exempt (WCAG 1.4.3); the light
+  // set holds its label at the text minimum anyway.
+  {fg: 'textDisabled', bg: ['fillDisabled'], kind: 'text', set: 'light', where: 'All screens: label of a disabled main button'},
+  {fg: 'text', bg: ['sheet', 'fillItemRow'], kind: 'text', set: 'light', where: 'Remove profile sheet: name on the account row'},
+  {fg: 'textSecondary', bg: ['sheet', 'fillItemRow'], kind: 'text', set: 'light', where: 'Remove profile sheet: Valu ID on the account row'},
   // Profile tab ring (Option B): the selected label colour around the look.
   {fg: 'androidActive', bg: ['androidBar', 'androidActivePill'], kind: 'graphic', where: 'Android tab bar: ring of the selected Profile look'},
 ];

@@ -2,7 +2,7 @@
 import fs from 'fs';
 import path from 'path';
 import React, {useState} from 'react';
-import {Platform, StyleSheet, TextInput as NativeTextInput} from 'react-native';
+import {Platform, StyleSheet, TextInput as NativeTextInput, View} from 'react-native';
 import {act, create} from 'react-test-renderer';
 import {Text, TextInput} from '../../components/Text';
 import Icon, {ICONS} from '../../components/Icon';
@@ -183,4 +183,58 @@ it('no screen has a colour of its own, except the ones that are fixed on purpose
     .filter(file => /['"`=](#[0-9A-Fa-f]{3,8}|rgba?\([\d., ]+\)|white|black)\\?['"`]/.test(fs.readFileSync(file, 'utf8').replace(/^\s*(\/\/|\*|\{\/\*).*$/gm, '')))
     .map(file => path.relative(ROOT, file));
   expect(own.sort()).toEqual(Object.keys(FIXED).sort());
+});
+
+// The four faults that Android device QA found in the light set (2026-12-25).
+describe('light set: Android QA', () => {
+  const draw = () =>
+    render(
+      <View>
+        {['primary', 'accent', 'danger', 'subtle'].map(variant => (
+          <ValuButton key={variant} variant={variant} label={variant} testID={variant} disabled />
+        ))}
+        <ValuButton variant="accent" label="busy" testID="busy" disabled loading />
+      </View>,
+    );
+
+  it('draws a disabled filled button grey with a grey label, and keeps the fill of a loading one', () => {
+    setColorScheme('light');
+    draw();
+    for (const id of ['primary', 'accent', 'danger']) {
+      expect(button(id)).toMatchObject({backgroundColor: '#E4E4EA', opacity: 1});
+      expect(labelColour(id)).toBe('#5C5C64');
+    }
+    expect(button('subtle').opacity).toBe(0.4);
+    expect(button('busy')).toMatchObject({backgroundColor: '#0A5FC6', opacity: 1});
+  });
+
+  it('keeps the dark set: the own colours at 40 %', () => {
+    setColorScheme('dark');
+    draw();
+    expect(button('primary')).toMatchObject({backgroundColor: '#FAFAFA', opacity: 0.4});
+    expect(button('accent')).toMatchObject({backgroundColor: '#0573E9', opacity: 0.4});
+    expect(button('danger')).toMatchObject({backgroundColor: '#FF6B6B', opacity: 0.4});
+    expect(button('busy').opacity).toBe(0.4);
+    expect(labelColour('primary')).toBe('#3D3D3D');
+  });
+
+  it('fills the close circle and the account row on a white sheet', () => {
+    expect(light.sheet.fillBackButton).toBe('#EDEDF2');
+    expect(light.page.fillItemRow).toBe('#F2F2F7');
+    const source = file => fs.readFileSync(path.join(__dirname, '../..', file), 'utf8');
+    expect(source('accounts/AccountsContext.js')).toContain('itemRow: {backgroundColor: colors.fillItemRow}');
+    expect(source('credentials/ScanRequest.js')).toMatch(/<SheetColors>\s*<BackButton/);
+  });
+
+  it('sets the Android system bar icons by resource, from the first frame', () => {
+    const res = file => fs.readFileSync(path.join(__dirname, '../../../../android/app/src/main/res', file), 'utf8');
+    const styles = res('values/styles.xml');
+    for (const name of ['windowLightStatusBar">@bool/light_status_bar', 'windowLightNavigationBar" tools:targetApi="27">@bool/light_navigation_bar']) {
+      expect(styles.split(`android:${name}<`)).toHaveLength(3);
+    }
+    const bool = (file, name) => res(file).match(new RegExp(`<bool name="${name}">(\\w+)</bool>`))?.[1];
+    expect([bool('values/bools.xml', 'light_status_bar'), bool('values/bools.xml', 'light_navigation_bar')]).toEqual(['true', 'false']);
+    expect(bool('values-v35/bools.xml', 'light_navigation_bar')).toBe('true');
+    expect([bool('values-night/bools.xml', 'light_status_bar'), bool('values-night/bools.xml', 'light_navigation_bar')]).toEqual(['false', 'false']);
+  });
 });

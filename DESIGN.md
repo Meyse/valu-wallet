@@ -207,6 +207,19 @@ has no switch of its own. All values are in `src/redesign/theme/tokens.js`
   button on a page is one step darker (`#E4E4EA`) than in a sheet (`#EDEDF2`).
 - The sheet handle is `#3C3C43` at 60 %, not the 30 % of the mockup: it is the
   "Close" element for screen readers and needs 3:1.
+- A disabled filled button (primary, confirm, destructive) is `#E4E4EA` with a
+  `#5C5C64` label (5.2:1), not dimmed: at 40 % the white label on pale blue
+  could not be read. A loading button keeps its fill and spinner. The second
+  button and the dark set stay at 40 %.
+- Android: the round fill of the back and close button is `#EDEDF2` where it
+  sits on white (a sheet, the Scan QR band); on the grey page it stays white at
+  66 %. The account row of the "Remove profile" and "Already have" sheets is
+  `#F2F2F7`, because it has no outline in the light set.
+- Android system bars: the launch and app themes set the icon colour by
+  resource (`values`, `values-v35`, `values-night`), so the icons are dark on
+  the light page from the first frame. The navigation bar icons are dark from
+  API 35 (edge to edge); below it the navigation bar stays black with light
+  icons.
 
 | Token | Dark | Light | Light, in a sheet | Role |
 | --- | --- | --- | --- | --- |
@@ -217,6 +230,10 @@ has no switch of its own. All values are in `src/redesign/theme/tokens.js`
 | `surfaceRaised` | `#3D3D3D` | `#E4E4EA` | same | Tile in a row, letter tile |
 | `fillIconButton` | `#FFFFFF1A` | `#EEEEF3` | `#EDEDF2` | Icon disc in a row, copy button |
 | `fillGlass` | `#FFFFFF1A` | `#FFFFFFA8` | same | Round button where the system draws no glass |
+| `fillBackButton` | `#404040A8` | `#FFFFFFA8` | `#EDEDF2` | Back and close circle (Android) |
+| `fillDisabled` | none (40 %) | `#E4E4EA` | same | Disabled filled button |
+| `textDisabled` | none (40 %) | `#5C5C64` | same | Label on it |
+| `fillItemRow` | `#00000000` | `#F2F2F7` | same | Account row in a sheet |
 | `borderSubtle` | `#FFFFFF14` | `#E1E1E7` | same | Divider |
 | `text` | `#FFFFFF` | `#111113` | same | Text, icons |
 | `textSecondary` | `#EBEBEB` | `#4A4A52` | same | Second text |

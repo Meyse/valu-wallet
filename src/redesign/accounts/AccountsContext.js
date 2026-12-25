@@ -583,7 +583,7 @@ const useStyles = themedStyles(colors => ({
     justifyContent: 'center',
   },
   buttons: {gap: 8},
-  itemRow: {backgroundColor: 'transparent'},
+  itemRow: {backgroundColor: colors.fillItemRow},
   opening: {flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, backgroundColor: colors.openingBackdrop},
   // The input fills the field (52 high, grows with the system text size), so a tap anywhere on the
   // pill focuses it and large text is not cut (accessibility rules 4 and 6).

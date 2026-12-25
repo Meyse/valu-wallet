@@ -13,7 +13,7 @@ import {BackButton, BACK_SIZE, useTopBarTop} from '../components/Layout';
 import {NATIVE_SHEET, NATIVE_SHEET_TOP} from '../components/nativeSheet';
 import ValuButton from '../components/ValuButton';
 import {type} from '../theme/tokens';
-import {themedStyles, useColors} from '../theme/theme';
+import {SheetColors, themedStyles, useColors} from '../theme/theme';
 import {setDeeplinkUrl} from '../../actions/actionCreators';
 import {classifyScan} from './credentialRequests';
 
@@ -158,7 +158,10 @@ export default function ScanRequest({navigation}) {
       {/* Figma "Scan QR code": a dark band on top with the close mark, the title and the hint. */}
       <View style={[styles.band, {paddingTop: top}]} onLayout={e => setBandHeight(Math.round(e.nativeEvent.layout.height))}>
         <View style={styles.bandRow}>
-          <BackButton onPress={leave} icon="close" label="Close" testID="scan-request-close" systemSheet={NATIVE_SHEET} />
+          {/* Light set: the band is white, so the Android close circle takes the grey of a sheet. */}
+          <SheetColors>
+            <BackButton onPress={leave} icon="close" label="Close" testID="scan-request-close" systemSheet={NATIVE_SHEET} />
+          </SheetColors>
           <Text style={[type.label, styles.title, TITLE_LEFT && styles.titleLeft]} accessibilityRole="header" numberOfLines={1}>
             Scan QR code
           </Text>

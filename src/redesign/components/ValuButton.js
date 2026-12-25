@@ -39,7 +39,11 @@ export default function ValuButton({
   const isAccent = variant === 'accent';
   const isSubtle = variant === 'subtle';
   const isDanger = variant === 'danger';
-  const textColor = isAccent ? colors.textOnAccent : isSubtle ? colors.text : isDanger ? colors.textOnDanger : colors.textOnPrimary;
+  // Light set: a disabled filled button is grey with a grey label that can be read. A loading one
+  // keeps its fill and its spinner.
+  const greyed = disabled && !loading && !isSubtle && colors.fillDisabled != null;
+  const fillText = isAccent ? colors.textOnAccent : isDanger ? colors.textOnDanger : colors.textOnPrimary;
+  const textColor = greyed ? colors.textDisabled : isSubtle ? colors.text : fillText;
   const off = disabled || loading;
 
   return (
@@ -59,6 +63,9 @@ export default function ValuButton({
         variant === 'primary' && styles.primaryBorder,
         !off && pressedStyle(pressed, styles.pressed),
         disabled && styles.disabled,
+        // The grey fill takes the place of the dim; a loading button that is also disabled is not dimmed.
+        disabled && !isSubtle && colors.fillDisabled != null && styles.undimmed,
+        greyed && styles.greyed,
         style,
       ]}>
       <View style={styles.inner}>
@@ -165,8 +172,11 @@ const useStyles = themedStyles(colors => ({
   subtle: {backgroundColor: colors.buttonSubtle, borderWidth: 1, borderColor: colors.buttonSubtleBorder},
   pressed: {opacity: 0.85},
   // The designs define no disabled style (DESIGN.md, Open points). The flow note keeps
-  // Continue "off" on error screens; this build dims it to 40 %.
+  // Continue "off" on error screens; this build dims it to 40 % (dark set, and the second button of
+  // the light set). A filled button of the light set is grey in place of that.
   disabled: {opacity: 0.4},
+  undimmed: {opacity: 1},
+  greyed: {backgroundColor: colors.fillDisabled},
   label: {flexShrink: 1, textAlign: 'center'},
   link: {minHeight: TEXT_LINK_HEIGHT, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12, borderRadius: radius.full, maxWidth: '100%'},
   // iOS: a plain system button dims its label while pressed.
