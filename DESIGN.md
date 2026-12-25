@@ -278,8 +278,8 @@ How to use it in code:
 
 Fixed in both sets on purpose: credential card colours and the edge of a card,
 the ready HumanPass picture, issuer tiles, the profile colours the user picks,
-the letter picture of a profile with no photo, the Valu gradient and the
-onboarding glow, coin logos, a QR code on white, the camera with its dark scrim,
+the letter picture of a profile with no photo, the Valu gradient,
+coin logos, a QR code on white, the camera with its dark scrim,
 white corner marks and light status bar icons.
 
 ### Brand and accent
@@ -379,6 +379,22 @@ colour follows the step".
   Paper still of "Onboarding 02". Its centre is at y 79, the same as the 04 and
   09 sets. Reason: at Paper's 02 position the step labels on 06 and 09 drop to
   contrast 1.6 when the 02 colours pass behind them.
+
+### Light set
+
+Decision of 2026-12-25 (Max: "F" for the start screen, "A colours for the
+onboarding things"). Only the light set; dark keeps the model above.
+
+- Colours: the same 11 fields, places, cycle and drift, in the blues of the
+  Valu icon (`BLUE_SETS` in `components/gradientData.js`).
+- Start screen and lock screen ("Light behind the icon",
+  `components/iconHalo.js`): in place of the glow, a blue light behind the logo
+  tile, with one soft white ring leaving it every 3.5 s. It follows the
+  measured place of the tile and ends above the title. Reduce Motion: a still
+  picture.
+- On the way to the next step the light cross-fades to the blue glow. All other
+  steps, the backup flow and the "Get your HumanPass" sheet have the blue glow.
+- iOS app switcher picture: the blue glow (`appSwitcherCoverLight.jpg`).
 
 ### Colour sets
 

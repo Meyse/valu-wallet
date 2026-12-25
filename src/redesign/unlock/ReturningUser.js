@@ -31,6 +31,8 @@ import {
 import {profileDisplayName} from '../accounts/accountList';
 import {useProfileLook} from '../state/profileLook';
 import OnboardingBackground, {useBackgroundControls} from '../components/OnboardingBackground';
+import {SCENES} from '../components/gradientMorph';
+import useIconAnchor from '../components/useIconAnchor';
 import Sheet, {BackdropSourceContext} from '../components/Sheet';
 import PasswordPill from '../components/PasswordPill';
 import ValuButton, {TextLink} from '../components/ValuButton';
@@ -68,7 +70,8 @@ export default function ReturningUser({navigation}) {
   const barStyle = useBarStyle();
   const dispatch = useDispatch();
   const root = useRef(null);
-  const background = useBackgroundControls();
+  const background = useBackgroundControls(SCENES.start);
+  const icon = useIconAnchor(background);
   const top = useTopBarTop();
   const column = useColumnWidth();
   const bottomGap = useBottomGap();
@@ -321,8 +324,10 @@ export default function ReturningUser({navigation}) {
   const body = lockBody ?? notice;
   const faceIcon = name => (name === 'Face ID' ? <Icon name="faceIdSmall" color={colors.textOnPrimary} /> : null);
   const group = (
-    <View style={[styles.group, {width: column}]}>
-      <LogoTile />
+    <View style={[styles.group, {width: column}]} onLayout={icon.onLayout}>
+      <View ref={icon.ref} onLayout={icon.onLayout} collapsable={false}>
+        <LogoTile />
+      </View>
       <View style={styles.copy}>
         <Text style={[type.title, styles.center]} accessibilityRole="header">
           {restoring ? 'Restore your wallet' : 'Valu Wallet is locked'}
@@ -382,7 +387,7 @@ export default function ReturningUser({navigation}) {
     <BackdropSourceContext.Provider value={root}>
       <StatusBar barStyle={barStyle} />
       <View ref={root} collapsable={false} style={styles.root}>
-        <OnboardingBackground scene={background.scene} opacity={background.opacity} />
+        <OnboardingBackground scene={background.scene} opacity={background.opacity} iconY={background.iconY} />
         {stacked ? (
           // Large system text: the group and the buttons in one scrolling column (accessibility rule 6).
           <ScrollView contentContainerStyle={[styles.flow, {paddingTop: top + 16, paddingBottom: bottomGap}]}>

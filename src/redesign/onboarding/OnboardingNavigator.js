@@ -39,7 +39,7 @@ const Stack = createStackNavigator();
 
 // The background scene of each screen, from its Paper artboard (see gradientMorph.js).
 export const SCENE_FOR = {
-  [ROUTES.welcome]: SCENES.hero,
+  [ROUTES.welcome]: SCENES.start,
   [ROUTES.valuId]: SCENES.dense,
   [ROUTES.importPhrase]: SCENES.dense,
   [ROUTES.importKey]: SCENES.dense,
@@ -111,7 +111,8 @@ function Screens({background, onRoute, add, path}) {
     pending.current = null;
     // No glow on the camera screen (DESIGN.md): it fades where it is.
     if (name === ROUTES.scanQr) background.setScene({strength: 0});
-    else background.setScene(SCENE_FOR[name] ?? SCENES.hero);
+    // Add profile shows no logo on Welcome (only its sheet): no light behind an icon.
+    else background.setScene(add && name === ROUTES.welcome ? SCENES.hero : SCENE_FOR[name] ?? SCENES.hero);
   };
   useEffect(() => () => clearTimeout(fallback.current), []);
   const onFocus = name => {
@@ -165,7 +166,7 @@ export default function OnboardingNavigator({navigation, route: shellRoute, mode
     () => ({...theme, dark, colors: {...theme.colors, background: 'transparent'}}),
     [theme, dark],
   );
-  const background = useBackgroundControls();
+  const background = useBackgroundControls(add ? SCENES.hero : SCENES.start);
   const [route, setRoute] = useState(ROUTES.welcome);
   // "Restore from backup" on the unlock screen (option B): the onboarding opens while wallets are
   // on this phone. Read once, when the onboarding opens.
@@ -190,7 +191,7 @@ export default function OnboardingNavigator({navigation, route: shellRoute, mode
         <StatusBar barStyle={barStyle} />
         <SheetHost>
         <View ref={root} collapsable={false} style={styles.root}>
-          <OnboardingBackground scene={background.scene} opacity={background.opacity} />
+          <OnboardingBackground scene={background.scene} opacity={background.opacity} iconY={background.iconY} />
           <ThemeProvider value={clearTheme}>
             <ContentFadeContext.Provider value={true}>
               <SharedBack visible={!NO_BACK.includes(route) || ((add || restoring) && route === ROUTES.welcome)}>

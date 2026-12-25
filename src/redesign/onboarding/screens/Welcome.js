@@ -20,6 +20,7 @@ import Animated, {
 import {type} from '../../theme/tokens';
 import {themedStyles, useColors} from '../../theme/theme';
 import ValuButton, {TextLink} from '../../components/ValuButton';
+import useIconAnchor from '../../components/useIconAnchor';
 import {FadeView, LogoTile, TopBar, useBottomGap, useColumnWidth} from '../../components/Layout';
 import Sheet from '../../components/Sheet';
 import {
@@ -121,6 +122,7 @@ export default function Welcome({navigation, route}) {
   const colors = useColors();
   const styles = useStyles();
   const ob = useOnboarding();
+  const icon = useIconAnchor(ob.background);
   const afterImport = useAfterImport(ob, navigation);
   const reduce = useReducedMotion();
   const bottomGap = useBottomGap();
@@ -478,23 +480,26 @@ export default function Welcome({navigation, route}) {
           group={
             // Large text: the title takes the whole column width.
             <View
+              onLayout={icon.onLayout}
               style={[
                 styles.group,
                 {width: stackedText ? columnWidth : Math.min(298, columnWidth)},
                 column && {paddingBottom: column.pad, gap: column.gap},
               ]}>
-              <Animated.View style={logoStyle}>
-                {column && column.logo < WELCOME_COLUMN.logo ? (
-                  // The frame takes the smaller size in the column; the tile scales inside it.
-                  <View style={[styles.logoFit, {width: column.logo, height: column.logo}]}>
-                    <View style={{transform: [{scale: column.logo / WELCOME_COLUMN.logo}]}}>
-                      <LogoTile onPress={onLogoTap} tileStyle={tileStyle} />
+              <View ref={icon.ref} onLayout={icon.onLayout} collapsable={false}>
+                <Animated.View style={logoStyle}>
+                  {column && column.logo < WELCOME_COLUMN.logo ? (
+                    // The frame takes the smaller size in the column; the tile scales inside it.
+                    <View style={[styles.logoFit, {width: column.logo, height: column.logo}]}>
+                      <View style={{transform: [{scale: column.logo / WELCOME_COLUMN.logo}]}}>
+                        <LogoTile onPress={onLogoTap} tileStyle={tileStyle} />
+                      </View>
                     </View>
-                  </View>
-                ) : (
-                  <LogoTile onPress={onLogoTap} tileStyle={tileStyle} />
-                )}
-              </Animated.View>
+                  ) : (
+                    <LogoTile onPress={onLogoTap} tileStyle={tileStyle} />
+                  )}
+                </Animated.View>
+              </View>
               <Animated.View style={[styles.copy, copyStyle]} onLayout={stacked ? measure('copy') : undefined}>
                 <Text style={[type.title, styles.title]} accessibilityRole="header">
                   Own your identity
