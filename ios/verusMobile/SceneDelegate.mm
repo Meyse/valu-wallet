@@ -145,7 +145,7 @@ RCT_EXPORT_METHOD(setPromptOpen:(BOOL)open)
   circle.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
                             UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
   circle.layer.cornerRadius = 40;
-  circle.backgroundColor = [UIColor colorWithWhite:1 alpha:0x1F / 255.0];
+  circle.backgroundColor = [UIColor colorNamed:@"CoverDisc"];
   circle.layer.borderWidth = 1;
   circle.layer.borderColor = [UIColor colorWithWhite:1 alpha:0x2E / 255.0].CGColor;
   UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:28
