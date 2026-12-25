@@ -41,7 +41,8 @@ import {ID_REFUSALS} from '../../credentials/freeValuId';
 import {ROUTES} from '../../logic/steps';
 import {useOnboarding} from '../OnboardingContext';
 import {CenteredTitle, ValuIdLine, useNoWayBack} from '../profileParts';
-import {colors, type} from '../../theme/tokens';
+import {type} from '../../theme/tokens';
+import {themedStyles, useColors} from '../../theme/theme';
 
 const AVATAR = 112;
 // The photo's ring (Figma V4: 128 with a 4 pt gradient stroke around the 112 photo).
@@ -69,6 +70,7 @@ function IconDisc({icon, size}) {
 // The hexagon: the fill, and the stroke drawn 8 wide inside a clip of the shape (4 pt inside).
 // frame: the large-text box ({width, height}, hexFrameFor), drawn 1:1 with longer straight sides.
 export function Hexagon({color, scale = 1, frame = null}) {
+  const colors = useColors();
   const w = frame ? frame.width : HEX_W;
   const h = frame ? frame.height : HEX_H;
   const d = frame ? hexPathSized(w, h) : HEX_PATH;
@@ -80,7 +82,7 @@ export function Hexagon({color, scale = 1, frame = null}) {
         </ClipPath>
       </Defs>
       <G clipPath="url(#hexClip)">
-        <Path d={d} fill="#000000" fillOpacity={0.32} />
+        <Path d={d} fill={colors.hexagonFill} fillOpacity={colors.hexagonFillOpacity} />
         <Path d={d} fill="none" stroke={color} strokeWidth={8} />
       </G>
     </Svg>
@@ -94,6 +96,8 @@ function LinkRoom() {
 }
 
 export default function WelcomeValuMe({navigation}) {
+  const colors = useColors();
+  const styles = useStyles();
   const ob = useOnboarding();
   const top = useTopBarTop();
   const bottomGap = useBottomGap();
@@ -233,7 +237,7 @@ export default function WelcomeValuMe({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1},
   scroll: {flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 24},
   column: {alignItems: 'center', gap: 32},
@@ -247,4 +251,4 @@ const styles = StyleSheet.create({
   bodyText: {color: colors.text, textAlign: 'center'},
   footer: {alignItems: 'center', paddingTop: 12},
   center: {textAlign: 'center'},
-});
+}));

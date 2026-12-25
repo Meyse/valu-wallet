@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Splash background: the Valu logo centred over the dark splash colour (as the Android 12+ splash) -->
+<!-- Splash background: the Valu logo centred over the splash colour (as the Android 12+ splash) -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
 
     <item

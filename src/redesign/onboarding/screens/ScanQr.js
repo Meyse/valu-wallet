@@ -1,7 +1,7 @@
 // R03d Scan QR code: camera view, dim overlay with a 218 x 218 window, corner marks, close mark
 // and one hint line. A valid phrase or key goes on to the password step.
 import React, {useEffect, useRef, useState} from 'react';
-import {Platform, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {Platform, StatusBar, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {Text} from '../../components/Text';
 import {useIsFocused} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -10,13 +10,15 @@ import Svg, {Path} from 'react-native-svg';
 import {BACK_LEFT_ANDROID, BackButton, FadeView, useTopBarTop} from '../../components/Layout';
 import {classifyScannedText} from '../../logic/importValidation';
 import {ROUTES} from '../../logic/steps';
-import {colors, radius, type} from '../../theme/tokens';
+import {radius, type} from '../../theme/tokens';
+import {themedStyles, useColors} from '../../theme/theme';
 import {useOnboarding} from '../OnboardingContext';
 import {useAfterImport} from '../import/afterImport';
 
 const WINDOW = 218;
 
 function Corner({style, rotate}) {
+  const styles = useStyles();
   return (
     <Svg width={18} height={18} style={[styles.corner, style, {transform: [{rotate}]}]}>
       <Path d="M1.5 18V5.5A4 4 0 0 1 5.5 1.5H18" stroke="#FFFFFF" strokeWidth={3} fill="none" />
@@ -27,6 +29,8 @@ function Corner({style, rotate}) {
 const IS_ANDROID = Platform.OS === 'android';
 
 export default function ScanQr({navigation}) {
+  const colors = useColors();
+  const styles = useStyles();
   const ob = useOnboarding();
   const afterImport = useAfterImport(ob, navigation);
   const focused = useIsFocused();
@@ -81,6 +85,8 @@ export default function ScanQr({navigation}) {
     <CameraScope position="back" scan={scan}>
       {({device, scanner, fail}) => (
     <View style={styles.flex} testID="scan-qr">
+      {/* The camera under a dark scrim, in both sets: light status bar icons. */}
+      {focused ? <StatusBar barStyle="light-content" /> : null}
       <FadeView style={styles.root}>
       {device && focused ? (
         <SafeCamera style={StyleSheet.absoluteFill} device={device} isActive={focused} codeScanner={scanner} onFail={fail} />
@@ -113,9 +119,9 @@ export default function ScanQr({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   flex: {flex: 1},
-  root: {...StyleSheet.absoluteFill, backgroundColor: colors.surfaceRaised},
+  root: {...StyleSheet.absoluteFill, backgroundColor: colors.cameraBackdrop},
   corner: {position: 'absolute'},
   // The hint and the errors sit on an opaque backing: over live camera video a scrim alone cannot
   // keep 4.5:1 (a white frame gave 3.3:1 for the hint, 1.4:1 for an error; accessibility rule 1).
@@ -134,4 +140,4 @@ const styles = StyleSheet.create({
   close: {position: 'absolute', left: 20},
   // Android: a 48 dp high centred row at the top of every top row; the circle's left edge is BACK_LEFT_ANDROID.
   closeAndroid: top => ({top, left: BACK_LEFT_ANDROID, height: 48, justifyContent: 'center'}),
-});
+}));

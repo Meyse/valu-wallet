@@ -3,7 +3,7 @@
 // (Max, 2026-12-08): Edit profile (2026-12-17), Recovery, Security, Lock wallet, Old wallet UI. Remove account: the open
 // account only, never the last one ("Only account").
 import React, {useCallback, useState} from 'react';
-import {Pressable, ScrollView, StyleSheet, View} from 'react-native';
+import {Pressable, ScrollView, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useFocusEffect} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -15,7 +15,8 @@ import {useBiometry} from '../logic/biometryCache';
 import {setRedesignEnabled} from '../state/redesignState';
 import {TAB_BAR_CLEARANCE} from '../home/tabBarMetrics';
 import {DebugRows} from '../home/SettingsScreen';
-import {colors, type} from '../theme/tokens';
+import {type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import {GradientOutline, ProfileIcon, ProfilePhoto, useShownProfile} from './AccountUi';
 import {useValuIdRecheck} from '../state/valuIdClaim';
 import {useLastIdentityState} from '../state/identityState';
@@ -26,11 +27,14 @@ import {useOneIdPerApp} from '../state/useOneIdPerApp';
 import {profileValuId, securityRowValue} from './accountList';
 import {lockWallet} from './accountActions';
 import {useAccounts} from './AccountsContext';
-import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
+import {pressedStyle, rippleClip, useRipples} from '../components/press';
 
 const DEV = typeof __DEV__ !== 'undefined' && __DEV__;
 
 function Row({title, value, valueIcon, valueColor, chevron = true, onPress, disabled, danger, testID, busy}) {
+  const colors = useColors();
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   return (
     <Pressable
       onPress={disabled || busy ? undefined : onPress}
@@ -58,10 +62,19 @@ function Row({title, value, valueIcon, valueColor, chevron = true, onPress, disa
   );
 }
 
-const Card = ({children}) => <View style={styles.card}>{children}</View>;
-const Divider = () => <View style={styles.divider} />;
+const Card = ({children}) => {
+  const styles = useStyles();
+  return <View style={styles.card}>{children}</View>;
+};
+const Divider = () => {
+  const styles = useStyles();
+  return <View style={styles.divider} />;
+};
 
 export default function AccountTab({navigation}) {
+  const colors = useColors();
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const ctx = useAccounts();
   const open = useSelector(state => state.authentication.activeAccount);
@@ -133,7 +146,7 @@ export default function AccountTab({navigation}) {
             </Pressable>
             <GradientOutline radius={70} width={4} />
             <View style={styles.badge} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <Icon name="valuMark" size={15} />
+              <Icon name="valuMark" size={15} onFill />
             </View>
           </View>
           <Pressable
@@ -223,7 +236,7 @@ export default function AccountTab({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1, backgroundColor: colors.surface},
   scroll: {paddingHorizontal: 16, paddingTop: 48, gap: 16},
   head: {alignItems: 'center', gap: 16, marginBottom: 40},
@@ -239,7 +252,7 @@ const styles = StyleSheet.create({
     height: 28,
     borderRadius: 14,
     borderWidth: 1.75,
-    borderColor: '#000000',
+    borderColor: colors.badgeEdge,
     backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
@@ -260,4 +273,4 @@ const styles = StyleSheet.create({
   divider: {height: 1, backgroundColor: colors.borderSubtle},
   dim: {opacity: 0.4},
   pressed: {opacity: 0.8},
-});
+}));

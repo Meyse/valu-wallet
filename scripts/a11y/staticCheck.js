@@ -1,6 +1,6 @@
 // Static accessibility checks for src/redesign (rules 4, 5, 6, 7 and the name part of rule 8 of
 // .claude/skills/accessibility/SKILL.md). It reads the source; it does not run the app, so it only
-// sees literal values (numbers in styles and props, StyleSheet.create in the same file).
+// sees literal values (numbers in styles and props, StyleSheet.create and themedStyles in the same file).
 //
 //   rule 4  touch area below 44 pt (iOS) or 48 dp (Android), size + hitSlop       fail
 //   rule 5  font size below 11                                                     fail
@@ -74,11 +74,14 @@ function iconSizes() {
 const both = (v) => ({ios: v, android: v});
 
 // The foregrounds of the contrast table: token names, hex values (upper case), and
-// colour@opacity for a node opacity. A hex that equals a listed token's value counts as that token.
+// colour@opacity for a node opacity (a number, or the token name of an opacity). A token counts by its
+// dark and its light value together, so a hex in the code never counts as the token whose dark value it
+// has: it would not change in the light set.
 function tableColours() {
-  const {colors} = load(path.join(SRC, 'theme/tokens.js'));
+  const {palettes} = load(path.join(SRC, 'theme/tokens.js'));
+  const colors = palettes.dark.page;
   const {PAIRS} = load(path.join(SRC, 'theme/contrastPairs.js'));
-  const hex = (c) => (colors[c] ?? c).toUpperCase();
+  const hex = (c) => (c in colors ? `${colors[c]}|${palettes.light.page[c]}` : c).toUpperCase();
   // A text colour must be measured as text (4.5:1); an icon colour as text or as a graphic.
   const plain = {text: new Set(), icon: new Set()};
   const withOpacity = new Set();
@@ -108,7 +111,16 @@ function checkFile(file, icons, table, code = fs.readFileSync(file, 'utf8')) {
     return [{level: 'fail', rule: 0, file: rel, line: e.loc?.line ?? 1, value: '', message: `Cannot parse: ${e.message}`}];
   }
 
-  // Top-level constants and StyleSheet.create maps of this file.
+  // The style object of StyleSheet.create({...}) or of themedStyles(colors => ({...})) (theme/theme.js).
+  const sheetObject = (init) => {
+    if (init.type !== 'CallExpression') return null;
+    const arg = init.arguments[0];
+    if (init.callee.type === 'MemberExpression' && init.callee.object.name === 'StyleSheet' && init.callee.property.name === 'create') return arg?.type === 'ObjectExpression' ? arg : null;
+    if (init.callee.name === 'themedStyles' && arg?.type === 'ArrowFunctionExpression' && arg.body.type === 'ObjectExpression') return arg.body;
+    return null;
+  };
+
+  // Top-level constants and style sheets of this file.
   const consts = {};
   const sheets = {};
   for (const stmt of ast.program.body) {
@@ -117,19 +129,15 @@ function checkFile(file, icons, table, code = fs.readFileSync(file, 'utf8')) {
     for (const d of decl.declarations) {
       if (d.id.type !== 'Identifier' || !d.init) continue;
       consts[d.id.name] = d.init;
-      const init = d.init;
-      if (
-        init.type === 'CallExpression' &&
-        init.callee.type === 'MemberExpression' &&
-        init.callee.object.name === 'StyleSheet' &&
-        init.callee.property.name === 'create' &&
-        init.arguments[0]?.type === 'ObjectExpression'
-      ) {
+      const sheet = sheetObject(d.init);
+      if (sheet) {
         const map = {};
-        for (const p of init.arguments[0].properties) {
+        for (const p of sheet.properties) {
           if (p.type === 'ObjectProperty' && p.value.type === 'ObjectExpression') map[p.key.name ?? p.key.value] = p.value;
         }
-        sheets[d.id.name] = map;
+        // `const useStyles = themedStyles(...)`: the components read it as `const styles = useStyles()`.
+        const name = d.id.name.replace(/^use([A-Z])/, (all, c) => c.toLowerCase());
+        sheets[name] = map;
       }
     }
   }
@@ -315,6 +323,7 @@ function checkFile(file, icons, table, code = fs.readFileSync(file, 'utf8')) {
   }
   const NO_PAINT = new Set(['transparent', 'none']);
   const colourHex = (v) => (v.startsWith('token:') ? table.hex(v.slice(6)) : v.toUpperCase());
+  const opacityName = (o) => (typeof o === 'string' ? o : `${o * 100} %`);
   const colourName = (v) => (v.startsWith('token:') ? v.slice(6) : v);
   function checkColour(node, valueNode, kind, opacities = [], scope = null) {
     const reason = reasonText(node.loc.start.line, node.loc.end.line);
@@ -325,7 +334,7 @@ function checkFile(file, icons, table, code = fs.readFileSync(file, 'utf8')) {
       const h = colourHex(v);
       const listed = opacities.length ? opacities.every((o) => table.withOpacity.has(`${h}@${o}`)) : plain.has(h);
       if (!listed && reason) {
-        add('warn', kind === 'icon' ? 2 : 1, node, colourName(v) + (opacities.length ? ` at ${opacities.map((o) => o * 100).join(', ')} %` : ''), `colour not measured (a11y-reason: ${reason})`);
+        add('warn', kind === 'icon' ? 2 : 1, node, colourName(v) + (opacities.length ? ` at ${opacities.map(opacityName).join(', ')}` : ''), `colour not measured (a11y-reason: ${reason})`);
         continue;
       }
       if (!plain.has(h) && !opacities.length) {
@@ -333,7 +342,7 @@ function checkFile(file, icons, table, code = fs.readFileSync(file, 'utf8')) {
       }
       for (const o of opacities) {
         if (!table.withOpacity.has(`${h}@${o}`)) {
-          add('fail', 1, node, `${colourName(v)} at ${o * 100} %`, 'text colour + opacity not in the contrast table (theme/contrastPairs.js): add its pair');
+          add('fail', 1, node, `${colourName(v)} at ${opacityName(o)}`, 'text colour + opacity not in the contrast table (theme/contrastPairs.js): add its pair');
         }
       }
     }
@@ -438,7 +447,9 @@ function checkFile(file, icons, table, code = fs.readFileSync(file, 'utf8')) {
         // object that sets no colour (a dim style); both platform values count.
         const st = styleObjects(attrExpr(attr(el, 'style')));
         const opacitiesOf = (o) => {
-          const v = prop(o, 'opacity') && num(prop(o, 'opacity').value);
+          const node = prop(o, 'opacity')?.value;
+          if (node?.type === 'MemberExpression' && node.object.name === 'colors') return [node.property.name];
+          const v = node && num(node);
           return v ? [...new Set([v.ios, v.android])].filter((x) => x < 1) : [];
         };
         const shared = st.objs.filter((o) => !prop(o, 'color')).flatMap(opacitiesOf);

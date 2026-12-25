@@ -2,22 +2,26 @@
 // back, Total Balance, the bar chart with its range row, and the wallet's coins. A coin opens the
 // coin detail.
 import React, {useState} from 'react';
-import {Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {Platform, Pressable, ScrollView, View, useWindowDimensions} from 'react-native';
 import {Text, stackStyles, useStacked} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BACK_SIZE, TopBar, useTopBarTop} from '../components/Layout';
 import {formatCrypto} from '../logic/balances';
-import {colors, type} from '../theme/tokens';
+import {type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import {BalanceBlock, BarChart, useChartPoint, CoinAvatar, MoneyIcon, RangeRow, chartWidth} from './parts';
 import {fiatText, flatSeries, sampleSeries, scrubLabel} from './moneyLogic';
 import {useSampleChart} from './moneyPreview';
 import {useMoneyOverview} from './useMoneyData';
-import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
+import {pressedStyle, rippleClip, useRipples} from '../components/press';
 
 // Mockup: the balance block starts 27 under the back button; a small phone keeps that room.
 const TALL = 740;
 
 function AssetRow({asset, symbol, showBalance, divider, onPress}) {
+  const colors = useColors();
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const fiat = fiatText(symbol, asset.fiat);
   const amount = `${asset.known ? formatCrypto(asset.crypto) : '—'} ${asset.ticker}`;
   const funded = asset.fiat != null && asset.fiat.isGreaterThan(0);
@@ -62,6 +66,7 @@ function AssetRow({asset, symbol, showBalance, divider, onPress}) {
 const BAR_COVERS = Platform.OS === 'ios';
 
 export default function MoneyDetailsScreen({navigation}) {
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const top = useTopBarTop();
   const {width, height} = useWindowDimensions();
@@ -122,7 +127,7 @@ export default function MoneyDetailsScreen({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1, backgroundColor: colors.surface},
   white: {color: colors.text},
   shrink: {flexShrink: 1},
@@ -140,4 +145,4 @@ const styles = StyleSheet.create({
   rowRightStacked: {maxWidth: '100%', flexShrink: 1},
   small: {fontFamily: type.body.fontFamily, fontSize: 13, lineHeight: 16},
   quiet: {color: colors.textSecondary, opacity: 0.8},
-});
+}));

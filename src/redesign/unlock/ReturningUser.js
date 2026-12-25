@@ -10,7 +10,7 @@
 // the one entry). A typed password that opens the account after Face ID gave a wrong one replaces
 // the one entry.
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Alert, Keyboard, Platform, ScrollView, StatusBar, StyleSheet, View} from 'react-native';
+import {Alert, Keyboard, Platform, ScrollView, StatusBar, View} from 'react-native';
 import {Text, useStacked} from '../components/Text';
 import {useDispatch, useSelector} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
@@ -31,9 +31,10 @@ import {
 import {profileDisplayName} from '../accounts/accountList';
 import {useProfileLook} from '../state/profileLook';
 import OnboardingBackground, {useBackgroundControls} from '../components/OnboardingBackground';
+import {SCENES} from '../components/gradientMorph';
+import useIconAnchor from '../components/useIconAnchor';
 import Sheet, {BackdropSourceContext} from '../components/Sheet';
 import PasswordPill from '../components/PasswordPill';
-import {useDarkSystemStyle} from '../components/darkSystemStyle';
 import ValuButton, {TextLink} from '../components/ValuButton';
 import {ErrorText, LogoTile, useBottomGap, useColumnWidth, useTopBarTop} from '../components/Layout';
 import Icon from '../components/Icon';
@@ -44,7 +45,8 @@ import {lockStateAtStart, readSecret} from './deviceLockUnlock';
 import {useDeviceLockWords} from './useDeviceLockWords';
 import {deviceLockButton} from '../onboarding/deviceLockProbe';
 import {useDeeplinkForward} from '../state/useDeeplinkForward';
-import {colors, type} from '../theme/tokens';
+import {type} from '../theme/tokens';
+import {themedStyles, useBarStyle, useColors} from '../theme/theme';
 
 const PROMPT = 'Authenticate to unlock Valu Wallet';
 
@@ -63,9 +65,13 @@ const isBioStorageError = e => {
 };
 
 export default function ReturningUser({navigation}) {
+  const colors = useColors();
+  const styles = useStyles();
+  const barStyle = useBarStyle();
   const dispatch = useDispatch();
   const root = useRef(null);
-  const background = useBackgroundControls();
+  const background = useBackgroundControls(SCENES.start);
+  const icon = useIconAnchor(background);
   const top = useTopBarTop();
   const column = useColumnWidth();
   const bottomGap = useBottomGap();
@@ -281,7 +287,7 @@ export default function ReturningUser({navigation}) {
         {text: 'Keep profile', style: 'cancel'},
         {text: 'Remove profile', style: 'destructive', onPress: () => removeDead(accountHash)},
       ],
-      {cancelable: true, userInterfaceStyle: 'dark'},
+      {cancelable: true},
     );
   };
   const lockBody = {
@@ -311,9 +317,6 @@ export default function ReturningUser({navigation}) {
     if (await unlock(password)) setSheetOpen(false);
   };
 
-  // iOS: the dark system style (dark keyboard and system parts on this dark screen).
-  useDarkSystemStyle();
-
   // Lock screen A: the start screen, locked. The logo tile and one line; the line under it only
   // when there is something to say (a notice, a lock state, an error). It names the wallet, never a
   // profile: one Face ID or password opens all profiles.
@@ -321,8 +324,10 @@ export default function ReturningUser({navigation}) {
   const body = lockBody ?? notice;
   const faceIcon = name => (name === 'Face ID' ? <Icon name="faceIdSmall" color={colors.textOnPrimary} /> : null);
   const group = (
-    <View style={[styles.group, {width: column}]}>
-      <LogoTile />
+    <View style={[styles.group, {width: column}]} onLayout={icon.onLayout}>
+      <View ref={icon.ref} onLayout={icon.onLayout} collapsable={false}>
+        <LogoTile />
+      </View>
       <View style={styles.copy}>
         <Text style={[type.title, styles.center]} accessibilityRole="header">
           {restoring ? 'Restore your wallet' : 'Valu Wallet is locked'}
@@ -380,9 +385,9 @@ export default function ReturningUser({navigation}) {
 
   return (
     <BackdropSourceContext.Provider value={root}>
-      <StatusBar barStyle="light-content" />
+      <StatusBar barStyle={barStyle} />
       <View ref={root} collapsable={false} style={styles.root}>
-        <OnboardingBackground scene={background.scene} opacity={background.opacity} />
+        <OnboardingBackground scene={background.scene} opacity={background.opacity} iconY={background.iconY} />
         {stacked ? (
           // Large system text: the group and the buttons in one scrolling column (accessibility rule 6).
           <ScrollView contentContainerStyle={[styles.flow, {paddingTop: top + 16, paddingBottom: bottomGap}]}>
@@ -430,7 +435,7 @@ export default function ReturningUser({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1, backgroundColor: colors.surface},
   // The group as on the start screen (Welcome): centred on the screen, the logo 83 above the centre.
   centerFill: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center'},
@@ -442,4 +447,4 @@ const styles = StyleSheet.create({
   flow: {flexGrow: 1},
   centerFlow: {flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 24},
   field: {gap: 8},
-});
+}));

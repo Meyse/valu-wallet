@@ -1,12 +1,15 @@
 // Buttons of the design language (DESIGN.md, Primary button, Text button, Sheet buttons).
 import React from 'react';
-import {ActivityIndicator, Platform, Pressable, StyleSheet, View} from 'react-native';
+import {ActivityIndicator, Platform, Pressable, View} from 'react-native';
 import {Text} from './Text';
-import {colors, radius, type} from '../theme/tokens';
-import {RIPPLE, RIPPLE_ON_LIGHT, pressedStyle, rippleClip} from './press';
+import {radius, type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
+import {pressedStyle, rippleClip, useRipples} from './press';
 import {useCountAsActionsLink} from './bottomActions';
 
-// variant: 'primary' (white, screen level), 'accent' (blue, the confirm button of a sheet),
+// variant (colours of the dark set; in the light set 'primary' and 'accent' are both blue with a white
+// label and 'subtle' is neutral grey, DESIGN.md "Light set"):
+// 'primary' (white, screen level), 'accent' (blue, the confirm button of a sheet),
 // 'secondary' (white, no border; no sheet uses it since 2026-12-15: a lone sheet button is 'accent'),
 // 'subtle' (dark fill, thin light outline, white label: the second button of every pair, in a sheet
 // and on Welcome; DESIGN.md "Sheet and alert"),
@@ -30,10 +33,17 @@ export default function ValuButton({
   icon,
   hitSlop,
 }) {
+  const colors = useColors();
+  const {RIPPLE, RIPPLE_ON_PRIMARY, RIPPLE_ON_ACCENT} = useRipples();
+  const styles = useStyles();
   const isAccent = variant === 'accent';
   const isSubtle = variant === 'subtle';
   const isDanger = variant === 'danger';
-  const textColor = isAccent || isSubtle ? colors.text : isDanger ? colors.surface : colors.textOnPrimary;
+  // Light set: a disabled filled button is grey with a grey label that can be read. A loading one
+  // keeps its fill and its spinner.
+  const greyed = disabled && !loading && !isSubtle && colors.fillDisabled != null;
+  const fillText = isAccent ? colors.textOnAccent : isDanger ? colors.textOnDanger : colors.textOnPrimary;
+  const textColor = greyed ? colors.textDisabled : isSubtle ? colors.text : fillText;
   const off = disabled || loading;
 
   return (
@@ -45,7 +55,7 @@ export default function ValuButton({
       accessibilityState={{disabled: off, busy: loading}}
       accessibilityHint={accessibilityHint}
       hitSlop={hitSlop}
-      android_ripple={off ? undefined : isAccent || isSubtle ? RIPPLE : RIPPLE_ON_LIGHT}
+      android_ripple={off ? undefined : isAccent ? RIPPLE_ON_ACCENT : isSubtle ? RIPPLE : RIPPLE_ON_PRIMARY}
       style={({pressed}) => [
         rippleClip,
         styles.base,
@@ -53,6 +63,9 @@ export default function ValuButton({
         variant === 'primary' && styles.primaryBorder,
         !off && pressedStyle(pressed, styles.pressed),
         disabled && styles.disabled,
+        // The grey fill takes the place of the dim; a loading button that is also disabled is not dimmed.
+        disabled && !isSubtle && colors.fillDisabled != null && styles.undimmed,
+        greyed && styles.greyed,
         style,
       ]}>
       <View style={styles.inner}>
@@ -124,6 +137,8 @@ export function PairRow({style, fixed, children}) {
 // button's label (type.button, Max 2026-12-16). Both hug their label; touch area 44 pt / 48 dp.
 // In the bottom action area of a step it counts as its text button (bottomActions.js).
 export function TextLink({label, onPress, style, testID, align = 'center'}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   useCountAsActionsLink();
   return (
     <Pressable
@@ -139,7 +154,7 @@ export function TextLink({label, onPress, style, testID, align = 'center'}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   base: {
     // minHeight: the button grows with the system text size and its label wraps (rule 6).
     minHeight: BUTTON_HEIGHT,
@@ -154,14 +169,17 @@ const styles = StyleSheet.create({
   primaryBorder: {borderWidth: 1, borderColor: colors.borderOnLight},
   accent: {backgroundColor: colors.accentFill},
   danger: {backgroundColor: colors.error},
-  subtle: {backgroundColor: colors.fillSubtle, borderWidth: 1, borderColor: colors.border},
+  subtle: {backgroundColor: colors.buttonSubtle, borderWidth: 1, borderColor: colors.buttonSubtleBorder},
   pressed: {opacity: 0.85},
   // The designs define no disabled style (DESIGN.md, Open points). The flow note keeps
-  // Continue "off" on error screens; this build dims it to 40 %.
+  // Continue "off" on error screens; this build dims it to 40 % (dark set, and the second button of
+  // the light set). A filled button of the light set is grey in place of that.
   disabled: {opacity: 0.4},
+  undimmed: {opacity: 1},
+  greyed: {backgroundColor: colors.fillDisabled},
   label: {flexShrink: 1, textAlign: 'center'},
   link: {minHeight: TEXT_LINK_HEIGHT, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 12, borderRadius: radius.full, maxWidth: '100%'},
   // iOS: a plain system button dims its label while pressed.
   linkPressed: {opacity: 0.3},
   linkText: {color: colors.primary, textAlign: 'center'},
-});
+}));

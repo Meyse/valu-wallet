@@ -224,7 +224,7 @@ export class VerusMobile extends React.Component {
           </NavigationContainer>
         </Portal.Host>
         <Modal
-          // Redesign: the dark splash shows at once. A fade let the screen under it show through
+          // Redesign: the splash shows at once. A fade let the screen under it show through
           // for about a quarter second between the launch screen and the splash.
           animationType={this.state.loading && !getRedesignState().enabled ? "fade" : "none"}
           transparent={false}

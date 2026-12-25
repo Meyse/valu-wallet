@@ -7,13 +7,14 @@
 // phrase, a private key or free text (ShowSecret, secretLane.js). NFC chip: the chip password
 // screen. The NFC way is hidden on a phone without NFC. Cloud: the backup password screen (CloudPassword).
 import React, {useEffect, useRef, useState} from 'react';
-import {Platform, Pressable, StyleSheet, View} from 'react-native';
+import {Platform, Pressable, View} from 'react-native';
 import {Text} from '../../components/Text';
 import {useFocusEffect} from '@react-navigation/native';
 import {FadeView, TopBar, useBottomGap, useColumnWidth} from '../../components/Layout';
 import Sheet from '../../components/Sheet';
 import Icon from '../../components/Icon';
-import {colors, radius, type} from '../../theme/tokens';
+import {radius, type} from '../../theme/tokens';
+import {themedStyles, useColors} from '../../theme/theme';
 import {ELECTRUM} from '../../../utils/constants/intervalConstants';
 import {backupLosesPrivateKey} from '../../../utils/cloudBackup/cloudBackup';
 import {BACKUP_ROUTES, useBackup} from '../BackupContext';
@@ -24,7 +25,7 @@ import BackupWaySheet from '../BackupWaySheet';
 import {openSettingsThen} from '../../cloud/openSettingsThen';
 import {useAfterDismiss} from '../../components/useAfterDismiss';
 import {afterSecureScreens} from '../../components/useSecureScreen';
-import {RIPPLE, pressedStyle, rippleClip} from '../../components/press';
+import {pressedStyle, rippleClip, useRipples} from '../../components/press';
 
 // Android: the wait between one sheet and the next (it reports no dismiss). iOS opens the next
 // sheet from the closing sheet's onDismiss (useAfterDismiss).
@@ -32,6 +33,9 @@ const AFTER_SHEET_MS = 320;
 const IS_IOS = Platform.OS === 'ios';
 
 function WayRow({icon, title, body, onPress, testID}) {
+  const colors = useColors();
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   return (
     <Pressable
       onPress={onPress}
@@ -53,6 +57,8 @@ function WayRow({icon, title, body, onPress, testID}) {
 }
 
 export default function ChooseWay({navigation, route}) {
+  const colors = useColors();
+  const styles = useStyles();
   const {setPhrase, setSecret, cloud, finish, entered} = useBackup();
   // null while the store loads; then the sheet (cloud) or the screen without cloud.
   const sheetMode = cloud.mode == null ? null : cloud.mode !== 'none';
@@ -344,7 +350,7 @@ export default function ChooseWay({navigation, route}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1},
   content: {position: 'absolute', alignSelf: 'center', gap: 40},
   header: {alignItems: 'center', gap: 8},
@@ -352,7 +358,7 @@ const styles = StyleSheet.create({
     width: 96,
     height: 96,
     borderRadius: radius.tile,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: colors.fillAppTile,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 16,
@@ -371,7 +377,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.borderSubtle,
   },
-  rowPressed: {backgroundColor: '#FFFFFF0A'},
+  rowPressed: {backgroundColor: colors.fillTile},
   rowTile: {
     width: 40,
     height: 40,
@@ -381,4 +387,4 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   rowText: {flex: 1, gap: 0},
-});
+}));

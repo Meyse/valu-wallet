@@ -9,7 +9,7 @@
 // the keyboard at every text size (pinFooter), as on the phrase screen; with the keyboard closed it
 // is pinned only while the heading and the field show above it (restEnd).
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {Keyboard, Platform, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {Keyboard, Platform, View, useWindowDimensions} from 'react-native';
 import {TEXT_FIELD_LABEL, Text, TextInput} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {DenseScreen, ErrorText, HeaderButton, Heading, StepBlock, TopBar, useRevealOnFocus} from '../../components/Layout';
@@ -18,7 +18,8 @@ import {checkPrivateKey} from '../../logic/importValidation';
 import {ROUTES} from '../../logic/steps';
 import {REVEAL_MARGIN} from '../../components/revealTarget';
 import {isShortScreen} from '../../components/shortScreen';
-import {colors, radius, type} from '../../theme/tokens';
+import {radius, type} from '../../theme/tokens';
+import {themedStyles, useColors} from '../../theme/theme';
 import {useOnboarding} from '../OnboardingContext';
 import {useAfterImport} from '../import/afterImport';
 import useSecureScreen from '../../components/useSecureScreen';
@@ -47,6 +48,8 @@ function KeyReveal({target, extra}) {
 }
 
 export default function ImportKey({navigation, route}) {
+  const colors = useColors();
+  const styles = useStyles();
   useSecureScreen();
   const ob = useOnboarding();
   const camera = useCameraGate(navigation);
@@ -199,7 +202,7 @@ const HINT_ROOM = 12; // room under the revealed hint
 const FIELD_MIN = 112;
 const FIELD_MIN_SHORT = 80;
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   content: {gap: 24},
   contentShort: {gap: 16},
   field: {
@@ -226,4 +229,4 @@ const styles = StyleSheet.create({
   inputShort: {minHeight: FIELD_MIN_SHORT - 2},
   // flexWrap: at large system text the two links take a line each (accessibility rule 6).
   links: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 32, minHeight: 44, marginTop: 8},
-});
+}));

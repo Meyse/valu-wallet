@@ -16,13 +16,13 @@
 // the bottom part fit the sheet; only at a very large text size, with the art at its smallest, does
 // the content scroll (nothing is cut).
 import React, {useEffect, useRef, useState} from 'react';
-import {AccessibilityInfo, Animated, Platform, Pressable, StyleSheet, View} from 'react-native';
+import {AccessibilityInfo, Animated, Platform, Pressable, View} from 'react-native';
 import {useSelector} from 'react-redux';
 import {Text} from '../components/Text';
 import ValuButton from '../components/ValuButton';
 import MovingBar from '../components/MovingBar';
 import {useReduceMotion} from '../components/stackMotion';
-import {RIPPLE, rippleClip} from '../components/press';
+import {rippleClip, useRipples} from '../components/press';
 import SheetScreen from '../credentials/SheetScreen';
 import {breakableId} from '../credentials/breakableId';
 import {
@@ -40,7 +40,8 @@ import {useValuIdSearchState} from '../state/valuIdSearch';
 import {useOneIdPerApp} from '../state/useOneIdPerApp';
 import {noteValuIdSheetClosed} from './valuIdSheetClosed';
 import {DOT_GAP, DOT_SIZE as DOT, dotsTapPage} from './valuIdDotsTap';
-import {colors, type} from '../theme/tokens';
+import {type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import ValuIdSlideArt, {SLIDE_ART_H, slideArtSize} from './ValuIdSlideArt';
 
 const IS_ANDROID = Platform.OS === 'android';
@@ -52,8 +53,7 @@ const TEXT_GAP = 8;
 // The art at its smallest (a very large text size on a short phone); then the content scrolls.
 const ART_MIN = 80;
 // The dot row: 8 dots, 10 apart, in a row with the touch height of a control.
-// Inactive dot: white at 0x57 / 255 (#FFFFFF57), 3:1 on the sheet surface (graphics).
-const DOT_IDLE = 87 / 255;
+// Inactive dot: the token opacityDot (dark: white at 0x57 / 255), 3:1 on the sheet surface (graphics).
 const DOTS_H = IS_ANDROID ? 48 : 44;
 const DOTS_W = 3 * 48;
 // At least this much room between the dots and the bottom part.
@@ -62,6 +62,7 @@ const PENDING = ['claiming', 'registering'];
 
 // The fixed bottom part of a state (valuIdSheetBottom). onAction(action): 'create', 'done', 'choose'.
 function Bottom({bottom, onAction}) {
+  const styles = useStyles();
   if (!bottom) return null;
   const text = bottom.kind === 'offer' ? null : (
     // One screen reader element: the label and its detail (or the ID). Android reads a change.
@@ -90,6 +91,9 @@ function Bottom({bottom, onAction}) {
 // (dot 1 and 3: 63 wide, dot 2: 18 wide; all 48 high, the dots are 18 apart). The dots take no touches of their own, so
 // locationX is always in the row (Codex review).
 function Dots({scrollX, pageWidth, page, onPage}) {
+  const colors = useColors();
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const count = VALU_ID_SLIDES.length;
   const onPress = e => {
     const x = e.nativeEvent.locationX;
@@ -114,10 +118,10 @@ function Dots({scrollX, pageWidth, page, onPage}) {
             styles.dot,
             {
               opacity: pageWidth
-                ? scrollX.interpolate({inputRange: [(i - 1) * pageWidth, i * pageWidth, (i + 1) * pageWidth], outputRange: [DOT_IDLE, 1, DOT_IDLE], extrapolate: 'clamp'})
+                ? scrollX.interpolate({inputRange: [(i - 1) * pageWidth, i * pageWidth, (i + 1) * pageWidth], outputRange: [colors.opacityDot, 1, colors.opacityDot], extrapolate: 'clamp'})
                 : i === page
                   ? 1
-                  : DOT_IDLE,
+                  : colors.opacityDot,
             },
           ]}
         />
@@ -127,6 +131,7 @@ function Dots({scrollX, pageWidth, page, onPage}) {
 }
 
 export default function ValuIdSheet({navigation}) {
+  const styles = useStyles('sheet');
   // The chain check of a pending ID runs while a screen that shows it has focus; Home loses the
   // focus to this sheet, so the sheet runs it (one check at a time per profile, valuIdClaim.js).
   useValuIdRecheck();
@@ -300,7 +305,7 @@ export default function ValuIdSheet({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1},
   text: {color: colors.text},
   muted: {color: colors.textSecondary},
@@ -311,8 +316,8 @@ const styles = StyleSheet.create({
   slideText: {marginTop: TEXT_GAP, paddingHorizontal: 24, alignItems: 'center', gap: 8},
   line: {maxWidth: 300},
   dots: {alignSelf: 'center', width: DOTS_W, height: DOTS_H, borderRadius: DOTS_H / 2, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: DOT_GAP},
-  dot: {width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: '#FFFFFF'},
+  dot: {width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: colors.text},
   spacer: {flexGrow: 1, minHeight: SPACER_MIN},
   bottom: {gap: 12},
   status: {gap: 2},
-});
+}));

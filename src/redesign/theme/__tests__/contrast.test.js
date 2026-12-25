@@ -1,10 +1,9 @@
 // Accessibility rules 1 and 2 (WCAG 2.2 AA): each real colour pair of the redesign meets its
 // minimum contrast. The pairs and the minimums are in theme/contrastPairs.js.
-import {colors} from '../tokens';
 import {pairRatio, ratio, parseHex} from '../contrast';
-import {MINIMUM, PAIRS} from '../contrastPairs';
+import {MINIMUM, SETS, pairsOf} from '../contrastPairs';
 
-const label = (fg) => (typeof fg === 'string' ? fg : `${fg.color} at ${fg.opacity * 100} %`);
+const label = (fg) => (typeof fg === 'string' ? fg : `${fg.color} at ${fg.opacity}`);
 
 describe('WCAG contrast formula', () => {
   // Fixed examples, measured in the design (handoff "accessibility-rules.md").
@@ -18,11 +17,11 @@ describe('WCAG contrast formula', () => {
   });
 });
 
-describe('Redesign colour pairs meet the WCAG AA minimum', () => {
-  it.each(PAIRS.map((p) => [`${label(p.fg)} on ${p.bg.join(' + ')} (${p.kind}): ${p.where}`, p]))(
+describe.each(SETS)('Redesign colour pairs meet the WCAG AA minimum: $name', (set) => {
+  it.each(pairsOf(set).map((p) => [`${label(p.fg)} on ${p.bg.join(' + ')} (${p.kind}): ${p.where}`, p]))(
     '%s',
     (_name, pair) => {
-      const measured = pairRatio(pair.fg, pair.bg, colors);
+      const measured = pairRatio(pair.fg, pair.bg, set.colors);
       expect(Math.floor(measured * 100) / 100).toBeGreaterThanOrEqual(MINIMUM[pair.kind]);
     },
   );

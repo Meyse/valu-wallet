@@ -3,18 +3,7 @@ import React, {createContext, useCallback, useContext, useEffect, useMemo, useRe
 import {NavigationContext} from '@react-navigation/native';
 import {CardAnimationContext, GestureHandlerRefContext} from '@react-navigation/stack';
 import {Gesture, GestureDetector, State} from 'react-native-gesture-handler';
-import {
-  AccessibilityInfo,
-  ActivityIndicator,
-  Animated,
-  Keyboard,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import {AccessibilityInfo, ActivityIndicator, Animated, Keyboard, Platform, Pressable, ScrollView, View, useWindowDimensions} from 'react-native';
 import {actionsBottomPad, linkBottomGap} from './shortScreen';
 import {Text, TextInput, useStacked} from './Text';
 import {FIELD_EDGE, FIELD_LABEL_ROOM_MIN, REVEAL_MARGIN, fieldInView, footerInContentAtRest, isCramped, revealScrollTo, revealTarget} from './revealTarget';
@@ -22,10 +11,12 @@ import {BUTTON_HEIGHT} from './ValuButton';
 import {ActionsLinkContext} from './bottomActions';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Reanimated, {useAnimatedKeyboard, useAnimatedStyle, useSharedValue} from 'react-native-reanimated';
-import {colors, radius, type} from '../theme/tokens';
+import {radius, type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import GlassSurface, {GLASS_SUPPORTED} from './GlassSurface';
 import Icon from './Icon';
-import {RIPPLE, pressedStyle, rippleClip} from './press';
+import ValuLogo from './ValuLogo';
+import {pressedStyle, rippleClip, useRipples} from './press';
 import {holdNoWindowPan} from './windowPan';
 
 const IS_ANDROID = Platform.OS === 'android';
@@ -126,6 +117,7 @@ export function FadeView({style, children, pointerEvents}) {
 // glass and the glass is interactive, so iOS plays its own press effect (DESIGN.md, Platform: iOS).
 // Below iOS 26 there is no glass: the plain circle dims on a press.
 export function GlassIconButton({onPress, onPressIn, icon, label, testID, disabled}) {
+  const styles = useStyles();
   return (
     <Pressable
       onPress={onPress}
@@ -411,6 +403,7 @@ function useButtonSwipe(drag, enabled, onDrag) {
 }
 
 function FixedBackButton({entry, top, onTouchStart, onPress, drag}) {
+  const styles = useStyles();
   const on = !!entry;
   // While the card moves with the finger, the glass is not interactive: iOS ends its press state, as
   // Settings does when the drag takes over. It is interactive again at the release, before the
@@ -555,6 +548,8 @@ export function useFocusOnArrival(focus) {
 // of an iOS system sheet (a formSheet screen); it keeps its own glass (useSheetGlass). Android: a
 // Material 3 icon button with the ripple, on the screen.
 export function BackButton({onPress, icon = 'back', label = 'Back', testID = 'redesign-back', systemSheet = false}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const navigation = useContext(NavigationContext);
   const sharedBack = useContext(SharedBackContext);
   const sharedShown = useContext(SharedBackShownContext);
@@ -622,7 +617,7 @@ export function BackButton({onPress, icon = 'back', label = 'Back', testID = 're
       accessibilityLabel={label}
       hitSlop={4}
       testID={testID}
-      android_ripple={{color: '#FFFFFF29', borderless: true, radius: BACK_CIRCLE / 2}}
+      android_ripple={{...RIPPLE, borderless: true, radius: BACK_CIRCLE / 2}}
       style={({pressed}) => [styles.backHit, pressed && {opacity: 0.7}]}>
       <FadeView style={[styles.back, styles.backPlain]}>{glyph}</FadeView>
     </Pressable>
@@ -630,6 +625,7 @@ export function BackButton({onPress, icon = 'back', label = 'Back', testID = 're
 }
 
 export function ProgressBar({done, total, style}) {
+  const styles = useStyles();
   const pct = `${Math.round((done / total) * 10000) / 100}%`;
   return (
     <View
@@ -644,6 +640,9 @@ export function ProgressBar({done, total, style}) {
 
 // The "Scan QR" pill (R03, R03e): fill #00000052, 44 high.
 export function PillButton({icon, label, onPress, testID}) {
+  const colors = useColors();
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   return (
     <Pressable
       hitSlop={2}
@@ -663,6 +662,8 @@ export function PillButton({icon, label, onPress, testID}) {
 // (DESIGN.md, Platform: iOS; below iOS 26 a plain capsule that dims on a press). Android: a Material 3
 // text button in the top app bar, no fill, a ripple inside its 48 dp touch area (Platform: Android).
 export function HeaderButton({label, onPress, testID, disabled = false}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const text = (
     // a11y-reason: the label sits in the fixed-height top bar (44 pt / 48 dp, it cannot grow); it
     // stops at 150 %, as the Android tab bar labels. A disabled button (an inactive control, WCAG
@@ -706,6 +707,8 @@ export function HeaderButton({label, onPress, testID, disabled = false}) {
 // an opacity on the glass would stop the glass. Loading: the spinner takes the place of the label
 // and the capsule keeps its width (the spinner gets the measured width of the label).
 export function SheetConfirmButton({label, onPress, disabled = false, loading = false, testID, onLayout}) {
+  const colors = useColors();
+  const styles = useStyles();
   const navigation = useContext(NavigationContext);
   const glass = useSheetGlass(navigation, true) && GLASS_SUPPORTED;
   const off = disabled || loading;
@@ -713,13 +716,13 @@ export function SheetConfirmButton({label, onPress, disabled = false, loading = 
   const [labelWidth, setLabelWidth] = useState(0);
   const content = loading ? (
     <View style={{minWidth: labelWidth}}>
-      <ActivityIndicator color={colors.text} />
+      <ActivityIndicator color={disabled ? colors.text : colors.textOnAccent} />
     </View>
   ) : (
     // a11y-reason: the label sits in the fixed-height top row (44 pt); it stops at 150 %. A disabled
     // button (an inactive control, WCAG 1.4.3 exception) has the secondary text colour.
     <Text
-      style={[type.bodyStrong, styles.headerLabel, disabled && styles.confirmLabelOff]}
+      style={[type.bodyStrong, styles.confirmLabel, disabled && styles.confirmLabelOff]}
       numberOfLines={1}
       maxFontSizeMultiplier={1.5}
       onLayout={e => setLabelWidth(e.nativeEvent.layout.width)}>
@@ -743,7 +746,7 @@ export function SheetConfirmButton({label, onPress, disabled = false, loading = 
           {content}
         </GlassSurface>
       ) : (
-        <View style={[styles.headerIos, {backgroundColor: disabled ? colors.fillIconButton : colors.accentFill}]}>{content}</View>
+        <View style={[styles.headerIos, {backgroundColor: disabled ? colors.fillGlass : colors.accentFill}]}>{content}</View>
       )}
     </Pressable>
   );
@@ -758,6 +761,7 @@ export function SheetConfirmButton({label, onPress, disabled = false, loading = 
 // sorts before any sibling that starts at the edge, so Back and the actions are the first stops. The
 // frame draws nothing and takes no touch (box-none); the bar is at the same place as before.
 export function TopBar(props) {
+  const styles = useStyles();
   const top = useTopBarTop();
   return (
     <View style={[styles.topBarFrame, {height: top + BACK_SIZE}]} pointerEvents="box-none" collapsable={false} testID="top-bar-frame">
@@ -767,6 +771,7 @@ export function TopBar(props) {
 }
 
 function TopBarRow({onBack, progress, right, backIcon, backLabel, backTestID, top}) {
+  const styles = useStyles();
   const barLeft = IS_ANDROID ? BACK_LEFT_ANDROID : SIDE;
   const {width} = useWindowDimensions();
   // Paper: bar from x 80; iOS ends 80 from the right edge (W242 on 402), Android 16 (W316 on 412).
@@ -894,6 +899,7 @@ function useFooterInContentAtRest({pinFooter, restEnd, keyboardOpen, content, pa
 }
 
 function DenseScreenIos({topBar, children, footer, scrollRef, keyboardBar = null, keepHeading = false, pinFooter = false, restEnd, scrollBar = false}) {
+  const styles = useStyles();
   const top = useTopBarTop();
   const column = useColumnWidth();
   // The footer is the step's bottom action area (useBottomActions); with the keyboard open it rides
@@ -1167,6 +1173,7 @@ function useNoWindowPan() {
 }
 
 function DenseScreenAndroid({topBar, children, footer, scrollRef, keyboardBar = null, pinFooter = false, restEnd, scrollBar = false}) {
+  const styles = useStyles();
   useNoWindowPan();
   const top = useTopBarTop();
   const column = useColumnWidth();
@@ -1381,6 +1388,8 @@ const TitleAnchorContext = createContext(null);
 // centered: the centred heading of a card screen (mockup v2 "What's your name?", "Create a Valu@
 // address"): title 20, body 14, gap 4.
 export function Heading({title, body, gap = 8, icon, centered = false}) {
+  const colors = useColors();
+  const styles = useStyles();
   const anchor = useContext(TitleAnchorContext);
   const heading = (
     <View style={{gap: centered ? 4 : gap}}>
@@ -1403,11 +1412,12 @@ export function Heading({title, body, gap = 8, icon, centered = false}) {
 
 // App icon tile: 96 x 96, radius 32, #3D3D3D, Valu logo, in a 112 x 112 frame. Backup iCloud 06
 // (Saving) uses the same tile with the cloud icon.
-export function LogoTile({tileStyle, onPress, icon = 'valuLogo'}) {
+export function LogoTile({tileStyle, onPress, icon}) {
+  const styles = useStyles();
   const inner = (
     <View style={styles.logoFrame}>
       <View style={[styles.tile, tileStyle]}>
-        <Icon name={icon} />
+        {icon ? <Icon name={icon} /> : <ValuLogo />}
       </View>
     </View>
   );
@@ -1425,6 +1435,7 @@ export const stepLabel = (name, done) => (done ? `Step done: ${name}` : `Next st
 
 // Step list (R07, R09): done steps with a check, next steps dimmed.
 export function DoneSteps({steps}) {
+  const styles = useStyles();
   if (!steps.length) return null;
   return (
     <View style={{gap: 16}}>
@@ -1439,6 +1450,7 @@ export function DoneSteps({steps}) {
 }
 
 export function NextSteps({steps}) {
+  const styles = useStyles();
   if (!steps.length) return null;
   return (
     <View style={{gap: 24}}>
@@ -1508,6 +1520,7 @@ export function StepList({done = [], next: nextSteps = [], children}) {
 // screen a new or longer error scrolls into view in full. Not for an error far from the focused
 // field (the phrase grid's error under word 24), which would scroll away from the field.
 export function ErrorText({children, style, reveal = false}) {
+  const styles = useStyles();
   // Android reads a new error through the live region. iOS has none: announce it once, so it is
   // heard while the focus stays in the field (accessibility rule 10).
   useEffect(() => {
@@ -1534,7 +1547,7 @@ export function ErrorText({children, style, reveal = false}) {
 // The top bar frame starts this far left of the screen edge (TopBar).
 const FRAME_OUT = 1;
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   flex: {flex: 1},
   centered: {textAlign: 'center'},
   topBarFrame: {position: 'absolute', top: 0, left: -FRAME_OUT, right: 0},
@@ -1549,6 +1562,7 @@ const styles = StyleSheet.create({
   // a11y-reason: HeaderButton disabled (Edit profile Save before a change; an inactive control, WCAG
   // 1.4.3 exception) dims the label to 40 %; screen readers read its state.
   headerLabel: {color: colors.text},
+  confirmLabel: {color: colors.textOnAccent},
   confirmLabelOff: {color: colors.textSecondary},
   headerIos: {minHeight: 44, minWidth: 44, borderRadius: 22, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center'},
   headerAndroid: {minHeight: 48, minWidth: 48, borderRadius: 24, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center'},
@@ -1564,7 +1578,7 @@ const styles = StyleSheet.create({
   backTouchAndroid: {width: 48, height: 48, margin: -4, alignItems: 'center', justifyContent: 'center'},
   backAndroid: {width: BACK_CIRCLE, height: BACK_CIRCLE, borderRadius: BACK_CIRCLE / 2, backgroundColor: colors.fillBackButton, alignItems: 'center', justifyContent: 'center'},
   // iOS: the close button of a system sheet while the sheet closes.
-  backPlain: {backgroundColor: colors.fillIconButton},
+  backPlain: {backgroundColor: colors.fillGlass},
   sharedGlass: {position: 'absolute', left: SIDE, width: 44, height: 44},
   track: {height: 4, borderRadius: 2, backgroundColor: colors.progressTrack, overflow: 'hidden'},
   fill: {height: 4, borderRadius: 2, backgroundColor: colors.primary},
@@ -1590,12 +1604,12 @@ const styles = StyleSheet.create({
     width: 96,
     height: 96,
     borderRadius: radius.tile,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: colors.fillAppTile,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
   stepRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
-  stepText: {color: colors.textSecondary, opacity: 0.6},
+  stepText: {color: colors.textSecondary, opacity: colors.opacityQuiet},
   error: {color: colors.error, paddingHorizontal: 4, paddingTop: 4},
-});
+}));

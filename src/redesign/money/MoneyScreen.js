@@ -2,17 +2,18 @@
 // Total Balance, "See details", and the four cards Receive, Transfer, Buy, Sell. The cards keep the
 // Figma texts. Receive opens the Receive sheet (asset first); the others do nothing yet (Max).
 import React, {useRef, useState} from 'react';
-import {Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {Pressable, ScrollView, View, useWindowDimensions} from 'react-native';
 import {Text} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {colors, type} from '../theme/tokens';
+import {type} from '../theme/tokens';
+import {themedStyles} from '../theme/theme';
 import {TAB_BAR_CLEARANCE, TAB_BAR_IN_LAYOUT} from '../home/tabBarMetrics';
 import {BackdropSourceContext} from '../components/Sheet';
 import {ActionGrid, BalanceBlock, GradientStroke, MoneyIcon} from './parts';
 import ReceiveSheet from './ReceiveSheet';
 import {fiatText} from './moneyLogic';
 import {useMoneyOverview} from './useMoneyData';
-import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
+import {pressedStyle, rippleClip, useRipples} from '../components/press';
 
 // Mockup heights at 393 x 852: balance block 180, gap 26, two card rows 151 + 16 + 151.
 const CONTENT = 180 + 26 + 318;
@@ -21,6 +22,8 @@ const TOP_MAX = 92;
 const TOP_MIN = 16;
 
 export default function MoneyScreen({navigation}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const {height} = useWindowDimensions();
   const {assets, total, symbol, showBalance} = useMoneyOverview();
@@ -66,7 +69,7 @@ export default function MoneyScreen({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1, backgroundColor: colors.surface},
   totalButton: {alignSelf: 'center', maxWidth: '100%', marginBottom: 26, borderRadius: 24},
   // Mockup .pill: 32 high, #FAFAFA, 12 / 16 SemiBold #3D3D3D, padding 0 4 0 12.
@@ -81,4 +84,4 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   pillText: {fontFamily: type.labelSmall.fontFamily, fontSize: 12, lineHeight: 16, color: colors.textOnPrimary},
-});
+}));

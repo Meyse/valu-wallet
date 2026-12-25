@@ -4,10 +4,11 @@
 // and a filled radio mark, so the choice reads without colour. Screen readers: a radio group, each
 // row a radio with its ID (and "Newest") and its selected state.
 import React from 'react';
-import {Pressable, StyleSheet, View} from 'react-native';
+import {Pressable, View} from 'react-native';
 import {Text} from '../components/Text';
-import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
-import {colors, radius, type} from '../theme/tokens';
+import {pressedStyle, rippleClip, useRipples} from '../components/press';
+import {radius, type} from '../theme/tokens';
+import {themedStyles} from '../theme/theme';
 import {breakableId} from './breakableId';
 import ValuIdHex from './ValuIdHex';
 import {VALU_ID_ROW} from './valuIdRow';
@@ -16,6 +17,8 @@ export const NEWEST = 'Newest';
 
 // ids: [{fqn, identityAddress}] newest first. selected: the chosen identityAddress.
 export default function ValuIdChoiceList({ids, selected, onSelect, testID = 'valu-id-choice'}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   return (
     <View accessibilityRole="radiogroup" style={styles.list} testID={testID}>
       {ids.map((id, i) => {
@@ -44,7 +47,7 @@ export default function ValuIdChoiceList({ids, selected, onSelect, testID = 'val
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   list: {gap: 8, alignSelf: 'stretch'},
   // minHeight, not height: the ID wraps at larger text sizes.
   row: {
@@ -68,4 +71,4 @@ const styles = StyleSheet.create({
   radio: {width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: colors.textSecondary, alignItems: 'center', justifyContent: 'center'},
   radioOn: {borderColor: colors.accent},
   dot: {width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent},
-});
+}));

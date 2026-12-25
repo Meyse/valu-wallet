@@ -66,7 +66,6 @@ jest.mock('../../components/PasswordPill', () => {
   const {View} = require('react-native');
   return props => <View {...props} />;
 });
-jest.mock('../../components/darkSystemStyle', () => ({useDarkSystemStyle: () => {}}));
 jest.mock('../../components/ValuButton', () => {
   const {View} = require('react-native');
   const Button = props => <View {...props} />;

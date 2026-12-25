@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Light: dark status bar icons. Below API 35 the app is not edge to edge and the navigation
+         bar is black, so its icons stay white. -->
+    <bool name="light_status_bar">true</bool>
+    <bool name="light_navigation_bar">false</bool>
+</resources>

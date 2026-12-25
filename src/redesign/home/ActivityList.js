@@ -9,10 +9,12 @@ import Icon from '../components/Icon';
 import {CredentialTile} from '../credentials/HomeRequests';
 import ValuIdHex from '../credentials/ValuIdHex';
 import {VALU_ID_ROW} from '../credentials/valuIdRow';
-import {colors, radius, type} from '../theme/tokens';
+import {radius, type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import {DemoTile} from './demoHome';
 import {HOME_SVG} from './homeArt';
-import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
+import {pressedStyle, rippleClip, useRipples} from '../components/press';
+import {themedSvg} from '../theme/themedSvg';
 
 // Home shows at most this many rows (Max, 2026-12-11). The Activity page has no limit.
 export const HOME_ACTIVITY_MAX = 3;
@@ -20,6 +22,7 @@ export const HOME_ACTIVITY_MAX = 3;
 // Avatar of the wallet row: conic gradient tile with the Valu mark (R16).
 const CONIC = ['#B1FFCA', '#7BFEA4', '#45FC7E', '#33E4BF', '#21CBFF', '#51A4FD', '#81D2E4', '#B1FFCA'];
 function ValuAvatar() {
+  const styles = useStyles();
   return (
     <View style={styles.avatar}>
       <Canvas style={StyleSheet.absoluteFill}>
@@ -38,9 +41,11 @@ const BACKUP_TILE =
   '<path d="M9 12L11.2 14.2L15.2 10" fill="none" stroke="#42DF5E" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>' +
   '</svg>';
 function BackupAvatar() {
+  const colors = useColors();
+  const styles = useStyles();
   return (
-    <View style={[styles.avatar, {backgroundColor: '#23402C'}]}>
-      <SvgXml xml={BACKUP_TILE} width={22} height={22} />
+    <View style={[styles.avatar, {backgroundColor: colors.fillAvatarBackup}]}>
+      <SvgXml xml={themedSvg(BACKUP_TILE, colors)} width={22} height={22} />
     </View>
   );
 }
@@ -57,6 +62,9 @@ function RowAvatar({row}) {
 // rows: [{key, title, body, time, id?, tile?, avatar?}]. A row with an id opens that credential.
 // onSeeAll: shows "See all" under the rows.
 export default function ActivityList({rows, onOpen, onSeeAll, testID = 'home-activity'}) {
+  const colors = useColors();
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   return (
     <View style={styles.card}>
       {rows.map((row, i) => (
@@ -78,7 +86,7 @@ export default function ActivityList({rows, onOpen, onSeeAll, testID = 'home-act
               </Text>
               {row.id ? (
                 <View style={styles.chevron}>
-                  <SvgXml xml={HOME_SVG.rowChevron} />
+                  <SvgXml xml={themedSvg(HOME_SVG.rowChevron, colors)} />
                 </View>
               ) : null}
             </View>
@@ -103,7 +111,7 @@ export default function ActivityList({rows, onOpen, onSeeAll, testID = 'home-act
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   card: {borderRadius: radius.lg, backgroundColor: colors.surfaceCard, paddingHorizontal: 16},
   row: {flexDirection: 'row', gap: 16, paddingTop: 16},
   avatarSlot: {paddingBottom: 16},
@@ -119,4 +127,4 @@ const styles = StyleSheet.create({
   muted: {color: colors.textSecondary, opacity: 0.8},
   // 44 pt touch height: 14 + 16 + 14.
   seeAll: {alignItems: 'center', paddingVertical: 14},
-});
+}));

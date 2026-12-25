@@ -2,7 +2,8 @@
 // page (onboarding/screens/MakingValuId.js): one place for both. Moved out of home/ValuIdSheet.js on
 // 2026-12-18 with no change of look or motion.
 import React, {useEffect, useRef, useState} from 'react';
-import {Animated, Easing, StyleSheet, View} from 'react-native';
+import {Animated, Easing, View} from 'react-native';
+import {themedStyles} from '../theme/theme';
 import {useReduceMotion} from './stackMotion';
 
 // One pass of the white segment, left to right or back.
@@ -13,6 +14,7 @@ const BAR_SEGMENT = 0.3;
 // back without end. Reduce Motion: the segment stays still in the middle. Decorative: the label
 // above says the state.
 export default function MovingBar({testID = 'valu-id-sheet-bar'}) {
+  const styles = useStyles();
   const reduceMotion = useReduceMotion();
   const [width, setWidth] = useState(0);
   // Starts at 0 (the left end): a loop resets its passes to the value the Animated.Value was made
@@ -52,7 +54,7 @@ export default function MovingBar({testID = 'valu-id-sheet-bar'}) {
   );
 }
 
-const styles = StyleSheet.create({
-  track: {height: 4, borderRadius: 2, backgroundColor: '#FFFFFF1F', overflow: 'hidden'},
-  segment: {position: 'absolute', top: 0, bottom: 0, left: 0, borderRadius: 2, backgroundColor: '#FFFFFF'},
-});
+const useStyles = themedStyles(colors => ({
+  track: {height: 4, borderRadius: 2, backgroundColor: colors.movingTrack, overflow: 'hidden'},
+  segment: {position: 'absolute', top: 0, bottom: 0, left: 0, borderRadius: 2, backgroundColor: colors.movingSegment},
+}));

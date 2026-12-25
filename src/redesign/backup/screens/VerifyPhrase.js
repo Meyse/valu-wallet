@@ -3,17 +3,18 @@
 // wrong pick locks the picks and offers "Show words again". A right answer records the backup.
 import React, {useMemo, useState} from 'react';
 import {markBackedUp} from '../../state/backupState';
-import {Pressable, StyleSheet, View} from 'react-native';
+import {Pressable, View} from 'react-native';
 import {Text, useStacked} from '../../components/Text';
 import ValuButton from '../../components/ValuButton';
 import {DenseScreen, ErrorText, Heading, StepList, TopBar} from '../../components/Layout';
 import StepIcon from '../../components/StepIcons';
 import {createVerifyQuestions, findVerifyMismatches} from '../../logic/verify';
-import {colors, type} from '../../theme/tokens';
+import {type} from '../../theme/tokens';
+import {themedStyles, useColors} from '../../theme/theme';
 import {BACKUP_ROUTES, BACKUP_STEPS, useBackup} from '../BackupContext';
 import BackupDone from './BackupDone';
 import useSecureScreen from '../../components/useSecureScreen';
-import {RIPPLE, rippleClip} from '../../components/press';
+import {rippleClip, useRipples} from '../../components/press';
 
 // true: the step list with the done steps and the icon; the screen scrolls ("Alternative - Backup
 // words 07 - step list, scrolls", the default). false: the title only ("Backup words 07 - Verify
@@ -21,6 +22,9 @@ import {RIPPLE, rippleClip} from '../../components/press';
 const SHOW_STEP_LIST = true;
 
 function Chip({word, selected, wrong, onPress, disabled}) {
+  const colors = useColors();
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   return (
     <Pressable
       hitSlop={2}
@@ -36,6 +40,8 @@ function Chip({word, selected, wrong, onPress, disabled}) {
 }
 
 export default function VerifyPhrase({navigation}) {
+  const colors = useColors();
+  const styles = useStyles();
   useSecureScreen();
   const {phrase, accountHash, setPhrase, finish} = useBackup();
   const words = useMemo(() => phrase ?? [], [phrase]);
@@ -150,7 +156,7 @@ export default function VerifyPhrase({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   content: {gap: 32},
   groups: {gap: 24},
   group: {gap: 12},
@@ -166,6 +172,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'transparent',
   },
-  chipOn: {backgroundColor: '#FFFFFF1A', borderColor: colors.text},
-  chipWrong: {backgroundColor: '#FF6B6B1A', borderColor: colors.error},
-});
+  chipOn: {backgroundColor: colors.fillChosen, borderColor: colors.borderChosen},
+  chipWrong: {backgroundColor: colors.fillError, borderColor: colors.error},
+}));

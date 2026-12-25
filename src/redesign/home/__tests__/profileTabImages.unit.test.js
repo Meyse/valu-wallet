@@ -3,7 +3,9 @@
 // selected image and the gap. The make: which drawing for which look, files reused, failures.
 import RNFS from 'react-native-fs';
 import {GAP, LOOK, POINTS, RING_WIDTH, drawProfileTab} from '../profileTabDraw';
-import {clearProfileTabImages, makeProfileTabImages, resetProfileTabImages} from '../useProfileTabImages';
+import React from 'react';
+import {act, create} from 'react-test-renderer';
+import {clearProfileTabImages, makeProfileTabImages, resetProfileTabImages, useProfileTabImages} from '../useProfileTabImages';
 import {profileTabFiles, profileTabKey} from '../tabs';
 
 const CanvasKitInit = require('canvaskit-wasm/bin/full/canvaskit.js');
@@ -152,5 +154,43 @@ describe('makeProfileTabImages', () => {
     RNFS.writeFile.mockClear();
     await makeProfileTabImages(coffee, opts, skia);
     expect(RNFS.writeFile).toHaveBeenCalledTimes(2);
+  });
+
+  // The phone changes between light and dark while the app runs. HomeShell builds the tab bar again
+  // when the images go away, and the open tab would be lost.
+  it('a new ring colour for the same look: the images never go away in between', async () => {
+    await makeProfileTabImages(coffee, {ring: '#2E91FA', scale: 3}, skia);
+    await makeProfileTabImages(coffee, opts, skia); // the shown one
+    const seen = [];
+    const Probe = ({ring}) => {
+      seen.push(useProfileTabImages({icon: {emoji: coffee.emoji, color: coffee.color}}, ring));
+      return null;
+    };
+    const {PixelRatio} = require('react-native');
+    jest.spyOn(PixelRatio, 'get').mockReturnValue(opts.scale);
+    let tree;
+    await act(async () => {
+      tree = create(<Probe ring={opts.ring} />);
+    });
+    const before = seen[seen.length - 1];
+    expect(before?.selected).toBeTruthy();
+    seen.length = 0;
+    await act(async () => tree.update(<Probe ring="#0A5FC6" />));
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every(images => images?.plain && images?.selected)).toBe(true);
+    await act(async () => tree.unmount());
+  });
+
+  // iOS draws the app in both settings for the app switcher: dark, light, dark, light, faster than the
+  // files are written. A late write must not remove the images that are shown (Codex review).
+  it('quick changes back and forth keep the images of both rings until the look changes', async () => {
+    const other = {ring: '#0A5FC6', scale: opts.scale};
+    await Promise.all([opts, other, opts, other].map(o => makeProfileTabImages(coffee, o, skia)));
+    expect(files.size).toBe(4);
+    RNFS.writeFile.mockClear();
+    await makeProfileTabImages(coffee, opts, skia);
+    expect(RNFS.writeFile).not.toHaveBeenCalled();
+    await makeProfileTabImages({...coffee, color: '#F0803C'}, opts, skia);
+    expect(files.size).toBe(2);
   });
 });

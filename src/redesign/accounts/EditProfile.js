@@ -13,7 +13,7 @@
 // Photo: Take photo / Choose photo (onboarding/profilePhoto.js), then the round crop step, then Set.
 // Remove photo goes back to the letter placeholder (AccountUi.js ProfilePhoto).
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {ActionSheetIOS, Alert, Keyboard, Platform, ScrollView, StyleSheet, View} from 'react-native';
+import {ActionSheetIOS, Alert, Keyboard, Platform, ScrollView, View} from 'react-native';
 import {usePreventRemove} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {useSelector} from 'react-redux';
@@ -28,10 +28,11 @@ import SheetScreen from '../credentials/SheetScreen';
 import {PROFILE_NAME_MAX} from '../logic/profileName';
 import {discardPhoto, keepPickedPhoto, useProfileLooks} from '../state/profileLook';
 import {IconColorRows} from '../onboarding/screens/CustomizeProfile';
-import {RowTile, WaySheetTitle, sheetStyles} from '../onboarding/import/ImportWaySheet';
+import {RowTile, WaySheetTitle, useSheetStyles} from '../onboarding/import/ImportWaySheet';
 import {cleanCrop, cropProfilePhoto, pickProfilePhoto} from '../onboarding/profilePhoto';
 import {openSettingsThen} from '../cloud/openSettingsThen';
-import {colors, radius, type} from '../theme/tokens';
+import {radius, type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import {ProfileIcon, ProfilePhoto} from './AccountUi';
 import {placeholderIcon, profileShown, profileValuId, validProfileIcon} from './accountList';
 import {EDIT_COPY, askDiscard, editState, nameFooter, photoActions, revealOffset} from './profileEdit';
@@ -39,9 +40,6 @@ import {saveProfileEdit} from './profileRename';
 
 const IS_IOS = Platform.OS === 'ios';
 const PHOTO = 112;
-// The placeholder on the iOS inset row (surface on the sheet): white at 52 %, 5.1:1 (the field
-// placeholder colour, white at 47 %, gave 4.47:1 there; theme/contrastPairs.js).
-const PLACEHOLDER_IOS = '#FFFFFF85';
 const CHIP = 40;
 
 // No autofill suggestion in the Name field. Android keeps the normal text keyboard (automatic
@@ -63,6 +61,7 @@ const PHOTO_ERRORS = {
 // The photo (or the letter) with the icon chip, and Add photo / Change photo under it. Both open
 // the photo actions.
 function PhotoHead({photo, name, icon, onPress}) {
+  const styles = useStyles();
   const label = photo ? EDIT_COPY.changePhoto : EDIT_COPY.addPhoto;
   return (
     <View style={styles.head}>
@@ -80,6 +79,8 @@ function PhotoHead({photo, name, icon, onPress}) {
 // iOS: the inset grouped row (system pattern, as Settings > General > About > Name): the field
 // with the clear button; the section header above, the footer under it.
 function NameRowIos({value, onChangeText, onSubmit, onFocus, footer, invalid}) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.group}>
       <Text {...TEXT_FIELD_LABEL} style={[type.labelSmall, styles.sectionLabel]}>
@@ -92,7 +93,7 @@ function NameRowIos({value, onChangeText, onSubmit, onFocus, footer, invalid}) {
           onFocus={onFocus}
           maxLength={Math.max(PROFILE_NAME_MAX, value.length)}
           placeholder={EDIT_COPY.placeholderIos}
-          placeholderTextColor={PLACEHOLDER_IOS}
+          placeholderTextColor={colors.textPlaceholderInset}
           clearButtonMode="while-editing"
           autoCapitalize="sentences"
           returnKeyType="done"
@@ -121,6 +122,8 @@ function NameRowIos({value, onChangeText, onSubmit, onFocus, footer, invalid}) {
 // onboarding/fieldCard.js fieldStyles): the label above, blue edge when focused, red with an error;
 // the help text or the error under it, the count at the right.
 function NameFieldAndroid({value, onChangeText, onSubmit, onFocus, footer, invalid}) {
+  const colors = useColors();
+  const styles = useStyles();
   const [focused, setFocused] = useState(false);
   return (
     <View style={styles.group}>
@@ -170,6 +173,7 @@ function NameFieldAndroid({value, onChangeText, onSubmit, onFocus, footer, inval
 }
 
 function ValuIdBlock({valuId}) {
+  const styles = useStyles();
   if (!valuId) return null;
   return (
     <View style={styles.group} testID="edit-profile-valu-id">
@@ -187,6 +191,8 @@ function ValuIdBlock({valuId}) {
 }
 
 export default function EditProfile({navigation}) {
+  const sheetStyles = useSheetStyles();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const barTop = useTopBarTop();
   const openHash = useSelector(state => state.authentication.activeAccount?.accountHash ?? null);
@@ -381,7 +387,6 @@ export default function EditProfile({navigation}) {
             {text: 'Open Settings', onPress: () => openSettingsThen(() => {})},
           ]
         : [{text: 'OK'}],
-      {userInterfaceStyle: 'dark'},
     );
   };
 
@@ -397,7 +402,6 @@ export default function EditProfile({navigation}) {
           options: [...actions.map(a => a.title), EDIT_COPY.cancel],
           cancelButtonIndex: actions.length,
           destructiveButtonIndex: removeIndex >= 0 ? removeIndex : undefined,
-          userInterfaceStyle: 'dark',
         },
         index => {
           const action = actions[index];
@@ -550,7 +554,7 @@ export default function EditProfile({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   flex: {flex: 1},
   page: {flex: 1, backgroundColor: colors.surface},
   // DESIGN.md, Full-screen page: the circle's left edge at 20, the title next to it, Save at the
@@ -568,7 +572,7 @@ const styles = StyleSheet.create({
     width: CHIP,
     height: CHIP,
     borderRadius: CHIP / 2,
-    backgroundColor: IS_IOS ? colors.surfaceCard : colors.surface,
+    backgroundColor: IS_IOS ? colors.sheetTall : colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -576,7 +580,7 @@ const styles = StyleSheet.create({
   sectionLabel: {color: colors.textSecondary, paddingHorizontal: 16},
   label: {color: colors.text},
   // iOS inset grouped row on the sheet (#1F1F1F): one step lighter, radius as a card row.
-  insetRow: {minHeight: 52, justifyContent: 'center', paddingHorizontal: 16, borderRadius: radius.md, backgroundColor: colors.surface},
+  insetRow: {minHeight: 52, justifyContent: 'center', paddingHorizontal: 16, borderRadius: radius.md, backgroundColor: colors.fillInset},
   insetRowError: {borderWidth: 1, borderColor: colors.error},
   footer: {color: colors.textSecondary},
   footerText: {paddingHorizontal: 16},
@@ -600,4 +604,4 @@ const styles = StyleSheet.create({
   rowHeading: {paddingHorizontal: 20},
   readOnly: {minHeight: 52, justifyContent: 'center', paddingHorizontal: 20, borderRadius: radius.field, backgroundColor: colors.fillSubtle},
   readOnlyText: {color: colors.text, paddingVertical: 8},
-});
+}));

@@ -1,12 +1,15 @@
 // Plain placeholder for the Credentials and Agents tabs (not designed in this build).
 import React from 'react';
-import {StyleSheet, View} from 'react-native';
+import {View} from 'react-native';
 import {Text} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {colors, type} from '../theme/tokens';
+import {type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import {PLACEHOLDERS} from './tabs';
 
 export default function PlaceholderScreen({route}) {
+  const colors = useColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.root, {paddingTop: insets.top + 60}]} testID={`placeholder-${route.name}`}>
@@ -18,7 +21,7 @@ export default function PlaceholderScreen({route}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1, backgroundColor: colors.surface, paddingHorizontal: 16, gap: 8},
   text: {color: colors.text},
-});
+}));

@@ -4,6 +4,8 @@
 // Use Face ID keeps its own icon from Icon.js (faceId, fingerprint).
 import React from 'react';
 import {SvgXml} from 'react-native-svg';
+import {useColors} from '../theme/theme';
+import {themedSvg} from '../theme/themedSvg';
 
 export const STEP_ICONS = {
   password:
@@ -40,7 +42,8 @@ export const STEP_ICONS = {
 };
 
 export default function StepIcon({name}) {
-  const xml = STEP_ICONS[name];
+  const colors = useColors();
+  const xml = themedSvg(STEP_ICONS[name], colors);
   if (!xml) return null;
   return <SvgXml xml={xml} width={48} height={48} />;
 }

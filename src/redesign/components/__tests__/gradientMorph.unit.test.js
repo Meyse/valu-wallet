@@ -79,4 +79,21 @@ describe('gradient morph between Paper scenes', () => {
     expect(m.from).toBeNull();
     expect(m.mix).toBe(1);
   });
+
+  it('fades the light behind the icon out when Welcome leaves, back in on Back, and keeps it on the camera screen', () => {
+    const {m, trace} = run(initialMotion(SCENES.start), SCENES.dense, 0.2);
+    trace.slice(1).forEach((s, k) => expect(s.halo).toBeLessThanOrEqual(trace[k].halo));
+    expect(m.halo).toBeGreaterThan(0);
+    expect(m.halo).toBeLessThan(1);
+    expect(run(m, SCENES.dense, 1.5).m.halo).toBeCloseTo(0, 2);
+    expect(run(m, SCENES.start, 1.5).m.halo).toBeCloseTo(1, 2);
+    // The camera screen sets only the strength.
+    expect(run(initialMotion(SCENES.start), {...SCENES.start, strength: 0}, 0.3).m.halo).toBe(1);
+  });
+
+  it('dissolves from the light behind the icon with Reduce Motion', () => {
+    const first = nextMotion(initialMotion(SCENES.start), SCENES.hero, FRAME, true);
+    expect(first.from.halo).toBe(1);
+    expect(first.halo).toBe(0);
+  });
 });

@@ -3,7 +3,7 @@
 // path goes on to Create password, as the other lanes. A failed tag check is "not correct"; a file
 // that does not open for another reason is damaged, or from a newer app.
 import React, {useEffect, useRef, useState} from 'react';
-import {Platform, Pressable, StyleSheet, View} from 'react-native';
+import {Platform, Pressable, View} from 'react-native';
 import {FIELD_LABEL, Text, TextInput} from '../../components/Text';
 import ValuButton from '../../components/ValuButton';
 import {DenseScreen, ErrorText, Heading, StepBlock, TopBar, useFocusOnArrival} from '../../components/Layout';
@@ -11,13 +11,14 @@ import Icon from '../../components/Icon';
 import StepIcon from '../../components/StepIcons';
 import useSecureScreen from '../../components/useSecureScreen';
 import {ROUTES} from '../../logic/steps';
-import {colors, type} from '../../theme/tokens';
+import {type} from '../../theme/tokens';
+import {themedStyles, useColors} from '../../theme/theme';
 import {backupDateText, openCloudBackup} from '../../../utils/cloudBackup/cloudBackup';
 import {cloudErrorKind} from '../../../utils/cloudBackup/cloudErrors';
 import {cloudCopy} from '../../cloud/useCloudStore';
 import {useOnboarding} from '../OnboardingContext';
 import {useAfterImport} from '../import/afterImport';
-import {RIPPLE_ICON} from '../../components/press';
+import {useRipples} from '../../components/press';
 
 const PASSWORD_PROPS = Platform.select({
   ios: {textContentType: 'oneTimeCode', spellCheck: false, autoCorrect: false},
@@ -25,6 +26,9 @@ const PASSWORD_PROPS = Platform.select({
 });
 
 export default function ImportCloud({navigation}) {
+  const colors = useColors();
+  const {RIPPLE_ICON} = useRipples();
+  const styles = useStyles();
   const ob = useOnboarding();
   const afterImport = useAfterImport(ob, navigation);
   const found = ob.cloudBackup;
@@ -155,7 +159,7 @@ export default function ImportCloud({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   content: {gap: 24},
   group: {gap: 8},
   label: {color: colors.textSecondary},
@@ -173,4 +177,4 @@ const styles = StyleSheet.create({
   input: {flex: 1, color: colors.text, padding: 0, lineHeight: 19, height: 19},
   bullets: {letterSpacing: 1.9},
   note: {color: colors.textSecondary},
-});
+}));

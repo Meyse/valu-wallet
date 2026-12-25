@@ -3,7 +3,7 @@
 // A "Lock your wallet" account (option B): it says that Face ID and the passcode lock it; there is no
 // Face ID switch (the phone lock is the lock), and "Change password" is "Add a password".
 import React, {useEffect, useState} from 'react';
-import {ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View} from 'react-native';
+import {ActivityIndicator, Platform, Pressable, ScrollView, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useSelector} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
@@ -11,10 +11,11 @@ import {BACK_SIZE, TopBar, useTopBarTop} from '../components/Layout';
 import Icon from '../components/Icon';
 import {biometryName} from '../logic/biometry';
 import {refreshBiometry, refreshKept, useBiometry, useKept} from '../logic/biometryCache';
-import {colors, type} from '../theme/tokens';
+import {type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import {accountsWithOwnPassword, setFaceIdForAllAccounts} from './accountActions';
 import {addPasswordKeptNote, securityCopy} from './changePasswordCopy';
-import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
+import {pressedStyle, rippleClip, useRipples} from '../components/press';
 import {lockStepShown} from '../logic/steps';
 import {selectOpenDeviceLock} from '../unlock/deviceLockUnlock';
 import {useDeviceLockWords, useFreshDeviceLockSupport} from '../unlock/useDeviceLockWords';
@@ -22,6 +23,9 @@ import {useDeviceLockWords, useFreshDeviceLockSupport} from '../unlock/useDevice
 const RETRY_MS = 1500;
 
 function Row({title, body, value, onPress, busy, testID}) {
+  const colors = useColors();
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   return (
     <Pressable
       onPress={busy ? undefined : onPress}
@@ -43,6 +47,8 @@ function Row({title, body, value, onPress, busy, testID}) {
 }
 
 export default function SecurityScreen({navigation}) {
+  const colors = useColors();
+  const styles = useStyles();
   const top = useTopBarTop();
   const openHash = useSelector(state => state.authentication.activeAccount?.accountHash);
   const storedAccounts = useObjectSelector(state => state.authentication.accounts);
@@ -163,7 +169,7 @@ const deviceLockText = words => {
   return `Locked with ${name} and ${backup}. Nothing goes to Valu.`;
 };
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   status: {
     minHeight: 72,
     gap: 4,
@@ -183,4 +189,4 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     backgroundColor: colors.fillSubtle,
   },
-});
+}));

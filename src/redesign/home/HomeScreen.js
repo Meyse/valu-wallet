@@ -8,7 +8,7 @@
 // when Home gets focus and when the app comes back to the front (no timer), and from Valu only for a
 // profile that pressed Verify now (useIdentityCheck; else the state is local).
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {AppState, Image, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View} from 'react-native';
+import {AppState, Image, Platform, Pressable, ScrollView, useWindowDimensions, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useFocusEffect} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -28,7 +28,8 @@ import {assetPresentation} from '../logic/assetPresentation';
 import {CoinAvatar} from '../money/parts';
 import {readWelcome, timeAgo, walletActivityCopy} from '../state/welcomeState';
 import {backupPrompt, markFundsSheetShown, readBackup} from '../state/backupState';
-import {colors, type} from '../theme/tokens';
+import {type} from '../theme/tokens';
+import {themedStyles, useColors, useScheme} from '../theme/theme';
 import {TAB_BAR_CLEARANCE} from './tabBarMetrics';
 import {AFTER_DISMISS, useAfterDismiss} from '../components/useAfterDismiss';
 import {DEMO_ACTIVITY, DEMO_HOME} from './demoHome';
@@ -37,7 +38,7 @@ import {HEX_BACKGROUND} from './homeArt';
 import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import {HomeRequests, useCredentialActivity} from '../credentials/HomeRequests';
 import {useOpenRequests} from '../credentials/credentialRequests';
-import {RIPPLE_ICON} from '../components/press';
+import {useRipples} from '../components/press';
 import {useIdentityCheck} from '../credentials/useIdentityCheck';
 import {useHumanPassOffer} from '../credentials/useHumanPassOffer';
 import {CAN_VERIFY, IDENTITY} from '../credentials/proofOfPersonhoodStatus';
@@ -82,6 +83,8 @@ const IS_ANDROID = Platform.OS === 'android';
 const SHOW_BALANCES = false;
 
 function HeaderButton({icon, label, onPress, testID}) {
+  const {RIPPLE_ICON} = useRipples();
+  const styles = useStyles();
   return (
     <Pressable
       onPress={onPress}
@@ -101,6 +104,7 @@ function HeaderButton({icon, label, onPress, testID}) {
 const BACKUP_ROW = {title: 'Profile backup', body: 'You backed up your profile'};
 // button (optional): the main action. link (optional): a text action under it.
 function HomeCard({icon, title, body, button, onPress, link, onLink, testID}) {
+  const styles = useStyles();
   return (
     <View style={styles.card} testID={testID}>
       <View style={{gap: 16}}>
@@ -123,6 +127,9 @@ function HomeCard({icon, title, body, button, onPress, link, onLink, testID}) {
 }
 
 export default function HomeScreen({navigation}) {
+  const colors = useColors();
+  const scheme = useScheme();
+  const styles = useStyles();
   // A free Valu ID still registering (the user left Welcome to Valu Wallet early): checked on the chain
   // at app start and on each focus of Home until it is registered or failed (state/valuIdClaim.js).
   // Its row (direction A, credentials/valuIdRow.js) sits above the identity check row.
@@ -580,7 +587,7 @@ export default function HomeScreen({navigation}) {
       {/* Figma Home: the hexagon pattern stays behind the top of the screen, also behind the status bar.
           A picture only: out of the accessibility tree (TalkBack read it as "Unlabelled", 2026-12-14). */}
       <View style={[styles.hex, hexSize]} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-        <Image source={HEX_BACKGROUND.source} style={hexSize} resizeMode="cover" accessible={false} accessibilityIgnoresInvertColors />
+        <Image source={HEX_BACKGROUND.source[scheme]} style={hexSize} resizeMode="cover" accessible={false} accessibilityIgnoresInvertColors />
         {/* The pattern fades into the page background over its lower part: no hard edge at any width. */}
         <Svg style={styles.hexFade} width="100%" height="100%" viewBox="0 0 1 1" preserveAspectRatio="none">
           <Defs>
@@ -703,7 +710,7 @@ export default function HomeScreen({navigation}) {
                     <Text style={[type.label, styles.text]} numberOfLines={1}>
                       {look.name}
                     </Text>
-                    <Text style={[type.caption, {color: colors.textSecondary, opacity: crypto.isZero() ? 0.53 : 1}]}>
+                    <Text style={[type.caption, {color: colors.textSecondary, opacity: crypto.isZero() ? colors.opacityZero : 1}]}>
                       {showBalance ? `${known ? formatCrypto(crypto) : '—'} ${look.ticker}` : '***'}
                     </Text>
                   </View>
@@ -798,7 +805,7 @@ export default function HomeScreen({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1, backgroundColor: colors.surface},
   text: {color: colors.text},
   header: {flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16},
@@ -808,7 +815,7 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    ...(IS_ANDROID ? {backgroundColor: colors.fillIconButton} : null),
+    ...(IS_ANDROID ? {backgroundColor: colors.fillGlass} : null),
   },
   card: {
     marginTop: 33,
@@ -819,7 +826,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceCard,
     // Team Home (Paper p-1-0, "Onboarding 11 - Home"): the card has a 1 px border.
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderPanel,
   },
   cardActions: {gap: 6},
   balance: {marginTop: 44, paddingHorizontal: 16, gap: 8},
@@ -835,4 +842,4 @@ const styles = StyleSheet.create({
   hexFade: {position: 'absolute', top: 0, left: 0, right: 0, bottom: -4},
   // The identity check row under the Valu ID row (valuid-status.html A: two rows, 12 apart).
   secondRow: {marginTop: 12},
-});
+}));

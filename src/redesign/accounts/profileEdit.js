@@ -78,7 +78,7 @@ export const askDiscard = (alert, onDiscard) =>
   alert(EDIT_COPY.discardTitle, EDIT_COPY.discardBody, [
     {text: EDIT_COPY.keep, style: 'cancel'},
     {text: EDIT_COPY.discard, style: 'destructive', onPress: onDiscard},
-  ], {userInterfaceStyle: 'dark'});
+  ]);
 
 // The photo actions: Take photo, Choose photo, and Remove photo when there is a photo.
 export const photoActions = hasPhoto => [

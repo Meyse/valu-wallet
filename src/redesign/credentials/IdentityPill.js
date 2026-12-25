@@ -3,11 +3,13 @@
 // `prefix`: a word before the name in the secondary colour ("Share as"). `start`: at the start of
 // the line instead of centred (Share Request).
 import React from 'react';
-import {StyleSheet, View} from 'react-native';
+import {View} from 'react-native';
 import {Text} from '../components/Text';
-import {colors, fonts} from '../theme/tokens';
+import {fonts} from '../theme/tokens';
+import {themedStyles} from '../theme/theme';
 
 export default function IdentityPill({name, prefix, start = false, testID}) {
+  const styles = useStyles();
   return (
     <View style={[styles.pill, start && styles.start]} accessible={prefix ? true : undefined} accessibilityLabel={prefix ? `${prefix} ${name}` : `For ${name}`} testID={testID}>
       <Text style={styles.pillText} numberOfLines={1} ellipsizeMode="middle">
@@ -18,7 +20,7 @@ export default function IdentityPill({name, prefix, start = false, testID}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   // Figma 2078:31544: dark fill, 2 px light-green border, radius 32, 13/16 text.
   pill: {
     alignSelf: 'center',
@@ -28,10 +30,10 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 32,
     borderWidth: 2,
-    borderColor: '#B1FFCAE6',
+    borderColor: colors.borderPill,
     backgroundColor: colors.fillSubtle,
   },
   start: {alignSelf: 'flex-start', maxWidth: '100%'},
   pillText: {fontFamily: fonts.regular, fontSize: 13, lineHeight: 16, color: colors.text},
   prefix: {color: colors.textSecondary},
-});
+}));

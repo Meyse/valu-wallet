@@ -1,15 +1,17 @@
 // Parts of Customize your profile and Welcome to Valu Wallet (mockup v2).
 import React, {useEffect} from 'react';
-import {BackHandler, Platform, StyleSheet, View} from 'react-native';
+import {BackHandler, Platform, View} from 'react-native';
 import {breakableId} from '../credentials/breakableId';
 import {Text} from '../components/Text';
-import {colors, type} from '../theme/tokens';
+import {type} from '../theme/tokens';
+import {themedStyles} from '../theme/theme';
 
 // The Valu ID on Welcome to Valu Wallet, in the place of the profile name (Max 2026-12-17): the full ID
 // as Home's Valu ID row shows it (no "Registering" in onboarding). Nothing when the profile has no
 // ID (Skip, refused, failed): the screen shows the name then. textStyle: the text style (default
 // caption); lines: its line limit (default 3 on iOS, 2 on Android; null: all lines, never cut).
 export function ValuIdLine({valuId, style, textStyle = type.caption, lines, testID = 'profile-valu-id'}) {
+  const styles = useStyles();
   if (!valuId?.fqn || !['claiming', 'registering', 'registered'].includes(valuId.status)) return null;
   return (
     <View style={[styles.idLine, style]} accessible accessibilityLabel={`Valu ID ${valuId.fqn}`} testID={testID}>
@@ -22,6 +24,7 @@ export function ValuIdLine({valuId, style, textStyle = type.caption, lines, test
 
 // The centred screen title of these screens (Figma: 28 semibold, centred at the top).
 export function CenteredTitle({children}) {
+  const styles = useStyles();
   return (
     <Text style={[type.title, styles.title]} accessibilityRole="header">
       {children}
@@ -46,8 +49,8 @@ export function useNoWayBack(navigation, leaving) {
   }, [navigation]);
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   title: {color: colors.text, textAlign: 'center'},
   idLine: {alignItems: 'center', gap: 2},
   idText: {color: colors.text, textAlign: 'center'},
-});
+}));

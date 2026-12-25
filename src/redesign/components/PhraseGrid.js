@@ -2,9 +2,10 @@
 import React, {forwardRef} from 'react';
 import {Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {Text, TextInput, useStacked} from './Text';
-import {colors, radius, type} from '../theme/tokens';
+import {radius, type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import {suggestionCount} from '../logic/importValidation';
-import {RIPPLE, pressedStyle, rippleClip} from './press';
+import {pressedStyle, rippleClip, useRipples} from './press';
 
 const IS_ANDROID = Platform.OS === 'android';
 
@@ -19,12 +20,17 @@ const NO_AUTOFILL = Platform.select({
   },
 });
 
-const Number = ({n}) => <Text style={[type.body, styles.number]}>{n}</Text>;
+const Number = ({n}) => {
+  const styles = useStyles();
+  return <Text style={[type.body, styles.number]}>{n}</Text>;
+};
 
 export const WordSlot = forwardRef(function WordSlot(
   {index, value, focused, error, onChangeText, onFocus, onBlur, onSubmit, editable = true, last},
   ref,
 ) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Pressable
       onPress={() => ref?.current?.focus()}
@@ -55,6 +61,7 @@ export const WordSlot = forwardRef(function WordSlot(
 });
 
 export function WordCell({index, word}) {
+  const styles = useStyles();
   return (
     <View style={styles.slot} accessible accessibilityLabel={`Word ${index + 1}, ${word}`}>
       <Number n={index + 1} />
@@ -68,6 +75,7 @@ export function WordCell({index, word}) {
 // Lays out children two per row. Large system text (components/Text.js, STACK_SCALE): one per row, so
 // a typed word shows whole next to its number (accessibility rule 6).
 export function Grid({children}) {
+  const styles = useStyles();
   const per = useStacked() ? 1 : 2;
   const items = React.Children.toArray(children);
   const rows = [];
@@ -94,6 +102,8 @@ export function Grid({children}) {
 // Large system text (useStacked, 130 % and up): the bar stays one row. A word never breaks: fewer
 // words show (suggestionCount: 2, then 1) and the row scrolls sideways when they still do not fit.
 export function WordSuggestionBar({done, total, words, slot, onPick}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const stacked = useStacked();
   const {fontScale} = useWindowDimensions();
   const shown = words.slice(0, suggestionCount(fontScale));
@@ -140,7 +150,7 @@ export function WordSuggestionBar({done, total, words, slot, onPick}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   grid: {gap: 8},
   row: {flexDirection: 'row', gap: 8},
   slot: {
@@ -158,8 +168,8 @@ const styles = StyleSheet.create({
   // A word field needs an edge of 3:1 (rule 2); a shown word does not.
   field: {borderColor: colors.borderField},
   focused: {borderColor: colors.accent},
-  error: {borderColor: colors.error, backgroundColor: '#FF6B6B1A'},
-  number: {minWidth: 20, color: colors.textSecondary, opacity: 0.6, fontVariant: ['tabular-nums']},
+  error: {borderColor: colors.error, backgroundColor: colors.fillError},
+  number: {minWidth: 20, color: colors.textSecondary, opacity: colors.opacityQuiet, fontVariant: ['tabular-nums']},
   input: {flex: 1, color: colors.text, padding: 0, margin: 0, minHeight: 50},
   word: {flex: 1, color: colors.text},
   bar: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, gap: 12},
@@ -186,4 +196,4 @@ const styles = StyleSheet.create({
     borderColor: colors.borderField,
   },
   suggestionText: {color: colors.text, textAlign: 'center'},
-});
+}));

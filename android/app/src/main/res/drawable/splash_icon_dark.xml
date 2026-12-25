@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The Valu logo (src/redesign/components/Icon.js, valuLogo) at its splash size, centred in the
-     288 dp Android 12+ splash icon canvas. No tile: it sits on the dark splash colour. -->
+     288 dp Android 12+ splash icon canvas. No tile: it sits on the splash colour. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="288dp"
     android:height="288dp"

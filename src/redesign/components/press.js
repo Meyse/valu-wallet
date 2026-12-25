@@ -1,6 +1,7 @@
 // Press feedback, per platform (DESIGN.md, "Platform: iOS" and "Platform: Android").
 // Android: the Material ripple and no style change. iOS: the pressed style of the component.
 import {Platform} from 'react-native';
+import {useColors} from '../theme/theme';
 
 const IS_ANDROID = Platform.OS === 'android';
 
@@ -8,12 +9,25 @@ const IS_ANDROID = Platform.OS === 'android';
 // It is the foreground of the Pressable. React Native does not shape a ripple to the corner radius:
 // `rippleClip` in the style of the same Pressable cuts it to the rounded shape. Always use the two
 // together. (A background ripple ignores `overflow`: its square corners show outside a pill.)
-export const RIPPLE = IS_ANDROID ? {color: '#FFFFFF29', foreground: true} : undefined;
-export const RIPPLE_ON_LIGHT = IS_ANDROID ? {color: '#00000029', foreground: true} : undefined;
 export const rippleClip = IS_ANDROID ? {overflow: 'hidden'} : null;
-// For an icon with no fill (the eye in a password field): a round ripple around the icon. It is
-// drawn by the icon's own view, so it also shows inside a sheet.
-export const RIPPLE_ICON = IS_ANDROID ? {color: '#FFFFFF29', borderless: true, radius: 20, foreground: true} : undefined;
+
+// RIPPLE: on the page, a card or a sheet. RIPPLE_ON_PRIMARY: on the primary fill.
+// RIPPLE_ICON: an icon with no fill (the eye in a password field): a round ripple around the icon.
+// It is drawn by the icon's own view, so it also shows inside a sheet.
+const ripplesOf = colors => ({
+  RIPPLE: {color: colors.ripple, foreground: true},
+  RIPPLE_ON_PRIMARY: {color: colors.rippleOnPrimary, foreground: true},
+  RIPPLE_ON_ACCENT: {color: colors.rippleOnAccent, foreground: true},
+  RIPPLE_ICON: {color: colors.ripple, borderless: true, radius: 20, foreground: true},
+});
+const RIPPLES = new Map();
+const NONE = {};
+export function useRipples() {
+  const colors = useColors();
+  if (!IS_ANDROID) return NONE;
+  if (!RIPPLES.has(colors)) RIPPLES.set(colors, ripplesOf(colors));
+  return RIPPLES.get(colors);
+}
 
 // Use in a Pressable style function: `pressedStyle(pressed, styles.pressed)`.
 export const pressedStyle = (pressed, style) => (pressed && !IS_ANDROID ? style : null);

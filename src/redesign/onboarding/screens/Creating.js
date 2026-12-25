@@ -10,7 +10,7 @@
 // Add profile after a recover way (A5, before 2026-12-17 on the name step): the wallet is first
 // looked up among the profiles on the phone; one that holds it opens instead, with its sheet.
 import React, {useEffect, useRef, useState} from 'react';
-import {StyleSheet, View} from 'react-native';
+import {View} from 'react-native';
 import {Text} from '../../components/Text';
 import {useDispatch, useStore} from 'react-redux';
 import {CommonActions} from '@react-navigation/native';
@@ -25,7 +25,8 @@ import Animated, {
 import {FadeView, LogoTile, useBottomGap, useColumnWidth} from '../../components/Layout';
 import Icon from '../../components/Icon';
 import ValuButton, {TextLink} from '../../components/ValuButton';
-import {colors, type} from '../../theme/tokens';
+import {type} from '../../theme/tokens';
+import {themedStyles} from '../../theme/theme';
 import {hashAccountId} from '../../../utils/crypto/hash';
 import {setHoldOnboarding} from '../../state/redesignState';
 import {createWallet, freeProfileName, oneCreationAtATime, restoredShownName} from '../createWallet';
@@ -79,6 +80,7 @@ async function profileHolding(secret) {
 }
 
 export default function Creating({navigation}) {
+  const styles = useStyles();
   const ob = useOnboarding();
   const dispatch = useDispatch();
   const store = useStore();
@@ -311,11 +313,11 @@ export default function Creating({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1},
   center: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center'},
   group: {alignItems: 'center', gap: 40},
   copy: {alignItems: 'center', gap: 16},
   text: {color: colors.text, textAlign: 'center'},
   actions: {position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center'},
-});
+}));

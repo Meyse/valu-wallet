@@ -12,7 +12,7 @@
 // not made: the words of the Valu ID sheet for it. The buttons stay in every state. Words:
 // credentials/valuIdRow.js (valuIdMakingPage), the same as the Home row and the Valu ID sheet.
 import React, {useEffect, useRef, useState} from 'react';
-import {AccessibilityInfo, Keyboard, Platform, StyleSheet, View, findNodeHandle} from 'react-native';
+import {AccessibilityInfo, Keyboard, Platform, View, findNodeHandle} from 'react-native';
 import {useSelector} from 'react-redux';
 import {Text} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
@@ -25,7 +25,8 @@ import {IDENTITY_INTRO_SHEET} from '../../credentials/identityRow';
 import {VALU_ID_MAKING_PAGE, valuIdMakingPage} from '../../credentials/valuIdRow';
 import {useProfileLook} from '../../state/profileLook';
 import {useValuIdRecheck} from '../../state/valuIdClaim';
-import {colors, type} from '../../theme/tokens';
+import {type} from '../../theme/tokens';
+import {themedStyles} from '../../theme/theme';
 
 const IS_IOS = Platform.OS === 'ios';
 
@@ -34,6 +35,7 @@ const IS_IOS = Platform.OS === 'ios';
 const noOrphan = line => line.replace(/ (\S+)$/, '\u00A0$1');
 
 export default function MakingValuId({navigation, route}) {
+  const styles = useStyles();
   const fqn = route?.params?.fqn ?? '';
   // Home loses the focus to this page, so the page runs the chain check of the pending ID (as the
   // Valu ID sheet does).
@@ -117,7 +119,7 @@ export default function MakingValuId({navigation, route}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   content: {alignItems: 'center', gap: 24, paddingTop: 24},
   text: {alignItems: 'center', gap: 8, alignSelf: 'stretch'},
   bar: {alignSelf: 'stretch'},
@@ -125,4 +127,4 @@ const styles = StyleSheet.create({
   id: {color: colors.text, textAlign: 'center'},
   muted: {color: colors.textSecondary, textAlign: 'center'},
   footer: {gap: 6},
-});
+}));

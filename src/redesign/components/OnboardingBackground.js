@@ -9,6 +9,9 @@
 // - the soft edge stretches with the speed and is back to the Paper shape at rest;
 // - a new target during a move keeps the current speed (Back, two fast taps: no jump).
 // Reduce Motion: no drift, and a screen change dissolves from the old place to the new one.
+// The light set (Max, 2026-12-25) has the blues of the Valu icon, and on the start and lock screens
+// (scene.halo) a light behind the logo tile in place of the glow; the two cross-fade on a screen
+// change. The dark set does not change.
 // Drawn with Skia: one SkPicture per frame, built on the UI thread.
 import React, {useEffect, useState} from 'react';
 import {StyleSheet, useWindowDimensions} from 'react-native';
@@ -30,7 +33,9 @@ import {
 } from 'react-native-reanimated';
 import {SCENES, nextMotion, initialMotion} from './gradientMorph';
 import {ARTBOARD} from '../theme/tokens';
-import {CYCLE, FIELDS, frameAt} from './gradientMotion';
+import {useScheme} from '../theme/theme';
+import {CYCLE, FIELDS, LIGHT_SETS, SETS, frameAt} from './gradientMotion';
+import {drawIconHalo} from './iconHalo';
 import {HEX_PATH} from './gradientData';
 import {useReduceMotion} from './stackMotion';
 
@@ -56,8 +61,9 @@ const col = (rgb, a) => {
 // whatever the canvas holds. The canvas is transparent, and Overlay over a transparent pixel is the
 // plain source (white at 50 %), so where the blurred hexagon (sigma 50) reaches past the glow's soft
 // edge it left a grey cloud (#6F8582 on the sheet's #292929). Onboarding keeps the default.
-export default function OnboardingBackground({scene, opacity, debugSpeed = 1, hexInGlow = false}) {
-  const {width} = useWindowDimensions();
+export default function OnboardingBackground({scene, opacity, iconY, debugSpeed = 1, hexInGlow = false}) {
+  const {width, height} = useWindowDimensions();
+  const light = useScheme() === 'light';
   // The live system setting (also a change while the app runs), not Reanimated's useReducedMotion
   // (the value from app start). A shared value, so the frame callback and the picture, which run on
   // the UI thread, read the current value.
@@ -86,7 +92,7 @@ export default function OnboardingBackground({scene, opacity, debugSpeed = 1, he
   const hexPath = Skia.Path.MakeFromSVGString(HEX_PATH);
 
   const picture = useDerivedValue(() => {
-    const f = frameAt(time.value, reduceShared.value);
+    const f = frameAt(time.value, reduceShared.value, light ? LIGHT_SETS : SETS);
     const m = motion.value;
     const alpha = opacity ? opacity.value : 1;
 
@@ -181,13 +187,21 @@ export default function OnboardingBackground({scene, opacity, debugSpeed = 1, he
       canvas.restore(); // outer opacity layer
     };
 
+    // The tile's centre in artboard units; before it is measured, its usual place (65 above the middle).
+    const iconAt = ((iconY ? iconY.value : null) ?? height / 2 - 65) / scale;
+    const drawScene = (canvas, st, a) => {
+      const halo = light ? st.halo : 0;
+      drawGlow(canvas, st, a * (1 - halo));
+      drawIconHalo(canvas, reduceShared.value ? 0 : time.value, iconAt, a * halo, ARTBOARD.width);
+    };
+
     return createPicture(canvas => {
       if (alpha <= 0.001) return;
       canvas.save();
       canvas.scale(scale, scale);
       // Reduce Motion: the old place fades out while the new place fades in.
-      if (m.from) drawGlow(canvas, m.from, alpha * m.from.strength * (1 - m.mix));
-      drawGlow(canvas, m, alpha * m.strength * (m.from ? m.mix : 1));
+      if (m.from) drawScene(canvas, m.from, alpha * m.from.strength * (1 - m.mix));
+      drawScene(canvas, m, alpha * m.strength * (m.from ? m.mix : 1));
       canvas.restore();
     });
   });
@@ -200,14 +214,15 @@ export default function OnboardingBackground({scene, opacity, debugSpeed = 1, he
 }
 
 // Hook for the navigator: the target scene (set on each screen change) and the reveal fade.
-export const useBackgroundControls = () => {
-  const scene = useSharedValue(SCENES.hero);
+export const useBackgroundControls = (first = SCENES.hero) => {
+  const scene = useSharedValue(first);
   const opacity = useSharedValue(0);
+  const iconY = useSharedValue(null); // set by useIconAnchor.js
   const setScene = next => {
     scene.value = {...scene.value, ...next};
   };
   const fadeTo = (value, duration = 2200) => {
     opacity.value = withTiming(value, {duration, easing: Easing.out(Easing.quad)});
   };
-  return {scene, opacity, setScene, fadeTo};
+  return {scene, opacity, iconY, setScene, fadeTo};
 };

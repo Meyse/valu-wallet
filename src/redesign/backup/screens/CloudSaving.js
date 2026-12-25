@@ -6,7 +6,7 @@
 // is verified and recorded. The seed and the password are dropped from memory when the save ends,
 // either way.
 import React, {useEffect, useRef, useState} from 'react';
-import {Keyboard, StyleSheet, View} from 'react-native';
+import {Keyboard, View} from 'react-native';
 import {Text} from '../../components/Text';
 import {useStore} from 'react-redux';
 import Animated, {
@@ -20,7 +20,8 @@ import Animated, {
 import {FadeView, LogoTile, useColumnWidth} from '../../components/Layout';
 import Sheet from '../../components/Sheet';
 import Icon from '../../components/Icon';
-import {colors, type} from '../../theme/tokens';
+import {type} from '../../theme/tokens';
+import {themedStyles} from '../../theme/theme';
 import {cloudErrorKind} from '../../../utils/cloudBackup/cloudErrors';
 import {removeStaleCloudBackups, saveToCloud} from '../cloudSave';
 import {profileDisplayName} from '../../accounts/accountList';
@@ -43,6 +44,7 @@ function Spinner({label}) {
 }
 
 export default function CloudSaving({navigation}) {
+  const styles = useStyles();
   const {accountHash, cloud, cloudJob, finish} = useBackup();
   const store = useStore();
   const copy = cloud.copy;
@@ -169,10 +171,10 @@ export default function CloudSaving({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1},
   center: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center'},
   group: {alignItems: 'center', gap: 40},
   copy: {alignItems: 'center', gap: 16},
   text: {color: colors.text, textAlign: 'center'},
-});
+}));

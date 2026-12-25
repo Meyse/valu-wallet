@@ -7,4 +7,8 @@ export const HOME_SVG = {
 
 // Hexagon pattern behind the top of Home: the Figma group "Rows" at 5 % opacity, cut to the
 // 393 x 329 area of the frame it covers.
-export const HEX_BACKGROUND = {source: require("../assets/home/hexBackground.png"), aspectRatio: 1179 / 988};
+// light: the same lines, dark on the light page colour. The pictures are opaque.
+export const HEX_BACKGROUND = {
+  source: {dark: require("../assets/home/hexBackground.png"), light: require("../assets/home/hexBackgroundLight.png")}, // by useScheme()
+  aspectRatio: 1179 / 988,
+};

@@ -37,7 +37,7 @@ function layer(spec, palette) {
   const hex = color.startsWith('#') ? color : palette[color];
   if (!hex) throw new Error(`Unknown colour token: ${color}`);
   const c = parseHex(hex);
-  return {...c, a: c.a * opacity};
+  return {...c, a: c.a * (typeof opacity === 'string' ? palette[opacity] : opacity)};
 }
 
 export function flatten(stack, palette) {

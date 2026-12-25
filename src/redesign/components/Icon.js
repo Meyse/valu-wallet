@@ -2,6 +2,8 @@
 // markup with layout-only attributes removed. Render with <Icon name=... />.
 import React from 'react';
 import {SvgXml} from 'react-native-svg';
+import {useColors} from '../theme/theme';
+import {themedSvg} from '../theme/themedSvg';
 
 export const ICONS = {
   // Backup inside the wallet (Paper p-5-0) and the NFC sheets.
@@ -92,9 +94,16 @@ const sizeOf = xml => {
   return [w ? parseFloat(w[1]) : 24, h ? parseFloat(h[1]) : 24];
 };
 
+// Not themed: the Verus logo (a brand mark) and the filled tab icons (white and black are the parts
+// of a mask; the bar tints them).
+const FIXED = new Set(['verusCoin', 'tabHomeFilled', 'tabCredentialsFilled', 'tabMoneyFilled', 'tabAgentsFilled']);
+
+// The markup is in the colours of the dark design; the light set maps them (theme/themedSvg.js).
 // color replaces the stroke colour of single-colour outline icons (for tab tint states).
-export default function Icon({name, size, color, style}) {
-  let xml = ICONS[name];
+// onFill: on a coloured fill, where the white parts stay white in the light set too.
+export default function Icon({name, size, color, style, onFill = false}) {
+  const colors = useColors();
+  let xml = FIXED.has(name) ? ICONS[name] : themedSvg(ICONS[name], colors, {onFill: onFill || name === 'checkDisc'});
   if (!xml) return null;
   if (color) xml = xml.replace(/stroke="(?!none)[^"]*"/g, `stroke="${color}"`);
   const [w, h] = sizeOf(xml);

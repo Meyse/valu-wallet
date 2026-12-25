@@ -11,7 +11,7 @@ import Animated, {useAnimatedStyle, useSharedValue, withTiming} from 'react-nati
 import {createStackNavigator} from '@react-navigation/stack';
 import {ThemeProvider, useTheme} from '@react-navigation/native';
 import {useSelector} from 'react-redux';
-import {colors} from '../theme/tokens';
+import {themedStyles, useBarStyle, useScheme} from '../theme/theme';
 import OnboardingBackground, {useBackgroundControls} from '../components/OnboardingBackground';
 import {SCENES} from '../components/gradientMorph';
 import {useGlassStackOptions} from '../components/stackMotion';
@@ -29,7 +29,7 @@ import {useCardEntered} from './useCardEntered';
 
 const Stack = createStackNavigator();
 
-// If the cloud store is not known after this time, the cover shows (the dark screen of before), so
+// If the cloud store is not known after this time, the cover shows (the plain page of before), so
 // the clear card never looks like a frozen tab.
 const SLOW_STORE_MS = 1500;
 const COVER_MS = 250;
@@ -48,11 +48,14 @@ const SCENE_FOR = {
 };
 
 export default function BackupNavigator({navigation}) {
+  const styles = useStyles();
   const stackOptions = useGlassStackOptions();
   const theme = useTheme();
+  const dark = useScheme() === 'dark';
+  const barStyle = useBarStyle();
   const clearTheme = useMemo(
-    () => ({...theme, dark: true, colors: {...theme.colors, background: 'transparent'}}),
-    [theme],
+    () => ({...theme, dark, colors: {...theme.colors, background: 'transparent'}}),
+    [theme, dark],
   );
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
   const background = useBackgroundControls();
@@ -120,7 +123,7 @@ export default function BackupNavigator({navigation}) {
 
   return (
     <BackupProvider accountHash={accountHash} finish={finish} cloud={cloud} entered={entered}>
-      <StatusBar barStyle="light-content" />
+      <StatusBar barStyle={barStyle} />
       {/* The root takes the touches also while it is clear: the tab under it does not react
           before the sheet is up (not flattened away: collapsable). */}
       <View collapsable={false} style={styles.root}>
@@ -161,9 +164,9 @@ export default function BackupNavigator({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1},
   // absoluteFill, not absoluteFillObject: React Native 0.88 has no absoluteFillObject, and its spread
   // gave the cover no size, so the tab showed through every lane (QA 2026-12-09).
   cover: {...StyleSheet.absoluteFill, backgroundColor: colors.surface},
-});
+}));

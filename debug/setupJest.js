@@ -149,6 +149,11 @@ jest.mock('react-native-fs', () => {
     PicturesDirectoryPath: jest.fn(),
   };
 });
+// The phone's appearance setting: dark, unless a test sets it (__mocks__/colorScheme.js).
+jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({
+  __esModule: true,
+  default: () => require('../__mocks__/colorScheme').useColorScheme(),
+}));
 jest.mock('react-native-randombytes', () => {
   return {
     randomBytes: (length, cb) => {

@@ -13,19 +13,22 @@ import {ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View} from 
 import Svg, {Defs, LinearGradient, Rect, Stop, SvgXml} from 'react-native-svg';
 import {Text, stackStyles, useStacked} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
-import {colors, radius, type} from '../theme/tokens';
+import {pressedStyle, rippleClip, useRipples} from '../components/press';
+import {radius, type} from '../theme/tokens';
+import {themedStyles, useColors, useScheme} from '../theme/theme';
 import {HEX_BACKGROUND, HOME_SVG} from '../home/homeArt';
-import CredentialCard, {CardGradient} from './CredentialCard';
+import CredentialCard, {CARD_EDGE, CardGradient} from './CredentialCard';
 import {credentialSections, rowStatus} from './credentialSections';
 import {cardPalette} from './credentialFormat';
 import {useStoredCredentials} from './useStoredCredentials';
 import {useExpiryClock} from './useExpiryClock';
 import {TAB_BAR_CLEARANCE} from '../home/tabBarMetrics';
+import {themedSvg} from '../theme/themedSvg';
 
 const cardLabel = item => `${item.card.name}${!item.verified ? ', not verified' : item.expired ? ', expired' : ''}`;
 
 function Stack({items, onOpen, testID}) {
+  const styles = useStyles();
   return (
     <View testID={testID}>
       {items.map((item, i) => {
@@ -65,6 +68,7 @@ const CHIP = {width: 46, height: 30};
 
 // The card's own gradient, small: the colour is the card's sign in a row. Decorative (the row names it).
 function CardChip({card, id}) {
+  const styles = useStyles();
   return (
     <View style={styles.chip} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
       <CardGradient palette={cardPalette(card.colour)} id={id} size={CHIP} />
@@ -76,6 +80,9 @@ function CardChip({card, id}) {
 // One row of a card (a credential, or an expired pass in the open Expired row). From 130 % system
 // text the pill goes under the name (accessibility rule 6).
 function CardRow({item, onOpen, last, hideExpired, testID}) {
+  const colors = useColors();
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const stacked = useStacked();
   const {line, mark, label} = rowStatus(item, {hideExpired});
   return (
@@ -105,7 +112,7 @@ function CardRow({item, onOpen, last, hideExpired, testID}) {
           ) : null}
         </View>
         <View style={styles.chevron}>
-          <SvgXml xml={HOME_SVG.rowChevron} />
+          <SvgXml xml={themedSvg(HOME_SVG.rowChevron, colors)} />
         </View>
       </View>
     </Pressable>
@@ -115,6 +122,9 @@ function CardRow({item, onOpen, last, hideExpired, testID}) {
 // One row in the Activity row form (ActivityList): "Expired", the count, a chevron that points down
 // when open. Open: one card row per expired pass under it, each opens its card.
 function ExpiredPasses({items, onOpen}) {
+  const colors = useColors();
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const [open, setOpen] = useState(false);
   return (
     <View style={styles.group} testID="passes-expired">
@@ -127,13 +137,13 @@ function ExpiredPasses({items, onOpen}) {
         android_ripple={RIPPLE}
         style={({pressed}) => [rippleClip, styles.row, pressedStyle(pressed, styles.rowPressed)]}>
         <View style={styles.rowIcon}>
-          <SvgXml xml={CLOCK} width={24} height={24} />
+          <SvgXml xml={themedSvg(CLOCK, colors)} width={24} height={24} />
         </View>
         <View style={[styles.rowText, open && styles.line]}>
           <Text style={[type.label, styles.rowTitle]}>Expired</Text>
           <Text style={[type.body, styles.muted]}>{items.length}</Text>
           <View style={[styles.chevron, open && styles.chevronOpen]}>
-            <SvgXml xml={HOME_SVG.rowChevron} />
+            <SvgXml xml={themedSvg(HOME_SVG.rowChevron, colors)} />
           </View>
         </View>
       </Pressable>
@@ -149,9 +159,11 @@ function ExpiredPasses({items, onOpen}) {
 // The Home hexagon pattern behind the top of the screen and the status bar, with a soft fade at its
 // lower edge. A picture only: out of the accessibility tree.
 function HexBackdrop() {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View pointerEvents="none" style={styles.hex} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-      <Image source={HEX_BACKGROUND.source} style={styles.hexImage} resizeMode="cover" accessible={false} importantForAccessibility="no" accessibilityElementsHidden accessibilityIgnoresInvertColors />
+      <Image source={HEX_BACKGROUND.source[useScheme()]} style={styles.hexImage} resizeMode="cover" accessible={false} importantForAccessibility="no" accessibilityElementsHidden accessibilityIgnoresInvertColors />
       <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
         <Defs>
           <LinearGradient id="credentials-hex-fade" x1="0" y1="0" x2="0" y2="1">
@@ -166,6 +178,8 @@ function HexBackdrop() {
 }
 
 export default function CredentialsTab({navigation}) {
+  const colors = useColors();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const {loaded, items, error} = useStoredCredentials();
   // A pass that expires while the tab is open moves to the Expired row then.
@@ -190,7 +204,7 @@ export default function CredentialsTab({navigation}) {
         {empty ? (
           <View style={styles.empty} testID="credentials-empty">
             <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-              <SvgXml xml={EMPTY_CARD} width={48} height={48} />
+              <SvgXml xml={themedSvg(EMPTY_CARD, colors)} width={48} height={48} />
             </View>
             <Text style={[type.titleSmall, styles.text, styles.center]} accessibilityRole="header">
               No credentials yet
@@ -227,7 +241,7 @@ export default function CredentialsTab({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1, backgroundColor: colors.surface},
   scroll: {flex: 1},
   statusBackdrop: {position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: colors.surface},
@@ -246,7 +260,7 @@ const styles = StyleSheet.create({
   // The Activity card form (ActivityList): one card, rows with a line under the text.
   group: {borderRadius: radius.lg, backgroundColor: colors.fillSubtle, paddingHorizontal: 16, overflow: 'hidden'},
   row: {flexDirection: 'row', gap: 16, marginHorizontal: -16, paddingHorizontal: 16, minHeight: 56},
-  rowPressed: {backgroundColor: colors.fillSubtle},
+  rowPressed: {backgroundColor: colors.fillRowPressed},
   rowIcon: {justifyContent: 'center', paddingVertical: 12},
   rowText: {flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12},
   rowTitle: {flex: 1, color: colors.text},
@@ -254,11 +268,11 @@ const styles = StyleSheet.create({
   rowLabel: {flex: 1, gap: 2},
   // The card colour chip (Max's mockup): 46 x 30, radius 7, a 1 px light edge as on the card.
   chip: {width: CHIP.width, height: CHIP.height, borderRadius: 7, overflow: 'hidden'},
-  chipEdge: {borderRadius: 7, borderWidth: 1, borderColor: '#FFFFFF24'},
+  chipEdge: {borderRadius: 7, borderWidth: 1, borderColor: CARD_EDGE},
   // The EXPIRED or NOT VERIFIED pill: a word, not only a colour (accessibility rule 3).
   pill: {borderRadius: radius.full, borderWidth: 1, borderColor: colors.borderField, paddingHorizontal: 10, paddingVertical: 3},
   pillText: {letterSpacing: 0.5},
   line: {borderBottomWidth: 1, borderBottomColor: colors.borderSubtle},
   chevron: {width: 20, height: 20},
   chevronOpen: {transform: [{rotate: '90deg'}]},
-});
+}));

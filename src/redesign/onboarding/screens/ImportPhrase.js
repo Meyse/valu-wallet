@@ -8,7 +8,7 @@
 // text (pinFooter). With the keyboard closed Continue is pinned only while the heading and word 1 show
 // above it (restEnd).
 import React, {useCallback, useMemo, useRef, useState} from 'react';
-import {AccessibilityInfo, Keyboard, Platform, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {AccessibilityInfo, Keyboard, Platform, View, useWindowDimensions} from 'react-native';
 import {Text} from '../../components/Text';
 import ValuButton, {TextLink} from '../../components/ValuButton';
 import {DenseScreen, ErrorText, HeaderButton, Heading, StepBlock, TopBar, useFocusOnArrival, useRevealOnFocus} from '../../components/Layout';
@@ -26,7 +26,8 @@ import {
   wordHelp,
 } from '../../logic/importValidation';
 import {ROUTES} from '../../logic/steps';
-import {colors, radius, type} from '../../theme/tokens';
+import {radius, type} from '../../theme/tokens';
+import {themedStyles} from '../../theme/theme';
 import {useOnboarding} from '../OnboardingContext';
 import {useAfterImport} from '../import/afterImport';
 import useSecureScreen from '../../components/useSecureScreen';
@@ -42,6 +43,7 @@ const KEY_CHECK_LENGTH = 20;
 // This keeps the import icon; the step list is gone from every onboarding step (Max 2026-12-16).
 
 export default function ImportPhrase({navigation}) {
+  const styles = useStyles();
   useSecureScreen();
   const ob = useOnboarding();
   const [count, setCount] = useState(DEFAULT_PHRASE_LENGTH);
@@ -307,7 +309,7 @@ export default function ImportPhrase({navigation}) {
 
 const KEY_NOTICE = 'This is a private key, not words.';
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   content: {gap: 24},
   notice: {
     gap: 16,
@@ -315,7 +317,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.fillSubtle,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderPanel,
   },
   noticeText: {color: colors.text},
   // At large system text each link takes its own line (accessibility rule 6) and wraps to two or
@@ -324,4 +326,4 @@ const styles = StyleSheet.create({
   // wrapped links read as one paragraph).
   links: {alignItems: 'center', gap: 8},
   linkPad: {paddingVertical: 8},
-});
+}));

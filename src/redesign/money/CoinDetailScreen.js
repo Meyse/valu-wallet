@@ -4,20 +4,21 @@
 // sheet for this coin; the others are not tappable yet), and the coin's transactions. A row opens
 // the transaction's details (TxSheet.js).
 import React, {useRef, useState} from 'react';
-import {FlatList, Platform, Pressable, StyleSheet, View, useWindowDimensions} from 'react-native';
+import {FlatList, Platform, Pressable, View, useWindowDimensions} from 'react-native';
 import {Text, stackStyles, useStacked} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BACK_SIZE, TopBar, useTopBarTop} from '../components/Layout';
 import {BackdropSourceContext, SheetDragArea, SheetFrame, SheetScroll} from '../components/Sheet';
 import {formatCrypto} from '../logic/balances';
-import {colors, fonts, type} from '../theme/tokens';
+import {fonts, type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import {ActionRow, BalanceBlock, BarChart, useChartPoint, CoinAvatar, MoneyIcon, RangeRow, chartWidth} from './parts';
 import {fiatText, flatSeries, fundedPlaces, sampleSeries, scrubLabel, txTime} from './moneyLogic';
 import {useSampleChart} from './moneyPreview';
 import {useCoinDetail} from './useMoneyData';
 import ReceiveSheet from './ReceiveSheet';
 import TxSheet from './TxSheet';
-import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
+import {pressedStyle, rippleClip, useRipples} from '../components/press';
 
 // Sell exists for USDC on Verus only (the Valu off-ramp sells vUSDC.vETH).
 const SELLS = new Set(['vUSDC.vETH']);
@@ -30,6 +31,7 @@ const BAR_COVERS = Platform.OS === 'ios';
 const placesLabel = n => `In ${n} ${n === 1 ? 'address' : 'addresses'}`;
 
 function PlaceRow({place, detail}) {
+  const styles = useStyles();
   const fiat = detail.rate != null ? place.crypto.multipliedBy(detail.rate) : null;
   return (
     <View style={styles.place} testID={`money-place-${place.kind}`}>
@@ -54,6 +56,7 @@ function PlaceRow({place, detail}) {
 }
 
 function PlacesSheet({visible, onClose, detail, places}) {
+  const styles = useStyles('sheet');
   return (
     <SheetFrame visible={visible} onClose={onClose} grabber fit cardStyle={styles.sheet} testID="money-places-sheet">
       <SheetDragArea>
@@ -71,6 +74,9 @@ function PlacesSheet({visible, onClose, detail, places}) {
 }
 
 function TxRow({tx, detail, first, last, onPress}) {
+  const colors = useColors();
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   // A fee paid in another currency (gas) has no price here: no fiat line.
   const otherCurrency = tx.ticker != null && tx.ticker !== detail.ticker;
   const fiat = detail.rate != null && !otherCurrency ? tx.amount.multipliedBy(detail.rate) : null;
@@ -132,6 +138,8 @@ function TxRow({tx, detail, first, last, onPress}) {
 
 // The list when it has no rows: loading, error or "No transactions yet".
 function HistoryNote({history}) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={[styles.listPart, styles.listTop, styles.listBottom]}>
       {history === 'empty' ? (
@@ -151,6 +159,9 @@ function HistoryNote({history}) {
 }
 
 export default function CoinDetailScreen({navigation, route}) {
+  const colors = useColors();
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const insets = useSafeAreaInsets();
   const top = useTopBarTop();
   const {width} = useWindowDimensions();
@@ -289,7 +300,7 @@ export default function CoinDetailScreen({navigation, route}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1, backgroundColor: colors.surface},
   white: {color: colors.text},
   quiet: {color: colors.textSecondary, opacity: 0.8},
@@ -339,4 +350,4 @@ const styles = StyleSheet.create({
   },
   placeLeft: {flex: 1, minWidth: 0, gap: 3},
   placeRight: {alignItems: 'flex-end', gap: 3, flexShrink: 0, maxWidth: '55%'},
-});
+}));

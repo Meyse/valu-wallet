@@ -12,8 +12,9 @@ import {NavigationContext} from '@react-navigation/native';
 import {HeaderHeightContext} from '@react-navigation/elements';
 import {BackdropSourceContext} from '../components/backdropSource';
 import {tallSheetTopInset} from '../components/sheetKind';
-import {FULL_SHEET_FILL, NATIVE_SHEET, NATIVE_SHEET_TOP, SYSTEM_BAR} from '../components/nativeSheet';
-import {colors, type} from '../theme/tokens';
+import {NATIVE_SHEET, NATIVE_SHEET_TOP, SYSTEM_BAR} from '../components/nativeSheet';
+import {type} from '../theme/tokens';
+import {SheetColors, themedStyles, useColors} from '../theme/theme';
 import {contentEndInView} from './sheetScroll';
 
 // Android: the title sits next to the close button, on the left, in the type of a full-screen page
@@ -68,6 +69,8 @@ export function SheetButton({second = false, alone = false, ...props}) {
 // default is the shared lighter fill (surfaceRaised) of every sheet; this sheet passes its own
 // surface colour, so the bar does not stand out from the glow sheet. The line stays.
 export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID, iosTitle = true, androidTitle = true, fill = false, confirmAtBottom = false, cancelLabel, scrollProps, background, contentStyle, barFill}) {
+  const colors = useColors();
+  const styles = useStyles();
   const visibleTitle = TITLE_LEFT ? androidTitle : iosTitle;
   const headerHeight = React.useContext(HeaderHeightContext) ?? 0;
   const insets = useSafeAreaInsets();
@@ -108,10 +111,10 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
       ],
       unstable_headerRightItems: () =>
         confirmLabel
-          ? [{type: 'button', label: confirmLabel, variant: 'prominent', tintColor: colors.accentFill, labelStyle: {fontFamily: type.label.fontFamily, fontSize: type.label.fontSize, fontWeight: '600', color: colors.text}, disabled: confirmOff, onPress: () => actions.current.confirm?.()}]
+          ? [{type: 'button', label: confirmLabel, variant: 'prominent', tintColor: colors.accentFill, labelStyle: {fontFamily: type.label.fontFamily, fontSize: type.label.fontSize, fontWeight: '600', color: colors.textOnAccent}, disabled: confirmOff, onPress: () => actions.current.confirm?.()}]
           : [],
     });
-  }, [navigation, systemBar, isBack, title, iosTitle, testID, confirmLabel, confirmOff, cancelLabel]);
+  }, [navigation, systemBar, isBack, title, iosTitle, testID, confirmLabel, confirmOff, cancelLabel, colors, styles]);
   // Android: Back on a page one level down returns to the page before; it does not close the sheet.
   // (A swap of content inside one screen; on iOS 26 the native stack pops by itself.)
   // Only while this route has focus: another sheet over this one (a second request opened by a
@@ -267,16 +270,20 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
       ) : null}
     </View>
   );
-  return <BackdropSourceContext.Provider value={root}>{body}</BackdropSourceContext.Provider>;
+  return (
+    <SheetColors>
+      <BackdropSourceContext.Provider value={root}>{body}</BackdropSourceContext.Provider>
+    </SheetColors>
+  );
 }
 
-const styles = StyleSheet.create({
-  root: {flex: 1, backgroundColor: FULL_SHEET_FILL},
+const useStyles = themedStyles(colors => ({
+  root: {flex: 1, backgroundColor: colors.sheetTall},
   // The whole sheet, also the top padding (an absolute child is placed in the padding box).
   background: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, overflow: 'hidden'},
   // Material 3 drag handle: 32 x 4, in a row that is 36 high.
   handleRow: {height: 36, alignItems: 'center', justifyContent: 'center'},
-  handle: {width: 32, height: 4, borderRadius: 2, backgroundColor: '#FFFFFF66'},
+  handle: {width: 32, height: 4, borderRadius: 2, backgroundColor: colors.sheetHandle},
   // Android: the close circle's left edge is BACK_LEFT_ANDROID (20, as the cards below).
   top: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: TITLE_LEFT ? BACK_LEFT_ANDROID : 16, gap: 8, ...(TITLE_LEFT ? {minHeight: BACK_SIZE} : null)},
   // marginVertical: at large text the title is higher than the close button and sets the row height
@@ -300,4 +307,4 @@ const styles = StyleSheet.create({
   // Android: the bar shows when content is under it.
   footerBarRow: {borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'transparent'},
   footerBarCovered: {backgroundColor: colors.surfaceRaised, borderTopColor: colors.border},
-});
+}));

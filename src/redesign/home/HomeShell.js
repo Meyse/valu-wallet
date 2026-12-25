@@ -14,9 +14,8 @@ import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 import {createNativeBottomTabNavigator} from '@react-navigation/bottom-tabs/unstable';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
 import {useDeeplinkForward} from '../state/useDeeplinkForward';
-import {colors} from '../theme/tokens';
-import {FULL_SHEET_FILL, NATIVE_SHEET, SYSTEM_BAR} from '../components/nativeSheet';
-import {useDarkSystemStyle} from '../components/darkSystemStyle';
+import {useBarStyle, useColors, useScheme} from '../theme/theme';
+import {NATIVE_SHEET, SYSTEM_BAR} from '../components/nativeSheet';
 import {SheetHost} from '../components/systemSheet';
 import {SharedBack} from '../components/Layout';
 import {androidPageOptions, useReduceMotion} from '../components/stackMotion';
@@ -105,46 +104,46 @@ const BACKUP_OPTIONS_STILL = {...BACKUP_OPTIONS, transitionSpec: {open: OPEN_AT_
 
 // Credential sheets (Figma: sheets over Home).
 // iOS: the system sheet at full height, with the system grabber; a swipe down closes it and runs
-// the same leave logic as X and Back (the screens' beforeRemove listeners). The dark sheet colour
-// of the design. iOS 26 dims the screen behind a sheet and does not move it back; the dark system
-// style (useDarkSystemStyle) makes that dim dark enough to set the sheet apart (DESIGN.md,
-// decision of 2026-12-11).
-const IOS_SHEET_OPTIONS = {
+// the same leave logic as X and Back (the screens' beforeRemove listeners). The sheet colour
+// of the design (the token sheetTall; white in the light set). iOS 26 dims the screen behind a sheet and
+// does not move it back; the dim follows the system style of the phone (DESIGN.md, decision of
+// 2026-12-11).
+const iosSheetOptions = colors => ({
   headerShown: false,
   presentation: 'formSheet',
   sheetAllowedDetents: [1.0],
   sheetGrabberVisible: true,
-  contentStyle: {backgroundColor: colors.surfaceCard},
-};
+  contentStyle: {backgroundColor: colors.sheetTall},
+});
 // Android: the Material 3 modal bottom sheet. The system draws the 28 top corners and the scrim;
 // a drag down and Back close it and run the same leave logic. Detent 1.0 is the full
 // height below the status bar, as the Android photo picker: react-native-screens takes the system
 // top inset off the height it multiplies (sheetShouldOverflowTopInset stays false from API 35), so the sheet
 // never goes under the status bar, so no scrim strip is left above a tall sheet to tap: it closes with
 // the X, a drag down and Back. The screen draws the drag handle (credentials/SheetScreen.js).
-const ANDROID_SHEET_OPTIONS = {
+const androidSheetOptions = colors => ({
   headerShown: false,
   presentation: 'formSheet',
   sheetAllowedDetents: [1.0],
   sheetCornerRadius: 28,
-  contentStyle: {backgroundColor: FULL_SHEET_FILL},
+  contentStyle: {backgroundColor: colors.sheetTall},
   // Android 14 and older (API 34): the app is not edge-to-edge, the window insets never reach the
   // ScreenStack and react-native-screens postpones the enter transition for ever (no sheet shows).
   // From API 35 the postponing ends by itself; the option stays off there, so detent 1.0 keeps the
   // top inset off the height (above).
   ...(Platform.OS === 'android' && Platform.Version < 35 ? {sheetShouldOverflowTopInset: true} : null),
-};
-const SHEET_OPTIONS = IS_IOS ? IOS_SHEET_OPTIONS : ANDROID_SHEET_OPTIONS;
+});
+const sheetOptions = IS_IOS ? iosSheetOptions : androidSheetOptions;
 // iOS 26 and later: the sheets of SheetScreen have the system navigation bar from their first
 // frame (the screen sets the title and the buttons). The bar is clear: the content scrolls behind
 // it and the system draws its scroll edge effect.
-const BAR_SHEET_OPTIONS = SYSTEM_BAR ? {...SHEET_OPTIONS, headerShown: true, headerTransparent: true, headerShadowVisible: false, title: ''} : SHEET_OPTIONS;
+const BAR_SHEET_OPTIONS = SYSTEM_BAR ? {headerShown: true, headerTransparent: true, headerShadowVisible: false, title: ''} : undefined;
 
 // The credential sheets. One screen per request: a new request opens its own sheet and never
 // changes an open one.
-function credentialSheets() {
+function credentialSheets(colors) {
   return (
-    <SheetStack.Group screenOptions={SHEET_OPTIONS}>
+    <SheetStack.Group screenOptions={sheetOptions(colors)}>
       {NATIVE_SHEET ? <SheetStack.Screen name="RedesignScanRequest" component={ScanRequest} /> : null}
       <SheetStack.Screen name="RedesignReceiveCredential" component={ReceiveCredential} getId={requestIdOf} options={BAR_SHEET_OPTIONS} />
       {/* Share Request: no bar of its own. On iOS 26 and later its pages are a native stack inside
@@ -167,13 +166,14 @@ function credentialSheets() {
 }
 
 // The ring of the selected Profile tab: the colour of the selected tab's label (Max, 2026-12-16).
-const IOS_TAB_ACTIVE = colors.accent;
+const IOS_TAB_ACTIVE = 'accent'; // a token name
 
 function Tabs() {
+  const colors = useColors();
   const shown = useShownProfile();
   const initial = accountInitial(shown.name);
   // iOS: the look drawn into images; Android draws it live (AndroidTabBar.js).
-  const profileImages = useProfileTabImages(IS_IOS ? shown : null, IOS_TAB_ACTIVE);
+  const profileImages = useProfileTabImages(IS_IOS ? shown : null, colors[IOS_TAB_ACTIVE]);
   // iOS 26: when the Profile image arrives after the bar is on screen (the files are made after
   // the first render), UIKit lays the other labels out wrong ("Cre...", "Age...", sitting low).
   // The bar is built again each time the Profile tab changes between the letter and the image.
@@ -186,7 +186,7 @@ function Tabs() {
       key={barState.build}
       screenOptions={
         IS_IOS
-          ? {headerShown: false, tabBarActiveTintColor: IOS_TAB_ACTIVE, tabBarInactiveTintColor: colors.textSecondary}
+          ? {headerShown: false, tabBarActiveTintColor: colors[IOS_TAB_ACTIVE], tabBarInactiveTintColor: colors.textSecondary}
           : {headerShown: false, sceneStyle: {backgroundColor: colors.surface}}
       }
       tabBar={IS_IOS ? undefined : props => <AndroidTabBar {...props} />}>
@@ -203,43 +203,41 @@ function Tabs() {
 }
 
 export default function HomeShell({navigation}) {
+  const colors = useColors();
   // Credential offers and share requests open the redesigned sheets (credentials/).
   useDeeplinkForward(navigation, {redesignRequests: true});
   // Open requests and shared Activity: kept per profile (encrypted), read again for each session of
   // the open profile; the memory of a session ends with a lock or a sign-out.
   useKeptRequests();
   useEffect(() => clearRequests, []);
-  // iOS: the dark system style (components/darkSystemStyle.js). The light dim left the screen
-  // behind a system sheet as bright as the sheet.
-  useDarkSystemStyle();
   const theme = useTheme();
-  // Dark navigator theme for the new Home (the app theme is light).
-  const darkTheme = useMemo(
+  // The navigator theme of the new Home (the old wallet UI has a light one of its own).
+  const dark = useScheme() === 'dark';
+  const homeTheme = useMemo(
     () => ({
       ...theme,
-      dark: true,
+      dark,
       colors: {...theme.colors, background: colors.surface, card: colors.surface, text: colors.text, border: colors.borderSubtle, primary: colors.accent},
     }),
-    [theme],
+    [theme, colors, dark],
   );
   return (
-    <ThemeProvider value={darkTheme}>
-      <StatusBar barStyle="light-content" />
+    <ThemeProvider value={homeTheme}>
+      <StatusBar barStyle={useBarStyle()} />
       {/* Android: the in-app sheets of every screen of the new Home (components/systemSheet.js). */}
       <SheetHost>
         <SheetStack.Navigator screenOptions={{headerShown: false}}>
           <SheetStack.Screen name="RedesignMain" component={MainStack} />
-          {credentialSheets()}
+          {credentialSheets(colors)}
         </SheetStack.Navigator>
       </SheetHost>
     </ThemeProvider>
   );
 }
 
-const MAIN_STACK_OPTIONS = {headerShown: false, cardStyle: {backgroundColor: colors.surface}};
 // HOME_PREVIEW: the back gesture preview, Android 16+ (components/predictiveBack.js); null elsewhere.
-const ANDROID_MAIN_STACK_OPTIONS = {...MAIN_STACK_OPTIONS, ...androidPageOptions(false, HOME_PREVIEW)};
-const ANDROID_MAIN_STACK_OPTIONS_STILL = {...MAIN_STACK_OPTIONS, ...androidPageOptions(true, HOME_PREVIEW)};
+const ANDROID_PAGE = androidPageOptions(false, HOME_PREVIEW);
+const ANDROID_PAGE_STILL = androidPageOptions(true, HOME_PREVIEW);
 // iOS Reduce Motion: a pushed page fades in and out instead of the slide (accessibility rule 11).
 // The fade keeps the shift as an animated value that is always 0. When the setting is switched on
 // while a page is open, the page under it has a shift from the slide (about 40 pt to the left)
@@ -250,7 +248,7 @@ const forFadeIOS = props => {
   const progress = props.next ? props.next.progress : props.current.progress;
   return {cardStyle: {...cardStyle, transform: [{translateX: progress.interpolate(ZERO)}]}};
 };
-const IOS_MAIN_STACK_OPTIONS_STILL = {...MAIN_STACK_OPTIONS, cardStyleInterpolator: forFadeIOS};
+const IOS_PAGE_STILL = {cardStyleInterpolator: forFadeIOS};
 
 // Every screen of the new Home. Android: also Scan QR, a full-screen page with the platform motion.
 // iOS: one fixed glass back button above the stack (SharedBack); each pushed screen gives it its
@@ -264,13 +262,9 @@ const IOS_MAIN_STACK_OPTIONS_STILL = {...MAIN_STACK_OPTIONS, cardStyleInterpolat
 function MainStack() {
   const reduceMotion = useReduceMotion();
   const {controller: preview, screenLayout} = usePreviewController(HOME_PREVIEW, reduceMotion);
-  const screenOptions = IS_IOS
-    ? reduceMotion
-      ? IOS_MAIN_STACK_OPTIONS_STILL
-      : MAIN_STACK_OPTIONS
-    : reduceMotion
-      ? ANDROID_MAIN_STACK_OPTIONS_STILL
-      : ANDROID_MAIN_STACK_OPTIONS;
+  const colors = useColors();
+  const pageOptions = IS_IOS ? (reduceMotion ? IOS_PAGE_STILL : null) : reduceMotion ? ANDROID_PAGE_STILL : ANDROID_PAGE;
+  const screenOptions = {headerShown: false, cardStyle: {backgroundColor: colors.surface}, ...pageOptions};
   return (
     <SharedBack>
       <Stack.Navigator

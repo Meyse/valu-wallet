@@ -6,26 +6,28 @@
 // opens the transaction in the block explorer of the chain (the phone's browser).
 // Addresses and ids are sensitive: nothing here logs them.
 import React from 'react';
-import {Platform, Pressable, StyleSheet, View} from 'react-native';
+import {Platform, Pressable, View} from 'react-native';
 import {Text, useStacked} from '../components/Text';
 import {explorers} from '../../utils/CoinData/CoinData';
 import {openUrl} from '../../utils/linking';
 import CopyButton from '../components/CopyButton';
 import {SheetDragArea, SheetFrame, SheetScroll} from '../components/Sheet';
-import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
+import {pressedStyle, rippleClip, useRipples} from '../components/press';
 import {formatCrypto} from '../logic/balances';
-import {colors, fonts, type} from '../theme/tokens';
+import {fonts, type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import {CoinAvatar, MoneyIcon} from './parts';
 import {explorerUrl, fiatText, shortAddress, txDateTime, txSides} from './moneyLogic';
 
 // Addresses and ids: the system's sans monospace, small enough for an R-address on one line.
 const MONO = Platform.select({ios: 'Menlo', default: 'monospace'});
-const LINK = '#6DB4FF';
 
 function StatusBadge({status}) {
+  const colors = useColors();
+  const styles = useStyles();
   const pending = status === 'pending';
   return (
-    <View style={[styles.badge, {backgroundColor: pending ? '#FFD56F24' : '#90F99324'}]} testID="money-tx-sheet-status">
+    <View style={[styles.badge, {backgroundColor: pending ? colors.fillPending : colors.fillConfirmed}]} testID="money-tx-sheet-status">
       <MoneyIcon name={pending ? 'statusPending' : 'statusOk'} />
       <Text style={[type.labelSmall, {color: pending ? colors.highlight : colors.successSoft}]}>{pending ? 'Pending' : 'Confirmed'}</Text>
     </View>
@@ -35,6 +37,7 @@ function StatusBadge({status}) {
 // One fact: the label above the value. copy: the full text that the copy button copies.
 // copyLabel: what the button copies, for screen readers. mono: an address or an id.
 function Row({label, value, copy, copyLabel, mono, testID}) {
+  const styles = useStyles();
   return (
     <View style={styles.row} testID={testID}>
       <View style={styles.rowText} accessible accessibilityLabel={`${label}, ${copy ?? value}`}>
@@ -48,6 +51,9 @@ function Row({label, value, copy, copyLabel, mono, testID}) {
 
 // tx: a row of coinTransactions (moneyLogic.js). detail: the coin detail (useCoinDetail).
 export default function TxSheet({visible, onClose, tx, detail}) {
+  const colors = useColors('sheet');
+  const {RIPPLE} = useRipples();
+  const styles = useStyles('sheet');
   // Large system text: the status under the title, the amount under its label (no column too
   // narrow for a word; accessibility rule 6).
   const stacked = useStacked();
@@ -93,7 +99,7 @@ export default function TxSheet({visible, onClose, tx, detail}) {
       </SheetDragArea>
       <SheetScroll style={styles.shrink} plain showsVerticalScrollIndicator={false}>
         <View style={[styles.amount, stacked && styles.amountStacked]}>
-          {priced ? <CoinAvatar coin={detail.coin} size={40} ringColor={colors.surface} /> : null}
+          {priced ? <CoinAvatar coin={detail.coin} size={40} ringColor={colors.sheet} /> : null}
           <Text style={[type.body, styles.quiet, !stacked && styles.amountLabel]}>{tx.label}</Text>
           <View style={[styles.amountRight, stacked && styles.amountRightStacked]}>
             <Text style={[type.titleSmall, {color: incoming ? colors.successSoft : colors.text}]} testID="money-tx-sheet-amount">
@@ -124,7 +130,7 @@ export default function TxSheet({visible, onClose, tx, detail}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   white: {color: colors.text},
   quiet: {color: colors.textSecondary, opacity: 0.8},
   shrink: {flexShrink: 1},
@@ -162,6 +168,6 @@ const styles = StyleSheet.create({
   value: {fontFamily: fonts.regular, fontSize: 15, lineHeight: 20, color: colors.text},
   mono: {fontFamily: MONO, fontSize: 12, lineHeight: 20, color: colors.text},
   action: {flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, borderRadius: 12},
-  actionLabel: {flex: 1, color: LINK},
+  actionLabel: {flex: 1, color: colors.link},
   pressed: {opacity: 0.8},
-});
+}));

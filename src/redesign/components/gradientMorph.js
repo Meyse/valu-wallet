@@ -7,12 +7,15 @@
 //   hero  (Welcome, Creating wallet): glow box top -193, hex top 162
 //   icon  (Use Face ID):              glow box top -260, hex top 160
 //   dense (Create password, phrase):  the icon layout in a header moved up by 230
+//   start (Welcome, lock screen):     hero, and in the light set the light behind the icon
+//                                     (iconHalo.js) takes the place of the glow (halo 1)
 import {FIELDS} from './gradientMotion';
 
 export const SCENES = {
-  hero: {glow: 0, hex: 0, strength: 1},
-  icon: {glow: -67, hex: -2, strength: 1},
-  dense: {glow: -297, hex: -232, strength: 1},
+  start: {glow: 0, hex: 0, strength: 1, halo: 1},
+  hero: {glow: 0, hex: 0, strength: 1, halo: 0},
+  icon: {glow: -67, hex: -2, strength: 1, halo: 0},
+  dense: {glow: -297, hex: -232, strength: 1, halo: 0},
 };
 
 const ROTATE = (-21.57 * Math.PI) / 180;
@@ -30,7 +33,7 @@ export const W_BOX = 8;
 const W_FIELD_MIN = 6;
 const W_FIELD_MAX = 10;
 const W_HEX = 5.5;
-const W_STRENGTH = 6;
+const W_STRENGTH = 6; // also the halo
 const STRETCH_PER_SPEED = 0.00022; // per px/s of the glow
 const STRETCH_MAX = 0.18;
 const DISSOLVE_S = 0.4;
@@ -47,8 +50,10 @@ export const initialMotion = scene => {
     hv: 0,
     strength: scene.strength,
     sv: 0,
+    halo: scene.halo,
+    av: 0,
     stretch: 1,
-    target: {glow: scene.glow, hex: scene.hex, strength: scene.strength},
+    target: {glow: scene.glow, hex: scene.hex, strength: scene.strength, halo: scene.halo},
     from: null,
     mix: 1,
   };
@@ -63,19 +68,19 @@ const step = (x, v, target, w, h) => {
 
 const sameScene = (a, b) => {
   'worklet';
-  return a.glow === b.glow && a.hex === b.hex && a.strength === b.strength;
+  return a.glow === b.glow && a.hex === b.hex && a.strength === b.strength && a.halo === b.halo;
 };
 
 export const nextMotion = (m, scene, dt, reduceMotion) => {
   'worklet';
-  const target = {glow: scene.glow, hex: scene.hex, strength: scene.strength};
+  const target = {glow: scene.glow, hex: scene.hex, strength: scene.strength, halo: scene.halo};
 
   if (reduceMotion) {
     // Calm fallback: no movement. The glow at the old place fades out, the new one fades in.
     if (!sameScene(target, m.target)) {
       return {
         ...initialMotion(target),
-        from: {box: m.box, fields: m.fields, hex: m.hex, strength: m.strength, stretch: 1},
+        from: {box: m.box, fields: m.fields, hex: m.hex, strength: m.strength, halo: m.halo, stretch: 1},
         mix: 0,
       };
     }
@@ -84,7 +89,7 @@ export const nextMotion = (m, scene, dt, reduceMotion) => {
     return {...m, mix, from: mix >= 1 ? null : m.from};
   }
 
-  let {box, bv, hex, hv, strength, sv} = m;
+  let {box, bv, hex, hv, strength, sv, halo, av} = m;
   const fields = m.fields.slice();
   const fv = m.fv.slice();
   // Moving up: the top fields lead. Moving down: the bottom fields lead.
@@ -100,8 +105,10 @@ export const nextMotion = (m, scene, dt, reduceMotion) => {
     }
     [hex, hv] = step(hex, hv, target.hex, W_HEX, h);
     [strength, sv] = step(strength, sv, target.strength, W_STRENGTH, h);
+    [halo, av] = step(halo, av, target.halo, W_STRENGTH, h);
   }
   strength = Math.min(1, Math.max(0, strength));
+  halo = Math.min(1, Math.max(0, halo));
   const stretch = 1 + Math.min(STRETCH_MAX, Math.abs(bv) * STRETCH_PER_SPEED);
-  return {box, bv, fields, fv, hex, hv, strength, sv, stretch, target, from: null, mix: 1};
+  return {box, bv, fields, fv, hex, hv, strength, sv, halo, av, stretch, target, from: null, mix: 1};
 };

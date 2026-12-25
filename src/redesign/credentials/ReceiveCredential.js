@@ -3,10 +3,11 @@
 // Accept. A refused offer shows why and has only Close. Accept stores it in the encrypted
 // attestation store of the open account.
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {ActivityIndicator, Pressable, StyleSheet, View} from 'react-native';
+import {ActivityIndicator, Pressable, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useSelector} from 'react-redux';
-import {colors, fonts, radius, type} from '../theme/tokens';
+import {fonts, radius, type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import CredentialCard from './CredentialCard';
 import SheetScreen, {SheetButton} from './SheetScreen';
 import {hostedBytes, OFFER_PROBLEM, readOffer, verifyOffer} from './credentialOffer';
@@ -123,6 +124,8 @@ export async function checkOfferRequest({hex, offer, ownIdentityIds, accountIsTe
 }
 
 export default function ReceiveCredential({navigation, route}) {
+  const colors = useColors('sheet');
+  const styles = useStyles('sheet');
   // Bound to the request this sheet opened with: a later request never changes an open review.
   const [hex] = useState(() => route.params?.requestHex);
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
@@ -303,10 +306,10 @@ export default function ReceiveCredential({navigation, route}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   status: {flexDirection: 'row', alignItems: 'center', gap: 12, justifyContent: 'center'},
   muted: {color: colors.textSecondary},
   refusal: {gap: 8, padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle, borderWidth: 1, borderColor: colors.error},
   refusalTitle: {color: colors.text},
   refusalText: {color: colors.textSecondary},
-});
+}));

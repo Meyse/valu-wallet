@@ -1,12 +1,13 @@
 // One password field: the pill of Paper p-5-0 "Lock the chip backup" (56 high, #00000052, radius 24,
 // blue outline when focused, red on an error), with a show/hide eye.
 import React, {forwardRef, useState} from 'react';
-import {Platform, Pressable, StyleSheet, View} from 'react-native';
+import {Platform, Pressable, View} from 'react-native';
 import {FIELD_LABEL, Text, TextInput} from './Text';
 import Icon from './Icon';
 import {useRevealOnFocus} from './Layout';
-import {colors, type} from '../theme/tokens';
-import {RIPPLE_ICON} from './press';
+import {type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
+import {useRipples} from './press';
 
 const PASSWORD_PROPS = Platform.select({
   ios: {textContentType: 'oneTimeCode', spellCheck: false, autoCorrect: false},
@@ -17,6 +18,9 @@ const PasswordPill = forwardRef(function PasswordPill(
   {value, onChangeText, label, error, editable = true, onSubmitEditing, returnKeyType = 'done', placeholder, testID},
   ref,
 ) {
+  const colors = useColors();
+  const {RIPPLE_ICON} = useRipples();
+  const styles = useStyles();
   const [focused, setFocused] = useState(false);
   const [visible, setVisible] = useState(false);
   const reveal = useRevealOnFocus();
@@ -64,7 +68,7 @@ const PasswordPill = forwardRef(function PasswordPill(
 
 export default PasswordPill;
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   group: {gap: 8},
   label: {color: colors.textSecondary},
   field: {
@@ -80,4 +84,4 @@ const styles = StyleSheet.create({
   },
   input: {flex: 1, color: colors.text, padding: 0, lineHeight: 22, height: 22},
   bullets: {letterSpacing: 2.4},
-});
+}));

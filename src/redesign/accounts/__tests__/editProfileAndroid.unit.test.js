@@ -34,7 +34,7 @@ jest.mock('../../state/profileLook', () => ({
 jest.mock('../profileRename', () => ({saveProfileEdit: (...a) => mockSave(...a)}));
 jest.mock('../../onboarding/profilePhoto', () => ({pickProfilePhoto: jest.fn(), cropProfilePhoto: jest.fn(), cleanCrop: jest.fn()}));
 jest.mock('../../onboarding/screens/CustomizeProfile', () => ({IconColorRows: () => null}));
-jest.mock('../../onboarding/import/ImportWaySheet', () => ({RowTile: () => null, WaySheetTitle: () => null, sheetStyles: {}}));
+jest.mock('../../onboarding/import/ImportWaySheet', () => ({RowTile: () => null, WaySheetTitle: () => null, useSheetStyles: () => ({})}));
 jest.mock('../../components/Sheet', () => ({SheetFrame: () => null}));
 jest.mock('../../components/useAfterDismiss', () => ({AFTER_DISMISS: 1, useAfterDismiss: () => ({after: (k, fn) => fn(), dismissed: () => {}})}));
 jest.mock('../../cloud/openSettingsThen', () => ({openSettingsThen: jest.fn()}));

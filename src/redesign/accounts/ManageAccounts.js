@@ -11,7 +11,7 @@
 // them on one step, the highest row. Figma "Manage your Accounts" (Screens V4, Settings): one card,
 // the rows split by a thin line, no outline per row, "Add profile" as the last row.
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
-import {AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, View} from 'react-native';
+import {AccessibilityInfo, Platform, Pressable, ScrollView, View} from 'react-native';
 import {Text, useStacked} from '../components/Text';
 import {useDispatch} from 'react-redux';
 import {Gesture, GestureDetector, GestureHandlerRootView} from 'react-native-gesture-handler';
@@ -21,11 +21,12 @@ import {setAccounts} from '../../actions/actionCreators';
 import {setAccountOrder} from '../../utils/asyncStore/authDataStorage';
 import {BACK_SIZE, HeaderButton, TopBar, useTopBarTop} from '../components/Layout';
 import Icon from '../components/Icon';
-import {colors, type} from '../theme/tokens';
+import {type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import {AccountRow, ProfileIcon, ProfilePhoto} from './AccountUi';
 import {moveAccount, movedText, storeRowHeight} from './accountList';
 import {useAccountRows, useAccounts} from './AccountsContext';
-import {RIPPLE_ICON, pressedStyle} from '../components/press';
+import {pressedStyle, useRipples} from '../components/press';
 
 const IS_ANDROID = Platform.OS === 'android';
 const ORDER_NOT_SAVED = 'The order was not saved. Try again.';
@@ -36,6 +37,8 @@ const MOVE = IS_ANDROID ? 48 : 44;
 
 // "Move up" / "Move down": an icon with no fill (DESIGN.md, Press feedback: round ripple).
 function MoveButton({up, name, disabled, onPress, testID}) {
+  const {RIPPLE_ICON} = useRipples();
+  const styles = useStyles();
   return (
     <Pressable
       onPress={disabled ? undefined : onPress}
@@ -53,6 +56,8 @@ function MoveButton({up, name, disabled, onPress, testID}) {
 // dragFrom, dragTo: the index of the dragged row and the index it would land on (-1: no drag).
 // step: the distance between two rows. onHeight: the row's own height, to set the step.
 function DraggableRow({row, index, count, step, dragFrom, dragTo, onDrop, onMove, onHeight, reordering, onPick}) {
+  const colors = useColors();
+  const styles = useStyles();
   const STEP = step;
   const offset = useSharedValue(0);
   const active = useSharedValue(false);
@@ -145,6 +150,8 @@ function DraggableRow({row, index, count, step, dragFrom, dragTo, onDrop, onMove
 }
 
 export default function ManageAccounts({navigation}) {
+  const colors = useColors();
+  const styles = useStyles();
   const top = useTopBarTop();
   const insets = useSafeAreaInsets();
   const stacked = useStacked();
@@ -196,7 +203,7 @@ export default function ManageAccounts({navigation}) {
         contentContainerStyle={{paddingTop: top - (stacked ? insets.top : 0) + BACK_SIZE + 24, paddingHorizontal: 16, paddingBottom: 48}}>
         <View style={styles.head}>
           <View style={styles.badge}>
-            <Icon name="personCheckWhite" />
+            <Icon name="personCheckWhite" onFill />
           </View>
           <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
             Manage profiles
@@ -256,7 +263,7 @@ export default function ManageAccounts({navigation}) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   root: {flex: 1, backgroundColor: colors.surface},
   head: {alignItems: 'center', gap: 8, marginBottom: 40},
   badge: {
@@ -284,4 +291,4 @@ const styles = StyleSheet.create({
   movePressed: {opacity: 0.6},
   flip: {transform: [{rotate: '180deg'}]},
   handle: {width: 40, height: 40, alignItems: 'center', justifyContent: 'center'},
-});
+}));

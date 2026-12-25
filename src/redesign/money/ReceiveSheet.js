@@ -7,13 +7,7 @@
 //   request Figma 3: coin, amount, ticker, the address, the request QR, "Share"
 // Addresses, keys and requests are sensitive: nothing here logs them.
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {
-  Pressable,
-  Share,
-  StyleSheet,
-  View,
-  useWindowDimensions,
-} from 'react-native';
+import {Pressable, Share, View, useWindowDimensions} from 'react-native';
 import {STACK_SCALE, Text, TextInput} from '../components/Text';
 import QRCode from 'react-native-qrcode-svg';
 import RNFS from 'react-native-fs';
@@ -31,7 +25,8 @@ import Icon, {ICONS} from '../components/Icon';
 import {ErrorText} from '../components/Layout';
 import {assetPresentation} from '../logic/assetPresentation';
 import {formatCrypto} from '../logic/balances';
-import {colors, fonts, type} from '../theme/tokens';
+import {fonts, type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import {CoinAvatar, MoneyIcon} from './parts';
 import {
   MAX_AMOUNT_LENGTH,
@@ -51,7 +46,7 @@ import {
   requestShareMessage,
   verusIdName,
 } from './receiveLogic';
-import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
+import {pressedStyle, rippleClip, useRipples} from '../components/press';
 import {useCopy} from '../components/useCopy';
 
 // Sheet content width: card 343 (or the screen less 32) less 2 x 24 padding.
@@ -61,6 +56,7 @@ const MARK = ICONS.valuMark.replace(/fill="white"/g, 'fill="#000000"');
 
 // The white QR tile with the Valu mark (Figma 240 x 240, radius 24, 16 inside).
 export function ReceiveQr({value, size, qrRef, testID}) {
+  const styles = useStyles();
   const qr = size - 32;
   const mark = Math.round(qr * 0.2);
   return (
@@ -85,6 +81,8 @@ export function ReceiveQr({value, size, qrRef, testID}) {
 // A row of a choice list (Select account look): the selected row has the soft fill, the full
 // gradient outline and the blue check.
 function ChoiceRow({title, sub, leading, selected, chevron, ellipsize = 'tail', onPress, testID}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   const {fontScale} = useWindowDimensions();
   return (
     <Pressable
@@ -118,6 +116,7 @@ function ChoiceRow({title, sub, leading, selected, chevron, ellipsize = 'tail', 
 }
 
 function ListTitle({children}) {
+  const styles = useStyles();
   return (
     <SheetDragArea>
       <Text style={[type.titleSmall, styles.white]} accessibilityRole="header">
@@ -130,6 +129,9 @@ function ListTitle({children}) {
 // visible, onClose; coinId: the coin (coin detail), or null (Money tab: the asset step first).
 // assets: the Money overview rows (Money tab), in their order.
 export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = null, assets = [], showBalance = true}) {
+  const colors = useColors('sheet');
+  const {RIPPLE} = useRipples();
+  const styles = useStyles('sheet');
   const {width: screenW, height: screenH, fontScale} = useWindowDimensions();
   const coins = useObjectSelector(state => state.coins.activeCoinsForUser ?? []);
   const subWallets = useObjectSelector(state => extractDisplaySubWallets(state));
@@ -422,7 +424,7 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
         <ValuButton
           variant="accent" style={pairButton}
           label={copied ? 'Copied' : 'Copy address'}
-          icon={<MoneyIcon name={copied ? 'copied' : 'copy'} />}
+          icon={<MoneyIcon name={copied ? 'copied' : 'copy'} onFill />}
           onPress={copy}
           testID="receive-copy"
         />
@@ -437,7 +439,7 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
         </Text>
       </SheetDragArea>
     );
-    const border = shownError ? colors.error : focused ? colors.accent : colors.text;
+    const border = shownError ? colors.error : focused ? colors.accent : colors.borderFieldStrong;
     body = (
       <View style={styles.amountGroup}>
         <Text style={[type.bodyStrong, styles.secondary]}>Amount</Text>
@@ -550,7 +552,7 @@ export default function ReceiveSheet({visible, onClose, coinId: fixedCoinId = nu
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   white: {color: colors.text},
   secondary: {color: colors.textSecondary},
   center: {textAlign: 'center'},
@@ -583,7 +585,7 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     backgroundColor: colors.surfaceCard,
     borderWidth: 1,
-    borderColor: colors.borderSubtle,
+    borderColor: colors.borderTile,
   },
   rowTexts: {flex: 1, minWidth: 0, gap: 2},
   amountGroup: {gap: 8, paddingTop: 12},
@@ -597,7 +599,7 @@ const styles = StyleSheet.create({
     paddingRight: 20,
     borderRadius: 30,
     borderWidth: 1,
-    backgroundColor: '#0000000F',
+    backgroundColor: colors.fillFieldSoft,
   },
   // The input fills the field (53 high, grows with the system text size), so a tap anywhere on the
   // pill focuses it and large text is not cut (accessibility rules 4 and 6).
@@ -607,4 +609,4 @@ const styles = StyleSheet.create({
   requestAmount: {fontFamily: fonts.semibold, fontSize: 40, lineHeight: 48, color: colors.text},
   requestTicker: {marginBottom: 8},
   requestLogo: {alignSelf: 'center'},
-});
+}));

@@ -5,10 +5,12 @@ import {Text, useStacked} from '../components/Text';
 import Svg, {Defs, LinearGradient, Rect, Stop, SvgXml} from 'react-native-svg';
 import {getSimpleLogo} from '../../utils/CoinData/Graphics';
 import {assetPresentation} from '../logic/assetPresentation';
-import {colors, fonts, type} from '../theme/tokens';
+import {fonts, type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
 import {BAR_COUNT, BAR_MAX, CHART_RANGES} from './moneyLogic';
-import {RIPPLE, pressedStyle, rippleClip} from '../components/press';
+import {pressedStyle, rippleClip, useRipples} from '../components/press';
 import {COPIED_ICON, COPY_ICON} from '../components/CopyButton';
+import {themedSvg} from '../theme/themedSvg';
 
 // ---------- icons (mockup source; Figma "Screens V3") ----------
 const ROUND = 'stroke-linecap="round" stroke-linejoin="round" stroke="white"';
@@ -85,8 +87,10 @@ export const MONEY_ICONS = {
     '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4 12a8 8 0 1 0 2.5-5.8L4 8.5" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 4v4.5h4.5" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 8v4.2l2.8 1.8" stroke="white" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 
-export function MoneyIcon({name, width, height}) {
-  const xml = MONEY_ICONS[name];
+// onFill: on a coloured disc or button, where the icon stays white in both sets.
+export function MoneyIcon({name, width, height, onFill = false}) {
+  const colors = useColors();
+  const xml = themedSvg(MONEY_ICONS[name], colors, {onFill});
   const w = width ?? Number(/width="([\d.]+)"/.exec(xml)[1]);
   const h = height ?? Number(/height="([\d.]+)"/.exec(xml)[1]);
   return <SvgXml xml={xml} width={w} height={h} />;
@@ -95,6 +99,7 @@ export function MoneyIcon({name, width, height}) {
 // ---------- gradient stroke ----------
 // Figma stroke of the Money cards: 1 px inside, white 8 % to 0 over black 0 to 8 %, top to bottom.
 export function GradientStroke({radius}) {
+  const colors = useColors();
   const [size, setSize] = useState(null);
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill} onLayout={e => setSize(e.nativeEvent.layout)}>
@@ -102,12 +107,12 @@ export function GradientStroke({radius}) {
         <Svg width={size.width} height={size.height}>
           <Defs>
             <LinearGradient id="moneyStrokeLight" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor="#FFFFFF" stopOpacity="0.08" />
-              <Stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
+              <Stop offset="0" stopColor={colors.cardStrokeTop} stopOpacity={colors.cardStrokeOpacity} />
+              <Stop offset="1" stopColor={colors.cardStrokeTop} stopOpacity="0" />
             </LinearGradient>
             <LinearGradient id="moneyStrokeDark" x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor="#000000" stopOpacity="0" />
-              <Stop offset="1" stopColor="#000000" stopOpacity="0.08" />
+              <Stop offset="0" stopColor={colors.cardStrokeBottom} stopOpacity="0" />
+              <Stop offset="1" stopColor={colors.cardStrokeBottom} stopOpacity={colors.cardStrokeOpacity} />
             </LinearGradient>
           </Defs>
           {['moneyStrokeLight', 'moneyStrokeDark'].map(id => (
@@ -140,7 +145,9 @@ const logoFor = id => {
   }
 };
 
-export function CoinAvatar({coin, size = 40, ringColor = colors.surfaceCard, badge = true}) {
+export function CoinAvatar({coin, size = 40, ringColor, badge = true}) {
+  const colors = useColors();
+  const styles = useStyles();
   const {logoId, badgeTicker} = assetPresentation(coin);
   const Logo = logoFor(logoId);
   const Badge = badge && badgeTicker ? logoFor(badgeTicker) : null;
@@ -163,7 +170,7 @@ export function CoinAvatar({coin, size = 40, ringColor = colors.surfaceCard, bad
           style={[
             styles.center,
             styles.badge,
-            {width: outer, height: outer, borderRadius: outer / 2, right: -offset, bottom: -offset, backgroundColor: ringColor},
+            {width: outer, height: outer, borderRadius: outer / 2, right: -offset, bottom: -offset, backgroundColor: ringColor ?? colors.surfaceCard},
           ]}>
           <Badge width={inner} height={inner} />
         </View>
@@ -175,25 +182,30 @@ export function CoinAvatar({coin, size = 40, ringColor = colors.surfaceCard, bad
 // ---------- action cards ----------
 // Only Receive responds (it opens the Receive sheet). The others stay plain views, with no press
 // state and no disabled look (Max).
+// color: a token name.
 export const ACTIONS = {
-  receive: {title: 'Receive', body: 'Get your personal QR code to receive Verus', color: colors.actionReceive, icon: 'receive'},
-  transfer: {title: 'Transfer', body: 'Send Verus to another wallet user', color: colors.actionTransfer, icon: 'transfer'},
-  buy: {title: 'Buy', body: 'Purchase Verus from our trusted exchange', color: colors.actionBuy, icon: 'buy'},
-  sell: {title: 'Sell', body: 'Cash out in your preferred currency', color: colors.actionSell, icon: 'sell'},
+  receive: {title: 'Receive', body: 'Get your personal QR code to receive Verus', color: 'actionReceive', icon: 'receive'},
+  transfer: {title: 'Transfer', body: 'Send Verus to another wallet user', color: 'actionTransfer', icon: 'transfer'},
+  buy: {title: 'Buy', body: 'Purchase Verus from our trusted exchange', color: 'actionBuy', icon: 'buy'},
+  sell: {title: 'Sell', body: 'Cash out in your preferred currency', color: 'actionSell', icon: 'sell'},
   // Convert has no Figma colour: it borrows the Buy violet (mockup).
-  convert: {title: 'Convert', body: null, color: colors.actionBuy, icon: 'convert'},
+  convert: {title: 'Convert', body: null, color: 'actionBuy', icon: 'convert'},
 };
 
 function Disc({action}) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
-    <View style={[styles.disc, {backgroundColor: action.color}]}>
-      <MoneyIcon name={action.icon} />
+    <View style={[styles.disc, {backgroundColor: colors[action.color]}]}>
+      <MoneyIcon name={action.icon} onFill />
     </View>
   );
 }
 
 // A card that responds when it has onPress (a Pressable), else a plain view.
 function CardShell({onPress, style, testID, label, children}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   if (!onPress) {
     return (
       <View style={style} testID={testID} accessible accessibilityLabel={label}>
@@ -216,6 +228,7 @@ function CardShell({onPress, style, testID, label, children}) {
 
 // Money tab card: disc on top, title and description below.
 export function ActionCard({kind, onPress, testID}) {
+  const styles = useStyles();
   const action = ACTIONS[kind];
   return (
     <CardShell onPress={onPress} style={styles.card} testID={testID} label={`${action.title}. ${action.body}`}>
@@ -231,6 +244,7 @@ export function ActionCard({kind, onPress, testID}) {
 
 // Coin detail: the same card, compact: the disc above a one-line title.
 export function ActionTile({kind, onPress, testID}) {
+  const styles = useStyles();
   const action = ACTIONS[kind];
   return (
     <CardShell onPress={onPress} style={[styles.card, styles.tile]} testID={testID} label={action.title}>
@@ -249,6 +263,7 @@ export function ActionTile({kind, onPress, testID}) {
 // Large system text (components/Text.js, STACK_SCALE): one column, so a title keeps whole words.
 // handlers: {[kind]: onPress} for the cards that respond.
 export function ActionGrid({kinds, handlers = {}, testID}) {
+  const styles = useStyles();
   const per = useStacked() ? 1 : 2;
   const rows = [];
   for (let i = 0; i < kinds.length; i += per) rows.push(kinds.slice(i, i + per));
@@ -271,6 +286,7 @@ export function ActionGrid({kinds, handlers = {}, testID}) {
 // Coin detail: every action on one row, in equal columns 8 apart (3 or 4 fit a 360 wide phone).
 // Large system text (components/Text.js, STACK_SCALE): two columns, rows 8 apart.
 export function ActionRow({kinds, handlers = {}, testID}) {
+  const styles = useStyles();
   const stacked = useStacked();
   const rows = [];
   if (stacked) for (let i = 0; i < kinds.length; i += 2) rows.push(kinds.slice(i, i + 2));
@@ -304,6 +320,7 @@ export function ActionRow({kinds, handlers = {}, testID}) {
 // step: {onPrevious, onNext, canPrevious}: a bar of the chart is pinned (useChartPoint), so the row
 // has a round button on each side of its time label (accessibility rule 12: no hold, no drag).
 export function BalanceBlock({label, leading, trailing = 'balanceArrow', amount, scrubLabel, step, children, style, testID}) {
+  const styles = useStyles();
   return (
     <View style={[styles.balance, style]} testID={testID}>
       <View style={styles.balanceLabel}>
@@ -350,6 +367,8 @@ export function BalanceBlock({label, leading, trailing = 'balanceArrow', amount,
 // circle with a 48 touch area (hitSlop). Press feedback as the copy button: the ripple on Android, a
 // dimmed circle on iOS. A disabled one is dimmed and says so.
 function StepButton({icon, label, onPress, disabled, testID}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   return (
     <Pressable
       onPress={onPress}
@@ -401,6 +420,7 @@ export function useChartPoint(range, navigation) {
 const TAP_SLOP = 8;
 
 export function BarChart({series, width, onScrub, pin = -1, onPin, testID, label, describe}) {
+  const styles = useStyles();
   const step = (width - 8) / (BAR_COUNT - 1);
   const [selected, setSelected] = useState(-1);
   const scrubbable = series.values != null;
@@ -493,6 +513,8 @@ export function BarChart({series, width, onScrub, pin = -1, onPin, testID, label
 }
 
 export function RangeRow({value, onChange, testID}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
   return (
     <View style={styles.ranges} accessibilityRole="radiogroup" testID={testID}>
       {CHART_RANGES.map(r => {
@@ -521,7 +543,7 @@ export function RangeRow({value, onChange, testID}) {
 // Mockup: 330 wide (24 bars of 8, 14 apart); narrower phones keep 20 on each side.
 export const chartWidth = screenWidth => Math.min(330, screenWidth - 40);
 
-const styles = StyleSheet.create({
+const useStyles = themedStyles(colors => ({
   center: {alignItems: 'center', justifyContent: 'center'},
   ring: {borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border},
   badge: {position: 'absolute'},
@@ -534,7 +556,7 @@ const styles = StyleSheet.create({
     gap: 32,
     borderRadius: 24,
     backgroundColor: colors.fillSubtle,
-    boxShadow: '0px 4px 16px rgba(0, 0, 0, 0.32)',
+    boxShadow: colors.cardShadow,
   },
   cardText: {gap: 4, padding: 4},
   cardBody: {fontFamily: fonts.regular, fontSize: 13, lineHeight: 16, color: colors.text, opacity: 0.8},
@@ -551,13 +573,13 @@ const styles = StyleSheet.create({
   // Wraps when the label and its two buttons do not fit (large text, accessibility rule 6).
   balanceLabel: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 18},
   // The 30 circles overflow the 18 high row (negative margin) so the amount and the chart do not move.
-  step: {width: 30, height: 30, marginVertical: -6, borderRadius: 15, backgroundColor: colors.fillIconButton, alignItems: 'center', justifyContent: 'center'},
+  step: {width: 30, height: 30, marginVertical: -6, borderRadius: 15, backgroundColor: colors.fillGlass, alignItems: 'center', justifyContent: 'center'},
   stepDisabled: {opacity: 0.4},
   // A fixed minimum width: the buttons keep their place while the time label changes.
   stepLabel: {minWidth: 132, flexShrink: 1, textAlign: 'center'},
   chart: {height: BAR_MAX, alignSelf: 'center'},
-  bar: {position: 'absolute', bottom: 0, width: 8, borderRadius: 2, backgroundColor: colors.surfaceRaised},
-  barSelected: {backgroundColor: colors.primary},
+  bar: {position: 'absolute', bottom: 0, width: 8, borderRadius: 2, backgroundColor: colors.chartBar},
+  barSelected: {backgroundColor: colors.chartBarSelected},
   // The ranges grow with the system text size and wrap to a second line (accessibility rule 6).
   ranges: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center'},
   range: {minWidth: 57, minHeight: 44, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', borderRadius: 12},
@@ -569,4 +591,4 @@ const styles = StyleSheet.create({
   rangeOn: {color: colors.accent},
   rangeLine: {height: 2, borderRadius: 1, marginTop: 1, backgroundColor: 'transparent'},
   rangeLineOn: {backgroundColor: colors.accent},
-});
+}));

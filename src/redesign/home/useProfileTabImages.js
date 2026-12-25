@@ -15,6 +15,11 @@ const dirOf = () => `${RNFS.CachesDirectoryPath}/profileTab`;
 
 // key -> {key, plain, selected}: the images made in this app run.
 const made = new Map();
+// key -> the look it shows. A look has one key per ring colour (dark, light); both stay while the look
+// is shown, so a quick change of the phone setting and back (iOS also does one for the app switcher)
+// never leaves the tab without its images.
+const lookOf = new Map();
+const lookKey = (spec, scale) => profileTabKey(spec, {ring: null, scale});
 // clearProfileTabImages removed the files: the shown tab makes its images again.
 let generation = 0;
 const listeners = new Set();
@@ -59,20 +64,23 @@ export function makeProfileTabImages(spec, {ring, scale}, skia = null) {
       await RNFS.writeFile(`${dir}/${files.plain}`, plain, 'base64');
     }
     made.set(key, images);
-    await removeOthers(dir, files);
+    lookOf.set(key, lookKey(spec, scale));
+    await removeOthers(dir, lookOf.get(key));
     return images;
   });
 }
 
 // The files of other looks (an earlier look, another profile). Never throws: only disk space is lost.
-async function removeOthers(dir, keep) {
+async function removeOthers(dir, look) {
   try {
     const items = await RNFS.readDir(dir);
-    const kept = new Set([keep.plain, keep.selected]);
+    const kept = new Set([...lookOf].filter(([, of]) => of === look).flatMap(([key]) => Object.values(profileTabFiles(key))));
     await Promise.all(items.filter(item => !kept.has(item.name)).map(item => RNFS.unlink(item.path).catch(() => {})));
     for (const key of [...made.keys()]) {
       const files = profileTabFiles(key);
-      if (!kept.has(files.plain)) made.delete(key);
+      if (kept.has(files.plain)) continue;
+      made.delete(key);
+      lookOf.delete(key);
     }
   } catch (e) {
     // Left for the next make.
@@ -85,6 +93,7 @@ async function removeOthers(dir, keep) {
 export function clearProfileTabImages() {
   return queued(async () => {
     made.clear();
+    lookOf.clear();
     try {
       const dir = dirOf();
       if (await RNFS.exists(dir)) {
@@ -106,7 +115,11 @@ export function useProfileTabImages(shown, ring) {
   const spec = shown ? profileTabSpec(shown) : null;
   const scale = tabScale();
   const key = spec ? profileTabKey(spec, {ring, scale}) : null;
-  const [images, setImages] = useState(() => (key ? made.get(key) ?? null : null));
+  // The look alone. The phone changed between light and dark: only the ring colour is new, and the
+  // images of the old ring stay until the new ones are made. With the letter in between, the tab bar
+  // would be built again (HomeShell.js) and the open tab lost.
+  const look = spec ? lookKey(spec, scale) : null;
+  const [images, setImages] = useState(() => (made.has(key) ? {...made.get(key), look} : null));
   const [gen, setGen] = useState(generation);
   useEffect(() => {
     listeners.add(setGen);
@@ -120,7 +133,7 @@ export function useProfileTabImages(shown, ring) {
     setImages(current => (current && made.has(current.key) ? current : null));
     let alive = true;
     makeProfileTabImages(spec, {ring, scale}).then(
-      next => alive && setImages(next),
+      next => alive && setImages({...next, look}),
       () => {},
     );
     return () => {
@@ -129,11 +142,12 @@ export function useProfileTabImages(shown, ring) {
     // The key covers the look, the ring and the scale.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, gen]);
-  return images && images.key === key ? images : null;
+  return images && (images.key === key || images.look === look) ? images : null;
 }
 
 // Tests: a new app start.
 export const resetProfileTabImages = () => {
   made.clear();
+  lookOf.clear();
   queue = Promise.resolve();
 };

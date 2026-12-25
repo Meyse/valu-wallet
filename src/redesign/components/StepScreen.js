@@ -12,7 +12,8 @@
 import React, {useState} from 'react';
 import {Platform, ScrollView, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {Text} from './Text';
-import {colors, type} from '../theme/tokens';
+import {type} from '../theme/tokens';
+import {useColors} from '../theme/theme';
 import {isShortScreen} from './shortScreen';
 import {ActionsLinkContext} from './bottomActions';
 import {BACK_LEFT_ANDROID, BACK_SIZE, FadeView, LogoTile, TopBar, useBottomActions, useTopBarTop} from './Layout';
@@ -22,6 +23,7 @@ const PAGE_TITLE = Platform.OS === 'android';
 // The step block: the picture, the title (the screen's header) and the text. Also the content of the
 // tall "Get your HumanPass" sheet on Home (VerifyIdentity.js, mode sheet), so both show the same.
 export function StepBlock({icon, title, body, style}) {
+  const colors = useColors();
   return (
     <View style={[styles.block, style]}>
       {icon}
@@ -34,6 +36,7 @@ export function StepBlock({icon, title, body, style}) {
 }
 
 export default function StepScreen({onBack, icon, title, body, actions, pageTitle, pinActions = false, compact = false}) {
+  const colors = useColors();
   const top = useTopBarTop();
   const bottomActions = useBottomActions();
   const {width, height} = useWindowDimensions();
