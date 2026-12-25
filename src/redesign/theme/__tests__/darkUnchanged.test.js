@@ -105,6 +105,9 @@ const FROM_LITERALS = {
   outlineStart: '#51A4FD',
   outlineMiddle: '#21CBFF',
   outlineEnd: '#45FC7E',
+  outlineBackOpacity: 0.85,
+  selection: '#2E91FA',
+  opacityDot: 87 / 255,
 };
 
 // The full-height sheet: main took surfaceCard on iOS and surface on Android (tests run as iOS).

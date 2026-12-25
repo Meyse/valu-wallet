@@ -715,7 +715,7 @@ export function SheetConfirmButton({label, onPress, disabled = false, loading = 
   const [labelWidth, setLabelWidth] = useState(0);
   const content = loading ? (
     <View style={{minWidth: labelWidth}}>
-      <ActivityIndicator color={colors.textOnAccent} />
+      <ActivityIndicator color={disabled ? colors.text : colors.textOnAccent} />
     </View>
   ) : (
     // a11y-reason: the label sits in the fixed-height top row (44 pt); it stops at 150 %. A disabled

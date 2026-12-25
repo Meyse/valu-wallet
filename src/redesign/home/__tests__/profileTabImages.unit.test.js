@@ -180,4 +180,17 @@ describe('makeProfileTabImages', () => {
     expect(seen.every(images => images?.plain && images?.selected)).toBe(true);
     await act(async () => tree.unmount());
   });
+
+  // iOS draws the app in both settings for the app switcher: dark, light, dark, light, faster than the
+  // files are written. A late write must not remove the images that are shown (Codex review).
+  it('quick changes back and forth keep the images of both rings until the look changes', async () => {
+    const other = {ring: '#0A5FC6', scale: opts.scale};
+    await Promise.all([opts, other, opts, other].map(o => makeProfileTabImages(coffee, o, skia)));
+    expect(files.size).toBe(4);
+    RNFS.writeFile.mockClear();
+    await makeProfileTabImages(coffee, opts, skia);
+    expect(RNFS.writeFile).not.toHaveBeenCalled();
+    await makeProfileTabImages({...coffee, color: '#F0803C'}, opts, skia);
+    expect(files.size).toBe(2);
+  });
 });

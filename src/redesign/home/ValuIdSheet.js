@@ -41,7 +41,7 @@ import {useOneIdPerApp} from '../state/useOneIdPerApp';
 import {noteValuIdSheetClosed} from './valuIdSheetClosed';
 import {DOT_GAP, DOT_SIZE as DOT, dotsTapPage} from './valuIdDotsTap';
 import {type} from '../theme/tokens';
-import {themedStyles} from '../theme/theme';
+import {themedStyles, useColors} from '../theme/theme';
 import ValuIdSlideArt, {SLIDE_ART_H, slideArtSize} from './ValuIdSlideArt';
 
 const IS_ANDROID = Platform.OS === 'android';
@@ -53,8 +53,7 @@ const TEXT_GAP = 8;
 // The art at its smallest (a very large text size on a short phone); then the content scrolls.
 const ART_MIN = 80;
 // The dot row: 8 dots, 10 apart, in a row with the touch height of a control.
-// Inactive dot: white at 0x57 / 255 (#FFFFFF57), 3:1 on the sheet surface (graphics).
-const DOT_IDLE = 87 / 255;
+// Inactive dot: the token opacityDot (dark: white at 0x57 / 255), 3:1 on the sheet surface (graphics).
 const DOTS_H = IS_ANDROID ? 48 : 44;
 const DOTS_W = 3 * 48;
 // At least this much room between the dots and the bottom part.
@@ -92,6 +91,7 @@ function Bottom({bottom, onAction}) {
 // (dot 1 and 3: 63 wide, dot 2: 18 wide; all 48 high, the dots are 18 apart). The dots take no touches of their own, so
 // locationX is always in the row (Codex review).
 function Dots({scrollX, pageWidth, page, onPage}) {
+  const colors = useColors();
   const {RIPPLE} = useRipples();
   const styles = useStyles();
   const count = VALU_ID_SLIDES.length;
@@ -118,10 +118,10 @@ function Dots({scrollX, pageWidth, page, onPage}) {
             styles.dot,
             {
               opacity: pageWidth
-                ? scrollX.interpolate({inputRange: [(i - 1) * pageWidth, i * pageWidth, (i + 1) * pageWidth], outputRange: [DOT_IDLE, 1, DOT_IDLE], extrapolate: 'clamp'})
+                ? scrollX.interpolate({inputRange: [(i - 1) * pageWidth, i * pageWidth, (i + 1) * pageWidth], outputRange: [colors.opacityDot, 1, colors.opacityDot], extrapolate: 'clamp'})
                 : i === page
                   ? 1
-                  : DOT_IDLE,
+                  : colors.opacityDot,
             },
           ]}
         />

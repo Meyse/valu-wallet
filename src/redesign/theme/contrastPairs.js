@@ -166,6 +166,12 @@ export const PAIRS = [
   ...['actionReceive', 'actionTransfer', 'actionBuy', 'actionSell'].map(disc => ({fg: 'textOnAccent', bg: [disc], kind: 'graphic', set: 'light', where: 'Money: icon in an action disc'})),
   ...['outlineStart', 'outlineMiddle', 'outlineEnd'].map(stop => ({fg: stop, bg: SCREEN, kind: 'graphic', where: 'Home: outline of the pass cards and the Valu ID hexagon'})),
   {fg: 'borderPill', bg: SCREEN, kind: 'graphic', where: 'Receive Credential: outline of the name pill'},
+  // Found by the review of the light set (Codex, 2026-12-25). In the dark set Android paints the opaque
+  // accent behind selected text, as before.
+  {fg: 'text', bg: [...SHEET, 'selection'], kind: 'text', set: 'light', where: 'Android text fields: selected text on its highlight'},
+  {fg: {color: 'text', opacity: 'opacityDot'}, bg: ['sheetTall'], kind: 'graphic', where: 'Valu ID sheet: dot of a page that is not shown'},
+  {fg: {color: 'textSecondary', opacity: 'opacityQuiet'}, bg: SCREEN, kind: 'graphic', where: 'Backup: check of a done step'},
+  ...['outlineStart', 'outlineMiddle', 'outlineEnd'].map(stop => ({fg: {color: stop, opacity: 'outlineBackOpacity'}, bg: RAISED, kind: 'graphic', where: 'Home: back cards of the identity check tile'})),
   // Profile tab ring (Option B): the selected label colour around the look.
   {fg: 'androidActive', bg: ['androidBar', 'androidActivePill'], kind: 'graphic', where: 'Android tab bar: ring of the selected Profile look'},
 ];

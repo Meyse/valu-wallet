@@ -140,6 +140,12 @@ const dark = {
   outlineStart: '#51A4FD',
   outlineMiddle: '#21CBFF',
   outlineEnd: '#45FC7E',
+  // The two back cards of the pass picture while the HumanPass is not ready.
+  outlineBackOpacity: 0.85,
+  // Android: the highlight behind selected text (components/Text.js uses it in the light set only).
+  selection: '#2E91FA',
+  // The dots of the Valu ID sheet that are not the current page.
+  opacityDot: 87 / 255,
 };
 
 // The light set "Grouped grey" with blue main buttons (Max, 2026-12-25): white cards on a pale grey
@@ -244,6 +250,9 @@ const light = {
   outlineStart: '#1668D8',
   outlineMiddle: '#0E86B4',
   outlineEnd: '#16934A',
+  outlineBackOpacity: 1,
+  selection: '#0A5FC640',
+  opacityDot: 0.55,
 };
 
 // Light only: a sheet is white, so a card, a row or a field inside it takes the page grey, and a

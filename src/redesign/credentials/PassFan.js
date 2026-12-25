@@ -135,7 +135,7 @@ function Card({id, k, size, kind, dashed, CardView, style}) {
           stroke={`url(#${gradient})`}
           strokeWidth={sw}
           strokeDasharray={pass && dashed ? DASH[size].map(d => d / unit) : undefined}
-          opacity={dashed && !pass ? 0.85 : 1}
+          opacity={dashed && !pass ? colors.outlineBackOpacity : 1}
         />
         {pass && !dashed ? (
           <>

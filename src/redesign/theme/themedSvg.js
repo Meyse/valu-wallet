@@ -35,7 +35,9 @@ export function themedSvg(xml, colors, {onFill = false} = {}) {
         const token = TOKEN_OF[value.toUpperCase()];
         if (!token || (onFill && WHITES.has(value.toUpperCase()))) return all;
         return `${attribute}="${colors[token]}"`;
-      }),
+      })
+        // A quiet icon (the done check, the eye): the quiet opacity of the set.
+        .replace(/\bopacity="0\.6"/g, `opacity="${colors.opacityQuiet}"`),
     );
   }
   return cache.get(key);

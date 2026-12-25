@@ -2,7 +2,7 @@
 import fs from 'fs';
 import path from 'path';
 import React, {useState} from 'react';
-import {StyleSheet, TextInput as NativeTextInput} from 'react-native';
+import {Platform, StyleSheet, TextInput as NativeTextInput} from 'react-native';
 import {act, create} from 'react-test-renderer';
 import {Text, TextInput} from '../../components/Text';
 import Icon, {ICONS} from '../../components/Icon';
@@ -91,6 +91,26 @@ describe('buttons of the light set', () => {
     expect([button('subtle').backgroundColor, labelColour('subtle')]).toEqual([light.page.buttonSubtle, '#111113']);
     expect([button('danger').backgroundColor, labelColour('danger')]).toEqual([light.page.error, '#FFFFFF']);
     expect(labelColour('link')).toBe('#0A5FC6');
+  });
+});
+
+describe('selected text on Android', () => {
+  const os = Platform.OS;
+  afterEach(() => {
+    Platform.OS = os;
+  });
+  const field = () => {
+    render(<TextInput selectionColor={palettes[global.mockColorScheme.value].page.accent} />);
+    return tree.root.findByType(NativeTextInput).props;
+  };
+  it('light: a pale highlight and blue handles; dark: as before', () => {
+    Platform.OS = 'android';
+    setColorScheme('light');
+    expect(field()).toMatchObject({selectionColor: light.page.selection, selectionHandleColor: '#0A5FC6'});
+    act(() => tree.unmount());
+    setColorScheme('dark');
+    expect(field().selectionColor).toBe('#2E91FA');
+    expect(field().selectionHandleColor).toBeUndefined();
   });
 });
 
