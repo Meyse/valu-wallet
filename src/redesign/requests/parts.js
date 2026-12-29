@@ -223,7 +223,8 @@ const DISC = {action: 'actionReceive', key: 'actionSell', warning: 'discWarning'
 // word at the right ("Required", "High risk"). A long value with no spaces shows on one line,
 // shortened in the middle; a tap shows it in full. `sub`: the exact value when the row shows a
 // friendly word for it. onPress: opens a page one level down (chevron). One screen reader element.
-export function InfoRow({icon = 'lockSmall', tone = 'action', label, value, sub, word, wordTone, onPress, hint = 'Shows details', testID = 'request-row'}) {
+// whole: a page that shows data to check: the value always shows in full.
+export function InfoRow({icon = 'lockSmall', tone = 'action', label, value, sub, whole = false, word, wordTone, onPress, hint = 'Shows details', testID = 'request-row'}) {
   const colors = useColors();
   const {RIPPLE} = useRipples();
   const styles = useStyles();
@@ -231,7 +232,7 @@ export function InfoRow({icon = 'lockSmall', tone = 'action', label, value, sub,
   // Large system text (130 % and up): the word goes under the value, so the value keeps the width.
   const stacked = useStacked();
   const wordText = word ? <Text style={[type.bodySmall, wordTone === 'warning' ? styles.warningText : styles.muted]}>{word}</Text> : null;
-  const long = !onPress && (LONG_TOKEN.test(value ?? '') || (!!sub && LONG_TOKEN.test(sub)));
+  const long = !onPress && !whole && (LONG_TOKEN.test(value ?? '') || (!!sub && LONG_TOKEN.test(sub)));
   const spoken = [label, value, sub, word ? word.toLowerCase() : null].filter(Boolean).join(', ');
   const press = onPress ?? (long ? () => setOpen(o => !o) : undefined);
   const oneLine = long && !open ? 1 : undefined;

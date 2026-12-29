@@ -410,8 +410,8 @@ export default function RequestSheet({navigation, route}) {
   const testnet = request?.isTestnet?.() === true;
   const needed = useMemo(() => {
     const constrained = linkType ? linkType.constraintsOf?.(request) : request;
-    return neededIds(constrained);
-  }, [request, linkType]);
+    return [...neededIds(constrained), ...steps.flatMap((s, p) => (check.views && s.type.needs?.(check.views[p])) || [])];
+  }, [request, linkType, steps, check.views]);
   const network = NETWORK_SYSTEM[testnet ? 'testnet' : 'mainnet'];
   const nameOf = useIdentityNamesOn(ready ? needed.map(n => ({iAddress: n.iAddress, systemId: network})) : []);
   const neededRows = needed.map((n, i) => ({label: `${n.label}${needed.slice(0, i).some(o => o.label === n.label) ? ` (${i + 1})` : ''}`, value: nameOf(n.iAddress, network)}));

@@ -162,7 +162,7 @@ const approvedIdentities = approval => {
 };
 
 /** Which current controllers must authorize one proposed identity state. */
-const requiredIdentityAuthorities = (current, updated) => {
+export const requiredIdentityAuthorities = (current, updated) => {
   if ((current.isRevoked() && current.hasTokenizedIdControl()) ||
       current.hasActiveCurrency() !== updated.hasActiveCurrency() ||
       current.hasTokenizedIdControl() !== updated.hasTokenizedIdControl()) {
