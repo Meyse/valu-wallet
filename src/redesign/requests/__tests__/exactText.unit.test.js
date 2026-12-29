@@ -23,9 +23,34 @@ it('leaves usual text alone, in any language and with emoji', () => {
   }
 });
 
-it('a joiner is marked everywhere, also inside an emoji', () => {
-  for (const [a, b] of [['か', 'き'], ['→', '→'], [chr(0x1f130), chr(0x1f131)], ['👨', '👧']]) expect(markedText(`${a}${chr(0x200d)}${b}`)).toBe(`${a}[U+200D]${b}`);
-  expect(textRisk('❤️')).toBe('hidden');
+const VS16 = chr(0xfe0f);
+const ZWJ = chr(0x200d);
+const tags = letters => Array.from(letters, l => chr(0xe0000 + l.charCodeAt(0))).join('') + chr(0xe007f);
+
+it('a well-formed emoji has no hidden character', () => {
+  for (const emoji of [
+    `❤${VS16}`, `☝🏽`, `1${VS16}${chr(0x20e3)}`, '🇳🇱', `©${VS16}`, `🏴${tags('gbsct')}`,
+    `👨${ZWJ}👩${ZWJ}👧${ZWJ}👦`, `👩🏽${ZWJ}💻`, `👩${ZWJ}❤${VS16}${ZWJ}💋${ZWJ}👨`, `🏳${VS16}${ZWJ}🌈`, `🤷🏿${ZWJ}♀${VS16}`, `🐻${ZWJ}❄${VS16}`, `🧑${ZWJ}🦰`, `🧑🏽${ZWJ}🦯${ZWJ}➡${VS16}`,
+  ]) {
+    const text = `I agree ${emoji} ${emoji}${emoji}.`;
+    expect(exactParts(text)).toEqual([{text, mark: false}]);
+    expect(textRisk(text)).toBeNull();
+    // Also where a long text is cut into pieces.
+    for (let n = 1990; n < 2002; n++) expect(piecesOf('x'.repeat(n) + emoji + 'y'.repeat(2000)).map(markedText).join('')).toBe('x'.repeat(n) + emoji + 'y'.repeat(2000));
+  }
+});
+
+it('a joiner, a style mark or a tag outside a well-formed emoji is marked', () => {
+  for (const [a, b] of [['か', 'き'], ['→', '→'], [chr(0x1f130), chr(0x1f131)], ['👨', ''], ['👨', 'x'], ['👨', '🍎'], ['', '👧'], [`👨${ZWJ}👩${ZWJ}👧${ZWJ}👦`, '👦'], ['🇳🇱', '👧']]) {
+    expect(markedText(`${a}${ZWJ}${b}`)).toBe(`${a}[U+200D]${b}`);
+    expect(textRisk(`I agree ${a}${ZWJ}${b}`)).toBe('hidden');
+  }
+  expect(markedText(`👨${ZWJ}${ZWJ}👧`)).toBe('👨[U+200D][U+200D]👧');
+  expect(markedText(`a${VS16} 1${VS16}0 ❤${VS16}${VS16}`)).toBe(`a[U+FE0F] 1[U+FE0F]0 ❤${VS16}[U+FE0F]`);
+  expect(markedText(`❤${chr(0xfe0e)}`)).toBe('❤[U+FE0E]');
+  // Tag letters can spell any text.
+  expect(markedText(`🏴${tags('pay')}`)).toBe('🏴[U+E0070][U+E0061][U+E0079][U+E007F]');
+  expect(textRisk(`🏴${tags('gbeng').slice(0, -2)}`)).toBe('hidden');
 });
 
 it('marks text that is pushed out of sight, long or empty', () => {
