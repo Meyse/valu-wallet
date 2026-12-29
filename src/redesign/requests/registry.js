@@ -39,6 +39,7 @@
 //   Page(a)      a React component: the cards between the ID and the button, from requests/parts.js only.
 //                It may read and set `choice` (setChoice(patch)), and open one page one level down with
 //                openDetail(param).
+//                choice is kept in the profile's file with a sent transaction: never put a key in it.
 //   DetailPage(a)              optional: that page. It gets `param`. detailTitle(param) -> its title.
 //   button(a) -> 'Sign in' or {label, disabled, opens}   the blue button; it names the result.
 //                opens: a param for DetailPage (the user must look there first).

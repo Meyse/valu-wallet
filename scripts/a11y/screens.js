@@ -49,6 +49,7 @@ const SCREENS = [
   {id: 'credential-detail', area: 'Credentials', name: 'Credential detail', files: [`${R}credentials/CredentialDetail.js`]},
   {id: 'receive-credential', area: 'Credentials', name: 'Receive credential', files: [`${R}credentials/ReceiveCredential.js`]},
   {id: 'share-request', area: 'Credentials', name: 'Share request', files: [`${R}credentials/ShareRequest.js`]},
+  {id: 'request-sheet', area: 'Credentials', name: 'Request sheet', files: [`${R}requests/`]},
 
   {id: 'money', area: 'Money', name: 'Money tab', files: [`${R}money/MoneyScreen.js`, `${R}money/parts.js`]},
   {id: 'money-details', area: 'Money', name: 'Money details', files: [`${R}money/MoneyDetailsScreen.js`]},

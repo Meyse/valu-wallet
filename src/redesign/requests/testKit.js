@@ -1,3 +1,4 @@
+/* eslint-env jest */
 // For tests only (no app file imports it): a small world for the request sheets. Real: the request and
 // response classes, the signing library, the checks, the delivery. Faked: the RPC server, the server
 // that gets the answer, the keys, the profile's file. Use, at the top of a test file:
@@ -8,6 +9,8 @@
 //   jest.mock('../../../utils/nativeStore/attestationDataStorage', () => require('../testKit').mockFileStore);
 //   jest.mock('../../../utils/seedCrypt', () => ({decryptkey: (pw, text) => text}));
 //   jest.mock('../../../actions/actions/attestations/dispatchers/attestations', () => require('../testKit').mockAttestations);
+//   jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
+//   (and Layout, Icon and the safe area, as __tests__/signIn.unit.test.js does)
 import {ECPair, networks} from '@bitgo/utxo-lib';
 import {
   AuthenticationRequestDetails,
@@ -201,3 +204,45 @@ export async function readAnswer(bytes) {
   const valid = await new VerusIdInterface(TESTNET, RPC_URL).verifyGenericResponse(response);
   return {response, valid, signer: response.signature.identityID.toIAddress()};
 }
+
+// ---- The sheet on the screen ----------------------------------------------------------------------
+
+// The confirm and result sheets: their title, body and buttons.
+export const mockSheet = ({visible, title, body, children, buttons = [], testID}) => {
+  const React = require('react');
+  const {View} = require('react-native');
+  const ValuButton = require('../components/ValuButton').default;
+  return visible ? React.createElement(View, {testID, title, body}, children, ...buttons.map(b => React.createElement(ValuButton, {key: b.testID, ...b}))) : null;
+};
+
+const renderer = () => require('react-test-renderer');
+export const find = (tree, id) => tree.root.findAll(n => n.props.testID === id && typeof n.type !== 'string')[0];
+export const textOf = tree => JSON.stringify(tree.toJSON());
+// The page with a problem ({title, text}), or undefined.
+export const problemIn = tree => tree.root.findAllByType(require('./parts').ProblemState)[0]?.props;
+export const press = (tree, id) => renderer().act(async () => { find(tree, id).props.onPress(); });
+// Waits until `check` holds (at most ms).
+export async function until(check, ms = 8000) {
+  const end = performance.now() + ms;
+  while (!check()) {
+    if (performance.now() > end) throw new Error('It did not happen.');
+    await renderer().act(async () => { await new Promise(r => setTimeout(r, 5)); });
+  }
+}
+const trees = [];
+// Opens the request sheet and waits for the end of its checks. leave(): the user leaves (X, a swipe).
+export async function openSheet(hex, params = {}) {
+  const React = require('react');
+  const {Provider} = require('react-redux');
+  const RequestSheet = require('./RequestSheet').default;
+  const listeners = {};
+  const navigation = {goBack: jest.fn(), setOptions: jest.fn(), addListener: (name, fn) => { listeners[name] = fn; return () => {}; }};
+  let tree;
+  await renderer().act(async () => {
+    tree = renderer().create(React.createElement(Provider, {store: mockStore}, React.createElement(RequestSheet, {navigation, route: {params: {requestHex: hex, ...params}}})));
+  });
+  trees.push(tree);
+  await until(() => !find(tree, 'request-loading'));
+  return {tree, navigation, leave: () => renderer().act(async () => listeners.beforeRemove?.({}))};
+}
+export const closeSheets = () => renderer().act(async () => trees.splice(0).forEach(t => t.unmount()));

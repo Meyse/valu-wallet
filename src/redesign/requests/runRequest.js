@@ -17,6 +17,8 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
   let progress = saved;
   const answers = steps.map(() => null);
 
+  // The steps that need no question again: the kept ones and the ones answered now.
+  const doneNow = extra => [...new Set([...(progress?.done || []), ...answers.map((a, i) => (a ? i : -1)).filter(i => i >= 0), ...extra])];
   const sentAt = pos => progress?.sent?.[pos] ?? null;
   const save = async next => {
     const ok = await saveProgress(hex, next, owner);
@@ -33,7 +35,7 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
       if (before?.state === 'sent') return before.value;
       if (before) throw problemError(PROBLEM.notKnown);
       const previous = progress;
-      const next = {done: [], ...previous, identityKey, choices, sent: {...previous?.sent, [pos]: {state: 'started'}}};
+      const next = {done: doneNow([]), identityKey, choices, sent: {...previous?.sent, [pos]: {state: 'started'}}};
       if (!(await save(next))) throw plain('Valu Wallet could not save this step, so it sent nothing. Try again.', 'NOT_SENT');
       const undo = () => save(previous);
       try {
@@ -91,7 +93,7 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
       });
       answers[pos] = {details: out?.details ?? [], value: out?.value ?? null};
       // With a transaction in the request, the steps done are kept too: a later look goes on after them.
-      if (progress) await save({...progress, identityKey, choices, done: [...new Set([...(progress.done || []), pos])]});
+      if (progress) await save({...progress, identityKey, choices, done: doneNow([pos])});
       return answers[pos];
     },
 

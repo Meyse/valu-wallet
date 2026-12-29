@@ -3,7 +3,6 @@
 // requester's server, the keys and the profile's file (testKit.js).
 import React from 'react';
 import {act, create} from 'react-test-renderer';
-import {Provider} from 'react-redux';
 import {
   AUTHENTICATION_RESPONSE_VDXF_KEY,
   CompactIAddressObject,
@@ -22,55 +21,13 @@ jest.mock('../../../utils/seedCrypt', () => ({decryptkey: (pw, text) => text}));
 jest.mock('../../../actions/actions/attestations/dispatchers/attestations', () => require('../testKit').mockAttestations);
 jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null, SheetConfirmButton: () => null}));
 jest.mock('../../components/Icon', () => () => null);
-jest.mock('../../components/Sheet', () => {
-  const {View} = require('react-native');
-  const ValuButton = require('../../components/ValuButton').default;
-  return ({visible, title, body, children, buttons = [], testID}) =>
-    visible ? (
-      <View testID={testID} title={title} body={body}>
-        {children}
-        {buttons.map(b => (
-          <ValuButton key={b.testID} {...b} />
-        ))}
-      </View>
-    ) : null;
-});
+jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
-import {ALICE, APP, BOB, hexOf, mockStore, PARENT, patchAuth, readAnswer, resetWorld, signedRequest, signInDetail, SUB, TESTNET, world} from '../testKit';
+import {ALICE, APP, BOB, closeSheets, find, hexOf, mockStore, openSheet as open, PARENT, patchAuth, press, problemIn, readAnswer, resetWorld, signedRequest, signInDetail, SUB, TESTNET, textOf, until, world} from '../testKit';
 import * as requests from '../../credentials/credentialRequests';
 import {routeForDeeplink} from '../registry';
-import {ProblemState} from '../parts';
-import RequestSheet from '../RequestSheet';
 
-const find = (tree, id) => tree.root.findAll(n => n.props.testID === id && typeof n.type !== 'string')[0];
-// The page with a problem ({title, text}), or undefined.
-const problemIn = tree => tree.root.findAllByType(ProblemState)[0]?.props;
-const textOf = tree => JSON.stringify(tree.toJSON());
-const wait = () => act(async () => { for (let i = 0; i < 30; i++) await new Promise(r => setTimeout(r, 5)); });
-const until = async (check, ms = 8000) => {
-  const end = Date.now() + ms;
-  while (!check() && Date.now() < end) await wait();
-  if (!check()) throw new Error('It did not happen.');
-};
-const press = (tree, id) => act(async () => { find(tree, id).props.onPress(); });
-const trees = [];
-
-async function open(hex, params = {}) {
-  const listeners = {};
-  const navigation = {goBack: jest.fn(), setOptions: jest.fn(), addListener: (name, fn) => { listeners[name] = fn; return () => {}; }};
-  let tree;
-  await act(async () => {
-    tree = create(
-      <Provider store={mockStore}>
-        <RequestSheet navigation={navigation} route={{params: {requestHex: hex, ...params}}} />
-      </Provider>,
-    );
-  });
-  trees.push(tree);
-  await until(() => !find(tree, 'request-loading'));
-  return {tree, navigation, leave: () => act(async () => listeners.beforeRemove?.({}))};
-}
 let unbind;
 beforeEach(() => {
   requests.clearRequests();
@@ -78,7 +35,7 @@ beforeEach(() => {
   unbind = requests.bindKeptRequests(scope);
 });
 afterEach(async () => {
-  await act(async () => trees.splice(0).forEach(t => t.unmount()));
+  await closeSheets();
   unbind();
 });
 
@@ -292,8 +249,8 @@ it('returnStorageIdentities: the answer has no storage list, and the page says s
   expect(view.asksStorage).toBe(true);
   let tree;
   act(() => { tree = create(<signIn.Page view={view} requester={{name: 'Kaffee@'}} destination={{kind: 'post', host: 'kaffee.example'}} />); });
-  trees.push(tree);
   expect(textOf(tree)).toContain('Valu Wallet does not send that list.');
+  act(() => tree.unmount());
   return signIn.answer({view}).then(({details}) => {
     expect(details[0].data.hasStorageIdentities()).toBe(false);
     const response = new GenericResponse({details});

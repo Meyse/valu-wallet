@@ -411,7 +411,9 @@ export default function RequestSheet({navigation, route}) {
 
   const styles = useStyles();
   const title = shownPos == null ? 'Request' : steps[shownPos].type.title;
-  const okay = ready && !problem && !loading;
+  // A step that went out in an earlier look has nothing to show: its facts were not looked up again.
+  const hollow = !problem && !loading && shownPos != null && !!steps[shownPos].type.load && loadedOf(shownPos) == null;
+  const okay = ready && !problem && !loading && !hollow;
 
   const pill = (onPress, testID) =>
     check.requester ? (
@@ -430,11 +432,11 @@ export default function RequestSheet({navigation, route}) {
         </>
       );
     }
-    if (loading) {
+    if (loading || hollow) {
       return (
         <>
           {ready ? pill(() => open('requester', nav)) : null}
-          <LoadingState />
+          {loading ? <LoadingState /> : null}
         </>
       );
     }
