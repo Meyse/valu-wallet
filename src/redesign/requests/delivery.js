@@ -31,7 +31,7 @@ export function describeDestination(request) {
 // The place a response address names, for the review: the host (and port) as the delivery's own URL
 // parser reads it, never the user information, the path or the query. An address without a host (an
 // app callback such as "requesterapp:answer") names the app by its scheme.
-function destinationHost(text) {
+export function destinationHost(text) {
   const {URL} = require('react-native-url-polyfill');
   try {
     const url = new URL(text);
@@ -82,7 +82,13 @@ export const sendDeadlineFromNow = () => Date.now() + SEND_TIME_LIMIT_MS;
 // paused JS thread), and a run that resumes after the deadline must not send before it fires.
 // `deadline`: the one set at Sign (sendDeadlineFromNow), when steps ran before this one; the delivery
 // gets only the time that is left.
-export function deliverReply({request, response, sessionScope, assertActive, deadline = sendDeadlineFromNow()}) {
+export const deliverReply = ({request, response, sessionScope, assertActive, deadline}) =>
+  sendInTime({assertActive, deadline, host: requesterHostOf(request)}, guards => signAndDeliver({request, response, sessionScope, ...guards}));
+
+// The time limit itself, shared with the older login (olderLogin/deliver.js). send({assertActive, signal,
+// onSendStart}): signs and sends; it calls assertActive after each await and onSendStart right before
+// something leaves the phone. host: who should answer, for the message.
+export function sendInTime({assertActive, deadline = sendDeadlineFromNow(), host}, send) {
   let timedOut = false;
   let sendStarted = false;
   const abort = new AbortController();
@@ -90,10 +96,7 @@ export function deliverReply({request, response, sessionScope, assertActive, dea
     if (timedOut || Date.now() >= deadline) throw sendFailure(TOO_LONG, 'SEND_TIMEOUT');
     assertActive();
   };
-  const run = signAndDeliver({
-    request,
-    response,
-    sessionScope,
+  const run = send({
     assertActive: assertInTime,
     signal: abort.signal,
     onSendStart: () => (sendStarted = true),
@@ -103,7 +106,7 @@ export function deliverReply({request, response, sessionScope, assertActive, dea
       timedOut = true;
       if (!sendStarted) return reject(sendFailure(TOO_LONG, 'SEND_TIMEOUT'));
       abort.abort();
-      reject(sendFailure(`${requesterHostOf(request) || 'The requester'} did not answer in time. The response may have arrived. Send it again only if it did not arrive.`, 'SEND_RESULT_UNKNOWN'));
+      reject(sendFailure(`${host || 'The requester'} did not answer in time. The response may have arrived. Send it again only if it did not arrive.`, 'SEND_RESULT_UNKNOWN'));
     }, Math.max(0, deadline - Date.now()));
     run.then(
       value => {

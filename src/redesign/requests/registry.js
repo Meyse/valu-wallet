@@ -26,6 +26,7 @@
 //   allowsId({request, detail, view, identity}) -> boolean   optional: this step takes only some IDs (an ID
 //                change: the ID it changes). The sheet offers only the IDs that every step takes. One ID
 //                signs the whole reply.
+//   signs(a)     optional. False: this one request of the type needs no signature, so its page has no ID row.
 //   idVerb       optional, for screen readers: 'Sign in as'.
 //
 //   read({request, detail, index}) -> view

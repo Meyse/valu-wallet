@@ -298,7 +298,7 @@ export default function RequestSheet({navigation, route}) {
   }, [request, linkType]);
   const canOffer =
     !!offer && ready && idReady && needsId && !send.problem && send.phase === 'idle' && !keptKey && !answering.unchecked.length &&
-    !linked.ids.some(i => i.iAddress === offer.identityID) && !steps.some((s, p) => run?.answered(p));
+    !linked.ids.some(i => offer.ownIDs.includes(i.iAddress)) && !steps.some((s, p) => run?.answered(p));
   const asksNewId = canOffer && (!identity || pickedKey === NEW_ID || (offer.only && !pickedKey));
   const sessionIsOpen = () => {
     const {sessionScopeIsCurrent} = require('../../actions/actions/updates/sessionRequests');
@@ -509,7 +509,7 @@ export default function RequestSheet({navigation, route}) {
     }
     const fixedId = !!keptKey || steps.some((s, p) => run.answered(p));
     const idRow =
-      identity && (shownPos == null || steps[shownPos].type.needsId) ? (
+      identity && (shownPos == null || (steps[shownPos].type.needsId && steps[shownPos].type.signs?.(argsOf(shownPos)) !== false)) ? (
         <IdRow identity={identity} verb={(single ?? steps[shownPos ?? 0].type).idVerb} onPress={(ids.length > 1 || canOffer) && !fixedId ? () => open('ids', nav) : undefined} />
       ) : null;
     const unchecked = answering.unchecked.length && !fixedId ? (
