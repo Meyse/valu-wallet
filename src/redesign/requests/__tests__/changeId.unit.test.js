@@ -118,13 +118,34 @@ it('two high-risk changes: each has its own words in the confirm sheet', async (
 });
 
 it.each([
-  ['all of them go to somebody else', [OTHER], `This wallet can then no longer use ${ALICE.fqn}.`, '1 address (1 added, 1 removed)'],
+  ['all of them go to somebody else', [OTHER], `This wallet can then no longer use ${ALICE.fqn}. Other addresses can then use it and spend from it without you.`, '1 address (1 added, 1 removed)'],
   ['somebody else gets one too', [MINE, OTHER], `Other addresses can then use ${ALICE.fqn} and spend from it without you.`, '2 addresses (1 added)'],
 ])('primary addresses: %s', async (name, primaryaddresses, risk, next) => {
   const tree = await openChange({primaryaddresses});
   expect(rowsIn(tree)).toEqual({'Primary addresses': `Now: 1 address\nNew: ${next} [High risk]`});
   await press(tree, 'request-confirm');
   expect(confirmIn(tree)).toMatchObject({title: 'Change who controls your ID?', body: risk});
+});
+
+it('says both when this wallet cannot sign alone and others can without it', async () => {
+  const tree = await openChange({primaryaddresses: [MINE, OTHER, OTHER2], minimumsignatures: 2});
+  await press(tree, 'request-confirm');
+  const [addresses, signatures] = confirmIn(tree).facts;
+  for (const {note} of [addresses, signatures]) {
+    expect(note).toContain(`This wallet can then no longer use ${ALICE.fqn} alone.`);
+    expect(note).toContain('Other addresses can then use it and spend from it without you.');
+  }
+});
+
+it('a revoke of a locked ID never says that its money can be spent', async () => {
+  putIdentity(ALICE, {flags: 2, timelock: 1440, recoveryauthority: BOB.iAddress});
+  const tree = await openChange({flags: 0x8000, timelock: 0});
+  await press(tree, 'request-confirm');
+  const words = JSON.stringify(confirmIn(tree));
+  expect(words).toContain('It cannot sign or spend.');
+  expect(words).not.toContain('can then be spent');
+  expect(words).not.toContain('You can spend');
+  expect(words).toContain('the ID stays revoked');
 });
 
 it.each([
@@ -241,7 +262,7 @@ describe('a change the app does not know', () => {
     updated.fromBuffer(current.toBuffer());
     change(updated);
     const {details} = {details: changeDetail().data};
-    return identityChanges({current, updated, details, content: {}, names: {}, keyNames: {}, sentKeys: new Set(), wallet: [MINE], height: 5000, blockSeconds: 60, name: ALICE.fqn});
+    return identityChanges({current, updated, details, content: {}, names: {}, keyNames: {}, encryptedKey: null, wallet: [MINE], height: 5000, blockSeconds: 60, name: ALICE.fqn});
   };
   it.each([
     ['nothing', () => {}, 0],

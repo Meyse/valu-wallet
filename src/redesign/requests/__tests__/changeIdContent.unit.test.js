@@ -111,7 +111,7 @@ it('adds to content that is there, and shows every value and hidden characters',
 it('replaces content', async () => {
   putIdentity(ALICE, {}, {[TEXT]: [text('old'), text('older')]});
   const tree = await openChange({contentmultimap: {[REMOVE]: [removal(3, {entrykey: TEXT})], [TEXT]: [text('new')]}});
-  expect(rowsIn(tree)).toEqual({Text: 'Now: 2 entries\nNew: replaced by 1 entry'});
+  expect(rowsIn(tree)).toEqual({Text: 'Now: 2 entries\nNew: remove all, add 1 entry'});
   const {values, notes} = await pageOf(tree, `add:${TEXT}`);
   expect(values.map(v => v[0]).join()).toContain('Removes: ');
   expect(notes).toContain('The removal can also take away what this request adds.');
@@ -120,10 +120,10 @@ it('replaces content', async () => {
 });
 
 it.each([
-  ['all under a key', removal(3, {entrykey: TEXT}), 'Remove: Text', 'Now: 2 entries\nNew: all removed'],
-  ['every match', removal(2, {entrykey: TEXT, valuehash: 'ab'.repeat(32)}), 'Remove: Text', 'Now: 2 entries\nNew: matching entries removed'],
-  ['one match', removal(1, {entrykey: TEXT, valuehash: 'ab'.repeat(32)}), 'Remove: Text', 'Now: 2 entries\nNew: one matching entry removed'],
-  ['everything', removal(4), 'All content of this ID', 'Now: 2 entries\nNew: all removed [High risk]'],
+  ['all under a key', removal(3, {entrykey: TEXT}), 'Remove: Text', 'Now: 2 entries\nNew: remove all'],
+  ['every match', removal(2, {entrykey: TEXT, valuehash: 'ab'.repeat(32)}), 'Remove: Text', 'Now: 2 entries\nNew: remove entries that match'],
+  ['one match', removal(1, {entrykey: TEXT, valuehash: 'ab'.repeat(32)}), 'Remove: Text', 'Now: 2 entries\nNew: remove one entry that matches'],
+  ['everything', removal(4), 'All content of this ID', 'Now: 2 entries\nNew: remove all [High risk]'],
 ])('removes content: %s', async (name, update, label, words) => {
   putIdentity(ALICE, {}, {[TEXT]: [text('old'), text('older')]});
   const tree = await openChange({contentmultimap: {[REMOVE]: [update]}});
@@ -142,6 +142,29 @@ it('data under the removal key that is no removal is another change', async () =
   const tree = await openChange({contentmultimap: {[REMOVE]: [text('strange')]}});
   expect(rowsIn(tree)).toEqual({'Other change': 'Now: not known\nNew: 1 entry [High risk]'});
   expect(JSON.stringify((await pageOf(tree, 'other:removal')).values)).toContain('strange');
+});
+
+// The network removes nothing here, and still records the data.
+it('an upload under the removal key shows as another change', async () => {
+  const tree = await openChange({contentmultimap: {[REMOVE]: {data: {createmmr: true, message: 'hidden upload'}}}});
+  expect(rowsIn(tree)).toEqual({'Other change': 'Now: not known\nNew: 1 upload, public [High risk]'});
+  expect(JSON.stringify((await pageOf(tree, 'other:removal-upload')).values)).toContain('hidden upload');
+});
+
+it('a removal of the removal key itself has its row', async () => {
+  const tree = await openChange({contentmultimap: {[REMOVE]: [removal(3, {entrykey: REMOVE})]}});
+  expect(Object.keys(rowsIn(tree))).toEqual(['Remove: Content multi map remove']);
+  expect(JSON.stringify((await pageOf(tree, 'remove:0')).values)).toContain(REMOVE);
+});
+
+it('content in the transaction with no row of its own shows, whatever the request says', async () => {
+  const {identityChanges} = require('../changeId/changes');
+  const {changeDetail, identityNow} = require('../changeId/testKit');
+  const {Identity} = require('verus-typescript-primitives');
+  const current = identityNow(ALICE);
+  const updated = Identity.fromJson({...current.toJson(), contentmultimap: {[TEXT]: ['abcd'], [REMOVE]: ['abcd']}});
+  const changes = identityChanges({current, updated, details: changeDetail().data, content: {}, names: {}, keyNames: {}, encryptedKey: null, wallet: [], height: 5000, blockSeconds: 60, name: 'alice'});
+  expect(changes.map(c => [c.other, c.high])).toEqual([[true, true], [true, true]]);
 });
 
 it.each([['public', {}, PUBLIC], ['encrypted', {encrypttoaddress: Z2}, 'Only the owner of the encryption address can read this.']])('uploads %s content', async (kind, more, note) => {
@@ -177,8 +200,35 @@ describe('credentials', () => {
     expect(doneIn(tree)).toBeTruthy();
     expect(chain.sent[0]).not.toContain(Buffer.from('secret-login').toString('hex'));
     expect(Object.keys(sentContent())).not.toContain(IDENTITY_CREDENTIAL.vdxfid);
-    // Not in the profile's file either, and not in the words of Home.
-    expect(JSON.stringify(world.file)).not.toContain('secret-login');
+  });
+
+  it.each([
+    ['a credential', () => credential(), 'secret-login'],
+    ['an upload that gets encrypted', () => ({contentmultimap: {[TEXT]: {data: {createmmr: true, message: 'my secret', encrypttoaddress: Z2}}}}), 'my secret'],
+  ])('%s is never kept: no Home row, no request in the file', async (name, json, secret) => {
+    putIdentity(ALICE, {privateaddress: Z1});
+    const hex = hexOf(await changeRequest(json()));
+    expect(hex).toContain(Buffer.from(secret).toString('hex'));
+    const {tree, leave} = await open(hex);
+    const nothingKept = async () => {
+      await new Promise(r => setTimeout(r, 30));
+      const file = JSON.stringify(world.file);
+      for (const words of [secret, Buffer.from(secret).toString('hex'), hex.slice(0, 200)]) expect(file).not.toContain(words);
+      expect(requests.openRequests()).toEqual([]);
+    };
+    await nothingKept();
+    await leave();
+    await nothingKept();
+    await closeSheets();
+    const again = await open(hex);
+    await approve(again.tree);
+    expect(doneIn(again.tree)).toBeTruthy();
+    expect(tree).toBeTruthy();
+    await nothingKept();
+  });
+  it('an ordinary change is kept as an open request', async () => {
+    await openChange({contentmultimap: {[TEXT]: [text('public')]}});
+    expect(requests.openRequests()).toHaveLength(1);
   });
 
   it.each([

@@ -1166,7 +1166,9 @@ Change an ID (`types/changeId.js`, `requests/changeId/`; mock-ups `update`,
 - The page has one row per change: a label, "Now: ..." and "New: ...". A change
   that can cost the user the ID or the money has the amber disc and the word
   "High risk". Every row opens a page with the full values. Content rows say
-  "1 entry added", "replaced by 1 entry" or "all removed".
+  what the request asks: "1 entry added", "remove all, add 1 entry", "remove
+  entries that match". A request with a readable credential or private upload
+  is never kept: no Home row.
 - A change the app has no words for is "Other change", always high risk, with
   its raw value on its page. Nothing that changes is left out.
 - Under the changes: the network fee with what pays it (a chevron and "Pay the
@@ -1179,7 +1181,7 @@ Change an ID (`types/changeId.js`, `requests/changeId/`; mock-ups `update`,
 - States of its own, in the shared look: "Balance too low", "Not controlled by
   this wallet", "More signatures needed", "Another ID must approve", "ID
   locked", "ID revoked", "A change is on its way" (an earlier change waits for
-  its block), "Your ID changed" and "Look at this again" (Try again shows the
+  its block), "The fee could not be paid", "Your ID changed" and "Look at this again" (Try again shows the
   changes as they are now), "Change not accepted". Each says that nothing was
   sent when that is so.
 - The result says "Change sent", not "changed": the network confirms it later.

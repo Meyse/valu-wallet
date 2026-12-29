@@ -247,6 +247,85 @@ describe('what pays the fee', () => {
   });
 });
 
+describe('one address cannot pay', () => {
+  beforeEach(() => {
+    wallet.cards = [card(MINE), card(BOB.iAddress, BOB.fqn)];
+    fund(BOB.iAddress, 200000000);
+  });
+
+  it('its money is spent already: the other address pays', async () => {
+    chain.spent.add(`${chain.coins[0].txid}:0`);
+    expect(find(await openChange(), 'change-fee').props.value).toBe(`0.0001 VRSCTEST from ${BOB.fqn}`);
+  });
+
+  it('its balance cannot be read: it stays in the list, and the other address pays', async () => {
+    chain.noUtxos = MINE;
+    const tree = await openChange();
+    expect(find(tree, 'change-fee').props.value).toBe(`0.0001 VRSCTEST from ${BOB.fqn}`);
+    await press(tree, 'change-fee');
+    expect(find(tree, `change-source-${MINE}`).props.detail).toBe('Balance not known');
+  });
+});
+
+it.each([
+  ['a server error', () => { chain.broken = 'fundrawtransaction'; }, 'The fee could not be paid'],
+  ['too many payments', () => {
+    chain.noFund = true;
+    for (let i = 0; i < 501; i++) chain.coins.push({...chain.coins[0], outputIndex: i + 1});
+  }, 'Too many small payments'],
+])('no funding: %s, in true words', async (name, prepare, title) => {
+  prepare();
+  const tree = await openChange();
+  expect(titleIn(tree)).toBe(title);
+  expect(chain.sends).toBe(0);
+});
+
+describe('the words after the change went out, and with no answer address', () => {
+  it('a request without an address: the page does not say that nothing is sent', async () => {
+    const {tree} = await open(hexOf(await signedRequest({details: [changeDetail(NEW_RECOVERY)], uri: null})));
+    expect(textOf(tree)).not.toContain('Nothing is sent');
+    expect(textOf(tree)).toContain('No answer goes to the requester');
+    await approve(tree);
+    expect(doneIn(tree).title).toBe('Change sent');
+  });
+
+  it('the answer took too long: never "nothing was sent"', async () => {
+    const tree = await openChange();
+    const {signGenericResponse} = require('../../../utils/api/channels/vrpc/callCreators');
+    expect(signGenericResponse).toBeTruthy();
+    world.onPost = () => { throw Object.assign(new Error('x'), {response: {status: 500}}); };
+    // The deadline of the answer passed while the change went out.
+    chain.onSend = () => { jest.spyOn(require('../delivery'), 'sendDeadlineFromNow').mockReturnValue(Date.now() - 1); };
+    await approve(tree);
+    require('../delivery').sendDeadlineFromNow.mockRestore();
+    expect(titleIn(tree)).toBe('Answer not delivered');
+    expect(problemIn(tree).text).not.toContain('Nothing was sent');
+    expect(problemIn(tree).text).toContain('What you approved before went through.');
+  });
+});
+
+it.each([['the key is read', 'requestPrivKey'], ['the last check runs', 'gettxout']])('a sign-in that expires while %s stops the change', async (name, when) => {
+  const {tree} = await open(hexOf(await signedRequest({details: [signInDetail(), changeDetail(NEW_RECOVERY)]})));
+  await press(tree, 'request-confirm');
+  await until(() => find(tree, 'change-rows'));
+  await press(tree, 'request-confirm');
+  const now = Date.now();
+  const late = () => jest.spyOn(Date, 'now').mockReturnValue(now + 3600000);
+  const key = mockAuthBox.requestPrivKey;
+  if (when === 'requestPrivKey') mockAuthBox.requestPrivKey = async (...a) => { late(); return key(...a); };
+  else {
+    let read = false;
+    mockAuthBox.requestPrivKey = async (...a) => { read = true; return key(...a); };
+    world.rpcHold = body => { if (read && body.method === when) late(); };
+  }
+  await press(tree, 'request-confirm-send');
+  await settled(tree);
+  Date.now.mockRestore();
+  mockAuthBox.requestPrivKey = key;
+  expect(titleIn(tree)).toBe('Request expired');
+  expect(chain.sends).toBe(0);
+});
+
 describe('the send', () => {
   it('the ID changed after the review: nothing goes out, and Try again shows it as it is now', async () => {
     const tree = await openChange();

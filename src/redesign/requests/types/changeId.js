@@ -10,6 +10,7 @@ import {
   IdentityUpdateResponseDetails,
   IdentityUpdateResponseOrdinalVDXFObject,
 } from 'verus-typescript-primitives';
+import {assertRequestTimesValid} from '../../credentials/credentialRequests';
 import {Choice, FactsCard, InfoRow, LoadingState, Notice, RowsCard} from '../parts';
 import {PROBLEM, problemError} from '../problems';
 import {sentToLine} from '../words';
@@ -18,6 +19,9 @@ import {loadUpdate, sendUpdate, updateOf} from '../changeId/update';
 
 const styles = StyleSheet.create({choices: {gap: 12}});
 const SOURCE = 'source';
+const holdsReadable = data =>
+  (data?.identity?.containsContentMultiMap?.() && data.identity.contentMultiMap.kvContent.hasAddress(IDENTITY_CREDENTIAL.vdxfid)) ||
+  [...(data?.signDataMap?.entries() ?? [])].some(([, upload]) => upload.encryptToAddress != null);
 const howMany = n => `${n} ${n === 1 ? 'change' : 'changes'}`;
 const changesOf = a => updateOf(a)?.changes ?? [];
 const NO_CHANGE = 'This request changes nothing on this ID. It still costs the fee.';
@@ -68,7 +72,7 @@ function Page(a) {
         rows={[
           has('primary') || has('signatures') ? null : {label: 'Keys', value: 'Not changed'},
           expiresIn ? {label: 'Expires', value: `In ${timeOf(expiresIn.blocks, expiresIn.blockSeconds)}`} : null,
-          {label: 'Answer', value: sentToLine(destination, view)},
+          {label: 'Answer', value: destination.kind === 'none' ? 'No answer goes to the requester' : sentToLine(destination, view)},
         ]}
       />
     </>
@@ -165,6 +169,8 @@ export default {
   status: 'ready',
   detailKeys: [IDENTITY_UPDATE_REQUEST_VDXF_KEY.vdxfid],
   title: 'Change ID',
+  // A credential, or an upload that gets encrypted: the request holds it readable.
+  secret: ({data}) => holdsReadable(data),
   needsId: true,
   idVerb: 'Change',
   verb: 'change your ID',
@@ -210,9 +216,9 @@ export default {
   button: () => 'Continue',
   confirm,
 
-  answer: async ({view, loaded, choice, broadcast, assertActive}) => {
+  answer: async ({request, view, loaded, choice, broadcast, assertActive}) => {
     const update = updateOf({loaded, choice});
-    const {txid} = await broadcast(() => sendUpdate({update, assertActive}));
+    const {txid} = await broadcast(() => sendUpdate({update, assertActive, assertInTime: () => assertRequestTimesValid(request)}));
     return {
       value: {txid},
       details: [

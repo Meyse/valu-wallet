@@ -140,11 +140,12 @@ const RPC = {
   getidentitycontent: ([name]) => answerOf(found(name), found(name).content),
   getrawtransaction: ([txid]) => (chain.txs.get(txid) ?? fail('No such transaction')).toHex(),
   getaddressutxos: ([{addresses}]) =>
-    chain.coins
+    (addresses.includes(chain.noUtxos) ? fail('Loading block index', -1) : chain.coins)
       .filter(c => addresses.includes(c.address))
       .map(c => ({...c, height: 20, isspendable: 1, script: chain.txs.get(c.txid).outs[0].script.toString('hex')})),
   gettxout: ([txid, n]) => (chain.spent.has(`${txid}:${n}`) ? null : {confirmations: COINBASE_FREE, coinbase: false}),
   fundrawtransaction: ([hex, utxos, change]) => {
+    if (chain.noFund) fail('Method not found', -32601);
     const tx = Transaction.fromHex(hex, networks.verus);
     const coin = chain.coins.find(c => c.satoshis > FEE && utxos.some(u => u.txid === c.txid && u.voutnum === c.outputIndex));
     if (!coin) fail('Insufficient funds', -4);
@@ -205,7 +206,7 @@ export const mockChainStore = {
 // A new world: ALICE, BOB and GUARD on the chain, ALICE in the profile, 1 coin on the profile's address.
 export function resetChain(options) {
   const scope = resetWorld(options);
-  Object.assign(chain, {txs: new Map(), ids: new Map(), coins: [], sent: [], mined: 0, sends: 0, spent: new Set(), height: 5000, onSend: null, lies: {}, broken: null});
+  Object.assign(chain, {txs: new Map(), ids: new Map(), coins: [], sent: [], mined: 0, sends: 0, spent: new Set(), height: 5000, onSend: null, lies: {}, broken: null, noUtxos: null, noFund: false});
   Object.assign(wallet, {coins: [{id: 'VRSCTEST', currency_id: TESTNET, system_id: TESTNET, testnet: true, display_ticker: 'VRSCTEST'}], cards: [card(MINE)]});
   for (const id of [APP, ALICE, BOB, GUARD]) putIdentity(id);
   fund(MINE, 100000000);

@@ -9,8 +9,8 @@ import {isNetworkFailure} from '../../credentials/credentialRequests';
 import {PROBLEM, problemError, problemOf} from '../problems';
 import {coinsOf, identityChanges} from './changes';
 
-// Below this a refused funding is a balance that is too low (a fee is about 0.0001).
-const FEE_ROOM = 1000000;
+// The smallest fee of the network (0.0001). Less than this cannot pay any change.
+const SMALLEST_FEE = 10000;
 export const SEND_LIMIT_MS = 90000;
 
 const LOOK_AGAIN = 'Nothing was sent. Tap Try again to see the changes as they are now.';
@@ -20,13 +20,13 @@ const STOP = {
   changed: () => stop('Your ID changed', `Your ID changed after you opened this request. ${LOOK_AGAIN}`, {retry: true}),
   old: () => stop('Look at this again', `The network moved on after you opened this request. ${LOOK_AGAIN}`, {retry: true}),
   pending: () => stop('A change is on its way', 'An earlier change of this ID waits for the network. This takes a few minutes. Then tap Try again.', {retry: true}),
-  low: ticker => stop('Balance too low', `The network fee is paid in ${ticker}, and this profile has too little of it. Add ${ticker}, then tap Try again.`, {retry: true}),
+  low: ticker => stop('Balance too low', `The network fee is paid in ${ticker}, and this profile has too little of it. Add ${ticker}, then tap Try again.`, {retry: true, payer: true}),
   notYours: name => stop('Not controlled by this wallet', `This wallet does not have the keys of ${name}. Open the profile that has them.`),
   otherId: name => stop('Another ID must approve', `${name} must approve this change, and this wallet does not have its keys.`),
   multisig: (name, have, need) => stop('More signatures needed', `${name} needs ${need} signatures, and this wallet has ${have}. Valu Wallet cannot collect signatures from other wallets.`),
   revoked: name => stop('ID revoked', `${name} is revoked, so it cannot approve this change.`),
   locked: name => stop('ID locked', `${name} must approve this change, and it is locked. Unlock it, then open the request again.`, {retry: true}),
-  lockedSource: () => stop('ID locked', 'The ID that pays the fee is locked. Unlock it or add money to another address, then tap Try again.', {retry: true}),
+  lockedSource: () => stop('ID locked', 'The ID that pays the fee is locked. Unlock it or add money to another address, then tap Try again.', {retry: true, payer: true}),
   control: () => stop('Not possible here', 'A currency or a control token controls this ID. Valu Wallet cannot make this change.'),
   lockRule: () => stop('Time lock cannot change', 'This request wants to end or shorten the time lock of this ID too early. The network does not allow that.'),
   selfRevoke: () => stop('Cannot revoke this ID', 'This ID is its own recovery ID, so nobody could bring it back. The network does not allow that.'),
@@ -35,7 +35,9 @@ const STOP = {
   noPrivate: () => stop('No private address', 'Credentials need a private address on this ID, and it has none. Add one, then open the request again.'),
   otherPrivate: () => stop('Other private address', 'The private address of this ID is not from this wallet, so Valu Wallet cannot encrypt the credentials for you.'),
   noSeed: () => stop('No private address key', 'Credentials need the private address key (Z seed) of this profile. Set it up in the settings, then tap Try again.', {retry: true}),
-  manyInputs: () => stop('Too many small payments', 'This address received too many payments to pay a fee from. Pay from another address.', {retry: true}),
+  manyInputs: () => stop('Too many small payments', 'This address received too many payments to pay a fee from. Pay from another address.', {retry: true, payer: true}),
+  spent: () => stop('This money is not ready', 'The money that pays the fee waits for the network. Pay from another address, or wait a few minutes and tap Try again.', {retry: true, payer: true}),
+  notPaid: () => stop('The fee could not be paid', 'Valu Wallet could not get the fee ready. Check the balance and your connection, then tap Try again.', {retry: true, payer: true}),
   notBuilt: () => stop('This change is not ready', 'Valu Wallet could not prepare this change. Nothing was sent. Try again later.', {retry: true}),
   notSent: () => stop('Not sent', `Valu Wallet could not finish the last checks. ${LOOK_AGAIN}`, {retry: true}),
   session: () => stop('The profile changed', 'Nothing was sent. Open the request again.', {retry: true}),
@@ -43,14 +45,15 @@ const STOP = {
   refused: () => stop('Change not accepted', `The network did not accept this change. ${LOOK_AGAIN}`, {retry: true}),
 };
 
-// Why the update code stopped, as a page of the sheet. source: the error came from one way to pay.
+// Why the update code stopped, as a page of the sheet. `payer` in it: only this way to pay is the matter.
 function stopFor(e) {
   if (e?.problem) return e;
   if (e?.code === 'TIMEOUT' || isNetworkFailure(e)) return problemError(problemOf(e));
   const message = String(e?.message ?? '');
   if (e?.code === 'SESSION_CHANGED') return STOP.session();
   if (e?.code === 'LOCKED_AUTHORITY') return STOP.lockedSource();
-  if (/request has (an invalid or )?expired/i.test(message)) return problemError(PROBLEM.expired);
+  if (e?.code === 'FUND_RAW_TRANSACTION_MANY_UTXOS') return STOP.manyInputs();
+  if (/request has (an invalid or )?expired/i.test(message) || problemOf(e).kind === 'expired') return problemError(PROBLEM.expired);
   if (e?.code === 'REVIEW_CHANGED') return /identity changed|authority changed/i.test(message) ? STOP.changed() : STOP.old();
   if (e?.code === 'CREDENTIAL_NO_PRIVATE_ADDRESS') return STOP.noPrivate();
   if (e?.code === 'CREDENTIAL_PRIVATE_ADDRESS_MISMATCH') return STOP.otherPrivate();
@@ -181,10 +184,9 @@ async function buildUpdate({card, base}) {
   const updated = identityIn(built.hex, identityAddress);
   if (!updated.toBuffer().equals(built.identity.toBuffer())) throw new Error('The prepared identity differs from its transaction.');
   await assertControl({systemID, current, updated, wallet, names: props.friendlyNames, height});
-  const sentKeys = new Set([
-    ...(sent.identity.containsContentMultiMap() ? [...sent.identity.contentMultiMap.kvContent.entries()] : []),
-    ...(sent.signDataMap ? [...sent.signDataMap.entries()] : []),
-  ].map(([key]) => key.toIAddress()));
+  // The one key that the encryption added.
+  const keysOf = id => (id.containsContentMultiMap() ? [...id.contentMultiMap.kvContent.entries()].map(([key]) => key.toIAddress()) : []);
+  const newKeys = keysOf(sent.identity).filter(key => !keysOf(details.identity).includes(key));
   return {
     card,
     built,
@@ -198,7 +200,7 @@ async function buildUpdate({card, base}) {
       content: props.subjectIdentity.identity.contentmultimap,
       names: props.friendlyNames,
       keyNames: props.cmmDataKeys,
-      sentKeys,
+      encryptedKey: newKeys.length === 1 ? newKeys[0] : null,
       wallet,
       height,
       blockSeconds: coinObj.seconds_per_block,
@@ -273,14 +275,24 @@ async function readUpdate({request, index, view, identity, choice}) {
   const cards = (
     await Promise.all(
       payingCards(coin, view.systemID).map(async card => {
-        const utxos = await getSpendableUtxos(view.systemID, view.systemID, [card.address]);
-        const total = utxos.reduce((sum, u) => sum + u.satoshis, 0);
-        return {...card, total, balance: `${coinsOf(total)} ${coin.display_ticker}`};
+        try {
+          const utxos = await getSpendableUtxos(view.systemID, view.systemID, [card.address]);
+          const total = utxos.reduce((sum, u) => sum + u.satoshis, 0);
+          return {...card, total, balance: `${coinsOf(total)} ${coin.display_ticker}`};
+        } catch (error) {
+          return {...card, total: null, balance: 'Balance not known', error};
+        }
       }),
     )
-  ).filter(card => card.total > 0);
+  ).filter(card => card.total !== 0);
   if (!cards.length) throw STOP.low(coin.display_ticker);
+  if (cards.every(card => card.error)) throw cards[0].error;
 
+  // An input is gone: the ID itself (another change went out just now), or the money of this address.
+  const stopForInput = async () => {
+    const own = await VrpcProvider.getEndpoint(view.systemID).getTxOut(subjectIdentity.txid, subjectIdentity.vout, true);
+    throw rpc(own) ? STOP.spent() : STOP.pending();
+  };
   const built = {};
   const running = {};
   const prepare = key => {
@@ -292,17 +304,18 @@ async function readUpdate({request, index, view, identity, choice}) {
         update => (built[key] = update),
         e => {
           delete running[key];
-          if (isNetworkFailure(e)) throw e;
+          if (/no longer available|mining reward/i.test(e?.message ?? '')) return stopForInput();
           const known = stopFor(e);
           if (known) throw known;
-          if (/couldn't fund|insufficient/i.test(e?.message ?? '')) throw card.total < FEE_ROOM ? STOP.low(coin.display_ticker) : STOP.manyInputs();
+          if (/couldn't fund|insufficient/i.test(e?.message ?? '')) throw card.total != null && card.total < SMALLEST_FEE ? STOP.low(coin.display_ticker) : STOP.notPaid();
           throw STOP.notBuilt();
         },
       );
     return running[key];
   };
   // The way to pay that was picked before, else the first one that works.
-  const order = [...cards].sort((a, b) => Number(b.key === choice.source) - Number(a.key === choice.source));
+  const rank = card => (card.key === choice.source ? 0 : card.total == null ? 2 : 1);
+  const order = [...cards].sort((a, b) => rank(a) - rank(b));
   let first = null;
   let failure = null;
   for (const card of order) {
@@ -313,7 +326,7 @@ async function readUpdate({request, index, view, identity, choice}) {
     } catch (e) {
       failure = failure ?? e;
       // Only what is wrong with this way to pay leads to the next one.
-      if (!['Balance too low', 'ID locked', 'Too many small payments'].includes(e?.problem?.title)) throw e;
+      if (!e?.problem?.payer) throw e;
     }
   }
   if (!first) throw failure;
@@ -333,7 +346,8 @@ async function readUpdate({request, index, view, identity, choice}) {
 export const updateOf = ({loaded, choice}) => (loaded ? loaded.built[choice?.load === loaded.id ? choice.source : loaded.first] : null);
 
 // Signs and sends that transaction, for `broadcast` (registry.js). Code NOT_SENT: nothing left the phone.
-export async function sendUpdate({update, assertActive, limit = SEND_LIMIT_MS}) {
+// assertInTime: a sign-in in the same request may not expire on the way.
+export async function sendUpdate({update, assertActive, assertInTime = () => {}, limit = SEND_LIMIT_MS}) {
   const {submitReviewedIdentityUpdate} = require('../../../utils/identityUpdate/verifiedSubmission');
   const {requestPrivKey} = require('../../../utils/auth/authBox');
   const {built, context, card, abort} = update;
@@ -353,10 +367,12 @@ export async function sendUpdate({update, assertActive, limit = SEND_LIMIT_MS}) 
     getKeys: async () => {
       assertActive();
       const key = await requestPrivKey(card.key.split(':')[0], card.channel, context);
+      assertInTime();
       return built.utxos.map(() => [key]);
     },
     beforeSend: () => {
       assertActive();
+      assertInTime();
       handed = true;
     },
   });
