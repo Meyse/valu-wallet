@@ -229,7 +229,10 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
       return new Map(await Promise.all(askable.map(async identityID => [identityID, await loadIdentityRevision(source, {identityID, systemID: systemId}).then(found => refusalOf(found, held), () => null)])));
     });
   });
-  const refusedBy = id => (id?.systemID === systemId && !gifted.has(keyOf(systemId, id.identityID)) ? refusals.data?.get(id.identityID) ?? null : null);
+  // The last answer stays while a later look runs, so the chosen ID does not change under the user.
+  const lastRefusals = useRef(null);
+  if (refusals.data) lastRefusals.current = refusals.data;
+  const refusedBy = id => (id?.systemID === systemId && !gifted.has(keyOf(systemId, id.identityID)) ? lastRefusals.current?.get(id.identityID) ?? null : null);
   const picked = chosen ?? (review?.selectedIdentity || null) ?? null;
   const giftUsed = locked ? !!review?.hasGift && !review?.giftIgnored : !!connections && usesAuthorizationGift(review?.hasGift, giftChosen, connections, picked ?? requested);
   const giftLookup = useLookup(open && giftUsed ? `${jobId}|${refresh}|${password?.at ?? ''}` : null, () =>
