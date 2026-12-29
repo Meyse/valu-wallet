@@ -268,7 +268,7 @@ export default function RequestSheet({navigation, route}) {
   useEffect(() => {
     if (!ready || !idReady || (needsId && !identity)) return undefined;
     // A transaction with an open result comes first, whatever the other steps need; then all is looked up.
-    if (run.unfinished()) return undefined;
+    if (run.unfinished() || check.late) return undefined;
     let alive = true;
     setLoads({});
     steps.forEach((step, p) => {
@@ -304,7 +304,7 @@ export default function RequestSheet({navigation, route}) {
       text: keptKey ? 'The ID you used for this request is not in this profile now.' : linked.ids.length ? 'No ID in this profile may answer this request.' : 'This profile has no VerusID to answer with.',
     };
   }
-  const waitsForSteps = !problem && ready && idReady && !run.unfinished() && steps.some((s, p) => !isLoaded(p));
+  const waitsForSteps = !problem && ready && idReady && !run.unfinished() && !check.late && steps.some((s, p) => !isLoaded(p));
   const loading = !problem && (!ready || !idReady || waitsForSteps);
   // Ready to go on with a request that sent a transaction before.
   const allDone = resume && !loading && !problem && send.phase === 'idle' && steps.every((s, p) => run.wasDone(p));

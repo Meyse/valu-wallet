@@ -476,6 +476,25 @@ describe('a claim and then an invoice in one request (the only place for an invo
     expect(chain.offered).toEqual([]);
   });
 
+  it('the same with a second gift that somebody else claimed: it does not hold back the first', async () => {
+    const {parseGeneric} = require('../registry');
+    const gift = giveIdentity(KEY);
+    mockLink.mockRejectedValue(new Error('no'));
+    const request = parseGeneric(await both(5005));
+    const data = await buildSeedDetails({SeedDetailsClass: SpendableKeyDetails, mnemonic: entropyToMnemonic('6c'.repeat(32))});
+    request.details.splice(1, 0, new SpendableKeyDetailsOrdinalVDXFObject({data}));
+    request.setFlags();
+    const hex = hexOf(request);
+    await sentClaim(hex, gift);
+    await restart();
+    chain.height = 5010;
+    const {tree} = await open(hex);
+    await until(() => problemIn(tree));
+    expect(mockLink).toHaveBeenCalledTimes(1);
+    expect(problemIn(tree).text).toContain('What you approved before went through.');
+    expect(textOf(tree)).toContain('link the VerusID yourself');
+  });
+
   it('the list of steps shows the warning of a claim that was finished before it', async () => {
     give(KEY, {sats: 100000000});
     give(USER_ADDRESS, {sats: 1000000000});
