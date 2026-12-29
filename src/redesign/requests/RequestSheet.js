@@ -40,11 +40,16 @@ import {Choice, FactsCard, Heading, IdRow, InfoRow, LoadingState, Notice, Proble
 import {PROBLEM, problemOf} from './problems';
 import {openSource, REQUEST_ROUTE, STEPS_KIND} from './registry';
 import {createRun} from './runRequest';
+import {useNewIdForm} from './newId/form';
 import newId from './types/newId';
 import {inOrder} from './words';
 
 const PAGES = createSheetPages('Request', {main: null, requester: 'Requester', ids: 'Choose an ID', detail: null});
 const UNKNOWN_REQUESTER = 'Unknown requester';
+// The choice "Request a new ID" on the ID page, in the place of an ID.
+const NEW_ID = 'new';
+// The page with the name field: a tap on the button counts while the keyboard is open.
+const NAME_SCROLL = {keyboardShouldPersistTaps: 'handled', automaticallyAdjustKeyboardInsets: true};
 
 // Every check of the old screens before a request shows, then who asked.
 async function checkGeneric(request) {
@@ -107,7 +112,8 @@ export default function RequestSheet({navigation, route}) {
   // Try again runs every check and lookup again.
   const [attempt, setAttempt] = useState(0);
   const [answering, setAnswering] = useState({loaded: false, ids: [], unchecked: []});
-  const [pickedKey, setPickedKey] = useState(null);
+  // signWith: the ID that Home opened this request for (an ID that was just made for it).
+  const [pickedKey, setPickedKey] = useState(route.params?.signWith ?? null);
   // What each step needs from the network: {[pos]: {key, data}} (key: the attempt and the ID it is for).
   const [loads, setLoads] = useState({});
   const [choices, setChoices] = useState({});
@@ -281,20 +287,54 @@ export default function RequestSheet({navigation, route}) {
   const resume = ready && !!run?.hasSent() && send.phase !== 'done';
   const shownPos = combined ? pos : steps.length ? 0 : null;
 
+  // The requester can make an ID for the user (types/newId.js). Its page takes the place of the sign-in
+  // page when no ID fits, when the user picks it, or when the request is only there for that.
+  const offer = useMemo(() => {
+    try {
+      return (linkType ? linkType.offerOf?.(request) : request && newId.offerOf(request)) ?? null;
+    } catch (e) {
+      return null;
+    }
+  }, [request, linkType]);
+  const canOffer =
+    !!offer && ready && idReady && needsId && !send.problem && send.phase === 'idle' && !keptKey && !answering.unchecked.length &&
+    !linked.ids.some(i => i.iAddress === offer.identityID) && !steps.some((s, p) => run?.answered(p));
+  const asksNewId = canOffer && (!identity || pickedKey === NEW_ID || (offer.only && !pickedKey));
+  const sessionIsOpen = () => {
+    const {sessionScopeIsCurrent} = require('../../actions/actions/updates/sessionRequests');
+    return mounted.current && sessionScopeIsCurrent(reduxStore.getState(), sessionScope);
+  };
+  const newIdForm = useNewIdForm({
+    active: asksNewId,
+    offer,
+    request,
+    hex,
+    link,
+    requester: requesterName,
+    why: offer?.only ? '' : !linked.ids.length ? 'This profile has no VerusID.' : identity ? '' : 'No ID in this profile fits.',
+    sessionScope,
+    assertActive: () => {
+      if (!sessionIsOpen()) throw Object.assign(new Error('The profile changed.'), {code: 'SESSION_CHANGED'});
+    },
+    assertInTime: assertTimes,
+    busy,
+    mounted,
+  });
+
   // The first problem that stops the page.
   let problem = check.phase === 'problem' ? check.problem : send.problem ?? null;
-  if (!problem && ready && idReady && needsId && !identity) {
+  if (!problem && ready && idReady && needsId && !identity && !asksNewId) {
     problem = answering.unchecked.length ? PROBLEM.offline : {
       kind: 'noId',
       title: 'No ID for this request',
       text: keptKey ? 'The ID you used for this request is not in this profile now.' : linked.ids.length ? 'No ID in this profile may answer this request.' : 'This profile has no VerusID to answer with.',
     };
   }
-  const waitsForSteps = !problem && ready && idReady && steps.some((s, p) => !isLoaded(p));
+  const waitsForSteps = !problem && !asksNewId && ready && idReady && steps.some((s, p) => !isLoaded(p));
   const loading = !problem && (!ready || !idReady || waitsForSteps);
   // Ready to go on with a request that sent a transaction before.
   if (resume && !loading && !problem && send.phase === 'idle' && steps.every((s, p) => run.wasDone(p))) problem = notDelivered({plain: true, message: 'The answer did not go out yet.'}, true);
-  const working = send.phase === 'working';
+  const working = send.phase === 'working' || newIdForm.working;
 
   const close = () => {
     if (!busy.current) navigation.goBack();
@@ -433,7 +473,7 @@ export default function RequestSheet({navigation, route}) {
   const styles = useStyles();
   const title = shownPos == null ? 'Request' : steps[shownPos].type.title;
   // A step that went out in an earlier look has nothing to show: its facts were not looked up again.
-  const hollow = !problem && !loading && shownPos != null && !!steps[shownPos].type.load && loadedOf(shownPos) == null;
+  const hollow = !problem && !loading && !asksNewId && shownPos != null && !!steps[shownPos].type.load && loadedOf(shownPos) == null;
   const okay = ready && !problem && !loading && !hollow;
 
   const pill = (onPress, testID) =>
@@ -443,13 +483,11 @@ export default function RequestSheet({navigation, route}) {
 
   const mainContent = nav => {
     if (problem) {
-      const NoId = problem.kind === 'noId' ? newId.NoId : null;
       return (
         <>
           {problem.kind === 'untrusted' ? <RequesterPill name={UNKNOWN_REQUESTER} signature="invalid" /> : pill(ready ? () => open('requester', nav) : undefined)}
           <ProblemState title={problem.title} text={problem.text} />
           {problem.kind === 'noId' && neededRows.length ? <FactsCard rows={neededRows} testID="request-needed-ids" /> : null}
-          {NoId ? <NoId {...argsOf(0)} close={close} /> : null}
         </>
       );
     }
@@ -461,10 +499,18 @@ export default function RequestSheet({navigation, route}) {
         </>
       );
     }
+    if (asksNewId) {
+      return (
+        <>
+          {pill(() => open('requester', nav))}
+          {newIdForm.page(identity && !offer.only ? <IdRow identity={{name: 'A new ID'}} verb="Sign in as" onPress={() => open('ids', nav)} /> : null)}
+        </>
+      );
+    }
     const fixedId = !!keptKey || steps.some((s, p) => run.answered(p));
     const idRow =
       identity && (shownPos == null || steps[shownPos].type.needsId) ? (
-        <IdRow identity={identity} verb={(single ?? steps[shownPos ?? 0].type).idVerb} onPress={ids.length > 1 && !fixedId ? () => open('ids', nav) : undefined} />
+        <IdRow identity={identity} verb={(single ?? steps[shownPos ?? 0].type).idVerb} onPress={(ids.length > 1 || canOffer) && !fixedId ? () => open('ids', nav) : undefined} />
       ) : null;
     const unchecked = answering.unchecked.length && !fixedId ? (
       <Notice
@@ -509,6 +555,7 @@ export default function RequestSheet({navigation, route}) {
   // The one blue button at the bottom, or the buttons of a page with a problem.
   const buttonOf = nav => {
     if (!okay) return null;
+    if (asksNewId) return newIdForm.button;
     if (shownPos == null) {
       const list = leadingInline();
       const last = list.length === steps.length;
@@ -531,6 +578,8 @@ export default function RequestSheet({navigation, route}) {
       {problem.retry ? <SheetButton label="Try again" onPress={retry} loading={working} testID="request-retry" /> : null}
       <SheetButton second={!!problem.retry} alone={!problem.retry} label="Close" onPress={close} disabled={working} testID="request-close-problem" />
     </>
+  ) : okay && asksNewId && !newIdForm.button ? (
+    <SheetButton alone label="Close" onPress={close} testID="new-id-close" />
   ) : null;
 
   const result = () => {
@@ -545,7 +594,7 @@ export default function RequestSheet({navigation, route}) {
       (delivered === 'none' ? {title: 'Answer signed', body: 'This request gives no address, so nothing was sent.'} : {title: 'Done', body: 'Your answer went to:'})
     );
   };
-  const done = send.phase === 'done' ? result() : null;
+  const done = newIdForm.done ?? (send.phase === 'done' ? result() : null);
 
   // The confirm step and the result: small in-app sheets over this one.
   const sheets = (
@@ -606,13 +655,16 @@ export default function RequestSheet({navigation, route}) {
       );
     }
     if (name === 'ids' && okay) {
+      const {way} = newIdForm;
       return (
         <>
           <View accessibilityRole="radiogroup" style={styles.choices} testID="request-ids">
             {ids.map(i => (
-              <Choice key={idKey(i)} label={i.name} detail={i.chainId} selected={idKey(i) === shownKey} onPress={() => pickId(idKey(i), nav)} testID={`request-id-${i.chainId}-${i.iAddress}`} />
+              <Choice key={idKey(i)} label={i.name} detail={i.chainId} selected={idKey(i) === shownKey && !asksNewId} onPress={() => pickId(idKey(i), nav)} testID={`request-id-${i.chainId}-${i.iAddress}`} />
             ))}
+            {canOffer && !way ? <Choice label="Request a new ID" detail={`${requesterName} makes it for you`} selected={asksNewId} onPress={() => pickId(NEW_ID, nav)} testID="request-id-new" /> : null}
           </View>
+          {way ? <Text style={[textType.body, styles.muted]}>{`${way.fqn} is on its way. Home shows when it is ready.`}</Text> : null}
           {ids.length < linked.ids.length ? <Text style={[textType.body, styles.muted]}>Your other IDs may not answer this request.</Text> : null}
         </>
       );
@@ -629,14 +681,15 @@ export default function RequestSheet({navigation, route}) {
     if (shownView !== view) setView(shownView);
   }, [shownView, view]);
 
-  const error = okay && send.error ? <SheetError>{send.error}</SheetError> : null;
+  const sendError = asksNewId ? newIdForm.error : send.error;
+  const error = okay && sendError ? <SheetError>{sendError}</SheetError> : null;
   const page = (name, nav) => {
     const withSheets = !PAGES.stacked || name === 'main';
     const pageKey = PAGES.stacked ? undefined : name;
     const children = [<React.Fragment key="page">{name === 'main' ? mainContent(nav) : pageContent(name, nav)}</React.Fragment>, withSheets ? sheets : null];
     if (name === 'main') {
       return (
-        <SheetScreen title={title} onClose={close} page={pageKey} footer={footer} confirm={buttonOf(nav)} confirmAtBottom notice={error} testID="request-sheet">
+        <SheetScreen title={title} onClose={close} page={pageKey} footer={footer} confirm={buttonOf(nav)} confirmAtBottom notice={error} scrollProps={asksNewId ? NAME_SCROLL : undefined} testID="request-sheet">
           {children}
         </SheetScreen>
       );

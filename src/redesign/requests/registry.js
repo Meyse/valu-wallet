@@ -64,7 +64,8 @@
 //   result({...a, value, delivered}) -> {title, body}   optional: the words of the result sheet.
 //   homeLine(a) -> 'Asks you to sign in'     the line of the open request on Home.
 //   activityLine({...a, delivered}) -> string or null   the Activity row, words only. null: no row.
-//   NoId(a)      optional React component, only on newId: more content for "no fitting ID".
+//   offerOf(request) -> offer or null   only on newId (and `offerOf` of a link): the requester can make an
+//                ID (newId/offer.js). The sheet then offers it by itself.
 //
 // `a` holds: request, detail, index, view, loaded (null until it is there), choice, setChoice, identity
 // ({iAddress, name, chainId, systemID} or null), requester ({name, signature, signer}), destination
@@ -80,6 +81,7 @@
 //     assertInTime(request)   the expiry check, synchronous; it runs again at the tap.
 //     constraintsOf(request)  optional: a GenericRequest-like object with the ID constraints.
 //     destinationOf(request)  as `destination`.
+//     offerOf(request)        optional: the offer to make an ID (newId/offer.js), or null.
 //     deliver({request, details, identity, sessionScope, assertActive, deadline}) -> 'post' | 'redirect' | 'none'
 //   }
 import {
