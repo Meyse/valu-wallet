@@ -122,7 +122,9 @@ function* handleDeeplinkUrl(action) {
               [
                 { text: 'No', onPress: () => resolve(false), style: 'cancel' },
                 { text: 'Yes', onPress: () => resolve(true) },
-              ]
+              ],
+              // Android: another alert took its place. Then the request opens here.
+              { onDismiss: () => resolve(false) },
             );
           }));
           asking = false;

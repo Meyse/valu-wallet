@@ -135,6 +135,20 @@ it.each(['close', 'sign-out', 'replacement'])('ignores a late external-app confi
   expect(emitted).toHaveLength(previousEmissions);
 });
 
+it('opens the request here when another alert took the place of the question (Android)', async () => {
+  const {isAsking} = require('../../../sagas/deeplink');
+  mockInstalled.mockResolvedValue(true);
+  mockPreferred.mockReturnValue(true);
+  dispatch(setDeeplinkUrl('verus://old'));
+  await flush();
+  expect(isAsking()).toBe(true);
+  Alert.alert.mock.calls[0][3].onDismiss();
+  await flush();
+  expect(isAsking()).toBe(false);
+  expect(Linking.openURL).not.toHaveBeenCalled();
+  expect(state.deeplink).toMatchObject({parsingUrl: false, data: Buffer.from('verus://old').toString('hex')});
+});
+
 it('opens the preferred external app while the request is still current', async () => {
   mockInstalled.mockResolvedValue(true);
   mockPreferred.mockReturnValue(true);
