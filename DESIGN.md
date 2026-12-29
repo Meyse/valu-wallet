@@ -1160,6 +1160,30 @@ per step, and "Sign in and continue". A step that its row says in full
 (`inline`) has no page of its own. The others follow, one page each, in the
 order of the request. The reply goes out once, after the last step.
 
+Change an ID (`types/changeId.js`, `requests/changeId/`; mock-ups `update`,
+`update-confirm`):
+
+- The page has one row per change: a label, "Now: ..." and "New: ...". A change
+  that can cost the user the ID or the money has the amber disc and the word
+  "High risk". Every row opens a page with the full values. Content rows say
+  "1 entry added", "replaced by 1 entry" or "all removed".
+- A change the app has no words for is "Other change", always high risk, with
+  its raw value on its page. Nothing that changes is left out.
+- Under the changes: the network fee with what pays it (a chevron and "Pay the
+  fee from" when more than one address can), then Keys "Not changed", the
+  expiry and where the answer goes.
+- The confirm sheet. One high-risk change: its question, one or two sentences
+  that say what can happen, now and new. Two or more: "Make 2 high-risk
+  changes?", and a row for each with the new value, the old value and what can
+  happen. None: "Change your ID?" with the list and the fee, and the send mark.
+- States of its own, in the shared look: "Balance too low", "Not controlled by
+  this wallet", "More signatures needed", "Another ID must approve", "ID
+  locked", "ID revoked", "A change is on its way" (an earlier change waits for
+  its block), "Your ID changed" and "Look at this again" (Try again shows the
+  changes as they are now), "Change not accepted". Each says that nothing was
+  sent when that is so.
+- The result says "Change sent", not "changed": the network confirms it later.
+
 Home and Activity: an open request is a row with the tag "Request" until it is
 answered, dismissed or expired. An answered one is an Activity row ("You signed
 in as alice@"). A link that holds a key that spends has no row and is never
