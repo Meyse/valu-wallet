@@ -430,9 +430,10 @@ const unknownBroadcast = txid => Object.assign(fail(
 
 /**
  * Sign and send one reviewed update. Closing the review discards its state.
- * `beforeSend(txid)` runs after every other check, immediately before the handoff.
+ * `onSigned(txid)` runs after the signature and before the last checks, so it can take its time.
+ * `beforeSend` runs after every other check, immediately before the handoff.
  */
-export const submitReviewedIdentityUpdate = async ({built, context, getKeys, beforeSend}) => {
+export const submitReviewedIdentityUpdate = async ({built, context, getKeys, onSigned, beforeSend}) => {
   assertIdentityUpdateContext(context);
 
   if (!built?.fundingApproval) {
@@ -485,6 +486,8 @@ export const submitReviewedIdentityUpdate = async ({built, context, getKeys, bef
 
     const txid = signed.getId();
 
+    if (onSigned) await guarded(signingContext, () => onSigned(txid));
+
     // Verify the final bytes against the same approval immediately before send.
     const finalHeight = await validateIdentityUpdateContext(signingContext, built);
     verifyIdentityUpdateFunding(approval, signedHex, built.utxos, {
@@ -492,7 +495,7 @@ export const submitReviewedIdentityUpdate = async ({built, context, getKeys, bef
       nextBlockHeight: finalHeight + 1,
     });
 
-    if (beforeSend) await guarded(signingContext, () => beforeSend(txid));
+    if (beforeSend) await guarded(signingContext, beforeSend);
 
     const response = await guarded(signingContext, () => {
       // Handoff consumes the review; acknowledgement depends on the reply.

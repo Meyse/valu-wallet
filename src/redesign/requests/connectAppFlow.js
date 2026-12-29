@@ -647,7 +647,9 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
           ? {...PROBLEM.expired, text: 'The app is not connected. Shared storage that you paid for stays in Connected apps. Ask for a new request.'}
           : PROBLEM.expired
         : needsKeys
-          ? {
+          ? account?.seeds?.dlight_private != null
+            ? PROBLEM.keyNotLoaded
+            : {
               kind: 'keys',
               title: 'No private (Z) seed',
               text: 'A connection is saved encrypted, and this profile has no private (Z) seed yet. Open the old wallet UI from the Profile tab. There, in Settings, Profile, set up the Z seed. Then open this request again from Home.',

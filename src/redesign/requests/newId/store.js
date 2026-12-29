@@ -14,7 +14,7 @@
 //   ref     the order it came from (orderRef: the requester and its own request ID, so a request that is
 //           signed again is the same one).
 //   order   what names this very order (orderFacts): a signed "no" counts only when it is about it.
-//   uid     the number of this order: the notificationUid of the pending entry that its answer makes. hex, link: to open that request again.
+//   uid     the number of this order: the notificationUid of the pending entry that its answer makes. hex, link: to open that request again; hex is null when the request holds a secret.
 // An ID is reserved in one write under the file lock, against what the file holds at that moment, so
 // two taps, two sheets or an app restart never ask twice for one ID, or twice with one request.
 import {useEffect, useState} from 'react';
@@ -33,6 +33,10 @@ const I_ADDRESS = /^i[1-9A-HJ-NP-Za-km-z]{33}$/;
 const text = (v, max = 200) => (typeof v === 'string' && v ? v.slice(0, max) : null);
 const time = v => (Number.isFinite(v) && v > 0 ? v : null);
 
+// False for a request with a secret: its bytes are never written here, and never read back. Late: the registry
+// imports the types.
+export const mayKeep = ({hex, link}) => !require('../registry').holdsSecret({hex, link: link ?? null});
+
 // The stored list in its known form. One that ended is dropped after a while. One on its way, or with no
 // clear answer, never is: it could be asked for twice. A refused one stays too: its uid says which entry of
 // the old list is about a refused order (ask.js).
@@ -49,7 +53,7 @@ export function prunedIds(doc, now = Date.now()) {
       ref: text(r.ref),
       uid: Number.isFinite(r.uid) ? r.uid : null,
       order: r.order ? orderFacts({signing_address: r.order.address, challenge: {challenge_id: r.order.id, name: r.order.name, created_at: r.order.at}}) : null,
-      hex: typeof r.hex === 'string' && r.hex.length <= HEX_MAX && /^[0-9a-f]+$/i.test(r.hex) ? r.hex : null,
+      hex: typeof r.hex === 'string' && r.hex.length <= HEX_MAX && /^[0-9a-f]+$/i.test(r.hex) && mayKeep(r) ? r.hex : null,
       link: text(r.link),
       only: r.only === true,
       status: r.status,

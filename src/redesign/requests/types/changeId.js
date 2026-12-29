@@ -274,7 +274,7 @@ export default {
 
   answer: async ({request, view, loaded, choice, broadcast, assertActive}) => {
     const update = updateOf({loaded, choice});
-    // Written down right before the handover, so the page can name it when the result is not known.
+    // Written down before the last checks and the handover, so the page can name it when the result is not known.
     const {txid} = await broadcast(({keep}) =>
       sendUpdate({update, assertActive, assertInTime: () => assertRequestTimesValid(request), onTxid: id => keep({txid: id, systemId: view.systemID})}).then(sent => ({...sent, systemId: view.systemID})),
     );

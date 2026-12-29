@@ -23,6 +23,7 @@ import {
   isNetworkFailure,
   keptRequestsSettled,
   markAnswered,
+  openRequests,
   progressOf,
   rememberAnswered,
   rememberRequest,
@@ -80,7 +81,8 @@ function notDelivered(error, after) {
   // The user disconnected the app meanwhile: no retry can deliver this answer.
   if (known.kind === 'notConnected') return known;
   const own = error?.plain || error?.code === 'SEND_TIMEOUT' || error?.code === 'SEND_RESULT_UNKNOWN' || /^(The answer was|No app on this phone|The signed answer)/.test(error?.message ?? '');
-  const reason = known.kind === 'expired' ? 'The request expired before the answer went out.' : isNetworkFailure(error) ? PROBLEM.offline.text : own ? error.message : 'Valu Wallet could not sign or send the answer. Try again.';
+  // A step that was approved before can stop the answer in its own words.
+  const reason = error?.problem && known.kind !== 'expired' ? known.text : known.kind === 'expired' ? 'The request expired before the answer went out.' : isNetworkFailure(error) ? PROBLEM.offline.text : own ? error.message : 'Valu Wallet could not sign or send the answer. Try again.';
   return {
     kind: 'undelivered',
     title: 'Answer not delivered',
@@ -229,14 +231,16 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         if (!alive) return;
         if (!repeats && requestAnswered(hex)) return setCheck({phase: 'problem', problem: PROBLEM.answered, requester});
         const views = steps.map(s => s.type.read({request, detail: s.detail, index: s.index}));
+        if (!runRef.current || renewRun.current) runRef.current = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex), session: sessionScope?.sessionEpoch});
+        renewRun.current = false;
+        // A transaction with no known result comes first, whatever the other steps find now: they are checked after it.
+        const outstanding = runRef.current.isUnknown() || !!runRef.current.unfinished();
         for (const [p, s] of steps.entries()) {
-          if (!s.type.check) continue;
+          if (!s.type.check || outstanding) continue;
           const more = await withTimeLimit(Promise.resolve(s.type.check({request, detail: s.detail, index: s.index})));
           if (!alive) return;
           views[p] = {...views[p], ...more};
         }
-        if (!runRef.current || renewRun.current) runRef.current = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex), session: sessionScope?.sessionEpoch});
-        renewRun.current = false;
         if (!secret && !leaving.current) {
           const first = {view: views[0], requester, destination, request};
           rememberRequest(
@@ -256,7 +260,8 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         setCheck({phase: 'ready', requester, views});
       } catch (e) {
         const found = problemOf(e);
-        if (found.kind !== 'expired') return alive && setCheck({phase: 'problem', problem: found});
+        // What went out before is never hidden behind a step that cannot go on.
+        if (found.kind !== 'expired') return alive && setCheck(c => ({phase: 'problem', requester: c.requester, problem: e?.problem && found.kind !== 'offline' && runRef.current?.hasSent() ? notDelivered(e, true) : found}));
         // Expired, but it was answered, or a transaction of it went out: never "nothing was sent".
         await keptRequestsSettled();
         const kept = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex), session: sessionScope?.sessionEpoch});
@@ -268,7 +273,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         const goesOn = kept.unfinished() || steps.some((s, p) => s.type.noReply && kept.wasDone(p) && !runRef.current?.answered(p));
         if (alive && goesOn && !kept.isUnknown() && !requestAnswered(hex)) {
           runRef.current = kept;
-          return setCheck({phase: 'ready', late: true, requester: null, views: steps.map(s => s.type.read({request, detail: s.detail, index: s.index}))});
+          return setCheck({phase: 'ready', late: true, requester: null, name: openRequests().find(r => r.hex === hex)?.title, views: steps.map(s => s.type.read({request, detail: s.detail, index: s.index}))});
         }
         const problem = !repeats && requestAnswered(hex) ? PROBLEM.answered : kept.isUnknown() ? PROBLEM.notKnown : kept.hasSent() ? notDelivered(e, true) : found;
         if (alive) setCheck({phase: 'problem', problem});
@@ -320,6 +325,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const identityKey = identity ? idKey(identity) : null;
   const idReady = !needsId || (linked.loaded && answering.loaded);
 
+  const requesterName = check.requester?.name ?? check.name ?? UNKNOWN_REQUESTER;
   const loadKey = `${attempt}|${identityKey ?? ''}`;
   const loadedOf = p => (loads[p]?.key === loadKey ? loads[p].data : null);
   const argsOf = p => {
@@ -334,7 +340,8 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       choice: run?.choiceAt(p) ?? choices[p] ?? {},
       setChoice: patch => setChoices(c => ({...c, [p]: {...c[p], ...patch}})),
       identity,
-      requester: check.requester,
+      // An ended request has no checked name: the page shows none, and the words never fail on it.
+      requester: check.requester ?? {name: requesterName, signature: 'unsigned', signer: {}},
       destination,
       last: p === steps.length - 1,
       others: steps.filter(s => s !== step).map(s => s.type.id),
@@ -371,7 +378,6 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   }, [ready, idReady, loadKey, steps]);
   const isLoaded = p => !steps[p].type.load || run?.usesKept(p) || waitsTurn(p) || loads[p]?.key === loadKey;
 
-  const requesterName = check.requester?.name ?? UNKNOWN_REQUESTER;
   // The steps of a request that sent a transaction before and was not answered: these go again without a
   // question (they get what they kept), then the first open one shows.
   const resume = ready && !ownFlow && !!run?.hasSent() && send.phase !== 'done';
@@ -418,6 +424,8 @@ function OpenRequest({navigation, route, hex: openedHex}) {
 
   // The first problem that stops the page.
   let problem = check.phase === 'problem' ? check.problem : send.problem ?? flow?.problem ?? null;
+  // A transaction of an earlier look with no known result: Try again goes on with that same one. Before all else.
+  if (!problem && ready && idReady && send.phase === 'idle') problem = run?.unfinished() ?? null;
   if (!problem && ready && idReady && needsId && !identity && !asksNewId) {
     problem = answering.unchecked.length ? PROBLEM.offline : {
       kind: 'noId',
@@ -440,8 +448,6 @@ function OpenRequest({navigation, route, hex: openedHex}) {
     }
   })();
   if (allDone && !noReply && !over) problem = notDelivered({plain: true, message: 'The answer did not go out yet.'}, true);
-  // A transaction of an earlier look with no known result: Try again goes on with that same one.
-  if (!loading && !problem && send.phase === 'idle') problem = run?.unfinished() ?? null;
   const working = send.phase === 'working' || newIdForm.working || !!flow?.working;
 
   const close = () => {
@@ -466,6 +472,8 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       if (!mounted.current || !sessionScopeIsCurrent(store.getState(), sessionScope)) throw Object.assign(new Error('The profile changed.'), {code: 'SESSION_CHANGED'});
     };
     let delivering = false;
+    // A step of an earlier look answers again: nothing new is approved or paid.
+    let again = false;
     // The answers of an earlier look, before the checks of this one are complete.
     const recovers = !!run.unfinished();
     try {
@@ -476,6 +484,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       setSend({phase: 'working', problem: shown});
       for (const p of list) {
         if (run.answered(p)) continue;
+        again = run.usesKept(p);
         await run.answer(p, {
           args: fixed && fixed.pos === p ? fixed.args : argsOf(p),
           identityKey,
@@ -485,6 +494,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
           resumed: run.usesKept(p),
         });
       }
+      again = false;
       const next = run.next();
       if (next != null) {
         assertActive();
@@ -496,7 +506,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         return;
       }
       delivering = true;
-      const delivered = await run.deliver({request, identity, sessionScope, assertActive, deadline: sendDeadlineFromNow()});
+      const delivered = await run.deliver({request, identity, views: check.views, sessionScope, assertActive, deadline: sendDeadlineFromNow()});
       // Kept also when the sheet is gone by now: the answer is out.
       const values = run.values();
       const lines = steps.map((s, p) => s.type.activityLine?.({...argsOf(p), value: values[p], delivered}) ?? null).filter(Boolean);
@@ -512,6 +522,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       setConfirm(null);
       if (e?.code === 'ALREADY_ANSWERED') return setSend({phase: 'idle', problem: PROBLEM.answered});
       if (e?.code === 'SESSION_CHANGED') return setSend({phase: 'idle', error: run.hasSent() ? 'The profile changed. The answer was not sent.' : 'The profile changed. Nothing was sent.'});
+      if (again && run.hasSent() && !run.isUnknown() && !run.unfinished() && e?.problem?.kind !== 'answered' && e?.problem?.kind !== 'stale') return setSend({phase: 'idle', problem: notDelivered(e, true)});
       if (e?.problem) return setSend({phase: 'idle', problem: e.problem});
       if (delivering) return setSend({phase: 'idle', problem: notDelivered(e, run.hasSent())});
       const known = problemOf(e);
@@ -525,7 +536,10 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   };
 
   // Steps done in an earlier look at this request come first, by themselves.
-  const doneBefore = () => steps.map((s, p) => p).filter(p => run.usesKept(p) && !run.answered(p));
+  // First a transaction with an open result, then what only the wallet needs (a claim), then the answers: these can
+  // fail now, and must not hold back the others.
+  const rank = p => (run.isOpen(p) ? 0 : steps[p].type.noReply ? 1 : 2);
+  const doneBefore = () => steps.map((s, p) => p).filter(p => run.usesKept(p) && !run.answered(p)).sort((a, b) => rank(a) - rank(b) || a - b);
   // After the end of the sign-in: only the steps with no reply, for example a claim that the wallet must show.
   const toFinish = () => doneBefore().filter(p => !over || steps[p].type.noReply);
   const toFinishRef = useRef(toFinish);
@@ -563,7 +577,8 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   // Try again: the checks and lookups; after the steps are done, only the reply.
   const retry = () => {
     if (ready && flow) return flow.retry();
-    if (problem.kind === 'undelivered') return go(steps.map((s, p) => p), null, problem);
+    // Without the views of a finished check nothing can answer: then the checks run again.
+    if (ready && problem.kind === 'undelivered') return go(steps.map((s, p) => p), null, problem);
     if (problem.kind === 'unfinished') return go(doneBefore(), null, problem);
     if (problem.kind === 'stale') {
       renewRun.current = true;
@@ -622,7 +637,9 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const title = shownPos == null ? 'Request' : steps[shownPos].type.title;
   // A step that went out in an earlier look has nothing to show: its facts were not looked up again.
   const hollow = !problem && !loading && !asksNewId && shownPos != null && !!steps[shownPos].type.load && loadedOf(shownPos) == null;
-  const okay = ready && !problem && !loading && !hollow;
+  // An ended request only finishes what went out before: nothing to read or press until its result.
+  const finishing = !!check.late && !problem && !loading && send.phase !== 'done';
+  const okay = ready && !problem && !loading && !hollow && !finishing;
 
   const pill = (onPress, testID) =>
     check.requester ? (
@@ -652,11 +669,11 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         </>
       );
     }
-    if (loading || hollow) {
+    if (loading || hollow || finishing) {
       return (
         <>
           {ready ? pill(toRequester(nav)) : null}
-          {loading ? <LoadingState /> : null}
+          {loading || finishing ? <LoadingState /> : null}
         </>
       );
     }

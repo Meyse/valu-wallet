@@ -1257,7 +1257,8 @@ is `src/utils/appAuthorization/`.
 | Cancelled | the shared problem page "Request cancelled" |
 
 Home: an open connect request is a row like every request. Its close mark cancels
-it for good, so it asks first: "Cancel this connection?", "Cancel connection".
+it for good, so it asks first: "Cancel this connection request?", "Cancel
+request". A connection that is there already stays, and the sheet says so.
 While it waits for a block it has no close mark. When the app was not told yet, it
 asks "Close this request?" and says that the app stays connected. A request that expired before a payment leaves by
 itself.

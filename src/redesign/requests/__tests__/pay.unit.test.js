@@ -951,6 +951,83 @@ describe('sign in and pay in one link', () => {
     expect(sentCount()).toBe(1);
   });
 
+  describe('a payment whose result was lost, next to data to sign', () => {
+    const {DataPacketRequestDetails, DataPacketRequestOrdinalVDXFObject} = require('verus-typescript-primitives');
+    const signData = require('../types/signData').default;
+    afterEach(() => { delete signData.check; });
+    const lost = async () => {
+      rich();
+      const packet = new DataPacketRequestOrdinalVDXFObject({data: new DataPacketRequestDetails({flags: DataPacketRequestDetails.FLAG_FOR_USERS_SIGNATURE, signableObjects: ['Hello']})});
+      const hex = hexOf(await signedRequest({details: [signInDetail(), packet, detailOf({})]}));
+      chain.onSend = () => 'after';
+      chain.lookupFails = true;
+      const {tree} = await open(hex);
+      await press(tree, 'request-confirm');
+      await until(() => find(tree, 'request-headline').props.children === 'Request: Sign 1 item' || button(tree)?.label === 'Sign 1 item');
+      await press(tree, 'request-confirm');
+      await until(() => find(tree, 'pay-with'));
+      await pay(tree);
+      await until(() => problemIn(tree));
+      expect(problemIn(tree).title).toBe('Payment not confirmed');
+      await restart();
+      chain.onSend = null;
+      chain.lookupFails = false;
+      return hex;
+    };
+    const txid = () => Object.keys(chain.txs)[0];
+
+    it('the check of another step does not hide it, and its refusal says that the payment went through', async () => {
+      const hex = await lost();
+      const {problemError} = require('../problems');
+      signData.check = async () => { throw problemError({final: false, title: 'No credential for this request', text: 'No credential answers this request. Nothing was sent.'}); };
+      const {tree} = await open(hex);
+      expect(problemIn(tree).title).toBe('Payment not confirmed');
+      expect(find(tree, 'request-tx-id-copy').props.value).toBe(txid());
+      await press(tree, 'request-retry');
+      await until(() => done(tree) || problemIn(tree)?.title !== 'Payment not confirmed');
+      expect(sentCount()).toBe(1);
+      await closeSheets();
+      if (!world.posts.length) {
+        expect(problemIn((await open(hex)).tree)).toMatchObject({title: 'Answer not delivered', text: expect.stringMatching(/^No credential answers this request\. The answer was not sent\..*went through/)});
+      }
+    });
+
+    it('it goes on after the sign-in ended, and the page then says what happened', async () => {
+      const hex = await lost();
+      const now = Date.now();
+      jest.spyOn(Date, 'now').mockImplementation(() => now + 3600000 + (global.performance.now() % 1000));
+      const {tree} = await open(hex);
+      expect(problemIn(tree).title).toBe('Payment not confirmed');
+      await press(tree, 'request-retry');
+      await until(() => problemIn(tree) && problemIn(tree).title !== 'Payment not confirmed');
+      expect(problemIn(tree)).toMatchObject({title: 'Answer not delivered', text: expect.stringMatching(/expired before the answer went out.*went through/)});
+      expect(find(tree, 'request-tx-id-copy').props.value).toBe(txid());
+      expect([sentCount(), world.posts.length]).toEqual([1, 0]);
+    });
+  });
+
+  it('a request that ended finishes without its requester, whatever words the steps use', async () => {
+    rich();
+    const signIn = require('../types/signIn').default;
+    const {step} = signIn;
+    signIn.step = a => ({...step(a), sub: a.requester.name});
+    try {
+      const hex = await both({});
+      world.onPost = () => { throw Object.assign(new Error('500'), {response: {status: 500}}); };
+      const first = await open(hex);
+      await signInThenPay(first.tree);
+      await until(() => problemIn(first.tree));
+      await restart();
+      const now = Date.now();
+      jest.spyOn(Date, 'now').mockImplementation(() => now + 3600000 + (global.performance.now() % 1000));
+      const {tree} = await open(hex);
+      await until(() => problemIn(tree));
+      expect(problemIn(tree).title).toBe('Answer not delivered');
+    } finally {
+      signIn.step = step;
+    }
+  });
+
   it('an invoice that ended after the payment does not hold back the reply to the sign-in', async () => {
     rich();
     const hex = await both({expires: HEIGHT + 60});

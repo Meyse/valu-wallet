@@ -90,6 +90,8 @@
 //                more steps shows it on each page after the step and in the result.
 //   noResult     optional. True: a request with only this step closes after its button, with no result sheet.
 //   homeLine(a) -> 'Asks you to sign in'     the line of the open request on Home.
+//   release({view, choice, identity, assertActive})   optional, async: the last look at an answer that waited for the
+//                other steps, right before the reply is signed, also on a retry. It throws to stop the reply.
 //   activityLine({...a, delivered}) -> string or null   the Activity row, words only. null: no row.
 //   offerOf(request) -> offer or null   only on newId (and `offerOf` of a link): the requester can make an
 //                ID (newId/offer.js). The sheet then offers it by itself.
@@ -290,14 +292,14 @@ export function routeForDeeplink({id, data, passthrough = null}) {
   return route ? {route, hex, link, skipBackup} : null;
 }
 
-// True when the request holds a secret that must not be kept. (One that cannot be read never gets a name
-// or a kept copy anyway: its check fails.)
+// True when the request holds a secret that must not be kept, also when nobody can tell: what cannot be read is
+// never kept.
 export function holdsSecret({hex, link = null}) {
   try {
     if (link) return secretIn(linkType(link), null);
     const request = parseGeneric(hex);
     return (request.details || []).some(d => secretIn(typeOfDetail(d, request), d));
   } catch (e) {
-    return false;
+    return true;
   }
 }

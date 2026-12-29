@@ -29,7 +29,8 @@ export const isSecretLink = hex => {
     const {holdsSecret} = require('../redesign/requests/registry');
     return holdsSecret({hex});
   } catch (e) {
-    return false;
+    // Not known: then it is not stored.
+    return true;
   }
 };
 

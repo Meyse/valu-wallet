@@ -68,7 +68,7 @@ function stopFor(e) {
   if (e?.code === 'REVIEW_CHANGED') return /identity changed|authority changed/i.test(message) ? STOP.changed() : STOP.old();
   if (e?.code === 'CREDENTIAL_NO_PRIVATE_ADDRESS') return STOP.noPrivate();
   if (e?.code === 'CREDENTIAL_PRIVATE_ADDRESS_MISMATCH') return STOP.otherPrivate();
-  if (/shielded address\) seed/i.test(message)) return STOP.noSeed();
+  if (/shielded address\) seed/i.test(message)) return storeState().authentication.activeAccount?.seeds?.dlight_private != null ? problemError(PROBLEM.keyNotLoaded) : STOP.noSeed();
   if (/update has expired/i.test(message)) return STOP.old();
   if (/identity lock cannot|pending identity unlock|pending unlock/i.test(message)) return STOP.lockRule();
   if (/self-recovering/i.test(message)) return STOP.selfRevoke();
@@ -377,7 +377,7 @@ export const updateOf = ({loaded, choice}) => (loaded ? loaded.built[choice?.loa
 
 // Signs and sends that transaction, for `broadcast` (registry.js). Code NOT_SENT: nothing left the phone.
 // assertInTime: a sign-in in the same request may not expire on the way.
-// onTxid(txid): async, runs right before the handover; when it throws, nothing goes out.
+// onTxid(txid): async, runs before the last checks of the network; when it throws, nothing goes out.
 export async function sendUpdate({update, assertActive, assertInTime = () => {}, onTxid = async () => {}, limit = SEND_LIMIT_MS}) {
   const {submitReviewedIdentityUpdate} = require('../../../utils/identityUpdate/verifiedSubmission');
   const {requestPrivKey} = require('../../../utils/auth/authBox');
@@ -401,10 +401,8 @@ export async function sendUpdate({update, assertActive, assertInTime = () => {},
       assertInTime();
       return built.utxos.map(() => [key]);
     },
-    beforeSend: async txid => {
-      await onTxid(txid);
-      // The time limit passed during that write: this step counts as not sent, and it stays so.
-      if (abort.signal.aborted) throw STOP.slow();
+    onSigned: onTxid,
+    beforeSend: () => {
       assertActive();
       assertInTime();
       handed = true;

@@ -22,15 +22,6 @@ const NO_SEED = {
   text: 'This profile has no private (Z) seed, so it cannot make this address. Open a profile that has a private address, or add a profile from its 24 recovery words. Then open this request again.',
 };
 
-// The seed is there, but its key is not loaded in this session (Verus Mobile: "Restart required").
-const NOT_LOADED = {
-  kind: 'keyNotLoaded',
-  final: false,
-  retry: true,
-  title: 'Private address not ready',
-  text: 'Valu Wallet did not load the private key of this profile yet. Close the app, open it again and unlock this profile. Then open this request again.',
-};
-
 const bytesOf = detail => detail.data.toBuffer().toString('hex');
 // The app that the address is for: the requester, or another app that the request names.
 const forOther = ({loaded, requester}) => loaded.appID !== requester.signer?.identityID;
@@ -151,7 +142,7 @@ export default {
     try {
       assertShieldedSeedConfigured(account, CoinDirectory.getBasicCoinObj(request.signature.systemID.toIAddress()).id);
     } catch (e) {
-      throw problemError(account?.seeds?.dlight_private != null ? NOT_LOADED : NO_SEED);
+      throw problemError(account?.seeds?.dlight_private != null ? PROBLEM.keyNotLoaded : NO_SEED);
     }
     const {displayProps: p} = await handleAppEncryptionRequestVDXFObject(request, null, index);
     return {appID: p.appScopeID, appName: p.appScopeFqn, nestedName: p.derivationIdFqn};

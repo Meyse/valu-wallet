@@ -553,7 +553,9 @@ it('the parser of links does not store a key next to a request of the old screen
   const request = parseGeneric(alone);
   request.details.push(new CreateWalletBackupDetailsOrdinalVDXFObject({data: new CreateWalletBackupDetails()}));
   request.setFlags();
-  expect([alone, hexOf(request), 'aa'].map(isSecretLink)).toEqual([true, true, false]);
+  const plain = hexOf(await require('../testKit').signedRequest());
+  // What cannot be read is not stored either.
+  expect([alone, hexOf(request), 'aa', plain].map(isSecretLink)).toEqual([true, true, true, false]);
 });
 
 it('a hand-off to the other app that fails says so without the link', async () => {

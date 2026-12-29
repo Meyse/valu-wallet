@@ -49,7 +49,7 @@ import {buildStoreEntry} from '../../credentials/credentialStore';
 import {describeCredential} from '../../credentials/credentialFormat';
 import ShareRequest from '../../credentials/ShareRequest';
 import {planOf} from '../registry';
-import {answer} from '../share/share';
+import {answer, release} from '../share/share';
 
 const pass = require('../../credentials/__tests__/fixtures/humanpass-none.json');
 const passport = require('../../credentials/__tests__/fixtures/uk-passport-none.json');
@@ -199,10 +199,45 @@ describe('the credential that goes out', () => {
     mockStored = {};
     await expect(answer(a)).rejects.toThrow('changed or was removed');
   });
+  it('is looked at again right before the reply, also when it waited for other steps', async () => {
+    const a = await args();
+    const {choice} = await answer(a);
+    const again = more => release({view: {}, choice, identity: a.identity, assertActive: () => {}, ...more});
+    await again();
+    await expect(again({identity: ALICE})).rejects.toThrow('is not for');
+    jest.setSystemTime(new Date('2060-01-01T00:00:00Z'));
+    await expect(again()).rejects.toThrow('has expired');
+    jest.setSystemTime(new Date('2026-12-10T12:00:00Z'));
+    mockStored = {};
+    await expect(again()).rejects.toThrow('changed or was removed');
+  });
+  it('that expires while the user is at the next step stops the reply', async () => {
+    const {tree} = await openSheet(hexOf(await asked([signInDetail(), namesDetail(), addressDetail()])));
+    await press(tree, 'request-confirm');
+    await until(() => find(tree, 'share-sent-fields'));
+    await press(tree, 'request-confirm');
+    await press(tree, 'request-confirm-send');
+    await until(() => find(tree, 'encrypt-rows'));
+    mockStored = {};
+    await press(tree, 'request-confirm');
+    await until(() => problemIn(tree));
+    expect(problemIn(tree)).toMatchObject({title: 'Answer not delivered', text: 'This credential changed or was removed. Nothing was sent.'});
+    expect(world.posts).toHaveLength(0);
+  });
   it('does not go out after the profile changed', async () => {
     const assertActive = () => { throw Object.assign(new Error('gone'), {code: 'SESSION_CHANGED'}); };
     await expect(answer(await args({assertActive}))).rejects.toThrow('gone');
   });
+});
+
+it('a credential to receive passes every check of the request, and a changed one does not', async () => {
+  const [, offer] = GenericRequest.fromWalletDeeplinkUri(pass.deeplink).details;
+  const request = await signedRequest({details: [signInDetail(), offer]});
+  expect(planOf(request)).toEqual({kind: 'own', route: 'RedesignReceiveCredential'});
+  // The first step of credentials/ReceiveCredential.js, with the real signature check.
+  await expect(requests.validateIncomingRequest(requests.parseRequestHex(hexOf(request)))).resolves.toEqual({delegated: false});
+  request.signature.signatureAsVch[30] ^= 1; // eslint-disable-line no-bitwise
+  await expect(requests.validateIncomingRequest(request)).rejects.toThrow(/verify/i);
 });
 
 it('a credential to receive next to other steps goes to the old screens, never with a secret next to it', () => {

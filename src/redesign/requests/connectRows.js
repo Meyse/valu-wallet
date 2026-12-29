@@ -47,9 +47,9 @@ const closeWords = (job, title) =>
   job.status === STATUS.CONFIRMED
     ? {title: 'Close this request?', body: `The app does not get the answer. ${title} stays connected until you disconnect it under Profile, Connected apps.`, button: 'Close request'}
     : {
-        title: 'Cancel this connection?',
-        body: `${title} will not be connected. To connect later, ask the app for a new request.${job.started ? ' Shared storage that you paid for stays in Connected apps.' : ''}`,
-        button: 'Cancel connection',
+        title: 'Cancel this connection request?',
+        body: `This request will not connect ${title}, and the app gets no answer. To connect later, ask the app for a new request. A connection that you have already stays.${job.started ? ' Shared storage that you paid for stays in Connected apps.' : ''}`,
+        button: 'Cancel request',
       };
 
 // Stops the request in this wallet: nothing goes to the app. An approval that is on the network stays.

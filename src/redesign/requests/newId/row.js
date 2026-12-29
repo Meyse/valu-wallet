@@ -35,7 +35,7 @@ export function newIdRowFor(record, {now = Date.now(), open = false, answered = 
             close: ROW_CLOSE.DISMISS,
             sheet: {
               title: 'Your ID is ready',
-              body: record.only ? 'You can use it in this profile now.' : `You can use it in this profile now. The sign-in request has ended. Ask ${requester} for a new one.`,
+              body: record.only ? 'You can use it in this profile now.' : record.hex ? `You can use it in this profile now. The sign-in request has ended. Ask ${requester} for a new one.` : `You can use it in this profile now. To sign in to ${requester}, open the link again.`,
               button: {label: 'Done', action: 'done'},
             },
           };
@@ -50,7 +50,7 @@ export function newIdRowFor(record, {now = Date.now(), open = false, answered = 
       }
       return open
         ? row('Your ID was not made', 'Open to try again.', `${requester} did not make this ID. You can ask again.`, {label: 'Try again', action: 'request'})
-        : row('Your ID was not made', 'Something went wrong.', `${requester} did not make this ID. Ask ${requester} for a new request.`, done);
+        : row('Your ID was not made', 'Something went wrong.', `${requester} did not make this ID. ${record.hex ? `Ask ${requester} for a new request.` : 'Open the link again to ask once more.'}`, done);
     }
     default:
       return null;

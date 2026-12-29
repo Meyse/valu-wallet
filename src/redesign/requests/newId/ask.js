@@ -25,7 +25,7 @@ import {VERUSID_SERVICE_ID} from '../../../utils/constants/services';
 import {withTimeLimit} from '../../credentials/credentialRequests';
 import {readValuIdStrict} from '../../state/profileLook';
 import {PROBLEM, problemError} from '../problems';
-import {answersOrder, ASKED_BEFORE, loadNewIds, mayAskAgain, newIdsOf, orderFacts, orderRef, releaseNewId, sameId, patchNewId, reserveNewId} from './store';
+import {answersOrder, ASKED_BEFORE, loadNewIds, mayAskAgain, mayKeep, newIdsOf, orderFacts, orderRef, patchNewId, releaseNewId, reserveNewId, sameId} from './store';
 
 export const ASK_TIME_LIMIT_MS = 45000;
 
@@ -188,7 +188,8 @@ export async function askForId({ctx, name, request, hex, link = null, requester,
     ref: orderRef(offer),
     uid: getUid(),
     order: orderFacts(order),
-    hex,
+    // The bytes of a request with a secret (a key that spends) are never kept: the user opens the link again.
+    hex: mayKeep({hex, link}) ? hex : null,
     link,
     only: offer.only,
     at: Date.now(),

@@ -3,7 +3,7 @@ import React, {useMemo} from 'react';
 import createHash from 'create-hash';
 import {useIdentityNamesOn} from '../../credentials/identityNames';
 import {assertRequestTimesValid, isNetworkFailure} from '../../credentials/credentialRequests';
-import {leafValueKind} from '../../credentials/credentialFormat';
+import {isExpired, leafValueKind} from '../../credentials/credentialFormat';
 import {listCredentials} from '../../credentials/credentialStore';
 import {firstPageFields, fieldsWord, groupSentFields, keyDataNote, nextStepLine, orderAskedFields, requestTopic} from '../../credentials/shareFields';
 import {AlsoConfirms, CredentialRows, FieldGroups, FirstFields} from '../../credentials/shareParts';
@@ -151,16 +151,29 @@ export function confirm(a) {
   };
 }
 
+// The credential that was approved, as the store has it now. shown: {id, digest, recipient}; recipient: the ID that
+// it was approved for before, so its name needs no second lookup.
+async function approved({shown, view, identity, guard}) {
+  const item = (await storedItems()).find(i => i.id === shown?.id);
+  guard();
+  const word = wordOf(item);
+  if (!item || digestOf(item) !== shown.digest) throw plain(`This ${word} changed or was removed. Nothing was sent.`);
+  const theirs = shown.recipient ? shown.recipient === identity.iAddress && item.verified === true && !isExpired(item.card, new Date()) : shareableBy(item, identity.iAddress, new Date(), view.names);
+  if (!theirs) throw plain(`This ${word} has expired or is not for ${identity.name}. Nothing was sent.`);
+  return item;
+}
+
+// It can expire or go while the user is at the steps after it, or before a retry.
+export const release = ({view, choice, identity, assertActive}) =>
+  inSendTime(assertActive, guard => approved({shown: {id: choice.credential, digest: choice.digest, recipient: choice.recipient}, view, identity, guard}));
+
 export async function answer(a) {
   const {request, detail, view, choice, identity, assertActive, resumed} = a;
   // What the page showed; after a restart, what was approved then.
-  const shown = resumed ? {id: choice.credential, digest: choice.digest} : (i => i && {id: i.id, digest: digestOf(i)})(chosenOf(a));
-  const word = wordOf(chosenOf(a));
+  const shown = resumed ? {id: choice.credential, digest: choice.digest, recipient: choice.recipient} : (i => i && {id: i.id, digest: digestOf(i)})(chosenOf(a));
   return inSendTime(assertActive, async guard => {
-    const item = (await storedItems()).find(i => i.id === shown?.id);
-    guard();
-    if (!item || digestOf(item) !== shown.digest) throw plain(`This ${word} changed or was removed. Nothing was sent.`);
-    if (!shareableBy(item, identity.iAddress, new Date(), view.names)) throw plain(`This ${word} has expired or is not for ${identity.name}. Nothing was sent.`);
+    const item = await approved({shown, view, identity, guard});
+    const word = wordOf(item);
     // The issuer signature of the item that goes out, checked now, as the built sheet does.
     const {verifyIssuerSignature} = require('../../credentials/issuerSignature');
     let signed;
@@ -173,6 +186,6 @@ export async function answer(a) {
     if (!signed) throw plain(`The issuer signature of this ${word} does not verify. Nothing was sent.`);
     if (!resumed) assertRequestTimesValid(request);
     // The choice for a later look: never another credential than this one.
-    return {details: [buildShareDetail({detail: detail.data, storedHex: item.entry.data})], choice: {...choice, credential: item.id, digest: shown.digest}};
+    return {details: [buildShareDetail({detail: detail.data, storedHex: item.entry.data})], choice: {...choice, credential: item.id, digest: shown.digest, recipient: identity.iAddress}};
   });
 }

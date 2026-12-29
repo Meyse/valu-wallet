@@ -431,6 +431,34 @@ describe('the send', () => {
     expect(chain.sends).toBe(1);
   });
 
+  it('the network is checked again after its ID is written down: blocks that passed meanwhile stop it', async () => {
+    const {tree} = await open(await hexFor(undefined, {details: {expiryheight: 5030}}));
+    let writes = 0;
+    world.onFile = () => { writes += 1; if (writes === 2) moreBlocks(100); };
+    await approve(tree);
+    expect(writes).toBeGreaterThan(1);
+    expect(chain.sends).toBe(0);
+    expect(problemIn(tree)).toBeTruthy();
+  });
+
+  it('a step that never went out stays free when the file cannot be told', async () => {
+    const {tree} = await open(await hexFor());
+    // The reservation and the ID are written, the ID is no more what the page showed, and every later write fails.
+    let writes = 0;
+    world.onFile = () => { writes += 1; if (writes === 2) moreBlocks(1000); if (writes > 2) throw new Error('disk full'); };
+    await approve(tree);
+    expect(chain.sends).toBe(0);
+    expect(titleIn(tree)).not.toBe('Result not known');
+    expect(find(tree, 'request-tx')).toBeFalsy();
+    world.onFile = null;
+    if (find(tree, 'request-retry')) {
+      await press(tree, 'request-retry');
+      await until(() => find(tree, 'change-rows') || problemIn(tree));
+      await approve(tree);
+      expect(chain.sends).toBe(1);
+    }
+  });
+
   it('the network refuses it: that is known, so a new try is possible', async () => {
     chain.onSend = () => { throw Object.assign(new Error('bad-txns-inputs'), {rpc: -26}); };
     const tree = await openChange();

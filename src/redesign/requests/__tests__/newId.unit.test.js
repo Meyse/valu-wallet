@@ -179,6 +179,23 @@ it('no ID: a name with a live check, one order that is signed right, and a row o
   expect(requests.openRequests()).toMatchObject([{hex, kind: 'signIn'}]);
 });
 
+it('keeps no bytes of a request that also holds a key that spends', async () => {
+  const {SpendableKeyDetails, SpendableKeyDetailsOrdinalVDXFObject} = require('verus-typescript-primitives');
+  const secret = new SpendableKeyDetailsOrdinalVDXFObject({data: new SpendableKeyDetails()});
+  const {holdsSecret} = require('../registry');
+  const {prunedIds} = require('../newId/store');
+  const hex = hexOf(await signedRequest({requestID, details: [signInDetail({constraints: inClub}), offer(), secret]}));
+  expect(holdsSecret({hex})).toBe(true);
+  const {tree} = await openForm(hex);
+  await askFor(tree, 'dora');
+  await until(() => find(tree, 'request-done'));
+  expect(kept()).toMatchObject([{iAddress: DORA.iAddress, status: 'pending', hex: null}]);
+  expect(JSON.stringify(world.file)).not.toContain(hex);
+  // One that an earlier version kept is not read back.
+  expect(prunedIds({ids: [{...kept()[0], hex}]})[0].hex).toBeNull();
+  expect(prunedIds({ids: [{...kept()[0], hex: hexOf(await withOffer())}]})[0].hex).not.toBeNull();
+});
+
 it('goes on after an app restart: on its way, ready, and the sign-in with the new ID', async () => {
   const hex = hexOf(await withOffer());
   await askFor((await openForm(hex)).tree, 'dora');

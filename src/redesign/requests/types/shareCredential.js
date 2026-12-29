@@ -42,6 +42,7 @@ export default {
   button: () => 'Continue',
   confirm: late('confirm'),
   answer: late('answer'),
+  release: late('release'),
   homeLine: ({view}) => `Asks for ${view.ask.labels.join(', ')}`,
   activityLine: ({delivered}) => (delivered === 'none' ? 'You signed a shared credential' : 'You shared a credential'),
 };

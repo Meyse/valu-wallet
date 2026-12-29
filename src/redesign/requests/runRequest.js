@@ -17,6 +17,11 @@ const plain = (message, code) => Object.assign(new Error(message), {code, plain:
 // went out (assertActive stops that session before a send), and the step is free again.
 const RUN = `${Date.now()}-${Math.random()}`;
 let reservations = 0;
+// Reservations of a step that sends once, known not to have gone out while the file could not be told:
+// `<id>|<value>`. They are free in this run of the app. After a restart the file counts, and it says "not known".
+// (A step that `resumes` looks its kept transaction up instead.)
+const neverWent = new Set();
+const nameOf = step => `${step?.id}|${JSON.stringify(step?.value ?? null)}`;
 
 const refusal = code => Object.assign(new Error(code), {code});
 
@@ -29,7 +34,7 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
   let answeredWith = null;
   // The key of a step: its place in the request and its type, whatever steps this look left out.
   const keyOf = pos => `${steps[pos].index}:${steps[pos].type.id}`;
-  const neverSent = (pos, step) => steps[pos].type.resumes === true && step?.state === 'started' && step.value == null && step.by !== by;
+  const neverSent = (pos, step) => step?.state === 'started' && (steps[pos].type.resumes === true ? step.value == null && step.by !== by : neverWent.has(nameOf(step)));
   const keptAt = pos => {
     const step = progress?.steps?.[keyOf(pos)] ?? null;
     return neverSent(pos, step) ? null : step;
@@ -86,17 +91,21 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
       // What this sheet read or wrote last. When the file has anything else, another sheet went on with
       // this transaction: then this one neither writes over it nor frees the step.
       let last = JSON.stringify(kept ?? null);
-      const isMine = own => own?.id === id && own.state === 'started' && JSON.stringify(own.value ?? null) === last;
+      // What this sheet writes now: a release can come before the end of that write.
+      let writing = null;
+      const isMine = own => own?.id === id && own.state === 'started' && [last, writing].includes(JSON.stringify(own.value ?? null));
       // Resolves to false when the step is not this sheet's to free.
       const release = async () => {
         let mine = true;
-        await change(({data}) => {
+        const free = ({data}) => {
           if (!data) return null;
           const {[key]: own, ...rest} = data.steps;
           mine = !own || isMine(own);
           if (!mine) return data;
           return Object.values(rest).some(s => s.state) ? {...data, steps: rest} : null;
-        });
+        };
+        const {ok} = (await change(free)).ok ? {ok: true} : await change(free);
+        if (!ok) [last, writing].filter(v => v != null).forEach(v => neverWent.add(`${id}|${v}`));
         return mine;
       };
       try {
@@ -110,13 +119,14 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
       }
       // Writes down what a later look needs to go on with this same transaction. It throws when it cannot.
       const keep = async next => {
+        writing = JSON.stringify(next);
         const out = await change(({data}) => {
           const own = data?.steps?.[key];
           if (!isMine(own)) throw refusal('GONE');
           return {...data, steps: {...data.steps, [key]: {...own, state: 'started', value: next}}};
         });
         if (!out.ok) throw plain('Valu Wallet could not save this step. Try again.', 'NOT_SAVED');
-        last = JSON.stringify(next);
+        last = writing;
       };
       let value;
       try {
@@ -162,6 +172,8 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
     wasDone: pos => keptAt(pos)?.done === true || keptAt(pos)?.state === 'sent',
     // It uses what it kept, not what the page looked up.
     usesKept: pos => keptAt(pos)?.done === true || keptAt(pos)?.state === 'sent' || canResume(pos),
+    // Its transaction was handed out and its result is not known: it goes on before anything else.
+    isOpen: pos => canResume(pos),
     answered: pos => answers[pos] != null,
     // The first step with no answer yet, or null.
     next: () => {
@@ -192,11 +204,16 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
 
     // 'post', 'redirect', 'none' (signed, no address), or 'nothing' (no step added a detail, so there is
     // no reply: an invoice, a claim, a backup; the old complete screen sends nothing then either).
-    async deliver({request, identity, sessionScope, assertActive, deadline}) {
+    async deliver({request, identity, views = [], sessionScope, assertActive, deadline}) {
       if (answers.some(a => a == null)) throw new Error('A step of this request is not done.');
       const details = answers.flatMap(a => a.details);
       if (!details.length) return 'nothing';
       if (!identity) throw new Error('No ID to sign the answer with.');
+      for (const [pos, {type}] of steps.entries()) {
+        if (!type.release) continue;
+        await type.release({view: views[pos] ?? {}, choice: answers[pos].choice, identity, assertActive});
+        assertActive();
+      }
       if (link) return link.deliver({request, details, identity, sessionScope, assertActive, deadline});
       const {ensureGenericResponseSigner} = require('../../utils/deeplink/genericResponse/ensureGenericResponseSigner');
       const response = new GenericResponse();

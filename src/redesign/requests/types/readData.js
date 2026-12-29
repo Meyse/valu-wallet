@@ -25,7 +25,7 @@ const isToRead = detail => {
   );
 };
 // The other steps that make an answer. The button of the last step sends it.
-const ANSWERED = ['signData', 'encryptionAddress', 'changeId'];
+const ANSWERED = ['signData', 'encryptionAddress', 'changeId', 'shareCredential'];
 const hasAnswer = ({others}) => others.some(id => ANSWERED.includes(id));
 
 // Who signed the packet itself, apart from the request.
