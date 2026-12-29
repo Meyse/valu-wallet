@@ -144,7 +144,9 @@ export function ConnectPage({flow: f, requester, openDetail}) {
                   ? 'It needs a password.'
                   : gift.loading
                     ? 'Checking the gift'
-                    : giftWords(gift.plan).join(', ') || 'Nothing is left in it.'
+                    : gift.plan
+                      ? giftWords(gift.plan).join(', ') || 'Nothing is left in it.'
+                      : 'It pays for this connection.'
             }
             onPress={() => openDetail({page: 'gift'})}
             testID="connect-gift"

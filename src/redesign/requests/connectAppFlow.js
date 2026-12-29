@@ -314,6 +314,13 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
     oneByOne(async () => {
       let asked = null;
       if (!alive()) return null;
+      // A connection that was paid for without a note of it needs no fee, also when nothing is left to pay one.
+      const paid = resuming ? await grantOnChain() : null;
+      if (paid) {
+        const state = await adopt(paid);
+        if (mounted.current) setNewer(r => ({...(r ?? review), ...state}));
+        return null;
+      }
       try {
         const moved = await engine.workflow().approveAuthorization(jobId, selection, {
           ...context,
@@ -438,12 +445,22 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   };
 
   // The approval of this very request, if the chain has it: {txid, height} of the ID as it is now. A read that
-  // fails, or records that cannot be read, stop the payment.
+  // fails, records that cannot be read, or another storage choice than the one on the page stop the payment.
   const grantOnChain = async () => {
     const {assertAuthorizationCredentialsComplete, loadAuthorizationCredentials} = require('../../utils/appAuthorization/credentials');
-    const {grantID} = await engine.jobs().getAuthorizationJob(jobId, context);
+    const job = await engine.jobs().getAuthorizationJob(jobId, context);
+    // An ID that is still in the gift holds nothing for this wallet. (A gift that moved already stops the engine.)
+    const inGift = !job.ignoreGift && (job.giftDiscovery?.systems || []).some(g => g.systemId === systemId && g.identities.some(i => i.identityAddress === identity.identityID));
+    if (inGift) return null;
     const view = assertAuthorizationCredentialsComplete(await loadAuthorizationCredentials(identity, context));
-    return view.grants.some(g => g.record.data.grantID === grantID) ? {txid: view.identity.txid, height: view.identity.blockheight} : null;
+    if (!view.grants.some(g => g.record.data.grantID === job.grantID)) return null;
+    const theirs = view.storageBindings.filter(b => b.record.data.grantID === job.grantID).map(b => keyOf(b.record.getSystemID(systemId), b.record.data.storageID));
+    const here = selection.storageBindings.map(b => keyOf(b.storageSystemID || systemId, b.storageIdentity));
+    if ([...new Set(theirs)].sort().join() !== [...new Set(here)].sort().join()) {
+      // The code makes the page look at the connection again.
+      throw Object.assign(new Error('This phone is connected already, with another storage choice. Nothing was sent.'), {plain: true, code: 'AUTHORIZATION_NOT_APPROVED'});
+    }
+    return {txid: view.identity.txid, height: view.identity.blockheight};
   };
   // Writes down the payment that the engine could not. The engine then checks the approval itself, as after
   // every payment, before anything goes to the app.
@@ -476,7 +493,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
               // The transaction is built by now. An approval that was sent before without a note of it (the app
               // stopped) is either on the ID already, and is found here, or it spends the same output of the ID
               // as this one, and the network takes only one of them.
-              if (details.systemID === systemId && !giftedUser) found = await grantOnChain();
+              if (details.systemID === systemId) found = await grantOnChain();
               return !found;
             },
           }),
@@ -493,12 +510,23 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
       result => setNewer(r => ({...(r ?? opened.review), ...result})),
     );
   };
+  // The last look before an answer leaves, also as a copy. The engine verified the approval before it signed (or
+  // once in this session): the user can have disconnected this phone since. It then gets no answer and no keys.
+  const beforeRelease = async () => {
+    const {findCurrentAppApproval} = require('../../utils/deeplink/validator/appEncryptionAuthorization');
+    const job = await engine.jobs().getAuthorizationJob(jobId, context);
+    // The ID that signs: a request with an answer or an approval keeps the ID it has.
+    const signer = job.signedIn || job.receipts?.length ? job.selectedIdentity : identity;
+    if (!(await findCurrentAppApproval(request, signer, context))) {
+      throw Object.assign(new Error('This connection is gone: it was disconnected. The answer was not sent.'), {plain: true});
+    }
+  };
   const signIn = () =>
     run(
       'signin',
       () =>
         oneByOne(async () => {
-          const result = await engine.workflow().signInAuthorization(jobId, {selectedIdentity: identity}, context, copy);
+          const result = await engine.workflow().signInAuthorization(jobId, {selectedIdentity: identity}, {...context, beforeRelease}, copy);
           // The ID that really signed: a request answered before is answered with the same ID again.
           return {...result, selectedIdentity: (await engine.jobs().getAuthorizationJob(jobId, context)).selectedIdentity};
         }),
@@ -508,23 +536,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
     run(
       'sending',
       () =>
-        oneByOne(() =>
-          engine.workflow().deliverAuthorizationResponse(
-            jobId,
-            {
-              ...context,
-              // The engine verifies an approval once per session. The user can have disconnected this phone since:
-              // it then gets no answer and no keys.
-              beforeRelease: async () => {
-                const {findCurrentAppApproval} = require('../../utils/deeplink/validator/appEncryptionAuthorization');
-                if (!(await findCurrentAppApproval(request, identity, context))) {
-                  throw Object.assign(new Error('This connection is gone: it was disconnected. The answer was not sent.'), {plain: true});
-                }
-              },
-            },
-            copy,
-          ),
-        ),
+        oneByOne(() => engine.workflow().deliverAuthorizationResponse(jobId, {...context, beforeRelease}, copy)),
       result => finished({...result, signedIn: review.signedIn}, `You connected this app as ${nameOf(identity.identityID, identity.systemID)}`),
     );
   const checkNow = () =>
@@ -723,7 +735,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
           error: wrongPassword ? 'This password does not open the gift. Try again.' : giftLookup.error ? wordsOf(giftLookup.error) : null,
           canSwitch: !locked && (connections || []).length > 0,
         } : null,
-    storage: {offered: storageOffered, required: storageRequired, used: withStorage, bindings, kept: keptStorage, complete: storageComplete, checking: empty.loading || (withStorage && lookup.loading), error: wordsOf(empty.error), someUnavailable: (unavailable?.size ?? 0) > 0, locked},
+    storage: {offered: storageOffered, required: storageRequired, used: withStorage, bindings, kept: keptStorage, complete: storageComplete, checking: empty.loading || (withStorage && open && (connectionsLookup.loading || lookup.loading)), error: wordsOf(empty.error), someUnavailable: (unavailable?.size ?? 0) > 0, locked},
     fee: {details: fee.data ?? null, loading: canPay && !fee.data && !fee.error, error: fee.error ? wordsOf(fee.error) : null, unaffordable: fee.error?.code === 'AUTHORIZATION_FEE_UNFUNDED', resuming, foreign: !!fee.data && fee.data.systemID !== systemId},
     canPay,
     acting: act != null,

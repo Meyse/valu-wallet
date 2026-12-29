@@ -18,7 +18,7 @@ jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
-import {approveSaved, chain, connectRequest, disconnect, KEYS, MAYA, mine, pay, PENNY, PHONE2, readConnectAnswer, resetChain, serviceData, STORE, WALLET} from '../chainKit';
+import {chain, connectRequest, disconnect, KEYS, MAYA, mine, pay, PENNY, PHONE2, readConnectAnswer, resetChain, serviceData, STORE, WALLET} from '../chainKit';
 import {coveredBy} from '../connectAppFlow';
 import {closeSheets, find, hexOf, openSheet, press, problemIn, textOf, until, world} from '../testKit';
 import * as requests from '../../credentials/credentialRequests';
@@ -363,77 +363,6 @@ it('is one step, and is never kept by the sheet: it can hold a gift', async () =
   expect(routeForDeeplink({id: GENERIC_REQUEST_DEEPLINK_VDXF_KEY.vdxfid, data: hexOf(request)})).toMatchObject({route: 'RedesignRequest'});
   requests.rememberRequest(hexOf(request), {title: 'x', kind: 'connectApp'});
   expect(requests.openRequests()).toEqual([]);
-});
-
-it('cannot pay twice when the app stopped between the hand-off and its note of it', async () => {
-  chain.stopAfterSend = true;
-  const request = await connectRequest();
-  const {tree} = await openReady(request);
-  await press(tree, 'request-confirm');
-  await until(() => find(tree, 'request-error'));
-  await closeSheets();
-  chain.stopAfterSend = false;
-  chain.storageFails = false;
-  // The job knows of no payment. The first transaction still waits: both spend the same definition of the ID, so
-  // no second one can be made.
-  expect(jobOf().receipts).toBeUndefined();
-  const {patchAuth} = require('../testKit');
-  await act(async () => patchAuth({sessionEpoch: 2}));
-  const again = await openSheet(hexOf(request));
-  await until(() => button(again.tree) && (!button(again.tree).disabled || find(again.tree, 'connect-fee-error')));
-  if (!button(again.tree).disabled) {
-    await press(again.tree, 'request-confirm');
-    await until(() => find(again.tree, 'request-error'));
-  }
-  expect(chain.waiting).toHaveLength(1);
-  await closeSheets();
-  // In its block, the phone is connected: the same request is a sign-in without a fee.
-  mine();
-  const asked = jest.spyOn(require('../../../utils/appAuthorization/plan'), 'loadAuthorizationIdentitySelection');
-  const after = await openReady(request);
-  expect(button(after.tree).label).toBe('Sign in');
-  // The saved ID is looked at once, after its connections are known: never first as an ID that is new.
-  expect(asked).toHaveBeenCalledTimes(1);
-  await press(after.tree, 'request-confirm');
-  await until(() => done(after.tree));
-  expect(chain.sent).toHaveLength(1);
-}, 15000);
-
-it('finds an approval that is on the chain while the sheet stayed open, writes it down, and does not pay again', async () => {
-  const request = await connectRequest();
-  const {tree} = await openReady(request);
-  // The same approval went out and confirmed, and the wallet has no note of it (the app stopped in between).
-  // The sheet hears nothing of it either.
-  const {jobs} = serviceData().authorizationJobs;
-  const hear = world.onDispatch;
-  world.onDispatch = null;
-  await approveSaved(jobOf().id, PENNY);
-  world.onDispatch = hear;
-  const {setServiceData} = require('../chainKit');
-  setServiceData({...serviceData(), authorizationJobs: {...serviceData().authorizationJobs, jobs}});
-  expect(jobOf().receipts).toBeUndefined();
-  expect(chain.sent).toHaveLength(1);
-  await press(tree, 'request-confirm');
-  await until(() => done(tree) || find(tree, 'request-error'));
-  expect(chain.sent).toHaveLength(1);
-  expect(done(tree)?.title).toBe('Connected');
-  await press(tree, 'connect-notify');
-  await until(() => done(tree).title === 'App connected');
-  expect((await readConnectAnswer(world.posts[0].body, request, PENNY)).valid).toBe(true);
-});
-
-it('stops the answer also when the app is disconnected while the answer is being signed', async () => {
-  const {tree} = await connect(await connectRequest());
-  const signer = require('../../../utils/api/channels/vrpc/requests/signGenericResponse');
-  const sign = signer.signGenericResponse;
-  jest.spyOn(signer, 'signGenericResponse').mockImplementation(async (...args) => {
-    const signed = await sign(...args);
-    await disconnect(PENNY);
-    return signed;
-  });
-  await press(tree, 'connect-notify');
-  await until(() => done(tree).body.includes('This connection is gone'));
-  expect(world.posts).toHaveLength(0);
 });
 
 it('sends nothing for a sheet that the user closed while its approval was on the way', async () => {

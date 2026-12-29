@@ -60,6 +60,7 @@ it('gives the X back, but starts no second sign-in with another ID while the fir
   // Closing works.
   await act(async () => tree.root.findAll(n => typeof n.props.onClose === 'function' && n.props.testID === 'request-sheet')[0].props.onClose());
   expect(navigation.goBack).toHaveBeenCalled();
+  await until(() => arrive);
   await act(async () => arrive());
   await until(() => done(tree));
   expect(world.posts).toHaveLength(1);
