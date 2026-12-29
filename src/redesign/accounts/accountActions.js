@@ -38,6 +38,8 @@ import {readSecret} from '../unlock/deviceLockUnlock';
 import {captureSessionScope, scopeSessionAction} from '../../actions/actions/updates/sessionRequests';
 import {setWidgets} from '../../actions/actionCreators';
 import {setDeeplinkData} from '../../actions/actions/deeplink/creators/deeplink';
+import {forgetWaitingUrls} from '../../actions/actions/deeplink/dispatchers/deeplinkListener';
+import {endSession} from '../requests/oneSheet';
 import {deleteUserFromCoin} from '../../utils/asyncStore/coinStorage';
 import {deleteAddressBookForUser} from '../../utils/asyncStore/addressBookStorage';
 import {deleteAttestationDataForUser} from '../../utils/nativeStore/attestationDataStorage';
@@ -234,11 +236,18 @@ export const clearClosedAccountState = deps => {
   clearRequests();
 };
 
+// The links that wait for a sheet or for their turn (requests/oneSheet.js): never for the next profile.
+export const forgetLinks = () => {
+  forgetWaitingUrls();
+  endSession();
+};
+
 // A switch, a removal or Add profile: the pending deeplink (URL, parsed request, passthrough) of
 // the closed account never reaches the next one. A lock and an unlock of the same account keep
 // what they keep today.
 export const clearPendingDeeplink = deps => {
   withDeps(deps).store.dispatch(setDeeplinkData(null, {}));
+  forgetLinks();
 };
 
 // A password change can commit while the account records in the store still hold the keys under

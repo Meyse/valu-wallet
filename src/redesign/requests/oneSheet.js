@@ -38,10 +38,10 @@ export function addLink(link, {first = false} = {}) {
   changed();
 }
 export const hasLinks = () => links.length > 0;
-// The first one that fits, or null.
-export function takeLink(fits = () => true) {
-  const link = links.find(fits) ?? null;
-  links = links.filter(l => l !== link);
+export const nextLink = () => links[0] ?? null;
+export function takeLink() {
+  const [link = null, ...rest] = links;
+  links = rest;
   return link;
 }
 // The way is free again for another reason (Home has the focus).

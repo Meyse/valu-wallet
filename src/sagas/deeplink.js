@@ -111,6 +111,7 @@ function* handleDeeplinkUrl(action) {
               // The error of the system has the whole link in it, which can hold a key.
               throw new Error('The request could not be opened in Valu Mobile. Try again, or open it here.');
             }
+            yield put({type: SET_DEEPLINK_URL, payload: {url: null}});
             return;
           }
         }
@@ -188,6 +189,8 @@ function* handleDeeplinkUrl(action) {
       console.error(e)
       
       createAlert('Error', e.message);
+      // Nothing waits for this link any more.
+      yield put({type: SET_DEEPLINK_URL, payload: {url: null}});
     }
   }
 }

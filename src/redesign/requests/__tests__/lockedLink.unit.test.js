@@ -124,6 +124,8 @@ import {GenericRequest} from 'verus-typescript-primitives';
 import {openRequests} from '../../credentials/credentialRequests';
 import {find, hexOf, signInDetail} from '../testKit';
 
+// Each test waits for real timers of the sheets.
+jest.setTimeout(20000);
 let count = 0;
 const link = (detail = signInDetail({requestID: `login${(count += 1)}`})) => {
   const request = new GenericRequest({details: [detail]});
@@ -236,6 +238,39 @@ describe('a link from before the unlock', () => {
     await wait(500);
     expect(sheets()).toEqual([second.hex]);
     expect(rows().sort()).toEqual([first.hex, second.hex].sort());
+  });
+
+  it('a lock ends the turn of a link that waited for another one: the next profile never gets it', async () => {
+    const {updateDeeplinkUrl} = require('../../../actions/actions/deeplink/dispatchers/deeplinkListener');
+    await show(false);
+    await unlock();
+    updateDeeplinkUrl(link().url);
+    updateDeeplinkUrl(link().url);
+    await Promise.resolve();
+    store.dispatch({type: 'SIGN_OUT'});
+    await wait(1000);
+    await unlock();
+    expect([sheets(), store.getState().deeplink.url]).toEqual([[], null]);
+  });
+
+  it('the profile is removed on the lock screen: its links go too', async () => {
+    const {updateDeeplinkUrl} = require('../../../actions/actions/deeplink/dispatchers/deeplinkListener');
+    const {forgetLinks} = require('../../accounts/accountActions');
+    await show(false);
+    await send(setDeeplinkUrl(link().url));
+    updateDeeplinkUrl(link().url);
+    forgetLinks();
+    await wait(200);
+    await unlock();
+    expect(sheets()).toEqual([]);
+  });
+
+  it('a link that cannot be read leaves the way free for the next one', async () => {
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    await show(false);
+    await send(setDeeplinkUrl('verus://1/broken'));
+    expect(store.getState().deeplink).toMatchObject({url: null, parsingUrl: false});
+    error.mockRestore();
   });
 
   it('iOS takes the sheet away before it was on the screen: it opens once more, and only once', async () => {
@@ -405,6 +440,22 @@ describe('a link while a request sheet is open', () => {
     nav.reset({index: 0, routes: [{name: 'SignedInStack'}]});
     await wait(400);
     expect(sheets()).toEqual(oldFirst ? [second.hex] : []);
+  });
+
+  it('a link that comes over an old screen: the ones that waited longer go first, and none is lost', async () => {
+    mockHolds = true;
+    const first = await openFirst();
+    const [second, third] = [link(), link()];
+    await send(setDeeplinkUrl(link().url, {fqnToAutoLink: 'alice@'}));
+    await send(setDeeplinkUrl(second.url));
+    mockHolds = false;
+    nav.goBack();
+    await wait(300);
+    expect(nav.getCurrentRoute().name).toBe('DeepLink');
+    await send(setDeeplinkUrl(third.url));
+    await wait(300);
+    expect(sheets()).toEqual([third.hex]);
+    expect(rows()).toEqual([third.hex, second.hex, first.hex]);
   });
 
   it('a request of the old screens: the open sheet closes first', async () => {
