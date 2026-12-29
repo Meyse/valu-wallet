@@ -81,6 +81,9 @@
 //                `resumed`, and fn gets that value as `kept`. fn may then only look that transaction up and
 //                send those same bytes, never make another one.
 //   unfinished(kept) -> {title, text}   optional: the words of that page (PROBLEM.unfinished).
+//   transactions(kept) -> [{txid, systemId}]   optional: the transactions in a kept value (of `broadcast` or `keep`)
+//                that went out or may have. The result sheet shows them, and every page that says that a step
+//                went through or that its result is not known.
 //
 //   result({...a, value, delivered}) -> {title, body, icon}   optional: the words of the result sheet.
 //   afterword({value}) -> string or null   optional: what the user must still know after it. A request with

@@ -67,6 +67,7 @@ export default {
   confirm: late('confirm'),
   answer: late('answer'),
   unfinished: late('unfinished'),
+  transactions: late('transactions'),
   result: late('result'),
   homeLine: late('homeLine'),
   activityLine: late('activityLine'),

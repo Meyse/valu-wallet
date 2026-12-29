@@ -15,6 +15,7 @@ export function ItemPage({item, bytesTitle, testID}) {
       {item.warning ? <Notice text={item.warning} testID={`${testID}-warning`} /> : null}
       {readable && item.text ? <ExactText text={item.text} testID={`${testID}-text`} /> : null}
       <FactsCard
+        copy
         testID={`${testID}-item-facts`}
         rows={[
           ...item.extras,

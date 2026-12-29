@@ -5,7 +5,7 @@ import {expireCoinData} from '../../../actions/actionCreators';
 import {API_GET_BALANCES, API_GET_FIATPRICE, API_GET_TRANSACTIONS} from '../../../utils/constants/intervalConstants';
 import {amountText} from '../amounts';
 import {askedText, assertInvoiceOpen, assertNotBlocked, chainHeight, chainHeightNow, viewOf} from './invoice';
-import {notSent} from '../signedBatch';
+import {notSent, transactionsIn} from '../signedBatch';
 import {changeOf, reviewAgain, sendPayment} from './payment';
 import {PayPage, PayWithPage} from './PayPage';
 import {arrivalOf, costRows, lastPaidAt, loadPayment, optionOf, paidBefore, payeeOf, prepare, quoteOf, shortfall, wanted} from './review';
@@ -91,6 +91,8 @@ export default {
     title: words.burn ? 'Burn not confirmed' : 'Payment not confirmed',
     text: `The network did not say if ${words.paid} went out. Try again: Valu Wallet looks for that payment first, and never pays a second time.`,
   }),
+
+  transactions: value => transactionsIn(value),
 
   result: ({value, requester}) => {
     const {paid, to, arrives, burn} = value.words;

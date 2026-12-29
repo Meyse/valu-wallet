@@ -175,7 +175,7 @@ function DetailPage(a) {
       {change.risk && change.high ? <Notice testID="change-risk" text={change.risk} /> : null}
       <RowsCard testID="change-values">
         {change.rows.map((r, i) => (
-          <InfoRow key={`${i}-${r.label}`} icon={change.icon} tone={change.tone} label={r.label} value={r.value} sub={r.sub === r.value ? undefined : r.sub} whole testID={`change-value-${i}`} />
+          <InfoRow key={`${i}-${r.label}`} icon={change.icon} tone={change.tone} label={r.label} value={r.value} sub={r.sub === r.value ? undefined : r.sub} whole copy testID={`change-value-${i}`} />
         ))}
       </RowsCard>
       {change.notes.map(note => (
@@ -274,9 +274,12 @@ export default {
 
   answer: async ({request, view, loaded, choice, broadcast, assertActive}) => {
     const update = updateOf({loaded, choice});
-    const {txid} = await broadcast(() => sendUpdate({update, assertActive, assertInTime: () => assertRequestTimesValid(request)}));
+    // Written down right before the handover, so the page can name it when the result is not known.
+    const {txid} = await broadcast(({keep}) =>
+      sendUpdate({update, assertActive, assertInTime: () => assertRequestTimesValid(request), onTxid: id => keep({txid: id, systemId: view.systemID})}).then(sent => ({...sent, systemId: view.systemID})),
+    );
     return {
-      value: {txid},
+      value: {txid, systemId: view.systemID},
       details: [
         new IdentityUpdateResponseOrdinalVDXFObject({
           data: new IdentityUpdateResponseDetails({requestID: view.requestID ?? undefined, txid: Buffer.from(txid, 'hex').reverse()}),
@@ -285,6 +288,7 @@ export default {
     };
   },
 
+  transactions: ({txid, systemId}) => (txid ? [{txid, systemId}] : []),
   result: ({identity, delivered, destination}) => {
     const sent = `The change of ${identity.name} is on its way. The network confirms it in a few minutes.`;
     return {

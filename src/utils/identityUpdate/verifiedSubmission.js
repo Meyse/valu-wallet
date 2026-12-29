@@ -430,7 +430,7 @@ const unknownBroadcast = txid => Object.assign(fail(
 
 /**
  * Sign and send one reviewed update. Closing the review discards its state.
- * `beforeSend` runs after every other check, immediately before the handoff.
+ * `beforeSend(txid)` runs after every other check, immediately before the handoff.
  */
 export const submitReviewedIdentityUpdate = async ({built, context, getKeys, beforeSend}) => {
   assertIdentityUpdateContext(context);
@@ -492,7 +492,7 @@ export const submitReviewedIdentityUpdate = async ({built, context, getKeys, bef
       nextBlockHeight: finalHeight + 1,
     });
 
-    if (beforeSend) await guarded(signingContext, beforeSend);
+    if (beforeSend) await guarded(signingContext, () => beforeSend(txid));
 
     const response = await guarded(signingContext, () => {
       // Handoff consumes the review; acknowledgement depends on the reply.

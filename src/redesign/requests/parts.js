@@ -7,6 +7,7 @@ import {ReactReduxContext} from 'react-redux';
 import {AccessibilityInfo, ActivityIndicator, Platform, Pressable, StyleSheet, View} from 'react-native';
 import {Text, TEXT_FIELD_LABEL, TextInput, useStacked} from '../components/Text';
 import Icon from '../components/Icon';
+import CopyButton from '../components/CopyButton';
 import ValuButton from '../components/ValuButton';
 import {rippleClip, useRipples} from '../components/press';
 import {radius, type} from '../theme/tokens';
@@ -90,7 +91,7 @@ export function RequesterPage({name, signature = 'valid', signer, destination, e
         <Text style={[type.titleSmall, styles.text, styles.center]}>{name}</Text>
         <Text style={[type.body, styles.muted]}>{SIGNATURE[signature]}</Text>
       </View>
-      {rows.length ? <FactsCard rows={rows} testID={testID} /> : null}
+      {rows.length ? <FactsCard copy rows={rows} testID={testID} /> : null}
       <Text style={[type.body, styles.muted]}>
         {signature === 'valid' ? 'Valu Wallet checked the signature of this request.' : 'This request has no signature, so Valu Wallet cannot check who made it.'}
       </Text>
@@ -224,8 +225,9 @@ const DISC = {action: 'actionReceive', key: 'actionSell', warning: 'discWarning'
 // word at the right ("Required", "High risk"). A long value with no spaces shows on one line,
 // shortened in the middle; a tap shows it in full. `sub`: the exact value when the row shows a
 // friendly word for it. onPress: opens a page one level down (chevron). One screen reader element.
-// whole: a page that shows data to check: the value always shows in full.
-export function InfoRow({icon = 'lockSmall', tone = 'action', label, value, sub, whole = false, word, wordTone, onPress, hint = 'Shows details', testID = 'request-row'}) {
+// whole: a page that shows data to check: the value always shows in full. copy: a long value has the copy
+// button.
+export function InfoRow({icon = 'lockSmall', tone = 'action', label, value, sub, whole = false, copy = false, word, wordTone, onPress, hint = 'Shows details', testID = 'request-row'}) {
   const colors = useColors();
   const {RIPPLE} = useRipples();
   const styles = useStyles();
@@ -237,7 +239,8 @@ export function InfoRow({icon = 'lockSmall', tone = 'action', label, value, sub,
   const spoken = [label, value, sub, word ? word.toLowerCase() : null].filter(Boolean).join(', ');
   const press = onPress ?? (long ? () => setOpen(o => !o) : undefined);
   const oneLine = long && !open ? 1 : undefined;
-  return (
+  const copies = copy && !onPress && (LONG_TOKEN.test(value ?? '') || (!!sub && LONG_TOKEN.test(sub)));
+  const row = (
     // No `disabled` on a row that does not expand: a screen reader would read it as dimmed.
     <Pressable
       onPress={press}
@@ -246,7 +249,7 @@ export function InfoRow({icon = 'lockSmall', tone = 'action', label, value, sub,
       accessibilityLabel={spoken}
       accessibilityHint={onPress ? hint : long ? (open ? 'Shortens the value' : 'Shows the full value') : undefined}
       android_ripple={press ? RIPPLE : undefined}
-      style={[rippleClip, styles.infoRow]}
+      style={[rippleClip, styles.infoRow, copies && styles.flex]}
       testID={testID}>
       <View style={[styles.disc, {backgroundColor: colors[DISC[tone] ?? DISC.action]}]}>
         <Icon name={icon} size={20} color={colors.textOnAccent} />
@@ -269,6 +272,7 @@ export function InfoRow({icon = 'lockSmall', tone = 'action', label, value, sub,
       {onPress ? <Icon name="chevronRightSmall" /> : null}
     </Pressable>
   );
+  return copies ? <WithCopy label={label} value={exactOf(value, sub)}>{row}</WithCopy> : row;
 }
 
 // One fact: the label at the left, the value at the right. A long value with no spaces (a hex ID, an
@@ -276,7 +280,8 @@ export function InfoRow({icon = 'lockSmall', tone = 'action', label, value, sub,
 // in full. `sub`: a second line (the i-address under an identity's name). `note`: a sentence under it.
 // Large system text (useStacked, 130 % and up): a short value goes on its own line under the label,
 // at full width. Side by side, the value had less than half the row and broke inside a word.
-export function FactRow({label, value, sub, note, noteTestID}) {
+// copy: a page one level down: a long value (an address, an ID, a hash) has the copy button.
+export function FactRow({label, value, sub, note, noteTestID, copy = false}) {
   const {RIPPLE} = useRipples();
   const styles = useStyles();
   const [open, setOpen] = useState(false);
@@ -292,14 +297,14 @@ export function FactRow({label, value, sub, note, noteTestID}) {
       </View>
     );
   }
-  return (
+  const row = (
     <Pressable
       onPress={() => long && setOpen(o => !o)}
       disabled={!long}
       accessibilityRole={long ? 'button' : undefined}
       accessibilityHint={long ? (open ? 'Shortens the value' : 'Shows the full value') : undefined}
       android_ripple={RIPPLE}
-      style={[rippleClip, styles.factStacked]}>
+      style={[rippleClip, styles.factStacked, copy && long && styles.flex]}>
       <Text style={[type.body, styles.muted]}>{label}</Text>
       <Text style={[type.bodyStrong, styles.text]} numberOfLines={oneLine} ellipsizeMode="middle">
         {value}
@@ -316,16 +321,30 @@ export function FactRow({label, value, sub, note, noteTestID}) {
       ) : null}
     </Pressable>
   );
+  return copy && long ? <WithCopy label={label} value={exactOf(value, sub)}>{row}</WithCopy> : row;
 }
 
-// A card of facts: [{label, value, sub}]. Fee, total, expiry, network.
-export function FactsCard({rows, testID = 'request-facts'}) {
+// The exact text of a row: the address under a name, else the value itself.
+const exactOf = (value, sub) => (sub && LONG_TOKEN.test(sub) ? sub : value);
+// A row with a copy button beside it, so that a screen reader has both.
+function WithCopy({label, value, children}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.withCopy}>
+      {children}
+      <CopyButton value={value} label={label.charAt(0).toLowerCase() + label.slice(1)} testID="request-copy" />
+    </View>
+  );
+}
+
+// A card of facts: [{label, value, sub}]. Fee, total, expiry, network. copy: see FactRow.
+export function FactsCard({rows, copy = false, testID = 'request-facts'}) {
   const list = (rows || []).filter(Boolean);
   if (!list.length) return null;
   return (
     <RowsCard testID={testID}>
       {list.map(r => (
-        <FactRow key={r.label} {...r} />
+        <FactRow key={r.label} copy={copy} {...r} />
       ))}
     </RowsCard>
   );
@@ -536,6 +555,7 @@ const useStyles = themedStyles(colors => ({
   infoText: {flex: 1, gap: 2},
   fact: {flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingVertical: 12},
   factStacked: {gap: 4, paddingVertical: 12},
+  withCopy: {flexDirection: 'row', alignItems: 'center', gap: 12},
   factLabel: {flexShrink: 0, maxWidth: '45%'},
   factValue: {flex: 1, textAlign: 'right'},
   amount: {gap: 4},

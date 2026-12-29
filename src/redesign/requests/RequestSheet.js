@@ -13,6 +13,7 @@ import {NATIVE_SHEET} from '../components/nativeSheet';
 import {Text} from '../components/Text';
 import {type as textType} from '../theme/tokens';
 import {themedStyles} from '../theme/theme';
+import {TxList} from '../money/TxRows';
 import SheetScreen, {SheetButton} from '../credentials/SheetScreen';
 import {
   assertRequestTimesValid,
@@ -259,6 +260,8 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         // Expired, but it was answered, or a transaction of it went out: never "nothing was sent".
         await keptRequestsSettled();
         const kept = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex), session: sessionScope?.sessionEpoch});
+        // Its page names what went out.
+        runRef.current = runRef.current ?? kept;
         // A payment whose result is not known yet, or that only misses its result page, goes on: else the
         // user would pay a new request a second time.
         // Not after this sheet did that already: then the request is over.
@@ -427,7 +430,16 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   // Ready to go on with a request that sent a transaction before.
   const allDone = resume && !loading && !problem && send.phase === 'idle' && steps.every((s, p) => run.wasDone(p));
   const noReply = steps.length > 0 && steps.every(s => s.type.noReply === true);
-  if (allDone && !noReply) problem = notDelivered({plain: true, message: 'The answer did not go out yet.'}, true);
+  // The sign-in itself has ended: no answer can go out any more. (An invoice that ended does not stop it.)
+  const over = allDone && !noReply && !!check.late && (() => {
+    try {
+      assertTimes();
+      return false;
+    } catch (e) {
+      return true;
+    }
+  })();
+  if (allDone && !noReply && !over) problem = notDelivered({plain: true, message: 'The answer did not go out yet.'}, true);
   // A transaction of an earlier look with no known result: Try again goes on with that same one.
   if (!loading && !problem && send.phase === 'idle') problem = run?.unfinished() ?? null;
   const working = send.phase === 'working' || newIdForm.working || !!flow?.working;
@@ -514,15 +526,17 @@ function OpenRequest({navigation, route, hex: openedHex}) {
 
   // Steps done in an earlier look at this request come first, by themselves.
   const doneBefore = () => steps.map((s, p) => p).filter(p => run.usesKept(p) && !run.answered(p));
-  const doneBeforeRef = useRef(doneBefore);
-  doneBeforeRef.current = doneBefore;
+  // After the end of the sign-in: only the steps with no reply, for example a claim that the wallet must show.
+  const toFinish = () => doneBefore().filter(p => !over || steps[p].type.noReply);
+  const toFinishRef = useRef(toFinish);
+  toFinishRef.current = toFinish;
   // Everything went out in an earlier look and nobody waits for a reply: the result shows at once.
   // The same for the steps that went out before the request ended (`late`); the check then runs again.
-  const finish = (allDone && noReply) || (!!check.late && !loading && !problem && send.phase === 'idle' && doneBefore().length > 0);
+  const finish = (allDone && noReply) || (!!check.late && !loading && !problem && send.phase === 'idle' && toFinish().length > 0);
   const goRef = useRef(go);
   goRef.current = go;
   useEffect(() => {
-    if (finish) goRef.current(check.late ? doneBeforeRef.current() : steps.map((s, p) => p));
+    if (finish) goRef.current(check.late ? toFinishRef.current() : steps.map((s, p) => p));
   }, [finish, steps, check.late]);
 
   // From the page of step p on: this step and the ones after it that need no page of their own.
@@ -622,6 +636,10 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const doneNotes = combined && run ? afterwords(run.values()) : [];
   const doneNotice = doneNotes.length ? <Notice testID="request-afterword" text={doneNotes.join(' ')} /> : null;
 
+  // The transactions of this request, on the result and on every page that stops it.
+  const sent = run?.transactions() ?? [];
+  const sentList = sent.length ? <TxList list={sent} /> : null;
+
   const mainContent = nav => {
     if (problem) {
       return (
@@ -629,6 +647,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
           {problem.kind === 'untrusted' ? <RequesterPill name={UNKNOWN_REQUESTER} signature="invalid" /> : pill(ready ? toRequester(nav) : undefined)}
           <ProblemState title={problem.title} text={problem.text} />
           {doneNotice}
+          {sentList}
           {problem.kind === 'noId' && neededRows.length ? <FactsCard rows={neededRows} testID="request-needed-ids" /> : null}
         </>
       );
@@ -776,6 +795,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         testID="request-done"
         buttons={done?.buttons ?? [{label: 'Done', onPress: close, testID: 'request-done-button'}]}>
         {send.delivered === 'none' ? null : pill(undefined, 'request-done-requester')}
+        {done && send.phase === 'done' ? sentList : null}
       </Sheet>
     </React.Fragment>
   );

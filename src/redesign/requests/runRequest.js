@@ -152,6 +152,9 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
       const pos = steps.findIndex((s, i) => canResume(i));
       return pos < 0 ? null : unfinishedAt(pos);
     },
+    // The transactions of the steps that went out or may have: [{txid, systemId}]. A step never writes here what was
+    // not handed over (`transactions` in registry.js).
+    transactions: () => steps.flatMap((s, pos) => (keptAt(pos)?.value != null ? s.type.transactions?.(keptAt(pos).value) ?? [] : [])),
     // The ID that a sent transaction or an answer used, and the choice of a step that is done: they stay.
     identityKey: () => progress?.identityKey ?? answeredWith,
     choiceAt: pos => (keptAt(pos) ? keptAt(pos).choice ?? {} : null),

@@ -307,6 +307,7 @@ function DetailsPage({flow: f, requester, destination}) {
   return (
     <>
       <FactsCard
+        copy
         testID="connect-facts"
         rows={[
           {label: 'App', value: requester.app.name, ...(requester.app.name === review.appId ? null : {sub: review.appId})},
@@ -322,12 +323,13 @@ function DetailsPage({flow: f, requester, destination}) {
       {keys.length ? (
         <>
           <Heading title="Keys of the phone" body={`${review.delegateThreshold} of ${plural(keys.length, 'key')} must sign. The connection holds every key below.`} titleTestID="connect-keys-title" bodyTestID="connect-keys" />
-          <FactsCard testID="connect-key-list" rows={keys.map((k, i) => ({label: `Key ${i + 1}`, value: k}))} />
+          <FactsCard copy testID="connect-key-list" rows={keys.map((k, i) => ({label: `Key ${i + 1}`, value: k}))} />
         </>
       ) : null}
       {storage.bindings.map((b, index) => (
         <FactsCard
           key={index}
+          copy
           testID={`connect-storage-facts-${index}`}
           rows={[
             {label: 'Storage network', value: networkName(b.storageSystemID || review.systemId)},

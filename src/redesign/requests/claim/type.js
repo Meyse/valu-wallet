@@ -2,6 +2,7 @@
 // opens). The key and the work are in ./claim.js.
 import {withTimeLimit} from '../../credentials/credentialRequests';
 import {isLocked, openKey, sendClaim, showInWallet, unlock, wordsOfClaim} from './claim';
+import {transactionsIn} from '../signedBatch';
 import {ClaimDetailPage, ClaimPage} from './ClaimPage';
 
 const MISSING = 'Valu Wallet could not add everything to your lists. Add the currency or link the VerusID yourself.';
@@ -68,6 +69,8 @@ export default {
     title: 'Claim not finished',
     text: 'The network did not say if the whole claim went out. Try again: Valu Wallet looks for it first and sends only what is missing. If you close this, open the link again to go on.',
   }),
+
+  transactions: value => transactionsIn(value),
 
   afterword: ({value}) => {
     const {ids} = value.words;

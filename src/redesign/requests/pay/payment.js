@@ -133,7 +133,7 @@ export function sendPayment({option, transaction, words, account, assertActive, 
         }
       },
     });
-    return {txid: results[0].txid, words: box.words};
+    return {txid: results[0].txid, systemId: results[0].systemId ?? box.batch.transactions[0].systemId, words: box.words};
   };
   if (kept) words = kept.words;
   return sendBatch({attempt, latest: () => box?.batch ?? null, resumed: !!kept, refused: 'This payment did not go out. Nothing was paid. Check it and try again.', wait});

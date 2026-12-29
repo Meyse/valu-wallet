@@ -377,7 +377,8 @@ export const updateOf = ({loaded, choice}) => (loaded ? loaded.built[choice?.loa
 
 // Signs and sends that transaction, for `broadcast` (registry.js). Code NOT_SENT: nothing left the phone.
 // assertInTime: a sign-in in the same request may not expire on the way.
-export async function sendUpdate({update, assertActive, assertInTime = () => {}, limit = SEND_LIMIT_MS}) {
+// onTxid(txid): async, runs right before the handover; when it throws, nothing goes out.
+export async function sendUpdate({update, assertActive, assertInTime = () => {}, onTxid = async () => {}, limit = SEND_LIMIT_MS}) {
   const {submitReviewedIdentityUpdate} = require('../../../utils/identityUpdate/verifiedSubmission');
   const {requestPrivKey} = require('../../../utils/auth/authBox');
   const {built, context, card, abort} = update;
@@ -400,7 +401,10 @@ export async function sendUpdate({update, assertActive, assertInTime = () => {},
       assertInTime();
       return built.utxos.map(() => [key]);
     },
-    beforeSend: () => {
+    beforeSend: async txid => {
+      await onTxid(txid);
+      // The time limit passed during that write: this step counts as not sent, and it stays so.
+      if (abort.signal.aborted) throw STOP.slow();
       assertActive();
       assertInTime();
       handed = true;

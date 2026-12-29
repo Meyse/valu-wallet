@@ -13,6 +13,12 @@ const SURE_BLOCKS = 10;
 export const notSent = (message, more) => Object.assign(new Error(message), {code: 'NOT_SENT', ...more});
 
 const gone = tx => tx.broadcastAttempted === true || tx.status === 'submitted';
+// What a payment or a claim kept (registry.js, `transactions`): the ones that went out, and while the result
+// is open the ones that were handed over. One that was only signed is on no network.
+export const transactionsIn = value => {
+  const list = value?.batch ? value.batch.transactions.filter(gone) : value?.receipts ?? (value?.txid ? [value] : []);
+  return list.map(({txid, systemId}) => ({txid, systemId}));
+};
 const open = batch => batch.transactions.filter(tx => tx.status !== 'submitted');
 
 // The node read the transaction and refused it (as Verus Mobile, isNodeTransactionRejection). "Already

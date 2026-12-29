@@ -100,6 +100,7 @@ function DetailPage(a) {
   }
   return (
     <FactsCard
+      copy
       testID="encrypt-facts"
       rows={[
         {label: 'For the app', value: loaded.appName, sub: loaded.appName === loaded.appID ? undefined : loaded.appID},

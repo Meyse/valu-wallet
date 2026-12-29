@@ -1,5 +1,6 @@
 // Change an ID on the request sheet: each state that stops it, what pays for it, and that it never goes
 // out twice. The same fakes as changeId.unit.test.js.
+import {networks, Transaction} from '@bitgo/utxo-lib';
 import {act} from 'react-test-renderer';
 import {DataStringKey} from 'verus-typescript-primitives';
 
@@ -196,7 +197,6 @@ describe('before anything is sent', () => {
 describe('what pays the fee', () => {
   const feeIn = tree => find(tree, 'change-fee').props;
   const payerOf = () => {
-    const {Transaction, networks} = require('@bitgo/utxo-lib');
     const spent = Transaction.fromHex(chain.sent[0], networks.verus).ins.map(i => Buffer.from(i.hash).reverse().toString('hex'));
     return chain.coins.filter(c => spent.includes(c.txid)).map(c => c.address);
   };
@@ -397,18 +397,38 @@ describe('the send', () => {
     expect(chain.sends).toBe(0);
   });
 
-  it('sent, but the network gave no answer: it never goes out again, also after a restart', async () => {
-    chain.onSend = lost;
+  it('sent, but the network gave no answer: it never goes out again, also after a restart, and its ID shows', async () => {
+    let handed;
+    chain.onSend = hex => { handed = Transaction.fromHex(hex, networks.verus).getId(); return lost(hex); };
     const hex = await hexFor();
     const {tree} = await open(hex);
     await approve(tree);
     expect(titleIn(tree)).toBe('Result not known');
     expect(find(tree, 'request-retry')).toBeFalsy();
+    expect(find(tree, 'request-tx-id-copy').props.value).toBe(handed);
     await restart();
     chain.onSend = null;
-    expect(titleIn((await open(hex)).tree)).toBe('Result not known');
+    const later = await open(hex);
+    expect(titleIn(later.tree)).toBe('Result not known');
+    expect(find(later.tree, 'request-tx-id-copy').props.value).toBe(handed);
     expect(chain.sends).toBe(1);
     expect(world.posts).toHaveLength(0);
+  });
+
+  it('nothing goes out when its ID cannot be written down first', async () => {
+    const tree = await openChange();
+    // The step is reserved with the first write; the second one, right before the handover, fails.
+    let writes = 0;
+    world.onFile = () => { writes += 1; if (writes === 2) throw new Error('disk full'); };
+    await approve(tree);
+    expect(chain.sends).toBe(0);
+    expect(titleIn(tree)).toBe('Not sent');
+    world.onFile = null;
+    await press(tree, 'request-retry');
+    await until(() => find(tree, 'change-rows'));
+    await approve(tree);
+    expect(doneIn(tree)).toBeTruthy();
+    expect(chain.sends).toBe(1);
   });
 
   it('the network refuses it: that is known, so a new try is possible', async () => {
@@ -439,6 +459,7 @@ describe('the send', () => {
     await press(tree, 'request-retry');
     await until(() => doneIn(tree));
     expect(doneIn(tree)).toBeTruthy();
+    expect(find(tree, 'request-tx-id-copy').props.value).toBe(sentId());
     expect(chain.sends).toBe(1);
     expect((await readAnswer(world.posts[1].body)).response.details[0].data.getTxidString()).toBe(sentId());
   });

@@ -141,6 +141,13 @@ it('pays a signed invoice once, for what the confirm sheet showed', async () => 
   // Signed by the key of the profile.
   expect(sentTx().ins.every(i => i.script.length > 60)).toBe(true);
   expect(find(tree, 'request-done').props).toMatchObject({title: 'Payment sent', body: `You paid 12.50 VRSCTEST to ${SHOP}. It arrives in 1 to 5 minutes. The request was from:`});
+  // Its ID, to copy and to open in the explorer.
+  const txid = Object.keys(chain.txs)[0];
+  expect(find(tree, 'request-tx-id-copy').props.value).toBe(txid);
+  const {Linking} = require('react-native');
+  jest.spyOn(Linking, 'openURL').mockResolvedValue();
+  await act(async () => tree.root.findAll(n => n.props.testID === 'request-tx-id-explorer' && n.props.onPress)[0].props.onPress());
+  expect(Linking.openURL).toHaveBeenCalledWith(`https://testex.verus.io/tx/${txid}`);
   // The payment is the answer: nothing goes to the requester.
   expect(world.posts).toHaveLength(0);
   expect(requests.openRequests()).toEqual([]);
@@ -838,6 +845,129 @@ describe('never twice', () => {
     await press(tree, 'request-confirm-send');
     await until(() => done(tree));
     expect(sentCount()).toBe(2);
+  });
+});
+
+describe('sign in and pay in one link', () => {
+  const {BOB, readAnswer, signInDetail} = require('../testKit');
+  const both = async (invoiceOptions, signInOptions) => hexOf(await signedRequest({details: [signInDetail(signInOptions), detailOf(invoiceOptions)]}));
+  const signInThenPay = async tree => {
+    for (const words of ['Request: 2 steps', 'asks you to sign in and then pay.', '1. Sign in', '2. Pay']) expect(textOf(tree)).toContain(words);
+    expect(button(tree).label).toBe('Sign in and continue');
+    await press(tree, 'request-confirm');
+    await until(() => find(tree, 'pay-with'));
+    // Nothing goes to the requester before the payment.
+    expect([world.posts.length, sentCount()]).toEqual([0, 0]);
+    await pay(tree);
+  };
+  const oneReplyOf = async who => {
+    const {response, valid, signer} = await readAnswer(world.posts.at(-1).body);
+    expect([valid, signer, response.details.length, response.signature.version.toNumber()]).toEqual([true, who.iAddress, 1, 1]);
+  };
+
+  it('shows the steps, pays once and sends one reply', async () => {
+    rich();
+    const hex = await both();
+    const {tree} = await open(hex);
+    expect(requests.openRequests()).toMatchObject([{kind: 'steps', body: 'Asks you to sign in and then pay'}]);
+    await signInThenPay(tree);
+    await until(() => done(tree));
+    expect([world.posts.length, sentCount()]).toEqual([1, 1]);
+    await oneReplyOf(ALICE);
+    expect(find(tree, 'request-done').props.title).toBe('All steps done');
+    await restart();
+    expect(problemIn((await open(hex)).tree).title).toBe('Already answered');
+  });
+
+  it('the app closed after the payment and before the reply: only the reply goes out, once', async () => {
+    rich();
+    const hex = await both();
+    world.onPost = () => { throw Object.assign(new Error('Network Error'), {isAxiosError: true, code: 'ERR_NETWORK'}); };
+    const first = await open(hex);
+    await signInThenPay(first.tree);
+    await until(() => problemIn(first.tree));
+    expect(problemIn(first.tree)).toMatchObject({title: 'Answer not delivered', text: expect.stringContaining('What you approved before went through. Valu Wallet does not do it again.')});
+    expect(sentCount()).toBe(1);
+    await restart();
+    world.onPost = null;
+    world.posts.length = 0;
+    const {tree} = await open(hex);
+    expect(problemIn(tree).title).toBe('Answer not delivered');
+    await press(tree, 'request-retry');
+    await until(() => done(tree));
+    expect([world.posts.length, sentCount(), chain.offered.length]).toEqual([1, 1, 1]);
+    await oneReplyOf(ALICE);
+  });
+
+  it('the app closed while the result of the payment was open: the same payment goes on, then the reply', async () => {
+    rich();
+    const hex = await both();
+    chain.onSend = () => 'after';
+    chain.lookupFails = true;
+    const first = await open(hex);
+    await signInThenPay(first.tree);
+    await until(() => problemIn(first.tree));
+    expect(problemIn(first.tree).title).toBe('Payment not confirmed');
+    expect(find(first.tree, 'request-tx-id-copy').props.value).toBe(Object.keys(chain.txs)[0]);
+    expect(world.posts).toHaveLength(0);
+    await restart();
+    chain.onSend = null;
+    chain.lookupFails = false;
+    const {tree} = await open(hex);
+    expect(problemIn(tree).title).toBe('Payment not confirmed');
+    await press(tree, 'request-retry');
+    await until(() => done(tree));
+    expect([world.posts.length, sentCount()]).toEqual([1, 1]);
+    await oneReplyOf(ALICE);
+  });
+
+  it('the ID of the sign-in signs the reply, whatever the lookups after it find', async () => {
+    rich();
+    world.linked = [ALICE, BOB];
+    const {tree} = await open(await both());
+    await press(tree, 'request-confirm');
+    await until(() => find(tree, 'pay-with'));
+    expect(find(tree, 'request-id')).toBeUndefined();
+    await pay(tree);
+    await until(() => done(tree));
+    await oneReplyOf(ALICE);
+  });
+
+  it('a sign-in that ends after the payment says that the payment went through, and never pays again', async () => {
+    rich();
+    const hex = await both({}, {expires: Math.floor(Date.now() / 1000) + 600});
+    world.onPost = () => { throw Object.assign(new Error('500'), {response: {status: 500}}); };
+    const first = await open(hex);
+    await signInThenPay(first.tree);
+    await until(() => problemIn(first.tree));
+    await restart();
+    const now = Date.now();
+    jest.spyOn(Date, 'now').mockImplementation(() => now + 3600000 + (global.performance.now() % 1000));
+    const {tree} = await open(hex);
+    await until(() => problemIn(tree));
+    expect(problemIn(tree)).toMatchObject({title: 'Answer not delivered', text: expect.stringMatching(/expired before the answer went out.*went through/)});
+    expect(find(tree, 'request-retry')).toBeFalsy();
+    expect(find(tree, 'request-tx-id-copy').props.value).toBe(Object.keys(chain.txs)[0]);
+    expect(sentCount()).toBe(1);
+  });
+
+  it('an invoice that ended after the payment does not hold back the reply to the sign-in', async () => {
+    rich();
+    const hex = await both({expires: HEIGHT + 60});
+    world.onPost = () => { throw Object.assign(new Error('500'), {response: {status: 500}}); };
+    const first = await open(hex);
+    await signInThenPay(first.tree);
+    await until(() => problemIn(first.tree));
+    await restart();
+    world.onPost = null;
+    world.posts.length = 0;
+    chain.height = HEIGHT + 100;
+    const {tree} = await open(hex);
+    expect(problemIn(tree).title).toBe('Answer not delivered');
+    await press(tree, 'request-retry');
+    await until(() => done(tree));
+    expect([world.posts.length, sentCount()]).toEqual([1, 1]);
+    await oneReplyOf(ALICE);
   });
 });
 

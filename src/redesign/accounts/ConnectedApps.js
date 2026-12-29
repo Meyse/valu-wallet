@@ -139,12 +139,13 @@ function Phone({app, phone, state}) {
   return (
     <View style={styles.item} testID={`connected-phone-${phone.delegateID}`}>
       <FactsCard
+        copy
         testID={`connected-phone-facts-${phone.delegateID}`}
         rows={[
           {label: 'Phone', value: phone.title, sub: phone.delegateID},
           {label: 'Connected to', value: named(phone.users)},
           {label: 'Network', value: networkName(phone.systemID)},
-          sent ? {label: 'Transaction', value: sent.txid} : null,
+          sent ? {label: 'Transaction ID', value: sent.txid} : null,
         ]}
       />
       {sent ? (
@@ -172,12 +173,13 @@ function Storage({storage, state}) {
   return (
     <View style={styles.item} testID={`connected-storage-item-${storage.storageID}`}>
       <FactsCard
+        copy
         testID={`connected-storage-facts-${storage.storageID}`}
         rows={[
           {label: 'Storage ID', value: storage.title, sub: storage.storageID},
           storage.users.length ? {label: 'Managed by', value: named(storage.users)} : null,
           {label: 'Network', value: networkName(storage.storageSystemID)},
-          sent ? {label: 'Transaction', value: sent.txid} : null,
+          sent ? {label: 'Transaction ID', value: sent.txid} : null,
         ]}
       />
       <Text style={[type.body, styles.muted]}>{sent ? 'Sent. It ends after one block.' : storageLine(storage)}</Text>
@@ -230,8 +232,8 @@ function ActionSheet({state}) {
           ]}
         />
       ) : null}
-      {phase === 'part' ? <FactsCard rows={[...action.sent.map(s => ({label: `Transaction on ${networkName(s.systemID)}`, value: s.txid})), action.unsure ? {label: 'Not confirmed by the network', value: action.unsure} : null]} testID="connected-action-part" /> : null}
-      {phase === 'done' && action.txid ? <FactsCard rows={[{label: 'Transaction', value: action.txid}]} testID="connected-action-txid" /> : null}
+      {phase === 'part' ? <FactsCard copy rows={[...action.sent.map(s => ({label: `Transaction ID on ${networkName(s.systemID)}`, value: s.txid})), action.unsure ? {label: 'Not confirmed by the network', value: action.unsure} : null]} testID="connected-action-part" /> : null}
+      {phase === 'done' && action.txid ? <FactsCard copy rows={[{label: 'Transaction ID', value: action.txid}]} testID="connected-action-txid" /> : null}
     </Sheet>
   );
 }

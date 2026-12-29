@@ -126,6 +126,7 @@ it('claims what is on the link after the fee, with one tap, and keeps nothing of
   expect(sentCount()).toBe(1);
   expect(paidIn(sentTx())).toEqual({[USER_ADDRESS]: {[TESTNET]: 14999990000}});
   expect(find(tree, 'request-done').props).toMatchObject({title: 'Claim sent'});
+  expect(find(tree, 'request-tx-id-copy').props.value).toBe(Object.keys(chain.txs)[0]);
   expect(find(tree, 'request-done').props.body).toContain('You claimed 149.9999 VRSCTEST. The network confirms it in a few minutes.');
   expect(requests.sharedActivity()).toMatchObject([{line: 'You claimed 149.9999 VRSCTEST'}]);
   // The same link while the claim is not in a block yet, and after it.
