@@ -238,6 +238,71 @@ it('two sheets of one request, both open before the first broadcast: one transac
   expect(mockBroadcast).toHaveBeenCalledTimes(1);
 });
 
+it('a second review with another ID does not answer for the transaction of the first', async () => {
+  world.linked = [ALICE, BOB];
+  world.onPost = n => n === 1 && fails(500)();
+  const hex = hexOf(await oneChange());
+  const [a, b] = [await open(hex), await open(hex)];
+  await press(b.tree, 'request-id');
+  await press(b.tree, `request-id-VRSCTEST-${BOB.iAddress}`);
+  await confirmChange(a.tree);
+  await until(() => problemIn(a.tree));
+  await confirmChange(b.tree);
+  await until(() => problemIn(b.tree));
+  expect(problemIn(b.tree).text).toContain('went on in another place');
+  expect(world.posts).toHaveLength(1);
+  // The reply is still open: leaving would keep the row on Home.
+  expect(problemIn(b.tree).title).toBe('Answer not delivered');
+  expect(require('../problems').PROBLEM.stale.final).toBe(false);
+  expect(requests.openRequests()).toHaveLength(1);
+  // Try again starts from what is kept: the ID of the transaction.
+  await press(b.tree, 'request-retry');
+  await until(() => problemIn(b.tree)?.text.includes('did not go out yet'));
+  await press(b.tree, 'request-retry');
+  await until(() => find(b.tree, 'request-done'));
+  expect(mockBroadcast).toHaveBeenCalledTimes(1);
+  expect((await readAnswer(world.posts[1].body)).signer).toBe(ALICE.iAddress);
+});
+
+it.each([[500, 'Answer not delivered', 'What you approved before went through.'], [200, 'Already answered', 'already answered']])('an expired request that sent a transaction never says that nothing was sent (HTTP %i)', async (status, title, text) => {
+  if (status !== 200) world.onPost = fails(status);
+  const expires = Math.floor(Date.now() / 1000) + 600;
+  const hex = hexOf(await signedRequest({details: [signInDetail({expires}), changeDetail()]}));
+  const first = await open(hex);
+  await press(first.tree, 'request-confirm');
+  await until(() => find(first.tree, 'change-page'));
+  await confirmChange(first.tree);
+  await until(() => problemIn(first.tree) || find(first.tree, 'request-done'));
+  await closeSheets();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue((expires + 1) * 1000);
+  try {
+    const {tree} = await open(hex);
+    expect(problemIn(tree).title).toBe(title);
+    expect(problemIn(tree).text).toContain(text);
+    // An expired request is no open request, also for the HumanPass offer.
+    expect(requests.openRequests()).toEqual([]);
+  } finally {
+    clock.mockRestore();
+  }
+  expect(mockBroadcast).toHaveBeenCalledTimes(1);
+});
+
+it('broadcasts nothing when the request expires during the wait for the file', async () => {
+  const expires = Math.floor(Date.now() / 1000) + 600;
+  const hex = hexOf(await signedRequest({details: [signInDetail({expires}), changeDetail()]}));
+  const {tree} = await open(hex);
+  await press(tree, 'request-confirm');
+  await until(() => find(tree, 'change-page'));
+  let clock;
+  world.onFile = () => { clock = clock ?? jest.spyOn(Date, 'now').mockReturnValue((expires + 1) * 1000); };
+  await confirmChange(tree);
+  await until(() => problemIn(tree));
+  clock.mockRestore();
+  expect(problemIn(tree).title).toBe('Request expired');
+  expect(mockBroadcast).not.toHaveBeenCalled();
+  expect(requests.progressOf(hex)).toBeNull();
+});
+
 it('broadcasts nothing for a request the file says is answered, when this session could not read it', async () => {
   const hex = hexOf(await oneChange());
   const first = await open(hex);

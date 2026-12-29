@@ -153,8 +153,11 @@ describe('the hand-off of a link', () => {
   it('parses a link again on Home when the unlock came before the end of its parsing', async () => {
     patchAuth({signedIn: false, activeAccount: null});
     await show(LOCKED);
-    await act(async () => patchDeeplink({url: 'verus://1/y', parsingUrl: true}));
-    await act(async () => tree.unmount());
+    // The link and the unlock in one batch: the lock screen never shows the link.
+    await act(async () => {
+      patchDeeplink({url: 'verus://1/y', parsingUrl: true});
+      tree.unmount();
+    });
     resetAuth();
     world.onDispatch = null;
     await show(HOME);
@@ -189,6 +192,25 @@ describe('open requests of the new types on Home', () => {
     expect(requests.openRequests()).toEqual([]);
     expect(JSON.stringify(world.file)).not.toContain(secret.toString('hex'));
     expect(requests.prunedKept({open: [{hex, kind: 'claimFunds', title: 'A link', receivedAt: Date.now()}]}).open).toEqual([]);
+  });
+  it('a row leaves Home when its request expires, and a new review sets skipBackup again', async () => {
+    const {useOpenRequests, rememberRequest} = requests;
+    let rows;
+    const Rows = () => {
+      rows = useOpenRequests();
+      return null;
+    };
+    const hex = hexOf(new GenericRequest({details: [signInDetail({expires: Math.floor(Date.now() / 1000) + 2})]}));
+    rememberRequest(hex, {kind: 'signIn', title: 'kaffee@', skipBackup: true});
+    rememberRequest(hex, {kind: 'signIn', title: 'kaffee@', skipBackup: false});
+    await new Promise(done => setImmediate(done));
+    expect(JSON.stringify(world.file)).not.toContain('skipBackup');
+    let tree;
+    await act(async () => { tree = create(<Rows />); });
+    expect(rows).toHaveLength(1);
+    await act(async () => { await new Promise(done => setTimeout(done, 2100)); });
+    expect(rows).toHaveLength(0);
+    await act(async () => tree.unmount());
   });
   it('a sign-in is kept with the same rules as a share, and its row reads like one', async () => {
     const hex = hexOf(await signedRequest());

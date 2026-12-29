@@ -11,9 +11,9 @@ import {setDeeplinkUrl} from '../../actions/actionCreators';
 import {rememberRequest} from '../credentials/credentialRequests';
 import {routeForDeeplink} from '../requests/registry';
 
-// A link whose parsing had not ended at the unlock: the parser drops the result of another session
-// (sagas/deeplink.js), so Home parses that link again.
-let parsingWhileLocked = null;
+// The parser drops the result of a link when the session changes (sagas/deeplink.js): a link still being
+// parsed at the unlock, or at the end of the setup, is parsed again by the Home that comes then.
+let cameFromWaiting = false;
 
 export function useDeeplinkForward(navigation, {redesignRequests = false, waiting = false} = {}) {
   const deeplinkId = useSelector(state => state.deeplink.id);
@@ -25,15 +25,15 @@ export function useDeeplinkForward(navigation, {redesignRequests = false, waitin
   const ready = deeplinkId != null && deeplinkUrl != null && !parsingUrl;
 
   useEffect(() => {
-    if (waiting) parsingWhileLocked = parsingUrl ? deeplinkUrl : null;
-  }, [waiting, parsingUrl, deeplinkUrl]);
-  useEffect(() => {
-    if (!redesignRequests) return;
-    const url = parsingWhileLocked;
-    parsingWhileLocked = null;
+    if (waiting) {
+      cameFromWaiting = true;
+      return;
+    }
+    if (!redesignRequests || !cameFromWaiting) return;
+    cameFromWaiting = false;
     const current = store.getState().deeplink;
-    if (url != null && current.parsingUrl && current.url === url) dispatch(setDeeplinkUrl(url));
-  }, [redesignRequests, store, dispatch]);
+    if (current.parsingUrl && current.url != null) dispatch(setDeeplinkUrl(current.url));
+  }, [waiting, redesignRequests, store, dispatch]);
 
   const waits = useMemo(() => {
     if (!waiting || !ready) return false;
@@ -49,7 +49,7 @@ export function useDeeplinkForward(navigation, {redesignRequests = false, waitin
       if (target) {
         const {route, hex, link, skipBackup} = target;
         const extra = {...(link ? {link} : null), ...(skipBackup ? {skipBackup} : null)};
-        rememberRequest(hex, {route, ...(link ? {link} : null)});
+        rememberRequest(hex, {route, skipBackup, ...(link ? {link} : null)});
         // The sheets live in the HomeShell stack (root route SignedInStack).
         navigation.navigate('SignedInStack', {screen: route, params: {requestHex: hex, ...extra}});
         return;
