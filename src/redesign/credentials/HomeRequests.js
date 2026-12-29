@@ -18,7 +18,7 @@ import {rowCloseLabel} from './rowClose';
 import {HOME_SVG} from '../home/homeArt';
 import {themedSvg} from '../theme/themedSvg';
 
-const KIND_TAG = {offer: 'Credential', pass: 'Pass', credential: 'Credential', share: 'Request'};
+const KIND_TAG = {offer: 'Credential', pass: 'Pass', credential: 'Credential'};
 
 // The trailing close mark: the mark of the Home rows (home/IdentityRow.js), 20, in the status line
 // colour with a 2 stroke.
@@ -26,11 +26,11 @@ const CLOSE_ICON = 20;
 
 // One open request as a Home row (Max, 2026-12-17: no buttons on the card). An offer (credential or
 // pass): the item's name ("HumanPass") as the title, the issuer and the time on the line under it. A
-// share request: the requester as the title, what it asks and the time under it. `label`: the one
+// request (a share, a sign-in, a payment): the requester as the title, what it asks and the time under it. `label`: the one
 // screen reader element of the row (name, kind, issuer or ask, time).
 export function requestRowFor(item, now = Date.now()) {
   const tag = KIND_TAG[item?.kind] ?? 'Request';
-  const share = item?.kind === 'share';
+  const share = item?.kind != null && !KIND_TAG[item.kind];
   const title = share ? item.title : item?.body || item?.title || '';
   const from = share ? item.body : item?.body && item.title !== item.body ? item.title : null;
   const when = item?.receivedAt != null ? timeAgo(item.receivedAt, now) : null;
@@ -134,7 +134,7 @@ export function HomeRequests({navigation, showEmpty, below = false}) {
   // Only checked requests: the sheet names them (issuer or requester, and the item) once the check
   // has passed. A request still being checked or refused has no title and is not shown.
   const requests = useOpenRequests().filter(r => r.title);
-  const open = item => navigation.navigate(item.route, {requestHex: item.hex});
+  const open = item => navigation.navigate(item.route, {requestHex: item.hex, ...(item.link ? {link: item.link} : null)});
   if (requests.length === 0) {
     return showEmpty ? (
       <View style={[styles.area, styles.empty]} testID="home-requests-empty">
@@ -158,7 +158,7 @@ export function HomeRequests({navigation, showEmpty, below = false}) {
   );
 }
 
-// Activity rows for accepted credentials and passes, and for shares answered in this session. `loaded`: the stored items of the
+// Activity rows for accepted credentials and passes, and for requests answered (shares, sign-ins). `loaded`: the stored items of the
 // current store text were read and decrypted without an error (before that, an empty list does not
 // mean "none").
 export function useCredentialActivity() {
@@ -167,7 +167,7 @@ export function useCredentialActivity() {
     key: s.key,
     at: s.at,
     title: s.title,
-    body: s.signedOnly ? 'Signed' : s.itemName ? `You shared your ${s.itemName}` : 'Shared',
+    body: s.line ? s.line : s.signedOnly ? 'Signed' : s.itemName ? `You shared your ${s.itemName}` : 'Shared',
     tile: {logo: s.title.charAt(0).toUpperCase()},
   }));
   const rows = items

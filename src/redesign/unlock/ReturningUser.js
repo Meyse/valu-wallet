@@ -76,7 +76,8 @@ export default function ReturningUser({navigation}) {
   const column = useColumnWidth();
   const bottomGap = useBottomGap();
   const stacked = useStacked();
-  useDeeplinkForward(navigation);
+  // A request with a new sheet waits here; Home opens it after the unlock.
+  const requestWaits = useDeeplinkForward(navigation, {waiting: true});
 
   const accounts = useObjectSelector(state => state.authentication.accounts);
   const defaultHash = useSelector(state => state.settings.generalWalletSettings.defaultAccount);
@@ -321,7 +322,7 @@ export default function ReturningUser({navigation}) {
   // when there is something to say (a notice, a lock state, an error). It names the wallet, never a
   // profile: one Face ID or password opens all profiles.
   const restoring = lockState === 'missing';
-  const body = lockBody ?? notice;
+  const body = lockBody ?? notice ?? (requestWaits ? 'Unlock to open the request.' : null);
   const faceIcon = name => (name === 'Face ID' ? <Icon name="faceIdSmall" color={colors.textOnPrimary} /> : null);
   const group = (
     <View style={[styles.group, {width: column}]} onLayout={icon.onLayout}>
