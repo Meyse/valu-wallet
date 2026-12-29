@@ -328,7 +328,7 @@ const keptOpenOf = r => ({
 });
 
 // The request's own expiry (no network): an expired request is not kept.
-const requestTimesHold = (hex, link) => {
+export const requestTimesHold = (hex, link) => {
   try {
     const source = registry().openSource({hex, link});
     if (source.link) source.link.assertInTime(source.request);
@@ -391,13 +391,14 @@ function keep(change) {
 
 // The profile's kept copy, read from the encrypted file itself (not from the Redux copy, which a
 // profile switch fills only later in the sign-in) and decrypted with the password of this session.
-// Throws when the file or the entry cannot be read.
-async function readKeptCopy(scope) {
+// Throws when the file or the entry cannot be read. type: another data type kept by the same rules
+// (requests/newId/store.js).
+export async function readKeptCopy(scope, type = KEPT_REQUESTS_TYPE) {
   const {loadAttestationData} = require('../../utils/nativeStore/attestationDataStorage');
   const {requestPassword} = require('../../utils/auth/authBox');
   const {decryptkey} = require('../../utils/seedCrypt');
   const all = await loadAttestationData();
-  const encrypted = all?.[scope.accountHash]?.[KEPT_REQUESTS_TYPE];
+  const encrypted = all?.[scope.accountHash]?.[type];
   if (encrypted == null) return {};
   if (typeof encrypted !== 'string') throw new Error('unreadable');
   const password = await requestPassword({sessionScoped: true, accountHash: scope.accountHash, sessionEpoch: scope.sessionEpoch});

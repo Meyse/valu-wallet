@@ -2,10 +2,10 @@
 // (credentials/ShareRequest.js, which uses them too; DESIGN.md, "Request sheets"). A type builds its page
 // from these parts only, so every request has one look: who asks, the heading, the ID that answers,
 // cards of rows, facts, an amount, a notice, and the states (loading, a problem, no fitting ID).
-import React, {Children, useContext, useState} from 'react';
+import React, {Children, useContext, useEffect, useRef, useState} from 'react';
 import {ReactReduxContext} from 'react-redux';
-import {ActivityIndicator, Platform, Pressable, StyleSheet, View} from 'react-native';
-import {Text, useStacked} from '../components/Text';
+import {AccessibilityInfo, ActivityIndicator, Platform, Pressable, StyleSheet, View} from 'react-native';
+import {Text, TEXT_FIELD_LABEL, TextInput, useStacked} from '../components/Text';
 import Icon from '../components/Icon';
 import ValuButton from '../components/ValuButton';
 import {rippleClip, useRipples} from '../components/press';
@@ -378,6 +378,81 @@ export function PageButton({label, onPress, testID = 'request-page-button'}) {
   return <ValuButton label={label} variant="accent" onPress={onPress} testID={testID} />;
 }
 
+// ---- A name field ------------------------------------------------------------------------------
+
+// No autocorrect and no spell check: a name stays as it was typed (onboarding/screens/CreateValuId.js).
+const NO_AUTOFILL = Platform.select({
+  ios: {textContentType: 'none', autoCorrect: false, spellCheck: false},
+  default: {autoComplete: 'off', importantForAutofill: 'no', autoCorrect: false, spellCheck: false, keyboardType: 'visible-password'},
+});
+const NAME_TONE = {quiet: 'muted', good: 'goodText', bad: 'errorText'};
+
+// A name with the rest of its ID behind it (".club@"), and one line under it that says the state in
+// words. tone: 'quiet', 'good' or 'bad'. mark: 'busy', 'good', 'bad' or null (at the end of the field).
+export function NameField({label, value, onChangeText, tail, placeholder, message, tone = 'quiet', mark, maxLength, onSubmit, disabled = false, testID = 'request-name'}) {
+  const colors = useColors();
+  const styles = useStyles();
+  const stacked = useStacked();
+  const input = useRef(null);
+  const [focused, setFocused] = useState(false);
+  // A long parent name, or large text: the tail goes on a line of its own, never cut off.
+  const under = stacked || (tail ?? '').length > 18;
+  const tailText = tail ? (
+    <Text style={[type.bodyLarge, styles.muted, !under && styles.tail]} testID={`${testID}-tail`}>
+      {tail}
+    </Text>
+  ) : null;
+  // VoiceOver: a result is said once while the focus stays in the field (TalkBack reads the live region).
+  const said = tone === 'quiet' ? '' : message;
+  useEffect(() => {
+    if (Platform.OS === 'ios' && said) AccessibilityInfo.announceForAccessibility?.(said);
+  }, [said]);
+  return (
+    <View style={styles.nameGroup}>
+      <Text {...TEXT_FIELD_LABEL} style={[type.label, styles.text]}>
+        {label}
+      </Text>
+      {/* The whole field takes the tap. Not a stop of its own: the input inside is. */}
+      <Pressable
+        onPress={() => input.current?.focus()}
+        accessible={false}
+        importantForAccessibility="no"
+        style={[styles.nameField, focused && styles.nameFocused, tone === 'bad' && styles.nameBad]}>
+        <View style={[styles.nameText, under && styles.nameUnder]}>
+          <TextInput
+            ref={input}
+            value={value}
+            onChangeText={onChangeText}
+            editable={!disabled}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            onSubmitEditing={onSubmit}
+            maxLength={maxLength}
+            placeholder={placeholder}
+            placeholderTextColor={colors.textPlaceholder}
+            autoCapitalize="none"
+            returnKeyType="done"
+            submitBehavior="blurAndSubmit"
+            selectionColor={colors.accent}
+            cursorColor={colors.accent}
+            accessibilityLabel={tail ? `${label}, ends with ${tail}` : label}
+            style={[type.bodyLarge, styles.nameInput, under && styles.nameInputUnder]}
+            testID={testID}
+            {...NO_AUTOFILL}
+          />
+          {tailText}
+        </View>
+        <View style={styles.nameMark}>
+          {mark === 'busy' ? <ActivityIndicator size="small" color={colors.text} /> : mark ? <Icon name={mark === 'good' ? 'rowCheck' : 'rowWarning'} size={24} color={mark === 'good' ? colors.success : colors.error} /> : null}
+        </View>
+      </Pressable>
+      <Text style={[type.bodySmall, styles[NAME_TONE[tone]]]} accessibilityLiveRegion="polite" accessibilityRole={tone === 'bad' ? 'alert' : undefined} testID={`${testID}-message`}>
+        {message}
+      </Text>
+    </View>
+  );
+}
+
 // ---- States -----------------------------------------------------------------------------------
 
 export function LoadingState({testID = 'request-loading'}) {
@@ -418,6 +493,7 @@ const useStyles = themedStyles(colors => ({
   muted: {color: colors.textSecondary},
   errorText: {color: colors.error},
   warningText: {color: colors.highlight},
+  goodText: {color: colors.success},
   center: {textAlign: 'center'},
   // The requester pill (Figma item row): 58 high, padding 8 12 8 8, 1 px light line, radius 20, no
   // fill; on the first page the whole pill is the touch target.
@@ -465,6 +541,29 @@ const useStyles = themedStyles(colors => ({
   notice: {gap: 12, padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle},
   // Bytes: the system's monospace, as the addresses of a transaction (money/TxSheet.js).
   mono: {color: colors.text, fontFamily: Platform.select({ios: 'Menlo', default: 'monospace'})},
+  // The name field (DESIGN.md Text field: the field fill, a 3:1 edge, blue when focused).
+  nameGroup: {gap: 8},
+  nameField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 56,
+    paddingLeft: 16,
+    paddingRight: 14,
+    borderRadius: radius.md,
+    backgroundColor: colors.fillField,
+    borderWidth: 1,
+    borderColor: colors.borderField,
+  },
+  nameFocused: {borderColor: colors.accent},
+  nameBad: {borderColor: colors.error},
+  nameText: {flex: 1, flexDirection: 'row', alignItems: 'center'},
+  nameUnder: {flexDirection: 'column', alignItems: 'stretch', paddingBottom: 12},
+  // The input is as wide as its text, so the tail stands right behind the name.
+  nameInput: {color: colors.text, flexShrink: 1, minWidth: 24, paddingVertical: 12, paddingHorizontal: 0},
+  nameInputUnder: {paddingBottom: 0},
+  tail: {flexShrink: 0},
+  nameMark: {width: 24, height: 24, alignItems: 'center', justifyContent: 'center'},
   problem: {gap: 12, alignItems: 'flex-start'},
   // width: in the Android button row the message keeps a line of its own, above the buttons.
   sendError: {color: colors.error, textAlign: 'center', width: '100%'},

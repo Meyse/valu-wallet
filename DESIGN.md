@@ -1149,6 +1149,7 @@ a title 28, one or two sentences; the words are in `problems.js`):
 | Other network | "Other network" | Close |
 | Offline | "No connection" | Try again, Close |
 | No fitting ID | "No ID for this request", and a card with the ID it needs | Close |
+| No fitting ID, and the requester can make one | the page [New ID](#new-id-and-older-login) in the place of the problem | Request this ID |
 | Sending | the spinner in the blue button; nothing closes the sheet | |
 | Answer not delivered | "Answer not delivered"; it says so when a payment or an ID change went through | Try again, Close |
 | Result not known | "Result not known" after a transaction with no reply from the network | Close |
@@ -1196,6 +1197,44 @@ checked"; it counts as a backup only when the card holds it. A card that cannot 
 button. A profile with a second, private seed gets the page "The card cannot
 hold this profile". The result says "Backup written and checked" or "Backup
 written, not checked".
+
+##### New ID and older login
+
+Decision of 2026-12-29 (mock-up `newid`). Code: `requests/newId/`,
+`requests/olderLogin/`, `types/newId.js`, `types/olderLogin.js`.
+
+- New ID: the page of the sign-in ("Request: Sign in", "This profile has no
+  VerusID. <Requester> can make one for you."), then "Choose a name" with the
+  name field (`NameField`), one card (the clock "Ready in about 5 minutes" /
+  "Home shows when you can sign in"; the pencil "The name, an address and a
+  signature" / "Sent to <host>", and when the sign-in expires) and the blue "Request this ID".
+- `NameField`: a text field on the sheet (56 high, radius 20, the 3:1 edge,
+  blue when focused, red with an error). The rest of the ID (".club@") stands
+  behind the name in `textSecondary`; a long one, or large text, goes on its
+  own line. Under the field one line: "Everyone can see this name. You cannot
+  change it later.", "Checking…", "This name is free." in `success` with the
+  check mark, "This name is taken. Try another one." in `error` with the
+  warning mark. Never colour alone.
+- A fixed name of the request is a fact ("Your new ID"), not a field.
+- With an ID that fits, the sign-in page stays first. "Choose an ID" has the
+  extra choice "Request a new ID".
+- Do not: say who pays. The request format has no word on it.
+- After the order: the result sheet "Your ID is on its way", then a Home row in
+  the form of the [Valu ID row](#valu-id-row), under the card of the slot and
+  above the requests: "Making your ID", "Your ID is taking longer" (after 10
+  minutes), "Your ID is ready" / "Sign in to <requester> as <ID>" (a tap opens
+  the sign-in), "Your ID was not made" ("Try again" while the request is open).
+  With no clear answer after an hour: "Your ID is not there" (no second order). An ID
+  that somebody else can sign with too: "Your ID is not only yours" (not linked).
+  A ready or failed row has a close mark; one on its way gets it after a day.
+- Do not: use the words "Valu ID" for these. That is Valu's own free ID, with
+  its own row and its own record.
+- Older login (LoginConsentRequest): the sign-in page with no expiry row. Extra
+  parts, each only when the request has it: the credential it brings (a row
+  with "Saved in this wallet" and the issuer; a tap shows its fields), a text to
+  agree to ("By signing in you agree to this: …"), the new ID page. A request
+  that only brings a credential is "Request: New credential" with "Save
+  credential" and no ID row.
 
 ### Card (welcome card)
 

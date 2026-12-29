@@ -56,6 +56,12 @@ export const PAIRS = [
   {fg: 'highlight', bg: ['sheetTall', 'fillSubtle'], kind: 'text', where: 'Request sheet: warning word of a row'},
   {fg: 'text', bg: ['sheetTall', 'fillSubtle'], kind: 'text', where: 'Request sheet: row label and fact value'},
   {fg: 'textSecondary', bg: ['sheetTall', 'fillSubtle'], kind: 'text', where: 'Request sheet: row value, fact label and notice'},
+  // The name field (requests/parts.js NameField) on the sheet.
+  {fg: 'text', bg: ['sheetTall', 'fillField'], kind: 'text', where: 'Request sheet: name in the name field'},
+  {fg: 'textSecondary', bg: ['sheetTall', 'fillField'], kind: 'text', where: 'Request sheet: the rest of the ID behind the name'},
+  {fg: 'textPlaceholder', bg: ['sheetTall', 'fillField'], kind: 'text', where: 'Request sheet: name field placeholder'},
+  ...['borderField', 'accent', 'error', 'success'].map(fg => ({fg, bg: ['sheetTall', 'fillField'], kind: 'graphic', where: `Request sheet: name field edge or mark (${fg})`})),
+  {fg: 'success', bg: ['sheetTall'], kind: 'text', where: 'Request sheet: "This name is free."'},
   ...['actionReceive', 'actionSell', 'discWarning', 'discQuiet'].map(disc => ({fg: 'textOnAccent', bg: [disc], kind: 'graphic', ...(disc === 'actionSell' ? {set: 'light'} : null), where: `Request sheet: icon in the ${disc} disc of a row`})),
   {fg: 'error', bg: ['sheetTall'], kind: 'text', where: 'Edit profile (iOS): Name footer error on the sheet'},
   {fg: 'textOnAccent', bg: ['#5E5E61'], kind: 'large', where: 'Profile photo placeholder: the letter on the grey gradient (lighter end)'},

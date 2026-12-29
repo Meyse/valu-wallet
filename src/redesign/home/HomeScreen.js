@@ -38,6 +38,7 @@ import {HEX_BACKGROUND} from './homeArt';
 import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import {HomeRequests, useCredentialActivity} from '../credentials/HomeRequests';
 import {useOpenRequests} from '../credentials/credentialRequests';
+import {NewIdRows, useNewIdRows} from '../requests/newId/HomeRows';
 import {useRipples} from '../components/press';
 import {useIdentityCheck} from '../credentials/useIdentityCheck';
 import {useHumanPassOffer} from '../credentials/useHumanPassOffer';
@@ -557,6 +558,9 @@ export default function HomeScreen({navigation}) {
         },
       ]
     : [];
+  // The IDs that a requester makes for the user (never the free Valu ID above): their rows come after the
+  // Valu ID row and the card of the slot.
+  const newIdRows = useNewIdRows();
   // Paper p-5-0: Home after the backup (09) has no card. One card at a time in the slot (backup or
   // identity check), the Valu ID row above it.
   const showBalances = SHOW_BALANCES && welcome !== undefined;
@@ -573,7 +577,7 @@ export default function HomeScreen({navigation}) {
   // Sample content only for an account with nothing real yet: one real request or activity row
   // and Home shows only real rows in the request and activity areas. Only once the stored
   // credentials are read: an empty list while they decrypt is not "nothing real".
-  const hasReal = real.length > 0 || openRequests.length > 0 || credentialCount > 0;
+  const hasReal = real.length > 0 || openRequests.length > 0 || credentialCount > 0 || newIdRows.length > 0;
   const showSamples = DEMO_HOME && credentialsLoaded && !hasReal;
   const rows = [
     ...real.map(r => ({avatar: 'valu', ...r, time: timeAgo(r.at)})),
@@ -683,6 +687,7 @@ export default function HomeScreen({navigation}) {
             onClose={() => onIdentityAction('hide')}
           />
         ) : null}
+        <NewIdRows rows={newIdRows} navigation={navigation} below={!!slot || !!valuRow} blocked={identityStarting} />
         {showBalances ? (
           <View style={styles.balance} testID="home-balance">
             <Text style={[type.labelSmall, styles.text]}>Total Balance</Text>
@@ -724,7 +729,7 @@ export default function HomeScreen({navigation}) {
         {/* The free space between the top cards and Activity: requests at its top, or the empty state
             in its middle when nothing else is on Home. Activity stays at the bottom. */}
         <View style={styles.middle}>
-          <HomeRequests navigation={navigation} showEmpty={!slot && !valuRow} below={!!slot || !!valuRow} />
+          <HomeRequests navigation={navigation} showEmpty={!slot && !valuRow && !newIdRows.length} below={!!slot || !!valuRow || newIdRows.length > 0} />
         </View>
 
         <View style={styles.section}>

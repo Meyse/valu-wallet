@@ -27,12 +27,12 @@ import {
 } from 'verus-typescript-primitives';
 
 export const TESTNET = 'iJhCezBExJHvtyH3fGhNnt2NhU4Ztkf2yq';
-const RPC_URL = 'https://api.verustest.net';
-const HEIGHT = 5000;
+export const RPC_URL = 'https://api.verustest.net';
+export const HEIGHT = 5000;
 const keyOf = n => ECPair.fromPrivateKeyBuffer(Buffer.alloc(32, n), networks.verustest);
-const KEYS = {app: keyOf(1), user: keyOf(2)};
+export const KEYS = {app: keyOf(1), user: keyOf(2)};
 
-const idOf = (name, key, parent = TESTNET) => ({name, fqn: `${name}.VRSCTEST@`, iAddress: toIAddress(`${name}.VRSCTEST`, 'VRSCTEST'), key, parent});
+export const idOf = (name, key, parent = TESTNET) => ({name, fqn: `${name}.VRSCTEST@`, iAddress: toIAddress(`${name}.VRSCTEST`, 'VRSCTEST'), key, parent});
 // The app that asks, and three IDs with the user's key. SUB has another parent.
 export const APP = idOf('kaffee', KEYS.app);
 export const ALICE = idOf('alice', KEYS.user);
@@ -44,7 +44,7 @@ const IDENTITIES = [APP, ALICE, BOB, PARENT, SUB];
 export const world = {};
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
-const identityResult = id => ({
+export const identityResult = id => ({
   fullyqualifiedname: id.fqn,
   friendlyname: id.fqn,
   status: 'active',
@@ -52,7 +52,8 @@ const identityResult = id => ({
   identity: {
     version: 3,
     flags: 0,
-    primaryaddresses: [id.key.getAddress()],
+    // also: a second key that can sign with it.
+    primaryaddresses: [id.key, id.also].filter(Boolean).map(k => k.getAddress()),
     minimumsignatures: 1,
     name: id.name,
     identityaddress: id.iAddress,
@@ -68,7 +69,7 @@ const identityResult = id => ({
 
 const RPC = {
   getidentity: ([name]) => {
-    const id = IDENTITIES.find(i => i.iAddress === name || i.fqn === name);
+    const id = [...IDENTITIES, ...world.chain].find(i => i.iAddress === name || i.fqn === name);
     if (!id) throw new Error('Identity not found');
     return identityResult(id);
   },
@@ -90,12 +91,14 @@ const instance = {post: (url, body) => rpc(url, body), interceptors: {request: {
 const axios = {
   create: () => instance,
   isAxiosError: e => e?.isAxiosError === true,
+  get: async url => ({status: 200, data: await world.onGet?.(url)}),
   // The server that gets the answer.
   post: async (url, body, options) => {
     if (url.startsWith(RPC_URL)) return rpc(url, body);
-    world.posts.push({url, body: Buffer.from(body), options});
-    await world.onPost?.(world.posts.length);
-    return {status: 200, data: {}};
+    // A signed answer is bytes; an older login and an order for a new ID are objects.
+    world.posts.push({url, body: body instanceof Uint8Array ? Buffer.from(body) : body, options});
+    const data = await world.onPost?.(world.posts.length, {url, body});
+    return {status: 200, data: data ?? {}};
   },
 };
 export const mockAxios = {__esModule: true, default: axios, ...axios};
@@ -151,15 +154,17 @@ const account = (accountHash, testnet = true) => ({
 });
 export const accountOf = account;
 
+// world.chain: more IDs on the fake chain (idOf), for example one that a requester made meanwhile.
 // A new world: signed in on a testnet profile with ALICE. Returns the scope of the profile's session, as
 // Home binds it (bindKeptRequests).
 export function resetWorld({linked = [ALICE]} = {}) {
-  Object.assign(world, {rpc: [], posts: [], actions: [], linked, file: {}, offline: false, fileFails: false, onPost: null, onFile: null, rpcHold: null, onDispatch: null});
+  Object.assign(world, {rpc: [], posts: [], actions: [], linked, file: {}, offline: false, fileFails: false, onPost: null, onGet: null, onFile: null, rpcHold: null, onDispatch: null, chain: []});
   setState({
     authentication: {signedIn: true, activeAccount: account('A'), accounts: [account('A')], sessionEpoch: 1},
     deeplink: {id: null, data: null, url: null, parsingUrl: false, requestId: 1, passthrough: null},
     channelStore_vrpc: {vrpcEndpoints: state?.channelStore_vrpc?.vrpcEndpoints ?? {}},
     settings: {generalWalletSettings: {}},
+    coins: {activeCoinList: [], activeCoinsForUser: []},
     services: {stored: {}},
     attestation: {},
   });
