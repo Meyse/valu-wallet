@@ -32,6 +32,7 @@ export const RPC_URL = 'https://api.verustest.net';
 export const HEIGHT = 5000;
 const keyOf = n => ECPair.fromPrivateKeyBuffer(Buffer.alloc(32, n), networks.verustest);
 export const KEYS = {app: keyOf(1), user: keyOf(2)};
+export const USER_ADDRESS = KEYS.user.getAddress();
 
 export const idOf = (name, key, parent = TESTNET) => ({name, fqn: `${name}.VRSCTEST@`, iAddress: toIAddress(`${name}.VRSCTEST`, 'VRSCTEST'), key, parent});
 // The app that asks, and three IDs with the user's key. SUB has another parent.
@@ -79,6 +80,7 @@ const RPC = {
   getinfo: () => ({chainid: TESTNET, longestchain: HEIGHT, blocks: HEIGHT, name: 'VRSCTEST'}),
   getblock: () => ({time: nowSeconds() - 60, height: HEIGHT, hash: '0b'.repeat(32), confirmations: 1}),
 };
+world.identity = RPC.getidentity;
 // world.node: more methods for one test, or others in place of these ({method: params => result}).
 async function answerOf(body) {
   world.rpc.push(body.method);
@@ -88,6 +90,8 @@ async function answerOf(body) {
     if (!method) throw new Error(`No fake for ${body.method}`);
     return {id: body.id, result: await method(body.params ?? []), error: null};
   } catch (e) {
+    // A reply that was lost on the way.
+    if (e.isAxiosError) throw e;
     return {id: body.id, result: null, error: {code: e.code ?? -5, message: e.message}};
   }
 }

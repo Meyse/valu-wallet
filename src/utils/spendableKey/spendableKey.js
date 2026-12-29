@@ -46,9 +46,11 @@ import {
   verifyPendingIdentityFundingAtActiveHeight,
 } from './durableBroadcast';
 import {
+  assertGiftIdentitySupported,
   getCurrencyDisplay,
   getIdentityFromResult,
   getIdentityPrimaryAddresses,
+  giftIdentityControlError,
   toCurrencyTransferOutputs,
   toTransferDestination,
 } from './claimHelpers';
@@ -288,7 +290,7 @@ const isPureNativeUtxo = systemId => utxo => {
   );
 };
 
-const sumUtxoBalances = (systemId, utxos) => {
+export const sumUtxoBalances = (systemId, utxos) => {
   const balances = new Map();
 
   for (const utxo of utxos) {
@@ -672,7 +674,7 @@ const getClaimableIdentities = (identityResults, claimAddress) => {
         identity.minimumsignatures || identity.minimumSignatures || 0,
       );
       const active = result.status == null || result.status === 'active';
-      let unsupportedReason = null;
+      let unsupportedReason = giftIdentityControlError(identity);
 
       if (!active) {
         unsupportedReason = 'Identity is not active.';
@@ -1304,6 +1306,7 @@ const applyClaimedIdentityAddresses = ({
   privateAddress,
   removePrivateAddress,
 }) => {
+  assertGiftIdentitySupported(identity);
   identity.setPrimaryAddresses([destinationAddress]);
 
   if (privateAddress) {
@@ -1312,6 +1315,13 @@ const applyClaimedIdentityAddresses = ({
     identity.privateAddresses = [];
   }
 };
+
+// Replacing the primary key gives the wallet the whole identity only if it controls its own recovery and
+// revocation (as Verus Mobile). Else the funds go to the wallet itself.
+const controlsClaimedIdentity = (identity, address) =>
+  [identity.recoveryAuthority, identity.revocationAuthority].every(
+    authority => authority == null || authority.toAddress() === address,
+  );
 
 const buildCombinedIdentityAndSweepTransaction = async ({
   claimPlan,
@@ -1323,17 +1333,20 @@ const buildCombinedIdentityAndSweepTransaction = async ({
   availableUtxos,
 }) => {
   const fundingUtxos = uniqueUtxos(availableUtxos);
-  const {feeCoins, outputs} = getSweepOutputPlan({
-    system,
-    destinationAddress: identity.identityAddress,
-    availableUtxos: fundingUtxos,
-    includesIdentityUpdate: true,
-  });
-
   const updatableIdentity = await getUpdatableIdentity(
     system.systemId,
     identity.result,
   );
+  const selfControlled = controlsClaimedIdentity(
+    updatableIdentity.identity,
+    identity.identityAddress,
+  );
+  const {feeCoins, outputs} = getSweepOutputPlan({
+    system,
+    destinationAddress: selfControlled ? identity.identityAddress : destinationAddress,
+    availableUtxos: fundingUtxos,
+    includesIdentityUpdate: true,
+  });
 
   applyClaimedIdentityAddresses({
     identity: updatableIdentity.identity,
@@ -1343,7 +1356,7 @@ const buildCombinedIdentityAndSweepTransaction = async ({
   });
   const spentIdentityUtxos = getIdentityUtxosUsed(identity, fundingUtxos);
   const changeAddress =
-    spentIdentityUtxos.length > 0
+    selfControlled && spentIdentityUtxos.length > 0
       ? identity.identityAddress
       : destinationAddress;
   const updateTx = await createUpdateIdentityWithCurrencyTransferTx({

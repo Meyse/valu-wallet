@@ -63,6 +63,11 @@ export const PAIRS = [
   ...['borderField', 'accent', 'error', 'success'].map(fg => ({fg, bg: ['sheetTall', 'fillField'], kind: 'graphic', where: `Request sheet: name field edge or mark (${fg})`})),
   {fg: 'success', bg: ['sheetTall'], kind: 'text', where: 'Request sheet: "This name is free."'},
   ...['actionReceive', 'actionSell', 'discWarning', 'discQuiet'].map(disc => ({fg: 'textOnAccent', bg: [disc], kind: 'graphic', ...(disc === 'actionSell' ? {set: 'light'} : null), where: `Request sheet: icon in the ${disc} disc of a row`})),
+  // The text field of a request page (requests/fields.js): amount, recipient, password of a link.
+  {fg: 'text', bg: ['sheetTall', 'fillFieldSoft'], kind: 'text', where: 'Request sheet: text field'},
+  {fg: 'textSecondary', bg: ['sheetTall', 'fillFieldSoft'], kind: 'text', where: 'Request sheet: currency in the amount field'},
+  {fg: 'textPlaceholder', bg: ['sheetTall', 'fillFieldSoft'], kind: 'text', where: 'Request sheet: placeholder of a text field'},
+  ...['borderFieldStrong', 'accent', 'error'].map(fg => ({fg, bg: ['sheetTall', 'fillFieldSoft'], kind: 'graphic', where: `Request sheet: edge of a text field (${fg})`})),
   {fg: 'error', bg: ['sheetTall'], kind: 'text', where: 'Edit profile (iOS): Name footer error on the sheet'},
   {fg: 'textOnAccent', bg: ['#5E5E61'], kind: 'large', where: 'Profile photo placeholder: the letter on the grey gradient (lighter end)'},
   // Create a Valu@ address (mockup v2): the added part after the typed name, the prepared tag (its

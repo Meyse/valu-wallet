@@ -233,7 +233,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
           await withTimeLimit(Promise.resolve(s.type.check({request, detail: s.detail, index: s.index})));
           if (!alive) return;
         }
-        if (!runRef.current || renewRun.current) runRef.current = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex)});
+        if (!runRef.current || renewRun.current) runRef.current = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex), session: sessionScope?.sessionEpoch});
         renewRun.current = false;
         if (!secret && !leaving.current) {
           const first = {view: views[0], requester, destination, request};
@@ -257,7 +257,15 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         if (found.kind !== 'expired') return alive && setCheck({phase: 'problem', problem: found});
         // Expired, but it was answered, or a transaction of it went out: never "nothing was sent".
         await keptRequestsSettled();
-        const kept = createRun({hex, owner, steps, saved: progressOf(hex)});
+        const kept = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex), session: sessionScope?.sessionEpoch});
+        // A payment whose result is not known yet, or that only misses its result page, goes on: else the
+        // user would pay a new request a second time.
+        // Not after this sheet did that already: then the request is over.
+        const goesOn = kept.unfinished() || steps.some((s, p) => s.type.noReply && kept.wasDone(p) && !runRef.current?.answered(p));
+        if (alive && goesOn && !kept.isUnknown() && !requestAnswered(hex)) {
+          runRef.current = kept;
+          return setCheck({phase: 'ready', late: true, requester: null, views: steps.map(s => s.type.read({request, detail: s.detail, index: s.index}))});
+        }
         const problem = !repeats && requestAnswered(hex) ? PROBLEM.answered : kept.isUnknown() ? PROBLEM.notKnown : kept.hasSent() ? notDelivered(e, true) : found;
         if (alive) setCheck({phase: 'problem', problem});
       }
@@ -330,13 +338,19 @@ function OpenRequest({navigation, route, hex: openedHex}) {
     };
   };
 
+  // A step whose lookups depend on the ones before it: these end first, also one that went out in an
+  // earlier look (its answer brings what it claimed into the wallet) (`loadsInTurn`).
+  const waitsTurn = p => steps[p].type.loadsInTurn === true && !steps.slice(0, p).every((s, q) => run?.answered(q));
+
   // 3. What the steps need from the network. Not for a step that is done: it uses what it kept.
   useEffect(() => {
     if (!ready || !idReady || (needsId && !identity)) return undefined;
+    // A transaction with an open result comes first, whatever the other steps need; then all is looked up.
+    if (run?.unfinished() || check.late) return undefined;
     let alive = true;
     setLoads({});
     steps.forEach((step, p) => {
-      if (!step.type.load || run.wasDone(p)) return;
+      if (!step.type.load || run.usesKept(p) || waitsTurn(p)) return;
       withTimeLimit(
         Promise.resolve().then(() => step.type.load(argsOf(p))),
         CHECK_TIME_LIMIT_MS,
@@ -351,7 +365,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
     // The arguments of load are all fixed by these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, idReady, loadKey, steps]);
-  const isLoaded = p => !steps[p].type.load || run?.wasDone(p) || loads[p]?.key === loadKey;
+  const isLoaded = p => !steps[p].type.load || run?.usesKept(p) || waitsTurn(p) || loads[p]?.key === loadKey;
 
   const requesterName = check.requester?.name ?? UNKNOWN_REQUESTER;
   // The steps of a request that sent a transaction before and was not answered: these go again without a
@@ -373,7 +387,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const made = offer ? newIdOfRequest(newIds, offer) : null;
   const gotOne = made?.status === 'ready' || made?.reason === 'shared';
   const canOffer =
-    !!offer && !gotOne && ready && idReady && needsId && !send.problem && send.phase === 'idle' && !keptKey && !answering.unchecked.length &&
+    !!offer && !gotOne && ready && !check.late && !run?.unfinished() && idReady && needsId && !send.problem && send.phase === 'idle' && !keptKey && !answering.unchecked.length &&
     !linked.ids.some(i => offer.ownIDs.includes(i.iAddress)) && !steps.some((s, p) => run?.answered(p));
   const asksNewId = canOffer && (!identity || pickedKey === NEW_ID || (offer.only && !pickedKey));
   const sessionIsOpen = () => {
@@ -407,14 +421,24 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       text: keptKey ? 'The ID you used for this request is not in this profile now.' : linked.ids.length ? 'No ID in this profile may answer this request.' : 'This profile has no VerusID to answer with.',
     };
   }
-  const waitsForSteps = !problem && !asksNewId && ready && idReady && steps.some((s, p) => !isLoaded(p));
+  const waitsForSteps = !problem && !asksNewId && ready && idReady && !run?.unfinished() && !check.late && steps.some((s, p) => !isLoaded(p));
   const loading = !problem && (!ready || !idReady || waitsForSteps || !!flow?.loading);
   // Ready to go on with a request that sent a transaction before.
-  if (resume && !loading && !problem && send.phase === 'idle' && steps.every((s, p) => run.wasDone(p))) problem = notDelivered({plain: true, message: 'The answer did not go out yet.'}, true);
+  const allDone = resume && !loading && !problem && send.phase === 'idle' && steps.every((s, p) => run.wasDone(p));
+  const noReply = steps.length > 0 && steps.every(s => s.type.noReply === true);
+  if (allDone && !noReply) problem = notDelivered({plain: true, message: 'The answer did not go out yet.'}, true);
+  // A transaction of an earlier look with no known result: Try again goes on with that same one.
+  if (!loading && !problem && send.phase === 'idle') problem = run?.unfinished() ?? null;
   const working = send.phase === 'working' || newIdForm.working || !!flow?.working;
 
   const close = () => {
     if (!busy.current && !flow?.working) navigation.goBack();
+  };
+
+  // Every check and lookup again. The old answers count no more from now on.
+  const lookAgain = () => {
+    setCheck({phase: 'checking'});
+    setAttempt(a => a + 1);
   };
 
   // The steps of `list` in order, then the next page or the reply.
@@ -429,11 +453,13 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       if (!mounted.current || !sessionScopeIsCurrent(store.getState(), sessionScope)) throw Object.assign(new Error('The profile changed.'), {code: 'SESSION_CHANGED'});
     };
     let delivering = false;
+    // The answers of an earlier look, before the checks of this one are complete.
+    const recovers = !!run.unfinished();
     try {
       assertActive();
       // Answered meanwhile (another sheet of the same request), or expired while the sheet was open.
       if (!repeats && requestAnswered(hex)) throw Object.assign(new Error('Answered'), {problem: PROBLEM.answered});
-      if (!run.hasSent()) assertTimes();
+      if (!run.hasSent() && !run.unfinished()) assertTimes();
       setSend({phase: 'working', problem: shown});
       for (const p of list) {
         if (run.answered(p)) continue;
@@ -443,7 +469,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
           sessionScope,
           assertActive,
           assertInTime: assertTimes,
-          resumed: run.wasDone(p),
+          resumed: run.usesKept(p),
         });
       }
       const next = run.next();
@@ -451,7 +477,9 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         assertActive();
         setConfirm(null);
         setSend({phase: 'idle'});
-        setPos(next);
+        // The other steps get every check and lookup again before their page shows.
+        if (recovers || check.late || steps[next].type.loadsInTurn) lookAgain();
+        setPos(recovers ? null : next);
         return;
       }
       delivering = true;
@@ -476,10 +504,25 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       const known = problemOf(e);
       if (known.kind === 'expired') return setSend({phase: 'idle', problem: run.hasSent() ? notDelivered(e, true) : known});
       setSend({phase: 'idle', error: e?.plain ? e.message : isNetworkFailure(e) ? PROBLEM.offline.text : 'This did not work. Nothing was sent. Try again.'});
+      // What the page showed is not true any more: it looks everything up again, under this message.
+      if (e?.reload) lookAgain();
     } finally {
       busy.current = false;
     }
   };
+
+  // Steps done in an earlier look at this request come first, by themselves.
+  const doneBefore = () => steps.map((s, p) => p).filter(p => run.usesKept(p) && !run.answered(p));
+  const doneBeforeRef = useRef(doneBefore);
+  doneBeforeRef.current = doneBefore;
+  // Everything went out in an earlier look and nobody waits for a reply: the result shows at once.
+  // The same for the steps that went out before the request ended (`late`); the check then runs again.
+  const finish = (allDone && noReply) || (!!check.late && !loading && !problem && send.phase === 'idle' && doneBefore().length > 0);
+  const goRef = useRef(go);
+  goRef.current = go;
+  useEffect(() => {
+    if (finish) goRef.current(check.late ? doneBeforeRef.current() : steps.map((s, p) => p));
+  }, [finish, steps, check.late]);
 
   // From the page of step p on: this step and the ones after it that need no page of their own.
   const withInline = p => {
@@ -488,8 +531,6 @@ function OpenRequest({navigation, route, hex: openedHex}) {
     return list;
   };
   const leadingInline = () => (steps[0]?.type.inline ? withInline(0) : []);
-  // Steps done in an earlier look at this request come first, by themselves.
-  const doneBefore = () => steps.map((s, p) => p).filter(p => run.wasDone(p) && !run.answered(p));
 
   const tapStep = p => {
     if (busy.current) return;
@@ -508,12 +549,13 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const retry = () => {
     if (ready && flow) return flow.retry();
     if (problem.kind === 'undelivered') return go(steps.map((s, p) => p), null, problem);
+    if (problem.kind === 'unfinished') return go(doneBefore(), null, problem);
     if (problem.kind === 'stale') {
       renewRun.current = true;
       setPos(null);
     }
     setSend({phase: 'idle'});
-    setAttempt(a => a + 1);
+    lookAgain();
   };
 
   // Leaving (X, Back, a swipe down): an open request stays on Home until it is answered, dismissed
@@ -572,12 +614,20 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       <RequesterPill name={requesterName} signature={check.requester.signature} onPress={onPress} testID={testID} />
     ) : null;
 
+  // What the user must still know after the steps that are done.
+  const afterwords = values => steps.map((s, p) => (values[p] == null ? null : s.type.afterword?.({value: values[p]}) ?? null)).filter(Boolean);
+
+  // On each page after such a step, also a page with a problem: the user can stop there.
+  const doneNotes = combined && run ? afterwords(run.values()) : [];
+  const doneNotice = doneNotes.length ? <Notice testID="request-afterword" text={doneNotes.join(' ')} /> : null;
+
   const mainContent = nav => {
     if (problem) {
       return (
         <>
           {problem.kind === 'untrusted' ? <RequesterPill name={UNKNOWN_REQUESTER} signature="invalid" /> : pill(ready ? toRequester(nav) : undefined)}
           <ProblemState title={problem.title} text={problem.text} />
+          {doneNotice}
           {problem.kind === 'noId' && neededRows.length ? <FactsCard rows={neededRows} testID="request-needed-ids" /> : null}
         </>
       );
@@ -615,6 +665,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         <>
           {pill(toRequester(nav))}
           <Heading title={`Request: ${steps.length} steps`} body={`${requesterName} asks you to ${inOrder(steps.map(s => s.type.verb))}.`} />
+          {doneNotice}
           {idRow}
           {unchecked}
           <RowsCard testID="request-steps">
@@ -632,6 +683,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       <>
         {pill(toRequester(nav))}
         <Heading title={`Request: ${type.topic(args)}`} body={type.summary(args)} />
+        {doneNotice}
         {idRow}
         {unchecked}
         <type.Page {...args} />
@@ -661,9 +713,9 @@ function OpenRequest({navigation, route, hex: openedHex}) {
     return {
       label: words.label,
       disabled: words.disabled,
-      onPress: words.opens !== undefined ? () => openDetail(words.opens, nav) : () => tapStep(shownPos),
+      onPress: words.onPress ?? (words.opens !== undefined ? () => openDetail(words.opens, nav) : () => tapStep(shownPos)),
       testID: 'request-confirm',
-      loading: working && !confirm,
+      loading: (working && !confirm) || !!words.loading,
     };
   };
   const footer = problem ? (
@@ -678,9 +730,11 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const result = () => {
     const {delivered, values} = send;
     if (combined) {
+      const notes = afterwords(values);
+      const before = notes.length ? `${notes.join(' ')} ` : '';
       return delivered === 'redirect'
-        ? {title: 'All steps done', body: `Finish on ${destination.host}. You finished ${steps.length} steps for:`}
-        : {title: 'All steps done', body: `You finished ${steps.length} steps for:`};
+        ? {title: 'All steps done', body: `${before}Finish on ${destination.host}. You finished ${steps.length} steps for:`}
+        : {title: 'All steps done', body: `${before}You finished ${steps.length} steps for:`};
     }
     return (
       single.result?.({...argsOf(0), value: values[0], delivered}) ??

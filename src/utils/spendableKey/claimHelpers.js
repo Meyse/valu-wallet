@@ -87,6 +87,11 @@ export const toTransferDestination = address => {
   });
 };
 
+export const assertGiftIdentitySupported = identity => {
+  const reason = giftIdentityControlError(identity);
+  if (reason) throw new Error(reason);
+};
+
 export const getCurrencyDisplay = async (systemId, currencyId) => {
   try {
     const currencyRes = await getCurrency(systemId, currencyId);

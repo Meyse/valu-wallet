@@ -22,6 +22,17 @@ import {
   sessionScopeIsCurrent,
 } from '../actions/actions/updates/sessionRequests';
 
+// A link that holds a key is never stored here, whatever screen opens it (redesign/requests/types/
+// claimFunds.js). The old claim screen still stores its own for the recovery of a broadcast.
+export const isSecretLink = hex => {
+  try {
+    const {holdsSecret} = require('../redesign/requests/registry');
+    return holdsSecret({hex});
+  } catch (e) {
+    return false;
+  }
+};
+
 const parserIsCurrent = (state, source) =>
   state.deeplink.requestId === source.requestId &&
   sessionScopeIsCurrent(state, source.sessionScope);
@@ -41,7 +52,13 @@ function* handleDeeplinkUrl(action) {
 
     try {
      // if (urlstring.length >= MAX_DEEPLINK_STRING_LENGTH) throw new Error(`Deeplink URL max length exceeded. Length: ${urlstring.length}, Max: ${MAX_DEEPLINK_STRING_LENGTH}`);
-      const url = new URL(urlstring);
+      let url;
+      try {
+        url = new URL(urlstring);
+      } catch (_) {
+        // The error of the parser has the link in it.
+        throw new Error('This link cannot be read.');
+      }
 
       const isInternalProtocol = url.protocol === `${DEEPLINK_PROTOCOL_URL_STRING}${VERUS_MOBILE_GENERIC_REQUEST_HANDLER_ID}:`;
 
@@ -87,7 +104,12 @@ function* handleDeeplinkUrl(action) {
               `${DEEPLINK_PROTOCOL_URL_STRING}://`,
               `${DEEPLINK_PROTOCOL_URL_STRING}${VALU_MOBILE_GENERIC_REQUEST_HANDLER_ID}://`
             );
-            yield call([Linking, Linking.openURL], redirectUrl);
+            try {
+              yield call([Linking, Linking.openURL], redirectUrl);
+            } catch (_) {
+              // The error of the system has the whole link in it, which can hold a key.
+              throw new Error('The request could not be opened in Valu Mobile. Try again, or open it here.');
+            }
             return;
           }
         }
@@ -96,7 +118,7 @@ function* handleDeeplinkUrl(action) {
         let savedPendingRequest = null;
 
         try {
-          savedPendingRequest = yield call(savePendingDeeplinkRequest, {
+          savedPendingRequest = isSecretLink(requestBufferString) ? null : yield call(savePendingDeeplinkRequest, {
             requestBufferString,
             uri: parseUri,
           });

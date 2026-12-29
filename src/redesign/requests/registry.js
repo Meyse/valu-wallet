@@ -20,6 +20,7 @@
 //   secret       optional. True, or secret(detail) -> boolean: the request holds a key that spends or
 //                private data in readable form. It is never kept: no Home row, no
 //                storage, no log.
+//   noReply      optional. True: its answer never has details (a payment, a claim): nothing goes back.
 //   repeats(request)  optional. True: the same request may be answered more than once (a standing QR code).
 //
 //   title        the title of the sheet: 'Sign In'.
@@ -39,6 +40,9 @@
 //                A connection failure shows "No connection" with Try again; problemError() refuses. It runs
 //                again when the ID changes.
 //
+//   loadsInTurn  optional. True: load runs only when the steps before it are done (what it looks up depends
+//                on them), so `loaded` is null in `step` until then.
+//
 //   topic(a) -> 'Sign in'      the heading is "Request: <topic>".
 //   summary(a) -> string       the one line under it.
 //   verb         'sign in': "<Requester> asks you to sign in and then pay."
@@ -50,8 +54,9 @@
 //                openDetail(param).
 //                choice is kept in the profile's file with a sent transaction: never put a key in it.
 //   DetailPage(a)              optional: that page. It gets `param`. detailTitle(param) -> its title.
-//   button(a) -> 'Sign in' or {label, disabled, opens}   the blue button; it names the result.
-//                opens: a param for DetailPage (the user must look there first).
+//   button(a) -> 'Sign in' or {label, disabled, opens, onPress, loading}   the blue button; it names the
+//                result. opens: a param for DetailPage (the user must look there first). onPress: the tap
+//                stays on the page and does this (open a locked key), with `loading` while it runs.
 //   confirm(a) -> null or {title, body, facts, note, button, warning}   optional: the second confirm sheet.
 //                Only for payments and ID changes (Max, 2026-12-29).
 //
@@ -65,8 +70,18 @@
 //                broadcast returns the kept value and does not call fn. Then `resumed` is true and `loaded`
 //                is null: use the value. An error of fn counts as "result not known" and the step never runs
 //                again, unless it has code 'NOT_SENT' (nothing left the phone).
+//                An error with `reload: true` looks everything up again and shows its message over the page
+//                (a price that changed after the review).
+//   resumes      optional. True: a transaction whose result is not known can go on. fn gets {kept, keep}:
+//                await keep(value) writes the SIGNED transaction down before it goes out (JSON, never a
+//                key); after that, "Try again", a second look or a restart runs answer again with
+//                `resumed`, and fn gets that value as `kept`. fn may then only look that transaction up and
+//                send those same bytes, never make another one.
+//   unfinished(kept) -> {title, text}   optional: the words of that page (PROBLEM.unfinished).
 //
-//   result({...a, value, delivered}) -> {title, body}   optional: the words of the result sheet.
+//   result({...a, value, delivered}) -> {title, body, icon}   optional: the words of the result sheet.
+//   afterword({value}) -> string or null   optional: what the user must still know after it. A request with
+//                more steps shows it on each page after the step and in the result.
 //   noResult     optional. True: a request with only this step closes after its button, with no result sheet.
 //   homeLine(a) -> 'Asks you to sign in'     the line of the open request on Home.
 //   activityLine({...a, delivered}) -> string or null   the Activity row, words only. null: no row.
