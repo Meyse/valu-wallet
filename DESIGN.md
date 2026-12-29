@@ -1166,6 +1166,42 @@ answered, dismissed or expired. An answered one is an Activity row ("You signed
 in as alice@"). A link that holds a key that spends has no row and is never
 stored.
 
+##### New ID and older login
+
+Decision of 2026-12-29 (mock-up `newid`). Code: `requests/newId/`,
+`requests/olderLogin/`, `types/newId.js`, `types/olderLogin.js`.
+
+- New ID: the page of the sign-in ("Request: Sign in", "This profile has no
+  VerusID. <Requester> can make one for you."), then "Choose a name" with the
+  name field (`NameField`), one card (the clock "Ready in about 5 minutes" /
+  "Home shows when you can sign in"; the pencil "The name, an address and a
+  signature" / "Sent to <host>") and the blue "Request this ID".
+- `NameField`: a text field on the sheet (56 high, radius 20, the 3:1 edge,
+  blue when focused, red with an error). The rest of the ID (".club@") stands
+  behind the name in `textSecondary`; a long one, or large text, goes on its
+  own line. Under the field one line: "Everyone can see this name. You cannot
+  change it later.", "Checking…", "This name is free." in `success` with the
+  check mark, "This name is taken. Try another one." in `error` with the
+  warning mark. Never colour alone.
+- A fixed name of the request is a fact ("Your new ID"), not a field.
+- With an ID that fits, the sign-in page stays first. "Choose an ID" has the
+  extra choice "Request a new ID".
+- Do not: say who pays. The request format has no word on it.
+- After the order: the result sheet "Your ID is on its way", then a Home row in
+  the form of the [Valu ID row](#valu-id-row), under the card of the slot and
+  above the requests: "Making your ID", "Your ID is taking longer" (after 10
+  minutes), "Your ID is ready" / "Sign in to <requester> as <ID>" (a tap opens
+  the sign-in), "Your ID was not made" ("Try again" while the request is open).
+  A ready or failed row has a close mark; one on its way gets it after a day.
+- Do not: use the words "Valu ID" for these. That is Valu's own free ID, with
+  its own row and its own record.
+- Older login (LoginConsentRequest): the sign-in page with no expiry row. Extra
+  parts, each only when the request has it: the credential it brings (a row
+  with "Saved in this wallet" and the issuer; a tap shows its fields), a text to
+  agree to ("By signing in you agree to this: …"), the new ID page. A request
+  that only brings a credential is "Request: New credential" with "Save
+  credential" and no ID row.
+
 ### Card (welcome card)
 
 Not on Home since 2026-12-17 (Max: no "Welcome to Valu Wallet" card). The values
@@ -1365,42 +1401,6 @@ sections in `credentials/credentialSections.js`, sheet
   title ("Pass" or "Credential") stays as the screen reader header in its
   place. Android: the handle, the X at 20 dp and the title next to it.
   One close control per sheet.
-
-##### New ID and older login
-
-Decision of 2026-12-29 (mock-up `newid`). Code: `requests/newId/`,
-`requests/olderLogin/`, `types/newId.js`, `types/olderLogin.js`.
-
-- New ID: the page of the sign-in ("Request: Sign in", "This profile has no
-  VerusID. <Requester> can make one for you."), then "Choose a name" with the
-  name field (`NameField`), one card (the clock "Ready in about 5 minutes" /
-  "Home shows when you can sign in"; the pencil "The name, an address and a
-  signature" / "Sent to <host>") and the blue "Request this ID".
-- `NameField`: a text field on the sheet (56 high, radius 20, the 3:1 edge,
-  blue when focused, red with an error). The rest of the ID (".club@") stands
-  behind the name in `textSecondary`; a long one, or large text, goes on its
-  own line. Under the field one line: "Everyone can see this name. You cannot
-  change it later.", "Checking…", "This name is free." in `success` with the
-  check mark, "This name is taken. Try another one." in `error` with the
-  warning mark. Never colour alone.
-- A fixed name of the request is a fact ("Your new ID"), not a field.
-- With an ID that fits, the sign-in page stays first. "Choose an ID" has the
-  extra choice "Request a new ID".
-- Do not: say who pays. The request format has no word on it.
-- After the order: the result sheet "Your ID is on its way", then a Home row in
-  the form of the [Valu ID row](#valu-id-row), under the card of the slot and
-  above the requests: "Making your ID", "Your ID is taking longer" (after 10
-  minutes), "Your ID is ready" / "Sign in to <requester> as <ID>" (a tap opens
-  the sign-in), "Your ID was not made" ("Try again" while the request is open).
-  A ready or failed row has a close mark; one on its way gets it after a day.
-- Do not: use the words "Valu ID" for these. That is Valu's own free ID, with
-  its own row and its own record.
-- Older login (LoginConsentRequest): the sign-in page with no expiry row. Extra
-  parts, each only when the request has it: the credential it brings (a row
-  with "Saved in this wallet" and the issuer; a tap shows its fields), a text to
-  agree to ("By signing in you agree to this: …"), the new ID page. A request
-  that only brings a credential is "Request: New credential" with "Save
-  credential" and no ID row.
 
 ### Valu ID row
 
