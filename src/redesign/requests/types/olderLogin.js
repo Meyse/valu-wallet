@@ -15,11 +15,13 @@ import {
 import {offerOfLogin} from '../newId/offer';
 import {FactsCard, InfoRow, Notice, RowsCard} from '../parts';
 import {PROBLEM, problemError} from '../problems';
-import {checkLogin} from '../olderLogin/check';
-import {checkCredential, keepCredential} from '../olderLogin/credential';
-import {deliverLogin} from '../olderLogin/deliver';
 import {destinationOfLogin, hasContext, oldScreenParts, readLogin} from '../olderLogin/read';
 import signIn from './signIn';
+
+// Late imports: these load the Redux store and the network, and the registry is also read without them.
+const checks = () => require('../olderLogin/check');
+const credentials = () => require('../olderLogin/credential');
+const delivery = () => require('../olderLogin/deliver');
 
 const offerOf = request => offerOfLogin(request, {answers: destinationOfLogin(request).kind !== 'none'});
 // Nothing goes back to the requester: the request only brings a credential.
@@ -69,7 +71,7 @@ export default {
     if (view.credentials.length > 1) throw problemError(PROBLEM.unsupported);
     return {...view, expires: null, encrypted: false, asksStorage: false, makesId: offerOf(request)?.only === true};
   },
-  load: async ({request, view}) => ({credential: view.credentials.length ? await checkCredential(view.credentials[0], request.system_id) : null}),
+  load: async ({request, view}) => ({credential: view.credentials.length ? await credentials().checkCredential(view.credentials[0], request.system_id) : null}),
 
   signs: request => !onlySaves({request}),
   topic: a => (onlySaves(a) ? 'New credential' : 'Sign in'),
@@ -82,7 +84,7 @@ export default {
   // The answer itself is made and signed at delivery. The credential is saved first: one that cannot be
   // saved stops the request, so the requester never reads "signed in" for a credential that got lost.
   answer: async ({request, loaded, view, sessionScope, assertActive}) => {
-    if (loaded.credential) await keepCredential(loaded.credential, {accountHash: sessionScope.accountHash, assertActive});
+    if (loaded.credential) await credentials().keepCredential(loaded.credential, {accountHash: sessionScope.accountHash, assertActive});
     return {details: onlySaves({request}) ? [] : [view]};
   },
 
@@ -113,7 +115,7 @@ export default {
       return request;
     },
     detailOf: request => request,
-    check: checkLogin,
+    check: request => checks().checkLogin(request),
     // No expiry in this format. The age of the signature is part of the check.
     assertInTime: () => {},
     // An ID on the chain that the login is for.
@@ -126,6 +128,6 @@ export default {
     }),
     destinationOf: destinationOfLogin,
     offerOf,
-    deliver: deliverLogin,
+    deliver: a => delivery().deliverLogin(a),
   },
 };

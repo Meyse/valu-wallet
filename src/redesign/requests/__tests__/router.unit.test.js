@@ -86,6 +86,18 @@ describe('what the app does with a request', () => {
     expect(routeForDeeplink({id: GENERIC, data})?.route).toBe('RedesignRequest');
     expect(routeForDeeplink({id: GENERIC, data, passthrough: {fqnToAutoLink: 'alice@'}})).toBeNull();
   });
+  it('the registry loads without the Redux store (credentialRequests.js reads it before the store is there)', () => {
+    jest.isolateModules(() => {
+      let loaded = false;
+      jest.doMock('../../../store', () => {
+        loaded = true;
+        return {};
+      });
+      require('../registry');
+      expect(loaded).toBe(false);
+    });
+    jest.doMock('../../../store', () => ({__esModule: true, default: require('../testKit').mockStore}));
+  });
   it('every type has its own file name as id, and a finished one has the whole contract', () => {
     const {readdirSync} = require('fs');
     const files = readdirSync(require('path').join(__dirname, '../types')).map(f => f.replace(/\.js$/, ''));
