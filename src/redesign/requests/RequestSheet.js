@@ -716,7 +716,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       return (
         <>
           {pill(toRequester(nav))}
-          {newIdForm.page(identity && !offer.only ? <IdRow identity={{name: 'A new ID'}} verb="Sign in as" onPress={working ? undefined : () => open('ids', nav)} /> : null)}
+          {newIdForm.page(identity && !offer.only ? <IdRow identity={{name: 'A new ID', spoken: 'a new ID'}} verb="Sign in with" onPress={working ? undefined : () => open('ids', nav)} /> : null)}
         </>
       );
     }

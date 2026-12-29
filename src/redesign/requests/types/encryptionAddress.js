@@ -7,7 +7,7 @@ import {APP_ENCRYPTION_REQUEST_VDXF_KEY, AUTHENTICATION_REQUEST_VDXF_KEY} from '
 import {assertRequestTimesValid} from '../../credentials/credentialRequests';
 import {FactsCard, InfoRow, Notice, PageButton, RowsCard} from '../parts';
 import {problemError, PROBLEM} from '../problems';
-import {answerRows, approval, approvedBy, encryptedForOf, expiryOf, inSendTime} from '../requestFacts';
+import {answerRows, approval, approvedBy, encryptedForOf, expiryOf, hasSignIn, inSendTime} from '../requestFacts';
 import {NOTHING_SENT} from '../words';
 
 const SPENDING = {key: 'spending', title: 'Spending key'};
@@ -54,7 +54,7 @@ function Page(a) {
             testID="encrypt-spending"
           />
         ) : null}
-        {answerRows({destination, expires: view.expires, encrypted: true, what: 'Address and keys'}).map(({key, ...row}) => (
+        {answerRows({destination, expires: view.expires, encrypted: true, withId: hasSignIn(a.request), what: 'Address and keys'}).map(({key, ...row}) => (
           <InfoRow key={key} {...row} testID={`encrypt-${key}`} />
         ))}
       </RowsCard>

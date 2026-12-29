@@ -1109,7 +1109,8 @@ The page, top to bottom:
 
 1. The requester pill (`RequesterPill`). "Signature valid" only after every
    check passed. "Not signed" for a link or an invoice with no signature (no
-   lock). A tap opens Requester, one level down.
+   lock). A tap opens Requester, one level down. The name shows in full, on more
+   lines when it is long, with a break at a dot: who asks is safety information.
 2. "Request: <what>" and one line (`Heading`).
 3. The ID that answers (`IdRow`). More than one ID fits: a chevron, and a tap
    opens "Choose an ID" one level down. No row when no ID signs.
@@ -1124,6 +1125,18 @@ The page, top to bottom:
   what leaves, where it goes, the cost, the expiry.
 - Do: write short plain sentences, and say each thing once. No category label
   above a heading.
+- Do: let a sentence wrap. Only a value that is one long word (an address, a
+  hash) is one line, shortened in the middle; a tap shows it in full.
+- Do: say that the ID goes along when a sign-in stands next to signed data, a
+  shared credential or an address: "Your ID goes with it" in the row that says
+  where the answer goes, "the details below and your ID" in the line of a share.
+- Do: show one request sheet at a time (`oneSheet.js`). A new link takes the
+  place of the open sheet, which stays as a row on Home. A sheet that is checked,
+  has a confirm sheet open, sends, shows its result, or can have no row (a link
+  with a key) keeps its place; the new link waits until it lets go.
+- Do: keep the end of the page above the button area, whatever its height
+  (`SheetScreen.js`). iOS 26 and later: the area lies over the scroll view and is
+  filled with the sheet colour; the page has its measured height as inset.
 - Do: use the row discs by meaning. Blue `actionReceive`: a thing that happens
   or leaves (`action`). Teal `actionSell`: a key or a lock (`key`). Amber
   `discWarning` `#B56A12`: a risk (`warning`), always with a word. Grey

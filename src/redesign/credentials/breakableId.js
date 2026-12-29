@@ -6,6 +6,10 @@ import {Platform} from 'react-native';
 
 export const ZWSP = '​';
 
+// The full name of an identity wraps at its dots ("TestBob.antafri." / "VRSCTEST@"), on both platforms. Only for text
+// that has the plain name in its accessibility label.
+export const breakAtDots = name => (typeof name === 'string' ? name.replace(/\.(?=\S)/g, `.${ZWSP}`) : name);
+
 export const breakableId = (id, platform = Platform.OS) => {
   const text = String(id ?? '');
   if (platform !== 'ios') return text;

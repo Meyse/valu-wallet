@@ -98,17 +98,16 @@ jest.mock('../../accounts/accountActions', () => ({
 const mockAccount = {id: 'A', accountHash: 'A', testnetOverrides: {VRSC: 'VRSCTEST'}, keys: {}, seeds: {}};
 // The sheet: only its name on Home (as after its check) and its hold (requests/oneSheet.js).
 let mockHolds = false;
-const mockSheet = ({route}) => {
-  const {useEffect} = require('react');
-  const {rememberRequest} = require('../../credentials/credentialRequests');
+const mockRemember = (...args) => require('../../credentials/credentialRequests').rememberRequest(...args);
+function MockSheet({route}) {
   const {requestHex: hex} = route.params;
   require('../oneSheet').useHoldSheet(mockHolds);
-  useEffect(() => rememberRequest(hex, {kind: route.name === 'RedesignShareRequest' ? 'share' : 'signIn', title: 'kaffee@', body: 'Asks'}), [hex, route.name]);
+  require('react').useEffect(() => mockRemember(hex, {kind: route.name === 'RedesignShareRequest' ? 'share' : 'signIn', title: 'kaffee@', body: 'Asks'}), [hex, route.name]);
   return null;
-};
-jest.mock('../RequestSheet', () => function Sheet(props) { return mockSheet(props); });
-jest.mock('../../credentials/ShareRequest', () => function Sheet(props) { return mockSheet(props); });
-jest.mock('../../credentials/ReceiveCredential', () => function Sheet(props) { return mockSheet(props); });
+}
+jest.mock('../RequestSheet', () => function Sheet(props) { return <MockSheet {...props} />; });
+jest.mock('../../credentials/ShareRequest', () => function Sheet(props) { return <MockSheet {...props} />; });
+jest.mock('../../credentials/ReceiveCredential', () => function Sheet(props) { return <MockSheet {...props} />; });
 
 import store from '../../../store';
 import RootStackScreens from '../../../containers/RootStack/RootStackScreens';

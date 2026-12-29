@@ -16,6 +16,7 @@ import {closeRequest, useOpenRequests, useSharedActivity} from './credentialRequ
 import {useStoredCredentials} from './useStoredCredentials';
 import {isAutoStored} from './credentialStore';
 import {cardTextColour, NEUTRAL_CARD_COLOUR} from './credentialFormat';
+import {breakAtDots} from './breakableId';
 import {rowCloseLabel} from './rowClose';
 import {HOME_SVG} from '../home/homeArt';
 import {themedSvg} from '../theme/themedSvg';
@@ -105,8 +106,11 @@ function RequestRow({item, onOpen, onClose, closeLabel, first}) {
         <CredentialTile logo={(item.title || '').charAt(0).toUpperCase()} />
         <View style={styles.rowText}>
           <View style={styles.titleRow}>
-            {/* The title and the line wrap (a 360 dp phone, larger text): never cut off. */}
-            <Text style={[type.label, styles.text, styles.flex]}>{row.title}</Text>
+            {/* The name of a requester: one line, cut at its end; the sheet shows it in full. With larger text it wraps, at
+                its dots. The name of an item and the line under it always wrap. */}
+            <Text style={[type.label, styles.text, styles.flex]} numberOfLines={row.share ? 1 : undefined} ellipsizeMode="tail">
+              {row.share ? breakAtDots(row.title) : row.title}
+            </Text>
             {stacked ? null : tag}
           </View>
           {stacked ? tag : null}

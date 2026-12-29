@@ -10,7 +10,7 @@ import {assertRequestTimesValid} from '../../credentials/credentialRequests';
 import {ItemPage} from '../itemPage';
 import {InfoRow, PageButton, RowsCard} from '../parts';
 import {problemError, PROBLEM} from '../problems';
-import {answerRows, approval, approvedBy, encryptedForOf, expiryOf, inSendTime} from '../requestFacts';
+import {answerRows, approval, approvedBy, encryptedForOf, expiryOf, hasSignIn, inSendTime} from '../requestFacts';
 import {countOf, itemsOf, sameItems} from '../signItems';
 import {NOTHING_SENT} from '../words';
 
@@ -41,7 +41,7 @@ function Page(a) {
         ))}
       </RowsCard>
       <RowsCard testID="sign-facts">
-        {answerRows({destination, expires: view.expires, encryptedFor: view.encryptedFor, what: 'Signatures'}).map(({key, ...row}) => (
+        {answerRows({destination, expires: view.expires, encryptedFor: view.encryptedFor, withId: hasSignIn(a.request), what: 'Signatures'}).map(({key, ...row}) => (
           <InfoRow key={key} {...row} testID={`sign-${key}`} />
         ))}
       </RowsCard>

@@ -15,6 +15,7 @@ import {themedStyles, useColors} from '../theme/theme';
 import {ProfileIcon, ProfilePhoto} from '../accounts/AccountUi';
 import {profileShown} from '../accounts/accountList';
 import {useProfileLook} from '../state/profileLook';
+import {breakAtDots} from '../credentials/breakableId';
 import {signedAtText} from '../credentials/shareFields';
 import {exactParts, piecesOf} from './exactText';
 
@@ -40,9 +41,8 @@ export function RequesterPill({name, onPress, signature = 'valid', testID = 'req
         <Text style={[type.label, styles.text]}>{signature === 'invalid' ? '?' : initialOf(name)}</Text>
       </View>
       <View style={styles.flex}>
-        <Text style={[type.label, styles.text]} numberOfLines={1} ellipsizeMode="middle">
-          {name}
-        </Text>
+        {/* Who asks is safety information: the whole name, on more lines when it is long. */}
+        <Text style={[type.label, styles.text]}>{breakAtDots(name)}</Text>
         <Text style={[type.caption, signature === 'invalid' ? styles.errorText : styles.muted]}>{words}</Text>
       </View>
       {signature === 'valid' ? <Icon name="lockSmall" /> : null}
@@ -88,7 +88,9 @@ export function RequesterPage({name, signature = 'valid', signer, destination, e
         <View style={[styles.requesterTile, styles.requesterTileLarge]}>
           <Text style={[type.titleSmall, styles.text]}>{initialOf(name)}</Text>
         </View>
-        <Text style={[type.titleSmall, styles.text, styles.center]}>{name}</Text>
+        <Text style={[type.titleSmall, styles.text, styles.center]} accessibilityLabel={name}>
+          {breakAtDots(name)}
+        </Text>
         <Text style={[type.body, styles.muted]}>{SIGNATURE[signature]}</Text>
       </View>
       {rows.length ? <FactsCard copy rows={rows} testID={testID} /> : null}
@@ -129,14 +131,14 @@ export function useOpenProfile() {
 }
 
 // The profile photo, the profile name, the ID that signs the answer, and the profile icon. One screen
-// reader element. verb: what the ID does ("Share as", "Sign in as"). onPress: more than one ID fits,
+// reader element (identity.spoken: its words in that sentence, when it is no name). verb: what the ID does ("Share as", "Sign in as"). onPress: more than one ID fits,
 // a tap opens the choice page.
 export function IdRow({identity, verb = 'Answer as', onPress, testID = 'request-id'}) {
   const {RIPPLE} = useRipples();
   const styles = useStyles();
   const profile = useOpenProfile();
   const named = !!profile?.name && profile.name !== identity.name;
-  const spoken = `${verb} ${identity.name}${named ? `, profile ${profile.name}` : ''}`;
+  const spoken = `${verb} ${identity.spoken ?? identity.name}${named ? `, profile ${profile.name}` : ''}`;
   const content = (
     <>
       <ProfilePhoto size={40} uri={profile?.photo ?? null} name={profile?.name ?? identity.name} />
@@ -217,6 +219,11 @@ export function RowsCard({children, testID}) {
 }
 
 const LONG_TOKEN = /\S{18,}/;
+// Only a value that is one long word (an address, a hash, an ID) is shortened. A sentence with a long name in it
+// wraps: cut in the middle it would lose its meaning.
+const isLongToken = text => typeof text === 'string' && /^\S{18,}$/.test(text);
+const lineLimit = (text, open) => (!open && isLongToken(text) ? 1 : undefined);
+const wrapped = text => (isLongToken(text) ? text : breakAtDots(text));
 
 // The disc colours of a row: a thing that happens or leaves, a key or a lock, a risk, a quiet fact.
 const DISC = {action: 'actionReceive', key: 'actionSell', warning: 'discWarning', quiet: 'discQuiet', share: 'actionBuy'};
@@ -235,10 +242,9 @@ export function InfoRow({icon = 'lockSmall', tone = 'action', label, value, sub,
   // Large system text (130 % and up): the word goes under the value, so the value keeps the width.
   const stacked = useStacked();
   const wordText = word ? <Text style={[type.bodySmall, wordTone === 'warning' ? styles.warningText : styles.muted]}>{word}</Text> : null;
-  const long = !onPress && !whole && (LONG_TOKEN.test(value ?? '') || (!!sub && LONG_TOKEN.test(sub)));
+  const long = !onPress && !whole && (isLongToken(value) || isLongToken(sub));
   const spoken = [label, value, sub, word ? word.toLowerCase() : null].filter(Boolean).join(', ');
   const press = onPress ?? (long ? () => setOpen(o => !o) : undefined);
-  const oneLine = long && !open ? 1 : undefined;
   const copies = copy && !onPress && (LONG_TOKEN.test(value ?? '') || (!!sub && LONG_TOKEN.test(sub)));
   const row = (
     // No `disabled` on a row that does not expand: a screen reader would read it as dimmed.
@@ -257,13 +263,13 @@ export function InfoRow({icon = 'lockSmall', tone = 'action', label, value, sub,
       <View style={styles.infoText}>
         <Text style={[type.label, styles.text]}>{label}</Text>
         {value ? (
-          <Text style={[type.body, styles.muted]} numberOfLines={oneLine} ellipsizeMode="middle">
-            {value}
+          <Text style={[type.body, styles.muted]} numberOfLines={lineLimit(value, !long || open)} ellipsizeMode="middle">
+            {wrapped(value)}
           </Text>
         ) : null}
         {sub ? (
-          <Text style={[type.caption, styles.muted]} numberOfLines={oneLine} ellipsizeMode="middle">
-            {sub}
+          <Text style={[type.caption, styles.muted]} numberOfLines={lineLimit(sub, !long || open)} ellipsizeMode="middle">
+            {wrapped(sub)}
           </Text>
         ) : null}
         {stacked ? wordText : null}
@@ -288,7 +294,7 @@ export function FactRow({label, value, sub, note, noteTestID, copy = false}) {
   const stacked = useStacked();
   const long = LONG_TOKEN.test(value) || (!!sub && LONG_TOKEN.test(sub));
   // Only a value that a tap opens is cut.
-  const oneLine = long && !open ? 1 : undefined;
+  const opens = isLongToken(value) || isLongToken(sub);
   if (!long && !sub) {
     return (
       <View style={stacked ? styles.factStacked : styles.fact}>
@@ -299,18 +305,18 @@ export function FactRow({label, value, sub, note, noteTestID, copy = false}) {
   }
   const row = (
     <Pressable
-      onPress={() => long && setOpen(o => !o)}
-      disabled={!long}
-      accessibilityRole={long ? 'button' : undefined}
-      accessibilityHint={long ? (open ? 'Shortens the value' : 'Shows the full value') : undefined}
+      onPress={() => opens && setOpen(o => !o)}
+      disabled={!opens}
+      accessibilityRole={opens ? 'button' : undefined}
+      accessibilityHint={opens ? (open ? 'Shortens the value' : 'Shows the full value') : undefined}
       android_ripple={RIPPLE}
       style={[rippleClip, styles.factStacked, copy && long && styles.flex]}>
       <Text style={[type.body, styles.muted]}>{label}</Text>
-      <Text style={[type.bodyStrong, styles.text]} numberOfLines={oneLine} ellipsizeMode="middle">
+      <Text style={[type.bodyStrong, styles.text]} numberOfLines={lineLimit(value, open)} ellipsizeMode="middle">
         {value}
       </Text>
       {sub ? (
-        <Text style={[type.caption, styles.muted]} numberOfLines={oneLine} ellipsizeMode="middle">
+        <Text style={[type.caption, styles.muted]} numberOfLines={lineLimit(sub, open)} ellipsizeMode="middle">
           {sub}
         </Text>
       ) : null}

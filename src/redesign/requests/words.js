@@ -21,6 +21,7 @@ export const inOrder = verbs => (verbs.length < 2 ? verbs.join('') : `${verbs.sl
 
 // The answer is encrypted: what is in it, not the ID that signs it.
 export const ENCRYPTED = 'The content is encrypted, your ID is not';
+export const WITH_ID = 'Your ID goes with it';
 export const NOTHING_SENT = 'This request gives no address for the answer, so nothing was sent.';
 
 // Where the answer goes, as the value of a row.

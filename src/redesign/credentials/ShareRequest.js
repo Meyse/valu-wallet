@@ -25,8 +25,9 @@ import SheetScreen, {SheetButton} from './SheetScreen';
 import {idKey, parentOfIdentity, resolveIdentityName, systemOfChain} from '../requests/identity';
 import {createSheetPages} from '../requests/pages';
 import {useHoldSheet} from '../requests/oneSheet';
+import {hasSignIn} from '../requests/requestFacts';
 import {Choice, IdRow, RequesterPage, RequesterPill} from '../requests/parts';
-import {fieldsWord, firstPageFields, groupSentFields, keyDataNote, nextStepLine, orderAskedFields, requestTopic, sharedWithLine} from './shareFields';
+import {askLine, fieldsWord, firstPageFields, groupSentFields, keyDataNote, nextStepLine, orderAskedFields, requestTopic, sharedWithLine} from './shareFields';
 import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, keptRequestsSettled, markAnswered, parseRequestHex, rememberRequest, rememberShare, requestAnswered, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {
   answeringIdentities,
@@ -441,7 +442,7 @@ export default function ShareRequest({navigation, route}) {
   // "Share Request"; the request data has no title or reason of the requester, so the wallet writes
   // it).
   const headline = `Request: ${requestTopic(ask, itemName)}`;
-  const subline = `${check.requester} asks for the details below to continue.`;
+  const subline = askLine(check.requester, hasSignIn(request));
   // No action before the check and the lookups have finished. The one action of the page is Continue
   // at the bottom (Figma); X, a swipe down and Back leave, and a refusal has its own buttons.
   const footer = loading || !blocked ? null : (
