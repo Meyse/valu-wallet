@@ -356,9 +356,12 @@ function contentChanges({details, content, keyNames, self}) {
       });
     }
   }
-  // The keys whose content has a row, with the number of values in it (null: an upload adds its own).
-  const shown = new Map(Object.entries(requested).map(([key, values]) => [key, normalizeContentMultiMapValues(values).length]));
-  for (const key of uploads.keys()) shown.set(key, null);
+  // The keys whose content has a row: the number of values in it, and if an upload adds its own.
+  const shown = new Map();
+  for (const key of new Set([...Object.keys(requested), ...uploads.keys()])) {
+    const size = normalizeContentMultiMapValues(requested[key]).length;
+    if (size || uploads.has(key)) shown.set(key, {size, upload: uploads.has(key)});
+  }
   return {rows: out, shown};
 }
 
@@ -400,8 +403,8 @@ function otherChanges({current, updated, currentJson, updatedJson, shown}) {
   if (before !== after) out.push(otherChange({id: 'ID data', now: before, next: after}));
   // Content in the transaction that has no row of its own.
   for (const [key, values] of updated.contentMultiMap.kvContent.entries()) {
-    const count = shown.get(key.toIAddress());
-    if (count === null || count === values.length) continue;
+    const row = shown.get(key.toIAddress());
+    if (row && (row.upload ? values.length > row.size : values.length === row.size)) continue;
     const {rows, notes} = valuesOf([...values]);
     out.push(otherChange({id: `content ${key.toIAddress()}`, now: 'not known', next: entries(values.length), rows: [{label: 'Content key', value: key.toIAddress()}, ...rows], notes}));
   }
@@ -437,8 +440,15 @@ export function identityChanges({current, updated, details, content, names, keyN
   const contents = contentChanges({details, content: content || {}, keyNames: keyNames || {}, self});
   // The credentials have a row under their own key.
   const shown = new Map(contents.shown);
-  if (encryptedKey && shown.get(IDENTITY_CREDENTIAL.vdxfid)) shown.set(encryptedKey, null);
-  shown.delete(IDENTITY_CREDENTIAL.vdxfid);
+  if (encryptedKey && shown.has(IDENTITY_CREDENTIAL.vdxfid)) {
+    shown.set(encryptedKey, shown.get(IDENTITY_CREDENTIAL.vdxfid));
+    shown.delete(IDENTITY_CREDENTIAL.vdxfid);
+  }
+  // And the other way round: what has a row is in the transaction.
+  for (const [key, {size, upload}] of shown) {
+    const sent = updated.contentMultiMap.kvContent.getByAddress(key)?.length ?? 0;
+    if (upload ? sent <= size : sent !== size) throw new Error('Content of this request is not in the transaction.');
+  }
   const list = [
     ...stateChanges({currentJson, updatedJson, height, blockSeconds, self, nameOf}),
     ...['recovery', 'revocation']

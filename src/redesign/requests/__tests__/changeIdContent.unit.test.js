@@ -172,6 +172,40 @@ it.each([
   expect(confirmIn(tree).title).toBe('Remove all content of your ID?');
 });
 
+it.each(['address', 'name'])('a public upload with a readable credential is refused: key by %s', async how => {
+  const [typed] = Object.values(credential().contentmultimap)[0];
+  const value = how === 'name' ? {[CredentialKey.qualifiedname.name]: Object.values(typed)[0]} : typed;
+  const hex = hexOf(await changeRequest({contentmultimap: {[TEXT]: {data: {createmmr: true, vdxfdata: value}}}}));
+  const {tree, leave} = await open(hex);
+  expect(problemIn(tree).title).toBe('This would make a credential public');
+  await leave();
+  expect(requests.openRequests()).toEqual([]);
+  expect(JSON.stringify(world.file)).not.toContain(hex.slice(0, 200));
+});
+
+it.each([
+  ['bytes', value => removalBytes(value)],
+  ['a credential with other data', value => ({...value, [TEXT]: 'more'})],
+  ['no credential', () => text('just text')],
+])('credentials that would not be encrypted as shown are refused: %s', async (name, make) => {
+  putIdentity(ALICE, {privateaddress: Z1});
+  const [value] = Object.values(credential().contentmultimap)[0];
+  const {tree} = await open(hexOf(await changeRequest({contentmultimap: {[IDENTITY_CREDENTIAL.vdxfid]: [make(value)]}})));
+  expect(problemIn(tree).title).toBe('Request not valid');
+  expect(chain.sends).toBe(0);
+});
+
+it('content that is shown and missing in the transaction stops the change', async () => {
+  const {identityChanges} = require('../changeId/changes');
+  const {changeDetail, identityNow} = require('../changeId/testKit');
+  const current = identityNow(ALICE);
+  const compare = contentmultimap => () => identityChanges({current, updated: identityNow(ALICE), details: changeDetail({contentmultimap}).data, content: {}, names: {}, keyNames: {}, encryptedKey: null, wallet: [], height: 5000, blockSeconds: 60, name: 'alice'});
+  expect(compare({[TEXT]: [text('one')]})).toThrow('not in the transaction');
+  expect(compare(credential().contentmultimap)).toThrow('not in the transaction');
+  expect(compare({[TEXT]: {data: {createmmr: true, message: 'x'}}})).toThrow('not in the transaction');
+  expect(compare({})()).toEqual([]);
+});
+
 it('a removal may name the credential key', async () => {
   const tree = await openChange({contentmultimap: {[REMOVE]: [removal(3, {entrykey: CredentialKey.vdxfid})]}});
   expect(Object.keys(rowsIn(tree))).toEqual(['Remove: Credential data']);

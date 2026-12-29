@@ -1,6 +1,7 @@
 // Change an ID on the request sheet: each state that stops it, what pays for it, and that it never goes
 // out twice. The same fakes as changeId.unit.test.js.
 import {act} from 'react-test-renderer';
+import {DataStringKey} from 'verus-typescript-primitives';
 
 // The first test loads the libraries: on a busy machine that takes longer than the default 5 s.
 jest.setTimeout(60000);
@@ -146,6 +147,15 @@ describe('before anything is sent', () => {
     } else expect(method).toBe('getidentitycontent'); // Only names of content: not needed here.
   });
 
+  it.each(['getidentitycontent', 'getinfo'])('server words that look like a refusal do not end the request (%s)', async method => {
+    chain.broken = method;
+    chain.brokenWords = 'Invalid identity or height';
+    const {tree, leave} = await open(await hexFor({contentmultimap: {[DataStringKey.vdxfid]: ['abcd']}}));
+    expect(find(tree, 'request-retry')).toBeTruthy();
+    await leave();
+    expect(requests.openRequests()).toHaveLength(1);
+  });
+
   it('the coin is off in this profile', async () => {
     wallet.coins = [];
     expect(titleIn(await openChange())).toBe('VRSCTEST is not on');
@@ -196,9 +206,7 @@ describe('what pays the fee', () => {
   it('an address whose key is not in this wallet: nothing goes out', async () => {
     wallet.cards = [card(OTHER, 'Savings')];
     fund(OTHER, 200000000);
-    const tree = await openChange();
-    await approve(tree);
-    expect(titleIn(tree)).toBe('Not sent');
+    expect(titleIn(await openChange())).toBe('This address cannot pay');
     expect(chain.sends).toBe(0);
   });
 
@@ -236,13 +244,13 @@ describe('what pays the fee', () => {
   });
 
   it('takes the next one when the first cannot pay', async () => {
-    wallet.cards = [card(OTHER, 'Almost empty'), card(MINE)];
-    fund(OTHER, 500);
+    wallet.cards = [card(BOB.iAddress, 'Almost empty'), card(MINE)];
+    fund(BOB.iAddress, 500);
     const tree = await openChange();
     expect(find(tree, 'change-fee').props.value).toBe('0.0001 VRSCTEST from Main wallet');
     // A pick that cannot pay keeps the page as it was.
     await press(tree, 'change-fee');
-    await press(tree, `change-source-${OTHER}`);
+    await press(tree, `change-source-${BOB.iAddress}`);
     await until(() => find(tree, 'change-source-error'));
     expect(textOf(tree)).toContain('too little of it');
     expect(find(tree, `change-source-${MINE}`).props.selected).toBe(true);
@@ -260,9 +268,14 @@ describe('one address cannot pay', () => {
     expect(find(await openChange(), 'change-fee').props.value).toBe(`0.0001 VRSCTEST from ${BOB.fqn}`);
   });
 
-  it('it is a revoked ID: the other address pays', async () => {
+  it.each([
+    ['a revoked ID', {flags: 0x8000}],
+    ['an ID that needs more signatures', {primaryaddresses: [MINE, OTHER], minimumsignatures: 2}],
+    ['an ID of somebody else', {primaryaddresses: [OTHER]}],
+    ['a locked ID', {flags: 2, timelock: 100}],
+  ])('it is %s: the other address pays', async (name, json) => {
     wallet.cards = [card(BOB.iAddress, BOB.fqn), card(MINE)];
-    putIdentity(BOB, {flags: 0x8000});
+    putIdentity(BOB, json);
     expect(find(await openChange(), 'change-fee').props.value).toBe('0.0001 VRSCTEST from Main wallet');
   });
 

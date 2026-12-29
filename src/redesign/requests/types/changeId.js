@@ -7,12 +7,14 @@ import {StyleSheet, View} from 'react-native';
 import {
   ContentMultiMapRemoveKey,
   CredentialKey,
+  FqnVdxfUniValue,
   fromBase58Check,
   IDENTITY_CREDENTIAL,
   IDENTITY_UPDATE_REQUEST_VDXF_KEY,
   IdentityUpdateResponseDetails,
   IdentityUpdateResponseOrdinalVDXFObject,
 } from 'verus-typescript-primitives';
+import {localIdentityUploadItems} from 'verusid-ts-client/lib/identity/localUpdateData';
 import {assertRequestTimesValid} from '../../credentials/credentialRequests';
 import {Choice, FactsCard, InfoRow, LoadingState, Notice, RowsCard} from '../parts';
 import {PROBLEM, problemError} from '../problems';
@@ -23,32 +25,37 @@ import {loadUpdate, sendUpdate, updateOf} from '../changeId/update';
 
 const styles = StyleSheet.create({choices: {gap: 12}});
 const SOURCE = 'source';
-// A credential outside the place that gets encrypted, at any depth: its key is in the bytes.
 const CREDENTIAL_HASH = fromBase58Check(CredentialKey.vdxfid).hash;
-const publishesCredential = data => {
-  if (!data?.identity) return false;
+// The credentials in a request. 'public': one is outside the place that gets encrypted, at any depth (its
+// key is in the bytes). 'invalid': not in the one form that gets encrypted whole. 'encrypted': all well.
+function credentialsIn(data) {
   try {
     // A copy in the form that goes on the chain: there a key is never written by its name.
     const plain = cloneIdentityUpdateRequest(data);
-    const lists = plain.identity.containsContentMultiMap() ? [...plain.identity.toContentMultiMap().kvContent.entries()] : [];
-    const values = lists.flatMap(([key, list]) => (key.toIAddress() === IDENTITY_CREDENTIAL.vdxfid ? [] : list.map(value => ({value, key: key.toIAddress()}))));
-    const inContent = values.some(({value, key}) => {
+    const {identity} = plain;
+    const lists = identity.containsContentMultiMap() ? [...identity.toContentMultiMap().kvContent.entries()] : [];
+    const isPublic = ({value, key}) => {
       const bytes = Buffer.isBuffer(value) ? value : value.toBuffer();
       const at = bytes.indexOf(CREDENTIAL_HASH);
       if (at < 0) return false;
       // A removal may name that key, once.
       const removal = key === ContentMultiMapRemoveKey.vdxfid ? [removalIn(value)].flat()[0]?.[ContentMultiMapRemoveKey.vdxfid] : null;
       return removal?.entrykey !== CredentialKey.vdxfid || bytes.indexOf(CREDENTIAL_HASH, at + 1) >= 0;
-    });
-    return inContent || [...(plain.signDataMap?.entries() ?? [])].some(([, u]) => u.encryptToAddress == null && u.toBuffer().includes(CREDENTIAL_HASH));
+    };
+    const values = lists.flatMap(([key, list]) => (key.toIAddress() === IDENTITY_CREDENTIAL.vdxfid ? [] : list.map(value => ({value, key: key.toIAddress()}))));
+    const uploads = [...(plain.signDataMap?.entries() ?? [])].map(([, upload]) => upload).filter(upload => upload.encryptToAddress == null);
+    if (values.some(isPublic) || uploads.some(upload => localIdentityUploadItems(upload).some(item => item.bytes.includes(CREDENTIAL_HASH)))) return 'public';
+    const secret = (identity.containsContentMultiMap() && identity.contentMultiMap.kvContent.getByAddress(IDENTITY_CREDENTIAL.vdxfid)) || [];
+    // The encryption (encryptCredentials.js) takes named entries only, and passes over anything else.
+    const whole = entry => entry instanceof FqnVdxfUniValue && entry.values.length === 1 && [...entry.entries()].length === 1 && [...entry.entries()][0][0].toAddress() === CredentialKey.vdxfid;
+    if (!secret.every(whole)) return 'invalid';
+    return secret.length ? 'encrypted' : null;
   } catch (e) {
-    return true; // Not readable here: not kept, and not answered.
+    return 'invalid';
   }
-};
-const holdsReadable = data =>
-  (data?.identity?.containsContentMultiMap?.() && data.identity.contentMultiMap.kvContent.hasAddress(IDENTITY_CREDENTIAL.vdxfid)) ||
-  [...(data?.signDataMap?.entries() ?? [])].some(([, upload]) => upload.encryptToAddress != null) ||
-  publishesCredential(data);
+}
+// Kept nowhere: a request that holds something private in readable form, or that cannot be read here.
+const holdsReadable = data => credentialsIn(data) != null || [...(data?.signDataMap?.entries() ?? [])].some(([, upload]) => upload.encryptToAddress != null);
 const howMany = n => `${n} ${n === 1 ? 'change' : 'changes'}`;
 const changesOf = a => updateOf(a)?.changes ?? [];
 const NO_CHANGE = 'This request changes nothing on this ID. It still costs the fee.';
@@ -212,7 +219,9 @@ export default {
       throw problemError(PROBLEM.unsupported);
     }
     if (data.containsSignData() && data.signDataMap.hasAddress(IDENTITY_CREDENTIAL.vdxfid)) throw problemError(PROBLEM.unsupported);
-    if (publishesCredential(data)) {
+    const credentials = credentialsIn(data);
+    if (credentials === 'invalid') throw problemError(PROBLEM.invalid);
+    if (credentials === 'public') {
       throw problemError({title: 'This would make a credential public', text: 'This request puts a credential on the network that everybody can read. Valu Wallet stopped it and sent nothing.'});
     }
     return {

@@ -37,7 +37,7 @@ const STOP = {
   noSeed: () => stop('No private address key', 'Credentials need the private address key (Z seed) of this profile. Set it up in the settings, then tap Try again.', {retry: true}),
   manyInputs: () => stop('Too many small payments', 'This address received too many payments to pay a fee from. Pay from another address.', {retry: true, payer: true}),
   spent: () => stop('This money is not ready', 'The money that pays the fee waits for the network. Pay from another address, or wait a few minutes and tap Try again.', {retry: true, payer: true}),
-  payerBlocked: () => stop('This address cannot pay', 'The address that pays the fee is an ID that is revoked or needs more signatures. Pay from another address.', {retry: true, payer: true}),
+  payerBlocked: () => stop('This address cannot pay', 'This wallet cannot sign alone for the address that pays the fee. Pay from another address.', {retry: true, payer: true}),
   notPaid: () => stop('The fee could not be paid', 'Valu Wallet could not get the fee ready. Check the balance and your connection, then tap Try again.', {retry: true, payer: true}),
   notBuilt: () => stop('This change is not ready', 'Valu Wallet could not prepare this change. Nothing was sent. Try again later.', {retry: true}),
   notSent: () => stop('Not sent', `Valu Wallet could not finish the last checks. ${LOOK_AGAIN}`, {retry: true}),
@@ -118,6 +118,18 @@ async function assertControl({systemID, current, updated, wallet, names, height}
   }
 }
 
+// Can this wallet spend from the address that pays? (The send checks it again, with the keys.)
+async function assertPayer({systemID, card, wallet, height}) {
+  const {getIdentity} = require('../../../utils/api/channels/verusid/callCreators');
+  if (!card.address.startsWith('i')) {
+    if (!wallet.includes(card.address)) throw STOP.payerBlocked();
+    return;
+  }
+  const id = rpc(await getIdentity(systemID, card.address))?.identity;
+  if (!id || id.flags & 0x8000 || id.primaryaddresses.filter(a => wallet.includes(a)).length < id.minimumsignatures) throw STOP.payerBlocked();
+  if (id.flags & 2 || id.timelock > height) throw STOP.lockedSource();
+}
+
 // The identity in the bytes that get signed.
 function identityIn(hex, address) {
   const {Transaction, networks} = require('@bitgo/utxo-lib');
@@ -153,6 +165,7 @@ async function buildUpdate({card, base}) {
   });
   const assertActive = () => submission.assertIdentityUpdateContext(context);
   const activeHeight = await submission.validateIdentityUpdateContext(context);
+  await assertPayer({systemID, card, wallet, height: activeHeight});
   if (isAppAuthorizationEnabled()) {
     const {assertNoDirectAuthorizationBucketUpdates} = require('../../../utils/appAuthorization/requestPolicy');
     await assertNoDirectAuthorizationBucketUpdates(details, props.subjectIdentity, coinObj, {...context, assertActive, cmmDataKeys: props.cmmDataKeys});
@@ -218,9 +231,9 @@ export async function loadUpdate(a) {
   } catch (e) {
     const known = stopFor(e);
     if (known) throw known;
-    // Only a refusal that is known ends the request. Anything else can be a server that cannot answer.
+    // The server's own words come through the same way, so none of these ends the request for good.
     if (['network', 'offline'].includes(problemOf(e).kind)) throw e;
-    throw REFUSALS.test(e?.message ?? '') ? problemError(PROBLEM.invalid) : STOP.notBuilt();
+    throw REFUSALS.test(e?.message ?? '') ? problemError({...PROBLEM.invalid, final: false, retry: true}) : STOP.notBuilt();
   }
 }
 
