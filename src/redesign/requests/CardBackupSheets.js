@@ -120,6 +120,7 @@ export default forwardRef(function CardBackupSheets(props, ref) {
       }).finally(() => {
         endCheck.current = null;
       });
+      if (gone.current) return null;
       if (result) return {seeds: result.seeds, password: typed.password};
       const state = auth.lockState();
       if (state === 'missing' || state === 'no-lock' || state === 'failed') throw Object.assign(new Error(ERRORS.lock), {plain: true});
