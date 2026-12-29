@@ -225,6 +225,15 @@ it('content that is shown and missing in the transaction stops the change', asyn
   expect(compare({})()).toEqual([]);
 });
 
+it.each([
+  ['at the end', `Supported type: ${CredentialKey.qualifiedname.name}`],
+  ['in the middle', `The type ${CredentialKey.qualifiedname.name} is supported here`],
+  ['alone', CredentialKey.qualifiedname.name],
+])('text that only mentions the credential type is ordinary content: %s', async (name, words) => {
+  const tree = await openChange({contentmultimap: {[TEXT]: [text(words)]}});
+  expect(rowsIn(tree)).toEqual({Text: 'Now: empty\nNew: 1 entry'});
+});
+
 it('a removal may name the credential key', async () => {
   const tree = await openChange({contentmultimap: {[REMOVE]: [removal(3, {entrykey: CredentialKey.vdxfid})]}});
   expect(Object.keys(rowsIn(tree))).toEqual(['Remove: Credential data']);

@@ -154,6 +154,8 @@ describe('before anything is sent', () => {
     ['getidentitycontent', 'The request has expired'],
     ['getidentitycontent', 'Different network'],
     ['getaddressutxos', 'Request has expired'],
+    ['getidentitycontent', 'Authentication request has expired for the RPC session.'],
+    ['getidentitycontent', 'Network request failed'],
   ])('server words that look like a refusal do not end the request: %s, %s', async (method, words) => {
     chain.broken = method;
     chain.brokenWords = words;

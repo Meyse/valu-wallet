@@ -28,7 +28,20 @@ const SOURCE = 'source';
 const CREDENTIAL_HASH = fromBase58Check(CredentialKey.vdxfid).hash;
 // Bytes inside a value can hold the key by its name instead ("vrsc::data.type.object.credential").
 const CREDENTIAL_NAME = CredentialKey.qualifiedname.name.slice(CredentialKey.qualifiedname.name.indexOf('::')).toLowerCase();
-const namesCredential = bytes => bytes.toString('latin1').toLowerCase().includes(CREDENTIAL_NAME);
+// As a key it is a namespace and a name, after its own length, with its value behind it. In a sentence it
+// is not.
+const namesCredential = bytes => {
+  const text = bytes.toString('latin1').toLowerCase();
+  for (let at = text.indexOf(CREDENTIAL_NAME); at >= 0; at = text.indexOf(CREDENTIAL_NAME, at + 1)) {
+    const end = at + CREDENTIAL_NAME.length;
+    if (end === bytes.length) continue;
+    for (let start = at; start > 0 && end - start < 253; start--) {
+      if (start < at && !/[a-z0-9.@]/.test(text[start])) break;
+      if (bytes[start - 1] === end - start) return true;
+    }
+  }
+  return false;
+};
 // The credentials in a request. 'public': one is outside the place that gets encrypted, at any depth (its
 // key is in the bytes). 'invalid': not in the one form that gets encrypted whole. 'encrypted': all well.
 function credentialsIn(data) {
