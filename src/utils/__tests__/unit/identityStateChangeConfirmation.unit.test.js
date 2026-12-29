@@ -40,6 +40,9 @@ jest.mock('../../identityUpdate/verifiedSubmission', () => ({
   submitReviewedIdentityUpdate: mockSubmitReviewedIdentityUpdate,
 }));
 jest.mock('../../crypto/encryptCredentials', () => ({processEncryptedKeys: jest.fn()}));
+jest.mock('../../appAuthorization/requestPolicy', () => ({
+  assertNoDirectAuthorizationBucketUpdates: jest.fn(async () => {}),
+}));
 jest.mock('../../deeplink/genericResponse/ensureGenericResponseSigner', () => ({
   ensureGenericResponseSigner: jest.fn(),
 }));

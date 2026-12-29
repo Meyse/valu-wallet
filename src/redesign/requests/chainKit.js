@@ -20,6 +20,8 @@ import {
   Identity,
   IdentityScript,
   ResponseURI,
+  SaplingExtendedSpendingKey,
+  SaplingExtendedViewingKey,
   SaplingPaymentAddress,
   toIAddress,
   VdxfUniValue,
@@ -292,8 +294,8 @@ export const mockSapling = {
       return {
         address: saplingAddress(seed),
         ivk: sha(`ivk${seed}`),
-        extendedViewingKey: '09'.repeat(169),
-        ...(params.returnSecret ? {spendingKey: '08'.repeat(169)} : null),
+        extfvk: new SaplingExtendedViewingKey({ak: Buffer.from(sha(`fvk${seed}`), 'hex')}).toKeyString(),
+        ...(params.returnSecret ? {spendingKey: new SaplingExtendedSpendingKey({ask: Buffer.from(sha(`ask${seed}`), 'hex')}).toKeyString()} : null),
       };
     },
     encryptVerusData: async (to, hex) => ({encryptedData: hex + '00'.repeat(16), ephemeralPublicKey: sha(to)}),
@@ -354,10 +356,99 @@ export async function connectRequest({phone = PHONE, key = KEYS.phone, uri = 'ht
   });
   return signAs(request, phone, key);
 }
+// A sign-in that a phone of the app signs, after the app is connected. storage: it asks for the storage list.
+export async function appSignIn({phone = PHONE, key = KEYS.phone, storage = false, expires = nowSeconds() + 600, details, uri = 'https://chat.example/answer'} = {}) {
+  const {AuthenticationRequestDetails, AuthenticationRequestOrdinalVDXFObject, CompactIAddressObject, GenericRequest, VerifiableSignatureData} = require('verus-typescript-primitives');
+  const requestID = CompactIAddressObject.fromAddress(toIAddress(`login${(chain.asked = (chain.asked ?? 0) + 1)}`, 'VRSCTEST'));
+  const authentication = new AuthenticationRequestDetails({
+    ...(storage ? {flags: AuthenticationRequestDetails.FLAG_RETURN_STORAGE_IDENTITIES} : null),
+    requestID,
+    expiryTime: new BigNumber(expires),
+  });
+  const request = new GenericRequest({
+    details: [new AuthenticationRequestOrdinalVDXFObject({data: authentication}), ...(details ?? [])],
+    requestID,
+    createdAt: new BigNumber(nowSeconds() - 30),
+    appOrDelegatorID: CompactIAddressObject.fromAddress(VALUCHAT.iAddress),
+    responseURIs: [ResponseURI.fromUriString(uri, ResponseURI.TYPE_POST)],
+    ...(storage ? {encryptResponseToAddress: REPLY_TO} : null),
+    signature: new VerifiableSignatureData({
+      version: VerifiableSignatureData.DEFAULT_VERSION,
+      systemID: CompactIAddressObject.fromAddress(TESTNET),
+      identityID: CompactIAddressObject.fromAddress(phone.iAddress),
+      isTestnet: true,
+    }),
+  });
+  request.setIsTestnet();
+  return signAs(request, phone, key);
+}
 export async function signAs(request, who, key) {
   const {VerusIdInterface} = require('verusid-ts-client');
   const sdk = new VerusIdInterface(TESTNET, 'https://api.verustest.net');
   request.setFlags?.();
   await sdk.signGenericRequest(request, key.toWIF(), NODE.getidentity([who.iAddress]), chain.height);
   return request;
+}
+
+// The details of an encrypted answer, opened with the key of the app (the stand-in for Sapling).
+export function openAnswer(response) {
+  const {DataDescriptorKey, GenericResponse} = require('verus-typescript-primitives');
+  const cipher = response.details[0].data.objectdata;
+  const wrapped = new VdxfUniValue();
+  wrapped.fromBuffer(cipher.subarray(0, cipher.length - 16));
+  const plain = new GenericResponse(response);
+  plain.flags = response.flags.xor(GenericResponse.FLAG_DETAILS_ARE_ENCRYPTED);
+  plain.setDetailsFromBuffer(wrapped.values[0][DataDescriptorKey.vdxfid].objectdata);
+  return plain;
+}
+// The answer as the app reads it: its signature checked on this chain, its details opened with the app's key,
+// and the whole checked against the request by the client library.
+export async function readConnectAnswer(bytes, request, who) {
+  const {validateAppAuthorizationResponse, VerusIdInterface} = require('verusid-ts-client');
+  const {AppAuthorizationOutcome, GenericResponse} = require('verus-typescript-primitives');
+  const response = new GenericResponse({details: [], requestDelegateSystemID: TESTNET});
+  const buffer = Buffer.from(bytes);
+  if (response.fromBuffer(buffer) !== buffer.length) throw new Error('Extra bytes in the answer');
+  const valid = await new VerusIdInterface(TESTNET, 'https://api.verustest.net').verifyGenericResponse(response);
+  const encrypted = response.detailsAreEncrypted();
+  const plain = openAnswer(response);
+  const details = validateAppAuthorizationResponse(plain, request, {identityID: who.iAddress, systemID: TESTNET, parentID: who.parent});
+  return {
+    valid,
+    encrypted,
+    version: response.signature.version.toNumber(),
+    signer: response.signature.identityID.toIAddress(),
+    outcome: details.outcome === AppAuthorizationOutcome.SUCCESS ? 'success' : details.outcome,
+    storage: (details.storageIDs || []).map(s => s.storageID.toIAddress()),
+    details: plain.details,
+  };
+}
+
+// ---- Short ways for tests that start after a connection ----------------------------------------------
+
+const agree = {confirmFees: () => true};
+export async function quickConnect(request, {who = PENNY, store = null} = {}) {
+  const {createAuthorizationJob} = require('../../utils/appAuthorization/jobs');
+  const workflow = require('../../utils/appAuthorization/workflow');
+  const job = await createAuthorizationJob(request);
+  const review = await workflow.loadAuthorizationReview(job.id);
+  await workflow.approveAuthorization(
+    job.id,
+    {
+      selectedIdentity: {identityID: who.iAddress, systemID: TESTNET},
+      delegateRevision: review.delegateRevision,
+      storageBindings: store ? [{storageIdentity: store.iAddress, revocationIdentity: who.iAddress, recoveryIdentity: who.iAddress}] : [],
+    },
+    agree,
+  );
+  mine();
+  const {status} = await workflow.reconcileAuthorizationJob(job.id);
+  if (status !== 'confirmed') throw new Error(`Not connected: ${status}`);
+  return job;
+}
+export async function disconnect(who, phone = PHONE) {
+  const {removeAccess} = require('../../utils/appAuthorization/storageManagement');
+  const out = await removeAccess({identityID: who.iAddress, systemID: TESTNET}, {grant: {appID: VALUCHAT.iAddress, delegateID: phone.iAddress}}, agree);
+  mine();
+  return out;
 }

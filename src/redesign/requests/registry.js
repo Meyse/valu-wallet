@@ -64,10 +64,25 @@
 //   result({...a, value, delivered}) -> {title, body}   optional: the words of the result sheet.
 //   homeLine(a) -> 'Asks you to sign in'     the line of the open request on Home.
 //   activityLine({...a, delivered}) -> string or null   the Activity row, words only. null: no row.
+//   flow         optional: this type owns its approval and its reply (types/connectApp.js: its engine keeps the
+//                request, pays once and sends its own answer). Such a type is always the one step of its
+//                request. The sheet still draws the pill, the heading, Page, DetailPage, the button, the problem
+//                pages and the result; it does not call read, load, confirm, answer or result, picks no ID,
+//                sends no reply, and writes no Home row, progress or answered mark for it.
+//                  flow.open({request, hex, sessionScope}) -> {requester, ...}   async, in place of the checks
+//                                of the sheet: it runs every check itself, and it throws to refuse.
+//                  flow.hexOf(jobId) -> hex   async: the request of a Home row (route param jobId).
+//                  flow.use({request, hex, opened, sessionScope, close}) -> state   a hook. opened: what `open`
+//                                returned, null until then. The sheet reads from the state:
+//                                loading, working (the button spins and nothing closes the sheet), problem
+//                                ({title, text, retry, final}), error (text above the button), retry(),
+//                                tap() (the blue button), done (null or {title, body, icon, buttons, onClose}).
+//                                All functions of the type get the state as `a.flow`.
 //   NoId(a)      optional React component, only on newId: more content for "no fitting ID".
 //
 // `a` holds: request, detail, index, view, loaded (null until it is there), choice, setChoice, identity
-// ({iAddress, name, chainId, systemID} or null), requester ({name, signature, signer}), destination
+// ({iAddress, name, chainId, systemID} or null), requester ({name, signature, signer, app}; app: {id, name} of the connected app
+// for which a phone asks), destination
 // ({kind: 'post' | 'redirect' | 'none', host}), openDetail.
 //
 // Older links (a login or an invoice link from before GenericRequest): the type also has
@@ -150,6 +165,12 @@ export function planOf(request, {skipBackup = false} = {}) {
     return all.every(s => s.type || BUILT_KEYS.has(s.key)) ? {kind: 'old'} : {kind: 'unsupported'};
   }
   if (all.some(s => s.type.status === 'unsupported')) return {kind: 'unsupported'};
+  // A type with a flow answers its whole request alone, with the details that belong to it.
+  const alone = all.find(s => s.type.flow && s.type.status === 'ready');
+  if (alone) {
+    const {type, detail, index} = alone;
+    return all.every(s => s === alone || (type.absorbs || []).includes(s.key)) ? {kind: 'steps', steps: [{type, detail, index}]} : {kind: 'unsupported'};
+  }
   if (all.some(s => s.type.status !== 'ready')) return {kind: 'old'};
   const steps = all
     .filter(s => !all.some(o => o !== s && (o.type.absorbs || []).includes(s.key)))

@@ -17,11 +17,19 @@ function Page({view, requester, destination}) {
   return (
     <>
       <RowsCard testID="signin-rows">
+        {requester.app ? <InfoRow icon="rowPerson" tone="quiet" label="Connected app" value={requester.app.name} sub={`Phone: ${requester.name}`} testID="signin-app" /> : null}
         <InfoRow icon="rowPencil" label={WHAT_LEAVES} value={sentToLine(destination, view)} testID="signin-sent" />
         {view.expires ? <InfoRow icon="rowClock" tone="quiet" label="Expires" value={whenText(view.expires)} testID="signin-expires" /> : null}
       </RowsCard>
       {view.asksStorage ? (
-        <Notice testID="signin-storage" text={`${requester.name} also asks which of your IDs hold its data. Valu Wallet does not send that list.`} />
+        <Notice
+          testID="signin-storage"
+          text={
+            requester.app
+              ? `The answer also names the storage IDs that you share with ${requester.app.name}.`
+              : `${requester.name} also asks which of your IDs hold its data. Valu Wallet does not send that list.`
+          }
+        />
       ) : null}
     </>
   );
@@ -54,13 +62,15 @@ export default {
   }),
 
   topic: () => 'Sign in',
-  summary: ({requester}) => `${requester.name} asks you to sign in with your VerusID.`,
+  // A phone of a connected app asks for that app: the page names both.
+  summary: ({requester}) =>
+    requester.app ? `${requester.app.name} asks you to sign in with your VerusID. Its phone ${requester.name} sent this.` : `${requester.name} asks you to sign in with your VerusID.`,
   // It has no page of its own in a request with more steps: this row says what the page says.
-  step: ({view, destination}) => ({
+  step: ({view, destination, requester}) => ({
     icon: 'rowPerson',
     label: 'Sign in',
     value: `${WHAT_LEAVES}. ${sentToLine(destination, view)}`,
-    sub: view.expires ? `Expires: ${whenText(view.expires)}` : null,
+    sub: [requester?.app ? `For ${requester.app.name}` : null, view.expires ? `Expires: ${whenText(view.expires)}` : null].filter(Boolean).join('. ') || null,
   }),
   Page,
   button: () => 'Sign in',

@@ -227,7 +227,8 @@ export const mockSheet = ({visible, title, body, children, buttons = [], testID}
 };
 
 const renderer = () => require('react-test-renderer');
-export const find = (tree, id) => tree.root.findAll(n => n.props.testID === id && typeof n.type !== 'string')[0];
+// A sheet that is not open is no match.
+export const find = (tree, id) => tree.root.findAll(n => n.props.testID === id && n.props.visible !== false && typeof n.type !== 'string')[0];
 export const textOf = tree => JSON.stringify(tree.toJSON());
 // The page with a problem ({title, text}), or undefined.
 export const problemIn = tree => tree.root.findAllByType(require('./parts').ProblemState)[0]?.props;

@@ -72,8 +72,8 @@ beforeEach(() => {
   mockAuthorize.mockReset().mockResolvedValue({});
 });
 
-it('ships with the switch off', () => {
-  expect(jest.requireActual('../../appAuthorization/enabled').APP_AUTHORIZATION_ENABLED).toBe(false);
+it('ships with the switch on', () => {
+  expect(jest.requireActual('../../appAuthorization/enabled').APP_AUTHORIZATION_ENABLED).toBe(true);
 });
 
 it('refuses an app authorization before any lookup or key access while the switch is off', async () => {
@@ -87,8 +87,8 @@ it('admits a complete app authorization while the switch is on', async () => {
   mockEnabled = true;
   const request = authorization();
   expect(() => assertSupportedGenericRequest(request)).not.toThrow();
-  await expect(validateGenericRequest(request)).resolves.toBeUndefined();
-  expect(mockAuthorize).toHaveBeenCalledWith(request);
+  await expect(validateGenericRequest(request)).resolves.toEqual({delegated: false});
+  expect(mockAuthorize).toHaveBeenCalledWith(request, undefined);
 });
 
 it('keeps the refusal of an app on another chain while the switch is on', async () => {
@@ -100,18 +100,20 @@ it('keeps the refusal of an app on another chain while the switch is on', async 
   expect(mockAuthorize).not.toHaveBeenCalled();
 });
 
-it('refuses every request that a connected app signs, but not one of an own identity', async () => {
+it('takes only a sign-in from a connected app, and says that such an app signed it', async () => {
   mockEnabled = true;
   const {DELEGATED_DETAIL_KEYS} = jest.requireActual('../../appAuthorization/enabled');
-  expect(DELEGATED_DETAIL_KEYS).toEqual([]);
+  const {AUTHENTICATION_REQUEST_VDXF_KEY} = require('verus-typescript-primitives');
+  // An invoice or an ID update must never be in this list: their broadcast has no one-time approval.
+  expect(DELEGATED_DETAIL_KEYS).toEqual([AUTHENTICATION_REQUEST_VDXF_KEY.vdxfid]);
 
   mockAuthorize.mockResolvedValue({delegated: true});
   await expect(validateGenericRequest(invoice())).rejects.toThrow('from a connected app');
-  await expect(validateGenericRequest(signIn())).rejects.toThrow('from a connected app');
+  await expect(validateGenericRequest(signIn())).resolves.toEqual({delegated: true});
 
   mockAuthorize.mockResolvedValue({});
-  await expect(validateGenericRequest(invoice())).resolves.toBeUndefined();
-  await expect(validateGenericRequest(signIn())).resolves.toBeUndefined();
+  await expect(validateGenericRequest(invoice())).resolves.toEqual({delegated: false});
+  await expect(validateGenericRequest(signIn())).resolves.toEqual({delegated: false});
 });
 
 it.each([

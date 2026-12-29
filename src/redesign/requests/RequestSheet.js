@@ -40,15 +40,19 @@ import {Choice, FactsCard, Heading, IdRow, InfoRow, LoadingState, Notice, Proble
 import {PROBLEM, problemOf} from './problems';
 import {openSource, REQUEST_ROUTE, STEPS_KIND} from './registry';
 import {createRun} from './runRequest';
+import connectApp from './types/connectApp';
 import newId from './types/newId';
 import {inOrder} from './words';
 
 const PAGES = createSheetPages('Request', {main: null, requester: 'Requester', ids: 'Choose an ID', detail: null});
 const UNKNOWN_REQUESTER = 'Unknown requester';
+const FLOW_OF_JOBS = connectApp.flow;
+
+const NO_FLOW = {use: () => null};
 
 // Every check of the old screens before a request shows, then who asked.
 async function checkGeneric(request) {
-  await validateIncomingRequest(request);
+  const {delegated} = (await validateIncomingRequest(request)) ?? {};
   // A POST address the wallet cannot send to: refused now, not after the user signs.
   assertResponseDestination(request);
   if (!request.isSigned()) return {name: UNKNOWN_REQUESTER, signature: 'unsigned', signer: {}};
@@ -58,12 +62,16 @@ async function checkGeneric(request) {
     name: p.signerFqn || p.signerIdentityID || UNKNOWN_REQUESTER,
     signature: 'valid',
     signer: {identityID: p.signerIdentityID, systemID: p.signerSystemID, systemName: p.signerSystemName, sigtime: p.sigtime},
+    // A phone of a connected app asks for that app (./connectedApp.js).
+    ...(delegated ? {app: await require('./connectedApp').appOf(request)} : null),
   };
 }
 
 // What the user reads when the reply was not delivered. after: a step of this request went through.
 function notDelivered(error, after) {
   const known = problemOf(error);
+  // The user disconnected the app meanwhile: no retry can deliver this answer.
+  if (known.kind === 'notConnected') return known;
   const own = error?.plain || error?.code === 'SEND_TIMEOUT' || error?.code === 'SEND_RESULT_UNKNOWN' || /^(The answer was|No app on this phone|The signed response)/.test(error?.message ?? '');
   const reason = known.kind === 'expired' ? 'The request expired before the answer went out.' : isNetworkFailure(error) ? PROBLEM.offline.text : own ? error.message : 'Valu Wallet could not sign or send the answer. Try again.';
   return {
@@ -75,9 +83,48 @@ function notDelivered(error, after) {
   };
 }
 
+// A Home row of a type with a flow names its request by a job (route param jobId): the request itself comes
+// from the profile's encrypted store.
+export default function RequestSheet(props) {
+  const {requestHex, jobId} = props.route.params ?? {};
+  const [found, setFound] = useState({hex: requestHex ?? null, problem: null});
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (requestHex || !jobId) return undefined;
+    let alive = true;
+    setFound({hex: null, problem: null});
+    FLOW_OF_JOBS.hexOf(jobId).then(
+      hex => alive && setFound({hex, problem: null}),
+      e => alive && setFound({hex: null, problem: {...problemOf(e), retry: true}}),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [requestHex, jobId, attempt]);
+  if (found.hex || !jobId) return <OpenRequest {...props} hex={found.hex ?? undefined} />;
+  const {problem} = found;
+  const close = () => props.navigation.goBack();
+  return (
+    <SheetScreen
+      title="Request"
+      onClose={close}
+      footer={
+        problem ? (
+          <>
+            <SheetButton label="Try again" onPress={() => setAttempt(n => n + 1)} testID="request-retry" />
+            <SheetButton second label="Close" onPress={close} testID="request-close-problem" />
+          </>
+        ) : null
+      }
+      testID="request-sheet">
+      {problem ? <ProblemState title={problem.title} text={problem.text} /> : <LoadingState />}
+    </SheetScreen>
+  );
+}
+
 // The hex, the link and the profile are fixed when the sheet opens.
-export default function RequestSheet({navigation, route}) {
-  const [{hex, link, skipBackup}] = useState(() => ({hex: route.params?.requestHex, link: route.params?.link ?? null, skipBackup: route.params?.skipBackup === true}));
+function OpenRequest({navigation, route, hex: openedHex}) {
+  const [{hex, link, skipBackup}] = useState(() => ({hex: openedHex, link: route.params?.link ?? null, skipBackup: route.params?.skipBackup === true}));
   const reduxStore = useContext(ReactReduxContext)?.store;
   // The profile and its session: a lock or a switch ends the review, also when the same profile opens
   // again.
@@ -100,6 +147,8 @@ export default function RequestSheet({navigation, route}) {
   const needsId = steps.some(s => s.type.needsId);
   const combined = steps.length > 1;
   const single = combined ? null : steps[0]?.type;
+  // A type that owns its approval and its reply (registry.js, `flow`). Fixed for the life of the sheet.
+  const ownFlow = single?.flow ?? null;
 
   const linked = useLinkedIdentities();
   // {phase: 'checking' | 'ready' | 'problem', requester, views, problem}
@@ -159,6 +208,11 @@ export default function RequestSheet({navigation, route}) {
       if (source.plan.kind !== 'steps') return setCheck({phase: 'problem', problem: PROBLEM.unsupported});
       setCheck({phase: 'checking'});
       try {
+        if (ownFlow) {
+          const opened = await withTimeLimit(ownFlow.open({request, hex, sessionScope}));
+          if (alive) setCheck({phase: 'ready', requester: opened.requester, views: [null], opened});
+          return;
+        }
         const requester = await withTimeLimit(linkType ? linkType.check(request) : checkGeneric(request));
         // The answered marks and the sent transactions of this profile are known after this.
         await keptRequestsSettled();
@@ -191,9 +245,12 @@ export default function RequestSheet({navigation, route}) {
     return () => {
       alive = false;
     };
-  }, [source, request, steps, linkType, hex, link, owner, skipBackup, attempt, repeats, combined, secret, destination]);
+  }, [source, request, steps, linkType, hex, link, owner, skipBackup, attempt, repeats, combined, secret, destination, ownFlow, sessionScope]);
   const ready = check.phase === 'ready';
 
+  const flow = (ownFlow ?? NO_FLOW).use({request, hex, opened: check.opened ?? null, sessionScope, close: () => navigation.goBack()});
+
+  const fromApp = !!check.requester?.app && !ownFlow;
   // 2. The IDs that may answer. The lookups run only after the checks: they show the network the IDs.
   useEffect(() => {
     if (!ready || !needsId || !linked.loaded) return undefined;
@@ -206,14 +263,18 @@ export default function RequestSheet({navigation, route}) {
       ids: linked.ids,
       systemOf: systemOfChain,
       parentOf: (systemID, iAddress) => withTimeLimit(parentOfIdentity(systemID, iAddress), left()),
-    }).then(
-      ({ids, unchecked}) => alive && setAnswering({loaded: true, ids: ids.map(i => ({...i, systemID: systemOfChain(i.chainId)})), unchecked}),
-      () => alive && setCheck(c => ({...c, phase: 'problem', problem: PROBLEM.unsupported})),
-    );
+    })
+      .then(({ids, unchecked}) => ({ids: ids.map(i => ({...i, systemID: systemOfChain(i.chainId)})), unchecked}))
+      // A phone of a connected app: only the IDs that approved it.
+      .then(found => (fromApp ? require('./connectedApp').approvedIdentities(request, found, sessionScope) : found))
+      .then(
+        ({ids, unchecked}) => alive && setAnswering({loaded: true, ids, unchecked}),
+        e => alive && setCheck(c => ({...c, phase: 'problem', problem: fromApp ? problemOf(e) : PROBLEM.unsupported})),
+      );
     return () => {
       alive = false;
     };
-  }, [ready, needsId, linked, request, linkType]);
+  }, [ready, needsId, linked, request, linkType, fromApp, sessionScope]);
 
   const run = runRef.current;
   // An ID and choices that a sent transaction already used stay for the rest of the request.
@@ -237,6 +298,7 @@ export default function RequestSheet({navigation, route}) {
       index: step.index,
       view: check.views[p],
       loaded: loadedOf(p),
+      flow,
       choice: run?.choiceAt(p) ?? choices[p] ?? {},
       setChoice: patch => setChoices(c => ({...c, [p]: {...c[p], ...patch}})),
       identity,
@@ -272,11 +334,11 @@ export default function RequestSheet({navigation, route}) {
   const requesterName = check.requester?.name ?? UNKNOWN_REQUESTER;
   // The steps of a request that sent a transaction before and was not answered: these go again without a
   // question (they get what they kept), then the first open one shows.
-  const resume = ready && !!run?.hasSent() && send.phase !== 'done';
+  const resume = ready && !ownFlow && !!run?.hasSent() && send.phase !== 'done';
   const shownPos = combined ? pos : steps.length ? 0 : null;
 
   // The first problem that stops the page.
-  let problem = check.phase === 'problem' ? check.problem : send.problem ?? null;
+  let problem = check.phase === 'problem' ? check.problem : send.problem ?? flow?.problem ?? null;
   if (!problem && ready && idReady && needsId && !identity) {
     problem = answering.unchecked.length ? PROBLEM.offline : {
       kind: 'noId',
@@ -285,13 +347,13 @@ export default function RequestSheet({navigation, route}) {
     };
   }
   const waitsForSteps = !problem && ready && idReady && steps.some((s, p) => !isLoaded(p));
-  const loading = !problem && (!ready || !idReady || waitsForSteps);
+  const loading = !problem && (!ready || !idReady || waitsForSteps || !!flow?.loading);
   // Ready to go on with a request that sent a transaction before.
   if (resume && !loading && !problem && send.phase === 'idle' && steps.every((s, p) => run.wasDone(p))) problem = notDelivered({plain: true, message: 'The answer did not go out yet.'}, true);
-  const working = send.phase === 'working';
+  const working = send.phase === 'working' || !!flow?.working;
 
   const close = () => {
-    if (!busy.current) navigation.goBack();
+    if (!busy.current && !flow?.working) navigation.goBack();
   };
 
   // The steps of `list` in order, then the next page or the reply.
@@ -369,6 +431,7 @@ export default function RequestSheet({navigation, route}) {
 
   const tapStep = p => {
     if (busy.current) return;
+    if (flow) return flow.tap();
     const args = argsOf(p);
     const words = steps[p].type.confirm?.(args) ?? null;
     if (words) return setConfirm({pos: p, args, ...words});
@@ -381,6 +444,7 @@ export default function RequestSheet({navigation, route}) {
   };
   // Try again: the checks and lookups; after the steps are done, only the reply.
   const retry = () => {
+    if (ready && flow) return flow.retry();
     if (problem.kind === 'undelivered') return go(steps.map((s, p) => p), null, problem);
     if (problem.kind === 'stale') {
       renewRun.current = true;
@@ -455,7 +519,7 @@ export default function RequestSheet({navigation, route}) {
         </>
       );
     }
-    const fixedId = !!keptKey || steps.some((s, p) => run.answered(p));
+    const fixedId = !!keptKey || steps.some((s, p) => run?.answered(p));
     const idRow =
       identity && (shownPos == null || steps[shownPos].type.needsId) ? (
         <IdRow identity={identity} verb={(single ?? steps[shownPos ?? 0].type).idVerb} onPress={ids.length > 1 && !fixedId ? () => open('ids', nav) : undefined} />
@@ -502,7 +566,8 @@ export default function RequestSheet({navigation, route}) {
 
   // The one blue button at the bottom, or the buttons of a page with a problem.
   const buttonOf = nav => {
-    if (!okay) return null;
+    // Under the result sheet of a flow the page has nothing left to press.
+    if (!okay || flow?.done) return null;
     if (shownPos == null) {
       const list = leadingInline();
       const last = list.length === steps.length;
@@ -539,7 +604,7 @@ export default function RequestSheet({navigation, route}) {
       (delivered === 'none' ? {title: 'Answer signed', body: 'This request gives no address, so nothing was sent.'} : {title: 'Done', body: 'Your answer went to:'})
     );
   };
-  const done = send.phase === 'done' ? result() : null;
+  const done = send.phase === 'done' ? result() : flow?.done ?? null;
 
   // The confirm step and the result: small in-app sheets over this one.
   const sheets = (
@@ -564,13 +629,14 @@ export default function RequestSheet({navigation, route}) {
       </Sheet>
       <Sheet
         visible={!!done}
-        onClose={close}
+        onClose={done?.onClose ?? close}
+        swipe={!working}
         holdsAction
-        icon={<Icon name="personCheck48" />}
+        icon={<Icon name={done?.icon ?? 'personCheck48'} />}
         title={done?.title ?? ''}
         body={done?.body}
         testID="request-done"
-        buttons={[{label: 'Done', onPress: close, testID: 'request-done-button'}]}>
+        buttons={done?.buttons ?? [{label: 'Done', onPress: close, testID: 'request-done-button'}]}>
         {send.delivered === 'none' ? null : pill(undefined, 'request-done-requester')}
       </Sheet>
     </React.Fragment>
@@ -595,7 +661,7 @@ export default function RequestSheet({navigation, route}) {
           signature={check.requester.signature}
           signer={check.requester.signer}
           destination={destination}
-          extra={appID && appID !== check.requester.signer?.identityID ? [{label: 'For the app', value: appID}] : []}
+          extra={appID && appID !== check.requester.signer?.identityID ? [{label: 'For the app', value: check.requester.app?.name ?? appID, ...(check.requester.app ? {sub: appID} : null)}] : []}
         />
       );
     }
@@ -623,7 +689,7 @@ export default function RequestSheet({navigation, route}) {
     if (shownView !== view) setView(shownView);
   }, [shownView, view]);
 
-  const error = okay && send.error ? <SheetError>{send.error}</SheetError> : null;
+  const error = okay && (send.error ?? flow?.error) ? <SheetError>{send.error ?? flow.error}</SheetError> : null;
   const page = (name, nav) => {
     const withSheets = !PAGES.stacked || name === 'main';
     const pageKey = PAGES.stacked ? undefined : name;

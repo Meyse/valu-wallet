@@ -61,7 +61,7 @@ const IS_IOS = Platform.OS === 'ios';
 const Tab = IS_IOS ? createNativeBottomTabNavigator() : createBottomTabNavigator();
 const Stack = createStackNavigator();
 const SheetStack = createNativeStackNavigator();
-const requestIdOf = ({params}) => params?.requestHex;
+const requestIdOf = ({params}) => params?.requestHex ?? params?.jobId;
 
 const TAB_NAMES = ['Home', 'Credentials', 'Money', 'Agents', 'Account'];
 // The shown tab names. The route keeps the name "Account"; the user sees "Profile" (Max, 2026-12-14).

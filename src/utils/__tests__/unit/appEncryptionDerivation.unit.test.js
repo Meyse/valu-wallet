@@ -1,3 +1,10 @@
+// The path with the switch of the "Connect app" engine off (appAuthorization/enabled.js). The same checks
+// with the switch on: appAuthorizationEncryptionDerivation.unit.test.js.
+jest.mock('../../appAuthorization/enabled', () => ({
+  ...jest.requireActual('../../appAuthorization/enabled'),
+  isAppAuthorizationEnabled: () => false,
+}));
+
 import {BN} from 'bn.js';
 import {
   AppEncryptionRequestDetails,
