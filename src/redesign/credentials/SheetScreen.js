@@ -7,7 +7,7 @@ import {AccessibilityInfo, BackHandler, Platform, ScrollView, StatusBar, StyleSh
 import {Text} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BACK_LEFT_ANDROID, BackButton, BACK_SIZE, SheetConfirmButton} from '../components/Layout';
-import ValuButton, {PairRow, pairButton, pairRow} from '../components/ValuButton';
+import ValuButton, {BUTTON_HEIGHT, PairRow, pairButton, pairRow} from '../components/ValuButton';
 import {NavigationContext} from '@react-navigation/native';
 import {HeaderHeightContext} from '@react-navigation/elements';
 import {BackdropSourceContext} from '../components/backdropSource';
@@ -15,7 +15,7 @@ import {tallSheetTopInset} from '../components/sheetKind';
 import {NATIVE_SHEET, NATIVE_SHEET_TOP, SYSTEM_BAR} from '../components/nativeSheet';
 import {type} from '../theme/tokens';
 import {SheetColors, themedStyles, useColors} from '../theme/theme';
-import {contentEndInView} from './sheetScroll';
+import {contentEndInView, endInset} from './sheetScroll';
 
 // Android: the title sits next to the close button, on the left, in the type of a full-screen page
 // title (ScanRequest). iOS: centred, with an empty spacer on the right.
@@ -194,6 +194,18 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
       if (watchBar) measure({content: h});
     },
   };
+  // iOS 26 and later: the scroll view is the first view of the sheet, and react-native-screens gives such a scroll
+  // view the size of the whole sheet, over the layout (RNSScreen.mm, applyFrameCorrectionForDescendantScrollView). So
+  // it has that size here too, the button area lies over its end, and the end of the page stays above it: the inset is
+  // the measured height of the area (one or two buttons, an error line, large text). With a `background` the scroll
+  // view is not the first view, and the area is under it, as on Android and earlier iOS.
+  const hasArea = !!(pinned || notice);
+  const overlaid = hasArea && systemBar && !background;
+  const bottomGap = Math.max(insets.bottom, 16) + 8;
+  // Until the first layout: the height with one button at the default text size.
+  const [areaHeight, setAreaHeight] = useState(16 + BUTTON_HEIGHT + bottomGap);
+  // The system adds the safe area at the bottom by itself, except with `fill`.
+  const inset = overlaid ? endInset({area: areaHeight, safeBottom: insets.bottom, automatic: !fill}) : 0;
   const top = (
     <View style={styles.top}>
       <View style={confirmInBar && {width: Math.max(BACK_SIZE, confirmWidth)}}>
@@ -251,19 +263,23 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
         {...scrollProps}
         {...watch}
         style={styles.scroll}
+        scrollIndicatorInsets={overlaid ? {bottom: inset} : undefined}
         contentInsetAdjustmentBehavior={systemBar ? (fill ? 'never' : 'automatic') : undefined}
         contentContainerStyle={[
           styles.content,
-          !pinned && !notice && {paddingBottom: Math.max(insets.bottom, 16) + 8},
+          !hasArea && {paddingBottom: bottomGap},
           fill && styles.fill,
           fill && systemBar && {paddingTop: styles.content.paddingTop + headerHeight},
           contentStyle,
+          overlaid && {paddingBottom: (StyleSheet.flatten(contentStyle)?.paddingBottom ?? styles.content.paddingBottom) + inset},
         ]}>
         {children}
         {confirmInBar && footer ? <View style={styles.footer}>{footer}</View> : null}
       </ScrollView>
-      {pinned || notice ? (
-        <View style={[styles.footerBar, FOOTER_ROW && styles.footerBarRow, FOOTER_ROW && pinned && covered && styles.footerBarCovered, FOOTER_ROW && pinned && covered && barFill && {backgroundColor: barFill}, {paddingBottom: Math.max(insets.bottom, 16) + 8}]}>
+      {hasArea ? (
+        <View
+          onLayout={overlaid ? e => setAreaHeight(Math.ceil(e.nativeEvent.layout.height)) : undefined}
+          style={[styles.footerBar, overlaid && styles.footerOver, FOOTER_ROW && styles.footerBarRow, FOOTER_ROW && pinned && covered && styles.footerBarCovered, FOOTER_ROW && pinned && covered && barFill && {backgroundColor: barFill}, {paddingBottom: bottomGap}]}>
           {notice ? <View style={pinned ? styles.notice : null}>{notice}</View> : null}
           {pinned ? <PairRow style={pairRow ? null : styles.footer}>{pinned}</PairRow> : null}
         </View>
@@ -301,6 +317,8 @@ const useStyles = themedStyles(colors => ({
   fill: {flexGrow: 1},
   content: {paddingHorizontal: 20, paddingTop: 24, paddingBottom: 24, gap: 24},
   footerBar: {paddingTop: 16, paddingHorizontal: 20},
+  // Filled: no text of the page shows through a disabled button.
+  footerOver: {position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: colors.sheetTall},
   notice: {marginBottom: 12},
   // Figma: 300 wide buttons, 16 apart, 32 under the card.
   footer: {width: 300, maxWidth: '100%', alignSelf: 'center', gap: 16},
