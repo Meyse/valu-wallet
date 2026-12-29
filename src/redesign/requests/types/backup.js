@@ -4,8 +4,6 @@
 import React, {useEffect, useRef} from 'react';
 import {StyleSheet, View} from 'react-native';
 import {CREATE_WALLET_BACKUP_DETAILS_VDXF_KEY, SPENDABLE_KEY_DETAILS_VDXF_KEY} from 'verus-typescript-primitives';
-import CardBackupSheets from '../CardBackupSheets';
-import {checkCard, nfcState, phraseOf, stopped, writeCard} from '../cardBackup';
 import {Choice, IdRow, InfoRow, Notice, RowsCard, useOpenProfile} from '../parts';
 import {problemError} from '../problems';
 
@@ -21,6 +19,9 @@ const NO_PHRASE = {
   title: 'No recovery phrase to write',
   text: 'This profile was not made from 24 words. A card backup needs the 24 words.',
 };
+
+// Loaded when the page needs them: the registry is also read where nothing is drawn.
+const card = () => require('../cardBackup');
 
 // The open page of a request, by its detail: `answer` asks for the password through it, so that a
 // password is never in the choice, which can be kept.
@@ -43,6 +44,7 @@ function Page(a) {
   }, [detail]);
   if (loaded.done) return <Notice text="The backup for this request is on a card already. Go on with the next step." testID="backup-done-before" />;
   const skip = skips(a);
+  const CardBackupSheets = require('../CardBackupSheets').default;
   return (
     <>
       {profile ? <IdRow identity={{name: profile.name}} verb="Back up profile" testID="backup-profile" /> : null}
@@ -71,37 +73,41 @@ const styles = StyleSheet.create({choices: {gap: 12}});
 // Writes, then reads the card back. Returns true when the card was checked, false when the user left the
 // check out.
 async function writeAndCheck({sheets, assertActive}) {
+  const {checkCard, phraseOf, stopped, writeCard} = card();
+  const {isStopped} = sheets;
   const unlocked = await sheets.unlock();
   assertActive();
   if (!unlocked) throw stopped();
   const mnemonic = phraseOf(unlocked.seeds);
   if (!mnemonic) throw problemError(NO_PHRASE);
   let written;
+  // Words while nobody knows if the card holds the backup.
+  let problem;
   try {
-    written = await writeCard({mnemonic, password: unlocked.password, onStage: sheets.stage, assertActive});
+    ({written, problem} = await writeCard({mnemonic, password: unlocked.password, onStage: sheets.stage, assertActive, isStopped}));
   } finally {
     sheets.stage(null);
   }
-  let problem = null;
-  let missing = false;
+  // In doubt until a read finds the backup: the write was not confirmed, or a read found something else.
+  let doubt = problem != null;
   for (;;) {
     assertActive();
     const again = await sheets.askCheck(problem);
     assertActive();
     if (!again) {
-      if (missing) throw Object.assign(new Error('Valu Wallet did not find the new backup on the card. Write it again, or use another card.'), {plain: true});
+      if (doubt) throw Object.assign(new Error('Valu Wallet could not confirm the backup on the card. Write it again, or use another card.'), {plain: true});
       return false;
     }
     let found;
     sheets.stage('reading');
     try {
-      found = await checkCard(written);
+      found = await checkCard(written, isStopped);
     } finally {
       sheets.stage(null);
     }
     if (found === 'same') return true;
-    missing = found === 'other';
-    problem = missing ? 'This card does not hold the new backup. Hold the card that you just wrote.' : found.unread ?? null;
+    if (found === 'other') doubt = true;
+    problem = found === 'other' ? 'This card does not hold the new backup. Hold the card that you just wrote.' : found.unread ?? (doubt ? problem : null);
   }
 }
 
@@ -127,7 +133,7 @@ export default {
     const {hasCompletedWalletBackupRequest} = require('../../../utils/walletBackup/walletBackupCompletionStorage');
     // With more steps: the backup of an earlier look at this request counts (the mark of the old screen).
     const done = request.details.length > 1 && (await hasCompletedWalletBackupRequest(keyOf(request, index)).catch(() => false));
-    const nfc = await nfcState();
+    const nfc = await card().nfcState();
     if (nfc === 'none' && !done && !canSkip(request)) throw problemError(NO_NFC);
     return {nfc, done};
   },

@@ -64,7 +64,8 @@ export function chipWriteError(error) {
 // onStage('hold') when the phone waits for the chip, onStage('writing') while it writes.
 // cancelled(): true once the user left. Then no chip request starts, and the writer's own guard
 // stops the write just before it reaches the chip.
-export async function writeChipBackup({mnemonic, password, onStage, cancelled = () => false}) {
+// onRecord(bytes): the encrypted record for the chip, for a caller that reads the chip back.
+export async function writeChipBackup({mnemonic, password, onStage, onRecord, cancelled = () => false}) {
   const stopIfCancelled = () => {
     if (cancelled()) throw new Error('Chip write cancelled.');
   };
@@ -76,20 +77,22 @@ export async function writeChipBackup({mnemonic, password, onStage, cancelled = 
       buildWalletBackupOrdinal({mnemonic, password, kdfIters: WALLET_BACKUP_ENCRYPTION_ITERS_MEDIUM}),
     );
     stopIfCancelled();
+    onRecord?.(ordinal.toBuffer());
     writerStarted = true;
     onStage?.('hold');
     await writeWalletBackupToNfc(ordinal, {
       sessionPreRegistered: preRegistered,
       beforeWrite: stopIfCancelled,
       onStatus: status => {
+        // Also just before the phone waits for the chip: a cancel can come before there is an NFC
+        // request to stop.
+        if (/^(Hold|Checking|Writing|Formatting)/.test(status)) stopIfCancelled();
         if (!/^(Writing|Formatting)/.test(status)) return;
         onStage?.('writing');
         // Paper Backup NFC 07: the system sheet says "Hold still." while it writes.
         if (IOS) NfcManager.setAlertMessageIOS('Hold still.').catch(() => {});
       },
     });
-    // The encrypted record as it was written, for a caller that reads the chip back.
-    return ordinal.toBuffer();
   } finally {
     if (preRegistered && !writerStarted) await endWalletBackupNfcSession();
   }

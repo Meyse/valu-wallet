@@ -22,13 +22,13 @@ export async function nfcState() {
 }
 
 // These sheets say "card" where the backup screens say "chip".
-const cardWords = ({title, body}) => `${title}. ${body}`.replace(/\bchip\b/g, 'card');
+const cardWords = ({title, body}) => `${title}. ${body}`.replace(/\bchip\b/g, 'card').replace(/\bChip\b/g, 'Card');
 
-// started: the write to the card had begun. null: the user stopped it before that.
-export function writeProblem(error, started) {
-  if (started) {
-    return 'The write stopped half way, so this card holds no good backup. Hold the card still and try again. If it fails again, use another card.';
-  }
+// The write had begun and gave an error: the card can hold the whole backup, a part of it or nothing.
+const NOT_CONFIRMED = 'The write stopped before Valu Wallet could confirm it. Hold the card to your phone once more, so Valu Wallet can check what is on it.';
+
+// Why nothing was written, or null when the user stopped it.
+export function writeProblem(error) {
   const known = chipWriteError(error);
   if (!known) return null;
   if (known.noNfc) return 'This phone cannot use NFC.';
@@ -36,18 +36,25 @@ export function writeProblem(error, started) {
   return cardWords(known);
 }
 
-// Writes the backup. Resolves to the encrypted bytes on the card. Throws an error with plain words.
-export async function writeCard({mnemonic, password, onStage, assertActive}) {
+// Writes the backup. Resolves to {written, problem}: the encrypted bytes for the card, and words when the
+// write was not confirmed. Throws an error with plain words when nothing was written.
+// isStopped(): the user tapped Cancel, also before the phone waited for a card.
+export async function writeCard({mnemonic, password, onStage, assertActive, isStopped}) {
   let started = false;
+  let record = null;
   try {
-    return await writeChipBackup({
+    await writeChipBackup({
       mnemonic,
       password,
       onStage: stage => {
         if (stage === 'writing') started = true;
         onStage(stage);
       },
+      onRecord: bytes => {
+        record = bytes;
+      },
       cancelled: () => {
+        if (isStopped()) return true;
         try {
           assertActive();
           return false;
@@ -56,19 +63,26 @@ export async function writeCard({mnemonic, password, onStage, assertActive}) {
         }
       },
     });
+    return {written: record, problem: null};
   } catch (e) {
     assertActive();
-    const words = writeProblem(e, started);
+    if (started) return {written: record, problem: NOT_CONFIRMED};
+    const words = writeProblem(e);
     throw words == null ? stopped() : plain(words, 'CARD');
   }
 }
 
 // Reads the card back: 'same' (it holds exactly what was written), 'other' (it does not), 'stopped' (the
 // user stopped it), or {unread: words}.
-export async function checkCard(written) {
+export async function checkCard(written, isStopped) {
   const {readWalletBackupFromNfc} = require('../../utils/walletBackup/walletBackupNfc');
   try {
-    const ordinal = await readWalletBackupFromNfc();
+    const ordinal = await readWalletBackupFromNfc({
+      // Before the phone waits for the card: a Cancel can come earlier than the NFC call it stops.
+      onStatus: status => {
+        if (/^Hold/.test(status) && isStopped()) throw new Error('Card check cancelled.');
+      },
+    });
     return ordinal.toBuffer().equals(written) ? 'same' : 'other';
   } catch (e) {
     if (isNfcCancel(e)) return 'stopped';

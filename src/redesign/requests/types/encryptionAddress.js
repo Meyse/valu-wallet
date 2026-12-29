@@ -7,11 +7,11 @@ import {APP_ENCRYPTION_REQUEST_VDXF_KEY, AUTHENTICATION_REQUEST_VDXF_KEY} from '
 import {assertRequestTimesValid} from '../../credentials/credentialRequests';
 import {FactsCard, InfoRow, Notice, PageButton, RowsCard} from '../parts';
 import {problemError, PROBLEM} from '../problems';
-import {answerRows, expiryOf} from '../requestFacts';
+import {answerRows, approval, approvedBy, expiryOf, inSendTime} from '../requestFacts';
 
 const SPENDING = {key: 'spending', title: 'Spending key'};
 const DETAILS = {key: 'details', title: 'Details'};
-const spendingOpen = ({view, choice}) => view.spendingKey && !choice.spendingChecked;
+const spendingOpen = a => a.view.spendingKey && !approvedBy('spending', a);
 
 // A profile without a private (Z) seed cannot make the address. Final false: the request stays on Home.
 const NO_SEED = {
@@ -65,11 +65,11 @@ function Page(a) {
 }
 
 function DetailPage(a) {
-  const {view, loaded, requester, choice, setChoice, param, back} = a;
+  const {view, loaded, requester, setChoice, param, back} = a;
   const {name} = requester;
   if (param?.key === SPENDING.key) {
     const approve = () => {
-      setChoice({spendingChecked: true});
+      setChoice(approval('spending', a));
       back();
     };
     return (
@@ -84,7 +84,7 @@ function DetailPage(a) {
           testID="encrypt-spending-scope"
         />
         <Notice text="You cannot take the key back. Share it only if you fully trust the app." testID="encrypt-spending-final" />
-        {choice.spendingChecked ? null : <PageButton label="Allow the spending key" onPress={approve} testID="encrypt-spending-allow" />}
+        {spendingOpen(a) ? <PageButton label="Allow the spending key" onPress={approve} testID="encrypt-spending-allow" /> : null}
       </>
     );
   }
@@ -163,16 +163,18 @@ export default {
     // Only what the page showed.
     if (bytesOf(detail) !== view.bytes) throw problemError(PROBLEM.invalid);
     const {processAppEncryptionRequest} = require('../../../utils/deeplink/handlers/appEncryptionRequestHandler');
-    const {responseDetail} = await processAppEncryptionRequest({
-      request,
-      detailIndex: index,
-      responseSignerID: identity.iAddress,
-      responseSignerSystemID: identity.systemID,
-      assertActive: () => {
-        assertActive();
-        assertRequestTimesValid(request);
-      },
-    });
+    const {responseDetail} = await inSendTime(assertActive, guard =>
+      processAppEncryptionRequest({
+        request,
+        detailIndex: index,
+        responseSignerID: identity.iAddress,
+        responseSignerSystemID: identity.systemID,
+        assertActive: () => {
+          guard();
+          assertRequestTimesValid(request);
+        },
+      }),
+    );
     assertActive();
     return {details: [responseDetail]};
   },

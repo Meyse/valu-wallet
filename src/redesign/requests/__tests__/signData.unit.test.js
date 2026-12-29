@@ -91,11 +91,10 @@ it('shows each item, opens the unreadable one first, and signs exactly the shown
   for (const words of ['Request: Sign ', 'Read each item before you sign.', statement, 'Hello from Kaffee', 'JSON data', '7 lines', 'Unreadable data', 'The wallet cannot show it', 'kaffee.example']) expect(page).toContain(words);
   expect(spoken(tree, 'sign-data-2')).toBe('Unreadable data, The wallet cannot show it, check first');
   expect(button(tree).label).toBe('Check unreadable data');
-  // The page of a readable item: the whole text, no approval by itself.
+  // The page of a readable item: the whole text.
   await press(tree, 'sign-data-1');
   expect(textOf(tree)).toContain('\\"coffee\\"');
   expect(textOf(tree)).toContain('application/json');
-  expect(find(tree, 'sign-approve')).toBeUndefined();
   await press(tree, 'request-sheet-back');
   await press(tree, 'request-confirm');
   expect(world.posts).toHaveLength(0);
@@ -104,6 +103,10 @@ it('shows each item, opens the unreadable one first, and signs exactly the shown
   expect(textOf(tree)).toContain(sha(BINARY.toBuffer()));
   await press(tree, 'sign-approve');
   expect(spoken(tree, 'sign-data-2')).toContain('checked');
+  // The row of the JSON does not say all of it: that page comes too.
+  expect(button(tree).label).toBe('Read JSON data');
+  await press(tree, 'request-confirm');
+  await press(tree, 'sign-approve');
   expect(button(tree).label).toBe('Sign 4 items');
   await act(async () => {
     button(tree).onPress();
@@ -162,9 +165,9 @@ it('does not sign when the request no longer holds the shown bytes, or an item i
   const request = await signedRequest({details: [detail]});
   const view = signData.read({request, detail, index: 0});
   const args = {request, detail, index: 0, view, identity: {iAddress: ALICE.iAddress, chainId: 'VRSCTEST', systemID: TESTNET}, sessionScope: null, assertActive: () => {}};
-  await expect(signData.answer({...args, choice: {}})).rejects.toThrow('Check each marked item');
+  await expect(signData.answer({...args, choice: {}})).rejects.toThrow('Open each item');
   detail.data.signableObjects[0] = 'two';
-  await expect(signData.answer({...args, choice: {'ok:data-1': true}})).rejects.toMatchObject({problem: {title: 'Request not valid'}});
+  await expect(signData.answer({...args, choice: {'ok:data-1': `VRSCTEST:${ALICE.iAddress}`}})).rejects.toMatchObject({problem: {title: 'Request not valid'}});
 });
 
 it('signs with the ID that a sign-in detail asks for, and stops at its expiry', async () => {
@@ -222,4 +225,50 @@ it('leaves a credential offer to its own sheet, and a packet that asks for no si
   expect(plan(packet({flags: FLAG_FOR_TRANSMITTAL_TO_USER}))).toEqual({kind: 'old'});
   expect(plan(packet())).toMatchObject({kind: 'steps', steps: [{type: {id: 'signData'}}]});
   expect(plan(signInDetail(), packet()).steps).toHaveLength(1);
+});
+
+it('a readable item that the row does not say in full is opened before the signature', () => {
+  const {itemsOf} = require('../signItems');
+  const whole = items => itemsOf(packet({signableObjects: items}).data).map(i => i.whole);
+  expect(whole(['Short text', 'x'.repeat(200), 'two\nlines', '{"pay":100}', descriptor('text'), descriptor('text', {label: 'Rent'}), BINARY])).toEqual([true, false, false, false, true, false, false]);
+  expect(itemsOf(packet({signableObjects: [`[${' '.repeat(5000)}1]`]}).data)[0].checkFirst).toBe(true);
+});
+
+it('an approval is for one ID: with another ID the user checks again', async () => {
+  world.linked = [ALICE, BOB];
+  const {tree} = await openPacket({signableObjects: [BINARY]});
+  await press(tree, 'request-confirm');
+  await press(tree, 'sign-approve');
+  expect(button(tree).label).toBe('Sign 1 item');
+  await press(tree, 'request-id');
+  await press(tree, `request-id-VRSCTEST-${BOB.iAddress}`);
+  expect(button(tree).label).toBe('Check unreadable data');
+});
+
+it('keeps the ID while the signing runs, and ends a signing that hangs', async () => {
+  world.linked = [ALICE, BOB];
+  const {tree} = await openPacket();
+  await press(tree, 'request-id');
+  const pick = find(tree, `request-id-VRSCTEST-${BOB.iAddress}`).props.onPress;
+  await press(tree, 'request-sheet-back');
+  let release;
+  world.rpcHold = body => (body.method === 'getinfo' ? new Promise(r => { release = r; }) : undefined);
+  jest.useFakeTimers({doNotFake: ['performance', 'setImmediate', 'nextTick', 'queueMicrotask']});
+  try {
+    await act(async () => button(tree).onPress());
+    await act(async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); });
+    expect(release).toBeTruthy();
+    expect(find(tree, 'request-id').props.onPress).toBeUndefined();
+    await act(async () => pick());
+    expect(find(tree, 'request-id').props.accessibilityLabel).toContain(ALICE.fqn);
+    await act(async () => jest.advanceTimersByTime(46000));
+    expect(textOf(tree)).toContain('This took too long. Nothing was sent. Try again.');
+    expect(button(tree).loading).toBe(false);
+    // The late result goes nowhere.
+    release();
+    await act(async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); });
+  } finally {
+    jest.useRealTimers();
+  }
+  expect(world.posts).toHaveLength(0);
 });

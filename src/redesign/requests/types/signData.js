@@ -9,17 +9,19 @@ import {NETWORK_SYSTEM} from '../../credentials/credentialOffer';
 import {assertRequestTimesValid} from '../../credentials/credentialRequests';
 import {ExactText, FactsCard, Heading, InfoRow, Notice, PageButton, RowsCard} from '../parts';
 import {problemError, PROBLEM} from '../problems';
-import {answerRows, expiryOf} from '../requestFacts';
+import {answerRows, approval, approvedBy, expiryOf, inSendTime} from '../requestFacts';
 import {countOf, itemsOf, sameItems} from '../signItems';
 
 const okKey = item => `ok:${item.key}`;
-const isOpen = (item, choice) => item.checkFirst && !choice[okKey(item)];
+// Still to open: what the row does not say in full, and not approved for the ID that signs.
+const isOpen = (item, a) => !item.whole && !approvedBy(okKey(item), a);
 const paramOf = item => ({key: item.key, title: item.title});
 const lower = title => (title.startsWith('JSON') ? title : title.charAt(0).toLowerCase() + title.slice(1));
 // Above this, the bytes of a readable item are in pieces, not in one row.
 const HEX_ROW_MAX = 4000;
 
-function Page({view, choice, destination, openDetail}) {
+function Page(a) {
+  const {view, destination, openDetail} = a;
   return (
     <>
       <RowsCard testID="sign-items">
@@ -30,8 +32,8 @@ function Page({view, choice, destination, openDetail}) {
             tone={item.checkFirst ? 'warning' : 'action'}
             label={item.title}
             value={item.summary}
-            word={item.checkFirst ? (isOpen(item, choice) ? 'Check first' : 'Checked') : undefined}
-            wordTone={isOpen(item, choice) ? 'warning' : undefined}
+            word={!isOpen(item, a) ? (item.whole ? undefined : 'Checked') : item.checkFirst ? 'Check first' : undefined}
+            wordTone={isOpen(item, a) ? 'warning' : undefined}
             onPress={() => openDetail(paramOf(item))}
             hint="Shows the whole item"
             testID={`sign-${item.key}`}
@@ -47,12 +49,13 @@ function Page({view, choice, destination, openDetail}) {
   );
 }
 
-function DetailPage({view, choice, setChoice, param, back}) {
+function DetailPage(a) {
+  const {view, setChoice, param, back} = a;
   const item = view.items.find(i => i.key === param?.key);
   if (!item) return null;
   const readable = item.text != null;
   const approve = () => {
-    setChoice({[okKey(item)]: true});
+    setChoice(approval(okKey(item), a));
     back();
   };
   const longHex = item.hex.length > HEX_ROW_MAX;
@@ -82,7 +85,7 @@ function DetailPage({view, choice, setChoice, param, back}) {
           <ExactText text={item.hex} mono testID="sign-bytes" />
         </>
       ) : null}
-      {isOpen(item, choice) ? <PageButton label="I checked this item" onPress={approve} testID="sign-approve" /> : null}
+      {isOpen(item, a) ? <PageButton label={item.checkFirst ? 'I checked this item' : 'I read this item'} onPress={approve} testID="sign-approve" /> : null}
     </>
   );
 }
@@ -120,35 +123,42 @@ export default {
   Page,
   DetailPage,
   detailTitle: param => param?.title,
-  button: ({view, choice}) => {
-    const first = view.items.find(i => isOpen(i, choice));
-    if (first) return {label: `Check ${lower(first.title)}`, opens: paramOf(first)};
+  // The items that can mislead come first, then the ones that the page does not show in full.
+  button: a => {
+    const {view} = a;
+    const open = view.items.filter(i => isOpen(i, a));
+    const first = open.find(i => i.checkFirst) ?? open[0];
+    if (first) return {label: `${first.checkFirst ? 'Check' : 'Read'} ${lower(first.title)}`, opens: paramOf(first)};
     return `Sign ${countOf(view.items.length, 'item')}`;
   },
 
-  answer: async ({request, detail, index, view, choice, identity, sessionScope, assertActive}) => {
-    if (view.items.some(i => isOpen(i, choice))) throw Object.assign(new Error('Check each marked item before you sign.'), {plain: true});
+  answer: async a => {
+    const {request, detail, index, view, identity, sessionScope, assertActive} = a;
+    if (view.items.some(i => isOpen(i, a))) throw Object.assign(new Error('Open each item before you sign.'), {plain: true});
     // Only the bytes that the pages showed.
     if (!sameItems(detail.data, view.items)) throw problemError(PROBLEM.invalid);
     const {CoinDirectory} = require('../../../utils/CoinData/CoinDirectory');
     const {buildDataPacketResponse} = require('../../../utils/deeplink/dataPacket/signDataPacket');
     const {scopedRequestContext} = require('../../../utils/deeplink/validator/appEncryptionAuthorization');
-    const assertReviewCurrent = () => {
-      assertActive();
-      assertRequestTimesValid(request);
-    };
     const user = {identityID: identity.iAddress, systemID: identity.systemID};
-    const responseDetail = await buildDataPacketResponse({
-      coinObj: CoinDirectory.findCoinObj(identity.chainId),
-      identityAddress: identity.iAddress,
-      dataPacketDetail: detail.data,
-      request,
-      // A request for an app of the user: signed with all keys of the ID, as Verus Mobile does.
-      context: request.hasAppOrDelegatorID() ? {...scopedRequestContext(request, user, {sessionScope, assertActive: assertReviewCurrent}), detailIndex: index} : undefined,
-      assertReviewCurrent,
-      sessionScope,
+    const responseDetail = await inSendTime(assertActive, async guard => {
+      const assertReviewCurrent = () => {
+        guard();
+        assertRequestTimesValid(request);
+      };
+      const out = await buildDataPacketResponse({
+        coinObj: CoinDirectory.findCoinObj(identity.chainId),
+        identityAddress: identity.iAddress,
+        dataPacketDetail: detail.data,
+        request,
+        // A request for an app of the user: signed with all keys of the ID, as Verus Mobile does.
+        context: request.hasAppOrDelegatorID() ? {...scopedRequestContext(request, user, {sessionScope, assertActive: assertReviewCurrent}), detailIndex: index} : undefined,
+        assertReviewCurrent,
+        sessionScope,
+      });
+      assertReviewCurrent();
+      return out;
     });
-    assertReviewCurrent();
     if (!sameItems(detail.data, view.items)) throw problemError(PROBLEM.invalid);
     return {details: [responseDetail]};
   },

@@ -27,8 +27,8 @@ const mockNfc = {
     }),
     writeNdefMessage: jest.fn(async bytes => {
       mockCard.writes += 1;
-      if (mockCard.writeError) throw new Error(mockCard.writeError);
       mockCard.bytes = mockCard.keeps ? mockCard.keeps(bytes) : bytes;
+      if (mockCard.writeError) throw new Error(mockCard.writeError);
     }),
   },
 };
@@ -177,7 +177,6 @@ describe('a card or phone that cannot do it', () => {
     ['a locked card', {readOnly: true}, 'This card cannot hold the backup'],
     ['a card that is too small', {capacity: 40}, 'This card cannot hold the backup'],
     ['no card in time', {tapError: 'Timed out waiting for an NFC card.'}, 'No card found'],
-    ['a write that stops half way', {writeError: 'Tag was lost'}, 'The write stopped half way, so this card holds no good backup.'],
   ])('%s: says what to do, and the user can try again', async (name, card, words) => {
     Object.assign(mockCard, card);
     const {tree} = await openBackup();
@@ -193,6 +192,26 @@ describe('a card or phone that cannot do it', () => {
     await until(() => shown(tree, 'card-password-sheet'));
     expect(find(tree, 'card-password').props.value).toBe('');
     await press(tree, 'card-password-cancel');
+  }, SLOW);
+  it.each([
+    ['holds nothing', () => null, false],
+    ['holds all of it', bytes => bytes, true],
+  ])('a write that stops half way is checked: the card %s', async (name, keeps, good) => {
+    Object.assign(mockCard, {keeps, writeError: 'Tag was lost'});
+    const {tree} = await openBackup();
+    await write(tree);
+    await until(() => shown(tree, 'card-check-sheet'), SLOW);
+    expect(find(tree, 'card-check-sheet').props).toMatchObject({title: 'Card not checked'});
+    expect(find(tree, 'card-check-sheet').props.body).toContain('The write stopped before Valu Wallet could confirm it.');
+    await press(tree, 'card-check');
+    if (good) await until(() => isDone(tree));
+    else {
+      await until(() => find(tree, 'card-check-sheet').props.body?.includes('does not hold the new backup'));
+      await press(tree, 'card-check-skip');
+      await until(() => errorIn(tree));
+      expect(errorIn(tree)).toContain('Write it again, or use another card.');
+    }
+    expect(mockMarked).toHaveBeenCalledTimes(good ? 1 : 0);
   }, SLOW);
   it('never writes over another backup', async () => {
     const {buildWalletBackupOrdinal} = require('../../../utils/walletBackup/walletBackup');
@@ -229,6 +248,10 @@ it('does not call a card good when it does not hold what was written', async () 
   await press(tree, 'card-check');
   await until(() => shown(tree, 'card-check-sheet') && find(tree, 'card-check-sheet').props.title === 'Card not checked');
   expect(find(tree, 'card-check-sheet').props.body).toContain('does not hold the new backup');
+  // A later look that fails does not make it good.
+  mockCard.tapError = 'Tag was lost';
+  await press(tree, 'card-check');
+  await until(() => shown(tree, 'card-check-sheet') && find(tree, 'card-check-sheet').props.body.includes('Card not read'));
   await press(tree, 'card-check-skip');
   await until(() => errorIn(tree));
   expect(errorIn(tree)).toContain('Write it again, or use another card.');
@@ -294,3 +317,14 @@ it('with funds on the card, the backup can be left out', async () => {
   // Alone, nothing can be left out.
   await expect(backup.answer({...a, request: new GenericRequest({details: [backupDetail()]}), choice: {skip: true}})).rejects.toThrow('Open the backup page');
 });
+
+it('a Cancel that comes before the phone waits for a card stops the write and the check', async () => {
+  const {checkCard, writeCard} = require('../cardBackup');
+  let stop = false;
+  const args = {mnemonic: PHRASE, password: 'pw', assertActive: () => {}, isStopped: () => stop};
+  // The sheet is on the screen (hold) and the NFC call has not started.
+  await expect(writeCard({...args, onStage: () => { stop = true; }})).rejects.toMatchObject({code: 'STOPPED'});
+  expect([mockCard.taps, mockCard.writes]).toEqual([0, 0]);
+  await expect(checkCard(Buffer.alloc(1), () => true)).resolves.toBe('stopped');
+  expect(mockCard.taps).toBe(0);
+}, SLOW);

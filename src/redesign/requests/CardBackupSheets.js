@@ -30,6 +30,7 @@ const ERRORS = {
 //     and then the wallet check opens the phrase. A "Lock your wallet" profile has no password to type:
 //     always a password of its own.
 //   stage('hold' | 'writing' | 'reading' | null): Android shows what to do with the card.
+//   isStopped(): the user tapped Cancel since the card sheet came.
 //   askCheck(error) -> true (check the card now) or false (done without the check).
 export default forwardRef(function CardBackupSheets(props, ref) {
   const account = useSelector(s => s.authentication.activeAccount);
@@ -47,6 +48,12 @@ export default forwardRef(function CardBackupSheets(props, ref) {
   const second = useRef(null);
   const pending = useRef(null);
   const cardBusy = useRef(false);
+  // Cancel on the card sheet. Kept: it can come before there is an NFC call to stop.
+  const cardStopped = useRef(false);
+  const stopCard = () => {
+    cardStopped.current = true;
+    cancelChipWrite();
+  };
   const next = useAfterDismiss();
 
   const clear = () => {
@@ -97,9 +104,11 @@ export default forwardRef(function CardBackupSheets(props, ref) {
       return null;
     },
     stage: now => {
+      if (!cardBusy.current) cardStopped.current = false;
       cardBusy.current = now != null;
       setStage(now);
     },
+    isStopped: () => cardStopped.current,
     askCheck: async error => (await open({kind: 'check', error})) === true,
   }));
 
@@ -191,13 +200,13 @@ export default forwardRef(function CardBackupSheets(props, ref) {
       />
       <Sheet
         visible={cardStage != null}
-        onClose={cancelChipWrite}
+        onClose={stopCard}
         holdsAction
         icon={<Icon name="nfcCard48" />}
         title={lastStage.current === 'writing' ? 'Writing to the card' : 'Hold the card'}
         body={lastStage.current === 'writing' ? 'Hold still.' : 'Hold the card against the back of your phone.'}
         testID="card-hold-sheet"
-        buttons={[{label: 'Cancel', variant: 'subtle', onPress: cancelChipWrite, testID: 'card-hold-cancel'}]}
+        buttons={[{label: 'Cancel', variant: 'subtle', onPress: stopCard, testID: 'card-hold-cancel'}]}
       />
       {auth.element}
     </>

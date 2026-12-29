@@ -209,3 +209,15 @@ it('a retry of the reply sends the same keys and makes no new ones', async () =>
   expect(world.posts).toHaveLength(2);
   expect(mockDerive).toHaveBeenCalledTimes(1);
 });
+
+it('the approval of a spending key is for one ID', async () => {
+  world.linked = [ALICE, BOB];
+  const {tree} = await openRequest(SPENDING);
+  await press(tree, 'request-confirm');
+  await press(tree, 'encrypt-spending-allow');
+  expect(button(tree).label).toBe('Share address and spending key');
+  await press(tree, 'request-id');
+  await press(tree, `request-id-VRSCTEST-${BOB.iAddress}`);
+  await until(() => find(tree, 'request-confirm'));
+  expect(button(tree).label).toBe('Check the spending key');
+});

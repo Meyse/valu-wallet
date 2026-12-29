@@ -1170,11 +1170,13 @@ Sign data (`types/signData.js`, title "Sign"): one row per item ("Statement",
 its text. A tap opens the whole item (`ExactText`), its other signed parts, the
 size, the SHA-256 and the bytes. An item that can mislead is amber with "Check
 first": data the wallet cannot show, hidden characters, large empty places, more
-than 1,500 characters, an empty text. The blue button opens those one by one
-("Check unreadable data"); "I checked this item" is at the end of the page, and
-only then the button says "Sign 4 items". A hidden character (a direction mark,
-a zero-width space, a control character) shows as a mark in the warning colour,
-"[U+202E]", and is never drawn.
+than 1,500 characters, an empty text. The blue button opens these one by one
+("Check unreadable data"), then each item that its row does not say in full
+("Read JSON data"). "I checked this item" or "I read this item" is at the end of
+the page. After the last one the button says "Sign 4 items". Another ID starts
+the approvals again. A hidden character (a direction mark, a zero-width space, a
+control character) shows as a mark in the warning colour, "[U+202E]", and is
+never drawn.
 
 Encryption address (`types/encryptionAddress.js`, title "Share Address"): what
 the app gets, one row each: "Address for this app only", "Viewing key" (amber),
@@ -1188,7 +1190,8 @@ password", "Card data is replaced", "Stays with you", and "Write to card". The
 tap opens one small sheet at a time (`CardBackupSheets.js`): "Lock the backup"
 (the wallet password, or one of its own), on Android "Hold the card" (iOS has
 the system sheet), then "Backup written" with "Check the card" and "Skip the
-check". A card that cannot be written leaves its reason in words above the blue
+check". A write that stopped half way goes to that check too, as "Card not
+checked"; it counts as a backup only when the card holds it. A card that cannot be written leaves its reason in words above the blue
 button. The result says "Backup written and checked" or "Backup written, not
 checked".
 

@@ -23,6 +23,11 @@ it('leaves usual text alone, in any language and with emoji', () => {
   }
 });
 
+it('a joiner between letters is no emoji', () => {
+  expect(textRisk(`か${chr(0x200d)}き`)).toBe('hidden');
+  expect(textRisk(`か${chr(0xfe0f)}き`)).toBe('hidden');
+});
+
 it('marks text that is pushed out of sight, long or empty', () => {
   expect(textRisk(`I agree${'\n'.repeat(40)}to pay`)).toBe('gaps');
   expect(textRisk(`I agree${'\n\u3000'.repeat(40)}to pay`)).toBe('gaps');
