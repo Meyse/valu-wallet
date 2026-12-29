@@ -16,49 +16,92 @@ const within = (list, c) => list.some(([from, to]) => c >= from && c <= to);
 const markOf = c => `[U+${c.toString(16).toUpperCase().padStart(4, '0')}]`;
 
 // ---- Emoji ------------------------------------------------------------------------------------------
-// The emoji characters of Unicode 17, without the digits, "#", "*" and the flag letters. A list, because
-// not every JavaScript engine of the app knows \p{Emoji}. A newer emoji with a joiner is opened first.
-const EMOJI = (
-  'a9 ae 203c 2049 2122 2139 2194-2199 21a9-21aa 231a-231b 2328 23cf 23e9-23f3 23f8-23fa 24c2 25aa-25ab 25b6 25c0 25fb-25fe 2600-2604 260e 2611 2614-2615 ' +
-  '2618 261d 2620 2622-2623 2626 262a 262e-262f 2638-263a 2640 2642 2648-2653 265f-2660 2663 2665-2666 2668 267b 267e-267f 2692-2697 2699 269b-269c ' +
-  '26a0-26a1 26a7 26aa-26ab 26b0-26b1 26bd-26be 26c4-26c5 26c8 26ce-26cf 26d1 26d3-26d4 26e9-26ea 26f0-26f5 26f7-26fa 26fd 2702 2705 2708-270d 270f 2712 ' +
-  '2714 2716 271d 2721 2728 2733-2734 2744 2747 274c 274e 2753-2755 2757 2763-2764 2795-2797 27a1 27b0 27bf 2934-2935 2b05-2b07 2b1b-2b1c 2b50 2b55 3030 ' +
-  '303d 3297 3299 1f004 1f0cf 1f170-1f171 1f17e-1f17f 1f18e 1f191-1f19a 1f201-1f202 1f21a 1f22f 1f232-1f23a 1f250-1f251 1f300-1f321 1f324-1f393 ' +
-  '1f396-1f397 1f399-1f39b 1f39e-1f3f0 1f3f3-1f3f5 1f3f7-1f4fd 1f4ff-1f53d 1f549-1f54e 1f550-1f567 1f56f-1f570 1f573-1f57a 1f587 1f58a-1f58d 1f590 ' +
-  '1f595-1f596 1f5a4-1f5a5 1f5a8 1f5b1-1f5b2 1f5bc 1f5c2-1f5c4 1f5d1-1f5d3 1f5dc-1f5de 1f5e1 1f5e3 1f5e8 1f5ef 1f5f3 1f5fa-1f64f 1f680-1f6c5 1f6cb-1f6d2 ' +
-  '1f6d5-1f6d8 1f6dc-1f6e5 1f6e9 1f6eb-1f6ec 1f6f0 1f6f3-1f6fc 1f7e0-1f7eb 1f7f0 1f90c-1f93a 1f93c-1f945 1f947-1f9ff 1fa70-1fa7c 1fa80-1fa8a 1fa8e-1fac6 ' +
-  '1fac8 1facd-1fadc 1fadf-1faea 1faef-1faf8 '
-).trim().split(' ').map(r => r.split('-').map(h => parseInt(h, 16))).map(([from, to = from]) => [from, to]);
+// Unicode 17. Lists, because not every JavaScript engine of the app knows these properties. An emoji that is
+// newer than the lists is opened first.
+const rangesOf = text => text.trim().split(' ').map(r => r.split('-').map(h => parseInt(h, 16))).map(([from, to = from]) => [from, to]);
 const JOINER = 0x200d;
 const EMOJI_STYLE = 0xfe0f;
 const KEYCAP = 0x20e3;
 const isSkinTone = c => c >= 0x1f3fb && c <= 0x1f3ff;
-// What stands behind a joiner in the emoji of Unicode: people, their work, hair and direction, hearts, ...
-const JOINED = new Set([
-  0x2194, 0x2195, 0x2640, 0x2642, 0x2695, 0x2696, 0x26a7, 0x2708, 0x2620, 0x2744, 0x2764, 0x27a1, 0x2b1b,
-  0x1f308, 0x1f32b, 0x1f33e, 0x1f373, 0x1f37c, 0x1f384, 0x1f393, 0x1f3a4, 0x1f3a8, 0x1f3eb, 0x1f3ed, 0x1f466, 0x1f467, 0x1f468, 0x1f469,
-  0x1f48b, 0x1f4a5, 0x1f4a8, 0x1f4ab, 0x1f4bb, 0x1f4bc, 0x1f525, 0x1f527, 0x1f52c, 0x1f5e8, 0x1f680, 0x1f692, 0x1f7e9, 0x1f7eb,
-  0x1f91d, 0x1f9af, 0x1f9b0, 0x1f9b1, 0x1f9b2, 0x1f9b3, 0x1f9ba, 0x1f9bc, 0x1f9bd, 0x1f9d1, 0x1f9d2, 0x1fa79,
-]);
-// No emoji of Unicode has more.
-const MAX_JOINERS = 3;
+// The characters that the style mark makes an emoji.
+const STYLED = rangesOf(
+  'a9 ae 203c 2049 2122 2139 2194-2199 21a9-21aa 231a-231b 2328 23cf 23e9-23f3 23f8-23fa 24c2 25aa-25ab 25b6 25c0 25fb-25fe 2600-2604 260e 2611 2614-2615 ' +
+  '2618 261d 2620 2622-2623 2626 262a 262e-262f 2638-263a 2640 2642 2648-2653 265f-2660 2663 2665-2666 2668 267b 267e-267f 2692-2697 2699 269b-269c ' +
+  '26a0-26a1 26a7 26aa-26ab 26b0-26b1 26bd-26be 26c4-26c5 26c8 26ce-26cf 26d1 26d3-26d4 26e9-26ea 26f0-26f5 26f7-26fa 26fd 2702 2705 2708-270d 270f 2712 ' +
+  '2714 2716 271d 2721 2728 2733-2734 2744 2747 274c 274e 2753-2755 2757 2763-2764 2795-2797 27a1 27b0 27bf 2934-2935 2b05-2b07 2b1b-2b1c 2b50 2b55 3030 ' +
+  '303d 3297 3299 1f170-1f171 1f17e-1f17f 1f202 1f237 1f321 1f324-1f32c 1f336 1f37d 1f396-1f397 1f399-1f39b 1f39e-1f39f 1f3cb-1f3ce 1f3d4-1f3df 1f3f3 ' +
+  '1f3f5 1f3f7 1f43f 1f441 1f4fd 1f549-1f54a 1f56f-1f570 1f573-1f579 1f587 1f58a-1f58d 1f590 1f5a5 1f5a8 1f5b1-1f5b2 1f5bc 1f5c2-1f5c4 1f5d1-1f5d3 ' +
+  '1f5dc-1f5de 1f5e1 1f5e3 1f5e8 1f5ef 1f5f3 1f5fa 1f6cb 1f6cd-1f6cf 1f6e0-1f6e5 1f6e9 1f6f0 1f6f3 ',
+);
+// The ones that take a skin tone.
+const TONED = rangesOf(
+  '261d 26f9 270a-270d 1f385 1f3c2-1f3c4 1f3c7 1f3ca-1f3cc 1f442-1f443 1f446-1f450 1f466-1f478 1f47c 1f481-1f483 1f485-1f487 1f48f 1f491 1f4aa ' +
+  '1f574-1f575 1f57a 1f590 1f595-1f596 1f645-1f647 1f64b-1f64f 1f6a3 1f6b4-1f6b6 1f6c0 1f6cc 1f90c 1f90f 1f918-1f91f 1f926 1f930-1f939 1f93c-1f93e 1f977 ' +
+  '1f9b5-1f9b6 1f9b8-1f9b9 1f9bb 1f9cd-1f9cf 1f9d1-1f9dd 1fac3-1fac5 1faf0-1faf8 ',
+);
+// Every emoji of Unicode that is joined from others, without style marks and skin tones: what it starts with, then
+// what follows ("+": one more joiner).
+const JOINED = new Set(
+  [
+    '26d3 | 1f4a5',
+    '26f9 1f3c3 1f3c4 1f3ca 1f3cb 1f3cc 1f46e 1f46f 1f470 1f471 1f473 1f477 1f481 1f482 1f486 1f487 1f575 1f645 1f646 1f647 1f64b 1f64d 1f64e | 2640 2642',
+    '1f6a3 1f6b4 1f6b5 1f6b6 1f926 1f935 1f937 1f938 1f939 1f93c 1f93d 1f93e 1f9b8 1f9b9 1f9cd 1f9ce 1f9cf 1f9d4 1f9d6 1f9d7 1f9d8 1f9d9 1f9da | 2640 2642',
+    '1f9db 1f9dc 1f9dd 1f9de 1f9df | 2640 2642',
+    '2764 1f426 | 1f525',
+    '2764 | 1fa79',
+    '1f344 | 1f7eb',
+    '1f34b | 1f7e9',
+    '1f3c3 1f6b6 1f9ce | 27a1 2640+27a1 2642+27a1',
+    '1f3f3 | 26a7 1f308',
+    '1f3f4 | 2620',
+    '1f408 1f426 | 2b1b',
+    '1f415 | 1f9ba',
+    '1f43b | 2744',
+    '1f441 | 1f5e8',
+    '1f468 1f469 1f9d1 | 2695 2696 2708 1f33e 1f373 1f37c 1f393 1f3a4 1f3a8 1f3eb 1f3ed 1f4bb 1f4bc 1f527 1f52c 1f680 1f692 1f9af 1f9b0 1f9b1 1f9b2 1f9b3 1f9bc 1f9bd',
+    '1f468 1f469 1f9d1 | 1f9af+27a1 1f9bc+27a1 1f9bd+27a1',
+    '1f468 1f469 | 1f466 1f467 1f466+1f466 1f467+1f466 1f467+1f467 1f469+1f466 1f469+1f467 2764+1f468 1f469+1f466+1f466 1f469+1f467+1f466 1f469+1f467+1f467',
+    '1f468 1f469 | 2764+1f48b+1f468 1f91d+1f468',
+    '1f62e | 1f4a8',
+    '1f635 | 1f4ab',
+    '1f636 | 1f32b',
+    '1f642 | 2194 2195',
+    '1f9d1 | 1f384 1f9d2 1fa70 1f9d2+1f9d2 1f9d1+1f9d2 2764+1f9d1 1f9d1+1f9d2+1f9d2 2764+1f48b+1f9d1 1f430+1f9d1 1f91d+1f9d1 1faef+1f9d1',
+    '1faf1 | 1faf2',
+    '1f468 | 1f468+1f466 1f468+1f467 1f468+1f466+1f466 1f468+1f467+1f466 1f468+1f467+1f467 1f430+1f468 1faef+1f468',
+    '1f469 | 2764+1f469 2764+1f48b+1f469 1f430+1f469 1f91d+1f469 1faef+1f469',
+  ].flatMap(line => {
+    const [heads, tails] = line.split(' | ').map(side => side.split(' '));
+    return heads.flatMap(head => tails.map(tail => `${head}+${tail}`));
+  }),
+);
+// No emoji of Unicode has more parts.
+const MAX_PARTS = 4;
 // The three flags that are spelled with tag letters: England, Scotland, Wales. Tags can hold any text, so no other.
 const BLACK_FLAG = 0x1f3f4;
 const TAG_FLAGS = ['gbeng', 'gbsct', 'gbwls'].map(name => [...Array.from(name, l => 0xe0000 + l.charCodeAt(0)), 0xe007f]);
 
-// The place after the well-formed emoji that starts at i, or i when there is none.
+// The place after the well-formed emoji that starts at i, or i when nothing in it needs a pass.
 function emojiEnd(code, i) {
   const c = code(i);
   // "1", "#" or "*" as a key.
   if ((c >= 0x30 && c <= 0x39) || c === 0x23 || c === 0x2a) return code(i + 1) === EMOJI_STYLE && code(i + 2) === KEYCAP ? i + 3 : i;
-  if (c < 0xa9 || !within(EMOJI, c)) return i;
+  if (c < 0xa9) return i;
   if (c === BLACK_FLAG) {
     const tags = TAG_FLAGS.find(letters => letters.every((l, n) => code(i + 1 + n) === l));
     if (tags) return i + 1 + tags.length;
   }
-  const one = at => at + (code(at + 1) === EMOJI_STYLE || isSkinTone(code(at + 1)) ? 2 : 1);
-  let end = one(i);
-  for (let n = 0; n < MAX_JOINERS && code(end) === JOINER && JOINED.has(code(end + 1)); n++) end = one(end + 1);
+  const partEnd = at => at + ((code(at + 1) === EMOJI_STYLE && within(STYLED, code(at))) || (isSkinTone(code(at + 1)) && within(TONED, code(at))) ? 2 : 1);
+  let at = partEnd(i);
+  // Alone: only the style mark needs a pass.
+  let end = at > i + 1 ? at : i;
+  let name = c.toString(16);
+  for (let n = 1; n < MAX_PARTS && code(at) === JOINER && code(at + 1) > 0; n++) {
+    name += `+${code(at + 1).toString(16)}`;
+    at = partEnd(at + 1);
+    // The longest one that Unicode has.
+    if (JOINED.has(name)) end = at;
+  }
   return end;
 }
 

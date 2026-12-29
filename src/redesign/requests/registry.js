@@ -31,6 +31,8 @@
 //
 //   read({request, detail, index}) -> view
 //                What the detail says, as plain values. No network, no React. Throw problemError() to refuse.
+//   check({request, detail, index})   optional, async: a check of its own, with the checks of the sheet: before
+//                anything of the request shows, is offered or is kept on Home. Throws as `load`.
 //   load(a) -> loaded          optional, async: what the page needs from the network (a balance, a fee).
 //                A connection failure shows "No connection" with Try again; problemError() refuses. It runs
 //                again when the ID changes.

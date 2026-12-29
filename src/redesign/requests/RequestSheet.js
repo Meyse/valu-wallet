@@ -177,6 +177,8 @@ export default function RequestSheet({navigation, route}) {
         if (!alive) return;
         if (!repeats && requestAnswered(hex)) return setCheck({phase: 'problem', problem: PROBLEM.answered, requester});
         const views = steps.map(s => s.type.read({request, detail: s.detail, index: s.index}));
+        for (const s of steps) if (s.type.check) await withTimeLimit(Promise.resolve(s.type.check({request, detail: s.detail, index: s.index})));
+        if (!alive) return;
         if (!runRef.current || renewRun.current) runRef.current = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex)});
         renewRun.current = false;
         if (!secret && !leaving.current) {

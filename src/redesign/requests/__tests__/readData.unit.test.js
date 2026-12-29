@@ -6,9 +6,11 @@ import {
   DataPacketRequestDetails,
   DataPacketRequestOrdinalVDXFObject,
   RecipientConstraint,
+  ResponseURI,
   VerifiableSignatureData,
 } from 'verus-typescript-primitives';
 import createHash from 'create-hash';
+import {act} from 'react-test-renderer';
 
 jest.mock('axios', () => require('../testKit').mockAxios);
 jest.mock('../../../store', () => ({__esModule: true, default: require('../testKit').mockStore}));
@@ -53,11 +55,11 @@ afterEach(async () => {
   unbind();
 });
 
-it('shows every item in full, and "Done" closes it with nothing signed, sent or saved', async () => {
+it('shows every item in full, and "Done" closes it with nothing signed, sent or kept', async () => {
   const hex = hexOf(await signedRequest({details: [packet({signableObjects: ['Your table is number 7', BINARY, 'a\u202eb']})]}));
   const {tree, navigation} = await openSheet(hex);
   const page = textOf(tree);
-  for (const words of ['Request: Read 3 items', 'shares this data with you.', 'Your table is number 7', 'Valu Wallet cannot show it', 'a[U+202E]b', 'Nothing is signed, sent or saved']) expect(page).toContain(words);
+  for (const words of ['Request: Read 3 items', 'shares this data with you.', 'Your table is number 7', 'Valu Wallet cannot show it', 'a[U+202E]b', 'This data asks for no signature and no answer']) expect(page).toContain(words);
   // No ID is asked for, and nothing on the page speaks of a signature of the user.
   expect(find(tree, 'request-id')).toBeFalsy();
   await press(tree, 'read-data-1');
@@ -73,7 +75,7 @@ it('shows every item in full, and "Done" closes it with nothing signed, sent or 
   expect(world.posts).toHaveLength(0);
   expect(requests.openRequests()).toEqual([]);
   expect(requests.sharedActivity()).toEqual([]);
-  expect(JSON.stringify(world.file)).not.toContain('table');
+  expect(JSON.stringify(world.file)).not.toContain(hex);
   // It can be read again.
   await closeSheets();
   expect(find((await openSheet(hex)).tree, 'read-items')).toBeTruthy();
@@ -86,6 +88,8 @@ it('names who signed the data itself, and refuses data whose own signature does 
   const bad = await openSheet(hexOf(await signedRequest({details: [await signedPacket({changed: true})]})));
   expect(problemIn(bad.tree).title).toBe('Do not trust this request');
   expect(textOf(bad.tree)).not.toContain('Your table');
+  // Nothing of it is kept: only the good one is a row.
+  expect(requests.openRequests()).toHaveLength(1);
 });
 
 it('data for one ID opens only in a profile with that ID', async () => {
@@ -96,4 +100,33 @@ it('data for one ID opens only in a profile with that ID', async () => {
   const {tree} = await openSheet(hexOf(await forBob()));
   expect(find(tree, 'request-id').props.accessibilityLabel).toContain(`For ${BOB.fqn}`);
   expect(textOf(tree)).toContain('Your table is number 7');
+});
+
+it('data whose own signature does not hold is refused before a new ID is offered for it', async () => {
+  const {ProvisionIdentityDetails, ProvisionIdentityDetailsOrdinalVDXFObject} = require('verus-typescript-primitives');
+  const offer = new ProvisionIdentityDetailsOrdinalVDXFObject({data: new ProvisionIdentityDetails({uri: ResponseURI.fromUriString('https://kaffee.example/new', ResponseURI.TYPE_POST)})});
+  world.linked = [];
+  const {tree} = await openSheet(hexOf(await signedRequest({details: [signInDetail({constraints: [[RecipientConstraint.REQUIRED_ID, BOB.iAddress]]}), offer, await signedPacket({changed: true})]})));
+  expect(problemIn(tree).title).toBe('Do not trust this request');
+  expect(find(tree, 'new-id-request')).toBeFalsy();
+});
+
+it('as the last step it says that the button sends the answer to the others', async () => {
+  const toSign = new DataPacketRequestOrdinalVDXFObject({data: new DataPacketRequestDetails({flags: DataPacketRequestDetails.FLAG_FOR_USERS_SIGNATURE, signableObjects: ['Hello']})});
+  const {tree} = await openSheet(hexOf(await signedRequest({details: [toSign, packet()]})));
+  await press(tree, 'request-confirm');
+  await press(tree, 'request-confirm');
+  await until(() => find(tree, 'read-items'));
+  expect(world.posts).toHaveLength(0);
+  expect(find(tree, 'read-answer').props).toMatchObject({value: 'Sent to kaffee.example', sub: 'The button below finishes it'});
+  expect(find(tree, 'request-confirm').props.label).toBe('Send answer');
+  await act(async () => find(tree, 'request-confirm').props.onPress());
+  await until(() => find(tree, 'request-done'));
+  expect(world.posts).toHaveLength(1);
+  await closeSheets();
+  // First: the answer goes out after the other step.
+  const first = await openSheet(hexOf(await signedRequest({details: [packet(), toSign]})));
+  await press(first.tree, 'request-confirm');
+  expect(find(first.tree, 'read-answer').props.sub).toBe('After the last step');
+  expect(find(first.tree, 'request-confirm').props.label).toBe('Continue');
 });

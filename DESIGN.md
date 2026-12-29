@@ -1197,8 +1197,10 @@ emoji are part of the picture: "I agree ❤️" is a plain text.
 Read data (`types/readData.js`, title "Read"): data for the user that asks for
 no signature and is no credential offer. The rows and the page of an item are
 those of sign data (`itemPage.js`), with no "Check first". A second card says
-"Only to read" / "Nothing is signed, sent or saved", and who signed the data
-itself. "Done" closes the sheet: no result sheet.
+"Only to read" / "This data asks for no signature and no answer", and who
+signed the data itself. "Done" closes the sheet: no result sheet, no Home row
+any more. Next to steps with an answer the card also says where that answer
+goes, and as the last step the button is "Send answer".
 
 Encryption address (`types/encryptionAddress.js`, title "Share Address"): what
 the app gets, one row each: "Address for this app only", "Viewing key" (amber),
