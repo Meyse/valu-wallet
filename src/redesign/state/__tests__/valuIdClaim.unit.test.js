@@ -186,6 +186,19 @@ describe('free ValuID claim at Creating and the chain re-check', () => {
     expect(await readValuId(HASH)).toMatchObject({status: 'registered', linked: true});
   });
 
+  it('auto-link: an ID that a connected app uses as storage is not linked, and is tried again at the next check', async () => {
+    await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST', status: 'registering', claimedAt: NOW});
+    // linkVerusId answers false: nothing was linked.
+    const link = jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const refreshWallet = jest.fn(async () => {});
+    const deps = {registration: async () => 'registered', link, readService: async () => ({}), updatePending: async () => {}, deletePending: async () => {}, refreshWallet};
+    expect(await recheckValuId({getState, now: () => NOW}, deps)).toBe('registered');
+    expect(await readValuId(HASH)).toMatchObject({status: 'registered', linked: false});
+    expect(refreshWallet).not.toHaveBeenCalled();
+    expect(await recheckValuId({getState, now: () => NOW}, deps)).toBe('registered');
+    expect(await readValuId(HASH)).toMatchObject({status: 'registered', linked: true});
+  });
+
   it('re-check: only a conclusive "absent" after the time limit fails an unconfirmed claim; no answer (offline) or no key never does', async () => {
     await writeValuId(HASH, {fqn: 'bob_4821.valuid@', label: 'bob_4821', identityAddress: 'iDerived-bob_4821', network: 'VRSCTEST', status: 'claiming', claimedAt: NOW, sent: true});
     const late = () => NOW + PENDING_LIMIT_MS + 1;

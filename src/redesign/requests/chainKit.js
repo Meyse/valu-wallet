@@ -228,6 +228,8 @@ const NODE = {
       .filter(u => addresses.includes(ownerOf(u.script)))
       .map(u => ({address: ownerOf(u.script), txid: u.txid, outputIndex: u.vout, script: Buffer.from(u.script).toString('hex'), satoshis: u.value, height: u.height, isspendable: 1, blocktime: nowSeconds() - 60})),
   getaddressbalance: ([{addresses}]) => ({balance: addresses.reduce((sum, a) => sum + spendable(a), 0), received: 0, currencybalance: {}}),
+  getidentitieswithaddress: ([{address: to}]) =>
+    [...chain.ids.keys()].filter(i => at(i).identity.primaryaddresses.includes(to)).map(i => ({...at(i).identity, txout: {txid: at(i).txid, voutnum: at(i).vout}})),
   getaddressmempool: () => [],
   getaddressdeltas: () => [],
   fundrawtransaction: ([hex, utxos, change]) => {
@@ -336,6 +338,24 @@ global.setTimeout = (fn, ms, ...args) => {
   if (ms >= 60000) timer?.unref?.();
   return timer;
 };
+
+// ---- A gift: a key that spends --------------------------------------------------------------------------
+
+// password: the gift is locked with it. Returns the details for the request and the R-address of the key.
+export async function makeGift({funds = 5000000, identity = null, password = null} = {}) {
+  const {SpendableKeyDetails} = require('verus-typescript-primitives');
+  const {entropyToMnemonic} = require('bip39');
+  const {deriveKeyPair} = require('../../utils/keys');
+  const {CoinDirectory} = require('../../utils/CoinData/CoinDirectory');
+  const entropy = Buffer.from(sha('gift'), 'hex');
+  const mnemonic = entropyToMnemonic(entropy.toString('hex'));
+  const pair = await deriveKeyPair(mnemonic, CoinDirectory.getBasicCoinObj('VRSCTEST'), 'vrpc');
+  const to = pair.addresses[0];
+  if (funds) pay(to, funds);
+  if (identity) register(identity, null, {primary: [to], z: Z(9).toAddressString()});
+  const {buildSeedDetails} = require('../../utils/seedDetails/seedDetails');
+  return {gift: await buildSeedDetails({SeedDetailsClass: SpendableKeyDetails, mnemonic, ...(password ? {password} : null)}), to};
+}
 
 // ---- The app that asks -----------------------------------------------------------------------------
 

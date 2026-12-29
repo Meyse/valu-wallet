@@ -555,6 +555,9 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   const lost = [connectionsLookup.error, giftLookup.error, lookup.error, empty.error].find(isNetworkFailure);
   const looking = open && (connectionsLookup.loading || giftLookup.loading || identities === EMPTY_IDENTITIES);
   const users = open && connections && giftReady && !looking ? choicesFor('user') : [];
+  // Only the first look hides the page. A later one (the gift is taken or left) keeps the open page.
+  const settled = useRef(false);
+  if (review && !looking) settled.current = true;
   // The app asks for one ID, and this profile does not hold it.
   const elsewhere =
     open && connections && giftReady && !looking && requested && !gifted.has(keyOf(systemId, requested.identityID)) && !identities.some(i => sameId(i, requested) && !i.isStorage) ? requested : null;
@@ -630,7 +633,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
 
   return {
     // For the sheet.
-    loading: !!review && !problem && !done && looking && !identity,
+    loading: !!review && !problem && !done && looking && !identity && !settled.current,
     working,
     problem,
     error: done ? null : error,

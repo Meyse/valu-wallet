@@ -25,7 +25,9 @@ const OFFER_WORDS = {
 const CHOICES = {gap: 12};
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-const giftWords = plan => [...(plan?.currencies || []).map(c => `${c.amount} ${c.name}`), ...(plan?.identities || []).map(i => i.fullyQualifiedName || i.identityAddress)];
+// The engine gives the address when the node did not name the currency.
+const currencyName = c => (c.name === c.currencyId ? networkName(c.currencyId) : c.name);
+const giftWords = plan => [...(plan?.currencies || []).map(c => `${c.amount} ${currencyName(c)}`), ...(plan?.identities || []).map(i => i.fullyQualifiedName || i.identityAddress)];
 
 // Who can take the ID back: the user must know when it is not the ID itself.
 function recoveryLine(f) {
@@ -266,7 +268,7 @@ function GiftPage({flow: f}) {
       {gift.used && names.length ? (
         <RowsCard testID="connect-gift-list">
           {gift.plan.currencies.map(c => (
-            <InfoRow key={`${c.systemId}:${c.currencyId}`} icon="rowCoin" label={c.name} value={String(c.amount)} />
+            <InfoRow key={`${c.systemId}:${c.currencyId}`} icon="rowCoin" label={currencyName(c)} value={String(c.amount)} />
           ))}
           {gift.plan.identities.map(i => (
             <InfoRow key={`${i.systemId}:${i.identityAddress}`} icon="rowPerson" label={f.nameOf(i.identityAddress, i.systemId)} value="Yours after its keys move to you" />
