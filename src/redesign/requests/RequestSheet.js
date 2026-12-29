@@ -452,10 +452,12 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const working = send.phase === 'working' || newIdForm.working || !!flow?.working;
 
   // Another request takes the place of this sheet only when nothing is lost by it (oneSheet.js).
+  // No connection before the check named it: it has no row on Home yet.
+  const unnamed = check.phase === 'problem' && !!check.problem.retry && !openRequests().some(r => r.hex === hex && r.title);
   const holdPlace = useHoldSheet(
-    check.phase === 'checking' || secret || !!confirm || working || send.phase !== 'idle' || !!send.problem || !!send.error ||
+    check.phase === 'checking' || unnamed || secret || !!confirm || working || send.phase !== 'idle' || !!send.problem || !!send.error ||
       !!newIdForm.error || !!newIdForm.done || !!flow?.error || !!flow?.done || !!run?.hasSent() || !!run?.isUnknown() || !!run?.unfinished(),
-    busy,
+    {isBusy: () => busy.current || flow?.isBusy?.() === true, hex},
   );
 
   const close = () => {

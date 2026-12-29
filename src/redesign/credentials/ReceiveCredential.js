@@ -205,7 +205,7 @@ export default function ReceiveCredential({navigation, route}) {
   const phaseRef = useRef(state.phase);
   phaseRef.current = state.phase;
   // Another request takes the place of this sheet only when nothing is lost by it.
-  useHoldSheet(state.phase === 'checking' || state.phase === 'saving');
+  useHoldSheet(state.phase === 'checking' || state.phase === 'saving' || (state.phase === 'refused' && RETRYABLE.has(state.problem)), {hex});
   const leave = () => {
     if (leavingRef.current) return;
     leavingRef.current = true;

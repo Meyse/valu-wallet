@@ -716,6 +716,8 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
     // For the sheet.
     loading: !!review && !problem && !done && looking && !identity && !settled.current,
     working,
+    // The lock of the action that runs: it outlives the page.
+    isBusy: () => busy.current,
     problem,
     error: done ? null : error,
     retry,

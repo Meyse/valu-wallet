@@ -57,6 +57,18 @@ const subscribeUp = fn => {
   upSubs.add(fn);
   return () => upSubs.delete(fn);
 };
+// For a stack, and for a sheet that the app draws (Sheet.js, Android). Unmounted with a sheet on the screen: it still
+// slides out.
+export function useSheetUp(isUp) {
+  const [stack] = useState(() => ({}));
+  useEffect(() => setUp(stack, isUp), [stack, isUp]);
+  useEffect(
+    () => () => {
+      if (up.has(stack)) setTimeout(() => setUp(stack, false), GONE_FALLBACK_MS);
+    },
+    [stack],
+  );
+}
 // True while an in-app sheet is on the screen, also while it slides out.
 export const anySheetUp = () => up.size > 0;
 export const useAnySheetUp = () => useSyncExternalStore(subscribeUp, anySheetUp);
@@ -138,11 +150,7 @@ export function SheetStackView({sheets, style}) {
     }
     finishLeaving();
   };
-  const [stack] = useState(() => ({}));
-  const isUp = sheets.length > 0 || leaving.length > 0 || removing;
-  useEffect(() => setUp(stack, isUp), [stack, isUp]);
-  // Unmounted with a sheet on the screen: the system still slides it out.
-  useEffect(() => () => void setTimeout(() => setUp(stack, false), up.has(stack) ? GONE_FALLBACK_MS : 0), [stack]);
+  useSheetUp(sheets.length > 0 || leaving.length > 0 || removing);
   // Unmounted while a sheet leaves (the screen closed): release the gate.
   useEffect(() => () => finishLeaving(), []); // eslint-disable-line react-hooks/exhaustive-deps
 

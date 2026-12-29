@@ -151,6 +151,13 @@ describe('when an open sheet holds its place', () => {
     answer({});
     await until(() => !sheetIsHeld());
   });
+  it('with no connection it has no row yet, so it holds its place', async () => {
+    const hex = hexOf(await signedRequest());
+    world.offline = true;
+    const {tree: sheet} = await openSheet(hex);
+    expect(find(sheet, 'request-retry')).toBeTruthy();
+    expect(sheetIsHeld()).toBe(true);
+  });
   it('after an answer that did not go out', async () => {
     const {tree: sheet} = await openSheet(hexOf(await signedRequest()));
     world.onPost = () => { throw new Error('down'); };

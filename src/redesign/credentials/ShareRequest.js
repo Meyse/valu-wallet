@@ -422,7 +422,7 @@ export default function ShareRequest({navigation, route}) {
   // (shareResponse.js, SEND_TIME_LIMIT_MS): at the limit the lock ends and the error shows.
   const sending = send.phase === 'sending';
   // Another request takes the place of this sheet only when nothing is lost by it.
-  useHoldSheet(loading || confirm || send.phase !== 'idle' || !!send.error);
+  useHoldSheet(loading || (check.phase === 'refused' && !!check.retry) || confirm || send.phase !== 'idle' || !!send.error, {isBusy: () => sending, hex});
   const sendingRef = useRef(sending);
   sendingRef.current = sending;
   useEffect(() => navigation.addListener?.('beforeRemove', () => !sendingRef.current && leaveRef.current()), [navigation]);

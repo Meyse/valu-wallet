@@ -108,7 +108,7 @@ let mockHolds = false;
 const mockRemember = (...args) => require('../../credentials/credentialRequests').rememberRequest(...args);
 function MockSheet({route}) {
   const {requestHex: hex} = route.params;
-  require('../oneSheet').useHoldSheet(mockHolds);
+  require('../oneSheet').useHoldSheet(mockHolds, {hex});
   require('react').useEffect(() => mockRemember(hex, {kind: route.name === 'RedesignShareRequest' ? 'share' : 'signIn', title: 'kaffee@', body: 'Asks'}), [hex, route.name]);
   return null;
 }
@@ -213,6 +213,29 @@ describe('a link from before the unlock', () => {
     store.dispatch(setDeeplinkUrl(url));
     await unlock();
     expect([sheets(), shown()]).toEqual([[hex], 1]);
+  });
+
+  it('two links while it is locked: both open, one after the other', async () => {
+    await show(false);
+    const [first, second] = [link(), link()];
+    await send(setDeeplinkUrl(first.url));
+    await send(setDeeplinkUrl(second.url));
+    await unlock();
+    await wait(300);
+    expect([sheets(), shown()]).toEqual([[second.hex], 1]);
+    expect(rows().sort()).toEqual([first.hex, second.hex].sort());
+  });
+
+  it('two links in one moment: the second one waits until the first one was read', async () => {
+    const {updateDeeplinkUrl} = require('../../../actions/actions/deeplink/dispatchers/deeplinkListener');
+    await show(false);
+    await unlock();
+    const [first, second] = [link(), link()];
+    updateDeeplinkUrl(first.url);
+    updateDeeplinkUrl(second.url);
+    await wait(500);
+    expect(sheets()).toEqual([second.hex]);
+    expect(rows().sort()).toEqual([first.hex, second.hex].sort());
   });
 
   it('iOS takes the sheet away before it was on the screen: it opens once more, and only once', async () => {
@@ -362,6 +385,26 @@ describe('a link while a request sheet is open', () => {
     // This iOS reports no end of a slide in, so the sheet counts as leaving for its longest time.
     await wait(1700);
     expect([sheets(), shown()]).toEqual([[hex], 1]);
+  });
+
+  it.each([['before', true], ['after', false]])('a request of the old screens that came %s a new one: each has its turn', async (_, oldFirst) => {
+    mockHolds = true;
+    await openFirst();
+    const second = link();
+    const old = () => send(setDeeplinkUrl(link().url, {fqnToAutoLink: 'alice@'}));
+    if (oldFirst) await old();
+    await send(setDeeplinkUrl(second.url));
+    if (!oldFirst) await old();
+    mockHolds = false;
+    nav.goBack();
+    await wait(400);
+    // The new one is a row on Home when the old one took its place.
+    expect(nav.getCurrentRoute().name).toBe('DeepLink');
+    if (!oldFirst) expect(rows()).toContain(second.hex);
+    // As the old screens end: a new Home.
+    nav.reset({index: 0, routes: [{name: 'SignedInStack'}]});
+    await wait(400);
+    expect(sheets()).toEqual(oldFirst ? [second.hex] : []);
   });
 
   it('a request of the old screens: the open sheet closes first', async () => {

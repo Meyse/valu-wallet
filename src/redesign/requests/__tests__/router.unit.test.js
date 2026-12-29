@@ -34,6 +34,7 @@ import {closeSheets, find, hexOf, mockStore, openSheet, patchAuth, patchDeeplink
 import * as requests from '../../credentials/credentialRequests';
 import {requestRowFor} from '../../credentials/HomeRequests';
 import {useDeeplinkForward} from '../../state/useDeeplinkForward';
+import {hasLinks} from '../oneSheet';
 import {planOf, routeForDeeplink, TYPES} from '../registry';
 
 const GENERIC = GENERIC_REQUEST_DEEPLINK_VDXF_KEY.vdxfid;
@@ -174,7 +175,9 @@ describe('the hand-off of a link', () => {
     await arrive(hex);
     expect(waits).toBe(true);
     expect(navigation.navigate).not.toHaveBeenCalled();
-    expect(mockStore.getState().deeplink.url).not.toBeNull();
+    // It waits in the list, not in the store: a second link cannot take its place.
+    expect(hasLinks()).toBe(true);
+    expect(mockStore.getState().deeplink.url).toBeNull();
     // The unlock: the lock screen goes, Home comes.
     await act(async () => tree.unmount());
     resetAuth();

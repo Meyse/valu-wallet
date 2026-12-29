@@ -21,7 +21,7 @@ import {type} from '../theme/tokens';
 import {SheetColors, themedStyles} from '../theme/theme';
 import ValuButton, {BUTTON_HEIGHT, PairRow, TEXT_LINK_HEIGHT, TextLink, pairButton} from './ValuButton';
 import {BackdropSourceContext} from './backdropSource';
-import {ContextBridge, IOS, SheetStackView, useSheetHost} from './systemSheet';
+import {ContextBridge, IOS, SheetStackView, useSheetHost, useSheetUp} from './systemSheet';
 import {DrawnSheet, SheetScrollsContext, SheetTightContext, isTight} from './drawnSheet';
 import {holdNoWindowPan} from './windowPan';
 import {isDrawnSheet} from './sheetKind';
@@ -132,6 +132,10 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   const dismissible = swipe !== false && !!onClose;
   const open = !!visible && !gone;
   const screenId = `${id}-${round}`;
+  // A sheet that the app draws is on the screen until it is gone (a system sheet: SheetStackView).
+  const [drawnUp, setDrawnUp] = useState(false);
+  if (drawn && open && !drawnUp) setDrawnUp(true);
+  useSheetUp(drawn && (open || drawnUp));
   const latest = useRef({});
   latest.current = {onClose, onBack, onDismiss, dismissible, screenId, drawn, largeText: fontScale > 1};
   // Android system sheet: the presentation that the stack shows (it is on the screen or slides in).
@@ -379,7 +383,10 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
           latest.current.onClose?.();
           return true;
         }}
-        onGone={() => latest.current.onDismiss?.()}
+        onGone={() => {
+          setDrawnUp(false);
+          latest.current.onDismiss?.();
+        }}
       />
     );
   }

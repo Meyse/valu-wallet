@@ -3,7 +3,7 @@
 // checked (it has no row yet), a confirm sheet is open, something is sent or was sent, its result shows, or it can
 // have no row at all (a link with a key). New links then wait here, in order, until the sheet lets go or closes.
 // In memory only, and only for the open session: a link can hold a key.
-import {useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
 
 const holders = new Set();
 // Sheets that are gone while their action still runs (Android cannot refuse a drag of the system sheet).
@@ -38,36 +38,61 @@ export function addLink(link, {first = false} = {}) {
   changed();
 }
 export const hasLinks = () => links.length > 0;
-export function takeLink() {
-  const [link, ...rest] = links;
-  links = rest;
+// The first one that fits, or null.
+export function takeLink(fits = () => true) {
+  const link = links.find(fits) ?? null;
+  links = links.filter(l => l !== link);
   return link;
 }
-// The session ends: nothing of it stays for the next profile.
+// The way is free again for another reason (Home has the focus).
+export const lookAgain = changed;
+
+// The session of the open profile: a new object for each.
+let session = {};
+export const linkSession = () => session;
+// It ends (a lock, another profile): nothing of it stays for the next one, also no hold of an action that still runs.
 export function endSession() {
+  session = {};
   links = [];
   lingering.forEach(end => end());
+  changed();
 }
 
+// The requests that the open sheets show, by their bytes: a sheet can open by the job of a Home row.
+const shown = new Map();
+export const isShown = hex => [...shown.values()].includes(hex);
+
 const LOOK_MS = 200;
-// holds: the sheet holds its place now. busy: the lock (a ref) of an action that runs. Returns a function that takes
-// the place at once: call it when the lock is set, before the next render.
-export function useHoldSheet(holds, busy = null) {
-  const [sheet] = useState(() => ({}));
-  // After every render: the lock is no state.
-  useLayoutEffect(() => set(sheet, !!holds || busy?.current === true));
+// holds: the sheet holds its place now. isBusy(): an action runs, whatever the last render says. hex: what it shows.
+// Returns a function that takes the place at once: call it when an action starts, before the next render.
+export function useHoldSheet(holds, {isBusy = () => false, hex = null} = {}) {
+  const [sheet] = useState(() => ({session}));
+  const latest = useRef(isBusy);
+  // After every render: a lock is no state.
+  useLayoutEffect(() => {
+    latest.current = isBusy;
+    set(sheet, !!holds || isBusy() === true);
+  });
+  useLayoutEffect(() => {
+    if (hex) {
+      shown.set(sheet, hex);
+      changed();
+    }
+    return () => void shown.delete(sheet);
+  }, [sheet, hex]);
   useEffect(
     () => () => {
-      if (!busy?.current) return set(sheet, false);
+      // Home ends the session before or after the sheets go: an old session holds nothing.
+      if (sheet.session !== session || !latest.current()) return set(sheet, false);
       const end = () => {
         clearInterval(timer);
         lingering.delete(end);
         set(sheet, false);
       };
-      const timer = setInterval(() => !busy.current && end(), LOOK_MS);
+      const timer = setInterval(() => !latest.current() && end(), LOOK_MS);
       lingering.add(end);
     },
-    [sheet, busy],
+    [sheet],
   );
   return useCallback(() => set(sheet, true), [sheet]);
 }

@@ -4,16 +4,16 @@
 // A type that has no new sheet yet keeps the old screens.
 // redesignRequests (Home): the new sheets open here, one at a time (requests/oneSheet.js).
 // sheets (Home): a ref to the navigation of the stack that the sheets are in (home/HomeShell.js, SheetStack).
-// waiting (the lock screen and the first setup): a request with a new sheet stays in the store, and Home
-// opens it after the unlock or the setup. Returns true while one waits.
-import {useEffect, useMemo} from 'react';
+// waiting (the lock screen and the first setup): a request with a new sheet waits in the list of oneSheet.js, and
+// Home opens it after the unlock or the setup. Returns true while one waits.
+import {useEffect} from 'react';
 import {StackActions} from '@react-navigation/native';
 import {useDispatch, useSelector, useStore} from 'react-redux';
-import {resetDeeplinkData, setDeeplinkUrl} from '../../actions/actionCreators';
+import {resetDeeplinkData, setDeeplinkData, setDeeplinkUrl} from '../../actions/actionCreators';
 import {NATIVE_SHEET} from '../components/nativeSheet';
 import {anySheetUp, useAnySheetUp} from '../components/systemSheet';
 import {rememberRequest, ROUTE_FOR_KIND} from '../credentials/credentialRequests';
-import {addLink, endSession, hasLinks, sheetIsHeld, takeLink, useSheetChanges} from '../requests/oneSheet';
+import {addLink, endSession, hasLinks, isShown, linkSession, lookAgain, sheetIsHeld, takeLink, useSheetChanges} from '../requests/oneSheet';
 import {REQUEST_ROUTE, routeForDeeplink} from '../requests/registry';
 
 // The parser drops the result of a link when the session changes (sagas/deeplink.js): a link still being
@@ -36,8 +36,6 @@ function openRequestSheet(navigation, sheets, {route, params}) {
 // The link whose sheet has not appeared yet. A link is handed over once, so a sheet that iOS takes away before it was
 // on the screen would be lost: it opens once more. In memory only.
 let opening = null;
-// The session of the open Home: a new object for each.
-let session = null;
 // For the stack of the sheets (its screenListeners).
 export const linkSheetListeners = ({route}) => ({
   transitionEnd: e => {
@@ -49,7 +47,7 @@ export const linkSheetListeners = ({route}) => ({
     opening = null;
     // Only iOS itself: the native stack reports that as a POP of this route. X is a GO_BACK. After the removal that
     // is going on, and only in the same session.
-    if (NATIVE_SHEET && e.data?.action?.type === 'POP' && !link.again) setTimeout(() => link.session === session && addLink({...link, again: true}, {first: true}), 0);
+    if (NATIVE_SHEET && e.data?.action?.type === 'POP' && !link.again) setTimeout(() => link.session === linkSession() && addLink({...link, again: true}, {first: true}), 0);
   },
 });
 
@@ -63,17 +61,19 @@ export function useDeeplinkForward(navigation, {redesignRequests = false, waitin
   const ready = deeplinkId != null && deeplinkUrl != null && !parsingUrl;
   const changes = useSheetChanges();
   const sheetUp = useAnySheetUp();
+  const signedIn = useSelector(state => state.authentication?.signedIn === true);
   const sessionEpoch = useSelector(state => state.authentication?.sessionEpoch || 0);
-  // A lock or another profile: no link of this session stays.
+  // A lock or another profile: no link of this session stays. (The old screens end with a new Home in the same session.)
   useEffect(() => {
-    if (!redesignRequests) return undefined;
-    session = {};
+    if (!redesignRequests || !signedIn) return undefined;
     return () => {
-      session = null;
+      const now = store.getState().authentication;
+      if (now?.signedIn === true && (now.sessionEpoch || 0) === sessionEpoch) return;
       opening = null;
       endSession();
     };
-  }, [redesignRequests, sessionEpoch]);
+  }, [redesignRequests, signedIn, sessionEpoch, store]);
+  useEffect(() => (redesignRequests ? navigation?.addListener?.('focus', lookAgain) : undefined), [redesignRequests, navigation]);
 
   useEffect(() => {
     if (waiting) {
@@ -86,43 +86,49 @@ export function useDeeplinkForward(navigation, {redesignRequests = false, waitin
     if (current.parsingUrl && current.url != null) dispatch(setDeeplinkUrl(current.url));
   }, [waiting, redesignRequests, store, dispatch]);
 
-  const waits = useMemo(() => {
-    if (!waiting || !ready) return false;
-    const current = store.getState().deeplink;
-    return current.requestId === requestId && routeForDeeplink(current) != null;
-  }, [waiting, ready, requestId, store]);
-
   useEffect(() => {
     const current = store.getState().deeplink;
-    if (navigation && ready && !waits && current.requestId === requestId && current.url === deeplinkUrl && !current.parsingUrl) {
-      const target = redesignRequests ? routeForDeeplink(current) : null;
-      if (target) {
-        // From here on the link is in the list, and nowhere else: a next link takes its place in the store.
-        dispatch(setDeeplinkUrl(null));
-        dispatch(resetDeeplinkData(requestId));
-        // The same link again: its sheet is there.
-        if (openSheetOf(sheets)?.params?.requestHex !== target.hex) addLink(target);
-      } else if (!redesignRequests || (!sheetIsHeld() && !anySheetUp())) {
-        // The old screens. With an open request sheet that holds its place it stays in the store until that lets go.
-        dispatch(setDeeplinkUrl(null));
-        const open = openSheetOf(sheets);
-        if (open) sheets.current.dispatch({...StackActions.pop(1), source: open.key, target: sheets.current.getState().key});
-        navigation.navigate('DeepLink', {screen: 'VerifyDeepLink', pop: true}, {pop: true});
-      }
+    if (!navigation || !ready || current.requestId !== requestId || current.url !== deeplinkUrl || current.parsingUrl) return;
+    const target = redesignRequests || waiting ? routeForDeeplink(current) : null;
+    dispatch(setDeeplinkUrl(null));
+    if (!target && !redesignRequests) {
+      navigation.navigate('DeepLink', {screen: 'VerifyDeepLink', pop: true}, {pop: true});
+      return;
     }
-  }, [ready, waits, changes, sheetUp, deeplinkUrl, requestId, store, dispatch, navigation, redesignRequests, sheets]);
+    // From here on the link is in the list, and nowhere else: a next link takes its place in the store.
+    dispatch(resetDeeplinkData(requestId));
+    // over: it came while an old screen was open, and takes its place.
+    const over = redesignRequests && navigation.isFocused?.() === false;
+    if (!target) addLink({hex: `old ${requestId}`, old: current, over});
+    // The same link again: its sheet is there.
+    else if (!isShown(target.hex)) addLink({...target, over});
+  }, [ready, waiting, deeplinkUrl, requestId, store, dispatch, navigation, redesignRequests]);
 
   // The first link that waits opens when no sheet is in its way: the small sheets of the app too (the password sheet of
-  // the lock screen), as iOS would present it on them and take it away with them.
+  // the lock screen), as iOS would present it on them and take it away with them. One that waited behind a request of
+  // the old screens waits until these are closed.
   useEffect(() => {
-    if (!redesignRequests || !navigation || sheetIsHeld() || anySheetUp() || !hasLinks()) return;
-    const next = takeLink();
+    if (!redesignRequests || !signedIn || !navigation || sheetIsHeld() || anySheetUp()) return;
+    // A sheet that was opened just now and is not drawn yet: it says next whether it holds its place.
+    const there = openSheetOf(sheets)?.params?.requestHex;
+    if (there && !isShown(there)) return;
+    const next = takeLink(navigation.isFocused?.() === false ? l => l.over : undefined);
+    if (!next || isShown(next.hex)) return;
+    if (next.old) {
+      const {id, data, fromService, passthrough} = next.old;
+      const open = openSheetOf(sheets);
+      // Closed by us, not by iOS.
+      opening = null;
+      if (open) sheets.current.dispatch({...StackActions.pop(1), source: open.key, target: sheets.current.getState().key});
+      dispatch(setDeeplinkData(id, data, fromService, passthrough));
+      navigation.navigate('DeepLink', {screen: 'VerifyDeepLink', pop: true}, {pop: true});
+      return;
+    }
     const {route, hex, link, skipBackup} = next;
-    if (openSheetOf(sheets)?.params?.requestHex === hex) return;
     rememberRequest(hex, {route, skipBackup, ...(link ? {link} : null)});
-    opening = {...next, session};
+    opening = {...next, session: linkSession()};
     openRequestSheet(navigation, sheets, {route, params: {requestHex: hex, ...(link ? {link} : null), ...(skipBackup ? {skipBackup} : null)}});
-  }, [changes, sheetUp, navigation, redesignRequests, sheets]);
+  }, [changes, sheetUp, signedIn, dispatch, navigation, redesignRequests, sheets]);
 
-  return waits;
+  return waiting && hasLinks();
 }
