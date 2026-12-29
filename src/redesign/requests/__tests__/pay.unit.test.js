@@ -921,6 +921,23 @@ describe('sign in and pay in one link', () => {
     await oneReplyOf(ALICE);
   });
 
+  it('nothing is paid when the sign-in ends while the payment is signed', async () => {
+    rich();
+    const {tree} = await open(await both());
+    await press(tree, 'request-confirm');
+    await until(() => find(tree, 'pay-with'));
+    await review(tree);
+    // The step is reserved with the first write; the signed payment is the second one.
+    const now = Date.now();
+    let writes = 0;
+    world.onFile = () => { writes += 1; if (writes === 2) jest.spyOn(Date, 'now').mockImplementation(() => now + 3600000 + (global.performance.now() % 1000)); };
+    await press(tree, 'request-confirm-send');
+    await until(() => problemIn(tree) && !find(tree, 'request-loading'));
+    expect(writes).toBeGreaterThan(1);
+    expect([sentCount(), chain.offered.length, world.posts.length]).toEqual([0, 0, 0]);
+    expect(problemIn(tree).title).toBe('Request expired');
+  });
+
   it('the ID of the sign-in signs the reply, whatever the lookups after it find', async () => {
     rich();
     world.linked = [ALICE, BOB];

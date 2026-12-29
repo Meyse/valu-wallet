@@ -780,6 +780,29 @@ describe('Share Request sheet', () => {
     });
   });
 
+  it('sends nothing when the pass expires while the answer is signed', async () => {
+    jest.useFakeTimers({...ONLY_DATE, now: new Date('2026-12-10T12:00:00Z')});
+    try {
+      // The delivery asks this right before the send.
+      let sent = false;
+      mockDeliver.mockImplementationOnce(async ({assertActive}) => {
+        assertActive();
+        jest.setSystemTime(new Date('2060-01-01T00:00:00Z'));
+        assertActive();
+        sent = true;
+        return 'post';
+      });
+      const {tree} = await open(hexOf(askRequest()));
+      await press(tree, 'share-continue');
+      await press(tree, 'share-send');
+      expect(mockDeliver).toHaveBeenCalledTimes(1);
+      expect(sent).toBe(false);
+      expect(textOf(tree)).toContain('This pass has expired. Nothing was sent.');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('ends the lock when the account changes while the sheet stays open, and sends nothing', async () => {
     let resume;
     mockDeliver.mockImplementationOnce(({assertActive}) => new Promise(r => (resume = r)).then(() => {

@@ -504,8 +504,9 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         setConfirm(null);
         setSend({phase: 'idle'});
         // The other steps get every check and lookup again before their page shows.
-        if (recovers || check.late || steps[next].type.loadsInTurn) lookAgain();
-        setPos(recovers ? null : next);
+        // (An unfinished transaction held back all of them, also when a try in between failed.)
+        if (recovers || !check.checked || steps[next].type.loadsInTurn) lookAgain();
+        setPos(recovers || !check.checked ? null : next);
         return;
       }
       delivering = true;

@@ -489,6 +489,48 @@ describe('a claim and then an invoice in one request (the only place for an invo
       expect([sentCount(), world.posts.length]).toEqual([2, 1]);
     });
 
+    it('a first retry that fails half way does not leave the next page without its lookups', async () => {
+      const hex = await three();
+      give(KEY, {sats: 100000000});
+      give(USER_ADDRESS, {sats: 1000000000});
+      const first = (await open(hex)).tree;
+      await press(first, 'request-confirm');
+      await until(() => button(first)?.label === 'Sign 1 item');
+      await press(first, 'request-confirm');
+      await until(() => find(first, 'claim-amount'));
+      chain.onSend = () => 'after';
+      chain.lookupFails = true;
+      await press(first, 'request-confirm');
+      await until(() => problemIn(first));
+      await restart();
+      chain.onSend = null;
+      chain.lookupFails = false;
+      signData.answer = async () => { throw Object.assign(new Error('Busy. Nothing was sent.'), {plain: true}); };
+      const {tree} = await open(hex);
+      expect(problemIn(tree).title).toBe('Claim not finished');
+      await press(tree, 'request-retry');
+      await until(() => problemIn(tree)?.title === 'Answer not delivered');
+      signData.answer = answer;
+      await press(tree, 'request-retry');
+      await until(() => find(tree, 'request-steps') && button(tree));
+      await press(tree, 'request-confirm');
+      await until(() => find(tree, 'pay-with') && !button(tree).disabled);
+      expect([sentCount(), world.posts.length]).toEqual([1, 0]);
+    });
+
+    it('the app closed after a claim was reserved and before it was signed: nothing counts as done', async () => {
+      const hex = await three();
+      give(KEY, {sats: 100000000});
+      await requests.changeProgress(hex, () => ({identityKey: 'x', steps: {'0:signData': {done: true, choice: {}}, '1:claimFunds': {choice: {}, state: 'started', by: 'an earlier run', id: 'an earlier run/1'}}}));
+      await restart();
+      const {tree} = await open(hex);
+      expect(problemIn(tree)).toBeUndefined();
+      expect(find(tree, 'request-step-0').props.word).toBeUndefined();
+      await press(tree, 'request-confirm');
+      await until(() => button(tree)?.label === 'Sign 1 item');
+      expect(sentCount()).toBe(0);
+    });
+
     it('a payment that was signed and never handed over is reviewed again after a restart', async () => {
       const hex = await three();
       const first = await toInvoice(hex);

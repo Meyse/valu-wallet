@@ -61,12 +61,13 @@
 //   confirm(a) -> null or {title, body, facts, note, button, warning}   optional: the second confirm sheet.
 //                Only for payments and ID changes; share a credential keeps the one it has (Max, 2026-12-29).
 //
-//   answer({...a, assertActive, sessionScope, broadcast, resumed}) -> {details, value, choice}   async.
+//   answer({...a, assertActive, assertInTime, sessionScope, broadcast, resumed}) -> {details, value, choice}   async.
 //                choice: optional, in the place of a.choice for a later look at a done step (what the page
 //                picked by itself, so that a later look answers with that same thing).
 //                details: the response details (ordinal VDXF objects), [] when it adds none. Build them
 //                from view, loaded and choice: what the page showed is what goes out. Call assertActive()
 //                after each await. The sheet signs and delivers; a type never does.
+//                assertInTime(): the end of the request itself; call it right before a new transaction goes out.
 //                broadcast(fn): the ONLY way to send a transaction, at most once per step. fn broadcasts and
 //                returns a JSON value (the txid and all that `details` needs from it). The sheet keeps that
 //                value before it goes on. When answer runs again (a retry of the reply, the app was closed),

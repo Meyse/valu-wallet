@@ -47,7 +47,7 @@ import {
   sharedFields,
   userDataDetailOf,
 } from './shareResponse';
-import {leafValueKind} from './credentialFormat';
+import {isExpired, leafValueKind} from './credentialFormat';
 import {NETWORK_SYSTEM} from './credentialOffer';
 import {useIdentityNamesOn} from './identityNames';
 import {verifyIssuerSignature} from './issuerSignature';
@@ -354,7 +354,12 @@ export default function ShareRequest({navigation, route}) {
         systemID: coinObj.system_id,
         identityID: identity.iAddress,
       });
-      const delivered = await deliverShareResponse({request, response, sessionScope, assertActive, deadline});
+      // It can expire while the answer is signed: checked up to the moment of the send.
+      const assertGood = () => {
+        assertActive();
+        if (isExpired(item.card, new Date())) throw new Error(`This ${kindWord} has expired. Nothing was sent.`);
+      };
+      const delivered = await deliverShareResponse({request, response, sessionScope, assertActive: assertGood, deadline});
       if (!mounted.current) return;
       setConfirm(false);
       setSend({phase: 'done', delivered, count: sentFields.length});

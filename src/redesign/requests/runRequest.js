@@ -22,18 +22,11 @@ let reservations = 0;
 // (A step that `resumes` looks its kept transaction up instead.)
 const neverWent = new Set();
 const nameOf = step => `${step?.id}|${JSON.stringify(step?.value ?? null)}`;
-// Progress without these reservations: as if their release had been written. No transaction left: no progress.
-const cleaned = data => {
-  if (!data?.steps || !Object.values(data.steps).some(s => s.state === 'started' && neverWent.has(nameOf(s)))) return data ?? null;
-  const steps = Object.fromEntries(Object.entries(data.steps).filter(([, s]) => !(s.state === 'started' && neverWent.has(nameOf(s)))));
-  return Object.values(steps).some(s => s.state) ? {...data, steps} : null;
-};
 
 const refusal = code => Object.assign(new Error(code), {code});
 
 // saved: progressOf(hex), or null.
 export function createRun({hex, owner, steps, link = null, saved = null, session = 0}) {
-  let progress = cleaned(saved);
   // Transactions of a step that was let go after a part of it went out (a claim with more than one).
   const partly = [];
   const by = `${RUN}/${session}`;
@@ -42,7 +35,17 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
   let answeredWith = null;
   // The key of a step: its place in the request and its type, whatever steps this look left out.
   const keyOf = pos => `${steps[pos].index}:${steps[pos].type.id}`;
-  const neverSent = (pos, step) => steps[pos].type.resumes === true && step?.state === 'started' && step.value == null && step.by !== by;
+  const neverSent = (pos, step) => steps[pos]?.type.resumes === true && step?.state === 'started' && step.value == null && step.by !== by;
+  // Progress without the reservations that sent nothing, as if their release had been written: the steps before one
+  // are done only as long as a transaction is there. No transaction left: no progress.
+  const isEmpty = ([key, step]) => (step.state === 'started' && neverWent.has(nameOf(step))) || neverSent(steps.findIndex((_, pos) => keyOf(pos) === key), step);
+  const cleaned = data => {
+    const all = Object.entries(data?.steps ?? {});
+    if (!all.some(isEmpty)) return data ?? null;
+    const left = all.filter(entry => !isEmpty(entry));
+    return left.some(([, step]) => step.state) ? {...data, steps: Object.fromEntries(left)} : null;
+  };
+  let progress = cleaned(saved);
   const keptAt = pos => {
     const step = progress?.steps?.[keyOf(pos)] ?? null;
     return neverSent(pos, step) ? null : step;
@@ -203,6 +206,7 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
         loaded: resumed ? null : args.loaded,
         sessionScope,
         assertActive,
+        assertInTime,
         resumed,
         broadcast: broadcaster(pos, {identityKey, choice: args.choice, assertActive, assertInTime}),
       });

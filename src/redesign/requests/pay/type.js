@@ -58,7 +58,7 @@ export default {
   },
 
   answer: async a => {
-    const {request, view, detail, loaded, assertActive, broadcast, resumed, sessionScope} = a;
+    const {request, view, detail, loaded, assertActive, assertInTime, broadcast, resumed, sessionScope} = a;
     let fresh = null;
     let words = null;
     const option = resumed ? null : optionOf(a);
@@ -78,11 +78,17 @@ export default {
       assertNotBlocked([fresh.to.address], store.getState());
       words = {paid: costRows(a, shown).paid, to: payeeOf(a, shown), arrives: arrivalOf(option), burn: view.burn};
     }
+    // Right before the handover: the invoice, and for a new payment the sign-in next to it, whose reply must still go
+    // out. One that was handed over before goes on.
+    const assertOpen = async () => {
+      assertInvoiceOpen(view, await chainHeightNow(view.root));
+      if (!resumed) assertInTime();
+    };
     const sent = await broadcast(({kept = null, keep}) => {
       // Another sheet of an invoice that can be paid again paid it while this one was open. Read here: the
       // step is reserved now, so no other sheet can pay between this and the send.
       if (!kept && lastPaidAt(request) !== loaded.lastPaid) throw notSent('You paid this request a moment ago. Look at it again.', {reload: true});
-      return sendPayment({option, transaction: fresh?.transaction, words, account: sessionScope.accountHash, assertActive, assertOpen: async () => assertInvoiceOpen(view, await chainHeightNow(view.root)), kept, keep});
+      return sendPayment({option, transaction: fresh?.transaction, words, account: sessionScope.accountHash, assertActive, assertOpen, kept, keep});
     });
     if (option) refreshCoin(option.coin.id);
     return {details: [], value: sent};
