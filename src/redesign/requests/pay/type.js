@@ -5,9 +5,10 @@ import {expireCoinData} from '../../../actions/actionCreators';
 import {API_GET_BALANCES, API_GET_FIATPRICE, API_GET_TRANSACTIONS} from '../../../utils/constants/intervalConstants';
 import {amountText} from '../amounts';
 import {askedText, assertInvoiceOpen, assertNotBlocked, chainHeight, viewOf} from './invoice';
+import {notSent} from '../signedBatch';
 import {changeOf, reviewAgain, sendPayment} from './payment';
 import {PayPage, PayWithPage} from './PayPage';
-import {arrivalOf, costRows, loadPayment, optionOf, paidBefore, payeeOf, prepare, quoteOf, shortfall, wanted} from './review';
+import {arrivalOf, costRows, lastPaidAt, loadPayment, optionOf, paidBefore, payeeOf, prepare, quoteOf, shortfall, wanted} from './review';
 
 const refreshCoin = id => {
   try {
@@ -57,7 +58,7 @@ export default {
   },
 
   answer: async a => {
-    const {view, detail, assertActive, broadcast, resumed, sessionScope} = a;
+    const {request, view, detail, loaded, assertActive, broadcast, resumed, sessionScope} = a;
     let fresh = null;
     let words = null;
     const option = resumed ? null : optionOf(a);
@@ -77,7 +78,12 @@ export default {
       assertNotBlocked([fresh.to.address], store.getState());
       words = {paid: costRows(a, shown).paid, to: payeeOf(a, shown), arrives: arrivalOf(option), burn: view.burn};
     }
-    const sent = await broadcast(({kept = null, keep}) => sendPayment({option, transaction: fresh?.transaction, words, account: sessionScope.accountHash, assertActive, kept, keep}));
+    const sent = await broadcast(({kept = null, keep}) => {
+      // Another sheet of an invoice that can be paid again paid it while this one was open. Read here: the
+      // step is reserved now, so no other sheet can pay between this and the send.
+      if (!kept && lastPaidAt(request) !== loaded.lastPaid) throw notSent('You paid this request a moment ago. Look at it again.', {reload: true});
+      return sendPayment({option, transaction: fresh?.transaction, words, account: sessionScope.accountHash, assertActive, kept, keep});
+    });
     if (option) refreshCoin(option.coin.id);
     return {details: [], value: sent};
   },
@@ -86,11 +92,12 @@ export default {
     text: `The network did not say if ${words.paid} went out. Try again: Valu Wallet looks for that payment first, and never pays a second time.`,
   }),
 
-  result: ({value}) => {
+  result: ({value, requester}) => {
     const {paid, to, arrives, burn} = value.words;
+    const from = requester?.signature === 'valid' ? ' The request was from:' : '';
     return burn
-      ? {title: 'Burn sent', icon: 'send48', body: `You burned ${paid}. The network confirms it in ${arrives}. The request was from:`}
-      : {title: 'Payment sent', icon: 'send48', body: `You paid ${paid}${to ? ` to ${to}` : ''}. It arrives in ${arrives}. The request was from:`};
+      ? {title: 'Burn sent', icon: 'send48', body: `You burned ${paid}. The network confirms it in ${arrives}.${from}`}
+      : {title: 'Payment sent', icon: 'send48', body: `You paid ${paid}${to ? ` to ${to}` : ''}. It arrives in ${arrives}.${from}`};
   },
   homeLine: ({view}) => `Asks you to ${view.burn ? 'burn' : 'pay'} ${askedText(view) ?? 'an invoice'}`,
   activityLine: ({value}) => (value.words.burn ? `You burned ${value.words.paid}` : `You paid ${value.words.paid}${value.words.to ? ` to ${value.words.to}` : ''}`),

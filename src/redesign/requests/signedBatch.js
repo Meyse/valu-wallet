@@ -62,6 +62,9 @@ export async function sendBatch({attempt, latest, resumed = false, redoIsSafe = 
     if (redoIsSafe && nodeRefused(error.rpcError)) return never(async () => (await Promise.all(left.map(unknownToNode))).every(Boolean));
     return never(async () => (await Promise.all(left.map(diedUnseen))).every(Boolean));
   };
+  // Written down but never handed over (the app closed in between): nothing went out. It does not go out
+  // later by itself either; the user looks at a new one.
+  if (resumed && !latest().transactions.some(gone)) throw nothingWent();
   let first;
   try {
     return await attempt(resumed ? latest() : null);

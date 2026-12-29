@@ -39,7 +39,7 @@ function fiatOf(view, ticker, state) {
   return `About ${fiatText(symbol || code, coinsOf(view.sats).multipliedBy(rate))}`;
 }
 
-export async function loadPayment({view}) {
+export async function loadPayment({view, request}) {
   const state = store.getState();
   assertNotBlocked([view.to], state);
   const facts = await invoiceFacts(view);
@@ -54,6 +54,7 @@ export async function loadPayment({view}) {
     networks,
     moreNetworks: Math.max(0, view.systems.length - NAMES_MAX),
     fiat: fiatOf(view, facts.ticker, state),
+    lastPaid: lastPaidAt(request),
     // {key of what the user chose: {facts, transaction, to} or {error}}: the prepared payments.
     quotes: new Map(),
   };
@@ -142,15 +143,18 @@ export const expiryText = loaded => (loaded.expires ? `About ${whenText(loaded.e
 // Minutes until the payee has it (ConvertOrCrossChainSendConfirm.js).
 export const arrivalOf = option => (option.exportTo ? '20 to 90 minutes' : option.converts ? '2 to 10 minutes' : '1 to 5 minutes');
 
-// When this profile last paid the same invoice, from its Activity; null when it did not.
-export function paidBefore(request) {
+// The time (ms) this profile last paid the same invoice, from its Activity; null when it did not.
+export function lastPaidAt(request) {
   try {
     // The bytes that the sheet has: a GenericRequest, or the older link without its key.
     const bytes = Array.isArray(request.details) ? request.toBuffer() : request.toBuffer(false);
     const ref = `share-${requestRef(bytes.toString('hex'))}-`;
-    const last = sharedActivity().find(e => e.key.startsWith(ref));
-    return last ? signedAtText(Math.floor(last.at / 1000)) : null;
+    return sharedActivity().find(e => e.key.startsWith(ref))?.at ?? null;
   } catch (e) {
     return null;
   }
 }
+export const paidBefore = request => {
+  const at = lastPaidAt(request);
+  return at == null ? null : signedAtText(Math.floor(at / 1000));
+};

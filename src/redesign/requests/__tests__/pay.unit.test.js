@@ -586,6 +586,42 @@ describe('never twice', () => {
     expect(sentCount()).toBe(1);
   });
 
+  it('a sheet that was open while another one paid the same invoice does not pay it again without a word', async () => {
+    rich();
+    rich();
+    const hex = await asked({}, {});
+    const [a, b] = [await open(hex), await open(hex)];
+    await review(a.tree);
+    await review(b.tree);
+    await press(a.tree, 'request-confirm-send');
+    await until(() => done(a.tree));
+    chain.utxos = chain.utxos.filter(u => !chain.spent.has(`${u.txid}:${u.outputIndex}`));
+    await press(b.tree, 'request-confirm-send');
+    await until(() => done(b.tree) || (find(b.tree, 'request-error') && find(b.tree, 'pay-with')));
+    expect(sentCount()).toBe(1);
+    expect(textOf(b.tree)).toContain('You paid this request before, on ');
+  });
+
+  it('a payment that was signed but never handed over does not go out later: the user looks at it again', async () => {
+    rich();
+    const hex = await asked({expires: HEIGHT + 5});
+    const first = await open(hex);
+    await review(first.tree);
+    // The file takes the reservation and the signed payment; then the app is gone.
+    let writes = 0;
+    world.onFile = () => { writes += 1; if (writes > 2) throw new Error('the app is gone'); };
+    await press(first.tree, 'request-confirm-send');
+    await until(() => problemIn(first.tree) || find(first.tree, 'request-error'));
+    world.onFile = null;
+    await restart();
+    expect(requests.progressOf(hex).steps['0:pay'].value.batch.transactions[0].broadcastAttempted).toBeUndefined();
+    chain.height = HEIGHT + 10;
+    const {tree} = await open(hex);
+    if (find(tree, 'request-retry')) await press(tree, 'request-retry');
+    await until(() => problemIn(tree)?.title === 'Request expired');
+    expect(chain.offered).toEqual([]);
+  });
+
   it('two sheets of one request pay once', async () => {
     rich();
     const hex = await asked();
