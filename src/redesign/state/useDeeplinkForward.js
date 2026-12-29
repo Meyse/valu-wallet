@@ -7,13 +7,13 @@
 // waiting (the lock screen and the first setup): a request with a new sheet waits in the list of oneSheet.js, and
 // Home opens it after the unlock or the setup. Returns true while one waits.
 import {useEffect} from 'react';
-import {StackActions} from '@react-navigation/native';
+import {CommonActions, StackActions} from '@react-navigation/native';
 import {useDispatch, useSelector, useStore} from 'react-redux';
 import {resetDeeplinkData, setDeeplinkData, setDeeplinkUrl} from '../../actions/actionCreators';
 import {NATIVE_SHEET} from '../components/nativeSheet';
 import {anySheetUp, useAnySheetUp} from '../components/systemSheet';
 import {rememberRequest, ROUTE_FOR_KIND} from '../credentials/credentialRequests';
-import {addLink, endSession, hasLinks, isShown, linkSession, lookAgain, nextLink, sheetIsHeld, takeLink, useSheetChanges} from '../requests/oneSheet';
+import {addLink, hasLinks, isShown, linkSession, lookAgain, nextLink, sheetIsHeld, takeLink, useSheetChanges} from '../requests/oneSheet';
 import {REQUEST_ROUTE, routeForDeeplink} from '../requests/registry';
 
 // The parser drops the result of a link when the session changes (sagas/deeplink.js): a link still being
@@ -26,9 +26,11 @@ const openSheetOf = sheets => sheets?.current?.getState().routes.findLast(r => R
 
 function closeOpenSheet(sheets) {
   const open = openSheetOf(sheets);
-  // Closed by us, not by iOS.
-  opening = null;
-  if (open) sheets.current.dispatch({...StackActions.pop(1), source: open.key, target: sheets.current.getState().key});
+  if (!open) return;
+  // A reset: an Android sheet that is locked by its action refuses a POP (components/Sheet.js).
+  const state = sheets.current.getState();
+  const routes = state.routes.filter(r => r.key !== open.key);
+  sheets.current.dispatch({...CommonActions.reset({...state, routes, index: routes.length - 1}), target: state.key});
 }
 
 function openRequestSheet(navigation, sheets, {route, params}) {
@@ -70,14 +72,13 @@ export function useDeeplinkForward(navigation, {redesignRequests = false, waitin
   const sheetUp = useAnySheetUp();
   const signedIn = useSelector(state => state.authentication?.signedIn === true);
   const sessionEpoch = useSelector(state => state.authentication?.sessionEpoch || 0);
-  // A lock or another profile: no link of this session stays. (The old screens end with a new Home in the same session.)
+  // Home stays through a change of the profile (Add profile): the open request belongs to the old one. (The links that
+  // wait end with the session by themselves: sagas/deeplink.js.)
   useEffect(() => {
     if (!redesignRequests || !signedIn) return undefined;
     return () => {
       const now = store.getState().authentication;
       if (now?.signedIn === true && (now.sessionEpoch || 0) === sessionEpoch) return;
-      endSession();
-      // Home stays through a change of the profile (Add profile): the open request belongs to the old one.
       closeOpenSheet(sheets);
     };
   }, [redesignRequests, signedIn, sessionEpoch, store, sheets]);

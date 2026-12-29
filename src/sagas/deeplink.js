@@ -1,11 +1,14 @@
-import {all, takeLatest, call, put, select} from 'redux-saga/effects';
+import {all, takeEvery, takeLatest, call, put, select} from 'redux-saga/effects';
 import {createAlert} from '../actions/actions/alert/dispatchers/alert';
 import {CALLBACK_HOST, SUPPORTED_DLS} from '../utils/constants/constants';
 import {
+  AUTHENTICATE_USER,
   SET_DEEPLINK_DATA,
   SET_DEEPLINK_URL,
+  SIGN_OUT,
 } from '../utils/constants/storeType';
 import base64url from 'base64url';
+import {endSession} from '../redesign/requests/oneSheet';
 import { Alert, Linking } from 'react-native';
 import { URL } from 'react-native-url-polyfill';
 import { primitives } from 'verusid-ts-client'
@@ -20,6 +23,7 @@ import {
   captureSessionScope,
   scopeSessionAction,
   sessionScopeIsCurrent,
+  signOutWasAccepted,
 } from '../actions/actions/updates/sessionRequests';
 
 // A link that holds a key is never stored here, whatever screen opens it (redesign/requests/types/
@@ -39,7 +43,18 @@ const parserIsCurrent = (state, source) =>
   sessionScopeIsCurrent(state, source.sessionScope);
 
 export default function* deeplinkSaga() {
-  yield all([takeLatest(SET_DEEPLINK_URL, handleDeeplinkUrl)]);
+  yield all([
+    takeLatest(SET_DEEPLINK_URL, handleDeeplinkUrl),
+    takeEvery([SIGN_OUT, AUTHENTICATE_USER], handleSessionEnd),
+  ]);
+}
+
+// The links that wait for their turn or for a sheet can hold a key: they end with the session, by a lock or by another
+// profile with no lock between. Here, in the same moment: a screen can come or go too late for it. A link from before
+// an unlock goes on into the session that opens.
+function* handleSessionEnd(action) {
+  const state = yield select();
+  if (action.type === SIGN_OUT ? signOutWasAccepted(state, action) : state.authentication.signedIn === true) endSession();
 }
 
 function* handleDeeplinkUrl(action) {

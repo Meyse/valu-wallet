@@ -272,13 +272,52 @@ describe('a link from before the unlock', () => {
     expect([sheets(), store.getState().deeplink.url]).toEqual([[], null]);
   });
 
+  it('a session that ends before its Home came: the link does not open in the next one', async () => {
+    await show(false);
+    await send(setDeeplinkUrl(link().url));
+    store.dispatch({type: 'AUTHENTICATE_USER', activeAccount: mockAccount, sessionKey: 'k'});
+    store.dispatch({type: 'SIGN_IN_USER'});
+    store.dispatch({type: 'SIGN_OUT'});
+    await wait(300);
+    await unlock();
+    expect(sheets()).toEqual([]);
+  });
+
+  it('another profile opens with no lock between: a link that waits its turn ends', async () => {
+    const {updateDeeplinkUrl} = require('../../../actions/actions/deeplink/dispatchers/deeplinkListener');
+    await show(false);
+    await unlock();
+    // The first one is still being read (the question "Open in Valu Mobile?").
+    const handler = jest.spyOn(require('../../../utils/deeplink/isDeeplinkHandlerInstalled'), 'isDeeplinkHandlerInstalled').mockImplementation(() => new Promise(() => {}));
+    updateDeeplinkUrl(link().url);
+    await wait();
+    const second = link();
+    updateDeeplinkUrl(second.url);
+    store.dispatch({type: 'AUTHENTICATE_USER', activeAccount: {...mockAccount, id: 'B', accountHash: 'B'}, sessionKey: 'k'});
+    handler.mockRestore();
+    await send(setDeeplinkUrl(null));
+    await wait(300);
+    expect([sheets(), store.getState().deeplink.url]).toEqual([[], null]);
+  });
+
+  it('an app start without a link takes nothing from a link that came meanwhile', async () => {
+    const {updateDeeplinkUrl} = require('../../../actions/actions/deeplink/dispatchers/deeplinkListener');
+    await show(false);
+    await unlock();
+    const {url, hex} = link();
+    updateDeeplinkUrl(url);
+    updateDeeplinkUrl(null);
+    await wait(300);
+    expect(sheets()).toEqual([hex]);
+  });
+
   it('the profile is removed on the lock screen: its links go too', async () => {
     const {updateDeeplinkUrl} = require('../../../actions/actions/deeplink/dispatchers/deeplinkListener');
-    const {forgetLinks} = require('../../accounts/accountActions');
+    const {clearPendingDeeplink} = require('../../accounts/accountActions');
     await show(false);
     await send(setDeeplinkUrl(link().url));
     updateDeeplinkUrl(link().url);
-    forgetLinks();
+    clearPendingDeeplink();
     await wait(200);
     await unlock();
     expect(sheets()).toEqual([]);
@@ -481,9 +520,13 @@ describe('a link while a request sheet is open', () => {
   it('another profile opens while Home stays (Add profile): the sheet of the old one closes, with its hold', async () => {
     mockHolds = true;
     await openFirst();
+    // An Android sheet that is locked by its action refuses a POP.
+    const pop = jest.fn();
+    nav.addListener('__unsafe_action__', e => e.data.action.type === 'POP' && pop());
     store.dispatch({type: 'AUTHENTICATE_USER', activeAccount: {...mockAccount, id: 'B', accountHash: 'B'}, sessionKey: 'k'});
     await wait(300);
     expect([sheets(), shown(), require('../oneSheet').sheetIsHeld()]).toEqual([[], 0, false]);
+    expect(pop).not.toHaveBeenCalled();
   });
 
   it('a request of the old screens: the open sheet closes first', async () => {

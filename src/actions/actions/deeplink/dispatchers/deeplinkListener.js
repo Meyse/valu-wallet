@@ -1,5 +1,6 @@
 import store from "../../../../store";
 import { setDeeplinkUrl } from "../creators/deeplink";
+import { linkSession } from "../../../../redesign/requests/oneSheet";
 
 const dispatchDeeplinkUrl = (url) => store.dispatch(setDeeplinkUrl(url))
 
@@ -10,7 +11,7 @@ const TAKE_OVER_MS = 60000;
 const takenOver = (url) => {
   const other = () => {
     const current = store.getState().deeplink?.url;
-    return current != null && url != null && current !== url;
+    return current != null && current !== url;
   };
   if (!other()) return Promise.resolve();
   return new Promise(resolve => {
@@ -32,26 +33,12 @@ const takenOver = (url) => {
 }
 
 let last = Promise.resolve();
-let turn = 0;
-// The links that wait belong to a profile that is removed or closed.
-export const forgetWaitingUrls = () => { turn += 1 };
 export const updateDeeplinkUrl = (url) => {
-  const mine = turn;
-  // It ends with the session it came in, or with the first one after the unlock: never for the next profile. The
-  // listener hears a sign-out before anything that waits goes on.
-  let wasOpen = false;
-  let ended = false;
-  const look = () => {
-    const open = store.getState().authentication?.signedIn === true;
-    if (wasOpen && !open) ended = true;
-    wasOpen = open;
-  };
-  look();
-  const unsubscribe = store.subscribe(look);
-  const isGood = () => mine === turn && !ended;
-  last = last.then(() => isGood() && takenOver(url)).then(() => {
-    unsubscribe();
-    if (isGood()) dispatchDeeplinkUrl(url);
-  });
+  // The app was started without a link: nothing to read, and nothing to take from a link that came meanwhile.
+  if (url == null) return last;
+  // It ends with the session, as every link that waits: never for the next profile (sagas/deeplink.js).
+  const session = linkSession();
+  const isGood = () => session === linkSession();
+  last = last.then(() => isGood() && takenOver(url)).then(() => { if (isGood()) dispatchDeeplinkUrl(url) });
   return last;
 }
