@@ -315,7 +315,8 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
       let asked = null;
       if (!alive()) return null;
       // A connection that was paid for without a note of it needs no fee, also when nothing is left to pay one.
-      const paid = resuming ? await grantOnChain() : null;
+      // (An ID from the gift is in no list of connections either.)
+      const paid = resuming || giftedUser ? await grantOnChain() : null;
       if (paid) {
         const state = await adopt(paid);
         if (mounted.current) setNewer(r => ({...(r ?? review), ...state}));
@@ -449,9 +450,17 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   const grantOnChain = async () => {
     const {assertAuthorizationCredentialsComplete, loadAuthorizationCredentials} = require('../../utils/appAuthorization/credentials');
     const job = await engine.jobs().getAuthorizationJob(jobId, context);
-    // An ID that is still in the gift holds nothing for this wallet. (A gift that moved already stops the engine.)
-    const inGift = !job.ignoreGift && (job.giftDiscovery?.systems || []).some(g => g.systemId === systemId && g.identities.some(i => i.identityAddress === identity.identityID));
-    if (inGift) return null;
+    if (!job.grantID) return null;
+    // An ID that is still in the gift, as it was found there, holds nothing for this wallet. One that changed since
+    // is read as every other: only when the wallet controls it now can its records be read at all.
+    const gifts = job.ignoreGift ? [] : (job.giftDiscovery?.systems || []).filter(g => g.systemId === systemId).flatMap(g => g.identities);
+    const given = gifts.find(i => i.identityAddress === identity.identityID);
+    if (given) {
+      const {loadIdentityRevision} = require('verusid-ts-client');
+      const {authorizationSource} = require('../../utils/appAuthorization/controls');
+      const now = await loadIdentityRevision(authorizationSource(systemId, context), identity);
+      if (now.txid === given.result.txid && now.vout === given.result.vout) return null;
+    }
     const view = assertAuthorizationCredentialsComplete(await loadAuthorizationCredentials(identity, context));
     if (!view.grants.some(g => g.record.data.grantID === job.grantID)) return null;
     const theirs = view.storageBindings.filter(b => b.record.data.grantID === job.grantID).map(b => keyOf(b.record.getSystemID(systemId), b.record.data.storageID));

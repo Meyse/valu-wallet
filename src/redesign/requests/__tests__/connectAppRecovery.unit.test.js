@@ -183,6 +183,27 @@ it('finishes the connection of an ID from the gift after a payment for storage',
   expect(chain.sent).toHaveLength(1);
 });
 
+it.each([['after a payment for storage', true], ['with no other payment', false]])('finds the paid connection of an ID from the gift, %s', async (name, storagePaid) => {
+  unbind();
+  unbind = requests.bindKeptRequests(resetChain({linked: [], funds: 0}));
+  const {gift} = await makeGift({identity: GIFTED});
+  const request = await connectRequest({gift});
+  const first = await openReady(request);
+  await press(first.tree, 'request-confirm');
+  await until(() => done(first.tree));
+  await closeSheets();
+  mine();
+  // The note of the payment is lost.
+  changeJob(({receipts, ...job}) => job);
+  if (storagePaid) afterStoragePayment();
+  const {tree} = await openSheet(hexOf(request));
+  await until(() => done(tree)?.title === 'Connected');
+  expect(chain.sent).toHaveLength(1);
+  await press(tree, 'connect-notify');
+  await until(() => done(tree).title === 'App connected');
+  expect((await readConnectAnswer(world.posts[0].body, request, GIFTED)).valid).toBe(true);
+});
+
 it('does not take over an approval with another storage choice: it pays nothing and shows the connection there is', async () => {
   const {AppAuthorizationOfferRole} = require('verus-typescript-primitives');
   unbind();
