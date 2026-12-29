@@ -247,13 +247,17 @@ const verifyCurrentGrant = async (request, user, scoped) => {
 
 // A frozen response can be delivered after its request deadline. Recheck the
 // effective approval before releasing the bytes the user already signed.
-export const assertPreparedAppEncryptionGrant = (request, user, context) =>
-  withAuthorizationReadScope({...context, authorizationSources: undefined}, async scoped => {
+export const assertPreparedAppEncryptionGrant = async (request, user, context) => {
+  assertDelegatedRequestsEnabled();
+  assertDelegatedRequestSupported(request);
+
+  return withAuthorizationReadScope({...context, authorizationSources: undefined}, async scoped => {
     const valid = await verifyCurrentGrant(request, user, scoped);
     if (!valid) throw new Error(NO_CURRENT_APP_APPROVAL);
 
     return valid.record;
   });
+};
 
 /**
  * The approval `user` already holds for the delegate that signed `request`,

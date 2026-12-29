@@ -1467,6 +1467,8 @@ it('uses no grant for a request type whose screen is not ready, also after admis
   await expect(assertAppEncryptionAuthorization(signedRequest([retainedKey]), user, {})).rejects.toThrow('from a connected app');
   await expect(withAppEncryptionSigningKeys(signedRequest([retainedKey]), user, {executionStep: 'response'}, sign))
     .rejects.toThrow('from a connected app');
+  await expect(assertPreparedAppEncryptionGrant(signedRequest([retainedKey]), user, {})).rejects.toThrow('from a connected app');
+  await expect(assertDelegatedResponseRelease(signedRequest([retainedKey]), user, {})).rejects.toThrow('from a connected app');
   expect(sign).not.toHaveBeenCalled();
   expect(mockLoadCredentials).not.toHaveBeenCalled();
 });
