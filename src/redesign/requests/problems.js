@@ -11,7 +11,7 @@ const NEW_ONE = 'Ask for a new request.';
 export const PROBLEM = {
   untrusted: {kind: 'untrusted', final: true, title: 'Do not trust this request', text: 'The signature does not match the sender. Valu Wallet stopped the request and sent nothing.'},
   unsigned: {kind: 'untrusted', final: true, title: 'Do not trust this request', text: 'This type of request needs a signature and has none. Valu Wallet stopped the request and sent nothing.'},
-  expired: {kind: 'expired', final: true, title: 'Request expired', text: `Nothing was sent. ${NEW_ONE}`},
+  expired: {kind: 'expired', final: true, title: 'Request expired', text: NEW_ONE},
   unsupported: {kind: 'unsupported', final: true, title: 'Request not supported', text: 'Valu Wallet cannot answer this type of request.'},
   invalid: {kind: 'refused', final: true, title: 'Request not valid', text: `Valu Wallet cannot use this request and sent nothing. ${NEW_ONE}`},
   answered: {kind: 'answered', final: true, title: 'Already answered', text: 'This request was already answered.'},
@@ -20,7 +20,7 @@ export const PROBLEM = {
   otherProfile: {kind: 'refused', final: false, title: 'Not for this profile', text: 'This request is for an app that this profile does not control. Open the profile that controls it.'},
   notConnected: {kind: 'notConnected', final: false, title: 'App not connected', text: 'This phone of the app is not connected to an ID in this profile. Connect the app first, or open the profile that it is connected to.'},
   insecure: {kind: 'refused', final: true, title: 'Address not safe', text: 'The answer would go to an address that is not secure (no HTTPS). Valu Wallet stopped the request and sent nothing.'},
-  stale: {kind: 'stale', retry: true, title: 'Answer not delivered', text: 'This request went on in another place. Try again to finish it.'},
+  stale: {kind: 'stale', final: false, retry: true, title: 'Answer not delivered', text: 'This request went on in another place. Try again to finish it.'},
   notKnown: {kind: 'unknown', final: false, title: 'Result not known', text: 'Valu Wallet does not know if this went through. Look at your activity before you do anything else. Valu Wallet will not do it a second time for this request.'},
 };
 

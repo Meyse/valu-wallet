@@ -222,8 +222,6 @@ export function clearRequests() {
   setKeptRead(null);
 }
 
-export const openRequests = () => open;
-
 // The time (ms) a request expires, or null.
 const expiryOf = ({hex, link}) => {
   if (link) return null;
@@ -234,6 +232,12 @@ const expiryOf = ({hex, link}) => {
     return null;
   }
 };
+
+export const openRequests = (now = Date.now()) =>
+  open.filter(r => {
+    const expires = expiryOf(r);
+    return expires == null || expires > now;
+  });
 
 // The open requests that have not expired; one that expires while Home shows it leaves by itself.
 export function useOpenRequests() {

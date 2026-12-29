@@ -239,7 +239,13 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         if (runRef.current.isUnknown()) return setCheck({phase: 'problem', problem: PROBLEM.notKnown, requester});
         setCheck({phase: 'ready', requester, views});
       } catch (e) {
-        if (alive) setCheck({phase: 'problem', problem: problemOf(e)});
+        const found = problemOf(e);
+        if (found.kind !== 'expired') return alive && setCheck({phase: 'problem', problem: found});
+        // Expired, but it was answered, or a transaction of it went out: never "nothing was sent".
+        await keptRequestsSettled();
+        const kept = createRun({hex, owner, steps, saved: progressOf(hex)});
+        const problem = !repeats && requestAnswered(hex) ? PROBLEM.answered : kept.isUnknown() ? PROBLEM.notKnown : kept.hasSent() ? notDelivered(e, true) : found;
+        if (alive) setCheck({phase: 'problem', problem});
       }
     })();
     return () => {
