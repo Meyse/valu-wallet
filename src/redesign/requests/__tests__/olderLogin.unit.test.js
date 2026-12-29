@@ -285,7 +285,7 @@ describe('a credential in the request', () => {
   it('is checked, shown, saved and then the login is answered', async () => {
     if (clockFor()) throw new Error('The fixture has expired: use another one.');
     const {tree} = await open(await bring(await credential()));
-    expect(textOf(tree)).toContain('Saved in this wallet. It also goes back with your answer.');
+    expect(textOf(tree)).toContain('Saved in this profile. It also goes back with your answer.');
     expect(textOf(tree)).toMatch(/Issued by .*kaffee/);
     expect(saved()).toEqual([]);
     await press(tree, 'login-credential-row');
@@ -307,9 +307,9 @@ describe('a credential in the request', () => {
     const first = (await open(await bring(await credential(), {uris: []}))).tree;
     await press(first, 'request-confirm');
     await until(() => find(first, 'request-done'));
-    expect(problemIn((await open(await bring(await credential(), {uris: []}))).tree).title).toBe('Already in your wallet');
+    expect(problemIn((await open(await bring(await credential(), {uris: []}))).tree).title).toBe('Already in this profile');
     const {tree} = await open(await bring(await credential()));
-    expect(textOf(tree)).toContain('Already in this wallet. It also goes back with your answer.');
+    expect(textOf(tree)).toContain('Already in this profile. It also goes back with your answer.');
     await press(tree, 'request-confirm');
     await until(() => find(tree, 'request-done'));
     expect(find(tree, 'request-done').props.body).not.toContain('saved');

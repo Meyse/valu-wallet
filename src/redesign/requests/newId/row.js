@@ -19,7 +19,7 @@ export function newIdRowFor(record, {now = Date.now(), open = false, answered = 
       const close = now - record.at >= CLOSE_AFTER_MS ? {close: ROW_CLOSE.DISMISS} : null;
       const from = `${startedText(record.at, now)}${requester} makes it.`;
       return late
-        ? {state: VALU_ID_ROW.TAKING_LONGER, title: 'Your ID is taking longer', line: fqn, fqn, opens: 'sheet', ...close, sheet: {title: 'Taking longer than usual', body: `${from} We keep checking. You can close the app.`, button: null}}
+        ? {state: VALU_ID_ROW.TAKING_LONGER, title: 'Your ID is taking longer', line: fqn, fqn, opens: 'sheet', ...close, sheet: {title: 'Taking longer than usual', body: `${from} Valu Wallet keeps checking. You can close the app.`, button: null}}
         : {state: VALU_ID_ROW.REGISTERING, title: 'Making your ID', line: fqn, fqn, opens: 'sheet', sheet: {title: 'Making your ID', body: `${from} It usually takes about 5 minutes. You can close the app.`, button: null}};
     }
     case 'ready':
@@ -46,7 +46,7 @@ export function newIdRowFor(record, {now = Date.now(), open = false, answered = 
         return row('Your ID is not only yours', 'Valu Wallet did not add it.', `${requester} made this ID, but somebody else can use it too. Valu Wallet did not add it to this profile.`, done);
       }
       if (record.reason !== 'refused') {
-        return row('Your ID is not there', `${requester} did not confirm it.`, `${requester} gave no clear answer, and the network does not have this ID. We keep checking. Ask ${requester} what happened.`, done);
+        return row('Your ID is not there', `${requester} did not confirm it.`, `${requester} gave no clear answer, and the network does not have this ID. Valu Wallet keeps checking. Ask ${requester} what happened.`, done);
       }
       return open
         ? row('Your ID was not made', 'Open to try again.', `${requester} did not make this ID. You can ask again.`, {label: 'Try again', action: 'request'})

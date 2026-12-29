@@ -358,7 +358,7 @@ describe('credentials', () => {
     require('../../../utils/crypto/getKeyMaterial').getKeyMaterial.mockRejectedValueOnce(new Error('No Z (shielded address) seed has been set up.'));
     putIdentity(ALICE, {privateaddress: Z1});
     const {tree} = await open(hexOf(await changeRequest(credential())));
-    expect(problemIn(tree).title).toBe('No private address key');
+    expect(problemIn(tree).title).toBe('No private (Z) seed');
     expect(find(tree, 'request-retry')).toBeTruthy();
     expect(textOf(tree)).not.toContain('secret-login');
   });

@@ -14,7 +14,7 @@ export const PROBLEM = {
   expired: {kind: 'expired', final: true, title: 'Request expired', text: NEW_ONE},
   unsupported: {kind: 'unsupported', final: true, title: 'Request not supported', text: 'Valu Wallet cannot answer this type of request.'},
   invalid: {kind: 'refused', final: true, title: 'Request not valid', text: `Valu Wallet cannot use this request and sent nothing. ${NEW_ONE}`},
-  answered: {kind: 'answered', final: true, title: 'Already answered', text: 'This request was already answered.'},
+  answered: {kind: 'answered', final: true, title: 'Already answered', text: 'There is nothing left to do. Valu Wallet does not answer a request twice.'},
   offline: {kind: 'offline', retry: true, title: 'No connection', text: 'Valu Wallet could not reach the network. Check your connection and try again.'},
   slow: {kind: 'offline', retry: true, title: 'This takes too long', text: 'The check did not finish within 20 seconds. Check your connection and try again.'},
   // The last read of a check did not match the ones before it: a new block, or a server that answered with an error.
@@ -24,7 +24,7 @@ export const PROBLEM = {
   insecure: {kind: 'refused', final: true, title: 'Address not safe', text: 'The answer would go to an address that is not secure (no HTTPS). Valu Wallet stopped the request and sent nothing.'},
   stale: {kind: 'stale', final: false, retry: true, title: 'Answer not delivered', text: 'This request went on in another place. Try again to finish it.'},
   unfinished: {kind: 'unfinished', final: false, retry: true, title: 'Not finished yet', text: 'Valu Wallet does not know if this went through. Try again: it asks the network first, and never sends a second transaction.'},
-  notKnown: {kind: 'unknown', final: false, title: 'Result not known', text: 'Valu Wallet does not know if this went through. Look at your activity before you do anything else. Valu Wallet will not do it a second time for this request.'},
+  notKnown: {kind: 'unknown', final: false, title: 'Result not known', text: 'Valu Wallet does not know if this went through. Look for it on the network before you do anything else. Valu Wallet will not do it a second time for this request.'},
 };
 
 // A type says why it refuses in its own plain words: throw problemError({title, text}) from read, load,

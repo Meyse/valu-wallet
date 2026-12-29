@@ -39,7 +39,7 @@ function feeLine(f) {
   const {details, loading, unaffordable, foreign} = f.fee;
   if (f.signingIn) return {value: 'None. This phone is already connected.'};
   if (loading || (f.checking && !details)) return {value: 'Checking the fee'};
-  if (unaffordable) return {value: 'Not enough funds', word: 'Too low'};
+  if (unaffordable) return {value: 'Balance too low'};
   if (!details) return {value: 'Not known yet'};
   const from = details.paidFromGift ? 'Paid from the gift' : /^i/.test(details.payer ?? '') ? `Paid from ${f.nameOf(details.payer, details.systemID)}` : ['Paid from your wallet', details.payer].filter(Boolean).join(' ');
   const pays = foreign ? `For the shared storage on ${networkName(details.systemID)}` : f.storageNetworks ? 'For the connection' : null;
@@ -155,7 +155,7 @@ export function ConnectPage({flow: f, requester, openDetail}) {
           />
         ) : null}
         {review.status === 'review' ? <InfoRow icon="rowCoin" tone={fee.unaffordable ? 'warning' : 'action'} label="Network fee" {...feeRow} wordTone="warning" testID="connect-fee" /> : null}
-        <InfoRow icon="rowGlobe" tone="quiet" label="All details" value={`Answer by: ${whenText(review.expiryTime)}`} onPress={() => openDetail({page: 'details'})} testID="connect-details" />
+        <InfoRow icon="rowGlobe" tone="quiet" label="All details" value={`Expires: ${whenText(review.expiryTime)}`} onPress={() => openDetail({page: 'details'})} testID="connect-details" />
       </RowsCard>
       <GiftFacts f={f} />
       {fee.foreign ? <Notice testID="connect-two-payments" text={`${f.storageNetworks === 1 ? 'The connection needs a second payment.' : 'The connection needs a payment for each network, and one of its own.'} After one block, Home shows the next one. The app is connected only after the last one.`} /> : null}
@@ -317,7 +317,7 @@ function DetailsPage({flow: f, requester, destination}) {
           f.identity ? {label: 'Your ID', value: f.identityName, ...(f.identityName === f.identity.identityID ? null : {sub: f.identity.identityID})} : null,
           f.recoveryID ? {label: 'Can recover your ID', value: f.nameOf(f.recoveryID), ...(f.nameOf(f.recoveryID) === f.recoveryID ? null : {sub: f.recoveryID})} : null,
           destination?.host ? {label: 'The answer goes to', value: destination.host} : null,
-          {label: 'Answer by', value: whenText(review.expiryTime)},
+          {label: 'Expires', value: whenText(review.expiryTime)},
         ]}
       />
       {keys.length ? (

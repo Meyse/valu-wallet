@@ -262,7 +262,7 @@ export default {
       icon: 'rowDocument',
       tone: risky ? 'warning' : 'action',
       label: 'Change your ID',
-      value: changes.length ? `${howMany(changes.length)}. You see them before you confirm.` : 'You see it before you confirm.',
+      value: changes.length ? `${howMany(changes.length)}. You see ${changes.length === 1 ? 'it' : 'them'} before you confirm.` : 'You see it before you confirm.',
       ...(risky ? {word: 'High risk', wordTone: 'warning'} : null),
     };
   },

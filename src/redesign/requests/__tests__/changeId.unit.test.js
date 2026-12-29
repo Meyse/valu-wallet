@@ -97,12 +97,12 @@ it('two high-risk changes: each has its own words in the confirm sheet', async (
   });
   expect(textOf(tree)).not.toContain('"Keys"');
   expect((await pageOf(tree, 'primary')).values).toEqual([
-    ['New address 1', MINE, 'As now. In this wallet.'],
-    ['New address 2', OTHER, 'Added. Not in this wallet.'],
-    ['Address 1 now', MINE, 'Stays. In this wallet.'],
+    ['New address 1', MINE, 'As now. In this profile.'],
+    ['New address 2', OTHER, 'Added. Not in this profile.'],
+    ['Address 1 now', MINE, 'Stays. In this profile.'],
   ]);
   await press(tree, 'request-confirm');
-  const alone = `This wallet can then no longer use ${ALICE.fqn} alone. It also needs signatures from other addresses.`;
+  const alone = `This profile can then no longer use ${ALICE.fqn} alone. It also needs signatures from other addresses.`;
   expect(confirmIn(tree)).toEqual({
     title: 'Make 2 high-risk changes?',
     body: `Read what each one does to ${ALICE.fqn}. Continue only if you trust kaffee.VRSCTEST@.`,
@@ -120,7 +120,7 @@ it('two high-risk changes: each has its own words in the confirm sheet', async (
 });
 
 it.each([
-  ['all of them go to somebody else', [OTHER], `This wallet can then no longer use ${ALICE.fqn}. Other addresses can then use it and spend from it without you.`, '1 address (1 added, 1 removed)'],
+  ['all of them go to somebody else', [OTHER], `This profile can then no longer use ${ALICE.fqn}. Other addresses can then use it and spend from it without you.`, '1 address (1 added, 1 removed)'],
   ['somebody else gets one too', [MINE, OTHER], `Other addresses can then use ${ALICE.fqn} and spend from it without you.`, '2 addresses (1 added)'],
 ])('primary addresses: %s', async (name, primaryaddresses, risk, next) => {
   const tree = await openChange({primaryaddresses});
@@ -134,7 +134,7 @@ it('says both when this wallet cannot sign alone and others can without it', asy
   await press(tree, 'request-confirm');
   const [addresses, signatures] = confirmIn(tree).facts;
   for (const {note} of [addresses, signatures]) {
-    expect(note).toContain(`This wallet can then no longer use ${ALICE.fqn} alone.`);
+    expect(note).toContain(`This profile can then no longer use ${ALICE.fqn} alone.`);
     expect(note).toContain('Other addresses can then use it and spend from it without you.');
   }
 });

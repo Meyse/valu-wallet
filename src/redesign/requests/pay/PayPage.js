@@ -107,7 +107,7 @@ export function PayPage(a) {
       <FactsCard
         testID="pay-facts"
         rows={[
-          ...(cost ? [...cost.conversion, ...cost.route, cost.fee] : quote?.error ? [] : wanted(a) ? [{label: 'Network fee', value: 'Looking it up'}] : []),
+          ...(cost ? [...cost.conversion, ...cost.route, cost.fee] : quote?.error ? [] : wanted(a) ? [{label: 'Network fee', value: 'Checking the fee'}] : []),
           loaded.expires ? {label: 'Expires', value: expiryText(loaded)} : null,
           view.tag ? {label: 'Payment tag', value: view.tag.name ?? view.tag.address, sub: view.tag.name ? view.tag.address : null} : null,
         ]}

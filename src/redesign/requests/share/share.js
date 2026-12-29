@@ -139,7 +139,7 @@ export function confirm(a) {
   const item = chosenOf(a);
   const signOnly = destination?.kind === 'none';
   return {
-    title: signOnly ? 'Sign response?' : 'Send selected attributes?',
+    title: signOnly ? 'Sign answer?' : 'Send selected attributes?',
     body: signOnly
       ? 'Are you sure you want to sign your selected data for:'
       : view.ask.partial

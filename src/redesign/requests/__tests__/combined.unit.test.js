@@ -266,7 +266,7 @@ it('a second review with another ID does not answer for the transaction of the f
   expect((await readAnswer(world.posts[1].body)).signer).toBe(ALICE.iAddress);
 });
 
-it.each([[500, 'Answer not delivered', 'What you approved before went through.'], [200, 'Already answered', 'already answered']])('an expired request that sent a transaction never says that nothing was sent (HTTP %i)', async (status, title, text) => {
+it.each([[500, 'Answer not delivered', 'What you approved before went through.'], [200, 'Already answered', 'does not answer a request twice']])('an expired request that sent a transaction never says that nothing was sent (HTTP %i)', async (status, title, text) => {
   if (status !== 200) world.onPost = fails(status);
   const expires = Math.floor(Date.now() / 1000) + 600;
   const hex = hexOf(await signedRequest({details: [signInDetail({expires}), changeDetail()]}));

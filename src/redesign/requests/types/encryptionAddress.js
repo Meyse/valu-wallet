@@ -202,5 +202,5 @@ export default {
         : {title: 'Address made', body: NOTHING_SENT};
   },
   homeLine: ({view}) => (view.spendingKey ? 'Asks for a private address and its spending key' : 'Asks for a private address'),
-  activityLine: ({view, delivered}) => (delivered === 'none' ? 'Made a private address' : view.spendingKey ? 'You shared a private address and its spending key' : 'You shared a private address'),
+  activityLine: ({view, delivered}) => (delivered === 'none' ? 'You made a private address' : view.spendingKey ? 'You shared a private address and its spending key' : 'You shared a private address'),
 };

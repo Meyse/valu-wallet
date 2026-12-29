@@ -48,11 +48,11 @@ function Open({loaded, choice, openDetail}) {
           <InfoRow key={f.key} icon="rowCoin" label={fundText(f)} value={f.on ? `You receive this too, on ${f.on}` : 'You receive this too'} testID={`claim-fund-${f.currencyId}`} />
         ))}
         {ids.map(i => (
-          <InfoRow key={i.address} icon="rowPerson" label={i.name} value="This VerusID becomes yours" sub={i.address} testID={`claim-id-${i.address}`} />
+          <InfoRow key={i.address} icon="rowPerson" label={i.name} value="This ID becomes yours" sub={i.address} testID={`claim-id-${i.address}`} />
         ))}
-        <InfoRow key="to" icon="rowKey" tone="key" label="To your wallet" value={profile?.name ?? 'This profile'} sub={to.length === 1 ? to[0] : null} testID="claim-to" />
+        <InfoRow key="to" icon="rowKey" tone="key" label="To your profile" value={profile?.name ?? 'This profile'} sub={to.length === 1 ? to[0] : null} testID="claim-to" />
         {canChoose ? (
-          <InfoRow key="private" icon="rowEye" label="Private address of the VerusID" value={PRIVATE[choice.privateAddress ?? 'mine']} onPress={() => openDetail('private')} hint="Shows the choices" testID="claim-private" />
+          <InfoRow key="private" icon="rowEye" label="Private address of the ID" value={PRIVATE[choice.privateAddress ?? 'mine']} onPress={() => openDetail('private')} hint="Shows the choices" testID="claim-private" />
         ) : null}
       </RowsCard>
       {others.length ? (
@@ -62,8 +62,8 @@ function Open({loaded, choice, openDetail}) {
           ))}
         </RowsCard>
       ) : null}
-      {others.length ? <Notice testID="claim-control" text="Somebody else can still take back or stop this VerusID after you claim it. Keep funds on it only if you trust them." /> : null}
-      {losesPrivate ? <Notice testID="claim-private-removed" text="This profile has no private address. The claim removes the private address that the VerusID has now." /> : null}
+      {others.length ? <Notice testID="claim-control" text="Somebody else can still take back or stop this ID after you claim it. Keep funds on it only if you trust them." /> : null}
+      {losesPrivate ? <Notice testID="claim-private-removed" text="This profile has no private address. The claim removes the private address that the ID has now." /> : null}
       <FactsCard
         testID="claim-facts"
         rows={[
@@ -109,7 +109,7 @@ export function ClaimDetailPage(a) {
           />
         ))}
       </View>
-      <Notice text="Private payments to the VerusID go to this address. If the VerusID keeps the one it has, the person who made the link can read them and take them." />
+      <Notice text="Private payments to the ID go to this address. If the ID keeps the one it has, the person who made the link can read them and take them." />
     </>
   );
 }

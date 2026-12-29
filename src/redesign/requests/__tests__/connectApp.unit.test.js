@@ -131,7 +131,7 @@ it('says how much is missing when the wallet cannot pay the fee, and goes on aft
   await until(() => find(tree, 'connect-fee-error'));
   expect(textOf(tree)).toContain('Not enough VRSCTEST to pay the network fee');
   expect(textOf(tree)).toContain(WALLET);
-  expect(props(tree, 'connect-fee')).toMatchObject({value: 'Not enough funds', word: 'Too low'});
+  expect(props(tree, 'connect-fee')).toMatchObject({value: 'Balance too low'});
   expect(button(tree).disabled).toBe(true);
   pay(WALLET, 50000);
   await press(tree, 'connect-fee-retry');
@@ -253,7 +253,7 @@ it('says when the profile has no private keys, and when it does not hold the ID 
   unbind = requests.bindKeptRequests(resetChain({privateKeys: false}));
   const keys = await openSheet(hexOf(await connectRequest()));
   await until(() => problemIn(keys.tree));
-  expect(problemIn(keys.tree).title).toBe('Private keys needed');
+  expect(problemIn(keys.tree).title).toBe('No private (Z) seed');
   await closeSheets();
   unbind();
   unbind = requests.bindKeptRequests(resetChain());

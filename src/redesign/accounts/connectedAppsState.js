@@ -253,7 +253,7 @@ export function useConnectedAppsState() {
       {
         kind: 'storage',
         title: `Take back ${storage.title}?`,
-        body: `Only this wallet can sign for it then. Every app that uses it loses access, and connections that need it end. Data that an app already has stays with the app.${stops(storage)}`,
+        body: `Only this profile can sign for it then. Every app that uses it loses access, and connections that need it end. Data that an app already has stays with the app.${stops(storage)}`,
         button: 'Take back',
         done: 'It ends after one block, in about 1 minute. Then choose "Add to wallet" here.',
       },

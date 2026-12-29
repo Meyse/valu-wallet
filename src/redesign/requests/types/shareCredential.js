@@ -43,5 +43,5 @@ export default {
   confirm: late('confirm'),
   answer: late('answer'),
   homeLine: ({view}) => `Asks for ${view.ask.labels.join(', ')}`,
-  activityLine: ({delivered}) => (delivered === 'none' ? 'Signed a shared credential' : 'You shared a credential'),
+  activityLine: ({delivered}) => (delivered === 'none' ? 'You signed a shared credential' : 'You shared a credential'),
 };

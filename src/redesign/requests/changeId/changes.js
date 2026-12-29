@@ -86,13 +86,13 @@ function addressChanges({current, updated, wallet, self, height}) {
   const control = updated.isRevoked()
     ? `The new addresses do nothing while ${self.name} is revoked. They count only after a recovery.`
     : mine < minAfter
-      ? `This wallet can then no longer use ${self.name}${mine ? ' alone' : ''}. ${others >= minAfter ? without('it') : 'It also needs signatures from other addresses.'}`
+      ? `This profile can then no longer use ${self.name}${mine ? ' alone' : ''}. ${others >= minAfter ? without('it') : 'It also needs signatures from other addresses.'}`
       : others >= minAfter
         ? without(self.name)
         : others
           ? `Other addresses can then sign for ${self.name} together with you.`
-          : `Only the addresses in this wallet can then use ${self.name}.`;
-  const where = a => (wallet.includes(a) ? 'In this wallet' : 'Not in this wallet');
+          : `Only the addresses in this profile can then use ${self.name}.`;
+  const where = a => (wallet.includes(a) ? 'In this profile' : 'Not in this profile');
   const out = [];
   if (before.join() !== after.join()) {
     const added = after.filter(a => !before.includes(a));

@@ -30,10 +30,10 @@ export function appLine(app) {
 export function storageLine(storage) {
   const {walletOnly, owned, canAdd} = storageActions(storage);
   if (storage.status === STORAGE_ACCESS_STATE.UNAVAILABLE) return 'Valu Wallet could not check who controls it. Refresh to try again.';
-  if (storage.status === STORAGE_ACCESS_STATE.NEEDS_RECOVERY) return 'This wallet cannot take full control of it now. The ID that can recover it can.';
+  if (storage.status === STORAGE_ACCESS_STATE.NEEDS_RECOVERY) return 'This profile cannot take full control of it now. The ID that can recover it can.';
   if (!owned) return 'Valu Wallet cannot find the ID that manages it.';
-  if (canAdd) return 'Only this wallet can sign for it. You can add it to your IDs.';
-  if (walletOnly) return 'Only this wallet can sign for it. Take it back to clear the records of the app.';
+  if (canAdd) return 'Only this profile can sign for it. You can add it to your IDs.';
+  if (walletOnly) return 'Only this profile can sign for it. Take it back to clear the records of the app.';
   return 'The app can sign for it and spend its funds.';
 }
 

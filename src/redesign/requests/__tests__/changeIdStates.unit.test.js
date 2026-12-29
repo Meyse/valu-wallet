@@ -66,12 +66,12 @@ describe('before anything is sent', () => {
   it('not controlled by this wallet', async () => {
     putIdentity(ALICE, {primaryaddresses: [OTHER]});
     chain.coins = []; // This comes before the balance.
-    expect(problemIn(await openChange())).toMatchObject({title: 'Not controlled by this wallet', text: expect.stringContaining(ALICE.fqn)});
+    expect(problemIn(await openChange())).toMatchObject({title: 'Not controlled by this profile', text: expect.stringContaining(ALICE.fqn)});
   });
 
   it('a multisig this wallet cannot complete', async () => {
     putIdentity(ALICE, {primaryaddresses: [MINE, OTHER], minimumsignatures: 2});
-    expect(problemIn(await openChange())).toMatchObject({title: 'More signatures needed', text: expect.stringContaining('needs 2 signatures, and this wallet has 1')});
+    expect(problemIn(await openChange())).toMatchObject({title: 'More signatures needed', text: expect.stringContaining('needs 2 signatures, and this profile has 1')});
   });
 
   it('another ID must approve', async () => {
@@ -515,7 +515,7 @@ describe('the send', () => {
 
 it('in one request with a sign-in: one row, its own page, one answer with both', async () => {
   const {tree} = await open(hexOf(await signedRequest({details: [signInDetail(), changeDetail(NEW_RECOVERY)]})));
-  expect(textOf(tree)).toContain('1 change. You see them before you confirm.');
+  expect(textOf(tree)).toContain('1 change. You see it before you confirm.');
   await press(tree, 'request-confirm');
   await until(() => find(tree, 'change-rows'));
   expect(chain.sends).toBe(0);

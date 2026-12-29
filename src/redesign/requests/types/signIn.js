@@ -90,5 +90,5 @@ export default {
         ? {title: 'Sign-in opened', body: `Finish on ${destination.host}. You sign in as ${identity.name} to:`}
         : {title: 'Sign-in signed', body: `You signed as ${identity.name}. ${NOTHING_SENT}`},
   homeLine: () => 'Asks you to sign in',
-  activityLine: ({identity, delivered}) => (delivered === 'none' ? `Signed as ${identity.name}` : `You signed in as ${identity.name}`),
+  activityLine: ({identity, delivered}) => (delivered === 'none' ? `You signed as ${identity.name}` : `You signed in as ${identity.name}`),
 };

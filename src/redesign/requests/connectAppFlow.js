@@ -437,7 +437,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
 
   const finished = (result, line) => {
     setNewer(r => ({...(r ?? opened.review), ...answeredWords(result), selectedIdentity: result.selectedIdentity ?? identity, selectionsLocked: true}));
-    // The Activity row, once: a second "Notify app" adds none.
+    // The Activity row, once: a second "Send answer" adds none.
     if (status !== STATUS.DELIVERED) rememberAnswered(hex, {requester: opened.requester.app.name, line, repeats: true}, context.sessionScope?.accountHash ?? null);
   };
   const copy = response => {
@@ -649,8 +649,8 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
         : needsKeys
           ? {
               kind: 'keys',
-              title: 'Private keys needed',
-              text: 'A connection is saved encrypted, and this profile has no private (Z) keys yet. Open the old wallet UI from the Profile tab. There, in Settings, Profile, set up the Z seed. Then open this request again from Home.',
+              title: 'No private (Z) seed',
+              text: 'A connection is saved encrypted, and this profile has no private (Z) seed yet. Open the old wallet UI from the Profile tab. There, in Settings, Profile, set up the Z seed. Then open this request again from Home.',
             }
           : lost
             ? PROBLEM.offline
@@ -663,7 +663,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
                   : null;
 
   const manual = review?.hasResponseDestination === false;
-  const notifyLabel = manual ? 'Copy answer' : 'Notify app';
+  const notifyLabel = manual ? 'Copy answer' : 'Send answer';
   const working = act != null && act !== 'checking' && !slow;
   // Each other network with storage has a payment of its own, before the connection.
   const storageNetworks = new Set(bindings.map(b => b.storageSystemID).filter(id => id && id !== systemId)).size;
@@ -682,7 +682,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
     if (status === STATUS.CONFIRMED) {
       return {
         title: 'Connected',
-        body: `${manual ? 'This request gives no address. Copy the answer and give it to the app.' : 'The app does not know it yet. Send it the answer.'}${problemText}`,
+        body: `${manual ? 'This request gives no address. Copy the answer and give it to the app.' : 'The app does not know it yet.'}${problemText}`,
         buttons: [
           button(notifyLabel, notify, 'connect-notify', {variant: 'accent', loading: act != null}),
           button('Later', close, 'connect-later', {disabled: working}),
@@ -703,7 +703,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
         }${problemText}`,
         buttons: [
           button('Done', close, 'request-done-button', {variant: 'accent', disabled: working}),
-          button(manual ? 'Copy answer again' : 'Notify app again', notify, 'connect-notify-again', {loading: act != null}),
+          button(manual ? 'Copy answer again' : 'Send answer again', notify, 'connect-notify-again', {loading: act != null}),
         ],
       };
     }

@@ -1130,10 +1130,17 @@ The page, top to bottom:
   `discQuiet` `#6D6B76`: a quiet fact such as an expiry (`quiet`). The icon in
   a disc is white and 20. Share Request keeps its `actionBuy` disc.
 - Do: use the second confirm sheet (`confirm` of a type) only for payments and
-  ID changes: the send mark (the yellow shield for a risk), a question, the
-  requester pill, the facts, one sentence, the blue button, the dark "Cancel".
+  ID changes (a shared credential keeps its own): the send mark (the yellow
+  shield for a risk), a question, the requester pill, the facts, one sentence,
+  the blue button, the dark "Cancel".
 - Do: close with the result sheet: the person with the check, what happened,
   the requester pill, "Done".
+- Do: show the transaction of a payment, a claim or an ID change (`TxList`,
+  `money/TxRows.js`, the rows of the transaction sheet): "Transaction ID" with
+  the copy button, and "View in explorer". On the result sheet, and on every
+  page that says that a step went through or that its result is not known.
+- Do: give a long value (an address, an ID, a hash, a transaction ID) on a page
+  one level down the copy button (`copy` of `FactsCard` and `InfoRow`).
 - Do not: add a new part, colour or state in a type file. Add it to `parts.js`,
   so every type has it.
 
@@ -1148,6 +1155,7 @@ a title 28, one or two sentences; the words are in `problems.js`):
 | Not supported | "Request not supported" | Close |
 | Other network | "Other network" | Close |
 | Offline | "No connection" | Try again, Close |
+| The check did not hold together | "Could not check this request": a new block, or a server with an error, during the check | Try again, Close |
 | No fitting ID | "No ID for this request", and a card with the ID it needs | Close |
 | No fitting ID, and the requester can make one | the page [New ID](#new-id-and-older-login) in the place of the problem | Request this ID |
 | Sending | the spinner in the blue button; nothing closes the sheet | |
@@ -1179,7 +1187,7 @@ one level down lists only what can pay, the asked currency first.
   has the yellow shield.
 
 Claim funds (`types/claimFunds.js`, `claim/`). The page: "You receive" with the
-amount after the fee, "To your wallet", then the balance on the link and the
+amount after the fee, "To your profile", then the balance on the link and the
 fee. More currencies and a VerusID are rows of the same card. Funds that land on
 the claimed VerusID say so ("On gift@, which becomes yours"). Another person who
 can take the VerusID back is an amber row with "Not you" and a sentence. One tap,
@@ -1190,7 +1198,8 @@ More than one step in a request: the title "Request", "Request: 2 steps",
 "<Requester> asks you to sign in and then change your ID.", one numbered row
 per step, and "Sign in and continue". A step that its row says in full
 (`inline`) has no page of its own. The others follow, one page each, in the
-order of the request. The reply goes out once, after the last step.
+order of the request. The reply goes out once, after the last step, signed by the
+ID of the first answer.
 
 Change an ID (`types/changeId.js`, `requests/changeId/`; mock-ups `update`,
 `update-confirm`):
@@ -1211,7 +1220,7 @@ Change an ID (`types/changeId.js`, `requests/changeId/`; mock-ups `update`,
   changes?", and a row for each with the new value, the old value and what can
   happen. None: "Change your ID?" with the list and the fee, and the send mark.
 - States of its own, in the shared look: "Balance too low", "Not controlled by
-  this wallet", "More signatures needed", "Another ID must approve", "ID
+  this profile", "More signatures needed", "Another ID must approve", "ID
   locked", "ID revoked", "A change is on its way" (an earlier change waits for
   its block), "The fee could not be paid", "Your ID changed" and "Look at this again" (Try again shows the
   changes as they are now), "Change not accepted". Each says that nothing was
@@ -1239,17 +1248,18 @@ is `src/utils/appAuthorization/`.
 | State | What shows |
 | --- | --- |
 | Fee looked up | "Checking the fee" in the fee row, the button is off |
-| Fee not affordable | "Not enough funds" in the fee row, a notice that says how much and where to send it, Try again |
-| Another ID or keys needed | the shared problem page: "Another ID needed", "No ID to connect", "Private keys needed"; the row stays on Home |
+| Fee not affordable | "Balance too low" in the fee row, a notice that says how much and where to send it, Try again |
+| Another ID or keys needed | the shared problem page: "Another ID needed", "No ID to connect", "No private (Z) seed"; the row stays on Home |
 | Connected phone | "Request: Sign in", the fee row says "None", "Sign in" |
 | On its way | the result sheet "Connection sent" (send mark): Done, Check now |
-| Approved, app not told | the result sheet "Connected": Notify app (Copy answer without an address), Later |
-| App told | the result sheet "App connected": Done, Notify app again |
+| Approved, app not told | the result sheet "Connected": Send answer (Copy answer without an address), Later |
+| App told | the result sheet "App connected": Done, Send answer again |
 | Cancelled | the shared problem page "Request cancelled" |
 
 Home: an open connect request is a row like every request. Its close mark cancels
-it. While it waits for a block it has no close mark. When the app was not told
-yet, the close mark asks first. A request that expired before a payment leaves by
+it for good, so it asks first: "Cancel this connection?", "Cancel connection".
+While it waits for a block it has no close mark. When the app was not told yet, it
+asks "Close this request?" and says that the app stays connected. A request that expired before a payment leaves by
 itself.
 
 A sign-in from a phone of a connected app names both: the app in the summary and
@@ -1275,7 +1285,16 @@ page), the "requester" by name, the "answer" that goes out. "Sent to <host>".
 
 Which steps go together: the rule of the Verus library decides what a request
 may hold. A combination that no sheet does as a whole is "Request not
-supported", also a credential to share or receive next to another step.
+supported". A credential to receive next to another step goes to the old
+screens, never with a key that spends in the same link.
+
+Share a credential next to other steps (`types/shareCredential.js`, `share/`):
+the page of [Share Request](#share-request) with its credential, its fields, "All
+fields" and its confirm sheet, drawn from the same parts
+(`credentials/shareParts.js`). The sheet offers only the IDs that hold a
+credential for the request. Before the last step the confirm sheet says "It goes
+out after the last step of this request." and its button "Continue". A request
+that asks only for a credential keeps the built sheet.
 
 A sign-in from a connected app (with `APP_AUTHORIZATION_ENABLED`): the row
 "Connected app", and "The answer also names the storage IDs that you share with
@@ -1355,7 +1374,7 @@ Decision of 2026-12-29 (mock-up `newid`). Code: `requests/newId/`,
   its own row and its own record.
 - Older login (LoginConsentRequest): the sign-in page with no expiry row. Extra
   parts, each only when the request has it: the credential it brings (a row
-  with "Saved in this wallet" and the issuer; a tap shows its fields), a text to
+  with "Saved in this profile" and the issuer; a tap shows its fields), a text to
   agree to ("By signing in you agree to this: …"), the new ID page. A request
   that only brings a credential is "Request: New credential" with "Save
   credential" and no ID row.
