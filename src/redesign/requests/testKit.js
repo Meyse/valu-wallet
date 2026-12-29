@@ -246,6 +246,11 @@ export async function until(check, ms = 8000) {
     await renderer().act(async () => { await new Promise(r => setTimeout(r, 5)); });
   }
 }
+// Loads the sheet before the first test of a file: on a busy machine that alone can take longer than the 5 s
+// that jest gives one test.
+beforeAll(() => {
+  require('./RequestSheet');
+}, 60000);
 const trees = [];
 // Opens the request sheet and waits for the end of its checks. leave(): the user leaves (X, a swipe).
 export async function openSheet(hex, params = {}) {
