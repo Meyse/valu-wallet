@@ -30,7 +30,7 @@ const tags = letters => Array.from(letters, l => chr(0xe0000 + l.charCodeAt(0)))
 it('a well-formed emoji has no hidden character', () => {
   for (const emoji of [
     `❤${VS16}`, `☝🏽`, `1${VS16}${chr(0x20e3)}`, '🇳🇱', `©${VS16}`, `🏴${tags('gbsct')}`,
-    `👨${ZWJ}👩${ZWJ}👧${ZWJ}👦`, `👩🏽${ZWJ}💻`, `👩${ZWJ}❤${VS16}${ZWJ}💋${ZWJ}👨`, `🏳${VS16}${ZWJ}🌈`, `🤷🏿${ZWJ}♀${VS16}`, `🐻${ZWJ}❄${VS16}`, `🧑${ZWJ}🦰`, `🧑🏽${ZWJ}🦯${ZWJ}➡${VS16}`, `🫱🏻${ZWJ}🫲🏼`, `🧑🏻${ZWJ}🤝${ZWJ}🧑🏿`, `👁${VS16}${ZWJ}🗨${VS16}`, `⭐${VS16}`,
+    `👨${ZWJ}👩${ZWJ}👧${ZWJ}👦`, `👩🏽${ZWJ}💻`, `👩${ZWJ}❤${VS16}${ZWJ}💋${ZWJ}👨`, `🏳${VS16}${ZWJ}🌈`, `🤷🏿${ZWJ}♀${VS16}`, `🐻${ZWJ}❄${VS16}`, `🧑${ZWJ}🦰`, `🧑🏽${ZWJ}🦯${ZWJ}➡${VS16}`, `🫱🏻${ZWJ}🫲🏼`, `🧑🏻${ZWJ}🤝${ZWJ}🧑🏿`, `👁${VS16}${ZWJ}🗨${VS16}`, `⭐${VS16}`, `🌍${VS16}`,
   ]) {
     const text = `I agree ${emoji} ${emoji}${emoji}.`;
     expect(exactParts(text)).toEqual([{text, mark: false}]);

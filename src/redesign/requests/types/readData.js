@@ -4,13 +4,7 @@
 // request; after it nothing is kept. The old screen (DataPacketRequestInfoTransmittal.js) puts the packet in the
 // profile's storage; only the ID page of the old wallet UI reads that.
 import React from 'react';
-import {
-  APP_ENCRYPTION_REQUEST_VDXF_KEY,
-  AUTHENTICATION_REQUEST_VDXF_KEY,
-  DATA_PACKET_REQUEST_VDXF_KEY,
-  DataPacketRequestDetails,
-  IDENTITY_UPDATE_REQUEST_VDXF_KEY,
-} from 'verus-typescript-primitives';
+import {AUTHENTICATION_REQUEST_VDXF_KEY, DATA_PACKET_REQUEST_VDXF_KEY, DataPacketRequestDetails} from 'verus-typescript-primitives';
 import {ItemPage} from '../itemPage';
 import {InfoRow, RowsCard} from '../parts';
 import {problemError, PROBLEM} from '../problems';
@@ -30,13 +24,9 @@ const isToRead = detail => {
     !has(DataPacketRequestDetails.FLAG_HAS_URL_FOR_DOWNLOAD)
   );
 };
-// The sign-in detail next to it only limits the ID, so it is no step.
-const stepsOf = request => request.details.filter(d => d !== signInOf(request));
-const isOnlyStep = request => stepsOf(request).length === 1;
-// The other steps of the request make an answer. The button of the last step sends it.
-const ANSWERED = [DATA_PACKET_REQUEST_VDXF_KEY.vdxfid, APP_ENCRYPTION_REQUEST_VDXF_KEY.vdxfid, IDENTITY_UPDATE_REQUEST_VDXF_KEY.vdxfid];
-const hasAnswer = request => stepsOf(request).some(d => ANSWERED.includes(d.getIAddressKey()) && !isToRead(d));
-const isLast = ({request, detail}) => stepsOf(request).at(-1) === detail;
+// The other steps that make an answer. The button of the last step sends it.
+const ANSWERED = ['signData', 'encryptionAddress', 'changeId'];
+const hasAnswer = ({others}) => others.some(id => ANSWERED.includes(id));
 
 // Who signed the packet itself, apart from the request.
 async function signerOf(packet) {
@@ -48,7 +38,7 @@ async function signerOf(packet) {
 }
 
 function Page(a) {
-  const {request, view, loaded, destination, openDetail} = a;
+  const {request, view, loaded, destination, last, openDetail} = a;
   return (
     <>
       <RowsCard testID="read-items">
@@ -67,13 +57,13 @@ function Page(a) {
       </RowsCard>
       <RowsCard testID="read-facts">
         <InfoRow icon="rowEye" tone="quiet" label="Only to read" value="This data asks for no signature and no answer" testID="read-only" />
-        {hasAnswer(request) ? (
+        {hasAnswer(a) ? (
           <InfoRow
             icon="rowGlobe"
             tone="quiet"
             label="Your answer to the other steps"
             value={sentToLine(destination, {encrypted: !!encryptedForOf(request)})}
-            sub={isLast(a) ? 'The button below finishes it' : 'After the last step'}
+            sub={last ? 'The button below finishes it' : 'After the last step'}
             testID="read-answer"
           />
         ) : null}
@@ -122,7 +112,7 @@ export default {
   DetailPage,
   detailTitle: param => param?.title,
   // As the last step it sends the answer to the others, so it says so.
-  button: a => (isOnlyStep(a.request) ? 'Done' : !isLast(a) || !hasAnswer(a.request) ? 'Continue' : a.destination?.kind === 'none' ? 'Sign answer' : 'Send answer'),
+  button: a => (!a.others.length ? 'Done' : !a.last || !hasAnswer(a) ? 'Continue' : a.destination?.kind === 'none' ? 'Sign answer' : 'Send answer'),
   answer: async () => ({details: []}),
   homeLine: () => 'Shares data with you',
   activityLine: () => null,

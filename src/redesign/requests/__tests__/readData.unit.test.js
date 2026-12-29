@@ -5,6 +5,8 @@ import {
   DataDescriptor,
   DataPacketRequestDetails,
   DataPacketRequestOrdinalVDXFObject,
+  ProvisionIdentityDetails,
+  ProvisionIdentityDetailsOrdinalVDXFObject,
   RecipientConstraint,
   ResponseURI,
   VerifiableSignatureData,
@@ -44,6 +46,9 @@ async function signedPacket({changed = false} = {}) {
   signature.signatureAsVch = Buffer.from(made, 'base64');
   return packet({flags, signature, ...(changed ? {signableObjects: ['Your table is number 8']} : null)});
 }
+
+const offer = () => new ProvisionIdentityDetailsOrdinalVDXFObject({data: new ProvisionIdentityDetails({uri: ResponseURI.fromUriString('https://kaffee.example/new', ResponseURI.TYPE_POST)})});
+const toSign = () => new DataPacketRequestOrdinalVDXFObject({data: new DataPacketRequestDetails({flags: DataPacketRequestDetails.FLAG_FOR_USERS_SIGNATURE, signableObjects: ['Hello']})});
 
 let unbind;
 beforeEach(() => {
@@ -103,17 +108,14 @@ it('data for one ID opens only in a profile with that ID', async () => {
 });
 
 it('data whose own signature does not hold is refused before a new ID is offered for it', async () => {
-  const {ProvisionIdentityDetails, ProvisionIdentityDetailsOrdinalVDXFObject} = require('verus-typescript-primitives');
-  const offer = new ProvisionIdentityDetailsOrdinalVDXFObject({data: new ProvisionIdentityDetails({uri: ResponseURI.fromUriString('https://kaffee.example/new', ResponseURI.TYPE_POST)})});
   world.linked = [];
-  const {tree} = await openSheet(hexOf(await signedRequest({details: [signInDetail({constraints: [[RecipientConstraint.REQUIRED_ID, BOB.iAddress]]}), offer, await signedPacket({changed: true})]})));
+  const {tree} = await openSheet(hexOf(await signedRequest({details: [signInDetail({constraints: [[RecipientConstraint.REQUIRED_ID, BOB.iAddress]]}), offer(), await signedPacket({changed: true})]})));
   expect(problemIn(tree).title).toBe('Do not trust this request');
   expect(find(tree, 'new-id-request')).toBeFalsy();
 });
 
 it('as the last step it says that the button sends the answer to the others', async () => {
-  const toSign = new DataPacketRequestOrdinalVDXFObject({data: new DataPacketRequestDetails({flags: DataPacketRequestDetails.FLAG_FOR_USERS_SIGNATURE, signableObjects: ['Hello']})});
-  const {tree} = await openSheet(hexOf(await signedRequest({details: [toSign, packet()]})));
+  const {tree} = await openSheet(hexOf(await signedRequest({details: [toSign(), packet()]})));
   await press(tree, 'request-confirm');
   await press(tree, 'request-confirm');
   await until(() => find(tree, 'read-items'));
@@ -125,8 +127,20 @@ it('as the last step it says that the button sends the answer to the others', as
   expect(world.posts).toHaveLength(1);
   await closeSheets();
   // First: the answer goes out after the other step.
-  const first = await openSheet(hexOf(await signedRequest({details: [packet(), toSign]})));
+  const first = await openSheet(hexOf(await signedRequest({details: [packet(), toSign()]})));
   await press(first.tree, 'request-confirm');
   expect(find(first.tree, 'read-answer').props.sub).toBe('After the last step');
   expect(find(first.tree, 'request-confirm').props.label).toBe('Continue');
+});
+
+it('details that are no step of their own do not change the button', async () => {
+  // The offer to make an ID comes after the data, and is no step.
+  const {tree} = await openSheet(hexOf(await signedRequest({details: [signInDetail(), toSign(), packet(), offer()]})));
+  await press(tree, 'request-confirm');
+  await press(tree, 'request-confirm');
+  await until(() => find(tree, 'read-items'));
+  expect(find(tree, 'request-confirm').props.label).toBe('Send answer');
+  await closeSheets();
+  const alone = await openSheet(hexOf(await signedRequest({details: [signInDetail(), offer(), packet()]})));
+  expect(find(alone.tree, 'request-confirm').props.label).toBe('Done');
 });
