@@ -20,7 +20,14 @@ jest.mock('../../../containers/RootStack/LoadingStackScreens/LoadingStackScreens
 jest.mock('../../../containers/RootStack/SignedInStackScreens/SignedInStackScreens', () => () => null);
 jest.mock('../../../containers/RootStack/SignedOutStackScreens/SignedOutStackScreens', () => () => null);
 jest.mock('../../../containers/RootStack/SignedOutNoKeyStackScreens/SignedOutNoKeyStackScreens', () => () => null);
-jest.mock('../../../containers/RootStack/DeepLinkStackScreens/DeepLinkStackScreens', () => () => null);
+// The old screens: they read the store, and with no request there they start again with a new Home (DeepLink.js).
+jest.mock('../../../containers/RootStack/DeepLinkStackScreens/DeepLinkStackScreens', () => function DeepLink({navigation}) {
+  const id = require('react-redux').useSelector(s => s.deeplink.id);
+  require('react').useEffect(() => {
+    if (id == null) navigation.dispatch(require('@react-navigation/native').CommonActions.reset({index: 0, routes: [{name: 'SignedInStack'}]}));
+  }, [id, navigation]);
+  return null;
+});
 jest.mock('../../../containers/DeepLink/LoginRequestInfo/LoginRequestInfo', () => () => null);
 jest.mock('../../../containers/DeepLink/InvoiceInfo/InvoiceInfo', () => () => null);
 // Screens that no link opens.
@@ -251,6 +258,18 @@ describe('a link from before the unlock', () => {
     await wait(1000);
     await unlock();
     expect([sheets(), store.getState().deeplink.url]).toEqual([[], null]);
+    // The same for links that came while it was locked, once it was open.
+    store.dispatch({type: 'SIGN_OUT'});
+    await wait(1000);
+    updateDeeplinkUrl(link().url);
+    updateDeeplinkUrl(link().url);
+    await Promise.resolve();
+    store.dispatch({type: 'AUTHENTICATE_USER', activeAccount: mockAccount, sessionKey: 'k'});
+    store.dispatch({type: 'SIGN_IN_USER'});
+    store.dispatch({type: 'SIGN_OUT'});
+    await wait(1000);
+    await unlock();
+    expect([sheets(), store.getState().deeplink.url]).toEqual([[], null]);
   });
 
   it('the profile is removed on the lock screen: its links go too', async () => {
@@ -444,7 +463,7 @@ describe('a link while a request sheet is open', () => {
 
   it('a link that comes over an old screen: the ones that waited longer go first, and none is lost', async () => {
     mockHolds = true;
-    const first = await openFirst();
+    await openFirst();
     const [second, third] = [link(), link()];
     await send(setDeeplinkUrl(link().url, {fqnToAutoLink: 'alice@'}));
     await send(setDeeplinkUrl(second.url));
@@ -455,7 +474,16 @@ describe('a link while a request sheet is open', () => {
     await send(setDeeplinkUrl(third.url));
     await wait(300);
     expect(sheets()).toEqual([third.hex]);
-    expect(rows()).toEqual([third.hex, second.hex, first.hex]);
+    // A new Home reads its rows again from the profile: here only what it opened itself.
+    expect(rows()).toEqual([third.hex, second.hex]);
+  });
+
+  it('another profile opens while Home stays (Add profile): the sheet of the old one closes, with its hold', async () => {
+    mockHolds = true;
+    await openFirst();
+    store.dispatch({type: 'AUTHENTICATE_USER', activeAccount: {...mockAccount, id: 'B', accountHash: 'B'}, sessionKey: 'k'});
+    await wait(300);
+    expect([sheets(), shown(), require('../oneSheet').sheetIsHeld()]).toEqual([[], 0, false]);
   });
 
   it('a request of the old screens: the open sheet closes first', async () => {

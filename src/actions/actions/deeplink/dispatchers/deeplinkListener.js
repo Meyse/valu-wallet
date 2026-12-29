@@ -5,7 +5,8 @@ const dispatchDeeplinkUrl = (url) => store.dispatch(setDeeplinkUrl(url))
 
 // The store holds one link, and a new one stops the parser of the one before it (sagas/deeplink.js).
 // Another link waits until a screen took over the one that is there, and at most this long for one that is being read.
-const TAKE_OVER_MS = 3000;
+// (The parser can ask the user something first: "Open in Valu Mobile?".)
+const TAKE_OVER_MS = 60000;
 const takenOver = (url) => {
   const other = () => {
     const current = store.getState().deeplink?.url;
@@ -36,9 +37,21 @@ let turn = 0;
 export const forgetWaitingUrls = () => { turn += 1 };
 export const updateDeeplinkUrl = (url) => {
   const mine = turn;
-  const {signedIn, sessionEpoch} = store.getState().authentication ?? {};
-  // A link of an open profile never goes to the next one: it ends with the session it came in.
-  const isGood = () => mine === turn && (!signedIn || store.getState().authentication.sessionEpoch === sessionEpoch);
-  last = last.then(() => isGood() && takenOver(url)).then(() => { if (isGood()) dispatchDeeplinkUrl(url) });
+  // It ends with the session it came in, or with the first one after the unlock: never for the next profile. The
+  // listener hears a sign-out before anything that waits goes on.
+  let wasOpen = false;
+  let ended = false;
+  const look = () => {
+    const open = store.getState().authentication?.signedIn === true;
+    if (wasOpen && !open) ended = true;
+    wasOpen = open;
+  };
+  look();
+  const unsubscribe = store.subscribe(look);
+  const isGood = () => mine === turn && !ended;
+  last = last.then(() => isGood() && takenOver(url)).then(() => {
+    unsubscribe();
+    if (isGood()) dispatchDeeplinkUrl(url);
+  });
   return last;
 }
