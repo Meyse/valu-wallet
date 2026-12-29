@@ -4,6 +4,7 @@ import React, {useState} from 'react';
 import {View} from 'react-native';
 import {AppAuthorizationOfferRole} from 'verus-typescript-primitives';
 import {PasswordField} from '../components/PasswordFields';
+import {FieldGroup} from '../credentials/sheetKeyboard';
 import ValuButton from '../components/ValuButton';
 import {Choice, FactsCard, Heading, IdRow, InfoRow, LoadingState, Notice, RowsCard} from './parts';
 import {whenText} from './words';
@@ -250,6 +251,7 @@ function StoragePage({flow: f, back}) {
   );
 }
 
+const GIFT_FIELD = {gap: 12};
 function GiftPage({flow: f}) {
   const {gift} = f;
   const [text, setText] = useState('');
@@ -259,8 +261,10 @@ function GiftPage({flow: f}) {
       <Heading title="Gift from the app" body={gift.used ? 'The gift can pay for this connection. What is in it becomes yours.' : 'You are already connected to this app, so the gift stays with the app.'} />
       {gift.used && gift.locked ? (
         <>
-          <PasswordField label="Gift password" value={text} onChangeText={setText} error={!!gift.error} onSubmit={() => text && f.unlockGift(text)} returnKeyType="done" testID="connect-gift-password" />
-          {gift.error ? <Notice text={gift.error} testID="connect-gift-wrong" /> : null}
+          <FieldGroup style={GIFT_FIELD}>
+            <PasswordField label="Gift password" value={text} onChangeText={setText} error={!!gift.error} onSubmit={() => text && f.unlockGift(text)} returnKeyType="done" testID="connect-gift-password" />
+            {gift.error ? <Notice text={gift.error} testID="connect-gift-wrong" /> : null}
+          </FieldGroup>
           <ValuButton label="Unlock gift" variant="accent" disabled={!text || f.acting} loading={gift.loading} onPress={() => f.unlockGift(text)} testID="connect-gift-unlock" />
         </>
       ) : null}

@@ -5,6 +5,7 @@ import {View} from 'react-native';
 import ValuButton from '../../components/ValuButton';
 import {PasswordField} from '../../components/PasswordFields';
 import {themedStyles} from '../../theme/theme';
+import {FieldGroup} from '../../credentials/sheetKeyboard';
 import {ErrorText} from '../../components/Layout';
 import {Amount, Choice, FactsCard, InfoRow, Notice, RowsCard, useOpenProfile} from '../parts';
 import {amountText, sumText} from '../amounts';
@@ -23,8 +24,10 @@ function Locked(a) {
   const styles = useStyles();
   return (
     <View style={styles.locked}>
-      <PasswordField label="Password of the link" value={loaded.key.password ?? ''} onChangeText={text => setPassword(a, text)} error={!!choice.wrong} returnKeyType="done" testID="claim-password" />
-      <ErrorText>{choice.wrong}</ErrorText>
+      <FieldGroup style={styles.locked}>
+        <PasswordField label="Password of the link" value={loaded.key.password ?? ''} onChangeText={text => setPassword(a, text)} error={!!choice.wrong} returnKeyType="done" testID="claim-password" />
+        <ErrorText>{choice.wrong}</ErrorText>
+      </FieldGroup>
       {choice.stopped ? <Notice text={choice.stopped.text} testID="claim-stopped" /> : null}
       {choice.stopped?.transactions.length ? <TxList list={choice.stopped.transactions} /> : null}
       <ValuButton label="Scan the password" variant="subtle" onPress={() => openDetail('scan')} disabled={!!choice.busy} testID="claim-scan" />

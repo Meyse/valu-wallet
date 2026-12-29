@@ -16,6 +16,7 @@ import {ProfileIcon, ProfilePhoto} from '../accounts/AccountUi';
 import {profileShown} from '../accounts/accountList';
 import {useProfileLook} from '../state/profileLook';
 import {breakAtDots} from '../credentials/breakableId';
+import {FieldGroup} from '../credentials/sheetKeyboard';
 import {signedAtText} from '../credentials/shareFields';
 import {exactParts, piecesOf} from './exactText';
 import {midSentence} from './words';
@@ -443,7 +444,7 @@ export function NameField({label, value, onChangeText, tail, placeholder, messag
     if (Platform.OS === 'ios' && said) AccessibilityInfo.announceForAccessibility?.(said);
   }, [said]);
   return (
-    <View style={styles.nameGroup}>
+    <FieldGroup style={styles.nameGroup}>
       <Text {...TEXT_FIELD_LABEL} style={[type.label, styles.text]}>
         {label}
       </Text>
@@ -484,7 +485,7 @@ export function NameField({label, value, onChangeText, tail, placeholder, messag
       <Text style={[type.bodySmall, styles[NAME_TONE[tone]]]} accessibilityLiveRegion="polite" accessibilityRole={tone === 'bad' ? 'alert' : undefined} testID={`${testID}-message`}>
         {message}
       </Text>
-    </View>
+    </FieldGroup>
   );
 }
 

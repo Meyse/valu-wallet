@@ -55,8 +55,6 @@ const PAGES = createSheetPages('Request', {main: null, requester: 'Requester', i
 const UNKNOWN_REQUESTER = 'Unknown requester';
 // The choice "Request a new ID" on the ID page, in the place of an ID.
 const NEW_ID = 'new';
-// The page with the name field: a tap on the button counts while the keyboard is open.
-const NAME_SCROLL = {keyboardShouldPersistTaps: 'handled', automaticallyAdjustKeyboardInsets: true};
 // The requests whose answer is on its way, by profile and a hash of the request, also through a lock. Android: a drag takes a sheet away while it
 // sends (react-native-screens cannot refuse it), and the same request can open again before that ends.
 const underWay = new Set();
@@ -933,14 +931,14 @@ function OpenRequest({navigation, route, hex: openedHex}) {
     const children = [<React.Fragment key="page">{name === 'main' ? mainContent(nav) : pageContent(name, nav)}</React.Fragment>, withSheets ? sheets : null];
     if (name === 'main') {
       return (
-        <SheetScreen title={title} onClose={close} page={pageKey} footer={footer} confirm={buttonOf(nav)} confirmAtBottom notice={error} scrollProps={asksNewId ? NAME_SCROLL : undefined} testID="request-sheet">
+        <SheetScreen title={title} onClose={close} page={pageKey} footer={footer} confirm={buttonOf(nav)} confirmAtBottom notice={error} fields testID="request-sheet">
           {children}
         </SheetScreen>
       );
     }
     const names = {requester: 'Requester', ids: 'Choose an ID', detail: (shownPos == null ? null : steps[shownPos].type.detailTitle?.(detailParam)) ?? title};
     return (
-      <SheetScreen title={names[name]} onClose={close} onBack={() => back(nav)} page={pageKey} testID="request-sheet">
+      <SheetScreen title={names[name]} onClose={close} onBack={() => back(nav)} page={pageKey} fields testID="request-sheet">
         {children}
       </SheetScreen>
     );

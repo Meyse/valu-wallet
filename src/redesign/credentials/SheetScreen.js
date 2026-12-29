@@ -3,8 +3,8 @@
 // A system sheet on both platforms (components/nativeSheet.js); it starts below the status bar.
 // iOS draws its own grabber. Android: this screen draws the Material 3 drag handle.
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {AccessibilityInfo, BackHandler, Platform, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View} from 'react-native';
-import {Text} from '../components/Text';
+import {AccessibilityInfo, BackHandler, Keyboard, Platform, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View} from 'react-native';
+import {Text, useStacked} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BACK_LEFT_ANDROID, BackButton, BACK_SIZE, SheetConfirmButton} from '../components/Layout';
 import ValuButton, {BUTTON_HEIGHT, PairRow, pairButton, pairRow} from '../components/ValuButton';
@@ -15,6 +15,7 @@ import {tallSheetTopInset} from '../components/sheetKind';
 import {NATIVE_SHEET, NATIVE_SHEET_TOP, SYSTEM_BAR} from '../components/nativeSheet';
 import {type} from '../theme/tokens';
 import {SheetColors, themedStyles, useColors} from '../theme/theme';
+import {FieldRevealProvider, useSheetKeyboard} from './sheetKeyboard';
 import {contentEndInView, endInset} from './sheetScroll';
 
 // Android: the title sits next to the close button, on the left, in the type of a full-screen page
@@ -68,7 +69,10 @@ export function SheetButton({second = false, alone = false, ...props}) {
 // barFill (the same sheet, Android): the fill of the button bar while content is under it. The
 // default is the shared lighter fill (surfaceRaised) of every sheet; this sheet passes its own
 // surface colour, so the bar does not stand out from the glow sheet. The line stays.
-export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID, iosTitle = true, androidTitle = true, fill = false, confirmAtBottom = false, cancelLabel, scrollProps, background, contentStyle, barFill}) {
+// fields (the request sheets): the page can have a text field (in a FieldGroup, sheetKeyboard.js). While the keyboard is
+// open the page ends at the keyboard, with the button above it. At a large text size the button ends the content then:
+// pinned, it would leave no room for the field.
+export default function SheetScreen({title, onClose, onBack, page, children, footer, confirm, notice, testID, iosTitle = true, androidTitle = true, fill = false, confirmAtBottom = false, cancelLabel, scrollProps, background, contentStyle, barFill, fields = false}) {
   const colors = useColors();
   const styles = useStyles();
   const visibleTitle = TITLE_LEFT ? androidTitle : iosTitle;
@@ -163,12 +167,23 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
     scrollRef.current?.scrollTo?.({y: restore.current, animated: false});
     restore.current = null;
   };
-  const pinned = confirmInBar ? null : confirm ? (
+  // What lies over the scroll view: the iOS 26 bar at its top, the button area and the keyboard at its end.
+  const over = useRef({top: 0, bottom: 0});
+  const keyboard = useSheetKeyboard({active: fields && focused, scrollRef, covered: () => over.current});
+  const typing = keyboard.height > 0;
+  // The button ends the typing: a confirm sheet that opens with the keyboard up would be behind it.
+  const pressTyping = () => {
+    Keyboard.dismiss();
+    confirm?.onPress?.();
+  };
+  const inContent = useStacked() && typing;
+  const buttons = confirmInBar ? null : confirm ? (
     <>
-      <SheetButton {...confirm} />
+      <SheetButton {...confirm} onPress={typing ? pressTyping : confirm.onPress} />
       {footer}
     </>
   ) : footer;
+  const pinned = inContent ? null : buttons;
   // An in-app sheet over this one (the Share confirm step) blurs this sheet. On iOS this sheet is a
   // separate system view: a screen behind it is not part of the image.
   const root = useRef(null);
@@ -182,9 +197,10 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
     if (viewport > 0 && content > 0) setCovered(!contentEndInView(metrics.current));
   };
   const watchBar = FOOTER_ROW && !!pinned;
-  const watch = !watchBar && page == null ? null : {
+  const watch = !watchBar && page == null && !fields ? null : {
     onScroll: e => {
       const y = e.nativeEvent.contentOffset.y;
+      keyboard.onOffset(y);
       if (page != null && restore.current == null) offsets.current[page] = y;
       if (watchBar) measure({offset: y});
     },
@@ -202,11 +218,16 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
   // view is not the first view, and the area is under it, as on Android and earlier iOS.
   const hasArea = !!(pinned || notice);
   const overlaid = hasArea && systemBar && !background;
-  const bottomGap = Math.max(insets.bottom, 16) + 8;
+  const bottomGap = typing ? 12 : Math.max(insets.bottom, 16) + 8;
   // Until the first layout: the height with one button at the default text size.
   const [areaHeight, setAreaHeight] = useState(16 + BUTTON_HEIGHT + bottomGap);
   // The system adds the safe area at the bottom by itself, except with `fill`.
-  const inset = overlaid ? endInset({area: areaHeight, safeBottom: insets.bottom, automatic: !fill}) : 0;
+  // The keyboard: the page ends at its top. Android reports its height without the navigation bar under it. iOS 26: the
+  // scroll view keeps the size of the whole sheet, so the room is an inset and the button area moves up.
+  const keyboardRoom = typing ? keyboard.height + (Platform.OS === 'android' ? insets.bottom : 0) : 0;
+  const lifted = systemBar && !background ? keyboardRoom : 0;
+  const inset = overlaid || lifted ? endInset({area: (overlaid ? areaHeight : 0) + lifted, safeBottom: insets.bottom, automatic: !fill}) : 0;
+  over.current = {top: systemBar ? headerHeight : 0, bottom: lifted + (overlaid ? areaHeight : 0)};
   const top = (
     <View style={styles.top}>
       <View style={confirmInBar && {width: Math.max(BACK_SIZE, confirmWidth)}}>
@@ -236,7 +257,7 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
   // height. API 35 and later: 0, as before.
   const paddingTop = (NATIVE_SHEET && !systemBar ? NATIVE_SHEET_TOP : 0) + tallSheetTopInset({ios: Platform.OS === 'ios', apiLevel: Platform.Version, topInset: Math.max(insets.top || 0, StatusBar.currentHeight || 0)});
   const body = (
-    <View ref={root} collapsable={false} style={[styles.root, paddingTop > 0 && {paddingTop}]} testID={testID}>
+    <View ref={root} collapsable={false} style={[styles.root, paddingTop > 0 && {paddingTop}, keyboardRoom > lifted && {paddingBottom: keyboardRoom}]} testID={testID}>
       {background ? (
         <View
           pointerEvents="none"
@@ -261,10 +282,11 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
       <ScrollView
         ref={scrollRef}
         nestedScrollEnabled
+        {...(fields ? {keyboardShouldPersistTaps: 'handled'} : null)}
         {...scrollProps}
         {...watch}
         style={styles.scroll}
-        {...(overlaid ? {scrollIndicatorInsets: {bottom: inset}} : null)}
+        {...(inset ? {scrollIndicatorInsets: {bottom: inset}} : null)}
         contentInsetAdjustmentBehavior={systemBar ? (fill ? 'never' : 'automatic') : undefined}
         contentContainerStyle={[
           styles.content,
@@ -272,15 +294,16 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
           fill && styles.fill,
           fill && systemBar && {paddingTop: styles.content.paddingTop + headerHeight},
           contentStyle,
-          overlaid && {paddingBottom: (StyleSheet.flatten(contentStyle)?.paddingBottom ?? styles.content.paddingBottom) + inset},
+          inset > 0 && {paddingBottom: (StyleSheet.flatten(contentStyle)?.paddingBottom ?? styles.content.paddingBottom) + inset},
         ]}>
-        {children}
+        <FieldRevealProvider value={keyboard.field}>{children}</FieldRevealProvider>
+        {inContent && buttons ? <PairRow style={pairRow ? null : styles.footer}>{buttons}</PairRow> : null}
         {confirmInBar && footer ? <View style={styles.footer}>{footer}</View> : null}
       </ScrollView>
       {hasArea ? (
         <View
           onLayout={overlaid ? e => setAreaHeight(Math.ceil(e.nativeEvent.layout.height)) : undefined}
-          style={[styles.footerBar, overlaid && styles.footerOver, FOOTER_ROW && styles.footerBarRow, FOOTER_ROW && pinned && covered && styles.footerBarCovered, FOOTER_ROW && pinned && covered && barFill && {backgroundColor: barFill}, {paddingBottom: bottomGap}]}>
+          style={[styles.footerBar, overlaid && styles.footerOver, overlaid && lifted > 0 && {bottom: lifted}, FOOTER_ROW && styles.footerBarRow, FOOTER_ROW && pinned && covered && styles.footerBarCovered, FOOTER_ROW && pinned && covered && barFill && {backgroundColor: barFill}, {paddingBottom: bottomGap}]}>
           {/* A long message in large text scrolls in its own place, so the page and the buttons keep theirs. */}
           {notice ? (
             <ScrollView nestedScrollEnabled alwaysBounceVertical={false} style={[styles.noticeBox, {maxHeight: Math.round(windowHeight * 0.3)}, pinned && styles.notice]}>

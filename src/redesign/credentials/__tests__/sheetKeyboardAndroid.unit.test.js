@@ -1,0 +1,91 @@
+// A text field on a tall sheet (Android, QA round 1): the button was behind the keyboard, or the page under the status bar.
+import React from 'react';
+import {Keyboard, Platform, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
+import {act, create} from 'react-test-renderer';
+
+jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 24, left: 0, right: 0})}));
+jest.mock('../../components/Layout', () => ({BACK_SIZE: 48, BACK_LEFT_ANDROID: 20, BackButton: () => null, SheetConfirmButton: () => null}));
+const mockRelease = jest.fn();
+const mockHold = jest.fn(() => mockRelease);
+jest.mock('../../components/windowPan', () => ({holdNoWindowPan: () => mockHold()}));
+let mockFontScale = 1;
+jest.mock('../../components/Text', () => ({...jest.requireActual('../../components/Text'), useStacked: () => mockFontScale >= 1.3}));
+Platform.OS = 'android';
+Platform.select = spec => ('android' in spec ? spec.android : spec.default);
+Object.defineProperty(Platform, 'Version', {configurable: true, get: () => 36});
+
+const {default: SheetScreen} = require('../SheetScreen');
+const {FieldGroup} = require('../sheetKeyboard');
+const {NavigationContext} = require('@react-navigation/native');
+const {default: ValuButton} = require('../../components/ValuButton');
+
+const navigation = {isFocused: () => true, addListener: () => () => {}, setOptions: () => {}};
+const flat = style => StyleSheet.flatten(style) ?? {};
+let listeners;
+beforeEach(() => {
+  jest.useFakeTimers();
+  listeners = {};
+  jest.spyOn(Keyboard, 'addListener').mockImplementation((name, fn) => {
+    listeners[name] = fn;
+    return {remove: () => delete listeners[name]};
+  });
+  jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+});
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+const SHOW = 'keyboardDidShow';
+const onPress = jest.fn();
+async function open(props) {
+  let tree;
+  await act(async () => {
+    tree = create(
+      <NavigationContext.Provider value={navigation}>
+        <SheetScreen title="Pay" onClose={() => {}} confirm={{label: 'Pay', onPress}} confirmAtBottom fields testID="sheet" {...props}>
+          <FieldGroup><TextInput /><Text>Not enough</Text></FieldGroup>
+        </SheetScreen>
+      </NavigationContext.Provider>,
+      {createNodeMock: () => ({})},
+    );
+  });
+  const root = tree.root.findAll(n => n.type === View && n.props.testID === 'sheet')[0];
+  const area = () => root.findAll(n => n.type === View && flat(n.props.style).paddingTop === 16 && flat(n.props.style).paddingHorizontal === 20)[0];
+  return {tree, root, area, scroll: () => root.findByType(ScrollView), type: height => act(async () => listeners[SHOW]?.({endCoordinates: {height}}))};
+}
+
+it('ends the page at the keyboard, with the button above it, and does not let the window pan', async () => {
+  const {root, area, scroll, tree, type} = await open();
+  expect(mockHold).toHaveBeenCalledTimes(1);
+  expect(flat(root.props.style).paddingBottom).toBeUndefined();
+  await type(280);
+  // The reported height is without the navigation bar.
+  expect(flat(root.props.style).paddingBottom).toBe(304);
+  expect(area().findByType(ValuButton).props.label).toBe('Pay');
+  expect(scroll().props.keyboardShouldPersistTaps).toBe('handled');
+  await act(async () => area().findByType(ValuButton).props.onPress());
+  expect(Keyboard.dismiss).toHaveBeenCalled();
+  expect(onPress).toHaveBeenCalled();
+  await act(async () => listeners.keyboardDidHide());
+  expect(flat(root.props.style).paddingBottom).toBeUndefined();
+  await act(async () => tree.unmount());
+  expect(mockRelease).toHaveBeenCalledTimes(1);
+});
+
+it('at a large text size the button ends the content while the keyboard is open', async () => {
+  mockFontScale = 2;
+  const {scroll, area, type} = await open();
+  expect(scroll().findAllByType(ValuButton)).toHaveLength(0);
+  await type(280);
+  expect(area()).toBeUndefined();
+  expect(scroll().findByType(ValuButton).props.label).toBe('Pay');
+  mockFontScale = 1;
+});
+
+it('a sheet with no field does not listen', async () => {
+  mockHold.mockClear();
+  await open({fields: false});
+  expect(mockHold).not.toHaveBeenCalled();
+  expect(listeners).toEqual({});
+});

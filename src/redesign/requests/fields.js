@@ -2,6 +2,7 @@
 // Request amount field, money/ReceiveSheet.js).
 import React, {useState} from 'react';
 import {View} from 'react-native';
+import {FieldGroup} from '../credentials/sheetKeyboard';
 import {TEXT_FIELD_LABEL, Text, TextInput} from '../components/Text';
 import {ErrorText} from '../components/Layout';
 import {type} from '../theme/tokens';
@@ -15,7 +16,7 @@ export function Field({label, value, onChangeText, unit, error, errorNow = false
   const [focused, setFocused] = useState(false);
   const shown = error && value !== '' && (errorNow || !focused) ? error : null;
   return (
-    <View style={styles.group}>
+    <FieldGroup style={styles.group}>
       <Text {...TEXT_FIELD_LABEL} style={[type.bodyStrong, styles.label]}>
         {label}
       </Text>
@@ -38,7 +39,7 @@ export function Field({label, value, onChangeText, unit, error, errorNow = false
         {unit ? <Text style={[type.bodyStrong, styles.label]}>{unit}</Text> : null}
       </View>
       <ErrorText>{shown}</ErrorText>
-    </View>
+    </FieldGroup>
   );
 }
 
