@@ -11,17 +11,22 @@ export const expiryOf = request => {
   return data?.hasExpiryTime?.() ? data.expiryTime.toNumber() : null;
 };
 
-// The address that the whole answer is encrypted for, or null.
+// The address that the content of the answer is encrypted for, or null.
 export const encryptedForOf = request => (request.hasEncryptResponseToAddress() ? request.encryptResponseToAddress.toAddressString() : null);
 
 // Where the answer goes and when the request ends, as rows (InfoRow). what: the answer in a word or
 // two, for a request that sends nothing ("Signatures").
-// encryptedFor: the address of the requester that the whole answer is encrypted for.
+// encrypted: what the answer holds is encrypted; the ID that signs is not, so the row says so.
+// encryptedFor: the address of the requester that the content of the answer is encrypted for.
 export const answerRows = ({destination, expires, encryptedFor = null, encrypted = !!encryptedFor, what}) => [
-  destination?.kind === 'post'
-    ? {key: 'sent', icon: 'rowGlobe', tone: 'quiet', label: encrypted ? 'Sent encrypted to' : 'Sent to', value: destination.host}
-    : {key: 'sent', icon: 'rowGlobe', tone: 'quiet', label: what, value: sentToLine(destination, {encrypted})},
-  encryptedFor ? {key: 'recipient', icon: 'lockSmall', tone: 'key', label: 'Only this address can open it', value: encryptedFor} : null,
+  {
+    key: 'sent',
+    icon: 'rowGlobe',
+    tone: 'quiet',
+    ...(destination?.kind === 'post' ? {label: 'Sent to', value: destination.host} : {label: what, value: sentToLine(destination)}),
+    sub: encrypted ? 'The content is encrypted, your ID is not' : null,
+  },
+  encryptedFor ? {key: 'recipient', icon: 'lockSmall', tone: 'key', label: 'Content encrypted for', value: encryptedFor} : null,
   expires ? {key: 'expires', icon: 'rowClock', tone: 'quiet', label: 'Expires', value: whenText(expires)} : null,
 ].filter(Boolean);
 

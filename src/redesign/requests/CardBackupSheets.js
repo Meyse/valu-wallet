@@ -47,6 +47,13 @@ export default forwardRef(function CardBackupSheets(props, ref) {
   const [checking, setChecking] = useState(false);
   const second = useRef(null);
   const pending = useRef(null);
+  const closing = useRef(false);
+  // Resolves null when the page goes away: the wallet check ends then too.
+  const [leaving] = useState(() => {
+    let leave;
+    const promise = new Promise(resolve => (leave = resolve));
+    return {promise, leave: () => leave(null)};
+  });
   const cardBusy = useRef(false);
   // Cancel on the card sheet. Kept: it can come before there is an NFC call to stop.
   const cardStopped = useRef(false);
@@ -65,11 +72,15 @@ export default forwardRef(function CardBackupSheets(props, ref) {
   // Closes the open question. The caller goes on once it is gone (iOS drops a sheet that comes earlier).
   const settle = value => {
     const resolve = pending.current;
-    if (!resolve) return;
-    pending.current = null;
+    if (!resolve || closing.current) return;
+    // `pending` stays until the sheet is gone: a page that goes away meanwhile still ends the question.
+    closing.current = true;
     setAsk(null);
     clear();
-    next.after('ask', () => resolve(value));
+    next.after('ask', () => {
+      pending.current = null;
+      resolve(value);
+    });
   };
   const open = question => {
     // A new attempt: a Cancel of the last one is over.
@@ -77,6 +88,7 @@ export default forwardRef(function CardBackupSheets(props, ref) {
     if (gone.current) return Promise.resolve(null);
     return new Promise(resolve => {
       pending.current = resolve;
+      closing.current = false;
       setAsk(question);
     });
   };
@@ -86,11 +98,12 @@ export default forwardRef(function CardBackupSheets(props, ref) {
     gone.current = false;
     return () => {
       gone.current = true;
+      leaving.leave();
       pending.current?.(null);
       pending.current = null;
       if (cardBusy.current) cancelChipWrite();
     };
-  }, []);
+  }, [leaving]);
   const asksPassword = ask?.kind === 'password';
   useEffect(() => {
     if (!asksPassword || !own) return undefined;
@@ -103,7 +116,7 @@ export default forwardRef(function CardBackupSheets(props, ref) {
       const typed = await open({kind: 'password'});
       if (!typed) return null;
       if (typed.seeds) return typed;
-      const result = await auth.ask();
+      const result = await Promise.race([auth.ask(), leaving.promise]);
       if (result) return {seeds: result.seeds, password: typed.password};
       const state = auth.lockState();
       if (state === 'missing' || state === 'no-lock' || state === 'failed') throw Object.assign(new Error(ERRORS.lock), {plain: true});

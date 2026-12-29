@@ -24,7 +24,7 @@ const SECOND_SEED = {
   kind: 'secondSeed',
   final: false,
   title: 'The card cannot hold this profile',
-  text: 'This profile has a second, private seed. A card holds one seed only, so a restore would lose the private funds. Nothing was written. Write down both seeds instead.',
+  text: 'This profile has a second seed for private funds. A card holds one seed only, so a restore would lose those funds. Nothing was written.',
 };
 
 // Loaded when the page needs them: the registry is also read where nothing is drawn.

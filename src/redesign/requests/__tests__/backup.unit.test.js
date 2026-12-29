@@ -72,7 +72,7 @@ jest.mock('../../components/Sheet', () => {
 });
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
-import {closeSheets, find, hexOf, openSheet as open, patchAuth, press, problemIn, readAnswer, resetWorld, signedRequest, textOf, until, world} from '../testKit';
+import {closeSheets, find, hexOf, mockStore, openSheet as open, patchAuth, press, problemIn, readAnswer, resetWorld, signedRequest, textOf, until, world} from '../testKit';
 import * as requests from '../../credentials/credentialRequests';
 import {getWalletBackupOrdinalFromTag} from '../../../utils/walletBackup/walletBackupNfc';
 import {walletBackupOrdinalToMnemonic} from '../../../utils/walletBackup/walletBackup';
@@ -346,4 +346,40 @@ it('no other page opens while the backup is on its way', async () => {
   expect(find(tree, 'request-requester').props.onPress).toBeUndefined();
   await act(async () => requester());
   expect(find(tree, 'backup-rows')).toBeTruthy();
+});
+
+describe('a page that goes away while a question closes or the wallet check is open ends the backup', () => {
+  const start = async () => {
+    const CardBackupSheets = require('../CardBackupSheets').default;
+    const {Provider} = require('react-redux');
+    const React = require('react');
+    const {create} = require('react-test-renderer');
+    const ref = React.createRef();
+    let tree;
+    await act(async () => { tree = create(React.createElement(Provider, {store: mockStore}, React.createElement(CardBackupSheets, {ref}))); });
+    return {tree, page: ref.current};
+  };
+  it.each(['password', 'check'])('%s', async kind => {
+    const {tree, page} = await start();
+    let answer;
+    await act(async () => { answer = kind === 'password' ? page.unlock() : page.askCheck(); });
+    // Both in one turn: the sheet has no time to say that it is gone.
+    await act(async () => {
+      find(tree, kind === 'password' ? 'card-password-cancel' : 'card-check').props.onPress();
+      tree.unmount();
+    });
+    expect(await answer).toBe(kind === 'password' ? null : false);
+  });
+  it('wallet check', async () => {
+    const {tree, page} = await start();
+    let answer;
+    await act(async () => { answer = page.unlock(); });
+    await press(tree, 'card-password-mode');
+    await type(tree, 'card-password', 'violet teapot marathon 92');
+    await type(tree, 'card-password-repeat', 'violet teapot marathon 92');
+    await press(tree, 'card-password-continue');
+    await until(() => shown(tree, 'wallet-auth-sheet'));
+    await act(async () => tree.unmount());
+    expect(await answer).toBeNull();
+  });
 });

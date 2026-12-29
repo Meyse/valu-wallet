@@ -107,7 +107,7 @@ function DetailPage(a) {
         view.nested ? {label: 'Second key number', value: String(view.secondNumber)} : null,
         view.requestID ? {label: 'Request number', value: view.requestID} : null,
         {label: 'Only this address can open the keys', value: view.encryptTo},
-        view.encryptedFor ? {label: 'The whole answer is also encrypted for', value: view.encryptedFor} : null,
+        view.encryptedFor ? {label: 'The content of the answer is also encrypted for', value: view.encryptedFor} : null,
       ]}
     />
   );
