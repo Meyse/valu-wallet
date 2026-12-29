@@ -45,6 +45,8 @@ export default {
   DetailPage,
   detailTitle: param => DETAIL_TITLES[param?.page] ?? 'All details',
   button: ({flow: f}) => {
+    // A long action still runs: no other one starts.
+    if (f.acting) return {label: f.signingIn ? 'Sign in' : 'Connect app', disabled: true};
     if (f.gift?.used && f.gift.locked) return {label: 'Unlock gift', opens: {page: 'gift'}};
     if (!f.identity) return {label: 'Choose an ID', opens: {page: 'ids'}, disabled: !f.users.length};
     if (f.signingIn) return 'Sign in';

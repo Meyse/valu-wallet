@@ -83,6 +83,8 @@ export const confirmAuthorizationFees = async (
         type: details.type,
         identityID: details.identityID,
         systemID: details.systemID,
+        // The verified address the fee comes from.
+        ...(details.payer ? {payer: details.payer} : {}),
         transactionCount: transactions.length,
         ...(details.paidFromGift ? {paidFromGift: true} : {}),
         ...(details.giftAllocation
@@ -525,6 +527,7 @@ export const submitAuthorizationUpdate = async (
         systemID,
         paidFromGift: options.sweepFunding === true,
         giftAllocation: giftFunding?.allocation,
+        ...(giftFunding ? {} : {payer: changeAddress}),
       },
       context,
     );

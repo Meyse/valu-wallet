@@ -41,8 +41,8 @@ function feeLine(f) {
   if (loading || (f.checking && !details)) return {value: 'Checking the fee'};
   if (unaffordable) return {value: 'Not enough funds', word: 'Too low'};
   if (!details) return {value: 'Not known yet'};
-  const from = details.paidFromGift ? 'Paid from the gift' : 'Paid from your wallet';
-  const pays = foreign ? `Payment 1: shared storage on ${networkName(details.systemID)}` : f.fee.resuming && f.paysTwice ? 'Payment 2: the connection' : null;
+  const from = details.paidFromGift ? 'Paid from the gift' : /^i/.test(details.payer ?? '') ? `Paid from ${f.nameOf(details.payer, details.systemID)}` : 'Paid from your wallet';
+  const pays = foreign ? `For the shared storage on ${networkName(details.systemID)}` : f.storageNetworks ? 'For the connection' : null;
   return {value: feeText(details), sub: [from, pays].filter(Boolean).join('. ')};
 }
 
@@ -75,7 +75,7 @@ export function ConnectPage({flow: f, requester, openDetail}) {
         <IdRow
           identity={{name: f.identityName, iAddress: f.identity.identityID}}
           verb="Connect as"
-          onPress={f.users.length > 1 && !storage.locked ? () => openDetail({page: 'ids'}) : undefined}
+          onPress={f.users.length > 1 && !storage.locked && !f.acting ? () => openDetail({page: 'ids'}) : undefined}
         />
       ) : null}
       {f.lookupError ? <Notice testID="connect-lookup-error" text={f.lookupError} action={{label: 'Try again', onPress: f.retry, testID: 'connect-lookup-retry'}} /> : null}
@@ -88,7 +88,7 @@ export function ConnectPage({flow: f, requester, openDetail}) {
               ? `${requester.name} is already connected.`
               : `${requester.name} can send you requests as ${app}. You approve each one.`
           }
-          sub={f.approvalProblem ? `An earlier approval of this phone could not be checked: ${f.approvalProblem}` : null}
+          sub={f.approvalProblem ? 'An earlier approval of this phone could not be checked, so it needs a new one.' : null}
           testID="connect-what"
         />
         <InfoRow icon="rowClock" tone="quiet" label="Stays connected" value="Until you disconnect it" testID="connect-stays" />
@@ -154,8 +154,8 @@ export function ConnectPage({flow: f, requester, openDetail}) {
         <InfoRow icon="rowGlobe" tone="quiet" label="All details" value={`Answer by: ${whenText(review.expiryTime)}`} onPress={() => openDetail({page: 'details'})} testID="connect-details" />
       </RowsCard>
       <GiftFacts f={f} />
-      {fee.foreign ? <Notice testID="connect-two-payments" text="This is the first of two payments. After one block, Home asks you for the second one. The app is connected only after that." /> : null}
-      {fee.resuming ? <Notice testID="connect-resumed" text="The shared storage is ready. Only the connection is left." /> : null}
+      {fee.foreign ? <Notice testID="connect-two-payments" text={`${f.storageNetworks === 1 ? 'The connection needs a second payment.' : 'The connection needs a payment for each network, and one of its own.'} After one block, Home shows the next one. The app is connected only after the last one.`} /> : null}
+      {fee.resuming && fee.details && !fee.foreign ? <Notice testID="connect-resumed" text="The shared storage is ready. Only the connection is left." /> : null}
       {gift?.error && !gift.locked ? <Notice testID="connect-gift-error" text={gift.error} action={{label: 'Try again', onPress: f.retry, testID: 'connect-gift-retry'}} /> : null}
       {storage.error ? <Notice testID="connect-storage-error" text={storage.error} action={{label: 'Try again', onPress: f.retry, testID: 'connect-storage-retry'}} /> : null}
       {fee.error ? <Notice testID="connect-fee-error" text={fee.error} action={{label: 'Try again', onPress: f.retry, testID: 'connect-fee-retry'}} /> : null}

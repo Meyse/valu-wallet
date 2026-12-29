@@ -181,7 +181,7 @@ function Storage({storage, state}) {
         ]}
       />
       <Text style={[type.body, styles.muted]}>{sent ? 'Sent. It ends after one block.' : storageLine(storage)}</Text>
-      {storage.recordProblem ? <Text style={[type.body, styles.muted]}>{storage.recordProblem}</Text> : null}
+      {storage.recordProblem ? <Text style={[type.body, styles.muted]}>Some records of this storage could not be checked.</Text> : null}
       {canRemove && !sent ? <ValuButton label="Take back" accessibilityLabel={`Take back ${storage.title}`} variant="subtle" onPress={() => state.takeBack(storage)} testID={`connected-take-back-${storage.storageID}`} /> : null}
       {canRemove && !sent && storage.users.length > 1
         ? storage.users.map(u => <ValuButton key={u.identityID} label={`Take back for ${u.title} only`} variant="subtle" onPress={() => state.takeBack(storage, [u])} testID={`connected-take-back-${storage.storageID}-${u.identityID}`} />)
@@ -196,7 +196,7 @@ function ActionSheet({state}) {
   const colors = useColors();
   const {action} = state;
   const phase = action?.phase;
-  const over = phase === 'done' || phase === 'failed';
+  const over = phase === 'done' || phase === 'part' || phase === 'failed';
   const fee = action?.fee;
   const close = {label: over ? 'Close' : 'Cancel', onPress: state.dismiss, disabled: phase === 'sending', testID: 'connected-action-close'};
   const doneWords = action?.already ? 'This was done before. Nothing was paid.' : action?.done;
@@ -207,11 +207,11 @@ function ActionSheet({state}) {
       swipe={phase !== 'sending'}
       holdsAction
       icon={<Icon name={phase === 'done' ? 'send48' : 'shieldAlertYellow'} />}
-      title={phase === 'done' ? (action.kind === 'add' ? 'Added to your wallet' : action.already ? 'Already done' : action.kind === 'storage' ? 'Take back sent' : 'Disconnect sent') : phase === 'failed' ? 'This did not work' : action?.title ?? ''}
-      body={phase === 'done' ? doneWords : phase === 'failed' ? action.error : action?.body}
+      title={phase === 'part' ? 'Sent in part' : phase === 'done' ? (action.kind === 'add' ? 'Added to your wallet' : action.already ? 'Already done' : action.kind === 'storage' ? 'Take back sent' : 'Disconnect sent') : phase === 'failed' ? 'This did not work' : action?.title ?? ''}
+      body={phase === 'part' ? 'Each network needs a payment of its own, and not all were sent. After these confirm, refresh and choose the same action again to finish it.' : phase === 'done' ? doneWords : phase === 'failed' ? action.error : action?.body}
       testID="connected-action"
       buttons={
-        phase === 'done'
+        phase === 'done' || phase === 'part'
           ? [{...close, label: 'Done', testID: 'connected-action-done'}]
           : phase === 'failed'
             ? [{label: 'Try again', variant: 'accent', onPress: action.retry, testID: 'connected-action-retry'}, close]
@@ -225,11 +225,12 @@ function ActionSheet({state}) {
           testID="connected-action-fee"
           rows={[
             {label: 'Network fee', value: feeText(fee)},
-            {label: 'Paid from', value: 'Your wallet'},
+            {label: 'Paid from', value: fee.payer ?? 'Your wallet'},
             {label: 'Network', value: networkName(fee.systemID)},
           ]}
         />
       ) : null}
+      {phase === 'part' ? <FactsCard rows={action.sent.map(s => ({label: `Transaction on ${networkName(s.systemID)}`, value: s.txid}))} testID="connected-action-part" /> : null}
       {phase === 'done' && action.txid ? <FactsCard rows={[{label: 'Transaction', value: action.txid}]} testID="connected-action-txid" /> : null}
     </Sheet>
   );

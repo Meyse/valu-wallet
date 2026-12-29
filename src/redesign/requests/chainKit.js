@@ -195,6 +195,8 @@ const confirmed = txid => {
   if (!tx) throw Object.assign(new Error('No information available about transaction'), {code: -5});
   return tx;
 };
+const pointOf = input => outpoint(Buffer.from(input.hash).reverse().toString('hex'), input.index);
+const spentByWaiting = point => chain.waiting.some(txid => Transaction.fromHex(chain.txs.get(txid).hex, networks.verus).ins.some(input => pointOf(input) === point));
 const NODE = {
   getinfo: () => ({chainid: TESTNET, name: 'VRSCTEST', blocks: chain.height, longestchain: chain.height, version: 1020000, protocolversion: 170010}),
   // As strict as the node of the wallet's server: the height is text, the verbosity is no number.
@@ -219,9 +221,9 @@ const NODE = {
     if (!verbose) return tx.hex;
     return {txid, hex: tx.hex, ...(tx.height ? {height: tx.height, blockhash: blockHash(tx.height), confirmations: chain.height - tx.height + 1} : {confirmations: 0})};
   },
-  gettxout: ([txid, vout]) => {
+  gettxout: ([txid, vout, mempool]) => {
     const out = chain.unspent.get(outpoint(txid, vout));
-    return out ? {confirmations: chain.height - out.height + 1, value: out.value / 1e8, coinbase: false} : null;
+    return out && !(mempool && spentByWaiting(outpoint(txid, vout))) ? {confirmations: chain.height - out.height + 1, value: out.value / 1e8, coinbase: false} : null;
   },
   getaddressutxos: ([{addresses}]) =>
     [...chain.unspent.values()]
@@ -251,8 +253,11 @@ const NODE = {
     const txid = tx.getId();
     chain.sent.push(txid);
     if (chain.refuse) throw Object.assign(new Error('16: bad-txns'), {code: -26});
+    if (tx.ins.some(input => spentByWaiting(pointOf(input)) || !chain.unspent.has(pointOf(input)))) throw Object.assign(new Error('18: txn-mempool-conflict'), {code: -26});
     chain.txs.set(txid, {hex: tx.toHex(), height: 0});
     chain.waiting.push(txid);
+    // The app stops right after the hand-off: it writes nothing down.
+    if (chain.stopAfterSend) chain.storageFails = true;
     // The answer of the node is lost, the transaction is not.
     if (chain.loseAnswer) throw Object.assign(new Error('Network Error'), {code: -32603});
     return txid;

@@ -18,7 +18,8 @@ jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
-import {chain, connectRequest, KEYS, MAYA, mine, pay, PENNY, PHONE2, readConnectAnswer, resetChain, serviceData, STORE, WALLET} from '../chainKit';
+import {chain, connectRequest, disconnect, KEYS, MAYA, mine, pay, PENNY, PHONE2, readConnectAnswer, resetChain, serviceData, STORE, WALLET} from '../chainKit';
+import {coveredBy} from '../connectAppFlow';
 import {closeSheets, find, hexOf, openSheet, press, problemIn, textOf, until, world} from '../testKit';
 import * as requests from '../../credentials/credentialRequests';
 import {planOf, routeForDeeplink} from '../registry';
@@ -173,7 +174,7 @@ it('an app that was not told yet: Later keeps it for Home, and it goes on after 
   const {tree, navigation} = await connect(request);
   world.onPost = () => { throw Object.assign(new Error('500'), {response: {status: 500}}); };
   await press(tree, 'connect-notify');
-  await until(() => done(tree).body.includes('Failed to send'));
+  await until(() => done(tree).body.includes('The app did not take the answer (HTTP 500).'));
   expect(done(tree).title).toBe('Connected');
   await press(tree, 'connect-later');
   expect(navigation.goBack).toHaveBeenCalled();
@@ -362,4 +363,62 @@ it('is one step, and is never kept by the sheet: it can hold a gift', async () =
   expect(routeForDeeplink({id: GENERIC_REQUEST_DEEPLINK_VDXF_KEY.vdxfid, data: hexOf(request)})).toMatchObject({route: 'RedesignRequest'});
   requests.rememberRequest(hexOf(request), {title: 'x', kind: 'connectApp'});
   expect(requests.openRequests()).toEqual([]);
+});
+
+it('cannot pay twice when the app stopped between the hand-off and its note of it', async () => {
+  chain.stopAfterSend = true;
+  const request = await connectRequest();
+  const {tree} = await openReady(request);
+  await press(tree, 'request-confirm');
+  await until(() => find(tree, 'request-error'));
+  await closeSheets();
+  chain.stopAfterSend = false;
+  chain.storageFails = false;
+  // The job knows of no payment. The first transaction still waits: both spend the same definition of the ID, so
+  // no second one can be made.
+  expect(jobOf().receipts).toBeUndefined();
+  const {patchAuth} = require('../testKit');
+  await act(async () => patchAuth({sessionEpoch: 2}));
+  const again = await openSheet(hexOf(request));
+  await until(() => button(again.tree) && (!button(again.tree).disabled || find(again.tree, 'connect-fee-error')));
+  if (!button(again.tree).disabled) {
+    await press(again.tree, 'request-confirm');
+    await until(() => find(again.tree, 'request-error'));
+  }
+  expect(chain.waiting).toHaveLength(1);
+  await closeSheets();
+  // In its block, the phone is connected: the same request is a sign-in without a fee.
+  mine();
+  const asked = jest.spyOn(require('../../../utils/appAuthorization/plan'), 'loadAuthorizationIdentitySelection');
+  const after = await openReady(request);
+  expect(button(after.tree).label).toBe('Sign in');
+  // The saved ID is looked at once, after its connections are known: never first as an ID that is new.
+  expect(asked).toHaveBeenCalledTimes(1);
+  await press(after.tree, 'request-confirm');
+  await until(() => done(after.tree));
+  expect(chain.sent).toHaveLength(1);
+}, 15000);
+
+it('sends no answer and no keys to an app that the user disconnected before the answer went out', async () => {
+  const {tree} = await connect(await connectRequest());
+  await disconnect(PENNY);
+  await press(tree, 'connect-notify');
+  await until(() => done(tree).body.includes('This connection is gone'));
+  expect(world.posts).toHaveLength(0);
+});
+
+it('agrees only to the payment that the page showed', () => {
+  const shown = {systemID: 'net', identityID: 'user', payer: 'a', fees: [{currency: 'net', atomic: '10000'}]};
+  expect(coveredBy({...shown}, shown)).toBe(true);
+  expect(coveredBy({...shown, fees: [{currency: 'net', atomic: '9000'}]}, shown)).toBe(true);
+  for (const other of [
+    {fees: [{currency: 'net', atomic: '10001'}]},
+    {fees: [{currency: 'other', atomic: '1'}]},
+    {payer: 'b'},
+    {systemID: 'net2'},
+    {identityID: 'user2'},
+    {paidFromGift: true},
+    {giftAllocation: {reserve: {identityID: 'x'}}},
+  ]) expect(coveredBy({...shown, ...other}, shown)).toBe(false);
+  expect(coveredBy(shown, null)).toBe(false);
 });

@@ -7,8 +7,7 @@ import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore}
 import {useSelector} from 'react-redux';
 import {EMPTY_IDENTITIES, useAuthorizationIdentities} from '../../hooks/useAuthorizationIdentities';
 import {STORAGE_ACCESS_STATE} from '../../utils/appAuthorization/constants';
-import {isNetworkFailure} from '../credentials/credentialRequests';
-import {PROBLEM} from '../requests/problems';
+import {engineWords, inventoryNote} from '../requests/engineWords';
 
 const engine = {
   jobs: () => require('../../utils/appAuthorization/jobs'),
@@ -49,13 +48,9 @@ export function storageActions(storage) {
   };
 }
 
-const wordsOf = (e, inventory) => {
-  if (e?.code === 'SESSION_CHANGED') return 'The profile changed. Nothing was sent.';
-  if (isNetworkFailure(e)) return PROBLEM.offline.text;
-  // The engine writes whole sentences and names IDs by address.
-  const text = /^[A-Z].*\.$/s.test(e?.message ?? '') ? e.message : 'This did not work. Refresh and try again.';
-  return (inventory || []).reduce((t, i) => (i.title && i.title !== i.identityID ? t.split(i.identityID).join(i.title) : t), text);
-};
+// The engine names IDs by address.
+const wordsOf = (e, inventory) =>
+  engineWords(e, text => (inventory || []).reduce((t, i) => (i.title && i.title !== i.identityID ? t.split(i.identityID).join(i.title) : t), text));
 
 export function useConnectedAppsState() {
   const session = useSelector(s => `${s.authentication.activeAccount?.accountHash}|${s.authentication.sessionEpoch || 0}`);
@@ -89,7 +84,7 @@ export function useConnectedAppsState() {
   const [error, setError] = useState(null);
   const [sent, setSent] = useState({}); // row key -> {state, txid}
   // The open sheet: {title, body, button, phase, fee, users, error, txid}. phase: 'fee' (it is looked up),
-  // 'ask' (the user decides), 'sending', 'done', 'failed'.
+  // 'ask' (the user decides), 'sending', 'done', 'part' (sent on some networks only), 'failed'.
   const [action, setAction] = useState(null);
   const busy = useRef(false);
   const again = useRef(null);
@@ -124,7 +119,7 @@ export function useConnectedAppsState() {
             ...result.apps.flatMap(app => app.instances.map(p => [phoneKey(app, p), stateOf(p)])),
             ...[...result.apps.flatMap(app => app.storage), ...(result.unassignedStorage || [])].map(s => [storageKey(s), stateOf(s)]),
           ]);
-          setData({apps: result.apps, unassigned: result.unassignedStorage || [], notes: result.errors.map(e => wordsOf(e, latest.current))});
+          setData({apps: result.apps, unassigned: result.unassignedStorage || [], notes: result.errors.map(inventoryNote)});
           // A sent row leaves its mark once the chain shows another state.
           setSent(before => Object.fromEntries(Object.entries(before).filter(([key, s]) => rows.get(key) === s.state)));
           setError(null);
@@ -186,12 +181,18 @@ export function useConnectedAppsState() {
       again.current = {fresh: !result?.txid};
     } catch (e) {
       if (!mounted.current) return;
-      if (e.code === 'AUTHORIZATION_FEES_DECLINED' || stopped.current) {
+      if (e.sent?.length) {
+        // One payment per network: some went out, also when the user said no to a later one.
+        engine.apps().invalidateConnectedApps();
+        setSent(before => ({...before, [key]: {state: stateOf(row), txid: e.sent[e.sent.length - 1].txid}}));
+        setAction({...words, phase: 'part', sent: e.sent});
+        again.current = {fresh: false};
+      } else if (e.code === 'AUTHORIZATION_FEES_DECLINED' || stopped.current) {
         if (!queued.current) setAction(null);
       } else {
         setAction(a => (a ? {...a, phase: 'failed', error: wordsOf(e, latest.current)} : a));
         // It may have gone out: read the chain again.
-        if (e.submitted || e.sent?.length) again.current = {fresh: true};
+        if (e.submitted) again.current = {fresh: true};
       }
     } finally {
       answer.current = null;

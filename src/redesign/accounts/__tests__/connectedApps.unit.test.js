@@ -144,3 +144,23 @@ it('names what an app has', () => {
   expect(appLine({instances: [], storage: [{}]})).toBe('No connected phone');
   expect(MAYA.fqn).toBeTruthy();
 });
+
+it('keeps the payment that went out when the user says no to a later one', async () => {
+  resetChain();
+  await quickConnect(await connectRequest());
+  const {app} = await openApp();
+  // Two networks: the first removal is sent, the fee of the second is declined.
+  jest.spyOn(require('../../../utils/appAuthorization/storageManagement'), 'removeAccess').mockImplementationOnce(async (user, what, {confirmFees}) => {
+    const fee = {systemID: PENNY.parent, identityID: PENNY.iAddress, fees: [{currency: PENNY.parent, atomic: '10000', coins: '0.0001', ticker: 'VRSCTEST'}]};
+    await confirmFees(fee);
+    await confirmFees(fee);
+    throw Object.assign(new Error('The removal was sent on one but not on two.'), {sent: [{systemID: PENNY.parent, txid: 'ab'.repeat(32)}]});
+  });
+  await press(app.tree, `connected-disconnect-${PHONE.iAddress}`);
+  await press(app.tree, 'connected-action-confirm');
+  await until(() => !find(app.tree, 'connected-action-confirm').props.disabled && !find(app.tree, 'connected-action-confirm').props.loading);
+  await press(app.tree, 'connected-action-close');
+  await until(() => find(app.tree, 'connected-action')?.props.title === 'Sent in part');
+  expect(textOf(app.tree)).toContain('ab'.repeat(32));
+  jest.restoreAllMocks();
+});

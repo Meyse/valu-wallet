@@ -240,6 +240,23 @@ test('account changes while authorizing stop before signing', async () => {
   expect(mockSend).not.toHaveBeenCalled();
 });
 
+test('a review whose screen closes while authorizing stops before signing', async () => {
+  let open = true;
+  context = captureIdentityUpdateContext({
+    systemId: SYSTEM, isTestnet: true, changeAddress: ADDRESS, identityAddress: ID,
+    assertActive: () => {
+      if (!open) throw Object.assign(new Error('The sheet was closed.'), {code: 'SESSION_CHANGED'});
+    },
+  });
+  getKeys.mockImplementation(async () => {
+    open = false;
+    return built.utxos.map(() => [KEY.toWIF()]);
+  });
+  await expect(submit()).rejects.toMatchObject({code: 'SESSION_CHANGED'});
+  expect(mockSign).not.toHaveBeenCalled();
+  expect(mockSend).not.toHaveBeenCalled();
+});
+
 test.each(['network', 'identity', 'input', 'expiry'])('a changed %s blocks before signing', async change => {
   if (change === 'network') mockInfo.mockResolvedValue(ok({blocks: 100, chainid: 'other-chain'}));
   if (change === 'identity') mockIdentity.mockResolvedValue(ok({txid: '00'.repeat(32), vout: 0}));

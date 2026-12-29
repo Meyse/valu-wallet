@@ -24,6 +24,7 @@ import {convertFqnToDisplayFormat} from '../../utils/fullyqualifiedname';
 import {isNetworkFailure, rememberAnswered} from '../credentials/credentialRequests';
 import {useIdentityNamesOn} from '../credentials/identityNames';
 import {SEND_TIME_LIMIT_MS} from './delivery';
+import {engineWords} from './engineWords';
 import {PROBLEM} from './problems';
 
 const {STORAGE, AUTHORITY, REVOCATION, RECOVERY} = AppAuthorizationOfferRole;
@@ -106,7 +107,7 @@ const atomicOf = details => Object.fromEntries((details?.fees || []).map(f => [f
 // same network, from the same source, to the same receivers, and for no more than the page said.
 export function coveredBy(asked, shown) {
   if (!shown || !asked) return false;
-  if (asked.systemID !== shown.systemID || asked.identityID !== shown.identityID || !!asked.paidFromGift !== !!shown.paidFromGift) return false;
+  if (asked.systemID !== shown.systemID || asked.identityID !== shown.identityID || asked.payer !== shown.payer || !!asked.paidFromGift !== !!shown.paidFromGift) return false;
   if (JSON.stringify(asked.giftAllocation ?? null) !== JSON.stringify(shown.giftAllocation ?? null)) return false;
   const most = atomicOf(shown);
   return Object.entries(atomicOf(asked)).every(([currency, amount]) => amount.lte(most[currency] ?? 0));
@@ -174,6 +175,8 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   const [storageOn, setStorageOn] = useState(false); // offered, not required: the user adds it
   const [storageEdits, setStorageEdits] = useState(null);
   const [act, setAct] = useState(null); // 'approving' | 'signin' | 'sending' | 'checking'
+  // An action that takes long gives the X back, but it holds every other action until it ended.
+  const [slow, setSlow] = useState(false);
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(false);
   const busy = useRef(false);
@@ -225,13 +228,14 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   const giftedUser = !!identity && gifted.has(keyOf(identity.systemID, identity.identityID));
 
   // 4. What the chain says of that ID: who recovers it, the storage it shares with this app, and whether it
-  // approved this very phone.
+  // approved this very phone. Not before the connections are known: without them an ID that is connected
+  // already would look new, and the page would offer a second payment.
   const offers = review?.offers || [];
   const storageOffered = offers.some(o => o.role === STORAGE);
   const storageRequired = review?.requiresSharedStorage === true;
   const withStorage = storageRequired || (storageOffered && (storageOn || (review?.storageBindings || []).length > 0));
   const lookup = useLookup(
-    open && identity && giftReady ? [jobId, refresh, identity.systemID, identity.identityID, withStorage, giftedUser, connected].join('|') : null,
+    open && connections && identity && giftReady ? [jobId, refresh, identity.systemID, identity.identityID, withStorage, giftedUser, connected].join('|') : null,
     async () => {
       const found = await engine.plan().loadAuthorizationIdentitySelection(identity, review.appId, context, {
         appSystemID: review.appSystemId || systemId,
@@ -301,7 +305,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   };
   // Storage on another network was paid for and confirmed: only the connection itself is left to pay.
   const resuming = reviewing && locked;
-  const canPay = !needsKeys && (resuming || (open && !!chain && !signingIn && !!chain.recoveryID && chain.revoked !== true && giftReady && storageReady));
+  const canPay = !needsKeys && (resuming || (open && !!connections && !!chain && !signingIn && !!chain.recoveryID && chain.revoked !== true && giftReady && storageReady));
   const feeKey = canPay && act == null ? JSON.stringify([jobId, refresh, selection]) : null;
   const lastFeeKey = useRef(null);
   if (feeKey) lastFeeKey.current = feeKey;
@@ -380,22 +384,11 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
     typeof text === 'string'
       ? [...identities.map(i => [i.identityID, i.title]), ...addresses.map(a => [a.iAddress, nameOf(a.iAddress, a.systemId)])].reduce((t, [address, name]) => (name && name !== address ? t.split(address).join(name) : t), text)
       : null;
-  const wordsOf = e => {
-    if (!e) return null;
-    if (e.code === 'SESSION_CHANGED') return 'The profile changed. Nothing was sent.';
-    if (isNetworkFailure(e)) return PROBLEM.offline.text;
-    if (/has expired|is expired/i.test(e.message)) return `${PROBLEM.expired.title}. ${PROBLEM.expired.text}`;
-    if (/already being processed/.test(e.message)) return 'Valu Wallet is still busy with this request. Wait a moment, then try again.';
-    if (e.submitted) return 'The network did not say that it has the transaction. Valu Wallet keeps looking for it, and never sends a second one.';
-    if (/^The network rejected the transaction/.test(e.message)) return 'The network refused the transaction. Nothing was sent. Try again.';
-    if (e.isResponsePostError) return `${e.message} Try again.`;
-    // The engine writes whole sentences for the user. Anything else is a library's text.
-    return /^[A-Z].*\.$/s.test(e.message ?? '') ? named(e.message) : 'This did not work. Try again.';
-  };
+  const wordsOf = e => engineWords(e, named);
 
   // ---- What the user does --------------------------------------------------------------------------
 
-  // One action at a time. A long one gives the sheet back: the engine goes on, and Home shows its state.
+  // One action at a time, until the engine ended it.
   const run = async (name, operation, after) => {
     if (busy.current) return;
     busy.current = true;
@@ -403,6 +396,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
     setError(null);
     const settle = result => {
       if (!mounted.current) return;
+      setError(null);
       after?.(result);
     };
     const fail = async e => {
@@ -418,9 +412,18 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
     };
     const work = operation().then(settle, fail);
     const end = await within(work, SEND_TIME_LIMIT_MS);
-    if (end === SLOW && mounted.current) setError('This takes long. You can close this page: Home shows how it goes.');
+    if (end === SLOW) {
+      if (mounted.current) {
+        setSlow(true);
+        setError('This takes long. Wait, or close this page and open the request again from Home.');
+      }
+      await work;
+    }
     busy.current = false;
-    if (mounted.current) setAct(null);
+    if (mounted.current) {
+      setAct(null);
+      setSlow(false);
+    }
   };
 
   const finished = (result, line) => {
@@ -452,7 +455,8 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
         ).catch(e => {
           if (e.code === 'AUTHORIZATION_FEES_DECLINED' && asked) {
             fee.put(asked);
-            throw Object.assign(new Error(`The network fee is now ${feeText(asked)}. Nothing was sent. Check it, then tap again.`), {code: 'FEE_RAISED'});
+            const more = feeText(asked) !== feeText(shown);
+            throw Object.assign(new Error(more ? `The network fee is now ${feeText(asked)}. Nothing was sent. Check it, then tap again.` : 'The payment changed. Nothing was sent. Check the network fee, then tap again.'), {plain: true});
           }
           throw e;
         });
@@ -463,13 +467,29 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   const signIn = () =>
     run(
       'signin',
-      () => oneByOne(() => engine.workflow().signInAuthorization(jobId, {selectedIdentity: identity}, context, copy)),
-      result => finished({...result, signedIn: true, selectedIdentity: identity}, `You signed in as ${nameOf(identity.identityID, identity.systemID)}`),
+      () =>
+        oneByOne(async () => {
+          const result = await engine.workflow().signInAuthorization(jobId, {selectedIdentity: identity}, context, copy);
+          // The ID that really signed: a request answered before is answered with the same ID again.
+          return {...result, selectedIdentity: (await engine.jobs().getAuthorizationJob(jobId, context)).selectedIdentity};
+        }),
+      result => finished({...result, signedIn: true}, `You signed in as ${nameOf(result.selectedIdentity.identityID, result.selectedIdentity.systemID)}`),
     );
   const notify = () =>
     run(
       'sending',
-      () => oneByOne(() => engine.workflow().deliverAuthorizationResponse(jobId, context, copy)),
+      () =>
+        oneByOne(async () => {
+          // The engine verifies an approval once per session. The user can have disconnected this phone since: it
+          // then gets no answer and no keys. (An answer from an older approval is checked by the engine each time.)
+          if (!review.signedIn) {
+            const {findCurrentAppApproval} = require('../../utils/deeplink/validator/appEncryptionAuthorization');
+            if (!(await findCurrentAppApproval(request, identity, context))) {
+              throw Object.assign(new Error('This connection is gone: it was disconnected. The answer was not sent.'), {plain: true});
+            }
+          }
+          return engine.workflow().deliverAuthorizationResponse(jobId, context, copy);
+        }),
       result => finished({...result, signedIn: review.signedIn}, `You connected this app as ${nameOf(identity.identityID, identity.systemID)}`),
     );
   const checkNow = () =>
@@ -587,8 +607,10 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
 
   const manual = review?.hasResponseDestination === false;
   const notifyLabel = manual ? 'Copy answer' : 'Notify app';
-  const working = act != null && act !== 'checking';
-  const paysTwice = bindings.some(b => b.storageSystemID && b.storageSystemID !== systemId);
+  const working = act != null && act !== 'checking' && !slow;
+  // Each other network with storage has a payment of its own, before the connection.
+  const storageNetworks = new Set(bindings.map(b => b.storageSystemID).filter(id => id && id !== systemId)).size;
+  const paysTwice = storageNetworks > 0;
   const done = (() => {
     const button = (label, onPress, testID, more) => ({label, onPress, testID, ...more});
     const problemText = error ? ` ${error}` : '';
@@ -605,7 +627,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
         title: 'Connected',
         body: `${manual ? 'This request gives no address. Copy the answer and give it to the app.' : 'The app does not know it yet. Send it the answer.'}${problemText}`,
         buttons: [
-          button(notifyLabel, notify, 'connect-notify', {variant: 'accent', loading: act === 'sending'}),
+          button(notifyLabel, notify, 'connect-notify', {variant: 'accent', loading: act != null}),
           button('Later', close, 'connect-later', {disabled: working}),
         ],
       };
@@ -624,7 +646,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
         }${problemText}`,
         buttons: [
           button('Done', close, 'request-done-button', {variant: 'accent', disabled: working}),
-          button(manual ? 'Copy answer again' : 'Notify app again', notify, 'connect-notify-again', {loading: act === 'sending'}),
+          button(manual ? 'Copy answer again' : 'Notify app again', notify, 'connect-notify-again', {loading: act != null}),
         ],
       };
     }
@@ -647,8 +669,8 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
     users,
     signingIn,
     addingPhone,
-    approvalProblem: addingPhone ? named(chain.problem) : null,
-    checking: open && !!identity && lookup.loading,
+    approvalProblem: addingPhone && !!chain.problem,
+    checking: open && !!identity && (connectionsLookup.loading || lookup.loading),
     lookupError: lookup.error ? wordsOf(lookup.error) : null,
     recoveryID: chain?.recoveryID ?? null,
     revoked: chain?.revoked === true,
@@ -664,7 +686,8 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
     storage: {offered: storageOffered, required: storageRequired, used: withStorage, bindings, kept: keptStorage, complete: storageComplete, checking: empty.loading || (withStorage && lookup.loading), error: wordsOf(empty.error), someUnavailable: (unavailable?.size ?? 0) > 0, locked},
     fee: {details: fee.data ?? null, loading: canPay && !fee.data && !fee.error, error: fee.error ? wordsOf(fee.error) : null, unaffordable: fee.error?.code === 'AUTHORIZATION_FEE_UNFUNDED', resuming, foreign: !!fee.data && fee.data.systemID !== systemId},
     canPay,
-    paysTwice,
+    acting: act != null,
+    storageNetworks,
     nameOf,
     choicesFor,
     chooseIdentity,
