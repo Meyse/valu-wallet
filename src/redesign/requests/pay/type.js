@@ -78,11 +78,12 @@ export default {
       assertNotBlocked([fresh.to.address], store.getState());
       words = {paid: costRows(a, shown).paid, to: payeeOf(a, shown), arrives: arrivalOf(option), burn: view.burn};
     }
-    // Right before the handover: the invoice, and for a new payment the sign-in next to it, whose reply must still go
-    // out. One that was handed over before goes on.
+    // Right before the handover: the invoice, and the sign-in next to it, whose reply must still go out. Also for a
+    // payment of an earlier look: its mark does not prove that it left the phone. It is looked up first, and one that
+    // the network has goes on; the other stays open until it can never confirm.
     const assertOpen = async () => {
       assertInvoiceOpen(view, await chainHeightNow(view.root));
-      if (!resumed) assertInTime();
+      assertInTime();
     };
     const sent = await broadcast(({kept = null, keep}) => {
       // Another sheet of an invoice that can be paid again paid it while this one was open. Read here: the

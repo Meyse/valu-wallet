@@ -938,6 +938,67 @@ describe('sign in and pay in one link', () => {
     expect(problemIn(tree).title).toBe('Request expired');
   });
 
+  // Signed and written down, never sent. mark: the step before the handover was written too.
+  const signedOnly = async mark => {
+    rich();
+    const hex = await both();
+    const {tree} = await open(hex);
+    await press(tree, 'request-confirm');
+    await until(() => find(tree, 'pay-with'));
+    let writes = 0;
+    world.onFile = () => { writes += 1; if (writes > 2) throw new Error('the app is gone'); };
+    await pay(tree);
+    await until(() => problemIn(tree) || find(tree, 'request-error'));
+    world.onFile = null;
+    const saved = requests.progressOf(hex);
+    const step = saved.steps['1:pay'];
+    const batch = {...step.value.batch, transactions: step.value.batch.transactions.map(t => ({...t, broadcastAttempted: mark}))};
+    await requests.changeProgress(hex, () => ({...saved, steps: {...saved.steps, '1:pay': {...step, value: {...step.value, batch}}}}));
+    await restart();
+    return hex;
+  };
+
+  it('the app closed between the mark and the handover: after the end of the sign-in the payment does not go out', async () => {
+    const hex = await signedOnly(true);
+    const now = Date.now();
+    jest.spyOn(Date, 'now').mockImplementation(() => now + 3600000 + (global.performance.now() % 1000));
+    const {tree} = await open(hex);
+    expect(problemIn(tree).title).toBe('Payment not confirmed');
+    await press(tree, 'request-retry');
+    await until(() => !find(tree, 'request-retry')?.props.loading);
+    expect(problemIn(tree).title).toBe('Payment not confirmed');
+    expect([sentCount(), chain.offered.length, world.posts.length]).toEqual([0, 0, 0]);
+  });
+
+  it('the same while the sign-in still counts: that same payment goes out, once', async () => {
+    const hex = await signedOnly(true);
+    const {tree} = await open(hex);
+    await press(tree, 'request-retry');
+    await until(() => done(tree));
+    expect([sentCount(), world.posts.length]).toEqual([1, 1]);
+  });
+
+  it('a sheet of an earlier session does not take away what a newer one reserved', async () => {
+    const {createRun} = require('../runRequest');
+    const claimLike = {id: 'pay', resumes: true};
+    const hex = await both();
+    const newer = {choice: {}, state: 'started', by: 'newer', id: 'newer/1'};
+    // The older sheet reserves; before its end the newer one has the step.
+    claimLike.answer = async ({broadcast}) =>
+      broadcast(async () => {
+        await requests.changeProgress(hex, () => ({identityKey: 'x', steps: {'0:pay': newer}}));
+        throw Object.assign(new Error('late'), {code: 'NOT_SENT'});
+      });
+    const run = createRun({hex, owner: 'A', steps: [{type: claimLike, index: 0}], session: 1});
+    await expect(run.answer(0, {args: {choice: {}}, identityKey: 'x', assertActive: () => {}})).rejects.toBeTruthy();
+    expect(requests.progressOf(hex).steps['0:pay']).toEqual(newer);
+    // And with its session over it reserves nothing.
+    const over = () => { throw Object.assign(new Error('gone'), {code: 'SESSION_CHANGED'}); };
+    const late = createRun({hex, owner: 'A', steps: [{type: claimLike, index: 0}], session: 1});
+    await expect(late.answer(0, {args: {choice: {}}, identityKey: 'x', assertActive: over})).rejects.toMatchObject({code: 'SESSION_CHANGED'});
+    expect(requests.progressOf(hex).steps['0:pay']).toEqual(newer);
+  });
+
   it('the ID of the sign-in signs the reply, whatever the lookups after it find', async () => {
     rich();
     world.linked = [ALICE, BOB];

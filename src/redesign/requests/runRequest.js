@@ -56,8 +56,8 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
   const unfinishedAt = pos => ({...PROBLEM.unfinished, ...steps[pos].type.unfinished?.(keptAt(pos).value)});
 
   const change = async (fn, options) => {
-    const out = await changeProgress(hex, ({data, answered}) => fn({data: cleaned(data), answered}), owner, options);
-    if (out.ok) progress = out.data;
+    const out = await changeProgress(hex, fn, owner, options);
+    if (out.ok) progress = cleaned(out.data);
     return out;
   };
 
@@ -74,7 +74,11 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
       const id = kept ? keptAt(pos).id : `${by}/${(reservations += 1)}`;
       // Checked and reserved in one write, against what the file holds at that moment.
       let taken = null;
-      const reserved = await change(({data, answered}) => {
+      const reserved = await change(({data: stored, answered}) => {
+        // Only here, and only by a sheet whose session is still open: what an earlier session left empty goes. A sheet
+        // of that earlier session must not take away what a newer one reserved.
+        assertActive();
+        const data = cleaned(stored);
         if (answered) throw refusal('ANSWERED');
         if (kept) {
           const own = data?.steps?.[key];
@@ -90,6 +94,7 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
         return {identityKey, steps: {...data?.steps, ...done, [key]: {choice, state: 'started', by, id}}};
       });
       if (!reserved.ok) {
+        if (reserved.error?.code === 'SESSION_CHANGED') throw reserved.error;
         if (reserved.error?.code === 'ANSWERED') throw problemError(PROBLEM.answered);
         // Another look at this request went on meanwhile, maybe with another ID or choice: this review is
         // over, and the next one starts from what is kept.

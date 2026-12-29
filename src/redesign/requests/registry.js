@@ -67,7 +67,7 @@
 //                details: the response details (ordinal VDXF objects), [] when it adds none. Build them
 //                from view, loaded and choice: what the page showed is what goes out. Call assertActive()
 //                after each await. The sheet signs and delivers; a type never does.
-//                assertInTime(): the end of the request itself; call it right before a new transaction goes out.
+//                assertInTime(): the end of the request itself; call it right before a transaction goes out.
 //                broadcast(fn): the ONLY way to send a transaction, at most once per step. fn broadcasts and
 //                returns a JSON value (the txid and all that `details` needs from it). The sheet keeps that
 //                value before it goes on. When answer runs again (a retry of the reply, the app was closed),
