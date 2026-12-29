@@ -2,7 +2,7 @@
 // of a check or of a library. The checks themselves are the old ones (utils/deeplink/validator); this
 // file only reads their errors. kind: refused, untrusted (the signature does not hold), expired,
 // unsupported, network (another network), answered, offline (Try again), noId, unknown (a broadcast
-// whose result is not known).
+// whose result is not known), unfinished (the same, and Try again goes on with that transaction).
 // final: the request can never be answered from here, so its Home row goes when the user leaves.
 import {isNetworkFailure} from '../credentials/credentialRequests';
 
@@ -19,6 +19,7 @@ export const PROBLEM = {
   slow: {kind: 'offline', retry: true, title: 'This takes too long', text: 'The check did not finish within 20 seconds. Check your connection and try again.'},
   otherProfile: {kind: 'refused', final: false, title: 'Not for this profile', text: 'This request is for an app that this profile does not control. Open the profile that controls it.'},
   insecure: {kind: 'refused', final: true, title: 'Address not safe', text: 'The answer would go to an address that is not secure (no HTTPS). Valu Wallet stopped the request and sent nothing.'},
+  unfinished: {kind: 'unfinished', final: false, retry: true, title: 'Not finished yet', text: 'Valu Wallet does not know if this went through. Try again: it asks the network first, and never sends a second transaction.'},
   notKnown: {kind: 'unknown', final: false, title: 'Result not known', text: 'Valu Wallet does not know if this went through. Look at your activity before you do anything else. Valu Wallet will not do it a second time for this request.'},
 };
 

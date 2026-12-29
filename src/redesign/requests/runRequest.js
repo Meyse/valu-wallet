@@ -21,6 +21,10 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
   // The key of a step: its place in the request and its type, whatever steps this look left out.
   const keyOf = pos => `${steps[pos].index}:${steps[pos].type.id}`;
   const keptAt = pos => progress?.steps?.[keyOf(pos)] ?? null;
+  // A transaction was handed out, its result is not known, and the step kept what it needs to go on with
+  // that same signed transaction (`resumes` in registry.js).
+  const canResume = pos => steps[pos].type.resumes === true && keptAt(pos)?.state === 'started' && keptAt(pos).value != null;
+  const unfinishedAt = pos => ({...PROBLEM.unfinished, ...steps[pos].type.unfinished?.(keptAt(pos).value)});
 
   const change = async (fn, options) => {
     const out = await changeProgress(hex, fn, owner, options);
@@ -35,9 +39,10 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
       if (used) throw new Error('A step broadcasts at most once.');
       used = true;
       if (keptAt(pos)?.state === 'sent') return keptAt(pos).value;
+      const kept = canResume(pos) ? keptAt(pos).value : null;
       // Checked and reserved in one write, against what the file holds at that moment.
       let taken = null;
-      const reserved = await change(({data, answered}) => {
+      const reserved = kept ? {ok: true} : await change(({data, answered}) => {
         if (answered) throw refusal('ANSWERED');
         taken = data?.steps?.[key]?.state ? data : null;
         if (taken) throw refusal('TAKEN');
@@ -64,19 +69,28 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
       try {
         assertActive();
       } catch (e) {
-        await release();
+        if (!kept) await release();
         throw e;
       }
+      // Writes down what a later look needs to go on with this same transaction. It throws when it cannot.
+      const keep = async next => {
+        const out = await change(({data}) => {
+          const own = data?.steps?.[key];
+          if (!own) throw refusal('GONE');
+          return own.state === 'sent' ? data : {...data, steps: {...data.steps, [key]: {...own, state: 'started', value: next}}};
+        });
+        if (!out.ok) throw plain('Valu Wallet could not save this step. Try again.', 'NOT_SAVED');
+      };
       let value;
       try {
-        value = await fn();
+        value = await fn({kept, keep});
       } catch (e) {
         if (e?.code === 'NOT_SENT') {
           await release();
           throw Object.assign(e, {plain: true});
         }
-        // It may have gone out: this step never runs again.
-        throw problemError(PROBLEM.notKnown);
+        // It may have gone out: this step never makes another transaction.
+        throw problemError(canResume(pos) ? unfinishedAt(pos) : PROBLEM.notKnown);
       }
       value = value ?? null;
       const settle = data => ({...data, steps: {...data.steps, [key]: {choice, state: 'sent', value}}});
@@ -91,13 +105,23 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
     steps,
     // A transaction of this request went out.
     hasSent: () => Object.values(progress?.steps ?? {}).some(s => s.state === 'sent'),
-    // A transaction may have gone out, and nobody knows.
-    isUnknown: () => Object.values(progress?.steps ?? {}).some(s => s.state === 'started'),
+    // A transaction may have gone out, nobody knows, and there is no way to go on with it.
+    isUnknown: () => {
+      const resumable = steps.map((s, pos) => (canResume(pos) ? keyOf(pos) : null));
+      return Object.entries(progress?.steps ?? {}).some(([key, s]) => s.state === 'started' && !resumable.includes(key));
+    },
+    // The problem page of the first step that goes on with a transaction it handed out before, or null.
+    unfinished: () => {
+      const pos = steps.findIndex((s, i) => canResume(i));
+      return pos < 0 ? null : unfinishedAt(pos);
+    },
     // The ID that a sent transaction used, and the choice of a step that is done: they stay.
     identityKey: () => progress?.identityKey ?? null,
     choiceAt: pos => (keptAt(pos) ? keptAt(pos).choice ?? {} : null),
     // Done in this or an earlier look: answer() gets the kept result and sends nothing.
     wasDone: pos => keptAt(pos)?.done === true || keptAt(pos)?.state === 'sent',
+    // It uses what it kept, not what the page looked up.
+    usesKept: pos => keptAt(pos)?.done === true || keptAt(pos)?.state === 'sent' || canResume(pos),
     answered: pos => answers[pos] != null,
     // The first step with no answer yet, or null.
     next: () => {

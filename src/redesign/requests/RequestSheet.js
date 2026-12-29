@@ -249,7 +249,7 @@ export default function RequestSheet({navigation, route}) {
     let alive = true;
     setLoads({});
     steps.forEach((step, p) => {
-      if (!step.type.load || run.wasDone(p)) return;
+      if (!step.type.load || run.usesKept(p)) return;
       withTimeLimit(
         Promise.resolve().then(() => step.type.load(argsOf(p))),
         CHECK_TIME_LIMIT_MS,
@@ -264,7 +264,7 @@ export default function RequestSheet({navigation, route}) {
     // The arguments of load are all fixed by these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, idReady, loadKey, steps]);
-  const isLoaded = p => !steps[p].type.load || run?.wasDone(p) || loads[p]?.key === loadKey;
+  const isLoaded = p => !steps[p].type.load || run?.usesKept(p) || loads[p]?.key === loadKey;
 
   const requesterName = check.requester?.name ?? UNKNOWN_REQUESTER;
   // The steps of a request that sent a transaction before and was not answered: these go again without a
@@ -285,6 +285,8 @@ export default function RequestSheet({navigation, route}) {
   const loading = !problem && (!ready || !idReady || waitsForSteps);
   // Ready to go on with a request that sent a transaction before.
   if (resume && !loading && !problem && send.phase === 'idle' && steps.every((s, p) => run.wasDone(p))) problem = notDelivered({plain: true, message: 'The answer did not go out yet.'}, true);
+  // A transaction of an earlier look with no known result: Try again goes on with that same one.
+  if (!loading && !problem && send.phase === 'idle') problem = run.unfinished();
   const working = send.phase === 'working';
 
   const close = () => {
@@ -307,7 +309,7 @@ export default function RequestSheet({navigation, route}) {
       assertActive();
       // Answered meanwhile (another sheet of the same request), or expired while the sheet was open.
       if (!repeats && requestAnswered(hex)) throw Object.assign(new Error('Answered'), {problem: PROBLEM.answered});
-      if (!run.hasSent()) assertTimes();
+      if (!run.hasSent() && !run.unfinished()) assertTimes();
       setSend({phase: 'working', problem: shown});
       for (const p of list) {
         if (run.answered(p)) continue;
@@ -316,7 +318,7 @@ export default function RequestSheet({navigation, route}) {
           identityKey,
           sessionScope,
           assertActive,
-          resumed: run.wasDone(p),
+          resumed: run.usesKept(p),
         });
       }
       const next = run.next();
@@ -348,6 +350,8 @@ export default function RequestSheet({navigation, route}) {
       const known = problemOf(e);
       if (known.kind === 'expired') return setSend({phase: 'idle', problem: known});
       setSend({phase: 'idle', error: e?.plain ? e.message : isNetworkFailure(e) ? PROBLEM.offline.text : 'This did not work. Nothing was sent. Try again.'});
+      // What the page showed is not true any more: it looks everything up again, under this message.
+      if (e?.reload) setAttempt(a => a + 1);
     } finally {
       busy.current = false;
     }
@@ -361,7 +365,7 @@ export default function RequestSheet({navigation, route}) {
   };
   const leadingInline = () => (steps[0]?.type.inline ? withInline(0) : []);
   // Steps done in an earlier look at this request come first, by themselves.
-  const doneBefore = () => steps.map((s, p) => p).filter(p => run.wasDone(p) && !run.answered(p));
+  const doneBefore = () => steps.map((s, p) => p).filter(p => run.usesKept(p) && !run.answered(p));
 
   const tapStep = p => {
     if (busy.current) return;
@@ -378,6 +382,7 @@ export default function RequestSheet({navigation, route}) {
   // Try again: the checks and lookups; after the steps are done, only the reply.
   const retry = () => {
     if (problem.kind === 'undelivered') return go(steps.map((s, p) => p), null, problem);
+    if (problem.kind === 'unfinished') return go(doneBefore(), null, problem);
     setSend({phase: 'idle'});
     setAttempt(a => a + 1);
   };
@@ -507,9 +512,9 @@ export default function RequestSheet({navigation, route}) {
     return {
       label: words.label,
       disabled: words.disabled,
-      onPress: words.opens !== undefined ? () => openDetail(words.opens, nav) : () => tapStep(shownPos),
+      onPress: words.onPress ?? (words.opens !== undefined ? () => openDetail(words.opens, nav) : () => tapStep(shownPos)),
       testID: 'request-confirm',
-      loading: working && !confirm,
+      loading: (working && !confirm) || !!words.loading,
     };
   };
   const footer = problem ? (
@@ -558,7 +563,7 @@ export default function RequestSheet({navigation, route}) {
         visible={!!done}
         onClose={close}
         holdsAction
-        icon={<Icon name="personCheck48" />}
+        icon={<Icon name={done?.icon ?? 'personCheck48'} />}
         title={done?.title ?? ''}
         body={done?.body}
         testID="request-done"
