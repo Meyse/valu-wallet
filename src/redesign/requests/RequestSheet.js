@@ -120,6 +120,8 @@ export default function RequestSheet({navigation, route}) {
   const [send, setSend] = useState({phase: 'idle'});
   const deadlineRef = useRef(0);
   const runRef = useRef(null);
+  // The next check starts a new run from what is kept (another review went on meanwhile).
+  const renewRun = useRef(false);
   const busy = useRef(false);
   const leaving = useRef(false);
   const mounted = useRef(true);
@@ -163,7 +165,8 @@ export default function RequestSheet({navigation, route}) {
         if (!alive) return;
         if (!repeats && requestAnswered(hex)) return setCheck({phase: 'problem', problem: PROBLEM.answered, requester});
         const views = steps.map(s => s.type.read({request, detail: s.detail, index: s.index}));
-        if (!runRef.current) runRef.current = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex)});
+        if (!runRef.current || renewRun.current) runRef.current = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex)});
+        renewRun.current = false;
         if (!secret && !leaving.current) {
           const first = {view: views[0], requester, destination, request};
           rememberRequest(
@@ -174,7 +177,7 @@ export default function RequestSheet({navigation, route}) {
               title: requester.name,
               body: combined ? `Asks you to ${inOrder(steps.map(s => s.type.verb))}` : steps[0].type.homeLine(first),
               ...(link ? {link} : null),
-              ...(skipBackup ? {skipBackup: true} : null),
+              skipBackup,
             },
             owner,
           );
@@ -316,6 +319,7 @@ export default function RequestSheet({navigation, route}) {
           identityKey,
           sessionScope,
           assertActive,
+          assertInTime: assertTimes,
           resumed: run.wasDone(p),
         });
       }
@@ -346,7 +350,7 @@ export default function RequestSheet({navigation, route}) {
       if (e?.problem) return setSend({phase: 'idle', problem: e.problem});
       if (delivering) return setSend({phase: 'idle', problem: notDelivered(e, run.hasSent())});
       const known = problemOf(e);
-      if (known.kind === 'expired') return setSend({phase: 'idle', problem: known});
+      if (known.kind === 'expired') return setSend({phase: 'idle', problem: run.hasSent() ? notDelivered(e, true) : known});
       setSend({phase: 'idle', error: e?.plain ? e.message : isNetworkFailure(e) ? PROBLEM.offline.text : 'This did not work. Nothing was sent. Try again.'});
     } finally {
       busy.current = false;
@@ -378,6 +382,10 @@ export default function RequestSheet({navigation, route}) {
   // Try again: the checks and lookups; after the steps are done, only the reply.
   const retry = () => {
     if (problem.kind === 'undelivered') return go(steps.map((s, p) => p), null, problem);
+    if (problem.kind === 'stale') {
+      renewRun.current = true;
+      setPos(null);
+    }
     setSend({phase: 'idle'});
     setAttempt(a => a + 1);
   };

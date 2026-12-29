@@ -238,6 +238,44 @@ it('two sheets of one request, both open before the first broadcast: one transac
   expect(mockBroadcast).toHaveBeenCalledTimes(1);
 });
 
+it('a second review with another ID does not answer for the transaction of the first', async () => {
+  world.linked = [ALICE, BOB];
+  world.onPost = n => n === 1 && fails(500)();
+  const hex = hexOf(await oneChange());
+  const [a, b] = [await open(hex), await open(hex)];
+  await press(b.tree, 'request-id');
+  await press(b.tree, `request-id-VRSCTEST-${BOB.iAddress}`);
+  await confirmChange(a.tree);
+  await until(() => problemIn(a.tree));
+  await confirmChange(b.tree);
+  await until(() => problemIn(b.tree));
+  expect(problemIn(b.tree).text).toContain('went on in another place');
+  expect(world.posts).toHaveLength(1);
+  // Try again starts from what is kept: the ID of the transaction.
+  await press(b.tree, 'request-retry');
+  await until(() => problemIn(b.tree)?.text.includes('did not go out yet'));
+  await press(b.tree, 'request-retry');
+  await until(() => find(b.tree, 'request-done'));
+  expect(mockBroadcast).toHaveBeenCalledTimes(1);
+  expect((await readAnswer(world.posts[1].body)).signer).toBe(ALICE.iAddress);
+});
+
+it('broadcasts nothing when the request expires during the wait for the file', async () => {
+  const expires = Math.floor(Date.now() / 1000) + 600;
+  const hex = hexOf(await signedRequest({details: [signInDetail({expires}), changeDetail()]}));
+  const {tree} = await open(hex);
+  await press(tree, 'request-confirm');
+  await until(() => find(tree, 'change-page'));
+  let clock;
+  world.onFile = () => { clock = clock ?? jest.spyOn(Date, 'now').mockReturnValue((expires + 1) * 1000); };
+  await confirmChange(tree);
+  await until(() => problemIn(tree));
+  clock.mockRestore();
+  expect(problemIn(tree).title).toBe('Request expired');
+  expect(mockBroadcast).not.toHaveBeenCalled();
+  expect(requests.progressOf(hex)).toBeNull();
+});
+
 it('broadcasts nothing for a request the file says is answered, when this session could not read it', async () => {
   const hex = hexOf(await oneChange());
   const first = await open(hex);

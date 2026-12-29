@@ -3,7 +3,8 @@
 // In memory for the open session, and kept per profile (Max 2026-12-17: "that should indeed
 // survive"; see "Kept per profile" below), so an app restart shows them again. No server or push
 // channel exists for them.
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
+import {AppState} from 'react-native';
 import {useSelector, useStore} from 'react-redux';
 import createHash from 'create-hash';
 import {GenericRequest} from 'verus-typescript-primitives';
@@ -164,16 +165,19 @@ export async function changeProgress(hex, change, owner = null, {sent = null} = 
   if (!ownerIsCurrent(owner) || !scope || !scopeIsCurrent(scope)) return {ok: false, error: new Error('No open profile.')};
   const ref = requestRef(hex);
   let data = null;
+  let found = null;
   try {
     const {updateAttestationTypeForUser} = require('../../actions/actions/attestations/dispatchers/attestations');
     await updateAttestationTypeForUser(scope.accountHash, KEPT_REQUESTS_TYPE, stored => {
       const doc = prunedKept(stored);
       const now = (doc.progress || []).find(p => p.ref === ref)?.data ?? null;
-      data = change({data: newerProgress(now, progress.get(ref)), answered: doc.answered.some(a => a.ref === ref)});
+      found = newerProgress(now, progress.get(ref));
+      data = change({data: found, answered: doc.answered.some(a => a.ref === ref)});
       return prunedKept({...doc, progress: [...(data ? [{ref, at: Date.now(), data}] : []), ...withoutProgress(doc, ref)]});
     });
   } catch (error) {
-    if (sent && scopeIsCurrent(scope)) progress.set(ref, sent);
+    // What the file holds is known from now on, also when this session had not read it.
+    if (scopeIsCurrent(scope) && (sent || found)) progress.set(ref, sent ?? found);
     return {ok: false, error};
   }
   if (!scopeIsCurrent(scope)) return {ok: false, error: new Error('The profile changed.')};
@@ -220,6 +224,18 @@ export function clearRequests() {
 
 export const openRequests = () => open;
 
+// The time (ms) a request expires, or null.
+const expiryOf = ({hex, link}) => {
+  if (link) return null;
+  try {
+    const times = parseRequestHex(hex).details.map(d => (d.data?.hasExpiryTime?.() ? d.data.expiryTime.toNumber() * 1000 : null)).filter(Number.isFinite);
+    return times.length ? Math.min(...times) : null;
+  } catch (e) {
+    return null;
+  }
+};
+
+// The open requests that have not expired; one that expires while Home shows it leaves by itself.
 export function useOpenRequests() {
   const [list, setList] = useState(open);
   useEffect(() => {
@@ -227,7 +243,22 @@ export function useOpenRequests() {
     setList(open);
     return () => listeners.delete(setList);
   }, []);
-  return list;
+  const times = useMemo(() => list.map(expiryOf), [list]);
+  // The clock moves at the next expiry and when the app comes to the front (a timer stops behind).
+  const [now, setNow] = useState(() => Date.now());
+  const next = times.reduce((soonest, t) => (t != null && t > now && (soonest == null || t < soonest) ? t : soonest), null);
+  useEffect(() => {
+    if (next == null) return undefined;
+    const tick = () => setNow(Date.now());
+    // setTimeout takes at most 2^31 - 1 ms; a later expiry waits in steps.
+    const timer = setTimeout(tick, Math.min(Math.max(next - Date.now(), 0) + 1, 2 ** 31 - 1));
+    const sub = AppState.addEventListener('change', state => state === 'active' && tick());
+    return () => {
+      clearTimeout(timer);
+      sub.remove();
+    };
+  }, [next, now]);
+  return useMemo(() => list.filter((r, i) => times[i] == null || times[i] > now), [list, times, now]);
 }
 
 // ---- Kept per profile -------------------------------------------------------------------------
