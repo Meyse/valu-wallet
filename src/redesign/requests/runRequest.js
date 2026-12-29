@@ -50,7 +50,7 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
       if (used) throw new Error('A step broadcasts at most once.');
       used = true;
       if (keptAt(pos)?.state === 'sent') return keptAt(pos).value;
-      const kept = canResume(pos) ? keptAt(pos).value : null;
+      let kept = canResume(pos) ? keptAt(pos).value : null;
       // Each reservation has its own name. Only its owner may write or free it: another sheet can have let
       // it go meanwhile and hold a newer transaction in its place.
       const id = kept ? keptAt(pos).id : `${by}/${(reservations += 1)}`;
@@ -61,6 +61,8 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
         if (kept) {
           const own = data?.steps?.[key];
           if (own?.state !== 'started' || own.id !== id) throw refusal('OTHER');
+          // As the file has it now: another sheet can have handed it over since this one read it.
+          kept = own.value;
           return data;
         }
         taken = data?.steps?.[key]?.state && !neverSent(pos, data.steps[key]) ? data : null;
@@ -79,13 +81,22 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
         if (taken || reserved.error?.code === 'OTHER_ID') throw problemError(PROBLEM.stale);
         throw plain('Valu Wallet could not save this step, so it sent nothing. Try again.', 'NOT_SENT');
       }
-      const release = () =>
-        change(({data}) => {
+      // What this sheet read or wrote last. When the file has anything else, another sheet went on with
+      // this transaction: then this one neither writes over it nor frees the step.
+      let last = JSON.stringify(kept ?? null);
+      const isMine = own => own?.id === id && own.state === 'started' && JSON.stringify(own.value ?? null) === last;
+      // Resolves to false when the step is not this sheet's to free.
+      const release = async () => {
+        let mine = true;
+        await change(({data}) => {
           if (!data) return null;
           const {[key]: own, ...rest} = data.steps;
-          if (own?.id !== id || own.state !== 'started') return data;
+          mine = !own || isMine(own);
+          if (!mine) return data;
           return Object.values(rest).some(s => s.state) ? {...data, steps: rest} : null;
         });
+        return mine;
+      };
       try {
         // The wait for the file can take the request past its session or its expiry.
         assertActive();
@@ -99,17 +110,18 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
       const keep = async next => {
         const out = await change(({data}) => {
           const own = data?.steps?.[key];
-          if (own?.id !== id || own.state !== 'started') throw refusal('GONE');
+          if (!isMine(own)) throw refusal('GONE');
           return {...data, steps: {...data.steps, [key]: {...own, state: 'started', value: next}}};
         });
         if (!out.ok) throw plain('Valu Wallet could not save this step. Try again.', 'NOT_SAVED');
+        last = JSON.stringify(next);
       };
       let value;
       try {
         value = await fn({kept, keep});
       } catch (e) {
         if (e?.code === 'NOT_SENT') {
-          await release();
+          if (!(await release())) throw problemError(PROBLEM.stale);
           throw Object.assign(e, {plain: true});
         }
         // It may have gone out: this step never makes another transaction.

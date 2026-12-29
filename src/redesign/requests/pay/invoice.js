@@ -10,6 +10,7 @@ import {addressIsBlocked} from '../../../utils/addressBlocklist';
 import {selectAddressBlocklist} from '../../../selectors/settings';
 import {I_ADDRESS_VERSION, R_ADDRESS_VERSION} from '../../../utils/constants/constants';
 import {convertFqnToDisplayFormat} from '../../../utils/fullyqualifiedname';
+import VrpcProvider from '../../../utils/vrpc/vrpcInterface';
 import {PROBLEM, problemError} from '../problems';
 import {amountText} from '../amounts';
 
@@ -99,6 +100,11 @@ export function destinationOf(address) {
 
 export async function chainHeight(systemId) {
   return resultOf(await getInfo(systemId)).longestchain;
+}
+
+// The height now, not an answer that the app kept (vrpcCachePolicy.js keeps one for a second).
+export async function chainHeightNow(systemId) {
+  return resultOf(await VrpcProvider.getVerusIdInterface(systemId).interface.getInfo()).longestchain;
 }
 
 export function assertInvoiceOpen(view, height) {

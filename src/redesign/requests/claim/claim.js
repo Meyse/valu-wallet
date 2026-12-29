@@ -28,6 +28,7 @@ import {
   preflightSpendableKeyClaim,
   spendableKeyDetailsOrdinalToMnemonic,
   spendableKeyDetailsRequiresPassword,
+  sumUtxoBalances,
 } from '../../../utils/spendableKey/spendableKey';
 import {isNetworkFailure} from '../../credentials/credentialRequests';
 import {problemError} from '../problems';
@@ -104,34 +105,32 @@ const idName = i => (i.fullyQualifiedName ? convertFqnToDisplayFormat(i.fullyQua
 const nameIn = system => id => knownTicker(id) ?? system.currencies.find(c => c.currencyId === id)?.display?.name ?? id;
 
 // Where the funds of a transaction land: {address|currency: sats}, read from the transaction that is signed.
-// What its summary has on top of that stays on the claimed VerusID.
-function landsAt(tx) {
+// What the claimed VerusID holds and the transaction does not spend stays on it.
+function landsAt(tx, identities) {
   const out = {};
   const add = (address, id, sats) => {
     if (new BigNumber(sats).isGreaterThan(0)) out[`${address}|${id}`] = new BigNumber(out[`${address}|${id}`] ?? 0).plus(sats).toFixed(0);
   };
-  const seen = {};
   for (const o of Transaction.fromHex(tx.txHex, networks.verus).outs) {
     const {values, destinations} = smarttxs.unpackOutput(o, tx.systemId, false, true);
-    for (const [id, v] of Object.entries(values)) {
-      seen[id] = new BigNumber(seen[id] ?? 0).plus(v.toString());
-      add(destinations[0], id, v.toString());
-    }
+    for (const [id, v] of Object.entries(values)) add(destinations[0], id, v.toString());
   }
-  if (tx.identity) for (const o of tx.outputs || []) add(tx.identity.identityAddress, o.currencyId, new BigNumber(o.satoshis).minus(seen[o.currencyId] ?? 0));
+  const claimed = tx.identity && identities.find(i => i.identityAddress === tx.identity.identityAddress);
+  const left = (claimed?.utxos ?? []).filter(u => !tx.inputs.some(i => i.txid === u.txid && i.outputIndex === u.outputIndex));
+  for (const [id, sats] of sumUtxoBalances(tx.systemId, left)) add(claimed.identityAddress, id, sats);
   return out;
 }
 
 // What the page shows, plain values only: it is compared with a new look at the tap.
 function modelOf(plan, transactions, privateBySystem) {
+  const systemOf = id => plan.systems.find(s => s.systemId === id);
   const received = new Map();
   for (const tx of transactions) {
-    for (const [place, sats] of Object.entries(landsAt(tx))) {
+    for (const [place, sats] of Object.entries(landsAt(tx, systemOf(tx.systemId).identities))) {
       const key = `${tx.systemId}|${place}`;
       received.set(key, new BigNumber(received.get(key) ?? 0).plus(sats));
     }
   }
-  const systemOf = id => plan.systems.find(s => s.systemId === id);
   const funds = [...received]
     .filter(([, sats]) => sats.isGreaterThan(0))
     .map(([key, sats]) => {
@@ -181,7 +180,7 @@ export async function openKey({request, detail, keepPrivate = false}) {
   // Funds move without their ID when the ID was not seen: look again first.
   if (unsure) throw offline();
   if (full.some(s => s.identities.some(i => i.unsupportedReason))) {
-    throw problem('Cannot claim this link', 'It holds a VerusID that is not active or that needs more than one signature. Nothing was claimed.');
+    throw problem('Cannot claim this link', 'It holds a VerusID that is not active, needs more than one signature, or is ruled by a control token. Nothing was claimed.');
   }
   const busy = await Promise.all(full.map(s => waiting(s, true)));
   const systems = full.filter((s, i) => !busy[i]);

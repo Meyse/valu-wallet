@@ -19,12 +19,15 @@ const mockLink = jest.fn();
 jest.mock('../../../actions/actions/services/dispatchers/verusid/verusid', () => ({linkVerusId: (...a) => mockLink(...a)}));
 jest.mock('../../../actions/actions/channels/verusid/dispatchers/VerusidWalletReduxManager', () => ({updateVerusIdWallet: jest.fn()}));
 jest.mock('../../../actions/actions/intervals/dispatchers/lifecycleManager', () => ({clearChainLifecycle: jest.fn(), refreshActiveChainLifecycles: jest.fn()}));
+const mockAlert = jest.fn();
+jest.mock('../../../actions/actions/alert/dispatchers/alert', () => ({createAlert: (...a) => mockAlert(...a), resolveAlert: jest.fn()}));
 const mockStored = jest.fn();
 jest.mock('../../../utils/deeplink/pendingDeeplinkStorage', () => ({
   ...jest.requireActual('../../../utils/deeplink/pendingDeeplinkStorage'),
   savePendingDeeplinkRequest: (...a) => mockStored(...a),
 }));
-jest.mock('../../../utils/deeplink/isDeeplinkHandlerInstalled', () => ({isDeeplinkHandlerInstalled: async () => false}));
+const mockInstalled = jest.fn(async () => false);
+jest.mock('../../../utils/deeplink/isDeeplinkHandlerInstalled', () => ({isDeeplinkHandlerInstalled: () => mockInstalled()}));
 const mockCamera = {};
 jest.mock('../../components/safeCamera', () => ({
   CameraScope: ({scan, children}) => {
@@ -197,6 +200,27 @@ describe('a link with a VerusID', () => {
     await until(() => done(tree));
     expect(find(tree, 'request-done').props.body).toContain('You claimed 0.9999 VRSCTEST and gift.VRSCTEST@.');
     expect(paidIn(sentTx())[gift.identity.identityaddress][TESTNET]).toBe(99980000);
+  });
+
+  it('claims nothing when a control token of somebody else rules the ID', async () => {
+    const {IDENTITY_FLAG_TOKENIZED_CONTROL} = require('verus-typescript-primitives');
+    give(KEY, {sats: 100000000});
+    giveIdentity(KEY, {flags: IDENTITY_FLAG_TOKENIZED_CONTROL.toNumber()});
+    const {tree} = await open(await link());
+    expect(problemIn(tree)?.title).toBe('Cannot claim this link');
+    expect(sentCount()).toBe(0);
+  });
+
+  it('shows the funds that stay on the claimed ID next to what goes to the wallet', async () => {
+    give(KEY, {sats: 100000000});
+    const gift = giveIdentity(KEY, {recovery: BOB.iAddress});
+    give(gift.identity.identityaddress, {sats: 50000000});
+    const {tree} = await open(await link());
+    expect(problemIn(tree)).toBeUndefined();
+    expect(textOf(tree)).toContain('0.9999');
+    expect(textOf(tree)).toContain('0.50 VRSCTEST');
+    expect(textOf(tree)).toContain('You receive this too, on gift.VRSCTEST@');
+    expect(factsOf(tree)['Balance on the link']).toBe('1.50 VRSCTEST');
   });
 
   it('claims nothing when one ID needs more signatures', async () => {
@@ -421,6 +445,32 @@ it('the parser of links does not store a key next to a request of the old screen
   request.details.push(new CreateWalletBackupDetailsOrdinalVDXFObject({data: new CreateWalletBackupDetails()}));
   request.setFlags();
   expect([alone, hexOf(request), 'aa'].map(isSecretLink)).toEqual([true, true, false]);
+});
+
+it('a hand-off to the other app that fails says so without the link', async () => {
+  const {runSaga, stdChannel} = jest.requireActual('redux-saga');
+  const {Alert, Linking} = require('react-native');
+  const {mockStore, patchDeeplink} = require('../testKit');
+  const {parseGeneric} = require('../registry');
+  const {VALU_MOBILE_GENERIC_REQUEST_HANDLER_ID} = require('verus-typescript-primitives');
+  const request = parseGeneric(await link());
+  request.preferredHandler = VALU_MOBILE_GENERIC_REQUEST_HANDLER_ID;
+  request.setFlags();
+  const url = request.toWalletDeeplinkUri();
+  mockInstalled.mockResolvedValueOnce(true);
+  jest.spyOn(Alert, 'alert').mockImplementation((title, text, buttons) => buttons[1].onPress());
+  jest.spyOn(Linking, 'openURL').mockImplementation(async to => { throw new Error(`Unable to open URL: ${to}`); });
+  patchDeeplink({url, requestId: 8, parsingUrl: true});
+  const channel = stdChannel();
+  const task = runSaga({channel, getState: mockStore.getState, dispatch: () => {}}, require('../../../sagas/deeplink').default);
+  channel.put({type: 'SET_DEEPLINK_URL', payload: {url}});
+  await until(() => mockAlert.mock.calls.length > 0);
+  await new Promise(r => setImmediate(r));
+  task.cancel();
+  expect(Linking.openURL).toHaveBeenCalled();
+  const secret = url.split('/').pop().slice(10, 60);
+  expect(JSON.stringify([logged, world.actions, mockAlert.mock.calls])).not.toContain(secret);
+  expect(mockAlert.mock.calls[0][1]).toBe('The request could not be opened in Valu Mobile. Try again, or open it here.');
 });
 
 it('the parser of links does not store a link that holds a key, and hands it to the claim sheet', async () => {

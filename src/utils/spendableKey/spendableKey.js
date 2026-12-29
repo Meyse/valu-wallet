@@ -46,9 +46,11 @@ import {
   verifyPendingIdentityFundingAtActiveHeight,
 } from './durableBroadcast';
 import {
+  assertGiftIdentitySupported,
   getCurrencyDisplay,
   getIdentityFromResult,
   getIdentityPrimaryAddresses,
+  giftIdentityControlError,
   toCurrencyTransferOutputs,
   toTransferDestination,
 } from './claimHelpers';
@@ -288,7 +290,7 @@ const isPureNativeUtxo = systemId => utxo => {
   );
 };
 
-const sumUtxoBalances = (systemId, utxos) => {
+export const sumUtxoBalances = (systemId, utxos) => {
   const balances = new Map();
 
   for (const utxo of utxos) {
@@ -672,7 +674,7 @@ const getClaimableIdentities = (identityResults, claimAddress) => {
         identity.minimumsignatures || identity.minimumSignatures || 0,
       );
       const active = result.status == null || result.status === 'active';
-      let unsupportedReason = null;
+      let unsupportedReason = giftIdentityControlError(identity);
 
       if (!active) {
         unsupportedReason = 'Identity is not active.';
@@ -1304,6 +1306,7 @@ const applyClaimedIdentityAddresses = ({
   privateAddress,
   removePrivateAddress,
 }) => {
+  assertGiftIdentitySupported(identity);
   identity.setPrimaryAddresses([destinationAddress]);
 
   if (privateAddress) {

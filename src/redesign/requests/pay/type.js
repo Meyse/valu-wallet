@@ -4,7 +4,7 @@ import {withTimeLimit} from '../../credentials/credentialRequests';
 import {expireCoinData} from '../../../actions/actionCreators';
 import {API_GET_BALANCES, API_GET_FIATPRICE, API_GET_TRANSACTIONS} from '../../../utils/constants/intervalConstants';
 import {amountText} from '../amounts';
-import {askedText, assertInvoiceOpen, assertNotBlocked, chainHeight, viewOf} from './invoice';
+import {askedText, assertInvoiceOpen, assertNotBlocked, chainHeight, chainHeightNow, viewOf} from './invoice';
 import {notSent} from '../signedBatch';
 import {changeOf, reviewAgain, sendPayment} from './payment';
 import {PayPage, PayWithPage} from './PayPage';
@@ -82,7 +82,7 @@ export default {
       // Another sheet of an invoice that can be paid again paid it while this one was open. Read here: the
       // step is reserved now, so no other sheet can pay between this and the send.
       if (!kept && lastPaidAt(request) !== loaded.lastPaid) throw notSent('You paid this request a moment ago. Look at it again.', {reload: true});
-      return sendPayment({option, transaction: fresh?.transaction, words, account: sessionScope.accountHash, assertActive, assertOpen: async () => assertInvoiceOpen(view, await chainHeight(view.root)), kept, keep});
+      return sendPayment({option, transaction: fresh?.transaction, words, account: sessionScope.accountHash, assertActive, assertOpen: async () => assertInvoiceOpen(view, await chainHeightNow(view.root)), kept, keep});
     });
     if (option) refreshCoin(option.coin.id);
     return {details: [], value: sent};

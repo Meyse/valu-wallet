@@ -424,6 +424,15 @@ describe('what stops a payment', () => {
     expect(sentCount()).toBe(0);
   });
 
+  it('a network fee above the planned one', async () => {
+    rich();
+    chain.overpay = 5000000;
+    const {tree} = await open(await asked());
+    await until(() => find(tree, 'pay-problem'));
+    expect(textOf(tree)).toContain('The network asks a fee that is too high.');
+    expect(button(tree).disabled).toBe(true);
+  });
+
   it('a lock while the confirm sheet is open', async () => {
     rich();
     const {tree} = await open(await asked());
@@ -673,6 +682,32 @@ describe('never twice', () => {
     expect(sentCount()).toBe(1);
   });
 
+  it('a sheet with an earlier copy of the saved payment does not let go of one that was handed over since', async () => {
+    rich();
+    rich();
+    const hex = await asked();
+    const first = await open(hex);
+    await review(first.tree);
+    // Signed and written down; the app closes before the handover.
+    let writes = 0;
+    world.onFile = () => { writes += 1; if (writes > 2) throw new Error('the app is gone'); };
+    await press(first.tree, 'request-confirm-send');
+    await until(() => problemIn(first.tree) || find(first.tree, 'request-error'));
+    world.onFile = null;
+    const saved = requests.progressOf(hex);
+    await restart();
+    const {tree} = await open(hex);
+    // Meanwhile another sheet handed it over, and its reply was lost.
+    const step = saved.steps['0:pay'];
+    const gone = {...step.value, batch: {...step.value.batch, transactions: step.value.batch.transactions.map(t => ({...t, broadcastAttempted: true}))}};
+    await requests.changeProgress(hex, () => ({...saved, steps: {'0:pay': {...step, value: gone}}}));
+    chain.lookupFails = true;
+    await press(tree, 'request-retry');
+    await until(() => !find(tree, 'request-retry')?.props.loading);
+    expect(requests.progressOf(hex)?.steps['0:pay']?.value?.batch.transactions[0].broadcastAttempted).toBe(true);
+    expect(problemIn(tree)?.title).toBe('Payment not confirmed');
+  });
+
   it('a node that is still catching up proves nothing', async () => {
     rich();
     const hex = await lostPayment(await asked(), 'before');
@@ -695,6 +730,25 @@ describe('never twice', () => {
     await until(() => problemIn(tree));
     expect(problemIn(tree).title).toBe('Request expired');
     expect(chain.offered).toEqual([]);
+    expect(requests.progressOf(hex)).toBeNull();
+  });
+
+  it('the last look at the height is a new one, right before the handover', async () => {
+    rich();
+    const VrpcProvider = require('../../../utils/vrpc/vrpcInterface').default;
+    const hex = await asked({expires: HEIGHT + 1});
+    const {tree} = await open(hex);
+    await review(tree);
+    // The cache of the app as it is, with an answer of a moment ago; the invoice ends at the last write.
+    const own = VrpcProvider.getLastNetworkResponseTime;
+    VrpcProvider.getLastNetworkResponseTime = () => Date.now();
+    let writes = 0;
+    world.onFile = () => { writes += 1; if (writes === 3) chain.height = HEIGHT + 2; };
+    await press(tree, 'request-confirm-send');
+    await until(() => done(tree) || problemIn(tree) || find(tree, 'request-error'));
+    VrpcProvider.getLastNetworkResponseTime = own;
+    expect(chain.offered).toEqual([]);
+    expect(problemIn(tree)?.title).toBe('Request expired');
     expect(requests.progressOf(hex)).toBeNull();
   });
 

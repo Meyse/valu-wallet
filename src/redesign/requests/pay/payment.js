@@ -2,6 +2,7 @@
 // screens: preflightCurrencyTransfer), the check at the tap, and the one send. What goes out is what the
 // confirm sheet showed: the transaction is made again at the tap, and any difference goes back to the page.
 import BigNumber from 'bignumber.js';
+import {networks, smarttxs, Transaction} from '@bitgo/utxo-lib';
 import {preflightCurrencyTransfer, signCurrencyTransfer} from '../../../utils/api/channels/vrpc/callCreators';
 import {broadcastPendingTransactions, createPendingBroadcast, createPendingBroadcastTransaction} from '../../../utils/spendableKey/durableBroadcast';
 import {isManyUtxoFundRawTransactionError} from '../../../utils/vrpc/fundRawTransactionError';
@@ -21,6 +22,21 @@ const refusalOf = (message, option) => {
   if (/verify presence of/i.test(message)) return plain('The VerusID that gets the payment is not on the network of the invoice.');
   return plain(`Valu Wallet could not prepare a payment with ${option.coin.display_ticker}. Try again, or pay with something else.`);
 };
+
+// The fee is the planned one (Verus Mobile, validateCurrencyTransferSpend): what the transfer itself says,
+// and at most the parent fee of the preflight on top, in the network's own currency.
+const PARENT_FEE = {small: 10000, token: 20000};
+function assertFee({hex, network, currency, output, fees}) {
+  const planned = {};
+  for (const out of Transaction.fromHex(hex, networks.verus).outs) {
+    for (const [id, v] of Object.entries(smarttxs.unpackOutput(out, network, false, true).fees)) planned[id] = new BigNumber(planned[id] ?? 0).plus(v.toString());
+  }
+  const parent = output.burn || output.convertto || output.exportto || currency === network ? PARENT_FEE.small : PARENT_FEE.token;
+  for (const [id, fee] of Object.entries(fees)) {
+    const most = new BigNumber(planned[id] ?? 0).plus(id === network ? parent : 0);
+    if (new BigNumber(fee).isGreaterThan(most)) throw plain('The network asks a fee that is too high. Nothing was paid. Try again later.');
+  }
+}
 
 // The payment that the page shows: {facts, transaction}. facts is plain JSON. Throws a plain error.
 export async function quotePayment({view, option, sats, to, state}) {
@@ -44,6 +60,7 @@ export async function quotePayment({view, option, sats, to, state}) {
     const most = new BigNumber(option.balance).minus(fees[option.coin.currency_id] ?? 0);
     throw plain(view.sats ? 'There is not enough on this address for the amount and the network fee. Pay with something else, or add funds.' : `With the network fee you can ${view.burn ? 'burn' : 'pay'} at most ${amountText(BigNumber.max(most, 0))} ${option.coin.display_ticker}.`);
   }
+  assertFee({hex, network: option.network, currency: option.coin.currency_id, output, fees});
   // Only the shown amount leaves, in the shown currency (the preflight checked the bytes against it).
   const others = Object.entries(validation.sent).some(([id, v]) => id !== made.currency && !new BigNumber(v).isZero());
   if (others || !new BigNumber(validation.sent[made.currency] ?? 0).isEqualTo(sats)) throw refusalOf('', option);
@@ -83,6 +100,10 @@ export const reviewAgain = message => plain(message, {reload: true});
 // assertOpen(): async, throws when the invoice has ended. It runs right before the first handover.
 export function sendPayment({option, transaction, words, account, assertActive, assertOpen, kept, keep, wait}) {
   let box = kept;
+  const write = async next => {
+    await keep({batch: next, words});
+    box = {batch: next, words};
+  };
   const attempt = async batch => {
     let pending = batch;
     if (!pending) {
@@ -94,15 +115,23 @@ export function sendPayment({option, transaction, words, account, assertActive, 
       pending = createPendingBroadcast({kind: 'invoice-payment', transactions: [signed], ownerAccountHash: account});
       assertActive();
     }
+    const handedOver = pending.transactions[0].broadcastAttempted === true;
     const {results} = await broadcastPendingTransactions({
       pendingBroadcast: pending,
-      persistPendingBroadcast: async next => {
-        await keep({batch: next, words});
-        box = {batch: next, words};
-      },
+      persistPendingBroadcast: write,
       assertCurrent: assertActive,
-      // One that was handed over before goes on also after the end of the invoice.
-      beforeSend: tx => (tx.broadcastAttempted ? undefined : assertOpen()),
+      // Runs before the attempt is marked and again after that write, right before the handover. One
+      // that was handed over before goes on also after the end of the invoice.
+      beforeSend: async (tx, current) => {
+        if (handedOver) return;
+        try {
+          await assertOpen();
+        } catch (e) {
+          // Nothing left the phone: the mark goes again. When it cannot, the result stays open.
+          if (tx.broadcastAttempted) await write({...current, transactions: current.transactions.map(({broadcastAttempted, ...t}) => t)});
+          throw e;
+        }
+      },
     });
     return {txid: results[0].txid, words: box.words};
   };
