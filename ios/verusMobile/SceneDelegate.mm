@@ -40,6 +40,50 @@ RCT_EXPORT_METHOD(setPromptOpen:(BOOL)open)
 
 @end
 
+// The Appearance setting of the app: "system" (as the phone), "light" or "dark". JS side:
+// src/redesign/theme/appearanceMode.js. The window has the style, so all in it follows: the colours
+// (React Native reports the change to JS), the keyboard, sheets, alerts and the app switcher cover.
+static NSString *const kAppearanceKey = @"valu.appearance.mode";
+
+static NSString *storedAppearance(void)
+{
+  return [NSUserDefaults.standardUserDefaults stringForKey:kAppearanceKey] ?: @"system";
+}
+
+static UIUserInterfaceStyle appearanceStyle(NSString *mode)
+{
+  if ([mode isEqualToString:@"dark"]) return UIUserInterfaceStyleDark;
+  if ([mode isEqualToString:@"light"]) return UIUserInterfaceStyleLight;
+  return UIUserInterfaceStyleUnspecified;
+}
+
+@interface ValuAppearance : NSObject <RCTBridgeModule>
+@end
+
+@implementation ValuAppearance
+
+RCT_EXPORT_MODULE();
+
++ (BOOL)requiresMainQueueSetup
+{
+  return NO;
+}
+
+- (NSDictionary *)constantsToExport
+{
+  return @{@"mode" : storedAppearance()};
+}
+
+RCT_EXPORT_METHOD(setMode:(NSString *)mode)
+{
+  [NSUserDefaults.standardUserDefaults setObject:mode forKey:kAppearanceKey];
+  dispatch_async(dispatch_get_main_queue(), ^{
+    UIApplication.sharedApplication.delegate.window.overrideUserInterfaceStyle = appearanceStyle(mode);
+  });
+}
+
+@end
+
 @interface SceneDelegate ()
 @property (nonatomic, strong) UIView *cover;
 @end
@@ -92,6 +136,8 @@ RCT_EXPORT_METHOD(setPromptOpen:(BOOL)open)
   }
 
   self.window = [[UIWindow alloc] initWithWindowScene:windowScene];
+  // Before the first frame.
+  self.window.overrideUserInterfaceStyle = appearanceStyle(storedAppearance());
   // Native modules, including Reanimated's keyboard observer, read this property.
   appDelegate.window = self.window;
   // Cold links must reach getInitialURL through the bridge's launch options,

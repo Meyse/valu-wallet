@@ -34,6 +34,7 @@ import {useProfileTabImages} from './useProfileTabImages';
 import {AccountsProvider} from '../accounts/AccountsContext';
 import AccountTab from '../accounts/AccountTab';
 import ManageAccounts from '../accounts/ManageAccounts';
+import AppearanceScreen from '../accounts/AppearanceScreen';
 import SecurityScreen from '../accounts/SecurityScreen';
 import ChangePassword from '../accounts/ChangePassword';
 import {accountInitial} from '../accounts/accountList';
@@ -283,6 +284,7 @@ function MainStack() {
         <Stack.Screen name="RedesignBackup" component={BackupNavigator} options={reduceMotion ? BACKUP_OPTIONS_STILL : BACKUP_OPTIONS} />
         <Stack.Screen name="RedesignManageAccounts" component={ManageAccounts} />
         <Stack.Screen name="RedesignSecurity" component={SecurityScreen} />
+        <Stack.Screen name="RedesignAppearance" component={AppearanceScreen} />
         <Stack.Screen name="RedesignChangePassword" component={ChangePassword} />
         {NATIVE_SHEET ? null : <Stack.Screen name="RedesignEditProfile" component={EditProfile} />}
         <Stack.Screen name="RedesignAddAccount" component={AddAccount} options={{gestureEnabled: false}} />

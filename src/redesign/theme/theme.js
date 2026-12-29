@@ -1,4 +1,5 @@
-// The colours of the redesign follow the phone's appearance setting (DESIGN.md, Colour).
+// The colours of the redesign follow the phone's appearance setting, or the Appearance setting of
+// the app (appearanceMode.js, which gives the whole app that style). DESIGN.md, Light set.
 //   const styles = useStyles();   from `const useStyles = themedStyles(colors => ({...}))`
 //   const colors = useColors();   for a colour in JSX
 // Both are hooks on the live setting: a change while the app runs renders the open screen again

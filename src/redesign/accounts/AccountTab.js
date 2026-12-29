@@ -1,6 +1,6 @@
 // T1, T2, T3: the Account tab, the place of the open account (Paper page "Accounts - switcher and
 // Add profile", draft 2026-12-08). The pill opens "Select profile". The Settings rows live here
-// (Max, 2026-12-08): Edit profile (2026-12-17), Recovery, Security, Lock wallet, Old wallet UI. Remove account: the open
+// (Max, 2026-12-08): Edit profile (2026-12-17), Recovery, Security, Appearance (2026-12-29), Lock wallet, Old wallet UI. Remove account: the open
 // account only, never the last one ("Only account").
 import React, {useCallback, useState} from 'react';
 import {Pressable, ScrollView, View} from 'react-native';
@@ -16,6 +16,7 @@ import {setRedesignEnabled} from '../state/redesignState';
 import {TAB_BAR_CLEARANCE} from '../home/tabBarMetrics';
 import {DebugRows} from '../home/SettingsScreen';
 import {type} from '../theme/tokens';
+import {appearanceLabel, useAppearanceMode} from '../theme/appearanceMode';
 import {themedStyles, useColors} from '../theme/theme';
 import {GradientOutline, ProfileIcon, ProfilePhoto, useShownProfile} from './AccountUi';
 import {useValuIdRecheck} from '../state/valuIdClaim';
@@ -83,6 +84,7 @@ export default function AccountTab({navigation}) {
   // The cached OS answer (logic/biometryCache.js): the Security row's state is in the first frame.
   const biometry = useBiometry(navigation);
   const [locking, setLocking] = useState(false);
+  const appearance = useAppearanceMode();
 
   const refreshBackups = ctx?.refreshBackups;
   useFocusEffect(
@@ -215,6 +217,14 @@ export default function AccountTab({navigation}) {
           />
         </Card>
         <Card>
+          {/* The setting of the whole app: light, dark or as the phone (Max, 2026-12-29). */}
+          <Row
+            title="Appearance"
+            value={appearanceLabel(appearance)}
+            onPress={() => navigation.navigate('RedesignAppearance')}
+            testID="account-appearance"
+          />
+          <Divider />
           <Row title="Lock Valu Wallet" chevron={false} onPress={lock} busy={locking} testID="account-lock" />
           <Divider />
           <Row title="Old wallet UI" onPress={() => setRedesignEnabled(false)} testID="account-old-ui" />

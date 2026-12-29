@@ -99,6 +99,7 @@ same subject.
 | 2026-12-25 | The app is called "Valu Wallet" again (Max, after word from the owner): the icon name, the system permission texts and all app text say "Valu Wallet" where they said "ValuMe" ("Lock Valu Wallet", "Valu Wallet is locked", "Welcome to Valu Wallet"). Replaces the name "ValuMe" in the rows of 2026-12-16 to 2026-12-21; their other rules stay. "Profile" for a wallet stays. The route and file name `WelcomeValuMe` stay. The start screen title is "Own your identity" (was "Take control of your identity"). |
 | 2026-12-25 | Light mode (Max: "Grouped grey, but with the blue buttons ... that will be the light mode - dark mode we keep as is"): the app follows the phone's appearance setting, with no switch in the app. Light: a pale grey page, white cards and sheets, no outline and no shadow; every main button is blue (`#0A5FC6`) with a white label, the second button is neutral grey. Dark does not change, value for value. Replaces "Forced dark until light mode" (2026-12-16) and, for the light set only, the button colours of 2026-12-15. See [Light set](#light-set). |
 | 2026-12-25 | Valu blue in dark mode too (Max: "make dark mode blue too"): the start and lock screens, the onboarding, the backup flow and the HumanPass sheet have the blue background, and the logo is the real one on a white tile, as the app icon. All other dark values stay. See [Valu blue](#valu-blue). |
+| 2026-12-29 | Appearance setting (Max: "have a setting in the settings to change it"): the Profile tab has a row "Appearance" with its value. It opens a page with three choices: "Same as phone" (the default), "Light" and "Dark". A choice works at once and stays after a restart. It is for the whole app, not for one profile. Replaces "no switch in the app" of 2026-12-25. See [Character](#character). |
 
 ### Artboards
 
@@ -126,15 +127,20 @@ into tokens.
 
 ## Character
 
-- Dark and light, as the phone is set (decision 2026-12-25). Every artboard is
+- Dark and light, as the phone is set (decision 2026-12-25) or as the user
+  chose in Profile / Appearance (decision 2026-12-29). Every artboard is
   dark (`#292929`); the light set is in [Light set](#light-set). The values in
   the rest of this document are those of the dark set.
 - The system UI follows too: the keyboard, alerts, action sheets, pickers,
   sheets, Liquid Glass, bar icons, launch screens and the iOS app switcher
   cover, also in the old wallet UI (its own surfaces stay light in both
   settings). Nothing forces a style: no `UIUserInterfaceStyle` in
-  `ios/verusMobile/Info.plist`, no `setDefaultNightMode` on Android (AppTheme
-  and SplashTheme are DayNight; `values-night` has the dark launch colours).
+  `ios/verusMobile/Info.plist` (AppTheme and SplashTheme on Android are
+  DayNight; `values-night` has the dark launch colours). Only the Appearance
+  setting does, in the native module `ValuAppearance` (JS:
+  `theme/appearanceMode.js`): the style of the window on iOS, the night mode of
+  the app on Android. The launch screen on iOS, and on Android 11 and older,
+  always follows the phone: the system draws it before the app runs.
   The Android keyboard colour stays the choice of the keyboard app.
 - One colour moment per screen. The onboarding screens share one large, soft,
   slowly changing gradient background at the top. The tab screens use no
@@ -194,8 +200,8 @@ The zero balance uses a colour with alpha, not node opacity: the digits
 ### Light set
 
 Decision of 2026-12-25 (Max: "Grouped grey, but with the blue buttons"; dark
-mode "we keep as is"). The app follows the appearance setting of the phone; it
-has no switch of its own. All values are in `src/redesign/theme/tokens.js`
+mode "we keep as is"). The app follows the appearance setting of the phone, or
+the choice in Profile / Appearance. All values are in `src/redesign/theme/tokens.js`
 (`palettes`), and the tables above stay the source of the dark set.
 
 - The look: a pale grey page (`#F2F2F7`), white cards, lists and sheets, no

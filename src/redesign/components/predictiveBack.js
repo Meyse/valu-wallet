@@ -24,6 +24,7 @@ export const PREVIEW_ROUTES = [
   'RedesignCoin',
   'RedesignManageAccounts',
   'RedesignSecurity',
+  'RedesignAppearance',
   'RedesignChangePassword',
   'RedesignActivity',
 ];
