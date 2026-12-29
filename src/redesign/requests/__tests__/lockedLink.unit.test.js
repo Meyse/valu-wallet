@@ -235,43 +235,6 @@ describe('a link from before the unlock', () => {
     expect(rows().sort()).toEqual([first.hex, second.hex].sort());
   });
 
-  it('two links in one moment: the second one waits until the first one was read', async () => {
-    const {updateDeeplinkUrl} = require('../../../actions/actions/deeplink/dispatchers/deeplinkListener');
-    await show(false);
-    await unlock();
-    const [first, second] = [link(), link()];
-    updateDeeplinkUrl(first.url);
-    updateDeeplinkUrl(second.url);
-    await wait(500);
-    expect(sheets()).toEqual([second.hex]);
-    expect(rows().sort()).toEqual([first.hex, second.hex].sort());
-  });
-
-  it('a lock ends the turn of a link that waited for another one: the next profile never gets it', async () => {
-    const {updateDeeplinkUrl} = require('../../../actions/actions/deeplink/dispatchers/deeplinkListener');
-    await show(false);
-    await unlock();
-    updateDeeplinkUrl(link().url);
-    updateDeeplinkUrl(link().url);
-    await Promise.resolve();
-    store.dispatch({type: 'SIGN_OUT'});
-    await wait(1000);
-    await unlock();
-    expect([sheets(), store.getState().deeplink.url]).toEqual([[], null]);
-    // The same for links that came while it was locked, once it was open.
-    store.dispatch({type: 'SIGN_OUT'});
-    await wait(1000);
-    updateDeeplinkUrl(link().url);
-    updateDeeplinkUrl(link().url);
-    await Promise.resolve();
-    store.dispatch({type: 'AUTHENTICATE_USER', activeAccount: mockAccount, sessionKey: 'k'});
-    store.dispatch({type: 'SIGN_IN_USER'});
-    store.dispatch({type: 'SIGN_OUT'});
-    await wait(1000);
-    await unlock();
-    expect([sheets(), store.getState().deeplink.url]).toEqual([[], null]);
-  });
-
   it('a session that ends before its Home came: the link does not open in the next one', async () => {
     await show(false);
     await send(setDeeplinkUrl(link().url));
@@ -297,33 +260,6 @@ describe('a link from before the unlock', () => {
     handler.mockRestore();
     await wait(300);
     expect([sheets(), store.getState().deeplink]).toMatchObject([[], {url: null, id: null, parsingUrl: false}]);
-  });
-
-  it('the question "Open in Valu Mobile?" is open: the next link waits for the answer', async () => {
-    const {Alert} = require('react-native');
-    const {updateDeeplinkUrl} = require('../../../actions/actions/deeplink/dispatchers/deeplinkListener');
-    const {VALU_MOBILE_GENERIC_REQUEST_HANDLER_ID} = require('verus-typescript-primitives');
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    const handler = jest.spyOn(require('../../../utils/deeplink/isDeeplinkHandlerInstalled'), 'isDeeplinkHandlerInstalled').mockResolvedValue(true);
-    const read = jest.spyOn(GenericRequest, 'fromWalletDeeplinkUri');
-    await show(false);
-    await unlock();
-    const [first, second] = [link(), link()];
-    // The first one prefers the other app (asked once; its bytes stay as they are).
-    read.mockImplementationOnce(uri => {
-      read.mockRestore();
-      const request = GenericRequest.fromWalletDeeplinkUri(uri);
-      request.hasPreferredHandler = () => delete request.hasPreferredHandler;
-      return Object.assign(request, {preferredHandler: VALU_MOBILE_GENERIC_REQUEST_HANDLER_ID});
-    });
-    updateDeeplinkUrl(first.url);
-    updateDeeplinkUrl(second.url);
-    await wait(3400);
-    expect([alert.mock.calls.length, sheets()]).toEqual([1, []]);
-    alert.mock.calls[0][2][0].onPress();
-    await wait(400);
-    expect(rows().sort()).toEqual([first.hex, second.hex].sort());
-    [alert, handler].forEach(m => m.mockRestore());
   });
 
   it('an app start without a link takes nothing from a link that came meanwhile', async () => {

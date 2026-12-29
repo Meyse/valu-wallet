@@ -490,6 +490,10 @@ opacity 0.5, Gaussian blur `stdDeviation="50"`, fill `#FAFAFA`, stroke
 
 ## Typography
 
+The two Inter files of the app come without the contextual feature (`calt`): it drew
+the x of "n4x1" as a multiplication sign and "->" as an arrow. A name, an address,
+a key and an amount show as they are (`src/redesign/__tests__/fonts.unit.test.js`).
+
 Family: Inter, with `system-ui, sans-serif` as fallback. The status bar uses
 `system-ui` (system chrome). No serif face appears anywhere.
 
@@ -1125,8 +1129,10 @@ The page, top to bottom:
   what leaves, where it goes, the cost, the expiry.
 - Do: write short plain sentences, and say each thing once. No category label
   above a heading.
-- Do: let a sentence wrap. Only a value that is one long word (an address, a
-  hash) is one line, shortened in the middle; a tap shows it in full.
+- Do: let a sentence wrap, and the name of an ID (at its dots). Only a value
+  that is one long word (an address, a hash) is one line, shortened in the
+  middle; a tap shows it in full. The payee of an invoice always shows in full.
+- Do: write an estimated time as "Tomorrow, about 22:52" (`whenText`, `about`).
 - Do: say that the ID goes along when a sign-in stands next to signed data, a
   shared credential or an address: "Your ID goes with it" in the row that says
   where the answer goes, "the details below and your ID" in the line of a share.
@@ -1179,7 +1185,7 @@ a title 28, one or two sentences; the words are in `problems.js`):
 | Result not known | "Result not known" after a transaction with no reply from the network | Close |
 | Not finished | "Payment not confirmed", "Claim not finished": the same, but the signed transaction is kept. Try again looks for it and sends that same one, never a second | Try again, Close |
 | Nothing can pay | "Balance too low", "No funds for this invoice", "No funds for the network fee": what the invoice asks and what you have | Try again, Close |
-| Nothing to claim | "Nothing on this link", "Not ready yet", "Too little to claim", "Claim not confirmed yet" (Try again); "Already claimed" | Close |
+| Nothing to claim | "Nothing on this link", "Not ready yet", "Too little to claim", "Claim not confirmed yet" (Try again); "Already claimed": by somebody, or by this profile, with its transaction | Close |
 | Answered before | "Already answered" | Close |
 
 Pay an invoice (`types/pay.js`, `pay/`). The page: the amount (`Amount`), "Paid
@@ -1215,7 +1221,10 @@ More than one step in a request: the title "Request", "Request: 2 steps",
 per step, and "Sign in and continue". A step that its row says in full
 (`inline`) has no page of its own. The others follow, one page each, in the
 order of the request. The reply goes out once, after the last step, signed by the
-ID of the first answer.
+ID of the first answer. The result says what each step did, in the words of its
+type ("You signed in as alice@. You paid 5 VRSC to shop@. It arrives in 1 to 5
+minutes."; `doneLine`), with the transactions. A step that was left out comes first
+and gives the title: "Done, without a backup" (`leftOut`). Never only "done".
 
 Change an ID (`types/changeId.js`, `requests/changeId/`; mock-ups `update`,
 `update-confirm`):
@@ -1258,6 +1267,10 @@ is `src/utils/appAuthorization/`.
   network fee, "All details". A row shows only when it applies. A spending key
   for the app has the amber disc and "High risk".
 - The names are the ID names on the chain, never a name from the request.
+- An ID that cannot connect (revoked, or this profile does not hold all its keys)
+  is in the list with the reason, and cannot be picked (`Choice`, `disabled`).
+- What stops the connection (the fee, the storage, the gift) is a notice under the
+  ID, above the rows, with Try again.
 - More detail is one level down: the IDs to choose, shared storage and its
   roles, the channel, the gift, all details.
 
@@ -1283,13 +1296,15 @@ A sign-in from a phone of a connected app names both: the app in the summary and
 in a row "Connected app", the phone in the pill.
 
 Connected apps is a page from Profile, under Security. One card of apps (tile 40,
-name, "2 phones"), then the page of one app: a card of facts per phone with
+name, "2 phones"; "No connected apps" only after every read worked, else "Your apps
+could not be read"), then the page of one app: a card of facts per phone with
 "Disconnect" under it, then its shared storage. Each action opens one sheet: the
 question, the fee (a spinner until it is known), the blue button; then the result
 with the transaction. A phone that is on its way out stays in the list with
 "Disconnect sent" until the chain shows it gone.
 
-Home and Activity: an open request is a row with the tag "Request" until it is
+Home and Activity: the open requests stand by their time, the newest first,
+whatever their type. An open request is a row with the tag "Request" until it is
 answered, dismissed or expired. An answered one is an Activity row ("You signed
 in as alice@"). A link that holds a key that spends has no row and is never
 stored.

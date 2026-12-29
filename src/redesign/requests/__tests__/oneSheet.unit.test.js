@@ -35,23 +35,11 @@ const Holder = ({holds = false, isBusy, hex}) => {
 };
 const later = ms => act(async () => { await new Promise(r => setTimeout(r, ms)); });
 
-it('a sheet that goes while its action runs holds until that ends', async () => {
-  let busy = true;
-  await close(await draw(<Holder isBusy={() => busy} />));
+it('holds its place while it is open, and nothing after it is gone, also when its action still runs', async () => {
+  const tree = await draw(<Holder isBusy={() => true} />);
   expect(sheetIsHeld()).toBe(true);
-  busy = false;
-  await later(300);
+  await close(tree);
   expect(sheetIsHeld()).toBe(false);
-});
-
-it('a lock: an action of the old session holds nothing for the next profile, whatever goes first', async () => {
-  for (const homeFirst of [true, false]) {
-    const tree = await draw(<Holder holds isBusy={() => true} />);
-    if (homeFirst) endSession();
-    await close(tree);
-    if (!homeFirst) endSession();
-    expect(sheetIsHeld()).toBe(false);
-  }
 });
 
 it('knows the request that an open sheet shows, also when Home opened it by its job', async () => {

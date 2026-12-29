@@ -39,11 +39,6 @@ export const isSecretLink = hex => {
   }
 };
 
-// The question "Open in Valu Mobile?" is on the screen: the next link waits for its answer, however long that takes
-// (actions/deeplink/dispatchers/deeplinkListener.js).
-let asking = false;
-export const isAsking = () => asking;
-
 const parserIsCurrent = (state, source) =>
   state.deeplink.requestId === source.requestId &&
   sessionScopeIsCurrent(state, source.sessionScope);
@@ -69,7 +64,6 @@ function* handleSessionEnd(action) {
 
 function* handleDeeplinkUrl(action) {
   const {url: urlstring, passthrough = null} = action.payload;
-  asking = false;
 
   if (urlstring != null) {
     const source = yield select(state => ({
@@ -114,7 +108,6 @@ function* handleDeeplinkUrl(action) {
           req.hasPreferredHandler() &&
           req.preferredHandler === VALU_MOBILE_GENERIC_REQUEST_HANDLER_ID
         ) {
-          asking = true;
           const shouldRedirect = yield call(() => new Promise(resolve => {
             Alert.alert(
               'Open in Valu Mobile?',
@@ -127,7 +120,6 @@ function* handleDeeplinkUrl(action) {
               { onDismiss: () => resolve(false) },
             );
           }));
-          asking = false;
           if (!(yield select(parserIsCurrent, source))) return;
 
           if (shouldRedirect) {

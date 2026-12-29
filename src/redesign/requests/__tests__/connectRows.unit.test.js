@@ -35,6 +35,7 @@ beforeEach(() => {
   resetChain();
 });
 afterEach(async () => {
+  clearRequests();
   await act(async () => tree.unmount());
 });
 
@@ -62,7 +63,6 @@ it('shows an open request, opens its sheet by the job alone, and says that its c
 });
 
 it('stands among the other requests by its time, the newest first', async () => {
-  clearRequests();
   const soon = () => new Promise(resolve => setTimeout(resolve, 5));
   const signIn = async title => rememberRequest(hexOf(await signedRequest({details: [signInDetail({requestID: title})]})), {route: 'RedesignRequest', kind: 'signIn', title, body: 'Asks you to sign in'});
   await signIn('older@');
@@ -71,10 +71,10 @@ it('stands among the other requests by its time, the newest first', async () => 
   await soon();
   await signIn('newer@');
   await show();
-  const names = () => tree.root.findAll(n => n.props.accessibilityHint === 'Opens details' && typeof n.type !== 'string').map(n => n.props.accessibilityLabel.split(',')[0]);
+  // Each row once: a component has its label on more than one level.
+  const names = () => [...new Set(tree.root.findAll(n => n.props.accessibilityHint === 'Opens details').map(n => n.props.accessibilityLabel.split(',')[0]))];
   await until(() => names().some(n => n.startsWith('cara')));
   expect(names()).toEqual(['newer@', PHONE.fqn, 'older@']);
-  clearRequests();
 });
 
 it('has no close mark while the approval waits for its block, and asks before an answer is dropped', async () => {

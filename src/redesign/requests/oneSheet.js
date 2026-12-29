@@ -3,11 +3,9 @@
 // checked (it has no row yet), a confirm sheet is open, something is sent or was sent, its result shows, or it can
 // have no row at all (a link with a key). New links then wait here, in order, until the sheet lets go or closes.
 // In memory only, and only for the open session: a link can hold a key.
-import {useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore} from 'react';
 
 const holders = new Set();
-// Sheets that are gone while their action still runs (Android cannot refuse a drag of the system sheet).
-const lingering = new Set();
 let links = [];
 // Counts the changes: a hold that comes and goes between two renders is one too.
 let version = 0;
@@ -50,11 +48,10 @@ export const lookAgain = changed;
 // The session of the open profile: a new object for each.
 let session = {};
 export const linkSession = () => session;
-// It ends (a lock, another profile): nothing of it stays for the next one, also no hold of an action that still runs.
+// It ends (a lock, another profile): no link of it stays for the next one.
 export function endSession() {
   session = {};
   links = [];
-  lingering.forEach(end => end());
   changed();
 }
 
@@ -62,15 +59,12 @@ export function endSession() {
 const shown = new Map();
 export const isShown = hex => [...shown.values()].includes(hex);
 
-const LOOK_MS = 200;
 // holds: the sheet holds its place now. isBusy(): an action runs, whatever the last render says. hex: what it shows.
 // Returns a function that takes the place at once: call it when an action starts, before the next render.
 export function useHoldSheet(holds, {isBusy = () => false, hex = null} = {}) {
-  const [sheet] = useState(() => ({session}));
-  const latest = useRef(isBusy);
+  const [sheet] = useState(() => ({}));
   // After every render: a lock is no state.
   useLayoutEffect(() => {
-    latest.current = isBusy;
     set(sheet, !!holds || isBusy() === true);
   });
   useLayoutEffect(() => {
@@ -80,19 +74,8 @@ export function useHoldSheet(holds, {isBusy = () => false, hex = null} = {}) {
     }
     return () => void shown.delete(sheet);
   }, [sheet, hex]);
-  useEffect(
-    () => () => {
-      // Home ends the session before or after the sheets go: an old session holds nothing.
-      if (sheet.session !== session || !latest.current()) return set(sheet, false);
-      const end = () => {
-        clearInterval(timer);
-        lingering.delete(end);
-        set(sheet, false);
-      };
-      const timer = setInterval(() => !latest.current() && end(), LOOK_MS);
-      lingering.add(end);
-    },
-    [sheet],
-  );
+  // A sheet that is gone holds nothing, also when its action still runs (Android: a drag): that ends by itself, and
+  // another request cannot disturb it.
+  useEffect(() => () => set(sheet, false), [sheet]);
   return useCallback(() => set(sheet, true), [sheet]);
 }
