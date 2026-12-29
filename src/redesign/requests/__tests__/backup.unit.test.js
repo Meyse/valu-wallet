@@ -320,9 +320,12 @@ it('with funds on the card, the backup can be left out', async () => {
   expect(backup.button(a)).toBe('Write to card');
   expect(backup.button({...a, choice: {skip: true}})).toBe('Continue');
   expect(backup.button({...a, loaded: {nfc: 'none'}})).toBe('Continue');
-  await expect(backup.answer({...a, choice: {skip: true}})).resolves.toEqual({details: [], value: {written: false}});
-  // Done in an earlier look at the request: never a second card by itself.
-  await expect(backup.answer({...a, loaded: null, resumed: true})).resolves.toEqual({details: [], value: {written: false}});
+  await expect(backup.answer({...a, choice: {skip: true}})).resolves.toEqual({details: [], value: {written: false, before: false}});
+  // Passed in an earlier look at the request: never a second card by itself, and no backup is claimed without its mark.
+  await expect(backup.answer({...a, loaded: null, resumed: true})).resolves.toEqual({details: [], value: {written: false, before: false}});
+  expect(backup.leftOut({value: {written: false, before: false}}).text).toBe('No card was written, so there is no backup from this request.');
+  for (const value of [{written: true, checked: true}, {written: false, before: true}]) expect(backup.leftOut({value})).toBeNull();
+  expect(backup.doneLine({value: {written: true, checked: false}})).toBe('You backed up this profile to a card, and the card was not checked');
   // Alone, nothing can be left out.
   await expect(backup.answer({...a, request: new GenericRequest({details: [backupDetail()]}), choice: {skip: true}})).rejects.toThrow('Open the backup page');
 });

@@ -121,7 +121,7 @@ it('pays a signed invoice once, for what the confirm sheet showed', async () => 
   const {tree} = await open(hex);
   await prepared(tree);
   const page = textOf(tree);
-  for (const words of ['Request: Payment', 'kaffee.VRSCTEST@ asks you to pay this invoice.', '12.50', 'Pay with VRSCTEST', 'Balance 248.10 VRSCTEST', SHOP, 'About ']) expect(page).toContain(words);
+  for (const words of ['Request: Payment', 'kaffee.VRSCTEST@ asks you to pay this invoice.', '12.50', 'Pay with VRSCTEST', 'Balance 248.10 VRSCTEST', SHOP, ', about ']) expect(page).toContain(words);
   expect(factsOf(tree, 'pay-facts')['Network fee']).toBe('0.0001 VRSCTEST');
   expect(button(tree).label).toBe('Continue');
   expect(requests.openRequests()).toMatchObject([{kind: 'pay', body: 'Asks you to pay 12.50 VRSCTEST'}]);
@@ -875,6 +875,7 @@ describe('sign in and pay in one link', () => {
     expect([world.posts.length, sentCount()]).toEqual([1, 1]);
     await oneReplyOf(ALICE);
     expect(find(tree, 'request-done').props.title).toBe('All steps done');
+    expect(find(tree, 'request-done').props.body).toContain(`You signed in as alice.VRSCTEST@. You paid 12.50 VRSCTEST to ${SHOP}.`);
     await restart();
     expect(problemIn((await open(hex)).tree).title).toBe('Already answered');
   });

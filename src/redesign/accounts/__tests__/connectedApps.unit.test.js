@@ -22,7 +22,8 @@ import ConnectedApps, {appLine, ConnectedApp} from '../ConnectedApps';
 // Every text on the page.
 const textOf = tree => {
   const collect = n => (n == null ? [] : typeof n === 'string' ? [n] : Array.isArray(n) ? n.flatMap(collect) : collect(n.children));
-  return collect(tree.toJSON()).join(' ');
+  // Without the invisible places where a name may wrap (breakAtDots).
+  return collect(tree.toJSON()).join(' ').replaceAll('\u200b', '');
 };
 const trees = [];
 const show = async (Screen, params) => {

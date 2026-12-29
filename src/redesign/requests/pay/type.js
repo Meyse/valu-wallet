@@ -108,6 +108,7 @@ export default {
       ? {title: 'Burn sent', icon: 'send48', body: `You burned ${paid}. The network confirms it in ${arrives}.${from}`}
       : {title: 'Payment sent', icon: 'send48', body: `You paid ${paid}${to ? ` to ${to}` : ''}. It arrives in ${arrives}.${from}`};
   },
+  doneLine: ({value: {words}}) => `${words.burn ? `You burned ${words.paid}. The network confirms it` : `You paid ${words.paid}${words.to ? ` to ${words.to}` : ''}. It arrives`} in ${words.arrives}`,
   homeLine: ({view}) => `Asks you to ${view.burn ? 'burn' : 'pay'} ${askedText(view) ?? 'an invoice'}`,
   activityLine: ({value}) => (value.words.burn ? `You burned ${value.words.paid}` : `You paid ${value.words.paid}${value.words.to ? ` to ${value.words.to}` : ''}`),
 };

@@ -169,23 +169,25 @@ export function HomeRequests({navigation, showEmpty, below = false}) {
       </View>
     ) : null;
   }
-  // Several open requests: rows of one card, a 1 px line between them.
+  // Several open requests: rows of one card, a 1 px line between them, the newest first, whatever their kind.
+  const rows = [...requests, ...connects].sort((a, b) => (b.receivedAt ?? 0) - (a.receivedAt ?? 0));
   return (
     <>
       <View style={[styles.card, below && styles.cardBelow]} testID="home-requests">
-        {requests.map((item, index) => (
-          <RequestRow key={item.hex} item={item} onOpen={open} onClose={() => closeRequest(item.hex)} first={index === 0} />
-        ))}
-        {connects.map((item, index) => (
-          <RequestRow
-            key={item.key}
-            item={item}
-            onOpen={() => item.open(navigation)}
-            onClose={item.close ? () => setAsking({jobId: item.jobId, ...item.close}) : null}
-            closeLabel={`${item.close?.button}, ${item.title}`}
-            first={index === 0 && requests.length === 0}
-          />
-        ))}
+        {rows.map((item, index) =>
+          item.hex ? (
+            <RequestRow key={item.hex} item={item} onOpen={open} onClose={() => closeRequest(item.hex)} first={index === 0} />
+          ) : (
+            <RequestRow
+              key={item.key}
+              item={item}
+              onOpen={() => item.open(navigation)}
+              onClose={item.close ? () => setAsking({jobId: item.jobId, ...item.close}) : null}
+              closeLabel={`${item.close?.button}, ${item.title}`}
+              first={index === 0}
+            />
+          ),
+        )}
       </View>
       <Sheet
         visible={!!asking}

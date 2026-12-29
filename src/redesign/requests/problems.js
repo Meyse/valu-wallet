@@ -3,6 +3,7 @@
 // file only reads their errors. kind: refused, untrusted (the signature does not hold), expired,
 // unsupported, network (another network), answered, offline (Try again), noId, unknown (a broadcast
 // whose result is not known), unfinished (the same, and Try again goes on with that transaction).
+// transactions: [{txid, systemId}] the page names (a link that this profile claimed before).
 // final: the request can never be answered from here, so its Home row goes when the user leaves.
 import {isNetworkFailure} from '../credentials/credentialRequests';
 

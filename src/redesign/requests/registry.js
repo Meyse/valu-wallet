@@ -20,7 +20,7 @@
 //   secret       optional. True, or secret(detail) -> boolean: the request holds a key that spends or
 //                private data in readable form. It is never kept: no Home row, no
 //                storage, no log.
-//   noReply      optional. True: its answer never has details (a payment, a claim): nothing goes back.
+//   noReply      optional. True: its answer never has details (a payment, a claim, a backup): nothing goes back.
 //   repeats(request)  optional. True: the same request may be answered more than once (a standing QR code).
 //
 //   title        the title of the sheet: 'Sign In'.
@@ -90,6 +90,10 @@
 //   result({...a, value, delivered}) -> {title, body, icon}   optional: the words of the result sheet.
 //   afterword({value}) -> string or null   optional: what the user must still know after it. A request with
 //                more steps shows it on each page after the step and in the result.
+//   doneLine({...a, value, delivered}) -> 'You paid 5 VRSC to shop@' or null   optional: what the step did, in the
+//                result of a request with more steps. No full stop. Without it: activityLine.
+//   leftOut({...a, value}) -> {title, text} or null   optional: the step was passed without doing it (a claim with no
+//                backup). The result of a request with more steps says so first, with this title.
 //   noResult     optional. True: a request with only this step closes after its button, with no result sheet.
 //   homeLine(a) -> 'Asks you to sign in'     the line of the open request on Home.
 //   release({view, choice, identity, assertActive})   optional, async: the last look at an answer that waited for the

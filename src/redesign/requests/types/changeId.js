@@ -297,5 +297,6 @@ export default {
     };
   },
   homeLine: () => 'Asks you to change your ID',
+  doneLine: ({identity}) => `The change of ${identity.name} is on its way`,
   activityLine: ({identity}) => `You changed ${identity.name}`,
 };

@@ -86,10 +86,16 @@ export function rememberShare(hex, requester, signedOnly = false, itemName = nul
 
 // A request of another type is answered (requests/RequestSheet.js). line: the words of its Activity row,
 // or null for no row. repeats: it may be answered again (a standing QR code): no answered mark.
-export function rememberAnswered(hex, {requester, line, repeats = false}, owner = null) {
-  if (!line) return markAnswered(hex, owner, repeats);
-  return rememberActivity(hex, {title: requester || 'The requester', signedOnly: false, itemName: null, line}, owner, repeats);
+// tx: the transactions that went out for it ([{txid, systemId}]): a later look at the same request can name them.
+export function rememberAnswered(hex, {requester, line, repeats = false, tx = []}, owner = null) {
+  // The same transactions have their row already: this look only finished an earlier one.
+  const had = tx.length > 0 && JSON.stringify(lastActivityOf(hex)?.tx) === JSON.stringify(tx);
+  if (!line || had) return markAnswered(hex, owner, repeats);
+  return rememberActivity(hex, {title: requester || 'The requester', signedOnly: false, itemName: null, line, ...(tx.length ? {tx} : null)}, owner, repeats);
 }
+
+// The newest Activity row of this very request ({at, line, tx}), by the hash of its bytes, or null.
+export const lastActivityOf = hex => shared.find(e => e.key.startsWith(`share-${requestRef(hex)}-`)) ?? null;
 
 function rememberActivity(hex, words, owner, repeats = false) {
   if (!ownerIsCurrent(owner)) return;
@@ -98,7 +104,7 @@ function rememberActivity(hex, words, owner, repeats = false) {
   const entry = {key: `share-${ref}-${at}`, at, ...words};
   shared = [entry, ...shared];
   if (!repeats) answered.set(ref, at);
-  progress.delete(ref);
+  endProgress(ref);
   open = open.filter(r => r.hex !== hex);
   closed.add(requestRef(hex));
   emitShared();
@@ -120,7 +126,7 @@ export function markAnswered(hex, owner = null, repeats = false) {
   const at = Date.now();
   const ref = requestRef(hex);
   if (!repeats) answered.set(ref, at);
-  progress.delete(ref);
+  endProgress(ref);
   open = open.filter(r => r.hex !== hex);
   closed.add(requestRef(hex));
   emit();
@@ -140,6 +146,13 @@ export function markAnswered(hex, owner = null, repeats = false) {
 // no count limit, and the answered mark of such a request (`tx`) has none either: a mark that goes away
 // would let a payment go out again.
 const progress = new Map(); // ref -> data
+// Refs whose progress ended in this session. A read of the kept copy that began before the end still has it, and must
+// not bring it back: the request would then finish a second time (a claimed link has no answered mark that stops it).
+const ended = new Set();
+const endProgress = ref => {
+  progress.delete(ref);
+  ended.add(ref);
+};
 const withoutProgress = (doc, ref) => (doc.progress || []).filter(p => p.ref !== ref);
 const withAnswered = (doc, ref, at) => [
   {ref, at, ...((doc.progress || []).some(p => p.ref === ref) || doc.answered.some(a => a.ref === ref && a.tx) ? {tx: true} : null)},
@@ -181,8 +194,10 @@ export async function changeProgress(hex, change, owner = null, {sent = null} = 
     return {ok: false, error};
   }
   if (!scopeIsCurrent(scope)) return {ok: false, error: new Error('The profile changed.')};
-  if (data) progress.set(ref, data);
-  else progress.delete(ref);
+  if (data) {
+    progress.set(ref, data);
+    ended.delete(ref);
+  } else endProgress(ref);
   return {ok: true, data};
 }
 
@@ -215,6 +230,7 @@ export function clearRequests() {
   shared = [];
   answered.clear();
   progress.clear();
+  ended.clear();
   closed.clear();
   keptScope = null;
   emit();
@@ -275,7 +291,8 @@ export function useOpenRequests() {
 // What:
 //   open:     [{hex, kind, title, body, receivedAt, humanPass}]: the request as it came (to open it
 //             again; every check of the sheet runs again then, as for a new scan) and the row's words.
-//   shared:   [{key, title, at, signedOnly, itemName}]: the Activity row's words only.
+//   shared:   [{key, title, at, signedOnly, itemName, line, tx}]: the Activity row's words only, and the IDs of the
+//             transactions that went out (tx: [{txid, systemId}]), never the request itself.
 //   answered: [{ref, at}]: a hash of each request answered, so a copy offers no second Send.
 //   progress: [{ref, at, data}]: a request that sent a transaction and is not answered yet (above).
 // Bounds: the newest KEEP_SHARED_MAX shares and KEEP_ANSWERED_MAX marks (KEEP_ANSWERED_MAX_AGE_MS);
@@ -314,6 +331,7 @@ const HEX_RE = /^[0-9a-f]+$/i;
 const KINDS = ['offer', 'pass', 'credential', 'share'];
 const isKind = kind => KINDS.includes(kind) || registry().isRequestKind(kind);
 const keptText = (v, max = 200) => (typeof v === 'string' && v ? v.slice(0, max) : null);
+const keptTx = v => (Array.isArray(v) ? v : []).filter(t => /^[0-9a-f]{64}$/.test(t?.txid) && keptText(t.systemId)).map(({txid, systemId}) => ({txid, systemId}));
 const time = v => (Number.isFinite(v) && v > 0 ? v : null);
 
 const keptOpenOf = r => ({
@@ -352,7 +370,7 @@ export function prunedKept(doc, now = Date.now()) {
   const answeredRefs = new Set(answeredList.map(a => a.ref));
   const sharedList = list(d.shared)
     .filter(e => typeof e?.key === 'string' && keptText(e.title) && time(e.at))
-    .map(e => ({key: e.key.slice(0, 80), title: keptText(e.title), at: e.at, signedOnly: e.signedOnly === true, itemName: keptText(e.itemName), ...(keptText(e.line) ? {line: keptText(e.line)} : null)}))
+    .map(e => ({key: e.key.slice(0, 80), title: keptText(e.title), at: e.at, signedOnly: e.signedOnly === true, itemName: keptText(e.itemName), ...(keptText(e.line) ? {line: keptText(e.line)} : null), ...(keptTx(e.tx).length ? {tx: keptTx(e.tx)} : null)}))
     .sort((a, b) => b.at - a.at)
     .slice(0, KEEP_SHARED_MAX);
   const seen = new Set();
@@ -421,7 +439,7 @@ export async function loadKeptRequests(scope) {
   if (keptScope !== scope || !scopeIsCurrent(scope)) return false;
   const kept = prunedKept(doc);
   for (const a of kept.answered) if (!answered.has(a.ref)) answered.set(a.ref, a.at);
-  for (const p of kept.progress || []) if (!progress.has(p.ref) && !answered.has(p.ref)) progress.set(p.ref, p.data);
+  for (const p of kept.progress || []) if (!progress.has(p.ref) && !ended.has(p.ref) && !answered.has(p.ref)) progress.set(p.ref, p.data);
   const sharedKeys = new Set(shared.map(e => e.key));
   const addShared = kept.shared.filter(e => !sharedKeys.has(e.key));
   if (addShared.length) {

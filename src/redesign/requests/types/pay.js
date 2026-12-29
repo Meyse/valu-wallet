@@ -69,6 +69,7 @@ export default {
   unfinished: late('unfinished'),
   transactions: late('transactions'),
   result: late('result'),
+  doneLine: late('doneLine'),
   homeLine: late('homeLine'),
   activityLine: late('activityLine'),
 };

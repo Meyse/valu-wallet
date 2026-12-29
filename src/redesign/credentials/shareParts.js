@@ -9,6 +9,7 @@ import {rippleClip, useRipples} from '../components/press';
 import {radius, type} from '../theme/tokens';
 import {themedStyles} from '../theme/theme';
 import {FactRow, InfoRow} from '../requests/parts';
+import {midSentence} from '../requests/words';
 import {leafValueKind, plainFactShown, plainTypeWord} from './credentialFormat';
 import {CredentialTile} from './HomeRequests';
 import {jpegHasLocationData} from './photoMetadata';
@@ -111,7 +112,7 @@ export function CredentialRows({candidates, chosen, onPick, nameOf}) {
         disabled={!pickable}
         accessibilityRole={pickable ? 'radio' : undefined}
         accessibilityState={pickable ? {checked: selected} : undefined}
-        accessibilityLabel={`${c.card.name}${issuer ? `, ${issuer.charAt(0).toLowerCase()}${issuer.slice(1)}` : ''}`}
+        accessibilityLabel={`${c.card.name}${issuer ? `, ${midSentence(issuer)}` : ''}`}
         testID={`share-item-${c.id.slice(0, 8)}`}
         android_ripple={pickable ? RIPPLE : undefined}
         style={[rippleClip, pickable ? styles.choice : styles.item, pickable && selected && styles.choiceSelected]}>

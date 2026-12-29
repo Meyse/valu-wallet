@@ -659,7 +659,9 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   const users = open && connections && giftReady && !looking ? choicesFor('user') : [];
   // Only the first look hides the page. A later one (the gift is taken or left) keeps the open page.
   const settled = useRef(false);
-  if (review && !looking) settled.current = true;
+  // A connected ID: the page says "Connect" or "Sign in" only once it is known if this very phone is connected.
+  const undecided = looking || (open && connected && lookup.loading);
+  if (review && !undecided) settled.current = true;
   // The app asks for one ID, and this profile does not hold it.
   const elsewhere =
     open && connections && giftReady && !looking && requested && !gifted.has(keyOf(systemId, requested.identityID)) && !identities.some(i => sameId(i, requested) && !i.isStorage) ? requested : null;
@@ -741,7 +743,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
 
   return {
     // For the sheet.
-    loading: !!review && !problem && !done && looking && !identity && !settled.current,
+    loading: !!review && !problem && !done && undecided && !settled.current,
     working,
     // The lock of the action that runs: it outlives the page.
     isBusy: () => busy.current,

@@ -210,6 +210,9 @@ function OpenRequest({navigation, route, hex: openedHex}) {
     }
   }, [request, steps]);
 
+  // Nothing goes back to the requester (a payment, a claim): the page of the requester names no address for it.
+  const noReply = steps.length > 0 && steps.every(s => s.type.noReply === true);
+
   const assertTimes = () => (linkType ? linkType.assertInTime(request) : assertRequestTimesValid(request));
 
   // 1. The checks.
@@ -438,7 +441,6 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const loading = !problem && (!ready || !idReady || waitsForSteps || !!flow?.loading);
   // Ready to go on with a request that sent a transaction before.
   const allDone = resume && !loading && !problem && send.phase === 'idle' && steps.every((s, p) => run.wasDone(p));
-  const noReply = steps.length > 0 && steps.every(s => s.type.noReply === true);
   // The sign-in itself has ended: no answer can go out any more. (An invoice that ended does not stop it.)
   const over = allDone && !noReply && !!check.late && (() => {
     try {
@@ -534,7 +536,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       // Kept also when the sheet is gone by now: the answer is out.
       const values = run.values();
       const lines = steps.map((s, p) => s.type.activityLine?.({...argsOf(p), value: values[p], delivered}) ?? null).filter(Boolean);
-      rememberAnswered(hex, {requester: requesterName, line: lines.length > 1 ? `You finished ${lines.length} steps` : lines[0] ?? null, repeats}, owner);
+      rememberAnswered(hex, {requester: requesterName, line: lines.length > 1 ? `You finished ${lines.length} steps` : lines[0] ?? null, repeats, tx: run.transactions()}, owner);
       if (!mounted.current) return;
       if (single?.noResult) return navigation.goBack();
       setConfirm(null);
@@ -692,7 +694,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   );
 
   // The transactions of this request, on the result and on every page that stops it.
-  const sent = run?.transactions() ?? [];
+  const sent = run?.transactions().length ? run.transactions() : problem?.transactions ?? [];
   const sentList = sent.length ? <TxList list={sent} /> : null;
 
   const mainContent = nav => {
@@ -805,11 +807,15 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const result = () => {
     const {delivered, values} = send;
     if (combined) {
-      const notes = afterwords(values);
-      const before = notes.length ? `${notes.join(' ')} ` : '';
-      return delivered === 'redirect'
-        ? {title: 'All steps done', body: `${before}Finish on ${destination.host}. You finished ${steps.length} steps for:`}
-        : {title: 'All steps done', body: `${before}You finished ${steps.length} steps for:`};
+      // What each step did, in the words of its type, and what was left out: never only "done".
+      const each = steps.map((s, p) => ({...argsOf(p), value: values[p], delivered}));
+      const left = steps.map((s, p) => s.type.leftOut?.(each[p]) ?? null).filter(Boolean);
+      const lines = steps.map((s, p) => (s.type.doneLine ?? s.type.activityLine)?.(each[p]) ?? null).filter(Boolean);
+      const end = delivered === 'none' ? NOTHING_SENT : `${delivered === 'redirect' ? `Finish on ${destination.host}. ` : ''}${check.requester?.signature === 'valid' ? 'The request was from:' : ''}`;
+      return {
+        title: left[0]?.title ?? 'All steps done',
+        body: [...left.map(l => l.text), ...lines.map(l => `${l}.`), ...afterwords(values), end].filter(Boolean).join(' '),
+      };
     }
     return (
       single.result?.({...argsOf(0), value: values[0], delivered}) ??
@@ -875,7 +881,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
           name={requesterName}
           signature={check.requester.signature}
           signer={check.requester.signer}
-          destination={destination}
+          destination={noReply ? null : destination}
           extra={appID && appID !== check.requester.signer?.identityID ? [{label: 'For the app', value: check.requester.app?.name ?? appID, ...(check.requester.app ? {sub: appID} : null)}] : []}
         />
       );

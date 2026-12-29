@@ -30,7 +30,7 @@ import {
   spendableKeyDetailsRequiresPassword,
   sumUtxoBalances,
 } from '../../../utils/spendableKey/spendableKey';
-import {isNetworkFailure} from '../../credentials/credentialRequests';
+import {isNetworkFailure, lastActivityOf} from '../../credentials/credentialRequests';
 import {problemError} from '../problems';
 import {addMaps, amountText} from '../amounts';
 import {knownTicker, resultOf} from '../pay/invoice';
@@ -76,20 +76,26 @@ async function waiting(system, spends) {
 }
 const someAsync = async (list, check) => (await Promise.all(list.map(check))).some(Boolean);
 
-// Why there is nothing to claim.
-async function whyEmpty(systems) {
+// The transactions with which this profile claimed the same link before, as its Activity knows them, or null.
+const claimedBefore = request => lastActivityOf(request.toBuffer().toString('hex'))?.tx ?? null;
+const mineAlready = transactions =>
+  problem('Already claimed', 'You claimed this link before, and nothing is left on it. If you did that just now, the network confirms it in a few minutes.', {transactions});
+
+// Why there is nothing to claim. mine: see claimedBefore.
+async function whyEmpty(systems, mine) {
   const failed = systems.find(s => s.identityLookupError && isNetworkFailure({message: s.identityLookupError}));
   if (failed) return offline();
   const unconfirmed = systems.some(s => s.observedUtxos.length > s.utxos.length) || (await someAsync(systems, s => waiting(s, false)));
-  if (await someAsync(systems, s => waiting(s, true))) return onItsWay();
+  if (await someAsync(systems, s => waiting(s, true))) return onItsWay(mine);
   if (unconfirmed) return problem('Not ready yet', 'The funds of this link are not confirmed yet. Try again in a few minutes.', {retry: true});
   if (systems.some(s => s.utxos.length)) return problem('Too little to claim', 'What is on this link is less than the network fee.');
+  if (mine) return mineAlready(mine);
   const used = await someAsync(systems, async s => (resultOf(await getAddressDeltas(s.systemId, [s.claimAddress], true, 1)) || []).length > 0);
   return used
     ? problem('Already claimed', 'Somebody claimed this link before. Nothing is left on it.', {final: true})
     : problem('Nothing on this link', 'This link holds no funds. If somebody sent it to you just now, try again in a few minutes.', {retry: true});
 }
-const onItsWay = () => problem('Claim not confirmed yet', 'What was on this link is on its way. If you claimed it, it shows in your wallet in a few minutes.', {retry: true});
+const onItsWay = mine => (mine ? mineAlready(mine) : problem('Claim not confirmed yet', 'What was on this link is on its way. If you claimed it, it shows in your wallet in a few minutes.', {retry: true}));
 
 const cannotPrepare = e => {
   if (e?.problem) return e;
@@ -175,7 +181,8 @@ export async function openKey({request, detail, keepPrivate = false}) {
     throw isNetworkFailure(e) ? offline() : problem('Cannot look at this link', 'Valu Wallet could not look up what is on this link. Nothing was claimed. Try again.', {retry: true});
   }
   const full = found.systems.filter(holds);
-  if (!full.length) throw await whyEmpty(found.systems).catch(() => offline());
+  const mine = claimedBefore(request);
+  if (!full.length) throw await whyEmpty(found.systems, mine).catch(() => offline());
   const unsure = found.systems.find(s => s.identityLookupError && isNetworkFailure({message: s.identityLookupError}));
   // Funds move without their ID when the ID was not seen: look again first.
   if (unsure) throw offline();
@@ -184,7 +191,7 @@ export async function openKey({request, detail, keepPrivate = false}) {
   }
   const busy = await Promise.all(full.map(s => waiting(s, true)));
   const systems = full.filter((s, i) => !busy[i]);
-  if (!systems.length) throw onItsWay();
+  if (!systems.length) throw onItsWay(mine);
   const plan = {...found, systems};
   const privateBySystem = getSystemPrivateAddressMap(plan, account);
   const chosen = {};

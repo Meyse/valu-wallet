@@ -131,13 +131,58 @@ it('claims what is on the link after the fee, with one tap, and keeps nothing of
   expect(requests.sharedActivity()).toMatchObject([{line: 'You claimed 149.9999 VRSCTEST'}]);
   // The same link while the claim is not in a block yet, and after it.
   await closeSheets();
-  expect(problemIn((await open(hex)).tree).title).toBe('Claim not confirmed yet');
+  const again = async () => {
+    const {tree: later} = await open(hex);
+    expect(problemIn(later)).toMatchObject({title: 'Already claimed', text: expect.stringContaining('You claimed this link before')});
+    expect(find(later, 'request-tx-id-copy').props.value).toBe(Object.keys(chain.txs)[0]);
+    await closeSheets();
+  };
+  await again();
   chain.utxos = [];
   chain.deltas = [{satoshis: 1}, {satoshis: -1}];
-  expect(problemIn((await open(hex)).tree).title).toBe('Already claimed');
+  await again();
+  // Also after a restart, and never a second row in Activity.
+  await restart();
+  await again();
+  expect(requests.sharedActivity()).toHaveLength(1);
   // Filled again, it can be claimed again.
   give(KEY, {sats: 100000000});
   expect(button((await open(hex)).tree).label).toBe('Claim 0.9999 VRSCTEST');
+});
+
+// iPhone, 2026-12-29: "Claim sent" again, with no transaction ID, and a second row in Activity.
+it('a link opened again is claimed already, also when Home reads the file of the profile late', async () => {
+  give(KEY, {sats: 5000000});
+  const hex = await link();
+  const {tree} = await open(hex);
+  // Home reads the file after each write. This read began before the claim ended.
+  let early = null;
+  world.onFile = () => {
+    const doc = JSON.parse(world.file.A?.[requests.KEPT_REQUESTS_TYPE] ?? '{}');
+    if (doc.progress?.[0]?.data.steps['0:claimFunds'].done) early = JSON.parse(JSON.stringify(world.file));
+  };
+  await claim(tree);
+  await until(() => done(tree));
+  expect(early).not.toBeNull();
+  const now = world.file;
+  world.file = early;
+  await requests.loadKeptRequests(scope);
+  world.file = now;
+  await closeSheets();
+  chain.utxos = [];
+  chain.deltas = [{satoshis: 1}, {satoshis: -1}];
+  const second = await open(hex);
+  expect(problemIn(second.tree)?.title).toBe('Already claimed');
+  expect(done(second.tree)).toBe(false);
+  expect(find(second.tree, 'request-tx-id-copy').props.value).toBe(Object.keys(chain.txs)[0]);
+  expect(requests.sharedActivity()).toHaveLength(1);
+  expect(sentCount()).toBe(1);
+});
+it('a link that somebody else claimed says so, with no transaction', async () => {
+  chain.deltas = [{satoshis: 1}, {satoshis: -1}];
+  const {tree} = await open(await link());
+  expect(problemIn(tree)).toMatchObject({title: 'Already claimed', text: 'Somebody claimed this link before. Nothing is left on it.'});
+  expect(find(tree, 'request-tx')).toBeUndefined();
 });
 
 it('claims more than one currency at once', async () => {
@@ -151,6 +196,30 @@ it('claims more than one currency at once', async () => {
   await until(() => done(tree));
   expect(paidIn(sentTx())[USER_ADDRESS]).toEqual({[TESTNET]: 99980000, [TOKEN]: 500000000});
   expect(find(tree, 'request-done').props.body).toContain('You claimed 2 currencies.');
+});
+
+// iPhone, 2026-12-29: "All steps done. You finished 2 steps", and no card was written.
+it('a backup and a claim on a phone without NFC: the result says what was claimed, and that there is no backup', async () => {
+  const {CreateWalletBackupDetails, CreateWalletBackupDetailsOrdinalVDXFObject} = require('verus-typescript-primitives');
+  const {parseGeneric} = require('../registry');
+  give(KEY, {sats: 5000000});
+  const backup = new CreateWalletBackupDetailsOrdinalVDXFObject({data: new CreateWalletBackupDetails()});
+  const request = new GenericRequest({details: [backup, ...parseGeneric(await link()).details]});
+  request.setIsTestnet();
+  request.setFlags();
+  const {tree} = await open(hexOf(request));
+  await until(() => find(tree, 'request-steps'));
+  await press(tree, 'request-confirm');
+  await until(() => find(tree, 'backup-no-nfc'));
+  await press(tree, 'request-confirm');
+  await until(() => find(tree, 'claim-amount'));
+  await claim(tree);
+  await until(() => done(tree));
+  expect(find(tree, 'request-done').props).toMatchObject({
+    title: 'Done, without a backup',
+    body: expect.stringMatching(/^No card was written, so there is no backup from this request\. You claimed 0\.0499 VRSCTEST\./),
+  });
+  expect(requests.sharedActivity()).toMatchObject([{line: 'You claimed 0.0499 VRSCTEST'}]);
 });
 
 describe('a link with a VerusID', () => {

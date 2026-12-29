@@ -118,7 +118,10 @@ it('shows the steps, does them in order, and sends one reply with both answers',
   const {response, valid, signer} = await readAnswer(world.posts[0].body);
   expect([valid, signer]).toEqual([true, ALICE.iAddress]);
   expect(response.details.map(d => d.getIAddressKey())).toEqual([AUTHENTICATION_RESPONSE_VDXF_KEY.vdxfid, IDENTITY_UPDATE_RESPONSE_VDXF_KEY.vdxfid]);
-  expect(find(tree, 'request-done').props.title).toBe('All steps done');
+  expect(find(tree, 'request-done').props).toMatchObject({
+    title: 'All steps done',
+    body: 'You signed in as alice.VRSCTEST@. You changed your ID. The request was from:',
+  });
   expect(requests.sharedActivity()).toMatchObject([{line: 'You finished 2 steps'}]);
   // Nothing of the transaction stays behind.
   expect(requests.progressOf(hex)).toBeNull();

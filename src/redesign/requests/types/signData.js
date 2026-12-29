@@ -12,13 +12,12 @@ import {InfoRow, PageButton, RowsCard} from '../parts';
 import {problemError, PROBLEM} from '../problems';
 import {answerRows, approval, approvedBy, encryptedForOf, expiryOf, hasSignIn, inSendTime} from '../requestFacts';
 import {countOf, itemsOf, sameItems} from '../signItems';
-import {NOTHING_SENT} from '../words';
+import {midSentence, NOTHING_SENT} from '../words';
 
 const okKey = item => `ok:${item.key}`;
 // Still to open: what the row does not say in full, and not approved for the ID that signs.
 const isOpen = (item, a) => !item.whole && !approvedBy(okKey(item), a);
 const paramOf = item => ({key: item.key, title: item.title});
-const lower = title => (title.startsWith('JSON') ? title : title.charAt(0).toLowerCase() + title.slice(1));
 
 function Page(a) {
   const {view, destination, openDetail} = a;
@@ -103,7 +102,7 @@ export default {
     const {view} = a;
     const open = view.items.filter(i => isOpen(i, a));
     const first = open.find(i => i.checkFirst) ?? open[0];
-    if (first) return {label: `${first.checkFirst ? 'Check' : 'Read'} ${lower(first.title)}`, opens: paramOf(first)};
+    if (first) return {label: `${first.checkFirst ? 'Check' : 'Read'} ${midSentence(first.title)}`, opens: paramOf(first)};
     return `Sign ${countOf(view.items.length, 'item')}`;
   },
 

@@ -93,7 +93,7 @@ export function PayPage(a) {
       {before ? <Notice testID="pay-before" text={`You paid this request before, on ${before}. Continue only if you want to pay again.`} /> : null}
       {view.burn ? <Notice testID="pay-burn" text="This burns the amount: it goes out of circulation for good. Nobody receives it, and you cannot undo it." /> : null}
       <RowsCard testID="pay-rows">
-        {payee ? <InfoRow key="to" icon="rowPerson" label="Paid to" value={payee} testID="pay-to" /> : null}
+        {payee ? <InfoRow key="to" icon="rowPerson" label="Paid to" value={payee} whole testID="pay-to" /> : null}
         <InfoRow
           key="with"
           icon="rowCoin"

@@ -18,6 +18,7 @@ import {useProfileLook} from '../state/profileLook';
 import {breakAtDots} from '../credentials/breakableId';
 import {signedAtText} from '../credentials/shareFields';
 import {exactParts, piecesOf} from './exactText';
+import {midSentence} from './words';
 
 const initialOf = name => (name || '?').charAt(0).toUpperCase();
 
@@ -34,7 +35,7 @@ export function RequesterPill({name, onPress, signature = 'valid', testID = 'req
   const {RIPPLE} = useRipples();
   const styles = useStyles();
   const words = SIGNATURE[signature];
-  const spoken = `${name}, ${words.charAt(0).toLowerCase()}${words.slice(1)}`;
+  const spoken = `${name}, ${midSentence(words)}`;
   const content = (
     <>
       <View style={styles.requesterTile}>
@@ -212,18 +213,20 @@ export function RowsCard({children, testID}) {
   return (
     <View style={styles.rows} testID={testID}>
       {Children.toArray(children).map((child, index) => (
-        <View key={child.key ?? index} style={index > 0 && styles.rowDivider}>
+        // The line is a view of its own: a view around some rows only made these rows differ for a screen reader.
+        <React.Fragment key={child.key ?? index}>
+          {index > 0 ? <View style={styles.rowDivider} /> : null}
           {child}
-        </View>
+        </React.Fragment>
       ))}
     </View>
   );
 }
 
 const LONG_TOKEN = /\S{18,}/;
-// Only a value that is one long word (an address, a hash, an ID) is shortened. A sentence with a long name in it
-// wraps: cut in the middle it would lose its meaning.
-const isLongToken = text => typeof text === 'string' && /^\S{18,}$/.test(text);
+// Only a value that is one long word (an address, a hash) is shortened. A sentence with a long name in it wraps: cut in
+// the middle it would lose its meaning. So does the name of an ID ("TestBob.antafri.VRSCTEST@"), at its dots.
+const isLongToken = text => typeof text === 'string' && /^\S{17,}[^\s@]$/.test(text);
 const lineLimit = (text, open) => (!open && isLongToken(text) ? 1 : undefined);
 const wrapped = text => (isLongToken(text) ? text : breakAtDots(text));
 
@@ -306,20 +309,22 @@ export function FactRow({label, value, sub, note, noteTestID, copy = false}) {
     );
   }
   const row = (
+    // No `disabled` on a row that does not expand: a screen reader would read it as dimmed.
     <Pressable
-      onPress={() => opens && setOpen(o => !o)}
-      disabled={!opens}
-      accessibilityRole={opens ? 'button' : undefined}
+      onPress={opens ? () => setOpen(o => !o) : undefined}
+      accessible
+      accessibilityRole={opens ? 'button' : 'text'}
+      accessibilityLabel={[label, value, sub, note].filter(Boolean).join(', ')}
       accessibilityHint={opens ? (open ? 'Shortens the value' : 'Shows the full value') : undefined}
-      android_ripple={RIPPLE}
+      android_ripple={opens ? RIPPLE : undefined}
       style={[rippleClip, styles.factStacked, copy && long && styles.flex]}>
       <Text style={[type.body, styles.muted]}>{label}</Text>
       <Text style={[type.bodyStrong, styles.text]} numberOfLines={lineLimit(value, open)} ellipsizeMode="middle">
-        {value}
+        {wrapped(value)}
       </Text>
       {sub ? (
         <Text style={[type.caption, styles.muted]} numberOfLines={lineLimit(sub, open)} ellipsizeMode="middle">
-          {sub}
+          {wrapped(sub)}
         </Text>
       ) : null}
       {note ? (
@@ -340,7 +345,7 @@ function WithCopy({label, value, children}) {
   return (
     <View style={styles.withCopy}>
       {children}
-      <CopyButton value={value} label={label.charAt(0).toLowerCase() + label.slice(1)} testID="request-copy" />
+      <CopyButton value={value} label={midSentence(label)} testID="request-copy" />
     </View>
   );
 }
@@ -556,7 +561,7 @@ const useStyles = themedStyles(colors => ({
   },
   choiceSelected: {backgroundColor: colors.fillChosenAccent, borderColor: colors.accent},
   rows: {borderRadius: radius.lg, backgroundColor: colors.fillSubtle, paddingHorizontal: 16},
-  rowDivider: {borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border},
+  rowDivider: {height: StyleSheet.hairlineWidth, backgroundColor: colors.border},
   // A row in the Figma request form: a 32 round tile, label and value, a word at the right.
   infoRow: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, minHeight: 64},
   disc: {width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center'},

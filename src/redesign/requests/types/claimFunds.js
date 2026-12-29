@@ -44,6 +44,7 @@ export default {
   transactions: late('transactions'),
   afterword: late('afterword'),
   result: late('result'),
+  doneLine: late('doneLine'),
   homeLine: late('homeLine'),
   activityLine: late('activityLine'),
 };

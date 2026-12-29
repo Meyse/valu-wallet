@@ -9,7 +9,7 @@ import {getVerusPayInvoicePaymentDestination} from '../../../utils/deeplink/veru
 import {fiatText} from '../../money/moneyLogic';
 import {amountError, normalizeAmount} from '../../money/receiveLogic';
 import {rateFor} from '../../logic/balances';
-import {requestRef, sharedActivity} from '../../credentials/credentialRequests';
+import {lastActivityOf} from '../../credentials/credentialRequests';
 import {signedAtText} from '../../credentials/shareFields';
 import {amountText, coinsOf, satsOf, sumText} from '../amounts';
 import {whenText} from '../words';
@@ -138,7 +138,7 @@ export function costRows(a, quote) {
   };
 }
 
-export const expiryText = loaded => (loaded.expires ? `About ${whenText(loaded.expires)}` : null);
+export const expiryText = loaded => (loaded.expires ? whenText(loaded.expires, {about: true}) : null);
 
 // Minutes until the payee has it (ConvertOrCrossChainSendConfirm.js).
 export const arrivalOf = option => (option.exportTo ? '20 to 90 minutes' : option.converts ? '2 to 10 minutes' : '1 to 5 minutes');
@@ -148,8 +148,7 @@ export function lastPaidAt(request) {
   try {
     // The bytes that the sheet has: a GenericRequest, or the older link without its key.
     const bytes = Array.isArray(request.details) ? request.toBuffer() : request.toBuffer(false);
-    const ref = `share-${requestRef(bytes.toString('hex'))}-`;
-    return sharedActivity().find(e => e.key.startsWith(ref))?.at ?? null;
+    return lastActivityOf(bytes.toString('hex'))?.at ?? null;
   } catch (e) {
     return null;
   }

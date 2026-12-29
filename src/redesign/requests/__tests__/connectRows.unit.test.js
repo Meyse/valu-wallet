@@ -16,7 +16,8 @@ jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
 import {chain, connectRequest, disconnect, makeGift, mine, PENNY, PHONE, quickConnect, resetChain, serviceData} from '../chainKit';
-import {find, hexOf, mockStore, patchState, press, until, world} from '../testKit';
+import {clearRequests, rememberRequest} from '../../credentials/credentialRequests';
+import {find, hexOf, mockStore, patchState, press, signedRequest, signInDetail, until, world} from '../testKit';
 import {HomeRequests} from '../../credentials/HomeRequests';
 import {createAuthorizationJob} from '../../../utils/appAuthorization/jobs';
 import * as workflow from '../../../utils/appAuthorization/workflow';
@@ -58,6 +59,22 @@ it('shows an open request, opens its sheet by the job alone, and says that its c
   await press(tree, 'home-connect-close-confirm');
   await until(() => find(tree, 'home-requests-empty') || !row());
   expect(jobs()[0].cancelled).toBe(true);
+});
+
+it('stands among the other requests by its time, the newest first', async () => {
+  clearRequests();
+  const soon = () => new Promise(resolve => setTimeout(resolve, 5));
+  const signIn = async title => rememberRequest(hexOf(await signedRequest({details: [signInDetail({requestID: title})]})), {route: 'RedesignRequest', kind: 'signIn', title, body: 'Asks you to sign in'});
+  await signIn('older@');
+  await soon();
+  await createAuthorizationJob(await connectRequest());
+  await soon();
+  await signIn('newer@');
+  await show();
+  const names = () => tree.root.findAll(n => n.props.accessibilityHint === 'Opens details' && typeof n.type !== 'string').map(n => n.props.accessibilityLabel.split(',')[0]);
+  await until(() => names().some(n => n.startsWith('cara')));
+  expect(names()).toEqual(['newer@', PHONE.fqn, 'older@']);
+  clearRequests();
 });
 
 it('has no close mark while the approval waits for its block, and asks before an answer is dropped', async () => {

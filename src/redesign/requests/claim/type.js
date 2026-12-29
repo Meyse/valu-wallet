@@ -84,6 +84,7 @@ export default {
     const missing = value.shown === false ? ` ${MISSING}` : '';
     return {title: 'Claim sent', body: `You claimed ${what}. The network confirms it in a few minutes.${wait}${missing}${from}`};
   },
+  doneLine: ({value}) => `You claimed ${value.words.what}. The network confirms it in a few minutes`,
   homeLine: () => 'Holds funds for you',
   activityLine: ({value}) => `You claimed ${value.words.what}`,
 };

@@ -125,12 +125,19 @@ const keyOf = (request, index) => {
   return getWalletBackupCompletionKey(request, index, store.getState().authentication.activeAccount?.accountHash);
 };
 
+// The mark of a card that was written for this request. Not readable: no backup is claimed.
+const hasMark = async (request, index) => {
+  const {hasCompletedWalletBackupRequest} = require('../../../utils/walletBackup/walletBackupCompletionStorage');
+  return hasCompletedWalletBackupRequest(keyOf(request, index)).catch(() => false);
+};
+
 export default {
   id: 'backup',
   status: 'ready',
   detailKeys: [CREATE_WALLET_BACKUP_DETAILS_VDXF_KEY.vdxfid],
   title: 'Backup',
   needsId: false,
+  noReply: true,
   verb: 'back up this profile to a card',
   // A printed code with no number of its own can be used for a second card.
   repeats: request => !request.hasRequestID(),
@@ -138,9 +145,8 @@ export default {
   // The type of backup is checked by the validator: NFC is the only one.
   read: () => ({}),
   load: async ({request, index}) => {
-    const {hasCompletedWalletBackupRequest} = require('../../../utils/walletBackup/walletBackupCompletionStorage');
     // With more steps: the backup of an earlier look at this request counts (the mark of the old screen).
-    const done = request.details.length > 1 && (await hasCompletedWalletBackupRequest(keyOf(request, index)).catch(() => false));
+    const done = request.details.length > 1 && (await hasMark(request, index));
     const nfc = await card().nfcState();
     if (nfc === 'none' && !done && !canSkip(request)) throw problemError(NO_NFC);
     return {nfc, done};
@@ -154,8 +160,11 @@ export default {
 
   answer: async a => {
     const {request, detail, index, loaded, assertActive, resumed} = a;
-    // resumed: done in an earlier look at this request. Never a second card by itself.
-    if (resumed || loaded?.done || skips(a)) return {details: [], value: {written: false}};
+    // resumed: passed in an earlier look at this request. Never a second card by itself. Only the mark of that look
+    // proves that a card was written then.
+    if (resumed || loaded?.done || skips(a)) {
+      return {details: [], value: {written: false, before: loaded?.done ?? (await hasMark(request, index))}};
+    }
     const sheets = openPages.get(detail)?.current;
     if (!sheets) throw Object.assign(new Error('Open the backup page and try again.'), {plain: true});
     const store = require('../../../store').default;
@@ -175,5 +184,8 @@ export default {
     body: 'Keep the card in a safe place. To restore, you need the card and the password. The backup did not go to:',
   }),
   homeLine: () => 'Asks you to back up to a card',
+  leftOut: ({value}) => (value?.written || value?.before ? null : {title: 'Done, without a backup', text: 'No card was written, so there is no backup from this request.'}),
+  doneLine: ({value}) =>
+    value?.written ? `You backed up this profile to a card${value.checked ? '' : ', and the card was not checked'}` : value?.before ? 'The backup for this request was on a card already' : null,
   activityLine: ({value}) => (value?.written ? 'You backed up this profile to a card' : null),
 };
