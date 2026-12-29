@@ -322,6 +322,9 @@ describe('a credential in the request', () => {
     await press(tree, 'request-confirm');
     await until(() => find(tree, 'request-done'));
     expect(saved()).toEqual([]);
+    const none = (await open(await bring(await credential(), {uris: [], access: [IDENTITY_VIEW, IDENTITY_AGREEMENT], subject: [{vdxfkey: IDENTITY_AGREEMENT.vdxfid, data: 'Rules'}]}))).tree;
+    expect(textOf(none)).toContain('does not save it.');
+    expect(textOf(none)).not.toContain('goes back');
   });
 
   it('with no address: it is only saved', async () => {

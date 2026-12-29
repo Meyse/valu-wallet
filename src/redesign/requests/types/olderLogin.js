@@ -28,7 +28,8 @@ const offerOf = request => offerOfLogin(request, {answers: destinationOfLogin(re
 const onlySaves = ({request}) => readLogin(request).credentials.length > 0 && destinationOfLogin(request).kind === 'none';
 
 function Page(a) {
-  const {view, loaded, requester, openDetail} = a;
+  const {view, loaded, requester, destination, openDetail} = a;
+  const answers = destination?.kind !== 'none';
   const card = loaded?.credential?.card;
   return (
     <>
@@ -41,7 +42,7 @@ function Page(a) {
       {view.agreements.map((text, i) => (
         <Notice key={`agreement-${i}`} testID="login-agreement" text={`${onlySaves(a) ? 'By saving' : 'By signing in'} you agree to this: ${text}`} />
       ))}
-      {view.unusedCredentials ? <Notice testID="login-unused-credentials" text="This request holds a credential. Valu Wallet does not save it, but it goes back with your answer." /> : null}
+      {view.unusedCredentials ? <Notice testID="login-unused-credentials" text={`This request holds a credential. Valu Wallet does not save it${answers ? ', but it goes back with your answer' : ''}.`} /> : null}
       {view.asksCredentials ? <Notice testID="login-asks-credentials" text={`${requester.name} also asks for credentials. Valu Wallet does not send them.`} /> : null}
     </>
   );

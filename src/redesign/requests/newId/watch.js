@@ -53,8 +53,8 @@ async function requesterSays(record) {
   try {
     const data = await requestServiceStoredData(VERUSID_SERVICE_ID);
     const entry = data?.pending_ids?.[record.network]?.[record.iAddress];
-    // One from before this order is about an earlier order of the same ID.
-    return !entry || !(entry.createdAt >= Math.floor(record.at / 1000)) ? 'nothing' : entry.status === NOTIFICATION_TYPE_VERUSID_FAILED ? 'failed' : 'confirmed';
+    // Only the entry that the answer to this very order made: an earlier order of the same ID can leave one.
+    return !entry || record.uid == null || entry.notificationUid !== record.uid ? 'nothing' : entry.status === NOTIFICATION_TYPE_VERUSID_FAILED ? 'failed' : 'confirmed';
   } catch (e) {
     return null;
   }
@@ -64,7 +64,9 @@ async function requesterSays(record) {
 async function dropFromOldScreens(record, scope) {
   try {
     const data = await requestServiceStoredData(VERUSID_SERVICE_ID);
-    const uid = data?.pending_ids?.[record.network]?.[record.iAddress]?.notificationUid;
+    const entry = data?.pending_ids?.[record.network]?.[record.iAddress];
+    if (!entry) return true;
+    const uid = entry.notificationUid;
     if (uid != null) await dispatchRemoveNotification(uid);
     await deleteProvisionedIds(record.iAddress, record.network, {sessionScope: scope});
     await updatePendingVerusIds({sessionScope: scope});
@@ -87,9 +89,9 @@ async function checkOne(record, {scope, getState, now}) {
     if (record.only && record.hex) markAnswered(record.hex, scope.accountHash);
     return;
   }
-  if (found === 'shared' && record.reason !== 'shared') {
-    // Not done: tried again at the next check.
-    if (!(await dropFromOldScreens(record, scope))) return;
+  if (found === 'shared') {
+    // At every check: the wallet's poller can write the entry back when it was reading at the same time.
+    if (!(await dropFromOldScreens(record, scope)) || record.reason === 'shared') return;
     await patch({status: 'failed', reason: 'shared', endedAt: now(), hidden: false});
     return;
   }

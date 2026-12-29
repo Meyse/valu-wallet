@@ -190,6 +190,7 @@ export async function askForId({ctx, name, request, hex, link = null, requester,
     fqn: convertFqnToDisplayFormat(fqn),
     requester,
     ref: orderRef(offer),
+    uid: getUid(),
     hex,
     link,
     only: offer.only,
@@ -233,7 +234,7 @@ export async function askForId({ctx, name, request, hex, link = null, requester,
   try {
     // Checks the signature, the signer and that the answer is about this ID, then keeps it as pending in
     // the wallet, as the old screens do.
-    await withTimeLimit(handleProvisioningResponse(coin, reply.data, ctx.maker, getUid(), record.iAddress, fqn, offer.signerID, () => {}, requestContext));
+    await withTimeLimit(handleProvisioningResponse(coin, reply.data, ctx.maker, record.uid, record.iAddress, fqn, offer.signerID, () => {}, requestContext));
   } catch (e) {
     // Its signature holds, but it can be the answer to another order.
     if (e?.code !== PROVISIONING_FAILED || !answersOrder(reply.data, order)) return {record, clear: false};

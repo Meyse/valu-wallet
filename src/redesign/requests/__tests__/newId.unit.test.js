@@ -421,6 +421,10 @@ it('an ID that somebody else can also sign with is not linked, and the row says 
   expect(mockService.linked_ids).toEqual({});
   // The old screens cannot link it either.
   expect(mockService.pending_ids.VRSCTEST).toEqual({});
+  // The poller wrote it back: it goes again.
+  mockService.pending_ids.VRSCTEST[DORA.iAddress] = {status: 'x', notificationUid: kept()[0].uid};
+  await checkNewIds({getState: mockStore.getState});
+  expect(mockService.pending_ids.VRSCTEST).toEqual({});
   const home = await row();
   expect(textOf(home.tree)).toContain('Your ID is not only yours');
   await home.close();
@@ -428,7 +432,7 @@ it('an ID that somebody else can also sign with is not linked, and the row says 
 
 it('an old "failed" of the same ID says nothing about a new order with no answer', async () => {
   const {NOTIFICATION_TYPE_VERUSID_FAILED} = require('../../../utils/constants/services');
-  mockService.pending_ids = {VRSCTEST: {[DORA.iAddress]: {status: NOTIFICATION_TYPE_VERUSID_FAILED, fqn: DORA.fqn, createdAt: Math.floor(Date.now() / 1000) - 3600}}};
+  mockService.pending_ids = {VRSCTEST: {[DORA.iAddress]: {status: NOTIFICATION_TYPE_VERUSID_FAILED, fqn: DORA.fqn, notificationUid: 7, createdAt: Math.floor(Date.now() / 1000) + 1200}}};
   world.onPost = () => { throw Object.assign(new Error('502'), {response: {status: 502}}); };
   await askFor((await openForm(hexOf(await withOffer()))).tree, 'dora');
   await until(() => kept()[0]?.status === 'asked');
