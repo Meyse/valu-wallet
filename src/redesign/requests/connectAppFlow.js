@@ -12,7 +12,7 @@ import {AppState, Clipboard} from 'react-native';
 import {useSelector} from 'react-redux';
 import BigNumber from 'bignumber.js';
 import {AppAuthorizationOfferRole, RecipientConstraint} from 'verus-typescript-primitives';
-import {useAuthorizationIdentities} from '../../hooks/useAuthorizationIdentities';
+import {EMPTY_IDENTITIES, useAuthorizationIdentities} from '../../hooks/useAuthorizationIdentities';
 import {AUTHORIZATION_STATUS as STATUS} from '../../utils/appAuthorization/constants';
 import {
   getAuthorizationSelectionDefaults,
@@ -219,7 +219,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   const gifted = new Map((gift?.identities || []).map(i => [keyOf(i.systemId, i.identityAddress), i]));
 
   // 3. The ID that connects.
-  const defaults = open && connections && giftReady ? getAuthorizationSelectionDefaults(review, gift, identities, giftChosen ? [] : connections, giftUsed) : null;
+  const defaults = open && connections && giftReady && identities !== EMPTY_IDENTITIES ? getAuthorizationSelectionDefaults(review, gift, identities, giftChosen ? [] : connections, giftUsed) : null;
   const identity = locked ? review?.selectedIdentity ?? null : picked ?? defaults?.user ?? null;
   const connected = !!identity && !!connectionOf(identity);
   const giftedUser = !!identity && gifted.has(keyOf(identity.systemID, identity.identityID));
@@ -553,11 +553,11 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   // ---- The state for the sheet ---------------------------------------------------------------------
 
   const lost = [connectionsLookup.error, giftLookup.error, lookup.error, empty.error].find(isNetworkFailure);
-  const looking = open && (connectionsLookup.loading || giftLookup.loading);
-  const users = open && connections && giftReady ? choicesFor('user') : [];
+  const looking = open && (connectionsLookup.loading || giftLookup.loading || identities === EMPTY_IDENTITIES);
+  const users = open && connections && giftReady && !looking ? choicesFor('user') : [];
   // The app asks for one ID, and this profile does not hold it.
   const elsewhere =
-    open && connections && giftReady && requested && !gifted.has(keyOf(systemId, requested.identityID)) && !identities.some(i => sameId(i, requested) && !i.isStorage) ? requested : null;
+    open && connections && giftReady && !looking && requested && !gifted.has(keyOf(systemId, requested.identityID)) && !identities.some(i => sameId(i, requested) && !i.isStorage) ? requested : null;
   const problem = !review
     ? null
     : status === STATUS.CANCELLED
@@ -578,7 +578,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
               ? {kind: 'refused', retry: true, title: 'Could not check this request', text: wordsOf(connectionsLookup.error)}
               : elsewhere
                 ? {kind: 'otherId', title: 'Another ID needed', text: `This app asks for the ID ${nameOf(elsewhere.identityID, elsewhere.systemID)}, and this profile does not hold it. Open the profile that has it. The request stays on Home.`}
-                : open && connections && giftReady && !users.length
+                : open && connections && giftReady && !looking && !users.length
                   ? {kind: 'otherId', title: 'No ID to connect', text: 'This profile has no VerusID that can connect to this app. Get an ID first. The request stays on Home until it expires.'}
                   : null;
 

@@ -115,8 +115,9 @@ it('retains exact request and nested gift only in protected storage, with safe r
   expect(notices).toHaveLength(1);
   const navigate = jest.fn();
   notices[0].onAction({navigation: {navigate}});
-  expect(navigate).toHaveBeenCalledWith('DeepLink', {
-    screen: 'AppAuthorizationRequestInfo',
+  // The request sheet of the new wallet UI, by the job alone: never the signed request.
+  expect(navigate).toHaveBeenCalledWith('SignedInStack', {
+    screen: 'RedesignRequest',
     params: {jobId: job.id},
   });
   expect(authorizationNotifications(summaries, 'bob')).toEqual([]);
@@ -337,7 +338,7 @@ describe('derived state', () => {
       mockDispatch.mock.calls.at(-1)[0].payload.authorizationJobs[job.id];
     expect(Object.keys(published()).sort()).toEqual([
       'accountHash', 'appId', 'appSystemId', 'createdAt', 'delegateId',
-      'expiryTime', 'hasGift', 'id', 'status', 'systemId',
+      'expiryTime', 'hasGift', 'id', 'started', 'status', 'systemId',
     ]);
     expect(published().status).toBe(STATUS.WAITING);
     expect(JSON.stringify(mockDispatch.mock.calls)).not.toContain('donor-secret');

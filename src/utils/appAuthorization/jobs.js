@@ -128,6 +128,8 @@ export const summarizeAuthorizationJob = (job, chain) => ({
   expiryTime: job.expiryTime,
   createdAt: job.createdAt,
   hasGift: job.hasGift === true,
+  // A payment went out for it (also for storage on another network, before the connection itself).
+  started: !!job.receipts?.length,
 });
 
 // Records this build does not understand, including those of formats that

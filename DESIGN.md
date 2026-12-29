@@ -1160,6 +1160,50 @@ per step, and "Sign in and continue". A step that its row says in full
 (`inline`) has no page of its own. The others follow, one page each, in the
 order of the request. The reply goes out once, after the last step.
 
+#### Connect App and Connected apps
+
+Decision of 2026-12-29 (mock-ups `connect`, `apps`). Code:
+`requests/types/connectApp.js` (the pages), `requests/connectAppFlow.js` (the
+state), `requests/connectRows.js` (Home), `accounts/ConnectedApps.js`. The engine
+is `src/utils/appAuthorization/`.
+
+- One page, one button, no second confirm. The fee is on the page before the
+  tap. A higher fee at the tap sends nothing: the row shows the new fee, a line
+  above the button says so, and the person taps again.
+- The rows, in this order: who sends requests and for which app, "Stays
+  connected", the encrypted channel, shared storage, recovery, the gift, the
+  network fee, "All details". A row shows only when it applies. A spending key
+  for the app has the amber disc and "High risk".
+- The names are the ID names on the chain, never a name from the request.
+- More detail is one level down: the IDs to choose, shared storage and its
+  roles, the channel, the gift, all details.
+
+| State | What shows |
+| --- | --- |
+| Fee looked up | "Checking the fee" in the fee row, the button is off |
+| Fee not affordable | "Not enough funds" in the fee row, a notice that says how much and where to send it, Try again |
+| Another ID or keys needed | the shared problem page: "Another ID needed", "No ID to connect", "Private keys needed"; the row stays on Home |
+| Connected phone | "Request: Sign in", the fee row says "None", "Sign in" |
+| On its way | the result sheet "Connection sent" (send mark): Done, Check now |
+| Approved, app not told | the result sheet "Connected": Notify app (Copy answer without an address), Later |
+| App told | the result sheet "App connected": Done, Notify app again |
+| Cancelled | the shared problem page "Request cancelled" |
+
+Home: an open connect request is a row like every request. Its close mark cancels
+it. While it waits for a block it has no close mark. When the app was not told
+yet, the close mark asks first. A request that expired before a payment leaves by
+itself.
+
+A sign-in from a phone of a connected app names both: the app in the summary and
+in a row "Connected app", the phone in the pill.
+
+Connected apps is a page from Profile, under Security. One card of apps (tile 40,
+name, "2 phones"), then the page of one app: a card of facts per phone with
+"Disconnect" under it, then its shared storage. Each action opens one sheet: the
+question, the fee (a spinner until it is known), the blue button; then the result
+with the transaction. A phone that is on its way out stays in the list with
+"Disconnect sent" until the chain shows it gone.
+
 Home and Activity: an open request is a row with the tag "Request" until it is
 answered, dismissed or expired. An answered one is an Activity row ("You signed
 in as alice@"). A link that holds a key that spends has no row and is never

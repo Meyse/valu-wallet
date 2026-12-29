@@ -6,10 +6,12 @@ import {Image, Pressable, View} from 'react-native';
 import {Text, useStacked} from '../components/Text';
 import {SvgXml} from 'react-native-svg';
 import Icon from '../components/Icon';
+import Sheet from '../components/Sheet';
 import {pressedStyle, rippleClip, useRipples} from '../components/press';
 import {radius, type} from '../theme/tokens';
 import {themedStyles, useColors} from '../theme/theme';
 import {timeAgo} from '../state/welcomeState';
+import {stopConnect, useConnectRows} from '../requests/connectRows';
 import {closeRequest, useOpenRequests, useSharedActivity} from './credentialRequests';
 import {useStoredCredentials} from './useStoredCredentials';
 import {isAutoStored} from './credentialStore';
@@ -79,12 +81,13 @@ export const requestTestId = hex => {
 // one status line, one trailing slot centred in the row, its centre 28 from the card edge). A tap on
 // the row opens the sheet; the close mark is a button of its own (48 touch area) that dismisses the
 // request, as "Dismiss" did.
-function RequestRow({item, onOpen, first}) {
+// onClose null: no close mark (an approval on its way cannot stop).
+function RequestRow({item, onOpen, onClose, first}) {
   const colors = useColors();
   const {RIPPLE, RIPPLE_ICON} = useRipples();
   const styles = useStyles();
   const row = requestRowFor(item);
-  const id = requestTestId(item.hex);
+  const id = item.hex ? requestTestId(item.hex) : `home-connect-${item.jobId.slice(0, 8)}`;
   // Large system text (130 % and up): the tag goes under the title, so the title keeps the width.
   const stacked = useStacked();
   const tag = <Text style={[type.caption, {color: row.share ? colors.androidActive : colors.highlight}]}>{row.tag}</Text>;
@@ -111,15 +114,17 @@ function RequestRow({item, onOpen, first}) {
         </View>
         <View style={styles.trail} />
       </Pressable>
-      <Pressable
-        onPress={() => closeRequest(item.hex)}
-        accessibilityRole="button"
-        accessibilityLabel={rowCloseLabel({title: row.title})}
-        android_ripple={RIPPLE_ICON}
-        testID="home-request-dismiss"
-        style={({pressed}) => [styles.close, pressedStyle(pressed, {opacity: 0.7})]}>
-        <Icon name="close" size={CLOSE_ICON} color={colors.trail} />
-      </Pressable>
+      {onClose ? (
+        <Pressable
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel={rowCloseLabel({title: row.title})}
+          android_ripple={RIPPLE_ICON}
+          testID="home-request-dismiss"
+          style={({pressed}) => [styles.close, pressedStyle(pressed, {opacity: 0.7})]}>
+          <Icon name="close" size={CLOSE_ICON} color={colors.trail} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -134,8 +139,20 @@ export function HomeRequests({navigation, showEmpty, below = false}) {
   // Only checked requests: the sheet names them (issuer or requester, and the item) once the check
   // has passed. A request still being checked or refused has no title and is not shown.
   const requests = useOpenRequests().filter(r => r.title);
+  const connects = useConnectRows();
+  // The connected app that was not told yet, while Home asks before it closes its request: {jobId, title, busy, failed}.
+  const [asking, setAsking] = useState(null);
+  const stop = async item => {
+    setAsking(a => (a ? {...a, busy: true, failed: false} : a));
+    try {
+      await stopConnect(item.jobId);
+      setAsking(null);
+    } catch (e) {
+      setAsking({jobId: item.jobId, title: item.title, busy: false, failed: true});
+    }
+  };
   const open = item => navigation.navigate(item.route, {requestHex: item.hex, ...(item.link ? {link: item.link} : null), ...(item.skipBackup ? {skipBackup: true} : null)});
-  if (requests.length === 0) {
+  if (requests.length === 0 && connects.length === 0) {
     return showEmpty ? (
       <View style={[styles.area, styles.empty]} testID="home-requests-empty">
         <SvgXml xml={themedSvg(HOME_SVG.requestsHero, colors)} />
@@ -150,11 +167,36 @@ export function HomeRequests({navigation, showEmpty, below = false}) {
   }
   // Several open requests: rows of one card, a 1 px line between them.
   return (
-    <View style={[styles.card, below && styles.cardBelow]} testID="home-requests">
-      {requests.map((item, index) => (
-        <RequestRow key={item.hex} item={item} onOpen={open} first={index === 0} />
-      ))}
-    </View>
+    <>
+      <View style={[styles.card, below && styles.cardBelow]} testID="home-requests">
+        {requests.map((item, index) => (
+          <RequestRow key={item.hex} item={item} onOpen={open} onClose={() => closeRequest(item.hex)} first={index === 0} />
+        ))}
+        {connects.map((item, index) => (
+          <RequestRow
+            key={item.key}
+            item={item}
+            onOpen={() => item.open(navigation)}
+            onClose={item.close === 'ask' ? () => setAsking({jobId: item.jobId, title: item.title}) : item.close ? () => stop(item) : null}
+            first={index === 0 && requests.length === 0}
+          />
+        ))}
+      </View>
+      <Sheet
+        visible={!!asking}
+        onClose={() => !asking?.busy && setAsking(null)}
+        swipe={!asking?.busy}
+        holdsAction
+        icon={<Icon name="shieldAlertYellow" />}
+        title={asking?.failed ? 'Request not closed' : 'Close this request?'}
+        body={asking?.failed ? 'Valu Wallet could not close this request. Try again.' : `The app does not get the answer. ${asking?.title} stays connected until you disconnect it under Profile, Connected apps.`}
+        testID="home-connect-close"
+        buttons={[
+          {label: 'Close request', variant: 'accent', onPress: () => stop(asking), loading: asking?.busy, testID: 'home-connect-close-confirm'},
+          {label: 'Not now', onPress: () => setAsking(null), disabled: asking?.busy, testID: 'home-connect-close-cancel'},
+        ]}
+      />
+    </>
   );
 }
 

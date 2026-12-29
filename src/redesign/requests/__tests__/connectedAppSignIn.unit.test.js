@@ -113,5 +113,5 @@ it('answers a storage lookup from the approval of the moment, encrypted', async 
   expect(valid).toBe(true);
   expect(response.detailsAreEncrypted()).toBe(true);
   const [login] = openAnswer(response).details;
-  expect(login.data.storageIdentities.map(s => s.identityID.toIAddress())).toEqual([STORE.iAddress]);
+  expect(login.data.storageIdentities.map(s => s.identityID)).toEqual([STORE.iAddress]);
 });
