@@ -1,3 +1,6 @@
+// Which request types the OLD request screens (containers/DeepLink) take together. The rule of the wallet
+// itself is the one of the Verus library (validateUnsignedGenericRequest, in envelopeValidator.js), and it
+// admits more. The new request sheet says by itself what it can do (redesign/requests/registry.js).
 import { 
   AUTHENTICATION_REQUEST_VDXF_KEY, 
   IDENTITY_UPDATE_REQUEST_VDXF_KEY, 

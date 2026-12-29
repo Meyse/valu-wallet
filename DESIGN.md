@@ -1166,6 +1166,20 @@ answered, dismissed or expired. An answered one is an Activity row ("You signed
 in as alice@"). A link that holds a key that spends has no row and is never
 stored.
 
+Words, the same in every type: the user's "ID" ("VerusID" the first time on a
+page), the "requester" by name, the "answer" that goes out. "Sent to <host>".
+"The content is encrypted, your ID is not". "Expires". "Finish on <host>".
+"This request gives no address for the answer, so nothing was sent."
+"Valu Wallet", not "the wallet". A private address is "a private address".
+
+Which steps go together: the rule of the Verus library decides what a request
+may hold. A combination that no sheet does as a whole is "Request not
+supported", also a credential to share or receive next to another step.
+
+A sign-in from a connected app (with `APP_AUTHORIZATION_ENABLED`): the row
+"Connected app", and "The answer also names the storage IDs that you share with
+<app>" when the app asks for them. That answer is encrypted.
+
 Sign data (`types/signData.js`, title "Sign"): one row per item ("Statement",
 "Message", "Text", "JSON data", "File", "Unreadable data") with the start of
 its text. A tap opens the whole item (`ExactText`), its other signed parts, the
@@ -1177,7 +1191,14 @@ than 1,500 characters, an empty text. The blue button opens these one by one
 the page. After the last one the button says "Sign 4 items". Another ID starts
 the approvals again. A hidden character (a direction mark, a zero-width space, a
 control character) shows as a mark in the warning colour, "[U+202E]", and is
-never drawn.
+never drawn. The joiner, the style mark and the tag letters of a well-formed
+emoji are part of the picture: "I agree ❤️" is a plain text.
+
+Read data (`types/readData.js`, title "Read"): data for the user that asks for
+no signature and is no credential offer. The rows and the page of an item are
+those of sign data (`itemPage.js`), with no "Check first". A second card says
+"Only to read" / "Nothing is signed, sent or saved", and who signed the data
+itself. "Done" closes the sheet: no result sheet.
 
 Encryption address (`types/encryptionAddress.js`, title "Share Address"): what
 the app gets, one row each: "Address for this app only", "Viewing key" (amber),
@@ -1193,8 +1214,8 @@ tap opens one small sheet at a time (`CardBackupSheets.js`): "Lock the backup"
 (the wallet password, or one of its own), on Android "Hold the card" (iOS has
 the system sheet), then "Backup written" with "Check the card" and "Skip the
 check". A write that stopped half way goes to that check too, as "Card not
-checked"; it counts as a backup only when the card holds it. A card that cannot be written leaves its reason in words above the blue
-button. A profile with a second, private seed gets the page "The card cannot
+checked"; it counts as a backup only when the card holds it. A card that cannot
+be written leaves its reason in words above the blue button. A profile with a second, private seed gets the page "The card cannot
 hold this profile". The result says "Backup written and checked" or "Backup
 written, not checked".
 

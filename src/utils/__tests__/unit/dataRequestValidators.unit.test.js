@@ -280,7 +280,7 @@ describe('generic data request validators', () => {
       },
     };
 
-    await expect(validateGenericRequest(request)).resolves.toBeUndefined();
+    await expect(validateGenericRequest(request)).resolves.toEqual({delegated: false});
     expect(request.hasEncryptResponseToAddress()).toBe(true);
     expect(mockVerifyGenericRequest).not.toHaveBeenCalled();
   });

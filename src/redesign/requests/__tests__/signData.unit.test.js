@@ -88,8 +88,8 @@ it('shows each item, opens the unreadable one first, and signs exactly the shown
   const json = '{"order":7,"items":["coffee","cake"]}';
   const {tree} = await openPacket({statements: [statement], signableObjects: ['Hello from Kaffee', descriptor(json, {mimeType: 'application/json'}), BINARY]});
   const page = textOf(tree);
-  for (const words of ['Request: Sign ', 'Read each item before you sign.', statement, 'Hello from Kaffee', 'JSON data', '7 lines', 'Unreadable data', 'The wallet cannot show it', 'kaffee.example']) expect(page).toContain(words);
-  expect(spoken(tree, 'sign-data-2')).toBe('Unreadable data, The wallet cannot show it, check first');
+  for (const words of ['Request: Sign ', 'Read each item before you sign.', statement, 'Hello from Kaffee', 'JSON data', '7 lines', 'Unreadable data', 'Valu Wallet cannot show it', 'kaffee.example']) expect(page).toContain(words);
+  expect(spoken(tree, 'sign-data-2')).toBe('Unreadable data, Valu Wallet cannot show it, check first');
   expect(button(tree).label).toBe('Check unreadable data');
   // The page of a readable item: the whole text.
   await press(tree, 'sign-data-1');
@@ -219,10 +219,10 @@ it('a retry of the reply does not ask again and signs the same items', async () 
   expect(a.signatures).toEqual(b.signatures);
 });
 
-it('leaves a credential offer to its own sheet, and a packet that asks for no signature to the old screen', () => {
+it('leaves a credential offer to its own sheet, and a packet that asks for no signature to its own page', () => {
   const plan = (...details) => planOf({details, isTestnet: () => true, hasDelegatorSystemID: () => false});
   expect(plan(packet({flags: FLAG_FOR_TRANSMITTAL_TO_USER.or(FLAG_HAS_URL_FOR_DOWNLOAD)}))).toEqual({kind: 'own', route: 'RedesignReceiveCredential'});
-  expect(plan(packet({flags: FLAG_FOR_TRANSMITTAL_TO_USER}))).toEqual({kind: 'old'});
+  expect(plan(packet({flags: FLAG_FOR_TRANSMITTAL_TO_USER}))).toMatchObject({kind: 'steps', steps: [{type: {id: 'readData'}}]});
   expect(plan(packet())).toMatchObject({kind: 'steps', steps: [{type: {id: 'signData'}}]});
   expect(plan(signInDetail(), packet()).steps).toHaveLength(1);
 });

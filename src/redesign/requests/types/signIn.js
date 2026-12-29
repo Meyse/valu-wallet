@@ -9,7 +9,7 @@ import {
   PROVISION_IDENTITY_DETAILS_VDXF_KEY,
 } from 'verus-typescript-primitives';
 import {InfoRow, Notice, RowsCard} from '../parts';
-import {sentToLine, whenText} from '../words';
+import {NOTHING_SENT, sentToLine, whenText} from '../words';
 
 const WHAT_LEAVES = 'Your ID and a signature';
 
@@ -88,7 +88,7 @@ export default {
       ? {title: 'You are signed in', body: `You signed in as ${identity.name} to:`}
       : delivered === 'redirect'
         ? {title: 'Sign-in opened', body: `Finish on ${destination.host}. You sign in as ${identity.name} to:`}
-        : {title: 'Sign-in signed', body: `You signed as ${identity.name}. This request gives no address, so nothing was sent.`},
+        : {title: 'Sign-in signed', body: `You signed as ${identity.name}. ${NOTHING_SENT}`},
   homeLine: () => 'Asks you to sign in',
   activityLine: ({identity, delivered}) => (delivered === 'none' ? `Signed as ${identity.name}` : `You signed in as ${identity.name}`),
 };

@@ -8,6 +8,7 @@ import {assertRequestTimesValid} from '../../credentials/credentialRequests';
 import {FactsCard, InfoRow, Notice, PageButton, RowsCard} from '../parts';
 import {problemError, PROBLEM} from '../problems';
 import {answerRows, approval, approvedBy, encryptedForOf, expiryOf, inSendTime} from '../requestFacts';
+import {NOTHING_SENT} from '../words';
 
 const SPENDING = {key: 'spending', title: 'Spending key'};
 const DETAILS = {key: 'details', title: 'Details'};
@@ -122,7 +123,7 @@ export default {
   title: 'Share Address',
   needsId: true,
   idVerb: 'Share as',
-  verb: 'share an address for encrypted data',
+  verb: 'share a private address',
 
   read: ({request, detail}) => {
     const {checkedNativeIndex} = require('../../../utils/deeplink/validator/appEncryptionRequestValidator');
@@ -156,7 +157,7 @@ export default {
   },
 
   topic: () => 'Private address',
-  summary: ({requester}) => `${requester.name} asks for an address for encrypted data.`,
+  summary: ({requester}) => `${requester.name} asks for a private address for encrypted data.`,
   step: ({view, requester}) => ({
     icon: view.spendingKey ? 'rowWarning' : 'rowKey',
     tone: view.spendingKey ? 'warning' : 'key',
@@ -197,7 +198,7 @@ export default {
       ? {title: `${what} shared`, body: `You shared as ${identity.name} with:`}
       : delivered === 'redirect'
         ? {title: 'Address opened', body: `Finish on ${destination.host}. You shared as ${identity.name} with:`}
-        : {title: 'Address made', body: 'This request gives no address for the answer, so nothing was sent.'};
+        : {title: 'Address made', body: NOTHING_SENT};
   },
   homeLine: ({view}) => (view.spendingKey ? 'Asks for a private address and its spending key' : 'Asks for a private address'),
   activityLine: ({view, delivered}) => (delivered === 'none' ? 'Made a private address' : view.spendingKey ? 'You shared a private address and its spending key' : 'You shared a private address'),

@@ -14,7 +14,6 @@ import { validateDataPacketRequestVDXFObject } from "./dataPacketRequestValidato
 import { validateAppAuthorizationRequestVDXFObject } from "./appAuthorizationRequestValidator";
 import { assertDelegatedRequestSupported, isAppAuthorizationEnabled } from "../../appAuthorization/enabled";
 import { createDelegatedSignerAccountError } from "../delegatedSignerGate";
-import { validateGenericRequestGroupings } from "./allowedGenericRequestGroupings";
 import { CoinDirectory } from "../../CoinData/CoinDirectory";
 import VrpcProvider from '../../vrpc/vrpcInterface';
 import store from "../../../store";
@@ -95,14 +94,6 @@ export const validateGenericRequest = async (request, context) => {
     throw new Error("This type of request requires a signature")
   }
 
-  // Validate detail grouping constraints (max counts, mutual exclusivity,
-  // allowed companions) before running per-detail validators
-  validateGenericRequestGroupings(request.details);
-
-  // Validate detail grouping constraints (max counts, mutual exclusivity,
-  // allowed companions) before running per-detail validators
-  validateGenericRequestGroupings(request.details);
-
   // Reject missing or malformed fields before ownership checks open signing keys.
   for (let i = 0; i < request.details.length; i++) {
     const detail = request.getDetails(i);
@@ -110,6 +101,13 @@ export const validateGenericRequest = async (request, context) => {
     const validator = getValidatorForDetail(detailKey);
 
     await validator(request, i);
+  }
+
+  // The library's rule on which details go together, and in which order. It runs again inside the signature
+  // check and returns false there too: checked here first, so a request with a valid signature and a
+  // combination that is not allowed is refused as not supported, not as a signature that does not match.
+  if (!VerusIdInterface.validateUnsignedGenericRequest(request)) {
+    throw new Error('This combination of requests is not supported.');
   }
 
   if (request.isSigned()) {
@@ -128,8 +126,6 @@ export const validateGenericRequest = async (request, context) => {
 
     if (authorization?.delegated) assertDelegatedRequestSupported(request);
     return {delegated: authorization?.delegated === true};
-  } else if (!VerusIdInterface.validateUnsignedGenericRequest(request)) {
-    throw new Error("Failed to verify request")
   }
   return {delegated: false};
 }

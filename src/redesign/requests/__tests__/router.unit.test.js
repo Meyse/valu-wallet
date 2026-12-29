@@ -61,16 +61,18 @@ describe('what the app does with a request', () => {
     ['encryptionAddress', new AppEncryptionRequestOrdinalVDXFObject()],
     ['backup', new CreateWalletBackupDetailsOrdinalVDXFObject()],
     ['newId', new ProvisionIdentityDetailsOrdinalVDXFObject()],
-  ])('a stub (%s) goes to the old screens, also next to a finished type', (id, detail) => {
+  ])('a stub (%s) goes to the old screens, next to a sign-in only when these do all of it', (id, detail) => {
     // When a type gets its sheet, its own tests take over from this row.
     if (TYPES.find(t => t.id === id).status !== 'stub') return;
     expect(plan(detail)).toEqual({kind: 'old'});
-    expect(plan(signIn, detail)).toEqual({kind: 'old'});
+    // The old invoice screen sends no sign-in reply, and the old screens refuse a claim next to a sign-in.
+    expect(plan(signIn, detail)).toEqual({kind: ['pay', 'claimFunds'].includes(id) ? 'unsupported' : 'old'});
   });
-  it('a built sheet keeps its own route, and its details next to others the old screens', () => {
+  it('a built sheet keeps its own route, and its details next to others are not supported', () => {
     const share = new UserDataRequestOrdinalVDXFObject();
     expect(plan(signIn, share)).toEqual({kind: 'own', route: 'RedesignShareRequest'});
-    expect(plan(signIn, share, new IdentityUpdateRequestOrdinalVDXFObject())).toEqual({kind: 'old'});
+    expect(plan(signIn, share, new IdentityUpdateRequestOrdinalVDXFObject())).toEqual({kind: 'unsupported'});
+    expect(plan(share, share)).toEqual({kind: 'unsupported'});
   });
   it('what the app cannot do at all is not supported', () => {
     expect(plan(new DataDescriptorOrdinalVDXFObject())).toEqual({kind: 'unsupported'});

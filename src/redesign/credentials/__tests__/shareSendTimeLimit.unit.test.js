@@ -34,7 +34,7 @@ const requestTo = (uri, type) => {
   return request;
 };
 const postRequest = () => requestTo('https://example.test/answer', ResponseURI.TYPE_POST);
-const UNKNOWN = ' did not answer in time. The response may have arrived. Send it again only if it did not arrive.';
+const UNKNOWN = ' did not answer in time. The answer may have arrived. Send it again only if it did not arrive.';
 // deadline: the one set at Sign, when steps ran before the delivery (the sheet's issuer check).
 const run = (request, deadline) => {
   const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(passFixture.dataHex));

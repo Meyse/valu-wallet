@@ -19,9 +19,14 @@ export function whenText(seconds, now = new Date()) {
 // "sign in and then pay", "sign in, pay and then change your ID".
 export const inOrder = verbs => (verbs.length < 2 ? verbs.join('') : `${verbs.slice(0, -1).join(', ')} and then ${verbs[verbs.length - 1]}`);
 
+// The answer is encrypted: what is in it, not the ID that signs it.
+export const ENCRYPTED = 'The content is encrypted, your ID is not';
+export const NOTHING_SENT = 'This request gives no address for the answer, so nothing was sent.';
+
 // Where the answer goes, as the value of a row.
 export function sentToLine(destination, {encrypted = false} = {}) {
-  if (destination?.kind === 'post') return `Sent ${encrypted ? 'encrypted ' : ''}to ${destination.host}`;
-  if (destination?.kind === 'redirect') return `Valu Wallet opens ${destination.host} with it`;
+  const more = encrypted ? `. ${ENCRYPTED}` : '';
+  if (destination?.kind === 'post') return `Sent to ${destination.host}${more}`;
+  if (destination?.kind === 'redirect') return `Valu Wallet opens ${destination.host} with it${more}`;
   return 'Valu Wallet only signs. Nothing is sent.';
 }

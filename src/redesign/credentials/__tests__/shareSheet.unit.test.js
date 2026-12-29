@@ -615,7 +615,7 @@ describe('Share Request sheet', () => {
   });
 
   it('closes the confirm sheet and shows the error when the response app does not open', async () => {
-    mockDeliver.mockImplementation(() => Promise.reject(new Error('No app on this phone opens the response address. Nothing was sent.')));
+    mockDeliver.mockImplementation(() => Promise.reject(new Error('No app on this phone opens the address for the answer. Nothing was sent.')));
     const {tree} = await open(hexOf(askRequest()));
     await press(tree, 'share-continue');
     await press(tree, 'share-send');

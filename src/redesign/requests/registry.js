@@ -11,7 +11,7 @@
 //   id           'pay'. Also the kind of its Home row.
 //   status       'ready': the new sheet. 'stub': the old screens (DeepLink). 'unsupported': the app cannot
 //                do it at all, the sheet says "Request not supported". A request with one stub in it goes to
-//                the old screens as a whole.
+//                the old screens as a whole when these can do all of it, else it is not supported.
 //   detailKeys   [vdxfid]: the details it answers.
 //   takes(detail, request)   optional. False: another type takes this detail (same key, other flags).
 //   absorbs      optional [vdxfid]: details that are no step of their own when this type is in the
@@ -63,6 +63,7 @@
 //                again, unless it has code 'NOT_SENT' (nothing left the phone).
 //
 //   result({...a, value, delivered}) -> {title, body}   optional: the words of the result sheet.
+//   noResult     optional. True: a request with only this step closes after its button, with no result sheet.
 //   homeLine(a) -> 'Asks you to sign in'     the line of the open request on Home.
 //   activityLine({...a, delivered}) -> string or null   the Activity row, words only. null: no row.
 //   offerOf(request) -> offer or null   only on newId (and `offerOf` of a link): the requester can make an
@@ -88,11 +89,11 @@
 //   }
 import {
   CREATE_WALLET_BACKUP_DETAILS_VDXF_KEY,
-  DATA_PACKET_REQUEST_VDXF_KEY,
   GENERIC_REQUEST_DEEPLINK_VDXF_KEY,
   GenericRequest,
-  USER_DATA_REQUEST_VDXF_KEY,
+  VERUSPAY_INVOICE_DETAILS_VDXF_KEY,
 } from 'verus-typescript-primitives';
+import {validateGenericRequestGroupings} from '../../utils/deeplink/validator/allowedGenericRequestGroupings';
 import {classifyRequest, REQUEST_KIND} from '../credentials/credentialOffer';
 import backup from './types/backup';
 import changeId from './types/changeId';
@@ -102,6 +103,7 @@ import encryptionAddress from './types/encryptionAddress';
 import newId from './types/newId';
 import olderLogin from './types/olderLogin';
 import pay from './types/pay';
+import readData from './types/readData';
 import signData from './types/signData';
 import signIn from './types/signIn';
 
@@ -112,6 +114,7 @@ export const TYPES = [
   claimFunds,
   changeId,
   signData,
+  readData,
   encryptionAddress,
   connectApp,
   backup,
@@ -126,8 +129,6 @@ const OWN_SHEETS = {
   [REQUEST_KIND.share]: 'RedesignShareRequest',
 };
 
-const BUILT_KEYS = new Set([DATA_PACKET_REQUEST_VDXF_KEY.vdxfid, USER_DATA_REQUEST_VDXF_KEY.vdxfid]);
-
 // The kind of a Home row: the type, or this one for a request with more than one step.
 export const STEPS_KIND = 'steps';
 export const isRequestKind = kind => kind === STEPS_KIND || TYPES.some(t => t.id === kind);
@@ -137,9 +138,22 @@ const typeOfDetail = (detail, request) => {
   return TYPES.find(t => (t.detailKeys || []).includes(key) && (!t.takes || t.takes(detail, request))) ?? null;
 };
 
+// True when the old screens do the whole request. They took fewer combinations than the wallet admits now, and
+// their invoice screen ends the request: next to it nothing else is done and no reply goes out.
+const oldScreensDo = request => {
+  const {details} = request;
+  if (details.length > 1 && details.some(d => d.getIAddressKey() === VERUSPAY_INVOICE_DETAILS_VDXF_KEY.vdxfid)) return false;
+  try {
+    validateGenericRequestGroupings(details);
+    return true;
+  } catch (e) {
+    return false;
+  }
+};
+
 // What the app does with a request:
 //   {kind: 'own', route}       one of the two built sheets.
-//   {kind: 'old'}              the old screens (a stub is in it).
+//   {kind: 'old'}              the old screens (a stub is in it, and they do the whole request).
 //   {kind: 'unsupported'}      the new sheet says so.
 //   {kind: 'steps', steps: [{type, detail, index}]}   the new sheet, in the order of the request.
 // skipBackup: the caller asked for no wallet backup step (utils/deeplink, skipWalletBackupRequests).
@@ -149,12 +163,9 @@ export function planOf(request, {skipBackup = false} = {}) {
   const all = (request?.details || []).map((detail, index) => ({detail, index, type: typeOfDetail(detail, request), key: detail?.getIAddressKey?.()}));
   // An app on another chain: assertSupportedGenericRequest (envelopeValidator.js) refuses it.
   if (!all.length || request.hasDelegatorSystemID?.()) return {kind: 'unsupported'};
-  if (all.some(s => !s.type)) {
-    // A detail of a built sheet next to other details: the old screens do these.
-    return all.every(s => s.type || BUILT_KEYS.has(s.key)) ? {kind: 'old'} : {kind: 'unsupported'};
-  }
-  if (all.some(s => s.type.status === 'unsupported')) return {kind: 'unsupported'};
-  if (all.some(s => s.type.status !== 'ready')) return {kind: 'old'};
+  // Also a detail of a built sheet next to other details: no sheet does these together.
+  if (all.some(s => !s.type || s.type.status === 'unsupported')) return {kind: 'unsupported'};
+  if (all.some(s => s.type.status !== 'ready')) return {kind: oldScreensDo(request) ? 'old' : 'unsupported'};
   const steps = all
     .filter(s => !all.some(o => o !== s && (o.type.absorbs || []).includes(s.key)))
     .filter(s => !(skipBackup && all.length > 1 && s.key === CREATE_WALLET_BACKUP_DETAILS_VDXF_KEY.vdxfid));

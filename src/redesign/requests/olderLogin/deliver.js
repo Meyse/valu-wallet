@@ -27,7 +27,7 @@ async function signAndSend({request, identity, sessionScope, assertActive, signa
   }, {sessionScope});
   assertActive();
   if (!(await VrpcProvider.getVerusIdInterface(coin.system_id).verifyLoginConsentResponse(signed))) {
-    throw new Error('The signed response did not verify. Check that the chosen ID is still in this profile.');
+    throw new Error('The signed answer did not verify. Check that the chosen ID is still in this profile.');
   }
   assertActive();
   const {kind, uri} = addressOfLogin(request);
@@ -54,7 +54,7 @@ async function signAndSend({request, identity, sessionScope, assertActive, signa
   try {
     await Linking.openURL(url.toString());
   } catch (e) {
-    throw new Error('No app on this phone opens the response address. Nothing was sent.');
+    throw new Error('No app on this phone opens the address for the answer. Nothing was sent.');
   }
   return 'redirect';
 }

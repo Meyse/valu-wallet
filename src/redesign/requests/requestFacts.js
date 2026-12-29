@@ -3,7 +3,7 @@ import {AUTHENTICATION_REQUEST_VDXF_KEY} from 'verus-typescript-primitives';
 import {withTimeLimit} from '../credentials/credentialRequests';
 import {SEND_TIME_LIMIT_MS} from './delivery';
 import {idKey} from './identity';
-import {sentToLine, whenText} from './words';
+import {ENCRYPTED, sentToLine, whenText} from './words';
 
 // The end of a request (Unix seconds) when its sign-in detail names one, else null. The sheet checks it.
 export const expiryOf = request => {
@@ -24,7 +24,7 @@ export const answerRows = ({destination, expires, encryptedFor = null, encrypted
     icon: 'rowGlobe',
     tone: 'quiet',
     ...(destination?.kind === 'post' ? {label: 'Sent to', value: destination.host} : {label: what, value: sentToLine(destination)}),
-    sub: encrypted ? 'The content is encrypted, your ID is not' : null,
+    sub: encrypted ? ENCRYPTED : null,
   },
   encryptedFor ? {key: 'recipient', icon: 'lockSmall', tone: 'key', label: 'Content encrypted for', value: encryptedFor} : null,
   expires ? {key: 'expires', icon: 'rowClock', tone: 'quiet', label: 'Expires', value: whenText(expires)} : null,

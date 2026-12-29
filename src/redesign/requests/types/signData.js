@@ -2,23 +2,23 @@
 // that the wallet cannot show, or a text that can mislead, is opened and approved by itself first. The
 // answer is the one of the old screen (DataPacketRequestInfo.js): one signature per item over its exact
 // bytes, by the chosen VerusID. A packet that only gives data to the user is not here: a credential offer
-// has its own sheet, the others keep the old screen.
+// has its own sheet, the others are in ./readData.js.
 import React from 'react';
 import {AUTHENTICATION_REQUEST_VDXF_KEY, DATA_PACKET_REQUEST_VDXF_KEY, DataPacketRequestDetails} from 'verus-typescript-primitives';
 import {NETWORK_SYSTEM} from '../../credentials/credentialOffer';
 import {assertRequestTimesValid} from '../../credentials/credentialRequests';
-import {ExactText, FactsCard, Heading, InfoRow, Notice, PageButton, RowsCard} from '../parts';
+import {ItemPage} from '../itemPage';
+import {InfoRow, PageButton, RowsCard} from '../parts';
 import {problemError, PROBLEM} from '../problems';
 import {answerRows, approval, approvedBy, encryptedForOf, expiryOf, inSendTime} from '../requestFacts';
 import {countOf, itemsOf, sameItems} from '../signItems';
+import {NOTHING_SENT} from '../words';
 
 const okKey = item => `ok:${item.key}`;
 // Still to open: what the row does not say in full, and not approved for the ID that signs.
 const isOpen = (item, a) => !item.whole && !approvedBy(okKey(item), a);
 const paramOf = item => ({key: item.key, title: item.title});
 const lower = title => (title.startsWith('JSON') ? title : title.charAt(0).toLowerCase() + title.slice(1));
-// Above this, the bytes of a readable item are in pieces, not in one row.
-const HEX_ROW_MAX = 4000;
 
 function Page(a) {
   const {view, destination, openDetail} = a;
@@ -53,38 +53,13 @@ function DetailPage(a) {
   const {view, setChoice, param, back} = a;
   const item = view.items.find(i => i.key === param?.key);
   if (!item) return null;
-  const readable = item.text != null;
   const approve = () => {
     setChoice(approval(okKey(item), a));
     back();
   };
-  const longHex = item.hex.length > HEX_ROW_MAX;
   return (
     <>
-      {item.warning ? <Notice text={item.warning} testID="sign-warning" /> : null}
-      {readable && item.text ? <ExactText text={item.text} testID="sign-text" /> : null}
-      <FactsCard
-        testID="sign-item-facts"
-        rows={[
-          ...item.extras,
-          {label: 'Size', value: countOf(item.size, 'byte')},
-          {label: 'SHA-256', value: item.sha256},
-          readable && !longHex && item.hex ? {label: 'What you sign, in bytes', value: item.hex} : null,
-        ]}
-      />
-      {item.respaced ? <Notice text="Valu Wallet changed only the spaces and line breaks, so this is easy to read. The bytes on this page are exact." testID="sign-json-note" /> : null}
-      {item.decoded ? (
-        <>
-          <Heading title="What the data holds" titleTestID="sign-decoded-title" />
-          <ExactText text={item.decoded} testID="sign-decoded" />
-        </>
-      ) : null}
-      {!readable || longHex ? (
-        <>
-          <Heading title="What you sign, in bytes" titleTestID="sign-bytes-title" />
-          <ExactText text={item.hex} mono testID="sign-bytes" />
-        </>
-      ) : null}
+      <ItemPage item={item} bytesTitle="What you sign, in bytes" testID="sign" />
       {isOpen(item, a) ? <PageButton label={item.checkFirst ? 'I checked this item' : 'I read this item'} onPress={approve} testID="sign-approve" /> : null}
     </>
   );
@@ -169,7 +144,7 @@ export default {
       ? {title: `You signed ${what}`, body: `You signed as ${identity.name} for:`}
       : delivered === 'redirect'
         ? {title: 'Signatures opened', body: `Finish on ${destination.host}. You signed ${what} as ${identity.name} for:`}
-        : {title: `You signed ${what}`, body: `You signed as ${identity.name}. This request gives no address, so nothing was sent.`};
+        : {title: `You signed ${what}`, body: `You signed as ${identity.name}. ${NOTHING_SENT}`};
   },
   homeLine: ({view}) => `Asks you to sign ${countOf(view.items.length, 'item')}`,
   activityLine: ({view, identity}) => `You signed ${countOf(view.items.length, 'item')} as ${identity.name}`,

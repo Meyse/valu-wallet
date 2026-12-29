@@ -39,6 +39,7 @@ import { blocksToTime, satsToCoins } from '../../utils/math';
 import InvoiceInfo from './InvoiceInfo/InvoiceInfo';
 import { useObjectSelector } from '../../hooks/useObjectSelector';
 import { assertSupportedGenericRequest, validateGenericRequest } from '../../utils/deeplink/validator/envelopeValidator';
+import { validateGenericRequestGroupings } from '../../utils/deeplink/validator/allowedGenericRequestGroupings';
 import GenericRequestHome from './GenericRequestHome/GenericRequestHome';
 import { openAuthenticateUserModal } from '../../actions/actions/sendModal/dispatchers/sendModal';
 import { AUTHENTICATE_USER_SEND_MODAL, SEND_MODAL_USER_ALLOWLIST } from '../../utils/constants/sendModal';
@@ -172,6 +173,8 @@ const DeepLink = (props) => {
       return;
     }
 
+    // Fewer combinations than the wallet admits: the old invoice screen, for one, sends no sign-in reply.
+    validateGenericRequestGroupings(request.details);
     const admitted = await validateGenericRequest(request);
     if (admitted?.delegated) throw new Error(NEW_SCREENS_ONLY);
 

@@ -43,7 +43,7 @@ import {createRun} from './runRequest';
 import {useNewIdForm} from './newId/form';
 import {newIdOfRequest, useNewIds} from './newId/store';
 import newId from './types/newId';
-import {inOrder} from './words';
+import {inOrder, NOTHING_SENT} from './words';
 
 const PAGES = createSheetPages('Request', {main: null, requester: 'Requester', ids: 'Choose an ID', detail: null});
 const UNKNOWN_REQUESTER = 'Unknown requester';
@@ -74,7 +74,7 @@ function notDelivered(error, after) {
   const known = problemOf(error);
   // The user disconnected the app meanwhile: no retry can deliver this answer.
   if (known.kind === 'notConnected') return known;
-  const own = error?.plain || error?.code === 'SEND_TIMEOUT' || error?.code === 'SEND_RESULT_UNKNOWN' || /^(The answer was|No app on this phone|The signed response)/.test(error?.message ?? '');
+  const own = error?.plain || error?.code === 'SEND_TIMEOUT' || error?.code === 'SEND_RESULT_UNKNOWN' || /^(The answer was|No app on this phone|The signed answer)/.test(error?.message ?? '');
   const reason = known.kind === 'expired' ? 'The request expired before the answer went out.' : isNetworkFailure(error) ? PROBLEM.offline.text : own ? error.message : 'Valu Wallet could not sign or send the answer. Try again.';
   return {
     kind: 'undelivered',
@@ -400,6 +400,7 @@ export default function RequestSheet({navigation, route}) {
       const lines = steps.map((s, p) => s.type.activityLine?.({...argsOf(p), value: values[p], delivered}) ?? null).filter(Boolean);
       rememberAnswered(hex, {requester: requesterName, line: lines.length > 1 ? `You finished ${lines.length} steps` : lines[0] ?? null, repeats}, owner);
       if (!mounted.current) return;
+      if (single?.noResult) return navigation.goBack();
       setConfirm(null);
       setSend({phase: 'done', delivered, values});
     } catch (e) {
@@ -605,12 +606,12 @@ export default function RequestSheet({navigation, route}) {
     const {delivered, values} = send;
     if (combined) {
       return delivered === 'redirect'
-        ? {title: 'All steps done', body: `You finished ${steps.length} steps. Go on at ${destination.host}. The request was from:`}
+        ? {title: 'All steps done', body: `Finish on ${destination.host}. You finished ${steps.length} steps for:`}
         : {title: 'All steps done', body: `You finished ${steps.length} steps for:`};
     }
     return (
       single.result?.({...argsOf(0), value: values[0], delivered}) ??
-      (delivered === 'none' ? {title: 'Answer signed', body: 'This request gives no address, so nothing was sent.'} : {title: 'Done', body: 'Your answer went to:'})
+      (delivered === 'none' ? {title: 'Answer signed', body: NOTHING_SENT} : {title: 'Done', body: 'Your answer went to:'})
     );
   };
   const done = newIdForm.done ?? (send.phase === 'done' ? result() : null);

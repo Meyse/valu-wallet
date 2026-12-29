@@ -106,7 +106,7 @@ export function sendInTime({assertActive, deadline = sendDeadlineFromNow(), host
       timedOut = true;
       if (!sendStarted) return reject(sendFailure(TOO_LONG, 'SEND_TIMEOUT'));
       abort.abort();
-      reject(sendFailure(`${host || 'The requester'} did not answer in time. The response may have arrived. Send it again only if it did not arrive.`, 'SEND_RESULT_UNKNOWN'));
+      reject(sendFailure(`${host || 'The requester'} did not answer in time. The answer may have arrived. Send it again only if it did not arrive.`, 'SEND_RESULT_UNKNOWN'));
     }, Math.max(0, deadline - Date.now()));
     run.then(
       value => {
@@ -205,7 +205,7 @@ async function signAndDeliver({request, response, sessionScope, assertActive, si
     }));
   assertActive();
   if (!(await verifyGenericResponse(coinObj, signed))) {
-    throw new Error('The signed response did not verify. Check that the chosen ID is still in this profile.');
+    throw new Error('The signed answer did not verify. Check that the chosen ID is still in this profile.');
   }
   assertActive();
   const uri = responseUriOf(request);
@@ -236,7 +236,7 @@ async function signAndDeliver({request, response, sessionScope, assertActive, si
     try {
       await Linking.openURL(url.toString());
     } catch (e) {
-      throw new Error('No app on this phone opens the response address. Nothing was sent.');
+      throw new Error('No app on this phone opens the address for the answer. Nothing was sent.');
     }
     return 'redirect';
   });

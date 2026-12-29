@@ -1,4 +1,4 @@
-// The items of a sign request (types/signData.js) as plain values: what each one says, whether a person
+// The items of a data packet (types/signData.js, types/readData.js) as plain values: what each one says, whether a person
 // can read it, and the exact bytes that the signature covers. No React, no network.
 import createHash from 'create-hash';
 import {DataDescriptor} from 'verus-typescript-primitives';
@@ -19,6 +19,15 @@ const RISK = {
   long: 'This is a long text. Read it to the end before you sign.',
   empty: 'This text is empty.',
   extra: 'The name or type of this item has hidden characters. Each one shows here as a mark such as [U+202E].',
+};
+// The same for data that the user only reads.
+const READ_RISK = {
+  unreadable: 'Valu Wallet cannot show what this data means.',
+  hidden: 'This text has hidden characters. They can make a text look different from what it is. Each one shows here as a mark such as [U+202E].',
+  gaps: 'This text has large empty places. Scroll to the end to see all of it.',
+  long: 'This is a long text. Scroll to the end to see all of it.',
+  empty: RISK.empty,
+  extra: RISK.extra,
 };
 
 // The other parts of a descriptor that the signature covers too.
@@ -46,7 +55,7 @@ function decodedOf(d) {
   }
 }
 
-function describe(item, key, name) {
+function describe(item, key, name, words) {
   const descriptor = item instanceof DataDescriptor ? item : null;
   const bytes = signedBytes(item);
   const text = !descriptor ? item : descriptor.hasEncryptedData() ? null : textOfBytes(Buffer.from(descriptor.objectdata));
@@ -62,13 +71,13 @@ function describe(item, key, name) {
     text: json ?? text,
     // The wallet moved the spaces and line breaks of the JSON to make it easy to read.
     respaced: json != null && json !== text,
-    summary: !readable ? 'The wallet cannot show it' : json ? countOf(json.split('\n').length, 'line') : risk === 'empty' ? 'Empty text' : previewOf(text),
+    summary: !readable ? 'Valu Wallet cannot show it' : json ? countOf(json.split('\n').length, 'line') : risk === 'empty' ? 'Empty text' : previewOf(text),
     // The row on the first page says all of it: a short plain text, and no descriptor around it. If not, the user opens the item before anything is signed
     // (the old screens ask for a check on every item).
     whole: risk == null && !json && !descriptor && previewOf(text) === text,
     // It can mislead, or the wallet cannot show it: this one opens first, with a warning.
     checkFirst: risk != null,
-    warning: risk ? RISK[risk] : null,
+    warning: risk ? words[risk] : null,
     extras,
     decoded: readable ? null : decodedOf(descriptor),
     size: bytes.length,
@@ -78,10 +87,12 @@ function describe(item, key, name) {
 }
 
 // Statements first, then the data, as the mock-up. Two items of one kind get a number.
-export function itemsOf(packet) {
+// signed: false when the user only reads them.
+export function itemsOf(packet, {signed = true} = {}) {
+  const words = signed ? RISK : READ_RISK;
   const items = [
-    ...(packet.statements || []).map((item, i) => describe(item, `statement-${i}`, 'Statement')),
-    ...packet.signableObjects.map((item, i) => describe(item, `data-${i}`, typeof item === 'string' ? 'Message' : 'Text')),
+    ...(packet.statements || []).map((item, i) => describe(item, `statement-${i}`, 'Statement', words)),
+    ...packet.signableObjects.map((item, i) => describe(item, `data-${i}`, typeof item === 'string' ? 'Message' : 'Text', words)),
   ];
   const all = items.map(i => i.title);
   return items.map((item, i) => (all.filter(t => t === item.title).length > 1 ? {...item, title: `${item.title} ${all.slice(0, i + 1).filter(t => t === item.title).length}`} : item));
