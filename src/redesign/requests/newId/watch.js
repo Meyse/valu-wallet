@@ -77,8 +77,7 @@ async function requesterSays(record) {
   }
 }
 
-// Takes it off the list of the old screens, with its notification: a shared ID (they would offer to link it),
-// or an order that got a checked "no".
+// The old screens would offer to link it: their pending entry and its notification go.
 async function dropFromOldScreens(record, scope) {
   try {
     const data = await requestServiceStoredData(VERUSID_SERVICE_ID);
@@ -115,8 +114,6 @@ async function checkOne(record, {scope, getState, now}) {
   if (found !== 'absent' || record.status === 'failed') return;
   const said = await requesterSays(record);
   const over = record.status === 'asked' && said === 'nothing' && now() - record.at > UNCONFIRMED_LIMIT_MS;
-  // Off the list, so the user may ask again. Not done: tried again at the next check.
-  if (said === 'failed' && !(await dropFromOldScreens(record, scope))) return;
   if (over || said === 'failed') await patch({status: 'failed', reason: said === 'failed' ? 'refused' : 'unsure', endedAt: now(), hidden: false});
 }
 

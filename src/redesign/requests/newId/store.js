@@ -34,11 +34,12 @@ const text = (v, max = 200) => (typeof v === 'string' && v ? v.slice(0, max) : n
 const time = v => (Number.isFinite(v) && v > 0 ? v : null);
 
 // The stored list in its known form. One that ended is dropped after a while. One on its way, or with no
-// clear answer, never is: it could be asked for twice.
+// clear answer, never is: it could be asked for twice. A refused one stays too: its uid says which entry of
+// the old list is about a refused order (ask.js).
 export function prunedIds(doc, now = Date.now()) {
   return (Array.isArray(doc?.ids) ? doc.ids : [])
     .filter(r => I_ADDRESS.test(r?.iAddress ?? '') && I_ADDRESS.test(r.systemID ?? '') && text(r.network) && text(r.fqn) && STATUS.includes(r.status) && time(r.at))
-    .filter(r => !(r.status === 'ready' || (r.status === 'failed' && ['refused', 'shared'].includes(r.reason))) || now - (time(r.endedAt) ?? r.at) < KEEP_ENDED_MS)
+    .filter(r => !(r.status === 'ready' || r.reason === 'shared') || now - (time(r.endedAt) ?? r.at) < KEEP_ENDED_MS)
     .map(r => ({
       iAddress: r.iAddress,
       network: text(r.network),
@@ -116,13 +117,21 @@ export async function changeNewIds(scope, getState, change) {
 export const ASKED_BEFORE = 'ASKED_BEFORE';
 // Writes down that `record` is asked for, before the order goes out. Refuses (code ASKED_BEFORE) when
 // this ID, or an ID from this request, is asked for already. An earlier try that was refused is replaced; one
-// with another name stays, hidden: the wallet still looks for it.
-export const reserveNewId = (scope, getState, record) =>
-  changeNewIds(scope, getState, ids => {
+// with another name stays, hidden: the wallet still looks for it. Returns what releaseNewId needs.
+export async function reserveNewId(scope, getState, record) {
+  let replaced = [];
+  await changeNewIds(scope, getState, ids => {
     const other = ids.find(r => !mayAskAgain(r) && (sameId(r, record) || (r.ref && r.ref === record.ref)));
     if (other) throw Object.assign(new Error('Asked before'), {code: ASKED_BEFORE, record: other});
+    replaced = ids.filter(r => sameId(r, record));
     return [{...record, status: 'asked'}, ...ids.filter(r => !sameId(r, record)).map(r => (r.ref && r.ref === record.ref ? {...r, hidden: true} : r))];
   });
+  return replaced;
+}
+
+// The order did not go out, or was refused: the record goes, and the refused one it replaced comes back.
+export const releaseNewId = (scope, getState, record, replaced) =>
+  changeNewIds(scope, getState, ids => ids.flatMap(r => (sameId(r, record) && r.at === record.at ? replaced.map(o => ({...o, hidden: true})) : [r])));
 
 // Changes one record. patch: an object or (record) => object; null removes it.
 export const patchNewId = (scope, getState, record, patch) =>

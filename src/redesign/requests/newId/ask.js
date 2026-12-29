@@ -25,7 +25,7 @@ import {VERUSID_SERVICE_ID} from '../../../utils/constants/services';
 import {withTimeLimit} from '../../credentials/credentialRequests';
 import {readValuIdStrict} from '../../state/profileLook';
 import {PROBLEM, problemError} from '../problems';
-import {answersOrder, ASKED_BEFORE, orderFacts, orderRef, patchNewId, reserveNewId} from './store';
+import {answersOrder, ASKED_BEFORE, loadNewIds, mayAskAgain, newIdsOf, orderFacts, orderRef, releaseNewId, sameId, patchNewId, reserveNewId} from './store';
 
 export const ASK_TIME_LIMIT_MS = 45000;
 
@@ -140,14 +140,16 @@ export async function assertNameFree(ctx, name) {
 }
 
 // Asked for in another way: on the old screens (their pending list), or as the free Valu ID. Read only. Also
-// one that the list calls failed: the poller does not check which order that was about. A checked "no" to
-// an order of the new sheets takes its entry off the list (watch.js).
-async function assertNotAskedElsewhere(record, accountHash) {
+// one that the list calls failed: the poller does not check which order that was about. Only an entry of an
+// order that got a checked "no" (watch.js) does not count: the refused record has its uid.
+async function assertNotAskedElsewhere(record, sessionScope, getState) {
   const service = await requestServiceStoredData(VERUSID_SERVICE_ID);
   const pending = service?.pending_ids?.[record.network]?.[record.iAddress];
-  const valuId = await readValuIdStrict(accountHash);
+  const valuId = await readValuIdStrict(sessionScope.accountHash);
   const free = valuId?.identityAddress === record.iAddress && ['claiming', 'registering', 'registered'].includes(valuId.status);
-  if (free || pending) throw Object.assign(new Error('Asked before'), {code: ASKED_BEFORE, record});
+  const ids = newIdsOf(sessionScope) ?? (await loadNewIds(sessionScope, getState));
+  const refused = ids.some(r => sameId(r, record) && mayAskAgain(r) && r.uid != null && r.uid === pending?.notificationUid);
+  if (free || (pending && !refused)) throw Object.assign(new Error('Asked before'), {code: ASKED_BEFORE, record});
 }
 
 const plain = message => Object.assign(new Error(message), {plain: true});
@@ -191,15 +193,16 @@ export async function askForId({ctx, name, request, hex, link = null, requester,
     only: offer.only,
     at: Date.now(),
   };
+  let replaced;
   try {
-    await assertNotAskedElsewhere(record, sessionScope.accountHash);
+    await assertNotAskedElsewhere(record, sessionScope, getState);
     assertActive();
-    await reserveNewId(sessionScope, getState, record);
+    replaced = await reserveNewId(sessionScope, getState, record);
   } catch (e) {
     if (e?.code === ASKED_BEFORE || e?.code === 'SESSION_CHANGED') throw e;
     throw plain('Valu Wallet could not save this, so it asked for nothing. Try again.');
   }
-  const release = () => patchNewId(sessionScope, getState, record, () => null).catch(() => {});
+  const release = () => releaseNewId(sessionScope, getState, record, replaced).catch(() => {});
   try {
     // The wait for the file can take the request past its session or its expiry.
     assertActive();

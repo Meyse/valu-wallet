@@ -518,13 +518,24 @@ it('a requester that says "failed" later: the row says so', async () => {
   world.onGet = () => answerOf(order, no);
   await checkNewIds({getState: mockStore.getState});
   expect(kept()[0]).toMatchObject({status: 'failed', reason: 'refused'});
-  // Off the old list, and the user may ask again with the same request.
-  expect(mockService.pending_ids.VRSCTEST).toEqual({});
+  // The user may ask again with the same request. That one is refused at once: the first "no" still counts.
   await closeSheets();
   const retry = (await openForm(hex)).tree;
+  const yes = world.onPost;
+  world.onPost = async (n, {body}) => answerOf(body, no);
+  await askFor(retry, 'dora');
+  await until(() => find(retry, 'request-error'));
+  expect(kept()).toMatchObject([{status: 'failed', reason: 'refused'}]);
+  // Another order (from the old screens) took the place of the entry: not again.
+  const uid = mockService.pending_ids.VRSCTEST[DORA.iAddress].notificationUid;
+  mockService.pending_ids.VRSCTEST[DORA.iAddress].notificationUid = uid + 1;
+  await press(retry, 'new-id-request');
+  await until(() => textOf(retry).includes('already. Home shows when it is ready.'));
+  mockService.pending_ids.VRSCTEST[DORA.iAddress].notificationUid = uid;
+  world.onPost = yes;
   await askFor(retry, 'dora');
   await until(() => kept()[0]?.status === 'pending');
-  expect(orders()).toHaveLength(2);
+  expect(orders()).toHaveLength(3);
   // The chain has it after all.
   world.chain = [DORA];
   await checkNewIds({getState: mockStore.getState});
