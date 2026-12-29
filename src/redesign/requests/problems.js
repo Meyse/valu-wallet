@@ -11,7 +11,7 @@ const NEW_ONE = 'Ask for a new request.';
 export const PROBLEM = {
   untrusted: {kind: 'untrusted', final: true, title: 'Do not trust this request', text: 'The signature does not match the sender. Valu Wallet stopped the request and sent nothing.'},
   unsigned: {kind: 'untrusted', final: true, title: 'Do not trust this request', text: 'This type of request needs a signature and has none. Valu Wallet stopped the request and sent nothing.'},
-  expired: {kind: 'expired', final: true, title: 'Request expired', text: `Nothing was sent. ${NEW_ONE}`},
+  expired: {kind: 'expired', final: true, title: 'Request expired', text: NEW_ONE},
   unsupported: {kind: 'unsupported', final: true, title: 'Request not supported', text: 'Valu Wallet cannot answer this type of request.'},
   invalid: {kind: 'refused', final: true, title: 'Request not valid', text: `Valu Wallet cannot use this request and sent nothing. ${NEW_ONE}`},
   answered: {kind: 'answered', final: true, title: 'Already answered', text: 'This request was already answered.'},
