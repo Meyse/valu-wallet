@@ -97,7 +97,7 @@ export default function RequestSheet({navigation, route}) {
   const request = source?.request ?? null;
   const steps = useMemo(() => (source?.plan.kind === 'steps' ? source.plan.steps : []), [source]);
   const linkType = source?.link ?? null;
-  const secret = steps.some(s => secretIn(s.type, s.detail));
+  const secret = useMemo(() => steps.some(s => secretIn(s.type, s.detail)), [steps]);
   const needsId = steps.some(s => s.type.needsId);
   const combined = steps.length > 1;
   const single = combined ? null : steps[0]?.type;
