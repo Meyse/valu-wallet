@@ -103,3 +103,18 @@ it('refuses a payment on the word of a connected app, but not for an own identit
   mockAuthorize.mockResolvedValue({});
   await expect(validateGenericRequest(invoice())).resolves.toBeUndefined();
 });
+
+it.each([
+  'The active profile must fully control the identity signing threshold.',
+  'The active profile must fully control every signing authority at the request signing height.',
+  'The active profile cannot use the required identity signing keys.',
+])('marks "%s" so that another wallet can be offered', async message => {
+  mockEnabled = true;
+  mockAuthorize.mockRejectedValue(new Error(message));
+  await expect(validateGenericRequest(authorization())).rejects.toMatchObject({
+    message, code: 'DELEGATED_SIGNER_ACCOUNT_REQUIRED',
+  });
+  mockAuthorize.mockRejectedValue(new Error('Failed to verify request signature'));
+  const error = await validateGenericRequest(authorization()).catch(value => value);
+  expect(error.code).toBeUndefined();
+});

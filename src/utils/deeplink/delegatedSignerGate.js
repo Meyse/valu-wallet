@@ -1,4 +1,4 @@
-import {accountIsTestnet} from '../account/accountNetwork';
+import {isTestProfile} from './requestAccounts';
 
 export const DELEGATED_SIGNER_ACCOUNT_REQUIRED =
   'DELEGATED_SIGNER_ACCOUNT_REQUIRED';
@@ -21,7 +21,7 @@ export const isDelegatedSignerRequest = request =>
 
 export const getDelegatedSignerUnlockPlan = (accounts, requestIsTestnet) => {
   const eligibleAccounts = (Array.isArray(accounts) ? accounts : []).filter(
-    account => accountIsTestnet(account) === requestIsTestnet,
+    account => isTestProfile(account) === requestIsTestnet,
   );
   let selectionMode = null;
 

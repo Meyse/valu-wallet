@@ -13,6 +13,7 @@ import { validateUserDataRequestVDXFObject } from "./userDataRequestValidator";
 import { validateDataPacketRequestVDXFObject } from "./dataPacketRequestValidator";
 import { validateAppAuthorizationRequestVDXFObject } from "./appAuthorizationRequestValidator";
 import { isAppAuthorizationEnabled } from "../../appAuthorization/enabled";
+import { createDelegatedSignerAccountError } from "../delegatedSignerGate";
 import { validateGenericRequestGroupings } from "./allowedGenericRequestGroupings";
 import { CoinDirectory } from "../../CoinData/CoinDirectory";
 import VrpcProvider from '../../vrpc/vrpcInterface';
@@ -59,6 +60,10 @@ export const getValidatorForDetail = (detailKey) => {
     throw new Error("No validator function found for key " + detailKey)
   }
 }
+
+// The open profile does not hold the keys of the identity that signed the request.
+const WALLET_CONTROL_ERROR =
+  /^The active profile (must fully control (the identity signing threshold|every signing authority)|cannot use the required identity signing keys)/;
 
 // The wallet admits an app on the signing chain only.
 const assertAppOnSigningChain = (request) => {
@@ -108,7 +113,17 @@ export const validateGenericRequest = async (request) => {
 
   if (request.isSigned()) {
     assertAppOnSigningChain(request);
-    const authorization = await assertSignedRequestAuthorization(request);
+    let authorization;
+
+    try {
+      authorization = await assertSignedRequestAuthorization(request);
+    } catch (error) {
+      // The code lets a caller offer another wallet (delegatedSignerGate.js). The message stays.
+      if (isAppAuthorizationEnabled() && request.hasAppOrDelegatorID() && WALLET_CONTROL_ERROR.test(error.message)) {
+        throw createDelegatedSignerAccountError(error.message);
+      }
+      throw error;
+    }
 
     // An approved app instance can ask for replies. A payment or an identity change on its word needs
     // the recorded one-time approval around the broadcast, which the payment and update flows lack.
