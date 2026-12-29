@@ -13,18 +13,21 @@ import {PROBLEM, problemError} from './problems';
 const plain = (message, code) => Object.assign(new Error(message), {code, plain: true});
 
 // This run of the app. A step that `resumes` writes its signed transaction down before it sends it: when an
-// earlier run of the app reserved the step and wrote none, nothing went out, and the step is free again.
+// earlier run of the app, or an earlier session of the profile, reserved the step and wrote none, nothing
+// went out (assertActive stops that session before a send), and the step is free again.
 const RUN = `${Date.now()}-${Math.random()}`;
+let reservations = 0;
 
 const refusal = code => Object.assign(new Error(code), {code});
 
 // saved: progressOf(hex), or null.
-export function createRun({hex, owner, steps, link = null, saved = null}) {
+export function createRun({hex, owner, steps, link = null, saved = null, session = 0}) {
   let progress = saved;
+  const by = `${RUN}/${session}`;
   const answers = steps.map(() => null);
   // The key of a step: its place in the request and its type, whatever steps this look left out.
   const keyOf = pos => `${steps[pos].index}:${steps[pos].type.id}`;
-  const neverSent = (pos, step) => steps[pos].type.resumes === true && step?.state === 'started' && step.value == null && step.by !== RUN;
+  const neverSent = (pos, step) => steps[pos].type.resumes === true && step?.state === 'started' && step.value == null && step.by !== by;
   const keptAt = pos => {
     const step = progress?.steps?.[keyOf(pos)] ?? null;
     return neverSent(pos, step) ? null : step;
@@ -48,20 +51,30 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
       used = true;
       if (keptAt(pos)?.state === 'sent') return keptAt(pos).value;
       const kept = canResume(pos) ? keptAt(pos).value : null;
+      // Each reservation has its own name. Only its owner may write or free it: another sheet can have let
+      // it go meanwhile and hold a newer transaction in its place.
+      const id = kept ? keptAt(pos).id : `${by}/${(reservations += 1)}`;
       // Checked and reserved in one write, against what the file holds at that moment.
       let taken = null;
-      const reserved = kept ? {ok: true} : await change(({data, answered}) => {
+      const reserved = await change(({data, answered}) => {
         if (answered) throw refusal('ANSWERED');
+        if (kept) {
+          const own = data?.steps?.[key];
+          if (own?.state !== 'started' || own.id !== id) throw refusal('OTHER');
+          return data;
+        }
         taken = data?.steps?.[key]?.state && !neverSent(pos, data.steps[key]) ? data : null;
         if (taken) throw refusal('TAKEN');
         if (data?.identityKey && data.identityKey !== identityKey) throw refusal('OTHER_ID');
         const done = Object.fromEntries(answers.map((a, i) => (a ? [keyOf(i), {done: true, choice: a.choice, ...data?.steps?.[keyOf(i)]}] : null)).filter(Boolean));
-        return {identityKey, steps: {...data?.steps, ...done, [key]: {choice, state: 'started', by: RUN}}};
+        return {identityKey, steps: {...data?.steps, ...done, [key]: {choice, state: 'started', by, id}}};
       });
       if (!reserved.ok) {
         if (reserved.error?.code === 'ANSWERED') throw problemError(PROBLEM.answered);
         // Another look at this request went on meanwhile, maybe with another ID or choice: this review is
         // over, and the next one starts from what is kept.
+        if (reserved.error?.code === 'OTHER') throw problemError(PROBLEM.stale);
+        if (kept) throw problemError(unfinishedAt(pos));
         if (taken?.steps[key].state === 'started') throw problemError(steps[pos].type.resumes ? PROBLEM.stale : PROBLEM.notKnown);
         if (taken || reserved.error?.code === 'OTHER_ID') throw problemError(PROBLEM.stale);
         throw plain('Valu Wallet could not save this step, so it sent nothing. Try again.', 'NOT_SENT');
@@ -70,6 +83,7 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
         change(({data}) => {
           if (!data) return null;
           const {[key]: own, ...rest} = data.steps;
+          if (own?.id !== id || own.state !== 'started') return data;
           return Object.values(rest).some(s => s.state) ? {...data, steps: rest} : null;
         });
       try {
@@ -85,8 +99,8 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
       const keep = async next => {
         const out = await change(({data}) => {
           const own = data?.steps?.[key];
-          if (!own) throw refusal('GONE');
-          return own.state === 'sent' ? data : {...data, steps: {...data.steps, [key]: {...own, state: 'started', value: next}}};
+          if (own?.id !== id || own.state !== 'started') throw refusal('GONE');
+          return {...data, steps: {...data.steps, [key]: {...own, state: 'started', value: next}}};
         });
         if (!out.ok) throw plain('Valu Wallet could not save this step. Try again.', 'NOT_SAVED');
       };

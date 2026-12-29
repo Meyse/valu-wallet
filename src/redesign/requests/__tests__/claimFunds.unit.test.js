@@ -35,7 +35,7 @@ jest.mock('../../components/safeCamera', () => ({
 }));
 
 import {BOB, closeSheets, find, hexOf, openSheet as open, patchAuth, press, problemIn, resetWorld, TESTNET, textOf, until as wait, USER_ADDRESS, world} from '../testKit';
-import {chain, give, giveIdentity, paidIn, resetChain, sentCount, sentTx, TOKEN} from '../chainKit';
+import {chain, give, giveIdentity, paidIn, resetChain, sentCount, sentTx, SHOP, TOKEN} from '../chainKit';
 import * as requests from '../../credentials/credentialRequests';
 import {LOOK_AGAIN_MS} from '../signedBatch';
 import {buildSeedDetails} from '../../../utils/seedDetails/seedDetails';
@@ -157,6 +157,9 @@ describe('a link with a VerusID', () => {
     await until(() => done(tree) || find(tree, 'request-error') || problemIn(tree));
     expect(find(tree, 'request-error')?.props.children ?? problemIn(tree)).toBeUndefined();
     expect(sentCount()).toBeGreaterThan(0);
+    // Somebody else can take this ID back: the funds go to the wallet, not to the ID.
+    expect(find(tree, 'claim-amount').props).toMatchObject({value: '0.9999', note: null});
+    expect(paidIn(sentTx())[USER_ADDRESS]).toEqual({[TESTNET]: 99990000});
     expect(mockLink.mock.calls[0].slice(0, 3)).toEqual([gift.identity.identityaddress, 'gift.VRSCTEST@', 'VRSCTEST']);
     expect(find(tree, 'request-done').props.body).toContain('Send nothing to gift.VRSCTEST@ before that.');
   });
@@ -181,6 +184,19 @@ describe('a link with a VerusID', () => {
     const claimed = extractIdOutputFromTx(sentTx().toHex());
     expect(claimed.primaryAddresses.map(a => a.toAddress())).toEqual([USER_ADDRESS]);
     expect((claimed.privateAddresses ?? []).map(a => a.toAddressString())).toEqual(how === 'mine' ? [mine] : []);
+  });
+
+  it('says when the funds land on the claimed ID', async () => {
+    give(KEY, {sats: 100000000});
+    const gift = giveIdentity(KEY);
+    const {tree} = await open(await link());
+    expect(find(tree, 'claim-amount').props).toMatchObject({value: '0.9998', note: 'On gift.VRSCTEST@, which becomes yours'});
+    // The network took a smaller fee than the plan had: the change goes to the wallet, and the page says it.
+    expect(textOf(tree)).toContain('0.0001 VRSCTEST');
+    await claim(tree);
+    await until(() => done(tree));
+    expect(find(tree, 'request-done').props.body).toContain('You claimed 0.9999 VRSCTEST and gift.VRSCTEST@.');
+    expect(paidIn(sentTx())[gift.identity.identityaddress][TESTNET]).toBe(99980000);
   });
 
   it('claims nothing when one ID needs more signatures', async () => {
@@ -331,6 +347,80 @@ describe('a claim that ended half way', () => {
     expect(sentCount()).toBe(0);
     expect(button(tree).label).toBe('Claim 2.9999 VRSCTEST');
   });
+});
+
+describe('a claim and then an invoice in one request (the only place for an invoice is the last)', () => {
+  const both = async expires => {
+    const {BigNumber: BN, DEST_PKH, fromBase58Check, TransferDestination, VerusPayInvoiceDetails, VerusPayInvoiceDetailsOrdinalVDXFObject} = require('verus-typescript-primitives');
+    const {parseGeneric} = require('../registry');
+    const data = new VerusPayInvoiceDetails({amount: new BN(300000000), requestedcurrencyid: TESTNET, expiryheight: new BN(expires), destination: new TransferDestination({type: DEST_PKH, destinationBytes: fromBase58Check(SHOP).hash})});
+    data.setFlags({isTestnet: true, expires: true});
+    const request = parseGeneric(await link());
+    request.details.push(new VerusPayInvoiceDetailsOrdinalVDXFObject({data}));
+    request.setFlags();
+    return hexOf(request);
+  };
+  // The claim went out and its reply was lost; then the app was closed.
+  const lostClaim = async hex => {
+    give(KEY, {sats: 100000000});
+    give(USER_ADDRESS, {sats: 1000000000});
+    chain.onSend = () => 'after';
+    chain.lookupFails = true;
+    const first = await open(hex);
+    expect(problemIn(first.tree)).toBeUndefined();
+    await press(first.tree, 'request-confirm');
+    await until(() => find(first.tree, 'claim-amount'));
+    await press(first.tree, 'request-confirm');
+    await until(() => problemIn(first.tree));
+    expect(problemIn(first.tree).title).toBe('Claim not finished');
+    await restart();
+    chain.lookupFails = false;
+    chain.onSend = null;
+  };
+
+  it('finishes the claim first, also when nothing can pay the invoice yet, and then pays with a review of its own', async () => {
+    const hex = await both(6000);
+    await lostClaim(hex);
+    const all = chain.utxos;
+    chain.utxos = all.filter(u => u.address !== USER_ADDRESS);
+    const {tree} = await open(hex);
+    expect(problemIn(tree)?.title).toBe('Claim not finished');
+    chain.utxos = all;
+    await press(tree, 'request-retry');
+    await until(() => find(tree, 'request-steps'));
+    expect(sentCount()).toBe(1);
+    await press(tree, 'request-confirm');
+    await until(() => find(tree, 'pay-with') && !button(tree).disabled);
+    await press(tree, 'request-confirm');
+    expect(find(tree, 'request-confirm-sheet').props.title).toBe('Pay 3 VRSCTEST?');
+    await press(tree, 'request-confirm-send');
+    await until(() => done(tree));
+    expect(sentCount()).toBe(2);
+    expect(find(tree, 'request-done').props.title).toBe('All steps done');
+  });
+
+  it('finishes the claim after the invoice ended, and offers no payment', async () => {
+    const hex = await both(5005);
+    await lostClaim(hex);
+    chain.height = 5010;
+    const {tree} = await open(hex);
+    expect(problemIn(tree)?.title).toBe('Claim not finished');
+    await press(tree, 'request-retry');
+    await until(() => problemIn(tree) && problemIn(tree).title !== 'Claim not finished');
+    expect(problemIn(tree).text).toContain('What you approved before went through.');
+    expect(sentCount()).toBe(1);
+  });
+});
+
+it('the parser of links does not store a key next to a request of the old screens either', async () => {
+  const {CreateWalletBackupDetails, CreateWalletBackupDetailsOrdinalVDXFObject} = require('verus-typescript-primitives');
+  const {parseGeneric} = require('../registry');
+  const {isSecretLink} = require('../../../sagas/deeplink');
+  const alone = await link();
+  const request = parseGeneric(alone);
+  request.details.push(new CreateWalletBackupDetailsOrdinalVDXFObject({data: new CreateWalletBackupDetails()}));
+  request.setFlags();
+  expect([alone, hexOf(request), 'aa'].map(isSecretLink)).toEqual([true, true, false]);
 });
 
 it('the parser of links does not store a link that holds a key, and hands it to the claim sheet', async () => {

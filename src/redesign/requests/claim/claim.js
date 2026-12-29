@@ -8,6 +8,7 @@ import {setUserCoins, expireCoinData} from '../../../actions/actionCreators';
 import {updateVerusIdWallet} from '../../../actions/actions/channels/verusid/dispatchers/VerusidWalletReduxManager';
 import {clearChainLifecycle, refreshActiveChainLifecycles} from '../../../actions/actions/intervals/dispatchers/lifecycleManager';
 import {linkVerusId} from '../../../actions/actions/services/dispatchers/verusid/verusid';
+import {networks, smarttxs, Transaction} from '@bitgo/utxo-lib';
 import {getAddressDeltas, getAddressMempool} from '../../../utils/api/channels/vrpc/callCreators';
 import {API_GET_BALANCES, API_GET_FIATPRICE, API_GET_TRANSACTIONS} from '../../../utils/constants/intervalConstants';
 import {convertFqnToDisplayFormat} from '../../../utils/fullyqualifiedname';
@@ -99,31 +100,53 @@ const cannotPrepare = e => {
   return problem('Cannot claim this link', 'Valu Wallet could not prepare the claim. Nothing was claimed. Try again.', {retry: true});
 };
 
+const idName = i => (i.fullyQualifiedName ? convertFqnToDisplayFormat(i.fullyQualifiedName) : i.identityAddress);
 const nameIn = system => id => knownTicker(id) ?? system.currencies.find(c => c.currencyId === id)?.display?.name ?? id;
+
+// Where the funds of a transaction land: {address|currency: sats}, read from the transaction that is signed.
+// What its summary has on top of that stays on the claimed VerusID.
+function landsAt(tx) {
+  const out = {};
+  const add = (address, id, sats) => {
+    if (new BigNumber(sats).isGreaterThan(0)) out[`${address}|${id}`] = new BigNumber(out[`${address}|${id}`] ?? 0).plus(sats).toFixed(0);
+  };
+  const seen = {};
+  for (const o of Transaction.fromHex(tx.txHex, networks.verus).outs) {
+    const {values, destinations} = smarttxs.unpackOutput(o, tx.systemId, false, true);
+    for (const [id, v] of Object.entries(values)) {
+      seen[id] = new BigNumber(seen[id] ?? 0).plus(v.toString());
+      add(destinations[0], id, v.toString());
+    }
+  }
+  if (tx.identity) for (const o of tx.outputs || []) add(tx.identity.identityAddress, o.currencyId, new BigNumber(o.satoshis).minus(seen[o.currencyId] ?? 0));
+  return out;
+}
 
 // What the page shows, plain values only: it is compared with a new look at the tap.
 function modelOf(plan, transactions, privateBySystem) {
   const received = new Map();
   for (const tx of transactions) {
-    for (const out of tx.outputs || []) {
-      const key = `${tx.systemId}|${out.currencyId}`;
-      received.set(key, new BigNumber(received.get(key) ?? 0).plus(out.satoshis));
+    for (const [place, sats] of Object.entries(landsAt(tx))) {
+      const key = `${tx.systemId}|${place}`;
+      received.set(key, new BigNumber(received.get(key) ?? 0).plus(sats));
     }
   }
   const systemOf = id => plan.systems.find(s => s.systemId === id);
   const funds = [...received]
     .filter(([, sats]) => sats.isGreaterThan(0))
     .map(([key, sats]) => {
-      const [systemId, currencyId] = key.split('|');
-      return {key, systemId, currencyId, sats: sats.toFixed(0), name: nameIn(systemOf(systemId))(currencyId)};
+      const [systemId, address, currencyId] = key.split('|');
+      const on = systemOf(systemId).identities.find(i => i.identityAddress === address);
+      // on: the claimed VerusID that holds them; null: an address of this wallet.
+      return {key, systemId, currencyId, on: on ? idName(on) : null, sats: sats.toFixed(0), name: nameIn(systemOf(systemId))(currencyId)};
     });
   // The network's own currency first.
-  funds.sort((a, b) => Number(b.systemId === b.currencyId) - Number(a.systemId === a.currencyId));
+  funds.sort((a, b) => Number(b.systemId === b.currencyId) - Number(a.systemId === a.currencyId) || new BigNumber(b.sats).comparedTo(a.sats));
   const fees = Object.fromEntries(verifiedClaimFees(transactions).map(f => [f.currency, f.atomic]));
   const ids = plan.systems.flatMap(s =>
     s.identities.map(i => ({
       address: i.identityAddress,
-      name: i.fullyQualifiedName ? convertFqnToDisplayFormat(i.fullyQualifiedName) : i.identityAddress,
+      name: idName(i),
       others: getIdentityAuthorityIssues(i).map(x => ({role: x.label, name: x.authorityDisplay})),
       hasPrivate: !!privateBySystem[s.systemId],
     })),
@@ -131,7 +154,7 @@ function modelOf(plan, transactions, privateBySystem) {
   return {
     funds,
     fees,
-    onLink: addMaps(Object.fromEntries(funds.filter(f => f.currencyId === f.systemId).map(f => [f.currencyId, f.sats])), fees),
+    onLink: addMaps(...funds.filter(f => f.currencyId === f.systemId).map(f => ({[f.currencyId]: f.sats})), fees),
     ids,
     networks: plan.systems.map(s => s.coinObj.display_ticker || s.coinObj.id),
     names: Object.fromEntries(plan.systems.flatMap(s => [s.systemId, ...s.currencies.map(c => c.currencyId)].map(id => [id, nameIn(s)(id)]))),
@@ -149,7 +172,8 @@ export async function openKey({request, detail, keepPrivate = false}) {
   try {
     found = await discoverSpendableKeyClaims({mnemonic, requestIsTestnet: testnet, activeCoinsForUser: state.coins?.activeCoinsForUser ?? []});
   } catch (e) {
-    throw offline(); // A look that did not end; never its text.
+    // Never its text.
+    throw isNetworkFailure(e) ? offline() : problem('Cannot look at this link', 'Valu Wallet could not look up what is on this link. Nothing was claimed. Try again.', {retry: true});
   }
   const full = found.systems.filter(holds);
   if (!full.length) throw await whyEmpty(found.systems).catch(() => offline());
@@ -186,7 +210,10 @@ export async function openKey({request, detail, keepPrivate = false}) {
 export const fundText = f => `${amountText(f.sats)} ${f.name}`;
 
 export function wordsOfClaim({funds, ids}) {
-  const money = funds.length === 1 ? fundText(funds[0]) : funds.length ? `${funds.length} currencies` : null;
+  // One currency can land in two places (the VerusID and the wallet).
+  const sums = new Map();
+  for (const f of funds) sums.set(`${f.systemId}|${f.currencyId}`, {name: f.name, sats: new BigNumber(sums.get(`${f.systemId}|${f.currencyId}`)?.sats ?? 0).plus(f.sats)});
+  const money = sums.size === 1 ? fundText([...sums.values()][0]) : sums.size ? `${sums.size} currencies` : null;
   const people = ids.length === 1 ? ids[0].name : ids.length ? `${ids.length} VerusIDs` : null;
   return {what: [money, people].filter(Boolean).join(' and '), ids: ids.map(i => i.name)};
 }

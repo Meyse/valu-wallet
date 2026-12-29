@@ -151,6 +151,8 @@ it('pays a VerusID by its name, with the tag of the invoice', async () => {
   const {tree} = await open(await asked({to: idOf(ALICE.iAddress), tag}));
   await review(tree);
   expect(factsOf(tree, 'pay-facts')['Payment tag']).toBe(tag.toXAddress());
+  expect(textOf(tree)).toContain('Everybody can see the tag');
+  expect(factsOf(tree)['Payment tag']).toBe(tag.toXAddress());
   expect(factsOf(tree)['Paid to']).toBe(ALICE.fqn);
   expect(find(tree, 'request-confirm-facts').props.rows[0].sub).toBe(ALICE.iAddress);
   await press(tree, 'request-confirm-send');
@@ -274,7 +276,7 @@ describe('another currency', () => {
       'They get': 'About 12.50 VRSCTEST',
       'Converted through': 'basket',
       'Conversion fee': '0.003125 gold, part of what you pay',
-      'Price can move': 'Up to 0.5 %',
+      'The invoice accepts': 'Up to 0.5 % less',
       'Network fee': '0.00035 VRSCTEST',
     });
     await press(tree, 'request-confirm');
@@ -319,6 +321,19 @@ describe('another currency', () => {
     expect(textOf(tree)).toContain('The invoice asks for 12.50 VRSCTEST.');
     await press(tree, 'request-confirm');
     expect(find(tree, 'request-confirm-sheet').props.title).toBe('Pay 6.25 gold?');
+  });
+
+  it('goes back when the invoice allows no less and the estimate falls a little below it', async () => {
+    gold();
+    chain.converters = [converter()];
+    const {tree} = await open(await asked({slippage: 0}));
+    await review(tree);
+    chain.price = 1.999;
+    await press(tree, 'request-confirm-send');
+    await until(() => done(tree) || find(tree, 'request-error'));
+    expect(sentCount()).toBe(0);
+    await prepared(tree);
+    expect(find(tree, 'pay-less')).toBeTruthy();
   });
 
   it('still pays directly when the conversions cannot be looked up', async () => {
@@ -620,6 +635,84 @@ describe('never twice', () => {
     if (find(tree, 'request-retry')) await press(tree, 'request-retry');
     await until(() => problemIn(tree)?.title === 'Request expired');
     expect(chain.offered).toEqual([]);
+  });
+
+  // Kept by an earlier look: a payment whose reply was lost. Returns the link.
+  const lostPayment = async (hex, how = 'after') => {
+    chain.onSend = () => how;
+    chain.lookupFails = true;
+    const first = await open(hex);
+    await pay(first.tree);
+    await until(() => problemIn(first.tree));
+    await restart();
+    chain.onSend = null;
+    chain.lookupFails = false;
+    return hex;
+  };
+
+  it('a sheet with an old saved payment cannot let go of the newer one of another sheet', async () => {
+    rich();
+    rich();
+    const hex = await lostPayment(await asked(), 'before');
+    const [a, b] = [await open(hex), await open(hex)];
+    // Sheet a proves that the old one is over, and pays anew; that reply is lost.
+    chain.height = HEIGHT + 500;
+    await press(a.tree, 'request-retry');
+    await until(() => find(a.tree, 'pay-with'));
+    chain.onSend = () => 'after';
+    chain.lookupFails = true;
+    await pay(a.tree);
+    await until(() => problemIn(a.tree));
+    expect(sentCount()).toBe(1);
+    const newer = JSON.stringify(requests.progressOf(hex).steps['0:pay'].value);
+    chain.lookupFails = false;
+    chain.onSend = null;
+    await press(b.tree, 'request-retry');
+    await until(() => !find(b.tree, 'request-retry')?.props.loading);
+    expect(JSON.stringify(requests.progressOf(hex)?.steps['0:pay']?.value)).toBe(newer);
+    expect(sentCount()).toBe(1);
+  });
+
+  it('a node that is still catching up proves nothing', async () => {
+    rich();
+    const hex = await lostPayment(await asked(), 'before');
+    chain.height = HEIGHT + 500;
+    chain.blocks = HEIGHT;
+    const {tree} = await open(hex);
+    chain.onSend = () => 'before';
+    await press(tree, 'request-retry');
+    await until(() => !find(tree, 'request-retry')?.props.loading);
+    expect(problemIn(tree)?.title).toBe('Payment not confirmed');
+  });
+
+  it('an invoice that ends while the payment is signed is not paid', async () => {
+    rich();
+    const hex = await asked({expires: HEIGHT + 1});
+    const {tree} = await open(hex);
+    await review(tree);
+    world.onFile = () => { chain.height = HEIGHT + 2; };
+    await press(tree, 'request-confirm-send');
+    await until(() => problemIn(tree));
+    expect(problemIn(tree).title).toBe('Request expired');
+    expect(chain.offered).toEqual([]);
+    expect(requests.progressOf(hex)).toBeNull();
+  });
+
+  it('a lock before the payment was signed: after the unlock it can be paid', async () => {
+    rich();
+    const hex = await asked();
+    const {tree} = await open(hex);
+    await review(tree);
+    world.onFile = () => patchAuth({sessionEpoch: 2});
+    await press(tree, 'request-confirm-send');
+    await until(() => find(tree, 'request-error') || problemIn(tree));
+    world.onFile = null;
+    scope = {...scope, sessionEpoch: 2};
+    await restart();
+    const again = await open(hex);
+    await pay(again.tree);
+    await until(() => done(again.tree));
+    expect(sentCount()).toBe(1);
   });
 
   it('two sheets of one request pay once', async () => {

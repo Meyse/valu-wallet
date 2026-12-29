@@ -78,6 +78,8 @@ const RPC = {
 };
 world.identity = RPC.getidentity;
 async function rpc(url, body) {
+  // Calls that the app sends as one group (utils/vrpc/vrpcRequestBatcher.js).
+  if (Array.isArray(body)) return {status: 200, data: (await Promise.all(body.map(b => rpc(url, b)))).map(r => r.data)};
   world.rpc.push(body.method);
   if (world.offline) throw Object.assign(new Error('Network Error'), {isAxiosError: true, code: 'ERR_NETWORK'});
   await world.rpcHold?.(body);

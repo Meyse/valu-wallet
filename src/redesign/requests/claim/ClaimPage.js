@@ -42,10 +42,10 @@ function Open({loaded, choice, openDetail}) {
   const losesPrivate = ids.some(i => !i.hasPrivate);
   return (
     <>
-      {first ? <Amount label="You receive" value={amountText(first.sats)} unit={first.name} testID="claim-amount" /> : null}
+      {first ? <Amount label="You receive" value={amountText(first.sats)} unit={first.name} note={first.on ? `On ${first.on}, which becomes yours` : null} testID="claim-amount" /> : null}
       <RowsCard testID="claim-rows">
         {rest.map(f => (
-          <InfoRow key={f.key} icon="rowCoin" label={fundText(f)} value="You receive this too" testID={`claim-fund-${f.currencyId}`} />
+          <InfoRow key={f.key} icon="rowCoin" label={fundText(f)} value={f.on ? `You receive this too, on ${f.on}` : 'You receive this too'} testID={`claim-fund-${f.currencyId}`} />
         ))}
         {ids.map(i => (
           <InfoRow key={i.address} icon="rowPerson" label={i.name} value="This VerusID becomes yours" sub={i.address} testID={`claim-id-${i.address}`} />
@@ -67,7 +67,7 @@ function Open({loaded, choice, openDetail}) {
       <FactsCard
         testID="claim-facts"
         rows={[
-          funds.length === 1 && first.currencyId === first.systemId ? {label: 'Balance on the link', value: sumText(onLink, nameOf)} : null,
+          !several && first && funds.every(f => f.currencyId === f.systemId) ? {label: 'Balance on the link', value: sumText(onLink, nameOf)} : null,
           {label: 'Network fee', value: sumText(fees, nameOf)},
           several ? {label: 'Networks', value: networks.join(', ')} : null,
         ]}

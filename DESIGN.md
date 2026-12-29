@@ -1165,10 +1165,11 @@ one level down lists only what can pay, the asked currency first.
 - Do: prepare the payment while the page shows, so the fee is the real one.
   "Continue" waits for it with a spinner.
 - Do: with another currency, say what leaves ("You pay"), what they get ("About
-  12.50 VRSC"), how far the price can move, and "Most it can cost" on the
+  12.50 VRSC"), how much less the invoice accepts, and "Most it can cost" on the
   confirm sheet.
 - Do: an open amount or an open recipient is a text field (`fields.js`) in the
   place of the amount, with its label above it.
+- Do: say that everybody can see the tag of a tagged payment.
 - Do: go back to this page when the fee or the price changed after the review,
   with "The price changed. Check the payment again." above the button.
 - Do: say "You paid this request before" for an invoice that can be paid again
@@ -1178,7 +1179,8 @@ one level down lists only what can pay, the asked currency first.
 
 Claim funds (`types/claimFunds.js`, `claim/`). The page: "You receive" with the
 amount after the fee, "To your wallet", then the balance on the link and the
-fee. More currencies and a VerusID are rows of the same card. Another person who
+fee. More currencies and a VerusID are rows of the same card. Funds that land on
+the claimed VerusID say so ("On gift@, which becomes yours"). Another person who
 can take the VerusID back is an amber row with "Not you" and a sentence. One tap,
 no confirm sheet: the money only moves to the user. A key with a password asks
 for it on the same page ("Open the link"), typed or scanned.

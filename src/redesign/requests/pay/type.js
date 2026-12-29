@@ -50,7 +50,7 @@ export default {
     return {
       title: `${verb} ${cost.paid}?`,
       body: again ? `You paid this request before, on ${again}. This pays it again.` : undefined,
-      facts: [payee ? {label: 'Paid to', value: payee, sub: quote.to.address !== payee ? quote.to.address : null} : null, ...cost.conversion.slice(1, 2), cost.fee, cost.total].filter(Boolean),
+      facts: [payee ? {label: 'Paid to', value: payee, sub: quote.to.address !== payee ? quote.to.address : null} : null, ...cost.conversion.slice(1, 2), view.tag ? {label: 'Payment tag', value: view.tag.name ?? view.tag.address} : null, cost.fee, cost.total].filter(Boolean),
       note: view.burn ? 'The amount is gone for good. You cannot undo it.' : less ? 'They get less than the invoice asks for. You cannot undo a payment.' : 'You cannot undo a payment.',
       button: `${verb} ${cost.paid}`,
       warning: view.burn || !!less || !!again,
@@ -73,7 +73,7 @@ export default {
         throw Object.assign(e, {reload: true});
       }
       assertActive();
-      const change = changeOf(shown.facts, fresh.facts);
+      const change = changeOf(shown.facts, fresh.facts) ?? (shortfall(a, fresh.facts) && !shortfall(a, shown.facts) ? 'The price changed. Check the payment again.' : null);
       if (change) throw reviewAgain(change);
       assertNotBlocked([fresh.to.address], store.getState());
       words = {paid: costRows(a, shown).paid, to: payeeOf(a, shown), arrives: arrivalOf(option), burn: view.burn};
@@ -82,7 +82,7 @@ export default {
       // Another sheet of an invoice that can be paid again paid it while this one was open. Read here: the
       // step is reserved now, so no other sheet can pay between this and the send.
       if (!kept && lastPaidAt(request) !== loaded.lastPaid) throw notSent('You paid this request a moment ago. Look at it again.', {reload: true});
-      return sendPayment({option, transaction: fresh?.transaction, words, account: sessionScope.accountHash, assertActive, kept, keep});
+      return sendPayment({option, transaction: fresh?.transaction, words, account: sessionScope.accountHash, assertActive, assertOpen: async () => assertInvoiceOpen(view, await chainHeight(view.root)), kept, keep});
     });
     if (option) refreshCoin(option.coin.id);
     return {details: [], value: sent};

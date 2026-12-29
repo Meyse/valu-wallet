@@ -129,7 +129,7 @@ const answers = {
     if (!found) throw rpcError(-5, 'Currency not found');
     return found;
   },
-  getinfo: () => ({chainid: TESTNET, longestchain: chain.height, blocks: chain.height, name: 'VRSCTEST'}),
+  getinfo: () => ({chainid: TESTNET, longestchain: chain.height, blocks: chain.blocks ?? chain.height, name: 'VRSCTEST'}),
   getaddressbalance: ([{addresses: list}]) => ({currencybalance: balanceOf(chain.utxos.filter(u => list.includes(u.address)))}),
   // Confirmed outputs only: one that a waiting transaction spends is still in the list, as on a real node.
   getaddressutxos: ([{addresses: list}]) => chain.utxos.filter(u => list.includes(u.address)),
@@ -184,7 +184,7 @@ const addressOf = d => (typeof d === 'string' ? d : d.getAddressString?.() ?? 'o
 
 // After resetWorld(): a chain at HEIGHT, and a profile with the coins VRSCTEST and gold on one address.
 export function resetChain({coins = [coinsList.VRSCTEST, TOKEN_COIN], extraWallets = {}} = {}) {
-  Object.assign(chain, {parents: {}, definitions: [], utxos: [], spent: new Set(), txs: {}, offered: [], funded: 0, height: HEIGHT, deltas: [], converters: [], convertersFail: false, price: 2, identities: [], onSend: null, lookupFails: false, asked: null});
+  Object.assign(chain, {parents: {}, definitions: [], utxos: [], spent: new Set(), txs: {}, offered: [], funded: 0, height: HEIGHT, blocks: null, deltas: [], converters: [], convertersFail: false, price: 2, identities: [], onSend: null, lookupFails: false, asked: null});
   world.chain = answers;
   // No answer from the cache of the app (balances: 5 seconds): the chain changes under the test.
   VrpcProvider.getLastNetworkResponseTime = () => 0;

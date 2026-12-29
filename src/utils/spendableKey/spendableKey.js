@@ -1313,6 +1313,13 @@ const applyClaimedIdentityAddresses = ({
   }
 };
 
+// Replacing the primary key gives the wallet the whole identity only if it controls its own recovery and
+// revocation (as Verus Mobile). Else the funds go to the wallet itself.
+const controlsClaimedIdentity = (identity, address) =>
+  [identity.recoveryAuthority, identity.revocationAuthority].every(
+    authority => authority == null || authority.toAddress() === address,
+  );
+
 const buildCombinedIdentityAndSweepTransaction = async ({
   claimPlan,
   system,
@@ -1323,17 +1330,20 @@ const buildCombinedIdentityAndSweepTransaction = async ({
   availableUtxos,
 }) => {
   const fundingUtxos = uniqueUtxos(availableUtxos);
-  const {feeCoins, outputs} = getSweepOutputPlan({
-    system,
-    destinationAddress: identity.identityAddress,
-    availableUtxos: fundingUtxos,
-    includesIdentityUpdate: true,
-  });
-
   const updatableIdentity = await getUpdatableIdentity(
     system.systemId,
     identity.result,
   );
+  const selfControlled = controlsClaimedIdentity(
+    updatableIdentity.identity,
+    identity.identityAddress,
+  );
+  const {feeCoins, outputs} = getSweepOutputPlan({
+    system,
+    destinationAddress: selfControlled ? identity.identityAddress : destinationAddress,
+    availableUtxos: fundingUtxos,
+    includesIdentityUpdate: true,
+  });
 
   applyClaimedIdentityAddresses({
     identity: updatableIdentity.identity,
@@ -1343,7 +1353,7 @@ const buildCombinedIdentityAndSweepTransaction = async ({
   });
   const spentIdentityUtxos = getIdentityUtxosUsed(identity, fundingUtxos);
   const changeAddress =
-    spentIdentityUtxos.length > 0
+    selfControlled && spentIdentityUtxos.length > 0
       ? identity.identityAddress
       : destinationAddress;
   const updateTx = await createUpdateIdentityWithCurrencyTransferTx({

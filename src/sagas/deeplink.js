@@ -22,12 +22,12 @@ import {
   sessionScopeIsCurrent,
 } from '../actions/actions/updates/sessionRequests';
 
-// A link that holds a key and opens in the claim sheet (redesign/requests/types/claimFunds.js) is never
-// stored. The old claim screen stores its own.
-const isSecretOfNewSheet = hex => {
+// A link that holds a key is never stored here, whatever screen opens it (redesign/requests/types/
+// claimFunds.js). The old claim screen still stores its own for the recovery of a broadcast.
+export const isSecretLink = hex => {
   try {
-    const {holdsSecret, routeForSource} = require('../redesign/requests/registry');
-    return holdsSecret({hex}) && routeForSource({hex}) != null;
+    const {holdsSecret} = require('../redesign/requests/registry');
+    return holdsSecret({hex});
   } catch (e) {
     return false;
   }
@@ -107,7 +107,7 @@ function* handleDeeplinkUrl(action) {
         let savedPendingRequest = null;
 
         try {
-          savedPendingRequest = isSecretOfNewSheet(requestBufferString) ? null : yield call(savePendingDeeplinkRequest, {
+          savedPendingRequest = isSecretLink(requestBufferString) ? null : yield call(savePendingDeeplinkRequest, {
             requestBufferString,
             uri: parseUri,
           });

@@ -80,7 +80,8 @@ export const reviewAgain = message => plain(message, {reload: true});
 
 // Sends the payment. kept: the batch of an earlier look (`keep` wrote it), or null. words: plain JSON for
 // the result sheet, kept with it. Returns {txid, words}.
-export function sendPayment({option, transaction, words, account, assertActive, kept, keep, wait}) {
+// assertOpen(): async, throws when the invoice has ended. It runs right before the first handover.
+export function sendPayment({option, transaction, words, account, assertActive, assertOpen, kept, keep, wait}) {
   let box = kept;
   const attempt = async batch => {
     let pending = batch;
@@ -100,6 +101,8 @@ export function sendPayment({option, transaction, words, account, assertActive, 
         box = {batch: next, words};
       },
       assertCurrent: assertActive,
+      // One that was handed over before goes on also after the end of the invoice.
+      beforeSend: tx => (tx.broadcastAttempted ? undefined : assertOpen()),
     });
     return {txid: results[0].txid, words: box.words};
   };

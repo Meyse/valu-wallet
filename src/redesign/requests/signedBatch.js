@@ -7,6 +7,8 @@ import {Transaction, networks} from '@bitgo/utxo-lib';
 import {getAddressUtxos, getInfo, getTransaction} from '../../utils/api/channels/vrpc/callCreators';
 
 export const LOOK_AGAIN_MS = 3000;
+// Blocks after the last one of a transaction before its end counts as proof.
+const SURE_BLOCKS = 10;
 
 export const notSent = (message, more) => Object.assign(new Error(message), {code: 'NOT_SENT', ...more});
 
@@ -31,8 +33,10 @@ const unknownToNode = async tx => {
 async function diedUnseen(tx) {
   const {expiryHeight} = Transaction.fromHex(tx.rawTx, networks.verus);
   if (!expiryHeight) return false;
-  const info = await getInfo(tx.systemId);
-  if (info?.error || !(info?.result?.longestchain > expiryHeight) || !(await unknownToNode(tx))) return false;
+  const {result: info, error} = (await getInfo(tx.systemId)) ?? {};
+  // `blocks`: what this node has read itself. One that is still catching up knows nothing about the end.
+  const read = Number(info?.blocks);
+  if (error || info?.chainid !== tx.systemId || !(read >= Number(info.longestchain)) || !(read > expiryHeight + SURE_BLOCKS) || !(await unknownToNode(tx))) return false;
   const addresses = [...new Set(tx.inputs.map(i => i.address))];
   if (!tx.inputs.length || addresses.some(a => !a)) return false;
   const utxos = await getAddressUtxos(tx.systemId, addresses);
@@ -72,7 +76,7 @@ export async function sendBatch({attempt, latest, resumed = false, redoIsSafe = 
     first = e;
   }
   if (!latest()?.transactions.some(gone)) {
-    if (first.code === 'SESSION_CHANGED' || first.plain) throw Object.assign(first, {code: 'NOT_SENT'});
+    if (first.code === 'SESSION_CHANGED' || first.plain || first.problem) throw Object.assign(first, {code: 'NOT_SENT'});
     throw nothingWent();
   }
   if (first.code === 'SESSION_CHANGED') throw first;

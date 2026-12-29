@@ -165,7 +165,7 @@ export default function RequestSheet({navigation, route}) {
         if (!alive) return;
         if (!repeats && requestAnswered(hex)) return setCheck({phase: 'problem', problem: PROBLEM.answered, requester});
         const views = steps.map(s => s.type.read({request, detail: s.detail, index: s.index}));
-        if (!runRef.current || renewRun.current) runRef.current = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex)});
+        if (!runRef.current || renewRun.current) runRef.current = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex), session: sessionScope?.sessionEpoch});
         renewRun.current = false;
         if (!secret && !leaving.current) {
           const first = {view: views[0], requester, destination, request};
@@ -189,7 +189,7 @@ export default function RequestSheet({navigation, route}) {
         if (found.kind !== 'expired') return alive && setCheck({phase: 'problem', problem: found});
         // Expired, but it was answered, or a transaction of it went out: never "nothing was sent".
         await keptRequestsSettled();
-        const kept = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex)});
+        const kept = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex), session: sessionScope?.sessionEpoch});
         // A payment whose result is not known yet, or that only misses its result page, goes on: else the
         // user would pay a new request a second time.
         const goesOn = kept.unfinished() || (kept.hasSent() && steps.every((s, p) => s.type.noReply && kept.wasDone(p)));
@@ -204,7 +204,7 @@ export default function RequestSheet({navigation, route}) {
     return () => {
       alive = false;
     };
-  }, [source, request, steps, linkType, hex, link, owner, skipBackup, attempt, repeats, combined, secret, destination]);
+  }, [source, request, steps, linkType, hex, link, owner, skipBackup, attempt, repeats, combined, secret, destination, sessionScope]);
   const ready = check.phase === 'ready';
 
   // 2. The IDs that may answer. The lookups run only after the checks: they show the network the IDs.
@@ -262,6 +262,8 @@ export default function RequestSheet({navigation, route}) {
   // 3. What the steps need from the network. Not for a step that is done: it uses what it kept.
   useEffect(() => {
     if (!ready || !idReady || (needsId && !identity)) return undefined;
+    // A transaction with an open result comes first, whatever the other steps need; then all is looked up.
+    if (run.unfinished()) return undefined;
     let alive = true;
     setLoads({});
     steps.forEach((step, p) => {
@@ -297,7 +299,7 @@ export default function RequestSheet({navigation, route}) {
       text: keptKey ? 'The ID you used for this request is not in this profile now.' : linked.ids.length ? 'No ID in this profile may answer this request.' : 'This profile has no VerusID to answer with.',
     };
   }
-  const waitsForSteps = !problem && ready && idReady && steps.some((s, p) => !isLoaded(p));
+  const waitsForSteps = !problem && ready && idReady && !run.unfinished() && steps.some((s, p) => !isLoaded(p));
   const loading = !problem && (!ready || !idReady || waitsForSteps);
   // Ready to go on with a request that sent a transaction before.
   const allDone = resume && !loading && !problem && send.phase === 'idle' && steps.every((s, p) => run.wasDone(p));
@@ -323,6 +325,8 @@ export default function RequestSheet({navigation, route}) {
       if (!mounted.current || !sessionScopeIsCurrent(store.getState(), sessionScope)) throw Object.assign(new Error('The profile changed.'), {code: 'SESSION_CHANGED'});
     };
     let delivering = false;
+    // The answers of an earlier look, before the checks of this one are complete.
+    const recovers = !!run.unfinished();
     try {
       assertActive();
       // Answered meanwhile (another sheet of the same request), or expired while the sheet was open.
@@ -345,7 +349,9 @@ export default function RequestSheet({navigation, route}) {
         assertActive();
         setConfirm(null);
         setSend({phase: 'idle'});
-        setPos(next);
+        // The other steps get every check and lookup again before their page shows.
+        if (recovers) setAttempt(a => a + 1);
+        setPos(recovers ? null : next);
         return;
       }
       delivering = true;

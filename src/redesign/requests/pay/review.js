@@ -126,7 +126,7 @@ export function costRows(a, quote) {
           {label: 'They get', value: facts.gets == null ? `${loaded.ticker}, the amount is not known` : `About ${amountText(facts.gets)} ${loaded.ticker}`},
           option.viaName ? {label: 'Converted through', value: option.viaName} : null,
           {label: 'Conversion fee', value: `${amountText(facts.conversionFee)} ${option.coin.display_ticker}, part of what you pay`},
-          view.slippage ? {label: 'Price can move', value: `Up to ${percentText(view.slippage)}`} : null,
+          view.slippage ? {label: 'The invoice accepts', value: `Up to ${percentText(view.slippage)} less`} : null,
         ].filter(Boolean)
       : [],
     route: option.exportTo

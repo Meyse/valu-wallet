@@ -112,6 +112,7 @@ export function PayPage(a) {
           view.tag ? {label: 'Payment tag', value: view.tag.name ?? view.tag.address, sub: view.tag.name ? view.tag.address : null} : null,
         ]}
       />
+      {view.tag ? <Notice testID="pay-tag" text="Everybody can see the tag of this payment on the network. It makes the payment easy to recognise." /> : null}
       {less ? <Notice testID="pay-less" text={`At the price of now they get about ${amountText(less.gets)} ${loaded.ticker}. The invoice asks for ${amountText(less.asked)} ${loaded.ticker}. They may not take it as paid.`} /> : null}
       {quote?.error ? <Notice testID="pay-problem" text={quote.error} action={{label: 'Try again', onPress: tryAgain, testID: 'pay-again'}} /> : null}
       {loaded.routesFailed ? <Notice testID="pay-routes" text="Valu Wallet could not look up which other currencies you can pay with." /> : null}
