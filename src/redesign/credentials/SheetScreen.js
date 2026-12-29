@@ -263,7 +263,7 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
         {...scrollProps}
         {...watch}
         style={styles.scroll}
-        scrollIndicatorInsets={overlaid ? {bottom: inset} : undefined}
+        {...(overlaid ? {scrollIndicatorInsets: {bottom: inset}} : null)}
         contentInsetAdjustmentBehavior={systemBar ? (fill ? 'never' : 'automatic') : undefined}
         contentContainerStyle={[
           styles.content,
