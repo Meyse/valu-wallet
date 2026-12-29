@@ -1,10 +1,131 @@
-// The older login link (LoginConsentRequest). A stub: the old screens answer it.
-// It uses the page of ./signIn.js. The contract is at the top of ../registry.js ("Older links").
-import {LOGIN_CONSENT_REQUEST_VDXF_KEY} from 'verus-typescript-primitives';
+// The older login link (LoginConsentRequest). The page of ./signIn.js, with what an old request can also
+// bring: a text to agree to, a credential to save, an offer to make an ID (../newId). A request with a part
+// that only the old screens take goes there as a whole (../olderLogin/read.js oldScreenParts says which and
+// why). The request has no expiry of its own. The contract is in ../registry.js ("Older links").
+import React from 'react';
+import {
+  Attestation,
+  AuthenticationRequestDetails,
+  AuthenticationRequestOrdinalVDXFObject,
+  CompactIAddressObject,
+  LOGIN_CONSENT_REQUEST_VDXF_KEY,
+  LoginConsentRequest,
+  RecipientConstraint,
+} from 'verus-typescript-primitives';
+import {offerOfLogin} from '../newId/offer';
+import {FactsCard, InfoRow, Notice, RowsCard} from '../parts';
+import {PROBLEM, problemError} from '../problems';
+import {checkLogin} from '../olderLogin/check';
+import {checkCredential, keepCredential} from '../olderLogin/credential';
+import {deliverLogin} from '../olderLogin/deliver';
+import {destinationOfLogin, hasContext, oldScreenParts, readLogin} from '../olderLogin/read';
+import signIn from './signIn';
+
+const offerOf = request => offerOfLogin(request, {answers: destinationOfLogin(request).kind !== 'none'});
+// Nothing goes back to the requester: the request only brings a credential.
+const onlySaves = ({view, destination}) => view.credentials.length > 0 && destination?.kind === 'none';
+
+function Page(a) {
+  const {view, loaded, requester, openDetail} = a;
+  const card = loaded?.credential?.card;
+  return (
+    <>
+      {onlySaves(a) ? null : <signIn.Page {...a} />}
+      {card ? (
+        <RowsCard testID="login-credential">
+          <InfoRow icon="rowDocument" label={card.name} value="Saved in this wallet" sub={`Issued by ${card.issuer.name}`} onPress={() => openDetail('credential')} hint="Shows what is in it" testID="login-credential-row" />
+        </RowsCard>
+      ) : null}
+      {view.agreements.map((text, i) => (
+        <Notice key={`agreement-${i}`} testID="login-agreement" text={`${onlySaves(a) ? 'By saving' : 'By signing in'} you agree to this: ${text}`} />
+      ))}
+      {view.asksCredentials ? <Notice testID="login-asks-credentials" text={`${requester.name} also asks for credentials. Valu Wallet does not send them.`} /> : null}
+    </>
+  );
+}
+
+const isImage = card => card.photo || card.logoImage;
+function DetailPage({loaded}) {
+  const card = loaded?.credential?.card;
+  if (!card) return null;
+  return (
+    <>
+      <FactsCard rows={[{label: 'Name', value: card.name}, {label: 'Issued by', value: card.issuer.name}, ...card.fields.map((f, i) => ({label: card.fields.findIndex(o => o.label === f.label) === i ? f.label : `${f.label} (${i + 1})`, value: f.value}))]} testID="login-credential-fields" />
+      {isImage(card) ? <Notice text="It also holds a picture. You see it in Credentials after you save it." /> : null}
+    </>
+  );
+}
 
 export default {
+  ...signIn,
   id: 'olderLogin',
-  status: 'stub',
   detailKeys: [],
-  link: {id: LOGIN_CONSENT_REQUEST_VDXF_KEY.vdxfid},
+  absorbs: undefined,
+  repeats: undefined,
+
+  read: ({request}) => {
+    const view = readLogin(request);
+    // As on the old screen.
+    if (view.credentials.length > 1) throw problemError(PROBLEM.unsupported);
+    return {...view, expires: null, encrypted: false, asksStorage: false, makesId: offerOf(request)?.only === true};
+  },
+  load: async ({request, view}) => ({credential: view.credentials.length ? await checkCredential(view.credentials[0], request.system_id) : null}),
+
+  signs: a => !onlySaves(a),
+  topic: a => (onlySaves(a) ? 'New credential' : 'Sign in'),
+  summary: a => (onlySaves(a) ? `${a.requester.name} has a credential for you.` : signIn.summary(a)),
+  Page,
+  DetailPage,
+  detailTitle: () => 'Credential',
+  button: a => (onlySaves(a) ? 'Save credential' : 'Sign in'),
+
+  // The answer itself is made and signed at delivery. The credential is saved first: one that cannot be
+  // saved stops the request, so the requester never reads "signed in" for a credential that got lost.
+  answer: async ({loaded, view, sessionScope, assertActive}) => {
+    if (loaded.credential) await keepCredential(loaded.credential, {accountHash: sessionScope.accountHash, assertActive});
+    return {details: [view]};
+  },
+
+  result: a => {
+    const {loaded, identity, delivered} = a;
+    if (onlySaves(a)) return {title: 'Credential saved', body: `${loaded.credential.card.name} is in this wallet now.`};
+    const words = signIn.result(a);
+    return loaded?.credential && delivered === 'post' ? {...words, body: `The credential is saved. You signed in as ${identity.name} to:`} : words;
+  },
+  homeLine: ({view, destination}) => (onlySaves({view, destination}) ? 'Has a credential for you' : view.makesId ? 'Can make an ID for you' : 'Asks you to sign in'),
+  activityLine: a => (onlySaves(a) ? 'You saved a credential' : signIn.activityLine(a)),
+
+  link: {
+    id: LOGIN_CONSENT_REQUEST_VDXF_KEY.vdxfid,
+    // Throws for a request that only the old screens take: the router then opens them. One with a context is
+    // refused by the check, whatever else is in it.
+    hexOf: data => {
+      const request = new LoginConsentRequest(data);
+      // The library makes objects of every list but this one.
+      const {challenge} = request;
+      challenge.attestations = (challenge.attestations || []).map(a => (a instanceof Attestation ? a : new Attestation(a.data, a.vdxfkey)));
+      if (!hasContext(request) && oldScreenParts(request).length) throw new Error('Only the old screens take this login.');
+      return request.toBuffer().toString('hex');
+    },
+    parse: hex => {
+      const request = new LoginConsentRequest();
+      request.fromBuffer(Buffer.from(hex, 'hex'));
+      return request;
+    },
+    detailOf: request => request,
+    check: checkLogin,
+    // No expiry in this format. The age of the signature is part of the check.
+    assertInTime: () => {},
+    // An ID on the chain that the login is for.
+    constraintsOf: request => ({
+      details: [
+        new AuthenticationRequestOrdinalVDXFObject({
+          data: new AuthenticationRequestDetails({recipientConstraints: [new RecipientConstraint({type: RecipientConstraint.REQUIRED_SYSTEM, identity: CompactIAddressObject.fromAddress(request.system_id)})]}),
+        }),
+      ],
+    }),
+    destinationOf: destinationOfLogin,
+    offerOf,
+    deliver: a => (onlySaves({view: a.details[0], destination: destinationOfLogin(a.request)}) ? Promise.resolve('none') : deliverLogin(a)),
+  },
 };
