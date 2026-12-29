@@ -107,7 +107,7 @@ function rememberActivity(hex, words, owner, repeats = false) {
     ...doc,
     open: doc.open.filter(r => r.hex !== hex),
     shared: [entry, ...doc.shared.filter(e => e.key !== entry.key)],
-    answered: repeats ? doc.answered : [{ref, at}, ...doc.answered.filter(a => a.ref !== ref)],
+    answered: repeats ? doc.answered : withAnswered(doc, ref, at),
     progress: withoutProgress(doc, ref),
   }));
 }
@@ -126,45 +126,60 @@ export function markAnswered(hex, owner = null, repeats = false) {
   keep(doc => ({
     ...doc,
     open: doc.open.filter(r => r.hex !== hex),
-    answered: repeats ? doc.answered : [{ref, at}, ...doc.answered.filter(a => a.ref !== ref)],
+    answered: repeats ? doc.answered : withAnswered(doc, ref, at),
     progress: withoutProgress(doc, ref),
   }));
 }
 
 // ---- A request that sent a transaction and is not answered yet (requests/runRequest.js) ----------
-// {ref, at, data}: data says which steps broadcast and what they returned (a txid), never a key. It is
-// written BEFORE a broadcast and again after it, so neither a retry, nor a second look at the request,
-// nor an app restart sends the transaction twice. In the kept copy of the profile, as the open requests.
-const progress = new Map(); // ref -> {at, data}
+// {ref, at, data}: data = {identityKey, steps: {[step key]: {done, choice, state, value}}} says which
+// steps are done, which broadcast and what they returned (a txid), never a key. It is written BEFORE a
+// broadcast and again after it, so neither a retry, nor a second look at the request, nor an app restart
+// sends the transaction twice. In the kept copy of the profile, as the open requests. It has no age and
+// no count limit, and the answered mark of such a request (`tx`) has none either: a mark that goes away
+// would let a payment go out again.
+const progress = new Map(); // ref -> data
 const withoutProgress = (doc, ref) => (doc.progress || []).filter(p => p.ref !== ref);
+const withAnswered = (doc, ref, at) => [
+  {ref, at, ...((doc.progress || []).some(p => p.ref === ref) || doc.answered.some(a => a.ref === ref && a.tx) ? {tx: true} : null)},
+  ...doc.answered.filter(a => a.ref !== ref),
+];
 
-export const progressOf = hex => progress.get(requestRef(hex))?.data ?? null;
+export const progressOf = hex => progress.get(requestRef(hex)) ?? null;
 
-// Resolves to true once the profile's file holds it. False: not saved, and the caller must not
-// broadcast. A copy in the file that this session never read (its read failed) is never written over:
-// the request may have been paid already.
-export async function saveProgress(hex, data, owner = null) {
-  if (!ownerIsCurrent(owner)) return false;
+// A result that could not be written stays in the memory of the session: it counts over the file.
+const newerProgress = (stored, memory) => {
+  if (!stored) return null;
+  const steps = {...stored.steps};
+  for (const [key, step] of Object.entries(memory?.steps ?? {})) if (step.state === 'sent' && steps[key]?.state !== 'sent') steps[key] = step;
+  return {...stored, steps};
+};
+
+// Changes it in one write under the file lock. change({data, answered}) gets what the file holds NOW
+// (also what this session never read) and returns the new data, or null for none; it throws to refuse,
+// and then nothing is written. Resolves to {ok, data} or {ok: false, error}. Not ok: the caller must not
+// broadcast. sent: for a result that is a fact already, the data the session keeps when the write fails.
+export async function changeProgress(hex, change, owner = null, {sent = null} = {}) {
   const scope = keptScope;
-  if (!scope || !scopeIsCurrent(scope)) return false;
+  if (!ownerIsCurrent(owner) || !scope || !scopeIsCurrent(scope)) return {ok: false, error: new Error('No open profile.')};
   const ref = requestRef(hex);
-  const known = progress.has(ref);
+  let data = null;
   try {
     const {updateAttestationTypeForUser} = require('../../actions/actions/attestations/dispatchers/attestations');
     await updateAttestationTypeForUser(scope.accountHash, KEPT_REQUESTS_TYPE, stored => {
       const doc = prunedKept(stored);
-      if (!known && (doc.progress || []).some(p => p.ref === ref)) throw new Error('This request has a broadcast already.');
+      const now = (doc.progress || []).find(p => p.ref === ref)?.data ?? null;
+      data = change({data: newerProgress(now, progress.get(ref)), answered: doc.answered.some(a => a.ref === ref)});
       return prunedKept({...doc, progress: [...(data ? [{ref, at: Date.now(), data}] : []), ...withoutProgress(doc, ref)]});
     });
-  } catch (e) {
-    // The file has the step from before it; this session also knows its result.
-    if (known && data && scopeIsCurrent(scope)) progress.set(ref, {at: Date.now(), data});
-    return false;
+  } catch (error) {
+    if (sent && scopeIsCurrent(scope)) progress.set(ref, sent);
+    return {ok: false, error};
   }
-  if (!scopeIsCurrent(scope)) return false;
-  if (data) progress.set(ref, {at: Date.now(), data});
+  if (!scopeIsCurrent(scope)) return {ok: false, error: new Error('The profile changed.')};
+  if (data) progress.set(ref, data);
   else progress.delete(ref);
-  return true;
+  return {ok: true, data};
 }
 
 // The share request was answered from this wallet (this session, or kept for the profile): the
@@ -274,6 +289,7 @@ const keptOpenOf = r => ({
   receivedAt: r.receivedAt,
   humanPass: !!r.humanPassOf,
   ...(r.link ? {link: r.link} : null),
+  ...(r.skipBackup ? {skipBackup: true} : null),
 });
 
 // The request's own expiry (no network): an expired request is not kept.
@@ -293,10 +309,11 @@ export function prunedKept(doc, now = Date.now()) {
   const d = doc && typeof doc === 'object' ? doc : {};
   const list = v => (Array.isArray(v) ? v : []);
   const answeredList = list(d.answered)
-    .filter(a => typeof a?.ref === 'string' && /^[0-9a-f]{32}$/.test(a.ref) && time(a.at) && now - a.at < KEEP_ANSWERED_MAX_AGE_MS)
-    .map(a => ({ref: a.ref, at: a.at}))
+    .filter(a => typeof a?.ref === 'string' && /^[0-9a-f]{32}$/.test(a.ref) && time(a.at) && (a.tx === true || now - a.at < KEEP_ANSWERED_MAX_AGE_MS))
+    .map(a => ({ref: a.ref, at: a.at, ...(a.tx === true ? {tx: true} : null)}))
     .sort((a, b) => b.at - a.at)
-    .slice(0, KEEP_ANSWERED_MAX);
+    // The marks of a sent transaction are never dropped (`tx`).
+    .filter((a, i, all) => a.tx || all.slice(0, i).filter(b => !b.tx).length < KEEP_ANSWERED_MAX);
   const answeredRefs = new Set(answeredList.map(a => a.ref));
   const sharedList = list(d.shared)
     .filter(e => typeof e?.key === 'string' && keptText(e.title) && time(e.at))
@@ -309,13 +326,12 @@ export function prunedKept(doc, now = Date.now()) {
     .filter(r => time(r.receivedAt) && now - r.receivedAt < KEEP_OPEN_MAX_AGE_MS)
     .filter(r => !seen.has(r.hex) && seen.add(r.hex))
     .filter(r => !answeredRefs.has(requestRef(r.hex)) && redesignRouteFor(r.hex, r.link) && !registry().holdsSecret(r) && requestTimesHold(r.hex, r.link))
-    .map(r => ({hex: r.hex, kind: r.kind, title: keptText(r.title), body: keptText(r.body), receivedAt: r.receivedAt, humanPass: r.humanPass === true, ...(typeof r.link === 'string' ? {link: r.link} : null)}))
+    .map(r => ({hex: r.hex, kind: r.kind, title: keptText(r.title), body: keptText(r.body), receivedAt: r.receivedAt, humanPass: r.humanPass === true, ...(typeof r.link === 'string' ? {link: r.link} : null), ...(r.skipBackup === true ? {skipBackup: true} : null)}))
     .sort((a, b) => b.receivedAt - a.receivedAt)
     .slice(0, KEEP_OPEN_MAX);
   // No count limit: a dropped entry could let a payment go out twice.
   const progressList = list(d.progress)
     .filter(p => typeof p?.ref === 'string' && /^[0-9a-f]{32}$/.test(p.ref) && time(p.at) && p.data && typeof p.data === 'object')
-    .filter(p => now - p.at < KEEP_ANSWERED_MAX_AGE_MS)
     .map(p => ({ref: p.ref, at: p.at, data: p.data}));
   return {v: 1, open: openList, shared: sharedList, answered: answeredList, ...(progressList.length ? {progress: progressList} : null)};
 }
@@ -369,7 +385,7 @@ export async function loadKeptRequests(scope) {
   if (keptScope !== scope || !scopeIsCurrent(scope)) return false;
   const kept = prunedKept(doc);
   for (const a of kept.answered) if (!answered.has(a.ref)) answered.set(a.ref, a.at);
-  for (const p of kept.progress || []) if (!progress.has(p.ref) && !answered.has(p.ref)) progress.set(p.ref, {at: p.at, data: p.data});
+  for (const p of kept.progress || []) if (!progress.has(p.ref) && !answered.has(p.ref)) progress.set(p.ref, p.data);
   const sharedKeys = new Set(shared.map(e => e.key));
   const addShared = kept.shared.filter(e => !sharedKeys.has(e.key));
   if (addShared.length) {

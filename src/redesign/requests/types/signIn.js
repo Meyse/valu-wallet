@@ -55,7 +55,13 @@ export default {
 
   topic: () => 'Sign in',
   summary: ({requester}) => `${requester.name} asks you to sign in with your VerusID.`,
-  step: () => ({icon: 'rowPerson', label: 'Sign in', value: WHAT_LEAVES}),
+  // It has no page of its own in a request with more steps: this row says what the page says.
+  step: ({view, destination}) => ({
+    icon: 'rowPerson',
+    label: 'Sign in',
+    value: `${WHAT_LEAVES}. ${sentToLine(destination, view)}`,
+    sub: view.expires ? `Expires: ${whenText(view.expires)}` : null,
+  }),
   Page,
   button: () => 'Sign in',
 

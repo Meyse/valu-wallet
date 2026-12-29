@@ -202,6 +202,14 @@ it('sends nothing when the profile changed or locked while the sheet was open', 
   expect(world.posts).toHaveLength(0);
 });
 
+it('a review does not go on in a later session of the same profile', async () => {
+  const {tree} = await open(hexOf(await signedRequest()));
+  await act(async () => patchAuth({sessionEpoch: 2}));
+  await press(tree, 'request-confirm');
+  await until(() => find(tree, 'request-error'));
+  expect(world.posts).toHaveLength(0);
+});
+
 it('answers by redirect, and signs only when the request gives no address', async () => {
   const {Linking} = require('react-native');
   const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);

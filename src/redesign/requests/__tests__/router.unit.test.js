@@ -149,6 +149,21 @@ describe('the hand-off of a link', () => {
     const sheet = (await openSheet(hex)).tree;
     expect(find(sheet, 'request-confirm').props.label).toBe('Sign in');
   });
+
+  it('parses a link again on Home when the unlock came before the end of its parsing', async () => {
+    patchAuth({signedIn: false, activeAccount: null});
+    await show(LOCKED);
+    await act(async () => patchDeeplink({url: 'verus://1/y', parsingUrl: true}));
+    await act(async () => tree.unmount());
+    resetAuth();
+    world.onDispatch = null;
+    await show(HOME);
+    expect(world.actions.filter(a => a.type === 'SET_DEEPLINK_URL').map(a => a.payload.url)).toEqual(['verus://1/y']);
+    // Only once, and never for a link that Home got itself.
+    await act(async () => tree.unmount());
+    await show(HOME);
+    expect(world.actions.filter(a => a.type === 'SET_DEEPLINK_URL')).toHaveLength(1);
+  });
   const resetAuth = () => patchAuth({signedIn: true, activeAccount: {id: 'A', accountHash: 'A', testnetOverrides: {VRSC: 'VRSCTEST'}, keys: {}}});
 
   it('a stub goes to the old screens, locked or not', async () => {

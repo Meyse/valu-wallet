@@ -53,7 +53,7 @@ jest.mock('../types/changeId', () => {
   return {__esModule: true, default: type};
 });
 
-import {ALICE, closeSheets, find, hexOf, openSheet as open, press, problemIn, readAnswer, resetWorld, signedRequest, signInDetail, textOf, until, world} from '../testKit';
+import {ALICE, BOB, closeSheets, find, hexOf, openSheet as open, press, problemIn, readAnswer, resetWorld, signedRequest, signInDetail, textOf, until, world} from '../testKit';
 import * as requests from '../../credentials/credentialRequests';
 
 const TXID = 'ab'.repeat(32);
@@ -96,7 +96,7 @@ it('shows the steps, does them in order, and sends one reply with both answers',
   const hex = hexOf(await twoSteps());
   const {tree} = await open(hex);
   const list = textOf(tree);
-  for (const words of ['Request: 2 steps', 'asks you to sign in and then change your ID.', '1. Sign in', '2. Change your ID']) expect(list).toContain(words);
+  for (const words of ['Request: 2 steps', 'asks you to sign in and then change your ID.', '1. Sign in', 'Your ID and a signature. Sent to kaffee.example', 'Expires: ', '2. Change your ID']) expect(list).toContain(words);
   expect(find(tree, 'request-confirm').props.label).toBe('Sign in and continue');
   expect(requests.openRequests()).toMatchObject([{kind: 'steps', body: 'Asks you to sign in and then change your ID'}]);
   await press(tree, 'request-confirm');
@@ -218,8 +218,87 @@ it('broadcasts nothing over a kept step that this session could not read', async
   unbind = requests.bindKeptRequests(scope);
   const {tree} = await open(hex);
   await confirmChange(tree);
-  await until(() => find(tree, 'request-error'));
+  // The file had it: the kept result is used, and only the reply goes out.
+  await until(() => problemIn(tree));
+  expect(problemIn(tree).title).toBe('Answer not delivered');
   expect(mockBroadcast).toHaveBeenCalledTimes(1);
+});
+
+it('two sheets of one request, both open before the first broadcast: one transaction', async () => {
+  world.onPost = n => n === 1 && fails(500)();
+  const hex = hexOf(await oneChange());
+  const [a, b] = [await open(hex), await open(hex)];
+  await press(a.tree, 'request-confirm');
+  await press(b.tree, 'request-confirm');
+  await act(async () => {
+    find(a.tree, 'request-confirm-send').props.onPress();
+    find(b.tree, 'request-confirm-send').props.onPress();
+  });
+  await until(() => (problemIn(a.tree) || find(a.tree, 'request-done')) && (problemIn(b.tree) || find(b.tree, 'request-done')));
+  expect(mockBroadcast).toHaveBeenCalledTimes(1);
+});
+
+it('broadcasts nothing for a request the file says is answered, when this session could not read it', async () => {
+  const hex = hexOf(await oneChange());
+  const first = await open(hex);
+  await confirmChange(first.tree);
+  await until(() => find(first.tree, 'request-done'));
+  await new Promise(done => setImmediate(done));
+  await closeSheets();
+  requests.clearRequests();
+  unbind = requests.bindKeptRequests(scope);
+  const {tree} = await open(hex);
+  await confirmChange(tree);
+  await until(() => problemIn(tree));
+  expect(problemIn(tree).title).toBe('Already answered');
+  expect(mockBroadcast).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the marks of a sent transaction without an age or a count limit', () => {
+  const now = Date.now();
+  const refOf = n => n.toString(16).padStart(32, '0');
+  const old = now - 400 * 24 * 60 * 60 * 1000;
+  const doc = {
+    answered: [{ref: refOf(9999), at: old, tx: true}, {ref: refOf(9998), at: old}, ...Array.from({length: 250}, (x, i) => ({ref: refOf(i), at: now - i}))],
+    progress: [{ref: refOf(9997), at: old, data: {identityKey: null, steps: {'0:pay': {state: 'started'}}}}],
+  };
+  const kept = requests.prunedKept(doc);
+  expect(kept.answered).toHaveLength(201);
+  expect(kept.answered.at(-1)).toEqual({ref: refOf(9999), at: old, tx: true});
+  expect(kept.progress).toHaveLength(1);
+});
+
+it('a step that could not be reserved is not marked as sent or unknown', async () => {
+  const {createRun} = require('../runRequest');
+  const hex = 'ab'.repeat(20);
+  const type = id => ({id, answer: async ({broadcast}) => ({value: await broadcast(() => mockBroadcast(id))})});
+  const steps = [{type: type('pay'), index: 1}, {type: type('pay'), index: 2}];
+  const run = createRun({hex, owner: null, steps});
+  const how = choice => ({args: {choice}, identityKey: null, assertActive: () => {}});
+  await run.answer(0, how({with: 'VRSC'}));
+  // The second step is not frozen by the first.
+  expect([run.choiceAt(0), run.choiceAt(1)]).toEqual([{with: 'VRSC'}, null]);
+  world.fileFails = true;
+  await expect(run.answer(1, how({}))).rejects.toMatchObject({code: 'NOT_SENT'});
+  world.fileFails = false;
+  expect(createRun({hex, owner: null, steps, saved: requests.progressOf(hex)}).isUnknown()).toBe(false);
+  // The same request without its first step (a backup left out before): the keys still fit.
+  const later = createRun({hex, owner: null, steps: [{type: type('backup'), index: 0}, ...steps], saved: requests.progressOf(hex)});
+  expect([0, 1, 2].map(later.wasDone)).toEqual([false, true, false]);
+  await later.answer(1, how({}));
+  expect(mockBroadcast).toHaveBeenCalledTimes(1);
+});
+
+it('offers only the ID that a step takes', async () => {
+  world.linked = [BOB, ALICE];
+  const type = require('../types/changeId').default;
+  type.allowsId = ({identity}) => identity.iAddress === ALICE.iAddress;
+  try {
+    const {tree} = await open(hexOf(await twoSteps()));
+    expect(find(tree, 'request-id').props.accessibilityLabel).toContain(ALICE.fqn);
+  } finally {
+    delete type.allowsId;
+  }
 });
 
 it('shows what a step refuses in its own words', async () => {

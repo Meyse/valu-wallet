@@ -79,7 +79,13 @@ function notDelivered(error, after) {
 export default function RequestSheet({navigation, route}) {
   const [{hex, link, skipBackup}] = useState(() => ({hex: route.params?.requestHex, link: route.params?.link ?? null, skipBackup: route.params?.skipBackup === true}));
   const reduxStore = useContext(ReactReduxContext)?.store;
-  const [owner] = useState(() => reduxStore?.getState?.()?.authentication?.activeAccount?.accountHash ?? null);
+  // The profile and its session: a lock or a switch ends the review, also when the same profile opens
+  // again.
+  const [{owner, sessionScope}] = useState(() => {
+    const state = reduxStore?.getState?.();
+    const {captureSessionScope} = require('../../actions/actions/updates/sessionRequests');
+    return state?.authentication ? {owner: state.authentication.activeAccount?.accountHash ?? null, sessionScope: captureSessionScope(state)} : {owner: null, sessionScope: null};
+  });
   const source = useMemo(() => {
     try {
       return openSource({hex, link, skipBackup});
@@ -168,11 +174,12 @@ export default function RequestSheet({navigation, route}) {
               title: requester.name,
               body: combined ? `Asks you to ${inOrder(steps.map(s => s.type.verb))}` : steps[0].type.homeLine(first),
               ...(link ? {link} : null),
+              ...(skipBackup ? {skipBackup: true} : null),
             },
             owner,
           );
         }
-        if (runRef.current.unknownAt() != null) return setCheck({phase: 'problem', problem: PROBLEM.notKnown, requester});
+        if (runRef.current.isUnknown()) return setCheck({phase: 'problem', problem: PROBLEM.notKnown, requester});
         setCheck({phase: 'ready', requester, views});
       } catch (e) {
         if (alive) setCheck({phase: 'problem', problem: problemOf(e)});
@@ -181,7 +188,7 @@ export default function RequestSheet({navigation, route}) {
     return () => {
       alive = false;
     };
-  }, [source, request, steps, linkType, hex, link, owner, attempt, repeats, combined, secret, destination]);
+  }, [source, request, steps, linkType, hex, link, owner, skipBackup, attempt, repeats, combined, secret, destination]);
   const ready = check.phase === 'ready';
 
   // 2. The IDs that may answer. The lookups run only after the checks: they show the network the IDs.
@@ -207,9 +214,12 @@ export default function RequestSheet({navigation, route}) {
 
   const run = runRef.current;
   // An ID and choices that a sent transaction already used stay for the rest of the request.
-  const saved = ready ? run?.saved() : null;
-  const ids = answering.ids;
-  const shownKey = saved?.identityKey ?? (ids.some(i => idKey(i) === pickedKey) ? pickedKey : ids.length ? idKey(ids[0]) : null);
+  const keptKey = ready ? run?.identityKey() ?? null : null;
+  // Every step must take the ID that signs (an ID change: the ID it changes).
+  const ids = ready
+    ? answering.ids.filter(i => steps.every((s, p) => !s.type.allowsId || s.type.allowsId({request, detail: s.detail, view: check.views[p], identity: i})))
+    : answering.ids;
+  const shownKey = keptKey ?? (ids.some(i => idKey(i) === pickedKey) ? pickedKey : ids.length ? idKey(ids[0]) : null);
   const identity = needsId ? ids.find(i => idKey(i) === shownKey) ?? null : null;
   const identityKey = identity ? idKey(identity) : null;
   const idReady = !needsId || (linked.loaded && answering.loaded);
@@ -224,7 +234,7 @@ export default function RequestSheet({navigation, route}) {
       index: step.index,
       view: check.views[p],
       loaded: loadedOf(p),
-      choice: saved?.choices?.[p] ?? choices[p] ?? {},
+      choice: run?.choiceAt(p) ?? choices[p] ?? {},
       setChoice: patch => setChoices(c => ({...c, [p]: {...c[p], ...patch}})),
       identity,
       requester: check.requester,
@@ -268,7 +278,7 @@ export default function RequestSheet({navigation, route}) {
     problem = answering.unchecked.length ? PROBLEM.offline : {
       kind: 'noId',
       title: 'No ID for this request',
-      text: saved?.identityKey ? 'The ID you used for this request is not in this profile now.' : linked.ids.length ? 'No ID in this profile may answer this request.' : 'This profile has no VerusID to answer with.',
+      text: keptKey ? 'The ID you used for this request is not in this profile now.' : linked.ids.length ? 'No ID in this profile may answer this request.' : 'This profile has no VerusID to answer with.',
     };
   }
   const waitsForSteps = !problem && ready && idReady && steps.some((s, p) => !isLoaded(p));
@@ -288,11 +298,9 @@ export default function RequestSheet({navigation, route}) {
     if (busy.current) return;
     busy.current = true;
     const store = require('../../store').default;
-    const {captureSessionScope, sessionScopeIsCurrent} = require('../../actions/actions/updates/sessionRequests');
-    const sessionScope = captureSessionScope(store.getState());
-    const sameProfile = () => sessionScopeIsCurrent(store.getState(), sessionScope) && (owner == null || sessionScope.accountHash === owner);
+    const {sessionScopeIsCurrent} = require('../../actions/actions/updates/sessionRequests');
     const assertActive = () => {
-      if (!mounted.current || !sameProfile()) throw Object.assign(new Error('The profile changed.'), {code: 'SESSION_CHANGED'});
+      if (!mounted.current || !sessionScopeIsCurrent(store.getState(), sessionScope)) throw Object.assign(new Error('The profile changed.'), {code: 'SESSION_CHANGED'});
     };
     let delivering = false;
     try {
@@ -306,7 +314,6 @@ export default function RequestSheet({navigation, route}) {
         await run.answer(p, {
           args: fixed && fixed.pos === p ? fixed.args : argsOf(p),
           identityKey,
-          choices: Object.fromEntries(steps.map((s, i) => [i, argsOf(i).choice])),
           sessionScope,
           assertActive,
           resumed: run.wasDone(p),
@@ -440,7 +447,7 @@ export default function RequestSheet({navigation, route}) {
         </>
       );
     }
-    const fixedId = !!saved?.identityKey || steps.some((s, p) => run.answered(p));
+    const fixedId = !!keptKey || steps.some((s, p) => run.answered(p));
     const idRow =
       identity && (shownPos == null || steps[shownPos].type.needsId) ? (
         <IdRow identity={identity} verb={(single ?? steps[shownPos ?? 0].type).idVerb} onPress={ids.length > 1 && !fixedId ? () => open('ids', nav) : undefined} />

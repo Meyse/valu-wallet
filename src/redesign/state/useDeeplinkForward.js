@@ -11,6 +11,10 @@ import {setDeeplinkUrl} from '../../actions/actionCreators';
 import {rememberRequest} from '../credentials/credentialRequests';
 import {routeForDeeplink} from '../requests/registry';
 
+// A link whose parsing had not ended at the unlock: the parser drops the result of another session
+// (sagas/deeplink.js), so Home parses that link again.
+let parsingWhileLocked = null;
+
 export function useDeeplinkForward(navigation, {redesignRequests = false, waiting = false} = {}) {
   const deeplinkId = useSelector(state => state.deeplink.id);
   const deeplinkUrl = useSelector(state => state.deeplink.url);
@@ -19,6 +23,17 @@ export function useDeeplinkForward(navigation, {redesignRequests = false, waitin
   const store = useStore();
   const dispatch = useDispatch();
   const ready = deeplinkId != null && deeplinkUrl != null && !parsingUrl;
+
+  useEffect(() => {
+    if (waiting) parsingWhileLocked = parsingUrl ? deeplinkUrl : null;
+  }, [waiting, parsingUrl, deeplinkUrl]);
+  useEffect(() => {
+    if (!redesignRequests) return;
+    const url = parsingWhileLocked;
+    parsingWhileLocked = null;
+    const current = store.getState().deeplink;
+    if (url != null && current.parsingUrl && current.url === url) dispatch(setDeeplinkUrl(url));
+  }, [redesignRequests, store, dispatch]);
 
   const waits = useMemo(() => {
     if (!waiting || !ready) return false;

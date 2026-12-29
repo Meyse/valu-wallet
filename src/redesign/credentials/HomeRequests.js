@@ -134,7 +134,7 @@ export function HomeRequests({navigation, showEmpty, below = false}) {
   // Only checked requests: the sheet names them (issuer or requester, and the item) once the check
   // has passed. A request still being checked or refused has no title and is not shown.
   const requests = useOpenRequests().filter(r => r.title);
-  const open = item => navigation.navigate(item.route, {requestHex: item.hex, ...(item.link ? {link: item.link} : null)});
+  const open = item => navigation.navigate(item.route, {requestHex: item.hex, ...(item.link ? {link: item.link} : null), ...(item.skipBackup ? {skipBackup: true} : null)});
   if (requests.length === 0) {
     return showEmpty ? (
       <View style={[styles.area, styles.empty]} testID="home-requests-empty">

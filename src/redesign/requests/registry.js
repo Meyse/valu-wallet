@@ -23,6 +23,9 @@
 //
 //   title        the title of the sheet: 'Sign In'.
 //   needsId      true: a VerusID signs the answer. The sheet picks it by the request's ID constraints.
+//   allowsId({request, detail, view, identity}) -> boolean   optional: this step takes only some IDs (an ID
+//                change: the ID it changes). The sheet offers only the IDs that every step takes. One ID
+//                signs the whole reply.
 //   idVerb       optional, for screen readers: 'Sign in as'.
 //
 //   read({request, detail, index}) -> view
@@ -34,8 +37,9 @@
 //   topic(a) -> 'Sign in'      the heading is "Request: <topic>".
 //   summary(a) -> string       the one line under it.
 //   verb         'sign in': "<Requester> asks you to sign in and then pay."
-//   step(a) -> {icon, tone, label, value}   its row in a request with more than one step.
-//   inline       true: that row says everything, so in such a request it has no page of its own.
+//   step(a) -> {icon, tone, label, value, sub}   its row in a request with more than one step.
+//   inline       true: that row says every fact (what leaves, where it goes, the expiry), so in such a
+//                request it has no page of its own.
 //   Page(a)      a React component: the cards between the ID and the button, from requests/parts.js only.
 //                It may read and set `choice` (setChoice(patch)), and open one page one level down with
 //                openDetail(param).
