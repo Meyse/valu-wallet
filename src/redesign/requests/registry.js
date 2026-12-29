@@ -35,6 +35,9 @@
 //                A connection failure shows "No connection" with Try again; problemError() refuses. It runs
 //                again when the ID changes.
 //
+//   loadsInTurn  optional. True: load runs only when the steps before it are done (what it looks up depends
+//                on them), so `loaded` is null in `step` until then.
+//
 //   topic(a) -> 'Sign in'      the heading is "Request: <topic>".
 //   summary(a) -> string       the one line under it.
 //   verb         'sign in': "<Requester> asks you to sign in and then pay."
@@ -72,6 +75,8 @@
 //   unfinished(kept) -> {title, text}   optional: the words of that page (PROBLEM.unfinished).
 //
 //   result({...a, value, delivered}) -> {title, body, icon}   optional: the words of the result sheet.
+//   afterword({...a, value}) -> string or null   optional: what the user must still know after it, for the
+//                result of a request with more steps.
 //   homeLine(a) -> 'Asks you to sign in'     the line of the open request on Home.
 //   activityLine({...a, delivered}) -> string or null   the Activity row, words only. null: no row.
 //   NoId(a)      optional React component, only on newId: more content for "no fitting ID".

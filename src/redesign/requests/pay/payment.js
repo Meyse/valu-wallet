@@ -120,15 +120,15 @@ export function sendPayment({option, transaction, words, account, assertActive, 
       pendingBroadcast: pending,
       persistPendingBroadcast: write,
       assertCurrent: assertActive,
-      // Runs before the attempt is marked and again after that write, right before the handover. One
-      // that was handed over before goes on also after the end of the invoice.
+      // Runs before the attempt is marked and again after that write, right before the handover; for a
+      // saved payment only when the network does not know it. An invoice that ended is never paid: a
+      // payment with an open result then stays open until the network has it or it can never confirm.
       beforeSend: async (tx, current) => {
-        if (handedOver) return;
         try {
           await assertOpen();
         } catch (e) {
-          // Nothing left the phone: the mark goes again. When it cannot, the result stays open.
-          if (tx.broadcastAttempted) await write({...current, transactions: current.transactions.map(({broadcastAttempted, ...t}) => t)});
+          // Nothing left the phone in this run: its mark goes again. When it cannot, the result stays open.
+          if (tx.broadcastAttempted && !handedOver) await write({...current, transactions: current.transactions.map(({broadcastAttempted, ...t}) => t)});
           throw e;
         }
       },

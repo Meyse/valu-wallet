@@ -259,6 +259,9 @@ export default function RequestSheet({navigation, route}) {
     };
   };
 
+  // A step whose lookups depend on the ones before it: they are done first (`loadsInTurn`).
+  const waitsTurn = p => steps[p].type.loadsInTurn === true && !steps.slice(0, p).every((s, q) => run?.answered(q) || run?.wasDone(q));
+
   // 3. What the steps need from the network. Not for a step that is done: it uses what it kept.
   useEffect(() => {
     if (!ready || !idReady || (needsId && !identity)) return undefined;
@@ -267,7 +270,7 @@ export default function RequestSheet({navigation, route}) {
     let alive = true;
     setLoads({});
     steps.forEach((step, p) => {
-      if (!step.type.load || run.usesKept(p)) return;
+      if (!step.type.load || run.usesKept(p) || waitsTurn(p)) return;
       withTimeLimit(
         Promise.resolve().then(() => step.type.load(argsOf(p))),
         CHECK_TIME_LIMIT_MS,
@@ -282,7 +285,7 @@ export default function RequestSheet({navigation, route}) {
     // The arguments of load are all fixed by these.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, idReady, loadKey, steps]);
-  const isLoaded = p => !steps[p].type.load || run?.usesKept(p) || loads[p]?.key === loadKey;
+  const isLoaded = p => !steps[p].type.load || run?.usesKept(p) || waitsTurn(p) || loads[p]?.key === loadKey;
 
   const requesterName = check.requester?.name ?? UNKNOWN_REQUESTER;
   // The steps of a request that sent a transaction before and was not answered: these go again without a
@@ -350,7 +353,7 @@ export default function RequestSheet({navigation, route}) {
         setConfirm(null);
         setSend({phase: 'idle'});
         // The other steps get every check and lookup again before their page shows.
-        if (recovers) setAttempt(a => a + 1);
+        if (recovers || steps[next].type.loadsInTurn) setAttempt(a => a + 1);
         setPos(recovers ? null : next);
         return;
       }
@@ -564,9 +567,11 @@ export default function RequestSheet({navigation, route}) {
   const result = () => {
     const {delivered, values} = send;
     if (combined) {
+      const notes = steps.map((s, p) => s.type.afterword?.({...argsOf(p), value: values[p]}) ?? null).filter(Boolean);
+      const before = notes.length ? `${notes.join(' ')} ` : '';
       return delivered === 'redirect'
-        ? {title: 'All steps done', body: `You finished ${steps.length} steps. Go on at ${destination.host}. The request was from:`}
-        : {title: 'All steps done', body: `You finished ${steps.length} steps for:`};
+        ? {title: 'All steps done', body: `${before}You finished ${steps.length} steps. Go on at ${destination.host}. The request was from:`}
+        : {title: 'All steps done', body: `${before}You finished ${steps.length} steps for:`};
     }
     return (
       single.result?.({...argsOf(0), value: values[0], delivered}) ??

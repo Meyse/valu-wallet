@@ -752,6 +752,29 @@ describe('never twice', () => {
     expect(requests.progressOf(hex)).toBeNull();
   });
 
+  it('an invoice that ended is not paid by a retry either, also when the mark of the attempt stays in the file', async () => {
+    rich();
+    const hex = await asked({expires: HEIGHT + 1});
+    const {tree} = await open(hex);
+    await review(tree);
+    let writes = 0;
+    world.onFile = () => {
+      writes += 1;
+      if (writes === 3) chain.height = HEIGHT + 2; // the write of the mark
+      if (writes > 3) throw new Error('no space');
+    };
+    await press(tree, 'request-confirm-send');
+    await until(() => done(tree) || problemIn(tree) || find(tree, 'request-error'));
+    world.onFile = null;
+    expect(chain.offered).toEqual([]);
+    await restart();
+    const again = await open(hex);
+    if (find(again.tree, 'request-retry')) await press(again.tree, 'request-retry');
+    await until(() => !find(again.tree, 'request-retry')?.props.loading);
+    expect(done(again.tree)).toBe(false);
+    expect(chain.offered).toEqual([]);
+  });
+
   it('a lock before the payment was signed: after the unlock it can be paid', async () => {
     rich();
     const hex = await asked();

@@ -30,7 +30,7 @@ export default {
   step: ({view, loaded}) => ({
     icon: 'rowCoin',
     label: view.burn ? 'Burn' : 'Pay',
-    value: view.sats ? `${amountText(view.sats)} ${loaded?.ticker ?? ''}`.trim() : 'You choose the amount',
+    value: view.sats ? (loaded ? `${amountText(view.sats)} ${loaded.ticker}` : askedText(view) ?? 'An invoice') : 'You choose the amount',
     sub: 'You confirm it on its own page',
   }),
   Page: PayPage,

@@ -48,6 +48,8 @@ export default {
   needsId: false,
   resumes: true,
   noReply: true,
+  // What can pay depends on the steps before it (a gift that covers the invoice).
+  loadsInTurn: true,
 
   // An invoice with no end and no number of its own (the same amount to the same address, a poster) has
   // the same bytes each time it is asked: it can be paid again, and the page says when it was paid.

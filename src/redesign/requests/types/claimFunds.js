@@ -41,6 +41,7 @@ export default {
   button: late('button'),
   answer: late('answer'),
   unfinished: late('unfinished'),
+  afterword: late('afterword'),
   result: late('result'),
   homeLine: late('homeLine'),
   activityLine: late('activityLine'),

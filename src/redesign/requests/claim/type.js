@@ -4,6 +4,7 @@ import {withTimeLimit} from '../../credentials/credentialRequests';
 import {isLocked, openKey, sendClaim, showInWallet, unlock, wordsOfClaim} from './claim';
 import {ClaimDetailPage, ClaimPage} from './ClaimPage';
 
+const MISSING = 'Valu Wallet could not add everything to your lists. Add the currency or link the VerusID yourself.';
 const paint = () => new Promise(resolve => setTimeout(resolve, 50));
 
 const kinds = ({funds, ids}) => [funds.length ? 'funds' : null, ids.length === 1 ? 'a VerusID' : ids.length ? 'VerusIDs' : null].filter(Boolean).join(' and ');
@@ -68,11 +69,16 @@ export default {
     text: 'The network did not say if the whole claim went out. Try again: Valu Wallet looks for it first and sends only what is missing. If you close this, open the link again to go on.',
   }),
 
+  afterword: ({value}) => {
+    const {ids} = value.words;
+    const wait = ids.length ? `Send nothing to ${ids.length === 1 ? ids[0] : 'the VerusIDs'} before the network confirms the claim.` : '';
+    return [wait, value.shown === false ? MISSING : ''].filter(Boolean).join(' ') || null;
+  },
   result: ({value, requester}) => {
     const from = requester?.signature === 'valid' ? ' The link was from:' : '';
     const {what, ids} = value.words;
     const wait = ids.length ? ` Send nothing to ${ids.length === 1 ? ids[0] : 'the VerusIDs'} before that.` : '';
-    const missing = value.shown === false ? ' Valu Wallet could not add everything to your lists. Add the currency or link the VerusID yourself.' : '';
+    const missing = value.shown === false ? ` ${MISSING}` : '';
     return {title: 'Claim sent', body: `You claimed ${what}. The network confirms it in a few minutes.${wait}${missing}${from}`};
   },
   homeLine: () => 'Holds funds for you',

@@ -423,6 +423,32 @@ describe('a claim and then an invoice in one request (the only place for an invo
     expect(find(tree, 'request-done').props.title).toBe('All steps done');
   });
 
+  it('claims first when only the gift can pay the invoice, and the end says what is left to do', async () => {
+    give(KEY, {sats: 1000000000});
+    giveIdentity(KEY, {recovery: BOB.iAddress});
+    mockLink.mockRejectedValue(new Error('no'));
+    const {tree} = await open(await both(6000));
+    expect(problemIn(tree)).toBeUndefined();
+    expect(textOf(tree)).toContain('3 VRSCTEST');
+    await press(tree, 'request-confirm');
+    await until(() => find(tree, 'claim-amount'));
+    await press(tree, 'request-confirm');
+    await until(() => problemIn(tree));
+    expect(problemIn(tree).title).toBe('No funds for this invoice');
+    expect(sentCount()).toBe(1);
+    // The next block: the gift is in the wallet.
+    chain.utxos = [];
+    give(USER_ADDRESS, {sats: 999990000});
+    await press(tree, 'request-retry');
+    await until(() => find(tree, 'pay-with') && !button(tree).disabled);
+    await press(tree, 'request-confirm');
+    await press(tree, 'request-confirm-send');
+    await until(() => done(tree));
+    expect(find(tree, 'request-done').props).toMatchObject({title: 'All steps done'});
+    expect(find(tree, 'request-done').props.body).toContain('link the VerusID yourself');
+    expect(sentCount()).toBe(2);
+  });
+
   it('finishes the claim after the invoice ended, and offers no payment', async () => {
     const hex = await both(5005);
     await lostClaim(hex);
