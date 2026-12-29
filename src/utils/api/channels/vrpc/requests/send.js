@@ -28,6 +28,35 @@ export const send = async (
   }
 };
 
+// Signs a funded transaction with the key of the coin and returns its hex. It sends nothing.
+export const signCurrencyTransfer = async (coinObj, txHex, inputs) => {
+  const network = networks.verus;
+  let keyPair;
+
+  try {
+    const spendingKey = await requestPrivKey(coinObj.id, VRPC);
+    keyPair = ECPair.fromWIF(spendingKey, network);
+  } catch (e) {
+    throw new Error(
+      'Cannot spend transaction because user priv keys failed to decrypt.',
+    );
+  }
+
+  const txb = getFundedTxBuilder(txHex, network, inputs.map(x => Buffer.from(x.script, 'hex')));
+
+  for (let i = 0; i < txb.inputs.length; i++) {
+    txb.sign(
+      i,
+      keyPair,
+      null,
+      Transaction.SIGHASH_ALL,
+      inputs[i].satoshis,
+    );
+  }
+
+  return txb.build().toHex();
+};
+
 export const sendCurrencyTransfer = async (
   coinObj,
   channelId,
@@ -35,32 +64,8 @@ export const sendCurrencyTransfer = async (
   inputs
 ) => {
   try {
-    const network = networks.verus;
-    let keyPair;
     const [channelName, address, systemId] = channelId.split('.');
-
-    try {
-      const spendingKey = await requestPrivKey(coinObj.id, VRPC);
-      keyPair = ECPair.fromWIF(spendingKey, network);
-    } catch (e) {
-      throw new Error(
-        'Cannot spend transaction because user priv keys failed to decrypt.',
-      );
-    }
-
-    const txb = getFundedTxBuilder(txHex, network, inputs.map(x => Buffer.from(x.script, 'hex')));
-
-    for (let i = 0; i < txb.inputs.length; i++) {
-      txb.sign(
-        i,
-        keyPair,
-        null,
-        Transaction.SIGHASH_ALL,
-        inputs[i].satoshis,
-      );
-    }
-
-    const signedTxHex = txb.build().toHex();
+    const signedTxHex = await signCurrencyTransfer(coinObj, txHex, inputs);
 
     const sendRes = await sendRawTransaction(systemId, signedTxHex);
 
