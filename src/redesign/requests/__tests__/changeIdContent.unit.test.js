@@ -4,7 +4,9 @@ import {
   ContentMultiMapRemoveKey,
   Credential,
   CredentialKey,
+  DataByteVectorKey,
   DataStringKey,
+  FqnVdxfUniValue,
   IDENTITY_CREDENTIAL,
   ProfileMediaKey,
 } from 'verus-typescript-primitives';
@@ -181,6 +183,23 @@ it.each(['address', 'name'])('a public upload with a readable credential is refu
   await leave();
   expect(requests.openRequests()).toEqual([]);
   expect(JSON.stringify(world.file)).not.toContain(hex.slice(0, 200));
+});
+
+it.each([
+  ['an upload of bytes', hex => ({[TEXT]: {data: {createmmr: true, messagehex: hex}}})],
+  ['bytes inside bytes', hex => ({[TEXT]: [{[DataByteVectorKey.vdxfid]: hex}]})],
+  ['plain bytes', hex => ({[TEXT]: [hex]})],
+])('a readable credential in its compact form is refused: %s', async (kind, make) => {
+  const [typed] = Object.values(credential().contentmultimap)[0];
+  for (const keyName of [CredentialKey.qualifiedname.name, CredentialKey.qualifiedname.name.toUpperCase()]) {
+    const compact = FqnVdxfUniValue.fromJson({[keyName]: Object.values(typed)[0]}).toBuffer().toString('hex');
+    const hex = hexOf(await changeRequest({contentmultimap: make(compact)}));
+    const {tree, leave} = await open(hex);
+    expect(problemIn(tree).title).toBe('This would make a credential public');
+    await leave();
+    expect(requests.openRequests()).toEqual([]);
+    expect(JSON.stringify(world.file)).not.toContain(hex.slice(0, 200));
+  }
 });
 
 it.each([

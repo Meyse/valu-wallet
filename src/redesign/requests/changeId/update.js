@@ -46,6 +46,11 @@ const STOP = {
   refused: () => stop('Change not accepted', `The network did not accept this change. ${LOOK_AGAIN}`, {retry: true}),
 };
 
+// The app's own words for an expired request and for another network. A server's words come through the
+// same way (a certificate can expire too), so only these exact ones end the request.
+const EXPIRED = /^(This identity update request has expired|The identity update request has an invalid or expired expiry height|Authentication request has expired)/;
+const OTHER_NETWORK = /^The identity update request is for a different network\.$/;
+
 // Why the update code stopped, as a page of the sheet. `payer` in it: only this way to pay is the matter.
 function stopFor(e) {
   if (e?.problem) return e;
@@ -54,7 +59,7 @@ function stopFor(e) {
   if (e?.code === 'SESSION_CHANGED') return STOP.session();
   if (e?.code === 'LOCKED_AUTHORITY') return STOP.lockedSource();
   if (e?.code === 'FUND_RAW_TRANSACTION_MANY_UTXOS') return STOP.manyInputs();
-  if (/request has (an invalid or )?expired/i.test(message) || problemOf(e).kind === 'expired') return problemError(PROBLEM.expired);
+  if (EXPIRED.test(message)) return problemError(PROBLEM.expired);
   if (e?.code === 'REVIEW_CHANGED') return /identity changed|authority changed/i.test(message) ? STOP.changed() : STOP.old();
   if (e?.code === 'CREDENTIAL_NO_PRIVATE_ADDRESS') return STOP.noPrivate();
   if (e?.code === 'CREDENTIAL_PRIVATE_ADDRESS_MISMATCH') return STOP.otherPrivate();
@@ -232,7 +237,7 @@ export async function loadUpdate(a) {
     const known = stopFor(e);
     if (known) throw known;
     // The server's own words come through the same way, so none of these ends the request for good.
-    if (['network', 'offline'].includes(problemOf(e).kind)) throw e;
+    if (OTHER_NETWORK.test(e?.message ?? '')) throw e;
     throw REFUSALS.test(e?.message ?? '') ? problemError({...PROBLEM.invalid, final: false, retry: true}) : STOP.notBuilt();
   }
 }

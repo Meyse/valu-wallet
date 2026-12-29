@@ -147,9 +147,16 @@ describe('before anything is sent', () => {
     } else expect(method).toBe('getidentitycontent'); // Only names of content: not needed here.
   });
 
-  it.each(['getidentitycontent', 'getinfo'])('server words that look like a refusal do not end the request (%s)', async method => {
+  it.each([
+    ['getidentitycontent', 'Invalid identity or height'],
+    ['getinfo', 'Invalid identity or height'],
+    ['getidentitycontent', 'TLS certificate is expired'],
+    ['getidentitycontent', 'The request has expired'],
+    ['getidentitycontent', 'Different network'],
+    ['getaddressutxos', 'Request has expired'],
+  ])('server words that look like a refusal do not end the request: %s, %s', async (method, words) => {
     chain.broken = method;
-    chain.brokenWords = 'Invalid identity or height';
+    chain.brokenWords = words;
     const {tree, leave} = await open(await hexFor({contentmultimap: {[DataStringKey.vdxfid]: ['abcd']}}));
     expect(find(tree, 'request-retry')).toBeTruthy();
     await leave();

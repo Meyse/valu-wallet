@@ -26,6 +26,9 @@ import {loadUpdate, sendUpdate, updateOf} from '../changeId/update';
 const styles = StyleSheet.create({choices: {gap: 12}});
 const SOURCE = 'source';
 const CREDENTIAL_HASH = fromBase58Check(CredentialKey.vdxfid).hash;
+// Bytes inside a value can hold the key by its name instead ("vrsc::data.type.object.credential").
+const CREDENTIAL_NAME = CredentialKey.qualifiedname.name.slice(CredentialKey.qualifiedname.name.indexOf('::')).toLowerCase();
+const namesCredential = bytes => bytes.toString('latin1').toLowerCase().includes(CREDENTIAL_NAME);
 // The credentials in a request. 'public': one is outside the place that gets encrypted, at any depth (its
 // key is in the bytes). 'invalid': not in the one form that gets encrypted whole. 'encrypted': all well.
 function credentialsIn(data) {
@@ -36,6 +39,7 @@ function credentialsIn(data) {
     const lists = identity.containsContentMultiMap() ? [...identity.toContentMultiMap().kvContent.entries()] : [];
     const isPublic = ({value, key}) => {
       const bytes = Buffer.isBuffer(value) ? value : value.toBuffer();
+      if (namesCredential(bytes)) return true;
       const at = bytes.indexOf(CREDENTIAL_HASH);
       if (at < 0) return false;
       // A removal may name that key, once.
@@ -44,7 +48,7 @@ function credentialsIn(data) {
     };
     const values = lists.flatMap(([key, list]) => (key.toIAddress() === IDENTITY_CREDENTIAL.vdxfid ? [] : list.map(value => ({value, key: key.toIAddress()}))));
     const uploads = [...(plain.signDataMap?.entries() ?? [])].map(([, upload]) => upload).filter(upload => upload.encryptToAddress == null);
-    if (values.some(isPublic) || uploads.some(upload => localIdentityUploadItems(upload).some(item => item.bytes.includes(CREDENTIAL_HASH)))) return 'public';
+    if (values.some(isPublic) || uploads.some(upload => localIdentityUploadItems(upload).some(({bytes}) => bytes.includes(CREDENTIAL_HASH) || namesCredential(bytes)))) return 'public';
     const secret = (identity.containsContentMultiMap() && identity.contentMultiMap.kvContent.getByAddress(IDENTITY_CREDENTIAL.vdxfid)) || [];
     // The encryption (encryptCredentials.js) takes named entries only, and passes over anything else.
     const whole = entry => entry instanceof FqnVdxfUniValue && entry.values.length === 1 && [...entry.entries()].length === 1 && [...entry.entries()][0][0].toAddress() === CredentialKey.vdxfid;
