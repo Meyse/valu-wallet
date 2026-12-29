@@ -223,9 +223,9 @@ export const problemIn = tree => tree.root.findAllByType(require('./parts').Prob
 export const press = (tree, id) => renderer().act(async () => { find(tree, id).props.onPress(); });
 // Waits until `check` holds (at most ms).
 export async function until(check, ms = 8000) {
-  const end = performance.now() + ms;
+  const end = global.performance.now() + ms;
   while (!check()) {
-    if (performance.now() > end) throw new Error('It did not happen.');
+    if (global.performance.now() > end) throw new Error('It did not happen.');
     await renderer().act(async () => { await new Promise(r => setTimeout(r, 5)); });
   }
 }
