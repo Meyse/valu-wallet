@@ -17,6 +17,8 @@ export const PROBLEM = {
   answered: {kind: 'answered', final: true, title: 'Already answered', text: 'This request was already answered.'},
   offline: {kind: 'offline', retry: true, title: 'No connection', text: 'Valu Wallet could not reach the network. Check your connection and try again.'},
   slow: {kind: 'offline', retry: true, title: 'This takes too long', text: 'The check did not finish within 20 seconds. Check your connection and try again.'},
+  // The last read of a check did not match the ones before it: a new block, or a server that answered with an error.
+  moved: {kind: 'offline', final: false, retry: true, title: 'Could not check this request', text: 'The network changed, or did not answer, during the check. Try again.'},
   otherProfile: {kind: 'refused', final: false, title: 'Not for this profile', text: 'This request is for an app that this profile does not control. Open the profile that controls it.'},
   notConnected: {kind: 'notConnected', final: false, title: 'App not connected', text: 'This phone of the app is not connected to an ID in this profile. Connect the app first, or open the profile that it is connected to.'},
   insecure: {kind: 'refused', final: true, title: 'Address not safe', text: 'The answer would go to an address that is not secure (no HTTPS). Valu Wallet stopped the request and sent nothing.'},
@@ -44,6 +46,7 @@ const RULES = [
   [/cannot answer this request from a connected app/i, () => PROBLEM.unsupported],
   [/response POST URLs must use HTTPS|invalid response URL/i, () => PROBLEM.insecure],
   [/unsupported|not (yet )?supported|no validator function|can only appear with|cannot appear together|can appear at most|must be the only type|(are|is) supported on mobile|user data requests must specify/i, () => PROBLEM.unsupported],
+  [/authorization state changed during this operation|authorization read scope/i, () => PROBLEM.moved],
   [/unable to verify the current network height/i, () => PROBLEM.offline],
 ];
 

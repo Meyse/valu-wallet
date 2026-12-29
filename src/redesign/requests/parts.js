@@ -224,7 +224,8 @@ const DISC = {action: 'actionReceive', key: 'actionSell', warning: 'discWarning'
 // word at the right ("Required", "High risk"). A long value with no spaces shows on one line,
 // shortened in the middle; a tap shows it in full. `sub`: the exact value when the row shows a
 // friendly word for it. onPress: opens a page one level down (chevron). One screen reader element.
-export function InfoRow({icon = 'lockSmall', tone = 'action', label, value, sub, word, wordTone, onPress, hint = 'Shows details', testID = 'request-row'}) {
+// whole: a page that shows data to check: the value always shows in full.
+export function InfoRow({icon = 'lockSmall', tone = 'action', label, value, sub, whole = false, word, wordTone, onPress, hint = 'Shows details', testID = 'request-row'}) {
   const colors = useColors();
   const {RIPPLE} = useRipples();
   const styles = useStyles();
@@ -232,7 +233,7 @@ export function InfoRow({icon = 'lockSmall', tone = 'action', label, value, sub,
   // Large system text (130 % and up): the word goes under the value, so the value keeps the width.
   const stacked = useStacked();
   const wordText = word ? <Text style={[type.bodySmall, wordTone === 'warning' ? styles.warningText : styles.muted]}>{word}</Text> : null;
-  const long = !onPress && (LONG_TOKEN.test(value ?? '') || (!!sub && LONG_TOKEN.test(sub)));
+  const long = !onPress && !whole && (LONG_TOKEN.test(value ?? '') || (!!sub && LONG_TOKEN.test(sub)));
   const spoken = [label, value, sub, word ? word.toLowerCase() : null].filter(Boolean).join(', ');
   const press = onPress ?? (long ? () => setOpen(o => !o) : undefined);
   const oneLine = long && !open ? 1 : undefined;
@@ -281,6 +282,8 @@ export function FactRow({label, value, sub, note, noteTestID}) {
   const [open, setOpen] = useState(false);
   const stacked = useStacked();
   const long = LONG_TOKEN.test(value) || (!!sub && LONG_TOKEN.test(sub));
+  // Only a value that a tap opens is cut.
+  const oneLine = long && !open ? 1 : undefined;
   if (!long && !sub) {
     return (
       <View style={stacked ? styles.factStacked : styles.fact}>
@@ -298,11 +301,11 @@ export function FactRow({label, value, sub, note, noteTestID}) {
       android_ripple={RIPPLE}
       style={[rippleClip, styles.factStacked]}>
       <Text style={[type.body, styles.muted]}>{label}</Text>
-      <Text style={[type.bodyStrong, styles.text]} numberOfLines={open ? undefined : 1} ellipsizeMode="middle">
+      <Text style={[type.bodyStrong, styles.text]} numberOfLines={oneLine} ellipsizeMode="middle">
         {value}
       </Text>
       {sub ? (
-        <Text style={[type.caption, styles.muted]} numberOfLines={open ? undefined : 1} ellipsizeMode="middle">
+        <Text style={[type.caption, styles.muted]} numberOfLines={oneLine} ellipsizeMode="middle">
           {sub}
         </Text>
       ) : null}

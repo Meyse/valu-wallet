@@ -17,7 +17,8 @@
 //   absorbs      optional [vdxfid]: details that are no step of their own when this type is in the
 //                request (the ID constraints of a sign-in next to a payload it belongs to).
 //   link         optional, for an older link that is no GenericRequest. See "Older links" below.
-//   secret       optional. True: the request holds a key that spends. It is never kept: no Home row, no
+//   secret       optional. True, or secret(detail) -> boolean: the request holds a key that spends or
+//                private data in readable form. It is never kept: no Home row, no
 //                storage, no log.
 //   repeats(request)  optional. True: the same request may be answered more than once (a standing QR code).
 //
@@ -27,6 +28,7 @@
 //                change: the ID it changes). The sheet offers only the IDs that every step takes. One ID
 //                signs the whole reply.
 //   signs(request)  optional. False: this one request of the type needs no signature, so no ID and no ID row.
+//   needs(view) -> [{label, iAddress}]   optional, with allowsId: the IDs to name on the "no fitting ID" page.
 //   idVerb       optional, for screen readers: 'Sign in as'.
 //
 //   read({request, detail, index}) -> view
@@ -253,13 +255,15 @@ export function routeForDeeplink({id, data, passthrough = null}) {
   return route ? {route, hex, link, skipBackup} : null;
 }
 
+export const secretIn = (type, detail) => (typeof type?.secret === 'function' ? type.secret(detail) === true : type?.secret === true);
+
 // True when the request holds a secret that must not be kept. (One that cannot be read never gets a name
 // or a kept copy anyway: its check fails.)
 export function holdsSecret({hex, link = null}) {
   try {
-    if (link) return linkType(link)?.secret === true;
+    if (link) return secretIn(linkType(link), null);
     const request = parseGeneric(hex);
-    return (request.details || []).some(d => typeOfDetail(d, request)?.secret === true);
+    return (request.details || []).some(d => secretIn(typeOfDetail(d, request), d));
   } catch (e) {
     return false;
   }

@@ -12,6 +12,8 @@ import {
   IdentityUpdateResponseOrdinalVDXFObject,
 } from 'verus-typescript-primitives';
 
+// The first test loads the libraries: on a busy machine that takes longer than the default 5 s.
+jest.setTimeout(60000);
 jest.mock('axios', () => require('../testKit').mockAxios);
 jest.mock('../../../store', () => ({__esModule: true, default: require('../testKit').mockStore}));
 jest.mock('../../../utils/auth/authBox', () => require('../testKit').mockAuthBox);

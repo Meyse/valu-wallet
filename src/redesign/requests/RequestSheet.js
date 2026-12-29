@@ -38,7 +38,7 @@ import {idKey, neededIds, parentOfIdentity, systemOfChain} from './identity';
 import {createSheetPages} from './pages';
 import {Choice, FactsCard, Heading, IdRow, InfoRow, LoadingState, Notice, ProblemState, RequesterPage, RequesterPill, RowsCard, SheetError} from './parts';
 import {PROBLEM, problemOf} from './problems';
-import {openSource, REQUEST_ROUTE, STEPS_KIND} from './registry';
+import {openSource, REQUEST_ROUTE, secretIn, STEPS_KIND} from './registry';
 import {createRun} from './runRequest';
 import connectApp from './types/connectApp';
 import {useNewIdForm} from './newId/form';
@@ -83,7 +83,8 @@ function notDelivered(error, after) {
   return {
     kind: 'undelivered',
     title: 'Answer not delivered',
-    text: after ? `${reason} What you approved before went through. Valu Wallet does not do it again.` : reason,
+    // "Nothing was sent" is about the answer only.
+    text: after ? `${reason.replace('Nothing was sent.', 'The answer was not sent.')} What you approved before went through. Valu Wallet does not do it again.` : reason,
     retry: known.kind !== 'expired',
     final: known.kind === 'expired',
   };
@@ -149,7 +150,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const request = source?.request ?? null;
   const steps = useMemo(() => (source?.plan.kind === 'steps' ? source.plan.steps : []), [source]);
   const linkType = source?.link ?? null;
-  const secret = steps.some(s => s.type.secret);
+  const secret = useMemo(() => steps.some(s => secretIn(s.type, s.detail)), [steps]);
   const signs = step => !!step.type.needsId && step.type.signs?.(request) !== false;
   const needsId = steps.some(signs);
   const combined = steps.length > 1;
@@ -554,8 +555,8 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const testnet = request?.isTestnet?.() === true;
   const needed = useMemo(() => {
     const constrained = linkType ? linkType.constraintsOf?.(request) : request;
-    return neededIds(constrained);
-  }, [request, linkType]);
+    return [...neededIds(constrained), ...steps.flatMap((s, p) => (check.views && s.type.needs?.(check.views[p])) || [])];
+  }, [request, linkType, steps, check.views]);
   const network = NETWORK_SYSTEM[testnet ? 'testnet' : 'mainnet'];
   const nameOf = useIdentityNamesOn(ready ? needed.map(n => ({iAddress: n.iAddress, systemId: network})) : []);
   const neededRows = needed.map((n, i) => ({label: `${n.label}${needed.slice(0, i).some(o => o.label === n.label) ? ` (${i + 1})` : ''}`, value: nameOf(n.iAddress, network)}));
