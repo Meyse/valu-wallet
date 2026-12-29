@@ -82,6 +82,13 @@ const openChange = async json => {
   expect(problemIn(tree)).toBeUndefined();
   return tree;
 };
+const credential = () => ({
+  contentmultimap: {
+    [IDENTITY_CREDENTIAL.vdxfid]: [{
+      [CredentialKey.vdxfid]: new Credential({version: Credential.VERSION_CURRENT, credentialKey: TEXT, credential: 'secret-login', scopes: ALICE.iAddress, label: 'Shop login'}).toJson(),
+    }],
+  },
+});
 const sentContent = () => sentIdentity().toJson().contentmultimap;
 
 it('adds content: not high risk, a short confirm sheet with the fee', async () => {
@@ -153,6 +160,57 @@ it('an upload under the removal key shows as another change', async () => {
   expect(JSON.stringify((await pageOf(tree, 'other:removal-upload')).values)).toContain('hidden upload');
 });
 
+const removalBytes = json => require('verus-typescript-primitives').VdxfUniValue.fromJson(json).toBuffer().toString('hex');
+it.each([
+  ['encoded', removalBytes(removal(4))],
+  ['encoded, with more bytes after it', `${removalBytes(removal(4))}ff`],
+])('a "remove everything" in bytes is named as one: %s', async (name, bytes) => {
+  putIdentity(ALICE, {}, {[TEXT]: [text('old')]});
+  const tree = await openChange({contentmultimap: {[REMOVE]: [bytes]}});
+  expect(rowsIn(tree)).toEqual({'All content of this ID': 'Now: 1 entry\nNew: remove all [High risk]'});
+  await press(tree, 'request-confirm');
+  expect(confirmIn(tree).title).toBe('Remove all content of your ID?');
+});
+
+it('a removal may name the credential key', async () => {
+  const tree = await openChange({contentmultimap: {[REMOVE]: [removal(3, {entrykey: CredentialKey.vdxfid})]}});
+  expect(Object.keys(rowsIn(tree))).toEqual(['Remove: Credential data']);
+});
+
+it('bytes under the removal key that cannot be read: they can remove content', async () => {
+  const tree = await openChange({contentmultimap: {[REMOVE]: [removalBytes(removal(4)).slice(0, 42)]}});
+  expect(Object.keys(rowsIn(tree))).toEqual(['Other change']);
+  await press(tree, 'request-confirm');
+  expect(confirmIn(tree).body).toContain('can remove content');
+});
+
+it('a removal of the public credentials does not claim to replace the encrypted ones', async () => {
+  putIdentity(ALICE, {privateaddress: Z1});
+  const {contentmultimap} = credential();
+  const tree = await openChange({contentmultimap: {...contentmultimap, [REMOVE]: [removal(3, {entrykey: IDENTITY_CREDENTIAL.vdxfid})]}});
+  expect(rowsIn(tree)).toEqual({
+    'Remove: Identity credential': 'Now: empty\nNew: remove all',
+    Credentials: 'Now: the ones you have\nNew: 1 credential added, encrypted',
+  });
+});
+
+it.each([
+  ['a value', value => ({[TEXT]: [value]})],
+  ['bytes', value => ({[TEXT]: [removalBytes(value)]})],
+  ['a value whose key is a name', value => ({[TEXT]: [{[CredentialKey.qualifiedname.name]: Object.values(value)[0]}]})],
+  ['data under the removal key', value => ({[REMOVE]: [value]})],
+])('a readable credential in public content is refused: %s', async (name, make) => {
+  const value = Object.values(credential().contentmultimap)[0][0];
+  const hex = hexOf(await changeRequest({contentmultimap: make(value)}));
+  world.rpc.length = 0;
+  const {tree, leave} = await open(hex);
+  expect(problemIn(tree).title).toBe('This would make a credential public');
+  await leave();
+  expect(JSON.stringify(world.file)).not.toContain(Buffer.from('secret-login').toString('hex'));
+  expect(requests.openRequests()).toEqual([]);
+  expect(world.rpc).not.toContain('fundrawtransaction');
+});
+
 it('a removal of the removal key itself has its row', async () => {
   const tree = await openChange({contentmultimap: {[REMOVE]: [removal(3, {entrykey: REMOVE})]}});
   expect(Object.keys(rowsIn(tree))).toEqual(['Remove: Content multi map remove']);
@@ -183,14 +241,6 @@ it.each([['public', {}, PUBLIC], ['encrypted', {encrypttoaddress: Z2}, 'Only the
 });
 
 describe('credentials', () => {
-  const credential = () => ({
-    contentmultimap: {
-      [IDENTITY_CREDENTIAL.vdxfid]: [{
-        [CredentialKey.vdxfid]: new Credential({version: Credential.VERSION_CURRENT, credentialKey: TEXT, credential: 'secret-login', scopes: ALICE.iAddress, label: 'Shop login'}).toJson(),
-      }],
-    },
-  });
-
   it('shows them, and only encrypted bytes leave the phone', async () => {
     putIdentity(ALICE, {privateaddress: Z1});
     const tree = await openChange(credential());

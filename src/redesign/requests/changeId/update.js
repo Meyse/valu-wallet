@@ -20,7 +20,7 @@ const STOP = {
   changed: () => stop('Your ID changed', `Your ID changed after you opened this request. ${LOOK_AGAIN}`, {retry: true}),
   old: () => stop('Look at this again', `The network moved on after you opened this request. ${LOOK_AGAIN}`, {retry: true}),
   pending: () => stop('A change is on its way', 'An earlier change of this ID waits for the network. This takes a few minutes. Then tap Try again.', {retry: true}),
-  low: ticker => stop('Balance too low', `The network fee is paid in ${ticker}, and this profile has too little of it. Add ${ticker}, then tap Try again.`, {retry: true, payer: true}),
+  low: ticker => stop('Balance too low', `The network fee is paid in ${ticker}, and this profile has too little of it. Add ${ticker}, then tap Try again.`, {retry: true, payer: true, low: true}),
   notYours: name => stop('Not controlled by this wallet', `This wallet does not have the keys of ${name}. Open the profile that has them.`),
   otherId: name => stop('Another ID must approve', `${name} must approve this change, and this wallet does not have its keys.`),
   multisig: (name, have, need) => stop('More signatures needed', `${name} needs ${need} signatures, and this wallet has ${have}. Valu Wallet cannot collect signatures from other wallets.`),
@@ -37,6 +37,7 @@ const STOP = {
   noSeed: () => stop('No private address key', 'Credentials need the private address key (Z seed) of this profile. Set it up in the settings, then tap Try again.', {retry: true}),
   manyInputs: () => stop('Too many small payments', 'This address received too many payments to pay a fee from. Pay from another address.', {retry: true, payer: true}),
   spent: () => stop('This money is not ready', 'The money that pays the fee waits for the network. Pay from another address, or wait a few minutes and tap Try again.', {retry: true, payer: true}),
+  payerBlocked: () => stop('This address cannot pay', 'The address that pays the fee is an ID that is revoked or needs more signatures. Pay from another address.', {retry: true, payer: true}),
   notPaid: () => stop('The fee could not be paid', 'Valu Wallet could not get the fee ready. Check the balance and your connection, then tap Try again.', {retry: true, payer: true}),
   notBuilt: () => stop('This change is not ready', 'Valu Wallet could not prepare this change. Nothing was sent. Try again later.', {retry: true}),
   notSent: () => stop('Not sent', `Valu Wallet could not finish the last checks. ${LOOK_AGAIN}`, {retry: true}),
@@ -67,7 +68,7 @@ function stopFor(e) {
 }
 
 const rpc = response => {
-  if (response?.error) throw new Error(response.error.message || 'The network request failed.');
+  if (response?.error) throw Object.assign(new Error('The server answered with an error.'), {code: 'SERVER'});
   return response?.result;
 };
 
@@ -217,11 +218,14 @@ export async function loadUpdate(a) {
   } catch (e) {
     const known = stopFor(e);
     if (known) throw known;
-    // A refusal of the checks ends the request. Anything else (the server cannot answer now) does not.
-    if (problemOf(e).kind !== 'refused' || /cannot|invalid|unsupported|not supported|does not match|must |requires/i.test(e?.message ?? '')) throw e;
-    throw STOP.notBuilt();
+    // Only a refusal that is known ends the request. Anything else can be a server that cannot answer.
+    if (['network', 'offline'].includes(problemOf(e).kind)) throw e;
+    throw REFUSALS.test(e?.message ?? '') ? problemError(PROBLEM.invalid) : STOP.notBuilt();
   }
 }
+
+// The refusals of the request handler and of the library that builds the update.
+const REFUSALS = /^(Cannot update with |Encrypted credentials in |Identity content does not match |Identity requires |Identity [\w ]+ must |An identity update cannot |Unsupported identity |Invalid identity |Invalid private addresses|Identity uploads? )/;
 
 let loads = 0;
 
@@ -305,6 +309,8 @@ async function readUpdate({request, index, view, identity, choice}) {
         e => {
           delete running[key];
           if (/no longer available|mining reward/i.test(e?.message ?? '')) return stopForInput();
+          // Who must approve the change was checked before, so this is about the payer.
+          if (/cannot satisfy this identity|multiple controllers/i.test(e?.message ?? '')) throw STOP.payerBlocked();
           const known = stopFor(e);
           if (known) throw known;
           if (/couldn't fund|insufficient/i.test(e?.message ?? '')) throw card.total != null && card.total < SMALLEST_FEE ? STOP.low(coin.display_ticker) : STOP.notPaid();
@@ -324,7 +330,8 @@ async function readUpdate({request, index, view, identity, choice}) {
       first = card.key;
       break;
     } catch (e) {
-      failure = failure ?? e;
+      // "Balance too low" only when that is so for every address.
+      if (!failure || failure.problem?.low) failure = e;
       // Only what is wrong with this way to pay leads to the next one.
       if (!e?.problem?.payer) throw e;
     }

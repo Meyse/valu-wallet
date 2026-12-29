@@ -136,6 +136,7 @@ describe('before anything is sent', () => {
 
   it.each(['getinfo', 'getidentitycontent', 'getaddressutxos', 'gettxout'])('a server that answers %s with an error does not end the request', async method => {
     chain.broken = method;
+    chain.brokenWords = 'Cannot read block index: unsupported, must retry';
     const hex = await hexFor(NEW_RECOVERY);
     const {tree, leave} = await open(hex);
     if (problemIn(tree)) {
@@ -257,6 +258,20 @@ describe('one address cannot pay', () => {
   it('its money is spent already: the other address pays', async () => {
     chain.spent.add(`${chain.coins[0].txid}:0`);
     expect(find(await openChange(), 'change-fee').props.value).toBe(`0.0001 VRSCTEST from ${BOB.fqn}`);
+  });
+
+  it('it is a revoked ID: the other address pays', async () => {
+    wallet.cards = [card(BOB.iAddress, BOB.fqn), card(MINE)];
+    putIdentity(BOB, {flags: 0x8000});
+    expect(find(await openChange(), 'change-fee').props.value).toBe('0.0001 VRSCTEST from Main wallet');
+  });
+
+  it('one is almost empty and the server fails on the other: not "balance too low"', async () => {
+    chain.coins = [];
+    fund(MINE, 500);
+    fund(BOB.iAddress, 200000000);
+    chain.broken = 'fundrawtransaction';
+    expect(titleIn(await openChange())).toBe('The fee could not be paid');
   });
 
   it('its balance cannot be read: it stays in the list, and the other address pays', async () => {
@@ -410,26 +425,38 @@ describe('the send', () => {
     expect(chain.sends).toBe(1);
   });
 
+  // The time limit of the send, fired by hand.
+  const LIMIT = 987654;
+  const withLimit = async (update, when) => {
+    const real = global.setTimeout;
+    let fire;
+    const spy = jest.spyOn(global, 'setTimeout').mockImplementation((fn, ms, ...rest) => (ms === LIMIT ? ((fire = fn), 0) : real(fn, ms, ...rest)));
+    const sent = sendUpdate({update, assertActive: () => {}, limit: LIMIT}).catch(e => e);
+    await until(when);
+    fire();
+    const out = await sent;
+    spy.mockRestore();
+    return out;
+  };
+  const updateIn = tree => Object.values(tree.root.findAll(n => n.props.loaded?.built)[0].props.loaded.built)[0];
+
   it('a network that hangs: stopped before the send, never after it', async () => {
-    const tree = await openChange();
-    const update = Object.values(tree.root.findAll(n => n.props.loaded?.built)[0].props.loaded.built)[0];
-    let open_;
-    world.rpcHold = body => body.method === 'gettxout' && new Promise(r => { open_ = r; });
-    const late = await sendUpdate({update, assertActive: () => {}, limit: 50}).catch(e => e);
+    const update = updateIn(await openChange());
+    let answer;
+    world.rpcHold = body => body.method === 'gettxout' && new Promise(r => { answer = r; });
+    const late = await withLimit(update, () => answer);
     expect(late).toMatchObject({code: 'NOT_SENT', problem: {title: 'This takes too long', retry: true}});
     world.rpcHold = null;
-    open_();
+    answer();
     await new Promise(r => setTimeout(r, 300));
     expect(chain.sends).toBe(0);
   });
 
   it('a network that hangs after the send: the result is not known', async () => {
-    const tree = await openChange();
-    const update = Object.values(tree.root.findAll(n => n.props.loaded?.built)[0].props.loaded.built)[0];
+    const update = updateIn(await openChange());
     chain.onSend = () => new Promise(() => {});
-    const late = await sendUpdate({update, assertActive: () => {}, limit: 1500}).catch(e => e);
+    const late = await withLimit(update, () => chain.sends === 1);
     expect(late.code).not.toBe('NOT_SENT');
-    expect(chain.sends).toBe(1);
   });
 });
 

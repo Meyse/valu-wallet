@@ -5,7 +5,7 @@
 // The content comes from the request: in the transaction it can be encrypted already.
 // What is high risk comes from the old screen (classifyChanges.js, buildIdentityStateChange.js).
 import BigNumber from 'bignumber.js';
-import {ContentMultiMapRemoveKey, DATA_TYPE_DEFINEDKEY, DataStringKey, IDENTITY_CREDENTIAL, Identity} from 'verus-typescript-primitives';
+import {ContentMultiMapRemove, ContentMultiMapRemoveKey, DATA_TYPE_DEFINEDKEY, DataStringKey, fromBase58Check, IDENTITY_CREDENTIAL, Identity} from 'verus-typescript-primitives';
 import {buildIdentityStateChange} from '../../../containers/DeepLink/IdentityUpdateRequestInfo/utils/buildIdentityStateChange';
 import {classifyChanges} from '../../../containers/DeepLink/IdentityUpdateRequestInfo/utils/classifyChanges';
 import {buildContentMultiMapRemoveUi, normalizeContentMultiMapValues} from '../../../containers/DeepLink/IdentityUpdateRequestInfo/utils/contentMultiMapRemoveUi';
@@ -72,7 +72,7 @@ function authorityChange({kind, now, next, self, nameOf}) {
   };
 }
 
-function addressChanges({current, updated, wallet, self}) {
+function addressChanges({current, updated, wallet, self, height}) {
   const before = current.primaryAddresses.map(a => a.toAddress());
   const after = updated.primaryAddresses.map(a => a.toAddress());
   const minBefore = current.minSigs.toNumber();
@@ -80,11 +80,15 @@ function addressChanges({current, updated, wallet, self}) {
   const mine = after.filter(a => wallet.includes(a)).length;
   const others = after.length - mine;
   // Two separate facts: can this wallet still sign alone, and can the others sign without it.
-  const control =
-    mine < minAfter
-      ? `This wallet can then no longer use ${self.name}${mine ? ' alone' : ''}.${others >= minAfter ? ' Other addresses can then use it and spend from it without you.' : ' It also needs signatures from other addresses.'}`
+  // A revoked or locked ID cannot spend now, whoever has its keys.
+  const locked = updated.isLocked() || updated.unlockAfter.toNumber() > height;
+  const without = id => (locked ? `Other addresses can then use ${id} without you, and spend from it when it is not locked.` : `Other addresses can then use ${id} and spend from it without you.`);
+  const control = updated.isRevoked()
+    ? `The new addresses do nothing while ${self.name} is revoked. They count only after a recovery.`
+    : mine < minAfter
+      ? `This wallet can then no longer use ${self.name}${mine ? ' alone' : ''}. ${others >= minAfter ? without('it') : 'It also needs signatures from other addresses.'}`
       : others >= minAfter
-        ? `Other addresses can then use ${self.name} and spend from it without you.`
+        ? without(self.name)
         : others
           ? `Other addresses can then sign for ${self.name} together with you.`
           : `Only the addresses in this wallet can then use ${self.name}.`;
@@ -192,10 +196,10 @@ function stateChanges({currentJson, updatedJson, height, blockSeconds, self, nam
       risk: revoked
         ? `The time lock changes, but the ID stays revoked: nobody can spend from ${self.name} until its recovery ID brings it back.`
         : locked
-        ? `You cannot spend from ${self.name} until you unlock it and wait ${timeOf(lock + EXPIRY_WINDOW, blockSeconds)}.`
+        ? `Nobody can spend from ${self.name} until it is unlocked and ${timeOf(lock + EXPIRY_WINDOW, blockSeconds)} have passed.`
         : counting
-          ? `You can spend from ${self.name} after block ${lock}, ${timeOf(lock - height, blockSeconds)} from now. So can anybody who has its keys.`
-          : `The money on ${self.name} can then be spent at once, also by anybody else who has its keys.`,
+          ? `The money on ${self.name} can be spent after block ${lock}, ${timeOf(lock - height, blockSeconds)} from now. Whoever has its keys can spend it then.`
+          : `The money on ${self.name} can then be spent at once, by whoever has its keys.`,
       rows: technical,
       notes: ['A lock stops spending from this ID on this network. The ID can still sign and change.'],
     });
@@ -230,6 +234,34 @@ function valuesOf(values, options = {}) {
   return {rows: parts.flatMap(p => p.rows), notes: [...new Set(parts.flatMap(p => p.notes))]};
 }
 
+// A value under the removal key as JSON, also when the request has it as bytes. The network reads the
+// first object and ignores what follows, so this does too.
+const removeValuesOf = details =>
+  details.identity.containsContentMultiMap() ? [...(details.identity.contentMultiMap.kvContent.getByAddress(ContentMultiMapRemoveKey.vdxfid) ?? [])] : [];
+const REMOVAL_HASH = fromBase58Check(ContentMultiMapRemoveKey.vdxfid).hash;
+export function removalIn(given) {
+  let value = given;
+  if (!Buffer.isBuffer(value)) {
+    try {
+      const json = value.toJson();
+      if (typeof json !== 'string') return json;
+      value = Buffer.from(json, 'hex');
+    } catch (e) {
+      value = value.toBuffer();
+    }
+  }
+  if (!value.subarray(0, 20).equals(REMOVAL_HASH)) return null;
+  try {
+    // After the key: a version and a length, one byte each for a removal (54 bytes at most).
+    if (value[20] !== 1 || value[21] > 54 || value.length < 22 + value[21]) return null;
+    const removal = new ContentMultiMapRemove();
+    removal.fromBuffer(value.subarray(22, 22 + value[21]));
+    return {[ContentMultiMapRemoveKey.vdxfid]: removal.toJson()};
+  } catch (e) {
+    return null;
+  }
+}
+
 function contentChanges({details, content, keyNames, self}) {
   const requested = identityToDisplayJson(details.identity).contentmultimap || {};
   const uploads = new Map(details.containsSignData() ? [...details.signDataMap.entries()].map(([key, upload]) => [key.toIAddress(), upload]) : []);
@@ -239,16 +271,16 @@ function contentChanges({details, content, keyNames, self}) {
   };
   const count = key => normalizeContentMultiMapValues(content[key]).length;
   const keyRow = key => ({label: 'Content key', value: key});
-  const removeUpdates = requested[ContentMultiMapRemoveKey.vdxfid];
-  const {removeEntries} = splitContentMultiMapUpdates(ContentMultiMapRemoveKey.vdxfid, removeUpdates);
+  const removeUpdates = normalizeContentMultiMapValues(requested[ContentMultiMapRemoveKey.vdxfid]);
+  const {removeEntries} = splitContentMultiMapUpdates(ContentMultiMapRemoveKey.vdxfid, removeValuesOf(details).map(removalIn));
   const added = [...new Set([...Object.keys(requested), ...uploads.keys()])].filter(key => key !== ContentMultiMapRemoveKey.vdxfid);
   const out = [];
   // "Remove all under a key" next to new values under it: one row, "replaced".
   const replaced = new Map();
 
-  for (const {update, removeMeta, index} of removeEntries) {
+  for (const {removeMeta, index} of removeEntries) {
     const ui = buildContentMultiMapRemoveUi({removeMeta, fallbackKey: null, currentContentMultiMap: content, getKeyLabel: labelOf, definedKeyVdxfId: DATA_TYPE_DEFINEDKEY.vdxfid});
-    const raw = valuesOf([update]);
+    const raw = valuesOf([removeUpdates[index]]);
     const key = removeMeta.entryKey;
     const rows = [
       ...(key ? [keyRow(key)] : []),
@@ -256,8 +288,9 @@ function contentChanges({details, content, keyNames, self}) {
       ...raw.rows,
     ];
     const notes = ['Older versions stay public on the network.', ...(ui.metadataNote ? ['Apps use this content to name other content of this ID.'] : []), ...raw.notes];
-    // Only next to a row for the same key, which then shows both.
-    if (removeMeta.action === 3 && added.includes(key) && (normalizeContentMultiMapValues(requested[key]).length || uploads.has(key)) && !replaced.has(key)) {
+    // Only next to a row for the same key, which then shows both. Not for credentials: the new ones go
+    // under another, encrypted key.
+    if (removeMeta.action === 3 && key !== IDENTITY_CREDENTIAL.vdxfid && added.includes(key) && (normalizeContentMultiMapValues(requested[key]).length || uploads.has(key)) && !replaced.has(key)) {
       replaced.set(key, {rows: rows.map(r => ({...r, label: `Removes: ${r.label}`})), notes});
       continue;
     }
@@ -275,12 +308,12 @@ function contentChanges({details, content, keyNames, self}) {
       notes,
     });
   }
-  // Under the removal key but no removal: the network ignores it, and still records it.
+  // Under the removal key, and not a removal this app can read.
   const recognized = new Set(removeEntries.map(e => e.index));
-  const strange = normalizeContentMultiMapValues(removeUpdates).filter((_, i) => !recognized.has(i));
+  const strange = removeUpdates.filter((_, i) => !recognized.has(i));
   if (strange.length) {
     const raw = valuesOf(strange);
-    out.push(otherChange({id: 'removal', now: 'not known', next: entries(strange.length), rows: [keyRow(ContentMultiMapRemoveKey.vdxfid), ...raw.rows], notes: [PUBLIC_NOTE, ...raw.notes]}));
+    out.push(otherChange({id: 'removal', now: 'not known', next: entries(strange.length), risk: `This can remove content of ${self.name}, also all of it. ${UNKNOWN_RISK}`, rows: [keyRow(ContentMultiMapRemoveKey.vdxfid), ...raw.rows], notes: [PUBLIC_NOTE, ...raw.notes]}));
   }
   if (uploads.has(ContentMultiMapRemoveKey.vdxfid)) {
     const upload = uploads.get(ContentMultiMapRemoveKey.vdxfid);
@@ -303,7 +336,7 @@ function contentChanges({details, content, keyNames, self}) {
         label: secret ? 'Credentials' : labelOf(key),
         // The credentials on the ID are encrypted, also their number.
         now: secret && !count(key) ? 'the ones you have' : entries(count(key)),
-        next: secret ? `${swap ? 'remove all, add ' : ''}${plural(values.length, 'credential')}${swap ? '' : ' added'}, encrypted` : say(entries(values.length)),
+        next: secret ? `${plural(values.length, 'credential')} added, encrypted` : say(entries(values.length)),
         rows: [keyRow(key), ...rows, ...(swap?.rows ?? [])],
         notes: [secret ? 'Valu Wallet encrypts this before it goes on your ID. Only you can read it there.' : PUBLIC_NOTE, ...notes, ...extra],
       });
@@ -331,7 +364,8 @@ function contentChanges({details, content, keyNames, self}) {
 
 // ---- What this file has no words for -------------------------------------------------------------
 
-function otherChange({id, now, next, rows, notes = []}) {
+const UNKNOWN_RISK = 'Valu Wallet cannot say what one of these changes does. Continue only if you know it.';
+function otherChange({id, now, next, rows, notes = [], risk = UNKNOWN_RISK}) {
   return {
     id: `other:${id}`,
     icon: 'rowWarning',
@@ -340,7 +374,7 @@ function otherChange({id, now, next, rows, notes = []}) {
     now: short(now),
     next: short(next),
     question: 'Make a change Valu Wallet does not know?',
-    risk: 'Valu Wallet cannot say what one of these changes does. Continue only if you know it.',
+    risk,
     rows: [{label: 'What changes', value: id}, ...(rows ?? [{label: 'Now', value: now}, {label: 'New', value: next}])],
     notes,
   };
@@ -411,7 +445,7 @@ export function identityChanges({current, updated, details, content, names, keyN
       .map(kind => ({kind, now: currentJson[`${kind}authority`], next: updatedJson[`${kind}authority`], self, nameOf}))
       .filter(a => a.now !== a.next)
       .map(authorityChange),
-    ...addressChanges({current, updated, wallet, self}),
+    ...addressChanges({current, updated, wallet, self, height}),
     ...privateChange({current, updated, self}),
     ...otherChanges({current, updated, currentJson, updatedJson, shown}),
     ...contents.rows,

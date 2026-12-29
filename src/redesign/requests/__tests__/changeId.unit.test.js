@@ -151,6 +151,18 @@ it('a revoke of a locked ID never says that its money can be spent', async () =>
 });
 
 it.each([
+  ['revoked', {flags: 0x8000}, 'They count only after a recovery.'],
+  ['locked', {flags: 2, timelock: 100}, 'Other addresses can then use it without you, and spend from it when it is not locked.'],
+])('new addresses on an ID that gets %s: the words do not contradict each other', async (name, state, words) => {
+  putIdentity(ALICE, {recoveryauthority: BOB.iAddress});
+  const tree = await openChange({primaryaddresses: [OTHER], ...state});
+  await press(tree, 'request-confirm');
+  const {facts} = confirmIn(tree);
+  expect(facts.find(f => f.label === 'Primary addresses').note).toContain(words);
+  expect(JSON.stringify(facts)).not.toContain('spend from it without you');
+});
+
+it.each([
   ['a first one', undefined, Z1, 'none', short(Z1), 'then go to the new address'],
   ['another one', Z1, Z2, short(Z1), short(Z2), 'then go to the new address'],
 ])('private address: %s', async (name, before, privateaddress, now, next, risk) => {
@@ -182,7 +194,7 @@ describe('the time lock', () => {
     expect(rowsIn(tree)).toEqual({'Time lock': 'Now: not locked\nNew: locked, an unlock takes about 24 hours [High risk]'});
     expect(JSON.stringify(await pageOf(tree, 'timelock'))).toContain('1440 blocks unlock delay');
     await press(tree, 'request-confirm');
-    expect(confirmIn(tree)).toMatchObject({title: 'Lock the money on your ID?', body: `You cannot spend from ${ALICE.fqn} until you unlock it and wait about 24 hours.`});
+    expect(confirmIn(tree)).toMatchObject({title: 'Lock the money on your ID?', body: `Nobody can spend from ${ALICE.fqn} until it is unlocked and about 24 hours have passed.`});
     await approve(tree);
     expect(sentIdentity().toJson()).toMatchObject({flags: 2, timelock: 1440});
   });
@@ -195,7 +207,7 @@ describe('the time lock', () => {
     const {flags, timelock} = sentIdentity().toJson();
     expect(flags).toBe(0);
     expect(timelock).toBeGreaterThan(chain.height + 1440);
-    expect(words).toBe(`You can spend from ${ALICE.fqn} after block ${timelock}, about 24 hours from now. So can anybody who has its keys.`);
+    expect(words).toBe(`The money on ${ALICE.fqn} can be spent after block ${timelock}, about 24 hours from now. Whoever has its keys can spend it then.`);
   });
 });
 

@@ -167,7 +167,7 @@ async function rpc(base, url, body) {
   if (!fn || world.offline) return base(url, body);
   world.rpc.push(body.method);
   await world.rpcHold?.(body);
-  if (chain.broken === body.method) return {status: 200, data: {id: body.id, result: null, error: {code: -1, message: 'Loading block index'}}};
+  if (chain.broken === body.method) return {status: 200, data: {id: body.id, result: null, error: {code: -1, message: chain.brokenWords ?? 'Loading block index'}}};
   try {
     return {status: 200, data: {id: body.id, result: await fn(body.params), error: null}};
   } catch (e) {
@@ -214,7 +214,7 @@ export function moreBlocks(n) {
 export function resetChain(options) {
   const scope = resetWorld(options);
   forgetHeight();
-  Object.assign(chain, {txs: new Map(), ids: new Map(), coins: [], sent: [], mined: 0, sends: 0, spent: new Set(), height: 5000, onSend: null, lies: {}, broken: null, noUtxos: null, noFund: false});
+  Object.assign(chain, {txs: new Map(), ids: new Map(), coins: [], sent: [], mined: 0, sends: 0, spent: new Set(), height: 5000, onSend: null, lies: {}, broken: null, brokenWords: null, noUtxos: null, noFund: false});
   Object.assign(wallet, {coins: [{id: 'VRSCTEST', currency_id: TESTNET, system_id: TESTNET, testnet: true, display_ticker: 'VRSCTEST'}], cards: [card(MINE)]});
   for (const id of [APP, ALICE, BOB, GUARD]) putIdentity(id);
   fund(MINE, 100000000);
