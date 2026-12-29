@@ -48,12 +48,9 @@ export default forwardRef(function CardBackupSheets(props, ref) {
   const second = useRef(null);
   const pending = useRef(null);
   const closing = useRef(false);
-  // Resolves null when the page goes away: the wallet check ends then too.
-  const [leaving] = useState(() => {
-    let leave;
-    const promise = new Promise(resolve => (leave = resolve));
-    return {promise, leave: () => leave(null)};
-  });
+  // Ends the wallet check that is open when the page goes away. One per check, dropped after it: a promise
+  // that lives longer would keep the result (seeds, password) of each check.
+  const endCheck = useRef(null);
   const cardBusy = useRef(false);
   // Cancel on the card sheet. Kept: it can come before there is an NFC call to stop.
   const cardStopped = useRef(false);
@@ -98,12 +95,12 @@ export default forwardRef(function CardBackupSheets(props, ref) {
     gone.current = false;
     return () => {
       gone.current = true;
-      leaving.leave();
+      endCheck.current?.();
       pending.current?.(null);
       pending.current = null;
       if (cardBusy.current) cancelChipWrite();
     };
-  }, [leaving]);
+  }, []);
   const asksPassword = ask?.kind === 'password';
   useEffect(() => {
     if (!asksPassword || !own) return undefined;
@@ -116,7 +113,13 @@ export default forwardRef(function CardBackupSheets(props, ref) {
       const typed = await open({kind: 'password'});
       if (!typed) return null;
       if (typed.seeds) return typed;
-      const result = await Promise.race([auth.ask(), leaving.promise]);
+      if (gone.current) return null;
+      const result = await new Promise((resolve, reject) => {
+        endCheck.current = () => resolve(null);
+        auth.ask().then(resolve, reject);
+      }).finally(() => {
+        endCheck.current = null;
+      });
       if (result) return {seeds: result.seeds, password: typed.password};
       const state = auth.lockState();
       if (state === 'missing' || state === 'no-lock' || state === 'failed') throw Object.assign(new Error(ERRORS.lock), {plain: true});
