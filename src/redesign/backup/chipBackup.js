@@ -88,6 +88,8 @@ export async function writeChipBackup({mnemonic, password, onStage, cancelled = 
         if (IOS) NfcManager.setAlertMessageIOS('Hold still.').catch(() => {});
       },
     });
+    // The encrypted record as it was written, for a caller that reads the chip back.
+    return ordinal.toBuffer();
   } finally {
     if (preRegistered && !writerStarted) await endWalletBackupNfcSession();
   }

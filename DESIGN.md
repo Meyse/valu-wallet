@@ -1165,6 +1165,33 @@ answered, dismissed or expired. An answered one is an Activity row ("You signed
 in as alice@"). A link that holds a key that spends has no row and is never
 stored.
 
+Sign data (`types/signData.js`, title "Sign"): one row per item ("Statement",
+"Message", "Text", "JSON data", "File", "Unreadable data") with the start of
+its text. A tap opens the whole item (`ExactText`), its other signed parts, the
+size, the SHA-256 and the bytes. An item that can mislead is amber with "Check
+first": data the wallet cannot show, hidden characters, large empty places, more
+than 1,500 characters, an empty text. The blue button opens those one by one
+("Check unreadable data"); "I checked this item" is at the end of the page, and
+only then the button says "Sign 4 items". A hidden character (a direction mark,
+a zero-width space, a control character) shows as a mark in the warning colour,
+"[U+202E]", and is never drawn.
+
+Encryption address (`types/encryptionAddress.js`, title "Share Address"): what
+the app gets, one row each: "Address for this app only", "Viewing key" (amber),
+"Spending key" (amber, "High risk"), then where it goes. The spending key opens
+first: "Check the spending key", "Allow the spending key", then "Share address
+and spending key". "Details" has the app, the key numbers and who can open the
+answer. A profile with no private seed gets the page "No private address".
+
+Card backup (`types/backup.js`, title "Backup"): the profile, "Locked with your
+password", "Card data is replaced", "Stays with you", and "Write to card". The
+tap opens one small sheet at a time (`CardBackupSheets.js`): "Lock the backup"
+(the wallet password, or one of its own), on Android "Hold the card" (iOS has
+the system sheet), then "Backup written" with "Check the card" and "Skip the
+check". A card that cannot be written leaves its reason in words above the blue
+button. The result says "Backup written and checked" or "Backup written, not
+checked".
+
 ### Card (welcome card)
 
 Not on Home since 2026-12-17 (Max: no "Welcome to Valu Wallet" card). The values
