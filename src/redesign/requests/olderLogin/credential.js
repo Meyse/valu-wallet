@@ -4,9 +4,11 @@
 // the page shows it, and goes to the same encrypted store.
 import {parseStoredAttestationBuffer} from '../../../utils/attestations/serializedAttestation';
 import {validateMMRfromMmrDatadescriptor} from '../../../utils/attestations/validateMmr';
+import {ATTESTATIONS_PROVISIONED} from '../../../utils/constants/attestations';
 import {VERUSID_SERVICE_ID} from '../../../utils/constants/services';
 import {describeCredential, isExpired} from '../../credentials/credentialFormat';
-import {buildStoreEntry, saveCredentialOnce} from '../../credentials/credentialStore';
+import {readKeptCopy} from '../../credentials/credentialRequests';
+import {buildStoreEntry, saveCredentialOnce, storeKeyOf} from '../../credentials/credentialStore';
 import {flattenLinkedIds} from '../../credentials/useLinkedIdentities';
 import {problemError} from '../problems';
 
@@ -23,7 +25,18 @@ async function ownerOf(card, systemID) {
   return res.result.identity.identityaddress;
 }
 
-// {card, mmrDescriptor, signatureData, recipientId}. systemID: the network of the request. Throws problemError.
+// In the wallet already. A file that does not read: false, and then the save itself says it.
+async function isHeld(mmrDescriptor) {
+  const {default: store} = require('../../../store');
+  const {captureSessionScope} = require('../../../actions/actions/updates/sessionRequests');
+  try {
+    return storeKeyOf(mmrDescriptor) in (await readKeptCopy(captureSessionScope(store.getState()), ATTESTATIONS_PROVISIONED));
+  } catch (e) {
+    return false;
+  }
+}
+
+// {card, mmrDescriptor, signatureData, recipientId, held}. systemID: the network of the request. Throws problemError.
 export async function checkCredential(base64, systemID) {
   let mmrDescriptor;
   let signatureData;
@@ -49,7 +62,7 @@ export async function checkCredential(base64, systemID) {
     const mine = flattenLinkedIds((await requestServiceStoredData(VERUSID_SERVICE_ID))?.linked_ids);
     if (!mine.some(i => i.iAddress === recipientId)) throw refuse('This credential is for an ID that is not in this profile.');
   }
-  return {card: {...card, issuer}, mmrDescriptor, signatureData, recipientId};
+  return {card: {...card, issuer}, mmrDescriptor, signatureData, recipientId, held: await isHeld(mmrDescriptor)};
 }
 
 const plain = message => Object.assign(new Error(message), {plain: true});

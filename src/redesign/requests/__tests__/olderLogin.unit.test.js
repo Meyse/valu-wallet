@@ -303,6 +303,27 @@ describe('a credential in the request', () => {
     expect(saved()[0]).toMatchObject({signerID: APP.iAddress, recipientId: recipient, validated: true});
   });
 
+  it('one that is in the wallet already: the page says so, and with no sign-in there is nothing to do', async () => {
+    const first = (await open(await bring(await credential(), {uris: []}))).tree;
+    await press(first, 'request-confirm');
+    await until(() => find(first, 'request-done'));
+    expect(problemIn((await open(await bring(await credential(), {uris: []}))).tree).title).toBe('Already in your wallet');
+    const {tree} = await open(await bring(await credential()));
+    expect(textOf(tree)).toContain('Already in this wallet. It also goes back with your answer.');
+    await press(tree, 'request-confirm');
+    await until(() => find(tree, 'request-done'));
+    expect(find(tree, 'request-done').props.body).not.toContain('saved');
+    expect(saved()).toHaveLength(1);
+  });
+
+  it('next to more questions: not saved, and the page says that it goes back', async () => {
+    const {tree} = await open(await bring(await credential(), {access: [IDENTITY_VIEW, IDENTITY_AGREEMENT], subject: [{vdxfkey: IDENTITY_AGREEMENT.vdxfid, data: 'Rules'}]}));
+    expect(textOf(tree)).toContain('it goes back with your answer');
+    await press(tree, 'request-confirm');
+    await until(() => find(tree, 'request-done'));
+    expect(saved()).toEqual([]);
+  });
+
   it('with no address: it is only saved', async () => {
     const {tree} = await open(await bring(await credential(), {uris: []}));
     expect(textOf(tree)).toContain('Request: New credential');

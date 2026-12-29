@@ -18,6 +18,9 @@ import {CoinDirectory} from '../../../utils/CoinData/CoinDirectory';
 import VrpcProvider from '../../../utils/vrpc/vrpcInterface';
 import {getIdentity} from '../../../utils/api/channels/verusid/callCreators';
 import {NOTIFICATION_TYPE_VERUSID_FAILED, VERUSID_SERVICE_ID} from '../../../utils/constants/services';
+import {dispatchRemoveNotification} from '../../../actions/actions/notifications/dispatchers/notifications';
+import {updatePendingVerusIds} from '../../../actions/actions/channels/verusid/dispatchers/VerusidWalletReduxManager';
+import {deleteProvisionedIds} from '../../../actions/actions/services/dispatchers/verusid/verusid';
 import {linkToProfile, recheckDelay} from '../../state/valuIdClaim';
 import {markAnswered, withTimeLimit} from '../../credentials/credentialRequests';
 import {changeNewIds, isOnItsWay, loadNewIds, newIdsOf, patchNewId, sameId, useNewIds} from './store';
@@ -50,9 +53,24 @@ async function requesterSays(record) {
   try {
     const data = await requestServiceStoredData(VERUSID_SERVICE_ID);
     const entry = data?.pending_ids?.[record.network]?.[record.iAddress];
-    return !entry ? 'nothing' : entry.status === NOTIFICATION_TYPE_VERUSID_FAILED ? 'failed' : 'confirmed';
+    // One from before this order is about an earlier order of the same ID.
+    return !entry || !(entry.createdAt >= Math.floor(record.at / 1000)) ? 'nothing' : entry.status === NOTIFICATION_TYPE_VERUSID_FAILED ? 'failed' : 'confirmed';
   } catch (e) {
     return null;
+  }
+}
+
+// The old screens would offer to link it: their pending entry and its notification go.
+async function dropFromOldScreens(record, scope) {
+  try {
+    const data = await requestServiceStoredData(VERUSID_SERVICE_ID);
+    const uid = data?.pending_ids?.[record.network]?.[record.iAddress]?.notificationUid;
+    if (uid != null) await dispatchRemoveNotification(uid);
+    await deleteProvisionedIds(record.iAddress, record.network, {sessionScope: scope});
+    await updatePendingVerusIds({sessionScope: scope});
+    return true;
+  } catch (e) {
+    return false;
   }
 }
 
@@ -69,7 +87,12 @@ async function checkOne(record, {scope, getState, now}) {
     if (record.only && record.hex) markAnswered(record.hex, scope.accountHash);
     return;
   }
-  if (found === 'shared' && record.reason !== 'shared') return patch({status: 'failed', reason: 'shared', endedAt: now(), hidden: false});
+  if (found === 'shared' && record.reason !== 'shared') {
+    // Not done: tried again at the next check.
+    if (!(await dropFromOldScreens(record, scope))) return;
+    await patch({status: 'failed', reason: 'shared', endedAt: now(), hidden: false});
+    return;
+  }
   if (found !== 'absent' || record.status === 'failed') return;
   const said = await requesterSays(record);
   const over = record.status === 'asked' && said === 'nothing' && now() - record.at > UNCONFIRMED_LIMIT_MS;

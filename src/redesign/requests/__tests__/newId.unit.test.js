@@ -419,9 +419,25 @@ it('an ID that somebody else can also sign with is not linked, and the row says 
   await checkNewIds({getState: mockStore.getState});
   expect(kept()[0]).toMatchObject({status: 'failed', reason: 'shared'});
   expect(mockService.linked_ids).toEqual({});
+  // The old screens cannot link it either.
+  expect(mockService.pending_ids.VRSCTEST).toEqual({});
   const home = await row();
   expect(textOf(home.tree)).toContain('Your ID is not only yours');
   await home.close();
+});
+
+it('an old "failed" of the same ID says nothing about a new order with no answer', async () => {
+  const {NOTIFICATION_TYPE_VERUSID_FAILED} = require('../../../utils/constants/services');
+  mockService.pending_ids = {VRSCTEST: {[DORA.iAddress]: {status: NOTIFICATION_TYPE_VERUSID_FAILED, fqn: DORA.fqn, createdAt: Math.floor(Date.now() / 1000) - 3600}}};
+  world.onPost = () => { throw Object.assign(new Error('502'), {response: {status: 502}}); };
+  await askFor((await openForm(hexOf(await withOffer()))).tree, 'dora');
+  await until(() => kept()[0]?.status === 'asked');
+  await checkNewIds({getState: mockStore.getState});
+  expect(kept()[0].status).toBe('asked');
+  await checkNewIds({getState: mockStore.getState, now: () => Date.now() + 2 * UNCONFIRMED_LIMIT_MS});
+  const {prunedIds} = require('../newId/store');
+  // No clear answer: still not asked for again after months.
+  expect(prunedIds({ids: kept()}, Date.now() + 90 * 24 * 60 * 60 * 1000)).toMatchObject([{reason: 'unsure'}]);
 });
 
 it('a request that is signed again is the same request, also after the row was closed', async () => {

@@ -74,6 +74,8 @@ export function readLogin(request) {
     agreements: (challenge.subject || []).filter(s => s.vdxfkey === IDENTITY_AGREEMENT.vdxfid && s.data).map(s => s.data),
     // Credentials that come with the request (base64). The old screens take them only next to a plain login.
     credentials: only ? (challenge.attestations || []).map(a => a.data) : [],
+    // Next to more questions the old screens leave them out, but the answer holds the whole request.
+    unusedCredentials: !only && (challenge.attestations || []).length > 0,
     // Asked for with no word on which ones: the old screens leave it out of the answer.
     asksCredentials: access.includes(ATTESTATION_VIEW_REQUEST_MULTIPLEATTESTATIONS.vdxfid),
   };

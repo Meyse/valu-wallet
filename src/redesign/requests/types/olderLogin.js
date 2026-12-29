@@ -35,12 +35,13 @@ function Page(a) {
       {onlySaves(a) ? null : <signIn.Page {...a} />}
       {card ? (
         <RowsCard testID="login-credential">
-          <InfoRow icon="rowDocument" label={card.name} value={onlySaves(a) ? 'Saved in this wallet' : 'Saved in this wallet. It also goes back with your answer.'} sub={`Issued by ${card.issuer.name}`} onPress={() => openDetail('credential')} hint="Shows what is in it" testID="login-credential-row" />
+          <InfoRow icon="rowDocument" label={card.name} value={onlySaves(a) ? 'Saved in this wallet' : `${loaded.credential.held ? 'Already in this wallet' : 'Saved in this wallet'}. It also goes back with your answer.`} sub={`Issued by ${card.issuer.name}`} onPress={() => openDetail('credential')} hint="Shows what is in it" testID="login-credential-row" />
         </RowsCard>
       ) : null}
       {view.agreements.map((text, i) => (
         <Notice key={`agreement-${i}`} testID="login-agreement" text={`${onlySaves(a) ? 'By saving' : 'By signing in'} you agree to this: ${text}`} />
       ))}
+      {view.unusedCredentials ? <Notice testID="login-unused-credentials" text="This request holds a credential. Valu Wallet does not save it, but it goes back with your answer." /> : null}
       {view.asksCredentials ? <Notice testID="login-asks-credentials" text={`${requester.name} also asks for credentials. Valu Wallet does not send them.`} /> : null}
     </>
   );
@@ -71,7 +72,13 @@ export default {
     if (view.credentials.length > 1) throw problemError(PROBLEM.unsupported);
     return {...view, expires: null, encrypted: false, asksStorage: false, makesId: offerOf(request)?.only === true};
   },
-  load: async ({request, view}) => ({credential: view.credentials.length ? await credentials().checkCredential(view.credentials[0], request.system_id) : null}),
+  load: async ({request, view}) => {
+    const credential = view.credentials.length ? await credentials().checkCredential(view.credentials[0], request.system_id) : null;
+    // Nothing left to do, as on the old screen. Next to a sign-in it goes on: the credential can be there from
+    // an earlier try whose answer was not delivered.
+    if (credential?.held && onlySaves({request})) throw problemError({title: 'Already in your wallet', text: 'You have this credential already. Nothing changed.'});
+    return {credential};
+  },
 
   signs: request => !onlySaves({request}),
   topic: a => (onlySaves(a) ? 'New credential' : 'Sign in'),
@@ -92,7 +99,7 @@ export default {
     const {loaded, identity, delivered} = a;
     if (onlySaves(a)) return {title: 'Credential saved', body: `${loaded.credential.card.name} is in this wallet now. It is from:`};
     const words = signIn.result(a);
-    return loaded?.credential && delivered === 'post' ? {...words, body: `The credential is saved. You signed in as ${identity.name} to:`} : words;
+    return loaded?.credential && !loaded.credential.held && delivered === 'post' ? {...words, body: `The credential is saved. You signed in as ${identity.name} to:`} : words;
   },
   homeLine: ({request, view}) => (onlySaves({request}) ? 'Has a credential for you' : view.makesId ? 'Can make an ID for you' : 'Asks you to sign in'),
   activityLine: a => (onlySaves(a) ? 'You saved a credential' : signIn.activityLine(a)),

@@ -31,11 +31,12 @@ const I_ADDRESS = /^i[1-9A-HJ-NP-Za-km-z]{33}$/;
 const text = (v, max = 200) => (typeof v === 'string' && v ? v.slice(0, max) : null);
 const time = v => (Number.isFinite(v) && v > 0 ? v : null);
 
-// The stored list in its known form. One on its way is never dropped: a dropped one could be asked for twice.
+// The stored list in its known form. One that ended is dropped after a while. One on its way, or with no
+// clear answer, never is: it could be asked for twice.
 export function prunedIds(doc, now = Date.now()) {
   return (Array.isArray(doc?.ids) ? doc.ids : [])
     .filter(r => I_ADDRESS.test(r?.iAddress ?? '') && I_ADDRESS.test(r.systemID ?? '') && text(r.network) && text(r.fqn) && STATUS.includes(r.status) && time(r.at))
-    .filter(r => !['ready', 'failed'].includes(r.status) || now - (time(r.endedAt) ?? r.at) < KEEP_ENDED_MS)
+    .filter(r => !(r.status === 'ready' || (r.status === 'failed' && ['refused', 'shared'].includes(r.reason))) || now - (time(r.endedAt) ?? r.at) < KEEP_ENDED_MS)
     .map(r => ({
       iAddress: r.iAddress,
       network: text(r.network),
