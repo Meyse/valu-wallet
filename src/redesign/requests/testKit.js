@@ -76,6 +76,7 @@ const RPC = {
   getinfo: () => ({chainid: TESTNET, longestchain: HEIGHT, blocks: HEIGHT, name: 'VRSCTEST'}),
   getblock: () => ({time: nowSeconds() - 60, height: HEIGHT}),
 };
+world.identity = RPC.getidentity;
 async function rpc(url, body) {
   world.rpc.push(body.method);
   if (world.offline) throw Object.assign(new Error('Network Error'), {isAxiosError: true, code: 'ERR_NETWORK'});

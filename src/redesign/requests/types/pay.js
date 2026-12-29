@@ -47,6 +47,7 @@ export default {
   verb: 'pay',
   needsId: false,
   resumes: true,
+  noReply: true,
 
   // An invoice with no end and no number of its own (the same amount to the same address, a poster) has
   // the same bytes each time it is asked: it can be paid again, and the page says when it was paid.

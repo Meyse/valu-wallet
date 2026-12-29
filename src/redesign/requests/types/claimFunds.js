@@ -25,6 +25,7 @@ export default {
   // The same link can be filled again; an empty one says so.
   repeats: () => true,
   resumes: true,
+  noReply: true,
   title: 'Claim Funds',
   verb: 'claim funds',
   needsId: false,

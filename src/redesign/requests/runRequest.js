@@ -12,6 +12,10 @@ import {PROBLEM, problemError} from './problems';
 
 const plain = (message, code) => Object.assign(new Error(message), {code, plain: true});
 
+// This run of the app. A step that `resumes` writes its signed transaction down before it sends it: when an
+// earlier run of the app reserved the step and wrote none, nothing went out, and the step is free again.
+const RUN = `${Date.now()}-${Math.random()}`;
+
 const refusal = code => Object.assign(new Error(code), {code});
 
 // saved: progressOf(hex), or null.
@@ -20,7 +24,11 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
   const answers = steps.map(() => null);
   // The key of a step: its place in the request and its type, whatever steps this look left out.
   const keyOf = pos => `${steps[pos].index}:${steps[pos].type.id}`;
-  const keptAt = pos => progress?.steps?.[keyOf(pos)] ?? null;
+  const neverSent = (pos, step) => steps[pos].type.resumes === true && step?.state === 'started' && step.value == null && step.by !== RUN;
+  const keptAt = pos => {
+    const step = progress?.steps?.[keyOf(pos)] ?? null;
+    return neverSent(pos, step) ? null : step;
+  };
   // A transaction was handed out, its result is not known, and the step kept what it needs to go on with
   // that same signed transaction (`resumes` in registry.js).
   const canResume = pos => steps[pos].type.resumes === true && keptAt(pos)?.state === 'started' && keptAt(pos).value != null;
@@ -44,11 +52,11 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
       let taken = null;
       const reserved = kept ? {ok: true} : await change(({data, answered}) => {
         if (answered) throw refusal('ANSWERED');
-        taken = data?.steps?.[key]?.state ? data : null;
+        taken = data?.steps?.[key]?.state && !neverSent(pos, data.steps[key]) ? data : null;
         if (taken) throw refusal('TAKEN');
         if (data?.identityKey && data.identityKey !== identityKey) throw refusal('OTHER_ID');
         const done = Object.fromEntries(answers.map((a, i) => (a ? [keyOf(i), {done: true, choice: a.choice, ...data?.steps?.[keyOf(i)]}] : null)).filter(Boolean));
-        return {identityKey, steps: {...data?.steps, ...done, [key]: {choice, state: 'started'}}};
+        return {identityKey, steps: {...data?.steps, ...done, [key]: {choice, state: 'started', by: RUN}}};
       });
       if (!reserved.ok) {
         if (reserved.error?.code === 'ANSWERED') throw problemError(PROBLEM.answered);
@@ -56,7 +64,7 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
           // Another look at this request went on meanwhile.
           progress = taken;
           if (keptAt(pos).state === 'sent') return keptAt(pos).value;
-          throw problemError(PROBLEM.notKnown);
+          throw problemError(canResume(pos) ? unfinishedAt(pos) : PROBLEM.notKnown);
         }
         throw plain('Valu Wallet could not save this step, so it sent nothing. Try again.', 'NOT_SENT');
       }
@@ -107,8 +115,8 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
     hasSent: () => Object.values(progress?.steps ?? {}).some(s => s.state === 'sent'),
     // A transaction may have gone out, nobody knows, and there is no way to go on with it.
     isUnknown: () => {
-      const resumable = steps.map((s, pos) => (canResume(pos) ? keyOf(pos) : null));
-      return Object.entries(progress?.steps ?? {}).some(([key, s]) => s.state === 'started' && !resumable.includes(key));
+      const open = steps.map((s, pos) => (canResume(pos) || !keptAt(pos) ? keyOf(pos) : null));
+      return Object.entries(progress?.steps ?? {}).some(([key, s]) => s.state === 'started' && !open.includes(key));
     },
     // The problem page of the first step that goes on with a transaction it handed out before, or null.
     unfinished: () => {

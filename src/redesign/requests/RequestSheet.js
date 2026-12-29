@@ -284,7 +284,9 @@ export default function RequestSheet({navigation, route}) {
   const waitsForSteps = !problem && ready && idReady && steps.some((s, p) => !isLoaded(p));
   const loading = !problem && (!ready || !idReady || waitsForSteps);
   // Ready to go on with a request that sent a transaction before.
-  if (resume && !loading && !problem && send.phase === 'idle' && steps.every((s, p) => run.wasDone(p))) problem = notDelivered({plain: true, message: 'The answer did not go out yet.'}, true);
+  const allDone = resume && !loading && !problem && send.phase === 'idle' && steps.every((s, p) => run.wasDone(p));
+  const noReply = steps.length > 0 && steps.every(s => s.type.noReply === true);
+  if (allDone && !noReply) problem = notDelivered({plain: true, message: 'The answer did not go out yet.'}, true);
   // A transaction of an earlier look with no known result: Try again goes on with that same one.
   if (!loading && !problem && send.phase === 'idle') problem = run.unfinished();
   const working = send.phase === 'working';
@@ -356,6 +358,14 @@ export default function RequestSheet({navigation, route}) {
       busy.current = false;
     }
   };
+
+  // Everything went out in an earlier look and nobody waits for a reply: the result shows at once.
+  const finish = allDone && noReply;
+  const goRef = useRef(go);
+  goRef.current = go;
+  useEffect(() => {
+    if (finish) goRef.current(steps.map((s, p) => p));
+  }, [finish, steps]);
 
   // From the page of step p on: this step and the ones after it that need no page of their own.
   const withInline = p => {

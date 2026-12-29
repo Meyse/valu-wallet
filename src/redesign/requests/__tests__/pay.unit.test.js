@@ -543,6 +543,31 @@ describe('never twice', () => {
     expect(chain.offered).toEqual([]);
   });
 
+  const TXID = 'ab'.repeat(32);
+  const keptStep = step => requests.changeProgress(step.hex, () => ({identityKey: null, steps: {'0:pay': step.data}}));
+  it('the app closed right after the payment: the next look shows the result, and pays nothing', async () => {
+    rich();
+    const hex = await asked();
+    await keptStep({hex, data: {choice: {}, state: 'sent', value: {txid: TXID, words: {paid: '12.50 VRSCTEST', to: SHOP, arrives: '1 to 5 minutes', burn: false}}}});
+    await restart();
+    const {tree} = await open(hex);
+    await until(() => done(tree));
+    expect(find(tree, 'request-done').props.title).toBe('Payment sent');
+    expect(chain.offered).toEqual([]);
+    expect(requests.progressOf(hex)).toBeNull();
+  });
+
+  it('the app closed before the payment was signed: nothing went out, so it can be paid', async () => {
+    rich();
+    const hex = await asked();
+    await keptStep({hex, data: {choice: {}, state: 'started', by: 'an earlier run of the app'}});
+    await restart();
+    const {tree} = await open(hex);
+    await pay(tree);
+    await until(() => done(tree));
+    expect(sentCount()).toBe(1);
+  });
+
   it('two sheets of one request pay once', async () => {
     rich();
     const hex = await asked();

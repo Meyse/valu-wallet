@@ -4,7 +4,7 @@
 // it afterwards. The building, checking and signing in the app are real.
 import BigNumber from 'bignumber.js';
 import {address as addresses, networks, smarttxs, Transaction} from '@bitgo/utxo-lib';
-import {DEST_PKH, fromBase58Check, toIAddress, TransferDestination} from 'verus-typescript-primitives';
+import {DEST_PKH, fromBase58Check, Identity, IdentityScript, toIAddress, TransferDestination} from 'verus-typescript-primitives';
 import {coinsList} from '../../utils/CoinData/CoinsList';
 import VrpcProvider from '../../utils/vrpc/vrpcInterface';
 import {API_SEND, IS_PBAAS} from '../../utils/constants/intervalConstants';
@@ -33,21 +33,40 @@ const rpcError = (code, message) => Object.assign(new Error(message), {rpcCode: 
 export const lostReply = () => Object.assign(new Error('timeout of 30000ms exceeded'), {isAxiosError: true, code: 'ECONNABORTED'});
 
 let next = 1;
+// A confirmed transaction with one output, so that the app can check where an output comes from.
+function parentOf(script, value) {
+  const tx = Transaction.fromHex(smarttxs.createUnfundedCurrencyTransfer(TESTNET, [{currency: TESTNET, satoshis: '1', address: pkh(SHOP)}], networks.verus, 0), networks.verus);
+  tx.addInput(Buffer.from((next++).toString(16).padStart(64, '0'), 'hex'), 0);
+  tx.outs = [{script, value}];
+  chain.parents[tx.getId()] = tx.toHex();
+  return tx.getId();
+}
 // An output of `address`: sats of the chain's own currency, and of one other currency.
 export function give(to, {sats = 0, currency = null, amount = 0} = {}) {
-  const out = currency ? tokenOut(currency, amount, to) : null;
+  const out = currency ? tokenOut(currency, amount, to) : {script: scriptOf(to), value: sats};
   const utxo = {
     address: to,
-    txid: (next++).toString(16).padStart(64, 'a'),
+    txid: parentOf(out.script, out.value),
     outputIndex: 0,
-    script: (out ? out.script : scriptOf(to)).toString('hex'),
-    satoshis: out ? out.value : sats,
+    script: out.script.toString('hex'),
+    satoshis: out.value,
     ...(currency ? {currencyvalues: {[currency]: new BigNumber(amount).dividedBy(1e8).toNumber()}} : null),
     height: 100,
     isspendable: 1,
   };
   chain.utxos.push(utxo);
   return utxo;
+}
+// A VerusID that `address` controls. recovery: another ID that can take it back.
+export function giveIdentity(to, {name = 'gift', recovery = null, minimum = 1} = {}) {
+  const id = toIAddress(`${name}.VRSCTEST`, 'VRSCTEST');
+  const json = {version: 3, flags: 0, primaryaddresses: [to], minimumsignatures: minimum, name, identityaddress: id, parent: TESTNET, systemid: TESTNET, contentmap: {}, contentmultimap: {}, revocationauthority: id, recoveryauthority: recovery ?? id, timelock: 0};
+  const script = IdentityScript.fromIdentity(Identity.fromJson(json)).toBuffer();
+  const txid = parentOf(script, 0);
+  const result = {fullyqualifiedname: `${name}.VRSCTEST@`, friendlyname: `${name}.VRSCTEST@`, status: 'active', blockheight: 100, txid, vout: 0, identity: json};
+  chain.identities.push(result);
+  chain.definitions.push({txid, outputIndex: 0});
+  return result;
 }
 
 const balanceOf = list => {
@@ -60,7 +79,7 @@ const balanceOf = list => {
 };
 
 // What a real node does: takes outputs until the transaction and the fee are paid, and gives change.
-function fund([hex, allowed, change, feeCoins]) {
+function fund([hex, allowed, change, feeCoins = 0.0001]) {
   const tx = Transaction.fromHex(hex, networks.verus);
   const need = {[TESTNET]: new BigNumber(feeCoins).multipliedBy(1e8).toNumber()};
   const add = (map, sign = 1) => Object.entries(map).forEach(([id, v]) => { need[id] = (need[id] ?? 0) + sign * Number(v); });
@@ -97,7 +116,8 @@ function take([hex]) {
   if (chain.txs[txid]) return txid;
   if (chain.height > tx.expiryHeight) throw rpcError(-26, 'tx-expired');
   const spends = tx.ins.map(i => `${Buffer.from(i.hash).reverse().toString('hex')}:${i.index}`);
-  if (!spends.every(s => chain.utxos.some(u => `${u.txid}:${u.outputIndex}` === s) && !chain.spent.has(s))) throw rpcError(-26, 'txn-mempool-conflict');
+  const exists = s => [...chain.utxos, ...chain.definitions].some(u => `${u.txid}:${u.outputIndex}` === s);
+  if (!spends.every(s => exists(s) && !chain.spent.has(s))) throw rpcError(-26, 'txn-mempool-conflict');
   chain.txs[txid] = hex;
   spends.forEach(s => chain.spent.add(s));
   return txid;
@@ -123,7 +143,10 @@ const answers = {
     if (lost === 'after') throw lostReply();
     return txid;
   },
+  getidentity: params => chain.identities.find(i => i.identity.identityaddress === params[0] || i.fullyqualifiedname === params[0]) ?? world.identity(params),
+  gettxout: ([txid]) => (chain.parents[txid] ? {confirmations: HEIGHT - 100, value: 0, coinbase: false} : null),
   getrawtransaction: ([txid]) => {
+    if (chain.parents[txid]) return chain.parents[txid];
     if (chain.lookupFails) throw lostReply();
     if (!chain.txs[txid]) throw rpcError(-5, 'No such mempool or blockchain transaction. Use gettransaction for wallet transactions.');
     return chain.txs[txid];
@@ -134,7 +157,7 @@ const answers = {
     return chain.converters;
   },
   estimateconversion: ([{currency, convertto, amount}]) => ({inputcurrencyid: currency, outputcurrencyid: convertto, netinputamount: amount, estimatedcurrencyout: new BigNumber(amount).multipliedBy(chain.price).decimalPlaces(8, BigNumber.ROUND_DOWN).toNumber()}),
-  getidentitieswithaddress: () => chain.identities,
+  getidentitieswithaddress: ([{address}]) => chain.identities.filter(i => i.identity.primaryaddresses.includes(address)),
 };
 
 const wallet = (coinId, name = 'Main', address = USER_ADDRESS, network = TESTNET) => {
@@ -161,7 +184,7 @@ const addressOf = d => (typeof d === 'string' ? d : d.getAddressString?.() ?? 'o
 
 // After resetWorld(): a chain at HEIGHT, and a profile with the coins VRSCTEST and gold on one address.
 export function resetChain({coins = [coinsList.VRSCTEST, TOKEN_COIN], extraWallets = {}} = {}) {
-  Object.assign(chain, {utxos: [], spent: new Set(), txs: {}, offered: [], funded: 0, height: HEIGHT, deltas: [], converters: [], convertersFail: false, price: 2, identities: [], onSend: null, lookupFails: false, asked: null});
+  Object.assign(chain, {parents: {}, definitions: [], utxos: [], spent: new Set(), txs: {}, offered: [], funded: 0, height: HEIGHT, deltas: [], converters: [], convertersFail: false, price: 2, identities: [], onSend: null, lookupFails: false, asked: null});
   world.chain = answers;
   // No answer from the cache of the app (balances: 5 seconds): the chain changes under the test.
   VrpcProvider.getLastNetworkResponseTime = () => 0;

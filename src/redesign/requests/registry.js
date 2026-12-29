@@ -19,6 +19,7 @@
 //   link         optional, for an older link that is no GenericRequest. See "Older links" below.
 //   secret       optional. True: the request holds a key that spends. It is never kept: no Home row, no
 //                storage, no log.
+//   noReply      optional. True: its answer never has details (a payment, a claim): nothing goes back.
 //   repeats(request)  optional. True: the same request may be answered more than once (a standing QR code).
 //
 //   title        the title of the sheet: 'Sign In'.

@@ -1,0 +1,352 @@
+// Claim a link that holds a key, with the real key details, key derivation, checks and signing. Only the
+// network (a small chain, ../chainKit.js) and the storage are faked.
+import {act} from 'react-test-renderer';
+import {entropyToMnemonic} from 'bip39';
+import {GenericRequest, SaplingPaymentAddress, SpendableKeyDetails, SpendableKeyDetailsOrdinalVDXFObject} from 'verus-typescript-primitives';
+
+jest.mock('axios', () => require('../testKit').mockAxios);
+jest.mock('../../../store', () => ({__esModule: true, default: require('../testKit').mockStore}));
+jest.mock('../../../utils/auth/authBox', () => require('../testKit').mockAuthBox);
+jest.mock('../../../utils/nativeStore/attestationDataStorage', () => require('../testKit').mockFileStore);
+jest.mock('../../../utils/seedCrypt', () => ({decryptkey: (pw, text) => text}));
+jest.mock('../../../actions/actions/attestations/dispatchers/attestations', () => require('../testKit').mockAttestations);
+jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null, SheetConfirmButton: () => null, ErrorText: ({children}) => children ?? null, useRevealOnFocus: () => () => {}}));
+jest.mock('../../components/Icon', () => () => null);
+jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
+jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
+// What the open wallet writes down after a claim (service storage, the wallet's own refresh).
+const mockLink = jest.fn();
+jest.mock('../../../actions/actions/services/dispatchers/verusid/verusid', () => ({linkVerusId: (...a) => mockLink(...a)}));
+jest.mock('../../../actions/actions/channels/verusid/dispatchers/VerusidWalletReduxManager', () => ({updateVerusIdWallet: jest.fn()}));
+jest.mock('../../../actions/actions/intervals/dispatchers/lifecycleManager', () => ({clearChainLifecycle: jest.fn(), refreshActiveChainLifecycles: jest.fn()}));
+const mockStored = jest.fn();
+jest.mock('../../../utils/deeplink/pendingDeeplinkStorage', () => ({
+  ...jest.requireActual('../../../utils/deeplink/pendingDeeplinkStorage'),
+  savePendingDeeplinkRequest: (...a) => mockStored(...a),
+}));
+jest.mock('../../../utils/deeplink/isDeeplinkHandlerInstalled', () => ({isDeeplinkHandlerInstalled: async () => false}));
+const mockCamera = {};
+jest.mock('../../components/safeCamera', () => ({
+  CameraScope: ({scan, children}) => {
+    mockCamera.scan = scan;
+    return children({device: {}, hasPermission: true, requestPermission: () => {}, scanner: {}, fail: () => {}});
+  },
+  SafeCamera: () => null,
+}));
+
+import {BOB, closeSheets, find, hexOf, openSheet as open, patchAuth, press, problemIn, resetWorld, TESTNET, textOf, until as wait, USER_ADDRESS, world} from '../testKit';
+import {chain, give, giveIdentity, paidIn, resetChain, sentCount, sentTx, TOKEN} from '../chainKit';
+import * as requests from '../../credentials/credentialRequests';
+import {LOOK_AGAIN_MS} from '../signedBatch';
+import {buildSeedDetails} from '../../../utils/seedDetails/seedDetails';
+import {deriveSpendableKeyAddresses} from '../../../utils/spendableKey/spendableKey';
+
+const until = check => wait(check, 4000);
+const ENTROPY = '5b'.repeat(32);
+const WORDS = entropyToMnemonic(ENTROPY);
+let KEY; // the address of the key in the link
+
+const link = async (password, extra = {}) => {
+  const data = await buildSeedDetails({SeedDetailsClass: SpendableKeyDetails, mnemonic: WORDS, password, kdfIters: 1});
+  const request = new GenericRequest({details: [new SpendableKeyDetailsOrdinalVDXFObject({data})], ...extra});
+  request.setIsTestnet();
+  request.setFlags();
+  return hexOf(request);
+};
+
+let logged;
+let scope;
+const bind = async () => {
+  requests.bindKeptRequests(scope);
+  await requests.startKeptLoad(scope);
+};
+const restart = async () => {
+  await closeSheets();
+  requests.clearRequests();
+  await bind();
+};
+beforeAll(async () => {
+  resetWorld();
+  resetChain();
+  KEY = (await deriveSpendableKeyAddresses({mnemonic: WORDS, requestIsTestnet: true, activeCoinsForUser: []})).systems[0].claimAddress;
+});
+beforeEach(async () => {
+  requests.clearRequests();
+  scope = resetWorld();
+  resetChain();
+  await bind();
+  mockLink.mockReset().mockResolvedValue(undefined);
+  logged = [];
+  for (const level of ['log', 'info', 'warn', 'error']) jest.spyOn(console, level).mockImplementation((...a) => logged.push(a.map(String).join(' ')));
+  const later = global.setTimeout;
+  jest.spyOn(global, 'setTimeout').mockImplementation((fn, ms, ...rest) => later(fn, ms === LOOK_AGAIN_MS ? 0 : ms, ...rest));
+});
+// The key, its words and the link are nowhere: not in the file, the log, Home or the error on the screen.
+const noTrace = (...more) => {
+  const all = JSON.stringify([world.file, logged, requests.openRequests(), requests.sharedActivity(), world.actions, world.posts.length, ...more]);
+  for (const secret of [ENTROPY, WORDS, WORDS.split(' ').slice(0, 4).join(' ')]) expect(all).not.toContain(secret);
+};
+afterEach(async () => {
+  noTrace();
+  await closeSheets();
+  jest.restoreAllMocks();
+});
+
+const done = tree => find(tree, 'request-done')?.props.visible === true;
+const button = tree => find(tree, 'request-confirm')?.props;
+const factsOf = tree => Object.fromEntries(find(tree, 'claim-facts').props.rows.filter(Boolean).map(r => [r.label, r.value]));
+const claim = async tree => {
+  expect(problemIn(tree)).toBeUndefined();
+  await press(tree, 'request-confirm');
+};
+
+it('claims what is on the link after the fee, with one tap, and keeps nothing of the key', async () => {
+  give(KEY, {sats: 15000000000});
+  const hex = await link();
+  const {tree} = await open(hex);
+  const page = textOf(tree);
+  for (const words of ['Request: Claim funds', 'This link holds funds for you.', 'You receive', '149.9999', 'To your wallet', USER_ADDRESS]) expect(page).toContain(words);
+  expect(factsOf(tree)).toEqual({'Balance on the link': '150 VRSCTEST', 'Network fee': '0.0001 VRSCTEST'});
+  expect(button(tree).label).toBe('Claim 149.9999 VRSCTEST');
+  expect(requests.openRequests()).toEqual([]);
+  noTrace();
+  await act(async () => {
+    find(tree, 'request-confirm').props.onPress();
+    find(tree, 'request-confirm').props.onPress(); // a double tap
+  });
+  await until(() => done(tree));
+  expect(sentCount()).toBe(1);
+  expect(paidIn(sentTx())).toEqual({[USER_ADDRESS]: {[TESTNET]: 14999990000}});
+  expect(find(tree, 'request-done').props).toMatchObject({title: 'Claim sent'});
+  expect(find(tree, 'request-done').props.body).toContain('You claimed 149.9999 VRSCTEST. The network confirms it in a few minutes.');
+  expect(requests.sharedActivity()).toMatchObject([{line: 'You claimed 149.9999 VRSCTEST'}]);
+  // The same link while the claim is not in a block yet, and after it.
+  await closeSheets();
+  expect(problemIn((await open(hex)).tree).title).toBe('Claim not confirmed yet');
+  chain.utxos = [];
+  chain.deltas = [{satoshis: 1}, {satoshis: -1}];
+  expect(problemIn((await open(hex)).tree).title).toBe('Already claimed');
+  // Filled again, it can be claimed again.
+  give(KEY, {sats: 100000000});
+  expect(button((await open(hex)).tree).label).toBe('Claim 0.9999 VRSCTEST');
+});
+
+it('claims more than one currency at once', async () => {
+  give(KEY, {sats: 100000000});
+  give(KEY, {currency: TOKEN, amount: 500000000});
+  const {tree} = await open(await link());
+  expect(textOf(tree)).toContain('0.9998');
+  expect(textOf(tree)).toContain('5 gold');
+  expect(button(tree).label).toBe('Claim all');
+  await claim(tree);
+  await until(() => done(tree));
+  expect(paidIn(sentTx())[USER_ADDRESS]).toEqual({[TESTNET]: 99980000, [TOKEN]: 500000000});
+  expect(find(tree, 'request-done').props.body).toContain('You claimed 2 currencies.');
+});
+
+describe('a link with a VerusID', () => {
+  it('claims the ID and the funds, and says who else keeps a hand on it', async () => {
+    give(KEY, {sats: 100000000});
+    const gift = giveIdentity(KEY, {recovery: BOB.iAddress});
+    const {tree} = await open(await link());
+    expect(problemIn(tree)).toBeUndefined();
+    const page = textOf(tree);
+    for (const words of ['Request: Claim funds and a VerusID', 'gift.VRSCTEST@', 'This VerusID becomes yours', 'Recovery ID of gift.VRSCTEST@', 'Somebody else can still take back', 'The claim removes the private address']) expect(page).toContain(words);
+    expect(button(tree).label).toBe('Claim all');
+    await claim(tree);
+    await until(() => done(tree) || find(tree, 'request-error') || problemIn(tree));
+    expect(find(tree, 'request-error')?.props.children ?? problemIn(tree)).toBeUndefined();
+    expect(sentCount()).toBeGreaterThan(0);
+    expect(mockLink.mock.calls[0].slice(0, 3)).toEqual([gift.identity.identityaddress, 'gift.VRSCTEST@', 'VRSCTEST']);
+    expect(find(tree, 'request-done').props.body).toContain('Send nothing to gift.VRSCTEST@ before that.');
+  });
+
+  it.each(['mine', 'keep'])('gives the ID the private address of the profile, or lets it keep its own (%s)', async how => {
+    give(KEY, {sats: 100000000});
+    giveIdentity(KEY);
+    const mine = new SaplingPaymentAddress({d: Buffer.alloc(11, 1), pkD: Buffer.alloc(32, 2)}).toAddressString();
+    const account = require('../testKit').mockStore.getState().authentication.activeAccount;
+    patchAuth({activeAccount: {...account, keys: {...account.keys, VRSCTEST: {...account.keys.VRSCTEST, dlight_private: {addresses: [mine]}}}}});
+    const {tree} = await open(await link());
+    expect(problemIn(tree)).toBeUndefined();
+    expect(textOf(tree)).not.toContain('The claim removes the private address');
+    if (how === 'keep') {
+      await press(tree, 'claim-private');
+      await press(tree, 'claim-private-keep');
+      expect(find(tree, 'claim-private').props.value).toBe('Keep the one it has');
+    }
+    await claim(tree);
+    await until(() => done(tree));
+    const {extractIdOutputFromTx} = require('../../../utils/api/channels/verusid/requests/updateIdentity');
+    const claimed = extractIdOutputFromTx(sentTx().toHex());
+    expect(claimed.primaryAddresses.map(a => a.toAddress())).toEqual([USER_ADDRESS]);
+    expect((claimed.privateAddresses ?? []).map(a => a.toAddressString())).toEqual(how === 'mine' ? [mine] : []);
+  });
+
+  it('claims nothing when one ID needs more signatures', async () => {
+    give(KEY, {sats: 100000000});
+    giveIdentity(KEY, {minimum: 2});
+    const {tree} = await open(await link());
+    expect(problemIn(tree)).toMatchObject({title: 'Cannot claim this link'});
+    expect(sentCount()).toBe(0);
+  });
+
+  it('says so when the ID could not be linked by itself: the claim is out', async () => {
+    give(KEY, {sats: 100000000});
+    giveIdentity(KEY);
+    mockLink.mockRejectedValue(new Error('no'));
+    const {tree} = await open(await link());
+    await claim(tree);
+    await until(() => done(tree));
+    expect(find(tree, 'request-done').props.body).toContain('link the VerusID yourself');
+  });
+});
+
+describe('a key with a password', () => {
+  const type = (tree, text) => act(async () => find(tree, 'claim-password').props.onChangeText(text));
+  it('asks for it on the page, says when it is wrong, and then shows the funds', async () => {
+    give(KEY, {sats: 100000000});
+    const {tree} = await open(await link('open sesame'));
+    expect(textOf(tree)).toContain('A password protects this link.');
+    expect(button(tree)).toMatchObject({label: 'Open the link', disabled: true});
+    expect(world.rpc).not.toContain('getaddressutxos');
+    await type(tree, 'wrong words');
+    await press(tree, 'request-confirm');
+    await until(() => textOf(tree).includes('This password does not open the key.'));
+    await type(tree, 'open sesame');
+    expect(textOf(tree)).not.toContain('does not open the key');
+    await press(tree, 'request-confirm');
+    await until(() => find(tree, 'claim-amount'));
+    expect(button(tree).label).toBe('Claim 0.9999 VRSCTEST');
+    noTrace();
+    expect(JSON.stringify([world.file, logged])).not.toContain('sesame');
+    await claim(tree);
+    await until(() => done(tree));
+    expect(sentCount()).toBe(1);
+  });
+
+  it('takes it from a QR code', async () => {
+    give(KEY, {sats: 100000000});
+    const {tree} = await open(await link('open sesame'));
+    await press(tree, 'claim-scan');
+    await act(async () => mockCamera.scan.onCodeScanned([{value: 'open sesame'}]));
+    expect(find(tree, 'claim-password').props.value).toBe('open sesame');
+    await press(tree, 'request-confirm');
+    await until(() => find(tree, 'claim-amount'));
+  });
+});
+
+describe('nothing to claim', () => {
+  it('an empty link, one that is not confirmed yet, one with less than the fee, and no connection', async () => {
+    const hex = await link();
+    const {tree} = await open(hex);
+    expect(problemIn(tree).title).toBe('Nothing on this link');
+    give(KEY, {sats: 10000}).isspendable = 0;
+    await press(tree, 'request-retry');
+    await until(() => problemIn(tree)?.title === 'Not ready yet');
+    chain.utxos[0].isspendable = 1;
+    expect(problemIn((await open(hex)).tree).title).toBe('Too little to claim');
+    world.offline = true;
+    expect(problemIn((await open(hex)).tree).title).toBe('No connection');
+    world.offline = false;
+    chain.utxos = [];
+    give(KEY, {currency: TOKEN, amount: 500000000});
+    expect(problemIn((await open(hex)).tree).text).toContain('own currency for the network fee');
+  });
+
+  it('a link for another network, and a profile without the network of the funds', async () => {
+    give(KEY, {sats: 100000000});
+    const hex = await link();
+    patchAuth({activeAccount: {id: 'A', accountHash: 'A', testnetOverrides: {VRSC: 'VRSCTEST'}, keys: {}}});
+    expect(problemIn((await open(hex)).tree).text).toContain('no address on the network');
+    patchAuth({activeAccount: {id: 'A', accountHash: 'A', testnetOverrides: {}, keys: {}}});
+    expect(problemIn((await open(hex)).tree).title).toBe('Other network');
+  });
+});
+
+describe('a claim that ended half way', () => {
+  it('a result that is not known goes on as the same transaction, also after a restart', async () => {
+    give(KEY, {sats: 100000000});
+    chain.onSend = () => 'after';
+    chain.lookupFails = true;
+    const hex = await link();
+    const first = await open(hex);
+    await claim(first.tree);
+    await until(() => problemIn(first.tree));
+    expect(problemIn(first.tree).title).toBe('Claim not finished');
+    const sent = Object.keys(chain.txs);
+    noTrace();
+    await first.leave();
+    await restart();
+    expect(requests.openRequests()).toEqual([]);
+    chain.lookupFails = false;
+    const {tree} = await open(hex);
+    expect(problemIn(tree).title).toBe('Claim not finished');
+    await press(tree, 'request-retry');
+    await until(() => done(tree));
+    expect(Object.keys(chain.txs)).toEqual(sent);
+    expect(requests.progressOf(hex)).toBeNull();
+  });
+
+  it('two transactions, one out: Try again sends only the other one', async () => {
+    // Two IDs: each needs a transaction of its own.
+    give(KEY, {sats: 10000});
+    give(KEY, {sats: 100000000});
+    giveIdentity(KEY, {name: 'gift'});
+    giveIdentity(KEY, {name: 'gifttwo'});
+    const {tree} = await open(await link());
+    chain.onSend = n => (n > 1 ? 'before' : null);
+    await claim(tree);
+    await until(() => problemIn(tree));
+    expect(problemIn(tree).title).toBe('Claim not finished');
+    expect(sentCount()).toBe(1);
+    const [firstTx] = Object.keys(chain.txs);
+    // The part that is out is in the wallet already.
+    expect(mockLink).toHaveBeenCalledTimes(1);
+    chain.onSend = null;
+    await press(tree, 'request-retry');
+    await until(() => done(tree));
+    expect(sentCount()).toBe(2);
+    expect(chain.offered.filter(id => id === firstTx)).toHaveLength(1);
+  });
+
+  it('a claim that the network refuses did not go out: the page looks again', async () => {
+    const utxo = give(KEY, {sats: 100000000});
+    const {tree} = await open(await link());
+    // Somebody else with the same link was faster, after the look at the tap.
+    chain.onSend = () => { chain.spent.add(`${utxo.txid}:0`); };
+    await claim(tree);
+    await until(() => problemIn(tree) || (find(tree, 'request-error') && !find(tree, 'request-loading')));
+    expect(sentCount()).toBe(0);
+    expect(problemIn(tree)?.title).toBe('Claim not confirmed yet');
+  });
+
+  it('what changed on the link after the page showed it is shown first', async () => {
+    give(KEY, {sats: 100000000});
+    const {tree} = await open(await link());
+    give(KEY, {sats: 200000000});
+    await claim(tree);
+    await until(() => find(tree, 'request-error') && find(tree, 'claim-amount'));
+    expect(textOf(tree)).toContain('What is on this link changed. Look at it again.');
+    expect(sentCount()).toBe(0);
+    expect(button(tree).label).toBe('Claim 2.9999 VRSCTEST');
+  });
+});
+
+it('the parser of links does not store a link that holds a key, and hands it to the claim sheet', async () => {
+  const {runSaga, stdChannel} = jest.requireActual('redux-saga');
+  const {mockStore, patchDeeplink} = require('../testKit');
+  const {routeForDeeplink, parseGeneric} = require('../registry');
+  const hex = await link();
+  const url = parseGeneric(hex).toWalletDeeplinkUri();
+  patchDeeplink({url, requestId: 7, parsingUrl: true});
+  const channel = stdChannel();
+  const put = [];
+  const task = runSaga({channel, getState: mockStore.getState, dispatch: a => put.push(a)}, require('../../../sagas/deeplink').default);
+  channel.put({type: 'SET_DEEPLINK_URL', payload: {url}});
+  await until(() => put.length > 0);
+  task.cancel();
+  expect(put[0].payload.data).toBe(hex);
+  expect(mockStored).not.toHaveBeenCalled();
+  expect(routeForDeeplink({id: put[0].payload.id, data: hex, passthrough: put[0].payload.passthrough})).toMatchObject({route: 'RedesignRequest', hex});
+});
