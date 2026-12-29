@@ -82,7 +82,7 @@ export default {
     // payment of an earlier look: its mark does not prove that it left the phone. It is looked up first, and one that
     // the network has goes on; the other stays open until it can never confirm.
     const assertOpen = async () => {
-      assertInvoiceOpen(view, await chainHeightNow(view.root));
+      assertInvoiceOpen(view, await withTimeLimit(chainHeightNow(view.root)));
       assertInTime();
     };
     const sent = await broadcast(({kept = null, keep}) => {

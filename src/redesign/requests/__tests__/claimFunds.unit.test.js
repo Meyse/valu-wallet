@@ -131,19 +131,19 @@ it('claims what is on the link after the fee, with one tap, and keeps nothing of
   expect(requests.sharedActivity()).toMatchObject([{line: 'You claimed 149.9999 VRSCTEST'}]);
   // The same link while the claim is not in a block yet, and after it.
   await closeSheets();
-  const again = async () => {
+  const again = async words => {
     const {tree: later} = await open(hex);
-    expect(problemIn(later)).toMatchObject({title: 'Already claimed', text: expect.stringContaining('You claimed this link before')});
+    expect(problemIn(later)).toMatchObject({title: 'Already claimed', text: expect.stringContaining(words)});
     expect(find(later, 'request-tx-id-copy').props.value).toBe(Object.keys(chain.txs)[0]);
     await closeSheets();
   };
-  await again();
+  await again('the network has not confirmed it yet');
   chain.utxos = [];
   chain.deltas = [{satoshis: 1}, {satoshis: -1}];
-  await again();
+  await again('nothing is left on it');
   // Also after a restart, and never a second row in Activity.
   await restart();
-  await again();
+  await again('nothing is left on it');
   expect(requests.sharedActivity()).toHaveLength(1);
   // Filled again, it can be claimed again.
   give(KEY, {sats: 100000000});
@@ -352,7 +352,7 @@ describe('a key with a password', () => {
     await type(later, 'open sesame');
     await press(later, 'request-confirm');
     await until(() => find(later, 'claim-stopped'));
-    expect(find(later, 'claim-stopped').props.text).toMatch(/^Already claimed\. You claimed this link before/);
+    expect(find(later, 'claim-stopped').props.text).toMatch(/^Already claimed\. You claimed what was on this link/);
     expect(find(later, 'claim-password').props.error).toBe(false);
     expect(find(later, 'request-tx-id-copy').props.value).toBe(Object.keys(chain.txs)[0]);
   });

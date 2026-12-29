@@ -16,7 +16,7 @@ jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
 import {Text} from '../../components/Text';
-import {closeSheets, find, hexOf, mockStore, openSheet, problemIn, press, resetWorld, signedRequest, signInDetail, textOf, until, world} from '../testKit';
+import {closeSheets, find, hexOf, mockStore, openSheet, patchAuth, problemIn, press, resetWorld, signedRequest, signInDetail, textOf, until, world} from '../testKit';
 import * as requests from '../../credentials/credentialRequests';
 import {HomeRequests} from '../../credentials/HomeRequests';
 import {askLine} from '../../credentials/shareFields';
@@ -149,11 +149,15 @@ describe('when an open sheet holds its place', () => {
     await until(() => answer);
     await closeSheets();
     expect(sheetIsHeld()).toBe(false);
+    // Also when the wallet was locked and opened again meanwhile.
+    const {sessionEpoch} = mockStore.getState().authentication;
+    patchAuth({sessionEpoch: sessionEpoch + 1});
     const {tree: again} = await openSheet(hex);
     await press(again, 'request-confirm');
     await until(() => problemIn(again));
     expect(problemIn(again).title).toBe('Still sending');
     expect(world.posts).toHaveLength(1);
+    patchAuth({sessionEpoch});
     await act(async () => answer({}));
     await until(() => requests.requestAnswered(hex));
     await press(again, 'request-retry');

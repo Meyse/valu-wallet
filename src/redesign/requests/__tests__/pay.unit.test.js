@@ -836,6 +836,8 @@ describe('never twice', () => {
     await until(() => done(first.tree));
     chain.utxos = [];
     rich();
+    // The warning does not go with the Activity row of that payment.
+    for (let n = 0; n < requests.KEEP_SHARED_MAX; n += 1) requests.rememberAnswered(`aa${String(n).padStart(4, '0')}`, {requester: 'x@', line: 'You signed in'});
     await restart();
     const {tree} = await open(hex);
     await prepared(tree);

@@ -79,7 +79,7 @@ const someAsync = async (list, check) => (await Promise.all(list.map(check))).so
 // The transactions with which this profile claimed the same link before, or null.
 const claimedBefore = request => sentFor(request.toBuffer().toString('hex'));
 const mineAlready = transactions =>
-  problem('Already claimed', 'You claimed this link before, and nothing is left on it. If you did that just now, the network confirms it in a few minutes.', {transactions});
+  problem('Already claimed', 'You claimed this link before, and nothing is left on it.', {transactions});
 
 // Why there is nothing to claim. mine: see claimedBefore.
 async function whyEmpty(systems, mine) {
@@ -95,7 +95,7 @@ async function whyEmpty(systems, mine) {
     ? problem('Already claimed', 'Somebody claimed this link before. Nothing is left on it.', {final: true})
     : problem('Nothing on this link', 'This link holds no funds. If somebody sent it to you just now, try again in a few minutes.', {retry: true});
 }
-const onItsWay = mine => (mine ? mineAlready(mine) : problem('Claim not confirmed yet', 'What was on this link is on its way. If you claimed it, it shows in your wallet in a few minutes.', {retry: true}));
+const onItsWay = mine => (mine ? problem('Already claimed', 'You claimed what was on this link, and the network has not confirmed it yet. If more was sent to the link after that, open it again in a few minutes.', {transactions: mine}) : problem('Claim not confirmed yet', 'What was on this link is on its way. If you claimed it, it shows in your wallet in a few minutes.', {retry: true}));
 
 const cannotPrepare = e => {
   if (e?.problem) return e;

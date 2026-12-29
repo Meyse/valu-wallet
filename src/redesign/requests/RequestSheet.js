@@ -28,6 +28,7 @@ import {
   rememberAnswered,
   rememberRequest,
   requestAnswered,
+  requestRef,
   sentFor,
   validateIncomingRequest,
   withTimeLimit,
@@ -56,7 +57,7 @@ const UNKNOWN_REQUESTER = 'Unknown requester';
 const NEW_ID = 'new';
 // The page with the name field: a tap on the button counts while the keyboard is open.
 const NAME_SCROLL = {keyboardShouldPersistTaps: 'handled', automaticallyAdjustKeyboardInsets: true};
-// The requests whose answer is on its way, one entry per profile session. Android: a drag takes a sheet away while it
+// The requests whose answer is on its way, by profile and a hash of the request, also through a lock. Android: a drag takes a sheet away while it
 // sends (react-native-screens cannot refuse it), and the same request can open again before that ends.
 const underWay = new Set();
 // Answered before: with the transactions that went out for it, as this profile kept them.
@@ -484,7 +485,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   // shown: a problem page that stays while its Try again runs.
   const go = async (list, fixed = null, shown = null) => {
     if (busy.current) return;
-    const mine = `${owner}|${sessionScope?.sessionEpoch}|${hex}`;
+    const mine = `${owner}|${requestRef(hex)}`;
     if (underWay.has(mine)) return setSend({phase: 'idle', problem: PROBLEM.stillSending});
     underWay.add(mine);
     busy.current = true;

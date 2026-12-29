@@ -9,7 +9,7 @@ import {getVerusPayInvoicePaymentDestination} from '../../../utils/deeplink/veru
 import {fiatText} from '../../money/moneyLogic';
 import {amountError, normalizeAmount} from '../../money/receiveLogic';
 import {rateFor} from '../../logic/balances';
-import {lastActivityOf} from '../../credentials/credentialRequests';
+import {lastActivityOf, sentAt} from '../../credentials/credentialRequests';
 import {signedAtText} from '../../credentials/shareFields';
 import {amountText, coinsOf, satsOf, sumText} from '../amounts';
 import {whenText} from '../words';
@@ -143,12 +143,13 @@ export const expiryText = loaded => (loaded.expires ? whenText(loaded.expires, {
 // Minutes until the payee has it (ConvertOrCrossChainSendConfirm.js).
 export const arrivalOf = option => (option.exportTo ? '20 to 90 minutes' : option.converts ? '2 to 10 minutes' : '1 to 5 minutes');
 
-// The time (ms) this profile last paid the same invoice, from its Activity; null when it did not.
+// The time (ms) this profile last paid the same invoice, or null: from the transactions it kept, else from its Activity.
 export function lastPaidAt(request) {
   try {
     // The bytes that the sheet has: a GenericRequest, or the older link without its key.
     const bytes = Array.isArray(request.details) ? request.toBuffer() : request.toBuffer(false);
-    return lastActivityOf(bytes.toString('hex'))?.at ?? null;
+    const hex = bytes.toString('hex');
+    return sentAt(hex) ?? lastActivityOf(hex)?.at ?? null;
   } catch (e) {
     return null;
   }

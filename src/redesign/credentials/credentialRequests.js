@@ -98,6 +98,8 @@ export function rememberAnswered(hex, {requester, line, repeats = false, tx = []
 // null. Apart from the Activity rows, which leave the list as new ones come.
 const sentTx = new Map(); // ref -> {at, tx}
 export const sentFor = hex => sentTx.get(requestRef(hex))?.tx ?? null;
+// When they went out (ms), or null.
+export const sentAt = hex => sentTx.get(requestRef(hex))?.at ?? null;
 // Notes them in memory; returns the same change for the kept copy.
 const noteSent = (ref, at, tx) => {
   if (!tx.length) return doc => doc.sent ?? [];
