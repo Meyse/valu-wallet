@@ -2,7 +2,7 @@
 // can read it, and the exact bytes that the signature covers. No React, no network.
 import createHash from 'create-hash';
 import {DataDescriptor} from 'verus-typescript-primitives';
-import {exactParts, LONG_TEXT, markedText, prettyJson, previewOf, textOfBytes, textRisk} from './exactText';
+import {exactParts, markedText, prettyJson, previewOf, textOfBytes, textRisk} from './exactText';
 
 const signedBytes = item => {
   const {getSignableObjectBuffer} = require('../../utils/deeplink/dataPacket/signDataPacket');
@@ -25,6 +25,7 @@ const RISK = {
 function extrasOf(d) {
   const hex = v => (v?.length ? v.toString('hex') : null);
   return [
+    {label: 'Version and flags', value: `${d.version.toString()}, ${d.flags.toString()}`},
     {label: 'Name', value: d.label},
     {label: 'Type', value: d.mimeType},
     {label: 'Data key', value: d.hasNonzeroVDXFKey() ? d.vdxfKey : null},
@@ -52,8 +53,8 @@ function describe(item, key, name) {
   const readable = text != null;
   const json = readable ? prettyJson(text) : null;
   const extras = descriptor ? extrasOf(descriptor) : [];
-  // The indents of the line breaks that the wallet adds are no gaps of the text.
-  const risk = !readable ? 'unreadable' : textRisk(json ? json.replace(/^ +/gm, '') : text) ?? (text.length > LONG_TEXT * 2 ? 'long' : null) ?? (extras.some(r => r.hidden) ? 'extra' : null);
+  // The text as it came, and the JSON as it shows (without the indents that the wallet adds).
+  const risk = !readable ? 'unreadable' : textRisk(text) ?? (json ? textRisk(json.replace(/^ +/gm, '')) : null) ?? (extras.some(r => r.hidden) ? 'extra' : null);
   const type = readable ? null : descriptor.mimeType && !descriptor.hasEncryptedData() ? 'File' : 'Unreadable data';
   return {
     key,
@@ -62,9 +63,9 @@ function describe(item, key, name) {
     // The wallet moved the spaces and line breaks of the JSON to make it easy to read.
     respaced: json != null && json !== text,
     summary: !readable ? 'The wallet cannot show it' : json ? countOf(json.split('\n').length, 'line') : risk === 'empty' ? 'Empty text' : previewOf(text),
-    // The row on the first page says all of it. If not, the user opens the item before anything is signed
+    // The row on the first page says all of it: a short plain text, and no descriptor around it. If not, the user opens the item before anything is signed
     // (the old screens ask for a check on every item).
-    whole: risk == null && !json && !extras.length && previewOf(text) === text,
+    whole: risk == null && !json && !descriptor && previewOf(text) === text,
     // It can mislead, or the wallet cannot show it: this one opens first, with a warning.
     checkFirst: risk != null,
     warning: risk ? RISK[risk] : null,

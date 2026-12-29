@@ -11,12 +11,17 @@ export const expiryOf = request => {
   return data?.hasExpiryTime?.() ? data.expiryTime.toNumber() : null;
 };
 
+// The address that the whole answer is encrypted for, or null.
+export const encryptedForOf = request => (request.hasEncryptResponseToAddress() ? request.encryptResponseToAddress.toAddressString() : null);
+
 // Where the answer goes and when the request ends, as rows (InfoRow). what: the answer in a word or
 // two, for a request that sends nothing ("Signatures").
-export const answerRows = ({destination, expires, encrypted = false, what}) => [
+// encryptedFor: the address of the requester that the whole answer is encrypted for.
+export const answerRows = ({destination, expires, encryptedFor = null, encrypted = !!encryptedFor, what}) => [
   destination?.kind === 'post'
     ? {key: 'sent', icon: 'rowGlobe', tone: 'quiet', label: encrypted ? 'Sent encrypted to' : 'Sent to', value: destination.host}
     : {key: 'sent', icon: 'rowGlobe', tone: 'quiet', label: what, value: sentToLine(destination, {encrypted})},
+  encryptedFor ? {key: 'recipient', icon: 'lockSmall', tone: 'key', label: 'Only this address can open it', value: encryptedFor} : null,
   expires ? {key: 'expires', icon: 'rowClock', tone: 'quiet', label: 'Expires', value: whenText(expires)} : null,
 ].filter(Boolean);
 
@@ -28,16 +33,18 @@ export const approval = (name, {identity}) => ({[name]: idKey(identity)});
 // Runs work(guard), at most as long as a send: a network call with no end must not hold the sheet. guard is
 // assertActive, and it throws after the limit, so a late result goes nowhere.
 export async function inSendTime(assertActive, work, ms = SEND_TIME_LIMIT_MS) {
+  // The clock too: a timer can fire late when the phone is busy (requests/delivery.js).
+  const end = Date.now() + ms;
   let over = false;
   const tooLong = () => Object.assign(new Error('This took too long. Nothing was sent. Try again.'), {plain: true, code: 'SEND_TIMEOUT'});
   try {
-    return await withTimeLimit(
-      work(() => {
-        if (over) throw tooLong();
-        assertActive();
-      }),
-      ms,
-    );
+    const guard = () => {
+      if (over || Date.now() >= end) throw tooLong();
+      assertActive();
+    };
+    const out = await withTimeLimit(work(guard), ms);
+    guard();
+    return out;
   } catch (e) {
     throw e?.code === 'TIMEOUT' ? tooLong() : e;
   } finally {

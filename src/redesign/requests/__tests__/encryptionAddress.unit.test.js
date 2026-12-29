@@ -221,3 +221,18 @@ it('the approval of a spending key is for one ID', async () => {
   await until(() => find(tree, 'request-confirm'));
   expect(button(tree).label).toBe('Check the spending key');
 });
+
+it('a private seed whose key is not loaded gets other words than no seed', async () => {
+  withSeed(false);
+  patchAuth({activeAccount: {...mockStore.getState().authentication.activeAccount, seeds: {dlight_private: 'locked'}}});
+  const {tree} = await openRequest();
+  expect(problemIn(tree)).toMatchObject({title: 'Private address not ready'});
+  expect(find(tree, 'request-retry')).toBeTruthy();
+});
+
+it('names both addresses that the answer is encrypted for', async () => {
+  const outer = SaplingPaymentAddress.fromAddressString(keySet(6).address);
+  const {tree} = await openRequest({}, {encryptResponseToAddress: outer});
+  await press(tree, 'encrypt-details');
+  for (const a of [outer, RECIPIENT]) expect(textOf(tree)).toContain(a.toAddressString());
+});

@@ -97,3 +97,7 @@ export function phraseOf(seeds) {
   const phrase = seeds?.[ELECTRUM];
   return isValid24WordBip39Mnemonic(phrase) ? phrase : null;
 }
+
+// The card holds one seed. True when the profile has a private seed that a restore from the card would not
+// give back (the rule of the cloud backup).
+export const cardLosesPrivateSeed = seeds => require('../../utils/cloudBackup/cloudBackup').backupLosesPrivateKey(seeds);

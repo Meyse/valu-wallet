@@ -418,7 +418,9 @@ export default function RequestSheet({navigation, route}) {
     return () => sub.remove();
   }, [navigation, working]);
 
-  const open = (name, nav) => PAGES.open(name, nav, setView);
+  // While an answer runs its page stays: the page can hold what the answer needs (types/backup.js).
+  const open = (name, nav) => !busy.current && PAGES.open(name, nav, setView);
+  const toRequester = nav => (working ? undefined : () => open('requester', nav));
   const back = nav => PAGES.back(nav, setView);
 
   const testnet = request?.isTestnet?.() === true;
@@ -446,7 +448,7 @@ export default function RequestSheet({navigation, route}) {
       const NoId = problem.kind === 'noId' ? newId.NoId : null;
       return (
         <>
-          {problem.kind === 'untrusted' ? <RequesterPill name={UNKNOWN_REQUESTER} signature="invalid" /> : pill(ready ? () => open('requester', nav) : undefined)}
+          {problem.kind === 'untrusted' ? <RequesterPill name={UNKNOWN_REQUESTER} signature="invalid" /> : pill(ready ? toRequester(nav) : undefined)}
           <ProblemState title={problem.title} text={problem.text} />
           {problem.kind === 'noId' && neededRows.length ? <FactsCard rows={neededRows} testID="request-needed-ids" /> : null}
           {NoId ? <NoId {...argsOf(0)} close={close} /> : null}
@@ -456,7 +458,7 @@ export default function RequestSheet({navigation, route}) {
     if (loading || hollow) {
       return (
         <>
-          {ready ? pill(() => open('requester', nav)) : null}
+          {ready ? pill(toRequester(nav)) : null}
           {loading ? <LoadingState /> : null}
         </>
       );
@@ -476,7 +478,7 @@ export default function RequestSheet({navigation, route}) {
     if (shownPos == null) {
       return (
         <>
-          {pill(() => open('requester', nav))}
+          {pill(toRequester(nav))}
           <Heading title={`Request: ${steps.length} steps`} body={`${requesterName} asks you to ${inOrder(steps.map(s => s.type.verb))}.`} />
           {idRow}
           {unchecked}
@@ -493,7 +495,7 @@ export default function RequestSheet({navigation, route}) {
     const {type} = steps[shownPos];
     return (
       <>
-        {pill(() => open('requester', nav))}
+        {pill(toRequester(nav))}
         <Heading title={`Request: ${type.topic(args)}`} body={type.summary(args)} />
         {idRow}
         {unchecked}
@@ -502,6 +504,7 @@ export default function RequestSheet({navigation, route}) {
     );
   };
   const openDetail = (param, nav) => {
+    if (busy.current) return;
     setDetailParam(param);
     open('detail', nav);
   };

@@ -9,7 +9,7 @@ import {NETWORK_SYSTEM} from '../../credentials/credentialOffer';
 import {assertRequestTimesValid} from '../../credentials/credentialRequests';
 import {ExactText, FactsCard, Heading, InfoRow, Notice, PageButton, RowsCard} from '../parts';
 import {problemError, PROBLEM} from '../problems';
-import {answerRows, approval, approvedBy, expiryOf, inSendTime} from '../requestFacts';
+import {answerRows, approval, approvedBy, encryptedForOf, expiryOf, inSendTime} from '../requestFacts';
 import {countOf, itemsOf, sameItems} from '../signItems';
 
 const okKey = item => `ok:${item.key}`;
@@ -41,7 +41,7 @@ function Page(a) {
         ))}
       </RowsCard>
       <RowsCard testID="sign-facts">
-        {answerRows({destination, expires: view.expires, encrypted: view.encrypted, what: 'Signatures'}).map(({key, ...row}) => (
+        {answerRows({destination, expires: view.expires, encryptedFor: view.encryptedFor, what: 'Signatures'}).map(({key, ...row}) => (
           <InfoRow key={key} {...row} testID={`sign-${key}`} />
         ))}
       </RowsCard>
@@ -114,7 +114,7 @@ export default {
   read: ({request, detail}) => ({
     items: itemsOf(detail.data),
     expires: expiryOf(request),
-    encrypted: request.hasEncryptResponseToAddress(),
+    encryptedFor: encryptedForOf(request),
   }),
 
   topic: ({view}) => `Sign ${countOf(view.items.length, 'item')}`,

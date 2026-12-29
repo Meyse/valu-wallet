@@ -230,6 +230,15 @@ describe('a card or phone that cannot do it', () => {
     await until(() => shown(tree, 'card-check-sheet'), SLOW);
     expect(phraseOnCard('pw')).toBe(PHRASE);
   }, SLOW);
+  it('a profile with a second, private seed is not written: a restore would lose it', async () => {
+    mockCheckPin.mockResolvedValue({electrum: PHRASE, dlight_private: 'another private seed'});
+    const {tree} = await openBackup();
+    await write(tree);
+    await until(() => problemIn(tree));
+    expect(problemIn(tree)).toMatchObject({title: 'The card cannot hold this profile'});
+    expect([mockCard.taps, mockCard.writes]).toEqual([0, 0]);
+    expect(mockMarked).not.toHaveBeenCalled();
+  });
   it('a profile that was not made from 24 words has a page that says so', async () => {
     mockCheckPin.mockResolvedValue({electrum: 'one private key'});
     const {tree} = await openBackup();
@@ -328,3 +337,13 @@ it('a Cancel that comes before the phone waits for a card stops the write and th
   await expect(checkCard(Buffer.alloc(1), () => true)).resolves.toBe('stopped');
   expect(mockCard.taps).toBe(0);
 }, SLOW);
+
+it('no other page opens while the backup is on its way', async () => {
+  const {tree} = await openBackup();
+  const requester = find(tree, 'request-requester').props.onPress;
+  await press(tree, 'request-confirm');
+  await until(() => shown(tree, 'card-password-sheet'));
+  expect(find(tree, 'request-requester').props.onPress).toBeUndefined();
+  await act(async () => requester());
+  expect(find(tree, 'backup-rows')).toBeTruthy();
+});

@@ -20,6 +20,13 @@ const NO_PHRASE = {
   text: 'This profile was not made from 24 words. A card backup needs the 24 words.',
 };
 
+const SECOND_SEED = {
+  kind: 'secondSeed',
+  final: false,
+  title: 'The card cannot hold this profile',
+  text: 'This profile has a second, private seed. A card holds one seed only, so a restore would lose the private funds. Nothing was written. Write down both seeds instead.',
+};
+
 // Loaded when the page needs them: the registry is also read where nothing is drawn.
 const card = () => require('../cardBackup');
 
@@ -73,13 +80,14 @@ const styles = StyleSheet.create({choices: {gap: 12}});
 // Writes, then reads the card back. Returns true when the card was checked, false when the user left the
 // check out.
 async function writeAndCheck({sheets, assertActive}) {
-  const {checkCard, phraseOf, stopped, writeCard} = card();
+  const {cardLosesPrivateSeed, checkCard, phraseOf, stopped, writeCard} = card();
   const {isStopped} = sheets;
   const unlocked = await sheets.unlock();
   assertActive();
   if (!unlocked) throw stopped();
   const mnemonic = phraseOf(unlocked.seeds);
   if (!mnemonic) throw problemError(NO_PHRASE);
+  if (cardLosesPrivateSeed(unlocked.seeds)) throw problemError(SECOND_SEED);
   let written;
   // Words while nobody knows if the card holds the backup.
   let problem;

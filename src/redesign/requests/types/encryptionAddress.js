@@ -7,7 +7,7 @@ import {APP_ENCRYPTION_REQUEST_VDXF_KEY, AUTHENTICATION_REQUEST_VDXF_KEY} from '
 import {assertRequestTimesValid} from '../../credentials/credentialRequests';
 import {FactsCard, InfoRow, Notice, PageButton, RowsCard} from '../parts';
 import {problemError, PROBLEM} from '../problems';
-import {answerRows, approval, approvedBy, expiryOf, inSendTime} from '../requestFacts';
+import {answerRows, approval, approvedBy, encryptedForOf, expiryOf, inSendTime} from '../requestFacts';
 
 const SPENDING = {key: 'spending', title: 'Spending key'};
 const DETAILS = {key: 'details', title: 'Details'};
@@ -19,6 +19,15 @@ const NO_SEED = {
   final: false,
   title: 'No private address',
   text: 'This profile has no private (Z) seed, so it cannot make this address. Open a profile that has a private address, or add a profile from its 24 recovery words. Then open this request again.',
+};
+
+// The seed is there, but its key is not loaded in this session (Verus Mobile: "Restart required").
+const NOT_LOADED = {
+  kind: 'keyNotLoaded',
+  final: false,
+  retry: true,
+  title: 'Private address not ready',
+  text: 'Valu Wallet did not load the private key of this profile yet. Close the app, open it again and unlock this profile. Then open this request again.',
 };
 
 const bytesOf = detail => detail.data.toBuffer().toString('hex');
@@ -97,7 +106,8 @@ function DetailPage(a) {
         view.nested ? {label: 'For the ID in the app', value: loaded.nestedName, sub: loaded.nestedName === view.nested ? undefined : view.nested} : null,
         view.nested ? {label: 'Second key number', value: String(view.secondNumber)} : null,
         view.requestID ? {label: 'Request number', value: view.requestID} : null,
-        {label: 'Only this address can open the answer', value: view.encryptTo},
+        {label: 'Only this address can open the keys', value: view.encryptTo},
+        view.encryptedFor ? {label: 'The whole answer is also encrypted for', value: view.encryptedFor} : null,
       ]}
     />
   );
@@ -125,6 +135,7 @@ export default {
       secondNumber: nested ? checkedNativeIndex(d.secondaryDerivationNumber, 'secondary derivation number') : null,
       requestID: d.hasRequestID() ? d.requestID.toIAddress() : null,
       encryptTo: d.encryptResponseToAddress.toAddressString(),
+      encryptedFor: encryptedForOf(request),
       expires: expiryOf(request),
       bytes: bytesOf(detail),
     };
@@ -134,10 +145,11 @@ export default {
     const {CoinDirectory} = require('../../../utils/CoinData/CoinDirectory');
     const {assertShieldedSeedConfigured} = require('../../../utils/crypto/getKeyMaterial');
     const {handleAppEncryptionRequestVDXFObject} = require('../../../utils/deeplink/handlers/appEncryptionRequestHandler');
+    const account = store.getState().authentication.activeAccount;
     try {
-      assertShieldedSeedConfigured(store.getState().authentication.activeAccount, CoinDirectory.getBasicCoinObj(request.signature.systemID.toIAddress()).id);
+      assertShieldedSeedConfigured(account, CoinDirectory.getBasicCoinObj(request.signature.systemID.toIAddress()).id);
     } catch (e) {
-      throw problemError(NO_SEED);
+      throw problemError(account?.seeds?.dlight_private != null ? NOT_LOADED : NO_SEED);
     }
     const {displayProps: p} = await handleAppEncryptionRequestVDXFObject(request, null, index);
     return {appID: p.appScopeID, appName: p.appScopeFqn, nestedName: p.derivationIdFqn};

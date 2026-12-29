@@ -17,15 +17,15 @@ it.each([
 });
 
 it('leaves usual text alone, in any language and with emoji', () => {
-  for (const text of ['I agree.\nLine two\twith a tab', 'Prix : 10\u00a0€, ça va', 'שלום עולם', '你好，世界', 'ok 👍🏽 ❤️ 👨‍👩‍👧 1️⃣', 'two\r\nlines']) {
+  for (const text of ['I agree.\nLine two\twith a tab', 'Prix : 10\u00a0€, ça va', 'שלום עולם', '你好，世界', 'ok 👍🏽 🎉', 'two\r\nlines']) {
     expect(exactParts(text).some(p => p.mark)).toBe(false);
     expect(textRisk(text)).toBeNull();
   }
 });
 
-it('a joiner between letters is no emoji', () => {
-  expect(textRisk(`か${chr(0x200d)}き`)).toBe('hidden');
-  expect(textRisk(`か${chr(0xfe0f)}き`)).toBe('hidden');
+it('a joiner is marked everywhere, also inside an emoji', () => {
+  for (const [a, b] of [['か', 'き'], ['→', '→'], [chr(0x1f130), chr(0x1f131)], ['👨', '👧']]) expect(markedText(`${a}${chr(0x200d)}${b}`)).toBe(`${a}[U+200D]${b}`);
+  expect(textRisk('❤️')).toBe('hidden');
 });
 
 it('marks text that is pushed out of sight, long or empty', () => {

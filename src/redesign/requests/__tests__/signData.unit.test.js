@@ -154,7 +154,7 @@ it('names a file, and never shows encrypted data as text', async () => {
   const {itemsOf} = require('../signItems');
   const [file, locked, empty] = itemsOf(packet({signableObjects: [descriptor([1, 0, 2], {mimeType: 'application/pdf', label: 'bill.pdf'}), descriptor('looks like text', {flags: DataDescriptor.FLAG_ENCRYPTED_DATA}), '']}).data);
   expect(file).toMatchObject({title: 'File', checkFirst: true, text: null});
-  expect(file.extras).toMatchObject([{value: 'bill.pdf'}, {value: 'application/pdf'}]);
+  expect(file.extras).toMatchObject([{label: 'Version and flags', value: '1, 96'}, {value: 'bill.pdf'}, {value: 'application/pdf'}]);
   expect(locked).toMatchObject({title: 'Unreadable data', checkFirst: true, text: null});
   expect(empty).toMatchObject({title: 'Message', summary: 'Empty text', checkFirst: true});
 });
@@ -230,8 +230,8 @@ it('leaves a credential offer to its own sheet, and a packet that asks for no si
 it('a readable item that the row does not say in full is opened before the signature', () => {
   const {itemsOf} = require('../signItems');
   const whole = items => itemsOf(packet({signableObjects: items}).data).map(i => i.whole);
-  expect(whole(['Short text', 'x'.repeat(200), 'two\nlines', '{"pay":100}', descriptor('text'), descriptor('text', {label: 'Rent'}), BINARY])).toEqual([true, false, false, false, true, false, false]);
-  expect(itemsOf(packet({signableObjects: [`[${' '.repeat(5000)}1]`]}).data)[0].checkFirst).toBe(true);
+  expect(whole(['Short text', 'x'.repeat(200), 'two\nlines', '{"pay":100}', descriptor('text'), descriptor('text', {label: 'Rent'}), BINARY])).toEqual([true, false, false, false, false, false, false]);
+  expect(itemsOf(packet({signableObjects: [`[${' '.repeat(1600)}1]`]}).data)[0].checkFirst).toBe(true);
 });
 
 it('an approval is for one ID: with another ID the user checks again', async () => {
@@ -271,4 +271,20 @@ it('keeps the ID while the signing runs, and ends a signing that hangs', async (
     jest.useRealTimers();
   }
   expect(world.posts).toHaveLength(0);
+});
+
+it('names the address that the whole answer is encrypted for', async () => {
+  const {SaplingPaymentAddress} = require('verus-typescript-primitives');
+  const to = new SaplingPaymentAddress({d: Buffer.alloc(11, 4), pkD: Buffer.alloc(32, 4)});
+  const {tree} = await openPacket({}, {encryptResponseToAddress: to});
+  expect(textOf(tree)).toContain('Sent encrypted to');
+  expect(textOf(tree)).toContain(to.toAddressString());
+});
+
+it('a result after the time limit goes nowhere, also when the timer is late', async () => {
+  const {inSendTime} = require('../requestFacts');
+  const clock = jest.spyOn(Date, 'now');
+  const start = Date.now();
+  await expect(inSendTime(() => {}, async () => { clock.mockReturnValue(start + 46000); return 'late'; })).rejects.toMatchObject({code: 'SEND_TIMEOUT', plain: true});
+  clock.mockRestore();
 });

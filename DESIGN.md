@@ -1183,7 +1183,8 @@ the app gets, one row each: "Address for this app only", "Viewing key" (amber),
 "Spending key" (amber, "High risk"), then where it goes. The spending key opens
 first: "Check the spending key", "Allow the spending key", then "Share address
 and spending key". "Details" has the app, the key numbers and who can open the
-answer. A profile with no private seed gets the page "No private address".
+answer. A profile with no private seed gets the page "No private address"; one
+whose private key is not loaded yet "Private address not ready".
 
 Card backup (`types/backup.js`, title "Backup"): the profile, "Locked with your
 password", "Card data is replaced", "Stays with you", and "Write to card". The
@@ -1192,8 +1193,9 @@ tap opens one small sheet at a time (`CardBackupSheets.js`): "Lock the backup"
 the system sheet), then "Backup written" with "Check the card" and "Skip the
 check". A write that stopped half way goes to that check too, as "Card not
 checked"; it counts as a backup only when the card holds it. A card that cannot be written leaves its reason in words above the blue
-button. The result says "Backup written and checked" or "Backup written, not
-checked".
+button. A profile with a second, private seed gets the page "The card cannot
+hold this profile". The result says "Backup written and checked" or "Backup
+written, not checked".
 
 ### Card (welcome card)
 

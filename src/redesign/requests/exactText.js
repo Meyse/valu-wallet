@@ -4,20 +4,14 @@
 // sight with empty lines. Each such character is shown as a mark, for example "[U+202E]", and the
 // character itself is not drawn, so it has no effect on the text on the screen.
 
-// Shows nothing, or moves text. Not here: a tab and a line feed (drawn as they are).
+// Shows nothing, or moves text. No exception for the joiner and the style mark inside an emoji: they are
+// signed too, and nothing shows them (such a text is opened first). Not here: a tab and a line feed (drawn as they are).
 const HIDDEN = [
   [0x00, 0x08], [0x0b, 0x1f], [0x7f, 0x9f], [0xad, 0xad], [0x34f, 0x34f], [0x61c, 0x61c], [0x115f, 0x1160],
   [0x17b4, 0x17b5], [0x180b, 0x180f], [0x200b, 0x200f], [0x2028, 0x202e], [0x2060, 0x206f], [0x2800, 0x2800], [0x3164, 0x3164],
   [0xd800, 0xf8ff], [0xfdd0, 0xfdef], [0xfe00, 0xfe0f], [0xfeff, 0xfeff], [0xffa0, 0xffa0], [0xfff0, 0xffff], [0x13430, 0x1345f], [0x1bca0, 0x1bca3], [0x1d173, 0x1d17a], [0xe0000, 0x10ffff],
 ];
 const within = (list, c) => list.some(([from, to]) => c >= from && c <= to);
-// Pictures only: no letters of any language (Japanese is at 0x3040).
-const EMOJI = [[0x203c, 0x203c], [0x2049, 0x2049], [0x2122, 0x2122], [0x2139, 0x2139], [0x2190, 0x21ff], [0x231a, 0x23ff], [0x24c2, 0x24c2], [0x25aa, 0x27bf], [0x2934, 0x2935], [0x2b00, 0x2bff], [0x3030, 0x3030], [0x303d, 0x303d], [0x3297, 0x3297], [0x3299, 0x3299], [0x1f000, 0x1faff]];
-const isEmoji = c => within(EMOJI, c);
-const EMOJI_STYLE = 0xfe0f;
-const JOINER = 0x200d;
-const KEYCAP = 0x20e3;
-
 const markOf = c => `[U+${c.toString(16).toUpperCase().padStart(4, '0')}]`;
 
 // More empty lines or spaces in a row than this can push text out of sight.
@@ -40,9 +34,7 @@ export function exactParts(text) {
     const c = code(i);
     // A line end of Windows is a line end.
     if (c === 0x0d && code(i + 1) === 0x0a) continue;
-    // The parts of one emoji.
-    const inEmoji = (c === EMOJI_STYLE && (isEmoji(code(i - 1)) || code(i + 1) === KEYCAP)) || (c === JOINER && isEmoji(code(i + 1)) && (isEmoji(code(i - 1)) || (code(i - 1) === EMOJI_STYLE && isEmoji(code(i - 2)))));
-    if (!inEmoji && within(HIDDEN, c)) add(markOf(c), true);
+    if (within(HIDDEN, c)) add(markOf(c), true);
     else add(chars[i], false);
   }
   return parts;

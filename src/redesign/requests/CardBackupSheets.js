@@ -30,7 +30,7 @@ const ERRORS = {
 //     and then the wallet check opens the phrase. A "Lock your wallet" profile has no password to type:
 //     always a password of its own.
 //   stage('hold' | 'writing' | 'reading' | null): Android shows what to do with the card.
-//   isStopped(): the user tapped Cancel since the card sheet came.
+//   isStopped(): the user tapped Cancel in this attempt, or the page is gone.
 //   askCheck(error) -> true (check the card now) or false (done without the check).
 export default forwardRef(function CardBackupSheets(props, ref) {
   const account = useSelector(s => s.authentication.activeAccount);
@@ -50,6 +50,7 @@ export default forwardRef(function CardBackupSheets(props, ref) {
   const cardBusy = useRef(false);
   // Cancel on the card sheet. Kept: it can come before there is an NFC call to stop.
   const cardStopped = useRef(false);
+  const gone = useRef(false);
   const stopCard = () => {
     cardStopped.current = true;
     cancelChipWrite();
@@ -70,21 +71,26 @@ export default forwardRef(function CardBackupSheets(props, ref) {
     clear();
     next.after('ask', () => resolve(value));
   };
-  const open = question =>
-    new Promise(resolve => {
+  const open = question => {
+    // A new attempt: a Cancel of the last one is over.
+    cardStopped.current = false;
+    if (gone.current) return Promise.resolve(null);
+    return new Promise(resolve => {
       pending.current = resolve;
       setAsk(question);
     });
+  };
 
   // The page goes away: no question stays open, and no card is written after it.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
       pending.current?.(null);
       pending.current = null;
       if (cardBusy.current) cancelChipWrite();
-    },
-    [],
-  );
+    };
+  }, []);
   const asksPassword = ask?.kind === 'password';
   useEffect(() => {
     if (!asksPassword || !own) return undefined;
@@ -104,11 +110,10 @@ export default forwardRef(function CardBackupSheets(props, ref) {
       return null;
     },
     stage: now => {
-      if (!cardBusy.current) cardStopped.current = false;
       cardBusy.current = now != null;
-      setStage(now);
+      if (!gone.current) setStage(now);
     },
-    isStopped: () => cardStopped.current,
+    isStopped: () => gone.current || cardStopped.current,
     askCheck: async error => (await open({kind: 'check', error})) === true,
   }));
 

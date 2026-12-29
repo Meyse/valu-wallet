@@ -29,11 +29,22 @@ it('shows what to do with the card, and stops on Cancel and when the page goes a
   expect(hold(tree)).toMatchObject({visible: true, title: 'Hold the card', holdsAction: true});
   await act(async () => ref.current.stage('writing'));
   expect(hold(tree)).toMatchObject({visible: true, title: 'Writing to the card', body: 'Hold still.'});
+  expect(ref.current.isStopped()).toBe(false);
   await act(async () => hold(tree).buttons[0].onPress());
   expect(mockCancel).toHaveBeenCalledTimes(1);
+  expect(ref.current.isStopped()).toBe(true);
+  // A new attempt starts clean.
+  const {current: page} = ref;
+  let answer;
+  await act(async () => { page.unlock().then(v => { answer = v; }); });
+  expect(page.isStopped()).toBe(false);
   await act(async () => ref.current.stage(null));
   expect(hold(tree).visible).toBe(false);
   await act(async () => ref.current.stage('reading'));
   await act(async () => tree.unmount());
   expect(mockCancel).toHaveBeenCalledTimes(2);
+  // Gone for good: the open question ends, a later one too, and nothing is written.
+  expect(answer).toBeNull();
+  expect(page.isStopped()).toBe(true);
+  await expect(page.askCheck()).resolves.toBe(false);
 });
