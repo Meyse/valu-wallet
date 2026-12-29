@@ -38,6 +38,17 @@ const capFor = (style, own) => {
   return own != null ? Math.min(own, cap) : cap;
 };
 
+// Android 14 and later make large text grow less than small text, so a line height (a larger number than its font size)
+// grows less than the letters: at 200 % a 22 / 28 title is drawn as 35 / 37, less than the 1.21 that Inter needs, and
+// Android cuts the last line at the line height: the lower part of g and y was gone (QA on 320 dp, 2026-12-29). So with a
+// larger system text size the line is as high as the font itself says. A text that does not grow keeps its line height.
+const CURVED_SCALE = Platform.OS === 'android' && Platform.Version >= 34;
+const wholeLines = (style, cap, fontScale) => {
+  if (!CURVED_SCALE || !(fontScale > 1) || cap <= 1) return style;
+  const {lineHeight, ...rest} = StyleSheet.flatten(style) ?? {};
+  return lineHeight == null ? style : {...rest, includeFontPadding: false};
+};
+
 // The system text scale as the text uses it (capped at 200 %).
 export function useTextScale() {
   const {fontScale} = useWindowDimensions();
@@ -75,6 +86,7 @@ export const HeaderRegisterContext = createContext(null);
 
 export function Text({fixedLines = false, numberOfLines, maxFontSizeMultiplier, ...props}) {
   const {fontScale} = useWindowDimensions();
+  const cap = capFor(props.style, maxFontSizeMultiplier);
   const wraps = fontScale > 1 && !fixedLines && !props.adjustsFontSizeToFit;
   const register = useContext(HeaderRegisterContext);
   const shown = useRef(null);
@@ -92,8 +104,9 @@ export function Text({fixedLines = false, numberOfLines, maxFontSizeMultiplier, 
     <NativeText
       {...props}
       {...(asSheetTitle ? {ref: headerRef} : null)}
+      style={wholeLines(props.style, cap, fontScale)}
       numberOfLines={wraps ? undefined : numberOfLines}
-      maxFontSizeMultiplier={capFor(props.style, maxFontSizeMultiplier)}
+      maxFontSizeMultiplier={cap}
       allowFontScaling
     />
   );
@@ -107,6 +120,8 @@ export function Text({fixedLines = false, numberOfLines, maxFontSizeMultiplier, 
 export function TextInput({maxFontSizeMultiplier, ...props}) {
   const scheme = useScheme();
   const colors = useColors();
+  const {fontScale} = useWindowDimensions();
+  const cap = capFor(props.style, maxFontSizeMultiplier);
   const lightSelection =
     Platform.OS === 'android' && scheme === 'light' && props.selectionColor
       ? {selectionColor: colors.selection, selectionHandleColor: props.selectionHandleColor ?? props.selectionColor}
@@ -116,8 +131,9 @@ export function TextInput({maxFontSizeMultiplier, ...props}) {
       keyboardAppearance={scheme}
       {...props}
       {...lightSelection}
+      style={wholeLines(props.style, cap, fontScale)}
       // a11y-reason: the default caps of this file (200 %, display text 150 %), see the top.
-      maxFontSizeMultiplier={capFor(props.style, maxFontSizeMultiplier)}
+      maxFontSizeMultiplier={cap}
       allowFontScaling
     />
   );

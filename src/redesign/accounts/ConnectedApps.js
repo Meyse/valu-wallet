@@ -7,7 +7,7 @@ import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {STORAGE_ACCESS_STATE} from '../../utils/appAuthorization/constants';
 import Icon from '../components/Icon';
 import {BACK_SIZE, TopBar, useTopBarTop} from '../components/Layout';
-import {pressedStyle, rippleClip, useRipples} from '../components/press';
+import {pressedStyle, rippleClip, rowInCard, useRipples} from '../components/press';
 import Sheet from '../components/Sheet';
 import {Text} from '../components/Text';
 import ValuButton from '../components/ValuButton';
@@ -73,7 +73,9 @@ function Page({navigation, title, state, children, testID}) {
   );
 }
 
-function AppRow({title, line, onPress, first, testID}) {
+const CARD_SIDE = 16;
+const ROW = rowInCard(CARD_SIDE);
+function AppRow({title, line, onPress, testID}) {
   const {RIPPLE} = useRipples();
   const styles = useStyles();
   return (
@@ -84,7 +86,7 @@ function AppRow({title, line, onPress, first, testID}) {
       accessibilityHint="Shows its phones"
       android_ripple={RIPPLE}
       testID={testID}
-      style={({pressed}) => [rippleClip, styles.row, !first && styles.divider, pressedStyle(pressed, styles.pressed)]}>
+      style={({pressed}) => [rippleClip, styles.row, ROW.both, pressedStyle(pressed, styles.pressed)]}>
       <CredentialTile logo={title.charAt(0).toUpperCase()} />
       <View style={styles.rowText}>
         <Text style={[type.label, styles.text]}>{title}</Text>
@@ -106,9 +108,11 @@ export default function ConnectedApps({navigation}) {
       {!loaded && !error ? <ActivityIndicator color={colors.text} accessibilityLabel="Loading connected apps" testID="connected-apps-loading" /> : null}
       {apps.length ? (
         <>
-          <View style={styles.card} testID="connected-apps-list">
+          <View style={[rippleClip, styles.card]} testID="connected-apps-list">
             {apps.map((app, i) => (
-              <AppRow key={app.key} first={i === 0} title={app.title} line={appLine(app)} onPress={() => open({appKey: app.key})} testID={`connected-app-${app.appID}`} />
+              <View key={app.key} style={i > 0 && styles.divider}>
+                <AppRow title={app.title} line={appLine(app)} onPress={() => open({appKey: app.key})} testID={`connected-app-${app.appID}`} />
+              </View>
             ))}
           </View>
           <Text style={[type.body, styles.muted]}>Tap an app to see its phones or disconnect it.</Text>
@@ -132,9 +136,11 @@ export default function ConnectedApps({navigation}) {
           <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
             Storage to check
           </Text>
-          <View style={styles.card}>
+          <View style={[rippleClip, styles.card]}>
             {unassigned.map((s, i) => (
-              <AppRow key={s.key} first={i === 0} title={s.title} line="Valu Wallet cannot find its app." onPress={() => open({storageKey: s.key})} testID={`connected-storage-${s.storageID}`} />
+              <View key={s.key} style={i > 0 && styles.divider}>
+                <AppRow title={s.title} line="Valu Wallet cannot find its app." onPress={() => open({storageKey: s.key})} testID={`connected-storage-${s.storageID}`} />
+              </View>
             ))}
           </View>
         </>
@@ -220,6 +226,7 @@ function ActionSheet({state}) {
       onClose={state.dismiss}
       swipe={phase !== 'sending'}
       holdsAction
+      facts
       icon={<Icon name={phase === 'done' ? 'send48' : 'shieldAlertYellow'} />}
       title={phase === 'part' ? 'Sent in part' : phase === 'done' ? (action.kind === 'add' ? 'Added to your wallet' : action.already ? 'Already done' : action.kind === 'storage' ? 'Take back sent' : 'Disconnect sent') : phase === 'failed' ? 'This did not work' : action?.title ?? ''}
       body={phase === 'part' ? `Each network needs a payment of its own, and not all were sent.${action.unsure ? ' The last one may have gone out too: the network did not say.' : ''} After they confirm, refresh. Then choose the same action again if it is not finished.` : phase === 'done' ? doneWords : phase === 'failed' ? action.error : action?.body}
@@ -304,7 +311,7 @@ const useStyles = themedStyles(colors => ({
   text: {color: colors.text},
   muted: {color: colors.textSecondary},
   error: {color: colors.error},
-  card: {borderRadius: 24, backgroundColor: colors.surfaceCard, paddingHorizontal: 16},
+  card: {borderRadius: 24, backgroundColor: colors.surfaceCard, paddingHorizontal: CARD_SIDE},
   row: {flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 68, paddingVertical: 14},
   rowText: {flex: 1, gap: 2},
   divider: {borderTopWidth: 1, borderTopColor: colors.borderSubtle},

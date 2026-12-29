@@ -5,7 +5,7 @@ import React, {useState} from 'react';
 import {Image, Pressable, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import Icon from '../components/Icon';
-import {rippleClip, useRipples} from '../components/press';
+import {rippleClip, rowInCard, useRipples} from '../components/press';
 import {radius, type} from '../theme/tokens';
 import {themedStyles} from '../theme/theme';
 import {FactRow, InfoRow} from '../requests/parts';
@@ -21,6 +21,8 @@ import {confirmSentence} from './shareResponse';
 export const plainCriterion = c => (c?.text != null && plainFactShown(c.text, c.key) != null ? {...c, text: plainFactShown(c.text, c.key)} : c);
 
 // The last row of the first page: every field, one level down.
+const CARD_SIDE = 16;
+const ROW = rowInCard(CARD_SIDE);
 function AllFieldsRow({count, onPress}) {
   const {RIPPLE} = useRipples();
   const styles = useStyles();
@@ -32,7 +34,7 @@ function AllFieldsRow({count, onPress}) {
       accessibilityLabel={label}
       accessibilityHint="Shows every field that is sent"
       android_ripple={RIPPLE}
-      style={[rippleClip, styles.moreRow]}
+      style={[rippleClip, styles.moreRow, ROW.both]}
       testID="share-all-fields">
       <Text style={[type.body, styles.text, styles.flex]}>{label}</Text>
       <Icon name="chevronRightSmall" />
@@ -152,7 +154,7 @@ export function AlsoConfirms({ask, kindWord}) {
 export function FirstFields({fields, partial, count, onAll, nameOf, system}) {
   const styles = useStyles();
   return (
-    <View style={styles.rows} testID={partial ? 'share-sent-fields' : 'share-first-fields'}>
+    <View style={[rippleClip, styles.rows]} testID={partial ? 'share-sent-fields' : 'share-first-fields'}>
       {fields.map((f, index) => (
         <FieldRow key={f.key} f={f} divided={index > 0} asked required={partial} nameOf={nameOf} system={system} />
       ))}
@@ -175,7 +177,7 @@ export function FieldGroups({groups, nameOf, system}) {
           <Text style={[type.label, styles.text]} accessibilityRole="header">
             {g.title}
           </Text>
-          <View style={styles.rows}>
+          <View style={[rippleClip, styles.rows]}>
             {g.fields.map((f, index) => (
               <FieldRow key={f.key} f={f} divided={index > 0} nameOf={nameOf} system={system} />
             ))}
@@ -211,7 +213,7 @@ const useStyles = themedStyles(colors => ({
   moreRow: {flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingVertical: 12},
   pageGroups: {gap: 24},
   fieldGroup: {gap: 8},
-  rows: {borderRadius: radius.lg, backgroundColor: colors.fillSubtle, paddingHorizontal: 16},
+  rows: {borderRadius: radius.lg, backgroundColor: colors.fillSubtle, paddingHorizontal: CARD_SIDE},
   rowDivider: {borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border},
   dataRowStacked: {gap: 4, paddingVertical: 12},
   // A row of "All fields" that is a sentence, not a field (the salt row).

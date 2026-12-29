@@ -9,7 +9,7 @@ import {Text, TEXT_FIELD_LABEL, TextInput, useStacked} from '../components/Text'
 import Icon from '../components/Icon';
 import CopyButton from '../components/CopyButton';
 import ValuButton from '../components/ValuButton';
-import {rippleClip, useRipples} from '../components/press';
+import {rippleClip, rowInCard, useRipples} from '../components/press';
 import {radius, type} from '../theme/tokens';
 import {themedStyles, useColors} from '../theme/theme';
 import {ProfileIcon, ProfilePhoto} from '../accounts/AccountUi';
@@ -20,6 +20,10 @@ import {FieldGroup} from '../credentials/sheetKeyboard';
 import {signedAtText} from '../credentials/shareFields';
 import {exactParts, piecesOf} from './exactText';
 import {midSentence} from './words';
+
+// The rows of a card (styles.rows).
+const CARD_SIDE = 16;
+const ROW = rowInCard(CARD_SIDE);
 
 const initialOf = name => (name || '?').charAt(0).toUpperCase();
 
@@ -37,6 +41,15 @@ export function RequesterPill({name, onPress, signature = 'valid', testID = 'req
   const styles = useStyles();
   const words = SIGNATURE[signature];
   const spoken = `${name}, ${midSentence(words)}`;
+  // Large system text: the marks stand beside the second line, so the name has the width ("VRSCTEST@" broke inside).
+  const stacked = useStacked();
+  const marks = (
+    <>
+      {signature === 'valid' ? <Icon name="lockSmall" /> : null}
+      {onPress ? <Icon name="chevronRightSmall" /> : null}
+    </>
+  );
+  const state = <Text style={[type.caption, stacked && styles.flex, signature === 'invalid' ? styles.errorText : styles.muted]}>{words}</Text>;
   const content = (
     <>
       <View style={styles.requesterTile}>
@@ -45,10 +58,16 @@ export function RequesterPill({name, onPress, signature = 'valid', testID = 'req
       <View style={styles.flex}>
         {/* Who asks is safety information: the whole name, on more lines when it is long. */}
         <Text style={[type.label, styles.text]}>{breakAtDots(name)}</Text>
-        <Text style={[type.caption, signature === 'invalid' ? styles.errorText : styles.muted]}>{words}</Text>
+        {stacked ? (
+          <View style={styles.requesterState}>
+            {state}
+            {marks}
+          </View>
+        ) : (
+          state
+        )}
       </View>
-      {signature === 'valid' ? <Icon name="lockSmall" /> : null}
-      {onPress ? <Icon name="chevronRightSmall" /> : null}
+      {stacked ? null : marks}
     </>
   );
   if (!onPress) {
@@ -110,12 +129,12 @@ export function Heading({title, body, titleTestID = 'request-headline', bodyTest
   const styles = useStyles();
   return (
     <View style={styles.headline}>
-      <Text style={[type.titleSmall, styles.text]} accessibilityRole="header" testID={titleTestID}>
-        {title}
+      <Text style={[type.titleSmall, styles.text]} accessibilityRole="header" accessibilityLabel={title} testID={titleTestID}>
+        {breakAtDots(title)}
       </Text>
       {body ? (
-        <Text style={[type.body, styles.muted]} testID={bodyTestID}>
-          {body}
+        <Text style={[type.body, styles.muted]} accessibilityLabel={body} testID={bodyTestID}>
+          {breakAtDots(body)}
         </Text>
       ) : null}
     </View>
@@ -141,24 +160,44 @@ export function IdRow({identity, verb = 'Answer as', onPress, testID = 'request-
   const profile = useOpenProfile();
   const named = !!profile?.name && profile.name !== identity.name;
   const spoken = `${verb} ${identity.spoken ?? identity.name}${named ? `, profile ${profile.name}` : ''}`;
-  const content = (
+  // Large system text: the names go under the pictures, at full width.
+  const stacked = useStacked();
+  const photo = <ProfilePhoto size={40} uri={profile?.photo ?? null} name={profile?.name ?? identity.name} />;
+  const names = (
+    <View style={!stacked && styles.flex}>
+      <Text style={[type.label, styles.text]}>{named ? profile.name : breakAtDots(identity.name)}</Text>
+      {named ? (
+        <Text style={[type.bodySmall, styles.muted]} numberOfLines={1} ellipsizeMode="middle">
+          {breakAtDots(identity.name)}
+        </Text>
+      ) : null}
+    </View>
+  );
+  const marks = (
     <>
-      <ProfilePhoto size={40} uri={profile?.photo ?? null} name={profile?.name ?? identity.name} />
-      <View style={styles.flex}>
-        <Text style={[type.label, styles.text]}>{named ? profile.name : identity.name}</Text>
-        {named ? (
-          <Text style={[type.bodySmall, styles.muted]} numberOfLines={1} ellipsizeMode="middle">
-            {identity.name}
-          </Text>
-        ) : null}
-      </View>
       {profile?.icon ? <ProfileIcon icon={profile.icon} size={32} /> : null}
       {onPress ? <Icon name="chevronRightSmall" /> : null}
     </>
   );
+  const content = stacked ? (
+    <>
+      <View style={styles.idPictures}>
+        {photo}
+        <View style={styles.flex} />
+        {marks}
+      </View>
+      {names}
+    </>
+  ) : (
+    <>
+      {photo}
+      {names}
+      {marks}
+    </>
+  );
   if (!onPress) {
     return (
-      <View style={styles.idRow} accessible accessibilityLabel={spoken} testID={testID}>
+      <View style={[styles.idRow, stacked && styles.idStacked]} accessible accessibilityLabel={spoken} testID={testID}>
         {content}
       </View>
     );
@@ -170,7 +209,7 @@ export function IdRow({identity, verb = 'Answer as', onPress, testID = 'request-
       accessibilityLabel={spoken}
       accessibilityHint="Shows your other IDs that can answer"
       android_ripple={RIPPLE}
-      style={[rippleClip, styles.idRow]}
+      style={[rippleClip, styles.idRow, stacked && styles.idStacked]}
       testID={testID}>
       {content}
     </Pressable>
@@ -188,12 +227,13 @@ export function Choice({label, detail, selected, disabled = false, onPress, test
       disabled={disabled}
       accessibilityRole="radio"
       accessibilityState={{checked: selected, disabled}}
+      accessibilityLabel={[label, detail].filter(Boolean).join(', ')}
       testID={testID}
       android_ripple={RIPPLE}
       style={[rippleClip, styles.choice, selected && styles.choiceSelected]}>
       <View style={styles.flex}>
         <Text style={[type.label, disabled ? styles.muted : styles.text]} numberOfLines={1} ellipsizeMode="middle">
-          {label}
+          {breakAtDots(label)}
         </Text>
         {detail ? (
           <Text style={[type.caption, styles.muted]} numberOfLines={disabled ? undefined : 1}>
@@ -212,7 +252,7 @@ export function Choice({label, detail, selected, disabled = false, onPress, test
 export function RowsCard({children, testID}) {
   const styles = useStyles();
   return (
-    <View style={styles.rows} testID={testID}>
+    <View style={[rippleClip, styles.rows]} testID={testID}>
       {Children.toArray(children).map((child, index) => (
         // The line is a view of its own: a view around some rows only made these rows differ for a screen reader.
         <React.Fragment key={child.key ?? index}>
@@ -228,7 +268,10 @@ const LONG_TOKEN = /\S{18,}/;
 // Only a value that is one long word (an address, a hash) is shortened. A sentence with a long name in it wraps: cut in
 // the middle it would lose its meaning. So does the name of an ID ("TestBob.antafri.VRSCTEST@"), at its dots.
 const isLongToken = text => typeof text === 'string' && /^\S{17,}[^\s@]$/.test(text);
-const lineLimit = (text, open) => (!open && isLongToken(text) ? 1 : undefined);
+// Android draws the end of a text that is shortened in the middle past its box, so the last letters of an address were cut
+// at the edge of the card. An address (i and R: 34 characters) needs no shortening: it takes one line, or two on a small phone.
+const isCut = text => isLongToken(text) && !(Platform.OS === 'android' && text.length <= 40);
+const lineLimit = (text, open) => (!open && isCut(text) ? 1 : undefined);
 const wrapped = text => (isLongToken(text) ? text : breakAtDots(text));
 
 // The disc colours of a row: a thing that happens or leaves, a key or a lock, a risk, a quiet fact.
@@ -248,7 +291,7 @@ export function InfoRow({icon = 'lockSmall', tone = 'action', label, value, sub,
   // Large system text (130 % and up): the word goes under the value, so the value keeps the width.
   const stacked = useStacked();
   const wordText = word ? <Text style={[type.bodySmall, wordTone === 'warning' ? styles.warningText : styles.muted]}>{word}</Text> : null;
-  const long = !onPress && !whole && (isLongToken(value) || isLongToken(sub));
+  const long = !onPress && !whole && (isCut(value) || isCut(sub));
   const spoken = [label, value, sub, word ? word.toLowerCase() : null].filter(Boolean).join(', ');
   const press = onPress ?? (long ? () => setOpen(o => !o) : undefined);
   const copies = copy && !onPress && (LONG_TOKEN.test(value ?? '') || (!!sub && LONG_TOKEN.test(sub)));
@@ -261,13 +304,13 @@ export function InfoRow({icon = 'lockSmall', tone = 'action', label, value, sub,
       accessibilityLabel={spoken}
       accessibilityHint={onPress ? hint : long ? (open ? 'Shortens the value' : 'Shows the full value') : undefined}
       android_ripple={press ? RIPPLE : undefined}
-      style={[rippleClip, styles.infoRow, copies && styles.flex]}
+      style={[rippleClip, styles.infoRow, copies ? [styles.flex, ROW.left] : ROW.both]}
       testID={testID}>
       <View style={[styles.disc, {backgroundColor: colors[DISC[tone] ?? DISC.action]}]}>
         <Icon name={icon} size={20} color={colors.textOnAccent} />
       </View>
       <View style={styles.infoText}>
-        <Text style={[type.label, styles.text]}>{label}</Text>
+        <Text style={[type.label, styles.text]}>{breakAtDots(label)}</Text>
         {value ? (
           <Text style={[type.body, styles.muted]} numberOfLines={lineLimit(value, !long || open)} ellipsizeMode="middle">
             {wrapped(value)}
@@ -300,7 +343,7 @@ export function FactRow({label, value, sub, note, noteTestID, copy = false}) {
   const stacked = useStacked();
   const long = LONG_TOKEN.test(value) || (!!sub && LONG_TOKEN.test(sub));
   // Only a value that a tap opens is cut.
-  const opens = isLongToken(value) || isLongToken(sub);
+  const opens = isCut(value) || isCut(sub);
   if (!long && !sub) {
     return (
       <View style={stacked ? styles.factStacked : styles.fact}>
@@ -318,7 +361,7 @@ export function FactRow({label, value, sub, note, noteTestID, copy = false}) {
       accessibilityLabel={[label, value, sub, note].filter(Boolean).join(', ')}
       accessibilityHint={opens ? (open ? 'Shortens the value' : 'Shows the full value') : undefined}
       android_ripple={opens ? RIPPLE : undefined}
-      style={[rippleClip, styles.factStacked, copy && long && styles.flex]}>
+      style={[rippleClip, styles.factStacked, copy && long ? [styles.flex, ROW.left] : ROW.both]}>
       <Text style={[type.body, styles.muted]}>{label}</Text>
       <Text style={[type.bodyStrong, styles.text]} numberOfLines={lineLimit(value, open)} ellipsizeMode="middle">
         {wrapped(value)}
@@ -386,7 +429,9 @@ export function Notice({text, action, testID = 'request-notice'}) {
   const styles = useStyles();
   return (
     <View style={styles.notice} testID={testID} accessibilityLiveRegion="polite">
-      <Text style={[type.body, styles.text]}>{text}</Text>
+      <Text style={[type.body, styles.text]} accessibilityLabel={text}>
+        {breakAtDots(text)}
+      </Text>
       {action ? <ValuButton label={action.label} variant="subtle" onPress={action.onPress} testID={action.testID} /> : null}
     </View>
   );
@@ -507,7 +552,9 @@ export function ProblemState({title, text, children, testID = 'request-problem'}
       <Text style={[type.title, styles.text]} accessibilityRole="header">
         {title}
       </Text>
-      <Text style={[type.body, styles.muted]}>{text}</Text>
+      <Text style={[type.body, styles.muted]} accessibilityLabel={text}>
+        {breakAtDots(text)}
+      </Text>
       {children}
     </View>
   );
@@ -545,12 +592,15 @@ const useStyles = themedStyles(colors => ({
     borderWidth: 1,
     borderColor: colors.borderSubtle,
   },
+  requesterState: {flexDirection: 'row', alignItems: 'center', gap: 12},
   requesterTile: {width: 40, height: 40, borderRadius: 12, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center'},
   requesterTileLarge: {width: 56, height: 56, borderRadius: 14},
   requesterHead: {alignItems: 'center', gap: 8},
   headline: {gap: 4},
   // The ID that answers: photo, names, profile icon (Figma: no card, 16 at the sides).
   idRow: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, minHeight: 48},
+  idStacked: {flexDirection: 'column', alignItems: 'stretch', gap: 8},
+  idPictures: {flexDirection: 'row', alignItems: 'center', gap: 12},
   choice: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -561,7 +611,7 @@ const useStyles = themedStyles(colors => ({
     borderColor: colors.border,
   },
   choiceSelected: {backgroundColor: colors.fillChosenAccent, borderColor: colors.accent},
-  rows: {borderRadius: radius.lg, backgroundColor: colors.fillSubtle, paddingHorizontal: 16},
+  rows: {borderRadius: radius.lg, backgroundColor: colors.fillSubtle, paddingHorizontal: CARD_SIDE},
   rowDivider: {height: StyleSheet.hairlineWidth, backgroundColor: colors.border},
   // A row in the Figma request form: a 32 round tile, label and value, a word at the right.
   infoRow: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, minHeight: 64},

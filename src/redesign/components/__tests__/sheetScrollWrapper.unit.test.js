@@ -68,3 +68,47 @@ it('Android: no grabber space, the drawn handle instead, and the content scrolls
   expect(viewsWith(tree, s => s.height === 36).length).toBeGreaterThan(0);
   expect(tree.root.findAllByType(RN.ScrollView)).toHaveLength(1);
 });
+
+// Request sheets, QA round 1 on 360 x 640: the total, the warning or the fee was under the edge, and nothing said so.
+describe('a question with facts', () => {
+  const at = (height, facts) => {
+    jest.resetModules();
+    const RN = require('react-native');
+    RN.Platform.OS = 'ios';
+    jest.spyOn(RN, 'useWindowDimensions').mockReturnValue({width: 360, height, scale: 3, fontScale: 1});
+    const React = require('react');
+    const renderer = require('react-test-renderer');
+    const {default: Sheet} = require('../Sheet');
+    let tree;
+    renderer.act(() => {
+      tree = renderer.create(<Sheet visible title="Pay 0.01?" facts={facts} icon={<RN.View testID="mark" />} buttons={[{label: 'Pay'}, {label: 'Cancel'}]} onClose={() => {}} />);
+    });
+    renderer.act(() => jest.runOnlyPendingTimers());
+    renderer.act(() => jest.runOnlyPendingTimers());
+    return {tree, RN, act: renderer.act};
+  };
+  const mark = tree => tree.root.findAll(n => n.props.testID === 'mark')[0].props.size;
+
+  it('takes less space on a short screen, and only there', () => {
+    expect(mark(at(640, true).tree)).toBe(32);
+    expect(viewsWith(at(640, true).tree, s => s.gap === 48)).toHaveLength(0);
+    expect(mark(at(915, true).tree)).toBeUndefined();
+    expect(mark(at(640, false).tree)).toBeUndefined();
+  });
+
+  it('shows a line above the buttons while there is more to read', () => {
+    const {tree, RN, act} = at(640, true);
+    const scroll = () => tree.root.findByType(RN.ScrollView);
+    const line = () => styleOf(scroll()).borderBottomColor;
+    act(() => {
+      scroll().props.onLayout({nativeEvent: {layout: {height: 300}}});
+      scroll().props.onContentSizeChange(312, 280);
+    });
+    expect(line()).toBe('transparent');
+    act(() => scroll().props.onContentSizeChange(312, 420));
+    expect(line()).not.toBe('transparent');
+    expect(scroll().props.persistentScrollbar).toBe(true);
+    act(() => scroll().props.onScroll({nativeEvent: {contentOffset: {y: 120}}}));
+    expect(line()).toBe('transparent');
+  });
+});

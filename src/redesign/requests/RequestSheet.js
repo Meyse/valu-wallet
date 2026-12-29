@@ -842,6 +842,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         swipe={!working}
         // Android: drawn by the app, so no drag hides it while the action runs.
         holdsAction
+        facts
         icon={<Icon name={confirm?.warning ? 'shieldAlertYellow' : 'send48'} />}
         title={confirm?.title ?? ''}
         body={confirm?.body}
