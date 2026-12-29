@@ -25,7 +25,7 @@ import {NOTIFICATION_TYPE_VERUSID_FAILED, VERUSID_SERVICE_ID} from '../../../uti
 import {withTimeLimit} from '../../credentials/credentialRequests';
 import {readValuIdStrict} from '../../state/profileLook';
 import {PROBLEM, problemError} from '../problems';
-import {ASKED_BEFORE, orderRef, patchNewId, reserveNewId} from './store';
+import {answersOrder, ASKED_BEFORE, orderFacts, orderRef, patchNewId, reserveNewId} from './store';
 
 export const ASK_TIME_LIMIT_MS = 45000;
 
@@ -148,14 +148,6 @@ async function assertNotAskedElsewhere(record, accountHash) {
   if (free || (pending && pending.status !== NOTIFICATION_TYPE_VERUSID_FAILED)) throw Object.assign(new Error('Asked before'), {code: ASKED_BEFORE, record});
 }
 
-// The signed "no" names this very order: the same address, request, name and time.
-function answersOrder(reply, order) {
-  const asked = reply?.decision?.request;
-  const a = asked?.challenge;
-  const b = order.challenge;
-  return asked?.signing_address === order.signing_address && a?.challenge_id === b.challenge_id && a.name === b.name && Number(a.created_at) === b.created_at;
-}
-
 const plain = message => Object.assign(new Error(message), {plain: true});
 
 // Asks for the ID. Resolves to {record, clear}: clear false when the requester gave no clear answer (the ID
@@ -191,6 +183,7 @@ export async function askForId({ctx, name, request, hex, link = null, requester,
     requester,
     ref: orderRef(offer),
     uid: getUid(),
+    order: orderFacts(order),
     hex,
     link,
     only: offer.only,
@@ -237,7 +230,7 @@ export async function askForId({ctx, name, request, hex, link = null, requester,
     await withTimeLimit(handleProvisioningResponse(coin, reply.data, ctx.maker, record.uid, record.iAddress, fqn, offer.signerID, () => {}, requestContext));
   } catch (e) {
     // Its signature holds, but it can be the answer to another order.
-    if (e?.code !== PROVISIONING_FAILED || !answersOrder(reply.data, order)) return {record, clear: false};
+    if (e?.code !== PROVISIONING_FAILED || !answersOrder(reply.data, record.order)) return {record, clear: false};
     await release();
     if (e.errorKey === LOGIN_CONSENT_PROVISIONING_ERROR_KEY_NAMETAKEN.vdxfid) throw refusal('unavailable');
     throw plain(`${requester} could not make this ID. Try another name, or try again later.`);

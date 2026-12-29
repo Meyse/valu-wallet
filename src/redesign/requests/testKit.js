@@ -91,6 +91,7 @@ const instance = {post: (url, body) => rpc(url, body), interceptors: {request: {
 const axios = {
   create: () => instance,
   isAxiosError: e => e?.isAxiosError === true,
+  get: async url => ({status: 200, data: await world.onGet?.(url)}),
   // The server that gets the answer.
   post: async (url, body, options) => {
     if (url.startsWith(RPC_URL)) return rpc(url, body);
@@ -157,7 +158,7 @@ export const accountOf = account;
 // A new world: signed in on a testnet profile with ALICE. Returns the scope of the profile's session, as
 // Home binds it (bindKeptRequests).
 export function resetWorld({linked = [ALICE]} = {}) {
-  Object.assign(world, {rpc: [], posts: [], actions: [], linked, file: {}, offline: false, fileFails: false, onPost: null, onFile: null, rpcHold: null, onDispatch: null, chain: []});
+  Object.assign(world, {rpc: [], posts: [], actions: [], linked, file: {}, offline: false, fileFails: false, onPost: null, onGet: null, onFile: null, rpcHold: null, onDispatch: null, chain: []});
   setState({
     authentication: {signedIn: true, activeAccount: account('A'), accounts: [account('A')], sessionEpoch: 1},
     deeplink: {id: null, data: null, url: null, parsingUrl: false, requestId: 1, passthrough: null},

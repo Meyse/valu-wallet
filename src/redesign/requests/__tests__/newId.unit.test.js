@@ -425,6 +425,10 @@ it('an ID that somebody else can also sign with is not linked, and the row says 
   mockService.pending_ids.VRSCTEST[DORA.iAddress] = {status: 'x', notificationUid: kept()[0].uid};
   await checkNewIds({getState: mockStore.getState});
   expect(mockService.pending_ids.VRSCTEST).toEqual({});
+  // The old list on the screen is refreshed at each check, also with nothing left to remove.
+  world.actions = [];
+  await checkNewIds({getState: mockStore.getState});
+  expect(world.actions.some(x => x.type === 'SET_PENDING_VERUSIDS')).toBe(true);
   const home = await row();
   expect(textOf(home.tree)).toContain('Your ID is not only yours');
   await home.close();
@@ -498,9 +502,16 @@ it('a requester that says "failed" later: the row says so', async () => {
   await askFor((await openForm(hex)).tree, 'dora');
   await until(() => kept()[0]?.status === 'pending');
   const {NOTIFICATION_TYPE_VERUSID_FAILED} = require('../../../utils/constants/services');
-  mockService.pending_ids.VRSCTEST[DORA.iAddress].status = NOTIFICATION_TYPE_VERUSID_FAILED;
+  Object.assign(mockService.pending_ids.VRSCTEST[DORA.iAddress], {status: NOTIFICATION_TYPE_VERUSID_FAILED, infoUri: 'https://kaffee.example/info'});
+  const order = JSON.parse(JSON.stringify(orders()[0].body));
+  const no = {state: LOGIN_CONSENT_PROVISIONING_RESULT_STATE_FAILED.vdxfid};
+  // The signed "no" is about an earlier order of the same ID: this one may still come.
+  world.onGet = () => answerOf({...order, challenge: {...order.challenge, created_at: order.challenge.created_at - 60}}, no);
   await checkNewIds({getState: mockStore.getState});
-  expect(kept()[0].status).toBe('failed');
+  expect(kept()[0].status).toBe('pending');
+  world.onGet = () => answerOf(order, no);
+  await checkNewIds({getState: mockStore.getState});
+  expect(kept()[0]).toMatchObject({status: 'failed', reason: 'refused'});
   // The chain has it after all.
   world.chain = [DORA];
   await checkNewIds({getState: mockStore.getState});

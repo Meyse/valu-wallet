@@ -9,6 +9,7 @@
 //   no answer from the network -> no change.
 // A failed one is still looked for: a provider's "failed" does not prove that the ID was never made.
 // The link is the one of the free Valu ID and of the old screens (state/valuIdClaim.js linkToProfile).
+import {primitives} from 'verusid-ts-client';
 import {useCallback, useRef} from 'react';
 import {useFocusEffect} from '@react-navigation/native';
 import {useSelector, useStore} from 'react-redux';
@@ -17,13 +18,14 @@ import {requestServiceStoredData} from '../../../utils/auth/authBox';
 import {CoinDirectory} from '../../../utils/CoinData/CoinDirectory';
 import VrpcProvider from '../../../utils/vrpc/vrpcInterface';
 import {getIdentity} from '../../../utils/api/channels/verusid/callCreators';
+import {verifyIdProvisioningResponse} from '../../../utils/api/channels/vrpc/requests/verifyIdProvisioningResponse';
 import {NOTIFICATION_TYPE_VERUSID_FAILED, VERUSID_SERVICE_ID} from '../../../utils/constants/services';
 import {dispatchRemoveNotification} from '../../../actions/actions/notifications/dispatchers/notifications';
 import {updatePendingVerusIds} from '../../../actions/actions/channels/verusid/dispatchers/VerusidWalletReduxManager';
 import {deleteProvisionedIds} from '../../../actions/actions/services/dispatchers/verusid/verusid';
 import {linkToProfile, recheckDelay} from '../../state/valuIdClaim';
 import {markAnswered, withTimeLimit} from '../../credentials/credentialRequests';
-import {changeNewIds, isOnItsWay, loadNewIds, newIdsOf, patchNewId, sameId, useNewIds} from './store';
+import {answersOrder, changeNewIds, isOnItsWay, loadNewIds, newIdsOf, patchNewId, sameId, useNewIds} from './store';
 
 export const UNCONFIRMED_LIMIT_MS = 60 * 60 * 1000;
 const ONE_CHECK_MS = 60 * 1000;
@@ -48,13 +50,28 @@ async function onChain(record, account) {
   }
 }
 
+// The poller checks who signed a later "failed", not which order it is about. So it is read and checked again
+// here before the user may ask for the ID a second time.
+async function saysNoToThisOrder(record, entry) {
+  if (!entry.infoUri) return false;
+  try {
+    const axios = require('axios').default ?? require('axios');
+    const {data} = await withTimeLimit(axios.get(entry.infoUri));
+    if (!(await withTimeLimit(verifyIdProvisioningResponse(CoinDirectory.findCoinObj(record.network), data)))) return false;
+    const {signing_id: signer, decision} = new primitives.LoginConsentProvisioningResponse(data);
+    return signer === entry.signingId && decision?.result?.state === primitives.LOGIN_CONSENT_PROVISIONING_RESULT_STATE_FAILED.vdxfid && answersOrder(data, record.order);
+  } catch (e) {
+    return false;
+  }
+}
+
 // What the wallet keeps of the requester's signed answers: 'failed', 'confirmed', 'nothing', or null (not read).
 async function requesterSays(record) {
   try {
     const data = await requestServiceStoredData(VERUSID_SERVICE_ID);
     const entry = data?.pending_ids?.[record.network]?.[record.iAddress];
     // Only the entry that the answer to this very order made: an earlier order of the same ID can leave one.
-    return !entry || record.uid == null || entry.notificationUid !== record.uid ? 'nothing' : entry.status === NOTIFICATION_TYPE_VERUSID_FAILED ? 'failed' : 'confirmed';
+    return !entry || record.uid == null || entry.notificationUid !== record.uid ? 'nothing' : entry.status === NOTIFICATION_TYPE_VERUSID_FAILED && (await saysNoToThisOrder(record, entry)) ? 'failed' : 'confirmed';
   } catch (e) {
     return null;
   }
@@ -65,10 +82,9 @@ async function dropFromOldScreens(record, scope) {
   try {
     const data = await requestServiceStoredData(VERUSID_SERVICE_ID);
     const entry = data?.pending_ids?.[record.network]?.[record.iAddress];
-    if (!entry) return true;
-    const uid = entry.notificationUid;
-    if (uid != null) await dispatchRemoveNotification(uid);
-    await deleteProvisionedIds(record.iAddress, record.network, {sessionScope: scope});
+    if (entry?.notificationUid != null) await dispatchRemoveNotification(entry.notificationUid);
+    if (entry) await deleteProvisionedIds(record.iAddress, record.network, {sessionScope: scope});
+    // Always: an earlier refresh can have failed after the entry was gone.
     await updatePendingVerusIds({sessionScope: scope});
     return true;
   } catch (e) {

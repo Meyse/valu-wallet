@@ -3,7 +3,7 @@
 // record and its own Home row, and nothing here reads or writes it.
 // Where: a data type of its own in the profile's encrypted file, by the rules of the open requests
 // (credentials/credentialRequests.js, "Kept per profile"). No key and no secret is in it.
-//   {iAddress, network, systemID, fqn, requester, ref, uid, hex, link, only, status, reason,
+//   {iAddress, network, systemID, fqn, requester, ref, uid, order, hex, link, only, status, reason,
 //    at, endedAt, cleanup, hidden}
 //   status  'asked':   written just BEFORE the order goes out. What the requester did with it is not known.
 //           'pending': the requester confirmed it with a signed answer.
@@ -13,6 +13,7 @@
 //                      'shared': it was made, but this profile is not the only one that can sign with it.
 //   ref     the order it came from (orderRef: the requester and its own request ID, so a request that is
 //           signed again is the same one).
+//   order   what names this very order (orderFacts): a signed "no" counts only when it is about it.
 //   uid     the number of this order: the notificationUid of the pending entry that its answer makes. hex, link: to open that request again.
 // An ID is reserved in one write under the file lock, against what the file holds at that moment, so
 // two taps, two sheets or an app restart never ask twice for one ID, or twice with one request.
@@ -46,6 +47,7 @@ export function prunedIds(doc, now = Date.now()) {
       requester: text(r.requester) ?? 'The requester',
       ref: text(r.ref),
       uid: Number.isFinite(r.uid) ? r.uid : null,
+      order: r.order ? orderFacts({signing_address: r.order.address, challenge: {challenge_id: r.order.id, name: r.order.name, created_at: r.order.at}}) : null,
       hex: typeof r.hex === 'string' && r.hex.length <= HEX_MAX && /^[0-9a-f]+$/i.test(r.hex) ? r.hex : null,
       link: text(r.link),
       only: r.only === true,
@@ -57,6 +59,18 @@ export function prunedIds(doc, now = Date.now()) {
       hidden: r.hidden === true,
     }));
 }
+
+// The facts of a LoginConsentProvisioningRequest that make it this one and no other.
+export const orderFacts = request => ({
+  address: request?.signing_address ?? null,
+  id: request?.challenge?.challenge_id ?? null,
+  name: request?.challenge?.name ?? null,
+  at: Number(request?.challenge?.created_at) || null,
+});
+export const answersOrder = (reply, order) => {
+  const asked = orderFacts(reply?.decision?.request);
+  return !!order && ['address', 'id', 'name', 'at'].every(k => asked[k] != null && asked[k] === order[k]);
+};
 
 export const isOnItsWay = r => r?.status === 'asked' || r?.status === 'pending';
 export const mayAskAgain = r => r.status === 'failed' && r.reason === 'refused';
