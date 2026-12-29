@@ -36,7 +36,7 @@ const SERVICE = 'verusid_service';
 const FEE = 10000;
 const keyOf = n => ECPair.fromPrivateKeyBuffer(Buffer.alloc(32, n), networks.verustest);
 export const KEYS = {user: keyOf(2), app: keyOf(11), phone: keyOf(12), otherPhone: keyOf(13), donor: keyOf(14), stranger: keyOf(15)};
-const rAddress = key => ECPair.fromPublicKeyBuffer(key.getPublicKeyBuffer(), networks.verus).getAddress();
+export const rAddress = key => ECPair.fromPublicKeyBuffer(key.getPublicKeyBuffer(), networks.verus).getAddress();
 export const WALLET = rAddress(KEYS.user);
 const Z = n => new SaplingPaymentAddress({d: Buffer.alloc(11, n), pkD: Buffer.alloc(32, n)});
 const WALLET_Z = Z(3).toAddressString();

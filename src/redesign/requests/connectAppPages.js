@@ -79,6 +79,10 @@ export function ConnectPage({flow: f, requester, openDetail}) {
         />
       ) : null}
       {f.lookupError ? <Notice testID="connect-lookup-error" text={f.lookupError} action={{label: 'Try again', onPress: f.retry, testID: 'connect-lookup-retry'}} /> : null}
+      {/* What stops the connection is above the rows: at the end of the page it was behind the button. */}
+      {gift?.error && !gift.locked ? <Notice testID="connect-gift-error" text={gift.error} action={{label: 'Try again', onPress: f.retry, testID: 'connect-gift-retry'}} /> : null}
+      {storage.error ? <Notice testID="connect-storage-error" text={storage.error} action={{label: 'Try again', onPress: f.retry, testID: 'connect-storage-retry'}} /> : null}
+      {fee.error ? <Notice testID="connect-fee-error" text={fee.error} action={{label: 'Try again', onPress: f.retry, testID: 'connect-fee-retry'}} /> : null}
       <RowsCard testID="connect-rows">
         <InfoRow
           icon="rowPerson"
@@ -160,9 +164,6 @@ export function ConnectPage({flow: f, requester, openDetail}) {
       <GiftFacts f={f} />
       {fee.foreign ? <Notice testID="connect-two-payments" text={`${f.storageNetworks === 1 ? 'The connection needs a second payment.' : 'The connection needs a payment for each network, and one of its own.'} After one block, Home shows the next one. The app is connected only after the last one.`} /> : null}
       {fee.resuming && fee.details && !fee.foreign ? <Notice testID="connect-resumed" text="The shared storage is ready. Only the connection is left." /> : null}
-      {gift?.error && !gift.locked ? <Notice testID="connect-gift-error" text={gift.error} action={{label: 'Try again', onPress: f.retry, testID: 'connect-gift-retry'}} /> : null}
-      {storage.error ? <Notice testID="connect-storage-error" text={storage.error} action={{label: 'Try again', onPress: f.retry, testID: 'connect-storage-retry'}} /> : null}
-      {fee.error ? <Notice testID="connect-fee-error" text={fee.error} action={{label: 'Try again', onPress: f.retry, testID: 'connect-fee-retry'}} /> : null}
       {f.signingIn || review.status !== 'review' ? null : <Notice testID="connect-started" text={`Connect only if you started this. Your app must show the name ${requester.name}.`} />}
     </>
   );
@@ -173,7 +174,7 @@ export function ConnectPage({flow: f, requester, openDetail}) {
 const Choices = ({list, selected, onPick, testID}) => (
   <View accessibilityRole="radiogroup" style={CHOICES} testID={testID}>
     {list.map(c => (
-      <Choice key={c.key} label={c.name} detail={c.detail} selected={c.key === selected} onPress={() => onPick(c)} testID={`${testID}-${c.identityID}`} />
+      <Choice key={c.key} label={c.name} detail={c.refused ?? c.detail} disabled={!!c.refused} selected={c.key === selected} onPress={() => onPick(c)} testID={`${testID}-${c.identityID}`} />
     ))}
   </View>
 );

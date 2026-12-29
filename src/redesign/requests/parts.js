@@ -176,23 +176,25 @@ export function IdRow({identity, verb = 'Answer as', onPress, testID = 'request-
 }
 
 // One choice of a list (an ID, a currency): a radio with a soft fill, a full outline and a check.
-export function Choice({label, detail, selected, onPress, testID}) {
+// disabled: it cannot be picked; `detail` then says why, in full.
+export function Choice({label, detail, selected, disabled = false, onPress, testID}) {
   const {RIPPLE} = useRipples();
   const styles = useStyles();
   return (
     <Pressable
       onPress={onPress}
+      disabled={disabled}
       accessibilityRole="radio"
-      accessibilityState={{checked: selected}}
+      accessibilityState={{checked: selected, disabled}}
       testID={testID}
       android_ripple={RIPPLE}
       style={[rippleClip, styles.choice, selected && styles.choiceSelected]}>
       <View style={styles.flex}>
-        <Text style={[type.label, styles.text]} numberOfLines={1} ellipsizeMode="middle">
+        <Text style={[type.label, disabled ? styles.muted : styles.text]} numberOfLines={1} ellipsizeMode="middle">
           {label}
         </Text>
         {detail ? (
-          <Text style={[type.caption, styles.muted]} numberOfLines={1}>
+          <Text style={[type.caption, styles.muted]} numberOfLines={disabled ? undefined : 1}>
             {detail}
           </Text>
         ) : null}

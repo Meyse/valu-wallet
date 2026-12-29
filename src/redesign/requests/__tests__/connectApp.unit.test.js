@@ -19,7 +19,7 @@ jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
 import {sheetIsHeld} from '../oneSheet';
-import {chain, connectRequest, disconnect, KEYS, MAYA, mine, pay, PENNY, PHONE2, readConnectAnswer, resetChain, serviceData, STORE, WALLET} from '../chainKit';
+import {chain, connectRequest, disconnect, KEYS, MAYA, mine, pay, PENNY, PHONE2, rAddress, readConnectAnswer, register, resetChain, serviceData, STORE, WALLET} from '../chainKit';
 import {coveredBy} from '../connectAppFlow';
 import {closeSheets, find, hexOf, openSheet, press, problemIn, textOf, until, world} from '../testKit';
 import * as requests from '../../credentials/credentialRequests';
@@ -267,6 +267,29 @@ it('says when the profile has no private keys, and when it does not hold the ID 
   await until(() => problemIn(other.tree));
   expect(problemIn(other.tree)).toMatchObject({title: 'Another ID needed'});
   await until(() => problemIn(other.tree).text.includes('maya'));
+  expect(chain.sent).toHaveLength(0);
+});
+
+it('says in the list which ID cannot connect, and does not let the user pick it', async () => {
+  unbind();
+  unbind = requests.bindKeptRequests(resetChain({linked: [MAYA, PENNY]}));
+  // Two keys, and this profile has one of them (anotherverusid.VRSCTEST@, 2026-12-29).
+  register(MAYA, KEYS.user, {primary: [WALLET, rAddress(KEYS.stranger)]});
+  const {tree} = await openReady(await connectRequest());
+  // The ID that can connect is there at once.
+  expect(props(tree, 'request-id').accessibilityLabel).toContain(PENNY.fqn);
+  await press(tree, 'request-id');
+  const refused = props(tree, `connect-ids-${MAYA.iAddress}`);
+  expect(refused).toMatchObject({disabled: true, detail: 'This profile does not hold all the keys of this ID, so it cannot connect.'});
+  expect(props(tree, `connect-ids-${PENNY.iAddress}`).disabled).toBe(false);
+  await closeSheets();
+  unbind();
+  unbind = requests.bindKeptRequests(resetChain({linked: [MAYA]}));
+  register(MAYA, KEYS.user, {primary: [WALLET, rAddress(KEYS.stranger)]});
+  const none = await openSheet(hexOf(await connectRequest()));
+  await until(() => problemIn(none.tree));
+  expect(problemIn(none.tree)).toMatchObject({title: 'No ID to connect'});
+  expect(problemIn(none.tree).text).toContain('does not hold all the keys');
   expect(chain.sent).toHaveLength(0);
 });
 
