@@ -4,6 +4,13 @@
 import {isNetworkFailure} from '../credentials/credentialRequests';
 import {PROBLEM} from './problems';
 
+export const NO_PRIVATE_ADDRESS =
+  'This ID has no private address, so it cannot connect: a connection is saved encrypted. You can add one in the old wallet UI, under VerusID: choose the ID, Modify identity, Use this wallet’s private address.';
+// The errors of the engine that have a code (utils/crypto/encryptCredentials.js).
+const CODES = {
+  CREDENTIAL_NO_PRIVATE_ADDRESS: NO_PRIVATE_ADDRESS,
+  CREDENTIAL_PRIVATE_ADDRESS_MISMATCH: 'The private address of this ID is not from this profile, so a connection cannot be saved encrypted. Choose another ID.',
+};
 const FALLBACK = 'This did not work. Try again. If it happens again, ask the app for a new request.';
 const CHANGED = 'Something changed on the network meanwhile. Nothing was sent. Check the page and try again.';
 
@@ -43,6 +50,7 @@ export function engineWords(error, names = text => text) {
   // The exact sentences of the sheet itself, and of the engine for the one case where only it knows the amounts.
   if (error.plain || error.code === 'AUTHORIZATION_FEE_UNFUNDED') return names(error.message);
   if (error.submitted) return 'The network did not say that it has the transaction. Valu Wallet keeps looking for it. It can go through only once.';
+  if (CODES[error.code]) return CODES[error.code];
   if (isNetworkFailure(error)) return PROBLEM.offline.text;
   const message = String(error.message ?? '');
   for (const [pattern, words] of RULES) {

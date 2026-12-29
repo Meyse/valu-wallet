@@ -302,6 +302,28 @@ it('says in the list which ID cannot connect, and does not let the user pick it'
   expect(chain.sent).toHaveLength(0);
 });
 
+it('says that an ID without a private address cannot connect, before the payment page', async () => {
+  // gamemaxsmall.VRSCTEST@, 2026-12-29: the network fee never came, because the engine could not encrypt the connection.
+  unbind();
+  unbind = requests.bindKeptRequests(resetChain({linked: [MAYA, PENNY]}));
+  register(MAYA, KEYS.user);
+  const {tree} = await openReady(await connectRequest());
+  expect(props(tree, 'request-id').accessibilityLabel).toContain(PENNY.fqn);
+  await press(tree, 'request-id');
+  expect(props(tree, `connect-ids-${MAYA.iAddress}`)).toMatchObject({disabled: true, detail: expect.stringContaining('has no private address')});
+  await closeSheets();
+  unbind();
+  unbind = requests.bindKeptRequests(resetChain({linked: [MAYA]}));
+  register(MAYA, KEYS.user);
+  const none = await openSheet(hexOf(await connectRequest()));
+  await until(() => problemIn(none.tree));
+  expect(problemIn(none.tree)).toMatchObject({title: 'No ID to connect'});
+  expect(problemIn(none.tree).text).toContain('has no private address');
+  expect(problemIn(none.tree).text).toContain('old wallet UI');
+  expect(problemIn(none.tree).text).not.toContain('Get an ID first');
+  expect(chain.sent).toHaveLength(0);
+});
+
 it('shows a cancelled request as cancelled, and an expired one as expired', async () => {
   const request = await connectRequest();
   await openReady(request);

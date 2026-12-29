@@ -24,7 +24,7 @@ import {convertFqnToDisplayFormat} from '../../utils/fullyqualifiedname';
 import {isNetworkFailure, rememberAnswered} from '../credentials/credentialRequests';
 import {useIdentityNamesOn} from '../credentials/identityNames';
 import {SEND_TIME_LIMIT_MS} from './delivery';
-import {engineWords} from './engineWords';
+import {engineWords, NO_PRIVATE_ADDRESS} from './engineWords';
 import {PROBLEM} from './problems';
 
 const {STORAGE, AUTHORITY, REVOCATION, RECOVERY} = AppAuthorizationOfferRole;
@@ -60,7 +60,9 @@ function refusalOf(revision, walletKeyIDs) {
   if (revision.status === 'revoked') return 'This ID is revoked, so it cannot connect.';
   if (revision.blockheight < 1) return 'The network has not confirmed this ID yet, so it cannot connect.';
   if (!active) return 'A control token rules this ID, so it cannot connect.';
-  return foreignKeys.length ? 'This profile does not hold all the keys of this ID, so it cannot connect.' : null;
+  if (foreignKeys.length) return 'This profile does not hold all the keys of this ID, so it cannot connect.';
+  // A connection is saved encrypted to the private address of the ID (encryptCredentials.js).
+  return revision.identity.privateaddress ? null : NO_PRIVATE_ADDRESS;
 }
 const shownName = (fqn, address) => (fqn && fqn !== address ? convertFqnToDisplayFormat(fqn) : address);
 const answeredWords = result => ({status: result.status, ...(result.signedIn ? {signedIn: true} : null)});
@@ -661,6 +663,8 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   const lost = [connectionsLookup.error, giftLookup.error, lookup.error, empty.error].find(isNetworkFailure);
   const looking = open && (connectionsLookup.loading || refusals.loading || giftLookup.loading || identities === EMPTY_IDENTITIES);
   const users = open && connections && giftReady && !looking ? choicesFor('user') : [];
+  // The ID whose reason the "No ID to connect" page gives: the only one, or one that the user can make ready.
+  const told = users.length === 1 ? users[0] : users.find(u => u.refused === NO_PRIVATE_ADDRESS);
   // Only the first look hides the page. A later one (the gift is taken or left) keeps the open page.
   const settled = useRef(false);
   // A connected ID: the page says "Connect" or "Sign in" only once it is known if this very phone is connected.
@@ -696,7 +700,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
                 : open && connections && giftReady && !looking && requested && refusedBy(requested)
                   ? {kind: 'otherId', title: 'Another ID needed', text: `This app asks for the ID ${nameOf(requested.identityID, requested.systemID)}. ${refusedBy(requested)} The request stays on Home.`}
                 : open && connections && giftReady && !looking && !users.some(u => !u.refused)
-                  ? {kind: 'otherId', title: 'No ID to connect', text: `${users.length === 1 ? `${users[0].name}: ${users[0].refused}` : users.length ? 'None of the IDs of this profile can connect to this app.' : 'This profile has no VerusID that can connect to this app.'} Get an ID first. The request stays on Home until it expires.`}
+                  ? {kind: 'otherId', title: 'No ID to connect', text: `${told ? `${told.name}: ${told.refused}` : users.length ? 'None of the IDs of this profile can connect to this app.' : 'This profile has no VerusID that can connect to this app.'}${told ? '' : ' Get an ID first.'} The request stays on Home until it expires.`}
                   : null;
 
   const manual = review?.hasResponseDestination === false;
