@@ -15,7 +15,7 @@ jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
-import {chain, connectRequest, GIFTED, makeGift, mine, PENNY, quickConnect, readConnectAnswer, resetChain, serviceData, spendable} from '../chainKit';
+import {chain, connectRequest, GIFTED, KEYS, makeGift, mine, PENNY, PHONE2, quickConnect, readConnectAnswer, resetChain, serviceData, spendable} from '../chainKit';
 import {closeSheets, find, hexOf, openSheet, press, until, world} from '../testKit';
 import * as requests from '../../credentials/credentialRequests';
 
@@ -100,6 +100,26 @@ describe('a gift in the request', () => {
     expect(done(tree).title).toBe('You are signed in');
     expect(spendable(to)).toBe(5000000);
   });
+
+  it('shows the fee of the gift after the fee of an ID that was connected before', async () => {
+    await quickConnect(await connectRequest());
+    const {gift} = await makeGift({identity: GIFTED});
+    // Another phone of the app: first the ID that has the app already, without the gift.
+    const {tree} = await openReady(await connectRequest({gift, phone: PHONE2, key: KEYS.otherPhone}));
+    expect(props(tree, 'request-id').accessibilityLabel).toContain(PENNY.fqn);
+    expect(props(tree, 'connect-fee').sub).toContain('Paid from your wallet');
+    await press(tree, 'connect-gift');
+    await press(tree, 'connect-gift-on');
+    await until(() => find(tree, 'connect-gift-list'));
+    await act(async () => tree.root.findAll(n => typeof n.props.onBack === 'function')[0].props.onBack());
+    await ready(tree);
+    expect(props(tree, 'request-id').accessibilityLabel).toContain(GIFTED.fqn);
+    expect(props(tree, 'connect-fee').sub).toBe('Paid from the gift');
+    expect(find(tree, 'connect-fee-error')).toBeUndefined();
+    await press(tree, 'request-confirm');
+    await until(() => done(tree));
+    expect(chain.sent).toHaveLength(2);
+  }, 15000);
 
   it('asks for the password of a locked gift, one level down, and says when it is wrong', async () => {
     const {gift} = await makeGift({password: 'claim password'});

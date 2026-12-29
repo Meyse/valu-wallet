@@ -450,7 +450,8 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   const grantOnChain = async () => {
     const {assertAuthorizationCredentialsComplete, loadAuthorizationCredentials} = require('../../utils/appAuthorization/credentials');
     const job = await engine.jobs().getAuthorizationJob(jobId, context);
-    if (!job.grantID) return null;
+    // The saved approval belongs to the ID it was prepared for: another one was picked since.
+    if (!job.grantID || !sameId(job.selectedIdentity, identity)) return null;
     // An ID that is still in the gift, as it was found there, holds nothing for this wallet. One that changed since
     // is read as every other: only when the wallet controls it now can its records be read at all.
     const gifts = job.ignoreGift ? [] : (job.giftDiscovery?.systems || []).filter(g => g.systemId === systemId).flatMap(g => g.identities);

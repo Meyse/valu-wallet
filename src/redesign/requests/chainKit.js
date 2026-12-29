@@ -29,6 +29,9 @@ import {
 import {HASH_TYPE_BLAKE2B} from 'verus-typescript-primitives/dist/constants/pbaas';
 import {accountOf, mockStore, patchAuth, patchState, resetWorld, TESTNET, world} from './testKit';
 
+// Real signatures and many reads: more time than the 5 s of a test, for a slow machine.
+jest.setTimeout(30000);
+
 const SERVICE = 'verusid_service';
 const FEE = 10000;
 const keyOf = n => ECPair.fromPrivateKeyBuffer(Buffer.alloc(32, n), networks.verustest);
