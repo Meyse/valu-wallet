@@ -882,6 +882,13 @@ Android 14 and older, keyboard: the window is not edge to edge, so no IME inset 
   both buttons stay above the keyboard, also with an error line. The body
   comes back when the keyboard closes. The sheet never goes under the
   status bar.
+- Short screen (under 680 high) and a question about money or about who
+  controls an ID (`facts` of `Sheet`): the dense form. The mark is 32 and
+  beside the title, the title is 22 / 28, the gaps are 12 and 24. So the
+  amount, the total and the warning show without a scroll at the normal text
+  size on 360 × 640.
+- More to read under the edge (large text): a line above the buttons and, on
+  Android, a scroll bar that stays. The line goes at the end of the content.
 - Android Back with the keyboard open closes the keyboard only. The next
   Back closes the sheet.
 
@@ -1157,6 +1164,15 @@ The page, top to bottom:
   the blue button, the dark "Cancel".
 - Do: close with the result sheet: the person with the check, what happened,
   the requester pill, "Done".
+- Do: put a text field, its label and its status line in a `FieldGroup`
+  (`credentials/sheetKeyboard.js`). While the keyboard is open the page ends at
+  the keyboard (`fields` of `SheetScreen`): the title bar stays, the field and
+  its status line show, and the button is above the keyboard. At a large text
+  size the button ends the content then.
+- Large text (130 % and up): the lock and the chevron of the requester pill go
+  beside the second line, and the names of the ID row go under its pictures. A
+  name breaks at its dots; inside a part only when that part alone is wider
+  than the line.
 - Do: show the transaction of a payment, a claim or an ID change (`TxList`,
   `money/TxRows.js`, the rows of the transaction sheet): "Transaction ID" with
   the copy button, and "View in explorer". On the result sheet, and on every
@@ -1268,7 +1284,7 @@ is `src/utils/appAuthorization/`.
   network fee, "All details". A row shows only when it applies. A spending key
   for the app has the amber disc and "High risk".
 - The names are the ID names on the chain, never a name from the request.
-- An ID that cannot connect (revoked, or this profile does not hold all its keys)
+- An ID that cannot connect (revoked, no private address, or this profile does not hold all its keys)
   is in the list with the reason, and cannot be picked (`Choice`, `disabled`).
 - What stops the connection (the fee, the storage, the gift) is a notice under the
   ID, above the rows, with Try again.
@@ -1301,7 +1317,7 @@ name, "2 phones"; "No connected apps" only after every read worked, else "Your a
 could not be read"), then the page of one app: a card of facts per phone with
 "Disconnect" under it, then its shared storage. Each action opens one sheet: the
 question, the fee (a spinner until it is known), the blue button; then the result
-with the transaction. A phone that is on its way out stays in the list with
+with the transaction ID and "View in explorer" (`TxList`), also in the list while it is on its way. A phone that is on its way out stays in the list with
 "Disconnect sent" until the chain shows it gone.
 
 Home and Activity: the open requests stand by their time, the newest first,
@@ -2251,6 +2267,9 @@ Helper: `src/redesign/components/press.js`. Decision of 2026-12-11 (Max).
   style cuts it to the rounded shape. Use the two together. Colour:
   white at 16 % on a dark fill (`RIPPLE`), black at 16 % on a light fill
   such as the white primary button (`RIPPLE_ON_LIGHT`).
+- A row inside a rounded card with padding: the row reaches the edges of the
+  card (`rowInCard`) and the card has `rippleClip`, so the ripple fills the
+  card's width and follows its corners. The content does not move.
 - An icon with no fill (the eye in a password field, the Home scan button)
   has a round ripple, radius 20 (`RIPPLE_ICON`).
 - No opacity or fill change on a press on Android. Write the iOS pressed
