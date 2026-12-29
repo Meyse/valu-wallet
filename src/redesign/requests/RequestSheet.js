@@ -103,7 +103,8 @@ export default function RequestSheet({navigation, route}) {
   const steps = useMemo(() => (source?.plan.kind === 'steps' ? source.plan.steps : []), [source]);
   const linkType = source?.link ?? null;
   const secret = steps.some(s => s.type.secret);
-  const needsId = steps.some(s => s.type.needsId);
+  const signs = step => !!step.type.needsId && step.type.signs?.(request) !== false;
+  const needsId = steps.some(signs);
   const combined = steps.length > 1;
   const single = combined ? null : steps[0]?.type;
 
@@ -299,7 +300,8 @@ export default function RequestSheet({navigation, route}) {
   }, [request, linkType]);
   // One ID per request: not again once it is there.
   const {ids: newIds} = useNewIds(!!offer);
-  const gotOne = !!offer && newIdOfRequest(newIds, hex)?.status === 'ready';
+  const made = offer ? newIdOfRequest(newIds, offer) : null;
+  const gotOne = made?.status === 'ready' || made?.reason === 'shared';
   const canOffer =
     !!offer && !gotOne && ready && idReady && needsId && !send.problem && send.phase === 'idle' && !keptKey && !answering.unchecked.length &&
     !linked.ids.some(i => offer.ownIDs.includes(i.iAddress)) && !steps.some((s, p) => run?.answered(p));
@@ -316,6 +318,7 @@ export default function RequestSheet({navigation, route}) {
     link,
     requester: requesterName,
     why: offer?.only ? '' : !linked.ids.length ? 'This profile has no VerusID.' : identity ? '' : 'No ID in this profile fits.',
+    expires: ready ? check.views.find(v => v?.expires)?.expires ?? null : null,
     sessionScope,
     assertActive: () => {
       if (!sessionIsOpen()) throw Object.assign(new Error('The profile changed.'), {code: 'SESSION_CHANGED'});
@@ -513,7 +516,7 @@ export default function RequestSheet({navigation, route}) {
     }
     const fixedId = !!keptKey || steps.some((s, p) => run.answered(p));
     const idRow =
-      identity && (shownPos == null || (steps[shownPos].type.needsId && steps[shownPos].type.signs?.(argsOf(shownPos)) !== false)) ? (
+      identity && (shownPos == null || signs(steps[shownPos])) ? (
         <IdRow identity={identity} verb={(single ?? steps[shownPos ?? 0].type).idVerb} onPress={(ids.length > 1 || canOffer) && !fixedId ? () => open('ids', nav) : undefined} />
       ) : null;
     const unchecked = answering.unchecked.length && !fixedId ? (

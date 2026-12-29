@@ -9,13 +9,13 @@ import {assertSecurePostResponseUri} from '../../../utils/deeplink/genericRespon
 import {deliveryErrorMessage, sendInTime} from '../delivery';
 import {addressOfLogin, destinationOfLogin} from './read';
 
-export const deliverLogin = ({request, identity, assertActive, deadline}) =>
-  sendInTime({assertActive, deadline, host: destinationOfLogin(request).host}, guards => signAndSend({request, identity, ...guards}));
+export const deliverLogin = ({request, identity, sessionScope, assertActive, deadline}) =>
+  sendInTime({assertActive, deadline, host: destinationOfLogin(request).host}, guards => signAndSend({request, identity, sessionScope, ...guards}));
 
-async function signAndSend({request, identity, assertActive, signal, onSendStart}) {
+async function signAndSend({request, identity, sessionScope, assertActive, signal, onSendStart}) {
   const coin = CoinDirectory.findCoinObj(request.system_id, null, true);
   assertActive();
-  // Checks the request again, then signs.
+  // Checks the request again, then signs with the key of the profile that opened the sheet, or not at all.
   const signed = await signLoginConsentResponse(coin, {
     system_id: request.system_id,
     signing_id: identity.iAddress,
@@ -24,7 +24,7 @@ async function signAndSend({request, identity, assertActive, signal, onSendStart
       request,
       created_at: Math.round(Date.now() / 1000),
     }),
-  });
+  }, {sessionScope});
   assertActive();
   if (!(await VrpcProvider.getVerusIdInterface(coin.system_id).verifyLoginConsentResponse(signed))) {
     throw new Error('The signed response did not verify. Check that the chosen ID is still in this profile.');

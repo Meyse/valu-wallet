@@ -52,7 +52,8 @@ export const identityResult = id => ({
   identity: {
     version: 3,
     flags: 0,
-    primaryaddresses: [id.key.getAddress()],
+    // also: a second key that can sign with it.
+    primaryaddresses: [id.key, id.also].filter(Boolean).map(k => k.getAddress()),
     minimumsignatures: 1,
     name: id.name,
     identityaddress: id.iAddress,

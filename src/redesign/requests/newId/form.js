@@ -7,6 +7,7 @@ import {createIdChecker, IDLE} from '../../credentials/freeIdCheck';
 import {isNetworkFailure, withTimeLimit} from '../../credentials/credentialRequests';
 import {FactsCard, Heading, InfoRow, LoadingState, NameField, Notice, RowsCard} from '../parts';
 import {PROBLEM, problemOf} from '../problems';
+import {whenText} from '../words';
 import {askForId, assertNameFree, nameProblem, prepareOffer, shownFqn} from './ask';
 import {ASKED_BEFORE, isOnItsWay, newIdOfRequest, useNewIds} from './store';
 
@@ -21,7 +22,7 @@ const CHECK_TEXT = {
 // active: the page shows. offer: newId/offer.js, or null. why: the first words of the line under the
 // heading. busy: the sheet's own lock (a ref): nothing closes the sheet while the order goes out.
 // Returns {way, page, button, error, working, done}: way: the ID of this request that is on its way.
-export function useNewIdForm({active, offer, request, hex, link, requester, why, sessionScope, assertActive, assertInTime, busy, mounted}) {
+export function useNewIdForm({active, offer, request, hex, link, requester, why, expires, sessionScope, assertActive, assertInTime, busy, mounted}) {
   const store = useContext(ReactReduxContext)?.store;
   const {ids, failed: unread} = useNewIds(!!offer);
   const [attempt, setAttempt] = useState(0);
@@ -30,8 +31,9 @@ export function useNewIdForm({active, offer, request, hex, link, requester, why,
   const [typed, setTyped] = useState('');
   const [check, setCheck] = useState(IDLE);
   const [send, setSend] = useState({phase: 'idle'});
-  const record = offer ? newIdOfRequest(ids, hex) : null;
-  const way = isOnItsWay(record) ? record : null;
+  const record = offer ? newIdOfRequest(ids, offer) : null;
+  // Also one with no clear answer yet: it is not asked for again.
+  const way = isOnItsWay(record) || record?.reason === 'unsure' ? record : null;
   const ctx = prepared?.ctx ?? null;
 
   const wants = active && !!offer && !way;
@@ -92,7 +94,7 @@ export function useNewIdForm({active, offer, request, hex, link, requester, why,
       setSend({
         phase: 'idle',
         error:
-          e?.code === ASKED_BEFORE ? `You asked for ${e.record.fqn} already. Home shows when it is ready.`
+          e?.code === ASKED_BEFORE ? `You asked for ${e.record?.fqn ?? 'this ID'} already. Home shows when it is ready.`
           : e?.code === 'SESSION_CHANGED' ? 'The profile changed. Nothing was sent.'
           : known.kind === 'expired' ? 'The request expired. Nothing was sent.'
           : e?.plain ? e.message
@@ -117,7 +119,7 @@ export function useNewIdForm({active, offer, request, hex, link, requester, why,
           {heading(`${requester} makes an ID for you.`)}
           {row}
           <RowsCard testID="new-id-way">
-            <InfoRow icon="rowPerson" label={way.fqn} value="On its way" testID="new-id-way-name" />
+            <InfoRow icon="rowPerson" label={way.fqn} value={way.reason ? `${requester} did not confirm it yet` : 'On its way'} testID="new-id-way-name" />
             <InfoRow icon="rowClock" tone="quiet" label="It usually takes about 5 minutes" value={ready} />
           </RowsCard>
         </>
@@ -168,6 +170,7 @@ export function useNewIdForm({active, offer, request, hex, link, requester, why,
             )}
             <RowsCard testID="new-id-rows">
               <InfoRow icon="rowClock" tone="quiet" label="Ready in about 5 minutes" value={ready} testID="new-id-time" />
+              {expires ? <InfoRow icon="rowClock" tone="quiet" label="The sign-in expires" value={whenText(expires)} testID="new-id-expires" /> : null}
               <InfoRow icon="rowPencil" label="The name, an address and a signature" value={`Sent to ${ctx.host}`} testID="new-id-sent" />
             </RowsCard>
           </>

@@ -1,9 +1,11 @@
 // Follows the IDs that were asked for (store.js) until the chain has them, then links them to the profile.
 // Home runs it on each focus and while it stays in front, also after an app restart. The chain decides:
-//   the ID is there and this profile alone can sign with it -> linked, 'ready';
+//   the ID is there, and the one key of this profile is the only one that signs with it (the rule of the free
+//     Valu ID, credentials/freeValuId.js idRegistration) -> linked, 'ready';
+//   it is there, but somebody else can sign with it too -> 'failed' ('shared'), not linked;
 //   it is not there and the requester said "failed" (a signed answer that the wallet's poller read,
-//     verusid.js checkVerusIdNotificationsForUpdates) -> 'failed';
-//   it is not there and the requester never confirmed the order for UNCONFIRMED_LIMIT_MS -> 'failed';
+//     verusid.js checkVerusIdNotificationsForUpdates) -> 'failed' ('refused');
+//   it is not there and the requester never confirmed the order for UNCONFIRMED_LIMIT_MS -> 'failed' ('unsure');
 //   no answer from the network -> no change.
 // A failed one is still looked for: a provider's "failed" does not prove that the ID was never made.
 // The link is the one of the free Valu ID and of the old screens (state/valuIdClaim.js linkToProfile).
@@ -17,27 +19,27 @@ import VrpcProvider from '../../../utils/vrpc/vrpcInterface';
 import {getIdentity} from '../../../utils/api/channels/verusid/callCreators';
 import {NOTIFICATION_TYPE_VERUSID_FAILED, VERUSID_SERVICE_ID} from '../../../utils/constants/services';
 import {linkToProfile, recheckDelay} from '../../state/valuIdClaim';
-import {markAnswered} from '../../credentials/credentialRequests';
+import {markAnswered, withTimeLimit} from '../../credentials/credentialRequests';
 import {changeNewIds, isOnItsWay, loadNewIds, newIdsOf, patchNewId, sameId, useNewIds} from './store';
 
 export const UNCONFIRMED_LIMIT_MS = 60 * 60 * 1000;
+const ONE_CHECK_MS = 60 * 1000;
 
 const needsCheck = r => isOnItsWay(r) || r.status === 'failed' || r.cleanup;
 
-// 'mine', 'absent' (not there, or not this profile's) or 'unknown' (no answer).
+// 'mine', 'shared' (others can sign with it too), 'absent' (not there, or not this profile's) or 'unknown' (no answer).
 async function onChain(record, account) {
   const owner = account?.keys?.[record.network]?.vrpc?.addresses?.[0];
   if (!owner) return 'unknown';
   try {
     const coin = CoinDirectory.findCoinObj(record.network);
     VrpcProvider.initEndpoint(coin.system_id, coin.vrpc_endpoints[0]);
-    const res = await getIdentity(record.systemID, record.iAddress);
+    const res = await withTimeLimit(getIdentity(record.systemID, record.iAddress));
     if (res?.error) return res.error.code === -5 ? 'absent' : 'unknown';
     const id = res?.result?.identity;
     if (!id || !Array.isArray(id.primaryaddresses) || id.minimumsignatures == null) return 'unknown';
-    // This profile alone can sign with it, as every answer needs.
-    const mine = res.result.status === 'active' && id.identityaddress === record.iAddress && id.primaryaddresses.includes(owner) && Number(id.minimumsignatures) === 1;
-    return mine ? 'mine' : 'absent';
+    if (res.result.status !== 'active' || id.identityaddress !== record.iAddress || !id.primaryaddresses.includes(owner)) return 'absent';
+    return id.primaryaddresses.length === 1 && Number(id.minimumsignatures) === 1 ? 'mine' : 'shared';
   } catch (e) {
     return 'unknown';
   }
@@ -67,10 +69,11 @@ async function checkOne(record, {scope, getState, now}) {
     if (record.only && record.hex) markAnswered(record.hex, scope.accountHash);
     return;
   }
+  if (found === 'shared' && record.reason !== 'shared') return patch({status: 'failed', reason: 'shared', endedAt: now(), hidden: false});
   if (found !== 'absent' || record.status === 'failed') return;
   const said = await requesterSays(record);
   const over = record.status === 'asked' && said === 'nothing' && now() - record.at > UNCONFIRMED_LIMIT_MS;
-  if (over || said === 'failed') await patch({status: 'failed', endedAt: now(), hidden: false});
+  if (over || said === 'failed') await patch({status: 'failed', reason: said === 'failed' ? 'refused' : 'unsure', endedAt: now(), hidden: false});
 }
 
 // One check at a time per session.
@@ -83,7 +86,8 @@ export function checkNewIds({getState, now = Date.now}) {
     const ids = newIdsOf(scope) ?? (await loadNewIds(scope, getState));
     for (const record of ids.filter(needsCheck)) {
       if (!sessionScopeIsCurrent(getState(), scope)) return;
-      await checkOne(record, {scope, getState, now});
+      // One that hangs must not hold up the others.
+      await withTimeLimit(checkOne(record, {scope, getState, now}), ONE_CHECK_MS).catch(() => {});
     }
   })()
     .catch(() => {})
@@ -94,11 +98,11 @@ export function checkNewIds({getState, now = Date.now}) {
   return run;
 }
 
-// The user has seen it. A ready one goes. Any other only hides: its record stays, so it is not asked for
-// twice, and its row comes back when the ID is there.
+// The user has seen it: the row goes. The record stays, so the ID, or a second one with the same request, is
+// not asked for again; the row of one that was not there comes back when it is.
 export const dismissNewId = (record, getState) =>
   changeNewIds(captureSessionScope(getState()), getState, ids =>
-    ids.flatMap(r => (!sameId(r, record) ? [r] : r.status === 'ready' && !r.cleanup ? [] : [{...r, hidden: true}])),
+    ids.map(r => (sameId(r, record) ? {...r, hidden: true} : r)),
   ).catch(() => {});
 
 // Home: a check on each focus, then again while it keeps the focus and one is on its way (the times of

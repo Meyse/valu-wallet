@@ -49,7 +49,7 @@ jest.mock('@react-navigation/native', () => ({
 
 import {ALICE, APP, closeSheets, find, HEIGHT, hexOf, identityResult, KEYS, mockStore, openSheet as open, PARENT, patchAuth, press, problemIn, readAnswer, resetWorld, RPC_URL, signedRequest, signInDetail, TESTNET, textOf, until, world} from '../testKit';
 import * as requests from '../../credentials/credentialRequests';
-import {checkNewIds, UNCONFIRMED_LIMIT_MS} from '../newId/watch';
+import {checkNewIds, dismissNewId, UNCONFIRMED_LIMIT_MS} from '../newId/watch';
 import {changeNewIds, forgetNewIds, loadNewIds, NEW_IDS_TYPE} from '../newId/store';
 import {NewIdRows, useNewIdRows} from '../newId/HomeRows';
 import {planOf} from '../registry';
@@ -328,23 +328,25 @@ it('an unclear answer never leads to a second order for the same ID, and ends as
   await until(() => find(second, 'request-error'));
   expect(textOf(second)).toContain('You asked for dora.club.VRSCTEST@ already.');
   expect(orders()).toHaveLength(1);
-  // The chain never has it: after the limit the user may ask again.
+  // The chain does not have it: after the limit the row says so, and still nobody asks for it again.
   await checkNewIds({getState: mockStore.getState, now: () => Date.now() + UNCONFIRMED_LIMIT_MS - 60000});
   expect(kept()[0].status).toBe('asked');
   await checkNewIds({getState: mockStore.getState, now: () => Date.now() + UNCONFIRMED_LIMIT_MS + 60000});
-  expect(kept()[0].status).toBe('failed');
+  expect(kept()[0]).toMatchObject({status: 'failed', reason: 'unsure'});
   const home = await row();
-  expect(textOf(home.tree)).toContain('Your ID was not made');
+  expect(textOf(home.tree)).toContain('Your ID is not there');
   await press(home.tree, 'home-new-id-row');
-  expect(find(home.tree, 'home-new-id-sheet-button').props.label).toBe('Try again');
-  await home.close();
+  expect(find(home.tree, 'home-new-id-sheet-button').props.label).toBe('Done');
+  await press(home.tree, 'home-new-id-sheet-button');
+  await until(() => !find(home.tree, 'home-new-id-row'));
   await closeSheets();
-  world.onPost = async (n, {body}) => answerOf(body);
-  const retry = (await openForm(hex)).tree;
-  await askFor(retry, 'dora');
-  await until(() => find(retry, 'request-done'));
-  expect(orders()).toHaveLength(2);
-  expect(kept()).toMatchObject([{status: 'pending'}]);
+  expect(find((await openForm(hex)).tree, 'new-id-way')).toBeTruthy();
+  expect(orders()).toHaveLength(1);
+  // It comes after all.
+  world.chain = [DORA];
+  await act(async () => { await checkNewIds({getState: mockStore.getState}); });
+  expect(kept()[0]).toMatchObject({status: 'ready', hidden: false});
+  await home.close();
 });
 
 it('an answer that does not verify, or is about another ID, is not believed', async () => {
@@ -385,11 +387,74 @@ it('a signed "no" and a refused order leave nothing behind, and the user may try
     expect(find(tree, 'request-error')).toBeUndefined();
   }
   expect(orders()).toHaveLength(3);
+  // A signed "no" to another order (an earlier one) says nothing about this one.
+  world.onPost = async (n, {body}) => answerOf({...JSON.parse(JSON.stringify(body)), challenge: {...body.challenge, name: 'eve'}}, {state: failed});
+  await askFor(tree, 'dora');
+  await until(() => find(tree, 'request-done'));
+  expect(kept()).toMatchObject([{status: 'asked'}]);
+});
+
+it('does not ask for an ID that was asked for on the old screens, or as the free Valu ID', async () => {
+  const {NOTIFICATION_TYPE_VERUSID_PENDING} = require('../../../utils/constants/services');
+  mockService.pending_ids = {VRSCTEST: {[DORA.iAddress]: {status: NOTIFICATION_TYPE_VERUSID_PENDING, fqn: DORA.fqn}}};
+  const {tree} = await openForm(hexOf(await withOffer()));
+  await askFor(tree, 'dora');
+  await until(() => find(tree, 'request-error'));
+  expect(textOf(tree)).toContain('You asked for dora.club.VRSCTEST@ already.');
+  mockService.pending_ids = {};
+  const look = require('../../state/profileLook');
+  const free = jest.spyOn(look, 'readValuIdStrict').mockResolvedValue({identityAddress: DORA.iAddress, status: 'claiming'});
+  await press(tree, 'new-id-request');
+  await until(() => find(tree, 'request-error'));
+  expect(orders()).toHaveLength(0);
+  expect(kept()).toEqual([]);
+  free.mockRestore();
+});
+
+it('an ID that somebody else can also sign with is not linked, and the row says why', async () => {
+  const hex = hexOf(await withOffer());
+  await askFor((await openForm(hex)).tree, 'dora');
+  await until(() => kept()[0]?.status === 'pending');
+  world.chain = [{...DORA, also: KEYS.app}];
+  await checkNewIds({getState: mockStore.getState});
+  expect(kept()[0]).toMatchObject({status: 'failed', reason: 'shared'});
+  expect(mockService.linked_ids).toEqual({});
+  const home = await row();
+  expect(textOf(home.tree)).toContain('Your ID is not only yours');
+  await home.close();
+});
+
+it('a request that is signed again is the same request, also after the row was closed', async () => {
+  await askFor((await openForm(hexOf(await withOffer()))).tree, 'dora');
+  await until(() => kept()[0]?.status === 'pending');
+  world.chain = [DORA];
+  await checkNewIds({getState: mockStore.getState});
+  await dismissNewId(kept()[0], mockStore.getState);
+  expect(kept()).toMatchObject([{status: 'ready', hidden: true}]);
+  const {tree} = await open(hexOf(await withOffer({constraints: null, uri: 'https://kaffee.example/second'})));
+  expect(find(tree, 'request-confirm').props.label).toBe('Sign in');
+  expect(find(tree, 'request-id').props.onPress).toBeUndefined();
+});
+
+it('a network that never answers does not hold the sheet, and sends nothing', async () => {
+  const {tree, navigation} = await openForm(hexOf(await withOffer()));
+  await type(tree, 'dora');
+  world.rpcHold = () => new Promise(() => {});
+  jest.useFakeTimers();
+  await press(tree, 'new-id-request');
+  await act(async () => { await jest.advanceTimersByTimeAsync(requests.CHECK_TIME_LIMIT_MS + 100); });
+  jest.useRealTimers();
+  await until(() => find(tree, 'request-error'));
+  expect(orders()).toHaveLength(0);
+  world.rpcHold = null;
+  await act(async () => find(tree, 'request-sheet').props.onClose());
+  expect(navigation.goBack).toHaveBeenCalled();
 });
 
 it('sends nothing when the file cannot be written, the profile changed, or the request expired', async () => {
   const soon = Math.floor(Date.now() / 1000) + 600;
   const {tree} = await openForm(hexOf(await withOffer({expires: soon})));
+  expect(textOf(tree)).toContain('The sign-in expires');
   await type(tree, 'dora');
   world.fileFails = true;
   await press(tree, 'new-id-request');
@@ -451,7 +516,7 @@ it('ready after the sign-in expired: the row says it and offers no sign-in', asy
   expect(find(home.tree, 'home-new-id-sheet').props.body).toContain('The sign-in request has ended.');
   await press(home.tree, 'home-new-id-sheet-button');
   await until(() => !find(home.tree, 'home-new-id-row'));
-  expect(kept()).toEqual([]);
+  expect(kept()).toMatchObject([{status: 'ready', hidden: true}]);
   clock.mockRestore();
   await home.close();
 });

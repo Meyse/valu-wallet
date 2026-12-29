@@ -39,20 +39,19 @@ export function newIdRowFor(record, {now = Date.now(), open = false, answered = 
               button: {label: 'Done', action: 'done'},
             },
           };
-    case 'failed':
-      return {
-        state: VALU_ID_ROW.FAILED,
-        title: 'Your ID was not made',
-        line: open ? 'Open to try again.' : 'Something went wrong.',
-        fqn,
-        opens: 'sheet',
-        close: ROW_CLOSE.DISMISS,
-        sheet: {
-          title: 'Your ID was not made',
-          body: open ? `${requester} did not make this ID. You can ask again.` : `${requester} did not make this ID. Ask ${requester} for a new request.`,
-          button: open ? {label: 'Try again', action: 'request'} : {label: 'Done', action: 'done'},
-        },
-      };
+    case 'failed': {
+      const row = (title, line, body, button) => ({state: VALU_ID_ROW.FAILED, title, line, fqn, opens: 'sheet', close: ROW_CLOSE.DISMISS, sheet: {title, body, button}});
+      const done = {label: 'Done', action: 'done'};
+      if (record.reason === 'shared') {
+        return row('Your ID is not only yours', 'Valu Wallet did not add it.', `${requester} made this ID, but somebody else can use it too. Valu Wallet did not add it to this profile.`, done);
+      }
+      if (record.reason !== 'refused') {
+        return row('Your ID is not there', `${requester} did not confirm it.`, `${requester} gave no clear answer, and the network does not have this ID. We keep checking. Ask ${requester} what happened.`, done);
+      }
+      return open
+        ? row('Your ID was not made', 'Open to try again.', `${requester} did not make this ID. You can ask again.`, {label: 'Try again', action: 'request'})
+        : row('Your ID was not made', 'Something went wrong.', `${requester} did not make this ID. Ask ${requester} for a new request.`, done);
+    }
     default:
       return null;
   }

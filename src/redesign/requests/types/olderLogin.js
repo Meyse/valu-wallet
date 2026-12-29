@@ -23,7 +23,7 @@ import signIn from './signIn';
 
 const offerOf = request => offerOfLogin(request, {answers: destinationOfLogin(request).kind !== 'none'});
 // Nothing goes back to the requester: the request only brings a credential.
-const onlySaves = ({view, destination}) => view.credentials.length > 0 && destination?.kind === 'none';
+const onlySaves = ({request}) => readLogin(request).credentials.length > 0 && destinationOfLogin(request).kind === 'none';
 
 function Page(a) {
   const {view, loaded, requester, openDetail} = a;
@@ -33,7 +33,7 @@ function Page(a) {
       {onlySaves(a) ? null : <signIn.Page {...a} />}
       {card ? (
         <RowsCard testID="login-credential">
-          <InfoRow icon="rowDocument" label={card.name} value="Saved in this wallet" sub={`Issued by ${card.issuer.name}`} onPress={() => openDetail('credential')} hint="Shows what is in it" testID="login-credential-row" />
+          <InfoRow icon="rowDocument" label={card.name} value={onlySaves(a) ? 'Saved in this wallet' : 'Saved in this wallet. It also goes back with your answer.'} sub={`Issued by ${card.issuer.name}`} onPress={() => openDetail('credential')} hint="Shows what is in it" testID="login-credential-row" />
         </RowsCard>
       ) : null}
       {view.agreements.map((text, i) => (
@@ -71,7 +71,7 @@ export default {
   },
   load: async ({request, view}) => ({credential: view.credentials.length ? await checkCredential(view.credentials[0], request.system_id) : null}),
 
-  signs: a => !onlySaves(a),
+  signs: request => !onlySaves({request}),
   topic: a => (onlySaves(a) ? 'New credential' : 'Sign in'),
   summary: a => (onlySaves(a) ? `${a.requester.name} has a credential for you.` : signIn.summary(a)),
   Page,
@@ -81,18 +81,18 @@ export default {
 
   // The answer itself is made and signed at delivery. The credential is saved first: one that cannot be
   // saved stops the request, so the requester never reads "signed in" for a credential that got lost.
-  answer: async ({loaded, view, sessionScope, assertActive}) => {
+  answer: async ({request, loaded, view, sessionScope, assertActive}) => {
     if (loaded.credential) await keepCredential(loaded.credential, {accountHash: sessionScope.accountHash, assertActive});
-    return {details: [view]};
+    return {details: onlySaves({request}) ? [] : [view]};
   },
 
   result: a => {
     const {loaded, identity, delivered} = a;
-    if (onlySaves(a)) return {title: 'Credential saved', body: `${loaded.credential.card.name} is in this wallet now.`};
+    if (onlySaves(a)) return {title: 'Credential saved', body: `${loaded.credential.card.name} is in this wallet now. It is from:`};
     const words = signIn.result(a);
     return loaded?.credential && delivered === 'post' ? {...words, body: `The credential is saved. You signed in as ${identity.name} to:`} : words;
   },
-  homeLine: ({view, destination}) => (onlySaves({view, destination}) ? 'Has a credential for you' : view.makesId ? 'Can make an ID for you' : 'Asks you to sign in'),
+  homeLine: ({request, view}) => (onlySaves({request}) ? 'Has a credential for you' : view.makesId ? 'Can make an ID for you' : 'Asks you to sign in'),
   activityLine: a => (onlySaves(a) ? 'You saved a credential' : signIn.activityLine(a)),
 
   link: {
@@ -126,6 +126,6 @@ export default {
     }),
     destinationOf: destinationOfLogin,
     offerOf,
-    deliver: a => (onlySaves({view: a.details[0], destination: destinationOfLogin(a.request)}) ? Promise.resolve('none') : deliverLogin(a)),
+    deliver: deliverLogin,
   },
 };

@@ -1175,7 +1175,7 @@ Decision of 2026-12-29 (mock-up `newid`). Code: `requests/newId/`,
   VerusID. <Requester> can make one for you."), then "Choose a name" with the
   name field (`NameField`), one card (the clock "Ready in about 5 minutes" /
   "Home shows when you can sign in"; the pencil "The name, an address and a
-  signature" / "Sent to <host>") and the blue "Request this ID".
+  signature" / "Sent to <host>", and when the sign-in expires) and the blue "Request this ID".
 - `NameField`: a text field on the sheet (56 high, radius 20, the 3:1 edge,
   blue when focused, red with an error). The rest of the ID (".club@") stands
   behind the name in `textSecondary`; a long one, or large text, goes on its
@@ -1192,6 +1192,8 @@ Decision of 2026-12-29 (mock-up `newid`). Code: `requests/newId/`,
   above the requests: "Making your ID", "Your ID is taking longer" (after 10
   minutes), "Your ID is ready" / "Sign in to <requester> as <ID>" (a tap opens
   the sign-in), "Your ID was not made" ("Try again" while the request is open).
+  With no clear answer after an hour: "Your ID is not there" (no second order). An ID
+  that somebody else can sign with too: "Your ID is not only yours" (not linked).
   A ready or failed row has a close mark; one on its way gets it after a day.
 - Do not: use the words "Valu ID" for these. That is Valu's own free ID, with
   its own row and its own record.

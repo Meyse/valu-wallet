@@ -20,9 +20,12 @@ import {assertSecurePostResponseUri} from '../../../utils/deeplink/genericRespon
 import {isTestProfile} from '../../../utils/deeplink/requestAccounts';
 import {convertFqnToDisplayFormat} from '../../../utils/fullyqualifiedname';
 import getUid from '../../../utils/uid';
-import {requestRef} from '../../credentials/credentialRequests';
+import {requestServiceStoredData} from '../../../utils/auth/authBox';
+import {NOTIFICATION_TYPE_VERUSID_FAILED, VERUSID_SERVICE_ID} from '../../../utils/constants/services';
+import {withTimeLimit} from '../../credentials/credentialRequests';
+import {readValuIdStrict} from '../../state/profileLook';
 import {PROBLEM, problemError} from '../problems';
-import {ASKED_BEFORE, patchNewId, reserveNewId} from './store';
+import {ASKED_BEFORE, orderRef, patchNewId, reserveNewId} from './store';
 
 export const ASK_TIME_LIMIT_MS = 45000;
 
@@ -129,11 +132,28 @@ const refusal = kind => Object.assign(new Error(kind), {refusal: kind});
 export async function assertNameFree(ctx, name) {
   let found;
   try {
-    found = await lookup(ctx.coin.system_id, fqnOf(ctx, name));
+    found = await withTimeLimit(lookup(ctx.coin.system_id, fqnOf(ctx, name)));
   } catch (e) {
     throw refusal('offline');
   }
   if (found) throw refusal('unavailable');
+}
+
+// Asked for in another way: on the old screens (their pending list), or as the free Valu ID. Read only.
+async function assertNotAskedElsewhere(record, accountHash) {
+  const service = await requestServiceStoredData(VERUSID_SERVICE_ID);
+  const pending = service?.pending_ids?.[record.network]?.[record.iAddress];
+  const valuId = await readValuIdStrict(accountHash);
+  const free = valuId?.identityAddress === record.iAddress && ['claiming', 'registering', 'registered'].includes(valuId.status);
+  if (free || (pending && pending.status !== NOTIFICATION_TYPE_VERUSID_FAILED)) throw Object.assign(new Error('Asked before'), {code: ASKED_BEFORE, record});
+}
+
+// The signed "no" names this very order: the same address, request, name and time.
+function answersOrder(reply, order) {
+  const asked = reply?.decision?.request;
+  const a = asked?.challenge;
+  const b = order.challenge;
+  return asked?.signing_address === order.signing_address && a?.challenge_id === b.challenge_id && a.name === b.name && Number(a.created_at) === b.created_at;
 }
 
 const plain = message => Object.assign(new Error(message), {plain: true});
@@ -160,7 +180,7 @@ export async function askForId({ctx, name, request, hex, link = null, requester,
     }),
   });
   const requestContext = {sessionScope};
-  const signed = await signIdProvisioningRequest(coin, order, requestContext);
+  const signed = await withTimeLimit(signIdProvisioningRequest(coin, order, requestContext));
   assertActive();
   const fqn = fqnOf(ctx, name);
   const record = {
@@ -169,13 +189,15 @@ export async function askForId({ctx, name, request, hex, link = null, requester,
     systemID,
     fqn: convertFqnToDisplayFormat(fqn),
     requester,
-    ref: requestRef(hex),
+    ref: orderRef(offer),
     hex,
     link,
     only: offer.only,
     at: Date.now(),
   };
   try {
+    await assertNotAskedElsewhere(record, sessionScope.accountHash);
+    assertActive();
     await reserveNewId(sessionScope, getState, record);
   } catch (e) {
     if (e?.code === ASKED_BEFORE || e?.code === 'SESSION_CHANGED') throw e;
@@ -211,9 +233,10 @@ export async function askForId({ctx, name, request, hex, link = null, requester,
   try {
     // Checks the signature, the signer and that the answer is about this ID, then keeps it as pending in
     // the wallet, as the old screens do.
-    await handleProvisioningResponse(coin, reply.data, ctx.maker, getUid(), record.iAddress, fqn, offer.signerID, () => {}, requestContext);
+    await withTimeLimit(handleProvisioningResponse(coin, reply.data, ctx.maker, getUid(), record.iAddress, fqn, offer.signerID, () => {}, requestContext));
   } catch (e) {
-    if (e?.code !== PROVISIONING_FAILED) return {record, clear: false};
+    // Its signature holds, but it can be the answer to another order.
+    if (e?.code !== PROVISIONING_FAILED || !answersOrder(reply.data, order)) return {record, clear: false};
     await release();
     if (e.errorKey === LOGIN_CONSENT_PROVISIONING_ERROR_KEY_NAMETAKEN.vdxfid) throw refusal('unavailable');
     throw plain(`${requester} could not make this ID. Try another name, or try again later.`);

@@ -231,6 +231,16 @@ it('sends nothing when the profile changed while the sheet was open', async () =
   expect(world.posts).toHaveLength(0);
 });
 
+it('signs only with the key of the profile that opened the sheet', async () => {
+  const box = require('../../../utils/auth/authBox');
+  const asked = jest.spyOn(box, 'requestPrivKey');
+  const {tree} = await open(await login());
+  await press(tree, 'request-confirm');
+  await until(() => find(tree, 'request-done'));
+  expect(asked.mock.calls.pop()[2]).toMatchObject({sessionScope: {accountHash: 'A', sessionEpoch: 1}});
+  asked.mockRestore();
+});
+
 it('stays on Home over an app restart, as bytes that open again', async () => {
   const {hex, leave} = await open(await login());
   await leave();
@@ -275,7 +285,7 @@ describe('a credential in the request', () => {
   it('is checked, shown, saved and then the login is answered', async () => {
     if (clockFor()) throw new Error('The fixture has expired: use another one.');
     const {tree} = await open(await bring(await credential()));
-    expect(textOf(tree)).toContain('Saved in this wallet');
+    expect(textOf(tree)).toContain('Saved in this wallet. It also goes back with your answer.');
     expect(textOf(tree)).toMatch(/Issued by .*kaffee/);
     expect(saved()).toEqual([]);
     await press(tree, 'login-credential-row');
@@ -296,6 +306,7 @@ describe('a credential in the request', () => {
   it('with no address: it is only saved', async () => {
     const {tree} = await open(await bring(await credential(), {uris: []}));
     expect(textOf(tree)).toContain('Request: New credential');
+    expect(textOf(tree)).not.toContain('goes back with your answer');
     expect(find(tree, 'request-id')).toBeUndefined();
     expect(find(tree, 'request-confirm').props.label).toBe('Save credential');
     await press(tree, 'request-confirm');
