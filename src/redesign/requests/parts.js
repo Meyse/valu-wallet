@@ -4,7 +4,7 @@
 // cards of rows, facts, an amount, a notice, and the states (loading, a problem, no fitting ID).
 import React, {Children, useContext, useState} from 'react';
 import {ReactReduxContext} from 'react-redux';
-import {ActivityIndicator, Pressable, StyleSheet, View} from 'react-native';
+import {ActivityIndicator, Platform, Pressable, StyleSheet, View} from 'react-native';
 import {Text, useStacked} from '../components/Text';
 import Icon from '../components/Icon';
 import ValuButton from '../components/ValuButton';
@@ -15,6 +15,7 @@ import {ProfileIcon, ProfilePhoto} from '../accounts/AccountUi';
 import {profileShown} from '../accounts/accountList';
 import {useProfileLook} from '../state/profileLook';
 import {signedAtText} from '../credentials/shareFields';
+import {exactParts, piecesOf} from './exactText';
 
 const initialOf = name => (name || '?').charAt(0).toUpperCase();
 
@@ -355,6 +356,28 @@ export function Notice({text, action, testID = 'request-notice'}) {
   );
 }
 
+// A whole text of the requester, or bytes as hex (mono), in a card. A character that shows nothing or
+// moves text is drawn as a mark in the warning colour ("[U+202E]", exactText.js), so the text on the
+// screen is the text that is there.
+export function ExactText({text, mono = false, testID = 'request-exact-text'}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.notice} testID={testID}>
+      {piecesOf(text).map((piece, i) => (
+        <Text key={i} style={[type.body, mono ? styles.mono : styles.text]}>
+          {exactParts(mono ? piece : piece.replace(/\n$/, '')).map((p, j) => (p.mark ? <Text key={j} style={[type.bodyStrong, styles.warningText]}>{p.text}</Text> : p.text))}
+        </Text>
+      ))}
+    </View>
+  );
+}
+
+// The button at the end of a page one level down: the user read the page and goes on ("I checked
+// this"). It is under the content, not pinned, so a long page is scrolled first.
+export function PageButton({label, onPress, testID = 'request-page-button'}) {
+  return <ValuButton label={label} variant="accent" onPress={onPress} testID={testID} />;
+}
+
 // ---- States -----------------------------------------------------------------------------------
 
 export function LoadingState({testID = 'request-loading'}) {
@@ -440,6 +463,8 @@ const useStyles = themedStyles(colors => ({
   // The number and its currency wrap at a large text size.
   amountLine: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: 8},
   notice: {gap: 12, padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle},
+  // Bytes: the system's monospace, as the addresses of a transaction (money/TxSheet.js).
+  mono: {color: colors.text, fontFamily: Platform.select({ios: 'Menlo', default: 'monospace'})},
   problem: {gap: 12, alignItems: 'flex-start'},
   // width: in the Android button row the message keeps a line of its own, above the buttons.
   sendError: {color: colors.error, textAlign: 'center', width: '100%'},
