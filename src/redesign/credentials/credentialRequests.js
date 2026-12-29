@@ -89,20 +89,32 @@ export function rememberShare(hex, requester, signedOnly = false, itemName = nul
 // tx: the transactions that went out for it ([{txid, systemId}]): a later look at the same request can name them.
 export function rememberAnswered(hex, {requester, line, repeats = false, tx = []}, owner = null) {
   // The same transactions have their row already: this look only finished an earlier one.
-  const had = tx.length > 0 && JSON.stringify(lastActivityOf(hex)?.tx) === JSON.stringify(tx);
-  if (!line || had) return markAnswered(hex, owner, repeats);
-  return rememberActivity(hex, {title: requester || 'The requester', signedOnly: false, itemName: null, line, ...(tx.length ? {tx} : null)}, owner, repeats);
+  const had = tx.length > 0 && JSON.stringify(sentFor(hex)) === JSON.stringify(tx);
+  if (!line || had) return markAnswered(hex, owner, repeats, tx);
+  return rememberActivity(hex, {title: requester || 'The requester', signedOnly: false, itemName: null, line}, owner, repeats, tx);
 }
 
-// The newest Activity row of this very request ({at, line, tx}), by the hash of its bytes, or null.
+// The transactions that went out for this very request the last time ([{txid, systemId}]), by the hash of its bytes, or
+// null. Apart from the Activity rows, which leave the list as new ones come.
+const sentTx = new Map(); // ref -> {at, tx}
+export const sentFor = hex => sentTx.get(requestRef(hex))?.tx ?? null;
+// Notes them in memory; returns the same change for the kept copy.
+const noteSent = (ref, at, tx) => {
+  if (!tx.length) return doc => doc.sent ?? [];
+  sentTx.set(ref, {at, tx});
+  return doc => [{ref, at, tx}, ...(doc.sent ?? []).filter(s => s.ref !== ref)];
+};
+
+// The newest Activity row of this very request ({at, line}), by the hash of its bytes, or null.
 export const lastActivityOf = hex => shared.find(e => e.key.startsWith(`share-${requestRef(hex)}-`)) ?? null;
 
-function rememberActivity(hex, words, owner, repeats = false) {
+function rememberActivity(hex, words, owner, repeats = false, tx = []) {
   if (!ownerIsCurrent(owner)) return;
   const at = Date.now();
   const ref = requestRef(hex);
   const entry = {key: `share-${ref}-${at}`, at, ...words};
   shared = [entry, ...shared];
+  const withSent = noteSent(ref, at, tx);
   if (!repeats) answered.set(ref, at);
   endProgress(ref);
   open = open.filter(r => r.hex !== hex);
@@ -116,15 +128,17 @@ function rememberActivity(hex, words, owner, repeats = false) {
     shared: [entry, ...doc.shared.filter(e => e.key !== entry.key)],
     answered: repeats ? doc.answered : withAnswered(doc, ref, at),
     progress: withoutProgress(doc, ref),
+    sent: withSent(doc),
   }));
 }
 
 // The response address says the request has an answer already (HTTP 409): it is marked answered and
-// leaves Home, without an Activity row (this wallet did not deliver it now).
-export function markAnswered(hex, owner = null, repeats = false) {
+// leaves Home, without an Activity row (this wallet did not deliver it now). tx: what went out for it before.
+export function markAnswered(hex, owner = null, repeats = false, tx = []) {
   if (!ownerIsCurrent(owner)) return;
   const at = Date.now();
   const ref = requestRef(hex);
+  const withSent = noteSent(ref, at, tx);
   if (!repeats) answered.set(ref, at);
   endProgress(ref);
   open = open.filter(r => r.hex !== hex);
@@ -135,6 +149,7 @@ export function markAnswered(hex, owner = null, repeats = false) {
     open: doc.open.filter(r => r.hex !== hex),
     answered: repeats ? doc.answered : withAnswered(doc, ref, at),
     progress: withoutProgress(doc, ref),
+    sent: withSent(doc),
   }));
 }
 
@@ -231,6 +246,7 @@ export function clearRequests() {
   answered.clear();
   progress.clear();
   ended.clear();
+  sentTx.clear();
   closed.clear();
   keptScope = null;
   emit();
@@ -291,8 +307,9 @@ export function useOpenRequests() {
 // What:
 //   open:     [{hex, kind, title, body, receivedAt, humanPass}]: the request as it came (to open it
 //             again; every check of the sheet runs again then, as for a new scan) and the row's words.
-//   shared:   [{key, title, at, signedOnly, itemName, line, tx}]: the Activity row's words only, and the IDs of the
-//             transactions that went out (tx: [{txid, systemId}]), never the request itself.
+//   shared:   [{key, title, at, signedOnly, itemName, line}]: the Activity row's words only.
+//   sent:     [{ref, at, tx}]: the transactions that went out for a request (tx: [{txid, systemId}]), by a hash of it,
+//             never the request itself: a later look names them. The newest KEEP_SENT_MAX.
 //   answered: [{ref, at}]: a hash of each request answered, so a copy offers no second Send.
 //   progress: [{ref, at, data}]: a request that sent a transaction and is not answered yet (above).
 // Bounds: the newest KEEP_SHARED_MAX shares and KEEP_ANSWERED_MAX marks (KEEP_ANSWERED_MAX_AGE_MS);
@@ -303,6 +320,7 @@ export const KEEP_SHARED_MAX = 50;
 export const KEEP_OPEN_MAX = 20;
 export const KEEP_OPEN_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 export const KEEP_ANSWERED_MAX = 200;
+export const KEEP_SENT_MAX = 500;
 export const KEEP_ANSWERED_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
 // A deeplink request can be longer than a scan (MAX_SCAN_TEXT_LENGTH); a larger one is not kept.
 const KEEP_HEX_MAX = 64 * 1024;
@@ -370,7 +388,7 @@ export function prunedKept(doc, now = Date.now()) {
   const answeredRefs = new Set(answeredList.map(a => a.ref));
   const sharedList = list(d.shared)
     .filter(e => typeof e?.key === 'string' && keptText(e.title) && time(e.at))
-    .map(e => ({key: e.key.slice(0, 80), title: keptText(e.title), at: e.at, signedOnly: e.signedOnly === true, itemName: keptText(e.itemName), ...(keptText(e.line) ? {line: keptText(e.line)} : null), ...(keptTx(e.tx).length ? {tx: keptTx(e.tx)} : null)}))
+    .map(e => ({key: e.key.slice(0, 80), title: keptText(e.title), at: e.at, signedOnly: e.signedOnly === true, itemName: keptText(e.itemName), ...(keptText(e.line) ? {line: keptText(e.line)} : null)}))
     .sort((a, b) => b.at - a.at)
     .slice(0, KEEP_SHARED_MAX);
   const seen = new Set();
@@ -386,7 +404,12 @@ export function prunedKept(doc, now = Date.now()) {
   const progressList = list(d.progress)
     .filter(p => typeof p?.ref === 'string' && /^[0-9a-f]{32}$/.test(p.ref) && time(p.at) && p.data && typeof p.data === 'object')
     .map(p => ({ref: p.ref, at: p.at, data: p.data}));
-  return {v: 1, open: openList, shared: sharedList, answered: answeredList, ...(progressList.length ? {progress: progressList} : null)};
+  const sentList = list(d.sent)
+    .filter(s => typeof s?.ref === 'string' && /^[0-9a-f]{32}$/.test(s.ref) && time(s.at) && keptTx(s.tx).length)
+    .map(s => ({ref: s.ref, at: s.at, tx: keptTx(s.tx)}))
+    .sort((a, b) => b.at - a.at)
+    .slice(0, KEEP_SENT_MAX);
+  return {v: 1, open: openList, shared: sharedList, answered: answeredList, ...(progressList.length ? {progress: progressList} : null), ...(sentList.length ? {sent: sentList} : null)};
 }
 
 const scopeIsCurrent = scope => {
@@ -439,6 +462,7 @@ export async function loadKeptRequests(scope) {
   if (keptScope !== scope || !scopeIsCurrent(scope)) return false;
   const kept = prunedKept(doc);
   for (const a of kept.answered) if (!answered.has(a.ref)) answered.set(a.ref, a.at);
+  for (const s of kept.sent || []) if (!(sentTx.get(s.ref)?.at >= s.at)) sentTx.set(s.ref, {at: s.at, tx: s.tx});
   for (const p of kept.progress || []) if (!progress.has(p.ref) && !ended.has(p.ref) && !answered.has(p.ref)) progress.set(p.ref, p.data);
   const sharedKeys = new Set(shared.map(e => e.key));
   const addShared = kept.shared.filter(e => !sharedKeys.has(e.key));

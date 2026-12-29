@@ -58,7 +58,8 @@ const sameId = (a, b) => a?.identityID === b?.identityID && a?.systemID === b?.s
 function refusalOf(revision, walletKeyIDs) {
   const {active, foreignKeys} = require('../../utils/appAuthorization/identityState').identityControl(revision, walletKeyIDs);
   if (revision.status === 'revoked') return 'This ID is revoked, so it cannot connect.';
-  if (!active) return 'This ID cannot connect to an app.';
+  if (revision.blockheight < 1) return 'The network has not confirmed this ID yet, so it cannot connect.';
+  if (!active) return 'A control token rules this ID, so it cannot connect.';
   return foreignKeys.length ? 'This profile does not hold all the keys of this ID, so it cannot connect.' : null;
 }
 const shownName = (fqn, address) => (fqn && fqn !== address ? convertFqnToDisplayFormat(fqn) : address);
@@ -695,7 +696,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
                 : open && connections && giftReady && !looking && requested && refusedBy(requested)
                   ? {kind: 'otherId', title: 'Another ID needed', text: `This app asks for the ID ${nameOf(requested.identityID, requested.systemID)}. ${refusedBy(requested)} The request stays on Home.`}
                 : open && connections && giftReady && !looking && !users.some(u => !u.refused)
-                  ? {kind: 'otherId', title: 'No ID to connect', text: `${users.length === 1 ? `${users[0].name}: ${users[0].refused}` : users.length ? 'The IDs of this profile are revoked, or this profile does not hold all their keys.' : 'This profile has no VerusID that can connect to this app.'} Get an ID first. The request stays on Home until it expires.`}
+                  ? {kind: 'otherId', title: 'No ID to connect', text: `${users.length === 1 ? `${users[0].name}: ${users[0].refused}` : users.length ? 'None of the IDs of this profile can connect to this app.' : 'This profile has no VerusID that can connect to this app.'} Get an ID first. The request stays on Home until it expires.`}
                   : null;
 
   const manual = review?.hasResponseDestination === false;

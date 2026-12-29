@@ -884,6 +884,22 @@ describe('sign in and pay in one link', () => {
     expect(find(later, 'request-tx-id-copy').props.value).toBe(txid);
   });
 
+  it('the requester has an answer already (HTTP 409): a later look still names the payment', async () => {
+    rich();
+    const hex = await both();
+    world.onPost = () => { throw Object.assign(new Error('Request failed with status code 409'), {response: {status: 409}}); };
+    const {tree} = await open(hex);
+    await signInThenPay(tree);
+    await until(() => problemIn(tree));
+    expect(problemIn(tree).title).toBe('Already answered');
+    const txid = find(tree, 'request-tx-id-copy').props.value;
+    await restart();
+    const {tree: later} = await open(hex);
+    expect(problemIn(later).title).toBe('Already answered');
+    expect(find(later, 'request-tx-id-copy').props.value).toBe(txid);
+    expect(sentCount()).toBe(1);
+  });
+
   it('a request with no address for the answer: the result never says that nothing was sent', async () => {
     rich();
     const {tree} = await open(hexOf(await signedRequest({details: [signInDetail(), detailOf()], uri: null})));

@@ -1186,7 +1186,8 @@ a title 28, one or two sentences; the words are in `problems.js`):
 | Not finished | "Payment not confirmed", "Claim not finished": the same, but the signed transaction is kept. Try again looks for it and sends that same one, never a second | Try again, Close |
 | Nothing can pay | "Balance too low", "No funds for this invoice", "No funds for the network fee": what the invoice asks and what you have | Try again, Close |
 | Nothing to claim | "Nothing on this link", "Not ready yet", "Too little to claim", "Claim not confirmed yet" (Try again); "Already claimed": by somebody, or by this profile, with its transaction | Close |
-| Answered before | "Already answered" | Close |
+| Answered before | "Already answered", with the transactions that went out for it | Close |
+| The answer of an earlier sheet is still on its way | "Still sending" | Try again, Close |
 
 Pay an invoice (`types/pay.js`, `pay/`). The page: the amount (`Amount`), "Paid
 to" and "Pay with VRSC" in one card, then a card with the network fee and the

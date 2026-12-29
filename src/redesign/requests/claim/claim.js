@@ -30,7 +30,7 @@ import {
   spendableKeyDetailsRequiresPassword,
   sumUtxoBalances,
 } from '../../../utils/spendableKey/spendableKey';
-import {isNetworkFailure, lastActivityOf} from '../../credentials/credentialRequests';
+import {isNetworkFailure, sentFor} from '../../credentials/credentialRequests';
 import {problemError} from '../problems';
 import {addMaps, amountText} from '../amounts';
 import {knownTicker, resultOf} from '../pay/invoice';
@@ -76,8 +76,8 @@ async function waiting(system, spends) {
 }
 const someAsync = async (list, check) => (await Promise.all(list.map(check))).some(Boolean);
 
-// The transactions with which this profile claimed the same link before, as its Activity knows them, or null.
-const claimedBefore = request => lastActivityOf(request.toBuffer().toString('hex'))?.tx ?? null;
+// The transactions with which this profile claimed the same link before, or null.
+const claimedBefore = request => sentFor(request.toBuffer().toString('hex'));
 const mineAlready = transactions =>
   problem('Already claimed', 'You claimed this link before, and nothing is left on it. If you did that just now, the network confirms it in a few minutes.', {transactions});
 

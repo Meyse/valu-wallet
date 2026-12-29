@@ -177,6 +177,13 @@ it('a link opened again is claimed already, also when Home reads the file of the
   expect(find(second.tree, 'request-tx-id-copy').props.value).toBe(Object.keys(chain.txs)[0]);
   expect(requests.sharedActivity()).toHaveLength(1);
   expect(sentCount()).toBe(1);
+  // Also when its Activity row is long gone.
+  for (let i = 0; i < requests.KEEP_SHARED_MAX; i += 1) requests.rememberAnswered(`aa${String(i).padStart(4, '0')}`, {requester: 'x@', line: 'You signed in'});
+  await restart();
+  expect(requests.sharedActivity().some(e => e.line.startsWith('You claimed'))).toBe(false);
+  const old = await open(hex);
+  expect(problemIn(old.tree).text).toContain('You claimed this link before');
+  expect(find(old.tree, 'request-tx-id-copy').props.value).toBe(Object.keys(chain.txs)[0]);
 });
 it('a link that somebody else claimed says so, with no transaction', async () => {
   chain.deltas = [{satoshis: 1}, {satoshis: -1}];

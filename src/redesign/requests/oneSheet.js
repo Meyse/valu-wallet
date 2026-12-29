@@ -74,8 +74,8 @@ export function useHoldSheet(holds, {isBusy = () => false, hex = null} = {}) {
     }
     return () => void shown.delete(sheet);
   }, [sheet, hex]);
-  // A sheet that is gone holds nothing, also when its action still runs (Android: a drag): that ends by itself, and
-  // another request cannot disturb it.
+  // A sheet that is gone holds nothing, also when its action still runs (Android: a drag): that ends by itself,
+  // another request cannot disturb it, and the same one is not answered twice (`underWay` in RequestSheet.js).
   useEffect(() => () => set(sheet, false), [sheet]);
   return useCallback(() => set(sheet, true), [sheet]);
 }

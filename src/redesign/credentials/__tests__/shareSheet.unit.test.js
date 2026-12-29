@@ -413,7 +413,8 @@ describe('Share Request sheet', () => {
       // Two leaves without a salt: no salt row.
       expect(find(tree, 'share-salt-note')).toBeUndefined();
       const sentTexts = list.findAll(n => n.type === 'Text').map(n => [].concat(n.props.children).filter(c => typeof c === 'string').join(''));
-      const text = JSON.stringify(sentTexts);
+      // Without the invisible places where the name of an ID may wrap (breakAtDots).
+      const text = JSON.stringify(sentTexts).replaceAll('\u200b', '');
       const typeField = fields.find(f => f.leafKey === ATTESTATION_TYPE.vdxfid);
       expect(typeField).toBeTruthy();
       expect(text).toContain(JSON.stringify(typeField.value));

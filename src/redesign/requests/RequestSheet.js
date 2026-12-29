@@ -22,13 +22,13 @@ import {
   dropUnnamedRequest,
   isNetworkFailure,
   keptRequestsSettled,
-  lastActivityOf,
   markAnswered,
   openRequests,
   progressOf,
   rememberAnswered,
   rememberRequest,
   requestAnswered,
+  sentFor,
   validateIncomingRequest,
   withTimeLimit,
 } from '../credentials/credentialRequests';
@@ -56,6 +56,11 @@ const UNKNOWN_REQUESTER = 'Unknown requester';
 const NEW_ID = 'new';
 // The page with the name field: a tap on the button counts while the keyboard is open.
 const NAME_SCROLL = {keyboardShouldPersistTaps: 'handled', automaticallyAdjustKeyboardInsets: true};
+// The requests whose answer is on its way, one entry per profile session. Android: a drag takes a sheet away while it
+// sends (react-native-screens cannot refuse it), and the same request can open again before that ends.
+const underWay = new Set();
+// Answered before: with the transactions that went out for it, as this profile kept them.
+const answeredProblem = hex => ({...PROBLEM.answered, transactions: sentFor(hex)});
 const FLOW_OF_JOBS = connectApp.flow;
 
 const NO_FLOW = {use: () => null};
@@ -214,8 +219,6 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   // Nothing goes back to the requester (a payment, a claim): the page of the requester names no address for it.
   const noReply = steps.length > 0 && steps.every(s => s.type.noReply === true);
 
-  // Answered before: with the transactions that went out for it, as the Activity of this profile knows them.
-  const answered = () => ({...PROBLEM.answered, transactions: lastActivityOf(hex)?.tx});
   const assertTimes = () => (linkType ? linkType.assertInTime(request) : assertRequestTimesValid(request));
 
   // 1. The checks.
@@ -236,7 +239,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         // The answered marks and the sent transactions of this profile are known after this.
         await keptRequestsSettled();
         if (!alive) return;
-        if (!repeats && requestAnswered(hex)) return setCheck({phase: 'problem', problem: answered(), requester});
+        if (!repeats && requestAnswered(hex)) return setCheck({phase: 'problem', problem: answeredProblem(hex), requester});
         const views = steps.map(s => s.type.read({request, detail: s.detail, index: s.index}));
         if (!runRef.current || renewRun.current) runRef.current = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex), session: sessionScope?.sessionEpoch});
         renewRun.current = false;
@@ -282,7 +285,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
           runRef.current = kept;
           return setCheck({phase: 'ready', late: true, requester: null, name: openRequests().find(r => r.hex === hex)?.title, views: steps.map(s => s.type.read({request, detail: s.detail, index: s.index}))});
         }
-        const problem = !repeats && requestAnswered(hex) ? answered() : kept.isUnknown() ? PROBLEM.notKnown : kept.hasSent() ? notDelivered(e, true) : found;
+        const problem = !repeats && requestAnswered(hex) ? answeredProblem(hex) : kept.isUnknown() ? PROBLEM.notKnown : kept.hasSent() ? notDelivered(e, true) : found;
         if (alive) setCheck({phase: 'problem', problem});
       }
     })();
@@ -481,6 +484,9 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   // shown: a problem page that stays while its Try again runs.
   const go = async (list, fixed = null, shown = null) => {
     if (busy.current) return;
+    const mine = `${owner}|${sessionScope?.sessionEpoch}|${hex}`;
+    if (underWay.has(mine)) return setSend({phase: 'idle', problem: PROBLEM.stillSending});
+    underWay.add(mine);
     busy.current = true;
     holdPlace();
     const store = require('../../store').default;
@@ -496,7 +502,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
     try {
       assertActive();
       // Answered meanwhile (another sheet of the same request), or expired while the sheet was open.
-      if (!repeats && requestAnswered(hex)) throw Object.assign(new Error('Answered'), {problem: answered()});
+      if (!repeats && requestAnswered(hex)) throw Object.assign(new Error('Answered'), {problem: answeredProblem(hex)});
       if (!run.hasSent() && !run.unfinished()) assertTimes();
       setSend({phase: 'working', problem: shown});
       for (const p of list) {
@@ -545,11 +551,11 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       setConfirm(null);
       setSend({phase: 'done', delivered, values});
     } catch (e) {
-      if (e?.code === 'ALREADY_ANSWERED') markAnswered(hex, owner);
+      if (e?.code === 'ALREADY_ANSWERED') markAnswered(hex, owner, false, run.transactions());
       if (!mounted.current) return;
       // The confirm sheet closes, so the page shows the error.
       setConfirm(null);
-      if (e?.code === 'ALREADY_ANSWERED') return setSend({phase: 'idle', problem: answered()});
+      if (e?.code === 'ALREADY_ANSWERED') return setSend({phase: 'idle', problem: answeredProblem(hex)});
       if (e?.code === 'SESSION_CHANGED') return setSend({phase: 'idle', error: run.hasSent() ? 'The profile changed. The answer was not sent.' : 'The profile changed. Nothing was sent.'});
       // Nothing went out, so this step is reviewed again: its page needs its lookups and a new approval.
       const reviewAgain = e?.reload || (again && e?.code === 'NOT_SENT');
@@ -565,6 +571,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         lookAgain();
       }
     } finally {
+      underWay.delete(mine);
       busy.current = false;
     }
   };
@@ -697,7 +704,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   );
 
   // The transactions of this request, on the result and on every page that stops it.
-  const sent = run?.transactions().length ? run.transactions() : problem?.transactions ?? [];
+  const sent = run?.transactions().length ? run.transactions() : (problem?.transactions ?? []);
   const sentList = sent.length ? <TxList list={sent} /> : null;
 
   const mainContent = nav => {

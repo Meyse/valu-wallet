@@ -16,6 +16,7 @@ export const PROBLEM = {
   unsupported: {kind: 'unsupported', final: true, title: 'Request not supported', text: 'Valu Wallet cannot answer this type of request.'},
   invalid: {kind: 'refused', final: true, title: 'Request not valid', text: `Valu Wallet cannot use this request and sent nothing. ${NEW_ONE}`},
   answered: {kind: 'answered', final: true, title: 'Already answered', text: 'There is nothing left to do. Valu Wallet does not answer a request twice.'},
+  stillSending: {kind: 'sending', final: false, retry: true, title: 'Still sending', text: 'Your earlier answer to this request is on its way. Wait a moment, then try again: Valu Wallet then shows if it arrived.'},
   offline: {kind: 'offline', retry: true, title: 'No connection', text: 'Valu Wallet could not reach the network. Check your connection and try again.'},
   slow: {kind: 'offline', retry: true, title: 'This takes too long', text: 'The check did not finish within 20 seconds. Check your connection and try again.'},
   // The last read of a check did not match the ones before it: a new block, or a server that answered with an error.

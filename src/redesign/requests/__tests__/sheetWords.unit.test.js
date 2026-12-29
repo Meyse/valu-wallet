@@ -16,7 +16,7 @@ jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
 import {Text} from '../../components/Text';
-import {closeSheets, find, hexOf, mockStore, openSheet, press, resetWorld, signedRequest, signInDetail, textOf, until, world} from '../testKit';
+import {closeSheets, find, hexOf, mockStore, openSheet, problemIn, press, resetWorld, signedRequest, signInDetail, textOf, until, world} from '../testKit';
 import * as requests from '../../credentials/credentialRequests';
 import {HomeRequests} from '../../credentials/HomeRequests';
 import {askLine} from '../../credentials/shareFields';
@@ -140,16 +140,25 @@ describe('when an open sheet holds its place', () => {
     await opening;
     expect([sheetIsHeld(), requests.openRequests().filter(r => r.title).length]).toEqual([false, 1]);
   });
-  it('the sheet is taken away while it sends (a drag on Android): the hold stays until that is over', async () => {
-    const {tree: sheet} = await openSheet(hexOf(await signedRequest()));
+  it('the sheet is taken away while it sends (a drag on Android) and opens again: one answer goes out', async () => {
+    const hex = hexOf(await signedRequest());
+    const {tree: sheet} = await openSheet(hex);
     let answer;
     world.onPost = () => new Promise(done => { answer = done; });
     await press(sheet, 'request-confirm');
     await until(() => answer);
     await closeSheets();
-    expect(sheetIsHeld()).toBe(true);
-    answer({});
-    await until(() => !sheetIsHeld());
+    expect(sheetIsHeld()).toBe(false);
+    const {tree: again} = await openSheet(hex);
+    await press(again, 'request-confirm');
+    await until(() => problemIn(again));
+    expect(problemIn(again).title).toBe('Still sending');
+    expect(world.posts).toHaveLength(1);
+    await act(async () => answer({}));
+    await until(() => requests.requestAnswered(hex));
+    await press(again, 'request-retry');
+    await until(() => problemIn(again)?.title === 'Already answered');
+    expect(world.posts).toHaveLength(1);
   });
   it('with no connection it has no row yet, so it holds its place', async () => {
     const hex = hexOf(await signedRequest());
