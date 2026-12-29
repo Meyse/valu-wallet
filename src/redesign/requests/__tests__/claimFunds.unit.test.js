@@ -321,7 +321,8 @@ describe('a key with a password', () => {
   const type = (tree, text) => act(async () => find(tree, 'claim-password').props.onChangeText(text));
   it('asks for it on the page, says when it is wrong, and then shows the funds', async () => {
     give(KEY, {sats: 100000000});
-    const {tree} = await open(await link('open sesame'));
+    const hex = await link('open sesame');
+    const {tree} = await open(hex);
     expect(textOf(tree)).toContain('A password protects this link.');
     expect(button(tree)).toMatchObject({label: 'Open the link', disabled: true});
     expect(world.rpc).not.toContain('getaddressutxos');
@@ -338,6 +339,15 @@ describe('a key with a password', () => {
     await claim(tree);
     await until(() => done(tree));
     expect(sentCount()).toBe(1);
+    // Opened again: the password is right, and the page names the claim of before.
+    await closeSheets();
+    const {tree: later} = await open(hex);
+    await type(later, 'open sesame');
+    await press(later, 'request-confirm');
+    await until(() => find(later, 'claim-stopped'));
+    expect(find(later, 'claim-stopped').props.text).toMatch(/^Already claimed\. You claimed this link before/);
+    expect(find(later, 'claim-password').props.error).toBe(false);
+    expect(find(later, 'request-tx-id-copy').props.value).toBe(Object.keys(chain.txs)[0]);
   });
 
   it('takes it from a QR code', async () => {

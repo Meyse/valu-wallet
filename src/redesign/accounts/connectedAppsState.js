@@ -5,7 +5,7 @@
 // The list owns the state while it is open; the page of one app, above it in the stack, reads it here.
 import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {useSelector} from 'react-redux';
-import {EMPTY_IDENTITIES, useAuthorizationIdentities} from '../../hooks/useAuthorizationIdentities';
+import {EMPTY_IDENTITIES, UNREADABLE_IDENTITIES, useAuthorizationIdentities} from '../../hooks/useAuthorizationIdentities';
 import {STORAGE_ACCESS_STATE} from '../../utils/appAuthorization/constants';
 import {engineWords, inventoryNote} from '../requests/engineWords';
 
@@ -73,10 +73,11 @@ export function useConnectedAppsState() {
       }),
     [session],
   );
-  const inventory = useAuthorizationIdentities(context, 0, true);
+  const [idsAgain, setIdsAgain] = useState(0);
+  const inventory = useAuthorizationIdentities(context, idsAgain, true);
   const latest = useRef(inventory);
   latest.current = inventory;
-  const inventoryKey = inventory === EMPTY_IDENTITIES ? null : JSON.stringify(inventory);
+  const inventoryKey = inventory === EMPTY_IDENTITIES ? null : inventory === UNREADABLE_IDENTITIES ? 'unreadable' : JSON.stringify(inventory);
 
   // {apps, unassigned, notes, unread}: null until the first read ended. unread: a part of it could not be read.
   const [data, setData] = useState(null);
@@ -107,6 +108,8 @@ export function useConnectedAppsState() {
         return;
       }
       if (latest.current === EMPTY_IDENTITIES) return;
+      // Not known is not "none": the page says so, and Refresh reads the IDs again.
+      if (latest.current === UNREADABLE_IDENTITIES) return setError('Valu Wallet could not read the IDs of this profile. Refresh to try again.');
       busy.current = true;
       setLoading(true);
       const asked = JSON.stringify(latest.current);
@@ -279,7 +282,7 @@ export function useConnectedAppsState() {
     error,
     sent,
     action,
-    refresh: () => load(true),
+    refresh: () => (inventory === UNREADABLE_IDENTITIES ? setIdsAgain(n => n + 1) : load(true)),
     disconnect,
     takeBack,
     addToWallet,

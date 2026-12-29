@@ -12,7 +12,7 @@ import {AppState, Clipboard} from 'react-native';
 import {useSelector} from 'react-redux';
 import BigNumber from 'bignumber.js';
 import {AppAuthorizationOfferRole, RecipientConstraint} from 'verus-typescript-primitives';
-import {EMPTY_IDENTITIES, useAuthorizationIdentities} from '../../hooks/useAuthorizationIdentities';
+import {EMPTY_IDENTITIES, UNREADABLE_IDENTITIES, useAuthorizationIdentities} from '../../hooks/useAuthorizationIdentities';
 import {AUTHORIZATION_STATUS as STATUS} from '../../utils/appAuthorization/constants';
 import {
   getAuthorizationSelectionDefaults,
@@ -686,6 +686,8 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
             }
           : lost
             ? PROBLEM.offline
+            : open && identities === UNREADABLE_IDENTITIES
+              ? {kind: 'refused', retry: true, title: 'Could not check this request', text: 'Valu Wallet could not read the IDs of this profile. Try again.'}
             : connectionsLookup.error
               ? {kind: 'refused', retry: true, title: 'Could not check this request', text: wordsOf(connectionsLookup.error)}
               : elsewhere
@@ -693,7 +695,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
                 : open && connections && giftReady && !looking && requested && refusedBy(requested)
                   ? {kind: 'otherId', title: 'Another ID needed', text: `This app asks for the ID ${nameOf(requested.identityID, requested.systemID)}. ${refusedBy(requested)} The request stays on Home.`}
                 : open && connections && giftReady && !looking && !users.some(u => !u.refused)
-                  ? {kind: 'otherId', title: 'No ID to connect', text: `${users.length ? 'This profile does not hold all the keys of an ID that can connect to this app.' : 'This profile has no VerusID that can connect to this app.'} Get an ID first. The request stays on Home until it expires.`}
+                  ? {kind: 'otherId', title: 'No ID to connect', text: `${users.length === 1 ? `${users[0].name}: ${users[0].refused}` : users.length ? 'The IDs of this profile are revoked, or this profile does not hold all their keys.' : 'This profile has no VerusID that can connect to this app.'} Get an ID first. The request stays on Home until it expires.`}
                   : null;
 
   const manual = review?.hasResponseDestination === false;
@@ -766,6 +768,8 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
     identityName: identity ? nameOf(identity.identityID, identity.systemID) : null,
     users,
     signingIn,
+    // The title of the sheet, in the place of the one of the type.
+    title: signingIn ? 'Sign In' : null,
     addingPhone,
     approvalProblem: addingPhone && !!chain.problem,
     checking: open && !!identity && (connectionsLookup.loading || lookup.loading),

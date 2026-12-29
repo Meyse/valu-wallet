@@ -65,6 +65,10 @@ it('shows every item in full, and "Done" closes it with nothing signed, sent or 
   const {tree, navigation} = await openSheet(hex);
   const page = textOf(tree);
   for (const words of ['Request: Read 3 items', 'shares this data with you.', 'Your table is number 7', 'Valu Wallet cannot show it', 'a[U+202E]b', 'This data asks for no signature and no answer']) expect(page).toContain(words);
+  // Nothing goes back, so the page of the requester names no address.
+  await press(tree, 'request-requester');
+  expect(textOf(tree)).not.toContain('The answer goes to');
+  await act(async () => tree.root.findAll(n => typeof n.props.onBack === 'function')[0].props.onBack());
   // No ID is asked for, and nothing on the page speaks of a signature of the user.
   expect(find(tree, 'request-id')).toBeFalsy();
   await press(tree, 'read-data-1');

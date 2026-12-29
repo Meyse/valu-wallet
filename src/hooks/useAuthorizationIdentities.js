@@ -8,6 +8,8 @@ import {assertAuthorizationContext} from '../utils/appAuthorization/jobs';
 
 // Not read yet. An inventory that was read and is empty is another array.
 export const EMPTY_IDENTITIES = Object.freeze([]);
+// The read failed: the profile can have IDs. A new `refresh` reads again.
+export const UNREADABLE_IDENTITIES = Object.freeze([]);
 
 // Shared by approval and management. This is a display inventory only; current
 // independent control and recipient constraints are checked at submission.
@@ -118,7 +120,7 @@ export const useAuthorizationIdentities = (
             context,
             testnet,
             includeStorage,
-            identities: [],
+            identities: UNREADABLE_IDENTITIES,
           });
         }
       });

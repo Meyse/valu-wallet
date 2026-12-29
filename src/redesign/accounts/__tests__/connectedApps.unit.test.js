@@ -69,6 +69,19 @@ it('never says that no app is connected when a read failed', async () => {
   expect(textOf(tree)).toContain(`${PENNY.fqn}: its connections could not be read`);
 });
 
+it('says so when the IDs of the profile could not be read, and Refresh reads them again', async () => {
+  resetChain();
+  const auth = require('../../../utils/auth/authBox');
+  const read = jest.spyOn(auth, 'requestServiceStoredData').mockRejectedValueOnce(new Error('It cannot be decrypted.'));
+  const {tree} = await show(ConnectedApps);
+  await until(() => find(tree, 'connected-apps-error'));
+  expect(textOf(tree)).not.toContain('No connected apps');
+  await press(tree, 'connected-apps-refresh');
+  await until(() => find(tree, 'connected-apps-empty'));
+  expect(find(tree, 'connected-apps-error')).toBeUndefined();
+  read.mockRestore();
+});
+
 it('lists the app with its phones, and disconnects one phone after the user saw the fee', async () => {
   resetChain();
   await quickConnect(await connectRequest());

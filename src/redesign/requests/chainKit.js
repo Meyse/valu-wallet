@@ -185,7 +185,7 @@ const addressOf = name => [VALUCHAT, PHONE, PHONE2, PENNY, MAYA, KEEPER, STORE, 
 const view = (iAddress, r, contentmultimap) => ({
   fullyqualifiedname: fqnOf(iAddress),
   friendlyname: fqnOf(iAddress),
-  status: 'active',
+  status: r.identity.flags & 32768 ? 'revoked' : 'active',
   canspendfor: false,
   cansignfor: false,
   blockheight: r.height,

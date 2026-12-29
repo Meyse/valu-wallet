@@ -14,7 +14,7 @@ const kinds = ({funds, ids}) => [funds.length ? 'funds' : null, ids.length === 1
 async function openLocked({request, detail, loaded, choice, setChoice}) {
   if (loaded.key.opening) return;
   loaded.key.opening = true;
-  setChoice({busy: true, wrong: null});
+  setChoice({busy: true, wrong: null, stopped: null});
   await paint(); // The key derivation blocks the app for a moment: show the spinner first.
   try {
     unlock(detail, loaded.key.password);
@@ -24,7 +24,9 @@ async function openLocked({request, detail, loaded, choice, setChoice}) {
     setChoice({busy: false});
   } catch (e) {
     loaded.key.opening = false;
-    setChoice({busy: false, wrong: e?.plain ? e.message : e?.problem ? `${e.problem.title}. ${e.problem.text}` : 'Valu Wallet could not reach the network. Check your connection and try again.'});
+    // The password was right, and the link itself has a problem: that is no error of the field.
+    if (e?.problem) return setChoice({busy: false, stopped: {text: `${e.problem.title}. ${e.problem.text}`, transactions: e.problem.transactions ?? []}});
+    setChoice({busy: false, wrong: e?.plain ? e.message : 'Valu Wallet could not reach the network. Check your connection and try again.'});
   }
 }
 

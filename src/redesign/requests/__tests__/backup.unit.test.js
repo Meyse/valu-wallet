@@ -320,9 +320,11 @@ it('with funds on the card, the backup can be left out', async () => {
   expect(backup.button(a)).toBe('Write to card');
   expect(backup.button({...a, choice: {skip: true}})).toBe('Continue');
   expect(backup.button({...a, loaded: {nfc: 'none'}})).toBe('Continue');
-  await expect(backup.answer({...a, choice: {skip: true}})).resolves.toEqual({details: [], value: {written: false, before: false}});
+  await expect(backup.answer({...a, choice: {skip: true}})).resolves.toEqual({details: [], value: {written: false, before: false}, choice: {skip: true, cardWritten: false}});
   // Passed in an earlier look at the request: never a second card by itself, and no backup is claimed without its mark.
-  await expect(backup.answer({...a, loaded: null, resumed: true})).resolves.toEqual({details: [], value: {written: false, before: false}});
+  await expect(backup.answer({...a, loaded: null, resumed: true})).resolves.toMatchObject({value: {written: false, before: false}});
+  // The mark of the card ends after a day; the choice of the step says it as long as the request goes on.
+  await expect(backup.answer({...a, loaded: null, resumed: true, choice: {cardWritten: true}})).resolves.toMatchObject({value: {written: false, before: true}});
   expect(backup.leftOut({value: {written: false, before: false}}).text).toBe('No card was written, so there is no backup from this request.');
   for (const value of [{written: true, checked: true}, {written: false, before: true}]) expect(backup.leftOut({value})).toBeNull();
   expect(backup.doneLine({value: {written: true, checked: false}})).toBe('You backed up this profile to a card, and the card was not checked');

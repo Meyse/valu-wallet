@@ -91,6 +91,7 @@ export default {
   signs: request => (signInOf(request)?.data.recipientConstraints || []).length > 0,
   idVerb: 'For',
   verb: 'read data',
+  noReply: true,
   // It can be read again: nothing goes out.
   repeats: () => true,
   noResult: true,

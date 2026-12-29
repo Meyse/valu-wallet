@@ -74,7 +74,7 @@ export function ConnectPage({flow: f, requester, openDetail}) {
       {f.identity ? (
         <IdRow
           identity={{name: f.identityName, iAddress: f.identity.identityID}}
-          verb="Connect as"
+          verb={f.signingIn ? 'Sign in as' : 'Connect as'}
           onPress={f.users.length > 1 && !storage.locked && !f.acting ? () => openDetail({page: 'ids'}) : undefined}
         />
       ) : null}

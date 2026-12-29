@@ -22,6 +22,7 @@ import {
   dropUnnamedRequest,
   isNetworkFailure,
   keptRequestsSettled,
+  lastActivityOf,
   markAnswered,
   openRequests,
   progressOf,
@@ -213,6 +214,8 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   // Nothing goes back to the requester (a payment, a claim): the page of the requester names no address for it.
   const noReply = steps.length > 0 && steps.every(s => s.type.noReply === true);
 
+  // Answered before: with the transactions that went out for it, as the Activity of this profile knows them.
+  const answered = () => ({...PROBLEM.answered, transactions: lastActivityOf(hex)?.tx});
   const assertTimes = () => (linkType ? linkType.assertInTime(request) : assertRequestTimesValid(request));
 
   // 1. The checks.
@@ -233,7 +236,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         // The answered marks and the sent transactions of this profile are known after this.
         await keptRequestsSettled();
         if (!alive) return;
-        if (!repeats && requestAnswered(hex)) return setCheck({phase: 'problem', problem: PROBLEM.answered, requester});
+        if (!repeats && requestAnswered(hex)) return setCheck({phase: 'problem', problem: answered(), requester});
         const views = steps.map(s => s.type.read({request, detail: s.detail, index: s.index}));
         if (!runRef.current || renewRun.current) runRef.current = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex), session: sessionScope?.sessionEpoch});
         renewRun.current = false;
@@ -279,7 +282,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
           runRef.current = kept;
           return setCheck({phase: 'ready', late: true, requester: null, name: openRequests().find(r => r.hex === hex)?.title, views: steps.map(s => s.type.read({request, detail: s.detail, index: s.index}))});
         }
-        const problem = !repeats && requestAnswered(hex) ? PROBLEM.answered : kept.isUnknown() ? PROBLEM.notKnown : kept.hasSent() ? notDelivered(e, true) : found;
+        const problem = !repeats && requestAnswered(hex) ? answered() : kept.isUnknown() ? PROBLEM.notKnown : kept.hasSent() ? notDelivered(e, true) : found;
         if (alive) setCheck({phase: 'problem', problem});
       }
     })();
@@ -493,7 +496,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
     try {
       assertActive();
       // Answered meanwhile (another sheet of the same request), or expired while the sheet was open.
-      if (!repeats && requestAnswered(hex)) throw Object.assign(new Error('Answered'), {problem: PROBLEM.answered});
+      if (!repeats && requestAnswered(hex)) throw Object.assign(new Error('Answered'), {problem: answered()});
       if (!run.hasSent() && !run.unfinished()) assertTimes();
       setSend({phase: 'working', problem: shown});
       for (const p of list) {
@@ -546,7 +549,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       if (!mounted.current) return;
       // The confirm sheet closes, so the page shows the error.
       setConfirm(null);
-      if (e?.code === 'ALREADY_ANSWERED') return setSend({phase: 'idle', problem: PROBLEM.answered});
+      if (e?.code === 'ALREADY_ANSWERED') return setSend({phase: 'idle', problem: answered()});
       if (e?.code === 'SESSION_CHANGED') return setSend({phase: 'idle', error: run.hasSent() ? 'The profile changed. The answer was not sent.' : 'The profile changed. Nothing was sent.'});
       // Nothing went out, so this step is reviewed again: its page needs its lookups and a new approval.
       const reviewAgain = e?.reload || (again && e?.code === 'NOT_SENT');
@@ -668,7 +671,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const neededRows = needed.map((n, i) => ({label: `${n.label}${needed.slice(0, i).some(o => o.label === n.label) ? ` (${i + 1})` : ''}`, value: nameOf(n.iAddress, network)}));
 
   const styles = useStyles();
-  const title = shownPos == null ? 'Request' : steps[shownPos].type.title;
+  const title = flow?.title ?? (shownPos == null ? 'Request' : steps[shownPos].type.title);
   // A step that went out in an earlier look has nothing to show: its facts were not looked up again.
   const hollow = !problem && !loading && !asksNewId && shownPos != null && !!steps[shownPos].type.load && loadedOf(shownPos) == null;
   // An ended request only finishes what went out before: nothing to read or press until its result.
@@ -811,7 +814,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       const each = steps.map((s, p) => ({...argsOf(p), value: values[p], delivered}));
       const left = steps.map((s, p) => s.type.leftOut?.(each[p]) ?? null).filter(Boolean);
       const lines = steps.map((s, p) => (s.type.doneLine ?? s.type.activityLine)?.(each[p]) ?? null).filter(Boolean);
-      const end = delivered === 'none' ? NOTHING_SENT : `${delivered === 'redirect' ? `Finish on ${destination.host}. ` : ''}${check.requester?.signature === 'valid' ? 'The request was from:' : ''}`;
+      const end = delivered === 'none' ? 'This request gives no address for the answer, so the signed answer was not sent.' : `${delivered === 'redirect' ? `Finish on ${destination.host}. ` : ''}${check.requester?.signature === 'valid' ? 'The request was from:' : ''}`;
       return {
         title: left[0]?.title ?? 'All steps done',
         body: [...left.map(l => l.text), ...lines.map(l => `${l}.`), ...afterwords(values), end].filter(Boolean).join(' '),

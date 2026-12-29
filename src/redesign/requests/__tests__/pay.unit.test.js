@@ -876,8 +876,23 @@ describe('sign in and pay in one link', () => {
     await oneReplyOf(ALICE);
     expect(find(tree, 'request-done').props.title).toBe('All steps done');
     expect(find(tree, 'request-done').props.body).toContain(`You signed in as alice.VRSCTEST@. You paid 12.50 VRSCTEST to ${SHOP}.`);
+    const txid = find(tree, 'request-tx-id-copy').props.value;
     await restart();
-    expect(problemIn((await open(hex)).tree).title).toBe('Already answered');
+    const {tree: later} = await open(hex);
+    expect(problemIn(later).title).toBe('Already answered');
+    // What was paid for it is still named.
+    expect(find(later, 'request-tx-id-copy').props.value).toBe(txid);
+  });
+
+  it('a request with no address for the answer: the result never says that nothing was sent', async () => {
+    rich();
+    const {tree} = await open(hexOf(await signedRequest({details: [signInDetail(), detailOf()], uri: null})));
+    await signInThenPay(tree);
+    await until(() => done(tree));
+    const {body} = find(tree, 'request-done').props;
+    expect(body).toContain('You paid 12.50 VRSCTEST');
+    expect(body).toMatch(/so the signed answer was not sent\.$/);
+    expect(body).not.toContain('nothing was sent');
   });
 
   it('the app closed after the payment and before the reply: only the reply goes out, once', async () => {

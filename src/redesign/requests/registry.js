@@ -113,7 +113,7 @@
 //                  flow.use({request, hex, opened, sessionScope, close}) -> state   a hook. opened: what `open`
 //                                returned, null until then. The sheet reads from the state:
 //                                loading, working (the button spins and nothing closes the sheet), problem
-//                                ({title, text, retry, final}), error (text above the button), retry(),
+//                                ({title, text, retry, final}), title (of the sheet, in the place of the type's), error (text above the button), retry(),
 //                                leave() (the user closes the sheet), tap() (the blue button), done (null or {title, body, icon, buttons, onClose}).
 //                                All functions of the type get the state as `a.flow`.
 //

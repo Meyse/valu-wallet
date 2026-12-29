@@ -10,11 +10,12 @@ import {Amount, Choice, FactsCard, InfoRow, Notice, RowsCard, useOpenProfile} fr
 import {amountText, sumText} from '../amounts';
 import {fundText} from './claim';
 import ScanPassword from './ScanPassword';
+import {TxList} from '../../money/TxRows';
 
 // The password stays in the memory of the open sheet (loaded.key), never in `choice`: choice can be kept.
 const setPassword = ({loaded, choice, setChoice}, text) => {
   loaded.key.password = text;
-  setChoice({edits: (choice.edits ?? 0) + 1, wrong: null});
+  setChoice({edits: (choice.edits ?? 0) + 1, wrong: null, stopped: null});
 };
 
 function Locked(a) {
@@ -24,6 +25,8 @@ function Locked(a) {
     <View style={styles.locked}>
       <PasswordField label="Password of the link" value={loaded.key.password ?? ''} onChangeText={text => setPassword(a, text)} error={!!choice.wrong} returnKeyType="done" testID="claim-password" />
       <ErrorText>{choice.wrong}</ErrorText>
+      {choice.stopped ? <Notice text={choice.stopped.text} testID="claim-stopped" /> : null}
+      {choice.stopped?.transactions.length ? <TxList list={choice.stopped.transactions} /> : null}
       <ValuButton label="Scan the password" variant="subtle" onPress={() => openDetail('scan')} disabled={!!choice.busy} testID="claim-scan" />
     </View>
   );

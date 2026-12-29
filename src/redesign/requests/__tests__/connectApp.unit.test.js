@@ -220,6 +220,8 @@ it('a phone that is connected already signs in: no fee, no transaction', async (
   const {tree} = await openReady(request);
   expect(button(tree).label).toBe('Sign in');
   expect(props(tree, 'connect-fee').value).toBe('None. This phone is already connected.');
+  expect(props(tree, 'request-id').accessibilityLabel).toMatch(/^Sign in as/);
+  expect(textOf(tree)).not.toMatch(/Connect App|Connect as/);
   await press(tree, 'request-confirm');
   await until(() => done(tree));
   expect(done(tree)).toMatchObject({title: 'You are signed in'});
@@ -290,6 +292,13 @@ it('says in the list which ID cannot connect, and does not let the user pick it'
   await until(() => problemIn(none.tree));
   expect(problemIn(none.tree)).toMatchObject({title: 'No ID to connect'});
   expect(problemIn(none.tree).text).toContain('does not hold all the keys');
+  await closeSheets();
+  unbind();
+  unbind = requests.bindKeptRequests(resetChain({linked: [MAYA]}));
+  register(MAYA, KEYS.user, {more: {flags: 32768}});
+  const revoked = await openSheet(hexOf(await connectRequest()));
+  await until(() => problemIn(revoked.tree));
+  expect(problemIn(revoked.tree).text).toContain('This ID is revoked');
   expect(chain.sent).toHaveLength(0);
 });
 

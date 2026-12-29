@@ -160,10 +160,11 @@ export default {
 
   answer: async a => {
     const {request, detail, index, loaded, assertActive, resumed} = a;
-    // resumed: passed in an earlier look at this request. Never a second card by itself. Only the mark of that look
-    // proves that a card was written then.
+    // resumed: passed in an earlier look at this request. Never a second card by itself. What that look did is in the
+    // choice that it kept; the mark of a written card ends after a day.
     if (resumed || loaded?.done || skips(a)) {
-      return {details: [], value: {written: false, before: loaded?.done ?? (await hasMark(request, index))}};
+      const before = a.choice.cardWritten === true || (loaded?.done ?? (await hasMark(request, index)));
+      return {details: [], value: {written: false, before}, choice: {...a.choice, cardWritten: before}};
     }
     const sheets = openPages.get(detail)?.current;
     if (!sheets) throw Object.assign(new Error('Open the backup page and try again.'), {plain: true});
@@ -176,7 +177,7 @@ export default {
     const {markWalletBackupRequestComplete} = require('../../../utils/walletBackup/walletBackupCompletionStorage');
     await markBackedUp(accountHash, 'nfc').catch(() => {});
     await markWalletBackupRequestComplete(completionKey).catch(() => {});
-    return {details: [], value: {written: true, checked}};
+    return {details: [], value: {written: true, checked}, choice: {...a.choice, cardWritten: true}};
   },
 
   result: ({value}) => ({
