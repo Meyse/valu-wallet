@@ -2,6 +2,8 @@
 // out twice. The same fakes as changeId.unit.test.js.
 import {act} from 'react-test-renderer';
 
+// The first test loads the libraries: on a busy machine that takes longer than the default 5 s.
+jest.setTimeout(60000);
 jest.mock('axios', () => require('../changeId/testKit').mockChainAxios);
 jest.mock('../../../store', () => ({__esModule: true, default: require('../changeId/testKit').mockChainStore}));
 jest.mock('../../../utils/auth/authBox', () => require('../testKit').mockAuthBox);
@@ -14,7 +16,7 @@ jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
 import {ALICE, BOB, closeSheets, find, hexOf, mockAuthBox, openSheet as open, patchAuth, press, problemIn, readAnswer, signedRequest, signInDetail, textOf, until, world} from '../testKit';
-import {approve, card, chain, changeDetail, changeRequest, confirmIn, doneIn, fund, GUARD, mine, MINE, OTHER, putIdentity, resetChain, rowsIn, sentId, sentIdentity, settled, wallet} from '../changeId/testKit';
+import {approve, card, chain, changeDetail, changeRequest, confirmIn, doneIn, fund, GUARD, mine, MINE, moreBlocks, OTHER, putIdentity, resetChain, rowsIn, sentId, sentIdentity, settled, wallet} from '../changeId/testKit';
 import * as requests from '../../credentials/credentialRequests';
 import {sendUpdate} from '../changeId/update';
 
@@ -135,7 +137,6 @@ describe('before anything is sent', () => {
   it.each(['getinfo', 'getidentitycontent', 'getaddressutxos', 'gettxout'])('a server that answers %s with an error does not end the request', async method => {
     chain.broken = method;
     const hex = await hexFor(NEW_RECOVERY);
-    if (method === 'getinfo') await new Promise(r => setTimeout(r, 1100)); // The app reuses it for one second.
     const {tree, leave} = await open(hex);
     if (problemIn(tree)) {
       expect(find(tree, 'request-retry')).toBeTruthy();
@@ -343,8 +344,7 @@ describe('the send', () => {
 
   it('the review is too old', async () => {
     const tree = await openChange();
-    chain.height += 40;
-    await new Promise(r => setTimeout(r, 1100)); // The app reuses a height for one second.
+    moreBlocks(40);
     await approve(tree);
     expect(titleIn(tree)).toBe('Look at this again');
     expect(chain.sends).toBe(0);

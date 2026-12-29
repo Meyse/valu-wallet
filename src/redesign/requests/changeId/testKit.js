@@ -203,9 +203,17 @@ export const mockChainStore = {
   }),
 };
 
+// The app reuses a chain height for one second (vrpcCachePolicy.js). The next read is a real one.
+const forgetHeight = () => require('../../../utils/vrpc/vrpcInterface').default.lastNetworkResponseTimes.clear();
+export function moreBlocks(n) {
+  chain.height += n;
+  forgetHeight();
+}
+
 // A new world: ALICE, BOB and GUARD on the chain, ALICE in the profile, 1 coin on the profile's address.
 export function resetChain(options) {
   const scope = resetWorld(options);
+  forgetHeight();
   Object.assign(chain, {txs: new Map(), ids: new Map(), coins: [], sent: [], mined: 0, sends: 0, spent: new Set(), height: 5000, onSend: null, lies: {}, broken: null, noUtxos: null, noFund: false});
   Object.assign(wallet, {coins: [{id: 'VRSCTEST', currency_id: TESTNET, system_id: TESTNET, testnet: true, display_ticker: 'VRSCTEST'}], cards: [card(MINE)]});
   for (const id of [APP, ALICE, BOB, GUARD]) putIdentity(id);

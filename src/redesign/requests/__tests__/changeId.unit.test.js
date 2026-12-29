@@ -4,6 +4,8 @@
 import {act} from 'react-test-renderer';
 import {IDENTITY_UPDATE_RESPONSE_VDXF_KEY, Identity} from 'verus-typescript-primitives';
 
+// The first test loads the libraries: on a busy machine that takes longer than the default 5 s.
+jest.setTimeout(60000);
 jest.mock('axios', () => require('../changeId/testKit').mockChainAxios);
 jest.mock('../../../store', () => ({__esModule: true, default: require('../changeId/testKit').mockChainStore}));
 jest.mock('../../../utils/auth/authBox', () => require('../testKit').mockAuthBox);

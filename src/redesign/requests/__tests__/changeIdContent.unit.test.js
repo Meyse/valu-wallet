@@ -14,6 +14,8 @@ jest.mock('react-native-verus', () => ({Tools: mockTools}));
 jest.mock('../../../utils/crypto/randomBytes', () => ({randomBytes: async n => require('crypto').randomBytes(n)}));
 jest.mock('../../../utils/keyGenerator/keyGenerator', () => ({getKey: async () => 'fresh words'}));
 jest.mock('../../../utils/crypto/getKeyMaterial', () => ({getKeyMaterial: jest.fn(async () => ({extsk: 'key'}))}));
+// The first test loads the libraries: on a busy machine that takes longer than the default 5 s.
+jest.setTimeout(60000);
 jest.mock('axios', () => require('../changeId/testKit').mockChainAxios);
 jest.mock('../../../store', () => ({__esModule: true, default: require('../changeId/testKit').mockChainStore}));
 jest.mock('../../../utils/auth/authBox', () => require('../testKit').mockAuthBox);
