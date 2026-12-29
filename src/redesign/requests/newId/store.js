@@ -13,7 +13,7 @@
 // two taps, two sheets or an app restart never ask twice for one ID, or twice with one request.
 import {useEffect, useState} from 'react';
 import {useSelector, useStore} from 'react-redux';
-import {readKeptCopy, requestRef} from '../../credentials/credentialRequests';
+import {KEEP_READ_RETRY_MS, KEEP_READ_TRIES, readKeptCopy, requestRef} from '../../credentials/credentialRequests';
 import {captureSessionScope, sessionScopeIsCurrent} from '../../../actions/actions/updates/sessionRequests';
 
 export const NEW_IDS_TYPE = 'valu_redesign_new_ids';
@@ -128,10 +128,23 @@ export function useNewIds(on = true) {
     if (!on || !accountHash) return undefined;
     let alive = true;
     const scope = captureSessionScope(store.getState());
+    let timer = null;
     setFailed(false);
-    if (newIdsOf(scope) == null) loadNewIds(scope, store.getState).catch(() => alive && setFailed(true));
+    const read = tries => {
+      if (newIdsOf(scope) != null) return;
+      loadNewIds(scope, store.getState).then(
+        () => alive && setFailed(false),
+        () => {
+          if (!alive) return;
+          setFailed(true);
+          if (tries > 1) timer = setTimeout(() => read(tries - 1), KEEP_READ_RETRY_MS);
+        },
+      );
+    };
+    read(KEEP_READ_TRIES);
     return () => {
       alive = false;
+      clearTimeout(timer);
     };
   }, [on, store, accountHash, sessionEpoch]);
   return {ids: accountHash ? newIdsOf({accountHash, sessionEpoch}) : null, failed};

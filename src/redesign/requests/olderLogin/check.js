@@ -10,8 +10,9 @@ import {convertFqnToDisplayFormat} from '../../../utils/fullyqualifiedname';
 import {PROBLEM, problemError} from '../problems';
 import {addressOfLogin, hasContext, KNOWN_ACCESS} from './read';
 
+// After the signature held: an error here is the server's, so the user can try again.
 const resultOf = res => {
-  if (res.error) throw new Error(res.error.message);
+  if (res.error) throw problemError(PROBLEM.offline);
   return res.result;
 };
 

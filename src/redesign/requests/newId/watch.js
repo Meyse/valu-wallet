@@ -43,12 +43,14 @@ async function onChain(record, account) {
   }
 }
 
-async function requesterSaysFailed(record) {
+// What the wallet keeps of the requester's signed answers: 'failed', 'confirmed', 'nothing', or null (not read).
+async function requesterSays(record) {
   try {
     const data = await requestServiceStoredData(VERUSID_SERVICE_ID);
-    return data?.pending_ids?.[record.network]?.[record.iAddress]?.status === NOTIFICATION_TYPE_VERUSID_FAILED;
+    const entry = data?.pending_ids?.[record.network]?.[record.iAddress];
+    return !entry ? 'nothing' : entry.status === NOTIFICATION_TYPE_VERUSID_FAILED ? 'failed' : 'confirmed';
   } catch (e) {
-    return false;
+    return null;
   }
 }
 
@@ -66,8 +68,9 @@ async function checkOne(record, {scope, getState, now}) {
     return;
   }
   if (found !== 'absent' || record.status === 'failed') return;
-  const over = record.status === 'asked' && now() - record.at > UNCONFIRMED_LIMIT_MS;
-  if (over || (await requesterSaysFailed(record))) await patch({status: 'failed', endedAt: now(), hidden: false});
+  const said = await requesterSays(record);
+  const over = record.status === 'asked' && said === 'nothing' && now() - record.at > UNCONFIRMED_LIMIT_MS;
+  if (over || said === 'failed') await patch({status: 'failed', endedAt: now(), hidden: false});
 }
 
 // One check at a time per session.

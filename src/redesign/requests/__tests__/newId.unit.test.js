@@ -422,6 +422,22 @@ it('a requester that says "failed" later: the row says so', async () => {
   expect(kept()[0].status).toBe('ready');
 });
 
+it('a confirmed order whose own record says "asked" does not end by time', async () => {
+  const hex = hexOf(await withOffer());
+  await askFor((await openForm(hex)).tree, 'dora');
+  await until(() => kept()[0]?.status === 'pending');
+  await changeNewIds(scope(), mockStore.getState, ids => ids.map(r => ({...r, status: 'asked'})));
+  await checkNewIds({getState: mockStore.getState, now: () => Date.now() + 2 * UNCONFIRMED_LIMIT_MS});
+  expect(kept()[0].status).toBe('asked');
+  // Once it is there, the request offers no second one.
+  world.chain = [DORA];
+  await checkNewIds({getState: mockStore.getState});
+  await closeSheets();
+  const {tree} = await open(hex);
+  expect(find(tree, 'request-confirm').props.label).toBe('Sign in');
+  expect(find(tree, 'request-id').props.onPress).toBeUndefined();
+});
+
 it('ready after the sign-in expired: the row says it and offers no sign-in', async () => {
   const hex = hexOf(await withOffer({expires: Math.floor(Date.now() / 1000) + 600}));
   await askFor((await openForm(hex)).tree, 'dora');

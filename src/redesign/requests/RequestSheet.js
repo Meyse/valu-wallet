@@ -41,6 +41,7 @@ import {PROBLEM, problemOf} from './problems';
 import {openSource, REQUEST_ROUTE, STEPS_KIND} from './registry';
 import {createRun} from './runRequest';
 import {useNewIdForm} from './newId/form';
+import {newIdOfRequest, useNewIds} from './newId/store';
 import newId from './types/newId';
 import {inOrder} from './words';
 
@@ -296,8 +297,11 @@ export default function RequestSheet({navigation, route}) {
       return null;
     }
   }, [request, linkType]);
+  // One ID per request: not again once it is there.
+  const {ids: newIds} = useNewIds(!!offer);
+  const gotOne = !!offer && newIdOfRequest(newIds, hex)?.status === 'ready';
   const canOffer =
-    !!offer && ready && idReady && needsId && !send.problem && send.phase === 'idle' && !keptKey && !answering.unchecked.length &&
+    !!offer && !gotOne && ready && idReady && needsId && !send.problem && send.phase === 'idle' && !keptKey && !answering.unchecked.length &&
     !linked.ids.some(i => offer.ownIDs.includes(i.iAddress)) && !steps.some((s, p) => run?.answered(p));
   const asksNewId = canOffer && (!identity || pickedKey === NEW_ID || (offer.only && !pickedKey));
   const sessionIsOpen = () => {
