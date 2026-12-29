@@ -72,6 +72,12 @@ const restart = async () => {
   requests.clearRequests();
   await bind();
 };
+// The first load of the app code takes long on a busy machine: before the tests, with its own limit.
+beforeAll(() => {
+  require('../RequestSheet');
+  require('../pay/type');
+}, 60000);
+jest.setTimeout(20000);
 beforeEach(async () => {
   requests.clearRequests();
   scope = resetWorld();

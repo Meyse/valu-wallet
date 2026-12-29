@@ -259,8 +259,9 @@ export default function RequestSheet({navigation, route}) {
     };
   };
 
-  // A step whose lookups depend on the ones before it: they are done first (`loadsInTurn`).
-  const waitsTurn = p => steps[p].type.loadsInTurn === true && !steps.slice(0, p).every((s, q) => run?.answered(q) || run?.wasDone(q));
+  // A step whose lookups depend on the ones before it: these end first, also one that went out in an
+  // earlier look (its answer brings what it claimed into the wallet) (`loadsInTurn`).
+  const waitsTurn = p => steps[p].type.loadsInTurn === true && !steps.slice(0, p).every((s, q) => run?.answered(q));
 
   // 3. What the steps need from the network. Not for a step that is done: it uses what it kept.
   useEffect(() => {
@@ -316,6 +317,12 @@ export default function RequestSheet({navigation, route}) {
     if (!busy.current) navigation.goBack();
   };
 
+  // Every check and lookup again. The old answers count no more from now on.
+  const lookAgain = () => {
+    setCheck({phase: 'checking'});
+    setAttempt(a => a + 1);
+  };
+
   // The steps of `list` in order, then the next page or the reply.
   // fixed: the arguments that the confirm sheet showed.
   // shown: a problem page that stays while its Try again runs.
@@ -353,7 +360,7 @@ export default function RequestSheet({navigation, route}) {
         setConfirm(null);
         setSend({phase: 'idle'});
         // The other steps get every check and lookup again before their page shows.
-        if (recovers || steps[next].type.loadsInTurn) setAttempt(a => a + 1);
+        if (recovers || steps[next].type.loadsInTurn) lookAgain();
         setPos(recovers ? null : next);
         return;
       }
@@ -379,7 +386,7 @@ export default function RequestSheet({navigation, route}) {
       if (known.kind === 'expired') return setSend({phase: 'idle', problem: run.hasSent() ? notDelivered(e, true) : known});
       setSend({phase: 'idle', error: e?.plain ? e.message : isNetworkFailure(e) ? PROBLEM.offline.text : 'This did not work. Nothing was sent. Try again.'});
       // What the page showed is not true any more: it looks everything up again, under this message.
-      if (e?.reload) setAttempt(a => a + 1);
+      if (e?.reload) lookAgain();
     } finally {
       busy.current = false;
     }
@@ -472,6 +479,13 @@ export default function RequestSheet({navigation, route}) {
       <RequesterPill name={requesterName} signature={check.requester.signature} onPress={onPress} testID={testID} />
     ) : null;
 
+  // What the user must still know after the steps that are done.
+  const afterwords = values => steps.map((s, p) => (values[p] == null ? null : s.type.afterword?.({value: values[p]}) ?? null)).filter(Boolean);
+
+  // On each page after such a step, also a page with a problem: the user can stop there.
+  const doneNotes = combined && run ? afterwords(run.values()) : [];
+  const doneNotice = doneNotes.length ? <Notice testID="request-afterword" text={doneNotes.join(' ')} /> : null;
+
   const mainContent = nav => {
     if (problem) {
       const NoId = problem.kind === 'noId' ? newId.NoId : null;
@@ -479,6 +493,7 @@ export default function RequestSheet({navigation, route}) {
         <>
           {problem.kind === 'untrusted' ? <RequesterPill name={UNKNOWN_REQUESTER} signature="invalid" /> : pill(ready ? () => open('requester', nav) : undefined)}
           <ProblemState title={problem.title} text={problem.text} />
+          {doneNotice}
           {problem.kind === 'noId' && neededRows.length ? <FactsCard rows={neededRows} testID="request-needed-ids" /> : null}
           {NoId ? <NoId {...argsOf(0)} close={close} /> : null}
         </>
@@ -526,6 +541,7 @@ export default function RequestSheet({navigation, route}) {
       <>
         {pill(() => open('requester', nav))}
         <Heading title={`Request: ${type.topic(args)}`} body={type.summary(args)} />
+        {doneNotice}
         {idRow}
         {unchecked}
         <type.Page {...args} />
@@ -567,7 +583,7 @@ export default function RequestSheet({navigation, route}) {
   const result = () => {
     const {delivered, values} = send;
     if (combined) {
-      const notes = steps.map((s, p) => s.type.afterword?.({...argsOf(p), value: values[p]}) ?? null).filter(Boolean);
+      const notes = afterwords(values);
       const before = notes.length ? `${notes.join(' ')} ` : '';
       return delivered === 'redirect'
         ? {title: 'All steps done', body: `${before}You finished ${steps.length} steps. Go on at ${destination.host}. The request was from:`}

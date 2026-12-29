@@ -75,8 +75,8 @@
 //   unfinished(kept) -> {title, text}   optional: the words of that page (PROBLEM.unfinished).
 //
 //   result({...a, value, delivered}) -> {title, body, icon}   optional: the words of the result sheet.
-//   afterword({...a, value}) -> string or null   optional: what the user must still know after it, for the
-//                result of a request with more steps.
+//   afterword({value}) -> string or null   optional: what the user must still know after it. A request with
+//                more steps shows it on each page after the step and in the result.
 //   homeLine(a) -> 'Asks you to sign in'     the line of the open request on Home.
 //   activityLine({...a, delivered}) -> string or null   the Activity row, words only. null: no row.
 //   NoId(a)      optional React component, only on newId: more content for "no fitting ID".

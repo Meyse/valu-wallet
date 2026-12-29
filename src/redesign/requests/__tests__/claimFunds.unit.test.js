@@ -68,11 +68,16 @@ const restart = async () => {
   requests.clearRequests();
   await bind();
 };
+// The first load of the app code takes long on a busy machine: before the tests, with its own limit.
 beforeAll(async () => {
+  require('../RequestSheet');
+  require('../claim/type');
+  require('../pay/type');
   resetWorld();
   resetChain();
   KEY = (await deriveSpendableKeyAddresses({mnemonic: WORDS, requestIsTestnet: true, activeCoinsForUser: []})).systems[0].claimAddress;
-});
+}, 60000);
+jest.setTimeout(20000);
 beforeEach(async () => {
   requests.clearRequests();
   scope = resetWorld();
@@ -435,6 +440,8 @@ describe('a claim and then an invoice in one request (the only place for an invo
     await press(tree, 'request-confirm');
     await until(() => problemIn(tree));
     expect(problemIn(tree).title).toBe('No funds for this invoice');
+    // Also when the user stops here.
+    expect(textOf(tree)).toContain('link the VerusID yourself');
     expect(sentCount()).toBe(1);
     // The next block: the gift is in the wallet.
     chain.utxos = [];
@@ -447,6 +454,23 @@ describe('a claim and then an invoice in one request (the only place for an invo
     expect(find(tree, 'request-done').props).toMatchObject({title: 'All steps done'});
     expect(find(tree, 'request-done').props.body).toContain('link the VerusID yourself');
     expect(sentCount()).toBe(2);
+  });
+
+  it('the app closed before the wallet showed what was claimed: that comes first, then the invoice', async () => {
+    give(KEY, {sats: 100000000});
+    const gift = giveIdentity(KEY);
+    const hex = await both(6000);
+    const receipt = {type: 'identity', systemId: TESTNET, coinObj: {id: 'VRSCTEST', system_id: TESTNET}, txid: 'ab'.repeat(32), identity: {identityAddress: gift.identity.identityaddress, fullyQualifiedName: gift.fullyqualifiedname}, outputs: []};
+    await requests.changeProgress(hex, () => ({identityKey: null, steps: {'0:claimFunds': {choice: {}, state: 'sent', value: {words: {what: 'gift.VRSCTEST@', ids: ['gift.VRSCTEST@']}, receipts: [receipt]}}}}));
+    await restart();
+    const {tree} = await open(hex);
+    expect(problemIn(tree)).toBeUndefined();
+    expect(mockLink).not.toHaveBeenCalled();
+    await press(tree, 'request-confirm');
+    await until(() => problemIn(tree));
+    expect(mockLink).toHaveBeenCalledTimes(1);
+    expect(problemIn(tree).title).toBe('No funds for this invoice');
+    expect(chain.offered).toEqual([]);
   });
 
   it('finishes the claim after the invoice ended, and offers no payment', async () => {
