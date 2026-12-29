@@ -3,13 +3,15 @@
 // identities in real transactions, the library that builds, checks and signs an update, and every check
 // of the wallet. Faked: the RPC server and its unspent outputs. Mock axios and the store with
 // mockChainAxios and mockChainStore instead of testKit's own.
-import {ECPair, networks, script as scripts, Transaction, TransactionBuilder} from '@bitgo/utxo-lib';
+import {ECPair, networks, script as scripts, smarttxs, Transaction, TransactionBuilder} from '@bitgo/utxo-lib';
 import {
+  DEST_ID,
   fromBase58Check,
   Identity,
   IdentityScript,
   IdentityUpdateRequestDetails,
   IdentityUpdateRequestOrdinalVDXFObject,
+  TransferDestination,
 } from 'verus-typescript-primitives';
 import {ALICE, APP, BOB, find, mockAxios, mockStore, PARENT, press, problemIn, resetWorld, signedRequest, TESTNET, until, world} from '../testKit';
 
@@ -63,9 +65,14 @@ export function putIdentity(id, more, content = {}) {
   const tx = txWith(IdentityScript.fromIdentity(identityOf(id, more)).toBuffer(), 0);
   chain.ids.set(id.iAddress, {id, txid: tx.getId(), vout: 0, content});
 }
-// Money on an address (R-address).
+// The output that pays an address: an R-address, or an ID (the library's own payment output).
+const payTo = (address, value) =>
+  address.startsWith('i')
+    ? Buffer.from(Transaction.fromHex(smarttxs.createUnfundedCurrencyTransfer(TESTNET, [{currency: TESTNET, satoshis: String(value), address: new TransferDestination({type: DEST_ID, destinationBytes: fromBase58Check(address).hash})}], networks.verus, 6000), networks.verus).outs[0].script)
+    : scripts.pubKeyHash.output.encode(fromBase58Check(address).hash);
+// Money on an address.
 export function fund(address, value) {
-  const tx = txWith(scripts.pubKeyHash.output.encode(fromBase58Check(address).hash), value);
+  const tx = txWith(payTo(address, value), value);
   chain.coins.push({txid: tx.getId(), outputIndex: 0, address, satoshis: value});
 }
 export const identityNow = id => {
@@ -142,7 +149,7 @@ const RPC = {
     const coin = chain.coins.find(c => c.satoshis > FEE && utxos.some(u => u.txid === c.txid && u.voutnum === c.outputIndex));
     if (!coin) fail('Insufficient funds', -4);
     tx.addInput(Buffer.from(coin.txid, 'hex').reverse(), coin.outputIndex);
-    tx.addOutput(scripts.pubKeyHash.output.encode(fromBase58Check(change).hash), coin.satoshis - FEE);
+    tx.addOutput(payTo(change, coin.satoshis - FEE), coin.satoshis - FEE);
     return {hex: tx.toHex(), fee: FEE / 1e8, changepos: 1};
   },
   sendrawtransaction: async ([hex]) => {
@@ -159,6 +166,7 @@ async function rpc(base, url, body) {
   if (!fn || world.offline) return base(url, body);
   world.rpc.push(body.method);
   await world.rpcHold?.(body);
+  if (chain.broken === body.method) return {status: 200, data: {id: body.id, result: null, error: {code: -1, message: 'Loading block index'}}};
   try {
     return {status: 200, data: {id: body.id, result: await fn(body.params), error: null}};
   } catch (e) {
@@ -197,7 +205,7 @@ export const mockChainStore = {
 // A new world: ALICE, BOB and GUARD on the chain, ALICE in the profile, 1 coin on the profile's address.
 export function resetChain(options) {
   const scope = resetWorld(options);
-  Object.assign(chain, {txs: new Map(), ids: new Map(), coins: [], sent: [], mined: 0, sends: 0, spent: new Set(), height: 5000, onSend: null, lies: {}});
+  Object.assign(chain, {txs: new Map(), ids: new Map(), coins: [], sent: [], mined: 0, sends: 0, spent: new Set(), height: 5000, onSend: null, lies: {}, broken: null});
   Object.assign(wallet, {coins: [{id: 'VRSCTEST', currency_id: TESTNET, system_id: TESTNET, testnet: true, display_ticker: 'VRSCTEST'}], cards: [card(MINE)]});
   for (const id of [APP, ALICE, BOB, GUARD]) putIdentity(id);
   fund(MINE, 100000000);

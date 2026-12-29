@@ -207,9 +207,23 @@ async function buildUpdate({card, base}) {
   };
 }
 
-// What the page needs. Returns {cards, built: {key: update}, first, ticker, expiresIn, prepare(key)}.
+// What the page needs. Returns {id, cards, built: {key: update}, first, expiresIn, prepare(key)}.
 // built grows when the user picks another way to pay; an update in it never changes.
-export async function loadUpdate({request, index, view, identity, choice}) {
+export async function loadUpdate(a) {
+  try {
+    return await readUpdate(a);
+  } catch (e) {
+    const known = stopFor(e);
+    if (known) throw known;
+    // A refusal of the checks ends the request. Anything else (the server cannot answer now) does not.
+    if (problemOf(e).kind !== 'refused' || /cannot|invalid|unsupported|not supported|does not match|must |requires/i.test(e?.message ?? '')) throw e;
+    throw STOP.notBuilt();
+  }
+}
+
+let loads = 0;
+
+async function readUpdate({request, index, view, identity, choice}) {
   const coin = activeCoin(view.systemID);
   const {CoinDirectory} = require('../../../utils/CoinData/CoinDirectory');
   if (!coin) throw STOP.noCoin(CoinDirectory.getBasicCoinObj(view.systemID).display_ticker);
@@ -224,7 +238,7 @@ export async function loadUpdate({request, index, view, identity, choice}) {
     ({displayProps: props} = await handleIdentityUpdateRequestDetailsVDXFObject(request, new GenericResponse(), index));
   } catch (e) {
     if (/active currency status|tokenized id control/i.test(e?.message ?? '')) throw STOP.control();
-    throw stopFor(e) ?? e; // problems.js has the words for a request that is not valid.
+    throw e;
   }
   const {subjectIdentity, coinObj, chainInfo, friendlyNames} = props;
   if (coinObj.system_id !== view.systemID || subjectIdentity.identity.identityaddress !== view.identityAddress || identity.iAddress !== view.identityAddress) throw problemError(PROBLEM.invalid);
@@ -303,18 +317,20 @@ export async function loadUpdate({request, index, view, identity, choice}) {
     }
   }
   if (!first) throw failure;
+  loads += 1;
   return {
+    id: loads,
     cards,
     built,
     first,
     prepare,
-    ticker: coin.display_ticker,
     expiresIn: details.expires() ? {block: details.expiryHeight.toNumber(), blocks: details.expiryHeight.toNumber() - chainInfo.blocks, blockSeconds: coinObj.seconds_per_block} : null,
   };
 }
 
-// The transaction the page shows: of the picked way to pay when it is ready, else of the first.
-export const updateOf = ({loaded, choice}) => (loaded ? loaded.built[choice?.source] ?? loaded.built[loaded.first] : null);
+// The transaction the page shows. A pick counts only for the load it was made in, once its transaction
+// is ready (the page sets it then): what is built later never takes the place of what is shown.
+export const updateOf = ({loaded, choice}) => (loaded ? loaded.built[choice?.load === loaded.id ? choice.source : loaded.first] : null);
 
 // Signs and sends that transaction, for `broadcast` (registry.js). Code NOT_SENT: nothing left the phone.
 export async function sendUpdate({update, assertActive, limit = SEND_LIMIT_MS}) {

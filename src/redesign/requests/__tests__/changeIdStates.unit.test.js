@@ -132,6 +132,18 @@ describe('before anything is sent', () => {
     await until(() => find(tree, 'change-rows'));
   });
 
+  it.each(['getinfo', 'getidentitycontent', 'getaddressutxos', 'gettxout'])('a server that answers %s with an error does not end the request', async method => {
+    chain.broken = method;
+    const hex = await hexFor(NEW_RECOVERY);
+    if (method === 'getinfo') await new Promise(r => setTimeout(r, 1100)); // The app reuses it for one second.
+    const {tree, leave} = await open(hex);
+    if (problemIn(tree)) {
+      expect(find(tree, 'request-retry')).toBeTruthy();
+      await leave();
+      expect(requests.openRequests()).toHaveLength(1);
+    } else expect(method).toBe('getidentitycontent'); // Only names of content: not needed here.
+  });
+
   it('the coin is off in this profile', async () => {
     wallet.coins = [];
     expect(titleIn(await openChange())).toBe('VRSCTEST is not on');
@@ -151,33 +163,74 @@ describe('before anything is sent', () => {
 });
 
 describe('what pays the fee', () => {
-  it('a choice inside the sheet; the transaction and the page change together', async () => {
-    wallet.cards = [card(MINE), card(ALICE.iAddress, ALICE.fqn)];
-    // The second card is the ID itself.
-    const utxo = chain.coins[0];
-    fund(MINE, 300000000);
-    const second = chain.coins.pop();
-    chain.coins = [utxo];
-    const tree = await openChange();
-    // One card has money: no choice.
-    expect(find(tree, 'change-fee').props.onPress).toBeUndefined();
-    await closeSheets();
+  const feeIn = tree => find(tree, 'change-fee').props;
+  const payerOf = () => {
+    const {Transaction, networks} = require('@bitgo/utxo-lib');
+    const spent = Transaction.fromHex(chain.sent[0], networks.verus).ins.map(i => Buffer.from(i.hash).reverse().toString('hex'));
+    return chain.coins.filter(c => spent.includes(c.txid)).map(c => c.address);
+  };
 
+  it('no choice with one address that has money', async () => {
     wallet.cards = [card(MINE), card(OTHER, 'Savings')];
+    const tree = await openChange();
+    expect(feeIn(tree)).toMatchObject({value: '0.0001 VRSCTEST from Main wallet', onPress: undefined});
+  });
+
+  it('a choice inside the sheet: the picked address pays', async () => {
+    wallet.cards = [card(MINE), card(BOB.iAddress, BOB.fqn)];
+    fund(BOB.iAddress, 200000000);
+    const tree = await openChange();
+    expect(feeIn(tree).value).toBe('0.0001 VRSCTEST from Main wallet');
+    await press(tree, 'change-fee');
+    expect(find(tree, `change-source-${MINE}`).props).toMatchObject({selected: true, detail: '1 VRSCTEST'});
+    await press(tree, `change-source-${BOB.iAddress}`);
+    await until(() => find(tree, 'change-rows'));
+    expect(feeIn(tree).value).toBe(`0.0001 VRSCTEST from ${BOB.fqn}`);
+    await approve(tree);
+    expect(doneIn(tree)).toBeTruthy();
+    expect(payerOf()).toEqual([BOB.iAddress]);
+  });
+
+  it('an address whose key is not in this wallet: nothing goes out', async () => {
+    wallet.cards = [card(OTHER, 'Savings')];
     fund(OTHER, 200000000);
-    chain.coins = chain.coins.filter(c => c !== second);
-    const {tree: two} = await open(await hexFor({revocationauthority: GUARD.iAddress}));
-    expect(find(two, 'change-fee').props.value).toBe('0.0001 VRSCTEST from Main wallet');
-    await press(two, 'change-fee');
-    expect(find(two, `change-source-${MINE}`).props).toMatchObject({selected: true, detail: '1 VRSCTEST'});
-    await press(two, `change-source-${OTHER}`);
-    await until(() => find(two, 'change-rows'));
-    expect(find(two, 'change-fee').props.value).toBe('0.0001 VRSCTEST from Savings');
-    // The key of that address is not in this wallet: the update code stops before it sends.
-    await approve(two);
-    expect(doneIn(two)).toBeNull();
+    const tree = await openChange();
+    await approve(tree);
+    expect(titleIn(tree)).toBe('Not sent');
     expect(chain.sends).toBe(0);
-    await until(() => titleIn(two) || find(two, 'request-error'));
+  });
+
+  it('a pick that the user left never pays, also when it was the pick before', async () => {
+    wallet.cards = [card(MINE), card(BOB.iAddress, BOB.fqn)];
+    fund(BOB.iAddress, 200000000);
+    const tree = await openChange();
+    await press(tree, 'change-fee');
+    await press(tree, `change-source-${BOB.iAddress}`);
+    await until(() => find(tree, 'change-rows'));
+    // The ID changes, so the page loads again; this time the picked address cannot pay.
+    putIdentity(ALICE, {recoveryauthority: BOB.iAddress});
+    const bobs = chain.coins.pop();
+    fund(BOB.iAddress, 500);
+    await approve(tree);
+    await press(tree, 'request-retry');
+    await until(() => find(tree, 'change-rows'));
+    expect(feeIn(tree).value).toBe('0.0001 VRSCTEST from Main wallet');
+    // It can again. The user picks it and goes back before it is ready.
+    chain.coins.push(bobs);
+    let go;
+    world.rpcHold = body => body.method === 'fundrawtransaction' && new Promise(r => { go = r; });
+    await press(tree, 'change-fee');
+    await press(tree, `change-source-${BOB.iAddress}`);
+    await until(() => go);
+    await act(async () => tree.root.findByType(require('../../credentials/SheetScreen').default).props.onBack());
+    world.rpcHold = null;
+    await press(tree, 'request-confirm');
+    await act(async () => { go(); await new Promise(r => setTimeout(r, 400)); });
+    expect(feeIn(tree).value).toBe('0.0001 VRSCTEST from Main wallet');
+    await press(tree, 'request-confirm-send');
+    await settled(tree);
+    expect(doneIn(tree)).toBeTruthy();
+    expect(payerOf()).toEqual([MINE]);
   });
 
   it('takes the next one when the first cannot pay', async () => {

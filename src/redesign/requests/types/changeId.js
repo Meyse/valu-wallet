@@ -90,7 +90,7 @@ function SourcePage({loaded, choice, setChoice, back}) {
     try {
       await loaded.prepare(key);
       if (wanted.current !== key) return;
-      setChoice({source: key});
+      setChoice({source: key, load: loaded.id});
       back();
     } catch (e) {
       if (wanted.current !== key) return;
