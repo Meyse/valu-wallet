@@ -100,9 +100,10 @@ async function rpc(url, body) {
   if (world.offline) throw Object.assign(new Error('Network Error'), {isAxiosError: true, code: 'ERR_NETWORK'});
   return {status: 200, data: Array.isArray(body) ? await Promise.all(body.map(answerOf)) : await answerOf(body)};
 }
-const instance = {post: (url, body) => rpc(url, body), interceptors: {request: {use: () => {}}, response: {use: () => {}}}};
+// An instance of axios is a function with properties.
+const instanceOf = defaults => Object.assign(() => {}, {defaults, post: (url, body) => rpc(url, body), interceptors: {request: {use: () => {}}, response: {use: () => {}}}});
 const axios = {
-  create: () => instance,
+  create: (config = {}) => instanceOf({...config}),
   isAxiosError: e => e?.isAxiosError === true,
   get: async url => ({status: 200, data: await world.onGet?.(url)}),
   // The server that gets the answer.

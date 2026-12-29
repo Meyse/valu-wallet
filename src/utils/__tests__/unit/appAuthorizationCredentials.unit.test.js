@@ -71,8 +71,8 @@ jest.mock('../../appAuthorization/controls', () => ({
     systemID,
     rootSystemID: require('verus-typescript-primitives').DEFAULT_VERUS_CHAINID,
     coin: {system_id: systemID, id: 'VRSC'},
+    endpoint: 'https://example.invalid',
     rpc: {
-      instance: {defaults: {baseURL: 'https://example.invalid'}},
       getBlock: (...args) => mockBlock(...args),
     },
   }),

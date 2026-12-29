@@ -94,7 +94,7 @@ export default function ConnectedApps({navigation}) {
   const colors = useColors();
   const styles = useStyles();
   const state = useConnectedAppsState();
-  const {apps, unassigned, loaded, error} = state;
+  const {apps, unassigned, loaded, unread, error} = state;
   const open = params => navigation.navigate('RedesignConnectedApp', params);
   return (
     <Page navigation={navigation} title="Connected apps" state={state} testID="connected-apps">
@@ -109,7 +109,14 @@ export default function ConnectedApps({navigation}) {
           <Text style={[type.body, styles.muted]}>Tap an app to see its phones or disconnect it.</Text>
         </>
       ) : null}
-      {loaded && !apps.length && !unassigned.length && !error ? (
+      {/* A failed read is not "none": the note under it says which ID, and Refresh is there. */}
+      {loaded && !apps.length && !unassigned.length && !error && unread ? (
+        <View style={styles.empty} testID="connected-apps-unread">
+          <Text style={[type.titleSmall, styles.text]}>Your apps could not be read</Text>
+          <Text style={[type.body, styles.muted]}>There can be connected apps that this page does not show.</Text>
+        </View>
+      ) : null}
+      {loaded && !apps.length && !unassigned.length && !error && !unread ? (
         <View style={styles.empty} testID="connected-apps-empty">
           <Text style={[type.titleSmall, styles.text]}>No connected apps</Text>
           <Text style={[type.body, styles.muted]}>To connect an app, start in the app. Then open its link or scan its code here. You still approve each request.</Text>
@@ -249,7 +256,7 @@ export function ConnectedApp({navigation, route}) {
     return (
       <Page navigation={navigation} title="Connected apps" state={state} testID="connected-app">
         <Text style={[type.body, styles.muted]} testID="connected-app-gone">
-          This app is no longer connected.
+          {state?.unread ? 'This app could not be read. Refresh to try again.' : 'This app is no longer connected.'}
         </Text>
         {state ? <ActionSheet state={state} /> : null}
       </Page>

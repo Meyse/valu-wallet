@@ -15,7 +15,7 @@ jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => require('../../requests/testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
-import {chain, connectRequest, KEYS, MAYA, mine, PENNY, PHONE, PHONE2, quickConnect, resetChain, serviceData, STORE, VALUCHAT} from '../../requests/chainKit';
+import {chain, connectRequest, KEYS, MAYA, mine, PENNY, PHONE, PHONE2, quickConnect, resetChain, serviceData, setServiceData, STORE, VALUCHAT} from '../../requests/chainKit';
 import {find, mockStore, press, until} from '../../requests/testKit';
 import ConnectedApps, {appLine, ConnectedApp} from '../ConnectedApps';
 
@@ -51,6 +51,21 @@ it('says that no app is connected, and how to connect one', async () => {
   const {tree} = await show(ConnectedApps);
   await until(() => find(tree, 'connected-apps-empty'));
   expect(textOf(tree)).toContain('To connect an app, start in the app.');
+});
+
+it('never says that no app is connected when a read failed', async () => {
+  resetChain();
+  const failed = jest.spyOn(require('../../../utils/appAuthorization/connectedApps'), 'loadConnectedApps').mockResolvedValue({
+    apps: [],
+    unassignedStorage: [],
+    errors: [{user: {title: PENNY.fqn}, message: `${PENNY.fqn}: It broke. Its approvals and storage are not shown.`}],
+  });
+  const {tree} = await show(ConnectedApps);
+  await until(() => find(tree, 'connected-apps-unread'));
+  failed.mockRestore();
+  expect(find(tree, 'connected-apps-empty')).toBeUndefined();
+  expect(textOf(tree)).toContain('Your apps could not be read');
+  expect(textOf(tree)).toContain(`${PENNY.fqn}: its connections could not be read`);
 });
 
 it('lists the app with its phones, and disconnects one phone after the user saw the fee', async () => {
@@ -136,6 +151,21 @@ it('takes shared storage back, then adds it to the wallet without a payment', as
   await until(() => find(app.tree, 'connected-action').props.title === 'Added to your wallet');
   expect(chain.sent).toHaveLength(sent);
   expect(serviceData().linked_ids.VRSCTEST[STORE.iAddress]).toBe(STORE.fqn);
+}, 12000);
+
+// devphone.VRSCTEST@ on an iPhone, 2026-12-29: the storage records of an ID were on the chain, and this phone did not
+// know them yet (a restored profile). The whole read of that ID failed, also after Refresh.
+it('lists the app of an ID whose shared storage this phone does not know yet', async () => {
+  resetChain({linked: [PENNY, STORE]});
+  await quickConnect(await connectRequest({requiresSharedStorage: true}), {who: PENNY, store: STORE});
+  const {storage_ids: known, authorizationJobs, ...restored} = serviceData();
+  expect(Object.keys(known.VRSCTEST)).toEqual([STORE.iAddress]);
+  setServiceData({...restored, linked_ids: {VRSCTEST: {[PENNY.iAddress]: PENNY.fqn}}});
+  const {tree} = await show(ConnectedApps);
+  await until(() => find(tree, 'connected-apps-refresh'));
+  expect(find(tree, 'connected-apps-note')).toBeUndefined();
+  expect(textOf(tree)).toContain('1 phone, shared storage');
+  expect(Object.keys(serviceData().storage_ids.VRSCTEST)).toEqual([STORE.iAddress]);
 }, 12000);
 
 it('names what an app has', () => {

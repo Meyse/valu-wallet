@@ -39,6 +39,7 @@ import {
 } from '../../deeplink/validator/appEncryptionAuthorization';
 import {processAppEncryptionRequest} from '../../deeplink/handlers/appEncryptionRequestHandler';
 import {
+  assertAuthorizationCredentialsCurrent,
   buildAuthorizationRemovals,
   invalidateAuthorizationCredentials,
   loadAuthorizationCredentials,
@@ -365,9 +366,10 @@ beforeEach(() => {
     },
   );
   // Custom transports omit Axios; retain its endpoint identity for cache binding.
-  mockClient.interface.instance = {
+  // An axios instance is a function; the read scope binds it and loses its properties.
+  mockClient.interface.instance = Object.assign(() => {}, {
     defaults: {baseURL: 'https://example.invalid'},
-  };
+  });
   mockClient.interface.requestMany = async requests => {
     const group = requests.map(request => ({
       method: request.cmd,
@@ -398,6 +400,23 @@ beforeEach(() => {
     mockServiceData = JSON.parse(JSON.stringify(update(mockServiceData)));
     return mockServiceData;
   });
+});
+
+it('rechecks credentials outside the read scope that loaded them, on the same endpoint only', async () => {
+  // Connected apps does this for an ID with shared storage.
+  const load = () =>
+    withAuthorizationReadScope({displayOnly: true}, scoped =>
+      loadAuthorizationCredentials(USER, scoped),
+    );
+  const view = await load();
+  await expect(
+    assertAuthorizationCredentialsCurrent(view),
+  ).resolves.toMatchObject({txid: view.identity.txid});
+
+  mockClient.interface.instance.defaults.baseURL = 'https://other.invalid';
+  await expect(assertAuthorizationCredentialsCurrent(view)).rejects.toThrow(
+    'The authorization RPC changed',
+  );
 });
 
 it('measures cold and warm complete delegated admission including U and shared-storage control', async () => {

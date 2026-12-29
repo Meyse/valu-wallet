@@ -78,7 +78,7 @@ export function useConnectedAppsState() {
   latest.current = inventory;
   const inventoryKey = inventory === EMPTY_IDENTITIES ? null : JSON.stringify(inventory);
 
-  // {apps, unassigned, notes}: null until the first read ended.
+  // {apps, unassigned, notes, unread}: null until the first read ended. unread: a part of it could not be read.
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -119,7 +119,7 @@ export function useConnectedAppsState() {
             ...result.apps.flatMap(app => app.instances.map(p => [phoneKey(app, p), stateOf(p)])),
             ...[...result.apps.flatMap(app => app.storage), ...(result.unassignedStorage || [])].map(s => [storageKey(s), stateOf(s)]),
           ]);
-          setData({apps: result.apps, unassigned: result.unassignedStorage || [], notes: result.errors.map(inventoryNote)});
+          setData({apps: result.apps, unassigned: result.unassignedStorage || [], notes: result.errors.map(inventoryNote), unread: result.errors.length > 0});
           // A sent row leaves its mark once the chain shows another state.
           setSent(before => Object.fromEntries(Object.entries(before).filter(([key, s]) => rows.get(key) === s.state)));
           setError(null);
@@ -273,6 +273,7 @@ export function useConnectedAppsState() {
     apps: data?.apps ?? [],
     unassigned: data?.unassigned ?? [],
     notes: data?.notes ?? [],
+    unread: data?.unread ?? false,
     loaded: data != null,
     loading,
     error,

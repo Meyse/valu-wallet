@@ -141,10 +141,7 @@ export const assertAuthorizationCredentialsCurrent = async (
     );
   const context = authorizationContext(requestContext, saved.user);
   const source = authorizationSource(saved.user.systemID, context);
-  if (
-    source.rpc.instance?.defaults?.baseURL !==
-    saved.source.rpc.instance?.defaults?.baseURL
-  ) {
+  if (source.endpoint !== saved.source.endpoint) {
     throw new Error(
       'The authorization RPC changed. Load the credentials again.',
     );
@@ -189,7 +186,7 @@ export const loadAuthorizationCredentials = async (
     ...context,
     source,
   });
-  const endpoint = source.rpc.instance?.defaults?.baseURL;
+  const {endpoint} = source;
   // The session fingerprint includes every encrypted transparent/shielded key.
   // An unchanged confirmed identity can reuse decoded credentials without
   // reopening the self channel. No derived viewing/spending key is cached.

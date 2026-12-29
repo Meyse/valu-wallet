@@ -207,6 +207,9 @@ export const authorizationSource = (systemID, context = {}) => {
 
   VrpcProvider.initEndpoint(systemID, coin.vrpc_endpoints[0]);
   const client = VrpcProvider.getVerusIdInterface(systemID);
+  // Read it before the scope: its proxy binds functions, and a bound axios
+  // instance has no `defaults`, so the endpoint would be unknown there.
+  const endpoint = client.interface.instance?.defaults?.baseURL;
   let readScope;
   if (context.authorizationSources) {
     // Display-only phases skip the closing re-read; every action re-verifies.
@@ -222,6 +225,7 @@ export const authorizationSource = (systemID, context = {}) => {
     : DEFAULT_VERUS_CHAINID;
   const source = {
     rpc: client.interface,
+    endpoint,
     client,
     coin,
     systemID,
