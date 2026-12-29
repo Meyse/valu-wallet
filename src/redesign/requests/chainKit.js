@@ -456,9 +456,17 @@ export async function quickConnect(request, {who = PENNY, store = null} = {}) {
   const {createAuthorizationJob} = require('../../utils/appAuthorization/jobs');
   const workflow = require('../../utils/appAuthorization/workflow');
   const job = await createAuthorizationJob(request);
-  const review = await workflow.loadAuthorizationReview(job.id);
+  await approveSaved(job.id, who, store);
+  const {status} = await workflow.reconcileAuthorizationJob(job.id);
+  if (status !== 'confirmed') throw new Error(`Not connected: ${status}`);
+  return job;
+}
+// Approves a request that the wallet has, and puts it in a block.
+export async function approveSaved(jobId, who = PENNY, store = null) {
+  const workflow = require('../../utils/appAuthorization/workflow');
+  const review = await workflow.loadAuthorizationReview(jobId);
   await workflow.approveAuthorization(
-    job.id,
+    jobId,
     {
       selectedIdentity: {identityID: who.iAddress, systemID: TESTNET},
       delegateRevision: review.delegateRevision,
@@ -467,9 +475,6 @@ export async function quickConnect(request, {who = PENNY, store = null} = {}) {
     agree,
   );
   mine();
-  const {status} = await workflow.reconcileAuthorizationJob(job.id);
-  if (status !== 'confirmed') throw new Error(`Not connected: ${status}`);
-  return job;
 }
 export async function disconnect(who, phone = PHONE) {
   const {removeAccess} = require('../../utils/appAuthorization/storageManagement');

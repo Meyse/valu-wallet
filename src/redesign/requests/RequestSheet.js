@@ -470,9 +470,18 @@ function OpenRequest({navigation, route, hex: openedHex}) {
     if (problem?.final) closeRequest(hex);
     else dropUnnamedRequest(hex);
   };
+  const flowRef = useRef(flow);
+  flowRef.current = flow;
   const leaveRef = useRef(leave);
   leaveRef.current = leave;
-  useEffect(() => navigation.addListener?.('beforeRemove', () => leaveRef.current()), [navigation]);
+  useEffect(
+    () =>
+      navigation.addListener?.('beforeRemove', () => {
+        if (!flowRef.current?.working) flowRef.current?.leave();
+        leaveRef.current();
+      }),
+    [navigation],
+  );
   useEffect(() => () => leaveRef.current(), []);
   // While an answer is on its way: no swipe down (iOS) and no Back (Android).
   useEffect(() => {

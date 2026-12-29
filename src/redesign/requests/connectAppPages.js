@@ -41,7 +41,7 @@ function feeLine(f) {
   if (loading || (f.checking && !details)) return {value: 'Checking the fee'};
   if (unaffordable) return {value: 'Not enough funds', word: 'Too low'};
   if (!details) return {value: 'Not known yet'};
-  const from = details.paidFromGift ? 'Paid from the gift' : /^i/.test(details.payer ?? '') ? `Paid from ${f.nameOf(details.payer, details.systemID)}` : 'Paid from your wallet';
+  const from = details.paidFromGift ? 'Paid from the gift' : /^i/.test(details.payer ?? '') ? `Paid from ${f.nameOf(details.payer, details.systemID)}` : ['Paid from your wallet', details.payer].filter(Boolean).join(' ');
   const pays = foreign ? `For the shared storage on ${networkName(details.systemID)}` : f.storageNetworks ? 'For the connection' : null;
   return {value: feeText(details), sub: [from, pays].filter(Boolean).join('. ')};
 }
@@ -183,11 +183,11 @@ function StoragePage({flow: f, back}) {
     return (
       <>
         <Heading title="Add shared storage" body="The app can sign with this ID: it saves your data there and can spend funds sent to it. You keep the keys to take it back." />
-        <ValuButton label="Add storage" variant="accent" onPress={() => f.setStorage(true)} testID="connect-storage-on" />
+        <ValuButton label="Add storage" variant="accent" disabled={f.acting} onPress={() => f.setStorage(true)} testID="connect-storage-on" />
       </>
     );
   }
-  const fixed = storage.locked || storage.checking;
+  const fixed = storage.locked || storage.checking || f.acting;
   return (
     <>
       <Heading title="Shared storage" body="The app can sign with this ID: it saves your data there and can spend funds sent to it. You keep the keys to take it back." />
@@ -256,7 +256,7 @@ function GiftPage({flow: f}) {
         <>
           <PasswordField label="Gift password" value={text} onChangeText={setText} error={!!gift.error} onSubmit={() => text && f.unlockGift(text)} returnKeyType="done" testID="connect-gift-password" />
           {gift.error ? <Notice text={gift.error} testID="connect-gift-wrong" /> : null}
-          <ValuButton label="Unlock gift" variant="accent" disabled={!text} loading={gift.loading} onPress={() => f.unlockGift(text)} testID="connect-gift-unlock" />
+          <ValuButton label="Unlock gift" variant="accent" disabled={!text || f.acting} loading={gift.loading} onPress={() => f.unlockGift(text)} testID="connect-gift-unlock" />
         </>
       ) : null}
       {gift.used && gift.loading && !gift.locked ? <LoadingState /> : null}
@@ -272,9 +272,9 @@ function GiftPage({flow: f}) {
       ) : null}
       {gift.canSwitch ? (
         gift.used ? (
-          <ValuButton label="Continue without the gift" variant="subtle" onPress={() => f.useGift(false)} testID="connect-gift-off" />
+          <ValuButton label="Continue without the gift" variant="subtle" disabled={f.acting} onPress={() => f.useGift(false)} testID="connect-gift-off" />
         ) : (
-          <ValuButton label="Use the gift instead" variant="subtle" onPress={() => f.useGift(true)} testID="connect-gift-on" />
+          <ValuButton label="Use the gift instead" variant="subtle" disabled={f.acting} onPress={() => f.useGift(true)} testID="connect-gift-on" />
         )
       ) : null}
     </>
@@ -353,6 +353,7 @@ export function ConnectDetailPage(props) {
         list={f.users}
         selected={f.identity ? `${f.identity.systemID}:${f.identity.identityID}` : null}
         onPick={c => {
+          if (f.acting) return;
           f.chooseIdentity(c);
           back?.();
         }}

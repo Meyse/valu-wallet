@@ -185,7 +185,7 @@ export function useConnectedAppsState() {
         // One payment per network: some went out, also when the user said no to a later one.
         engine.apps().invalidateConnectedApps();
         setSent(before => ({...before, [key]: {state: stateOf(row), txid: e.sent[e.sent.length - 1].txid}}));
-        setAction({...words, phase: 'part', sent: e.sent});
+        setAction({...words, phase: 'part', sent: e.sent, unsure: e.cause?.submitted ? e.txid ?? e.cause.txid : null});
         again.current = {fresh: false};
       } else if (e.code === 'AUTHORIZATION_FEES_DECLINED' || stopped.current) {
         if (!queued.current) setAction(null);

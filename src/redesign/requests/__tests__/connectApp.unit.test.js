@@ -18,7 +18,7 @@ jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
-import {chain, connectRequest, disconnect, KEYS, MAYA, mine, pay, PENNY, PHONE2, readConnectAnswer, resetChain, serviceData, STORE, WALLET} from '../chainKit';
+import {approveSaved, chain, connectRequest, disconnect, KEYS, MAYA, mine, pay, PENNY, PHONE2, readConnectAnswer, resetChain, serviceData, STORE, WALLET} from '../chainKit';
 import {coveredBy} from '../connectAppFlow';
 import {closeSheets, find, hexOf, openSheet, press, problemIn, textOf, until, world} from '../testKit';
 import * as requests from '../../credentials/credentialRequests';
@@ -54,7 +54,7 @@ it('goes from the link to a connected app: the fee is on the page, one tap pays 
   const page = textOf(tree);
   for (const words of ['cara.valuchat.VRSCTEST@', 'Signature valid', 'Request: Connect valuchat.VRSCTEST@', 'Until you disconnect it', 'Connect only if you started this. Your app must show the name cara.valuchat.VRSCTEST@.']) expect(page).toContain(words);
   expect(props(tree, 'request-id').accessibilityLabel).toContain(PENNY.fqn);
-  expect(props(tree, 'connect-fee')).toMatchObject({value: '0.0001 VRSCTEST', sub: 'Paid from your wallet'});
+  expect(props(tree, 'connect-fee')).toMatchObject({value: '0.0001 VRSCTEST', sub: `Paid from your wallet ${WALLET}`});
   expect(button(tree).label).toBe('Connect app');
   // Nothing is signed or sent for the fee.
   expect(chain.sent).toHaveLength(0);
@@ -398,6 +398,62 @@ it('cannot pay twice when the app stopped between the hand-off and its note of i
   await until(() => done(after.tree));
   expect(chain.sent).toHaveLength(1);
 }, 15000);
+
+it('finds an approval that is on the chain while the sheet stayed open, writes it down, and does not pay again', async () => {
+  const request = await connectRequest();
+  const {tree} = await openReady(request);
+  // The same approval went out and confirmed, and the wallet has no note of it (the app stopped in between).
+  // The sheet hears nothing of it either.
+  const {jobs} = serviceData().authorizationJobs;
+  const hear = world.onDispatch;
+  world.onDispatch = null;
+  await approveSaved(jobOf().id, PENNY);
+  world.onDispatch = hear;
+  const {setServiceData} = require('../chainKit');
+  setServiceData({...serviceData(), authorizationJobs: {...serviceData().authorizationJobs, jobs}});
+  expect(jobOf().receipts).toBeUndefined();
+  expect(chain.sent).toHaveLength(1);
+  await press(tree, 'request-confirm');
+  await until(() => done(tree) || find(tree, 'request-error'));
+  expect(chain.sent).toHaveLength(1);
+  expect(done(tree)?.title).toBe('Connected');
+  await press(tree, 'connect-notify');
+  await until(() => done(tree).title === 'App connected');
+  expect((await readConnectAnswer(world.posts[0].body, request, PENNY)).valid).toBe(true);
+});
+
+it('stops the answer also when the app is disconnected while the answer is being signed', async () => {
+  const {tree} = await connect(await connectRequest());
+  const signer = require('../../../utils/api/channels/vrpc/requests/signGenericResponse');
+  const sign = signer.signGenericResponse;
+  jest.spyOn(signer, 'signGenericResponse').mockImplementation(async (...args) => {
+    const signed = await sign(...args);
+    await disconnect(PENNY);
+    return signed;
+  });
+  await press(tree, 'connect-notify');
+  await until(() => done(tree).body.includes('This connection is gone'));
+  expect(world.posts).toHaveLength(0);
+});
+
+it('sends nothing for a sheet that the user closed while its approval was on the way', async () => {
+  const {tree, leave} = await openReady(await connectRequest());
+  const slow = require('../../../utils/appAuthorization/plan');
+  const plan = slow.prepareAuthorizationPlan;
+  let go;
+  jest.spyOn(slow, 'prepareAuthorizationPlan').mockImplementation(async (...args) => {
+    await new Promise(resolve => (go = resolve));
+    return plan(...args);
+  });
+  await press(tree, 'request-confirm');
+  await until(() => go);
+  // The state of a sheet that took too long: closing is allowed again. It is still mounted here.
+  tree.root.findAll(n => typeof n.props.flow?.leave === 'function')[0].props.flow.leave();
+  await leave();
+  await act(async () => go());
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)); });
+  expect(chain.sent).toHaveLength(0);
+});
 
 it('sends no answer and no keys to an app that the user disconnected before the answer went out', async () => {
   const {tree} = await connect(await connectRequest());

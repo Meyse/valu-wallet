@@ -149,12 +149,13 @@ const within = (promise, ms) => {
 export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   const jobId = opened?.jobId ?? null;
   const mounted = useRef(true);
+  const left = useRef(false); // the user closed the sheet; it unmounts a moment later
   const context = useMemo(
     () =>
       engine.jobs().captureAuthorizationContext({
         ...(sessionScope ? {sessionScope} : null),
         assertActive: () => {
-          if (!mounted.current) throw Object.assign(new Error('The sheet was closed.'), {code: 'SESSION_CHANGED'});
+          if (!mounted.current || left.current) throw Object.assign(new Error('The sheet was closed.'), {code: 'SESSION_CHANGED'});
         },
       }),
     [sessionScope],
@@ -436,6 +437,26 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
     setCopied(true);
   };
 
+  // The approval of this very request, if the chain has it: {txid, height} of the ID as it is now. A read that
+  // fails, or records that cannot be read, stop the payment.
+  const grantOnChain = async () => {
+    const {assertAuthorizationCredentialsComplete, loadAuthorizationCredentials} = require('../../utils/appAuthorization/credentials');
+    const {grantID} = await engine.jobs().getAuthorizationJob(jobId, context);
+    const view = assertAuthorizationCredentialsComplete(await loadAuthorizationCredentials(identity, context));
+    return view.grants.some(g => g.record.data.grantID === grantID) ? {txid: view.identity.txid, height: view.identity.blockheight} : null;
+  };
+  // Writes down the payment that the engine could not. The engine then checks the approval itself, as after
+  // every payment, before anything goes to the app.
+  const adopt = async ({txid, height}) => {
+    await engine.jobs().updateAuthorizationJob(
+      jobId,
+      job => ({...job, receipts: [...(job.receipts || []).filter(x => x.systemId !== systemId), {txid, systemId, expiryHeight: height}]}),
+      context,
+    );
+    const state = await engine.workflow().reconcileAuthorizationJob(jobId, context);
+    // As the engine gives it after a payment: the saved choice, which can no longer change.
+    return {...state, selectedIdentity: identity, storageBindings: selection.storageBindings, selectionsLocked: true};
+  };
   const approve = () => {
     const shown = fee.data;
     if (!shown) return;
@@ -443,16 +464,24 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
       'approving',
       () => {
         let asked = null;
+        let found = null;
         return oneByOne(() =>
           engine.workflow().approveAuthorization(jobId, selection, {
             ...context,
-            confirmFees: details => {
-              if (coveredBy(details, shown)) return true;
-              asked = details;
-              return false;
+            confirmFees: async details => {
+              if (!coveredBy(details, shown)) {
+                asked = details;
+                return false;
+              }
+              // The transaction is built by now. An approval that was sent before without a note of it (the app
+              // stopped) is either on the ID already, and is found here, or it spends the same output of the ID
+              // as this one, and the network takes only one of them.
+              if (details.systemID === systemId && !giftedUser) found = await grantOnChain();
+              return !found;
             },
           }),
-        ).catch(e => {
+        ).catch(async e => {
+          if (e.code === 'AUTHORIZATION_FEES_DECLINED' && found) return adopt(found);
           if (e.code === 'AUTHORIZATION_FEES_DECLINED' && asked) {
             fee.put(asked);
             const more = feeText(asked) !== feeText(shown);
@@ -479,17 +508,23 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
     run(
       'sending',
       () =>
-        oneByOne(async () => {
-          // The engine verifies an approval once per session. The user can have disconnected this phone since: it
-          // then gets no answer and no keys. (An answer from an older approval is checked by the engine each time.)
-          if (!review.signedIn) {
-            const {findCurrentAppApproval} = require('../../utils/deeplink/validator/appEncryptionAuthorization');
-            if (!(await findCurrentAppApproval(request, identity, context))) {
-              throw Object.assign(new Error('This connection is gone: it was disconnected. The answer was not sent.'), {plain: true});
-            }
-          }
-          return engine.workflow().deliverAuthorizationResponse(jobId, context, copy);
-        }),
+        oneByOne(() =>
+          engine.workflow().deliverAuthorizationResponse(
+            jobId,
+            {
+              ...context,
+              // The engine verifies an approval once per session. The user can have disconnected this phone since:
+              // it then gets no answer and no keys.
+              beforeRelease: async () => {
+                const {findCurrentAppApproval} = require('../../utils/deeplink/validator/appEncryptionAuthorization');
+                if (!(await findCurrentAppApproval(request, identity, context))) {
+                  throw Object.assign(new Error('This connection is gone: it was disconnected. The answer was not sent.'), {plain: true});
+                }
+              },
+            },
+            copy,
+          ),
+        ),
       result => finished({...result, signedIn: review.signedIn}, `You connected this app as ${nameOf(identity.identityID, identity.systemID)}`),
     );
   const checkNow = () =>
@@ -660,6 +695,11 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
     problem,
     error: done ? null : error,
     retry,
+    // Closing stops what still runs at its next check, before React takes the sheet away. A payment that went
+    // out is still written down: that write knows only the session.
+    leave: () => {
+      left.current = true;
+    },
     tap: () => (signingIn ? signIn() : approve()),
     done,
     // For the page.

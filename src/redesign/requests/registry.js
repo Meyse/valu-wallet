@@ -76,7 +76,7 @@
 //                                returned, null until then. The sheet reads from the state:
 //                                loading, working (the button spins and nothing closes the sheet), problem
 //                                ({title, text, retry, final}), error (text above the button), retry(),
-//                                tap() (the blue button), done (null or {title, body, icon, buttons, onClose}).
+//                                leave() (the user closes the sheet), tap() (the blue button), done (null or {title, body, icon, buttons, onClose}).
 //                                All functions of the type get the state as `a.flow`.
 //   NoId(a)      optional React component, only on newId: more content for "no fitting ID".
 //

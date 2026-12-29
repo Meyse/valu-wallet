@@ -208,7 +208,7 @@ function ActionSheet({state}) {
       holdsAction
       icon={<Icon name={phase === 'done' ? 'send48' : 'shieldAlertYellow'} />}
       title={phase === 'part' ? 'Sent in part' : phase === 'done' ? (action.kind === 'add' ? 'Added to your wallet' : action.already ? 'Already done' : action.kind === 'storage' ? 'Take back sent' : 'Disconnect sent') : phase === 'failed' ? 'This did not work' : action?.title ?? ''}
-      body={phase === 'part' ? 'Each network needs a payment of its own, and not all were sent. After these confirm, refresh and choose the same action again to finish it.' : phase === 'done' ? doneWords : phase === 'failed' ? action.error : action?.body}
+      body={phase === 'part' ? `Each network needs a payment of its own, and not all were sent.${action.unsure ? ' The last one may have gone out too: the network did not say.' : ''} After they confirm, refresh. Then choose the same action again if it is not finished.` : phase === 'done' ? doneWords : phase === 'failed' ? action.error : action?.body}
       testID="connected-action"
       buttons={
         phase === 'done' || phase === 'part'
@@ -230,7 +230,7 @@ function ActionSheet({state}) {
           ]}
         />
       ) : null}
-      {phase === 'part' ? <FactsCard rows={action.sent.map(s => ({label: `Transaction on ${networkName(s.systemID)}`, value: s.txid}))} testID="connected-action-part" /> : null}
+      {phase === 'part' ? <FactsCard rows={[...action.sent.map(s => ({label: `Transaction on ${networkName(s.systemID)}`, value: s.txid})), action.unsure ? {label: 'Not confirmed by the network', value: action.unsure} : null]} testID="connected-action-part" /> : null}
       {phase === 'done' && action.txid ? <FactsCard rows={[{label: 'Transaction', value: action.txid}]} testID="connected-action-txid" /> : null}
     </Sheet>
   );

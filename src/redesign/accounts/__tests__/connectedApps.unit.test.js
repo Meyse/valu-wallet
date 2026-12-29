@@ -154,7 +154,7 @@ it('keeps the payment that went out when the user says no to a later one', async
     const fee = {systemID: PENNY.parent, identityID: PENNY.iAddress, fees: [{currency: PENNY.parent, atomic: '10000', coins: '0.0001', ticker: 'VRSCTEST'}]};
     await confirmFees(fee);
     await confirmFees(fee);
-    throw Object.assign(new Error('The removal was sent on one but not on two.'), {sent: [{systemID: PENNY.parent, txid: 'ab'.repeat(32)}]});
+    throw Object.assign(new Error('The removal was sent on one but not on two.'), {sent: [{systemID: PENNY.parent, txid: 'ab'.repeat(32)}], txid: 'cd'.repeat(32), cause: {submitted: true}});
   });
   await press(app.tree, `connected-disconnect-${PHONE.iAddress}`);
   await press(app.tree, 'connected-action-confirm');
@@ -162,5 +162,8 @@ it('keeps the payment that went out when the user says no to a later one', async
   await press(app.tree, 'connected-action-close');
   await until(() => find(app.tree, 'connected-action')?.props.title === 'Sent in part');
   expect(textOf(app.tree)).toContain('ab'.repeat(32));
+  // The one the network did not answer for is named apart.
+  expect(find(app.tree, 'connected-action').props.body).toContain('may have gone out too');
+  expect(textOf(app.tree)).toContain('cd'.repeat(32));
   jest.restoreAllMocks();
 });
