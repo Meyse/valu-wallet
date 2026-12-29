@@ -69,6 +69,15 @@ it('never says that no app is connected when a read failed', async () => {
   expect(textOf(tree)).toContain(`${PENNY.fqn}: its connections could not be read`);
 });
 
+it('scrolls under the top bar, not through it (the list and one app are the same page)', async () => {
+  resetChain();
+  const {tree} = await show(ConnectedApps);
+  const {ScrollView, StyleSheet} = require('react-native');
+  const page = tree.root.findByType(ScrollView);
+  // iOS, status bar 0 here: the glass button floats over the content; the title starts at the same place as before.
+  expect(page.props.style.marginTop + StyleSheet.flatten(page.props.contentContainerStyle).paddingTop).toBe(84);
+});
+
 it('says so when the IDs of the profile could not be read, and Refresh reads them again', async () => {
   resetChain();
   const auth = require('../../../utils/auth/authBox');
@@ -103,7 +112,10 @@ it('lists the app with its phones, and disconnects one phone after the user saw 
   });
   await until(() => find(app.tree, 'connected-action').props.title === 'Disconnect sent');
   expect(chain.sent).toHaveLength(sent + 1);
+  // As on every other result: the transaction ID, and the link to the block explorer.
+  expect(find(app.tree, 'connected-action-txid-id-explorer').props.url).toContain(find(app.tree, 'connected-action-txid-id-copy').props.value);
   await press(app.tree, 'connected-action-done');
+  expect(find(app.tree, `connected-phone-tx-${PHONE.iAddress}-id-explorer`)).toBeTruthy();
   // The phone stays, marked, until the chain shows it gone.
   expect(textOf(app.tree)).toContain('Disconnect sent. It ends after one block.');
   expect(find(app.tree, `connected-disconnect-${PHONE.iAddress}`)).toBeUndefined();
@@ -205,7 +217,9 @@ it('keeps the payment that went out when the user says no to a later one', async
   await until(() => !find(app.tree, 'connected-action-confirm').props.disabled && !find(app.tree, 'connected-action-confirm').props.loading);
   await press(app.tree, 'connected-action-close');
   await until(() => find(app.tree, 'connected-action')?.props.title === 'Sent in part');
-  expect(textOf(app.tree)).toContain('ab'.repeat(32));
+  expect(textOf(app.tree)).toContain('Transaction ID on VRSCTEST');
+  expect(find(app.tree, 'connected-action-part-id-copy').props.value).toBe('ab'.repeat(32));
+  expect(find(app.tree, 'connected-action-part-id-explorer')).toBeTruthy();
   // The one the network did not answer for is named apart.
   expect(find(app.tree, 'connected-action').props.body).toContain('may have gone out too');
   expect(textOf(app.tree)).toContain('cd'.repeat(32));

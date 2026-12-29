@@ -2,7 +2,7 @@
 // they share, and the way to disconnect. The state is in connectedAppsState.js. Two pages of the main stack: the
 // list, and one app above it.
 import React from 'react';
-import {ActivityIndicator, Pressable, RefreshControl, ScrollView, View} from 'react-native';
+import {ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {STORAGE_ACCESS_STATE} from '../../utils/appAuthorization/constants';
 import Icon from '../components/Icon';
@@ -13,6 +13,7 @@ import {Text} from '../components/Text';
 import ValuButton from '../components/ValuButton';
 import {CredentialTile} from '../credentials/HomeRequests';
 import {feeText, networkName} from '../requests/connectAppFlow';
+import {TxList} from '../money/TxRows';
 import {FactsCard} from '../requests/parts';
 import {type} from '../theme/tokens';
 import {themedStyles, useColors} from '../theme/theme';
@@ -37,15 +38,19 @@ export function storageLine(storage) {
   return 'The app can sign for it and spend its funds.';
 }
 
+const BAR_COVERS = Platform.OS === 'ios';
 function Page({navigation, title, state, children, testID}) {
   const colors = useColors();
   const styles = useStyles();
   const top = useTopBarTop();
   const insets = useSafeAreaInsets();
+  // Android: the scroll area starts below the top bar. iOS: below the status bar, and the glass button floats over it.
+  const start = BAR_COVERS ? insets.top : top + BACK_SIZE;
   return (
     <View style={styles.root} testID={testID}>
       <ScrollView
-        contentContainerStyle={[styles.content, {paddingTop: top + BACK_SIZE + 40, paddingBottom: insets.bottom + 32}]}
+        style={{marginTop: start}}
+        contentContainerStyle={[styles.content, {paddingTop: top + BACK_SIZE + 40 - start, paddingBottom: insets.bottom + 32}]}
         refreshControl={state ? <RefreshControl refreshing={false} onRefresh={state.refresh} tintColor={colors.text} accessibilityLabel="Refresh" /> : undefined}>
         <Text style={[type.title, styles.text]} accessibilityRole="header">
           {title}
@@ -152,9 +157,9 @@ function Phone({app, phone, state}) {
           {label: 'Phone', value: phone.title, sub: phone.delegateID},
           {label: 'Connected to', value: named(phone.users)},
           {label: 'Network', value: networkName(phone.systemID)},
-          sent ? {label: 'Transaction ID', value: sent.txid} : null,
         ]}
       />
+      {sent ? <TxList list={[sent]} testID={`connected-phone-tx-${phone.delegateID}`} /> : null}
       {sent ? (
         <Text style={[type.body, styles.muted]} accessibilityLiveRegion="polite">
           Disconnect sent. It ends after one block.
@@ -186,9 +191,9 @@ function Storage({storage, state}) {
           {label: 'Storage ID', value: storage.title, sub: storage.storageID},
           storage.users.length ? {label: 'Managed by', value: named(storage.users)} : null,
           {label: 'Network', value: networkName(storage.storageSystemID)},
-          sent ? {label: 'Transaction ID', value: sent.txid} : null,
         ]}
       />
+      {sent ? <TxList list={[sent]} testID={`connected-storage-tx-${storage.storageID}`} /> : null}
       <Text style={[type.body, styles.muted]}>{sent ? 'Sent. It ends after one block.' : storageLine(storage)}</Text>
       {storage.recordProblem ? <Text style={[type.body, styles.muted]}>Some records of this storage could not be checked.</Text> : null}
       {canRemove && !sent ? <ValuButton label="Take back" accessibilityLabel={`Take back ${storage.title}`} variant="subtle" onPress={() => state.takeBack(storage)} testID={`connected-take-back-${storage.storageID}`} /> : null}
@@ -239,8 +244,9 @@ function ActionSheet({state}) {
           ]}
         />
       ) : null}
-      {phase === 'part' ? <FactsCard copy rows={[...action.sent.map(s => ({label: `Transaction ID on ${networkName(s.systemID)}`, value: s.txid})), action.unsure ? {label: 'Not confirmed by the network', value: action.unsure} : null]} testID="connected-action-part" /> : null}
-      {phase === 'done' && action.txid ? <FactsCard copy rows={[{label: 'Transaction ID', value: action.txid}]} testID="connected-action-txid" /> : null}
+      {phase === 'part' ? <TxList named list={action.sent.map(s => ({txid: s.txid, systemId: s.systemID}))} testID="connected-action-part" /> : null}
+      {phase === 'part' && action.unsure ? <FactsCard copy rows={[{label: 'Not confirmed by the network', value: action.unsure}]} testID="connected-action-unsure" /> : null}
+      {phase === 'done' && action.txid ? <TxList list={[action]} testID="connected-action-txid" /> : null}
     </Sheet>
   );
 }

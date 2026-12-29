@@ -83,7 +83,7 @@ export function useConnectedAppsState() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [sent, setSent] = useState({}); // row key -> {state, txid}
+  const [sent, setSent] = useState({}); // row key -> {state, txid, systemId}
   // The open sheet: {title, body, button, phase, fee, users, error, txid}. phase: 'fee' (it is looked up),
   // 'ask' (the user decides), 'sending', 'done', 'part' (sent on some networks only), 'failed'.
   const [action, setAction] = useState(null);
@@ -169,8 +169,10 @@ export function useConnectedAppsState() {
     busy.current = true;
     stopped.current = false;
     setAction({...words, phase: words.free ? 'sending' : 'fee', fee: null, retry: () => start(key, row, words, operation)});
+    let paidOn = null; // the network of the last payment
     const confirmFees = details =>
       new Promise(resolve => {
+        paidOn = details.systemID;
         if (stopped.current || !mounted.current) return resolve(false);
         answer.current = resolve;
         setAction(a => (a ? {...a, phase: 'ask', fee: details} : a));
@@ -179,15 +181,16 @@ export function useConnectedAppsState() {
       const result = await operation({...context, confirmFees});
       engine.apps().invalidateConnectedApps();
       if (!mounted.current) return;
-      if (result?.txid) setSent(before => ({...before, [key]: {state: stateOf(row), txid: result.txid}}));
-      setAction(a => (a ? {...a, phase: 'done', txid: result?.txid ?? null, already: !!result?.alreadyRemoved} : a));
+      if (result?.txid) setSent(before => ({...before, [key]: {state: stateOf(row), txid: result.txid, systemId: paidOn}}));
+      setAction(a => (a ? {...a, phase: 'done', txid: result?.txid ?? null, systemId: paidOn, already: !!result?.alreadyRemoved} : a));
       again.current = {fresh: !result?.txid};
     } catch (e) {
       if (!mounted.current) return;
       if (e.sent?.length) {
         // One payment per network: some went out, also when the user said no to a later one.
         engine.apps().invalidateConnectedApps();
-        setSent(before => ({...before, [key]: {state: stateOf(row), txid: e.sent[e.sent.length - 1].txid}}));
+        const last = e.sent[e.sent.length - 1];
+        setSent(before => ({...before, [key]: {state: stateOf(row), txid: last.txid, systemId: last.systemID}}));
         setAction({...words, phase: 'part', sent: e.sent, unsure: e.cause?.submitted ? e.txid ?? e.cause.txid : null});
         again.current = {fresh: false};
       } else if (e.code === 'AUTHORIZATION_FEES_DECLINED' || stopped.current) {

@@ -55,8 +55,8 @@ export function ExplorerRow({url, testID}) {
   );
 }
 
-// The transactions of a request that went out, or may have: [{txid, systemId}].
-export function TxList({list, testID = 'request-tx'}) {
+// The transactions of a request that went out, or may have: [{txid, systemId}]. named: the network of one, too.
+export function TxList({list, named = false, testID = 'request-tx'}) {
   const {CoinDirectory} = require('../../utils/CoinData/CoinDirectory');
   const coinOf = systemId => {
     try {
@@ -74,7 +74,7 @@ export function TxList({list, testID = 'request-tx'}) {
         const id = several ? `${testID}-${i}` : `${testID}-id`;
         return (
           <View key={txid}>
-            <TxRow {...txidRow(txid, several && name ? `Transaction ID on ${name}` : undefined)} testID={id} />
+            <TxRow {...txidRow(txid, (several || named) && name ? `Transaction ID on ${name}` : undefined)} testID={id} />
             <ExplorerRow url={explorerUrl(coin, txid, explorers)} testID={`${id}-explorer`} />
           </View>
         );
