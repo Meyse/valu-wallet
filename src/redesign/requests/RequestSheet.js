@@ -192,10 +192,11 @@ export default function RequestSheet({navigation, route}) {
         const kept = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex), session: sessionScope?.sessionEpoch});
         // A payment whose result is not known yet, or that only misses its result page, goes on: else the
         // user would pay a new request a second time.
-        const goesOn = kept.unfinished() || (kept.hasSent() && steps.every((s, p) => s.type.noReply && kept.wasDone(p)));
+        // Not after this sheet did that already: then the request is over.
+        const goesOn = kept.unfinished() || steps.some((s, p) => s.type.noReply && kept.wasDone(p) && !runRef.current?.answered(p));
         if (alive && goesOn && !kept.isUnknown() && !requestAnswered(hex)) {
           runRef.current = kept;
-          return setCheck({phase: 'ready', requester: null, views: steps.map(s => s.type.read({request, detail: s.detail, index: s.index}))});
+          return setCheck({phase: 'ready', late: true, requester: null, views: steps.map(s => s.type.read({request, detail: s.detail, index: s.index}))});
         }
         const problem = !repeats && requestAnswered(hex) ? PROBLEM.answered : kept.isUnknown() ? PROBLEM.notKnown : kept.hasSent() ? notDelivered(e, true) : found;
         if (alive) setCheck({phase: 'problem', problem});
@@ -360,7 +361,7 @@ export default function RequestSheet({navigation, route}) {
         setConfirm(null);
         setSend({phase: 'idle'});
         // The other steps get every check and lookup again before their page shows.
-        if (recovers || steps[next].type.loadsInTurn) lookAgain();
+        if (recovers || check.late || steps[next].type.loadsInTurn) lookAgain();
         setPos(recovers ? null : next);
         return;
       }
@@ -392,13 +393,18 @@ export default function RequestSheet({navigation, route}) {
     }
   };
 
+  // Steps done in an earlier look at this request come first, by themselves.
+  const doneBefore = () => steps.map((s, p) => p).filter(p => run.usesKept(p) && !run.answered(p));
+  const doneBeforeRef = useRef(doneBefore);
+  doneBeforeRef.current = doneBefore;
   // Everything went out in an earlier look and nobody waits for a reply: the result shows at once.
-  const finish = allDone && noReply;
+  // The same for the steps that went out before the request ended (`late`); the check then runs again.
+  const finish = (allDone && noReply) || (!!check.late && !loading && !problem && send.phase === 'idle' && doneBefore().length > 0);
   const goRef = useRef(go);
   goRef.current = go;
   useEffect(() => {
-    if (finish) goRef.current(steps.map((s, p) => p));
-  }, [finish, steps]);
+    if (finish) goRef.current(check.late ? doneBeforeRef.current() : steps.map((s, p) => p));
+  }, [finish, steps, check.late]);
 
   // From the page of step p on: this step and the ones after it that need no page of their own.
   const withInline = p => {
@@ -407,8 +413,6 @@ export default function RequestSheet({navigation, route}) {
     return list;
   };
   const leadingInline = () => (steps[0]?.type.inline ? withInline(0) : []);
-  // Steps done in an earlier look at this request come first, by themselves.
-  const doneBefore = () => steps.map((s, p) => p).filter(p => run.usesKept(p) && !run.answered(p));
 
   const tapStep = p => {
     if (busy.current) return;
@@ -431,7 +435,7 @@ export default function RequestSheet({navigation, route}) {
       setPos(null);
     }
     setSend({phase: 'idle'});
-    setAttempt(a => a + 1);
+    lookAgain();
   };
 
   // Leaving (X, Back, a swipe down): an open request stays on Home until it is answered, dismissed
@@ -524,6 +528,7 @@ export default function RequestSheet({navigation, route}) {
         <>
           {pill(() => open('requester', nav))}
           <Heading title={`Request: ${steps.length} steps`} body={`${requesterName} asks you to ${inOrder(steps.map(s => s.type.verb))}.`} />
+          {doneNotice}
           {idRow}
           {unchecked}
           <RowsCard testID="request-steps">

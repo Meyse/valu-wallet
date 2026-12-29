@@ -456,6 +456,45 @@ describe('a claim and then an invoice in one request (the only place for an invo
     expect(sentCount()).toBe(2);
   });
 
+  const sentClaim = (hex, gift) => {
+    const receipt = {type: 'identity', systemId: TESTNET, coinObj: {id: 'VRSCTEST', system_id: TESTNET}, txid: 'ab'.repeat(32), identity: {identityAddress: gift.identity.identityaddress, fullyQualifiedName: gift.fullyqualifiedname}, outputs: []};
+    return requests.changeProgress(hex, () => ({identityKey: null, steps: {'0:claimFunds': {choice: {}, state: 'sent', value: {words: {what: 'gift.VRSCTEST@', ids: ['gift.VRSCTEST@']}, receipts: [receipt]}}}}));
+  };
+  it('the same when the invoice ended meanwhile: the claim is shown in the wallet, and no payment is offered', async () => {
+    const gift = giveIdentity(KEY);
+    mockLink.mockRejectedValue(new Error('no'));
+    const hex = await both(5005);
+    await sentClaim(hex, gift);
+    await restart();
+    chain.height = 5010;
+    const {tree} = await open(hex);
+    await until(() => problemIn(tree));
+    expect(mockLink).toHaveBeenCalledTimes(1);
+    expect(problemIn(tree).text).toContain('What you approved before went through.');
+    expect(textOf(tree)).toContain('link the VerusID yourself');
+    expect(find(tree, 'request-confirm')).toBeFalsy();
+    expect(chain.offered).toEqual([]);
+  });
+
+  it('the list of steps shows the warning of a claim that was finished before it', async () => {
+    give(KEY, {sats: 100000000});
+    give(USER_ADDRESS, {sats: 1000000000});
+    giveIdentity(KEY);
+    mockLink.mockRejectedValue(new Error('no'));
+    chain.onSend = () => 'after';
+    chain.lookupFails = true;
+    const {tree} = await open(await both(6000));
+    await press(tree, 'request-confirm');
+    await until(() => find(tree, 'claim-amount'));
+    await press(tree, 'request-confirm');
+    await until(() => problemIn(tree));
+    chain.lookupFails = false;
+    chain.onSend = null;
+    await press(tree, 'request-retry');
+    await until(() => find(tree, 'request-steps'));
+    expect(textOf(tree)).toContain('link the VerusID yourself');
+  });
+
   it('the app closed before the wallet showed what was claimed: that comes first, then the invoice', async () => {
     give(KEY, {sats: 100000000});
     const gift = giveIdentity(KEY);
