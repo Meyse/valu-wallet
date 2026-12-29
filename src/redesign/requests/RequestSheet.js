@@ -120,6 +120,8 @@ export default function RequestSheet({navigation, route}) {
   const [send, setSend] = useState({phase: 'idle'});
   const deadlineRef = useRef(0);
   const runRef = useRef(null);
+  // The next check starts a new run from what is kept (another review went on meanwhile).
+  const renewRun = useRef(false);
   const busy = useRef(false);
   const leaving = useRef(false);
   const mounted = useRef(true);
@@ -163,7 +165,8 @@ export default function RequestSheet({navigation, route}) {
         if (!alive) return;
         if (!repeats && requestAnswered(hex)) return setCheck({phase: 'problem', problem: PROBLEM.answered, requester});
         const views = steps.map(s => s.type.read({request, detail: s.detail, index: s.index}));
-        if (!runRef.current) runRef.current = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex)});
+        if (!runRef.current || renewRun.current) runRef.current = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex)});
+        renewRun.current = false;
         if (!secret && !leaving.current) {
           const first = {view: views[0], requester, destination, request};
           rememberRequest(
@@ -174,7 +177,7 @@ export default function RequestSheet({navigation, route}) {
               title: requester.name,
               body: combined ? `Asks you to ${inOrder(steps.map(s => s.type.verb))}` : steps[0].type.homeLine(first),
               ...(link ? {link} : null),
-              ...(skipBackup ? {skipBackup: true} : null),
+              skipBackup,
             },
             owner,
           );
@@ -182,7 +185,20 @@ export default function RequestSheet({navigation, route}) {
         if (runRef.current.isUnknown()) return setCheck({phase: 'problem', problem: PROBLEM.notKnown, requester});
         setCheck({phase: 'ready', requester, views});
       } catch (e) {
-        if (alive) setCheck({phase: 'problem', problem: problemOf(e)});
+        const found = problemOf(e);
+        if (found.kind !== 'expired') return alive && setCheck({phase: 'problem', problem: found});
+        // Expired, but it was answered, or a transaction of it went out: never "nothing was sent".
+        await keptRequestsSettled();
+        const kept = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex)});
+        // A payment whose result is not known yet, or that only misses its result page, goes on: else the
+        // user would pay a new request a second time.
+        const goesOn = kept.unfinished() || (kept.hasSent() && steps.every((s, p) => s.type.noReply && kept.wasDone(p)));
+        if (alive && goesOn && !kept.isUnknown() && !requestAnswered(hex)) {
+          runRef.current = kept;
+          return setCheck({phase: 'ready', requester: null, views: steps.map(s => s.type.read({request, detail: s.detail, index: s.index}))});
+        }
+        const problem = !repeats && requestAnswered(hex) ? PROBLEM.answered : kept.isUnknown() ? PROBLEM.notKnown : kept.hasSent() ? notDelivered(e, true) : found;
+        if (alive) setCheck({phase: 'problem', problem});
       }
     })();
     return () => {
@@ -320,6 +336,7 @@ export default function RequestSheet({navigation, route}) {
           identityKey,
           sessionScope,
           assertActive,
+          assertInTime: assertTimes,
           resumed: run.usesKept(p),
         });
       }
@@ -350,7 +367,7 @@ export default function RequestSheet({navigation, route}) {
       if (e?.problem) return setSend({phase: 'idle', problem: e.problem});
       if (delivering) return setSend({phase: 'idle', problem: notDelivered(e, run.hasSent())});
       const known = problemOf(e);
-      if (known.kind === 'expired') return setSend({phase: 'idle', problem: known});
+      if (known.kind === 'expired') return setSend({phase: 'idle', problem: run.hasSent() ? notDelivered(e, true) : known});
       setSend({phase: 'idle', error: e?.plain ? e.message : isNetworkFailure(e) ? PROBLEM.offline.text : 'This did not work. Nothing was sent. Try again.'});
       // What the page showed is not true any more: it looks everything up again, under this message.
       if (e?.reload) setAttempt(a => a + 1);
@@ -393,6 +410,10 @@ export default function RequestSheet({navigation, route}) {
   const retry = () => {
     if (problem.kind === 'undelivered') return go(steps.map((s, p) => p), null, problem);
     if (problem.kind === 'unfinished') return go(doneBefore(), null, problem);
+    if (problem.kind === 'stale') {
+      renewRun.current = true;
+      setPos(null);
+    }
     setSend({phase: 'idle'});
     setAttempt(a => a + 1);
   };

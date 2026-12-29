@@ -489,6 +489,24 @@ describe('never twice', () => {
     expect(chain.funded).toBe(funded); // no second transaction was made
   });
 
+  it('a payment with no known result goes on after the invoice has ended: no new invoice is needed', async () => {
+    rich();
+    chain.onSend = () => 'after';
+    chain.lookupFails = true;
+    const hex = await asked({expires: HEIGHT + 5});
+    const first = await open(hex);
+    await pay(first.tree);
+    await until(() => problemIn(first.tree));
+    await restart();
+    chain.height = HEIGHT + 10;
+    chain.lookupFails = false;
+    const {tree} = await open(hex);
+    expect(problemIn(tree).title).toBe('Payment not confirmed');
+    await press(tree, 'request-retry');
+    await until(() => done(tree));
+    expect(sentCount()).toBe(1);
+  });
+
   it('a payment that can never confirm any more is let go only with proof', async () => {
     rich();
     chain.onSend = () => 'before';

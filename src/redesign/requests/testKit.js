@@ -142,6 +142,7 @@ export const mockFileStore = {
 export const mockAttestations = {
   updateAttestationTypeForUser: async (accountHash, type, build) => {
     if (world.fileFails) throw new Error('unreadable');
+    world.onFile?.();
     const entry = (world.file[accountHash] = world.file[accountHash] ?? {});
     entry[type] = JSON.stringify(build(entry[type] ? JSON.parse(entry[type]) : {}));
     return entry[type];
@@ -159,7 +160,7 @@ export const accountOf = account;
 // A new world: signed in on a testnet profile with ALICE. Returns the scope of the profile's session, as
 // Home binds it (bindKeptRequests).
 export function resetWorld({linked = [ALICE]} = {}) {
-  Object.assign(world, {rpc: [], posts: [], actions: [], linked, file: {}, offline: false, fileFails: false, onPost: null, rpcHold: null, onDispatch: null, chain: null});
+  Object.assign(world, {rpc: [], posts: [], actions: [], linked, file: {}, offline: false, fileFails: false, onPost: null, onFile: null, rpcHold: null, onDispatch: null, chain: null});
   setState({
     authentication: {signedIn: true, activeAccount: account('A'), accounts: [account('A')], sessionEpoch: 1},
     deeplink: {id: null, data: null, url: null, parsingUrl: false, requestId: 1, passthrough: null},

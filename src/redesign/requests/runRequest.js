@@ -40,7 +40,7 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
     return out;
   };
 
-  const broadcaster = (pos, {identityKey, choice, assertActive}) => {
+  const broadcaster = (pos, {identityKey, choice, assertActive, assertInTime}) => {
     let used = false;
     const key = keyOf(pos);
     return async fn => {
@@ -60,12 +60,10 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
       });
       if (!reserved.ok) {
         if (reserved.error?.code === 'ANSWERED') throw problemError(PROBLEM.answered);
-        if (taken) {
-          // Another look at this request went on meanwhile.
-          progress = taken;
-          if (keptAt(pos).state === 'sent') return keptAt(pos).value;
-          throw problemError(canResume(pos) ? unfinishedAt(pos) : PROBLEM.notKnown);
-        }
+        // Another look at this request went on meanwhile, maybe with another ID or choice: this review is
+        // over, and the next one starts from what is kept.
+        if (taken?.steps[key].state === 'started') throw problemError(steps[pos].type.resumes ? PROBLEM.stale : PROBLEM.notKnown);
+        if (taken || reserved.error?.code === 'OTHER_ID') throw problemError(PROBLEM.stale);
         throw plain('Valu Wallet could not save this step, so it sent nothing. Try again.', 'NOT_SENT');
       }
       const release = () =>
@@ -75,7 +73,10 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
           return Object.values(rest).some(s => s.state) ? {...data, steps: rest} : null;
         });
       try {
+        // The wait for the file can take the request past its session or its expiry.
         assertActive();
+        // A transaction that was handed out before goes on, also after the end of the request.
+        if (!kept) assertInTime();
       } catch (e) {
         if (!kept) await release();
         throw e;
@@ -138,7 +139,7 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
     },
     values: () => answers.map(a => a?.value ?? null),
 
-    async answer(pos, {args, identityKey, sessionScope, assertActive, resumed = false}) {
+    async answer(pos, {args, identityKey, sessionScope, assertActive, assertInTime = () => {}, resumed = false}) {
       const {choice} = args;
       const out = await steps[pos].type.answer({
         ...args,
@@ -146,7 +147,7 @@ export function createRun({hex, owner, steps, link = null, saved = null}) {
         sessionScope,
         assertActive,
         resumed,
-        broadcast: broadcaster(pos, {identityKey, choice, assertActive}),
+        broadcast: broadcaster(pos, {identityKey, choice, assertActive, assertInTime}),
       });
       answers[pos] = {details: out?.details ?? [], value: out?.value ?? null, choice};
       // With a transaction in the request, the steps done are kept too: a later look goes on after them.
