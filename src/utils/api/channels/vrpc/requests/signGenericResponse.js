@@ -5,6 +5,7 @@ import { AppEncryptionRequestOrdinalVDXFObject, EHashTypes } from "verus-typescr
 import VrpcProvider from "../../../../vrpc/vrpcInterface";
 import { requestPrivKey } from "../../../../auth/authBox";
 import { VRPC } from "../../../../constants/intervalConstants";
+import { assertAuthenticationRequestsNotExpired } from "../../../../deeplink/validator/authenticationRequestValidator";
 import { withAppEncryptionSigningKeys } from "../../../../deeplink/validator/appEncryptionAuthorization";
 
 export const signGenericResponse = async (coinObj, response, context = {}) => {
@@ -49,8 +50,19 @@ export const signGenericResponse = async (coinObj, response, context = {}) => {
     return genericResponse;
   }
 
-  return client.signGenericResponse(
-    genericResponse,
-    await requestPrivKey(coinObj.id, VRPC)
-  );
+  // The height and the identity come first, so nothing is awaited between the last check (the session,
+  // the expiry of the request) and the signature.
+  const [height, identity] = await Promise.all([
+    client.getCurrentHeight(),
+    client.interface.getIdentity(genericResponse.signature.identityID.toIAddress()),
+  ]);
+  if (identity?.error) throw new Error(identity.error.message);
+  if (!identity?.result || !Number.isSafeInteger(height) || height < 0) {
+    throw new Error('Unable to load the signing identity and block height.');
+  }
+  context.assertActive?.();
+  const privateKey = await requestPrivKey(coinObj.id, VRPC, context.sessionScope ? {sessionScope: context.sessionScope} : null);
+  context.assertActive?.();
+  assertAuthenticationRequestsNotExpired(context.request);
+  return client.signGenericResponse(genericResponse, privateKey, identity.result, height);
 };

@@ -11,20 +11,21 @@
 // "Requester". iOS 26 and later: a native stack inside the sheet (the system bar, its back button,
 // the slide and the edge swipe). Android and iOS 15.1 to 18: the content of the sheet changes in
 // place, the close button becomes a back button, and Android Back returns to the first page.
-import React, {createContext, useContext, useEffect, useMemo, useRef, useState} from 'react';
+import React, {useContext, useEffect, useMemo, useRef, useState} from 'react';
 import {ReactReduxContext} from 'react-redux';
 import {ActivityIndicator, Image, Pressable, StyleSheet, View} from 'react-native';
-import {NavigationContext} from '@react-navigation/native';
-import {createNativeStackNavigator} from '@react-navigation/native-stack';
-import {Text, useStacked} from '../components/Text';
+import {Text} from '../components/Text';
 import Sheet from '../components/Sheet';
-import {NATIVE_SHEET, SYSTEM_BAR} from '../components/nativeSheet';
+import {NATIVE_SHEET} from '../components/nativeSheet';
 import Icon from '../components/Icon';
 import ValuButton from '../components/ValuButton';
 import {radius, type} from '../theme/tokens';
 import {themedStyles, useColors} from '../theme/theme';
 import SheetScreen, {SheetButton} from './SheetScreen';
-import {fieldsWord, firstPageFields, groupSentFields, keyDataNote, nextStepLine, orderAskedFields, requestTopic, sharedWithLine, signedAtText} from './shareFields';
+import {idKey, parentOfIdentity, systemOfChain} from '../requests/identity';
+import {createSheetPages} from '../requests/pages';
+import {Choice, FactRow, IdRow, InfoRow, RequesterPage, RequesterPill} from '../requests/parts';
+import {fieldsWord, firstPageFields, groupSentFields, keyDataNote, nextStepLine, orderAskedFields, requestTopic, sharedWithLine} from './shareFields';
 import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, keptRequestsSettled, markAnswered, parseRequestHex, rememberRequest, rememberShare, requestAnswered, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {
   answeringIdentities,
@@ -56,88 +57,10 @@ import {jpegHasLocationData} from './photoMetadata';
 import {useLinkedIdentities} from './useLinkedIdentities';
 import {useStoredCredentials} from './useStoredCredentials';
 import {rippleClip, useRipples} from '../components/press';
-import {ProfileIcon, ProfilePhoto} from '../accounts/AccountUi';
-import {profileShown} from '../accounts/accountList';
-import {useProfileLook} from '../state/profileLook';
 
 // The requested issuer's name is looked up on the request's network.
 const MAINNET_SYSTEM = NETWORK_SYSTEM.mainnet;
 const TESTNET_SYSTEM = NETWORK_SYSTEM.testnet;
-
-const initialOf = name => (name || '?').charAt(0).toUpperCase();
-
-// Who asks (Figma "Share Request"): a pill with the tile, the name, the result of the signature
-// check (every request that reaches `ready` passed it: validateIncomingRequest) and a lock. On the
-// first page a tap opens the Requester page (chevron); in the confirm and result sheets it is plain
-// (no sheet on a sheet).
-function RequesterPill({name, onPress, testID = 'share-requester'}) {
-  const {RIPPLE} = useRipples();
-  const styles = useStyles();
-  const content = (
-    <>
-      <View style={styles.requesterTile}>
-        <Text style={[type.label, styles.text]}>{initialOf(name)}</Text>
-      </View>
-      <View style={styles.flex}>
-        <Text style={[type.label, styles.text]} numberOfLines={1} ellipsizeMode="middle">
-          {name}
-        </Text>
-        <Text style={[type.caption, styles.muted]}>Signature valid</Text>
-      </View>
-      <Icon name="lockSmall" />
-      {onPress ? <Icon name="chevronRightSmall" /> : null}
-    </>
-  );
-  if (!onPress) {
-    return (
-      <View style={styles.requester} accessible accessibilityLabel={`${name}, signature valid`} testID={testID}>
-        {content}
-      </View>
-    );
-  }
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${name}, signature valid`}
-      accessibilityHint="Shows who asks"
-      android_ripple={RIPPLE}
-      style={[rippleClip, styles.requester]}
-      testID={testID}>
-      {content}
-    </Pressable>
-  );
-}
-
-// The open profile (photo, name, icon), read once from the store: the sheet does not outlive a
-// profile switch (the session check at Send). No store (unit tests): null.
-function useOpenProfile() {
-  const active = useContext(ReactReduxContext)?.store?.getState?.()?.authentication?.activeAccount ?? null;
-  const look = useProfileLook(active?.accountHash ?? null);
-  return active ? profileShown({id: active.id, accountHash: active.accountHash}, look) : null;
-}
-
-// The ID that answers (Figma "Share Request"): the profile photo, the profile name, the ID that
-// signs the answer, and the profile icon. One screen reader element.
-function AnsweringIdRow({identity}) {
-  const styles = useStyles();
-  const profile = useOpenProfile();
-  const named = !!profile?.name && profile.name !== identity.name;
-  return (
-    <View style={styles.idRow} accessible accessibilityLabel={`Share as ${identity.name}${named ? `, profile ${profile.name}` : ''}`} testID="share-as">
-      <ProfilePhoto size={40} uri={profile?.photo ?? null} name={profile?.name ?? identity.name} />
-      <View style={styles.flex}>
-        <Text style={[type.label, styles.text]}>{named ? profile.name : identity.name}</Text>
-        {named ? (
-          <Text style={[type.bodySmall, styles.muted]} numberOfLines={1} ellipsizeMode="middle">
-            {identity.name}
-          </Text>
-        ) : null}
-      </View>
-      {profile?.icon ? <ProfileIcon icon={profile.icon} size={32} /> : null}
-    </View>
-  );
-}
 
 // The last row of the first page: every field, one level down.
 function AllFieldsRow({count, onPress}) {
@@ -159,54 +82,9 @@ function AllFieldsRow({count, onPress}) {
   );
 }
 
-// iOS 26 and later: the pages of the sheet are screens of a native stack inside it. The screens
-// read what they show from the sheet (one state for all pages).
-const PageStack = SYSTEM_BAR ? createNativeStackNavigator() : null;
-const SharePagesContext = createContext(null);
-const PAGE_ROUTES = {main: 'ShareRequestMain', fields: 'ShareRequestFields', requester: 'ShareRequestRequester'};
-function SharePage({name}) {
-  const render = useContext(SharePagesContext);
-  const navigation = useContext(NavigationContext);
-  return render ? render(name, navigation) : null;
-}
-const MainPage = () => <SharePage name="main" />;
-const FieldsPage = () => <SharePage name="fields" />;
-const RequesterPage = () => <SharePage name="requester" />;
-// The bar is clear: the content scrolls behind it and the system draws its scroll edge effect (as
-// the other full-height sheets, home/HomeShell.js). Each page has the sheet colour, so a page never
-// shows the one under it while it slides.
-// The title and the back button (chevron only) are set from the first frame of the slide.
-const pageOptions = colors => ({
-  headerShown: true,
-  headerTransparent: true,
-  headerShadowVisible: false,
-  title: '',
-  headerTitleStyle: {fontFamily: type.label.fontFamily, fontSize: type.label.fontSize, fontWeight: '600', color: colors.text},
-  headerTintColor: colors.text,
-  headerBackButtonDisplayMode: 'minimal',
-  contentStyle: {backgroundColor: colors.sheetTall},
-});
-const FIELDS_OPTIONS = {title: 'All fields'};
-const REQUESTER_OPTIONS = {title: 'Requester'};
+// The pages of the sheet (requests/pages.js): the first page, every field, who asks.
+const PAGES = createSheetPages('ShareRequest', {main: null, fields: 'All fields', requester: 'Requester'});
 
-// The response address of the open account's network: system ID of a linked ID's chain, and the
-// parent of an ID (only when the request names a required parent).
-const systemOfChain = chainId => {
-  const {CoinDirectory} = require('../../utils/CoinData/CoinDirectory');
-  try {
-    return CoinDirectory.findCoinObj(chainId)?.system_id ?? null;
-  } catch (e) {
-    return null;
-  }
-};
-// One linked ID record: the same i-address linked on two chains is two records.
-const idKey = id => `${id.chainId}:${id.iAddress}`;
-const parentOfIdentity = async (systemID, iAddress) => {
-  const {getIdentity} = require('../../utils/api/channels/verusid/callCreators');
-  const res = await getIdentity(systemID, iAddress);
-  if (res?.error || !res?.result?.identity?.parent) throw new Error('No identity');
-  return res.result.identity.parent;
-};
 // A recipient written as a friendly name, as an i-address (the legacy Data Packet screen does the same).
 const resolveIdentityName = async (systemID, name) => {
   const {getIdentity} = require('../../utils/api/channels/verusid/callCreators');
@@ -214,98 +92,6 @@ const resolveIdentityName = async (systemID, name) => {
   if (res?.error || !res?.result?.identity?.identityaddress) throw new Error('No identity');
   return res.result.identity.identityaddress;
 };
-
-// One field that leaves the wallet. A long value with no spaces (a hex ID, an i-address, an ID name) shows on its
-// own line under the label, shortened in the middle; a tap shows it in full. `sub` is a second line
-// (the i-address under an identity's name).
-// Large system text (useStacked, 130 % and up): a short value goes on its own line under the label,
-// at full width, and wraps only when it is longer than that line. Side by side, the value had less
-// than half the row and broke inside a word ("1990-04-1" / "2" at 200 % on a small phone).
-const LONG_TOKEN = /\S{18,}/;
-function DataRow({label, value, sub, note}) {
-  const {RIPPLE} = useRipples();
-  const styles = useStyles();
-  const [open, setOpen] = useState(false);
-  const stacked = useStacked();
-  const long = LONG_TOKEN.test(value) || (!!sub && LONG_TOKEN.test(sub));
-  if (!long && !sub) {
-    return (
-      <View style={stacked ? styles.dataRowStacked : styles.dataRow}>
-        <Text style={[type.body, styles.muted, !stacked && styles.dataLabel]}>{label}</Text>
-        <Text style={[type.bodyStrong, styles.text, !stacked && styles.dataValue]}>{value}</Text>
-      </View>
-    );
-  }
-  return (
-    <Pressable
-      onPress={() => long && setOpen(o => !o)}
-      disabled={!long}
-      accessibilityRole={long ? 'button' : undefined}
-      accessibilityHint={long ? (open ? 'Shortens the value' : 'Shows the full value') : undefined}
-      android_ripple={RIPPLE}
-      style={[rippleClip, styles.dataRowStacked]}>
-      <Text style={[type.body, styles.muted]}>{label}</Text>
-      <Text style={[type.bodyStrong, styles.text]} numberOfLines={open ? undefined : 1} ellipsizeMode="middle">
-        {value}
-      </Text>
-      {sub ? (
-        <Text style={[type.caption, styles.muted]} numberOfLines={open ? undefined : 1} ellipsizeMode="middle">
-          {sub}
-        </Text>
-      ) : null}
-      {note ? (
-        <Text style={[type.caption, styles.muted]} testID="share-photo-location">
-          {note}
-        </Text>
-      ) : null}
-    </Pressable>
-  );
-}
-
-// One field that leaves the wallet, in the row form of the Figma request (round icon tile, the label,
-// the value under it, "Required" at the right for an asked field). A long value with no spaces shows
-// on one line, shortened in the middle; a tap shows it in full. `sub`: the exact value sent, when the
-// row shows a friendly word for it. One screen reader element.
-function AskedRow({label, value, sub, required}) {
-  const colors = useColors();
-  const {RIPPLE} = useRipples();
-  const styles = useStyles();
-  const [open, setOpen] = useState(false);
-  // Large system text (130 % and up): "Required" goes under the value, so the value keeps the width.
-  const stacked = useStacked();
-  const requiredText = required ? <Text style={[type.bodySmall, styles.muted]}>Required</Text> : null;
-  const long = LONG_TOKEN.test(value) || (!!sub && LONG_TOKEN.test(sub));
-  const spoken = [label, value, sub, required ? 'required' : null].filter(Boolean).join(', ');
-  return (
-    // No `disabled` on a row that does not expand: a screen reader would read it as dimmed.
-    <Pressable
-      onPress={long ? () => setOpen(o => !o) : undefined}
-      accessible
-      accessibilityRole={long ? 'button' : 'text'}
-      accessibilityLabel={spoken}
-      accessibilityHint={long ? (open ? 'Shortens the value' : 'Shows the full value') : undefined}
-      android_ripple={long ? RIPPLE : undefined}
-      style={[rippleClip, styles.askedRow]}
-      testID="share-asked-row">
-      <View style={styles.askedDisc}>
-        <Icon name="lockSmall" size={20} color={colors.textOnAccent} />
-      </View>
-      <View style={styles.askedText}>
-        <Text style={[type.label, styles.text]}>{label}</Text>
-        <Text style={[type.body, styles.muted]} numberOfLines={long && !open ? 1 : undefined} ellipsizeMode="middle">
-          {value}
-        </Text>
-        {sub ? (
-          <Text style={[type.caption, styles.muted]} numberOfLines={long && !open ? 1 : undefined} ellipsizeMode="middle">
-            {sub}
-          </Text>
-        ) : null}
-        {stacked ? requiredText : null}
-      </View>
-      {stacked ? null : requiredText}
-    </Pressable>
-  );
-}
 
 // A binary field that leaves the wallet: an image as the picture; other data as its type and size,
 // with the exact bytes as hex on a second line (shortened; a tap shows it in full).
@@ -331,33 +117,7 @@ function BinaryRow({label, bytes, mimetype}) {
       </View>
     );
   }
-  return <DataRow label={label} value={`${mimetype || 'Data'}, ${size}`} sub={bytes ? bytes.toString('hex') || '(empty)' : null} note={location} />;
-}
-
-function Choice({label, detail, selected, onPress, testID}) {
-  const {RIPPLE} = useRipples();
-  const styles = useStyles();
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityState={{checked: selected}}
-      testID={testID}
-      android_ripple={RIPPLE}
-      style={[rippleClip, styles.choice, selected && styles.choiceSelected]}>
-      <View style={styles.flex}>
-        <Text style={[type.label, styles.text]} numberOfLines={1} ellipsizeMode="middle">
-          {label}
-        </Text>
-        {detail ? (
-          <Text style={[type.caption, styles.muted]} numberOfLines={1}>
-            {detail}
-          </Text>
-        ) : null}
-      </View>
-      {selected ? <Icon name="checkDisc" /> : null}
-    </Pressable>
-  );
+  return <FactRow label={label} value={`${mimetype || 'Data'}, ${size}`} sub={bytes ? bytes.toString('hex') || '(empty)' : null} note={location} noteTestID="share-photo-location" />;
 }
 
 // A search value of a plain fact (an age, real human) as the sheet shows it ("21+", "Yes"), never the
@@ -772,9 +532,9 @@ export default function ShareRequest({navigation, route}) {
     return (
       <View key={f.key} style={index > 0 && styles.rowDivider}>
         {asked ? (
-          <AskedRow label={f.label} value={friendly} sub={differs ? f.value : null} required={partial} />
+          <InfoRow tone="share" label={f.label} value={friendly} sub={differs ? f.value : null} word={partial ? 'Required' : null} testID="share-asked-row" />
         ) : (
-          <DataRow label={f.label} value={friendly} sub={differs ? f.value : null} />
+          <FactRow label={f.label} value={friendly} sub={differs ? f.value : null} />
         )}
       </View>
     );
@@ -789,12 +549,12 @@ export default function ShareRequest({navigation, route}) {
   useEffect(() => {
     if (shownView !== view) setView(shownView);
   }, [shownView, view]);
-  const open = (name, nav) => (PageStack && nav ? nav.navigate(PAGE_ROUTES[name]) : setView(name));
-  const back = nav => (PageStack && nav ? nav.goBack() : setView('main'));
+  const open = (name, nav) => PAGES.open(name, nav, setView);
+  const back = nav => PAGES.back(nav, setView);
 
   const mainContent = nav => (
     <>
-      {ready ? <RequesterPill name={check.requester} onPress={() => open('requester', nav)} /> : null}
+      {ready ? <RequesterPill name={check.requester} onPress={() => open('requester', nav)} testID="share-requester" /> : null}
       {loading ? <ActivityIndicator color={colors.text} /> : null}
       {ready && !blocked && !loading ? (
         <View style={styles.headline}>
@@ -806,7 +566,7 @@ export default function ShareRequest({navigation, route}) {
           </Text>
         </View>
       ) : null}
-      {ready && !blocked && !loading && ids.length === 1 ? <AnsweringIdRow identity={ids[0]} /> : null}
+      {ready && !blocked && !loading && ids.length === 1 ? <IdRow identity={ids[0]} verb="Share as" testID="share-as" /> : null}
       {ready && !blocked && ids.length > 1 ? (
         <View style={styles.group}>
           <Text style={[type.label, styles.text]}>Share as</Text>
@@ -971,32 +731,8 @@ export default function ShareRequest({navigation, route}) {
       signerID = null;
     }
   }
-  const requesterRows = [
-    signerID ? {label: 'ID address', value: signerID} : null,
-    signedAtText(signer.sigtime) ? {label: 'Signed', value: signedAtText(signer.sigtime)} : null,
-    signer.systemName && signer.systemName !== signer.systemID ? {label: 'Network', value: signer.systemName} : null,
-    destination?.host ? {label: 'The answer goes to', value: destination.host} : null,
-  ].filter(Boolean);
   const requesterContent = () => (
-    <>
-      <View style={styles.requesterHead}>
-        <View style={[styles.requesterTile, styles.requesterTileLarge]}>
-          <Text style={[type.titleSmall, styles.text]}>{initialOf(check.requester)}</Text>
-        </View>
-        <Text style={[type.titleSmall, styles.text, styles.center]}>{check.requester}</Text>
-        <Text style={[type.body, styles.muted]}>Signature valid</Text>
-      </View>
-      {requesterRows.length ? (
-        <View style={styles.rows} testID="share-requester-rows">
-          {requesterRows.map((r, index) => (
-            <View key={r.label} style={index > 0 && styles.rowDivider}>
-              <DataRow label={r.label} value={r.value} />
-            </View>
-          ))}
-        </View>
-      ) : null}
-      <Text style={[type.body, styles.muted]}>Valu Wallet checked the signature of this request.</Text>
-    </>
+    <RequesterPage name={check.requester} signer={{...signer, identityID: signerID}} destination={destination} testID="share-requester-rows" />
   );
 
   // The confirm step and the result: small in-app sheets over this one.
@@ -1068,63 +804,28 @@ export default function ShareRequest({navigation, route}) {
     ];
     if (name === 'main') {
       return (
-        <SheetScreen title="Share Request" onClose={close} page={PageStack ? undefined : 'main'} footer={footer} confirm={confirmAction} confirmAtBottom notice={loading || blocked ? null : sendError} testID="share-request">
+        <SheetScreen title="Share Request" onClose={close} page={PAGES.stacked ? undefined : 'main'} footer={footer} confirm={confirmAction} confirmAtBottom notice={loading || blocked ? null : sendError} testID="share-request">
           {children}
         </SheetScreen>
       );
     }
     return (
-      <SheetScreen title={name === 'fields' ? 'All fields' : 'Requester'} onClose={close} onBack={() => back(nav)} page={PageStack ? undefined : name} testID="share-request">
+      <SheetScreen title={name === 'fields' ? 'All fields' : 'Requester'} onClose={close} onBack={() => back(nav)} page={PAGES.stacked ? undefined : name} testID="share-request">
         {children}
       </SheetScreen>
     );
   };
 
-  if (PageStack) {
-    // iOS 26 and later: a real push inside the sheet. The sheet screen itself has no bar
-    // (home/HomeShell.js); each page of this stack has the system bar.
-    return (
-      <SharePagesContext.Provider value={(name, nav) => page(name, nav, name === 'main')}>
-        <PageStack.Navigator screenOptions={pageOptions(colors)}>
-          <PageStack.Screen name={PAGE_ROUTES.main} component={MainPage} />
-          <PageStack.Screen name={PAGE_ROUTES.fields} component={FieldsPage} options={FIELDS_OPTIONS} />
-          <PageStack.Screen name={PAGE_ROUTES.requester} component={RequesterPage} options={REQUESTER_OPTIONS} />
-        </PageStack.Navigator>
-      </SharePagesContext.Provider>
-    );
-  }
-  return page(shownView, null, true);
+  // iOS 26 and later: a real push inside the sheet. The sheet screen itself has no bar
+  // (home/HomeShell.js); each page of the stack has the system bar, and the first page holds the
+  // confirm and result sheets. Else every page holds them, so they keep their state.
+  return <PAGES.Pages view={shownView} render={(name, nav) => page(name, nav, !PAGES.stacked || name === 'main')} />;
 }
 
 const useStyles = themedStyles(colors => ({
   flex: {flex: 1},
   text: {color: colors.text},
   muted: {color: colors.textSecondary},
-  center: {textAlign: 'center'},
-  // The requester pill (Figma item row): 58 high, padding 8 12 8 8, 1 px light line, radius 20, no
-  // fill; on the first page the whole pill is the touch target.
-  requester: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    minHeight: 58,
-    paddingVertical: 8,
-    paddingLeft: 8,
-    paddingRight: 12,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-  },
-  requesterTile: {width: 40, height: 40, borderRadius: 12, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center'},
-  // The ID that answers: photo, names, profile icon (Figma: no card, 16 at the sides).
-  idRow: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, minHeight: 48},
-  // A field row in the Figma request form: a 32 round tile (the Buy disc colour), label and value,
-  // "Required" at the right.
-  askedRow: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, minHeight: 64},
-  askedDisc: {width: 32, height: 32, borderRadius: 16, backgroundColor: colors.actionBuy, alignItems: 'center', justifyContent: 'center'},
-  askedText: {flex: 1, gap: 2},
-  requesterTileLarge: {width: 56, height: 56, borderRadius: 14},
-  requesterHead: {alignItems: 'center', gap: 8},
   headline: {gap: 4},
   group: {gap: 12},
   // The one credential that answers: a plain row (with more than one: the choice rows below).
@@ -1152,9 +853,6 @@ const useStyles = themedStyles(colors => ({
   },
   pickEmpty: {width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, borderColor: colors.textMuted},
   choiceSelected: {backgroundColor: colors.fillChosenAccent, borderColor: colors.accent},
-  dataRow: {flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingVertical: 12},
-  dataLabel: {flexShrink: 0, maxWidth: '45%'},
-  dataValue: {flex: 1, textAlign: 'right'},
   notice: {gap: 12, padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle},
   // width: in the Android button row the message keeps a line of its own, above the buttons.
   error: {color: colors.error, textAlign: 'center', width: '100%'},

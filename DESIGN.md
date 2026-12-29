@@ -99,6 +99,7 @@ same subject.
 | 2026-12-25 | The app is called "Valu Wallet" again (Max, after word from the owner): the icon name, the system permission texts and all app text say "Valu Wallet" where they said "ValuMe" ("Lock Valu Wallet", "Valu Wallet is locked", "Welcome to Valu Wallet"). Replaces the name "ValuMe" in the rows of 2026-12-16 to 2026-12-21; their other rules stay. "Profile" for a wallet stays. The route and file name `WelcomeValuMe` stay. The start screen title is "Own your identity" (was "Take control of your identity"). |
 | 2026-12-25 | Light mode (Max: "Grouped grey, but with the blue buttons ... that will be the light mode - dark mode we keep as is"): the app follows the phone's appearance setting, with no switch in the app. Light: a pale grey page, white cards and sheets, no outline and no shadow; every main button is blue (`#0A5FC6`) with a white label, the second button is neutral grey. Dark does not change, value for value. Replaces "Forced dark until light mode" (2026-12-16) and, for the light set only, the button colours of 2026-12-15. See [Light set](#light-set). |
 | 2026-12-25 | Valu blue in dark mode too (Max: "make dark mode blue too"): the start and lock screens, the onboarding, the backup flow and the HumanPass sheet have the blue background, and the logo is the real one on a white tile, as the app icon. All other dark values stay. See [Valu blue](#valu-blue). |
+| 2026-12-29 | The Share Request form for every request type (Max: "use the share request form for every type"): sign in, pay, claim funds, change an ID, sign data, an address for encrypted data, connect an app, back up to a card, the older login link, and more than one request in one link. One page, one blue button that names the result, then the result sheet. A second confirm sheet only for payments and ID changes; Share a credential keeps the confirm it has. No slide to confirm, no "Decline". A refusal shows in the sheet in plain words, not in an alert. A request that arrives while the wallet is locked or in its first setup waits and opens after it; the lock screen says "Unlock to open the request.". See [Request sheets](#request-sheets). |
 
 ### Artboards
 
@@ -1096,6 +1097,73 @@ while it can be answered (its row has a close mark).
 Android: Receive Credential, Share Request and the credential view are
 Material 3 modal bottom sheets, and Scan QR code is a full-screen page. See
 [Platform: Android](#platform-android).
+
+#### Request sheets
+
+Decision of 2026-12-29. Every request uses the form of [Share
+Request](#share-request). Code: `src/redesign/requests/`. `RequestSheet.js`
+draws the sheet, `parts.js` has the parts, `registry.js` has the contract of a
+type, and each type is one file in `types/`. `types/signIn.js` is the example.
+
+The page, top to bottom:
+
+1. The requester pill (`RequesterPill`). "Signature valid" only after every
+   check passed. "Not signed" for a link or an invoice with no signature (no
+   lock). A tap opens Requester, one level down.
+2. "Request: <what>" and one line (`Heading`).
+3. The ID that answers (`IdRow`). More than one ID fits: a chevron, and a tap
+   opens "Choose an ID" one level down. No row when no ID signs.
+4. An amount when there is one (`Amount`), then cards. A card of rows
+   (`RowsCard`, `InfoRow`) says what happens or what leaves the phone. A card
+   of facts (`FactsCard`) says cost, total and expiry.
+5. A sentence to read before the tap, when there is one (`Notice`).
+6. One blue button at the bottom. It names the result: "Sign in", "Pay 12.50
+   VRSC". It says "Continue" when a confirm sheet or another page follows.
+
+- Do: say every fact that a person needs before the tap: who asks, which ID,
+  what leaves, where it goes, the cost, the expiry.
+- Do: write short plain sentences, and say each thing once. No category label
+  above a heading.
+- Do: use the row discs by meaning. Blue `actionReceive`: a thing that happens
+  or leaves (`action`). Teal `actionSell`: a key or a lock (`key`). Amber
+  `discWarning` `#B56A12`: a risk (`warning`), always with a word. Grey
+  `discQuiet` `#6D6B76`: a quiet fact such as an expiry (`quiet`). The icon in
+  a disc is white and 20. Share Request keeps its `actionBuy` disc.
+- Do: use the second confirm sheet (`confirm` of a type) only for payments and
+  ID changes: the send mark (the yellow shield for a risk), a question, the
+  requester pill, the facts, one sentence, the blue button, the dark "Cancel".
+- Do: close with the result sheet: the person with the check, what happened,
+  the requester pill, "Done".
+- Do not: add a new part, colour or state in a type file. Add it to `parts.js`,
+  so every type has it.
+
+States. Each has one look for all types (`ProblemState`: the yellow shield 48,
+a title 28, one or two sentences; the words are in `problems.js`):
+
+| State | Title | Buttons |
+| --- | --- | --- |
+| Loading | spinner under the pill | none |
+| Signature not valid, or missing | "Do not trust this request", the pill says "Unknown requester", "Signature not valid" in the error colour | Close |
+| Expired | "Request expired" | Close |
+| Not supported | "Request not supported" | Close |
+| Other network | "Other network" | Close |
+| Offline | "No connection" | Try again, Close |
+| No fitting ID | "No ID for this request", and a card with the ID it needs | Close |
+| Sending | the spinner in the blue button; nothing closes the sheet | |
+| Answer not delivered | "Answer not delivered"; it says so when a payment or an ID change went through | Try again, Close |
+| Result not known | "Result not known" after a transaction with no reply from the network | Close |
+| Answered before | "Already answered" | Close |
+
+More than one step in a request: the title "Request", "Request: 2 steps",
+"<Requester> asks you to sign in and then change your ID.", one numbered row
+per step, and "Sign in and continue". A step that its row says in full
+(`inline`) has no page of its own. The others follow, one page each, in the
+order of the request. The reply goes out once, after the last step.
+
+Home and Activity: an open request is a row with the tag "Request" until it is
+answered, dismissed or expired. An answered one is an Activity row ("You signed
+in as alice@"). A link that holds a key that spends has no row and is never
+stored.
 
 ### Card (welcome card)
 

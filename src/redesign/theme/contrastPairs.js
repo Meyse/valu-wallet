@@ -50,6 +50,13 @@ export const PAIRS = [
   {fg: 'textPlaceholderInset', bg: ['sheetTall', 'fillInset'], kind: 'text', where: 'Edit profile (iOS): Name row placeholder "Required"'},
   {fg: 'error', bg: ['sheetTall', 'fillInset'], kind: 'graphic', where: 'Edit profile (iOS): Name row edge with an error'},
   {fg: 'textSecondary', bg: ['sheetTall'], kind: 'text', where: 'Edit profile (iOS): section headers and footers on the sheet'},
+  // The request sheets (requests/parts.js): the refused page, the discs and the words of a row.
+  {fg: 'text', bg: ['sheetTall'], kind: 'large', where: 'Request sheet: title of a refused request'},
+  {fg: 'warningIcon', bg: ['sheetTall'], kind: 'graphic', where: 'Request sheet: shield of a refused request'},
+  {fg: 'highlight', bg: ['sheetTall', 'fillSubtle'], kind: 'text', where: 'Request sheet: warning word of a row'},
+  {fg: 'text', bg: ['sheetTall', 'fillSubtle'], kind: 'text', where: 'Request sheet: row label and fact value'},
+  {fg: 'textSecondary', bg: ['sheetTall', 'fillSubtle'], kind: 'text', where: 'Request sheet: row value, fact label and notice'},
+  ...['actionReceive', 'actionSell', 'discWarning', 'discQuiet'].map(disc => ({fg: 'textOnAccent', bg: [disc], kind: 'graphic', ...(disc === 'actionSell' ? {set: 'light'} : null), where: `Request sheet: icon in the ${disc} disc of a row`})),
   {fg: 'error', bg: ['sheetTall'], kind: 'text', where: 'Edit profile (iOS): Name footer error on the sheet'},
   {fg: 'textOnAccent', bg: ['#5E5E61'], kind: 'large', where: 'Profile photo placeholder: the letter on the grey gradient (lighter end)'},
   // Create a Valu@ address (mockup v2): the added part after the typed name, the prepared tag (its

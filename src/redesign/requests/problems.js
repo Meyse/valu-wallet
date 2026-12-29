@@ -1,0 +1,55 @@
+// Why a request sheet has no answer, in plain words: one title and one or two sentences, never the text
+// of a check or of a library. The checks themselves are the old ones (utils/deeplink/validator); this
+// file only reads their errors. kind: refused, untrusted (the signature does not hold), expired,
+// unsupported, network (another network), answered, offline (Try again), noId, unknown (a broadcast
+// whose result is not known).
+// final: the request can never be answered from here, so its Home row goes when the user leaves.
+import {isNetworkFailure} from '../credentials/credentialRequests';
+
+const NEW_ONE = 'Ask for a new request.';
+
+export const PROBLEM = {
+  untrusted: {kind: 'untrusted', final: true, title: 'Do not trust this request', text: 'The signature does not match the sender. Valu Wallet stopped the request and sent nothing.'},
+  unsigned: {kind: 'untrusted', final: true, title: 'Do not trust this request', text: 'This type of request needs a signature and has none. Valu Wallet stopped the request and sent nothing.'},
+  expired: {kind: 'expired', final: true, title: 'Request expired', text: NEW_ONE},
+  unsupported: {kind: 'unsupported', final: true, title: 'Request not supported', text: 'Valu Wallet cannot answer this type of request.'},
+  invalid: {kind: 'refused', final: true, title: 'Request not valid', text: `Valu Wallet cannot use this request and sent nothing. ${NEW_ONE}`},
+  answered: {kind: 'answered', final: true, title: 'Already answered', text: 'This request was already answered.'},
+  offline: {kind: 'offline', retry: true, title: 'No connection', text: 'Valu Wallet could not reach the network. Check your connection and try again.'},
+  slow: {kind: 'offline', retry: true, title: 'This takes too long', text: 'The check did not finish within 20 seconds. Check your connection and try again.'},
+  otherProfile: {kind: 'refused', final: false, title: 'Not for this profile', text: 'This request is for an app that this profile does not control. Open the profile that controls it.'},
+  insecure: {kind: 'refused', final: true, title: 'Address not safe', text: 'The answer would go to an address that is not secure (no HTTPS). Valu Wallet stopped the request and sent nothing.'},
+  stale: {kind: 'stale', final: false, retry: true, title: 'Answer not delivered', text: 'This request went on in another place. Try again to finish it.'},
+  notKnown: {kind: 'unknown', final: false, title: 'Result not known', text: 'Valu Wallet does not know if this went through. Look at your activity before you do anything else. Valu Wallet will not do it a second time for this request.'},
+};
+
+// A type says why it refuses in its own plain words: throw problemError({title, text}) from read, load,
+// confirm or answer. kind and final may be given; the default is a refusal that ends the request.
+export const problemError = problem => Object.assign(new Error(problem.text || problem.title), {problem: {kind: 'refused', final: true, ...problem}});
+
+const network = message => {
+  const wanted = /(?:created|details are) for (testnet|mainnet)/i.exec(message)?.[1]?.toLowerCase();
+  const words = wanted ? `This request is for ${wanted}. Open a ${wanted} profile` : 'This request is for another network. Open a profile on that network';
+  return {kind: 'network', final: true, title: 'Other network', text: `${words}, then open the request again.`};
+};
+
+const RULES = [
+  [/request has expired|expired invoice|is expired|update request has expired/i, () => PROBLEM.expired],
+  [/created for (testnet|mainnet)|details are for|different network/i, network],
+  [/requires a signature|require a signed/i, () => PROBLEM.unsigned],
+  [/failed to verify/i, () => PROBLEM.untrusted],
+  [/must fully control|cannot use the required identity/i, () => PROBLEM.otherProfile],
+  [/response POST URLs must use HTTPS|invalid response URL/i, () => PROBLEM.insecure],
+  [/unsupported|not (yet )?supported|no validator function|can only appear with|cannot appear together|can appear at most|must be the only type|(are|is) supported on mobile|user data requests must specify/i, () => PROBLEM.unsupported],
+  [/unable to verify the current network height/i, () => PROBLEM.offline],
+];
+
+export function problemOf(error) {
+  if (error?.problem) return error.problem;
+  if (error?.code === 'TIMEOUT') return PROBLEM.slow;
+  // Before the words: a server's error text can hold any of them.
+  if (isNetworkFailure(error)) return PROBLEM.offline;
+  const message = String(error?.message ?? '');
+  for (const [pattern, make] of RULES) if (pattern.test(message)) return make(message);
+  return PROBLEM.invalid;
+}
