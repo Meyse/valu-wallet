@@ -41,3 +41,16 @@ export const cleanEthersErrorMessage = (msg, body) => {
     return 'An error occurred'
   } else return msg;
 }
+
+// A node can reject the initial handoff during decoding or input validation.
+// Duplicate and already-known replies require a lookup of the signed txid.
+export const isNodeTransactionRejection = error => {
+  const message = error?.message;
+
+  if (typeof message !== 'string' || !message.trim() || /already|duplicate/i.test(message)) {
+    return false;
+  }
+
+  return error.code === -22 || error.code === -26 ||
+    (error.code === -25 && /^missing inputs\.?$/i.test(message.trim()));
+};

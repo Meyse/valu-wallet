@@ -39,6 +39,10 @@ export const CONNECTED_SERVICE_CHANNELS = {
 
 export const CONNECTED_SERVICES = [VERUSID_SERVICE_ID, GIFT_CARD_SERVICE_ID, /*PBAAS_PRECONVERT_SERVICE_ID ,*/ WYRE_SERVICE_ID, VALU_SERVICE_ID, ATTESTATION_SERVICE_ID]
 
+// Shown when linking is refused because the identity is shared app storage.
+export const STORAGE_IDENTITY_NOT_LINKABLE =
+  'This VerusID is managed in Connected Apps as shared app storage, so it cannot be linked here. To use it as a wallet identity, open it in Connected Apps and choose Add to wallet. If an app can still sign for it, remove app access there first.'
+
 // Wyre specific constants
 export const WYRE_INDIVIDUAL_NAME = 'individualLegalName'
 export const WYRE_INDIVIDUAL_CELL = 'individualCellphoneNumber'

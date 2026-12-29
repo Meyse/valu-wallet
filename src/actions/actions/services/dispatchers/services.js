@@ -108,7 +108,7 @@ export const modifyServiceStoredDataForUser = async (
       ...(await loadServiceStoredDataForUser(accountHash)),
     };
     assertOriginatingSessionCurrent(sessionScope, scopedRequestContext);
-    const password = await requestPassword();
+    const password = await requestPassword(scopedRequestContext);
     assertOriginatingSessionCurrent(sessionScope, scopedRequestContext);
     const currentData = decryptServiceData(
       serviceStoredData[service],
@@ -118,6 +118,10 @@ export const modifyServiceStoredDataForUser = async (
     const nextData =
       typeof data === "function" ? await data(currentData) : data;
     assertOriginatingSessionCurrent(sessionScope, scopedRequestContext);
+
+    // Functional updates can explicitly keep the existing value. Polling an
+    // unchanged job must not encrypt, persist, or publish the same data again.
+    if (nextData === currentData) return nextData;
 
     serviceStoredData[service] = await encryptkey(
       password,

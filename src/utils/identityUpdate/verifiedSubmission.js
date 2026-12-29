@@ -14,6 +14,7 @@ import {
 import store from '../../store';
 import {captureSessionScope, sessionScopeIsCurrent} from '../../actions/actions/updates/sessionRequests';
 import VrpcProvider from '../vrpc/vrpcInterface';
+import {isNodeTransactionRejection} from '../errors';
 import {signUpdateIdentityTx} from '../api/channels/verusid/requests/updateIdentity';
 
 const fail = (code, message) => Object.assign(new Error(message), {code});
@@ -152,27 +153,16 @@ const fundingSigningAddress = (source, input) => {
   return condition.destinations[0].toAddress();
 };
 
-/** Check current on-chain controllers; new ownership applies only after the update. */
-const checkIdentityUpdateAuthorities = async (context, built, keys, lockContext, checkKeys) => {
-  const approval = requireIdentityFundingApproval(built, lockContext || await getIdentityUpdateLockContext(context));
+// One transaction can update several identities. An approval for a single one names only that.
+const approvedIdentities = approval => {
+  const identities = approval.identities || (approval.identity ? [approval.identity] : []);
 
-  if (checkKeys && (!Array.isArray(keys) || keys.length !== built.utxos.length)) {
-    throw new Error('Every approved input requires its signing keys.');
-  }
+  if (!identities.length) throw new Error('The funding approval contains no identity definitions.');
+  return identities;
+};
 
-  const endpoint = VrpcProvider.getEndpoint(context.systemId);
-  const definition = approval.prevouts.find(input => input.txid === approval.identity.txid && input.outputIndex === approval.identity.outputIndex);
-  const current = identityFromOutput(Transaction.fromHex(definition.rawTransaction, networks.verus).outs[definition.outputIndex]);
-  const updated = Transaction.fromHex(built.hex, networks.verus).outs.map(output => {
-    try {
-      return identityFromOutput(output);
-    } catch (_) {
-      return null;
-    }
-  }).find(identity => identity?.getIdentityAddress() === current.getIdentityAddress());
-
-  if (!updated) throw new Error('The reviewed identity output is missing.');
-
+/** Which current controllers must authorize one proposed identity state. */
+const requiredIdentityAuthorities = (current, updated) => {
   if ((current.isRevoked() && current.hasTokenizedIdControl()) ||
       current.hasActiveCurrency() !== updated.hasActiveCurrency() ||
       current.hasTokenizedIdControl() !== updated.hasTokenizedIdControl()) {
@@ -220,7 +210,45 @@ const checkIdentityUpdateAuthorities = async (context, built, keys, lockContext,
     }
   }
 
-  const identities = new Map([[current.getIdentityAddress(), current]]);
+  return authorityAddresses;
+};
+
+/** Check current on-chain controllers; new ownership applies only after the update. */
+const checkIdentityUpdateAuthorities = async (context, built, keys, lockContext, checkKeys) => {
+  const approval = requireIdentityFundingApproval(built, lockContext || await getIdentityUpdateLockContext(context));
+
+  if (checkKeys && (!Array.isArray(keys) || keys.length !== built.utxos.length)) {
+    throw new Error('Every approved input requires its signing keys.');
+  }
+
+  const endpoint = VrpcProvider.getEndpoint(context.systemId);
+  const outputs = Transaction.fromHex(built.hex, networks.verus).outs.map(output => {
+    try {
+      return identityFromOutput(output);
+    } catch (_) {
+      return null;
+    }
+  });
+  const definitions = new Map();
+  const identities = new Map();
+
+  for (const approved of approvedIdentities(approval)) {
+    const definition = approval.prevouts.find(input => input.txid === approved.txid && input.outputIndex === approved.outputIndex);
+    if (!definition) throw new Error('An approved identity source is missing.');
+
+    const current = identityFromOutput(Transaction.fromHex(definition.rawTransaction, networks.verus).outs[definition.outputIndex]);
+    const updated = outputs.find(identity => identity?.getIdentityAddress() === current.getIdentityAddress());
+
+    if (!updated) throw new Error('The reviewed identity output is missing.');
+
+    definitions.set(`${approved.txid}:${approved.outputIndex}`, {
+      current, authorities: requiredIdentityAuthorities(current, updated),
+    });
+    // Cross-identity authority references must resolve to the spent definitions,
+    // never to the new keys being assigned elsewhere in this transaction.
+    identities.set(current.getIdentityAddress(), current);
+  }
+
   const identitySnapshots = [];
   const requireUnlocked = new Set();
 
@@ -246,15 +274,21 @@ const checkIdentityUpdateAuthorities = async (context, built, keys, lockContext,
     return identity;
   };
 
+  const signingKeys = [];
+
   for (let index = 0; index < built.utxos.length; index++) {
     const input = built.utxos[index];
-    const supplied = checkKeys ? new Set((keys[index] || []).map(wif => ECPair.fromWIF(wif, networks.verus).getAddress())) : null;
-    const isDefinition = input.txid === approval.identity.txid && input.outputIndex === approval.identity.outputIndex;
+    const candidates = checkKeys
+      ? (keys[index] || []).map(wif => ({wif, address: ECPair.fromWIF(wif, networks.verus).getAddress()}))
+      : [];
+    const supplied = checkKeys ? new Set(candidates.map(key => key.address)) : null;
+    const controllers = new Set();
+    const definition = definitions.get(`${input.txid}:${input.outputIndex}`);
     const source = approval.prevouts.find(previous => previous.txid === input.txid && previous.outputIndex === input.outputIndex);
 
     // Derive the actual condition from the independently retained source bytes;
     // neither index labels nor membership in a multi-controller output suffices.
-    const addresses = isDefinition ? authorityAddresses : [fundingSigningAddress(source, input)];
+    const addresses = definition ? definition.authorities : [fundingSigningAddress(source, input)];
 
     for (const address of addresses) {
       if (!address) throw new Error('The verified signing address for an approved input is missing.');
@@ -262,19 +296,28 @@ const checkIdentityUpdateAuthorities = async (context, built, keys, lockContext,
       if (fromBase58Check(address).version === I_ADDR_VERSION) {
         const identity = await readAuthority(address);
         const primaries = new Set(identity.primaryAddresses.map(primary => primary.toAddress()));
+        primaries.forEach(primary => controllers.add(primary));
         const minimum = identity.minSigs.toNumber();
         const count = supplied ? [...primaries].filter(primary => supplied.has(primary)).length : minimum;
 
-        if (!isDefinition || address !== current.getIdentityAddress()) requireUnlocked.add(address);
+        if (!definition || address !== definition.current.getIdentityAddress()) requireUnlocked.add(address);
 
         if (identity.isRevoked() || minimum < 1 || minimum > 13 || minimum > primaries.size ||
             primaries.size !== identity.primaryAddresses.length || count < minimum) {
           throw new Error('The available wallet keys cannot satisfy this identity’s required signatures. Use a wallet with all required signing keys.');
         }
-      } else if (supplied && !supplied.has(address)) {
-        throw new Error('A signing key does not control its approved funding input.');
+      } else {
+        controllers.add(address);
+
+        if (supplied && !supplied.has(address)) {
+          throw new Error('A signing key does not control its approved funding input.');
+        }
       }
     }
+
+    // A caller can offer one set of keys for all inputs. The transaction signer
+    // receives only the keys of this input's current controllers.
+    signingKeys.push(candidates.filter(key => controllers.has(key.address)).map(key => key.wif));
   }
 
   // The daemon exempts the source identity only while spending its own
@@ -294,7 +337,7 @@ const checkIdentityUpdateAuthorities = async (context, built, keys, lockContext,
 
   requireIdentityFundingApproval(built, currentLockContext);
   assertIdentityUpdateContext(context);
-  return {identitySnapshots, lockContext: currentLockContext};
+  return {identitySnapshots, signingKeys, lockContext: currentLockContext};
 };
 
 export const assertIdentityUpdateSigningAuthority = async (context, built, keys, lockContext) =>
@@ -330,7 +373,8 @@ export const validateIdentityUpdateContext = async (context, built) => {
 
   if (approval.systemId !== context.systemId ||
       (context.changeAddress && approval.changeAddress !== context.changeAddress) ||
-      (context.identityAddress && approval.identity.identityAddress !== context.identityAddress)) {
+      (context.identityAddress &&
+        !approvedIdentities(approval).some(identity => identity.identityAddress === context.identityAddress))) {
     throw new Error('The funding approval does not match the reviewed identity, network, or change address.');
   }
 
@@ -340,11 +384,13 @@ export const validateIdentityUpdateContext = async (context, built) => {
     throw fail('REVIEW_CHANGED', 'This transaction review has expired. Review the identity update again.');
   }
 
-  // The source identity and all reviewed authorities must still be current.
-  const currentIdentity = result(await guarded(context, () => endpoint.getIdentity(approval.identity.identityAddress)));
+  // Every source identity and all reviewed authorities must still be current.
+  for (const identity of approvedIdentities(approval)) {
+    const currentIdentity = result(await guarded(context, () => endpoint.getIdentity(identity.identityAddress)));
 
-  if (currentIdentity?.txid !== approval.identity.txid || currentIdentity?.vout !== approval.identity.outputIndex) {
-    throw fail('REVIEW_CHANGED', 'The identity changed after review. Review the update again.');
+    if (currentIdentity?.txid !== identity.txid || currentIdentity?.vout !== identity.outputIndex) {
+      throw fail('REVIEW_CHANGED', 'The identity changed after review. Review the update again.');
+    }
   }
 
   for (const snapshot of context.identitySnapshots || []) {
@@ -379,8 +425,11 @@ const unknownBroadcast = txid => Object.assign(fail(
   `Delivery of identity update ${txid} is not confirmed. Check its status before reviewing another update.`,
 ), {txid, submitted: true});
 
-/** Sign and send one reviewed update. Closing the review discards its state. */
-export const submitReviewedIdentityUpdate = async ({built, context, getKeys}) => {
+/**
+ * Sign and send one reviewed update. Closing the review discards its state.
+ * `beforeSend` runs after every other check, immediately before the handoff.
+ */
+export const submitReviewedIdentityUpdate = async ({built, context, getKeys, beforeSend}) => {
   assertIdentityUpdateContext(context);
 
   if (!built?.fundingApproval) {
@@ -395,17 +444,19 @@ export const submitReviewedIdentityUpdate = async ({built, context, getKeys}) =>
   }
 
   const approval = built.fundingApproval;
-  const id = JSON.stringify([
+  // Lock each source by itself, so overlapping updates cannot race each other.
+  const ids = approvedIdentities(approval).map(identity => JSON.stringify([
     context.sessionScope.accountHash,
     context.systemId,
-    approval.identity.txid,
-    approval.identity.outputIndex,
-  ]);
+    identity.txid,
+    identity.outputIndex,
+  ]));
 
-  if (inFlight.has(id)) throw new Error('This identity update is already being sent.');
-  inFlight.add(id);
+  if (ids.some(id => inFlight.has(id))) throw new Error('This identity update is already being sent.');
+  ids.forEach(id => inFlight.add(id));
 
   let attempt;
+  let rejection;
 
   try {
     const endpoint = VrpcProvider.getEndpoint(context.systemId);
@@ -414,14 +465,15 @@ export const submitReviewedIdentityUpdate = async ({built, context, getKeys}) =>
     await validateIdentityUpdateContext(context, built);
     const keys = await guarded(context, getKeys);
     await validateIdentityUpdateContext(context, built);
-    const signingAuthorities = await assertIdentityUpdateSigningAuthority(context, built, keys);
+    const {identitySnapshots: signingAuthorities, signingKeys} =
+      await checkIdentityUpdateAuthorities(context, built, keys, undefined, true);
     const signingContext = {
       ...context,
       identitySnapshots: [...(context.identitySnapshots || []), ...signingAuthorities],
     };
     const height = await validateIdentityUpdateContext(signingContext, built);
     const lockContext = {chainId: context.systemId, nextBlockHeight: height + 1};
-    const signedHex = signUpdateIdentityTx(context.systemId, built.hex, built.utxos, keys, approval, lockContext);
+    const signedHex = signUpdateIdentityTx(context.systemId, built.hex, built.utxos, signingKeys, approval, lockContext);
     const signed = Transaction.fromHex(signedHex, networks.verus);
 
     if (signed.ins.some(input => !input.script.length)) {
@@ -437,14 +489,20 @@ export const submitReviewedIdentityUpdate = async ({built, context, getKeys}) =>
       nextBlockHeight: finalHeight + 1,
     });
 
-    const returnedTxid = result(await guarded(signingContext, () => {
+    if (beforeSend) await guarded(signingContext, beforeSend);
+
+    const response = await guarded(signingContext, () => {
       // Handoff consumes the review; acknowledgement depends on the reply.
       attempt = {txid, submitted: true, acknowledged: false};
       submissionAttempts.set(built, attempt);
       return endpoint.sendRawTransaction(signedHex);
-    }));
+    });
 
-    if (returnedTxid !== txid) throw new Error('The server returned a different transaction ID.');
+    if (response?.error && response.result == null && isNodeTransactionRejection(response.error)) {
+      rejection = response.error.message;
+    }
+
+    if (result(response) !== txid) throw new Error('The server returned a different transaction ID.');
 
     attempt.acknowledged = true;
     return {txid};
@@ -453,8 +511,9 @@ export const submitReviewedIdentityUpdate = async ({built, context, getKeys}) =>
     if (error?.code === 'SESSION_CHANGED') {
       throw Object.assign(error, {txid: attempt.txid, submitted: attempt.submitted});
     }
-    throw unknownBroadcast(attempt.txid);
+    // The node's own refusal is the one failure known not to have sent anything.
+    throw Object.assign(unknownBroadcast(attempt.txid), rejection ? {nodeRejected: true, rejection} : {});
   } finally {
-    inFlight.delete(id);
+    ids.forEach(id => inFlight.delete(id));
   }
 };
