@@ -226,7 +226,7 @@ it('a private seed whose key is not loaded gets other words than no seed', async
   withSeed(false);
   patchAuth({activeAccount: {...mockStore.getState().authentication.activeAccount, seeds: {dlight_private: 'locked'}}});
   const {tree} = await openRequest();
-  expect(problemIn(tree)).toMatchObject({title: 'Private address not ready'});
+  expect(problemIn(tree)).toMatchObject({title: 'Private key not ready'});
   expect(find(tree, 'request-retry')).toBeTruthy();
 });
 

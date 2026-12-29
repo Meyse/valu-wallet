@@ -17,6 +17,9 @@ jest.mock('../../deeplink/pendingDeeplinkStorage', () => ({
   savePendingDeeplinkRequest: (...args) => mockSave(...args),
   getPendingDeeplinkPassthrough: saved => saved ? {pendingDeeplinkId: saved.id} : null,
 }));
+// The library is a small fake here, so the types of the request sheets cannot load. These links hold no secret; what
+// happens to one that does: redesign/requests/__tests__/claimFunds.unit.test.js.
+jest.mock('../../../redesign/requests/registry', () => ({holdsSecret: () => false}));
 jest.mock('verusid-ts-client', () => ({primitives: {}}));
 jest.mock('verus-typescript-primitives', () => ({
   DEEPLINK_PROTOCOL_URL_STRING: 'verus', GENERIC_REQUEST_DEEPLINK_VDXF_KEY: {vdxfid: 'generic'},

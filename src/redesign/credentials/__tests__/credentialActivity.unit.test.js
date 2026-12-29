@@ -295,9 +295,13 @@ it('names an open request as a Home row: title, issuer and time, tag, one label'
 it('a Home request row: the row opens the sheet, its close mark dismisses the request', async () => {
   const {HomeRequests} = require('../HomeRequests');
   const {rememberRequest, openRequests, clearRequests} = require('../credentialRequests');
-  const hex = 'ab'.repeat(40);
+  // A real request: one that cannot be read is never kept.
+  const {GenericRequest} = require('verus-typescript-primitives');
+  const hex = GenericRequest.fromWalletDeeplinkUri(require('./fixtures/humanpass-none.json').deeplink).toBuffer().toString('hex');
   act(() => {
     clearRequests();
+    rememberRequest('ab'.repeat(40), {kind: 'pass', title: 'Nobody@', body: 'Not a request'});
+    expect(openRequests()).toEqual([]);
     rememberRequest(hex, {kind: 'pass', title: 'ValuAttestation@', body: 'HumanPass'});
   });
   const navigation = {navigate: jest.fn()};
