@@ -8,6 +8,7 @@ import {
   SIGN_OUT,
 } from '../utils/constants/storeType';
 import base64url from 'base64url';
+import {resetDeeplinkData} from '../actions/actions/deeplink/creators/deeplink';
 import {endSession} from '../redesign/requests/oneSheet';
 import { Alert, Linking } from 'react-native';
 import { URL } from 'react-native-url-polyfill';
@@ -38,6 +39,11 @@ export const isSecretLink = hex => {
   }
 };
 
+// The question "Open in Valu Mobile?" is on the screen: the next link waits for its answer, however long that takes
+// (actions/deeplink/dispatchers/deeplinkListener.js).
+let asking = false;
+export const isAsking = () => asking;
+
 const parserIsCurrent = (state, source) =>
   state.deeplink.requestId === source.requestId &&
   sessionScopeIsCurrent(state, source.sessionScope);
@@ -54,11 +60,16 @@ export default function* deeplinkSaga() {
 // an unlock goes on into the session that opens.
 function* handleSessionEnd(action) {
   const state = yield select();
-  if (action.type === SIGN_OUT ? signOutWasAccepted(state, action) : state.authentication.signedIn === true) endSession();
+  if (!(action.type === SIGN_OUT ? signOutWasAccepted(state, action) : state.authentication.signedIn === true)) return;
+  endSession();
+  // With no lock between (the reducer clears it at a lock): a link that no screen took over yet. A request that is open
+  // stays: the old screens can open another profile for it.
+  if (state.deeplink?.url != null) yield put(resetDeeplinkData());
 }
 
 function* handleDeeplinkUrl(action) {
   const {url: urlstring, passthrough = null} = action.payload;
+  asking = false;
 
   if (urlstring != null) {
     const source = yield select(state => ({
@@ -103,6 +114,7 @@ function* handleDeeplinkUrl(action) {
           req.hasPreferredHandler() &&
           req.preferredHandler === VALU_MOBILE_GENERIC_REQUEST_HANDLER_ID
         ) {
+          asking = true;
           const shouldRedirect = yield call(() => new Promise(resolve => {
             Alert.alert(
               'Open in Valu Mobile?',
@@ -113,6 +125,7 @@ function* handleDeeplinkUrl(action) {
               ]
             );
           }));
+          asking = false;
           if (!(yield select(parserIsCurrent, source))) return;
 
           if (shouldRedirect) {

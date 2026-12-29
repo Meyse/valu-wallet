@@ -18,6 +18,7 @@ jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
+import {sheetIsHeld} from '../oneSheet';
 import {chain, connectRequest, disconnect, KEYS, MAYA, mine, pay, PENNY, PHONE2, readConnectAnswer, resetChain, serviceData, STORE, WALLET} from '../chainKit';
 import {coveredBy} from '../connectAppFlow';
 import {closeSheets, find, hexOf, openSheet, press, problemIn, textOf, until, world} from '../testKit';
@@ -61,10 +62,13 @@ it('goes from the link to a connected app: the fee is on the page, one tap pays 
   // The sheet keeps nothing of the request: the engine has it.
   expect(requests.openRequests()).toEqual([]);
   expect(jobOf().requestHex).toBe(hex);
+  // Another request may take its place now (its row is on Home), and not from the tap on.
+  expect(sheetIsHeld()).toBe(false);
 
   await act(async () => {
     button(tree).onPress();
     button(tree).onPress(); // a double tap
+    expect(sheetIsHeld()).toBe(true);
   });
   await until(() => done(tree));
   expect(done(tree)?.title).toBe('Connection sent');

@@ -455,7 +455,8 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   // No connection before the check named it: it has no row on Home yet.
   const unnamed = check.phase === 'problem' && !!check.problem.retry && !openRequests().some(r => r.hex === hex && r.title);
   const holdPlace = useHoldSheet(
-    check.phase === 'checking' || unnamed || secret || !!confirm || working || send.phase !== 'idle' || !!send.problem || !!send.error ||
+    // (Connect app keeps its request itself, and has a row on Home.)
+    check.phase === 'checking' || unnamed || (secret && !ownFlow) || !!confirm || working || send.phase !== 'idle' || !!send.problem || !!send.error ||
       !!newIdForm.error || !!newIdForm.done || !!flow?.error || !!flow?.done || !!run?.hasSent() || !!run?.isUnknown() || !!run?.unfinished(),
     {isBusy: () => busy.current || flow?.isBusy?.() === true, hex},
   );

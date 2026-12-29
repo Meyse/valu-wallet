@@ -1,13 +1,13 @@
 import store from "../../../../store";
 import { setDeeplinkUrl } from "../creators/deeplink";
+import { isAsking } from "../../../../sagas/deeplink";
 import { linkSession } from "../../../../redesign/requests/oneSheet";
 
 const dispatchDeeplinkUrl = (url) => store.dispatch(setDeeplinkUrl(url))
 
 // The store holds one link, and a new one stops the parser of the one before it (sagas/deeplink.js).
 // Another link waits until a screen took over the one that is there, and at most this long for one that is being read.
-// (The parser can ask the user something first: "Open in Valu Mobile?".)
-const TAKE_OVER_MS = 60000;
+const TAKE_OVER_MS = 3000;
 const takenOver = (url) => {
   const other = () => {
     const current = store.getState().deeplink?.url;
@@ -21,11 +21,11 @@ const takenOver = (url) => {
       resolve();
     };
     const unsubscribe = store.subscribe(() => { if (!other()) done(); });
-    // One that was read is taken over as soon as there is a screen for it.
+    // One that was read is taken over as soon as there is a screen for it, and a question waits for the user.
     let timer;
     const look = () => {
       const {id, parsingUrl} = store.getState().deeplink;
-      if (id != null && !parsingUrl) timer = setTimeout(look, TAKE_OVER_MS);
+      if ((id != null && !parsingUrl) || isAsking()) timer = setTimeout(look, TAKE_OVER_MS);
       else done();
     };
     timer = setTimeout(look, TAKE_OVER_MS);

@@ -295,9 +295,35 @@ describe('a link from before the unlock', () => {
     updateDeeplinkUrl(second.url);
     store.dispatch({type: 'AUTHENTICATE_USER', activeAccount: {...mockAccount, id: 'B', accountHash: 'B'}, sessionKey: 'k'});
     handler.mockRestore();
-    await send(setDeeplinkUrl(null));
     await wait(300);
-    expect([sheets(), store.getState().deeplink.url]).toEqual([[], null]);
+    expect([sheets(), store.getState().deeplink]).toMatchObject([[], {url: null, id: null, parsingUrl: false}]);
+  });
+
+  it('the question "Open in Valu Mobile?" is open: the next link waits for the answer', async () => {
+    const {Alert} = require('react-native');
+    const {updateDeeplinkUrl} = require('../../../actions/actions/deeplink/dispatchers/deeplinkListener');
+    const {VALU_MOBILE_GENERIC_REQUEST_HANDLER_ID} = require('verus-typescript-primitives');
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const handler = jest.spyOn(require('../../../utils/deeplink/isDeeplinkHandlerInstalled'), 'isDeeplinkHandlerInstalled').mockResolvedValue(true);
+    const read = jest.spyOn(GenericRequest, 'fromWalletDeeplinkUri');
+    await show(false);
+    await unlock();
+    const [first, second] = [link(), link()];
+    // The first one prefers the other app (asked once; its bytes stay as they are).
+    read.mockImplementationOnce(uri => {
+      read.mockRestore();
+      const request = GenericRequest.fromWalletDeeplinkUri(uri);
+      request.hasPreferredHandler = () => delete request.hasPreferredHandler;
+      return Object.assign(request, {preferredHandler: VALU_MOBILE_GENERIC_REQUEST_HANDLER_ID});
+    });
+    updateDeeplinkUrl(first.url);
+    updateDeeplinkUrl(second.url);
+    await wait(3400);
+    expect([alert.mock.calls.length, sheets()]).toEqual([1, []]);
+    alert.mock.calls[0][2][0].onPress();
+    await wait(400);
+    expect(rows().sort()).toEqual([first.hex, second.hex].sort());
+    [alert, handler].forEach(m => m.mockRestore());
   });
 
   it('an app start without a link takes nothing from a link that came meanwhile', async () => {
