@@ -401,6 +401,11 @@ it('does not ask for an ID that was asked for on the old screens, or as the free
   await askFor(tree, 'dora');
   await until(() => find(tree, 'request-error'));
   expect(textOf(tree)).toContain('You asked for dora.club.VRSCTEST@ already.');
+  // The list says "failed", and nobody checked for which order.
+  mockService.pending_ids.VRSCTEST[DORA.iAddress].status = require('../../../utils/constants/services').NOTIFICATION_TYPE_VERUSID_FAILED;
+  await press(tree, 'new-id-request');
+  await until(() => find(tree, 'request-error'));
+  expect(orders()).toHaveLength(0);
   mockService.pending_ids = {};
   const look = require('../../state/profileLook');
   const free = jest.spyOn(look, 'readValuIdStrict').mockResolvedValue({identityAddress: DORA.iAddress, status: 'claiming'});
@@ -436,10 +441,11 @@ it('an ID that somebody else can also sign with is not linked, and the row says 
 
 it('an old "failed" of the same ID says nothing about a new order with no answer', async () => {
   const {NOTIFICATION_TYPE_VERUSID_FAILED} = require('../../../utils/constants/services');
-  mockService.pending_ids = {VRSCTEST: {[DORA.iAddress]: {status: NOTIFICATION_TYPE_VERUSID_FAILED, fqn: DORA.fqn, notificationUid: 7, createdAt: Math.floor(Date.now() / 1000) + 1200}}};
   world.onPost = () => { throw Object.assign(new Error('502'), {response: {status: 502}}); };
   await askFor((await openForm(hexOf(await withOffer()))).tree, 'dora');
   await until(() => kept()[0]?.status === 'asked');
+  // The poller writes the entry of the earlier order back.
+  mockService.pending_ids = {VRSCTEST: {[DORA.iAddress]: {status: NOTIFICATION_TYPE_VERUSID_FAILED, fqn: DORA.fqn, notificationUid: 7, createdAt: Math.floor(Date.now() / 1000) + 1200}}};
   await checkNewIds({getState: mockStore.getState});
   expect(kept()[0].status).toBe('asked');
   await checkNewIds({getState: mockStore.getState, now: () => Date.now() + 2 * UNCONFIRMED_LIMIT_MS});
@@ -512,6 +518,13 @@ it('a requester that says "failed" later: the row says so', async () => {
   world.onGet = () => answerOf(order, no);
   await checkNewIds({getState: mockStore.getState});
   expect(kept()[0]).toMatchObject({status: 'failed', reason: 'refused'});
+  // Off the old list, and the user may ask again with the same request.
+  expect(mockService.pending_ids.VRSCTEST).toEqual({});
+  await closeSheets();
+  const retry = (await openForm(hex)).tree;
+  await askFor(retry, 'dora');
+  await until(() => kept()[0]?.status === 'pending');
+  expect(orders()).toHaveLength(2);
   // The chain has it after all.
   world.chain = [DORA];
   await checkNewIds({getState: mockStore.getState});

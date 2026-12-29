@@ -21,7 +21,7 @@ import {isTestProfile} from '../../../utils/deeplink/requestAccounts';
 import {convertFqnToDisplayFormat} from '../../../utils/fullyqualifiedname';
 import getUid from '../../../utils/uid';
 import {requestServiceStoredData} from '../../../utils/auth/authBox';
-import {NOTIFICATION_TYPE_VERUSID_FAILED, VERUSID_SERVICE_ID} from '../../../utils/constants/services';
+import {VERUSID_SERVICE_ID} from '../../../utils/constants/services';
 import {withTimeLimit} from '../../credentials/credentialRequests';
 import {readValuIdStrict} from '../../state/profileLook';
 import {PROBLEM, problemError} from '../problems';
@@ -139,13 +139,15 @@ export async function assertNameFree(ctx, name) {
   if (found) throw refusal('unavailable');
 }
 
-// Asked for in another way: on the old screens (their pending list), or as the free Valu ID. Read only.
+// Asked for in another way: on the old screens (their pending list), or as the free Valu ID. Read only. Also
+// one that the list calls failed: the poller does not check which order that was about. A checked "no" to
+// an order of the new sheets takes its entry off the list (watch.js).
 async function assertNotAskedElsewhere(record, accountHash) {
   const service = await requestServiceStoredData(VERUSID_SERVICE_ID);
   const pending = service?.pending_ids?.[record.network]?.[record.iAddress];
   const valuId = await readValuIdStrict(accountHash);
   const free = valuId?.identityAddress === record.iAddress && ['claiming', 'registering', 'registered'].includes(valuId.status);
-  if (free || (pending && pending.status !== NOTIFICATION_TYPE_VERUSID_FAILED)) throw Object.assign(new Error('Asked before'), {code: ASKED_BEFORE, record});
+  if (free || pending) throw Object.assign(new Error('Asked before'), {code: ASKED_BEFORE, record});
 }
 
 const plain = message => Object.assign(new Error(message), {plain: true});
