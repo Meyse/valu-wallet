@@ -132,7 +132,7 @@ describe('app encryption envelope validation before key access', () => {
 
   it('allows a single-stage spending-key request after validating its fields and proving ownership', async () => {
     await expect(validateGenericRequest(request({flags: AppEncryptionRequestDetails.FLAG_RETURN_ESK})))
-      .resolves.toBeUndefined();
+      .resolves.toEqual({delegated: false});
     expect(requestPrivKey).toHaveBeenCalledTimes(1);
     expect(verifyGenericRequest.mock.invocationCallOrder[0])
       .toBeLessThan(requestPrivKey.mock.invocationCallOrder[0]);
@@ -140,7 +140,7 @@ describe('app encryption envelope validation before key access', () => {
 
   it('proves full ownership with a usable private key after validating valid fields and the signature', async () => {
     // Keep the envelope and authorization real so this checks their ordering.
-    await expect(validateGenericRequest(request())).resolves.toBeUndefined();
+    await expect(validateGenericRequest(request())).resolves.toEqual({delegated: false});
     expect(requestPrivKey).toHaveBeenCalledTimes(1);
     expect(verifyGenericRequest.mock.invocationCallOrder[0])
       .toBeLessThan(requestPrivKey.mock.invocationCallOrder[0]);

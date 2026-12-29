@@ -1,3 +1,5 @@
+import {AUTHENTICATION_REQUEST_VDXF_KEY} from 'verus-typescript-primitives';
+
 // The one switch of the "Connect app" engine: app authorization requests, and requests that an
 // approved app instance signs for its app (delegated signers).
 //
@@ -27,7 +29,10 @@ export const assertAppAuthorizationEnabled = () => {
 // - call `assertDelegatedResponseRelease` immediately before each delivery;
 // - for a sign-in, fill a storage lookup from `getStorageLoginResponse`.
 // Never add an invoice or an identity update as it is: their broadcast has no one-time approval.
-export const DELEGATED_DETAIL_KEYS = [];
+//
+// Sign in: redesign/requests/types/signIn.js, with the reply path of redesign/requests/delivery.js.
+// The old screens refuse every request of a connected app (containers/DeepLink/DeepLink.js).
+export const DELEGATED_DETAIL_KEYS = [AUTHENTICATION_REQUEST_VDXF_KEY.vdxfid];
 
 // Checked at admission and again each time a grant is about to authorize something: the keys of this
 // wallet can change in between, and an own request can then become one of a connected app.

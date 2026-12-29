@@ -121,6 +121,55 @@ export function sendInTime({assertActive, deadline = sendDeadlineFromNow(), host
   });
 }
 
+// A reply to a phone of a connected app (./connectedApp.js), as Verus Mobile's complete screen does it: a reply
+// that was signed before goes out again as the same bytes, a storage list comes from the approval of the
+// moment, and the approval is checked once more right before the reply leaves. Nothing here changes a reply to
+// any other request. Returns null for those.
+async function connectedAppReply({request, response, sessionScope, assertActive}) {
+  const {isAppAuthorizationEnabled} = require('../../utils/appAuthorization/enabled');
+  if (!isAppAuthorizationEnabled() || !request.hasAppOrDelegatorID()) return null;
+  const {requestsStorageIdentities} = require('verusid-ts-client');
+  const {AuthenticationResponseOrdinalVDXFObject} = require('verus-typescript-primitives');
+  const {loadDelegatedResponse} = require('../../utils/appAuthorization/delegatedOperations');
+  const {assertAppEncryptionSystem} = require('../../utils/appAuthorization/channelScope');
+  const {
+    assertAppEncryptionAuthorization,
+    assertDelegatedResponseRelease,
+    getStorageLoginResponse,
+    scopedRequestContext,
+  } = require('../../utils/deeplink/validator/appEncryptionAuthorization');
+  const {getGenericResponseSigner} = require('../../utils/deeplink/genericResponse/ensureGenericResponseSigner');
+  const user = getGenericResponseSigner(response);
+  const context = {...scopedRequestContext(request, user, {sessionScope, assertActive}), request};
+  const saved = await loadDelegatedResponse(request, user, context);
+  context.assertActive();
+  const asksStorage = requestsStorageIdentities(request);
+  let listed = null;
+  if (!saved && asksStorage) {
+    const [detail] = response.details;
+    if (response.details.length !== 1 || !(detail instanceof AuthenticationResponseOrdinalVDXFObject)) throw new Error('Expected a sign-in answer for the storage list.');
+    detail.data = await getStorageLoginResponse(request, user, context);
+    context.assertActive();
+    listed = detail.data.toSha256();
+  }
+  return {
+    context,
+    saved,
+    // Right before the reply leaves, also on a retry: what the user disconnected meanwhile gets nothing.
+    release: async () => {
+      if (asksStorage) {
+        const current = await getStorageLoginResponse(request, user, context);
+        if (!current.toSha256().equals(listed)) throw new Error('The storage IDs changed. Open the request again.');
+      } else if (saved || (await loadDelegatedResponse(request, user, context))) {
+        await assertDelegatedResponseRelease(request, user, context);
+      } else if (assertAppEncryptionSystem(request, user)) {
+        await assertAppEncryptionAuthorization(request, user, context);
+      }
+      context.assertActive();
+    },
+  };
+}
+
 async function signAndDeliver({request, response, sessionScope, assertActive, signal, onSendStart}) {
   const axios = require('axios').default ?? require('axios');
   const base64url = require('base64url').default ?? require('base64url');
@@ -140,14 +189,20 @@ async function signAndDeliver({request, response, sessionScope, assertActive, si
 
   // A run that starts after the deadline (the steps before it took the time) does no work.
   assertActive();
-  await encryptGenericResponseDetails({request, response});
+  const connected = await connectedAppReply({request, response, sessionScope, assertActive});
   assertActive();
-  prepareGenericResponseForSigning({request, response, handledBy: VERUS_MOBILE_GENERIC_REQUEST_HANDLER_ID});
-  const coinObj = CoinDirectory.getBasicCoinObj(response.signature.systemID.toIAddress());
-  const signed = await signAfterAuthenticationExpiryCheck(request, () => {
+  if (!connected?.saved) {
+    await encryptGenericResponseDetails({request, response});
     assertActive();
-    return signGenericResponse(coinObj, response, {request, sessionScope, assertActive});
-  });
+    prepareGenericResponseForSigning({request, response, handledBy: VERUS_MOBILE_GENERIC_REQUEST_HANDLER_ID});
+  }
+  const coinObj = CoinDirectory.getBasicCoinObj(response.signature.systemID.toIAddress());
+  const signed =
+    connected?.saved ??
+    (await signAfterAuthenticationExpiryCheck(request, () => {
+      assertActive();
+      return signGenericResponse(coinObj, response, connected?.context ?? {request, sessionScope, assertActive});
+    }));
   assertActive();
   if (!(await verifyGenericResponse(coinObj, signed))) {
     throw new Error('The signed response did not verify. Check that the chosen ID is still in this profile.');
@@ -157,6 +212,7 @@ async function signAndDeliver({request, response, sessionScope, assertActive, si
   if (!uri) return 'none';
   // A viewing key in a reply never leaves in plain text.
   assertNoPlaintextAppEncryptionResponse(signed);
+  await connected?.release();
   return performAfterAuthenticationExpiryCheck(request, async () => {
     assertActive();
     if (uriIs(uri, ResponseURI.TYPE_POST)) {

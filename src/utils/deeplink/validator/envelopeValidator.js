@@ -84,12 +84,13 @@ export const assertSupportedGenericRequest = (request) => {
 }
 
 /**
- * Validates a generic request and all its details, 
- * throws on invalid and returns nothing.
- * @param {any} coinObj
+ * Validates a generic request and all its details, throws on invalid.
+ * Returns {delegated}: true when a phone of a connected app signed the request. Its screen
+ * must then follow the rules of DELEGATED_DETAIL_KEYS (appAuthorization/enabled.js).
  * @param {GenericRequest} request 
+ * @param {{assertActive?: Function}} context stops the check when its screen is gone
  */
-export const validateGenericRequest = async (request) => {
+export const validateGenericRequest = async (request, context) => {
   if (!request.isSigned() && (isRequestRequiredSignature(request) || request.hasAppOrDelegatorID())) {
     throw new Error("This type of request requires a signature")
   }
@@ -116,7 +117,7 @@ export const validateGenericRequest = async (request) => {
     let authorization;
 
     try {
-      authorization = await assertSignedRequestAuthorization(request);
+      authorization = await assertSignedRequestAuthorization(request, context);
     } catch (error) {
       // The code lets a caller offer another wallet (delegatedSignerGate.js). The message stays.
       if (isAppAuthorizationEnabled() && request.hasAppOrDelegatorID() && WALLET_CONTROL_ERROR.test(error.message)) {
@@ -126,7 +127,9 @@ export const validateGenericRequest = async (request) => {
     }
 
     if (authorization?.delegated) assertDelegatedRequestSupported(request);
+    return {delegated: authorization?.delegated === true};
   } else if (!VerusIdInterface.validateUnsignedGenericRequest(request)) {
     throw new Error("Failed to verify request")
   }
+  return {delegated: false};
 }

@@ -54,7 +54,7 @@ const NAME_SCROLL = {keyboardShouldPersistTaps: 'handled', automaticallyAdjustKe
 
 // Every check of the old screens before a request shows, then who asked.
 async function checkGeneric(request) {
-  await validateIncomingRequest(request);
+  const {delegated} = (await validateIncomingRequest(request)) ?? {};
   // A POST address the wallet cannot send to: refused now, not after the user signs.
   assertResponseDestination(request);
   if (!request.isSigned()) return {name: UNKNOWN_REQUESTER, signature: 'unsigned', signer: {}};
@@ -64,12 +64,16 @@ async function checkGeneric(request) {
     name: p.signerFqn || p.signerIdentityID || UNKNOWN_REQUESTER,
     signature: 'valid',
     signer: {identityID: p.signerIdentityID, systemID: p.signerSystemID, systemName: p.signerSystemName, sigtime: p.sigtime},
+    // A phone of a connected app asks for that app (./connectedApp.js).
+    ...(delegated ? {app: await require('./connectedApp').appOf(request)} : null),
   };
 }
 
 // What the user reads when the reply was not delivered. after: a step of this request went through.
 function notDelivered(error, after) {
   const known = problemOf(error);
+  // The user disconnected the app meanwhile: no retry can deliver this answer.
+  if (known.kind === 'notConnected') return known;
   const own = error?.plain || error?.code === 'SEND_TIMEOUT' || error?.code === 'SEND_RESULT_UNKNOWN' || /^(The answer was|No app on this phone|The signed response)/.test(error?.message ?? '');
   const reason = known.kind === 'expired' ? 'The request expired before the answer went out.' : isNetworkFailure(error) ? PROBLEM.offline.text : own ? error.message : 'Valu Wallet could not sign or send the answer. Try again.';
   return {
@@ -208,6 +212,7 @@ export default function RequestSheet({navigation, route}) {
   }, [source, request, steps, linkType, hex, link, owner, skipBackup, attempt, repeats, combined, secret, destination]);
   const ready = check.phase === 'ready';
 
+  const fromApp = !!check.requester?.app;
   // 2. The IDs that may answer. The lookups run only after the checks: they show the network the IDs.
   useEffect(() => {
     if (!ready || !needsId || !linked.loaded) return undefined;
@@ -220,14 +225,18 @@ export default function RequestSheet({navigation, route}) {
       ids: linked.ids,
       systemOf: systemOfChain,
       parentOf: (systemID, iAddress) => withTimeLimit(parentOfIdentity(systemID, iAddress), left()),
-    }).then(
-      ({ids, unchecked}) => alive && setAnswering({loaded: true, ids: ids.map(i => ({...i, systemID: systemOfChain(i.chainId)})), unchecked}),
-      () => alive && setCheck(c => ({...c, phase: 'problem', problem: PROBLEM.unsupported})),
-    );
+    })
+      .then(({ids, unchecked}) => ({ids: ids.map(i => ({...i, systemID: systemOfChain(i.chainId)})), unchecked}))
+      // A phone of a connected app: only the IDs that approved it.
+      .then(found => (fromApp ? require('./connectedApp').approvedIdentities(request, found, sessionScope) : found))
+      .then(
+        ({ids, unchecked}) => alive && setAnswering({loaded: true, ids, unchecked}),
+        e => alive && setCheck(c => ({...c, phase: 'problem', problem: fromApp ? problemOf(e) : PROBLEM.unsupported})),
+      );
     return () => {
       alive = false;
     };
-  }, [ready, needsId, linked, request, linkType]);
+  }, [ready, needsId, linked, request, linkType, fromApp, sessionScope]);
 
   const run = runRef.current;
   // An ID and choices that a sent transaction already used stay for the rest of the request.
@@ -662,7 +671,7 @@ export default function RequestSheet({navigation, route}) {
           signature={check.requester.signature}
           signer={check.requester.signer}
           destination={destination}
-          extra={appID && appID !== check.requester.signer?.identityID ? [{label: 'For the app', value: appID}] : []}
+          extra={appID && appID !== check.requester.signer?.identityID ? [{label: 'For the app', value: check.requester.app?.name ?? appID, ...(check.requester.app ? {sub: appID} : null)}] : []}
         />
       );
     }

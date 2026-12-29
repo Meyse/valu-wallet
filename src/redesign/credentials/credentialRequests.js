@@ -536,13 +536,14 @@ export function classifyScan(text) {
 
 // The checks the old DeepLink screen makes before it shows a generic request: the request network
 // fits the open account, then validateGenericRequest (request signature, detail validators).
-// Throws with the reason. Late imports: these modules use the Redux store and the network.
+// Throws with the reason. Resolves to {delegated}: a phone of a connected app signed it.
+// Late imports: these modules use the Redux store and the network.
 export async function validateIncomingRequest(request) {
   const store = require('../../store').default;
   const {assertRequestNetworkMatchesAccount} = require('../../utils/deeplink/requestAccounts');
   const {validateGenericRequest} = require('../../utils/deeplink/validator/envelopeValidator');
   assertRequestNetworkMatchesAccount(store.getState().authentication.activeAccount, request.isTestnet());
-  await validateGenericRequest(request);
+  return validateGenericRequest(request);
 }
 
 // The request's own time checks (the Authentication detail's expiry), the same ones the review

@@ -12,6 +12,7 @@
 //   jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
 //   (and Layout, Icon and the safe area, as __tests__/signIn.unit.test.js does)
 import {ECPair, networks} from '@bitgo/utxo-lib';
+import createHash from 'create-hash';
 import {
   AuthenticationRequestDetails,
   AuthenticationRequestOrdinalVDXFObject,
@@ -49,6 +50,8 @@ export const identityResult = id => ({
   friendlyname: id.fqn,
   status: 'active',
   blockheight: 10,
+  txid: createHash('sha256').update(id.iAddress).digest('hex'),
+  vout: 0,
   identity: {
     version: 3,
     flags: 0,
@@ -74,18 +77,24 @@ const RPC = {
     return identityResult(id);
   },
   getinfo: () => ({chainid: TESTNET, longestchain: HEIGHT, blocks: HEIGHT, name: 'VRSCTEST'}),
-  getblock: () => ({time: nowSeconds() - 60, height: HEIGHT}),
+  getblock: () => ({time: nowSeconds() - 60, height: HEIGHT, hash: '0b'.repeat(32), confirmations: 1}),
 };
-async function rpc(url, body) {
+// world.node: more methods for one test, or others in place of these ({method: params => result}).
+async function answerOf(body) {
   world.rpc.push(body.method);
-  if (world.offline) throw Object.assign(new Error('Network Error'), {isAxiosError: true, code: 'ERR_NETWORK'});
   await world.rpcHold?.(body);
   try {
-    if (!RPC[body.method]) throw new Error(`No fake for ${body.method}`);
-    return {status: 200, data: {id: body.id, result: RPC[body.method](body.params), error: null}};
+    const method = world.node?.[body.method] ?? RPC[body.method];
+    if (!method) throw new Error(`No fake for ${body.method}`);
+    return {id: body.id, result: await method(body.params ?? []), error: null};
   } catch (e) {
-    return {status: 200, data: {id: body.id, result: null, error: {code: -5, message: e.message}}};
+    return {id: body.id, result: null, error: {code: e.code ?? -5, message: e.message}};
   }
+}
+// One call, or a group of calls in one message.
+async function rpc(url, body) {
+  if (world.offline) throw Object.assign(new Error('Network Error'), {isAxiosError: true, code: 'ERR_NETWORK'});
+  return {status: 200, data: Array.isArray(body) ? await Promise.all(body.map(answerOf)) : await answerOf(body)};
 }
 const instance = {post: (url, body) => rpc(url, body), interceptors: {request: {use: () => {}}, response: {use: () => {}}}};
 const axios = {
@@ -110,6 +119,7 @@ const setState = next => {
   subscribers.forEach(l => l());
 };
 export const patchAuth = patch => setState({...state, authentication: {...state.authentication, ...patch}});
+export const patchState = patch => setState({...state, ...patch});
 export const patchDeeplink = patch => setState({...state, deeplink: {...state.deeplink, ...patch}});
 export const mockStore = {
   getState: () => state,
@@ -158,7 +168,7 @@ export const accountOf = account;
 // A new world: signed in on a testnet profile with ALICE. Returns the scope of the profile's session, as
 // Home binds it (bindKeptRequests).
 export function resetWorld({linked = [ALICE]} = {}) {
-  Object.assign(world, {rpc: [], posts: [], actions: [], linked, file: {}, offline: false, fileFails: false, onPost: null, onGet: null, onFile: null, rpcHold: null, onDispatch: null, chain: []});
+  Object.assign(world, {rpc: [], posts: [], actions: [], linked, file: {}, offline: false, fileFails: false, onPost: null, onGet: null, onFile: null, rpcHold: null, onDispatch: null, chain: [], node: null});
   setState({
     authentication: {signedIn: true, activeAccount: account('A'), accounts: [account('A')], sessionEpoch: 1},
     deeplink: {id: null, data: null, url: null, parsingUrl: false, requestId: 1, passthrough: null},
@@ -222,7 +232,8 @@ export const mockSheet = ({visible, title, body, children, buttons = [], testID}
 };
 
 const renderer = () => require('react-test-renderer');
-export const find = (tree, id) => tree.root.findAll(n => n.props.testID === id && typeof n.type !== 'string')[0];
+// A sheet that is not open is no match.
+export const find = (tree, id) => tree.root.findAll(n => n.props.testID === id && n.props.visible !== false && typeof n.type !== 'string')[0];
 export const textOf = tree => JSON.stringify(tree.toJSON());
 // The page with a problem ({title, text}), or undefined.
 export const problemIn = tree => tree.root.findAllByType(require('./parts').ProblemState)[0]?.props;

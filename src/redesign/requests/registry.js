@@ -69,7 +69,8 @@
 //                ID (newId/offer.js). The sheet then offers it by itself.
 //
 // `a` holds: request, detail, index, view, loaded (null until it is there), choice, setChoice, identity
-// ({iAddress, name, chainId, systemID} or null), requester ({name, signature, signer}), destination
+// ({iAddress, name, chainId, systemID} or null), requester ({name, signature, signer, app}; app: {id, name} of the connected app
+// for which a phone asks), destination
 // ({kind: 'post' | 'redirect' | 'none', host}), openDetail.
 //
 // Older links (a login or an invoice link from before GenericRequest): the type also has
