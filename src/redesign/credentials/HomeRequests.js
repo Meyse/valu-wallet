@@ -82,7 +82,7 @@ export const requestTestId = hex => {
 // the row opens the sheet; the close mark is a button of its own (48 touch area) that dismisses the
 // request, as "Dismiss" did.
 // onClose null: no close mark (an approval on its way cannot stop).
-function RequestRow({item, onOpen, onClose, first}) {
+function RequestRow({item, onOpen, onClose, closeLabel, first}) {
   const colors = useColors();
   const {RIPPLE, RIPPLE_ICON} = useRipples();
   const styles = useStyles();
@@ -118,7 +118,7 @@ function RequestRow({item, onOpen, onClose, first}) {
         <Pressable
           onPress={onClose}
           accessibilityRole="button"
-          accessibilityLabel={rowCloseLabel({title: row.title})}
+          accessibilityLabel={closeLabel ?? rowCloseLabel({title: row.title})}
           android_ripple={RIPPLE_ICON}
           testID="home-request-dismiss"
           style={({pressed}) => [styles.close, pressedStyle(pressed, {opacity: 0.7})]}>
@@ -140,7 +140,7 @@ export function HomeRequests({navigation, showEmpty, below = false}) {
   // has passed. A request still being checked or refused has no title and is not shown.
   const requests = useOpenRequests().filter(r => r.title);
   const connects = useConnectRows();
-  // The connected app that was not told yet, while Home asks before it closes its request: {jobId, title, busy, failed}.
+  // A connect request, while Home asks before its close mark cancels it: {jobId, title, body, button, busy, failed}.
   const [asking, setAsking] = useState(null);
   const stop = async item => {
     setAsking(a => (a ? {...a, busy: true, failed: false} : a));
@@ -148,7 +148,7 @@ export function HomeRequests({navigation, showEmpty, below = false}) {
       await stopConnect(item.jobId);
       setAsking(null);
     } catch (e) {
-      setAsking({jobId: item.jobId, title: item.title, busy: false, failed: true});
+      setAsking({...item, busy: false, failed: true});
     }
   };
   const open = item => navigation.navigate(item.route, {requestHex: item.hex, ...(item.link ? {link: item.link} : null), ...(item.skipBackup ? {skipBackup: true} : null)});
@@ -177,7 +177,8 @@ export function HomeRequests({navigation, showEmpty, below = false}) {
             key={item.key}
             item={item}
             onOpen={() => item.open(navigation)}
-            onClose={item.close === 'ask' ? () => setAsking({jobId: item.jobId, title: item.title}) : item.close ? () => stop(item) : null}
+            onClose={item.close ? () => setAsking({jobId: item.jobId, ...item.close}) : null}
+            closeLabel={`${item.close?.button}, ${item.title}`}
             first={index === 0 && requests.length === 0}
           />
         ))}
@@ -188,11 +189,11 @@ export function HomeRequests({navigation, showEmpty, below = false}) {
         swipe={!asking?.busy}
         holdsAction
         icon={<Icon name="shieldAlertYellow" />}
-        title={asking?.failed ? 'Request not closed' : 'Close this request?'}
-        body={asking?.failed ? 'Valu Wallet could not close this request. Try again.' : `The app does not get the answer. ${asking?.title} stays connected until you disconnect it under Profile, Connected apps.`}
+        title={asking?.failed ? 'This did not work' : asking?.title ?? ''}
+        body={asking?.failed ? 'Nothing changed: the request is still open. Try again.' : asking?.body}
         testID="home-connect-close"
         buttons={[
-          {label: 'Close request', variant: 'accent', onPress: () => stop(asking), loading: asking?.busy, testID: 'home-connect-close-confirm'},
+          {label: asking?.failed ? 'Try again' : asking?.button ?? '', variant: 'accent', onPress: () => stop(asking), loading: asking?.busy, testID: 'home-connect-close-confirm'},
           {label: 'Not now', onPress: () => setAsking(null), disabled: asking?.busy, testID: 'home-connect-close-cancel'},
         ]}
       />

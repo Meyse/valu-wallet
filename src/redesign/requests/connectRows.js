@@ -7,8 +7,9 @@ import {AUTHORIZATION_STATUS as STATUS} from '../../utils/appAuthorization/const
 import {authorizationNotifications} from '../../utils/appAuthorization/notifications';
 import {useIdentityNamesOn} from '../credentials/identityNames';
 
-// [{key, jobId, kind, title, body, receivedAt, open(navigation), close}], newest first. close: 'dismiss' (nothing
-// is lost), 'ask' (the app would not get its answer: Home asks first), or null (a sent approval cannot stop).
+// [{key, jobId, kind, title, body, receivedAt, open(navigation), close}], newest first. close: what Home asks before
+// its close mark does anything ({title, body, button}: it cancels the request, for good), or null (a sent
+// approval cannot stop).
 export function useConnectRows() {
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash ?? null);
   const jobs = useSelector(state => state.channelStore_verusid?.authorizationJobs ?? null);
@@ -26,20 +27,30 @@ export function useConnectRows() {
     .map(n => {
       const job = jobs[n.jobId];
       const name = nameOf(job.delegateId, job.systemId);
+      // The address until the name is known.
+      const title = name === job.delegateId ? `App ${name.slice(0, 5)}…${name.slice(-4)}` : name;
       return {
         key: n.uid,
         jobId: n.jobId,
         kind: 'connectApp',
-        // The address until the name is known.
-        title: name === job.delegateId ? `App ${name.slice(0, 5)}…${name.slice(-4)}` : name,
+        title,
         body: n.body,
         receivedAt: job.createdAt,
         open: navigation => n.onAction({navigation}),
-        close: job.status === STATUS.WAITING ? null : job.status === STATUS.CONFIRMED ? 'ask' : 'dismiss',
+        close: job.status === STATUS.WAITING ? null : closeWords(job, title),
       };
     })
     .reverse();
 }
+
+const closeWords = (job, title) =>
+  job.status === STATUS.CONFIRMED
+    ? {title: 'Close this request?', body: `The app does not get the answer. ${title} stays connected until you disconnect it under Profile, Connected apps.`, button: 'Close request'}
+    : {
+        title: 'Cancel this connection?',
+        body: `${title} will not be connected. To connect later, ask the app for a new request.${job.started ? ' Shared storage that you paid for stays in Connected apps.' : ''}`,
+        button: 'Cancel connection',
+      };
 
 // Stops the request in this wallet: nothing goes to the app. An approval that is on the network stays.
 export async function stopConnect(jobId) {

@@ -37,7 +37,7 @@ afterEach(async () => {
   await act(async () => tree.unmount());
 });
 
-it('shows an open request, opens its sheet by the job alone, and Dismiss cancels it without asking', async () => {
+it('shows an open request, opens its sheet by the job alone, and says that its close mark cancels it', async () => {
   const {gift} = await makeGift();
   const request = await connectRequest({gift});
   const job = await createAuthorizationJob(request);
@@ -48,7 +48,14 @@ it('shows an open request, opens its sheet by the job alone, and Dismiss cancels
   expect(navigation.navigate).toHaveBeenCalledWith('SignedInStack', {screen: 'RedesignRequest', params: {jobId: job.id}});
   // The request holds a gift: it is in no route and not in what the engine publishes.
   expect(JSON.stringify([navigation.navigate.mock.calls, mockStore.getState().channelStore_verusid])).not.toContain(hexOf(request).slice(200, 400));
+  expect(find(tree, 'home-request-dismiss').props.accessibilityLabel).toMatch(/^Cancel connection, cara/);
   await press(tree, 'home-request-dismiss');
+  expect(find(tree, 'home-connect-close').props).toMatchObject({title: 'Cancel this connection?', body: expect.stringMatching(/^cara.* will not be connected\. To connect later, ask the app for a new request\.$/)});
+  await press(tree, 'home-connect-close-cancel');
+  expect(jobs()[0].cancelled).toBeUndefined();
+  await press(tree, 'home-request-dismiss');
+  expect(find(tree, 'home-connect-close-confirm').props.label).toBe('Cancel connection');
+  await press(tree, 'home-connect-close-confirm');
   await until(() => find(tree, 'home-requests-empty') || !row());
   expect(jobs()[0].cancelled).toBe(true);
 });
