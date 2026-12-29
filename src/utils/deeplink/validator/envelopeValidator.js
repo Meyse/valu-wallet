@@ -12,7 +12,7 @@ import { validateSpendableKeyDetailsVDXFObject } from "./spendableKeyDetailsVali
 import { validateUserDataRequestVDXFObject } from "./userDataRequestValidator";
 import { validateDataPacketRequestVDXFObject } from "./dataPacketRequestValidator";
 import { validateAppAuthorizationRequestVDXFObject } from "./appAuthorizationRequestValidator";
-import { isAppAuthorizationEnabled, isDelegatedRequestSupported } from "../../appAuthorization/enabled";
+import { assertDelegatedRequestSupported, isAppAuthorizationEnabled } from "../../appAuthorization/enabled";
 import { createDelegatedSignerAccountError } from "../delegatedSignerGate";
 import { validateGenericRequestGroupings } from "./allowedGenericRequestGroupings";
 import { CoinDirectory } from "../../CoinData/CoinDirectory";
@@ -125,9 +125,7 @@ export const validateGenericRequest = async (request) => {
       throw error;
     }
 
-    if (authorization?.delegated && !isDelegatedRequestSupported(request)) {
-      throw new Error('This version of the app cannot answer this request from a connected app.');
-    }
+    if (authorization?.delegated) assertDelegatedRequestSupported(request);
   } else if (!VerusIdInterface.validateUnsignedGenericRequest(request)) {
     throw new Error("Failed to verify request")
   }

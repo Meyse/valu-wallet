@@ -1,9 +1,13 @@
 let mockEnabled = true;
+let mockSupported = true;
 jest.mock('../../appAuthorization/enabled', () => {
   const actual = jest.requireActual('../../appAuthorization/enabled');
   return {
     ...actual,
     isAppAuthorizationEnabled: () => mockEnabled,
+    assertDelegatedRequestSupported: request => {
+      if (!mockSupported) actual.assertDelegatedRequestSupported(request);
+    },
     assertAppAuthorizationEnabled: () => {
       if (!mockEnabled) throw new Error(actual.APP_AUTHORIZATION_DISABLED_MESSAGE);
     },
@@ -11,6 +15,7 @@ jest.mock('../../appAuthorization/enabled', () => {
 });
 beforeEach(() => {
   mockEnabled = true;
+  mockSupported = true;
 });
 
 import {Buffer} from 'buffer';
@@ -1453,4 +1458,15 @@ describe('delegator namespaces on signed identity updates', () => {
     const {id} = getDataKey(appCardKey);
     await expect(review(cardRequest({key: id}))).rejects.toThrow('Cannot update with unknown key ' + id);
   });
+});
+
+it('uses no grant for a request type whose screen is not ready, also after admission', async () => {
+  mockSupported = false;
+  const sign = jest.fn();
+  await expect(assertSignedRequestAuthorization(signedRequest([retainedKey]))).rejects.toThrow('from a connected app');
+  await expect(assertAppEncryptionAuthorization(signedRequest([retainedKey]), user, {})).rejects.toThrow('from a connected app');
+  await expect(withAppEncryptionSigningKeys(signedRequest([retainedKey]), user, {executionStep: 'response'}, sign))
+    .rejects.toThrow('from a connected app');
+  expect(sign).not.toHaveBeenCalled();
+  expect(mockLoadCredentials).not.toHaveBeenCalled();
 });

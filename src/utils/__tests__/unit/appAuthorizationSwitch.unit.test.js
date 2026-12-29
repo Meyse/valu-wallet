@@ -128,3 +128,15 @@ it.each([
   const error = await validateGenericRequest(authorization()).catch(value => value);
   expect(error.code).toBeUndefined();
 });
+
+it('checks identity updates for app approvals only while the switch is on', () => {
+  const {AuthorizationCredential, IdentityUpdateRequestOrdinalVDXFObject} = require('verus-typescript-primitives');
+  const {validateIdentityUpdateRequestVDXFObject} = require('../../deeplink/validator/identityUpdateRequestValidator');
+  const detail = Object.assign(Object.create(IdentityUpdateRequestOrdinalVDXFObject.prototype), {
+    data: {identity: {credentialKey: AuthorizationCredential.CREDENTIAL_KEY}},
+  });
+  const request = {getDetails: () => detail};
+  expect(() => validateIdentityUpdateRequestVDXFObject(request, 0)).not.toThrow();
+  mockEnabled = true;
+  expect(() => validateIdentityUpdateRequestVDXFObject(request, 0)).toThrow('app authorization review');
+});

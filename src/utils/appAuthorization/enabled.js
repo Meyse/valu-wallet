@@ -29,5 +29,10 @@ export const assertAppAuthorizationEnabled = () => {
 // Never add an invoice or an identity update as it is: their broadcast has no one-time approval.
 export const DELEGATED_DETAIL_KEYS = [];
 
-export const isDelegatedRequestSupported = request =>
-  request.details.every(detail => DELEGATED_DETAIL_KEYS.includes(detail.getIAddressKey()));
+// Checked at admission and again each time a grant is about to authorize something: the keys of this
+// wallet can change in between, and an own request can then become one of a connected app.
+export const assertDelegatedRequestSupported = request => {
+  if (!request.details.every(detail => DELEGATED_DETAIL_KEYS.includes(detail.getIAddressKey()))) {
+    throw new Error('This version of the app cannot answer this request from a connected app.');
+  }
+};

@@ -4,7 +4,8 @@ jest.mock('../../appAuthorization/enabled', () => {
   return {
     ...actual,
     isAppAuthorizationEnabled: () => mockEnabled,
-    assertAppAuthorizationEnabled: () => {
+    assertDelegatedRequestSupported: () => {},
+  assertAppAuthorizationEnabled: () => {
       if (!mockEnabled) throw new Error(actual.APP_AUTHORIZATION_DISABLED_MESSAGE);
     },
   };

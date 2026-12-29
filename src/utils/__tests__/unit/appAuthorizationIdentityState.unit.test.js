@@ -1,6 +1,7 @@
 jest.mock('../../appAuthorization/enabled', () => ({
   ...jest.requireActual('../../appAuthorization/enabled'),
   isAppAuthorizationEnabled: () => true,
+  assertDelegatedRequestSupported: () => {},
   assertAppAuthorizationEnabled: () => {},
 }));
 

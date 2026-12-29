@@ -1,5 +1,6 @@
 import {MIN_IDENTITY_UPDATE_EXPIRY_DELTA} from 'verusid-ts-client';
 import { GenericRequest, IdentityUpdateRequestOrdinalVDXFObject } from "verus-typescript-primitives";
+import {isAppAuthorizationEnabled} from '../../appAuthorization/enabled';
 import {assertNoAppAuthorizationCredentials} from '../../appAuthorization/requestPolicy';
 
 export const assertIdentityUpdateRequestConstraints = (details, {
@@ -36,5 +37,5 @@ export const validateIdentityUpdateRequestVDXFObject = (request, detailIndex) =>
     throw new Error("Invalid identity update request details.");
   }
 
-  assertNoAppAuthorizationCredentials(detailsObject.data);
+  if (isAppAuthorizationEnabled()) assertNoAppAuthorizationCredentials(detailsObject.data);
 }

@@ -42,7 +42,7 @@ import {
 import {rpcResult} from '../../appAuthorization/identityState';
 import {getAppEncryptionSessionKey} from '../appEncryptionSession';
 import {assertAppEncryptionSystem, assertAppEncryptionUser} from '../../appAuthorization/channelScope';
-import {assertAppAuthorizationEnabled} from '../../appAuthorization/enabled';
+import {assertAppAuthorizationEnabled, assertDelegatedRequestSupported} from '../../appAuthorization/enabled';
 import {
   recordDelegatedTransaction,
   reserveDelegatedExecution,
@@ -567,6 +567,7 @@ const authorize = async (
 
     if (!selfControlled || needsGrant) {
       assertDelegatedRequestsEnabled();
+      assertDelegatedRequestSupported(request);
       // Grant discovery admits a request for review. Spending needs a specific user.
       if (context.executionStep && !selectedIdentity) {
         throw new Error(

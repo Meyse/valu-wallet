@@ -29,6 +29,7 @@ import { zGetEncryptionAddress } from "../api/channels/dlight/requests/zGetEncry
 import { getKeyMaterial } from "./getKeyMaterial";
 import { encryptCredentialToDescriptor } from "./encryptDataDescriptor";
 import {cloneIdentityUpdateRequest} from "../identityUpdate/cloneRequest";
+import {isAppAuthorizationEnabled} from '../appAuthorization/enabled';
 import {assertNoAppAuthorizationCredentials} from '../appAuthorization/requestPolicy';
 
 // Codes for the screen. The messages stay for logs and existing callers.
@@ -119,7 +120,7 @@ export const processEncryptedKeys = async (
   assertActive = () => {},
 ) => {
   assertActive();
-  assertNoAppAuthorizationCredentials(details);
+  if (isAppAuthorizationEnabled()) assertNoAppAuthorizationCredentials(details);
   const credentialKey = IDENTITY_CREDENTIAL.vdxfid;
 
   if (
