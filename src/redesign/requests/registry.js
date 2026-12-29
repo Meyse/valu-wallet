@@ -35,7 +35,8 @@
 //   read({request, detail, index}) -> view
 //                What the detail says, as plain values. No network, no React. Throw problemError() to refuse.
 //   check({request, detail, index})   optional, async: a check of its own, with the checks of the sheet: before
-//                anything of the request shows, is offered or is kept on Home. Throws as `load`.
+//                anything of the request shows, is offered or is kept on Home. Throws as `load`. What it returns
+//                is added to the view (a request that ended is finished without it: then `view` has none of it).
 //   load(a) -> loaded          optional, async: what the page needs from the network (a balance, a fee).
 //                A connection failure shows "No connection" with Try again; problemError() refuses. It runs
 //                again when the ID changes.
@@ -58,9 +59,11 @@
 //                result. opens: a param for DetailPage (the user must look there first). onPress: the tap
 //                stays on the page and does this (open a locked key), with `loading` while it runs.
 //   confirm(a) -> null or {title, body, facts, note, button, warning}   optional: the second confirm sheet.
-//                Only for payments and ID changes (Max, 2026-12-29).
+//                Only for payments and ID changes; share a credential keeps the one it has (Max, 2026-12-29).
 //
-//   answer({...a, assertActive, sessionScope, broadcast, resumed}) -> {details, value}   async.
+//   answer({...a, assertActive, sessionScope, broadcast, resumed}) -> {details, value, choice}   async.
+//                choice: optional, in the place of a.choice for a later look at a done step (what the page
+//                picked by itself, so that a later look answers with that same thing).
 //                details: the response details (ordinal VDXF objects), [] when it adds none. Build them
 //                from view, loaded and choice: what the page showed is what goes out. Call assertActive()
 //                after each await. The sheet signs and delivers; a type never does.
@@ -123,6 +126,7 @@
 //   }
 import {
   CREATE_WALLET_BACKUP_DETAILS_VDXF_KEY,
+  DATA_PACKET_REQUEST_VDXF_KEY,
   GENERIC_REQUEST_DEEPLINK_VDXF_KEY,
   GenericRequest,
   VERUSPAY_INVOICE_DETAILS_VDXF_KEY,
@@ -138,6 +142,7 @@ import newId from './types/newId';
 import olderLogin from './types/olderLogin';
 import pay from './types/pay';
 import readData from './types/readData';
+import shareCredential from './types/shareCredential';
 import signData from './types/signData';
 import signIn from './types/signIn';
 
@@ -150,6 +155,7 @@ export const TYPES = [
   signData,
   readData,
   encryptionAddress,
+  shareCredential,
   connectApp,
   backup,
   olderLogin,
@@ -157,7 +163,9 @@ export const TYPES = [
 
 export const REQUEST_ROUTE = 'RedesignRequest';
 
-// The two built types keep their own sheets (credentials/ShareRequest.js, ReceiveCredential.js).
+// The two built types keep their own sheets for a request that asks only for that
+// (credentials/ShareRequest.js, ReceiveCredential.js). Next to other steps, a share is a step (types/
+// shareCredential.js), and a credential to receive goes to the old screens.
 const OWN_SHEETS = {
   [REQUEST_KIND.offer]: 'RedesignReceiveCredential',
   [REQUEST_KIND.share]: 'RedesignShareRequest',
@@ -171,6 +179,12 @@ const typeOfDetail = (detail, request) => {
   const key = detail?.getIAddressKey?.();
   return TYPES.find(t => (t.detailKeys || []).includes(key) && (!t.takes || t.takes(detail, request))) ?? null;
 };
+
+// The request holds a key that spends, or private data in readable form (`secret` of the type).
+export const secretIn = (type, detail) => (typeof type?.secret === 'function' ? type.secret(detail) === true : type?.secret === true);
+
+// A credential to receive (a data packet with a download address): no type here takes it.
+const isOffer = s => !s.type && s.key === DATA_PACKET_REQUEST_VDXF_KEY.vdxfid;
 
 // True when the old screens do the whole request. They took fewer combinations than the wallet admits now, and
 // their invoice screen ends the request: next to it nothing else is done and no reply goes out.
@@ -187,7 +201,8 @@ const oldScreensDo = request => {
 
 // What the app does with a request:
 //   {kind: 'own', route}       one of the two built sheets.
-//   {kind: 'old'}              the old screens (a stub is in it, and they do the whole request).
+//   {kind: 'old'}              the old screens (a stub or a credential to receive is in it, and they do the
+//                              whole request).
 //   {kind: 'unsupported'}      the new sheet says so.
 //   {kind: 'steps', steps: [{type, detail, index}]}   the new sheet, in the order of the request.
 // skipBackup: the caller asked for no wallet backup step (utils/deeplink, skipWalletBackupRequests).
@@ -197,15 +212,17 @@ export function planOf(request, {skipBackup = false} = {}) {
   const all = (request?.details || []).map((detail, index) => ({detail, index, type: typeOfDetail(detail, request), key: detail?.getIAddressKey?.()}));
   // An app on another chain: assertSupportedGenericRequest (envelopeValidator.js) refuses it.
   if (!all.length || request.hasDelegatorSystemID?.()) return {kind: 'unsupported'};
-  // Also a detail of a built sheet next to other details: no sheet does these together.
-  if (all.some(s => !s.type || s.type.status === 'unsupported')) return {kind: 'unsupported'};
+  // The old screens store or show what they get: never a request with a secret in it.
+  const old = () => ({kind: !all.some(s => secretIn(s.type, s.detail)) && oldScreensDo(request) ? 'old' : 'unsupported'});
+  if (all.some(s => (!s.type && !isOffer(s)) || s.type?.status === 'unsupported')) return {kind: 'unsupported'};
+  if (all.some(isOffer)) return old();
   // A type with a flow answers its whole request alone, with the details that belong to it.
   const alone = all.find(s => s.type.flow && s.type.status === 'ready');
   if (alone) {
     const {type, detail, index} = alone;
     return all.every(s => s === alone || (type.absorbs || []).includes(s.key)) ? {kind: 'steps', steps: [{type, detail, index}]} : {kind: 'unsupported'};
   }
-  if (all.some(s => s.type.status !== 'ready')) return {kind: oldScreensDo(request) ? 'old' : 'unsupported'};
+  if (all.some(s => s.type.status !== 'ready')) return old();
   const steps = all
     .filter(s => !all.some(o => o !== s && (o.type.absorbs || []).includes(s.key)))
     .filter(s => !(skipBackup && all.length > 1 && s.key === CREATE_WALLET_BACKUP_DETAILS_VDXF_KEY.vdxfid));
@@ -248,8 +265,8 @@ export function routeForSource(source) {
 // A parsed deeplink (reducers/deeplink.js: id, data, passthrough) as {route, hex, link, skipBackup}, or
 // null for the old screens.
 export function routeForDeeplink({id, data, passthrough = null}) {
-  // "Link this ID" from a service notification: only the old screens link an ID.
-  if (passthrough?.fqnToAutoLink) return null;
+  // "Link this ID" from a service notification: only the old screens link an ID. Never a link with a secret.
+  if (passthrough?.fqnToAutoLink && !(typeof data === 'string' && holdsSecret({hex: data}))) return null;
   const skipBackup = passthrough?.skipWalletBackupRequests === true;
   let hex;
   let link = null;
@@ -269,8 +286,6 @@ export function routeForDeeplink({id, data, passthrough = null}) {
   const route = routeForSource({hex, link, skipBackup});
   return route ? {route, hex, link, skipBackup} : null;
 }
-
-export const secretIn = (type, detail) => (typeof type?.secret === 'function' ? type.secret(detail) === true : type?.secret === true);
 
 // True when the request holds a secret that must not be kept. (One that cannot be read never gets a name
 // or a kept copy anyway: its check fails.)

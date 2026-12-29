@@ -24,6 +24,15 @@ export const parentOfIdentity = async (systemID, iAddress) => {
   return res.result.identity.parent;
 };
 
+// A recipient of a credential written as a friendly name, as an i-address (the legacy Data Packet screen does
+// the same).
+export const resolveIdentityName = async (systemID, name) => {
+  const {getIdentity} = require('../../utils/api/channels/verusid/callCreators');
+  const res = await getIdentity(systemID, name);
+  if (res?.error || !res?.result?.identity?.identityaddress) throw new Error('No identity');
+  return res.result.identity.identityaddress;
+};
+
 const WORDS = {
   [RecipientConstraint.REQUIRED_ID]: 'This ID',
   [RecipientConstraint.REQUIRED_SYSTEM]: 'An ID on',

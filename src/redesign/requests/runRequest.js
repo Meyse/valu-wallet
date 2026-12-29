@@ -168,15 +168,15 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
     values: () => answers.map(a => a?.value ?? null),
 
     async answer(pos, {args, identityKey, sessionScope, assertActive, assertInTime = () => {}, resumed = false}) {
-      const {choice} = args;
       const out = await steps[pos].type.answer({
         ...args,
         loaded: resumed ? null : args.loaded,
         sessionScope,
         assertActive,
         resumed,
-        broadcast: broadcaster(pos, {identityKey, choice, assertActive, assertInTime}),
+        broadcast: broadcaster(pos, {identityKey, choice: args.choice, assertActive, assertInTime}),
       });
+      const choice = out?.choice ?? args.choice;
       answers[pos] = {details: out?.details ?? [], value: out?.value ?? null, choice};
       if (steps[pos].type.needsId) answeredWith = answeredWith ?? identityKey ?? null;
       // With a transaction in the request, the steps done are kept too: a later look goes on after them.

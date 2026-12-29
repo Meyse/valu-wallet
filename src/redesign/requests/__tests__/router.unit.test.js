@@ -68,11 +68,10 @@ describe('what the app does with a request', () => {
     // The old invoice screen sends no sign-in reply, and the old screens refuse a claim next to a sign-in.
     expect(plan(signIn, detail)).toEqual({kind: ['pay', 'claimFunds'].includes(id) ? 'unsupported' : 'old'});
   });
-  it('a built sheet keeps its own route, and its details next to others are not supported', () => {
+  it('a built sheet keeps its own route; next to others a share is a step', () => {
     const share = new UserDataRequestOrdinalVDXFObject();
     expect(plan(signIn, share)).toEqual({kind: 'own', route: 'RedesignShareRequest'});
-    expect(plan(signIn, share, new IdentityUpdateRequestOrdinalVDXFObject())).toEqual({kind: 'unsupported'});
-    expect(plan(share, share)).toEqual({kind: 'unsupported'});
+    expect(plan(signIn, share, new IdentityUpdateRequestOrdinalVDXFObject())).toMatchObject({kind: 'steps', steps: [{type: {id: 'shareCredential'}}, {type: {id: 'changeId'}}]});
   });
   it('what the app cannot do at all is not supported', () => {
     expect(plan(new DataDescriptorOrdinalVDXFObject())).toEqual({kind: 'unsupported'});
@@ -87,6 +86,19 @@ describe('what the app does with a request', () => {
     const data = hexOf(new GenericRequest({details: [signInDetail()]}));
     expect(routeForDeeplink({id: GENERIC, data})?.route).toBe('RedesignRequest');
     expect(routeForDeeplink({id: GENERIC, data, passthrough: {fqnToAutoLink: 'alice@'}})).toBeNull();
+  });
+  it('a link with a key that spends never goes to an old screen, whatever is next to it', () => {
+    const {DataPacketRequestDetails: Packet, DataPacketRequestOrdinalVDXFObject: PacketObject} = require('verus-typescript-primitives');
+    const offer = new PacketObject({data: new Packet({flags: Packet.FLAG_FOR_TRANSMITTAL_TO_USER.or(Packet.FLAG_HAS_URL_FOR_DOWNLOAD), signableObjects: []})});
+    const others = [
+      signIn, offer, new VerusPayInvoiceDetailsOrdinalVDXFObject(), new AppEncryptionRequestOrdinalVDXFObject(), new CreateWalletBackupDetailsOrdinalVDXFObject(),
+      new ProvisionIdentityDetailsOrdinalVDXFObject(), new UserDataRequestOrdinalVDXFObject(), new DataDescriptorOrdinalVDXFObject(), new PacketObject(),
+    ];
+    const key = new SpendableKeyDetailsOrdinalVDXFObject();
+    expect(plan(offer, signIn, others[3])).toEqual({kind: 'old'});
+    for (const a of others) {
+      for (const b of others) for (const details of [[key, a], [a, key], [a, key, b], [key, a, b]]) expect(['steps', 'unsupported']).toContain(plan(...details).kind);
+    }
   });
   it('the registry loads without the Redux store (credentialRequests.js reads it before the store is there)', () => {
     jest.isolateModules(() => {

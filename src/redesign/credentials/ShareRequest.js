@@ -13,7 +13,7 @@
 // place, the close button becomes a back button, and Android Back returns to the first page.
 import React, {useContext, useEffect, useMemo, useRef, useState} from 'react';
 import {ReactReduxContext} from 'react-redux';
-import {ActivityIndicator, Image, Pressable, StyleSheet, View} from 'react-native';
+import {ActivityIndicator, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import Sheet from '../components/Sheet';
 import {NATIVE_SHEET} from '../components/nativeSheet';
@@ -22,9 +22,9 @@ import ValuButton from '../components/ValuButton';
 import {radius, type} from '../theme/tokens';
 import {themedStyles, useColors} from '../theme/theme';
 import SheetScreen, {SheetButton} from './SheetScreen';
-import {idKey, parentOfIdentity, systemOfChain} from '../requests/identity';
+import {idKey, parentOfIdentity, resolveIdentityName, systemOfChain} from '../requests/identity';
 import {createSheetPages} from '../requests/pages';
-import {Choice, FactRow, IdRow, InfoRow, RequesterPage, RequesterPill} from '../requests/parts';
+import {Choice, IdRow, RequesterPage, RequesterPill} from '../requests/parts';
 import {fieldsWord, firstPageFields, groupSentFields, keyDataNote, nextStepLine, orderAskedFields, requestTopic, sharedWithLine} from './shareFields';
 import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, keptRequestsSettled, markAnswered, parseRequestHex, rememberRequest, rememberShare, requestAnswered, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {
@@ -32,7 +32,6 @@ import {
   anyItemMatchesSearch,
   assertResponseDestination,
   buildShareResponse,
-  confirmSentence,
   criterionSentence,
   deliverShareResponse,
   describeAsk,
@@ -48,81 +47,20 @@ import {
   sharedFields,
   userDataDetailOf,
 } from './shareResponse';
-import {leafValueKind, plainFactShown, plainTypeWord} from './credentialFormat';
+import {leafValueKind} from './credentialFormat';
 import {NETWORK_SYSTEM} from './credentialOffer';
-import {CredentialTile} from './HomeRequests';
 import {useIdentityNamesOn} from './identityNames';
 import {verifyIssuerSignature} from './issuerSignature';
-import {jpegHasLocationData} from './photoMetadata';
+import {AlsoConfirms, CredentialRows, FieldGroups, FirstFields, plainCriterion} from './shareParts';
 import {useLinkedIdentities} from './useLinkedIdentities';
 import {useStoredCredentials} from './useStoredCredentials';
-import {rippleClip, useRipples} from '../components/press';
 
 // The requested issuer's name is looked up on the request's network.
 const MAINNET_SYSTEM = NETWORK_SYSTEM.mainnet;
 const TESTNET_SYSTEM = NETWORK_SYSTEM.testnet;
 
-// The last row of the first page: every field, one level down.
-function AllFieldsRow({count, onPress}) {
-  const {RIPPLE} = useRipples();
-  const styles = useStyles();
-  const label = `All ${fieldsWord(count)}`;
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityHint="Shows every field that is sent"
-      android_ripple={RIPPLE}
-      style={[rippleClip, styles.moreRow]}
-      testID="share-all-fields">
-      <Text style={[type.body, styles.text, styles.flex]}>{label}</Text>
-      <Icon name="chevronRightSmall" />
-    </Pressable>
-  );
-}
-
 // The pages of the sheet (requests/pages.js): the first page, every field, who asks.
 const PAGES = createSheetPages('ShareRequest', {main: null, fields: 'All fields', requester: 'Requester'});
-
-// A recipient written as a friendly name, as an i-address (the legacy Data Packet screen does the same).
-const resolveIdentityName = async (systemID, name) => {
-  const {getIdentity} = require('../../utils/api/channels/verusid/callCreators');
-  const res = await getIdentity(systemID, name);
-  if (res?.error || !res?.result?.identity?.identityaddress) throw new Error('No identity');
-  return res.result.identity.identityaddress;
-};
-
-// A binary field that leaves the wallet: an image as the picture; other data as its type and size,
-// with the exact bytes as hex on a second line (shortened; a tap shows it in full).
-function BinaryRow({label, bytes, mimetype}) {
-  const styles = useStyles();
-  // An image the decoder cannot show: the bytes as hex, as for other data.
-  const [broken, setBroken] = useState(false);
-  const size = `${bytes?.length ?? 0} bytes`;
-  // The photo is signed, so its metadata cannot be removed: say what it holds (also when it cannot be
-  // shown).
-  const location = mimetype === 'image/jpeg' && jpegHasLocationData(bytes) ? 'This photo contains location data.' : null;
-  if (!broken && bytes && typeof mimetype === 'string' && mimetype.startsWith('image/')) {
-    return (
-      <View style={styles.dataRowStacked} testID="share-binary-image">
-        <Text style={[type.body, styles.muted]}>{label}</Text>
-        <Image source={{uri: `data:${mimetype};base64,${bytes.toString('base64')}`}} style={styles.binaryImage} accessibilityIgnoresInvertColors accessibilityLabel={label} onError={() => setBroken(true)} />
-        <Text style={[type.caption, styles.muted]}>{`${mimetype}, ${size}`}</Text>
-        {location ? (
-          <Text style={[type.caption, styles.muted]} testID="share-photo-location">
-            {location}
-          </Text>
-        ) : null}
-      </View>
-    );
-  }
-  return <FactRow label={label} value={`${mimetype || 'Data'}, ${size}`} sub={bytes ? bytes.toString('hex') || '(empty)' : null} note={location} noteTestID="share-photo-location" />;
-}
-
-// A search value of a plain fact (an age, real human) as the sheet shows it ("21+", "Yes"), never the
-// raw "true" (display only: the request is matched with the value it holds).
-const plainCriterion = c => (c?.text != null && plainFactShown(c.text, c.key) != null ? {...c, text: plainFactShown(c.text, c.key)} : c);
 
 // The refusal as the user reads it: the request validator's internal wording for a request type the
 // wallet does not answer becomes plain words. Other reasons show as they are.
@@ -137,7 +75,6 @@ const ANSWERED = 'This request was already answered.';
 
 export default function ShareRequest({navigation, route}) {
   const colors = useColors('sheet');
-  const {RIPPLE} = useRipples();
   const styles = useStyles('sheet');
   // Bound to the request this sheet opened with: a later request never changes an open review, and
   // Send acts only on the request that was checked and shown.
@@ -511,34 +448,6 @@ export default function ShareRequest({navigation, route}) {
     setIdentityKey(key);
   };
 
-  // One field that leaves the wallet, as a row of a list. A friendly word (an ID's name, the type's
-  // plain word, an age leaf as "21+") shows with the exact value sent on a second line. Other values
-  // show exactly as sent: the leaves have no boolean data type, so the text "false" is not shown as "No".
-  // asked: the first page (the Figma row form, "Required" for a field the request names); else a
-  // row of "All fields".
-  const fieldRow = (f, index, asked = false) => {
-    if (f.bytes !== undefined) {
-      return (
-        <View key={f.key} style={index > 0 && styles.rowDivider}>
-          <BinaryRow label={f.label} bytes={f.bytes} mimetype={f.mimetype} />
-        </View>
-      );
-    }
-    const kind = leafValueKind(f.leafKey);
-    const friendly =
-      kind === 'identity' ? nameOf(f.value, chosenSystem) : kind === 'type' ? plainTypeWord(f.value) : plainFactShown(f.value, f.leafKey) ?? f.value;
-    // Age and Real human are plain facts: no raw "true" under them (the bytes sent do not change).
-    const differs = friendly !== f.value && plainFactShown(f.value, f.leafKey) == null;
-    return (
-      <View key={f.key} style={index > 0 && styles.rowDivider}>
-        {asked ? (
-          <InfoRow tone="share" label={f.label} value={friendly} sub={differs ? f.value : null} word={partial ? 'Required' : null} testID="share-asked-row" />
-        ) : (
-          <FactRow label={f.label} value={friendly} sub={differs ? f.value : null} />
-        )}
-      </View>
-    );
-  };
   const firstFields = useMemo(() => (chosen && !partial ? orderAskedFields(firstPageFields(sentFields, chosen.card)) : orderAskedFields(sentFields)), [chosen, partial, sentFields]);
   const fieldGroups = useMemo(() => groupSentFields(sentFields, {saltNote, keyNote}), [sentFields, saltNote, keyNote]);
 
@@ -621,58 +530,9 @@ export default function ShareRequest({navigation, route}) {
       ) : null}
       {ready && !blocked && chosen ? (
         <View style={styles.group}>
-          {/* The credential as a small row (the thing that leaves the phone). One row per matching
-              item; with more than one, the selected row has a soft fill and a full outline. */}
-          {candidates.map(c => {
-            const selected = c.id === chosen?.id;
-            const pickable = candidates.length > 1;
-            const issuer = c.card.issuer ? `Issued by ${nameOf(c.card.issuer.iAddress, c.signatureData?.systemID, c.card.issuer.name)}` : '';
-            return (
-              <Pressable
-                key={c.id}
-                onPress={() => setChosenId(c.id)}
-                disabled={!pickable}
-                accessibilityRole={pickable ? 'radio' : undefined}
-                accessibilityState={pickable ? {checked: selected} : undefined}
-                accessibilityLabel={`${c.card.name}${issuer ? `, ${issuer.charAt(0).toLowerCase()}${issuer.slice(1)}` : ''}`}
-                testID={`share-item-${c.id.slice(0, 8)}`}
-                android_ripple={pickable ? RIPPLE : undefined}
-                style={[rippleClip, pickable ? styles.choice : styles.item, pickable && selected && styles.choiceSelected]}>
-                <CredentialTile colour={c.card.colour} logo={c.card.logo} logoImage={c.card.logoImage} title={c.card.name} />
-                <View style={styles.flex}>
-                  <Text style={[type.label, styles.text]} numberOfLines={1}>
-                    {c.card.name}
-                  </Text>
-                  {issuer ? (
-                    <Text style={[type.caption, styles.muted]} numberOfLines={1} ellipsizeMode="middle">
-                      {issuer}
-                    </Text>
-                  ) : null}
-                </View>
-                {pickable ? selected ? <Icon name="checkDisc" /> : <View style={styles.pickEmpty} /> : null}
-              </Pressable>
-            );
-          })}
-          {/* A search key that is not sent still tells the requester something when the credential matches. */}
-          {ask.criteria
-            .filter(c => !c.shared)
-            .map(c => confirmSentence(plainCriterion(c), kindWord))
-            .filter(Boolean)
-            .map((sentence, i) => (
-              <Text key={`confirms-${i}`} style={[type.caption, styles.text]} testID="share-confirms">
-                {sentence}
-              </Text>
-            ))}
-          {/* A request for some fields: every one of them here. A whole credential: the personal
-              fields, and every field one level down. */}
-          <View style={styles.rows} testID={partial ? 'share-sent-fields' : 'share-first-fields'}>
-            {firstFields.map((f, index) => fieldRow(f, index, true))}
-            {partial ? null : (
-              <View style={firstFields.length > 0 && styles.rowDivider}>
-                <AllFieldsRow count={sentFields.length} onPress={() => open('fields', nav)} />
-              </View>
-            )}
-          </View>
+          <CredentialRows candidates={candidates} chosen={chosen} onPick={setChosenId} nameOf={nameOf} />
+          <AlsoConfirms ask={ask} kindWord={kindWord} />
+          <FirstFields fields={firstFields} partial={partial} count={sentFields.length} onAll={() => open('fields', nav)} nameOf={nameOf} system={chosenSystem} />
         </View>
       ) : null}
       {blocked && !loading ? (
@@ -690,36 +550,7 @@ export default function ShareRequest({navigation, route}) {
   );
 
   // All fields: every field that leaves the wallet, in groups (shareFields.js).
-  const fieldsContent = () => (
-    <View style={styles.pageGroups} testID="share-sent-fields">
-      {fieldGroups.map(g => (
-        <View key={g.title} style={styles.fieldGroup}>
-          <Text style={[type.label, styles.text]} accessibilityRole="header">
-            {g.title}
-          </Text>
-          <View style={styles.rows}>
-            {g.fields.map((f, index) => fieldRow(f, index))}
-            {g.note ? (
-              <View style={g.fields.length > 0 && styles.rowDivider} testID="share-salt-note">
-                <Text style={[type.body, styles.muted, styles.noteRow]}>{g.note}</Text>
-              </View>
-            ) : null}
-            {g.keyNote ? (
-              // One screen reader element for both lines.
-              <View
-                style={[styles.keyNoteRow, (g.fields.length > 0 || !!g.note) && styles.rowDivider]}
-                accessible
-                accessibilityLabel={g.keyNote.kinds ? `${g.keyNote.title}. ${g.keyNote.kinds}` : g.keyNote.title}
-                testID="share-key-note">
-                <Text style={[type.body, styles.muted]}>{g.keyNote.title}</Text>
-                {g.keyNote.kinds ? <Text style={[type.caption, styles.muted]}>{g.keyNote.kinds}</Text> : null}
-              </View>
-            ) : null}
-          </View>
-        </View>
-      ))}
-    </View>
-  );
+  const fieldsContent = () => <FieldGroups groups={fieldGroups} nameOf={nameOf} system={chosenSystem} />;
 
   // Requester: only what the wallet knows from the request. A row with no data is left out.
   const signer = check.signer ?? {};
@@ -828,31 +659,9 @@ const useStyles = themedStyles(colors => ({
   muted: {color: colors.textSecondary},
   headline: {gap: 4},
   group: {gap: 12},
-  // The one credential that answers: a plain row (with more than one: the choice rows below).
-  item: {flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48},
-  moreRow: {flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingVertical: 12},
-  pageGroups: {gap: 24},
-  fieldGroup: {gap: 8},
   rows: {borderRadius: radius.lg, backgroundColor: colors.fillSubtle, paddingHorizontal: 16},
   rowDivider: {borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border},
-  dataRowStacked: {gap: 4, paddingVertical: 12},
-  // A row of "All fields" that is a sentence, not a field (the salt row).
-  noteRow: {paddingVertical: 12},
-  // The key data row: the same padding, with a smaller second line (the kinds).
-  keyNoteRow: {paddingVertical: 12, gap: 2},
-  binaryImage: {width: 112, height: 112, borderRadius: 8, resizeMode: 'contain'},
   row: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14},
-  choice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 14,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  pickEmpty: {width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, borderColor: colors.textMuted},
-  choiceSelected: {backgroundColor: colors.fillChosenAccent, borderColor: colors.accent},
   notice: {gap: 12, padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle},
   // width: in the Android button row the message keeps a line of its own, above the buttons.
   error: {color: colors.error, textAlign: 'center', width: '100%'},

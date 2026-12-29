@@ -228,10 +228,11 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         if (!alive) return;
         if (!repeats && requestAnswered(hex)) return setCheck({phase: 'problem', problem: PROBLEM.answered, requester});
         const views = steps.map(s => s.type.read({request, detail: s.detail, index: s.index}));
-        for (const s of steps) {
+        for (const [p, s] of steps.entries()) {
           if (!s.type.check) continue;
-          await withTimeLimit(Promise.resolve(s.type.check({request, detail: s.detail, index: s.index})));
+          const more = await withTimeLimit(Promise.resolve(s.type.check({request, detail: s.detail, index: s.index})));
           if (!alive) return;
+          views[p] = {...views[p], ...more};
         }
         if (!runRef.current || renewRun.current) runRef.current = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex), session: sessionScope?.sessionEpoch});
         renewRun.current = false;
