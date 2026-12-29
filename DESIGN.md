@@ -1163,7 +1163,7 @@ order of the request. The reply goes out once, after the last step.
 #### Connect App and Connected apps
 
 Decision of 2026-12-29 (mock-ups `connect`, `apps`). Code:
-`requests/types/connectApp.js` (the pages), `requests/connectAppFlow.js` (the
+`requests/types/connectApp.js`, `requests/connectAppPages.js`, `requests/connectAppFlow.js` (the
 state), `requests/connectRows.js` (Home), `accounts/ConnectedApps.js`. The engine
 is `src/utils/appAuthorization/`.
 
