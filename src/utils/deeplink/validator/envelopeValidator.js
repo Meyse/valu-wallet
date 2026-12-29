@@ -12,7 +12,7 @@ import { validateSpendableKeyDetailsVDXFObject } from "./spendableKeyDetailsVali
 import { validateUserDataRequestVDXFObject } from "./userDataRequestValidator";
 import { validateDataPacketRequestVDXFObject } from "./dataPacketRequestValidator";
 import { validateAppAuthorizationRequestVDXFObject } from "./appAuthorizationRequestValidator";
-import { isAppAuthorizationEnabled } from "../../appAuthorization/enabled";
+import { isAppAuthorizationEnabled, isDelegatedRequestSupported } from "../../appAuthorization/enabled";
 import { createDelegatedSignerAccountError } from "../delegatedSignerGate";
 import { validateGenericRequestGroupings } from "./allowedGenericRequestGroupings";
 import { CoinDirectory } from "../../CoinData/CoinDirectory";
@@ -125,13 +125,8 @@ export const validateGenericRequest = async (request) => {
       throw error;
     }
 
-    // An approved app instance can ask for replies. A payment or an identity change on its word needs
-    // the recorded one-time approval around the broadcast, which the payment and update flows lack.
-    if (authorization?.delegated && request.details.some(detail => [
-      VERUSPAY_INVOICE_DETAILS_VDXF_KEY.vdxfid,
-      IDENTITY_UPDATE_REQUEST_VDXF_KEY.vdxfid,
-    ].includes(detail.getIAddressKey()))) {
-      throw new Error('A connected app cannot request a payment or an identity change.');
+    if (authorization?.delegated && !isDelegatedRequestSupported(request)) {
+      throw new Error('This version of the app cannot answer this request from a connected app.');
     }
   } else if (!VerusIdInterface.validateUnsignedGenericRequest(request)) {
     throw new Error("Failed to verify request")

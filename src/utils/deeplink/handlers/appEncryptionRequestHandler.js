@@ -391,7 +391,12 @@ export const processAppEncryptionRequest = async ({
   assertCurrent();
   // Reverify the signature and both signing authorities at the approval boundary.
   const user = {identityID: responseSignerID, systemID: responseSignerSystemID};
-  return withAuthorizationReadScope(
+  // The read scope also binds the wallet's key records, which an ordinary request never did.
+  const inScope = isAppAuthorizationEnabled()
+    ? withAuthorizationReadScope
+    : (context, operation) => operation(context);
+
+  return inScope(
     {sessionScope, assertActive: assertCurrent},
     async context => {
       const {coinObj, appScopeID, delegated} =

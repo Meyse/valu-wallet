@@ -17,3 +17,17 @@ export const assertAppAuthorizationEnabled = () => {
     throw new Error(APP_AUTHORIZATION_DISABLED_MESSAGE);
   }
 };
+
+// Requests that an approved app instance signs, after the user connected the app. A request is
+// admitted only when all its detail keys (`*_VDXF_KEY.vdxfid`) are in this list. Empty: all refused.
+//
+// Add a type only when its screen and its reply path do all of this:
+// - pass `request` and `scopedRequestContext(request, user)` to the signing functions;
+// - reuse a saved reply on a retry (`loadDelegatedResponse`) instead of signing again;
+// - call `assertDelegatedResponseRelease` immediately before each delivery;
+// - for a sign-in, fill a storage lookup from `getStorageLoginResponse`.
+// Never add an invoice or an identity update as it is: their broadcast has no one-time approval.
+export const DELEGATED_DETAIL_KEYS = [];
+
+export const isDelegatedRequestSupported = request =>
+  request.details.every(detail => DELEGATED_DETAIL_KEYS.includes(detail.getIAddressKey()));

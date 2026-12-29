@@ -2,6 +2,8 @@ import {Buffer} from 'buffer';
 import BN from 'bn.js';
 import {createAppAuthorizationRequest} from 'verusid-ts-client';
 import {
+  AuthenticationRequestDetails,
+  AuthenticationRequestOrdinalVDXFObject,
   GenericRequest,
   I_ADDR_VERSION,
   SaplingPaymentAddress,
@@ -49,19 +51,21 @@ const authorization = (overrides = {}) => {
   request.signature.signatureAsVch = Buffer.from('fixture signature');
   return request;
 };
-const invoice = () => new GenericRequest({
+const signedBy = details => new GenericRequest({
   signature: new VerifiableSignatureData({
     systemID: CompactIAddressObject.fromAddress(address(3)),
     identityID: CompactIAddressObject.fromAddress(address(2)),
     signatureAsVch: Buffer.from('fixture signature'),
   }),
   appOrDelegatorID: CompactIAddressObject.fromAddress(address(1)),
-  details: [
-    new VerusPayInvoiceDetailsOrdinalVDXFObject({
-      data: new VerusPayInvoiceDetails({requestedcurrencyid: address(3)}),
-    }),
-  ],
+  details: [details],
 });
+const invoice = () => signedBy(new VerusPayInvoiceDetailsOrdinalVDXFObject({
+  data: new VerusPayInvoiceDetails({requestedcurrencyid: address(3)}),
+}));
+const signIn = () => signedBy(
+  new AuthenticationRequestOrdinalVDXFObject({data: new AuthenticationRequestDetails()}),
+);
 
 beforeEach(() => {
   mockEnabled = false;
@@ -96,12 +100,18 @@ it('keeps the refusal of an app on another chain while the switch is on', async 
   expect(mockAuthorize).not.toHaveBeenCalled();
 });
 
-it('refuses a payment on the word of a connected app, but not for an own identity', async () => {
+it('refuses every request that a connected app signs, but not one of an own identity', async () => {
   mockEnabled = true;
+  const {DELEGATED_DETAIL_KEYS} = jest.requireActual('../../appAuthorization/enabled');
+  expect(DELEGATED_DETAIL_KEYS).toEqual([]);
+
   mockAuthorize.mockResolvedValue({delegated: true});
-  await expect(validateGenericRequest(invoice())).rejects.toThrow('cannot request a payment');
+  await expect(validateGenericRequest(invoice())).rejects.toThrow('from a connected app');
+  await expect(validateGenericRequest(signIn())).rejects.toThrow('from a connected app');
+
   mockAuthorize.mockResolvedValue({});
   await expect(validateGenericRequest(invoice())).resolves.toBeUndefined();
+  await expect(validateGenericRequest(signIn())).resolves.toBeUndefined();
 });
 
 it.each([

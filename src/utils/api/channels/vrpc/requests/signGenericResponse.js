@@ -78,6 +78,23 @@ export const signGenericResponse = async (coinObj, response, context = {}) => {
     return genericResponse;
   }
 
+  if (appAuthorization) {
+    const [height, identity] = await Promise.all([
+      client.getCurrentHeight(),
+      client.interface.getIdentity(genericResponse.signature.identityID.toIAddress()),
+    ]);
+    context.assertActive?.();
+
+    if (identity?.error || !identity?.result || !Number.isSafeInteger(height) || height < 0) {
+      throw new Error('Unable to load the signing identity and block height.');
+    }
+
+    const privateKey = await requestPrivKey(coinObj.id, VRPC, context);
+    // With identity and height supplied, the client reads nothing more before it signs.
+    context.assertActive?.();
+    return client.signGenericResponse(genericResponse, privateKey, identity.result, height);
+  }
+
   return client.signGenericResponse(
     genericResponse,
     await requestPrivKey(coinObj.id, VRPC)

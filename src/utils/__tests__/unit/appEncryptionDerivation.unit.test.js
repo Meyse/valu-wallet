@@ -256,3 +256,14 @@ test('display keeps raw app and nested IDs when name lookups fail', async () => 
     derivationNumber: 7, secondaryDerivationNumber: 13,
   });
 });
+
+test('a refresh of an unrelated key record does not cancel an approved channel', async () => {
+  zGetEncryptionAddress.mockImplementationOnce(async () => {
+    const {activeAccount} = mockState.authentication;
+    mockState = {authentication: {...mockState.authentication, activeAccount: {
+      ...activeAccount, keys: {BTC: {electrum: {addresses: ['refreshed']}}},
+    }}};
+    return finalKeys;
+  });
+  await expect(process(makeRequest())).resolves.toHaveProperty('responseDetail');
+});
