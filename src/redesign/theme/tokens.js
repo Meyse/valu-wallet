@@ -52,6 +52,9 @@ const dark = {
   actionBuy: '#899BFF',
   actionSell: '#5DB9BA',
   assetVrsc: '#3165D4',
+  // The discs of a request row (requests/parts.js) under a white icon: a warning and a quiet fact.
+  discWarning: '#B56A12',
+  discQuiet: '#6D6B76',
   // Android Brand take (Paper p-3-0, A02-A09)
   androidActive: '#6DB4FF',
   // Material 3 navigation bar: one step lighter than the page; the pill is the accent at 26 %.
@@ -193,6 +196,9 @@ const light = {
   actionBuy: '#5563E0',
   actionSell: '#1C7F86',
   assetVrsc: '#3165D4',
+  // The discs of a request row (requests/parts.js) under a white icon: a warning and a quiet fact.
+  discWarning: '#B56A12',
+  discQuiet: '#6D6B76',
   androidActive: '#0A5AB8',
   androidBar: '#FFFFFF',
   androidActivePill: '#00000012',

@@ -13,6 +13,7 @@ jest.mock('verusid-ts-client', () => ({
 }));
 jest.mock('../../vrpc/vrpcInterface', () => ({getVerusIdInterface: () => mockClient}));
 jest.mock('../../auth/authBox', () => ({requestPrivKey: jest.fn()}));
+jest.mock('../../deeplink/validator/authenticationRequestValidator', () => ({assertAuthenticationRequestsNotExpired: jest.fn()}));
 jest.mock('../../deeplink/validator/appEncryptionAuthorization', () => ({}));
 jest.mock('../../appAuthorization/delegatedOperations', () => ({}));
 jest.mock('../../appAuthorization/enabled', () => ({isAppAuthorizationEnabled: () => mockEnabled}));
@@ -45,9 +46,8 @@ it.each([1, 2])('does not sign when the review ends before check %i', async fail
   expect(mockClient.signGenericResponse).not.toHaveBeenCalled();
 });
 
-it('keeps the earlier call while the switch is off', async () => {
+it('signs in the same way while the switch is off', async () => {
   mockEnabled = false;
   await signGenericResponse(coin, response, {});
-  expect(mockClient.signGenericResponse).toHaveBeenCalledWith(response, 'wif');
-  expect(mockClient.interface.getIdentity).not.toHaveBeenCalled();
+  expect(mockClient.signGenericResponse).toHaveBeenCalledWith(response, 'wif', {identity: {}}, 100);
 });

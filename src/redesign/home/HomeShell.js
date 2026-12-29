@@ -44,6 +44,8 @@ import CredentialDetail from '../credentials/CredentialDetail';
 import ActivityScreen from './ActivityScreen';
 import ReceiveCredential from '../credentials/ReceiveCredential';
 import ShareRequest from '../credentials/ShareRequest';
+import RequestSheet from '../requests/RequestSheet';
+import {REQUEST_ROUTE} from '../requests/registry';
 import ScanRequest from '../credentials/ScanRequest';
 import {clearRequests, useKeptRequests} from '../credentials/credentialRequests';
 import EditProfile from '../accounts/EditProfile';
@@ -149,6 +151,8 @@ function credentialSheets(colors) {
       {/* Share Request: no bar of its own. On iOS 26 and later its pages are a native stack inside
           the sheet (All fields, Requester), and each page has the system bar (ShareRequest.js). */}
       <SheetStack.Screen name="RedesignShareRequest" component={ShareRequest} getId={requestIdOf} />
+      {/* Every other request type (requests/registry.js), with its pages as Share Request has them. */}
+      <SheetStack.Screen name={REQUEST_ROUTE} component={RequestSheet} getId={requestIdOf} />
       {/* The credential view: the user looks at one card and goes back. */}
       <SheetStack.Screen name="RedesignCredentialDetail" component={CredentialDetail} options={BAR_SHEET_OPTIONS} />
       {/* Edit profile (Max 2026-12-17): iOS the full-height system sheet with Cancel and Done in the
@@ -204,7 +208,7 @@ function Tabs() {
 
 export default function HomeShell({navigation}) {
   const colors = useColors();
-  // Credential offers and share requests open the redesigned sheets (credentials/).
+  // Requests open their sheets (requests/registry.js; credentials/ for an offer and a share).
   useDeeplinkForward(navigation, {redesignRequests: true});
   // Open requests and shared Activity: kept per profile (encrypted), read again for each session of
   // the open profile; the memory of a session ends with a lock or a sign-out.

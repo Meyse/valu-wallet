@@ -3,11 +3,12 @@
 // In memory for the open session, and kept per profile (Max 2026-12-17: "that should indeed
 // survive"; see "Kept per profile" below), so an app restart shows them again. No server or push
 // channel exists for them.
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
+import {AppState} from 'react-native';
 import {useSelector, useStore} from 'react-redux';
 import createHash from 'create-hash';
 import {GenericRequest} from 'verus-typescript-primitives';
-import {classifyRequest, REQUEST_KIND} from './credentialOffer';
+import {REQUEST_KIND} from './credentialOffer';
 
 export const ROUTE_FOR_KIND = {
   [REQUEST_KIND.offer]: 'RedesignReceiveCredential',
@@ -20,14 +21,12 @@ export const parseRequestHex = hex => {
   return request;
 };
 
-// The redesign route for a parsed request (hex of a GenericRequest), or null for the old screens.
-export function redesignRouteFor(hex) {
-  try {
-    return ROUTE_FOR_KIND[classifyRequest(parseRequestHex(hex))] ?? null;
-  } catch (e) {
-    return null;
-  }
-}
+// The registry of the request types (late import: it draws, and this file is also used without UI).
+const registry = () => require('../requests/registry');
+
+// The redesign route for a request kept as bytes (hex of a GenericRequest, or of the older link named by
+// `link`), or null for the old screens (requests/registry.js).
+export const redesignRouteFor = (hex, link = null) => registry().routeForSource({hex, link});
 
 let open = [];
 const listeners = new Set();
@@ -44,8 +43,11 @@ const ownerIsCurrent = owner => {
 };
 
 // summary: {title, body, kind} as Home shows it; the sheet fills it once it knows the issuer.
+// link: the deeplink id of an older link (no GenericRequest). A request that holds a key that spends is
+// never remembered (requests/registry.js, `secret`).
 export function rememberRequest(hex, summary = {}, owner = null) {
   if (!ownerIsCurrent(owner)) return;
+  if (registry().holdsSecret({hex, link: summary.link})) return;
   const existing = open.find(r => r.hex === hex);
   const kind = summary.kind ?? existing?.kind;
   const entry = {...existing, ...summary, kind, hex, receivedAt: existing?.receivedAt ?? Date.now()};
@@ -54,6 +56,13 @@ export function rememberRequest(hex, summary = {}, owner = null) {
   emit();
   // Kept only once the sheet's check named it (a request still being checked has no row).
   if (entry.title) keep(doc => ({...doc, open: [keptOpenOf(entry), ...doc.open.filter(r => r.hex !== hex)]}));
+}
+
+// The user left a request before its check had named it: it has no row, and a kept copy stays.
+export function dropUnnamedRequest(hex) {
+  if (!open.some(r => r.hex === hex && !r.title)) return;
+  open = open.filter(r => r.hex !== hex);
+  emit();
 }
 
 export function closeRequest(hex) {
@@ -70,14 +79,26 @@ let shared = [];
 const sharedListeners = new Set();
 const emitShared = () => sharedListeners.forEach(l => l(shared));
 export function rememberShare(hex, requester, signedOnly = false, itemName = null, owner = null) {
-  if (!ownerIsCurrent(owner)) return;
   // A signed-only row says "Signed", never the item: its name is not kept.
   const name = !signedOnly && typeof itemName === 'string' && itemName ? itemName : null;
+  rememberActivity(hex, {title: requester || 'The requester', signedOnly: signedOnly === true, itemName: name}, owner);
+}
+
+// A request of another type is answered (requests/RequestSheet.js). line: the words of its Activity row,
+// or null for no row. repeats: it may be answered again (a standing QR code): no answered mark.
+export function rememberAnswered(hex, {requester, line, repeats = false}, owner = null) {
+  if (!line) return markAnswered(hex, owner, repeats);
+  return rememberActivity(hex, {title: requester || 'The requester', signedOnly: false, itemName: null, line}, owner, repeats);
+}
+
+function rememberActivity(hex, words, owner, repeats = false) {
+  if (!ownerIsCurrent(owner)) return;
   const at = Date.now();
   const ref = requestRef(hex);
-  const entry = {key: `share-${ref}-${at}`, title: requester || 'The requester', at, signedOnly: signedOnly === true, itemName: name};
+  const entry = {key: `share-${ref}-${at}`, at, ...words};
   shared = [entry, ...shared];
-  answered.set(ref, at);
+  if (!repeats) answered.set(ref, at);
+  progress.delete(ref);
   open = open.filter(r => r.hex !== hex);
   closed.add(hex);
   emitShared();
@@ -87,21 +108,82 @@ export function rememberShare(hex, requester, signedOnly = false, itemName = nul
     ...doc,
     open: doc.open.filter(r => r.hex !== hex),
     shared: [entry, ...doc.shared.filter(e => e.key !== entry.key)],
-    answered: [{ref, at}, ...doc.answered.filter(a => a.ref !== ref)],
+    answered: repeats ? doc.answered : withAnswered(doc, ref, at),
+    progress: withoutProgress(doc, ref),
   }));
 }
 
 // The response address says the request has an answer already (HTTP 409): it is marked answered and
 // leaves Home, without an Activity row (this wallet did not deliver it now).
-export function markAnswered(hex, owner = null) {
+export function markAnswered(hex, owner = null, repeats = false) {
   if (!ownerIsCurrent(owner)) return;
   const at = Date.now();
   const ref = requestRef(hex);
-  answered.set(ref, at);
+  if (!repeats) answered.set(ref, at);
+  progress.delete(ref);
   open = open.filter(r => r.hex !== hex);
   closed.add(hex);
   emit();
-  keep(doc => ({...doc, open: doc.open.filter(r => r.hex !== hex), answered: [{ref, at}, ...doc.answered.filter(a => a.ref !== ref)]}));
+  keep(doc => ({
+    ...doc,
+    open: doc.open.filter(r => r.hex !== hex),
+    answered: repeats ? doc.answered : withAnswered(doc, ref, at),
+    progress: withoutProgress(doc, ref),
+  }));
+}
+
+// ---- A request that sent a transaction and is not answered yet (requests/runRequest.js) ----------
+// {ref, at, data}: data = {identityKey, steps: {[step key]: {done, choice, state, value}}} says which
+// steps are done, which broadcast and what they returned (a txid), never a key. It is written BEFORE a
+// broadcast and again after it, so neither a retry, nor a second look at the request, nor an app restart
+// sends the transaction twice. In the kept copy of the profile, as the open requests. It has no age and
+// no count limit, and the answered mark of such a request (`tx`) has none either: a mark that goes away
+// would let a payment go out again.
+const progress = new Map(); // ref -> data
+const withoutProgress = (doc, ref) => (doc.progress || []).filter(p => p.ref !== ref);
+const withAnswered = (doc, ref, at) => [
+  {ref, at, ...((doc.progress || []).some(p => p.ref === ref) || doc.answered.some(a => a.ref === ref && a.tx) ? {tx: true} : null)},
+  ...doc.answered.filter(a => a.ref !== ref),
+];
+
+export const progressOf = hex => progress.get(requestRef(hex)) ?? null;
+
+// A result that could not be written stays in the memory of the session: it counts over the file.
+const newerProgress = (stored, memory) => {
+  if (!stored) return null;
+  const steps = {...stored.steps};
+  for (const [key, step] of Object.entries(memory?.steps ?? {})) if (step.state === 'sent' && steps[key]?.state !== 'sent') steps[key] = step;
+  return {...stored, steps};
+};
+
+// Changes it in one write under the file lock. change({data, answered}) gets what the file holds NOW
+// (also what this session never read) and returns the new data, or null for none; it throws to refuse,
+// and then nothing is written. Resolves to {ok, data} or {ok: false, error}. Not ok: the caller must not
+// broadcast. sent: for a result that is a fact already, the data the session keeps when the write fails.
+export async function changeProgress(hex, change, owner = null, {sent = null} = {}) {
+  const scope = keptScope;
+  if (!ownerIsCurrent(owner) || !scope || !scopeIsCurrent(scope)) return {ok: false, error: new Error('No open profile.')};
+  const ref = requestRef(hex);
+  let data = null;
+  let found = null;
+  try {
+    const {updateAttestationTypeForUser} = require('../../actions/actions/attestations/dispatchers/attestations');
+    await updateAttestationTypeForUser(scope.accountHash, KEPT_REQUESTS_TYPE, stored => {
+      const doc = prunedKept(stored);
+      const now = (doc.progress || []).find(p => p.ref === ref)?.data ?? null;
+      found = newerProgress(now, progress.get(ref));
+      data = change({data: found, answered: doc.answered.some(a => a.ref === ref)});
+      return prunedKept({...doc, progress: [...(data ? [{ref, at: Date.now(), data}] : []), ...withoutProgress(doc, ref)]});
+    });
+  } catch (error) {
+    // What the file holds is known from now on, also when this session had not read it.
+    if (scopeIsCurrent(scope) && (sent || found)) progress.set(ref, sent ?? found);
+    return {ok: false, error};
+  }
+  if (!scopeIsCurrent(scope)) return {ok: false, error: new Error('The profile changed.')};
+  if (data) progress.set(ref, data);
+  else progress.delete(ref);
+  return {ok: true, data};
 }
 
 // The share request was answered from this wallet (this session, or kept for the profile): the
@@ -132,6 +214,7 @@ export function clearRequests() {
   open = [];
   shared = [];
   answered.clear();
+  progress.clear();
   closed.clear();
   keptScope = null;
   emit();
@@ -141,6 +224,18 @@ export function clearRequests() {
 
 export const openRequests = () => open;
 
+// The time (ms) a request expires, or null.
+const expiryOf = ({hex, link}) => {
+  if (link) return null;
+  try {
+    const times = parseRequestHex(hex).details.map(d => (d.data?.hasExpiryTime?.() ? d.data.expiryTime.toNumber() * 1000 : null)).filter(Number.isFinite);
+    return times.length ? Math.min(...times) : null;
+  } catch (e) {
+    return null;
+  }
+};
+
+// The open requests that have not expired; one that expires while Home shows it leaves by itself.
 export function useOpenRequests() {
   const [list, setList] = useState(open);
   useEffect(() => {
@@ -148,7 +243,22 @@ export function useOpenRequests() {
     setList(open);
     return () => listeners.delete(setList);
   }, []);
-  return list;
+  const times = useMemo(() => list.map(expiryOf), [list]);
+  // The clock moves at the next expiry and when the app comes to the front (a timer stops behind).
+  const [now, setNow] = useState(() => Date.now());
+  const next = times.reduce((soonest, t) => (t != null && t > now && (soonest == null || t < soonest) ? t : soonest), null);
+  useEffect(() => {
+    if (next == null) return undefined;
+    const tick = () => setNow(Date.now());
+    // setTimeout takes at most 2^31 - 1 ms; a later expiry waits in steps.
+    const timer = setTimeout(tick, Math.min(Math.max(next - Date.now(), 0) + 1, 2 ** 31 - 1));
+    const sub = AppState.addEventListener('change', state => state === 'active' && tick());
+    return () => {
+      clearTimeout(timer);
+      sub.remove();
+    };
+  }, [next, now]);
+  return useMemo(() => list.filter((r, i) => times[i] == null || times[i] > now), [list, times, now]);
 }
 
 // ---- Kept per profile -------------------------------------------------------------------------
@@ -162,7 +272,8 @@ export function useOpenRequests() {
 //   open:     [{hex, kind, title, body, receivedAt, humanPass}]: the request as it came (to open it
 //             again; every check of the sheet runs again then, as for a new scan) and the row's words.
 //   shared:   [{key, title, at, signedOnly, itemName}]: the Activity row's words only.
-//   answered: [{ref, at}]: a hash of each share request answered, so a copy offers no second Send.
+//   answered: [{ref, at}]: a hash of each request answered, so a copy offers no second Send.
+//   progress: [{ref, at, data}]: a request that sent a transaction and is not answered yet (above).
 // Bounds: the newest KEEP_SHARED_MAX shares and KEEP_ANSWERED_MAX marks (KEEP_ANSWERED_MAX_AGE_MS);
 // the newest KEEP_OPEN_MAX open requests, none older than KEEP_OPEN_MAX_AGE_MS or past its own
 // expiry. A read or write that fails changes nothing on screen: the rows of the session stay.
@@ -197,6 +308,7 @@ export const requestRef = hex => createHash('sha256').update(Buffer.from(String(
 
 const HEX_RE = /^[0-9a-f]+$/i;
 const KINDS = ['offer', 'pass', 'credential', 'share'];
+const isKind = kind => KINDS.includes(kind) || registry().isRequestKind(kind);
 const keptText = (v, max = 200) => (typeof v === 'string' && v ? v.slice(0, max) : null);
 const time = v => (Number.isFinite(v) && v > 0 ? v : null);
 
@@ -207,12 +319,16 @@ const keptOpenOf = r => ({
   body: keptText(r.body),
   receivedAt: r.receivedAt,
   humanPass: !!r.humanPassOf,
+  ...(r.link ? {link: r.link} : null),
+  ...(r.skipBackup ? {skipBackup: true} : null),
 });
 
 // The request's own expiry (no network): an expired request is not kept.
-const requestTimesHold = hex => {
+const requestTimesHold = (hex, link) => {
   try {
-    assertRequestTimesValid(parseRequestHex(hex));
+    const source = registry().openSource({hex, link});
+    if (source.link) source.link.assertInTime(source.request);
+    else assertRequestTimesValid(source.request);
     return true;
   } catch (e) {
     return false;
@@ -224,26 +340,31 @@ export function prunedKept(doc, now = Date.now()) {
   const d = doc && typeof doc === 'object' ? doc : {};
   const list = v => (Array.isArray(v) ? v : []);
   const answeredList = list(d.answered)
-    .filter(a => typeof a?.ref === 'string' && /^[0-9a-f]{32}$/.test(a.ref) && time(a.at) && now - a.at < KEEP_ANSWERED_MAX_AGE_MS)
-    .map(a => ({ref: a.ref, at: a.at}))
+    .filter(a => typeof a?.ref === 'string' && /^[0-9a-f]{32}$/.test(a.ref) && time(a.at) && (a.tx === true || now - a.at < KEEP_ANSWERED_MAX_AGE_MS))
+    .map(a => ({ref: a.ref, at: a.at, ...(a.tx === true ? {tx: true} : null)}))
     .sort((a, b) => b.at - a.at)
-    .slice(0, KEEP_ANSWERED_MAX);
+    // The marks of a sent transaction are never dropped (`tx`).
+    .filter((a, i, all) => a.tx || all.slice(0, i).filter(b => !b.tx).length < KEEP_ANSWERED_MAX);
   const answeredRefs = new Set(answeredList.map(a => a.ref));
   const sharedList = list(d.shared)
     .filter(e => typeof e?.key === 'string' && keptText(e.title) && time(e.at))
-    .map(e => ({key: e.key.slice(0, 80), title: keptText(e.title), at: e.at, signedOnly: e.signedOnly === true, itemName: keptText(e.itemName)}))
+    .map(e => ({key: e.key.slice(0, 80), title: keptText(e.title), at: e.at, signedOnly: e.signedOnly === true, itemName: keptText(e.itemName), ...(keptText(e.line) ? {line: keptText(e.line)} : null)}))
     .sort((a, b) => b.at - a.at)
     .slice(0, KEEP_SHARED_MAX);
   const seen = new Set();
   const openList = list(d.open)
-    .filter(r => typeof r?.hex === 'string' && r.hex.length <= KEEP_HEX_MAX && HEX_RE.test(r.hex) && KINDS.includes(r.kind) && keptText(r.title))
+    .filter(r => typeof r?.hex === 'string' && r.hex.length <= KEEP_HEX_MAX && HEX_RE.test(r.hex) && isKind(r.kind) && keptText(r.title))
     .filter(r => time(r.receivedAt) && now - r.receivedAt < KEEP_OPEN_MAX_AGE_MS)
     .filter(r => !seen.has(r.hex) && seen.add(r.hex))
-    .filter(r => !answeredRefs.has(requestRef(r.hex)) && redesignRouteFor(r.hex) && requestTimesHold(r.hex))
-    .map(r => ({hex: r.hex, kind: r.kind, title: keptText(r.title), body: keptText(r.body), receivedAt: r.receivedAt, humanPass: r.humanPass === true}))
+    .filter(r => !answeredRefs.has(requestRef(r.hex)) && redesignRouteFor(r.hex, r.link) && !registry().holdsSecret(r) && requestTimesHold(r.hex, r.link))
+    .map(r => ({hex: r.hex, kind: r.kind, title: keptText(r.title), body: keptText(r.body), receivedAt: r.receivedAt, humanPass: r.humanPass === true, ...(typeof r.link === 'string' ? {link: r.link} : null), ...(r.skipBackup === true ? {skipBackup: true} : null)}))
     .sort((a, b) => b.receivedAt - a.receivedAt)
     .slice(0, KEEP_OPEN_MAX);
-  return {v: 1, open: openList, shared: sharedList, answered: answeredList};
+  // No count limit: a dropped entry could let a payment go out twice.
+  const progressList = list(d.progress)
+    .filter(p => typeof p?.ref === 'string' && /^[0-9a-f]{32}$/.test(p.ref) && time(p.at) && p.data && typeof p.data === 'object')
+    .map(p => ({ref: p.ref, at: p.at, data: p.data}));
+  return {v: 1, open: openList, shared: sharedList, answered: answeredList, ...(progressList.length ? {progress: progressList} : null)};
 }
 
 const scopeIsCurrent = scope => {
@@ -295,6 +416,7 @@ export async function loadKeptRequests(scope) {
   if (keptScope !== scope || !scopeIsCurrent(scope)) return false;
   const kept = prunedKept(doc);
   for (const a of kept.answered) if (!answered.has(a.ref)) answered.set(a.ref, a.at);
+  for (const p of kept.progress || []) if (!progress.has(p.ref) && !answered.has(p.ref)) progress.set(p.ref, p.data);
   const sharedKeys = new Set(shared.map(e => e.key));
   const addShared = kept.shared.filter(e => !sharedKeys.has(e.key));
   if (addShared.length) {
@@ -304,7 +426,7 @@ export async function loadKeptRequests(scope) {
   const openHex = new Set(open.map(r => r.hex));
   const addOpen = kept.open
     .filter(r => !openHex.has(r.hex) && !closed.has(r.hex) && !answered.has(requestRef(r.hex)))
-    .map(({humanPass, ...r}) => ({...r, route: redesignRouteFor(r.hex), ...(humanPass ? {humanPassOf: scope.accountHash} : null)}));
+    .map(({humanPass, ...r}) => ({...r, route: redesignRouteFor(r.hex, r.link), ...(humanPass ? {humanPassOf: scope.accountHash} : null)}));
   if (addOpen.length) {
     open = [...open, ...addOpen].sort((a, b) => (b.receivedAt ?? 0) - (a.receivedAt ?? 0));
     emit();

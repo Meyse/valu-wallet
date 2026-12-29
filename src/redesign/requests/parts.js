@@ -1,0 +1,446 @@
+// The shared parts of every request sheet, taken out of the built Share Request
+// (credentials/ShareRequest.js, which uses them too; DESIGN.md, "Request sheets"). A type builds its page
+// from these parts only, so every request has one look: who asks, the heading, the ID that answers,
+// cards of rows, facts, an amount, a notice, and the states (loading, a problem, no fitting ID).
+import React, {Children, useContext, useState} from 'react';
+import {ReactReduxContext} from 'react-redux';
+import {ActivityIndicator, Pressable, StyleSheet, View} from 'react-native';
+import {Text, useStacked} from '../components/Text';
+import Icon from '../components/Icon';
+import ValuButton from '../components/ValuButton';
+import {rippleClip, useRipples} from '../components/press';
+import {radius, type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
+import {ProfileIcon, ProfilePhoto} from '../accounts/AccountUi';
+import {profileShown} from '../accounts/accountList';
+import {useProfileLook} from '../state/profileLook';
+import {signedAtText} from '../credentials/shareFields';
+
+const initialOf = name => (name || '?').charAt(0).toUpperCase();
+
+// ---- Who asks ---------------------------------------------------------------------------------
+
+// The words under the name. Only a request that passed every check is 'valid'. 'unsigned': an invoice
+// or a link that carries no signature. 'invalid': the signature check failed; no name is shown then.
+export const SIGNATURE = {valid: 'Signature valid', unsigned: 'Not signed', invalid: 'Signature not valid'};
+
+// A pill with the tile, the name, the result of the signature check and a lock. With onPress a tap
+// opens the Requester page (chevron); in the confirm and result sheets it is plain (no sheet on a
+// sheet).
+export function RequesterPill({name, onPress, signature = 'valid', testID = 'request-requester'}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
+  const words = SIGNATURE[signature];
+  const spoken = `${name}, ${words.charAt(0).toLowerCase()}${words.slice(1)}`;
+  const content = (
+    <>
+      <View style={styles.requesterTile}>
+        <Text style={[type.label, styles.text]}>{signature === 'invalid' ? '?' : initialOf(name)}</Text>
+      </View>
+      <View style={styles.flex}>
+        <Text style={[type.label, styles.text]} numberOfLines={1} ellipsizeMode="middle">
+          {name}
+        </Text>
+        <Text style={[type.caption, signature === 'invalid' ? styles.errorText : styles.muted]}>{words}</Text>
+      </View>
+      {signature === 'valid' ? <Icon name="lockSmall" /> : null}
+      {onPress ? <Icon name="chevronRightSmall" /> : null}
+    </>
+  );
+  if (!onPress) {
+    return (
+      <View style={styles.requester} accessible accessibilityLabel={spoken} testID={testID}>
+        {content}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={spoken}
+      accessibilityHint="Shows who asks"
+      android_ripple={RIPPLE}
+      style={[rippleClip, styles.requester]}
+      testID={testID}>
+      {content}
+    </Pressable>
+  );
+}
+
+// The Requester page, one level down: only what the wallet knows from the request. A row with no data
+// is left out. signer: {identityID, systemID, systemName, sigtime}. extra: more rows ({label, value}).
+export function RequesterPage({name, signature = 'valid', signer, destination, extra = [], testID = 'request-requester-rows'}) {
+  const styles = useStyles();
+  const s = signer ?? {};
+  const rows = [
+    s.identityID ? {label: 'ID address', value: s.identityID} : null,
+    signedAtText(s.sigtime) ? {label: 'Signed', value: signedAtText(s.sigtime)} : null,
+    s.systemName && s.systemName !== s.systemID ? {label: 'Network', value: s.systemName} : null,
+    destination?.host ? {label: 'The answer goes to', value: destination.host} : null,
+    ...extra,
+  ].filter(Boolean);
+  return (
+    <>
+      <View style={styles.requesterHead}>
+        <View style={[styles.requesterTile, styles.requesterTileLarge]}>
+          <Text style={[type.titleSmall, styles.text]}>{initialOf(name)}</Text>
+        </View>
+        <Text style={[type.titleSmall, styles.text, styles.center]}>{name}</Text>
+        <Text style={[type.body, styles.muted]}>{SIGNATURE[signature]}</Text>
+      </View>
+      {rows.length ? <FactsCard rows={rows} testID={testID} /> : null}
+      <Text style={[type.body, styles.muted]}>
+        {signature === 'valid' ? 'Valu Wallet checked the signature of this request.' : 'This request has no signature, so Valu Wallet cannot check who made it.'}
+      </Text>
+    </>
+  );
+}
+
+// ---- Heading ----------------------------------------------------------------------------------
+
+// "Request: <what>" and one line under it.
+export function Heading({title, body, titleTestID = 'request-headline', bodyTestID = 'request-summary'}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.headline}>
+      <Text style={[type.titleSmall, styles.text]} accessibilityRole="header" testID={titleTestID}>
+        {title}
+      </Text>
+      {body ? (
+        <Text style={[type.body, styles.muted]} testID={bodyTestID}>
+          {body}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+// ---- The ID that answers ----------------------------------------------------------------------
+
+// The open profile (photo, name, icon), read once from the store: a sheet does not outlive a profile
+// switch (the session check at the tap). No store (unit tests): null.
+export function useOpenProfile() {
+  const active = useContext(ReactReduxContext)?.store?.getState?.()?.authentication?.activeAccount ?? null;
+  const look = useProfileLook(active?.accountHash ?? null);
+  return active ? profileShown({id: active.id, accountHash: active.accountHash}, look) : null;
+}
+
+// The profile photo, the profile name, the ID that signs the answer, and the profile icon. One screen
+// reader element. verb: what the ID does ("Share as", "Sign in as"). onPress: more than one ID fits,
+// a tap opens the choice page.
+export function IdRow({identity, verb = 'Answer as', onPress, testID = 'request-id'}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
+  const profile = useOpenProfile();
+  const named = !!profile?.name && profile.name !== identity.name;
+  const spoken = `${verb} ${identity.name}${named ? `, profile ${profile.name}` : ''}`;
+  const content = (
+    <>
+      <ProfilePhoto size={40} uri={profile?.photo ?? null} name={profile?.name ?? identity.name} />
+      <View style={styles.flex}>
+        <Text style={[type.label, styles.text]}>{named ? profile.name : identity.name}</Text>
+        {named ? (
+          <Text style={[type.bodySmall, styles.muted]} numberOfLines={1} ellipsizeMode="middle">
+            {identity.name}
+          </Text>
+        ) : null}
+      </View>
+      {profile?.icon ? <ProfileIcon icon={profile.icon} size={32} /> : null}
+      {onPress ? <Icon name="chevronRightSmall" /> : null}
+    </>
+  );
+  if (!onPress) {
+    return (
+      <View style={styles.idRow} accessible accessibilityLabel={spoken} testID={testID}>
+        {content}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={spoken}
+      accessibilityHint="Shows your other IDs that can answer"
+      android_ripple={RIPPLE}
+      style={[rippleClip, styles.idRow]}
+      testID={testID}>
+      {content}
+    </Pressable>
+  );
+}
+
+// One choice of a list (an ID, a currency): a radio with a soft fill, a full outline and a check.
+export function Choice({label, detail, selected, onPress, testID}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{checked: selected}}
+      testID={testID}
+      android_ripple={RIPPLE}
+      style={[rippleClip, styles.choice, selected && styles.choiceSelected]}>
+      <View style={styles.flex}>
+        <Text style={[type.label, styles.text]} numberOfLines={1} ellipsizeMode="middle">
+          {label}
+        </Text>
+        {detail ? (
+          <Text style={[type.caption, styles.muted]} numberOfLines={1}>
+            {detail}
+          </Text>
+        ) : null}
+      </View>
+      {selected ? <Icon name="checkDisc" /> : null}
+    </Pressable>
+  );
+}
+
+// ---- Cards ------------------------------------------------------------------------------------
+
+// A card of rows with a line between them. Empty children are left out.
+export function RowsCard({children, testID}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.rows} testID={testID}>
+      {Children.toArray(children).map((child, index) => (
+        <View key={child.key ?? index} style={index > 0 && styles.rowDivider}>
+          {child}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+const LONG_TOKEN = /\S{18,}/;
+
+// The disc colours of a row: a thing that happens or leaves, a key or a lock, a risk, a quiet fact.
+const DISC = {action: 'actionReceive', key: 'actionSell', warning: 'discWarning', quiet: 'discQuiet', share: 'actionBuy'};
+
+// One thing that happens or leaves the phone: a 32 round tile, the label, the value under it, and a
+// word at the right ("Required", "High risk"). A long value with no spaces shows on one line,
+// shortened in the middle; a tap shows it in full. `sub`: the exact value when the row shows a
+// friendly word for it. onPress: opens a page one level down (chevron). One screen reader element.
+export function InfoRow({icon = 'lockSmall', tone = 'action', label, value, sub, word, wordTone, onPress, hint = 'Shows details', testID = 'request-row'}) {
+  const colors = useColors();
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
+  const [open, setOpen] = useState(false);
+  // Large system text (130 % and up): the word goes under the value, so the value keeps the width.
+  const stacked = useStacked();
+  const wordText = word ? <Text style={[type.bodySmall, wordTone === 'warning' ? styles.warningText : styles.muted]}>{word}</Text> : null;
+  const long = !onPress && (LONG_TOKEN.test(value ?? '') || (!!sub && LONG_TOKEN.test(sub)));
+  const spoken = [label, value, sub, word ? word.toLowerCase() : null].filter(Boolean).join(', ');
+  const press = onPress ?? (long ? () => setOpen(o => !o) : undefined);
+  const oneLine = long && !open ? 1 : undefined;
+  return (
+    // No `disabled` on a row that does not expand: a screen reader would read it as dimmed.
+    <Pressable
+      onPress={press}
+      accessible
+      accessibilityRole={press ? 'button' : 'text'}
+      accessibilityLabel={spoken}
+      accessibilityHint={onPress ? hint : long ? (open ? 'Shortens the value' : 'Shows the full value') : undefined}
+      android_ripple={press ? RIPPLE : undefined}
+      style={[rippleClip, styles.infoRow]}
+      testID={testID}>
+      <View style={[styles.disc, {backgroundColor: colors[DISC[tone] ?? DISC.action]}]}>
+        <Icon name={icon} size={20} color={colors.textOnAccent} />
+      </View>
+      <View style={styles.infoText}>
+        <Text style={[type.label, styles.text]}>{label}</Text>
+        {value ? (
+          <Text style={[type.body, styles.muted]} numberOfLines={oneLine} ellipsizeMode="middle">
+            {value}
+          </Text>
+        ) : null}
+        {sub ? (
+          <Text style={[type.caption, styles.muted]} numberOfLines={oneLine} ellipsizeMode="middle">
+            {sub}
+          </Text>
+        ) : null}
+        {stacked ? wordText : null}
+      </View>
+      {stacked ? null : wordText}
+      {onPress ? <Icon name="chevronRightSmall" /> : null}
+    </Pressable>
+  );
+}
+
+// One fact: the label at the left, the value at the right. A long value with no spaces (a hex ID, an
+// i-address, an ID name) shows on its own line under the label, shortened in the middle; a tap shows it
+// in full. `sub`: a second line (the i-address under an identity's name). `note`: a sentence under it.
+// Large system text (useStacked, 130 % and up): a short value goes on its own line under the label,
+// at full width. Side by side, the value had less than half the row and broke inside a word.
+export function FactRow({label, value, sub, note, noteTestID}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
+  const [open, setOpen] = useState(false);
+  const stacked = useStacked();
+  const long = LONG_TOKEN.test(value) || (!!sub && LONG_TOKEN.test(sub));
+  if (!long && !sub) {
+    return (
+      <View style={stacked ? styles.factStacked : styles.fact}>
+        <Text style={[type.body, styles.muted, !stacked && styles.factLabel]}>{label}</Text>
+        <Text style={[type.bodyStrong, styles.text, !stacked && styles.factValue]}>{value}</Text>
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      onPress={() => long && setOpen(o => !o)}
+      disabled={!long}
+      accessibilityRole={long ? 'button' : undefined}
+      accessibilityHint={long ? (open ? 'Shortens the value' : 'Shows the full value') : undefined}
+      android_ripple={RIPPLE}
+      style={[rippleClip, styles.factStacked]}>
+      <Text style={[type.body, styles.muted]}>{label}</Text>
+      <Text style={[type.bodyStrong, styles.text]} numberOfLines={open ? undefined : 1} ellipsizeMode="middle">
+        {value}
+      </Text>
+      {sub ? (
+        <Text style={[type.caption, styles.muted]} numberOfLines={open ? undefined : 1} ellipsizeMode="middle">
+          {sub}
+        </Text>
+      ) : null}
+      {note ? (
+        <Text style={[type.caption, styles.muted]} testID={noteTestID}>
+          {note}
+        </Text>
+      ) : null}
+    </Pressable>
+  );
+}
+
+// A card of facts: [{label, value, sub}]. Fee, total, expiry, network.
+export function FactsCard({rows, testID = 'request-facts'}) {
+  const list = (rows || []).filter(Boolean);
+  if (!list.length) return null;
+  return (
+    <RowsCard testID={testID}>
+      {list.map(r => (
+        <FactRow key={r.label} {...r} />
+      ))}
+    </RowsCard>
+  );
+}
+
+// ---- Amount and notice --------------------------------------------------------------------------
+
+// The amount of a payment or a claim: a label, the number with its currency, and one line under it.
+export function Amount({label = 'Amount', value, unit, note, testID = 'request-amount'}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.amount} accessible accessibilityLabel={[`${label} ${value} ${unit}`, note].filter(Boolean).join(', ')} testID={testID}>
+      <Text style={[type.body, styles.muted]}>{label}</Text>
+      <View style={styles.amountLine}>
+        <Text style={[type.display, styles.text]}>{value}</Text>
+        <Text style={[type.titleSmall, styles.text]}>{unit}</Text>
+      </View>
+      {note ? <Text style={[type.body, styles.muted]}>{note}</Text> : null}
+    </View>
+  );
+}
+
+// A sentence the user must read before the tap, with an optional action ({label, onPress, testID}).
+export function Notice({text, action, testID = 'request-notice'}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.notice} testID={testID} accessibilityLiveRegion="polite">
+      <Text style={[type.body, styles.text]}>{text}</Text>
+      {action ? <ValuButton label={action.label} variant="subtle" onPress={action.onPress} testID={action.testID} /> : null}
+    </View>
+  );
+}
+
+// ---- States -----------------------------------------------------------------------------------
+
+export function LoadingState({testID = 'request-loading'}) {
+  const colors = useColors();
+  return <ActivityIndicator color={colors.text} accessibilityLabel="Loading" testID={testID} />;
+}
+
+// The one look of every page that has no answer: refused, expired, offline, not supported, no
+// fitting ID, reply not delivered, result not known (requests/problems.js has the words). The buttons
+// are in the footer of the sheet.
+export function ProblemState({title, text, children, testID = 'request-problem'}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.problem} testID={testID} accessibilityLiveRegion="polite">
+      <Icon name="shieldAlertYellow" />
+      <Text style={[type.title, styles.text]} accessibilityRole="header">
+        {title}
+      </Text>
+      <Text style={[type.body, styles.muted]}>{text}</Text>
+      {children}
+    </View>
+  );
+}
+
+// A send error, pinned above the button of the page.
+export function SheetError({children, testID = 'request-error'}) {
+  const styles = useStyles();
+  return children ? (
+    <Text style={[type.body, styles.sendError]} accessibilityLiveRegion="polite" testID={testID}>
+      {children}
+    </Text>
+  ) : null;
+}
+
+const useStyles = themedStyles(colors => ({
+  flex: {flex: 1},
+  text: {color: colors.text},
+  muted: {color: colors.textSecondary},
+  errorText: {color: colors.error},
+  warningText: {color: colors.highlight},
+  center: {textAlign: 'center'},
+  // The requester pill (Figma item row): 58 high, padding 8 12 8 8, 1 px light line, radius 20, no
+  // fill; on the first page the whole pill is the touch target.
+  requester: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 58,
+    paddingVertical: 8,
+    paddingLeft: 8,
+    paddingRight: 12,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+  },
+  requesterTile: {width: 40, height: 40, borderRadius: 12, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center'},
+  requesterTileLarge: {width: 56, height: 56, borderRadius: 14},
+  requesterHead: {alignItems: 'center', gap: 8},
+  headline: {gap: 4},
+  // The ID that answers: photo, names, profile icon (Figma: no card, 16 at the sides).
+  idRow: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, minHeight: 48},
+  choice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  choiceSelected: {backgroundColor: colors.fillChosenAccent, borderColor: colors.accent},
+  rows: {borderRadius: radius.lg, backgroundColor: colors.fillSubtle, paddingHorizontal: 16},
+  rowDivider: {borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border},
+  // A row in the Figma request form: a 32 round tile, label and value, a word at the right.
+  infoRow: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, minHeight: 64},
+  disc: {width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center'},
+  infoText: {flex: 1, gap: 2},
+  fact: {flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingVertical: 12},
+  factStacked: {gap: 4, paddingVertical: 12},
+  factLabel: {flexShrink: 0, maxWidth: '45%'},
+  factValue: {flex: 1, textAlign: 'right'},
+  amount: {gap: 4},
+  // The number and its currency wrap at a large text size.
+  amountLine: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', gap: 8},
+  notice: {gap: 12, padding: 16, borderRadius: radius.md, backgroundColor: colors.fillSubtle},
+  problem: {gap: 12, alignItems: 'flex-start'},
+  // width: in the Android button row the message keeps a line of its own, above the buttons.
+  sendError: {color: colors.error, textAlign: 'center', width: '100%'},
+}));

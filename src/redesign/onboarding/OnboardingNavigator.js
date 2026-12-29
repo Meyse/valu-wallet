@@ -175,7 +175,8 @@ export default function OnboardingNavigator({navigation, route: shellRoute, mode
   // While "Wallet ready" holds onboarding open, the account is signed in but the root stack has no
   // signed-in route yet: a deep link would not get back. It stays in the store, and Home opens it.
   const hold = useHoldOnboarding();
-  useDeeplinkForward(hold || add ? null : navigation);
+  // A request with a new sheet waits during the whole setup; Home opens it.
+  useDeeplinkForward(hold || add ? null : navigation, {waiting: true});
 
   return (
     <BackdropSourceContext.Provider value={root}>

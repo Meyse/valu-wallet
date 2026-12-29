@@ -1,0 +1,651 @@
+// The one sheet of every request type (DESIGN.md, "Request sheets"): the checks, who asks, the ID that
+// answers, the page of the type, the confirm sheet, one signed reply and the result. What differs per
+// type comes from its file (registry.js has the contract). A request with more than one step shows the
+// steps first, then a page for each step that needs one, in the order of the request.
+// Bound to the request it opened with: a later request never changes an open review (getId in
+// home/HomeShell.js gives each its own screen).
+import React, {useContext, useEffect, useMemo, useRef, useState} from 'react';
+import {ReactReduxContext} from 'react-redux';
+import {BackHandler, View} from 'react-native';
+import Sheet from '../components/Sheet';
+import Icon from '../components/Icon';
+import {NATIVE_SHEET} from '../components/nativeSheet';
+import {Text} from '../components/Text';
+import {type as textType} from '../theme/tokens';
+import {themedStyles} from '../theme/theme';
+import SheetScreen, {SheetButton} from '../credentials/SheetScreen';
+import {
+  assertRequestTimesValid,
+  CHECK_TIME_LIMIT_MS,
+  closeRequest,
+  dropUnnamedRequest,
+  isNetworkFailure,
+  keptRequestsSettled,
+  markAnswered,
+  progressOf,
+  rememberAnswered,
+  rememberRequest,
+  requestAnswered,
+  validateIncomingRequest,
+  withTimeLimit,
+} from '../credentials/credentialRequests';
+import {answeringIdentities} from '../credentials/shareResponse';
+import {useIdentityNamesOn} from '../credentials/identityNames';
+import {NETWORK_SYSTEM} from '../credentials/credentialOffer';
+import {useLinkedIdentities} from '../credentials/useLinkedIdentities';
+import {assertResponseDestination, describeDestination, sendDeadlineFromNow} from './delivery';
+import {idKey, neededIds, parentOfIdentity, systemOfChain} from './identity';
+import {createSheetPages} from './pages';
+import {Choice, FactsCard, Heading, IdRow, InfoRow, LoadingState, Notice, ProblemState, RequesterPage, RequesterPill, RowsCard, SheetError} from './parts';
+import {PROBLEM, problemOf} from './problems';
+import {openSource, REQUEST_ROUTE, STEPS_KIND} from './registry';
+import {createRun} from './runRequest';
+import newId from './types/newId';
+import {inOrder} from './words';
+
+const PAGES = createSheetPages('Request', {main: null, requester: 'Requester', ids: 'Choose an ID', detail: null});
+const UNKNOWN_REQUESTER = 'Unknown requester';
+
+// Every check of the old screens before a request shows, then who asked.
+async function checkGeneric(request) {
+  await validateIncomingRequest(request);
+  // A POST address the wallet cannot send to: refused now, not after the user signs.
+  assertResponseDestination(request);
+  if (!request.isSigned()) return {name: UNKNOWN_REQUESTER, signature: 'unsigned', signer: {}};
+  const {getSignedRequestDisplayProps} = require('../../utils/deeplink/handlers/requestDisplayUtils');
+  const p = await getSignedRequestDisplayProps(request);
+  return {
+    name: p.signerFqn || p.signerIdentityID || UNKNOWN_REQUESTER,
+    signature: 'valid',
+    signer: {identityID: p.signerIdentityID, systemID: p.signerSystemID, systemName: p.signerSystemName, sigtime: p.sigtime},
+  };
+}
+
+// What the user reads when the reply was not delivered. after: a step of this request went through.
+function notDelivered(error, after) {
+  const known = problemOf(error);
+  const own = error?.plain || error?.code === 'SEND_TIMEOUT' || error?.code === 'SEND_RESULT_UNKNOWN' || /^(The answer was|No app on this phone|The signed response)/.test(error?.message ?? '');
+  const reason = known.kind === 'expired' ? 'The request expired before the answer went out.' : isNetworkFailure(error) ? PROBLEM.offline.text : own ? error.message : 'Valu Wallet could not sign or send the answer. Try again.';
+  return {
+    kind: 'undelivered',
+    title: 'Answer not delivered',
+    text: after ? `${reason} What you approved before went through. Valu Wallet does not do it again.` : reason,
+    retry: known.kind !== 'expired',
+    final: known.kind === 'expired',
+  };
+}
+
+// The hex, the link and the profile are fixed when the sheet opens.
+export default function RequestSheet({navigation, route}) {
+  const [{hex, link, skipBackup}] = useState(() => ({hex: route.params?.requestHex, link: route.params?.link ?? null, skipBackup: route.params?.skipBackup === true}));
+  const reduxStore = useContext(ReactReduxContext)?.store;
+  // The profile and its session: a lock or a switch ends the review, also when the same profile opens
+  // again.
+  const [{owner, sessionScope}] = useState(() => {
+    const state = reduxStore?.getState?.();
+    const {captureSessionScope} = require('../../actions/actions/updates/sessionRequests');
+    return state?.authentication ? {owner: state.authentication.activeAccount?.accountHash ?? null, sessionScope: captureSessionScope(state)} : {owner: null, sessionScope: null};
+  });
+  const source = useMemo(() => {
+    try {
+      return openSource({hex, link, skipBackup});
+    } catch (e) {
+      return null;
+    }
+  }, [hex, link, skipBackup]);
+  const request = source?.request ?? null;
+  const steps = useMemo(() => (source?.plan.kind === 'steps' ? source.plan.steps : []), [source]);
+  const linkType = source?.link ?? null;
+  const secret = steps.some(s => s.type.secret);
+  const needsId = steps.some(s => s.type.needsId);
+  const combined = steps.length > 1;
+  const single = combined ? null : steps[0]?.type;
+
+  const linked = useLinkedIdentities();
+  // {phase: 'checking' | 'ready' | 'problem', requester, views, problem}
+  const [check, setCheck] = useState({phase: 'checking'});
+  // Try again runs every check and lookup again.
+  const [attempt, setAttempt] = useState(0);
+  const [answering, setAnswering] = useState({loaded: false, ids: [], unchecked: []});
+  const [pickedKey, setPickedKey] = useState(null);
+  // What each step needs from the network: {[pos]: {key, data}} (key: the attempt and the ID it is for).
+  const [loads, setLoads] = useState({});
+  const [choices, setChoices] = useState({});
+  // The step whose page shows; null: the list of steps.
+  const [pos, setPos] = useState(null);
+  const [view, setView] = useState('main');
+  const [detailParam, setDetailParam] = useState(null);
+  // The confirm sheet: {pos, args, ...words}: what it shows is what the step gets.
+  const [confirm, setConfirm] = useState(null);
+  const [send, setSend] = useState({phase: 'idle'});
+  const deadlineRef = useRef(0);
+  const runRef = useRef(null);
+  // The next check starts a new run from what is kept (another review went on meanwhile).
+  const renewRun = useRef(false);
+  const busy = useRef(false);
+  const leaving = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const destination = useMemo(() => {
+    if (!request) return null;
+    try {
+      return linkType ? linkType.destinationOf(request) : describeDestination(request);
+    } catch (e) {
+      return null;
+    }
+  }, [request, linkType]);
+  const repeats = useMemo(() => {
+    try {
+      return !!request && steps.length > 0 && steps.every(s => s.type.repeats?.(request) === true);
+    } catch (e) {
+      return false;
+    }
+  }, [request, steps]);
+
+  const assertTimes = () => (linkType ? linkType.assertInTime(request) : assertRequestTimesValid(request));
+
+  // 1. The checks.
+  useEffect(() => {
+    let alive = true;
+    deadlineRef.current = Date.now() + CHECK_TIME_LIMIT_MS;
+    (async () => {
+      if (!source) return setCheck({phase: 'problem', problem: PROBLEM.invalid});
+      if (source.plan.kind !== 'steps') return setCheck({phase: 'problem', problem: PROBLEM.unsupported});
+      setCheck({phase: 'checking'});
+      try {
+        const requester = await withTimeLimit(linkType ? linkType.check(request) : checkGeneric(request));
+        // The answered marks and the sent transactions of this profile are known after this.
+        await keptRequestsSettled();
+        if (!alive) return;
+        if (!repeats && requestAnswered(hex)) return setCheck({phase: 'problem', problem: PROBLEM.answered, requester});
+        const views = steps.map(s => s.type.read({request, detail: s.detail, index: s.index}));
+        if (!runRef.current || renewRun.current) runRef.current = createRun({hex, owner, steps, link: linkType, saved: progressOf(hex)});
+        renewRun.current = false;
+        if (!secret && !leaving.current) {
+          const first = {view: views[0], requester, destination, request};
+          rememberRequest(
+            hex,
+            {
+              route: REQUEST_ROUTE,
+              kind: combined ? STEPS_KIND : steps[0].type.id,
+              title: requester.name,
+              body: combined ? `Asks you to ${inOrder(steps.map(s => s.type.verb))}` : steps[0].type.homeLine(first),
+              ...(link ? {link} : null),
+              skipBackup,
+            },
+            owner,
+          );
+        }
+        if (runRef.current.isUnknown()) return setCheck({phase: 'problem', problem: PROBLEM.notKnown, requester});
+        setCheck({phase: 'ready', requester, views});
+      } catch (e) {
+        if (alive) setCheck({phase: 'problem', problem: problemOf(e)});
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [source, request, steps, linkType, hex, link, owner, skipBackup, attempt, repeats, combined, secret, destination]);
+  const ready = check.phase === 'ready';
+
+  // 2. The IDs that may answer. The lookups run only after the checks: they show the network the IDs.
+  useEffect(() => {
+    if (!ready || !needsId || !linked.loaded) return undefined;
+    let alive = true;
+    setAnswering(a => ({...a, loaded: false}));
+    const left = () => Math.max(0, deadlineRef.current - Date.now());
+    const constrained = linkType ? (linkType.constraintsOf?.(request) ?? {details: []}) : request;
+    answeringIdentities({
+      request: constrained,
+      ids: linked.ids,
+      systemOf: systemOfChain,
+      parentOf: (systemID, iAddress) => withTimeLimit(parentOfIdentity(systemID, iAddress), left()),
+    }).then(
+      ({ids, unchecked}) => alive && setAnswering({loaded: true, ids: ids.map(i => ({...i, systemID: systemOfChain(i.chainId)})), unchecked}),
+      () => alive && setCheck(c => ({...c, phase: 'problem', problem: PROBLEM.unsupported})),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [ready, needsId, linked, request, linkType]);
+
+  const run = runRef.current;
+  // An ID and choices that a sent transaction already used stay for the rest of the request.
+  const keptKey = ready ? run?.identityKey() ?? null : null;
+  // Every step must take the ID that signs (an ID change: the ID it changes).
+  const ids = ready
+    ? answering.ids.filter(i => steps.every((s, p) => !s.type.allowsId || s.type.allowsId({request, detail: s.detail, view: check.views[p], identity: i})))
+    : answering.ids;
+  const shownKey = keptKey ?? (ids.some(i => idKey(i) === pickedKey) ? pickedKey : ids.length ? idKey(ids[0]) : null);
+  const identity = needsId ? ids.find(i => idKey(i) === shownKey) ?? null : null;
+  const identityKey = identity ? idKey(identity) : null;
+  const idReady = !needsId || (linked.loaded && answering.loaded);
+
+  const loadKey = `${attempt}|${identityKey ?? ''}`;
+  const loadedOf = p => (loads[p]?.key === loadKey ? loads[p].data : null);
+  const argsOf = p => {
+    const step = steps[p];
+    return {
+      request,
+      detail: step.detail,
+      index: step.index,
+      view: check.views[p],
+      loaded: loadedOf(p),
+      choice: run?.choiceAt(p) ?? choices[p] ?? {},
+      setChoice: patch => setChoices(c => ({...c, [p]: {...c[p], ...patch}})),
+      identity,
+      requester: check.requester,
+      destination,
+      openDetail: null,
+    };
+  };
+
+  // 3. What the steps need from the network. Not for a step that is done: it uses what it kept.
+  useEffect(() => {
+    if (!ready || !idReady || (needsId && !identity)) return undefined;
+    let alive = true;
+    setLoads({});
+    steps.forEach((step, p) => {
+      if (!step.type.load || run.wasDone(p)) return;
+      withTimeLimit(
+        Promise.resolve().then(() => step.type.load(argsOf(p))),
+        CHECK_TIME_LIMIT_MS,
+      ).then(
+        data => alive && setLoads(l => ({...l, [p]: {key: loadKey, data}})),
+        e => alive && setCheck(c => ({...c, phase: 'problem', problem: problemOf(e)})),
+      );
+    });
+    return () => {
+      alive = false;
+    };
+    // The arguments of load are all fixed by these.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, idReady, loadKey, steps]);
+  const isLoaded = p => !steps[p].type.load || run?.wasDone(p) || loads[p]?.key === loadKey;
+
+  const requesterName = check.requester?.name ?? UNKNOWN_REQUESTER;
+  // The steps of a request that sent a transaction before and was not answered: these go again without a
+  // question (they get what they kept), then the first open one shows.
+  const resume = ready && !!run?.hasSent() && send.phase !== 'done';
+  const shownPos = combined ? pos : steps.length ? 0 : null;
+
+  // The first problem that stops the page.
+  let problem = check.phase === 'problem' ? check.problem : send.problem ?? null;
+  if (!problem && ready && idReady && needsId && !identity) {
+    problem = answering.unchecked.length ? PROBLEM.offline : {
+      kind: 'noId',
+      title: 'No ID for this request',
+      text: keptKey ? 'The ID you used for this request is not in this profile now.' : linked.ids.length ? 'No ID in this profile may answer this request.' : 'This profile has no VerusID to answer with.',
+    };
+  }
+  const waitsForSteps = !problem && ready && idReady && steps.some((s, p) => !isLoaded(p));
+  const loading = !problem && (!ready || !idReady || waitsForSteps);
+  // Ready to go on with a request that sent a transaction before.
+  if (resume && !loading && !problem && send.phase === 'idle' && steps.every((s, p) => run.wasDone(p))) problem = notDelivered({plain: true, message: 'The answer did not go out yet.'}, true);
+  const working = send.phase === 'working';
+
+  const close = () => {
+    if (!busy.current) navigation.goBack();
+  };
+
+  // The steps of `list` in order, then the next page or the reply.
+  // fixed: the arguments that the confirm sheet showed.
+  // shown: a problem page that stays while its Try again runs.
+  const go = async (list, fixed = null, shown = null) => {
+    if (busy.current) return;
+    busy.current = true;
+    const store = require('../../store').default;
+    const {sessionScopeIsCurrent} = require('../../actions/actions/updates/sessionRequests');
+    const assertActive = () => {
+      if (!mounted.current || !sessionScopeIsCurrent(store.getState(), sessionScope)) throw Object.assign(new Error('The profile changed.'), {code: 'SESSION_CHANGED'});
+    };
+    let delivering = false;
+    try {
+      assertActive();
+      // Answered meanwhile (another sheet of the same request), or expired while the sheet was open.
+      if (!repeats && requestAnswered(hex)) throw Object.assign(new Error('Answered'), {problem: PROBLEM.answered});
+      if (!run.hasSent()) assertTimes();
+      setSend({phase: 'working', problem: shown});
+      for (const p of list) {
+        if (run.answered(p)) continue;
+        await run.answer(p, {
+          args: fixed && fixed.pos === p ? fixed.args : argsOf(p),
+          identityKey,
+          sessionScope,
+          assertActive,
+          assertInTime: assertTimes,
+          resumed: run.wasDone(p),
+        });
+      }
+      const next = run.next();
+      if (next != null) {
+        assertActive();
+        setConfirm(null);
+        setSend({phase: 'idle'});
+        setPos(next);
+        return;
+      }
+      delivering = true;
+      const delivered = await run.deliver({request, identity, sessionScope, assertActive, deadline: sendDeadlineFromNow()});
+      // Kept also when the sheet is gone by now: the answer is out.
+      const values = run.values();
+      const lines = steps.map((s, p) => s.type.activityLine?.({...argsOf(p), value: values[p], delivered}) ?? null).filter(Boolean);
+      rememberAnswered(hex, {requester: requesterName, line: lines.length > 1 ? `You finished ${lines.length} steps` : lines[0] ?? null, repeats}, owner);
+      if (!mounted.current) return;
+      setConfirm(null);
+      setSend({phase: 'done', delivered, values});
+    } catch (e) {
+      if (e?.code === 'ALREADY_ANSWERED') markAnswered(hex, owner);
+      if (!mounted.current) return;
+      // The confirm sheet closes, so the page shows the error.
+      setConfirm(null);
+      if (e?.code === 'ALREADY_ANSWERED') return setSend({phase: 'idle', problem: PROBLEM.answered});
+      if (e?.code === 'SESSION_CHANGED') return setSend({phase: 'idle', error: run.hasSent() ? 'The profile changed. The answer was not sent.' : 'The profile changed. Nothing was sent.'});
+      if (e?.problem) return setSend({phase: 'idle', problem: e.problem});
+      if (delivering) return setSend({phase: 'idle', problem: notDelivered(e, run.hasSent())});
+      const known = problemOf(e);
+      if (known.kind === 'expired') return setSend({phase: 'idle', problem: run.hasSent() ? notDelivered(e, true) : known});
+      setSend({phase: 'idle', error: e?.plain ? e.message : isNetworkFailure(e) ? PROBLEM.offline.text : 'This did not work. Nothing was sent. Try again.'});
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  // From the page of step p on: this step and the ones after it that need no page of their own.
+  const withInline = p => {
+    const list = [p];
+    while (list[list.length - 1] + 1 < steps.length && steps[list[list.length - 1] + 1].type.inline) list.push(list[list.length - 1] + 1);
+    return list;
+  };
+  const leadingInline = () => (steps[0]?.type.inline ? withInline(0) : []);
+  // Steps done in an earlier look at this request come first, by themselves.
+  const doneBefore = () => steps.map((s, p) => p).filter(p => run.wasDone(p) && !run.answered(p));
+
+  const tapStep = p => {
+    if (busy.current) return;
+    const args = argsOf(p);
+    const words = steps[p].type.confirm?.(args) ?? null;
+    if (words) return setConfirm({pos: p, args, ...words});
+    go(withInline(p), {pos: p, args});
+  };
+  const tapOverview = () => {
+    const list = resume ? doneBefore() : leadingInline();
+    if (list.length) return go(list);
+    setPos(run.next());
+  };
+  // Try again: the checks and lookups; after the steps are done, only the reply.
+  const retry = () => {
+    if (problem.kind === 'undelivered') return go(steps.map((s, p) => p), null, problem);
+    if (problem.kind === 'stale') {
+      renewRun.current = true;
+      setPos(null);
+    }
+    setSend({phase: 'idle'});
+    setAttempt(a => a + 1);
+  };
+
+  // Leaving (X, Back, a swipe down): an open request stays on Home until it is answered, dismissed
+  // or can never be answered. Decided once, when the user leaves. While an answer is on its way
+  // nothing changes here: its end does it.
+  const leave = () => {
+    if (leaving.current || busy.current) return;
+    leaving.current = true;
+    if (send.phase === 'done' || secret) return;
+    if (problem?.final) closeRequest(hex);
+    else dropUnnamedRequest(hex);
+  };
+  const leaveRef = useRef(leave);
+  leaveRef.current = leave;
+  useEffect(() => navigation.addListener?.('beforeRemove', () => leaveRef.current()), [navigation]);
+  useEffect(() => () => leaveRef.current(), []);
+  // While an answer is on its way: no swipe down (iOS) and no Back (Android).
+  useEffect(() => {
+    if (NATIVE_SHEET) navigation.setOptions?.({gestureEnabled: !working});
+    if (NATIVE_SHEET || !working) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => sub.remove();
+  }, [navigation, working]);
+
+  const open = (name, nav) => PAGES.open(name, nav, setView);
+  const back = nav => PAGES.back(nav, setView);
+
+  const testnet = request?.isTestnet?.() === true;
+  const needed = useMemo(() => {
+    const constrained = linkType ? linkType.constraintsOf?.(request) : request;
+    return neededIds(constrained);
+  }, [request, linkType]);
+  const network = NETWORK_SYSTEM[testnet ? 'testnet' : 'mainnet'];
+  const nameOf = useIdentityNamesOn(ready ? needed.map(n => ({iAddress: n.iAddress, systemId: network})) : []);
+  const neededRows = needed.map((n, i) => ({label: `${n.label}${needed.slice(0, i).some(o => o.label === n.label) ? ` (${i + 1})` : ''}`, value: nameOf(n.iAddress, network)}));
+
+  const styles = useStyles();
+  const title = shownPos == null ? 'Request' : steps[shownPos].type.title;
+  // A step that went out in an earlier look has nothing to show: its facts were not looked up again.
+  const hollow = !problem && !loading && shownPos != null && !!steps[shownPos].type.load && loadedOf(shownPos) == null;
+  const okay = ready && !problem && !loading && !hollow;
+
+  const pill = (onPress, testID) =>
+    check.requester ? (
+      <RequesterPill name={requesterName} signature={check.requester.signature} onPress={onPress} testID={testID} />
+    ) : null;
+
+  const mainContent = nav => {
+    if (problem) {
+      const NoId = problem.kind === 'noId' ? newId.NoId : null;
+      return (
+        <>
+          {problem.kind === 'untrusted' ? <RequesterPill name={UNKNOWN_REQUESTER} signature="invalid" /> : pill(ready ? () => open('requester', nav) : undefined)}
+          <ProblemState title={problem.title} text={problem.text} />
+          {problem.kind === 'noId' && neededRows.length ? <FactsCard rows={neededRows} testID="request-needed-ids" /> : null}
+          {NoId ? <NoId {...argsOf(0)} close={close} /> : null}
+        </>
+      );
+    }
+    if (loading || hollow) {
+      return (
+        <>
+          {ready ? pill(() => open('requester', nav)) : null}
+          {loading ? <LoadingState /> : null}
+        </>
+      );
+    }
+    const fixedId = !!keptKey || steps.some((s, p) => run.answered(p));
+    const idRow =
+      identity && (shownPos == null || steps[shownPos].type.needsId) ? (
+        <IdRow identity={identity} verb={(single ?? steps[shownPos ?? 0].type).idVerb} onPress={ids.length > 1 && !fixedId ? () => open('ids', nav) : undefined} />
+      ) : null;
+    const unchecked = answering.unchecked.length && !fixedId ? (
+      <Notice
+        testID="request-ids-unchecked"
+        text="Valu Wallet could not check all your IDs. Check your connection and try again."
+        action={{label: 'Try again', onPress: () => setAttempt(a => a + 1), testID: 'request-ids-retry'}}
+      />
+    ) : null;
+    if (shownPos == null) {
+      return (
+        <>
+          {pill(() => open('requester', nav))}
+          <Heading title={`Request: ${steps.length} steps`} body={`${requesterName} asks you to ${inOrder(steps.map(s => s.type.verb))}.`} />
+          {idRow}
+          {unchecked}
+          <RowsCard testID="request-steps">
+            {steps.map((s, p) => {
+              const row = s.type.step(argsOf(p));
+              return <InfoRow key={`step-${p}`} {...row} label={`${p + 1}. ${row.label}`} word={run.wasDone(p) ? 'Done' : row.word} testID={`request-step-${p}`} />;
+            })}
+          </RowsCard>
+        </>
+      );
+    }
+    const args = {...argsOf(shownPos), openDetail: param => openDetail(param, nav)};
+    const {type} = steps[shownPos];
+    return (
+      <>
+        {pill(() => open('requester', nav))}
+        <Heading title={`Request: ${type.topic(args)}`} body={type.summary(args)} />
+        {idRow}
+        {unchecked}
+        <type.Page {...args} />
+      </>
+    );
+  };
+  const openDetail = (param, nav) => {
+    setDetailParam(param);
+    open('detail', nav);
+  };
+
+  // The one blue button at the bottom, or the buttons of a page with a problem.
+  const buttonOf = nav => {
+    if (!okay) return null;
+    if (shownPos == null) {
+      const list = leadingInline();
+      const last = list.length === steps.length;
+      const first = list.length && !resume ? steps[0].type.button(argsOf(0)) : null;
+      const word = typeof first === 'string' ? first : first?.label;
+      return {label: word ? (last ? word : `${word} and continue`) : 'Continue', disabled: first?.disabled, onPress: tapOverview, testID: 'request-confirm', loading: working && !confirm};
+    }
+    const b = steps[shownPos].type.button(argsOf(shownPos));
+    const words = typeof b === 'string' ? {label: b} : b;
+    return {
+      label: words.label,
+      disabled: words.disabled,
+      onPress: words.opens !== undefined ? () => openDetail(words.opens, nav) : () => tapStep(shownPos),
+      testID: 'request-confirm',
+      loading: working && !confirm,
+    };
+  };
+  const footer = problem ? (
+    <>
+      {problem.retry ? <SheetButton label="Try again" onPress={retry} loading={working} testID="request-retry" /> : null}
+      <SheetButton second={!!problem.retry} alone={!problem.retry} label="Close" onPress={close} disabled={working} testID="request-close-problem" />
+    </>
+  ) : null;
+
+  const result = () => {
+    const {delivered, values} = send;
+    if (combined) {
+      return delivered === 'redirect'
+        ? {title: 'All steps done', body: `You finished ${steps.length} steps. Go on at ${destination.host}. The request was from:`}
+        : {title: 'All steps done', body: `You finished ${steps.length} steps for:`};
+    }
+    return (
+      single.result?.({...argsOf(0), value: values[0], delivered}) ??
+      (delivered === 'none' ? {title: 'Answer signed', body: 'This request gives no address, so nothing was sent.'} : {title: 'Done', body: 'Your answer went to:'})
+    );
+  };
+  const done = send.phase === 'done' ? result() : null;
+
+  // The confirm step and the result: small in-app sheets over this one.
+  const sheets = (
+    <React.Fragment key="sheets">
+      <Sheet
+        visible={!!confirm}
+        onClose={() => !busy.current && setConfirm(null)}
+        swipe={!working}
+        // Android: drawn by the app, so no drag hides it while the action runs.
+        holdsAction
+        icon={<Icon name={confirm?.warning ? 'shieldAlertYellow' : 'send48'} />}
+        title={confirm?.title ?? ''}
+        body={confirm?.body}
+        testID="request-confirm-sheet"
+        buttons={[
+          {label: confirm?.button ?? 'Continue', variant: 'accent', onPress: () => go(withInline(confirm.pos), confirm), loading: working, testID: 'request-confirm-send'},
+          {label: 'Cancel', onPress: () => !busy.current && setConfirm(null), disabled: working, testID: 'request-confirm-cancel'},
+        ]}>
+        {pill(undefined, 'request-confirm-requester')}
+        <FactsCard rows={confirm?.facts} testID="request-confirm-facts" />
+        {confirm?.note ? <Text style={[textType.body, styles.muted]}>{confirm.note}</Text> : null}
+      </Sheet>
+      <Sheet
+        visible={!!done}
+        onClose={close}
+        holdsAction
+        icon={<Icon name="personCheck48" />}
+        title={done?.title ?? ''}
+        body={done?.body}
+        testID="request-done"
+        buttons={[{label: 'Done', onPress: close, testID: 'request-done-button'}]}>
+        {send.delivered === 'none' ? null : pill(undefined, 'request-done-requester')}
+      </Sheet>
+    </React.Fragment>
+  );
+
+  const pickId = (key, nav) => {
+    setPickedKey(key);
+    back(nav);
+  };
+  const appID = (() => {
+    try {
+      return request?.hasAppOrDelegatorID?.() ? request.appOrDelegatorID.toIAddress() : null;
+    } catch (e) {
+      return null;
+    }
+  })();
+  const pageContent = (name, nav) => {
+    if (name === 'requester' && check.requester) {
+      return (
+        <RequesterPage
+          name={requesterName}
+          signature={check.requester.signature}
+          signer={check.requester.signer}
+          destination={destination}
+          extra={appID && appID !== check.requester.signer?.identityID ? [{label: 'For the app', value: appID}] : []}
+        />
+      );
+    }
+    if (name === 'ids' && okay) {
+      return (
+        <>
+          <View accessibilityRole="radiogroup" style={styles.choices} testID="request-ids">
+            {ids.map(i => (
+              <Choice key={idKey(i)} label={i.name} detail={i.chainId} selected={idKey(i) === shownKey} onPress={() => pickId(idKey(i), nav)} testID={`request-id-${i.chainId}-${i.iAddress}`} />
+            ))}
+          </View>
+          {ids.length < linked.ids.length ? <Text style={[textType.body, styles.muted]}>Your other IDs may not answer this request.</Text> : null}
+        </>
+      );
+    }
+    const type = shownPos == null ? null : steps[shownPos].type;
+    if (name === 'detail' && okay && type?.DetailPage) return <type.DetailPage {...argsOf(shownPos)} param={detailParam} back={() => back(nav)} />;
+    return null;
+  };
+
+  // A page one level down needs what it shows; else the first page is back.
+  const pageHolds = view === 'main' || (view === 'requester' ? !!check.requester : okay);
+  const shownView = pageHolds ? view : 'main';
+  useEffect(() => {
+    if (shownView !== view) setView(shownView);
+  }, [shownView, view]);
+
+  const error = okay && send.error ? <SheetError>{send.error}</SheetError> : null;
+  const page = (name, nav) => {
+    const withSheets = !PAGES.stacked || name === 'main';
+    const pageKey = PAGES.stacked ? undefined : name;
+    const children = [<React.Fragment key="page">{name === 'main' ? mainContent(nav) : pageContent(name, nav)}</React.Fragment>, withSheets ? sheets : null];
+    if (name === 'main') {
+      return (
+        <SheetScreen title={title} onClose={close} page={pageKey} footer={footer} confirm={buttonOf(nav)} confirmAtBottom notice={error} testID="request-sheet">
+          {children}
+        </SheetScreen>
+      );
+    }
+    const names = {requester: 'Requester', ids: 'Choose an ID', detail: (shownPos == null ? null : steps[shownPos].type.detailTitle?.(detailParam)) ?? title};
+    return (
+      <SheetScreen title={names[name]} onClose={close} onBack={() => back(nav)} page={pageKey} testID="request-sheet">
+        {children}
+      </SheetScreen>
+    );
+  };
+  return <PAGES.Pages view={shownView} render={page} />;
+}
+
+const useStyles = themedStyles(colors => ({
+  muted: {color: colors.textSecondary},
+  choices: {gap: 12},
+}));
