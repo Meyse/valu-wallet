@@ -1,5 +1,5 @@
 // Updated invoice detail type checks to use VerusPayInvoiceDetailsOrdinalVDXFObject.
-import { AUTHENTICATION_REQUEST_VDXF_KEY, GenericRequest, IDENTITY_UPDATE_REQUEST_VDXF_KEY, PROVISION_IDENTITY_DETAILS_VDXF_KEY, VERUSPAY_INVOICE_DETAILS_VDXF_KEY, APP_ENCRYPTION_REQUEST_VDXF_KEY, DATA_PACKET_REQUEST_VDXF_KEY, USER_DATA_REQUEST_VDXF_KEY, VerusPayInvoiceDetailsOrdinalVDXFObject , CREATE_WALLET_BACKUP_DETAILS_VDXF_KEY, SPENDABLE_KEY_DETAILS_VDXF_KEY, SpendableKeyDetailsOrdinalVDXFObject,
+import { APP_AUTHORIZATION_REQUEST_VDXF_KEY, AUTHENTICATION_REQUEST_VDXF_KEY, GenericRequest, IDENTITY_UPDATE_REQUEST_VDXF_KEY, PROVISION_IDENTITY_DETAILS_VDXF_KEY, VERUSPAY_INVOICE_DETAILS_VDXF_KEY, APP_ENCRYPTION_REQUEST_VDXF_KEY, DATA_PACKET_REQUEST_VDXF_KEY, USER_DATA_REQUEST_VDXF_KEY, VerusPayInvoiceDetailsOrdinalVDXFObject , CREATE_WALLET_BACKUP_DETAILS_VDXF_KEY, SPENDABLE_KEY_DETAILS_VDXF_KEY, SpendableKeyDetailsOrdinalVDXFObject,
   CreateWalletBackupDetailsOrdinalVDXFObject} from "verus-typescript-primitives"
 import { validateAuthenticationRequestVDXFObject } from "./authenticationRequestValidator";
 import { validateIdentityUpdateRequestVDXFObject } from "./identityUpdateRequestValidator";
@@ -11,6 +11,8 @@ import { validateCreateWalletBackupDetailsVDXFObject } from "./createWalletBacku
 import { validateSpendableKeyDetailsVDXFObject } from "./spendableKeyDetailsValidator";
 import { validateUserDataRequestVDXFObject } from "./userDataRequestValidator";
 import { validateDataPacketRequestVDXFObject } from "./dataPacketRequestValidator";
+import { validateAppAuthorizationRequestVDXFObject } from "./appAuthorizationRequestValidator";
+import { isAppAuthorizationEnabled } from "../../appAuthorization/enabled";
 import { validateGenericRequestGroupings } from "./allowedGenericRequestGroupings";
 import { CoinDirectory } from "../../CoinData/CoinDirectory";
 import VrpcProvider from '../../vrpc/vrpcInterface';
@@ -45,7 +47,10 @@ export const getValidatorForDetail = (detailKey) => {
     [CREATE_WALLET_BACKUP_DETAILS_VDXF_KEY.vdxfid]: validateCreateWalletBackupDetailsVDXFObject,
     [SPENDABLE_KEY_DETAILS_VDXF_KEY.vdxfid]: validateSpendableKeyDetailsVDXFObject,
     [USER_DATA_REQUEST_VDXF_KEY.vdxfid]: validateUserDataRequestVDXFObject,
-    [DATA_PACKET_REQUEST_VDXF_KEY.vdxfid]: validateDataPacketRequestVDXFObject
+    [DATA_PACKET_REQUEST_VDXF_KEY.vdxfid]: validateDataPacketRequestVDXFObject,
+    ...(isAppAuthorizationEnabled()
+      ? {[APP_AUTHORIZATION_REQUEST_VDXF_KEY.vdxfid]: validateAppAuthorizationRequestVDXFObject}
+      : {}),
   }
 
   if (Object.keys(detailValidators).includes(detailKey)) {
@@ -55,16 +60,20 @@ export const getValidatorForDetail = (detailKey) => {
   }
 }
 
+// The wallet admits an app on the signing chain only.
+const assertAppOnSigningChain = (request) => {
+  if (request.hasDelegatorSystemID()) {
+    throw new Error('Requests for an app on another chain are unsupported.');
+  }
+}
+
 /**
  * Rejects a decoded request that this wallet can never handle. Needs no profile
  * and no lookup, so callers can run it before they ask the user to unlock.
  * @param {GenericRequest} request 
  */
 export const assertSupportedGenericRequest = (request) => {
-  // The app scope is resolved on the signing chain only.
-  if (request.hasDelegatorSystemID()) {
-    throw new Error('Requests for an app on another chain are unsupported.');
-  }
+  assertAppOnSigningChain(request);
 
   request.details.forEach(detail => getValidatorForDetail(detail.getIAddressKey()));
 }
@@ -98,7 +107,17 @@ export const validateGenericRequest = async (request) => {
   }
 
   if (request.isSigned()) {
-    await assertSignedRequestAuthorization(request);
+    assertAppOnSigningChain(request);
+    const authorization = await assertSignedRequestAuthorization(request);
+
+    // An approved app instance can ask for replies. A payment or an identity change on its word needs
+    // the recorded one-time approval around the broadcast, which the payment and update flows lack.
+    if (authorization?.delegated && request.details.some(detail => [
+      VERUSPAY_INVOICE_DETAILS_VDXF_KEY.vdxfid,
+      IDENTITY_UPDATE_REQUEST_VDXF_KEY.vdxfid,
+    ].includes(detail.getIAddressKey()))) {
+      throw new Error('A connected app cannot request a payment or an identity change.');
+    }
   } else if (!VerusIdInterface.validateUnsignedGenericRequest(request)) {
     throw new Error("Failed to verify request")
   }

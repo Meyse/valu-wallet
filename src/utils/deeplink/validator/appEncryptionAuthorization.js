@@ -17,6 +17,17 @@ import {
   appEncryptionIdentityMatchesConstraints,
   getAppEncryptionIdentityConstraints,
 } from './appEncryptionIdentityConstraints';
+import {isAppAuthorizationEnabled} from '../../appAuthorization/enabled';
+import * as delegated from './delegatedRequestAuthorization';
+
+export {
+  DELEGATED_RESPONSE_NOT_AUTHORIZED_MESSAGE,
+  assertDelegatedResponseRelease,
+  assertPreparedAppEncryptionGrant,
+  findCurrentAppApproval,
+  getStorageLoginResponse,
+  scopedRequestContext,
+} from './delegatedRequestAuthorization';
 
 const identityAddress = address => {
   const decoded = fromBase58Check(address);
@@ -267,15 +278,21 @@ const authorize = async (request, selectedIdentity, context = {}, signKey) => {
   return {coinObj, appScopeID};
 };
 
-export const assertSignedRequestAuthorization = (request, context) =>
-  authorize(request, null, context);
+// With the "Connect app" engine on, one implementation checks own identities and delegates alike.
+// With it off, only identities that this profile fully controls can sign or answer a request.
+export const assertSignedRequestAuthorization = (request, context, selectedIdentity = null) =>
+  isAppAuthorizationEnabled()
+    ? delegated.assertSignedRequestAuthorization(request, context, selectedIdentity)
+    : authorize(request, selectedIdentity, context);
 
 // Called again at approval time; envelope validation may belong to an older
 // profile or identity selection and cannot authorize access to channel keys.
 export const assertAppEncryptionAuthorization = (request, selectedIdentity, context) => {
   if (selectedIdentity == null) throw new Error('Select a signing identity.');
-  return authorize(request, selectedIdentity, context);
+  return assertSignedRequestAuthorization(request, context, selectedIdentity);
 };
 
 export const withAppEncryptionSigningKeys = (request, selectedIdentity, context, signKey) =>
-  authorize(request, selectedIdentity, context, signKey);
+  isAppAuthorizationEnabled()
+    ? delegated.withAppEncryptionSigningKeys(request, selectedIdentity, context, signKey)
+    : authorize(request, selectedIdentity, context, signKey);
