@@ -281,6 +281,8 @@ export function FactRow({label, value, sub, note, noteTestID}) {
   const [open, setOpen] = useState(false);
   const stacked = useStacked();
   const long = LONG_TOKEN.test(value) || (!!sub && LONG_TOKEN.test(sub));
+  // Only a value that a tap opens is cut.
+  const oneLine = long && !open ? 1 : undefined;
   if (!long && !sub) {
     return (
       <View style={stacked ? styles.factStacked : styles.fact}>
@@ -298,11 +300,11 @@ export function FactRow({label, value, sub, note, noteTestID}) {
       android_ripple={RIPPLE}
       style={[rippleClip, styles.factStacked]}>
       <Text style={[type.body, styles.muted]}>{label}</Text>
-      <Text style={[type.bodyStrong, styles.text]} numberOfLines={open ? undefined : 1} ellipsizeMode="middle">
+      <Text style={[type.bodyStrong, styles.text]} numberOfLines={oneLine} ellipsizeMode="middle">
         {value}
       </Text>
       {sub ? (
-        <Text style={[type.caption, styles.muted]} numberOfLines={open ? undefined : 1} ellipsizeMode="middle">
+        <Text style={[type.caption, styles.muted]} numberOfLines={oneLine} ellipsizeMode="middle">
           {sub}
         </Text>
       ) : null}
