@@ -24,6 +24,13 @@ const REQUEST_ROUTES = [REQUEST_ROUTE, ...Object.values(ROUTE_FOR_KIND)];
 // The open request sheet in the stack of the sheets, or null.
 const openSheetOf = sheets => sheets?.current?.getState().routes.findLast(r => REQUEST_ROUTES.includes(r.name)) ?? null;
 
+function closeOpenSheet(sheets) {
+  const open = openSheetOf(sheets);
+  // Closed by us, not by iOS.
+  opening = null;
+  if (open) sheets.current.dispatch({...StackActions.pop(1), source: open.key, target: sheets.current.getState().key});
+}
+
 function openRequestSheet(navigation, sheets, {route, params}) {
   const stack = sheets?.current;
   const open = openSheetOf(sheets);
@@ -69,11 +76,9 @@ export function useDeeplinkForward(navigation, {redesignRequests = false, waitin
     return () => {
       const now = store.getState().authentication;
       if (now?.signedIn === true && (now.sessionEpoch || 0) === sessionEpoch) return;
-      opening = null;
       endSession();
       // Home stays through a change of the profile (Add profile): the open request belongs to the old one.
-      const open = openSheetOf(sheets);
-      if (open) sheets.current.dispatch({...StackActions.pop(1), source: open.key, target: sheets.current.getState().key});
+      closeOpenSheet(sheets);
     };
   }, [redesignRequests, signedIn, sessionEpoch, store, sheets]);
   useEffect(() => {
@@ -127,10 +132,7 @@ export function useDeeplinkForward(navigation, {redesignRequests = false, waitin
     if (isShown(next.hex)) return lookAgain();
     if (next.old) {
       const {id, data, fromService, passthrough} = next.old;
-      const open = openSheetOf(sheets);
-      // Closed by us, not by iOS.
-      opening = null;
-      if (open) sheets.current.dispatch({...StackActions.pop(1), source: open.key, target: sheets.current.getState().key});
+      closeOpenSheet(sheets);
       dispatch(setDeeplinkData(id, data, fromService, passthrough));
       navigation.navigate('DeepLink', {screen: 'VerifyDeepLink', pop: true}, {pop: true});
       return;
