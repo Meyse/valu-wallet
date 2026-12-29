@@ -825,6 +825,10 @@ const sendAuthorizationResponse = async (
   });
   assertAuthorizationContext(context);
 
+  // The screen's last check, right before the reply leaves the wallet (also as a copy). It throws to stop it.
+  await context.beforeRelease?.();
+  assertAuthorizationContext(context);
+
   if (onManualExport && !getGenericResponseUri(request.responseURIs)) {
     onManualExport(response);
   } else {

@@ -341,6 +341,7 @@ test('shows only verified fees before signing through the screen callback', asyn
       type: 'removal',
       identityID: 'user',
       systemID: 'chain',
+      payer: walletInput.address,
       transactionCount: 1,
       fees: [
         {currency: 'chain', atomic: '10000', coins: '0.0001', ticker: 'VRSC'},

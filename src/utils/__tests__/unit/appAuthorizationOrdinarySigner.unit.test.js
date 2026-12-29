@@ -13,6 +13,7 @@ jest.mock('verusid-ts-client', () => ({
 }));
 jest.mock('../../vrpc/vrpcInterface', () => ({getVerusIdInterface: () => mockClient}));
 jest.mock('../../auth/authBox', () => ({requestPrivKey: jest.fn()}));
+jest.mock('../../deeplink/validator/authenticationRequestValidator', () => ({assertAuthenticationRequestsNotExpired: jest.fn()}));
 jest.mock('../../deeplink/validator/appEncryptionAuthorization', () => ({}));
 jest.mock('../../appAuthorization/delegatedOperations', () => ({}));
 jest.mock('../../appAuthorization/enabled', () => ({isAppAuthorizationEnabled: () => mockEnabled}));

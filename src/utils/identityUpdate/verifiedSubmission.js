@@ -89,6 +89,9 @@ export const assertIdentityUpdateContext = context => {
       throw new Error('The identity update network changed. Review it again.');
     }
   }
+
+  // The check of the caller (its screen is still open), so nothing is signed for a review that is gone.
+  context.assertActive?.();
 };
 
 const guarded = async (context, task) => {

@@ -2,12 +2,6 @@
 // connectApp.unit.test.js.
 import {act} from 'react-test-renderer';
 
-// The switch of the engine is on here only (utils/appAuthorization/enabled.js).
-jest.mock('../../../utils/appAuthorization/enabled', () => ({
-  ...jest.requireActual('../../../utils/appAuthorization/enabled'),
-  isAppAuthorizationEnabled: () => true,
-  assertAppAuthorizationEnabled: () => {},
-}));
 jest.mock('axios', () => require('../testKit').mockAxios);
 jest.mock('../../../store', () => ({__esModule: true, default: require('../testKit').mockStore}));
 jest.mock('../../../utils/auth/authBox', () => require('../chainKit').mockAuthBox);

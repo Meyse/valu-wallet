@@ -4,10 +4,9 @@ import {AUTHENTICATION_REQUEST_VDXF_KEY} from 'verus-typescript-primitives';
 // approved app instance signs for its app (delegated signers).
 //
 // While it is false, the wallet refuses both kinds, and every other request keeps the code path and
-// the bytes it had before the engine came in. Set it to true together with the screens that open an
-// authorization, and that pass the request, the selected identity and an `assertActive` to the
-// signing functions.
-export const APP_AUTHORIZATION_ENABLED = false;
+// the bytes it had before the engine came in. It is on since the sheet that opens an authorization is
+// there (redesign/requests/types/connectApp.js). Replies then carry signature data version 1.
+export const APP_AUTHORIZATION_ENABLED = true;
 
 export const APP_AUTHORIZATION_DISABLED_MESSAGE =
   'This version of the app cannot connect apps yet.';

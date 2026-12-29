@@ -40,6 +40,7 @@ import {Choice, FactsCard, Heading, IdRow, InfoRow, LoadingState, Notice, Proble
 import {PROBLEM, problemOf} from './problems';
 import {openSource, REQUEST_ROUTE, STEPS_KIND} from './registry';
 import {createRun} from './runRequest';
+import connectApp from './types/connectApp';
 import {useNewIdForm} from './newId/form';
 import {newIdOfRequest, useNewIds} from './newId/store';
 import newId from './types/newId';
@@ -51,6 +52,9 @@ const UNKNOWN_REQUESTER = 'Unknown requester';
 const NEW_ID = 'new';
 // The page with the name field: a tap on the button counts while the keyboard is open.
 const NAME_SCROLL = {keyboardShouldPersistTaps: 'handled', automaticallyAdjustKeyboardInsets: true};
+const FLOW_OF_JOBS = connectApp.flow;
+
+const NO_FLOW = {use: () => null};
 
 // Every check of the old screens before a request shows, then who asked.
 async function checkGeneric(request) {
@@ -85,9 +89,48 @@ function notDelivered(error, after) {
   };
 }
 
+// A Home row of a type with a flow names its request by a job (route param jobId): the request itself comes
+// from the profile's encrypted store.
+export default function RequestSheet(props) {
+  const {requestHex, jobId} = props.route.params ?? {};
+  const [found, setFound] = useState({hex: requestHex ?? null, problem: null});
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (requestHex || !jobId) return undefined;
+    let alive = true;
+    setFound({hex: null, problem: null});
+    FLOW_OF_JOBS.hexOf(jobId).then(
+      hex => alive && setFound({hex, problem: null}),
+      e => alive && setFound({hex: null, problem: {...problemOf(e), retry: true}}),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [requestHex, jobId, attempt]);
+  if (found.hex || !jobId) return <OpenRequest {...props} hex={found.hex ?? undefined} />;
+  const {problem} = found;
+  const close = () => props.navigation.goBack();
+  return (
+    <SheetScreen
+      title="Request"
+      onClose={close}
+      footer={
+        problem ? (
+          <>
+            <SheetButton label="Try again" onPress={() => setAttempt(n => n + 1)} testID="request-retry" />
+            <SheetButton second label="Close" onPress={close} testID="request-close-problem" />
+          </>
+        ) : null
+      }
+      testID="request-sheet">
+      {problem ? <ProblemState title={problem.title} text={problem.text} /> : <LoadingState />}
+    </SheetScreen>
+  );
+}
+
 // The hex, the link and the profile are fixed when the sheet opens.
-export default function RequestSheet({navigation, route}) {
-  const [{hex, link, skipBackup}] = useState(() => ({hex: route.params?.requestHex, link: route.params?.link ?? null, skipBackup: route.params?.skipBackup === true}));
+function OpenRequest({navigation, route, hex: openedHex}) {
+  const [{hex, link, skipBackup}] = useState(() => ({hex: openedHex, link: route.params?.link ?? null, skipBackup: route.params?.skipBackup === true}));
   const reduxStore = useContext(ReactReduxContext)?.store;
   // The profile and its session: a lock or a switch ends the review, also when the same profile opens
   // again.
@@ -111,6 +154,8 @@ export default function RequestSheet({navigation, route}) {
   const needsId = steps.some(signs);
   const combined = steps.length > 1;
   const single = combined ? null : steps[0]?.type;
+  // A type that owns its approval and its reply (registry.js, `flow`). Fixed for the life of the sheet.
+  const ownFlow = single?.flow ?? null;
 
   const linked = useLinkedIdentities();
   // {phase: 'checking' | 'ready' | 'problem', requester, views, problem}
@@ -171,6 +216,11 @@ export default function RequestSheet({navigation, route}) {
       if (source.plan.kind !== 'steps') return setCheck({phase: 'problem', problem: PROBLEM.unsupported});
       setCheck({phase: 'checking'});
       try {
+        if (ownFlow) {
+          const opened = await withTimeLimit(ownFlow.open({request, hex, sessionScope}));
+          if (alive) setCheck({phase: 'ready', requester: opened.requester, views: [null], opened});
+          return;
+        }
         const requester = await withTimeLimit(linkType ? linkType.check(request) : checkGeneric(request));
         // The answered marks and the sent transactions of this profile are known after this.
         await keptRequestsSettled();
@@ -214,10 +264,12 @@ export default function RequestSheet({navigation, route}) {
     return () => {
       alive = false;
     };
-  }, [source, request, steps, linkType, hex, link, owner, skipBackup, attempt, repeats, combined, secret, destination]);
+  }, [source, request, steps, linkType, hex, link, owner, skipBackup, attempt, repeats, combined, secret, destination, ownFlow, sessionScope]);
   const ready = check.phase === 'ready';
 
-  const fromApp = !!check.requester?.app;
+  const flow = (ownFlow ?? NO_FLOW).use({request, hex, opened: check.opened ?? null, sessionScope, close: () => navigation.goBack()});
+
+  const fromApp = !!check.requester?.app && !ownFlow;
   // 2. The IDs that may answer. The lookups run only after the checks: they show the network the IDs.
   useEffect(() => {
     if (!ready || !needsId || !linked.loaded) return undefined;
@@ -265,6 +317,7 @@ export default function RequestSheet({navigation, route}) {
       index: step.index,
       view: check.views[p],
       loaded: loadedOf(p),
+      flow,
       choice: run?.choiceAt(p) ?? choices[p] ?? {},
       setChoice: patch => setChoices(c => ({...c, [p]: {...c[p], ...patch}})),
       identity,
@@ -302,7 +355,7 @@ export default function RequestSheet({navigation, route}) {
   const requesterName = check.requester?.name ?? UNKNOWN_REQUESTER;
   // The steps of a request that sent a transaction before and was not answered: these go again without a
   // question (they get what they kept), then the first open one shows.
-  const resume = ready && !!run?.hasSent() && send.phase !== 'done';
+  const resume = ready && !ownFlow && !!run?.hasSent() && send.phase !== 'done';
   const shownPos = combined ? pos : steps.length ? 0 : null;
 
   // The requester can make an ID for the user (types/newId.js). Its page takes the place of the sign-in
@@ -345,7 +398,7 @@ export default function RequestSheet({navigation, route}) {
   });
 
   // The first problem that stops the page.
-  let problem = check.phase === 'problem' ? check.problem : send.problem ?? null;
+  let problem = check.phase === 'problem' ? check.problem : send.problem ?? flow?.problem ?? null;
   if (!problem && ready && idReady && needsId && !identity && !asksNewId) {
     problem = answering.unchecked.length ? PROBLEM.offline : {
       kind: 'noId',
@@ -354,13 +407,13 @@ export default function RequestSheet({navigation, route}) {
     };
   }
   const waitsForSteps = !problem && !asksNewId && ready && idReady && steps.some((s, p) => !isLoaded(p));
-  const loading = !problem && (!ready || !idReady || waitsForSteps);
+  const loading = !problem && (!ready || !idReady || waitsForSteps || !!flow?.loading);
   // Ready to go on with a request that sent a transaction before.
   if (resume && !loading && !problem && send.phase === 'idle' && steps.every((s, p) => run.wasDone(p))) problem = notDelivered({plain: true, message: 'The answer did not go out yet.'}, true);
-  const working = send.phase === 'working' || newIdForm.working;
+  const working = send.phase === 'working' || newIdForm.working || !!flow?.working;
 
   const close = () => {
-    if (!busy.current) navigation.goBack();
+    if (!busy.current && !flow?.working) navigation.goBack();
   };
 
   // The steps of `list` in order, then the next page or the reply.
@@ -439,6 +492,7 @@ export default function RequestSheet({navigation, route}) {
 
   const tapStep = p => {
     if (busy.current) return;
+    if (flow) return flow.tap();
     const args = argsOf(p);
     const words = steps[p].type.confirm?.(args) ?? null;
     if (words) return setConfirm({pos: p, args, ...words});
@@ -451,6 +505,7 @@ export default function RequestSheet({navigation, route}) {
   };
   // Try again: the checks and lookups; after the steps are done, only the reply.
   const retry = () => {
+    if (ready && flow) return flow.retry();
     if (problem.kind === 'undelivered') return go(steps.map((s, p) => p), null, problem);
     if (problem.kind === 'stale') {
       renewRun.current = true;
@@ -470,9 +525,18 @@ export default function RequestSheet({navigation, route}) {
     if (problem?.final) closeRequest(hex);
     else dropUnnamedRequest(hex);
   };
+  const flowRef = useRef(flow);
+  flowRef.current = flow;
   const leaveRef = useRef(leave);
   leaveRef.current = leave;
-  useEffect(() => navigation.addListener?.('beforeRemove', () => leaveRef.current()), [navigation]);
+  useEffect(
+    () =>
+      navigation.addListener?.('beforeRemove', () => {
+        if (!flowRef.current?.working) flowRef.current?.leave();
+        leaveRef.current();
+      }),
+    [navigation],
+  );
   useEffect(() => () => leaveRef.current(), []);
   // While an answer is on its way: no swipe down (iOS) and no Back (Android).
   useEffect(() => {
@@ -533,7 +597,7 @@ export default function RequestSheet({navigation, route}) {
         </>
       );
     }
-    const fixedId = !!keptKey || steps.some((s, p) => run.answered(p));
+    const fixedId = !!keptKey || steps.some((s, p) => run?.answered(p));
     const idRow =
       identity && (shownPos == null || signs(steps[shownPos])) ? (
         <IdRow identity={identity} verb={(single ?? steps[shownPos ?? 0].type).idVerb} onPress={(ids.length > 1 || canOffer) && !fixedId && !working ? () => open('ids', nav) : undefined} />
@@ -581,7 +645,8 @@ export default function RequestSheet({navigation, route}) {
 
   // The one blue button at the bottom, or the buttons of a page with a problem.
   const buttonOf = nav => {
-    if (!okay) return null;
+    // Under the result sheet of a flow the page has nothing left to press.
+    if (!okay || flow?.done) return null;
     if (asksNewId) return newIdForm.button;
     if (shownPos == null) {
       const list = leadingInline();
@@ -621,7 +686,7 @@ export default function RequestSheet({navigation, route}) {
       (delivered === 'none' ? {title: 'Answer signed', body: NOTHING_SENT} : {title: 'Done', body: 'Your answer went to:'})
     );
   };
-  const done = newIdForm.done ?? (send.phase === 'done' ? result() : null);
+  const done = newIdForm.done ?? (send.phase === 'done' ? result() : flow?.done ?? null);
 
   // The confirm step and the result: small in-app sheets over this one.
   const sheets = (
@@ -646,13 +711,14 @@ export default function RequestSheet({navigation, route}) {
       </Sheet>
       <Sheet
         visible={!!done}
-        onClose={close}
+        onClose={done?.onClose ?? close}
+        swipe={!working}
         holdsAction
-        icon={<Icon name="personCheck48" />}
+        icon={<Icon name={done?.icon ?? 'personCheck48'} />}
         title={done?.title ?? ''}
         body={done?.body}
         testID="request-done"
-        buttons={[{label: 'Done', onPress: close, testID: 'request-done-button'}]}>
+        buttons={done?.buttons ?? [{label: 'Done', onPress: close, testID: 'request-done-button'}]}>
         {send.delivered === 'none' ? null : pill(undefined, 'request-done-requester')}
       </Sheet>
     </React.Fragment>
@@ -710,7 +776,7 @@ export default function RequestSheet({navigation, route}) {
     if (shownView !== view) setView(shownView);
   }, [shownView, view]);
 
-  const sendError = asksNewId ? newIdForm.error : send.error;
+  const sendError = asksNewId ? newIdForm.error : send.error ?? flow?.error;
   const error = okay && sendError ? <SheetError>{sendError}</SheetError> : null;
   const page = (name, nav) => {
     const withSheets = !PAGES.stacked || name === 'main';

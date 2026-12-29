@@ -36,6 +36,7 @@ import AccountTab from '../accounts/AccountTab';
 import ManageAccounts from '../accounts/ManageAccounts';
 import SecurityScreen from '../accounts/SecurityScreen';
 import ChangePassword from '../accounts/ChangePassword';
+import ConnectedApps, {ConnectedApp} from '../accounts/ConnectedApps';
 import {accountInitial} from '../accounts/accountList';
 import {useShownProfile} from '../accounts/AccountUi';
 import OnboardingNavigator from '../onboarding/OnboardingNavigator';
@@ -61,7 +62,7 @@ const IS_IOS = Platform.OS === 'ios';
 const Tab = IS_IOS ? createNativeBottomTabNavigator() : createBottomTabNavigator();
 const Stack = createStackNavigator();
 const SheetStack = createNativeStackNavigator();
-const requestIdOf = ({params}) => params?.requestHex;
+const requestIdOf = ({params}) => params?.requestHex ?? params?.jobId;
 
 const TAB_NAMES = ['Home', 'Credentials', 'Money', 'Agents', 'Account'];
 // The shown tab names. The route keeps the name "Account"; the user sees "Profile" (Max, 2026-12-14).
@@ -288,6 +289,9 @@ function MainStack() {
         <Stack.Screen name="RedesignManageAccounts" component={ManageAccounts} />
         <Stack.Screen name="RedesignSecurity" component={SecurityScreen} />
         <Stack.Screen name="RedesignChangePassword" component={ChangePassword} />
+        {/* Profile, Connected apps: the apps, and above it one app with its phones and storage. */}
+        <Stack.Screen name="RedesignConnectedApps" component={ConnectedApps} />
+        <Stack.Screen name="RedesignConnectedApp" component={ConnectedApp} />
         {NATIVE_SHEET ? null : <Stack.Screen name="RedesignEditProfile" component={EditProfile} />}
         <Stack.Screen name="RedesignAddAccount" component={AddAccount} options={{gestureEnabled: false}} />
         {NATIVE_SHEET ? null : <Stack.Screen name="RedesignScanRequest" component={ScanRequest} />}

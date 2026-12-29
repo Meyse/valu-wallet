@@ -1,16 +1,27 @@
 import {AUTHORIZATION_STATUS} from './constants';
 
+const {REVIEW, WAITING, CONFIRMED, EXPIRED} = AUTHORIZATION_STATUS;
+
 const NOTICES = {
-  [AUTHORIZATION_STATUS.REVIEW]: ['Ready to continue', 'Continue authorization'],
-  [AUTHORIZATION_STATUS.WAITING]: ['Waiting for confirmation', 'View progress'],
-  [AUTHORIZATION_STATUS.CONFIRMED]: ['Ready to continue', 'Continue authorization'],
-  [AUTHORIZATION_STATUS.EXPIRED]: ['Needs attention', 'Review request'],
+  [REVIEW]: ['Ready to continue', 'Asks to connect to your ID'],
+  [WAITING]: ['Waiting for confirmation', 'Connects after one block'],
+  [CONFIRMED]: ['Ready to continue', 'Connected. Send the answer to the app'],
+  [EXPIRED]: ['Needs attention', 'The request expired after a payment'],
 };
 
+// The request sheet of the new wallet UI (redesign/requests/registry.js, REQUEST_ROUTE). It gets the job
+// only: the signed request can hold a gift, so it never goes into a notice or a route.
+const REQUEST_SHEET = 'RedesignRequest';
+
+// A request that expired before anything was paid is over: it leaves by itself.
+const isOver = (job, now) =>
+  !job.started &&
+  (job.status === EXPIRED || (job.status === REVIEW && now >= job.expiryTime * 1000));
+
 // Rebuilt from durable public summaries, independently of dismissible notices.
-export const authorizationNotifications = (jobs, accountHash) =>
+export const authorizationNotifications = (jobs, accountHash, now = Date.now()) =>
   Object.values(jobs || {})
-    .filter(job => job.accountHash === accountHash && NOTICES[job.status])
+    .filter(job => job.accountHash === accountHash && NOTICES[job.status] && !isOver(job, now))
     .sort((a, b) => a.createdAt - b.createdAt)
     .map(job => {
       const [statusText, body] = NOTICES[job.status];
@@ -25,8 +36,8 @@ export const authorizationNotifications = (jobs, accountHash) =>
         body,
         isActionable: () => true,
         onAction: props =>
-          props.navigation.navigate('DeepLink', {
-            screen: 'AppAuthorizationRequestInfo',
+          props.navigation.navigate('SignedInStack', {
+            screen: REQUEST_SHEET,
             params: {jobId: job.id},
           }),
       };

@@ -208,6 +208,23 @@ describe('VerusID caller session isolation', () => {
     expect(mockSetUserCoins).not.toHaveBeenCalled();
   });
 
+  it('says why an ID that a connected app uses as storage was not linked, and shows no success', async () => {
+    mockLinkVerusId.mockResolvedValueOnce(false);
+    const {Alert} = require('react-native');
+    const {STORAGE_IDENTITY_NOT_LINKABLE} = require('../../constants/services');
+    const props = {
+      route: {params: {friendlyNames: {}, verusId: {fullyqualifiedname: 'alice.identity', identity: {identityaddress: 'iAlice'}}}},
+      navigation: {navigate: jest.fn()},
+      setLoading: jest.fn(async () => {}),
+      setModalHeight: jest.fn(),
+      setPreventExit: jest.fn(async () => {}),
+    };
+    await LinkIdentityConfirm(props).submitData();
+    expect(Alert.alert).toHaveBeenCalledWith('Error', STORAGE_IDENTITY_NOT_LINKABLE);
+    expect(props.navigation.navigate).not.toHaveBeenCalled();
+    expect(mockUpdateVerusIdWallet).not.toHaveBeenCalled();
+  });
+
   it('does not unlink from account B after an account-A confirmation', async () => {
     const confirmation = deferred();
     const instance = new VerusIdServiceOverview({

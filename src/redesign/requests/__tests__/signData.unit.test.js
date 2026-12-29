@@ -192,7 +192,8 @@ it('signs with the ID that a sign-in detail asks for, and stops at its expiry', 
 it('signs a request for an app of the user, and refuses one of an app that is not', async () => {
   const appOf = id => ({appOrDelegatorID: CompactIAddressObject.fromIAddress(id.iAddress)});
   const other = await openPacket({}, appOf(ALICE));
-  expect(problemIn(other.tree).title).toBe('Not for this profile');
+  // Another phone asks for the app: only a connected app's phone may do that, and only to sign in.
+  expect(problemIn(other.tree).title).toBe('Request not supported');
   const own = await openPacket({}, {signer: ALICE, ...appOf(BOB)});
   await press(own.tree, 'request-confirm');
   await until(() => isDone(own.tree));

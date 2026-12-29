@@ -284,7 +284,10 @@ async function finishLink(id, context, deps) {
 export async function linkToProfile(id, sessionScope, deps = {}) {
   const context = {sessionScope};
   try {
-    await (deps.link ?? linkVerusId)(id.identityAddress, id.fqn, id.network, context);
+    // False: a connected app uses this ID as its shared storage. It is not linked then, and the next check
+    // tries again: the ID links once the user takes it back (Profile, Connected apps).
+    const linked = await (deps.link ?? linkVerusId)(id.identityAddress, id.fqn, id.network, context);
+    if (linked === false) return {linked: false, cleaned: false};
   } catch (e) {
     return {linked: false, cleaned: false};
   }

@@ -1,0 +1,169 @@
+// Profile, Connected apps, on the real engine and the small chain of the request sheets (requests/chainKit.js):
+// the list, one app, and a disconnect with its fee and its result.
+import React from 'react';
+import {act, create} from 'react-test-renderer';
+import {Provider} from 'react-redux';
+
+jest.mock('axios', () => require('../../requests/testKit').mockAxios);
+jest.mock('../../../store', () => ({__esModule: true, default: require('../../requests/testKit').mockStore}));
+jest.mock('../../../utils/auth/authBox', () => require('../../requests/chainKit').mockAuthBox);
+jest.mock('../../../utils/asyncStore/serviceStoredDataStorage', () => require('../../requests/chainKit').mockServiceStorage);
+jest.mock('react-native-verus', () => require('../../requests/chainKit').mockSapling);
+jest.mock('../../../utils/seedCrypt', () => ({decryptkey: (pw, text) => text, encryptkey: async (pw, text) => text}));
+jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null, TopBar: () => null, useTopBarTop: () => 0, useRevealOnFocus: () => () => {}}));
+jest.mock('../../components/Icon', () => () => null);
+jest.mock('../../components/Sheet', () => require('../../requests/testKit').mockSheet);
+jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
+
+import {chain, connectRequest, KEYS, MAYA, mine, PENNY, PHONE, PHONE2, quickConnect, resetChain, serviceData, STORE, VALUCHAT} from '../../requests/chainKit';
+import {find, mockStore, press, until} from '../../requests/testKit';
+import ConnectedApps, {appLine, ConnectedApp} from '../ConnectedApps';
+
+// Every text on the page.
+const textOf = tree => {
+  const collect = n => (n == null ? [] : typeof n === 'string' ? [n] : Array.isArray(n) ? n.flatMap(collect) : collect(n.children));
+  return collect(tree.toJSON()).join(' ');
+};
+const trees = [];
+const show = async (Screen, params) => {
+  let tree;
+  const navigation = {navigate: jest.fn(), goBack: jest.fn()};
+  await act(async () => { tree = create(<Provider store={mockStore}><Screen navigation={navigation} route={{params}} /></Provider>); });
+  trees.push(tree);
+  return {tree, navigation};
+};
+// The list, then the page of the app above it, as the stack has them.
+const openApp = async () => {
+  const list = await show(ConnectedApps);
+  await until(() => find(list.tree, 'connected-apps-list'));
+  await press(list.tree, `connected-app-${VALUCHAT.iAddress}`);
+  const [name, params] = list.navigation.navigate.mock.calls[0];
+  expect(name).toBe('RedesignConnectedApp');
+  const app = await show(ConnectedApp, params);
+  return {list, app};
+};
+afterEach(async () => {
+  await act(async () => trees.splice(0).reverse().forEach(t => t.unmount()));
+});
+
+it('says that no app is connected, and how to connect one', async () => {
+  resetChain();
+  const {tree} = await show(ConnectedApps);
+  await until(() => find(tree, 'connected-apps-empty'));
+  expect(textOf(tree)).toContain('To connect an app, start in the app.');
+});
+
+it('lists the app with its phones, and disconnects one phone after the user saw the fee', async () => {
+  resetChain();
+  await quickConnect(await connectRequest());
+  await quickConnect(await connectRequest({phone: PHONE2, key: KEYS.otherPhone}));
+  const {list, app} = await openApp();
+  expect(textOf(list.tree)).toContain('2 phones');
+  const page = textOf(app.tree);
+  for (const words of [PHONE.fqn, PHONE2.fqn, PENNY.fqn, 'VRSCTEST']) expect(page).toContain(words);
+  const sent = chain.sent.length;
+  await press(app.tree, `connected-disconnect-${PHONE.iAddress}`);
+  // The question is there at once; its button waits for the fee.
+  expect(find(app.tree, 'connected-action').props.title).toBe(`Disconnect ${PHONE.fqn}?`);
+  await until(() => find(app.tree, 'connected-action-fee'));
+  expect(textOf(app.tree)).toContain('0.0001 VRSCTEST');
+  expect(chain.sent).toHaveLength(sent);
+  await act(async () => {
+    find(app.tree, 'connected-action-confirm').props.onPress();
+    find(app.tree, 'connected-action-confirm').props.onPress();
+  });
+  await until(() => find(app.tree, 'connected-action').props.title === 'Disconnect sent');
+  expect(chain.sent).toHaveLength(sent + 1);
+  await press(app.tree, 'connected-action-done');
+  // The phone stays, marked, until the chain shows it gone.
+  expect(textOf(app.tree)).toContain('Disconnect sent. It ends after one block.');
+  expect(find(app.tree, `connected-disconnect-${PHONE.iAddress}`)).toBeUndefined();
+  mine();
+  await press(app.tree, 'connected-apps-refresh');
+  await until(() => !find(app.tree, `connected-phone-${PHONE.iAddress}`));
+  expect(find(app.tree, `connected-phone-${PHONE2.iAddress}`)).toBeTruthy();
+});
+
+it('sends nothing when the user cancels, before and after the fee is known', async () => {
+  resetChain();
+  await quickConnect(await connectRequest());
+  const {app} = await openApp();
+  const sent = chain.sent.length;
+  await press(app.tree, `connected-disconnect-${PHONE.iAddress}`);
+  await press(app.tree, 'connected-action-close');
+  expect(find(app.tree, 'connected-action')).toBeUndefined();
+  // A tap right after it waits until the engine heard "no", and then asks for its own fee.
+  await press(app.tree, `connected-disconnect-${PHONE.iAddress}`);
+  await until(() => find(app.tree, 'connected-action-fee'));
+  await press(app.tree, 'connected-action-close');
+  await act(async () => { await new Promise(r => setTimeout(r, 100)); });
+  expect(chain.sent).toHaveLength(sent);
+  expect(textOf(app.tree)).not.toContain('Disconnect sent');
+});
+
+it('says why a disconnect did not work, and lets the user try again', async () => {
+  resetChain();
+  await quickConnect(await connectRequest());
+  const {app} = await openApp();
+  await press(app.tree, `connected-disconnect-${PHONE.iAddress}`);
+  await until(() => find(app.tree, 'connected-action-fee'));
+  chain.refuse = true;
+  await press(app.tree, 'connected-action-confirm');
+  await until(() => find(app.tree, 'connected-action').props.title === 'This did not work');
+  chain.refuse = false;
+  await press(app.tree, 'connected-action-retry');
+  await until(() => find(app.tree, 'connected-action-fee'));
+  await press(app.tree, 'connected-action-confirm');
+  await until(() => find(app.tree, 'connected-action').props.title === 'Disconnect sent');
+});
+
+it('takes shared storage back, then adds it to the wallet without a payment', async () => {
+  resetChain({linked: [PENNY, STORE]});
+  await quickConnect(await connectRequest({requiresSharedStorage: true}), {who: PENNY, store: STORE});
+  const {app} = await openApp();
+  await until(() => find(app.tree, `connected-take-back-${STORE.iAddress}`));
+  expect(textOf(app.tree)).toContain('The app can sign for it and spend its funds.');
+  await press(app.tree, `connected-take-back-${STORE.iAddress}`);
+  await until(() => find(app.tree, 'connected-action-fee'));
+  await press(app.tree, 'connected-action-confirm');
+  await until(() => find(app.tree, 'connected-action').props.title === 'Take back sent');
+  await press(app.tree, 'connected-action-done');
+  mine();
+  await press(app.tree, 'connected-apps-refresh');
+  await until(() => find(app.tree, `connected-add-${STORE.iAddress}`));
+  const sent = chain.sent.length;
+  await press(app.tree, `connected-add-${STORE.iAddress}`);
+  await until(() => find(app.tree, 'connected-action').props.title === 'Added to your wallet');
+  expect(chain.sent).toHaveLength(sent);
+  expect(serviceData().linked_ids.VRSCTEST[STORE.iAddress]).toBe(STORE.fqn);
+}, 12000);
+
+it('names what an app has', () => {
+  expect(appLine({instances: [{}], storage: []})).toBe('1 phone');
+  expect(appLine({instances: [{}, {}], storage: [{}]})).toBe('2 phones, shared storage');
+  expect(appLine({instances: [], storage: [{}]})).toBe('No connected phone');
+  expect(MAYA.fqn).toBeTruthy();
+});
+
+it('keeps the payment that went out when the user says no to a later one', async () => {
+  resetChain();
+  await quickConnect(await connectRequest());
+  const {app} = await openApp();
+  // Two networks: the first removal is sent, the fee of the second is declined.
+  jest.spyOn(require('../../../utils/appAuthorization/storageManagement'), 'removeAccess').mockImplementationOnce(async (user, what, {confirmFees}) => {
+    const fee = {systemID: PENNY.parent, identityID: PENNY.iAddress, fees: [{currency: PENNY.parent, atomic: '10000', coins: '0.0001', ticker: 'VRSCTEST'}]};
+    await confirmFees(fee);
+    await confirmFees(fee);
+    throw Object.assign(new Error('The removal was sent on one but not on two.'), {sent: [{systemID: PENNY.parent, txid: 'ab'.repeat(32)}], txid: 'cd'.repeat(32), cause: {submitted: true}});
+  });
+  await press(app.tree, `connected-disconnect-${PHONE.iAddress}`);
+  await press(app.tree, 'connected-action-confirm');
+  await until(() => !find(app.tree, 'connected-action-confirm').props.disabled && !find(app.tree, 'connected-action-confirm').props.loading);
+  await press(app.tree, 'connected-action-close');
+  await until(() => find(app.tree, 'connected-action')?.props.title === 'Sent in part');
+  expect(textOf(app.tree)).toContain('ab'.repeat(32));
+  // The one the network did not answer for is named apart.
+  expect(find(app.tree, 'connected-action').props.body).toContain('may have gone out too');
+  expect(textOf(app.tree)).toContain('cd'.repeat(32));
+  jest.restoreAllMocks();
+});

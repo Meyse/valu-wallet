@@ -1,0 +1,299 @@
+// "Connected apps" (Profile; mock-up apps): the apps that this profile connected, their phones and the storage
+// they share, and the way to disconnect. The state is in connectedAppsState.js. Two pages of the main stack: the
+// list, and one app above it.
+import React from 'react';
+import {ActivityIndicator, Pressable, RefreshControl, ScrollView, View} from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {STORAGE_ACCESS_STATE} from '../../utils/appAuthorization/constants';
+import Icon from '../components/Icon';
+import {BACK_SIZE, TopBar, useTopBarTop} from '../components/Layout';
+import {pressedStyle, rippleClip, useRipples} from '../components/press';
+import Sheet from '../components/Sheet';
+import {Text} from '../components/Text';
+import ValuButton from '../components/ValuButton';
+import {CredentialTile} from '../credentials/HomeRequests';
+import {feeText, networkName} from '../requests/connectAppFlow';
+import {FactsCard} from '../requests/parts';
+import {type} from '../theme/tokens';
+import {themedStyles, useColors} from '../theme/theme';
+import {phoneKey, storageActions, storageKey, useConnectedAppsState, useSharedConnectedApps} from './connectedAppsState';
+
+const phones = n => `${n} phone${n === 1 ? '' : 's'}`;
+const named = users => users.map(u => u.title || u.identityID).join(', ');
+
+export function appLine(app) {
+  if (!app.instances.length) return app.approvalUnknown ? 'Its phones could not be checked' : 'No connected phone';
+  return [phones(app.instances.length), app.storage.length ? 'shared storage' : null].filter(Boolean).join(', ');
+}
+
+// The state of a shared storage ID, in words.
+export function storageLine(storage) {
+  const {walletOnly, owned, canAdd} = storageActions(storage);
+  if (storage.status === STORAGE_ACCESS_STATE.UNAVAILABLE) return 'Valu Wallet could not check who controls it. Refresh to try again.';
+  if (storage.status === STORAGE_ACCESS_STATE.NEEDS_RECOVERY) return 'This wallet cannot take full control of it now. The ID that can recover it can.';
+  if (!owned) return 'Valu Wallet cannot find the ID that manages it.';
+  if (canAdd) return 'Only this wallet can sign for it. You can add it to your IDs.';
+  if (walletOnly) return 'Only this wallet can sign for it. Take it back to clear the records of the app.';
+  return 'The app can sign for it and spend its funds.';
+}
+
+function Page({navigation, title, state, children, testID}) {
+  const colors = useColors();
+  const styles = useStyles();
+  const top = useTopBarTop();
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={styles.root} testID={testID}>
+      <ScrollView
+        contentContainerStyle={[styles.content, {paddingTop: top + BACK_SIZE + 40, paddingBottom: insets.bottom + 32}]}
+        refreshControl={state ? <RefreshControl refreshing={false} onRefresh={state.refresh} tintColor={colors.text} accessibilityLabel="Refresh" /> : undefined}>
+        <Text style={[type.title, styles.text]} accessibilityRole="header">
+          {title}
+        </Text>
+        {children}
+        {state?.error ? (
+          <Text style={[type.body, styles.error]} accessibilityLiveRegion="polite" testID="connected-apps-error">
+            {state.error}
+          </Text>
+        ) : null}
+        {(state?.notes ?? []).map(note => (
+          <Text key={note} style={[type.body, styles.muted]} testID="connected-apps-note">
+            {note}
+          </Text>
+        ))}
+        {state && (state.loaded || state.error) ? <ValuButton label="Refresh" variant="subtle" loading={state.loading} onPress={state.refresh} testID="connected-apps-refresh" /> : null}
+      </ScrollView>
+      <TopBar onBack={() => navigation.goBack()} />
+    </View>
+  );
+}
+
+function AppRow({title, line, onPress, first, testID}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}, ${line}`}
+      accessibilityHint="Shows its phones"
+      android_ripple={RIPPLE}
+      testID={testID}
+      style={({pressed}) => [rippleClip, styles.row, !first && styles.divider, pressedStyle(pressed, styles.pressed)]}>
+      <CredentialTile logo={title.charAt(0).toUpperCase()} />
+      <View style={styles.rowText}>
+        <Text style={[type.label, styles.text]}>{title}</Text>
+        <Text style={[type.body, styles.muted]}>{line}</Text>
+      </View>
+      <Icon name="chevronRightSmall" />
+    </Pressable>
+  );
+}
+
+export default function ConnectedApps({navigation}) {
+  const colors = useColors();
+  const styles = useStyles();
+  const state = useConnectedAppsState();
+  const {apps, unassigned, loaded, error} = state;
+  const open = params => navigation.navigate('RedesignConnectedApp', params);
+  return (
+    <Page navigation={navigation} title="Connected apps" state={state} testID="connected-apps">
+      {!loaded && !error ? <ActivityIndicator color={colors.text} accessibilityLabel="Loading connected apps" testID="connected-apps-loading" /> : null}
+      {apps.length ? (
+        <>
+          <View style={styles.card} testID="connected-apps-list">
+            {apps.map((app, i) => (
+              <AppRow key={app.key} first={i === 0} title={app.title} line={appLine(app)} onPress={() => open({appKey: app.key})} testID={`connected-app-${app.appID}`} />
+            ))}
+          </View>
+          <Text style={[type.body, styles.muted]}>Tap an app to see its phones or disconnect it.</Text>
+        </>
+      ) : null}
+      {loaded && !apps.length && !unassigned.length && !error ? (
+        <View style={styles.empty} testID="connected-apps-empty">
+          <Text style={[type.titleSmall, styles.text]}>No connected apps</Text>
+          <Text style={[type.body, styles.muted]}>To connect an app, start in the app. Then open its link or scan its code here. You still approve each request.</Text>
+        </View>
+      ) : null}
+      {unassigned.length ? (
+        <>
+          <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
+            Storage to check
+          </Text>
+          <View style={styles.card}>
+            {unassigned.map((s, i) => (
+              <AppRow key={s.key} first={i === 0} title={s.title} line="Valu Wallet cannot find its app." onPress={() => open({storageKey: s.key})} testID={`connected-storage-${s.storageID}`} />
+            ))}
+          </View>
+        </>
+      ) : null}
+    </Page>
+  );
+}
+
+// ---- One app ----------------------------------------------------------------------------------------
+
+function Phone({app, phone, state}) {
+  const styles = useStyles();
+  const sent = state.sent[phoneKey(app, phone)];
+  return (
+    <View style={styles.item} testID={`connected-phone-${phone.delegateID}`}>
+      <FactsCard
+        testID={`connected-phone-facts-${phone.delegateID}`}
+        rows={[
+          {label: 'Phone', value: phone.title, sub: phone.delegateID},
+          {label: 'Connected to', value: named(phone.users)},
+          {label: 'Network', value: networkName(phone.systemID)},
+          sent ? {label: 'Transaction', value: sent.txid} : null,
+        ]}
+      />
+      {sent ? (
+        <Text style={[type.body, styles.muted]} accessibilityLiveRegion="polite">
+          Disconnect sent. It ends after one block.
+        </Text>
+      ) : (
+        <>
+          <ValuButton label={phone.users.length > 1 ? 'Disconnect from all these IDs' : 'Disconnect'} accessibilityLabel={`Disconnect ${phone.title}`} variant="subtle" onPress={() => state.disconnect(app, phone)} testID={`connected-disconnect-${phone.delegateID}`} />
+          {phone.users.length > 1
+            ? phone.users.map(u => (
+                <ValuButton key={u.identityID} label={`Disconnect from ${u.title} only`} variant="subtle" onPress={() => state.disconnect(app, phone, [u])} testID={`connected-disconnect-${phone.delegateID}-${u.identityID}`} />
+              ))
+            : null}
+        </>
+      )}
+    </View>
+  );
+}
+
+function Storage({storage, state}) {
+  const styles = useStyles();
+  const {canAdd, canRemove} = storageActions(storage);
+  const sent = state.sent[storageKey(storage)];
+  return (
+    <View style={styles.item} testID={`connected-storage-item-${storage.storageID}`}>
+      <FactsCard
+        testID={`connected-storage-facts-${storage.storageID}`}
+        rows={[
+          {label: 'Storage ID', value: storage.title, sub: storage.storageID},
+          storage.users.length ? {label: 'Managed by', value: named(storage.users)} : null,
+          {label: 'Network', value: networkName(storage.storageSystemID)},
+          sent ? {label: 'Transaction', value: sent.txid} : null,
+        ]}
+      />
+      <Text style={[type.body, styles.muted]}>{sent ? 'Sent. It ends after one block.' : storageLine(storage)}</Text>
+      {storage.recordProblem ? <Text style={[type.body, styles.muted]}>Some records of this storage could not be checked.</Text> : null}
+      {canRemove && !sent ? <ValuButton label="Take back" accessibilityLabel={`Take back ${storage.title}`} variant="subtle" onPress={() => state.takeBack(storage)} testID={`connected-take-back-${storage.storageID}`} /> : null}
+      {canRemove && !sent && storage.users.length > 1
+        ? storage.users.map(u => <ValuButton key={u.identityID} label={`Take back for ${u.title} only`} variant="subtle" onPress={() => state.takeBack(storage, [u])} testID={`connected-take-back-${storage.storageID}-${u.identityID}`} />)
+        : null}
+      {canAdd && !sent ? <ValuButton label="Add to wallet" accessibilityLabel={`Add ${storage.title} to your wallet`} variant="subtle" onPress={() => state.addToWallet(storage)} testID={`connected-add-${storage.storageID}`} /> : null}
+    </View>
+  );
+}
+
+// The question with its fee, and the result.
+function ActionSheet({state}) {
+  const colors = useColors();
+  const {action} = state;
+  const phase = action?.phase;
+  const over = phase === 'done' || phase === 'part' || phase === 'failed';
+  const fee = action?.fee;
+  const close = {label: over ? 'Close' : 'Cancel', onPress: state.dismiss, disabled: phase === 'sending', testID: 'connected-action-close'};
+  const doneWords = action?.already ? 'This was done before. Nothing was paid.' : action?.done;
+  return (
+    <Sheet
+      visible={!!action}
+      onClose={state.dismiss}
+      swipe={phase !== 'sending'}
+      holdsAction
+      icon={<Icon name={phase === 'done' ? 'send48' : 'shieldAlertYellow'} />}
+      title={phase === 'part' ? 'Sent in part' : phase === 'done' ? (action.kind === 'add' ? 'Added to your wallet' : action.already ? 'Already done' : action.kind === 'storage' ? 'Take back sent' : 'Disconnect sent') : phase === 'failed' ? 'This did not work' : action?.title ?? ''}
+      body={phase === 'part' ? `Each network needs a payment of its own, and not all were sent.${action.unsure ? ' The last one may have gone out too: the network did not say.' : ''} After they confirm, refresh. Then choose the same action again if it is not finished.` : phase === 'done' ? doneWords : phase === 'failed' ? action.error : action?.body}
+      testID="connected-action"
+      buttons={
+        phase === 'done' || phase === 'part'
+          ? [{...close, label: 'Done', testID: 'connected-action-done'}]
+          : phase === 'failed'
+            ? [{label: 'Try again', variant: 'accent', onPress: action.retry, testID: 'connected-action-retry'}, close]
+            : action?.free
+              ? []
+              : [{label: action?.button ?? '', variant: 'accent', onPress: state.agree, disabled: phase === 'fee', loading: phase === 'sending', testID: 'connected-action-confirm'}, close]
+      }>
+      {phase === 'fee' ? <ActivityIndicator color={colors.text} accessibilityLabel="Checking the fee" testID="connected-action-fee-loading" /> : null}
+      {fee && !over ? (
+        <FactsCard
+          testID="connected-action-fee"
+          rows={[
+            {label: 'Network fee', value: feeText(fee)},
+            {label: 'Paid from', value: fee.payer ?? 'Your wallet'},
+            {label: 'Network', value: networkName(fee.systemID)},
+          ]}
+        />
+      ) : null}
+      {phase === 'part' ? <FactsCard rows={[...action.sent.map(s => ({label: `Transaction on ${networkName(s.systemID)}`, value: s.txid})), action.unsure ? {label: 'Not confirmed by the network', value: action.unsure} : null]} testID="connected-action-part" /> : null}
+      {phase === 'done' && action.txid ? <FactsCard rows={[{label: 'Transaction', value: action.txid}]} testID="connected-action-txid" /> : null}
+    </Sheet>
+  );
+}
+
+export function ConnectedApp({navigation, route}) {
+  const styles = useStyles();
+  const state = useSharedConnectedApps();
+  const {appKey, storageKey: only} = route.params ?? {};
+  // Storage that finds its app in a later read stays the open page.
+  const app = state?.apps.find(a => (only ? a.storage.some(s => s.key === only) : a.key === appKey)) ?? null;
+  const storage = only ? [...(app?.storage ?? []), ...(state?.unassigned ?? [])].filter(s => s.key === only) : app?.storage ?? [];
+  if (!state || (!app && !storage.length)) {
+    return (
+      <Page navigation={navigation} title="Connected apps" state={state} testID="connected-app">
+        <Text style={[type.body, styles.muted]} testID="connected-app-gone">
+          This app is no longer connected.
+        </Text>
+        {state ? <ActionSheet state={state} /> : null}
+      </Page>
+    );
+  }
+  return (
+    <Page navigation={navigation} title={app ? app.title : 'Storage to check'} state={state} testID="connected-app">
+      {app && !only ? (
+        <>
+          <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
+            Phones
+          </Text>
+          {app.instances.length ? (
+            app.instances.map(p => <Phone key={p.key} app={app} phone={p} state={state} />)
+          ) : (
+            <Text style={[type.body, styles.muted]}>{app.approvalUnknown ? 'Valu Wallet could not check its phones. Refresh to try again.' : 'No phone is connected. Shared storage stays until you take it back.'}</Text>
+          )}
+        </>
+      ) : null}
+      {storage.length ? (
+        <>
+          <Text style={[type.titleSmall, styles.text]} accessibilityRole="header">
+            Shared storage
+          </Text>
+          {storage.map(s => (
+            <Storage key={s.key} storage={s} state={state} />
+          ))}
+        </>
+      ) : null}
+      {app && !only ? <FactsCard testID="connected-app-facts" rows={[{label: 'App', value: app.title, sub: app.appID}, {label: 'Network', value: networkName(app.systemID)}]} /> : null}
+      <ActionSheet state={state} />
+    </Page>
+  );
+}
+
+const useStyles = themedStyles(colors => ({
+  root: {flex: 1, backgroundColor: colors.surface},
+  content: {paddingHorizontal: 20, gap: 24},
+  text: {color: colors.text},
+  muted: {color: colors.textSecondary},
+  error: {color: colors.error},
+  card: {borderRadius: 24, backgroundColor: colors.surfaceCard, paddingHorizontal: 16},
+  row: {flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 68, paddingVertical: 14},
+  rowText: {flex: 1, gap: 2},
+  divider: {borderTopWidth: 1, borderTopColor: colors.borderSubtle},
+  pressed: {opacity: 0.8},
+  empty: {gap: 8},
+  item: {gap: 12},
+}));

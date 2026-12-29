@@ -6,6 +6,7 @@ import {act, create} from 'react-test-renderer';
 const mockState = {attestation: {}, authentication: {signedIn: true}};
 let mockFinish;
 const mockStore = {getState: () => mockState, subscribe: () => () => {}};
+jest.mock('../../components/Sheet', () => () => null);
 jest.mock('react-redux', () => ({useSelector: fn => fn(mockState), useStore: () => mockStore}));
 jest.mock('../../../utils/auth/authBox', () => ({
   requestAttestationData: () => new Promise(resolve => (mockFinish = resolve)),

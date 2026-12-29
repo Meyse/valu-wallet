@@ -72,8 +72,8 @@ beforeEach(() => {
   mockAuthorize.mockReset().mockResolvedValue({});
 });
 
-it('ships with the switch off', () => {
-  expect(jest.requireActual('../../appAuthorization/enabled').APP_AUTHORIZATION_ENABLED).toBe(false);
+it('ships with the switch on', () => {
+  expect(jest.requireActual('../../appAuthorization/enabled').APP_AUTHORIZATION_ENABLED).toBe(true);
 });
 
 it('refuses an app authorization before any lookup or key access while the switch is off', async () => {

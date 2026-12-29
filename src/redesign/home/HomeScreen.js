@@ -39,6 +39,7 @@ import Svg, {Defs, LinearGradient, Rect, Stop} from 'react-native-svg';
 import {HomeRequests, useCredentialActivity} from '../credentials/HomeRequests';
 import {useOpenRequests} from '../credentials/credentialRequests';
 import {NewIdRows, useNewIdRows} from '../requests/newId/HomeRows';
+import {useConnectRows} from '../requests/connectRows';
 import {useRipples} from '../components/press';
 import {useIdentityCheck} from '../credentials/useIdentityCheck';
 import {useHumanPassOffer} from '../credentials/useHumanPassOffer';
@@ -565,7 +566,7 @@ export default function HomeScreen({navigation}) {
   // identity check), the Valu ID row above it.
   const showBalances = SHOW_BALANCES && welcome !== undefined;
   const {rows: credentialActivity, count: credentialCount, loaded: credentialsLoaded} = useCredentialActivity();
-  const openRequests = useOpenRequests().filter(r => r.title);
+  const openRequests = [...useOpenRequests().filter(r => r.title), ...useConnectRows()];
   const real = [...credentialActivity];
   if (backup?.backedUpAt) real.push({...BACKUP_ROW, at: backup.backedUpAt, key: 'backup', avatar: 'backup'});
   // The ready Valu ID stays here after its Home row went (Max, 2026-12-16).
