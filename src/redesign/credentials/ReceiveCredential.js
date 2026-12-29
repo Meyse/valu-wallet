@@ -10,6 +10,7 @@ import {fonts, radius, type} from '../theme/tokens';
 import {themedStyles, useColors} from '../theme/theme';
 import CredentialCard from './CredentialCard';
 import SheetScreen, {SheetButton} from './SheetScreen';
+import {useHoldSheet} from '../requests/oneSheet';
 import {hostedBytes, OFFER_PROBLEM, readOffer, verifyOffer} from './credentialOffer';
 import {isHumanPassCard} from './credentialFormat';
 import {isTestProfile} from '../../utils/deeplink/requestAccounts';
@@ -203,6 +204,8 @@ export default function ReceiveCredential({navigation, route}) {
   // the closing animation changes nothing.
   const phaseRef = useRef(state.phase);
   phaseRef.current = state.phase;
+  // Another request takes the place of this sheet only when nothing is lost by it.
+  useHoldSheet(state.phase === 'checking' || state.phase === 'saving');
   const leave = () => {
     if (leavingRef.current) return;
     leavingRef.current = true;

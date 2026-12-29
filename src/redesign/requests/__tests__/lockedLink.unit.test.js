@@ -1,0 +1,310 @@
+// A link that comes while the wallet is locked, or with the app closed: its sheet opens after the unlock. And one
+// request sheet at a time: a link that comes while a request is open.
+// Real: the Redux store and its sagas, the root stack, the lock screen with its password sheet, the Home shell and
+// its sheet stack. Faked: iOS itself (mockIos), the screens that no link opens, the check of a password.
+import React from 'react';
+import {create} from 'react-test-renderer';
+import {Provider} from 'react-redux';
+import {NavigationContainer, createNavigationContainerRef} from '@react-navigation/native';
+
+jest.mock('redux', () => jest.requireActual('redux'));
+jest.mock('redux-saga', () => jest.requireActual('redux-saga'));
+jest.mock('react-native-reanimated', () => {
+  const {View, Text, ScrollView} = require('react-native');
+  const named = {__esModule: true, default: {View, Text, ScrollView, createAnimatedComponent: c => c}, createAnimatedComponent: c => c, useSharedValue: value => ({value}), useAnimatedStyle: () => ({}), useAnimatedProps: () => ({}), useReducedMotion: () => false, Easing: {bezier: () => null}};
+  return new Proxy(named, {get: (t, k) => (k in t ? t[k] : () => {}), has: () => true});
+});
+jest.mock('@callstack/liquid-glass', () => ({LiquidGlassView: () => null, isLiquidGlassSupported: false}));
+// The old UI is not part of this.
+jest.mock('../../../containers/RootStack/LoadingStackScreens/LoadingStackScreens', () => () => null);
+jest.mock('../../../containers/RootStack/SignedInStackScreens/SignedInStackScreens', () => () => null);
+jest.mock('../../../containers/RootStack/SignedOutStackScreens/SignedOutStackScreens', () => () => null);
+jest.mock('../../../containers/RootStack/SignedOutNoKeyStackScreens/SignedOutNoKeyStackScreens', () => () => null);
+jest.mock('../../../containers/RootStack/DeepLinkStackScreens/DeepLinkStackScreens', () => () => null);
+jest.mock('../../../containers/DeepLink/LoginRequestInfo/LoginRequestInfo', () => () => null);
+jest.mock('../../../containers/DeepLink/InvoiceInfo/InvoiceInfo', () => () => null);
+// Screens that no link opens.
+jest.mock('../../onboarding/OnboardingNavigator', () => () => null);
+jest.mock('../../onboarding/RedesignSplash', () => () => null);
+jest.mock('../../onboarding/screens/VerifyIdentity', () => () => null);
+jest.mock('../../onboarding/screens/CreateValuId', () => () => null);
+jest.mock('../../onboarding/screens/MakingValuId', () => () => null);
+jest.mock('../../backup/BackupNavigator', () => () => null);
+jest.mock('../../home/SettingsScreen', () => () => null);
+jest.mock('../../home/ActivityScreen', () => () => null);
+jest.mock('../../home/ValuIdSheet', () => () => null);
+jest.mock('../../money/MoneyDetailsScreen', () => () => null);
+jest.mock('../../money/CoinDetailScreen', () => () => null);
+jest.mock('../../accounts/ManageAccounts', () => () => null);
+jest.mock('../../accounts/SecurityScreen', () => () => null);
+jest.mock('../../accounts/ChangePassword', () => () => null);
+jest.mock('../../accounts/EditProfile', () => () => null);
+jest.mock('../../credentials/CredentialDetail', () => () => null);
+jest.mock('../../credentials/ScanRequest', () => () => null);
+jest.mock('../../credentials/IdentityCheck', () => () => null);
+jest.mock('../../accounts/ConnectedApps', () => ({__esModule: true, default: () => null, ConnectedApp: () => null}));
+jest.mock('../../home/HomeScreen', () => () => null);
+jest.mock('../../credentials/CredentialsTab', () => () => null);
+jest.mock('../../money/MoneyScreen', () => () => null);
+jest.mock('../../accounts/AccountTab', () => () => null);
+jest.mock('../../home/PlaceholderScreen', () => () => null);
+jest.mock('../../accounts/AccountsContext', () => ({AccountsProvider: ({children}) => children, useAccounts: () => null}));
+jest.mock('../../home/useProfileTabImages', () => ({useProfileTabImages: () => null}));
+jest.mock('../../accounts/AccountUi', () => ({useShownProfile: () => ({name: 'A'})}));
+jest.mock('../../components/OnboardingBackground', () => ({__esModule: true, default: () => null, useBackgroundControls: () => ({fadeTo: () => {}, setIconY: () => {}})}));
+// What UIKit does with sheets (react-native-screens, RNSScreenStack.mm, setModalViewControllers): a new one is
+// presented on the top one that is there, also when that belongs to another stack, and a sheet that goes takes every
+// sheet above it with it. The stack of such a sheet then hears onDismissed.
+const mockIos = {chain: [], appeared: []};
+jest.mock('react-native-screens', () => {
+  const React = require('react');
+  const actual = jest.requireActual('react-native-screens');
+  function Item(props) {
+    const latest = React.useRef(props);
+    latest.current = props;
+    const sheet = props.stackPresentation === 'formSheet';
+    React.useEffect(() => {
+      if (!sheet) return undefined;
+      const me = {id: props.screenId, dismissed: () => latest.current.onDismissed?.({nativeEvent: {dismissCount: 1}})};
+      mockIos.chain.push(me);
+      const timer = setTimeout(() => {
+        if (!mockIos.chain.includes(me)) return;
+        mockIos.appeared.push(me.id);
+        latest.current.onAppear?.({});
+      }, 60);
+      return () => {
+        clearTimeout(timer);
+        const at = mockIos.chain.indexOf(me);
+        if (at < 0) return;
+        mockIos.chain.splice(at).slice(1).forEach(above => setTimeout(above.dismissed, 30));
+      };
+    }, [sheet, props.screenId]);
+    return React.createElement(React.Fragment, null, props.children);
+  }
+  return {...actual, ScreenStack: ({children}) => children, ScreenStackItem: Item};
+});
+jest.mock('../../accounts/accountActions', () => ({
+  ...jest.requireActual('../../accounts/accountActions'),
+  // The order of initializeAccountData (actions/account/dispatchers/account.js): the session, a wait, Home.
+  unlockWithPassword: async () => {
+    const {default: store} = require('../../../store');
+    store.dispatch({type: 'AUTHENTICATE_USER', activeAccount: mockAccount, sessionKey: 'k'});
+    await new Promise(r => setTimeout(r, 40));
+    store.dispatch({type: 'SIGN_IN_USER'});
+    await new Promise(r => setTimeout(r, 10));
+    return mockAccount;
+  },
+}));
+const mockAccount = {id: 'A', accountHash: 'A', testnetOverrides: {VRSC: 'VRSCTEST'}, keys: {}, seeds: {}};
+// The sheet: only its name on Home (as after its check) and its hold (requests/oneSheet.js).
+let mockHolds = false;
+const mockSheet = ({route}) => {
+  const {useEffect} = require('react');
+  const {rememberRequest} = require('../../credentials/credentialRequests');
+  const {requestHex: hex} = route.params;
+  require('../oneSheet').useHoldSheet(mockHolds);
+  useEffect(() => rememberRequest(hex, {kind: route.name === 'RedesignShareRequest' ? 'share' : 'signIn', title: 'kaffee@', body: 'Asks'}), [hex, route.name]);
+  return null;
+};
+jest.mock('../RequestSheet', () => function Sheet(props) { return mockSheet(props); });
+jest.mock('../../credentials/ShareRequest', () => function Sheet(props) { return mockSheet(props); });
+jest.mock('../../credentials/ReceiveCredential', () => function Sheet(props) { return mockSheet(props); });
+
+import store from '../../../store';
+import RootStackScreens from '../../../containers/RootStack/RootStackScreens';
+import {setDeeplinkUrl} from '../../../actions/actionCreators';
+import {useSelector} from 'react-redux';
+import {GenericRequest} from 'verus-typescript-primitives';
+import {whenNoSheet} from '../../components/systemSheet';
+import {openRequests} from '../../credentials/credentialRequests';
+import {find, hexOf, signInDetail} from '../testKit';
+
+let count = 0;
+const link = (detail = signInDetail({requestID: `login${(count += 1)}`})) => {
+  const request = new GenericRequest({details: [detail]});
+  request.setIsTestnet();
+  return {url: request.toWalletDeeplinkUri(), hex: hexOf(request)};
+};
+// No act: it holds every render back until its end, and the order of the renders is what counts here.
+beforeAll(() => { global.IS_REACT_ACT_ENVIRONMENT = false; });
+const wait = (ms = 60) => new Promise(r => setTimeout(r, ms));
+const send = action => (store.dispatch(action), wait());
+const nav = createNavigationContainerRef();
+const App = ({loading}) => <RootStackScreens hasAccount loading={loading} signedIn={useSelector(s => s.authentication.signedIn)} />;
+let tree;
+const show = async loading => {
+  const app = <Provider store={store}><NavigationContainer ref={nav}><App loading={loading} /></NavigationContainer></Provider>;
+  if (tree) tree.update(app);
+  else tree = create(app);
+  await wait(150);
+};
+const press = id => (find(tree, id).props.onPress(), wait());
+// The request sheets of the open Home: the hex of each.
+const sheets = () => nav.getRootState().routes.flatMap(r => r.state?.routes ?? []).filter(r => r.params?.requestHex).map(r => r.params.requestHex);
+
+// The one sheet that iOS shows over Home, and the sheets in the state of the navigator: always the same.
+const shown = () => mockIos.chain.map(c => c.id).filter(id => id.startsWith('Redesign')).length;
+const rows = () => openRequests().filter(r => r.title).map(r => r.hex);
+
+beforeEach(async () => {
+  mockIos.chain.length = 0;
+  mockHolds = false;
+  store.dispatch({type: 'SET_ACCOUNTS', payload: {accounts: [mockAccount]}});
+});
+afterEach(async () => {
+  await send({type: 'SIGN_OUT'});
+  tree?.unmount();
+  tree = null;
+  await wait(1000);
+});
+const unlockWithPassword = async () => {
+  await press('unlock-open-password');
+  await wait(100);
+  find(tree, 'unlock-password').props.onChangeText('secret');
+  await wait();
+  await press('unlock-submit');
+  await wait(1500);
+};
+// Face ID or the passcode: no sheet of the app.
+const unlock = async () => {
+  await require('../../accounts/accountActions').unlockWithPassword();
+  await wait(600);
+};
+const share = () => {
+  const {UserDataRequestDetails, UserDataRequestOrdinalVDXFObject} = require('verus-typescript-primitives');
+  return link(new UserDataRequestOrdinalVDXFObject({data: new UserDataRequestDetails({searchDataKey: []})}));
+};
+
+describe('a link from before the unlock', () => {
+  it.each([['a sign-in', () => link()], ['a share', share]])('%s, and a password in the sheet of the lock screen: it opens, and stays', async (_, make) => {
+    await show(false);
+    const {url, hex} = make();
+    await send(setDeeplinkUrl(url));
+    expect(find(tree, 'unlock-body').props.children).toBe('Unlock to open the request.');
+    await unlockWithPassword();
+    expect([sheets(), shown(), rows()]).toEqual([[hex], 1, [hex]]);
+  });
+
+  it('with the app closed: the link comes before the first screen', async () => {
+    await show(true);
+    const {url, hex} = link();
+    await send(setDeeplinkUrl(url));
+    await show(false);
+    await unlockWithPassword();
+    expect([sheets(), shown()]).toEqual([[hex], 1]);
+  });
+
+  it('Face ID: no sheet of the lock screen is in the way, and it opens at once', async () => {
+    await show(false);
+    const {url, hex} = link();
+    await send(setDeeplinkUrl(url));
+    await unlock();
+    expect([sheets(), shown()]).toEqual([[hex], 1]);
+  });
+
+  it('the unlock comes before the link was read', async () => {
+    await show(false);
+    const {url, hex} = link();
+    store.dispatch(setDeeplinkUrl(url));
+    await unlock();
+    expect([sheets(), shown()]).toEqual([[hex], 1]);
+  });
+
+  it('iOS takes the sheet away before it was on the screen: it opens once more, and only once', async () => {
+    await show(false);
+    const {url, hex} = link();
+    await send(setDeeplinkUrl(url));
+    await require('../../accounts/accountActions').unlockWithPassword();
+    const drop = async () => {
+      for (let i = 0; i < 100 && !shown(); i++) await wait(5);
+      mockIos.chain.pop()?.dismissed();
+      await wait(20);
+    };
+    await drop();
+    await wait(300);
+    expect([sheets(), shown()]).toEqual([[hex], 1]);
+    // The user swipes it down: it stays closed.
+    await drop();
+    await wait(300);
+    expect([sheets(), shown()]).toEqual([[], 0]);
+  });
+
+  it('a link with a key opens too, and the key reaches no storage and no row', async () => {
+    const {SpendableKeyDetails, SpendableKeyDetailsOrdinalVDXFObject} = require('verus-typescript-primitives');
+    const AsyncStorage = require('@react-native-async-storage/async-storage');
+    const keychain = require('react-native-keychain');
+    const pending = jest.spyOn(require('../../../utils/deeplink/pendingDeeplinkStorage'), 'savePendingDeeplinkRequest');
+    const key = Buffer.alloc(32, 7);
+    await show(false);
+    const {url, hex} = link(new SpendableKeyDetailsOrdinalVDXFObject({data: new SpendableKeyDetails({data: key})}));
+    await send(setDeeplinkUrl(url));
+    await unlockWithPassword();
+    expect([sheets(), shown()]).toEqual([[hex], 1]);
+    expect(pending).not.toHaveBeenCalled();
+    expect(openRequests()).toEqual([]);
+    const written = JSON.stringify([AsyncStorage.setItem.mock.calls, AsyncStorage.multiSet.mock.calls, keychain.setGenericPassword.mock.calls, keychain.setInternetCredentials.mock.calls]);
+    for (const text of [key.toString('hex'), key.toString('base64'), hex, url]) expect(written).not.toContain(text);
+    expect(store.getState().deeplink.url).toBeNull();
+    pending.mockRestore();
+  });
+});
+
+describe('a link while a request sheet is open', () => {
+  const openFirst = async () => {
+    await show(false);
+    await unlock();
+    const first = link();
+    await send(setDeeplinkUrl(first.url));
+    await wait(200);
+    expect([sheets(), shown()]).toEqual([[first.hex], 1]);
+    return first;
+  };
+
+  it('the new one takes its place, and the first one stays as a row on Home', async () => {
+    const first = await openFirst();
+    const second = share();
+    await send(setDeeplinkUrl(second.url));
+    await wait(200);
+    expect([sheets(), shown()]).toEqual([[second.hex], 1]);
+    expect(rows().sort()).toEqual([first.hex, second.hex].sort());
+    // Closed: Home, not the first sheet.
+    nav.goBack();
+    await wait(200);
+    expect([sheets(), shown()]).toEqual([[], 0]);
+  });
+
+  it('the open sheet is busy: the new one waits, and opens when that is done', async () => {
+    mockHolds = true;
+    const first = await openFirst();
+    const second = link();
+    await send(setDeeplinkUrl(second.url));
+    await wait(200);
+    expect([sheets(), shown()]).toEqual([[first.hex], 1]);
+    mockHolds = false;
+    nav.goBack();
+    await wait(300);
+    expect([sheets(), shown()]).toEqual([[second.hex], 1]);
+  });
+
+  it('the same link again: the sheet stays', async () => {
+    const first = await openFirst();
+    await send(setDeeplinkUrl(first.url));
+    await wait(200);
+    expect([sheets(), shown()]).toEqual([[first.hex], 1]);
+  });
+
+  it('a request of the old screens: the open sheet closes first', async () => {
+    const first = await openFirst();
+    // "Link this ID" of a service notification.
+    await send(setDeeplinkUrl(link().url, {fqnToAutoLink: 'alice@'}));
+    await wait(200);
+    expect([sheets(), shown(), nav.getCurrentRoute().name]).toEqual([[], 0, 'DeepLink']);
+    expect(rows()).toEqual([first.hex]);
+  });
+});
+
+it('whenNoSheet runs at once with no sheet, and a cancel holds', () => {
+  const fn = jest.fn();
+  whenNoSheet(fn)();
+  expect(fn).toHaveBeenCalledTimes(1);
+});

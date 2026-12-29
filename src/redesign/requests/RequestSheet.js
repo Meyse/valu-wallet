@@ -37,6 +37,7 @@ import {NETWORK_SYSTEM} from '../credentials/credentialOffer';
 import {useLinkedIdentities} from '../credentials/useLinkedIdentities';
 import {assertResponseDestination, describeDestination, sendDeadlineFromNow} from './delivery';
 import {idKey, neededIds, parentOfIdentity, systemOfChain} from './identity';
+import {useHoldSheet} from './oneSheet';
 import {createSheetPages} from './pages';
 import {Choice, FactsCard, Heading, IdRow, InfoRow, LoadingState, Notice, ProblemState, RequesterPage, RequesterPill, RowsCard, SheetError} from './parts';
 import {PROBLEM, problemOf} from './problems';
@@ -450,6 +451,13 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   if (allDone && !noReply && !over) problem = notDelivered({plain: true, message: 'The answer did not go out yet.'}, true);
   const working = send.phase === 'working' || newIdForm.working || !!flow?.working;
 
+  // Another request takes the place of this sheet only when nothing is lost by it (oneSheet.js).
+  const holdPlace = useHoldSheet(
+    check.phase === 'checking' || secret || !!confirm || working || send.phase !== 'idle' || !!send.problem || !!send.error ||
+      !!newIdForm.error || !!newIdForm.done || !!flow?.error || !!flow?.done || !!run?.hasSent() || !!run?.isUnknown() || !!run?.unfinished(),
+    busy,
+  );
+
   const close = () => {
     if (!busy.current && !flow?.working) navigation.goBack();
   };
@@ -466,6 +474,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const go = async (list, fixed = null, shown = null) => {
     if (busy.current) return;
     busy.current = true;
+    holdPlace();
     const store = require('../../store').default;
     const {sessionScopeIsCurrent} = require('../../actions/actions/updates/sessionRequests');
     const assertActive = () => {
@@ -580,7 +589,10 @@ function OpenRequest({navigation, route, hex: openedHex}) {
 
   const tapStep = p => {
     if (busy.current) return;
-    if (flow) return flow.tap();
+    if (flow) {
+      holdPlace();
+      return flow.tap();
+    }
     const args = argsOf(p);
     const words = steps[p].type.confirm?.(args) ?? null;
     if (words) return setConfirm({pos: p, args, ...words});

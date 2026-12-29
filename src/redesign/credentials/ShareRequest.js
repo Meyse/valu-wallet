@@ -24,6 +24,7 @@ import {themedStyles, useColors} from '../theme/theme';
 import SheetScreen, {SheetButton} from './SheetScreen';
 import {idKey, parentOfIdentity, resolveIdentityName, systemOfChain} from '../requests/identity';
 import {createSheetPages} from '../requests/pages';
+import {useHoldSheet} from '../requests/oneSheet';
 import {Choice, IdRow, RequesterPage, RequesterPill} from '../requests/parts';
 import {fieldsWord, firstPageFields, groupSentFields, keyDataNote, nextStepLine, orderAskedFields, requestTopic, sharedWithLine} from './shareFields';
 import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, keptRequestsSettled, markAnswered, parseRequestHex, rememberRequest, rememberShare, requestAnswered, validateIncomingRequest, withTimeLimit} from './credentialRequests';
@@ -419,6 +420,8 @@ export default function ShareRequest({navigation, route}) {
   // screen still goes (the wallet locks), the unmount below decides. The wait has a time limit
   // (shareResponse.js, SEND_TIME_LIMIT_MS): at the limit the lock ends and the error shows.
   const sending = send.phase === 'sending';
+  // Another request takes the place of this sheet only when nothing is lost by it.
+  useHoldSheet(loading || confirm || send.phase !== 'idle' || !!send.error);
   const sendingRef = useRef(sending);
   sendingRef.current = sending;
   useEffect(() => navigation.addListener?.('beforeRemove', () => !sendingRef.current && leaveRef.current()), [navigation]);

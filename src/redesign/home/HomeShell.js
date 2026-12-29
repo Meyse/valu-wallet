@@ -13,7 +13,7 @@ import {ThemeProvider, useTheme} from '@react-navigation/native';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 import {createNativeBottomTabNavigator} from '@react-navigation/bottom-tabs/unstable';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
-import {useDeeplinkForward} from '../state/useDeeplinkForward';
+import {linkSheetListeners, useDeeplinkForward} from '../state/useDeeplinkForward';
 import {useBarStyle, useColors, useScheme} from '../theme/theme';
 import {NATIVE_SHEET, SYSTEM_BAR} from '../components/nativeSheet';
 import {SheetHost} from '../components/systemSheet';
@@ -231,7 +231,7 @@ export default function HomeShell({navigation}) {
       <StatusBar barStyle={useBarStyle()} />
       {/* Android: the in-app sheets of every screen of the new Home (components/systemSheet.js). */}
       <SheetHost>
-        <SheetStack.Navigator screenOptions={{headerShown: false}}>
+        <SheetStack.Navigator screenOptions={{headerShown: false}} screenListeners={linkSheetListeners}>
           <SheetStack.Screen name="RedesignMain" component={MainStack} />
           {credentialSheets(colors)}
         </SheetStack.Navigator>

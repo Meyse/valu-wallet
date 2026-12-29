@@ -42,6 +42,31 @@ const subscribeGate = fn => {
 };
 const readGate = () => gate.leaving;
 
+// The sheet stacks with a sheet that is open or slides out, over the whole app. iOS presents a new sheet on the top one
+// that is there, whatever screen it belongs to, and takes both away when that one closes (react-native-screens,
+// RNSScreenStack.mm, setModalViewControllers): the password sheet of the lock screen took the sheet of a request with it.
+const up = new Set();
+const upSubs = new Set();
+const setUp = (stack, on) => {
+  if (up.has(stack) === on) return;
+  if (on) up.add(stack);
+  else up.delete(stack);
+  if (!up.size) [...upSubs].forEach(fn => fn());
+};
+// Runs fn once no in-app sheet is on the screen: at once, or when the last one is gone. Returns the cancel.
+export function whenNoSheet(fn) {
+  if (!up.size) {
+    fn();
+    return () => {};
+  }
+  const run = () => {
+    upSubs.delete(run);
+    fn();
+  };
+  upSubs.add(run);
+  return () => upSubs.delete(run);
+}
+
 // sheets: the open sheets, bottom to top: [{screenId, dismissible, content, onNativeDismiss, onShown,
 // onGone}].
 // screenId: new for each presentation. dismissible: a drag down and a tap outside close it (iOS only:
@@ -119,6 +144,11 @@ export function SheetStackView({sheets, style}) {
     }
     finishLeaving();
   };
+  const [stack] = useState(() => ({}));
+  const isUp = sheets.length > 0 || leaving.length > 0 || removing;
+  useEffect(() => setUp(stack, isUp), [stack, isUp]);
+  // Unmounted with a sheet on the screen: the system still slides it out.
+  useEffect(() => () => void setTimeout(() => setUp(stack, false), up.has(stack) ? GONE_FALLBACK_MS : 0), [stack]);
   // Unmounted while a sheet leaves (the screen closed): release the gate.
   useEffect(() => () => finishLeaving(), []); // eslint-disable-line react-hooks/exhaustive-deps
 
