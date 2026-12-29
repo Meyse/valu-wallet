@@ -25,7 +25,8 @@ import {inSendTime} from '../requestFacts';
 
 const plain = message => Object.assign(new Error(message), {plain: true});
 const wordOf = item => (item?.card.kind === 'pass' ? 'pass' : 'credential');
-const digestOf = item => createHash('sha256').update(String(item.entry?.data)).digest('hex');
+// The credential and the ID that it was stored for: both are what the user approved.
+const digestOf = item => createHash('sha256').update(JSON.stringify([item.entry?.data ?? null, item.entry?.recipientId ?? null])).digest('hex');
 
 // The profile's credentials, read from its encrypted store now.
 async function storedItems() {
@@ -164,8 +165,12 @@ async function approved({shown, view, identity, guard}) {
 }
 
 // It can expire or go while the user is at the steps after it, or before a retry.
-export const release = ({view, choice, identity, assertActive}) =>
-  inSendTime(assertActive, guard => approved({shown: {id: choice.credential, digest: choice.digest, recipient: choice.recipient}, view, identity, guard}));
+export async function release({view, choice, identity, assertActive}) {
+  const item = await inSendTime(assertActive, guard => approved({shown: {id: choice.credential, digest: choice.digest, recipient: choice.recipient}, view, identity, guard}));
+  return () => {
+    if (isExpired(item.card, new Date())) throw plain(`This ${wordOf(item)} has expired. Nothing was sent.`);
+  };
+}
 
 export async function answer(a) {
   const {request, detail, view, choice, identity, assertActive, resumed} = a;

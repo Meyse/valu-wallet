@@ -100,6 +100,11 @@ describe('what the app does with a request', () => {
       for (const b of others) for (const details of [[key, a], [a, key], [a, key, b], [key, a, b]]) expect(['steps', 'unsupported']).toContain(plan(...details).kind);
     }
   });
+  it('says that bytes hold a secret when nobody can tell', () => {
+    const {holdsSecret} = require('../registry');
+    const hex = hexOf(new GenericRequest({details: [signInDetail()]}));
+    expect([holdsSecret({hex}), holdsSecret({hex: 'aa'}), holdsSecret({hex, link: 'iUnknown'}), holdsSecret({hex, link: VERUSPAY_INVOICE_VDXF_KEY.vdxfid})]).toEqual([false, true, true, false]);
+  });
   it('the registry loads without the Redux store (credentialRequests.js reads it before the store is there)', () => {
     jest.isolateModules(() => {
       let loaded = false;

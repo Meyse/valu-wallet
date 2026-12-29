@@ -203,7 +203,17 @@ describe('the credential that goes out', () => {
     const a = await args();
     const {choice} = await answer(a);
     const again = more => release({view: {}, choice, identity: a.identity, assertActive: () => {}, ...more});
-    await again();
+    const stillGood = await again();
+    expect(stillGood).not.toThrow();
+    // Up to the moment of the send: it can expire while the reply is signed.
+    jest.setSystemTime(new Date('2060-01-01T00:00:00Z'));
+    expect(stillGood).toThrow('has expired. Nothing was sent.');
+    jest.setSystemTime(new Date('2026-12-10T12:00:00Z'));
+    // The same credential, stored for another ID since.
+    const [id] = Object.keys(entryOf(pass));
+    mockStored = {...store(), [id]: {...entryOf(pass)[id], recipientId: ALICE.iAddress}};
+    await expect(again()).rejects.toThrow('changed or was removed');
+    mockStored = store();
     await expect(again({identity: ALICE})).rejects.toThrow('is not for');
     jest.setSystemTime(new Date('2060-01-01T00:00:00Z'));
     await expect(again()).rejects.toThrow('has expired');

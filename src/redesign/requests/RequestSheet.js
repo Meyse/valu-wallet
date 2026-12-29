@@ -257,7 +257,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
           );
         }
         if (runRef.current.isUnknown()) return setCheck({phase: 'problem', problem: PROBLEM.notKnown, requester});
-        setCheck({phase: 'ready', requester, views});
+        setCheck({phase: 'ready', requester, views, checked: !outstanding});
       } catch (e) {
         const found = problemOf(e);
         // What went out before is never hidden behind a step that cannot go on.
@@ -485,6 +485,9 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       for (const p of list) {
         if (run.answered(p)) continue;
         again = run.usesKept(p);
+        // Only what the user approved: before (kept), with this tap, or on the list of steps that says all of it. Any
+        // other step stops here and shows its page, whatever this list holds.
+        if (!again && fixed?.pos !== p && !steps[p].type.inline) break;
         await run.answer(p, {
           args: fixed && fixed.pos === p ? fixed.args : argsOf(p),
           identityKey,
@@ -506,6 +509,14 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         return;
       }
       delivering = true;
+      // The checks of the steps wait for a transaction with an open result, and an ended request has none: now, before
+      // a reply leaves.
+      if (!check.checked) {
+        for (const s of steps) {
+          if (s.type.check) await withTimeLimit(Promise.resolve(s.type.check({request, detail: s.detail, index: s.index})));
+          assertActive();
+        }
+      }
       const delivered = await run.deliver({request, identity, views: check.views, sessionScope, assertActive, deadline: sendDeadlineFromNow()});
       // Kept also when the sheet is gone by now: the answer is out.
       const values = run.values();
@@ -522,14 +533,19 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       setConfirm(null);
       if (e?.code === 'ALREADY_ANSWERED') return setSend({phase: 'idle', problem: PROBLEM.answered});
       if (e?.code === 'SESSION_CHANGED') return setSend({phase: 'idle', error: run.hasSent() ? 'The profile changed. The answer was not sent.' : 'The profile changed. Nothing was sent.'});
-      if (again && run.hasSent() && !run.isUnknown() && !run.unfinished() && e?.problem?.kind !== 'answered' && e?.problem?.kind !== 'stale') return setSend({phase: 'idle', problem: notDelivered(e, true)});
+      // Nothing went out, so this step is reviewed again: its page needs its lookups and a new approval.
+      const reviewAgain = e?.reload || (again && e?.code === 'NOT_SENT');
+      if ((again || delivering) && !reviewAgain && run.hasSent() && !run.isUnknown() && !run.unfinished() && !['answered', 'stale'].includes(e?.problem?.kind)) return setSend({phase: 'idle', problem: notDelivered(e, true)});
       if (e?.problem) return setSend({phase: 'idle', problem: e.problem});
       if (delivering) return setSend({phase: 'idle', problem: notDelivered(e, run.hasSent())});
       const known = problemOf(e);
       if (known.kind === 'expired') return setSend({phase: 'idle', problem: run.hasSent() ? notDelivered(e, true) : known});
       setSend({phase: 'idle', error: e?.plain ? e.message : isNetworkFailure(e) ? PROBLEM.offline.text : 'This did not work. Nothing was sent. Try again.'});
       // What the page showed is not true any more: it looks everything up again, under this message.
-      if (e?.reload) lookAgain();
+      if (reviewAgain) {
+        if (again) setPos(null);
+        lookAgain();
+      }
     } finally {
       busy.current = false;
     }
@@ -651,7 +667,13 @@ function OpenRequest({navigation, route, hex: openedHex}) {
 
   // On each page after such a step, also a page with a problem: the user can stop there.
   const doneNotes = combined && run ? afterwords(run.values()) : [];
-  const doneNotice = doneNotes.length ? <Notice testID="request-afterword" text={doneNotes.join(' ')} /> : null;
+  const partly = run?.partly() ?? [];
+  const doneNotice = (
+    <>
+      {doneNotes.length ? <Notice testID="request-afterword" text={doneNotes.join(' ')} /> : null}
+      {partly.length && !problem ? <TxList list={partly} testID="request-partly" /> : null}
+    </>
+  );
 
   // The transactions of this request, on the result and on every page that stops it.
   const sent = run?.transactions() ?? [];

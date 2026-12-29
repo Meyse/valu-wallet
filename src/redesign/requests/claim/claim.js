@@ -296,7 +296,8 @@ export async function sendClaim({preflight, words, sessionScope, testnet, kept, 
     });
   } catch (e) {
     // The part that is out already belongs to this wallet.
-    await showInWallet({receipts: sentOf(box?.batch), testnet, sessionScope});
-    throw e;
+    const went = sentOf(box?.batch);
+    await showInWallet({receipts: went, testnet, sessionScope});
+    throw e?.code === 'NOT_SENT' ? Object.assign(e, {went: went.map(({txid, systemId}) => ({txid, systemId}))}) : e;
   }
 }

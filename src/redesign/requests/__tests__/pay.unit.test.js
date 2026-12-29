@@ -985,11 +985,19 @@ describe('sign in and pay in one link', () => {
       expect(find(tree, 'request-tx-id-copy').props.value).toBe(txid());
       await press(tree, 'request-retry');
       await until(() => done(tree) || problemIn(tree)?.title !== 'Payment not confirmed');
-      expect(sentCount()).toBe(1);
+      const refused = {title: 'Answer not delivered', text: expect.stringMatching(/^No credential answers this request\. The answer was not sent\..*went through/)};
+      expect(problemIn(tree)).toMatchObject(refused);
+      // The checks that waited for the payment run before a reply leaves.
+      expect([sentCount(), world.posts.length]).toEqual([1, 0]);
       await closeSheets();
-      if (!world.posts.length) {
-        expect(problemIn((await open(hex)).tree)).toMatchObject({title: 'Answer not delivered', text: expect.stringMatching(/^No credential answers this request\. The answer was not sent\..*went through/)});
-      }
+      const later = await open(hex);
+      expect(problemIn(later.tree)).toMatchObject(refused);
+      delete signData.check;
+      await press(later.tree, 'request-retry');
+      await until(() => problemIn(later.tree)?.text.startsWith('The answer did not go out yet'));
+      await press(later.tree, 'request-retry');
+      await until(() => done(later.tree));
+      expect([sentCount(), world.posts.length]).toEqual([1, 1]);
     });
 
     it('it goes on after the sign-in ended, and the page then says what happened', async () => {

@@ -356,6 +356,20 @@ describe('a claim that ended half way', () => {
     expect(chain.offered.filter(id => id === firstTx)).toHaveLength(1);
   });
 
+  it('two transactions, the second one refused: the first stays on the page, and the rest is reviewed again', async () => {
+    give(KEY, {sats: 10000});
+    give(KEY, {sats: 100000000});
+    giveIdentity(KEY, {name: 'gift'});
+    giveIdentity(KEY, {name: 'gifttwo'});
+    const {tree} = await open(await link());
+    chain.onSend = n => { if (n > 1) throw Object.assign(new Error('bad-txns'), {code: -26}); };
+    await claim(tree);
+    await until(() => (problemIn(tree) || find(tree, 'request-error')) && !find(tree, 'request-loading'));
+    expect(sentCount()).toBe(1);
+    const copies = tree.root.findAll(n => /^request-(partly|tx)-id-copy$/.test(n.props.testID ?? '') && n.props.value).map(n => n.props.value);
+    expect(new Set(copies)).toEqual(new Set(Object.keys(chain.txs)));
+  });
+
   it('a claim that the network refuses did not go out: the page looks again', async () => {
     const utxo = give(KEY, {sats: 100000000});
     const {tree} = await open(await link());
@@ -427,6 +441,77 @@ describe('a claim and then an invoice in one request (the only place for an invo
     await until(() => done(tree));
     expect(sentCount()).toBe(2);
     expect(find(tree, 'request-done').props.title).toBe('All steps done');
+  });
+
+  describe('data to sign, a claim, and an invoice that the user did not approve yet', () => {
+    const signData = require('../types/signData').default;
+    const {answer} = signData;
+    afterEach(() => { signData.answer = answer; });
+    const three = async () => {
+      const {DataPacketRequestDetails: Packet, DataPacketRequestOrdinalVDXFObject} = require('verus-typescript-primitives');
+      const {parseGeneric} = require('../registry');
+      const {ALICE, signedRequest} = require('../testKit');
+      world.linked = [ALICE];
+      const details = parseGeneric(await both(6000)).details;
+      return hexOf(await signedRequest({details: [new DataPacketRequestOrdinalVDXFObject({data: new Packet({flags: Packet.FLAG_FOR_USERS_SIGNATURE, signableObjects: ['Hello']})}), ...details]}));
+    };
+    const toInvoice = async hex => {
+      give(KEY, {sats: 100000000});
+      give(USER_ADDRESS, {sats: 1000000000});
+      const {tree} = await open(hex);
+      await press(tree, 'request-confirm');
+      await until(() => button(tree)?.label === 'Sign 1 item');
+      await press(tree, 'request-confirm');
+      await until(() => find(tree, 'claim-amount'));
+      await press(tree, 'request-confirm');
+      await until(() => find(tree, 'pay-with') && !button(tree).disabled);
+      expect(sentCount()).toBe(1);
+      return tree;
+    };
+
+    it('Try again after a step that failed never pays: it opens the invoice', async () => {
+      const hex = await three();
+      await toInvoice(hex);
+      await restart();
+      signData.answer = async () => { throw Object.assign(new Error('Busy. Nothing was sent.'), {plain: true}); };
+      const {tree} = await open(hex);
+      await press(tree, 'request-confirm');
+      await until(() => problemIn(tree));
+      expect(problemIn(tree)).toMatchObject({title: 'Answer not delivered', text: expect.stringContaining('went through')});
+      signData.answer = answer;
+      await press(tree, 'request-retry');
+      await until(() => find(tree, 'pay-with') && !button(tree).disabled);
+      expect([sentCount(), world.posts.length]).toEqual([1, 0]);
+      expect(find(tree, 'request-confirm-sheet')).toBeFalsy();
+      await press(tree, 'request-confirm');
+      await press(tree, 'request-confirm-send');
+      await until(() => done(tree));
+      expect([sentCount(), world.posts.length]).toEqual([2, 1]);
+    });
+
+    it('a payment that was signed and never handed over is reviewed again after a restart', async () => {
+      const hex = await three();
+      const first = await toInvoice(hex);
+      let writes = 0;
+      world.onFile = () => { writes += 1; if (writes > 2) throw new Error('the app is gone'); };
+      await press(first, 'request-confirm');
+      await press(first, 'request-confirm-send');
+      await until(() => problemIn(first) || find(first, 'request-error'));
+      world.onFile = null;
+      await restart();
+      const {tree} = await open(hex);
+      expect(problemIn(tree)?.title).toBe('Payment not confirmed');
+      await press(tree, 'request-retry');
+      await until(() => find(tree, 'request-steps'));
+      expect(textOf(tree)).toContain('This payment did not go out. Nothing was paid.');
+      expect(sentCount()).toBe(1);
+      await press(tree, 'request-confirm');
+      await until(() => find(tree, 'pay-with') && !button(tree).disabled);
+      await press(tree, 'request-confirm');
+      await press(tree, 'request-confirm-send');
+      await until(() => done(tree));
+      expect([sentCount(), world.posts.length]).toEqual([2, 1]);
+    });
   });
 
   it('claims first when only the gift can pay the invoice, and the end says what is left to do', async () => {

@@ -72,7 +72,8 @@
 //                value before it goes on. When answer runs again (a retry of the reply, the app was closed),
 //                broadcast returns the kept value and does not call fn. Then `resumed` is true and `loaded`
 //                is null: use the value. An error of fn counts as "result not known" and the step never runs
-//                again, unless it has code 'NOT_SENT' (nothing left the phone).
+//                again, unless it has code 'NOT_SENT' (nothing left the phone; `went`: [{txid, systemId}] of a part that
+//                did, and that is not done again).
 //                An error with `reload: true` looks everything up again and shows its message over the page
 //                (a price that changed after the review).
 //   resumes      optional. True: a transaction whose result is not known can go on. fn gets {kept, keep}:
@@ -91,7 +92,8 @@
 //   noResult     optional. True: a request with only this step closes after its button, with no result sheet.
 //   homeLine(a) -> 'Asks you to sign in'     the line of the open request on Home.
 //   release({view, choice, identity, assertActive})   optional, async: the last look at an answer that waited for the
-//                other steps, right before the reply is signed, also on a retry. It throws to stop the reply.
+//                other steps, right before the reply is signed, also on a retry. It throws to stop the reply. It can
+//                return a function (not async) that throws too: it runs again up to the moment of the send.
 //   activityLine({...a, delivered}) -> string or null   the Activity row, words only. null: no row.
 //   offerOf(request) -> offer or null   only on newId (and `offerOf` of a link): the requester can make an
 //                ID (newId/offer.js). The sheet then offers it by itself.
@@ -296,7 +298,10 @@ export function routeForDeeplink({id, data, passthrough = null}) {
 // never kept.
 export function holdsSecret({hex, link = null}) {
   try {
-    if (link) return secretIn(linkType(link), null);
+    if (link) {
+      const type = linkType(link);
+      return !type || secretIn(type, null);
+    }
     const request = parseGeneric(hex);
     return (request.details || []).some(d => secretIn(typeOfDetail(d, request), d));
   } catch (e) {

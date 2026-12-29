@@ -22,19 +22,27 @@ let reservations = 0;
 // (A step that `resumes` looks its kept transaction up instead.)
 const neverWent = new Set();
 const nameOf = step => `${step?.id}|${JSON.stringify(step?.value ?? null)}`;
+// Progress without these reservations: as if their release had been written. No transaction left: no progress.
+const cleaned = data => {
+  if (!data?.steps || !Object.values(data.steps).some(s => s.state === 'started' && neverWent.has(nameOf(s)))) return data ?? null;
+  const steps = Object.fromEntries(Object.entries(data.steps).filter(([, s]) => !(s.state === 'started' && neverWent.has(nameOf(s)))));
+  return Object.values(steps).some(s => s.state) ? {...data, steps} : null;
+};
 
 const refusal = code => Object.assign(new Error(code), {code});
 
 // saved: progressOf(hex), or null.
 export function createRun({hex, owner, steps, link = null, saved = null, session = 0}) {
-  let progress = saved;
+  let progress = cleaned(saved);
+  // Transactions of a step that was let go after a part of it went out (a claim with more than one).
+  const partly = [];
   const by = `${RUN}/${session}`;
   const answers = steps.map(() => null);
   // The ID of the first answer: the lookups run again between steps, and one ID answers the whole request.
   let answeredWith = null;
   // The key of a step: its place in the request and its type, whatever steps this look left out.
   const keyOf = pos => `${steps[pos].index}:${steps[pos].type.id}`;
-  const neverSent = (pos, step) => step?.state === 'started' && (steps[pos].type.resumes === true ? step.value == null && step.by !== by : neverWent.has(nameOf(step)));
+  const neverSent = (pos, step) => steps[pos].type.resumes === true && step?.state === 'started' && step.value == null && step.by !== by;
   const keptAt = pos => {
     const step = progress?.steps?.[keyOf(pos)] ?? null;
     return neverSent(pos, step) ? null : step;
@@ -45,7 +53,7 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
   const unfinishedAt = pos => ({...PROBLEM.unfinished, ...steps[pos].type.unfinished?.(keptAt(pos).value)});
 
   const change = async (fn, options) => {
-    const out = await changeProgress(hex, fn, owner, options);
+    const out = await changeProgress(hex, ({data, answered}) => fn({data: cleaned(data), answered}), owner, options);
     if (out.ok) progress = out.data;
     return out;
   };
@@ -105,7 +113,11 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
           return Object.values(rest).some(s => s.state) ? {...data, steps: rest} : null;
         };
         const {ok} = (await change(free)).ok ? {ok: true} : await change(free);
-        if (!ok) [last, writing].filter(v => v != null).forEach(v => neverWent.add(`${id}|${v}`));
+        // A step that `resumes` keeps what it wrote: the next look finds out by itself.
+        if (!ok && steps[pos].type.resumes !== true) {
+          [last, writing].filter(v => v != null).forEach(v => neverWent.add(`${id}|${v}`));
+          progress = cleaned(progress);
+        }
         return mine;
       };
       try {
@@ -133,6 +145,7 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
         value = await fn({kept, keep});
       } catch (e) {
         if (e?.code === 'NOT_SENT') {
+          for (const t of e.went ?? []) if (!partly.some(o => o.txid === t.txid)) partly.push(t);
           if (!(await release())) throw problemError(PROBLEM.stale);
           throw Object.assign(e, {plain: true});
         }
@@ -164,7 +177,9 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
     },
     // The transactions of the steps that went out or may have: [{txid, systemId}]. A step never writes here what was
     // not handed over (`transactions` in registry.js).
-    transactions: () => steps.flatMap((s, pos) => (keptAt(pos)?.value != null ? s.type.transactions?.(keptAt(pos).value) ?? [] : [])),
+    transactions: () => [...partly, ...steps.flatMap((s, pos) => (keptAt(pos)?.value != null ? s.type.transactions?.(keptAt(pos).value) ?? [] : []))].filter((t, i, all) => all.findIndex(o => o.txid === t.txid) === i),
+    // Those of a step that went out in part and is reviewed again.
+    partly: () => partly,
     // The ID that a sent transaction or an answer used, and the choice of a step that is done: they stay.
     identityKey: () => progress?.identityKey ?? answeredWith,
     choiceAt: pos => (keptAt(pos) ? keptAt(pos).choice ?? {} : null),
@@ -209,19 +224,25 @@ export function createRun({hex, owner, steps, link = null, saved = null, session
       const details = answers.flatMap(a => a.details);
       if (!details.length) return 'nothing';
       if (!identity) throw new Error('No ID to sign the answer with.');
+      // What `release` gives back is asked again with every check of the delivery, up to the moment of the send.
+      const guards = [];
       for (const [pos, {type}] of steps.entries()) {
         if (!type.release) continue;
-        await type.release({view: views[pos] ?? {}, choice: answers[pos].choice, identity, assertActive});
-        assertActive();
+        const guard = await type.release({view: views[pos] ?? {}, choice: answers[pos].choice, identity, assertActive});
+        if (typeof guard === 'function') guards.push(guard);
       }
-      if (link) return link.deliver({request, details, identity, sessionScope, assertActive, deadline});
+      const stillGood = () => {
+        assertActive();
+        guards.forEach(guard => guard());
+      };
+      if (link) return link.deliver({request, details, identity, sessionScope, assertActive: stillGood, deadline});
       const {ensureGenericResponseSigner} = require('../../utils/deeplink/genericResponse/ensureGenericResponseSigner');
       const response = new GenericResponse();
       if (request.isTestnet()) response.setIsTestnet();
       response.details = details;
       ensureGenericResponseSigner({response, systemID: identity.systemID, identityID: identity.iAddress});
       response.setFlags();
-      return deliverReply({request, response, sessionScope, assertActive, ...(deadline ? {deadline} : null)});
+      return deliverReply({request, response, sessionScope, assertActive: stillGood, ...(deadline ? {deadline} : null)});
     },
   };
 }

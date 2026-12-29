@@ -459,6 +459,26 @@ describe('the send', () => {
     }
   });
 
+  it('next to a sign-in: a step that never went out leaves nothing of this request behind', async () => {
+    const hex = hexOf(await signedRequest({details: [signInDetail(), changeDetail(NEW_RECOVERY)]}));
+    const first = await open(hex);
+    await press(first.tree, 'request-confirm');
+    await until(() => find(first.tree, 'change-rows'));
+    let writes = 0;
+    world.onFile = () => { writes += 1; if (writes === 2) moreBlocks(1000); if (writes > 2) throw new Error('disk full'); };
+    await approve(first.tree);
+    world.onFile = null;
+    expect(chain.sends).toBe(0);
+    await closeSheets();
+    const {tree} = await open(hex);
+    // The sign-in is a step to do again, not one that is done.
+    expect(find(tree, 'request-step-0').props.word).toBeUndefined();
+    await press(tree, 'request-confirm');
+    await until(() => find(tree, 'change-rows'));
+    await approve(tree);
+    expect([chain.sends, world.posts.length]).toEqual([1, 1]);
+  });
+
   it('the network refuses it: that is known, so a new try is possible', async () => {
     chain.onSend = () => { throw Object.assign(new Error('bad-txns-inputs'), {rpc: -26}); };
     const tree = await openChange();
