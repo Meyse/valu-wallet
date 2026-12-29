@@ -464,7 +464,7 @@ export default function RequestSheet({navigation, route}) {
     const fixedId = !!keptKey || steps.some((s, p) => run.answered(p));
     const idRow =
       identity && (shownPos == null || steps[shownPos].type.needsId) ? (
-        <IdRow identity={identity} verb={(single ?? steps[shownPos ?? 0].type).idVerb} onPress={ids.length > 1 && !fixedId ? () => open('ids', nav) : undefined} />
+        <IdRow identity={identity} verb={(single ?? steps[shownPos ?? 0].type).idVerb} onPress={ids.length > 1 && !fixedId && !working ? () => open('ids', nav) : undefined} />
       ) : null;
     const unchecked = answering.unchecked.length && !fixedId ? (
       <Notice
@@ -583,6 +583,8 @@ export default function RequestSheet({navigation, route}) {
   );
 
   const pickId = (key, nav) => {
+    // The ID that an answer on its way uses stays.
+    if (busy.current) return;
     setPickedKey(key);
     back(nav);
   };
@@ -632,7 +634,8 @@ export default function RequestSheet({navigation, route}) {
   const error = okay && send.error ? <SheetError>{send.error}</SheetError> : null;
   const page = (name, nav) => {
     const withSheets = !PAGES.stacked || name === 'main';
-    const pageKey = PAGES.stacked ? undefined : name;
+    // Each page one level down has its own scroll position: the next item starts at its top.
+    const pageKey = PAGES.stacked ? undefined : name === 'detail' ? `detail ${shownPos} ${JSON.stringify(detailParam)}` : name;
     const children = [<React.Fragment key="page">{name === 'main' ? mainContent(nav) : pageContent(name, nav)}</React.Fragment>, withSheets ? sheets : null];
     if (name === 'main') {
       return (
