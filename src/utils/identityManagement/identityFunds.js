@@ -154,6 +154,29 @@ export const addIdentityAmounts = (totals, values) => {
   return totals;
 };
 
+/** Bind the SDK-verified monetary inputs to the payer chosen by the user. */
+export const assertIdentityFundingSource = (built, systemId, sourceAddress) => {
+  const approval = built.fundingApproval;
+  const definitions = approval.identities || [approval.identity];
+  const monetaryInputs = new Set();
+
+  for (const input of built.utxos) {
+    // Definition inputs authorize identity updates and never pay their fees.
+    if (definitions.some(id => id.txid === input.txid && id.outputIndex === input.outputIndex)) {
+      continue;
+    }
+
+    identityOutputAmounts(
+      {value: input.satoshis, script: Buffer.from(input.script, 'hex')},
+      systemId,
+      sourceAddress,
+    );
+    monetaryInputs.add(input);
+  }
+
+  return monetaryInputs;
+};
+
 const isEmptyMetadata = (output, spendable) => {
   if (output.value !== 0 || (spendable !== false && spendable !== 0)) return false;
 
@@ -234,7 +257,9 @@ export const readIdentityFunds = async ({endpoint, systemId, subject, call}) => 
 
     const output = tx.outs[entry.outputIndex];
     requireValue(output, 'Identity funds output is missing.');
-    if (isEmptyMetadata(output, entry.isspendable)) continue;
+    // A balance-only reader (no `subject.txid`) also authenticates the definition itself. A
+    // canonical zero-value record carries no funds regardless of its index flag.
+    if (isEmptyMetadata(output, subject.txid == null ? false : entry.isspendable)) continue;
 
     const values = identityOutputAmounts(output, systemId, subject.address);
     addIdentityAmounts(balances, values);

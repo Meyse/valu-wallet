@@ -1,7 +1,9 @@
 import {
   CompactAddressObject,
+  CompactIAddressObject,
   VerifiableSignatureData,
 } from 'verus-typescript-primitives';
+import {isAppAuthorizationEnabled} from '../../appAuthorization/enabled';
 
 export const getGenericResponseSigner = response => {
   if (response?.signature == null) return null;
@@ -32,10 +34,17 @@ export const ensureGenericResponseSigner = ({
   const currentSigner = getGenericResponseSigner(response);
 
   if (currentSigner == null) {
-    response.signature = new VerifiableSignatureData({
-      systemID: CompactAddressObject.fromIAddress(systemID),
-      identityID: CompactAddressObject.fromIAddress(identityID),
-    });
+    response.signature = isAppAuthorizationEnabled()
+      ? new VerifiableSignatureData({
+          version: VerifiableSignatureData.DEFAULT_VERSION.clone(),
+          systemID: CompactIAddressObject.fromAddress(systemID),
+          identityID: CompactIAddressObject.fromAddress(identityID),
+          isTestnet: response.isTestnet(),
+        })
+      : new VerifiableSignatureData({
+          systemID: CompactAddressObject.fromIAddress(systemID),
+          identityID: CompactAddressObject.fromIAddress(identityID),
+        });
     response.setSigned();
     return response;
   }
@@ -48,6 +57,10 @@ export const ensureGenericResponseSigner = ({
       `This response is already locked to ${currentSigner.identityID}. ` +
         'All details in one response must use the same identity.',
     );
+  }
+
+  if (isAppAuthorizationEnabled() && !response.signature.version.eq(VerifiableSignatureData.DEFAULT_VERSION)) {
+    throw new Error('Unsupported generic response signature version.');
   }
 
   return response;
