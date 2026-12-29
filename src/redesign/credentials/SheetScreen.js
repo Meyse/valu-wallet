@@ -3,7 +3,7 @@
 // A system sheet on both platforms (components/nativeSheet.js); it starts below the status bar.
 // iOS draws its own grabber. Android: this screen draws the Material 3 drag handle.
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {AccessibilityInfo, BackHandler, Platform, ScrollView, StatusBar, StyleSheet, View} from 'react-native';
+import {AccessibilityInfo, BackHandler, Platform, ScrollView, StatusBar, StyleSheet, useWindowDimensions, View} from 'react-native';
 import {Text} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {BACK_LEFT_ANDROID, BackButton, BACK_SIZE, SheetConfirmButton} from '../components/Layout';
@@ -74,6 +74,7 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
   const visibleTitle = TITLE_LEFT ? androidTitle : iosTitle;
   const headerHeight = React.useContext(HeaderHeightContext) ?? 0;
   const insets = useSafeAreaInsets();
+  const {height: windowHeight} = useWindowDimensions();
   const confirmInBar = !FOOTER_ROW && !!confirm && !confirmAtBottom;
   // iOS: the title stays in the middle of the row: both sides are as wide as the wider one.
   const [confirmWidth, setConfirmWidth] = useState(BACK_SIZE);
@@ -280,7 +281,12 @@ export default function SheetScreen({title, onClose, onBack, page, children, foo
         <View
           onLayout={overlaid ? e => setAreaHeight(Math.ceil(e.nativeEvent.layout.height)) : undefined}
           style={[styles.footerBar, overlaid && styles.footerOver, FOOTER_ROW && styles.footerBarRow, FOOTER_ROW && pinned && covered && styles.footerBarCovered, FOOTER_ROW && pinned && covered && barFill && {backgroundColor: barFill}, {paddingBottom: bottomGap}]}>
-          {notice ? <View style={pinned ? styles.notice : null}>{notice}</View> : null}
+          {/* A long message in large text scrolls in its own place, so the page and the buttons keep theirs. */}
+          {notice ? (
+            <ScrollView nestedScrollEnabled alwaysBounceVertical={false} style={[styles.noticeBox, {maxHeight: Math.round(windowHeight * 0.3)}, pinned && styles.notice]}>
+              {notice}
+            </ScrollView>
+          ) : null}
           {pinned ? <PairRow style={pairRow ? null : styles.footer}>{pinned}</PairRow> : null}
         </View>
       ) : null}
@@ -319,6 +325,7 @@ const useStyles = themedStyles(colors => ({
   footerBar: {paddingTop: 16, paddingHorizontal: 20},
   // Filled: no text of the page shows through a disabled button.
   footerOver: {position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: colors.sheetTall},
+  noticeBox: {flexGrow: 0},
   notice: {marginBottom: 12},
   // Figma: 300 wide buttons, 16 apart, 32 under the card.
   footer: {width: 300, maxWidth: '100%', alignSelf: 'center', gap: 16},

@@ -52,7 +52,7 @@ export function rememberRequest(hex, summary = {}, owner = null) {
   const kind = summary.kind ?? existing?.kind;
   const entry = {...existing, ...summary, kind, hex, receivedAt: existing?.receivedAt ?? Date.now()};
   open = [entry, ...open.filter(r => r.hex !== hex)];
-  closed.delete(hex);
+  closed.delete(requestRef(hex));
   emit();
   // Kept only once the sheet's check named it (a request still being checked has no row).
   if (entry.title) keep(doc => ({...doc, open: [keptOpenOf(entry), ...doc.open.filter(r => r.hex !== hex)]}));
@@ -67,7 +67,7 @@ export function dropUnnamedRequest(hex) {
 
 export function closeRequest(hex) {
   open = open.filter(r => r.hex !== hex);
-  closed.add(hex);
+  closed.add(requestRef(hex));
   emit();
   keep(doc => ({...doc, open: doc.open.filter(r => r.hex !== hex)}));
 }
@@ -100,7 +100,7 @@ function rememberActivity(hex, words, owner, repeats = false) {
   if (!repeats) answered.set(ref, at);
   progress.delete(ref);
   open = open.filter(r => r.hex !== hex);
-  closed.add(hex);
+  closed.add(requestRef(hex));
   emitShared();
   emit();
   // One write: the Activity entry, the answered mark and the end of the open request.
@@ -122,7 +122,7 @@ export function markAnswered(hex, owner = null, repeats = false) {
   if (!repeats) answered.set(ref, at);
   progress.delete(ref);
   open = open.filter(r => r.hex !== hex);
-  closed.add(hex);
+  closed.add(requestRef(hex));
   emit();
   keep(doc => ({
     ...doc,
@@ -293,7 +293,7 @@ const KEEP_HEX_MAX = 64 * 1024;
 // ref -> time answered; hex of requests closed in this session (a later read of the kept copy, which
 // may not have the close yet, does not bring them back).
 const answered = new Map();
-const closed = new Set();
+const closed = new Set(); // requestRef of each: the bytes can hold a key
 // The open profile session the kept copy belongs to ({accountHash, sessionEpoch, getState}), set by
 // useKeptRequests on Home. Without it nothing is read or written.
 let keptScope = null;
@@ -430,7 +430,7 @@ export async function loadKeptRequests(scope) {
   }
   const openHex = new Set(open.map(r => r.hex));
   const addOpen = kept.open
-    .filter(r => !openHex.has(r.hex) && !closed.has(r.hex) && !answered.has(requestRef(r.hex)))
+    .filter(r => !openHex.has(r.hex) && !closed.has(requestRef(r.hex)) && !answered.has(requestRef(r.hex)))
     .map(({humanPass, ...r}) => ({...r, route: redesignRouteFor(r.hex, r.link), ...(humanPass ? {humanPassOf: scope.accountHash} : null)}));
   if (addOpen.length) {
     open = [...open, ...addOpen].sort((a, b) => (b.receivedAt ?? 0) - (a.receivedAt ?? 0));

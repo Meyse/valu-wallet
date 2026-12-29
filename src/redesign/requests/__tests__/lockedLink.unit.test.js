@@ -43,7 +43,14 @@ jest.mock('../../credentials/CredentialDetail', () => () => null);
 jest.mock('../../credentials/ScanRequest', () => () => null);
 jest.mock('../../credentials/IdentityCheck', () => () => null);
 jest.mock('../../accounts/ConnectedApps', () => ({__esModule: true, default: () => null, ConnectedApp: () => null}));
-jest.mock('../../home/HomeScreen', () => () => null);
+// Home, with one of its small sheets.
+let mockSmallSheet;
+jest.mock('../../home/HomeScreen', () => function Home() {
+  const React = require('react');
+  const [visible, setVisible] = React.useState(false);
+  mockSmallSheet = setVisible;
+  return React.createElement(require('../../components/Sheet').default, {visible, onClose: () => {}, title: 'Small', buttons: []});
+});
 jest.mock('../../credentials/CredentialsTab', () => () => null);
 jest.mock('../../money/MoneyScreen', () => () => null);
 jest.mock('../../accounts/AccountTab', () => () => null);
@@ -114,7 +121,6 @@ import RootStackScreens from '../../../containers/RootStack/RootStackScreens';
 import {setDeeplinkUrl} from '../../../actions/actionCreators';
 import {useSelector} from 'react-redux';
 import {GenericRequest} from 'verus-typescript-primitives';
-import {whenNoSheet} from '../../components/systemSheet';
 import {openRequests} from '../../credentials/credentialRequests';
 import {find, hexOf, signInDetail} from '../testKit';
 
@@ -243,7 +249,11 @@ describe('a link from before the unlock', () => {
     expect(openRequests()).toEqual([]);
     const written = JSON.stringify([AsyncStorage.setItem.mock.calls, AsyncStorage.multiSet.mock.calls, keychain.setGenericPassword.mock.calls, keychain.setInternetCredentials.mock.calls]);
     for (const text of [key.toString('hex'), key.toString('base64'), hex, url]) expect(written).not.toContain(text);
-    expect(store.getState().deeplink.url).toBeNull();
+    // Closed: the key is in no state of the app either.
+    nav.goBack();
+    await wait(200);
+    const left = JSON.stringify([store.getState().deeplink, nav.getRootState()]);
+    for (const text of [key.toString('hex'), hex, url]) expect(left).not.toContain(text);
     pending.mockRestore();
   });
 });
@@ -292,6 +302,68 @@ describe('a link while a request sheet is open', () => {
     expect([sheets(), shown()]).toEqual([[first.hex], 1]);
   });
 
+  it('two links while the open sheet is busy: none is lost', async () => {
+    mockHolds = true;
+    const first = await openFirst();
+    const second = link();
+    const third = link();
+    await send(setDeeplinkUrl(second.url));
+    await send(setDeeplinkUrl(third.url));
+    await wait(100);
+    expect(sheets()).toEqual([first.hex]);
+    nav.goBack();
+    await wait(300);
+    expect([sheets(), shown()]).toEqual([[second.hex], 1]);
+    nav.goBack();
+    await wait(300);
+    expect([sheets(), shown()]).toEqual([[third.hex], 1]);
+  });
+
+  it('the same link while its own sheet is busy: it does not open a second time after it', async () => {
+    mockHolds = true;
+    const first = await openFirst();
+    await send(setDeeplinkUrl(first.url));
+    await wait(100);
+    nav.goBack();
+    await wait(300);
+    expect([sheets(), shown()]).toEqual([[], 0]);
+  });
+
+  it('the same link again, then a swipe down: it stays closed', async () => {
+    const first = await openFirst();
+    await send(setDeeplinkUrl(first.url));
+    await wait(100);
+    mockIos.chain.pop().dismissed();
+    await wait(300);
+    expect([sheets(), shown()]).toEqual([[], 0]);
+  });
+
+  it('a lock forgets the links that wait', async () => {
+    mockHolds = true;
+    await openFirst();
+    await send(setDeeplinkUrl(link().url));
+    await send({type: 'SIGN_OUT'});
+    mockHolds = false;
+    await wait(1000);
+    await unlock();
+    expect([sheets(), shown()]).toEqual([[], 0]);
+  });
+
+  it('a small sheet of Home is open: the link waits until it is gone, so it cannot take the request away', async () => {
+    await show(false);
+    await unlock();
+    mockSmallSheet(true);
+    await wait(200);
+    const {url, hex} = link();
+    await send(setDeeplinkUrl(url));
+    await wait(200);
+    expect(sheets()).toEqual([]);
+    mockSmallSheet(false);
+    // This iOS reports no end of a slide in, so the sheet counts as leaving for its longest time.
+    await wait(1700);
+    expect([sheets(), shown()]).toEqual([[hex], 1]);
+  });
+
   it('a request of the old screens: the open sheet closes first', async () => {
     const first = await openFirst();
     // "Link this ID" of a service notification.
@@ -300,10 +372,4 @@ describe('a link while a request sheet is open', () => {
     expect([sheets(), shown(), nav.getCurrentRoute().name]).toEqual([[], 0, 'DeepLink']);
     expect(rows()).toEqual([first.hex]);
   });
-});
-
-it('whenNoSheet runs at once with no sheet, and a cancel holds', () => {
-  const fn = jest.fn();
-  whenNoSheet(fn)();
-  expect(fn).toHaveBeenCalledTimes(1);
 });

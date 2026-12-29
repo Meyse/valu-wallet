@@ -140,6 +140,17 @@ describe('when an open sheet holds its place', () => {
     await opening;
     expect([sheetIsHeld(), requests.openRequests().filter(r => r.title).length]).toEqual([false, 1]);
   });
+  it('the sheet is taken away while it sends (a drag on Android): the hold stays until that is over', async () => {
+    const {tree: sheet} = await openSheet(hexOf(await signedRequest()));
+    let answer;
+    world.onPost = () => new Promise(done => { answer = done; });
+    await press(sheet, 'request-confirm');
+    await until(() => answer);
+    await closeSheets();
+    expect(sheetIsHeld()).toBe(true);
+    answer({});
+    await until(() => !sheetIsHeld());
+  });
   it('after an answer that did not go out', async () => {
     const {tree: sheet} = await openSheet(hexOf(await signedRequest()));
     world.onPost = () => { throw new Error('down'); };

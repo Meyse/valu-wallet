@@ -6,7 +6,7 @@
 // The credential sheets (Receive Credential, Share Request) are system sheets from a native stack
 // around the JS stack (components/nativeSheet.js). Scan QR: a system sheet on iOS, a full-screen
 // page of the JS stack on Android (DESIGN.md, Platform: Android).
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Platform, StatusBar} from 'react-native';
 import {CardStyleInterpolators, TransitionPresets, createStackNavigator} from '@react-navigation/stack';
 import {ThemeProvider, useTheme} from '@react-navigation/native';
@@ -207,10 +207,19 @@ function Tabs() {
   );
 }
 
+// Gives the navigation of the sheet stack to the screen around it.
+function StackRef({target, stack, children}) {
+  useLayoutEffect(() => {
+    target.current = stack;
+  }, [target, stack]);
+  return children;
+}
+
 export default function HomeShell({navigation}) {
   const colors = useColors();
   // Requests open their sheets (requests/registry.js; credentials/ for an offer and a share).
-  useDeeplinkForward(navigation, {redesignRequests: true});
+  const sheets = useRef(null);
+  useDeeplinkForward(navigation, {redesignRequests: true, sheets});
   // Open requests and shared Activity: kept per profile (encrypted), read again for each session of
   // the open profile; the memory of a session ends with a lock or a sign-out.
   useKeptRequests();
@@ -231,7 +240,14 @@ export default function HomeShell({navigation}) {
       <StatusBar barStyle={useBarStyle()} />
       {/* Android: the in-app sheets of every screen of the new Home (components/systemSheet.js). */}
       <SheetHost>
-        <SheetStack.Navigator screenOptions={{headerShown: false}} screenListeners={linkSheetListeners}>
+        <SheetStack.Navigator
+          screenOptions={{headerShown: false}}
+          screenListeners={linkSheetListeners}
+          layout={({children, navigation: stack}) => (
+            <StackRef target={sheets} stack={stack}>
+              {children}
+            </StackRef>
+          )}>
           <SheetStack.Screen name="RedesignMain" component={MainStack} />
           {credentialSheets(colors)}
         </SheetStack.Navigator>

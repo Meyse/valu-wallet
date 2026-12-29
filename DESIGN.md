@@ -1133,10 +1133,13 @@ The page, top to bottom:
 - Do: show one request sheet at a time (`oneSheet.js`). A new link takes the
   place of the open sheet, which stays as a row on Home. A sheet that is checked,
   has a confirm sheet open, sends, shows its result, or can have no row (a link
-  with a key) keeps its place; the new link waits until it lets go.
+  with a key) keeps its place; new links wait in order until it lets go. No
+  request sheet opens while a small sheet of the app is on the screen: iOS would
+  take both away together.
 - Do: keep the end of the page above the button area, whatever its height
   (`SheetScreen.js`). iOS 26 and later: the area lies over the scroll view and is
   filled with the sheet colour; the page has its measured height as inset.
+  An error line gets at most 30 % of the screen height and scrolls in it.
 - Do: use the row discs by meaning. Blue `actionReceive`: a thing that happens
   or leaves (`action`). Teal `actionSell`: a key or a lock (`key`). Amber
   `discWarning` `#B56A12`: a risk (`warning`), always with a word. Grey

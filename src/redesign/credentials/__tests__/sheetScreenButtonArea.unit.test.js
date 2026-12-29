@@ -38,7 +38,7 @@ async function open(props) {
   });
   const root = tree.root.findAll(n => n.type === View && n.props.testID === 'sheet')[0];
   const parts = root.children.filter(c => typeof c !== 'string');
-  const scroll = root.findByType(ScrollView);
+  const scroll = root.findAllByType(ScrollView)[0];
   // The button area: the view of the sheet after the scroll view.
   const area = root.findAll(n => n.type === View && flat(n.props.style).paddingTop === 16 && flat(n.props.style).paddingHorizontal === 20)[0];
   return {tree, root, parts, scroll, area};
@@ -92,6 +92,13 @@ describe('the button area over the page (iOS 26 and later)', () => {
     const {area, root} = await open({confirm: {...button, disabled: true}});
     expect(flat(area.props.style).backgroundColor).toBe(flat(root.props.style).backgroundColor);
     expect(flat(area.props.style)).toMatchObject({position: 'absolute', left: 0, right: 0, bottom: 0});
+  });
+  it('a very long error scrolls in its own place, so the area leaves room for the page', async () => {
+    const {area} = await open({confirm: button, notice: <Text>A long error</Text>});
+    const own = area.findByType(ScrollView);
+    const {height} = require('react-native').Dimensions.get('window');
+    expect(flat(own.props.style)).toMatchObject({flexGrow: 0, maxHeight: Math.round(height * 0.3)});
+    expect(own.findByType(Text).props.children).toBe('A long error');
   });
   it('a page with no button area keeps its own space at the end', async () => {
     const {scroll, area} = await open({});

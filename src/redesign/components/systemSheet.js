@@ -51,21 +51,15 @@ const setUp = (stack, on) => {
   if (up.has(stack) === on) return;
   if (on) up.add(stack);
   else up.delete(stack);
-  if (!up.size) [...upSubs].forEach(fn => fn());
+  upSubs.forEach(fn => fn());
 };
-// Runs fn once no in-app sheet is on the screen: at once, or when the last one is gone. Returns the cancel.
-export function whenNoSheet(fn) {
-  if (!up.size) {
-    fn();
-    return () => {};
-  }
-  const run = () => {
-    upSubs.delete(run);
-    fn();
-  };
-  upSubs.add(run);
-  return () => upSubs.delete(run);
-}
+const subscribeUp = fn => {
+  upSubs.add(fn);
+  return () => upSubs.delete(fn);
+};
+// True while an in-app sheet is on the screen, also while it slides out.
+export const anySheetUp = () => up.size > 0;
+export const useAnySheetUp = () => useSyncExternalStore(subscribeUp, anySheetUp);
 
 // sheets: the open sheets, bottom to top: [{screenId, dismissible, content, onNativeDismiss, onShown,
 // onGone}].
