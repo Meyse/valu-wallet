@@ -1,0 +1,276 @@
+// The key of a claim link: what is on it, the transactions that move it to the open profile, and the one
+// claim. All of it is the code of the old screen (utils/spendableKey, SpendableKeyRequestInfo.js).
+// The key is a secret. It lives only in the memory of the open sheet: here in `opened`, and in the plan of
+// `loaded.key`. It is never logged, kept, or part of an error: errors of the libraries stop here.
+import BigNumber from 'bignumber.js';
+import store from '../../../store';
+import {setUserCoins, expireCoinData} from '../../../actions/actionCreators';
+import {updateVerusIdWallet} from '../../../actions/actions/channels/verusid/dispatchers/VerusidWalletReduxManager';
+import {clearChainLifecycle, refreshActiveChainLifecycles} from '../../../actions/actions/intervals/dispatchers/lifecycleManager';
+import {linkVerusId} from '../../../actions/actions/services/dispatchers/verusid/verusid';
+import {getAddressDeltas, getAddressMempool} from '../../../utils/api/channels/vrpc/callCreators';
+import {API_GET_BALANCES, API_GET_FIATPRICE, API_GET_TRANSACTIONS} from '../../../utils/constants/intervalConstants';
+import {convertFqnToDisplayFormat} from '../../../utils/fullyqualifiedname';
+import {linkClaimedIdentitiesForSession} from '../../../utils/spendableKey/claimMetadataSession';
+import {reconcileSpendableKeyClaimResults} from '../../../utils/spendableKey/claimResultReconciliation';
+import {
+  addRedeemedCurrenciesForSession,
+  getCurrentPendingClaimWalletBinding,
+  getIdentityAuthorityIssues,
+  getSystemDestinationMap,
+  getSystemPrivateAddressMap,
+} from '../../../utils/spendableKey/claimToWallet';
+import {verifiedClaimFees} from '../../../utils/spendableKey/reviewFees';
+import {
+  broadcastSpendableKeyClaim,
+  discoverSpendableKeyClaims,
+  preflightSpendableKeyClaim,
+  spendableKeyDetailsOrdinalToMnemonic,
+  spendableKeyDetailsRequiresPassword,
+} from '../../../utils/spendableKey/spendableKey';
+import {isNetworkFailure} from '../../credentials/credentialRequests';
+import {problemError} from '../problems';
+import {addMaps, amountText} from '../amounts';
+import {knownTicker, resultOf} from '../pay/invoice';
+import {sendBatch} from '../signedBatch';
+
+// The words of a key that a password opened, by the detail of the open request: a second look of the same
+// sheet does not ask again. It goes with the sheet.
+const opened = new WeakMap();
+
+const plain = message => Object.assign(new Error(message), {plain: true});
+const problem = (title, text, more) => problemError({kind: 'claim', final: false, title, text, ...more});
+const offline = () => Object.assign(new Error('Network Error'), {code: 'ERR_NETWORK'});
+
+export const isLocked = detail => spendableKeyDetailsRequiresPassword(detail) && !opened.has(detail);
+
+const wordsOf = detail => {
+  if (opened.has(detail)) return opened.get(detail);
+  try {
+    return spendableKeyDetailsOrdinalToMnemonic({spendableKeyOrdinal: detail});
+  } catch (e) {
+    throw problem('Request not valid', 'The key in this link cannot be read. Ask for a new link.', {final: true});
+  }
+};
+
+export function unlock(detail, password) {
+  try {
+    opened.set(detail, spendableKeyDetailsOrdinalToMnemonic({spendableKeyOrdinal: detail, password}));
+  } catch (e) {
+    throw plain('This password does not open the key. Check it and try again.');
+  }
+}
+
+const holds = system => system.currencies.length > 0 || system.identities.length > 0;
+
+// True when a transaction that is not in a block yet spends from (or pays to) the key.
+async function waiting(system, spends) {
+  try {
+    const list = resultOf(await getAddressMempool(system.systemId, [system.claimAddress])) || [];
+    return list.some(d => (d.spending === true || new BigNumber(d.satoshis ?? 0).isNegative()) === spends);
+  } catch (e) {
+    return false; // The network decides at the claim.
+  }
+}
+const someAsync = async (list, check) => (await Promise.all(list.map(check))).some(Boolean);
+
+// Why there is nothing to claim.
+async function whyEmpty(systems) {
+  const failed = systems.find(s => s.identityLookupError && isNetworkFailure({message: s.identityLookupError}));
+  if (failed) return offline();
+  const unconfirmed = systems.some(s => s.observedUtxos.length > s.utxos.length) || (await someAsync(systems, s => waiting(s, false)));
+  if (await someAsync(systems, s => waiting(s, true))) return onItsWay();
+  if (unconfirmed) return problem('Not ready yet', 'The funds of this link are not confirmed yet. Try again in a few minutes.', {retry: true});
+  if (systems.some(s => s.utxos.length)) return problem('Too little to claim', 'What is on this link is less than the network fee.');
+  const used = await someAsync(systems, async s => (resultOf(await getAddressDeltas(s.systemId, [s.claimAddress], true, 1)) || []).length > 0);
+  return used
+    ? problem('Already claimed', 'Somebody claimed this link before. Nothing is left on it.', {final: true})
+    : problem('Nothing on this link', 'This link holds no funds. If somebody sent it to you just now, try again in a few minutes.', {retry: true});
+}
+const onItsWay = () => problem('Claim not confirmed yet', 'What was on this link is on its way. If you claimed it, it shows in your wallet in a few minutes.', {retry: true});
+
+const cannotPrepare = e => {
+  if (e?.problem) return e;
+  if (e?.code === 'SESSION_CHANGED') return e;
+  const message = String(e?.message ?? '');
+  if (isNetworkFailure(e)) return offline();
+  if (/native f(unds|ee)|sweep fee/i.test(message)) return problem('Cannot claim this link', 'The link does not hold enough of the network’s own currency for the network fee. Nothing was claimed.');
+  if (/no destination address/i.test(message)) return problem('Cannot claim this link', 'This profile has no address on the network of these funds. Add that network to your assets, then try again.', {retry: true});
+  return problem('Cannot claim this link', 'Valu Wallet could not prepare the claim. Nothing was claimed. Try again.', {retry: true});
+};
+
+const nameIn = system => id => knownTicker(id) ?? system.currencies.find(c => c.currencyId === id)?.display?.name ?? id;
+
+// What the page shows, plain values only: it is compared with a new look at the tap.
+function modelOf(plan, transactions, privateBySystem) {
+  const received = new Map();
+  for (const tx of transactions) {
+    for (const out of tx.outputs || []) {
+      const key = `${tx.systemId}|${out.currencyId}`;
+      received.set(key, new BigNumber(received.get(key) ?? 0).plus(out.satoshis));
+    }
+  }
+  const systemOf = id => plan.systems.find(s => s.systemId === id);
+  const funds = [...received]
+    .filter(([, sats]) => sats.isGreaterThan(0))
+    .map(([key, sats]) => {
+      const [systemId, currencyId] = key.split('|');
+      return {key, systemId, currencyId, sats: sats.toFixed(0), name: nameIn(systemOf(systemId))(currencyId)};
+    });
+  // The network's own currency first.
+  funds.sort((a, b) => Number(b.systemId === b.currencyId) - Number(a.systemId === a.currencyId));
+  const fees = Object.fromEntries(verifiedClaimFees(transactions).map(f => [f.currency, f.atomic]));
+  const ids = plan.systems.flatMap(s =>
+    s.identities.map(i => ({
+      address: i.identityAddress,
+      name: i.fullyQualifiedName ? convertFqnToDisplayFormat(i.fullyQualifiedName) : i.identityAddress,
+      others: getIdentityAuthorityIssues(i).map(x => ({role: x.label, name: x.authorityDisplay})),
+      hasPrivate: !!privateBySystem[s.systemId],
+    })),
+  );
+  return {
+    funds,
+    fees,
+    onLink: addMaps(Object.fromEntries(funds.filter(f => f.currencyId === f.systemId).map(f => [f.currencyId, f.sats])), fees),
+    ids,
+    networks: plan.systems.map(s => s.coinObj.display_ticker || s.coinObj.id),
+    names: Object.fromEntries(plan.systems.flatMap(s => [s.systemId, ...s.currencies.map(c => c.currencyId)].map(id => [id, nameIn(s)(id)]))),
+  };
+}
+
+// Looks at the key on the network and prepares the claim: {model, preflight}. keepPrivate: the claimed ID
+// keeps the private address it has. Throws a problem page.
+export async function openKey({request, detail, keepPrivate = false}) {
+  const testnet = request.isTestnet();
+  const state = store.getState();
+  const account = state.authentication.activeAccount;
+  let found;
+  const mnemonic = wordsOf(detail);
+  try {
+    found = await discoverSpendableKeyClaims({mnemonic, requestIsTestnet: testnet, activeCoinsForUser: state.coins?.activeCoinsForUser ?? []});
+  } catch (e) {
+    throw offline(); // A look that did not end; never its text.
+  }
+  const full = found.systems.filter(holds);
+  if (!full.length) throw await whyEmpty(found.systems).catch(() => offline());
+  const unsure = found.systems.find(s => s.identityLookupError && isNetworkFailure({message: s.identityLookupError}));
+  // Funds move without their ID when the ID was not seen: look again first.
+  if (unsure) throw offline();
+  if (full.some(s => s.identities.some(i => i.unsupportedReason))) {
+    throw problem('Cannot claim this link', 'It holds a VerusID that is not active or that needs more than one signature. Nothing was claimed.');
+  }
+  const busy = await Promise.all(full.map(s => waiting(s, true)));
+  const systems = full.filter((s, i) => !busy[i]);
+  if (!systems.length) throw onItsWay();
+  const plan = {...found, systems};
+  const privateBySystem = getSystemPrivateAddressMap(plan, account);
+  const chosen = {};
+  for (const s of systems) {
+    if (!s.identities.length) continue;
+    // null: the profile has no private address there, so the ID must not keep the one of somebody else.
+    if (!privateBySystem[s.systemId]) chosen[s.systemId] = null;
+    else if (!keepPrivate) chosen[s.systemId] = privateBySystem[s.systemId];
+  }
+  try {
+    const destinations = getSystemDestinationMap(plan, account);
+    const preflight = await preflightSpendableKeyClaim({claimPlan: plan, destinationBySystem: destinations, privateAddressBySystem: chosen});
+    const model = modelOf(plan, preflight.transactions, privateBySystem);
+    return {model: {...model, to: [...new Set(Object.values(destinations))]}, preflight};
+  } catch (e) {
+    throw cannotPrepare(e);
+  }
+}
+
+// ---- Words --------------------------------------------------------------------------------------
+
+export const fundText = f => `${amountText(f.sats)} ${f.name}`;
+
+export function wordsOfClaim({funds, ids}) {
+  const money = funds.length === 1 ? fundText(funds[0]) : funds.length ? `${funds.length} currencies` : null;
+  const people = ids.length === 1 ? ids[0].name : ids.length ? `${ids.length} VerusIDs` : null;
+  return {what: [money, people].filter(Boolean).join(' and '), ids: ids.map(i => i.name)};
+}
+
+// ---- The claim -----------------------------------------------------------------------------------
+
+// What the wallet needs of a sent transaction to show the ID and the currency (JSON, no key).
+const receiptOf = tx => ({type: tx.type, systemId: tx.systemId, coinObj: {id: tx.coinObj?.id, system_id: tx.systemId}, txid: tx.txid, identity: tx.identity ?? null, outputs: tx.outputs ?? []});
+const sentOf = batch => (batch?.transactions ?? []).filter(tx => tx.status === 'submitted').map(receiptOf);
+
+// Links the claimed IDs and adds the currencies that the profile does not show yet. Resolves to false when
+// a part did not work: the claim itself is out.
+export async function showInWallet({receipts, testnet, sessionScope}) {
+  if (!receipts.length) return true;
+  const requestContext = {sessionScope};
+  const now = () => store.getState();
+  try {
+    const {identityLinkError, currencyAddError} = await reconcileSpendableKeyClaimResults({
+      results: receipts,
+      requestContext,
+      linkClaimedIdentities: (results, context) =>
+        linkClaimedIdentitiesForSession({
+          results,
+          requestContext: context,
+          activeAccount: now().authentication.activeAccount,
+          activeCoinList: now().coins.activeCoinList,
+          dispatch: store.dispatch,
+          linkIdentity: linkVerusId,
+          updateIdentityWallet: updateVerusIdWallet,
+          clearLifecycle: clearChainLifecycle,
+          createSetUserCoinsAction: setUserCoins,
+          refreshLifecycles: refreshActiveChainLifecycles,
+        }),
+      addMissingRedeemedCurrencies: (results, context) =>
+        addRedeemedCurrenciesForSession({
+          results,
+          requestContext: context,
+          activeAccount: now().authentication.activeAccount,
+          activeCoinList: now().coins.activeCoinList,
+          requestIsTestnet: testnet,
+          dispatch: store.dispatch,
+        }),
+    });
+    for (const id of new Set(receipts.map(r => r.coinObj.id))) {
+      for (const what of [API_GET_FIATPRICE, API_GET_TRANSACTIONS, API_GET_BALANCES]) store.dispatch(expireCoinData(id, what));
+    }
+    return !identityLinkError && !currencyAddError;
+  } catch (e) {
+    return false;
+  }
+}
+
+// Sends the claim. kept: {batch, words} of an earlier look (signed transactions, no key), or null.
+// Returns {words, receipts}.
+export async function sendClaim({preflight, words, sessionScope, testnet, kept, keep, wait}) {
+  let box = kept;
+  const attempt = async batch => {
+    const account = store.getState().authentication.activeAccount;
+    await broadcastSpendableKeyClaim({
+      preflightPlan: batch ? null : preflight,
+      pendingBroadcast: batch,
+      loadPendingBroadcast: async () => box.batch,
+      ownerAccountHash: sessionScope.accountHash,
+      currentOwnerWalletBinding: batch ? getCurrentPendingClaimWalletBinding(batch, account) : null,
+      persistPendingBroadcast: async next => {
+        const value = {batch: next, words: box?.words ?? words};
+        await keep(value);
+        box = value;
+      },
+    });
+    return {words: box.words, receipts: box.batch.transactions.map(receiptOf)};
+  };
+  try {
+    return await sendBatch({
+      attempt,
+      latest: () => box?.batch ?? null,
+      resumed: !!kept,
+      redoIsSafe: true,
+      refused: () => (sentOf(box?.batch).length ? 'A part of the claim went out. The network did not take the rest. Look at what is left.' : 'The claim did not go out. Nothing was claimed. Look at it again.'),
+      wait,
+    });
+  } catch (e) {
+    // The part that is out already belongs to this wallet.
+    await showInWallet({receipts: sentOf(box?.batch), testnet, sessionScope});
+    throw e;
+  }
+}

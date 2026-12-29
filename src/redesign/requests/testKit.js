@@ -31,6 +31,7 @@ const RPC_URL = 'https://api.verustest.net';
 const HEIGHT = 5000;
 const keyOf = n => ECPair.fromPrivateKeyBuffer(Buffer.alloc(32, n), networks.verustest);
 const KEYS = {app: keyOf(1), user: keyOf(2)};
+export const USER_ADDRESS = KEYS.user.getAddress();
 
 const idOf = (name, key, parent = TESTNET) => ({name, fqn: `${name}.VRSCTEST@`, iAddress: toIAddress(`${name}.VRSCTEST`, 'VRSCTEST'), key, parent});
 // The app that asks, and three IDs with the user's key. SUB has another parent.
@@ -80,10 +81,13 @@ async function rpc(url, body) {
   if (world.offline) throw Object.assign(new Error('Network Error'), {isAxiosError: true, code: 'ERR_NETWORK'});
   await world.rpcHold?.(body);
   try {
-    if (!RPC[body.method]) throw new Error(`No fake for ${body.method}`);
-    return {status: 200, data: {id: body.id, result: RPC[body.method](body.params), error: null}};
+    // world.chain: more answers for one test file (chainKit.js).
+    const answer = world.chain?.[body.method] ?? RPC[body.method];
+    if (!answer) throw new Error(`No fake for ${body.method}`);
+    return {status: 200, data: {id: body.id, result: await answer(body.params), error: null}};
   } catch (e) {
-    return {status: 200, data: {id: body.id, result: null, error: {code: -5, message: e.message}}};
+    if (e.isAxiosError) throw e;
+    return {status: 200, data: {id: body.id, result: null, error: {code: e.rpcCode ?? -5, message: e.message}}};
   }
 }
 const instance = {post: (url, body) => rpc(url, body), interceptors: {request: {use: () => {}}, response: {use: () => {}}}};
@@ -107,6 +111,7 @@ const setState = next => {
   subscribers.forEach(l => l());
 };
 export const patchAuth = patch => setState({...state, authentication: {...state.authentication, ...patch}});
+export const patchState = patch => setState({...state, ...patch});
 export const patchDeeplink = patch => setState({...state, deeplink: {...state.deeplink, ...patch}});
 export const mockStore = {
   getState: () => state,
@@ -153,7 +158,7 @@ export const accountOf = account;
 // A new world: signed in on a testnet profile with ALICE. Returns the scope of the profile's session, as
 // Home binds it (bindKeptRequests).
 export function resetWorld({linked = [ALICE]} = {}) {
-  Object.assign(world, {rpc: [], posts: [], actions: [], linked, file: {}, offline: false, fileFails: false, onPost: null, rpcHold: null, onDispatch: null});
+  Object.assign(world, {rpc: [], posts: [], actions: [], linked, file: {}, offline: false, fileFails: false, onPost: null, rpcHold: null, onDispatch: null, chain: null});
   setState({
     authentication: {signedIn: true, activeAccount: account('A'), accounts: [account('A')], sessionEpoch: 1},
     deeplink: {id: null, data: null, url: null, parsingUrl: false, requestId: 1, passthrough: null},

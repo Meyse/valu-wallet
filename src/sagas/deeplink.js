@@ -22,6 +22,17 @@ import {
   sessionScopeIsCurrent,
 } from '../actions/actions/updates/sessionRequests';
 
+// A link that holds a key and opens in the claim sheet (redesign/requests/types/claimFunds.js) is never
+// stored. The old claim screen stores its own.
+const isSecretOfNewSheet = hex => {
+  try {
+    const {holdsSecret, routeForSource} = require('../redesign/requests/registry');
+    return holdsSecret({hex}) && routeForSource({hex}) != null;
+  } catch (e) {
+    return false;
+  }
+};
+
 const parserIsCurrent = (state, source) =>
   state.deeplink.requestId === source.requestId &&
   sessionScopeIsCurrent(state, source.sessionScope);
@@ -96,7 +107,7 @@ function* handleDeeplinkUrl(action) {
         let savedPendingRequest = null;
 
         try {
-          savedPendingRequest = yield call(savePendingDeeplinkRequest, {
+          savedPendingRequest = isSecretOfNewSheet(requestBufferString) ? null : yield call(savePendingDeeplinkRequest, {
             requestBufferString,
             uri: parseUri,
           });

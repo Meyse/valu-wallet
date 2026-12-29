@@ -1,0 +1,609 @@
+// Pay an invoice, with the real invoice classes, preflight, checks and signing. Only the network (a small
+// chain, ../chainKit.js) and the storage are faked.
+import {act} from 'react-test-renderer';
+import {
+  BigNumber as BN,
+  CompactIAddressObject,
+  CompactXAddressObject,
+  DEST_ID,
+  DEST_PKH,
+  fromBase58Check,
+  toBase58Check,
+  TransferDestination,
+  VERUSPAY_INVOICE_VDXF_KEY,
+  VERUSPAY_VERSION_3,
+  VERUSPAY_VERSION_CURRENT,
+  VerusPayInvoice,
+  VerusPayInvoiceDetails,
+  VerusPayInvoiceDetailsOrdinalVDXFObject,
+} from 'verus-typescript-primitives';
+
+jest.mock('axios', () => require('../testKit').mockAxios);
+jest.mock('../../../store', () => ({__esModule: true, default: require('../testKit').mockStore}));
+jest.mock('../../../utils/auth/authBox', () => require('../testKit').mockAuthBox);
+jest.mock('../../../utils/nativeStore/attestationDataStorage', () => require('../testKit').mockFileStore);
+jest.mock('../../../utils/seedCrypt', () => ({decryptkey: (pw, text) => text}));
+jest.mock('../../../actions/actions/attestations/dispatchers/attestations', () => require('../testKit').mockAttestations);
+jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null, SheetConfirmButton: () => null, ErrorText: ({children}) => children ?? null}));
+jest.mock('../../components/Icon', () => () => null);
+jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
+jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
+
+import {ALICE, closeSheets, find, hexOf, openSheet as open, patchAuth, patchState, press, problemIn, resetWorld, signedRequest, TESTNET, textOf, until as wait, USER_ADDRESS, world} from '../testKit';
+import {BASKET, chain, CHAIN, give, HEIGHT, lostReply, paidIn, resetChain, sentCount, sentTx, SHOP, TOKEN, TOKEN_COIN} from '../chainKit';
+import * as requests from '../../credentials/credentialRequests';
+import {routeForDeeplink} from '../registry';
+import {LOOK_AGAIN_MS} from '../signedBatch';
+import {coinsList} from '../../../utils/CoinData/CoinsList';
+
+const VRSCTEST = coinsList.VRSCTEST;
+const pkh = a => new TransferDestination({type: DEST_PKH, destinationBytes: fromBase58Check(a).hash});
+const idOf = i => new TransferDestination({type: DEST_ID, destinationBytes: fromBase58Check(i).hash});
+
+const invoice = ({amount = 1250000000, to = pkh(SHOP), currency = TESTNET, expires, slippage, systems, tag, version, ...flags} = {}) => {
+  const details = new VerusPayInvoiceDetails(
+    {
+      ...(amount == null ? null : {amount: new BN(amount)}),
+      ...(to ? {destination: to} : null),
+      requestedcurrencyid: currency,
+      ...(expires ? {expiryheight: new BN(expires)} : null),
+      ...(slippage != null ? {maxestimatedslippage: new BN(slippage)} : null),
+      ...(systems ? {acceptedsystems: systems} : null),
+      ...(tag ? {tag} : null),
+    },
+    version,
+  );
+  details.setFlags({isTestnet: true, acceptsAnyAmount: amount == null, acceptsAnyDestination: !to, expires: !!expires, acceptsConversion: slippage != null, acceptsNonVerusSystems: !!systems, isTagged: !!tag, ...flags});
+  return details;
+};
+const detailOf = options => new VerusPayInvoiceDetailsOrdinalVDXFObject({data: invoice(options)});
+const numbered = () => ({requestID: CompactIAddressObject.fromFQN('order1@', 'VRSCTEST')});
+const asked = async (options, extra = numbered()) => hexOf(await signedRequest({details: [detailOf(options)], uri: null, ...extra}));
+
+let scope;
+let unbind;
+const bind = async () => {
+  unbind?.();
+  unbind = requests.bindKeptRequests(scope);
+  await requests.startKeptLoad(scope);
+};
+const restart = async () => {
+  await closeSheets();
+  requests.clearRequests();
+  await bind();
+};
+beforeEach(async () => {
+  requests.clearRequests();
+  scope = resetWorld();
+  resetChain();
+  await bind();
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  // The pause before a second look at the network takes no time here.
+  const later = global.setTimeout;
+  jest.spyOn(global, 'setTimeout').mockImplementation((fn, ms, ...rest) => later(fn, ms === LOOK_AGAIN_MS ? 0 : ms, ...rest));
+});
+afterEach(async () => {
+  await closeSheets();
+  jest.restoreAllMocks();
+});
+
+// Shorter than the limit of a test, so a page that hangs fails its own test only.
+const until = check => wait(check, 3000);
+const button = tree => find(tree, 'request-confirm')?.props;
+// The sheets are always in the tree; `visible` says which one shows.
+const done = tree => find(tree, 'request-done')?.props.visible === true;
+const prepared = async tree => {
+  await until(() => problemIn(tree) || find(tree, 'pay-problem') || (button(tree) && !button(tree).disabled && !button(tree).loading));
+  expect(problemIn(tree) ?? find(tree, 'pay-problem')?.props.text).toBeUndefined();
+};
+const review = async tree => {
+  await prepared(tree);
+  await press(tree, 'request-confirm');
+};
+const pay = async tree => {
+  await review(tree);
+  await press(tree, 'request-confirm-send');
+};
+const factsOf = (tree, id = 'request-confirm-facts') => Object.fromEntries(find(tree, id).props.rows.filter(Boolean).map(r => [r.label, r.value]));
+const type = (tree, id, text) => act(async () => find(tree, id).props.onChangeText(text));
+const rich = () => give(USER_ADDRESS, {sats: 24810000000});
+
+it('pays a signed invoice once, for what the confirm sheet showed', async () => {
+  rich();
+  const hex = await asked({expires: HEIGHT + 120});
+  const {tree} = await open(hex);
+  await prepared(tree);
+  const page = textOf(tree);
+  for (const words of ['Request: Payment', 'kaffee.VRSCTEST@ asks you to pay this invoice.', '12.50', 'Pay with VRSCTEST', 'Balance 248.10 VRSCTEST', SHOP, 'About ']) expect(page).toContain(words);
+  expect(factsOf(tree, 'pay-facts')['Network fee']).toBe('0.0001 VRSCTEST');
+  expect(button(tree).label).toBe('Continue');
+  expect(requests.openRequests()).toMatchObject([{kind: 'pay', body: 'Asks you to pay 12.50 VRSCTEST'}]);
+  await press(tree, 'request-confirm');
+  expect(find(tree, 'request-confirm-sheet').props.title).toBe('Pay 12.50 VRSCTEST?');
+  expect(factsOf(tree)).toEqual({'Paid to': SHOP, 'Network fee': '0.0001 VRSCTEST', Total: '12.5001 VRSCTEST'});
+  expect(textOf(tree)).toContain('You cannot undo a payment.');
+  expect(find(tree, 'request-confirm-send').props.label).toBe('Pay 12.50 VRSCTEST');
+  expect(sentCount()).toBe(0);
+  await act(async () => {
+    find(tree, 'request-confirm-send').props.onPress();
+    find(tree, 'request-confirm-send').props.onPress(); // a double tap
+  });
+  await until(() => done(tree));
+  expect(sentCount()).toBe(1);
+  expect(paidIn(sentTx())).toEqual({[SHOP]: {[TESTNET]: 1250000000}, [USER_ADDRESS]: {[TESTNET]: 24810000000 - 1250010000}});
+  // Signed by the key of the profile.
+  expect(sentTx().ins.every(i => i.script.length > 60)).toBe(true);
+  expect(find(tree, 'request-done').props).toMatchObject({title: 'Payment sent', body: `You paid 12.50 VRSCTEST to ${SHOP}. It arrives in 1 to 5 minutes. The request was from:`});
+  // The payment is the answer: nothing goes to the requester.
+  expect(world.posts).toHaveLength(0);
+  expect(requests.openRequests()).toEqual([]);
+  expect(requests.sharedActivity()).toMatchObject([{line: `You paid 12.50 VRSCTEST to ${SHOP}`}]);
+  // The same request is not paid a second time.
+  await restart();
+  const again = await open(hex);
+  expect(problemIn(again.tree).title).toBe('Already answered');
+});
+
+it('pays a VerusID by its name, with the tag of the invoice', async () => {
+  rich();
+  const tag = CompactXAddressObject.fromAddress(toBase58Check(Buffer.alloc(20, 8), 137));
+  const {tree} = await open(await asked({to: idOf(ALICE.iAddress), tag}));
+  await review(tree);
+  expect(factsOf(tree, 'pay-facts')['Payment tag']).toBe(tag.toXAddress());
+  expect(factsOf(tree)['Paid to']).toBe(ALICE.fqn);
+  expect(find(tree, 'request-confirm-facts').props.rows[0].sub).toBe(ALICE.iAddress);
+  await press(tree, 'request-confirm-send');
+  await until(() => done(tree));
+  expect(sentTx().outs[0].script.toString('hex')).toContain('08'.repeat(20));
+  expect(sentTx().outs[0].script.toString('hex')).toContain(fromBase58Check(ALICE.iAddress).hash.toString('hex'));
+});
+
+describe('the older invoice link', () => {
+  const linked = details => {
+    const inv = new VerusPayInvoice({details, version: details.verusPayVersion});
+    const parsed = VerusPayInvoice.fromWalletDeeplinkUri(inv.toWalletDeeplinkUri());
+    return routeForDeeplink({id: VERUSPAY_INVOICE_VDXF_KEY.vdxfid, data: JSON.parse(JSON.stringify(parsed.toJson()))});
+  };
+  const signedLink = async () => {
+    const {VerusIdInterface} = require('verusid-ts-client');
+    const {ECPair, networks} = require('@bitgo/utxo-lib');
+    const sdk = new VerusIdInterface(TESTNET, 'https://api.verustest.net');
+    const wif = ECPair.fromPrivateKeyBuffer(Buffer.alloc(32, 2), networks.verustest).toWIF();
+    return sdk.createVerusPayInvoice(invoice(), ALICE.iAddress, wif, undefined, HEIGHT);
+  };
+
+  it.each([['version 3', VERUSPAY_VERSION_3], ['the version of now', VERUSPAY_VERSION_CURRENT]])('has the same page and pays once (%s, not signed)', async (name, version) => {
+    rich();
+    const target = linked(invoice({version}));
+    expect(target).toMatchObject({route: 'RedesignRequest', link: VERUSPAY_INVOICE_VDXF_KEY.vdxfid});
+    const {tree} = await open(target.hex, {link: target.link});
+    await prepared(tree);
+    expect(textOf(tree)).toContain('Not signed');
+    expect(textOf(tree)).toContain('This link asks you to pay this invoice.');
+    expect(requests.openRequests()).toMatchObject([{kind: 'pay', link: target.link}]);
+    await pay(tree);
+    await until(() => done(tree));
+    expect(paidIn(sentTx())[SHOP]).toEqual({[TESTNET]: 1250000000});
+    expect(requests.openRequests()).toEqual([]);
+    // A second look says when it was paid.
+    const again = await open(target.hex, {link: target.link});
+    expect(find(again.tree, 'pay-before')).toBeTruthy();
+  });
+
+  it('shows who signed it, and refuses a signature that does not hold', async () => {
+    rich();
+    const good = await signedLink();
+    const hex = good.toBuffer(false).toString('hex');
+    const link = VERUSPAY_INVOICE_VDXF_KEY.vdxfid;
+    const {tree} = await open(hex, {link});
+    await prepared(tree);
+    expect(textOf(tree)).toContain('Signature valid');
+    expect(textOf(tree)).toContain(ALICE.fqn);
+    const bad = new VerusPayInvoice();
+    bad.fromBuffer(Buffer.from(hex, 'hex'), 0, link);
+    bad.details.amount = new BN(1);
+    const refused = await open(bad.toBuffer(false).toString('hex'), {link});
+    expect(problemIn(refused.tree).title).toBe('Do not trust this request');
+    expect(sentCount()).toBe(0);
+  });
+
+  it('refuses an expired one and one for the other network', async () => {
+    rich();
+    const old = linked(invoice({expires: HEIGHT - 1}));
+    expect(problemIn((await open(old.hex, {link: old.link})).tree).title).toBe('Request expired');
+    const main = invoice();
+    main.flags = main.flags.xor(new BN(128));
+    const other = linked(main);
+    expect(problemIn((await open(other.hex, {link: other.link})).tree).title).toBe('Other network');
+  });
+});
+
+describe('open invoices', () => {
+  it('takes the amount and the recipient from the user', async () => {
+    rich();
+    const {tree} = await open(await asked({amount: null, to: null}));
+    expect(button(tree).disabled).toBe(true);
+    expect(requests.openRequests()[0].body).toBe('Asks you to pay an invoice');
+    await type(tree, 'pay-amount-field', '3,5');
+    await type(tree, 'pay-to-field', 'nobody');
+    await until(() => find(tree, 'pay-problem'));
+    expect(textOf(tree)).toContain('Enter a VerusID (name@) or a Verus address.');
+    await type(tree, 'pay-to-field', ALICE.fqn);
+    await review(tree);
+    expect(find(tree, 'request-confirm-sheet').props.title).toBe('Pay 3.50 VRSCTEST?');
+    expect(factsOf(tree)['Paid to']).toBe(ALICE.fqn);
+    await press(tree, 'request-confirm-send');
+    await until(() => done(tree));
+    expect(paidIn(sentTx())[ALICE.iAddress]).toEqual({[TESTNET]: 350000000});
+  });
+
+  it('says the most that can be paid when the fee does not fit, and never pays less by itself', async () => {
+    give(USER_ADDRESS, {sats: 100000000});
+    const {tree} = await open(await asked({amount: null}));
+    await type(tree, 'pay-amount-field', '1');
+    await until(() => find(tree, 'pay-problem'));
+    expect(textOf(tree)).toContain('With the network fee you can pay at most 0.9999 VRSCTEST.');
+    expect(button(tree).disabled).toBe(true);
+    await type(tree, 'pay-amount-field', '0.9999');
+    await pay(tree);
+    await until(() => done(tree));
+    expect(paidIn(sentTx())).toEqual({[SHOP]: {[TESTNET]: 99990000}});
+  });
+});
+
+describe('another currency', () => {
+  // 12.50 VRSCTEST for 6.25 gold at a price of 2.
+  const converter = (gold = 6.25) => ({[BASKET]: {currencyid: BASKET, systemid: TESTNET}, fullyqualifiedname: 'basket', lastnotarization: {currencyid: BASKET}, sourceamounts: {[TOKEN]: gold}});
+  const gold = (amount = 1000000000) => {
+    give(USER_ADDRESS, {currency: TOKEN, amount});
+    give(USER_ADDRESS, {sats: 1000000});
+  };
+  const convertible = () => asked({slippage: 500000});
+
+  it('pays with a conversion: what leaves, what they get, the most it can cost', async () => {
+    gold();
+    chain.converters = [converter()];
+    const {tree} = await open(await convertible());
+    await prepared(tree);
+    // The asked currency cannot pay (0.01): it is not in the list, so there is no choice.
+    expect(find(tree, 'pay-with').props.onPress).toBeUndefined();
+    expect(chain.asked).toMatchObject({convertto: TESTNET, amount: 12.5, slippage: 0.005});
+    expect(factsOf(tree, 'pay-facts')).toEqual({
+      'You pay': '6.25 gold',
+      'They get': 'About 12.50 VRSCTEST',
+      'Converted through': 'basket',
+      'Conversion fee': '0.003125 gold, part of what you pay',
+      'Price can move': 'Up to 0.5 %',
+      'Network fee': '0.00035 VRSCTEST',
+    });
+    await press(tree, 'request-confirm');
+    expect(find(tree, 'request-confirm-sheet').props.title).toBe('Pay 6.25 gold?');
+    expect(factsOf(tree)).toEqual({'Paid to': SHOP, 'They get': 'About 12.50 VRSCTEST', 'Network fee': '0.00035 VRSCTEST', 'Most it can cost': '6.25 gold + 0.00035 VRSCTEST'});
+    await press(tree, 'request-confirm-send');
+    await until(() => done(tree));
+    expect(sentCount()).toBe(1);
+    expect(find(tree, 'request-done').props.body).toContain('You paid 6.25 gold');
+  });
+
+  it('offers only what can pay, the asked currency first, and pays with the choice', async () => {
+    rich();
+    gold();
+    chain.converters = [converter(), {...converter(50), fullyqualifiedname: 'other'}];
+    const {tree} = await open(await convertible());
+    await prepared(tree);
+    expect(textOf(tree)).toContain('Pay with VRSCTEST');
+    await press(tree, 'pay-with');
+    const options = tree.root.findAll(n => typeof n.props.testID === 'string' && n.props.testID.startsWith('pay-option-') && n.props.label);
+    expect(options.map(o => o.props.label)).toEqual(['12.50 VRSCTEST', '6.25 gold']);
+    await act(async () => options[1].props.onPress());
+    await prepared(tree);
+    expect(textOf(tree)).toContain('Pay with gold');
+    await pay(tree);
+    await until(() => done(tree));
+    expect(find(tree, 'request-done').props.body).toContain('You paid 6.25 gold');
+  });
+
+  it('goes back to the review when the price fell after it, and pays nothing', async () => {
+    gold();
+    chain.converters = [converter()];
+    const {tree} = await open(await convertible());
+    await review(tree);
+    chain.price = 1.5;
+    await press(tree, 'request-confirm-send');
+    await until(() => find(tree, 'request-error'));
+    expect(sentCount()).toBe(0);
+    await prepared(tree);
+    expect(textOf(tree)).toContain('The price changed. Check the payment again.');
+    expect(factsOf(tree, 'pay-facts')['They get']).toBe('About 9.375 VRSCTEST');
+    expect(textOf(tree)).toContain('The invoice asks for 12.50 VRSCTEST.');
+    await press(tree, 'request-confirm');
+    expect(find(tree, 'request-confirm-sheet').props.title).toBe('Pay 6.25 gold?');
+  });
+
+  it('still pays directly when the conversions cannot be looked up', async () => {
+    rich();
+    chain.convertersFail = true;
+    const {tree} = await open(await convertible());
+    await prepared(tree);
+    // The RPC class turns a failed request into an answer with an error: no route, and the direct way stays.
+    expect(textOf(tree)).toContain('Pay with VRSCTEST');
+  });
+});
+
+it('burns the amount of a burn invoice, and says what that means', async () => {
+  give(USER_ADDRESS, {currency: TOKEN, amount: 1000000000});
+  give(USER_ADDRESS, {sats: 1000000});
+  const {tree} = await open(await asked({currency: TOKEN, amount: 200000000, to: null, isBurnChangePrice: true}));
+  await prepared(tree);
+  expect(textOf(tree)).toContain('Request: Burn');
+  expect(textOf(tree)).toContain('Nobody receives it');
+  expect(find(tree, 'pay-to')).toBeFalsy();
+  await press(tree, 'request-confirm');
+  expect(find(tree, 'request-confirm-sheet').props.title).toBe('Burn 2 gold?');
+  await press(tree, 'request-confirm-send');
+  await until(() => done(tree));
+  expect(find(tree, 'request-done').props.title).toBe('Burn sent');
+  expect(sentCount()).toBe(1);
+});
+
+describe('what stops a payment', () => {
+  it('a balance that is too low, no funds, and no funds for the fee: each in its own words, with Try again', async () => {
+    const hex = await asked();
+    let {tree} = await open(hex);
+    expect(problemIn(tree)).toMatchObject({title: 'No funds for this invoice', text: 'This invoice asks you to pay 12.50 VRSCTEST. This profile has nothing that can pay it. Add funds, then try again.'});
+    // 12.5 is not enough: the fee comes on top.
+    give(USER_ADDRESS, {sats: 1250000000});
+    await press(tree, 'request-retry');
+    await until(() => problemIn(tree)?.title === 'Balance too low');
+    expect(problemIn(tree).text).toContain('You have 12.50 VRSCTEST.');
+    give(USER_ADDRESS, {sats: 10000});
+    await press(tree, 'request-retry');
+    await until(() => find(tree, 'pay-with'));
+    await prepared(tree);
+    give(USER_ADDRESS, {currency: TOKEN, amount: 1000000000});
+    chain.utxos = chain.utxos.filter(u => u.currencyvalues);
+    ({tree} = await open(await asked({currency: TOKEN, amount: 100000000})));
+    expect(problemIn(tree).title).toBe('No funds for the network fee');
+    expect(sentCount()).toBe(0);
+  });
+
+  it('an expired invoice, also one that ends while the confirm sheet is open', async () => {
+    rich();
+    expect(problemIn((await open(await asked({expires: HEIGHT - 1}))).tree).title).toBe('Request expired');
+    const {tree} = await open(await asked({expires: HEIGHT + 1}));
+    await review(tree);
+    chain.height = HEIGHT + 2;
+    await press(tree, 'request-confirm-send');
+    await until(() => problemIn(tree));
+    expect(problemIn(tree).title).toBe('Request expired');
+    expect(sentCount()).toBe(0);
+  });
+
+  it('another network, a blocked address, and no connection', async () => {
+    rich();
+    const hex = await asked();
+    patchAuth({activeAccount: {...world.account, accountHash: 'A', id: 'A', testnetOverrides: {}, keys: {}}});
+    expect(problemIn((await open(hex)).tree).title).toBe('Other network');
+    resetChain();
+    rich();
+    patchState({settings: {generalWalletSettings: {addressBlocklist: [{address: SHOP}]}}});
+    expect(problemIn((await open(hex)).tree).title).toBe('Blocked address');
+    patchState({settings: {generalWalletSettings: {}}});
+    world.offline = true;
+    const {tree} = await open(hex);
+    expect(problemIn(tree).title).toBe('No connection');
+    world.offline = false;
+    await press(tree, 'request-retry');
+    await until(() => find(tree, 'pay-with'));
+  });
+
+  it('money that left the address after the review: nothing is paid, and the page says so', async () => {
+    rich();
+    const {tree} = await open(await asked());
+    await review(tree);
+    chain.utxos = [];
+    await press(tree, 'request-confirm-send');
+    await until(() => problemIn(tree));
+    expect(problemIn(tree).title).toBe('No funds for this invoice');
+    expect(sentCount()).toBe(0);
+  });
+
+  it('a lock while the confirm sheet is open', async () => {
+    rich();
+    const {tree} = await open(await asked());
+    await review(tree);
+    patchAuth({sessionEpoch: 2});
+    await press(tree, 'request-confirm-send');
+    await until(() => find(tree, 'request-error'));
+    expect(textOf(tree)).toContain('Nothing was sent.');
+    expect(sentCount()).toBe(0);
+  });
+});
+
+describe('never twice', () => {
+  it('a reply that was lost after the network took it: it is found, and the payment is done', async () => {
+    rich();
+    chain.onSend = n => (n === 1 ? 'after' : null);
+    const {tree} = await open(await asked());
+    await pay(tree);
+    await until(() => done(tree));
+    expect(sentCount()).toBe(1);
+    expect(chain.offered).toHaveLength(1);
+  });
+
+  it('a send that never arrived goes out again as the same transaction', async () => {
+    rich();
+    chain.onSend = n => (n === 1 ? 'before' : null);
+    const {tree} = await open(await asked());
+    await pay(tree);
+    await until(() => done(tree));
+    expect(sentCount()).toBe(1);
+  });
+
+  it.each([['the sheet was closed', closeSheets], ['the app was restarted', restart]])('a result that is not known: %s, and Try again goes on with the same payment', async (name, leaveAndCome) => {
+    rich();
+    chain.onSend = () => 'after';
+    chain.lookupFails = true;
+    const hex = await asked();
+    const first = await open(hex);
+    await pay(first.tree);
+    await until(() => problemIn(first.tree));
+    expect(problemIn(first.tree)).toMatchObject({title: 'Payment not confirmed'});
+    expect(problemIn(first.tree).text).toContain('12.50 VRSCTEST');
+    const [paid] = Object.keys(chain.txs);
+    await first.leave();
+    await leaveAndCome();
+    expect(requests.openRequests()).toHaveLength(1);
+    // Kept: the signed payment, never a key.
+    expect(JSON.stringify(world.file)).not.toContain('privkey');
+    chain.lookupFails = false;
+    const {tree} = await open(hex);
+    expect(problemIn(tree).title).toBe('Payment not confirmed');
+    expect(find(tree, 'request-confirm')).toBeFalsy();
+    await press(tree, 'request-retry');
+    await until(() => done(tree));
+    expect(Object.keys(chain.txs)).toEqual([paid]);
+    expect(find(tree, 'request-done').props.body).toContain('You paid 12.50 VRSCTEST');
+    expect(requests.progressOf(hex)).toBeNull();
+  });
+
+  it('a payment that waits in the file goes out as it was signed, also when the balance is different now', async () => {
+    rich();
+    chain.onSend = () => 'before';
+    chain.lookupFails = true;
+    const hex = await asked();
+    const first = await open(hex);
+    await pay(first.tree);
+    await until(() => problemIn(first.tree));
+    expect(sentCount()).toBe(0);
+    await restart();
+    chain.onSend = null;
+    chain.lookupFails = false;
+    give(USER_ADDRESS, {sats: 5000000000});
+    const funded = chain.funded;
+    const {tree} = await open(hex);
+    await press(tree, 'request-retry');
+    await until(() => done(tree));
+    expect(sentCount()).toBe(1);
+    expect(chain.funded).toBe(funded); // no second transaction was made
+  });
+
+  it('a payment that can never confirm any more is let go only with proof', async () => {
+    rich();
+    chain.onSend = () => 'before';
+    chain.lookupFails = true;
+    const hex = await asked();
+    const first = await open(hex);
+    await pay(first.tree);
+    await until(() => problemIn(first.tree));
+    await restart();
+    chain.onSend = null;
+    chain.lookupFails = false;
+    chain.height = HEIGHT + 500; // past the last block of the transaction
+    const spent = chain.utxos;
+    chain.utxos = [];
+    const {tree} = await open(hex);
+    await press(tree, 'request-retry');
+    await until(() => !find(tree, 'request-retry')?.props.loading);
+    // What it wanted to spend is gone: it may have been paid. It stays open.
+    expect(problemIn(tree).title).toBe('Payment not confirmed');
+    chain.utxos = spent;
+    await press(tree, 'request-retry');
+    await until(() => find(tree, 'pay-with'));
+    expect(textOf(tree)).toContain('This payment did not go out. Nothing was paid.');
+    await pay(tree);
+    await until(() => done(tree));
+    expect(sentCount()).toBe(1);
+  });
+
+  it('a payment that the network refuses was not paid, and can be tried again', async () => {
+    rich();
+    const {tree} = await open(await asked());
+    await review(tree);
+    const [utxo] = chain.utxos;
+    chain.spent.add(`${utxo.txid}:${utxo.outputIndex}`);
+    await press(tree, 'request-confirm-send');
+    await until(() => find(tree, 'request-error'));
+    expect(textOf(tree)).toContain('This payment did not go out. Nothing was paid.');
+    expect(sentCount()).toBe(0);
+    chain.spent.clear();
+    await pay(tree);
+    await until(() => done(tree));
+    expect(sentCount()).toBe(1);
+  });
+
+  it('nothing goes out when the payment cannot be written down first', async () => {
+    rich();
+    const {tree} = await open(await asked());
+    await review(tree);
+    world.fileFails = true;
+    await press(tree, 'request-confirm-send');
+    await until(() => find(tree, 'request-error'));
+    expect(chain.offered).toEqual([]);
+  });
+
+  it('two sheets of one request pay once', async () => {
+    rich();
+    const hex = await asked();
+    const [a, b] = [await open(hex), await open(hex)];
+    await review(a.tree);
+    await review(b.tree);
+    await act(async () => {
+      find(a.tree, 'request-confirm-send').props.onPress();
+      find(b.tree, 'request-confirm-send').props.onPress();
+    });
+    await until(() => [a, b].every(({tree}) => problemIn(tree) || done(tree) || find(tree, 'request-error')));
+    expect(sentCount()).toBe(1);
+  });
+
+  it('an invoice with no number and no end can be paid again, and says when it was paid', async () => {
+    rich();
+    // The bytes of the wallet's own Request amount: the same for the same amount and address.
+    const hex = await asked({}, {});
+    const first = await open(hex);
+    expect(find(first.tree, 'pay-before')).toBeFalsy();
+    await pay(first.tree);
+    await until(() => done(first.tree));
+    chain.utxos = [];
+    rich();
+    await restart();
+    const {tree} = await open(hex);
+    await prepared(tree);
+    expect(textOf(tree)).toContain('You paid this request before, on ');
+    await press(tree, 'request-confirm');
+    expect(find(tree, 'request-confirm-sheet').props.body).toContain('This pays it again.');
+    await press(tree, 'request-confirm-send');
+    await until(() => done(tree));
+    expect(sentCount()).toBe(2);
+  });
+});
+
+describe('the ways to pay', () => {
+  const {routesOf} = require('../pay/sources');
+  const {viewOf} = require('../pay/invoice');
+  const wallet = (coin, network) => ({id: `w-${coin}-${network}`, name: 'Main', network, api_channels: {[require('../../../utils/constants/intervalConstants').API_SEND]: `vrpc.${USER_ADDRESS}.${network}`}});
+  const routes = (options, extra = {}) =>
+    routesOf({view: viewOf(invoice(options)), definition: {systemid: TESTNET}, coins: [VRSCTEST, TOKEN_COIN], subWallets: {[VRSCTEST.id]: [wallet('v', TESTNET), wallet('v', CHAIN), {id: 'PRIVATE_WALLET', network: TESTNET, api_channels: {}}]}, converters: {}, ...extra}).map(r => [r.network, r.exportTo]);
+
+  it('follow the networks of the invoice', () => {
+    // No end and no conversion: a payment from another network is sent on.
+    expect(routes()).toEqual([[TESTNET, null], [CHAIN, TESTNET]]);
+    expect(routes({systems: [CHAIN]})).toEqual([[TESTNET, null], [CHAIN, null]]);
+    expect(routes({expires: 9000})).toEqual([[TESTNET, null]]);
+    expect(routes({expires: 9000, systems: [CHAIN]})).toEqual([[TESTNET, null], [CHAIN, null]]);
+    expect(routes({slippage: 1000})).toEqual([[TESTNET, null]]);
+    expect(routes({systems: [CHAIN], excludesVerusBlockchain: true})).toEqual([[CHAIN, null]]);
+    expect(routes({isBurnChangePrice: true, to: null, systems: [CHAIN]})).toEqual([[TESTNET, null]]);
+  });
+  it('a basket that is the asked currency itself is no route', () => {
+    const converter = id => ({[id]: {systemid: TESTNET}, fullyqualifiedname: 'x', lastnotarization: {currencyid: id}, sourceamounts: {[TOKEN]: 1.000000001}});
+    const all = routesOf({view: viewOf(invoice({currency: BASKET, slippage: 1000})), definition: {}, coins: [TOKEN_COIN], subWallets: {[TOKEN]: [wallet('t', TESTNET)]}, converters: {[TESTNET]: [converter(BASKET), converter(CHAIN)]}});
+    expect(all.map(r => [r.via, r.sats])).toEqual([[null, '100000001'], [CHAIN, '100000001']]);
+  });
+  it('refuses what the old flow could not do either', () => {
+    expect(() => viewOf(invoice({isPreconvert: true}))).toThrow(/not started/);
+    expect(() => viewOf(invoice({amount: 0}))).toThrow(/no amount/);
+  });
+});
+it('has a lost reply that looks like one', () => expect(requests.isNetworkFailure(lostReply())).toBe(true));
