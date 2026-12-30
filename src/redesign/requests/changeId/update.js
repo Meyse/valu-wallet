@@ -119,7 +119,8 @@ const rpc = response => {
 const storeState = () => require('../../../store').default.getState();
 const activeCoin = systemID => storeState().coins?.activeCoinsForUser?.find(c => c.currency_id === systemID) ?? null;
 
-const walletAddresses = coin => {
+// The addresses of the open profile that sign for an ID. coin: {id}.
+export const walletAddresses = coin => {
   const keys = storeState().authentication.activeAccount?.keys;
   const list = (keys?.[coin.id]?.vrpc?.addresses ?? []).map(a => (typeof a === 'string' ? a : a?.address)).filter(Boolean);
   return list;

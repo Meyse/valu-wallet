@@ -14,6 +14,7 @@ import {dropUpdate, noteUpdate, sameId, sentUpdates} from './store';
 export const REFUSED = {
   words: {title: 'Needs a profile with 24 words', text: 'A private address needs a profile whose recovery phrase has 24 words. Open such a profile, or add one, then try again.'},
   other: {title: 'Other private address', text: 'This ID has another private address, which is not from this profile. Valu Wallet does not replace it.'},
+  shared: {title: 'More signatures needed', text: 'This ID needs more signatures than this profile can give. Valu Wallet cannot collect signatures from other wallets, so it cannot add a private address to this ID.'},
   // A private seed of its own, from the old screens: the recovery phrase does not bring it back.
   ownSeed: {title: 'Not from your recovery phrase', text: 'The private address of this profile was set up apart from its recovery phrase, so the phrase does not bring it back. Valu Wallet does not add it to an ID.'},
 };
@@ -29,7 +30,8 @@ export function gapsOf(onChain, own) {
 }
 
 const api = () => require('../../utils/api/channels/vrpc/callCreators');
-// The confirmed state of the ID: {address, revoked}. address: its private address, or null.
+// The confirmed state of the ID: {address, revoked, shared}. address: its private address, or null. shared: it needs more
+// than one signature, and this profile does not have all of them.
 export async function readIdentity({systemID, iAddress}) {
   const VrpcProvider = require('../../utils/vrpc/vrpcInterface').default;
   const {CoinDirectory} = require('../../utils/CoinData/CoinDirectory');
@@ -38,16 +40,21 @@ export async function readIdentity({systemID, iAddress}) {
   VrpcProvider.initEndpoint(coin.system_id, coin.vrpc_endpoints[0]);
   const found = await getIdentity(systemID, iAddress);
   if (found?.error || found?.result?.identity?.identityaddress !== iAddress) throw Object.assign(new Error('The ID could not be read.'), {rpc: found?.error});
-  return {address: found.result.identity.privateaddress || null, revoked: found.result.status === 'revoked'};
+  const {privateaddress, primaryaddresses, minimumsignatures} = found.result.identity;
+  const mine = require('../requests/changeId/update').walletAddresses(coin);
+  return {
+    address: privateaddress || null,
+    revoked: found.result.status === 'revoked',
+    shared: minimumsignatures > 1 && primaryaddresses.filter(a => mine.includes(a)).length < minimumsignatures,
+  };
 }
-const privateAddressOf = async id => (await readIdentity(id)).address;
 
 // An update that went out before: 'added' (the ID has it), 'waiting', or 'over' (it can never confirm any more).
 export async function followUpdate(record) {
   // First the transaction, then the ID: a block between the two reads cannot make a confirmed one look lost.
   const tx = await api().getTransaction(record.systemID, record.txid, 1);
   const info = await api().getInfo(record.systemID);
-  const onChain = await privateAddressOf(record);
+  const {address: onChain} = await readIdentity(record);
   if (onChain === record.address) return 'added';
   if (tx?.result) return tx.result.confirmations > 0 ? 'over' : 'waiting';
   if (tx?.error?.code !== -5) throw new Error('The transaction could not be looked up.');
@@ -68,9 +75,10 @@ export async function checkStep({systemID, identity}) {
       await dropUpdate(scope, record);
     }
   }
-  const [own, onChain] = await Promise.all([ownPrivateAddress(systemID), identity ? privateAddressOf({systemID, iAddress: identity.iAddress}) : undefined]);
+  const [own, onChain] = await Promise.all([ownPrivateAddress(systemID), identity ? readIdentity({systemID, iAddress: identity.iAddress}) : undefined]);
   assertSession(scope);
-  return {...gapsOf(onChain, own), own};
+  const gaps = gapsOf(onChain?.address, own);
+  return {...(gaps.id && onChain.shared ? {refused: REFUSED.shared} : gaps), own};
 }
 
 // Everything that can stop the step, before the user confirms. Returns {profile, id, update, fee, payer}, or what checkStep
