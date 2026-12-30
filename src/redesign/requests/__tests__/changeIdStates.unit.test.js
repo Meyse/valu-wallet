@@ -158,6 +158,41 @@ describe('before anything is sent', () => {
   });
 
   it.each([
+    ['gettxout', 'Loading block index', 'The network did not answer'],
+    ['gettxout', 'Request failed with status code 502', 'No connection'],
+    ['getrawtransaction', 'No such mempool or blockchain transaction', 'The network did not answer'],
+  ])('a failure of the server has its own words, and the log has no ID in it: %s, %s', async (method, words, title) => {
+    const log = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    chain.broken = method;
+    chain.brokenWords = words;
+    const tree = await openChange();
+    expect(titleIn(tree)).toBe(title);
+    const logged = log.mock.calls.flat().join('\n');
+    expect(logged).toContain('Change ID stopped:');
+    log.mockRestore();
+    [ALICE.fqn, ALICE.iAddress, chain.ids.get(ALICE.iAddress).txid].forEach(secret => expect(logged).not.toContain(secret));
+    chain.broken = null;
+    await press(tree, 'request-retry');
+    await until(() => find(tree, 'change-rows'));
+    expect(chain.sent).toEqual([]);
+  });
+
+  it('the server does not know the transaction of the money yet', async () => {
+    const {txid} = chain.coins[0];
+    const tx = chain.txs.get(txid);
+    world.rpcHold = async ({method, params}) => method === 'getrawtransaction' && params[0] === txid && chain.txs.delete(txid);
+    const log = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const tree = await openChange();
+    expect(titleIn(tree)).toBe('This money is not ready');
+    expect(log.mock.calls.flat().join()).not.toContain(txid);
+    log.mockRestore();
+    world.rpcHold = null;
+    chain.txs.set(txid, tx);
+    await press(tree, 'request-retry');
+    await until(() => find(tree, 'change-rows'));
+  });
+
+  it.each([
     ['getidentitycontent', 'Invalid identity or height'],
     ['getinfo', 'Invalid identity or height'],
     ['getidentitycontent', 'TLS certificate is expired'],

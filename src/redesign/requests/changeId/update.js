@@ -40,6 +40,7 @@ const STOP = {
   spent: () => stop('This money is not ready', 'The money that pays the fee waits for the network. Pay from another address, or wait a few minutes and tap Try again.', {retry: true, payer: true}),
   payerBlocked: () => stop('This address cannot pay', 'This profile cannot sign alone for the address that pays the fee. Pay from another address.', {retry: true, payer: true}),
   notPaid: () => stop('The fee could not be paid', 'Valu Wallet could not get the fee ready. Check the balance and your connection, then tap Try again.', {retry: true, payer: true}),
+  server: () => stop('The network did not answer', 'A server of the network answered with an error. Nothing was sent. Wait a minute, then tap Try again.', {retry: true}),
   notBuilt: () => stop('This change is not ready', 'Valu Wallet could not prepare this change. Nothing was sent. Try again later.', {retry: true}),
   notSent: () => stop('Not sent', `Valu Wallet could not finish the last checks. ${LOOK_AGAIN}`, {retry: true}),
   session: () => stop('The profile changed', 'Nothing was sent. Open the request again.', {retry: true}),
@@ -57,12 +58,24 @@ const EXPIRED = new Set([
 ]);
 const OTHER_NETWORK = 'The identity update request is for a different network.';
 
+// For the log: the code of an error, and only the plain words of its text. An address, a name, a transaction or a number
+// never goes in it, nor what follows a colon (a server's own words).
+const plainWords = e => String(e?.message ?? '').split(':')[0].split(/\s+/).map(word => (/^[A-Za-z][A-Za-z'-]{0,14}[.,;]?$/.test(word) ? word : '…')).join(' ').slice(0, 120);
+const logStop = e => {
+  if (!e?.problem) console.warn(`Change ID stopped: ${e?.code ?? 'no code'}, ${plainWords(e)}`);
+};
+
 // Why the update code stopped, as a page of the sheet. `payer` in it: only this way to pay is the matter.
 function stopFor(e) {
   if (e?.problem) return e;
   if (e?.code === 'TIMEOUT' || isNetworkFailure(e)) return problemError({final: false, ...problemOf(e)});
   const message = String(e?.message ?? '');
   if (e?.code === 'SESSION_CHANGED') return STOP.session();
+  if (e?.code === 'SERVER') return STOP.server();
+  // The server does not find the transaction that the money of the fee comes from: it is too new for it.
+  if (/^Couldn't verify prevout/.test(message)) return STOP.spent();
+  // Nor the transaction of the ID (it changed just now), or it gives no answer that can be read.
+  if (/no such mempool|no information available about transaction|network returned an invalid response|unable to verify the identity update network/i.test(message)) return STOP.server();
   if (e?.code === 'LOCKED_AUTHORITY') return STOP.lockedSource();
   if (e?.code === 'FUND_RAW_TRANSACTION_MANY_UTXOS') return STOP.manyInputs();
   if (EXPIRED.has(message)) return problemError(PROBLEM.expired);
@@ -78,9 +91,16 @@ function stopFor(e) {
   return null;
 }
 
+// The library gives a lost connection or a time-out as an error of the server too.
 const rpc = response => {
-  if (response?.error) throw Object.assign(new Error('The server answered with an error.'), {code: 'SERVER'});
-  return response?.result;
+  const error = response?.error;
+  if (isNetworkFailure(error)) throw Object.assign(new Error('Network error.'), {code: 'ERR_NETWORK'});
+  if (error || response?.result === undefined) {
+    // For the log only: the number tells why, the text can hold a name.
+    console.warn(`Change ID: the server answered with error ${Number(error?.code) || 'unknown'}.`);
+    throw Object.assign(new Error('The server answered with an error.'), {code: 'SERVER'});
+  }
+  return response.result;
 };
 
 const storeState = () => require('../../../store').default.getState();
@@ -241,6 +261,7 @@ export async function loadUpdate(a) {
   try {
     return await readUpdate(a);
   } catch (e) {
+    logStop(e);
     const known = stopFor(e);
     if (known) throw known;
     // The server's own words come through the same way, so none of these ends the request for good.
@@ -334,6 +355,7 @@ export async function loadPrivateAddressUpdate({systemID, identity, privateAddre
     return await waysToPay({base, updated: expected, choice: {}});
   } catch (e) {
     if (e?.code === 'HAS_PRIVATE') throw e;
+    logStop(e);
     throw stopFor(e) ?? STOP.notBuilt();
   }
 }
@@ -389,6 +411,7 @@ async function waysToPay({base, updated, choice}) {
         update => (built[key] = update),
         e => {
           delete running[key];
+          logStop(e);
           if (/no longer available|mining reward/i.test(e?.message ?? '')) return stopForInput();
           // Who must approve the change was checked before, so this is about the payer.
           if (/cannot satisfy this identity|multiple controllers/i.test(e?.message ?? '')) throw STOP.payerBlocked();
@@ -472,6 +495,7 @@ export async function sendUpdate({update, assertActive, assertInTime = () => {},
   } catch (e) {
     // It may have gone out, except when the node itself refused it.
     if (e?.submitted && !e.nodeRejected) throw e;
+    logStop(e);
     const known = e?.nodeRejected ? STOP.refused() : e?.code === 'LATE' ? STOP.slow() : stopFor(e) ?? STOP.notSent();
     throw Object.assign(known, {code: 'NOT_SENT'});
   } finally {
