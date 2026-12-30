@@ -6,6 +6,7 @@
 import {ECPair, networks, script as scripts, smarttxs, Transaction, TransactionBuilder} from '@bitgo/utxo-lib';
 import {
   DEST_ID,
+  DEST_PKH,
   fromBase58Check,
   Identity,
   IdentityScript,
@@ -70,10 +71,14 @@ const payTo = (address, value) =>
   address.startsWith('i')
     ? Buffer.from(Transaction.fromHex(smarttxs.createUnfundedCurrencyTransfer(TESTNET, [{currency: TESTNET, satoshis: String(value), address: new TransferDestination({type: DEST_ID, destinationBytes: fromBase58Check(address).hash})}], networks.verus, 6000), networks.verus).outs[0].script)
     : scripts.pubKeyHash.output.encode(fromBase58Check(address).hash);
-// Money on an address.
-export function fund(address, value) {
-  const tx = txWith(payTo(address, value), value);
-  chain.coins.push({txid: tx.getId(), outputIndex: 0, address, satoshis: value});
+// The output that pays an R-address the native coin and OTHER_CURRENCY, both in one output.
+export const OTHER_CURRENCY = BOB.iAddress;
+const mixedTo = address =>
+  Buffer.from(Transaction.fromHex(smarttxs.createUnfundedCurrencyTransfer(TESTNET, [{currency: OTHER_CURRENCY, satoshis: '700000000', address: new TransferDestination({type: DEST_PKH, destinationBytes: fromBase58Check(address).hash})}], networks.verus, 6000), networks.verus).outs[0].script);
+// Money on an address. mixed: another currency is in the same output.
+export function fund(address, value, {mixed = false} = {}) {
+  const tx = txWith(mixed ? mixedTo(address) : payTo(address, value), value);
+  chain.coins.push({txid: tx.getId(), outputIndex: 0, address, satoshis: value, mixed});
 }
 export const identityNow = id => {
   const at = chain.ids.get(id.iAddress);
@@ -150,7 +155,8 @@ const RPC = {
     const coin = chain.coins.find(c => c.satoshis > FEE && utxos.some(u => u.txid === c.txid && u.voutnum === c.outputIndex));
     if (!coin) fail('Insufficient funds', -4);
     tx.addInput(Buffer.from(coin.txid, 'hex').reverse(), coin.outputIndex);
-    tx.addOutput(payTo(change, coin.satoshis - FEE), coin.satoshis - FEE);
+    // chain.keeps: the server leaves the other currency out of the change.
+    tx.addOutput(coin.mixed && !chain.keeps ? mixedTo(chain.changeTo ?? change) : payTo(change, coin.satoshis - FEE), coin.satoshis - FEE);
     return {hex: tx.toHex(), fee: FEE / 1e8, changepos: 1};
   },
   sendrawtransaction: async ([hex]) => {
@@ -216,7 +222,7 @@ export function moreBlocks(n) {
 export function resetChain(options) {
   const scope = resetWorld(options);
   forgetHeight();
-  Object.assign(chain, {txs: new Map(), ids: new Map(), coins: [], sent: [], mined: 0, sends: 0, spent: new Set(), height: 5000, onSend: null, lies: {}, broken: null, brokenWords: null, noUtxos: null, noFund: false});
+  Object.assign(chain, {txs: new Map(), ids: new Map(), coins: [], sent: [], mined: 0, sends: 0, spent: new Set(), height: 5000, onSend: null, lies: {}, broken: null, brokenWords: null, noUtxos: null, noFund: false, keeps: false, changeTo: null});
   Object.assign(wallet, {coins: [{id: 'VRSCTEST', currency_id: TESTNET, system_id: TESTNET, testnet: true, display_ticker: 'VRSCTEST'}], cards: [card(MINE)]});
   for (const id of [APP, ALICE, BOB, GUARD]) putIdentity(id);
   fund(MINE, 100000000);

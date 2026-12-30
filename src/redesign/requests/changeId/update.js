@@ -39,6 +39,7 @@ const STOP = {
   manyInputs: () => stop('Too many small payments', 'This address received too many payments to pay a fee from. Pay from another address.', {retry: true, payer: true}),
   spent: () => stop('This money is not ready', 'The money that pays the fee waits for the network. Pay from another address, or wait a few minutes and tap Try again.', {retry: true, payer: true}),
   payerBlocked: () => stop('This address cannot pay', 'This profile cannot sign alone for the address that pays the fee. Pay from another address.', {retry: true, payer: true}),
+  payerUnfit: () => stop('This address cannot pay', 'Valu Wallet could not take only the network fee from this address. Nothing was sent. Pay from another address.', {retry: true, payer: true}),
   notPaid: () => stop('The fee could not be paid', 'Valu Wallet could not get the fee ready. Check the balance and your connection, then tap Try again.', {retry: true, payer: true}),
   server: () => stop('The network did not answer', 'A server of the network answered with an error. Nothing was sent. Wait a minute, then tap Try again.', {retry: true}),
   notBuilt: () => stop('This change is not ready', 'Valu Wallet could not prepare this change. Nothing was sent. Try again later.', {retry: true}),
@@ -237,7 +238,10 @@ async function buildUpdate({card, base}) {
   assertActive();
   const height = await submission.validateIdentityUpdateContext(context, built);
   const approval = submission.requireIdentityFundingApproval(built, {chainId: systemID, nextBlockHeight: height + 1});
-  if (built.deltas.size !== 1 || [...built.deltas.keys()][0] !== systemID) throw new Error('Unexpected currency debits');
+  // An entry for each currency in the coins that pay, zero when all of it comes back to this address (the library checked
+  // where the change goes). Only the native fee may leave.
+  const leaves = [...built.deltas].filter(([, amount]) => !amount.isZero());
+  if (leaves.length !== 1 || leaves[0][0] !== systemID) throw new Error('Unexpected currency debits');
   assertIdentityFundingSource(built, systemID, card.address);
   const updated = identityIn(built.hex, identityAddress);
   if (!updated.toBuffer().equals(built.identity.toBuffer())) throw new Error('The prepared identity differs from its transaction.');
@@ -373,6 +377,9 @@ export async function loadPrivateAddressUpdate({systemID, identity, privateAddre
   }
 }
 
+// The checks of the money in the finished transaction (the client library, identityFunds.js and buildUpdate).
+const PAYER_UNFIT = /funding|identity funds|currency (delta|debits)|change (destinations|smart|only)|^Cannot send currency/i;
+
 // From an ID and the change of it to the ways to pay, the first with its finished transaction.
 async function waysToPay({base, updated, choice}) {
   const {props, current, wallet, coin, systemID} = base;
@@ -431,6 +438,7 @@ async function waysToPay({base, updated, choice}) {
           const known = stopFor(e);
           if (known) throw known;
           if (/couldn't fund|insufficient/i.test(e?.message ?? '')) throw card.total != null && card.total < feeAbout ? low() : STOP.notPaid();
+          if (PAYER_UNFIT.test(e?.message ?? '')) throw STOP.payerUnfit();
           throw STOP.notBuilt();
         },
       );

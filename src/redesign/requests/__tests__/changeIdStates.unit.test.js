@@ -317,6 +317,38 @@ describe('what pays the fee', () => {
   });
 });
 
+// As tx 8bf8d451... on VRSCTEST: one output with the native coin and 16 other currencies. The node may pick it.
+describe('the coin that pays holds another currency too', () => {
+  beforeEach(() => {
+    chain.coins = [];
+    fund(MINE, 1850000, {mixed: true});
+  });
+
+  it('only the network fee leaves; the other currency goes back to the same address', async () => {
+    const tree = await openChange();
+    expect(problemIn(tree)).toBeUndefined();
+    await approve(tree);
+    expect(doneIn(tree)).toBeTruthy();
+    const spent = chain.txs.get(chain.coins[0].txid).outs[0];
+    const {outs} = Transaction.fromHex(chain.sent[0], networks.verus);
+    // The ID, and the change: the same script holds the same amount of the other currency for the same address.
+    expect(outs).toHaveLength(2);
+    expect(outs.filter(o => o.script.equals(spent.script)).map(o => o.value)).toEqual([1850000 - 10000]);
+  });
+
+  it.each([
+    ['keeps the other currency', () => { chain.keeps = true; }],
+    ['sends it to another address', () => { chain.changeTo = OTHER; }],
+  ])('a server that %s: nothing goes out, and another address can pay', async (name, prepare) => {
+    prepare();
+    expect(problemIn(await openChange())).toMatchObject({title: 'This address cannot pay', text: expect.stringContaining('Pay from another address')});
+    wallet.cards = [card(MINE), card(BOB.iAddress, BOB.fqn)];
+    fund(BOB.iAddress, 200000000);
+    expect(find(await openChange(), 'change-fee').props.value).toBe(`${BOB.fqn}. Network fee 0.0001 VRSCTEST`);
+    expect(chain.sends).toBe(0);
+  });
+});
+
 describe('one address cannot pay', () => {
   beforeEach(() => {
     wallet.cards = [card(MINE), card(BOB.iAddress, BOB.fqn)];
