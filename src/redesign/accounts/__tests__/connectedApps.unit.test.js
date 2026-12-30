@@ -191,7 +191,7 @@ it('the reply to the only transaction is lost: it says so, with the transaction,
   await press(app.tree, 'connected-action-confirm');
   await until(() => find(app.tree, 'connected-action')?.props.title === 'Not confirmed yet');
   expect(find(app.tree, 'connected-action').props.body).toContain('It may have gone out');
-  expect(find(app.tree, 'connected-action-unsure-id-explorer').props.url).toContain(txid);
+  expect(find(app.tree, 'connected-action-part-unsure-id-explorer').props.url).toContain(txid);
   expect(find(app.tree, 'connected-action-retry')).toBeUndefined();
   jest.restoreAllMocks();
 });
@@ -239,28 +239,39 @@ it('names what an app has', () => {
   expect(MAYA.fqn).toBeTruthy();
 });
 
-it('keeps the payment that went out when the user says no to a later one', async () => {
+it.each([['the user says no to a later one', false], ['the reply to a later one is lost', true]])('keeps the payment that went out when %s, also in the row', async (name, lost) => {
   resetChain();
   await quickConnect(await connectRequest());
   const {app} = await openApp();
-  // Two networks: the first removal is sent, the fee of the second is declined.
+  const MAINNET = 'i5w5MuNik5NtLcYmNzcvaoixooEebB6MGV';
+  const [one, two] = ['ab'.repeat(32), 'cd'.repeat(32)];
+  const fee = systemID => ({systemID, identityID: PENNY.iAddress, fees: [{currency: systemID, atomic: '10000', coins: '0.0001', ticker: 'VRSC'}]});
   jest.spyOn(require('../../../utils/appAuthorization/storageManagement'), 'removeAccess').mockImplementationOnce(async (user, what, {confirmFees}) => {
-    const fee = {systemID: PENNY.parent, identityID: PENNY.iAddress, fees: [{currency: PENNY.parent, atomic: '10000', coins: '0.0001', ticker: 'VRSCTEST'}]};
-    await confirmFees(fee);
-    await confirmFees(fee);
-    throw Object.assign(new Error('The removal was sent on one but not on two.'), {sent: [{systemID: PENNY.parent, txid: 'ab'.repeat(32)}], txid: 'cd'.repeat(32), cause: {submitted: true}});
+    await confirmFees(fee(PENNY.parent));
+    const yes = await confirmFees(fee(MAINNET));
+    expect(yes).toBe(lost);
+    const cause = Object.assign(new Error('x'), lost ? {submitted: true, txid: two} : {code: 'AUTHORIZATION_FEES_DECLINED'});
+    throw Object.assign(new Error('The removal was sent on one but not on two.'), {sent: [{systemID: PENNY.parent, txid: one}], txid: cause.txid, cause});
   });
   await press(app.tree, `connected-disconnect-${PHONE.iAddress}`);
   await press(app.tree, 'connected-action-confirm');
   await until(() => !find(app.tree, 'connected-action-confirm').props.disabled && !find(app.tree, 'connected-action-confirm').props.loading);
-  await press(app.tree, 'connected-action-close');
+  await press(app.tree, lost ? 'connected-action-confirm' : 'connected-action-close');
   await until(() => find(app.tree, 'connected-action')?.props.title === 'Sent in part');
-  expect(textOf(app.tree)).toContain('Transaction ID on VRSCTEST');
-  expect(find(app.tree, 'connected-action-part-id-copy').props.value).toBe('ab'.repeat(32));
-  expect(find(app.tree, 'connected-action-part-id-explorer')).toBeTruthy();
-  // The one the network did not answer for is named apart.
-  expect(find(app.tree, 'connected-action').props.body).toContain('may have gone out too');
-  expect(textOf(app.tree)).toContain('Not confirmed by the network');
-  expect(find(app.tree, 'connected-action-unsure-id-copy').props.value).toBe('cd'.repeat(32));
+  const {body} = find(app.tree, 'connected-action').props;
+  if (lost) expect(body).toContain('not all were confirmed by the network. The last one may have gone out too.');
+  else expect(body).toContain('not all were sent.');
+  const shows = id => {
+    expect(find(app.tree, `${id}-id-explorer`).props.url).toBe(`https://testex.verus.io/tx/${one}`);
+    // The one the network did not answer for is named apart, on its own network.
+    if (lost) expect(find(app.tree, `${id}-unsure-id-explorer`).props.url).toMatch(new RegExp(`^https://(?!testex).*${two}$`));
+    else expect(find(app.tree, `${id}-unsure-id-explorer`)).toBeUndefined();
+    expect(textOf(app.tree).includes('Not confirmed by the network')).toBe(lost);
+  };
+  shows('connected-action-part');
+  await press(app.tree, 'connected-action-done');
+  shows(`connected-phone-tx-${PHONE.iAddress}`);
+  expect(textOf(app.tree)).toContain('Sent in part.');
+  expect(textOf(app.tree)).not.toContain('It ends after one block');
   jest.restoreAllMocks();
 });

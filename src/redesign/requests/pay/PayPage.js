@@ -1,6 +1,6 @@
 // The page of an invoice (mock-up pay): the amount, who is paid, what the user pays with, the cost. The
 // payment is prepared while the page shows, so the fee on it is the real one.
-import React, {useEffect} from 'react';
+import React, {useEffect, useState} from 'react';
 import {View} from 'react-native';
 import {Text} from '../../components/Text';
 import {type} from '../../theme/tokens';
@@ -64,8 +64,10 @@ export function PayPage(a) {
     setChoice({again: (choice.again ?? 0) + 1});
   };
   const failed = quote?.error ? <Notice testID="pay-problem" text={quote.error} action={{label: 'Try again', onPress: tryAgain, testID: 'pay-again'}} /> : null;
-  // What the user typed can be the reason: then it shows under the last field, above the keyboard.
+  // What the user typed can be the reason: then it shows under the field that was typed in last, above the keyboard.
   const asksTo = !view.to && !view.burn;
+  const [typedIn, setTypedIn] = useState(null);
+  const underAmount = !view.sats && (!asksTo || typedIn === 'amount');
   return (
     <>
       {view.sats ? (
@@ -76,7 +78,10 @@ export function PayPage(a) {
             label={view.burn ? 'Amount to burn' : 'Amount'}
             unit={ticker}
             value={choice.amount ?? ''}
-            onChangeText={amount => setChoice({amount})}
+            onChangeText={amount => {
+              setTypedIn('amount');
+              setChoice({amount});
+            }}
             error={amountProblem(a)}
             inputMode="decimal"
             keyboardType="decimal-pad"
@@ -84,7 +89,7 @@ export function PayPage(a) {
             placeholder="0"
             testID="pay-amount-field"
           />
-          {asksTo ? null : failed}
+          {underAmount ? failed : null}
         </FieldGroup>
       )}
       {asksTo ? (
@@ -92,13 +97,16 @@ export function PayPage(a) {
           <Field
             label="Pay to (a VerusID or an address)"
             value={choice.to ?? ''}
-            onChangeText={to => setChoice({to})}
+            onChangeText={to => {
+              setTypedIn('to');
+              setChoice({to});
+            }}
             autoCapitalize="none"
             autoCorrect={false}
             placeholder="name@"
             testID="pay-to-field"
           />
-          {failed}
+          {underAmount ? null : failed}
         </FieldGroup>
       ) : null}
       {before ? <Notice testID="pay-before" text={`You paid this request before, on ${before}. Continue only if you want to pay again.`} /> : null}

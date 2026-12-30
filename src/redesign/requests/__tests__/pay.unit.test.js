@@ -277,6 +277,17 @@ describe('open invoices', () => {
     expect(paidIn(sentTx())[ALICE.iAddress]).toEqual({[TESTNET]: 350000000});
   });
 
+  it('says it under the amount when the amount is typed after the recipient', async () => {
+    give(USER_ADDRESS, {sats: 100000000});
+    const {tree} = await open(await asked({amount: null, to: null}));
+    const {FieldGroup} = require('../../credentials/sheetKeyboard');
+    const together = field => tree.root.findAllByType(FieldGroup).some(g => [field, 'pay-problem'].every(id => g.findAll(n => n.props.testID === id).length));
+    await type(tree, 'pay-to-field', ALICE.fqn);
+    await type(tree, 'pay-amount-field', '1');
+    await until(() => find(tree, 'pay-problem'));
+    expect([together('pay-amount-field'), together('pay-to-field')]).toEqual([true, false]);
+  });
+
   it('says the most that can be paid when the fee does not fit, and never pays less by itself', async () => {
     give(USER_ADDRESS, {sats: 100000000});
     const {tree} = await open(await asked({amount: null}));

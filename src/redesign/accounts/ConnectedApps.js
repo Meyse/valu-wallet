@@ -151,6 +151,25 @@ export default function ConnectedApps({navigation}) {
 
 // ---- One app ----------------------------------------------------------------------------------------
 
+// The transactions of a removal: what the network took, and apart from it the one that it did not answer for. partial: not
+// every network has its payment, so each one is named.
+function SentList({sent, testID}) {
+  const styles = useStyles();
+  const {list, partial, unsure} = sent;
+  return (
+    <>
+      {list.length ? <TxList named={partial} list={list} testID={testID} /> : null}
+      {unsure ? (
+        <View>
+          {list.length ? <Text style={[type.bodyStrong, styles.text]}>Not confirmed by the network</Text> : null}
+          <TxList named list={[unsure]} testID={`${testID}-unsure`} />
+        </View>
+      ) : null}
+    </>
+  );
+}
+const SENT_IN_PART = 'Sent in part. After it confirms, refresh. Then choose the same action again if it is not finished.';
+
 function Phone({app, phone, state}) {
   const styles = useStyles();
   const sent = state.sent[phoneKey(app, phone)];
@@ -165,10 +184,10 @@ function Phone({app, phone, state}) {
           {label: 'Network', value: networkName(phone.systemID)},
         ]}
       />
-      {sent ? <TxList list={sent.list} testID={`connected-phone-tx-${phone.delegateID}`} /> : null}
+      {sent ? <SentList sent={sent} testID={`connected-phone-tx-${phone.delegateID}`} /> : null}
       {sent ? (
         <Text style={[type.body, styles.muted]} accessibilityLiveRegion="polite">
-          Disconnect sent. It ends after one block.
+          {sent.partial ? SENT_IN_PART : 'Disconnect sent. It ends after one block.'}
         </Text>
       ) : (
         <>
@@ -199,8 +218,8 @@ function Storage({storage, state}) {
           {label: 'Network', value: networkName(storage.storageSystemID)},
         ]}
       />
-      {sent ? <TxList list={sent.list} testID={`connected-storage-tx-${storage.storageID}`} /> : null}
-      <Text style={[type.body, styles.muted]}>{sent ? 'Sent. It ends after one block.' : storageLine(storage)}</Text>
+      {sent ? <SentList sent={sent} testID={`connected-storage-tx-${storage.storageID}`} /> : null}
+      <Text style={[type.body, styles.muted]}>{sent ? (sent.partial ? SENT_IN_PART : 'Sent. It ends after one block.') : storageLine(storage)}</Text>
       {storage.recordProblem ? <Text style={[type.body, styles.muted]}>Some records of this storage could not be checked.</Text> : null}
       {canRemove && !sent ? <ValuButton label="Take back" accessibilityLabel={`Take back ${storage.title}`} variant="subtle" onPress={() => state.takeBack(storage)} testID={`connected-take-back-${storage.storageID}`} /> : null}
       {canRemove && !sent && storage.users.length > 1
@@ -214,7 +233,6 @@ function Storage({storage, state}) {
 // The question with its fee, and the result.
 function ActionSheet({state}) {
   const colors = useColors();
-  const styles = useStyles();
   const {action} = state;
   const phase = action?.phase;
   const over = phase === 'done' || phase === 'part' || phase === 'failed';
@@ -230,7 +248,7 @@ function ActionSheet({state}) {
       facts
       icon={<Icon name={phase === 'done' ? 'send48' : 'shieldAlertYellow'} />}
       title={phase === 'part' ? (action.list.length ? 'Sent in part' : 'Not confirmed yet') : phase === 'done' ? (action.kind === 'add' ? 'Added to your wallet' : action.already ? 'Already done' : action.kind === 'storage' ? 'Take back sent' : 'Disconnect sent') : phase === 'failed' ? 'This did not work' : action?.title ?? ''}
-      body={phase === 'part' && !action.list.length ? 'The network did not say that it has the transaction. It may have gone out. Wait a minute, then refresh. Choose the same action again only if nothing changed.' : phase === 'part' ? `Each network needs a payment of its own, and not all were sent.${action.unsure ? ' The last one may have gone out too: the network did not say.' : ''} After they confirm, refresh. Then choose the same action again if it is not finished.` : phase === 'done' ? doneWords : phase === 'failed' ? action.error : action?.body}
+      body={phase === 'part' && !action.list.length ? 'The network did not say that it has the transaction. It may have gone out. Wait a minute, then refresh. Choose the same action again only if nothing changed.' : phase === 'part' ? `Each network needs a payment of its own, and ${action.unsure ? 'not all were confirmed by the network. The last one may have gone out too.' : 'not all were sent.'} After they confirm, refresh. Then choose the same action again if it is not finished.` : phase === 'done' ? doneWords : phase === 'failed' ? action.error : action?.body}
       testID="connected-action"
       buttons={
         phase === 'done' || phase === 'part'
@@ -252,13 +270,7 @@ function ActionSheet({state}) {
           ]}
         />
       ) : null}
-      {phase === 'part' && action.list.length ? <TxList named list={action.list} testID="connected-action-part" /> : null}
-      {phase === 'part' && action.unsure ? (
-        <View>
-          {action.list.length ? <Text style={[type.bodyStrong, styles.text]}>Not confirmed by the network</Text> : null}
-          <TxList named list={[action.unsure]} testID="connected-action-unsure" />
-        </View>
-      ) : null}
+      {phase === 'part' ? <SentList sent={{...action, partial: true}} testID="connected-action-part" /> : null}
       {phase === 'done' && action.list.length ? <TxList list={action.list} testID="connected-action-txid" /> : null}
     </Sheet>
   );

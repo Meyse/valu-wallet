@@ -85,7 +85,7 @@ export function useConnectedAppsState() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [sent, setSent] = useState({}); // row key -> {state, list}, list: its transactions [{txid, systemId}]
+  const [sent, setSent] = useState({}); // row key -> {state, list, partial, unsure}, list: its transactions [{txid, systemId}]
   // The open sheet: {title, body, button, phase, fee, users, error, list, unsure}. unsure: a transaction that the network
   // did not answer for. phase: 'fee' (it is looked up),
   // 'ask' (the user decides), 'sending', 'done', 'part' (sent on some networks only), 'failed'.
@@ -198,8 +198,9 @@ export function useConnectedAppsState() {
         // One payment per network: some went out, also when the user said no to a later one.
         engine.apps().invalidateConnectedApps();
         const list = txsOf(e.sent ?? []);
-        if (list.length) setSent(before => ({...before, [key]: {state: stateOf(row), list}}));
-        setAction({...words, phase: 'part', list, unsure: unsureId ? {txid: unsureId, systemId: paidOn} : null});
+        const unsure = unsureId ? {txid: unsureId, systemId: paidOn} : null;
+        if (list.length) setSent(before => ({...before, [key]: {state: stateOf(row), list, partial: true, unsure}}));
+        setAction({...words, phase: 'part', list, unsure});
         again.current = {fresh: !list.length};
       } else if (e.code === 'AUTHORIZATION_FEES_DECLINED' || stopped.current) {
         if (!queued.current) setAction(null);
