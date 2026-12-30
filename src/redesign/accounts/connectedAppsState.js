@@ -52,6 +52,8 @@ export function storageActions(storage) {
 const wordsOf = (e, inventory) =>
   engineWords(e, text => (inventory || []).reduce((t, i) => (i.title && i.title !== i.identityID ? t.split(i.identityID).join(i.title) : t), text));
 
+// The payments of the engine ({systemID, txid}) as the rows of TxList.
+const txsOf = sent => sent.map(s => ({txid: s.txid, systemId: s.systemID}));
 export function useConnectedAppsState() {
   const session = useSelector(s => `${s.authentication.activeAccount?.accountHash}|${s.authentication.sessionEpoch || 0}`);
   const mounted = useRef(true);
@@ -83,8 +85,9 @@ export function useConnectedAppsState() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [sent, setSent] = useState({}); // row key -> {state, txid, systemId}
-  // The open sheet: {title, body, button, phase, fee, users, error, txid}. phase: 'fee' (it is looked up),
+  const [sent, setSent] = useState({}); // row key -> {state, list}, list: its transactions [{txid, systemId}]
+  // The open sheet: {title, body, button, phase, fee, users, error, list, unsure}. unsure: a transaction that the network
+  // did not answer for. phase: 'fee' (it is looked up),
   // 'ask' (the user decides), 'sending', 'done', 'part' (sent on some networks only), 'failed'.
   const [action, setAction] = useState(null);
   const busy = useRef(false);
@@ -181,24 +184,29 @@ export function useConnectedAppsState() {
       const result = await operation({...context, confirmFees});
       engine.apps().invalidateConnectedApps();
       if (!mounted.current) return;
-      if (result?.txid) setSent(before => ({...before, [key]: {state: stateOf(row), txid: result.txid, systemId: paidOn}}));
-      setAction(a => (a ? {...a, phase: 'done', txid: result?.txid ?? null, systemId: paidOn, already: !!result?.alreadyRemoved} : a));
+      // One transaction per network.
+      const list = result?.sent?.length ? txsOf(result.sent) : result?.txid ? [{txid: result.txid, systemId: paidOn}] : [];
+      if (list.length) setSent(before => ({...before, [key]: {state: stateOf(row), list}}));
+      setAction(a => (a ? {...a, phase: 'done', list, already: !!result?.alreadyRemoved} : a));
       again.current = {fresh: !result?.txid};
     } catch (e) {
       if (!mounted.current) return;
-      if (e.sent?.length) {
+      // The network did not answer for this one. The engine puts that error inside its own.
+      const lost = e.submitted ? e : e.cause?.submitted ? e.cause : null;
+      const unsureId = lost ? lost.txid ?? e.txid : null;
+      if (e.sent?.length || unsureId) {
         // One payment per network: some went out, also when the user said no to a later one.
         engine.apps().invalidateConnectedApps();
-        const last = e.sent[e.sent.length - 1];
-        setSent(before => ({...before, [key]: {state: stateOf(row), txid: last.txid, systemId: last.systemID}}));
-        setAction({...words, phase: 'part', sent: e.sent, unsure: e.cause?.submitted ? e.txid ?? e.cause.txid : null});
-        again.current = {fresh: false};
+        const list = txsOf(e.sent ?? []);
+        if (list.length) setSent(before => ({...before, [key]: {state: stateOf(row), list}}));
+        setAction({...words, phase: 'part', list, unsure: unsureId ? {txid: unsureId, systemId: paidOn} : null});
+        again.current = {fresh: !list.length};
       } else if (e.code === 'AUTHORIZATION_FEES_DECLINED' || stopped.current) {
         if (!queued.current) setAction(null);
       } else {
         setAction(a => (a ? {...a, phase: 'failed', error: wordsOf(e, latest.current)} : a));
         // It may have gone out: read the chain again.
-        if (e.submitted) again.current = {fresh: true};
+        if (lost) again.current = {fresh: true};
       }
     } finally {
       answer.current = null;

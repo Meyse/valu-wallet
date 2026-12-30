@@ -125,7 +125,10 @@ function take([hex]) {
   const exists = s => [...chain.utxos, ...chain.definitions].some(u => `${u.txid}:${u.outputIndex}` === s);
   if (!spends.every(s => exists(s) && !chain.spent.has(s))) throw rpcError(-26, 'txn-mempool-conflict');
   chain.txs[txid] = hex;
-  spends.forEach(s => chain.spent.add(s));
+  spends.forEach(s => {
+    chain.spent.add(s);
+    chain.spentBy[s] = txid;
+  });
   return txid;
 }
 
@@ -139,7 +142,7 @@ const answers = {
   getaddressbalance: ([{addresses: list}]) => ({currencybalance: balanceOf(chain.utxos.filter(u => list.includes(u.address)))}),
   // Confirmed outputs only: one that a waiting transaction spends is still in the list, as on a real node.
   getaddressutxos: ([{addresses: list}]) => chain.utxos.filter(u => list.includes(u.address)),
-  getaddressmempool: ([{addresses: list}]) => chain.utxos.filter(u => list.includes(u.address) && chain.spent.has(`${u.txid}:${u.outputIndex}`)).map(u => ({address: u.address, spending: true, satoshis: -u.satoshis})),
+  getaddressmempool: ([{addresses: list}]) => chain.utxos.filter(u => list.includes(u.address) && chain.spent.has(`${u.txid}:${u.outputIndex}`)).map(u => ({address: u.address, txid: chain.spentBy[`${u.txid}:${u.outputIndex}`] ?? 'ee'.repeat(32), spending: true, satoshis: -u.satoshis})),
   getaddressdeltas: () => chain.deltas,
   fundrawtransaction: fund,
   sendrawtransaction: params => {
@@ -190,7 +193,7 @@ const addressOf = d => (typeof d === 'string' ? d : d.getAddressString?.() ?? 'o
 
 // After resetWorld(): a chain at HEIGHT, and a profile with the coins VRSCTEST and gold on one address.
 export function resetChain({coins = [coinsList.VRSCTEST, TOKEN_COIN], extraWallets = {}} = {}) {
-  Object.assign(chain, {parents: {}, definitions: [], utxos: [], spent: new Set(), txs: {}, offered: [], funded: 0, height: HEIGHT, blocks: null, overpay: 0, deltas: [], converters: [], convertersFail: false, price: 2, identities: [], onSend: null, lookupFails: false, asked: null});
+  Object.assign(chain, {parents: {}, definitions: [], utxos: [], spent: new Set(), spentBy: {}, txs: {}, offered: [], funded: 0, height: HEIGHT, blocks: null, overpay: 0, deltas: [], converters: [], convertersFail: false, price: 2, identities: [], onSend: null, lookupFails: false, asked: null});
   world.node = answers;
   // No answer from the cache of the app (balances: 5 seconds): the chain changes under the test.
   VrpcProvider.getLastNetworkResponseTime = () => 0;

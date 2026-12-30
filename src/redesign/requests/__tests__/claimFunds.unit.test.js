@@ -146,8 +146,14 @@ it('claims what is on the link after the fee, with one tap, and keeps nothing of
   await again('nothing is left on it');
   expect(requests.sharedActivity()).toHaveLength(1);
   // Filled again, it can be claimed again.
-  give(KEY, {sats: 100000000});
+  const more = give(KEY, {sats: 100000000});
   expect(button((await open(hex)).tree).label).toBe('Claim 0.9999 VRSCTEST');
+  // Somebody else claims that: it is not the claim of this profile, and no transaction of it shows.
+  await closeSheets();
+  chain.spent.add(`${more.txid}:0`);
+  const {tree: other} = await open(hex);
+  expect(problemIn(other).title).toBe('Claim not confirmed yet');
+  expect(find(other, 'request-tx-id-copy')).toBeUndefined();
 });
 
 // iPhone, 2026-12-29: "Claim sent" again, with no transaction ID, and a second row in Activity.

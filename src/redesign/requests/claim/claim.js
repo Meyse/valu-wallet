@@ -65,15 +65,16 @@ export function unlock(detail, password) {
 
 const holds = system => system.currencies.length > 0 || system.identities.length > 0;
 
-// True when a transaction that is not in a block yet spends from (or pays to) the key.
+// The transactions that are not in a block yet and spend from (or pay to) the key.
 async function waiting(system, spends) {
   try {
     const list = resultOf(await getAddressMempool(system.systemId, [system.claimAddress])) || [];
-    return list.some(d => (d.spending === true || new BigNumber(d.satoshis ?? 0).isNegative()) === spends);
+    return list.filter(d => (d.spending === true || new BigNumber(d.satoshis ?? 0).isNegative()) === spends).map(d => d.txid);
   } catch (e) {
-    return false; // The network decides at the claim.
+    return []; // The network decides at the claim.
   }
 }
+const waitingOn = async (systems, spends) => (await Promise.all(systems.map(s => waiting(s, spends)))).flat();
 const someAsync = async (list, check) => (await Promise.all(list.map(check))).some(Boolean);
 
 // The transactions with which this profile claimed the same link before, or null.
@@ -85,8 +86,9 @@ const mineAlready = transactions =>
 async function whyEmpty(systems, mine) {
   const failed = systems.find(s => s.identityLookupError && isNetworkFailure({message: s.identityLookupError}));
   if (failed) return offline();
-  const unconfirmed = systems.some(s => s.observedUtxos.length > s.utxos.length) || (await someAsync(systems, s => waiting(s, false)));
-  if (await someAsync(systems, s => waiting(s, true))) return onItsWay(mine);
+  const unconfirmed = systems.some(s => s.observedUtxos.length > s.utxos.length) || (await waitingOn(systems, false)).length > 0;
+  const leaving = await waitingOn(systems, true);
+  if (leaving.length) return onItsWay(mine, leaving);
   if (unconfirmed) return problem('Not ready yet', 'The funds of this link are not confirmed yet. Try again in a few minutes.', {retry: true});
   if (systems.some(s => s.utxos.length)) return problem('Too little to claim', 'What is on this link is less than the network fee.');
   if (mine) return mineAlready(mine);
@@ -95,7 +97,9 @@ async function whyEmpty(systems, mine) {
     ? problem('Already claimed', 'Somebody claimed this link before. Nothing is left on it.', {final: true})
     : problem('Nothing on this link', 'This link holds no funds. If somebody sent it to you just now, try again in a few minutes.', {retry: true});
 }
-const onItsWay = mine => (mine ? problem('Already claimed', 'You claimed what was on this link, and the network has not confirmed it yet. If more was sent to the link after that, open it again in a few minutes.', {transactions: mine}) : problem('Claim not confirmed yet', 'What was on this link is on its way. If you claimed it, it shows in your wallet in a few minutes.', {retry: true}));
+// leaving: what spends from the link now. Only a transaction of this profile is "you claimed": a link can be filled again,
+// and then somebody else can claim it.
+const onItsWay = (mine, leaving) => (mine?.some(t => leaving.includes(t.txid)) ? problem('Already claimed', 'You claimed what was on this link, and the network has not confirmed it yet. If more was sent to the link after that, open it again in a few minutes.', {transactions: mine}) : problem('Claim not confirmed yet', 'What was on this link is on its way. If you claimed it, it shows in your wallet in a few minutes.', {retry: true}));
 
 const cannotPrepare = e => {
   if (e?.problem) return e;
@@ -190,8 +194,8 @@ export async function openKey({request, detail, keepPrivate = false}) {
     throw problem('Cannot claim this link', 'It holds a VerusID that is not active, needs more than one signature, or is ruled by a control token. Nothing was claimed.');
   }
   const busy = await Promise.all(full.map(s => waiting(s, true)));
-  const systems = full.filter((s, i) => !busy[i]);
-  if (!systems.length) throw onItsWay(mine);
+  const systems = full.filter((s, i) => !busy[i].length);
+  if (!systems.length) throw onItsWay(mine, busy.flat());
   const plan = {...found, systems};
   const privateBySystem = getSystemPrivateAddressMap(plan, account);
   const chosen = {};

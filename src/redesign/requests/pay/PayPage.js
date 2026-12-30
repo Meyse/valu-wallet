@@ -8,6 +8,7 @@ import {themedStyles} from '../../theme/theme';
 import {MAX_AMOUNT_LENGTH} from '../../money/receiveLogic';
 import {isNetworkFailure, withTimeLimit} from '../../credentials/credentialRequests';
 import {Amount, Choice, FactsCard, InfoRow, Notice, RowsCard} from '../parts';
+import {FieldGroup} from '../../credentials/sheetKeyboard';
 import {Field} from '../fields';
 import {PROBLEM} from '../problems';
 import {amountText} from '../amounts';
@@ -48,6 +49,7 @@ function usePreparedPayment({view, detail, loaded, choice, setChoice}) {
 
 export function PayPage(a) {
   const {request, view, loaded, choice, setChoice, openDetail} = a;
+  const styles = useStyles();
   usePreparedPayment(a);
   const option = optionOf(a);
   const quote = quoteOf(a);
@@ -61,34 +63,43 @@ export function PayPage(a) {
     loaded.quotes.clear();
     setChoice({again: (choice.again ?? 0) + 1});
   };
+  const failed = quote?.error ? <Notice testID="pay-problem" text={quote.error} action={{label: 'Try again', onPress: tryAgain, testID: 'pay-again'}} /> : null;
+  // What the user typed can be the reason: then it shows under the last field, above the keyboard.
+  const asksTo = !view.to && !view.burn;
   return (
     <>
       {view.sats ? (
         <Amount label={view.burn ? 'Amount to burn' : 'Amount'} value={amountText(view.sats)} unit={loaded.ticker} note={loaded.fiat} testID="pay-amount" />
       ) : (
-        <Field
-          label={view.burn ? 'Amount to burn' : 'Amount'}
-          unit={ticker}
-          value={choice.amount ?? ''}
-          onChangeText={amount => setChoice({amount})}
-          error={amountProblem(a)}
-          inputMode="decimal"
-          keyboardType="decimal-pad"
-          maxLength={MAX_AMOUNT_LENGTH}
-          placeholder="0"
-          testID="pay-amount-field"
-        />
+        <FieldGroup style={styles.field}>
+          <Field
+            label={view.burn ? 'Amount to burn' : 'Amount'}
+            unit={ticker}
+            value={choice.amount ?? ''}
+            onChangeText={amount => setChoice({amount})}
+            error={amountProblem(a)}
+            inputMode="decimal"
+            keyboardType="decimal-pad"
+            maxLength={MAX_AMOUNT_LENGTH}
+            placeholder="0"
+            testID="pay-amount-field"
+          />
+          {asksTo ? null : failed}
+        </FieldGroup>
       )}
-      {!view.to && !view.burn ? (
-        <Field
-          label="Pay to (a VerusID or an address)"
-          value={choice.to ?? ''}
-          onChangeText={to => setChoice({to})}
-          autoCapitalize="none"
-          autoCorrect={false}
-          placeholder="name@"
-          testID="pay-to-field"
-        />
+      {asksTo ? (
+        <FieldGroup style={styles.field}>
+          <Field
+            label="Pay to (a VerusID or an address)"
+            value={choice.to ?? ''}
+            onChangeText={to => setChoice({to})}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="name@"
+            testID="pay-to-field"
+          />
+          {failed}
+        </FieldGroup>
       ) : null}
       {before ? <Notice testID="pay-before" text={`You paid this request before, on ${before}. Continue only if you want to pay again.`} /> : null}
       {view.burn ? <Notice testID="pay-burn" text="This burns the amount: it goes out of circulation for good. Nobody receives it, and you cannot undo it." /> : null}
@@ -114,7 +125,7 @@ export function PayPage(a) {
       />
       {view.tag ? <Notice testID="pay-tag" text="Everybody can see the tag of this payment on the network. It makes the payment easy to recognise." /> : null}
       {less ? <Notice testID="pay-less" text={`At the price of now they get about ${amountText(less.gets)} ${loaded.ticker}. The invoice asks for ${amountText(less.asked)} ${loaded.ticker}. They may not take it as paid.`} /> : null}
-      {quote?.error ? <Notice testID="pay-problem" text={quote.error} action={{label: 'Try again', onPress: tryAgain, testID: 'pay-again'}} /> : null}
+      {view.sats && !asksTo ? failed : null}
       {loaded.routesFailed ? <Notice testID="pay-routes" text="Valu Wallet could not look up which other currencies you can pay with." /> : null}
     </>
   );
@@ -156,5 +167,6 @@ export function PayWithPage({view, loaded, choice, setChoice, back}) {
 
 const useStyles = themedStyles(colors => ({
   list: {gap: 12},
+  field: {gap: 12},
   muted: {color: colors.textSecondary},
 }));

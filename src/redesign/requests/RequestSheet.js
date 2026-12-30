@@ -484,7 +484,10 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const go = async (list, fixed = null, shown = null) => {
     if (busy.current) return;
     const mine = `${owner}|${requestRef(hex)}`;
-    if (underWay.has(mine)) return setSend({phase: 'idle', problem: PROBLEM.stillSending});
+    if (underWay.has(mine)) {
+      setConfirm(null); // it would cover the page that says so
+      return setSend({phase: 'idle', problem: PROBLEM.stillSending});
+    }
     underWay.add(mine);
     busy.current = true;
     holdPlace();

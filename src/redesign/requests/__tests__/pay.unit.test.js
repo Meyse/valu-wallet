@@ -234,6 +234,27 @@ describe('the older invoice link', () => {
   });
 });
 
+it('the same invoice in a second sheet while the first one pays: no second payment, and nothing over the page that says so', async () => {
+  rich();
+  const hex = await asked();
+  const first = await open(hex);
+  const again = await open(hex);
+  await review(first.tree);
+  await review(again.tree);
+  let go;
+  world.rpcHold = body => (body.method === 'sendrawtransaction' ? new Promise(r => { go = r; }) : undefined);
+  await press(first.tree, 'request-confirm-send');
+  await until(() => go);
+  await press(again.tree, 'request-confirm-send');
+  await until(() => problemIn(again.tree));
+  expect(problemIn(again.tree).title).toBe('Still sending');
+  expect(find(again.tree, 'request-confirm-sheet')).toBeUndefined();
+  world.rpcHold = null;
+  await act(async () => go());
+  await until(() => Object.keys(chain.txs).length === 1);
+  expect(chain.offered).toHaveLength(1);
+});
+
 describe('open invoices', () => {
   it('takes the amount and the recipient from the user', async () => {
     rich();
@@ -244,6 +265,9 @@ describe('open invoices', () => {
     await type(tree, 'pay-to-field', 'nobody');
     await until(() => find(tree, 'pay-problem'));
     expect(textOf(tree)).toContain('Enter a VerusID (name@) or a Verus address.');
+    // In the group of the field, so that it shows above the keyboard.
+    const {FieldGroup} = require('../../credentials/sheetKeyboard');
+    expect(tree.root.findAllByType(FieldGroup).some(g => ['pay-to-field', 'pay-problem'].every(id => g.findAll(n => n.props.testID === id).length))).toBe(true);
     await type(tree, 'pay-to-field', ALICE.fqn);
     await review(tree);
     expect(find(tree, 'request-confirm-sheet').props.title).toBe('Pay 3.50 VRSCTEST?');

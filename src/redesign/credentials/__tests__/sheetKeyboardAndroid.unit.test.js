@@ -38,6 +38,10 @@ afterEach(() => {
 
 const SHOW = 'keyboardDidShow';
 const onPress = jest.fn();
+// The field with its status line, and the scroll area, in the window.
+const boxes = {group: [0, 0], scroll: [100, 200]};
+const scrollTo = jest.fn();
+const measure = name => done => done(0, boxes[name][0], 320, boxes[name][1]);
 async function open(props) {
   let tree;
   await act(async () => {
@@ -71,6 +75,32 @@ it('ends the page at the keyboard, with the button above it, and does not let th
   expect(flat(root.props.style).paddingBottom).toBeUndefined();
   await act(async () => tree.unmount());
   expect(mockRelease).toHaveBeenCalledTimes(1);
+});
+
+it('scrolls the field in use and its status line above the button, also when that line grows', async () => {
+  const {tree, scroll, type} = await open();
+  const group = tree.root.findByType(FieldGroup).findAll(n => n.type === View && n.props.onFocus && n.props.onLayout)[0];
+  group.instance.measureInWindow = measure('group');
+  Object.assign(scroll().instance, {scrollTo, measureInWindow: measure('scroll')});
+  const settle = () => act(async () => jest.advanceTimersByTime(200));
+  boxes.group = [220, 100];
+  await act(async () => group.props.onFocus({}));
+  await settle();
+  expect(scrollTo).not.toHaveBeenCalled(); // the keyboard is closed
+  await type(280);
+  await settle();
+  expect(scrollTo).toHaveBeenLastCalledWith({y: 36, animated: true});
+  await act(async () => scroll().props.onScroll({nativeEvent: {contentOffset: {y: 36}}}));
+  boxes.group = [184, 140];
+  await act(async () => group.props.onLayout({}));
+  await settle();
+  expect(scrollTo).toHaveBeenLastCalledWith({y: 36 + 40, animated: true});
+  // Another field, or none: nothing moves.
+  await act(async () => group.props.onBlur({}));
+  scrollTo.mockClear();
+  await act(async () => group.props.onLayout({}));
+  await settle();
+  expect(scrollTo).not.toHaveBeenCalled();
 });
 
 it('at a large text size the button ends the content while the keyboard is open', async () => {

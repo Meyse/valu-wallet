@@ -10,14 +10,14 @@ jest.mock('../../../utils/auth/authBox', () => require('../../requests/chainKit'
 jest.mock('../../../utils/asyncStore/serviceStoredDataStorage', () => require('../../requests/chainKit').mockServiceStorage);
 jest.mock('react-native-verus', () => require('../../requests/chainKit').mockSapling);
 jest.mock('../../../utils/seedCrypt', () => ({decryptkey: (pw, text) => text, encryptkey: async (pw, text) => text}));
-jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null, TopBar: () => null, useTopBarTop: () => 0, useRevealOnFocus: () => () => {}}));
+jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null, TopBar: () => null, useTopBarTop: () => 55, useRevealOnFocus: () => () => {}}));
 jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => require('../../requests/testKit').mockSheet);
-jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
+jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 47, bottom: 0, left: 0, right: 0})}));
 
 import {chain, connectRequest, KEYS, MAYA, mine, PENNY, PHONE, PHONE2, quickConnect, resetChain, serviceData, setServiceData, STORE, VALUCHAT} from '../../requests/chainKit';
 import {find, mockStore, press, until} from '../../requests/testKit';
-import ConnectedApps, {appLine, ConnectedApp} from '../ConnectedApps';
+import ConnectedApps, {appLine, ConnectedApp, pageStart} from '../ConnectedApps';
 
 // Every text on the page.
 const textOf = tree => {
@@ -74,8 +74,11 @@ it('scrolls under the top bar, not through it (the list and one app are the same
   const {tree} = await show(ConnectedApps);
   const {ScrollView, StyleSheet} = require('react-native');
   const page = tree.root.findByType(ScrollView);
-  // iOS, status bar 0 here: the glass button floats over the content; the title starts at the same place as before.
-  expect(page.props.style.marginTop + StyleSheet.flatten(page.props.contentContainerStyle).paddingTop).toBe(84);
+  // iOS: the content ends at the status bar (47), and the glass button floats over it.
+  expect(page.props.style.marginTop).toBe(47);
+  expect(page.props.style.marginTop + StyleSheet.flatten(page.props.contentContainerStyle).paddingTop).toBe(55 + 44 + 40);
+  // Android: it ends under the top bar.
+  expect(pageStart({ios: false, top: 32, statusBar: 24})).toBe(32 + 44);
 });
 
 it('says so when the IDs of the profile could not be read, and Refresh reads them again', async () => {
@@ -158,6 +161,41 @@ it('says why a disconnect did not work, and lets the user try again', async () =
   await until(() => find(app.tree, 'connected-action').props.title === 'Disconnect sent');
 });
 
+it('shows every transaction of a removal on several networks, also in the row', async () => {
+  resetChain();
+  await quickConnect(await connectRequest());
+  const {app} = await openApp();
+  const [one, two] = ['ab'.repeat(32), 'cd'.repeat(32)];
+  jest.spyOn(require('../../../utils/appAuthorization/storageManagement'), 'removeAccess').mockImplementationOnce(async () => ({txid: two, sent: [{systemID: PENNY.parent, txid: one}, {systemID: 'iOther', txid: two}]}));
+  await press(app.tree, `connected-disconnect-${PHONE.iAddress}`);
+  await until(() => find(app.tree, 'connected-action')?.props.title === 'Disconnect sent');
+  const ids = name => [0, 1].map(i => find(app.tree, `${name}-${i}-copy`).props.value);
+  expect(ids('connected-action-txid')).toEqual([one, two]);
+  await press(app.tree, 'connected-action-done');
+  expect(ids(`connected-phone-tx-${PHONE.iAddress}`)).toEqual([one, two]);
+  jest.restoreAllMocks();
+});
+
+it('the reply to the only transaction is lost: it says so, with the transaction, and offers no second try at once', async () => {
+  resetChain();
+  await quickConnect(await connectRequest());
+  const {app} = await openApp();
+  const txid = 'cd'.repeat(32);
+  jest.spyOn(require('../../../utils/appAuthorization/storageManagement'), 'removeAccess').mockImplementationOnce(async (user, what, {confirmFees}) => {
+    await confirmFees({systemID: PENNY.parent, identityID: PENNY.iAddress, fees: [{currency: PENNY.parent, atomic: '10000', coins: '0.0001', ticker: 'VRSCTEST'}]});
+    // As storageManagement.js wraps it: `submitted` is on the cause only.
+    throw Object.assign(new Error('The network did not answer.'), {sent: [], txid, cause: Object.assign(new Error('timeout'), {submitted: true, txid})});
+  });
+  await press(app.tree, `connected-disconnect-${PHONE.iAddress}`);
+  await until(() => find(app.tree, 'connected-action-fee'));
+  await press(app.tree, 'connected-action-confirm');
+  await until(() => find(app.tree, 'connected-action')?.props.title === 'Not confirmed yet');
+  expect(find(app.tree, 'connected-action').props.body).toContain('It may have gone out');
+  expect(find(app.tree, 'connected-action-unsure-id-explorer').props.url).toContain(txid);
+  expect(find(app.tree, 'connected-action-retry')).toBeUndefined();
+  jest.restoreAllMocks();
+});
+
 it('takes shared storage back, then adds it to the wallet without a payment', async () => {
   resetChain({linked: [PENNY, STORE]});
   await quickConnect(await connectRequest({requiresSharedStorage: true}), {who: PENNY, store: STORE});
@@ -222,6 +260,7 @@ it('keeps the payment that went out when the user says no to a later one', async
   expect(find(app.tree, 'connected-action-part-id-explorer')).toBeTruthy();
   // The one the network did not answer for is named apart.
   expect(find(app.tree, 'connected-action').props.body).toContain('may have gone out too');
-  expect(textOf(app.tree)).toContain('cd'.repeat(32));
+  expect(textOf(app.tree)).toContain('Not confirmed by the network');
+  expect(find(app.tree, 'connected-action-unsure-id-copy').props.value).toBe('cd'.repeat(32));
   jest.restoreAllMocks();
 });

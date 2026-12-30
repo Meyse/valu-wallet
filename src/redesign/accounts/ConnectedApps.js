@@ -38,14 +38,14 @@ export function storageLine(storage) {
   return 'The app can sign for it and spend its funds.';
 }
 
-const BAR_COVERS = Platform.OS === 'ios';
+// Where the scroll area starts. Android: below the top bar. iOS: below the status bar, and the glass button floats over it.
+export const pageStart = ({ios = Platform.OS === 'ios', top, statusBar}) => (ios ? statusBar : top + BACK_SIZE);
 function Page({navigation, title, state, children, testID}) {
   const colors = useColors();
   const styles = useStyles();
   const top = useTopBarTop();
   const insets = useSafeAreaInsets();
-  // Android: the scroll area starts below the top bar. iOS: below the status bar, and the glass button floats over it.
-  const start = BAR_COVERS ? insets.top : top + BACK_SIZE;
+  const start = pageStart({top, statusBar: insets.top});
   return (
     <View style={styles.root} testID={testID}>
       <ScrollView
@@ -165,7 +165,7 @@ function Phone({app, phone, state}) {
           {label: 'Network', value: networkName(phone.systemID)},
         ]}
       />
-      {sent ? <TxList list={[sent]} testID={`connected-phone-tx-${phone.delegateID}`} /> : null}
+      {sent ? <TxList list={sent.list} testID={`connected-phone-tx-${phone.delegateID}`} /> : null}
       {sent ? (
         <Text style={[type.body, styles.muted]} accessibilityLiveRegion="polite">
           Disconnect sent. It ends after one block.
@@ -199,7 +199,7 @@ function Storage({storage, state}) {
           {label: 'Network', value: networkName(storage.storageSystemID)},
         ]}
       />
-      {sent ? <TxList list={[sent]} testID={`connected-storage-tx-${storage.storageID}`} /> : null}
+      {sent ? <TxList list={sent.list} testID={`connected-storage-tx-${storage.storageID}`} /> : null}
       <Text style={[type.body, styles.muted]}>{sent ? 'Sent. It ends after one block.' : storageLine(storage)}</Text>
       {storage.recordProblem ? <Text style={[type.body, styles.muted]}>Some records of this storage could not be checked.</Text> : null}
       {canRemove && !sent ? <ValuButton label="Take back" accessibilityLabel={`Take back ${storage.title}`} variant="subtle" onPress={() => state.takeBack(storage)} testID={`connected-take-back-${storage.storageID}`} /> : null}
@@ -214,6 +214,7 @@ function Storage({storage, state}) {
 // The question with its fee, and the result.
 function ActionSheet({state}) {
   const colors = useColors();
+  const styles = useStyles();
   const {action} = state;
   const phase = action?.phase;
   const over = phase === 'done' || phase === 'part' || phase === 'failed';
@@ -228,8 +229,8 @@ function ActionSheet({state}) {
       holdsAction
       facts
       icon={<Icon name={phase === 'done' ? 'send48' : 'shieldAlertYellow'} />}
-      title={phase === 'part' ? 'Sent in part' : phase === 'done' ? (action.kind === 'add' ? 'Added to your wallet' : action.already ? 'Already done' : action.kind === 'storage' ? 'Take back sent' : 'Disconnect sent') : phase === 'failed' ? 'This did not work' : action?.title ?? ''}
-      body={phase === 'part' ? `Each network needs a payment of its own, and not all were sent.${action.unsure ? ' The last one may have gone out too: the network did not say.' : ''} After they confirm, refresh. Then choose the same action again if it is not finished.` : phase === 'done' ? doneWords : phase === 'failed' ? action.error : action?.body}
+      title={phase === 'part' ? (action.list.length ? 'Sent in part' : 'Not confirmed yet') : phase === 'done' ? (action.kind === 'add' ? 'Added to your wallet' : action.already ? 'Already done' : action.kind === 'storage' ? 'Take back sent' : 'Disconnect sent') : phase === 'failed' ? 'This did not work' : action?.title ?? ''}
+      body={phase === 'part' && !action.list.length ? 'The network did not say that it has the transaction. It may have gone out. Wait a minute, then refresh. Choose the same action again only if nothing changed.' : phase === 'part' ? `Each network needs a payment of its own, and not all were sent.${action.unsure ? ' The last one may have gone out too: the network did not say.' : ''} After they confirm, refresh. Then choose the same action again if it is not finished.` : phase === 'done' ? doneWords : phase === 'failed' ? action.error : action?.body}
       testID="connected-action"
       buttons={
         phase === 'done' || phase === 'part'
@@ -251,9 +252,14 @@ function ActionSheet({state}) {
           ]}
         />
       ) : null}
-      {phase === 'part' ? <TxList named list={action.sent.map(s => ({txid: s.txid, systemId: s.systemID}))} testID="connected-action-part" /> : null}
-      {phase === 'part' && action.unsure ? <FactsCard copy rows={[{label: 'Not confirmed by the network', value: action.unsure}]} testID="connected-action-unsure" /> : null}
-      {phase === 'done' && action.txid ? <TxList list={[action]} testID="connected-action-txid" /> : null}
+      {phase === 'part' && action.list.length ? <TxList named list={action.list} testID="connected-action-part" /> : null}
+      {phase === 'part' && action.unsure ? (
+        <View>
+          {action.list.length ? <Text style={[type.bodyStrong, styles.text]}>Not confirmed by the network</Text> : null}
+          <TxList named list={[action.unsure]} testID="connected-action-unsure" />
+        </View>
+      ) : null}
+      {phase === 'done' && action.list.length ? <TxList list={action.list} testID="connected-action-txid" /> : null}
     </Sheet>
   );
 }
