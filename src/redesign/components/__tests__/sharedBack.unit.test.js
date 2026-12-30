@@ -294,6 +294,76 @@ describe('SharedBack', () => {
     expect(previousPage).toHaveBeenCalledTimes(2);
   });
 
+  // The Home stack is a screen of the sheet stack: a system sheet (a credential over Activity) takes
+  // the focus from the whole stack, and gives it back only after its close slide has ended.
+  function sheetSetup() {
+    const lib = setup();
+    const {NavigationContext} = require('@react-navigation/native');
+    const state = {sheet: false, screen: 'activity'};
+    const makeNav = isFocused => {
+      const on = {focus: new Set(), blur: new Set()};
+      return {
+        isFocused,
+        addListener: (name, fn) => {
+          on[name]?.add(fn);
+          return () => on[name]?.delete(fn);
+        },
+        emit: name => [...on[name]].forEach(fn => fn()),
+      };
+    };
+    const stack = makeNav(() => !state.sheet);
+    const activity = makeNav(() => !state.sheet && state.screen === 'activity');
+    const {SharedBack, BackButton} = lib;
+    const onBack = jest.fn();
+    let tree;
+    lib.act(() => {
+      tree = lib.create(
+        <NavigationContext.Provider value={stack}>
+          <SharedBack>
+            <NavigationContext.Provider value={activity}>
+              <BackButton onPress={onBack} label="Back" />
+            </NavigationContext.Provider>
+          </SharedBack>
+        </NavigationContext.Provider>,
+      );
+    });
+    lib.act(() => jest.runAllTimers());
+    const go = (next, ...events) => {
+      lib.act(() => {
+        Object.assign(state, next);
+        events.forEach(([nav, name]) => nav.emit(name));
+      });
+      // The release of the button, then the icon and the glass that go.
+      lib.act(() => jest.runAllTimers());
+      lib.act(() => jest.runAllTimers());
+    };
+    return {...lib, tree, go, stack, activity, onBack};
+  }
+
+  it('the button stays under a system sheet over the whole stack, and is there while the sheet closes', () => {
+    const {tree, go, stack, activity, tap, onBack} = sheetSetup();
+    go({sheet: true}, [activity, 'blur'], [stack, 'blur']);
+    expect(glassOn(tree)).toHaveLength(1);
+    // Under the sheet it runs nothing.
+    tap(tree);
+    expect(onBack).not.toHaveBeenCalled();
+    go({sheet: false}, [stack, 'focus'], [activity, 'focus']);
+    expect(glassOn(tree)).toHaveLength(1);
+    tap(tree);
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('the button goes when its own stack moves to a screen with no back button, also under a sheet', () => {
+    const plain = sheetSetup();
+    plain.go({screen: 'tabs'}, [plain.activity, 'blur']);
+    expect(glassOn(plain.tree)).toHaveLength(0);
+    const covered = sheetSetup();
+    covered.go({sheet: true}, [covered.activity, 'blur'], [covered.stack, 'blur']);
+    covered.go({screen: 'tabs'});
+    covered.go({sheet: false}, [covered.stack, 'focus']);
+    expect(glassOn(covered.tree)).toHaveLength(0);
+  });
+
   it('VoiceOver and UI tests find Back in the screen, not the fixed button', () => {
     const {RN, act, create, SharedBack, BackButton} = setup();
     const onBack = jest.fn();
