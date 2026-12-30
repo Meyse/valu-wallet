@@ -40,7 +40,8 @@ export function storageLine(storage) {
 
 // Where the scroll area starts. Android: below the top bar. iOS: below the status bar, and the glass button floats over it.
 export const pageStart = ({ios = Platform.OS === 'ios', top, statusBar}) => (ios ? statusBar : top + BACK_SIZE);
-function Page({navigation, title, state, children, testID}) {
+// Also the page of privateAddress/PrivateAddressScreen.js (with no `state`).
+export function Page({navigation, title, state, children, testID}) {
   const colors = useColors();
   const styles = useStyles();
   const top = useTopBarTop();

@@ -4,11 +4,9 @@
 import {isNetworkFailure} from '../credentials/credentialRequests';
 import {PROBLEM} from './problems';
 
-export const NO_PRIVATE_ADDRESS =
-  'This ID has no private address, so it cannot connect: a connection is saved encrypted. You can add one in the old wallet UI, under VerusID: choose the ID, Modify identity, Use this wallet’s private address.';
 // The errors of the engine that have a code (utils/crypto/encryptCredentials.js).
 const CODES = {
-  CREDENTIAL_NO_PRIVATE_ADDRESS: NO_PRIVATE_ADDRESS,
+  CREDENTIAL_NO_PRIVATE_ADDRESS: 'This ID has no private address yet. A connection is saved encrypted, so it needs one. Close this and open the request again to add it.',
   CREDENTIAL_PRIVATE_ADDRESS_MISMATCH: 'The private address of this ID is not from this profile, so a connection cannot be saved encrypted. Choose another ID.',
 };
 const FALLBACK = 'This did not work. Try again. If it happens again, ask the app for a new request.';

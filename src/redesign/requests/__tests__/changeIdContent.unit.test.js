@@ -24,6 +24,9 @@ jest.mock('../../../utils/auth/authBox', () => require('../testKit').mockAuthBox
 jest.mock('../../../utils/nativeStore/attestationDataStorage', () => require('../testKit').mockFileStore);
 jest.mock('../../../utils/seedCrypt', () => ({decryptkey: (pw, text) => text}));
 jest.mock('../../../actions/actions/attestations/dispatchers/attestations', () => require('../testKit').mockAttestations);
+// The seed itself: privateAddress/__tests__/keys.unit.test.js.
+const mockOwn = jest.fn();
+jest.mock('../../privateAddress/keys', () => ({...jest.requireActual('../../privateAddress/keys'), ownPrivateAddress: (...a) => mockOwn(...a)}));
 jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null, SheetConfirmButton: () => null}));
 jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
@@ -31,8 +34,9 @@ jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({t
 
 import {createCipheriv, createDecipheriv, createHash, randomBytes} from 'crypto';
 import {SaplingPaymentAddress} from 'verus-typescript-primitives';
-import {ALICE, closeSheets, find, hexOf, openSheet as open, press, problemIn, textOf, world} from '../testKit';
-import {approve, chain, changeRequest, confirmIn, doneIn, pageOf, putIdentity, resetChain, rowsIn, sentIdentity, Z1, Z2} from '../changeId/testKit';
+import {act} from 'react-test-renderer';
+import {ALICE, BOB, closeSheets, find, hexOf, openSheet as open, press, problemIn, textOf, until, world} from '../testKit';
+import {approve, chain, changeRequest, confirmIn, doneIn, fund, identityNow, mine, MINE, pageOf, putIdentity, resetChain, rowsIn, sentIdentity, Z1, Z2} from '../changeId/testKit';
 import * as requests from '../../credentials/credentialRequests';
 
 const TEXT = DataStringKey.vdxfid;
@@ -45,6 +49,7 @@ let unbind;
 beforeEach(() => {
   requests.clearRequests();
   unbind = requests.bindKeptRequests(resetChain());
+  mockOwn.mockResolvedValue({address: Z1, loaded: true, fromWords: true, saved: true});
   const keys = new Map();
   const views = new Map();
   let count = 0;
@@ -345,21 +350,51 @@ describe('credentials', () => {
     expect(requests.openRequests()).toHaveLength(1);
   });
 
-  it.each([
-    ['no private address on the ID', {}, 'No private address'],
-    ['a private address of another wallet', {privateaddress: Z2}, 'Other private address'],
-  ])('%s', async (name, json, title) => {
-    putIdentity(ALICE, json);
+  it('a private address of another wallet: it is not replaced', async () => {
+    putIdentity(ALICE, {privateaddress: Z2});
     const {tree} = await open(hexOf(await changeRequest(credential())));
-    expect(problemIn(tree).title).toBe(title);
+    expect(problemIn(tree).title).toBe('Other private address');
+    expect(find(tree, 'private-add')).toBeUndefined();
+  });
+
+  it('no private address on the ID: added with one update, then the same request goes on', async () => {
+    // Everything else that this ID has must stay.
+    putIdentity(ALICE, {contentmap: {['cd'.repeat(20)]: 'ab'.repeat(32)}, recoveryauthority: BOB.iAddress, timelock: 0});
+    const before = identityNow(ALICE);
+    const look = jest.spyOn(require('react-native').AppState, 'addEventListener').mockImplementation(() => ({remove: () => {}}));
+    const {tree} = await open(hexOf(await changeRequest(credential())));
+    await until(() => find(tree, 'private-add') && !find(tree, 'private-add').props.disabled && !find(tree, 'private-add').props.loading);
+    expect(problemIn(tree).title).toBe('No private address');
+    await press(tree, 'private-add');
+    await until(() => find(tree, 'private-confirm'));
+    expect(find(tree, 'private-confirm').props.body).toBe(`Valu Wallet adds the private address of this profile to ${ALICE.fqn}.`);
+    await press(tree, 'private-confirm-add');
+    await until(() => find(tree, 'private-waiting'));
+    // This request holds a credential, so it has no row on Home.
+    expect(find(tree, 'private-waiting').props.text).toBe('This takes about 1 minute. Keep this open. If you close it, open the request again later.');
+    expect(chain.sent).toHaveLength(1);
+    // Byte for byte: the old ID with the one address in it.
+    const sent = sentIdentity();
+    expect(sent.privateAddresses.map(a => a.toAddressString())).toEqual([Z1]);
+    sent.privateAddresses = before.privateAddresses;
+    expect(sent.toBuffer().equals(before.toBuffer())).toBe(true);
+    mine();
+    // The change of the fee, which this small chain does not make.
+    chain.coins = [];
+    fund(MINE, 99990000);
+    await act(async () => look.mock.calls.filter(([n]) => n === 'change').forEach(([, fn]) => fn('active')));
+    await until(() => find(tree, 'change-rows'));
+    expect(rowsIn(tree)).toEqual({Credentials: 'Now: the ones you have\nNew: 1 credential added, encrypted'});
+    look.mockRestore();
   });
 
   it('no Z seed in the profile', async () => {
     require('../../../utils/crypto/getKeyMaterial').getKeyMaterial.mockRejectedValueOnce(new Error('No Z (shielded address) seed has been set up.'));
     putIdentity(ALICE, {privateaddress: Z1});
+    mockOwn.mockResolvedValue({address: Z1, loaded: false, fromWords: true, saved: false});
     const {tree} = await open(hexOf(await changeRequest(credential())));
-    expect(problemIn(tree).title).toBe('No private (Z) seed');
-    expect(find(tree, 'request-retry')).toBeTruthy();
+    await until(() => find(tree, 'private-add') && !find(tree, 'private-add').props.loading);
+    expect(problemIn(tree)).toMatchObject({title: 'No private address', text: expect.stringContaining('this profile needs a private address')});
     expect(textOf(tree)).not.toContain('secret-login');
   });
 });

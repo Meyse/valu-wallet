@@ -32,6 +32,8 @@ export default {
 
   read: late('read'),
   load: late('load'),
+  // The ID on the link gets the private address of the profile: one that has none can add it here first.
+  needsPrivate: ({loaded}) => (!loaded.locked && loaded.key.model.ids.some(i => !i.hasPrivate) ? 'profile' : null),
   topic: late('topic'),
   summary: late('summary'),
   step: late('step'),

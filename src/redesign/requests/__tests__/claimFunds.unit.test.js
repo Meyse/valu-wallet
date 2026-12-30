@@ -10,6 +10,10 @@ jest.mock('../../../utils/auth/authBox', () => require('../testKit').mockAuthBox
 jest.mock('../../../utils/nativeStore/attestationDataStorage', () => require('../testKit').mockFileStore);
 jest.mock('../../../utils/seedCrypt', () => ({decryptkey: (pw, text) => text}));
 jest.mock('../../../actions/actions/attestations/dispatchers/attestations', () => require('../testKit').mockAttestations);
+// The seed itself: privateAddress/__tests__/keys.unit.test.js. Without words the profile can have no private address.
+const mockOwn = jest.fn();
+const mockAdd = jest.fn();
+jest.mock('../../privateAddress/keys', () => ({...jest.requireActual('../../privateAddress/keys'), ownPrivateAddress: (...a) => mockOwn(...a), addPrivateSeed: (...a) => mockAdd(...a)}));
 jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null, SheetConfirmButton: () => null, ErrorText: ({children}) => children ?? null, useRevealOnFocus: () => () => {}}));
 jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
@@ -84,6 +88,7 @@ beforeEach(async () => {
   resetChain();
   await bind();
   mockLink.mockReset().mockResolvedValue(undefined);
+  mockOwn.mockReset().mockResolvedValue({address: null, loaded: false, fromWords: false, saved: false});
   logged = [];
   for (const level of ['log', 'info', 'warn', 'error']) jest.spyOn(console, level).mockImplementation((...a) => logged.push(a.map(String).join(' ')));
   const later = global.setTimeout;
@@ -275,6 +280,28 @@ describe('a link with a VerusID', () => {
     const claimed = extractIdOutputFromTx(sentTx().toHex());
     expect(claimed.primaryAddresses.map(a => a.toAddress())).toEqual([USER_ADDRESS]);
     expect((claimed.privateAddresses ?? []).map(a => a.toAddressString())).toEqual(how === 'mine' ? [mine] : []);
+  });
+
+  it('lets a profile with 24 words add its private address first, so the ID gets it with the claim', async () => {
+    give(KEY, {sats: 100000000});
+    giveIdentity(KEY);
+    const mine = new SaplingPaymentAddress({d: Buffer.alloc(11, 1), pkD: Buffer.alloc(32, 2)}).toAddressString();
+    mockOwn.mockResolvedValue({address: mine, loaded: false, fromWords: true, saved: false});
+    mockAdd.mockImplementation(async () => {
+      const account = require('../testKit').mockStore.getState().authentication.activeAccount;
+      patchAuth({activeAccount: {...account, keys: {...account.keys, VRSCTEST: {...account.keys.VRSCTEST, dlight_private: {addresses: [mine]}}}}});
+    });
+    const {tree} = await open(await link());
+    await until(() => find(tree, 'claim-private-add'));
+    await press(tree, 'claim-private-add');
+    await until(() => find(tree, 'private-confirm'));
+    await press(tree, 'private-confirm-add');
+    await until(() => find(tree, 'claim-private'));
+    expect(textOf(tree)).not.toContain('The claim removes the private address');
+    await claim(tree);
+    await until(() => done(tree));
+    const {extractIdOutputFromTx} = require('../../../utils/api/channels/verusid/requests/updateIdentity');
+    expect(extractIdOutputFromTx(sentTx().toHex()).privateAddresses.map(a => a.toAddressString())).toEqual([mine]);
   });
 
   it('says when the funds land on the claimed ID', async () => {

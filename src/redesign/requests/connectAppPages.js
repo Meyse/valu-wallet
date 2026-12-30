@@ -9,6 +9,7 @@ import ValuButton from '../components/ValuButton';
 import {Choice, FactsCard, Heading, IdRow, InfoRow, LoadingState, Notice, RowsCard} from './parts';
 import {whenText} from './words';
 import {feeText, networkName} from './connectAppFlow';
+import StepNotices from '../privateAddress/StepNotices';
 
 const ROLE_WORDS = {storageIdentity: 'Storage ID', revocationIdentity: 'Revoke with', recoveryIdentity: 'Recover with'};
 const ROLE_ICONS = {storageIdentity: 'rowDocument', revocationIdentity: 'rowKey', recoveryIdentity: 'rowRefresh'};
@@ -63,7 +64,7 @@ function GiftFacts({f}) {
   );
 }
 
-export function ConnectPage({flow: f, requester, openDetail}) {
+export function ConnectPage({flow: f, requester, openDetail, step}) {
   const {review, storage, gift, fee} = f;
   const channel = review.appEncryption;
   const recovery = recoveryLine(f);
@@ -77,6 +78,12 @@ export function ConnectPage({flow: f, requester, openDetail}) {
           identity={{name: f.identityName, iAddress: f.identity.identityID}}
           verb={f.signingIn ? 'Sign in as' : 'Connect as'}
           onPress={f.users.length > 1 && !storage.locked && !f.acting ? () => openDetail({page: 'ids'}) : undefined}
+        />
+      ) : null}
+      {step ? (
+        <StepNotices
+          step={step}
+          why={f.addPrivate?.identity ? `${f.identityName} has no private address. The connection is saved encrypted on your ID, so your ID needs one.` : 'This profile has no private address. The connection is saved encrypted, so it needs one.'}
         />
       ) : null}
       {f.lookupError ? <Notice testID="connect-lookup-error" text={f.lookupError} action={{label: 'Try again', onPress: f.retry, testID: 'connect-lookup-retry'}} /> : null}

@@ -32,9 +32,10 @@ const STOP = {
   selfRevoke: () => stop('Cannot revoke this ID', 'This ID is its own recovery ID, so nobody could bring it back. The network does not allow that.'),
   oldKind: () => stop('Not possible here', 'This ID has an old format that Valu Wallet cannot change.'),
   noCoin: ticker => stop(`${ticker} is not on`, `Turn on ${ticker} in Money, then tap Try again.`, {retry: true}),
-  noPrivate: () => stop('No private address', 'Credentials need a private address on this ID, and it has none. Add one, then open the request again.'),
+  // needsPrivate: the sheet offers the step that adds it (privateAddress/usePrivateStep.js).
+  noPrivate: () => stop('No private address', 'Credentials are saved encrypted on this ID, so it needs a private address, and it has none.', {needsPrivate: 'id'}),
   otherPrivate: () => stop('Other private address', 'The private address of this ID is not from this profile, so Valu Wallet cannot encrypt the credentials for you.'),
-  noSeed: () => stop('No private (Z) seed', 'Credentials need the private (Z) seed of this profile, and it has none. Set it up, then tap Try again.', {retry: true}),
+  noSeed: () => stop('No private address', 'Credentials are saved encrypted, so this profile needs a private address, and it has none.', {needsPrivate: 'id'}),
   manyInputs: () => stop('Too many small payments', 'This address received too many payments to pay a fee from. Pay from another address.', {retry: true, payer: true}),
   spent: () => stop('This money is not ready', 'The money that pays the fee waits for the network. Pay from another address, or wait a few minutes and tap Try again.', {retry: true, payer: true}),
   payerBlocked: () => stop('This address cannot pay', 'This profile cannot sign alone for the address that pays the fee. Pay from another address.', {retry: true, payer: true}),
@@ -207,6 +208,7 @@ async function buildUpdate({card, base}) {
   assertIdentityFundingSource(built, systemID, card.address);
   const updated = identityIn(built.hex, identityAddress);
   if (!updated.toBuffer().equals(built.identity.toBuffer())) throw new Error('The prepared identity differs from its transaction.');
+  if (base.expected && !updated.toBuffer().equals(base.expected.toBuffer())) throw new Error('The prepared identity changes more than its private address.');
   await assertControl({systemID, current, updated, wallet, names: props.friendlyNames, height});
   // The one key that the encryption added.
   const keysOf = id => (id.containsContentMultiMap() ? [...id.contentMultiMap.kvContent.entries()].map(([key]) => key.toIAddress()) : []);
@@ -258,8 +260,6 @@ async function readUpdate({request, index, view, identity, choice}) {
   if (!coin) throw STOP.noCoin(CoinDirectory.getBasicCoinObj(view.systemID).display_ticker);
   const {handleIdentityUpdateRequestDetailsVDXFObject} = require('../../../utils/deeplink/handlers/identityUpdateRequestDetailsHandler');
   const {extractIdOutputFromTx} = require('../../../utils/api/channels/verusid/requests/updateIdentity');
-  const {getSpendableUtxos} = require('../../../utils/api/channels/vrpc/callCreators');
-  const VrpcProvider = require('../../../utils/vrpc/vrpcInterface').default;
 
   let props;
   try {
@@ -269,12 +269,11 @@ async function readUpdate({request, index, view, identity, choice}) {
     if (/active currency status|tokenized id control/i.test(e?.message ?? '')) throw STOP.control();
     throw e;
   }
-  const {subjectIdentity, coinObj, chainInfo, friendlyNames} = props;
+  const {subjectIdentity, coinObj} = props;
   if (coinObj.system_id !== view.systemID || subjectIdentity.identity.identityaddress !== view.identityAddress || identity.iAddress !== view.identityAddress) throw problemError(PROBLEM.invalid);
   const details = new IdentityUpdateRequestDetails();
   details.fromBuffer(Buffer.from(props.detailsBufferString, 'hex'), 0, true, request.isTestnet() ? 'VRSCTEST' : 'VRSC');
   const current = extractIdOutputFromTx(props.subjectIdTxHex, subjectIdentity.vout);
-  const wallet = walletAddresses(coin);
   const base = {
     details,
     props,
@@ -284,19 +283,78 @@ async function readUpdate({request, index, view, identity, choice}) {
     coinObj,
     coin,
     current,
-    wallet,
+    wallet: walletAddresses(coin),
     name: identity.name,
+  };
+  return waysToPay({base, updated: Identity.fromJson({...props.identityUpdates, contentmultimap: {}}), choice});
+}
+
+// The wallet's own change, with no request (privateAddress/step.js): the ID gets this private address, and every other
+// byte of it stays. Returns what loadUpdate returns. Throws code HAS_PRIVATE when the ID has a private address by now:
+// that one is never replaced.
+export async function loadPrivateAddressUpdate({systemID, identity, privateAddress}) {
+  try {
+    const coin = activeCoin(systemID);
+    const {CoinDirectory} = require('../../../utils/CoinData/CoinDirectory');
+    const coinObj = CoinDirectory.getBasicCoinObj(systemID);
+    if (!coin) throw STOP.noCoin(coinObj.display_ticker);
+    const VrpcProvider = require('../../../utils/vrpc/vrpcInterface').default;
+    const {getInfo} = require('../../../utils/api/channels/vrpc/callCreators');
+    const {getIdentity} = require('../../../utils/api/channels/verusid/callCreators');
+    const {getUpdatableIdentity} = require('../../../utils/api/channels/verusid/requests/updateIdentity');
+    const {buildModifiedIdentity} = require('../../../utils/identityManagement/identityDefinition');
+    const {identityToDisplayJson} = require('../../../utils/identityUpdate/identityDisplay');
+    const {authorizationFee} = require('../../../utils/appAuthorization/funding');
+    VrpcProvider.initEndpoint(coinObj.system_id, coinObj.vrpc_endpoints[0]);
+    const chainInfo = rpc(await getInfo(systemID));
+    const found = rpc(await getIdentity(systemID, identity.iAddress));
+    // From its own transaction, not from the words of the server.
+    const {identity: current, tx} = await getUpdatableIdentity(systemID, found);
+    if (current.getIdentityAddress() !== identity.iAddress) throw problemError(PROBLEM.invalid);
+    if (current.isRevoked()) throw STOP.revoked(identity.name);
+    if (current.privateAddresses?.length) throw Object.assign(new Error('The ID has a private address.'), {code: 'HAS_PRIVATE'});
+    const expected = buildModifiedIdentity(current, {privateaddress: privateAddress});
+    expected.upgradeVersion();
+    const json = identityToDisplayJson(current);
+    const details = IdentityUpdateRequestDetails.fromCLIJson({name: json.name, parent: json.parent, privateaddress: privateAddress}, {systemid: systemID});
+    const base = {
+      details,
+      props: {subjectIdentity: {...found, identity: json}, subjectIdTxHex: tx, coinObj, chainInfo, cmmDataKeys: {}, hasEncryptedKeys: false, friendlyNames: {[identity.iAddress]: identity.name}},
+      systemID,
+      isTestnet: !!coinObj.testnet,
+      identityAddress: identity.iAddress,
+      coinObj,
+      coin,
+      current,
+      wallet: walletAddresses(coin),
+      name: identity.name,
+      expected,
+      feeAbout: authorizationFee([{identity: expected}], 0, 1),
+    };
+    return await waysToPay({base, updated: expected, choice: {}});
+  } catch (e) {
+    if (e?.code === 'HAS_PRIVATE') throw e;
+    throw stopFor(e) ?? STOP.notBuilt();
+  }
+}
+
+// From an ID and the change of it to the ways to pay, the first with its finished transaction.
+async function waysToPay({base, updated, choice}) {
+  const {props, details, current, wallet, coin, coinObj, systemID} = base;
+  const {subjectIdentity, chainInfo, friendlyNames} = props;
+  const view = {systemID};
+  const {getSpendableUtxos} = require('../../../utils/api/channels/vrpc/callCreators');
+  const VrpcProvider = require('../../../utils/vrpc/vrpcInterface').default;
+  const feeAbout = base.feeAbout ?? SMALLEST_FEE;
+  // address: where the money for the fee can go.
+  const low = () => {
+    const e = STOP.low(coin.display_ticker);
+    Object.assign(e.problem, {feeAbout: `${coinsOf(feeAbout)} ${coin.display_ticker}`, ticker: coin.display_ticker, address: wallet[0]});
+    return e;
   };
 
   // First who controls the ID: with no control the balance does not matter.
-  await assertControl({
-    systemID: view.systemID,
-    current,
-    updated: Identity.fromJson({...props.identityUpdates, contentmultimap: {}}),
-    wallet,
-    names: friendlyNames,
-    height: chainInfo.blocks,
-  });
+  await assertControl({systemID, current, updated, wallet, names: friendlyNames, height: chainInfo.blocks});
   if (!rpc(await VrpcProvider.getEndpoint(view.systemID).getTxOut(subjectIdentity.txid, subjectIdentity.vout, true))) throw STOP.pending();
 
   const cards = (
@@ -312,7 +370,7 @@ async function readUpdate({request, index, view, identity, choice}) {
       }),
     )
   ).filter(card => card.total !== 0);
-  if (!cards.length) throw STOP.low(coin.display_ticker);
+  if (!cards.length) throw low();
   if (cards.every(card => card.error)) throw cards[0].error;
 
   // An input is gone: the ID itself (another change went out just now), or the money of this address.
@@ -336,7 +394,7 @@ async function readUpdate({request, index, view, identity, choice}) {
           if (/cannot satisfy this identity|multiple controllers/i.test(e?.message ?? '')) throw STOP.payerBlocked();
           const known = stopFor(e);
           if (known) throw known;
-          if (/couldn't fund|insufficient/i.test(e?.message ?? '')) throw card.total != null && card.total < SMALLEST_FEE ? STOP.low(coin.display_ticker) : STOP.notPaid();
+          if (/couldn't fund|insufficient/i.test(e?.message ?? '')) throw card.total != null && card.total < feeAbout ? low() : STOP.notPaid();
           throw STOP.notBuilt();
         },
       );

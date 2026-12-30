@@ -37,7 +37,7 @@ function Locked(a) {
 
 const PRIVATE = {mine: 'Use the one of this profile', keep: 'Keep the one it has'};
 
-function Open({loaded, choice, openDetail}) {
+function Open({loaded, choice, openDetail, step}) {
   const profile = useOpenProfile();
   const {funds, fees, onLink, ids, names, networks, to} = loaded.key.model;
   const nameOf = id => names[id] ?? id;
@@ -69,7 +69,14 @@ function Open({loaded, choice, openDetail}) {
         </RowsCard>
       ) : null}
       {others.length ? <Notice testID="claim-control" text="Somebody else can still take back or stop this ID after you claim it. Keep funds on it only if you trust them." /> : null}
-      {losesPrivate ? <Notice testID="claim-private-removed" text="This profile has no private address. The claim removes the private address that the ID has now." /> : null}
+      {losesPrivate ? (
+        <Notice
+          testID="claim-private-removed"
+          text={`This profile has no private address. The claim removes the private address that the ID has now.${step?.error ? ` ${step.error.text}` : ''}`}
+          // Only for a profile that can have one: it is free, and the ID then gets it with the claim.
+          action={step?.phase === 'offer' ? {label: step.label, onPress: step.tap, testID: 'claim-private-add'} : null}
+        />
+      ) : null}
       <FactsCard
         testID="claim-facts"
         rows={[

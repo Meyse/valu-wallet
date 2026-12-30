@@ -270,6 +270,22 @@ const NODE = {
 // ---- The phone -------------------------------------------------------------------------------------
 
 const EXTSK = '07'.repeat(169);
+// The BIP39 test vectors (public, no funds).
+export const WORDS = `${'abandon '.repeat(23)}art`;
+export const WORDS_12 = `${'abandon '.repeat(11)}about`;
+export const OTHER_Z = Z(8).toAddressString();
+export {WALLET_Z};
+// For the private address step (privateAddress/), in place of actions/actions/UserData: the saved record of the account.
+export const mockUserData = {
+  addEncryptedKey: async (accountHash, channel, seed) => {
+    if (chain.seedFails) throw new Error('disk full');
+    chain.savedSeeds.push(channel);
+    const {accounts} = mockStore.getState().authentication;
+    return {type: 'SET_ACCOUNTS', payload: {accounts: accounts.map(a => ({...a, encryptedKeys: {...a.encryptedKeys, [channel]: seed}}))}};
+  },
+};
+export const putPrivate = (who, z) => register(who, KEYS.user, {z});
+export const identityNow = who => at(who.iAddress);
 export const mockServiceStorage = {
   loadServiceStoredDataForUser: async accountHash => ({...(chain.services?.[accountHash] ?? {})}),
   storeServiceStoredDataForUser: async (data, accountHash) => {
@@ -293,12 +309,19 @@ export const mockAuthBox = {
     return channel === 'dlight_private' ? EXTSK : KEYS.user.toWIF();
   },
   requestPassword: async () => 'pw',
+  // The seeds of the account in the store: seedCrypt is mocked, so they are readable there.
+  requestSeeds: async () => {
+    const {seeds} = mockStore.getState().authentication.activeAccount;
+    return {electrum: seeds.electrum ?? null, dlight_private: seeds.dlight_private ?? null};
+  },
   requestServiceStoredData: async () => serviceData(mockStore.getState().authentication.activeAccount.accountHash),
 };
 const saplingAddress = seed => new SaplingPaymentAddress({d: Buffer.from(sha(`d${seed}`), 'hex').subarray(0, 11), pkD: Buffer.from(sha(`p${seed}`), 'hex')}).toAddressString();
 export const mockSapling = {
   Tools: {
     deriveShieldedAddress: async () => WALLET_Z,
+    deriveSaplingSpendingKey: async () => ({extsk: EXTSK}),
+    deriveViewingKey: async () => 'viewing key',
     getVerusEncryptionAddress: async params => {
       const seed = JSON.stringify([params.extsk, params.fromId, params.toId, params.hdIndex, params.encryptionIndex]);
       return {
@@ -313,12 +336,16 @@ export const mockSapling = {
   },
 };
 
+const {coinsList: {VRSCTEST}} = require('../../utils/CoinData/CoinsList');
+const walletCard = {id: 'MAIN_WALLET', name: 'Main wallet', network: TESTNET, channel: `vrpc.${WALLET}.${TESTNET}`, api_channels: {send: `vrpc.${WALLET}.${TESTNET}`}};
 // A new chain and a testnet profile "A" with PENNY linked, 1 VRSCTEST at the wallet's address, and the app
 // valuchat@ with its phone cara.valuchat@.
-export function resetChain({linked = [PENNY], funds = 100000000, privateKeys = true} = {}) {
+// seeds: the words of the profile; ownSeed: its private seed, when that is another one. coins: the
+// coin and its wallet card are in the store, as an ID update needs them.
+export function resetChain({linked = [PENNY], funds = 100000000, privateKeys = true, words = WORDS, ownSeed = null, coins = false} = {}) {
   const scope = resetWorld();
   Object.keys(chain).forEach(key => delete chain[key]);
-  Object.assign(chain, {height: 5000, txs: new Map(), unspent: new Map(), ids: new Map(), waiting: [], sent: [], services: {}, keyReads: 0, fee: FEE});
+  Object.assign(chain, {height: 5000, txs: new Map(), unspent: new Map(), ids: new Map(), waiting: [], sent: [], services: {}, keyReads: 0, fee: FEE, savedSeeds: []});
   world.node = NODE;
   register(VALUCHAT, KEYS.app);
   register(PHONE, KEYS.phone);
@@ -328,12 +355,16 @@ export function resetChain({linked = [PENNY], funds = 100000000, privateKeys = t
   if (funds) pay(WALLET, funds);
   const account = accountOf('A');
   if (privateKeys) account.keys.VRSCTEST.dlight_private = {encryptedPrivKey: 'z', pubKey: '', addresses: [WALLET_Z]};
+  account.seeds = {electrum: words, ...(privateKeys ? {dlight_private: ownSeed ?? words} : null)};
   patchAuth({activeAccount: account, accounts: [account]});
   world.onDispatch = action => {
+    const auth = mockStore.getState().authentication;
+    if (action?.type === 'SET_ACCOUNTS') patchAuth({accounts: action.payload.accounts});
+    if (action?.type === 'UPDATE_ACCOUNT_KEYS') patchAuth(require('../../reducers/authentication').authentication(auth, action));
     if (action?.type === 'SET_APP_AUTHORIZATION_JOBS') patchState({channelStore_verusid: {...mockStore.getState().channelStore_verusid, ...action.payload}});
     if (action?.type === 'SET_SERVICE_STORED_DATA') patchState({services: {stored: action.payload.data}});
   };
-  patchState({channelStore_verusid: {authorizationJobs: {}}, coins: {activeCoinsForUser: [], activeCoinList: []}, updates: {coinUpdateIntervals: {}, serviceUpdateIntervals: {}}});
+  patchState({channelStore_verusid: {authorizationJobs: {}}, coins: {activeCoinsForUser: coins ? [VRSCTEST] : [], activeCoinList: coins ? [VRSCTEST] : []}, coinMenus: {allSubWallets: {VRSCTEST: [walletCard]}}, updates: {coinUpdateIntervals: {}, serviceUpdateIntervals: {}}});
   setServiceData({linked_ids: {VRSCTEST: Object.fromEntries(linked.map(i => [i.iAddress, i.fqn]))}});
   chain.height += 10;
   return scope;

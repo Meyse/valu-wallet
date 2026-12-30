@@ -44,7 +44,9 @@ export default {
   Page,
   DetailPage,
   detailTitle: param => DETAIL_TITLES[param?.page] ?? 'All details',
-  button: ({flow: f}) => {
+  button: ({flow: f, step}) => {
+    // First the private address, then the connection.
+    if (f.addPrivate) return {label: step.label, disabled: !step.busy && (step.phase !== 'offer' || !!step.error), loading: step.busy && !step.asking, onPress: step.tap};
     // A long action still runs: no other one starts.
     if (f.acting) return {label: f.signingIn ? 'Sign in' : 'Connect app', disabled: true};
     if (f.gift?.used && f.gift.locked) return {label: 'Unlock gift', opens: {page: 'gift'}};

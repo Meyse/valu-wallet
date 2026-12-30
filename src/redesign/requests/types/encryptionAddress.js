@@ -14,12 +14,14 @@ const SPENDING = {key: 'spending', title: 'Spending key'};
 const DETAILS = {key: 'details', title: 'Details'};
 const spendingOpen = a => a.view.spendingKey && !approvedBy('spending', a);
 
-// A profile without a private (Z) seed cannot make the address. Final false: the request stays on Home.
+// A profile without a private seed cannot make the address: the sheet offers the step that adds it
+// (privateAddress/usePrivateStep.js; nothing on the chain, so no fee and no wait). Final false: the request stays on Home.
 const NO_SEED = {
   kind: 'noSeed',
   final: false,
   title: 'No private address',
-  text: 'This profile has no private (Z) seed, so it cannot make this address. Open a profile that has a private address, or add a profile from its 24 recovery words. Then open this request again.',
+  text: 'The app asks for an address for encrypted data. This profile needs a private address to make it, and it has none.',
+  needsPrivate: 'profile',
 };
 
 const bytesOf = detail => detail.data.toBuffer().toString('hex');

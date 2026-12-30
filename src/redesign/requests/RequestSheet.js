@@ -49,6 +49,8 @@ import connectApp from './types/connectApp';
 import {useNewIdForm} from './newId/form';
 import {newIdOfRequest, useNewIds} from './newId/store';
 import newId from './types/newId';
+import {usePrivateStep} from '../privateAddress/usePrivateStep';
+import StepNotices from '../privateAddress/StepNotices';
 import {inOrder, NOTHING_SENT} from './words';
 
 const PAGES = createSheetPages('Request', {main: null, requester: 'Requester', ids: 'Choose an ID', detail: null});
@@ -346,6 +348,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       view: check.views[p],
       loaded: loadedOf(p),
       flow,
+      step: privateStep,
       choice: run?.choiceAt(p) ?? choices[p] ?? {},
       setChoice: patch => setChoices(c => ({...c, [p]: {...c[p], ...patch}})),
       identity,
@@ -442,6 +445,15 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       text: keptKey ? 'The ID you used for this request is not in this profile now.' : linked.ids.length ? 'No ID in this profile may answer this request.' : 'This profile has no VerusID to answer with.',
     };
   }
+  // The private address step: for a problem page that says so (`needsPrivate`), for the page of a type that can use one
+  // (`needsPrivate({loaded})`), or for a flow (`addPrivate`). 'id': on the chain for the ID that answers; 'profile': only in the profile.
+  const wantsPrivate = problem?.needsPrivate ?? (!problem && ready && shownPos != null && loadedOf(shownPos) ? steps[shownPos].type.needsPrivate?.({loaded: loadedOf(shownPos)}) : null) ?? null;
+  const privateStep = usePrivateStep({
+    target: flow ? flow.addPrivate ?? null : wantsPrivate === 'id' && identity ? {systemID: identity.systemID, identity} : wantsPrivate ? {systemID: request.signature?.systemID?.toIAddress?.() ?? NETWORK_SYSTEM[request.isTestnet() ? 'testnet' : 'mainnet'], identity: null} : null,
+    // A request that holds a secret has no row on Home. (Connect app keeps its own.)
+    closing: secret && !ownFlow ? 'link' : 'home',
+    onAdded: () => (flow ? flow.retry() : lookAgain()),
+  });
   const waitsForSteps = !problem && !asksNewId && ready && idReady && !run?.unfinished() && !check.late && steps.some((s, p) => !isLoaded(p));
   const loading = !problem && (!ready || !idReady || waitsForSteps || !!flow?.loading);
   // Ready to go on with a request that sent a transaction before.
@@ -456,7 +468,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
     }
   })();
   if (allDone && !noReply && !over) problem = notDelivered({plain: true, message: 'The answer did not go out yet.'}, true);
-  const working = send.phase === 'working' || newIdForm.working || !!flow?.working;
+  const working = send.phase === 'working' || newIdForm.working || !!flow?.working || privateStep.working;
 
   // Another request takes the place of this sheet only when nothing is lost by it (oneSheet.js).
   // No connection before the check named it: it has no row on Home yet.
@@ -464,12 +476,12 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const holdPlace = useHoldSheet(
     // (Connect app keeps its request itself, and has a row on Home.)
     check.phase === 'checking' || unnamed || (secret && !ownFlow) || !!confirm || working || send.phase !== 'idle' || !!send.problem || !!send.error ||
-      !!newIdForm.error || !!newIdForm.done || !!flow?.error || !!flow?.done || !!run?.hasSent() || !!run?.isUnknown() || !!run?.unfinished(),
-    {isBusy: () => busy.current || flow?.isBusy?.() === true, hex},
+      !!newIdForm.error || !!newIdForm.done || !!flow?.error || !!flow?.done || privateStep.asking || !!run?.hasSent() || !!run?.isUnknown() || !!run?.unfinished(),
+    {isBusy: () => busy.current || flow?.isBusy?.() === true || privateStep.isBusy(), hex},
   );
 
   const close = () => {
-    if (!busy.current && !flow?.working) navigation.goBack();
+    if (!busy.current && !flow?.working && !privateStep.working) navigation.goBack();
   };
 
   // Every check and lookup again. The old answers count no more from now on.
@@ -701,6 +713,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const doneNotice = (
     <>
       {doneNotes.length ? <Notice testID="request-afterword" text={doneNotes.join(' ')} /> : null}
+      {privateStep.phase === 'added' && !flow && !problem ? <StepNotices step={privateStep} /> : null}
       {partly.length && !problem ? <TxList list={partly} testID="request-partly" /> : null}
     </>
   );
@@ -710,6 +723,19 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const sentList = sent.length ? <TxList list={sent} /> : null;
 
   const mainContent = nav => {
+    // The step takes the place of the page that says what is missing.
+    if (problem?.needsPrivate && privateStep.phase !== 'nothing') {
+      const refused = privateStep.phase === 'refused';
+      const waits = privateStep.phase === 'waiting';
+      return (
+        <>
+          {pill(toRequester(nav))}
+          {waits ? <Heading title="Adding your private address" /> : privateStep.phase === 'checking' ? null : <ProblemState title={refused ? privateStep.title : problem.title} text={refused ? privateStep.text : problem.text} />}
+          {refused || (privateStep.phase === 'offer' && !privateStep.error) ? null : <StepNotices step={privateStep} />}
+          {doneNotice}
+        </>
+      );
+    }
     if (problem) {
       return (
         <>
@@ -807,7 +833,12 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       loading: (working && !confirm) || !!words.loading,
     };
   };
-  const footer = problem ? (
+  const footer = problem?.needsPrivate && privateStep.phase !== 'nothing' ? (
+    <>
+      {privateStep.phase === 'refused' ? null : <SheetButton label={privateStep.label} onPress={privateStep.tap} disabled={!privateStep.busy && (privateStep.phase !== 'offer' || !!privateStep.error)} loading={privateStep.busy && !privateStep.asking} testID="private-add" />}
+      <SheetButton second={privateStep.phase !== 'refused'} alone={privateStep.phase === 'refused'} label="Close" onPress={close} disabled={working} testID="request-close-problem" />
+    </>
+  ) : problem ? (
     <>
       {problem.retry ? <SheetButton label="Try again" onPress={retry} loading={working} testID="request-retry" /> : null}
       <SheetButton second={!!problem.retry} alone={!problem.retry} label="Close" onPress={close} disabled={working} testID="request-close-problem" />
@@ -839,6 +870,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   // The confirm step and the result: small in-app sheets over this one.
   const sheets = (
     <React.Fragment key="sheets">
+      {privateStep.sheet}
       <Sheet
         visible={!!confirm}
         onClose={() => !busy.current && setConfirm(null)}

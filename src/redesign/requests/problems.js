@@ -24,7 +24,7 @@ export const PROBLEM = {
   otherProfile: {kind: 'refused', final: false, title: 'Not for this profile', text: 'This request is for an app that this profile does not control. Open the profile that controls it.'},
   notConnected: {kind: 'notConnected', final: false, title: 'App not connected', text: 'This phone of the app is not connected to an ID in this profile. Connect the app first, or open the profile that it is connected to.'},
   // The seed is there, but its key is not loaded in this session (Verus Mobile: "Restart required").
-  keyNotLoaded: {kind: 'keyNotLoaded', final: false, retry: true, title: 'Private key not ready', text: 'Valu Wallet did not load the private (Z) key of this profile yet. Close the app, open it again and unlock this profile. Then open this request again.'},
+  keyNotLoaded: {kind: 'keyNotLoaded', final: false, retry: true, title: 'Private key not ready', text: 'Valu Wallet did not load the private key of this profile yet. Close the app, open it again and unlock this profile. Then open this request again.'},
   insecure: {kind: 'refused', final: true, title: 'Address not safe', text: 'The answer would go to an address that is not secure (no HTTPS). Valu Wallet stopped the request and sent nothing.'},
   stale: {kind: 'stale', final: false, retry: true, title: 'Answer not delivered', text: 'This request went on in another place. Try again to finish it.'},
   unfinished: {kind: 'unfinished', final: false, retry: true, title: 'Not finished yet', text: 'Valu Wallet does not know if this went through. Try again: it asks the network first, and never sends a second transaction.'},

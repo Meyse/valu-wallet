@@ -19,7 +19,7 @@ jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
 import {sheetIsHeld} from '../oneSheet';
-import {chain, connectRequest, disconnect, KEYS, MAYA, mine, pay, PENNY, PHONE2, rAddress, readConnectAnswer, register, resetChain, serviceData, STORE, WALLET} from '../chainKit';
+import {chain, connectRequest, disconnect, KEYS, MAYA, mine, pay, PENNY, PHONE2, rAddress, readConnectAnswer, register, resetChain, serviceData, STORE, WALLET, WORDS_12} from '../chainKit';
 import {coveredBy} from '../connectAppFlow';
 import {closeSheets, find, hexOf, openSheet, press, problemIn, textOf, until, world} from '../testKit';
 import * as requests from '../../credentials/credentialRequests';
@@ -256,10 +256,11 @@ it('says when another phone of a connected app asks, and connects it to the same
 
 it('says when the profile has no private keys, and when it does not hold the ID the app asks for', async () => {
   unbind();
-  unbind = requests.bindKeptRequests(resetChain({privateKeys: false}));
+  unbind = requests.bindKeptRequests(resetChain({privateKeys: false, words: WORDS_12}));
   const keys = await openSheet(hexOf(await connectRequest()));
   await until(() => problemIn(keys.tree));
-  expect(problemIn(keys.tree).title).toBe('No private (Z) seed');
+  expect(problemIn(keys.tree).title).toBe('Needs a profile with 24 words');
+  expect(textOf(keys.tree)).not.toContain('Add private address');
   await closeSheets();
   unbind();
   unbind = requests.bindKeptRequests(resetChain());
@@ -302,25 +303,18 @@ it('says in the list which ID cannot connect, and does not let the user pick it'
   expect(chain.sent).toHaveLength(0);
 });
 
-it('says that an ID without a private address cannot connect, before the payment page', async () => {
-  // gamemaxsmall.VRSCTEST@, 2026-12-29: the network fee never came, because the engine could not encrypt the connection.
+it('lets the user pick an ID that only lacks the private address: it is not the first choice, and its page asks for it', async () => {
   unbind();
   unbind = requests.bindKeptRequests(resetChain({linked: [MAYA, PENNY]}));
   register(MAYA, KEYS.user);
   const {tree} = await openReady(await connectRequest());
   expect(props(tree, 'request-id').accessibilityLabel).toContain(PENNY.fqn);
   await press(tree, 'request-id');
-  expect(props(tree, `connect-ids-${MAYA.iAddress}`)).toMatchObject({disabled: true, detail: expect.stringContaining('has no private address')});
-  await closeSheets();
-  unbind();
-  unbind = requests.bindKeptRequests(resetChain({linked: [MAYA]}));
-  register(MAYA, KEYS.user);
-  const none = await openSheet(hexOf(await connectRequest()));
-  await until(() => problemIn(none.tree));
-  expect(problemIn(none.tree)).toMatchObject({title: 'No ID to connect'});
-  expect(problemIn(none.tree).text).toContain('has no private address');
-  expect(problemIn(none.tree).text).toContain('old wallet UI');
-  expect(problemIn(none.tree).text).not.toContain('Get an ID first');
+  expect(props(tree, `connect-ids-${MAYA.iAddress}`)).toMatchObject({disabled: false, detail: 'No private address yet. You can add one.'});
+  await press(tree, `connect-ids-${MAYA.iAddress}`);
+  await until(() => find(tree, 'private-why'));
+  expect(props(tree, 'private-why').text).toContain('maya.VRSCTEST@ has no private address.');
+  expect(button(tree)).toMatchObject({label: 'Add private address', disabled: false});
   expect(chain.sent).toHaveLength(0);
 });
 

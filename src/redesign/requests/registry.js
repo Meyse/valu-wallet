@@ -41,6 +41,10 @@
 //                A connection failure shows "No connection" with Try again; problemError() refuses. It runs
 //                again when the ID changes.
 //
+//   needsPrivate({loaded}) -> 'profile' or null   optional: the page can offer the step that adds a private address to the
+//                profile (privateAddress/usePrivateStep.js); it gets it as `a.step`. A problem of `load` with needsPrivate:
+//                'id' or 'profile' offers it by itself. After the step everything is looked up again.
+//
 //   loadsInTurn  optional. True: load runs only when the steps before it are done (what it looks up depends
 //                on them), so `loaded` is null in `step` until then.
 //
@@ -114,6 +118,7 @@
 //                                returned, null until then. The sheet reads from the state:
 //                                loading, working (the button spins and nothing closes the sheet), problem
 //                                ({title, text, retry, final}), title (of the sheet, in the place of the type's), error (text above the button), retry(),
+//                                addPrivate ({systemID, identity} or null: the private address step runs for it, as `a.step`),
 //                                leave() (the user closes the sheet), tap() (the blue button), done (null or {title, body, icon, buttons, onClose}).
 //                                All functions of the type get the state as `a.flow`.
 //

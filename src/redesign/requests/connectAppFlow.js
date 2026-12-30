@@ -24,8 +24,10 @@ import {convertFqnToDisplayFormat} from '../../utils/fullyqualifiedname';
 import {isNetworkFailure, rememberAnswered} from '../credentials/credentialRequests';
 import {useIdentityNamesOn} from '../credentials/identityNames';
 import {SEND_TIME_LIMIT_MS} from './delivery';
-import {engineWords, NO_PRIVATE_ADDRESS} from './engineWords';
+import {engineWords} from './engineWords';
 import {PROBLEM} from './problems';
+import {loadedPrivateAddress, ownPrivateAddress} from '../privateAddress/keys';
+import {gapsOf, REFUSED} from '../privateAddress/step';
 
 const {STORAGE, AUTHORITY, REVOCATION, RECOVERY} = AppAuthorizationOfferRole;
 export const ROLES = ['storageIdentity', 'revocationIdentity', 'recoveryIdentity'];
@@ -53,16 +55,26 @@ export const networkName = systemID => {
 
 export const keyOf = (systemID, identityID) => `${systemID}:${identityID}`;
 const sameId = (a, b) => a?.identityID === b?.identityID && a?.systemID === b?.systemID;
-// Why an ID of the list cannot connect, or null. The rule of the engine (controls.js): the ID is active, and this
-// profile holds each of its keys. From public data; the engine proves the keys themselves at the payment.
+// Why an ID of the list cannot connect ({refused}), or null. The rule of the engine (controls.js): the ID is active, and
+// this profile holds each of its keys. From public data; the engine proves the keys themselves at the payment.
 function refusalOf(revision, walletKeyIDs) {
+  const refused = controlRefusal(revision, walletKeyIDs);
+  return refused ? {refused} : null;
+}
+function controlRefusal(revision, walletKeyIDs) {
   const {active, foreignKeys} = require('../../utils/appAuthorization/identityState').identityControl(revision, walletKeyIDs);
   if (revision.status === 'revoked') return 'This ID is revoked, so it cannot connect.';
   if (revision.blockheight < 1) return 'The network has not confirmed this ID yet, so it cannot connect.';
   if (!active) return 'A control token rules this ID, so it cannot connect.';
   if (foreignKeys.length) return 'This profile does not hold all the keys of this ID, so it cannot connect.';
-  // A connection is saved encrypted to the private address of the ID (encryptCredentials.js).
-  return revision.identity.privateaddress ? null : NO_PRIVATE_ADDRESS;
+  return null;
+}
+// A connection is saved encrypted to the private address of the ID (encryptCredentials.js): {refused}, {adds: true} when
+// the step can add what is missing (privateAddress/step.js), or null. own: null when it could not be read: the step then says so.
+function privateGap(revision, own, needsKeys) {
+  const onChain = revision.identity.privateaddress || null;
+  const {refused, profile, id} = own ? gapsOf(onChain, own) : {profile: needsKeys, id: !onChain};
+  return refused ? {refused: refused.text} : profile || id ? {adds: true} : null;
 }
 const shownName = (fqn, address) => (fqn && fqn !== address ? convertFqnToDisplayFormat(fqn) : address);
 const answeredWords = result => ({status: result.status, ...(result.signedIn ? {signedIn: true} : null)});
@@ -210,15 +222,18 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   const identities = useAuthorizationIdentities(context, refresh, true, act != null);
 
   // 1. The IDs of this profile that already approved this app.
-  const open = reviewing && !locked && !needsKeys;
+  // look: the page shows and the IDs are looked up. open: also what needs the private key of the profile.
+  const look = reviewing && !locked;
+  const open = look && !needsKeys;
   const connectionsLookup = useLookup(open ? `${jobId}|${refresh}` : null, () => engine.workflow().loadAuthorizationConnections(jobId, context));
-  const connections = locked ? [] : connectionsLookup.data;
+  // Without that key the profile has no connection yet: each one is encrypted to it.
+  const connections = locked || needsKeys ? [] : connectionsLookup.data;
   const connectionOf = id => (connections || []).find(c => sameId(c, id));
 
   // 2. The gift takes part only when it sets up a new connection.
   const requested = review?.requestedUserID ? {identityID: review.requestedUserID, systemID: systemId} : null;
   // The IDs that cannot connect, before the user picks one. A lookup that fails refuses nothing: the engine checks again.
-  const askable = open && identities !== EMPTY_IDENTITIES ? [...new Set([
+  const askable = look && identities !== EMPTY_IDENTITIES ? [...new Set([
     ...identities.filter(i => i.systemID === systemId && !i.isStorage).map(i => i.identityID),
     ...(review.offers || []).filter(o => o.role === AUTHORITY && (o.systemID || systemId) === systemId).map(o => o.identityID),
     ...(requested ? [requested.identityID] : []),
@@ -229,15 +244,21 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
     return withAuthorizationReadScope({...context, displayOnly: true}, async scoped => {
       const source = authorizationSource(systemId, scoped);
       const held = profileAuthorizationKeyIDs(source.coin.testnet, scoped);
-      return new Map(await Promise.all(askable.map(async identityID => [identityID, await loadIdentityRevision(source, {identityID, systemID: systemId}).then(found => refusalOf(found, held), () => null)])));
+      const found = await Promise.all(askable.map(identityID => loadIdentityRevision(source, {identityID, systemID: systemId}).catch(() => null)));
+      // The words are read only when an ID or the profile lacks its private address.
+      const loaded = needsKeys ? null : loadedPrivateAddress(systemId);
+      const own = loaded && found.every(r => !r || r.identity.privateaddress) ? {address: loaded, loaded: true, fromWords: true} : await ownPrivateAddress(systemId).catch(() => null);
+      return {own, ids: new Map(askable.map((identityID, i) => [identityID, found[i] && (refusalOf(found[i], held) ?? privateGap(found[i], own, needsKeys))]))};
     });
   });
   // The last answer stays while a later look runs, so the chosen ID does not change under the user.
   const lastRefusals = useRef(null);
   if (refusals.data) lastRefusals.current = refusals.data;
-  const refusedBy = id => (id?.systemID === systemId && !gifted.has(keyOf(systemId, id.identityID)) ? lastRefusals.current?.get(id.identityID) ?? null : null);
+  const foundOf = id => (id?.systemID === systemId && !gifted.has(keyOf(systemId, id.identityID)) ? lastRefusals.current?.ids.get(id.identityID) ?? null : null);
+  const refusedBy = id => foundOf(id)?.refused ?? null;
+  const addsTo = id => foundOf(id)?.adds === true;
   const picked = chosen ?? (review?.selectedIdentity || null) ?? null;
-  const giftUsed = locked ? !!review?.hasGift && !review?.giftIgnored : !!connections && usesAuthorizationGift(review?.hasGift, giftChosen, connections, picked ?? requested);
+  const giftUsed = locked ? !!review?.hasGift && !review?.giftIgnored : !needsKeys && !!connections && usesAuthorizationGift(review?.hasGift, giftChosen, connections, picked ?? requested);
   const giftLookup = useLookup(open && giftUsed ? `${jobId}|${refresh}|${password?.at ?? ''}` : null, () =>
     engine.gift().loadAuthorizationGift(jobId, password ? {password: password.text} : {}, context),
   );
@@ -253,10 +274,23 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   const gifted = new Map((gift?.identities || []).map(i => [keyOf(i.systemId, i.identityAddress), i]));
 
   // 3. The ID that connects.
-  const defaults = open && connections && giftReady && identities !== EMPTY_IDENTITIES ? getAuthorizationSelectionDefaults({...review, offers: (review.offers || []).filter(o => o.role !== AUTHORITY || !refusedBy({identityID: o.identityID, systemID: o.systemID || systemId}))}, gift, identities.filter(i => i.isStorage || !refusedBy(i)), giftChosen ? [] : connections, giftUsed) : null;
+  // An ID that can connect as it is comes before one that only lacks the private address.
+  const defaultsOf = fits => getAuthorizationSelectionDefaults({...review, offers: (review.offers || []).filter(o => o.role !== AUTHORITY || fits({identityID: o.identityID, systemID: o.systemID || systemId}))}, gift, identities.filter(i => i.isStorage || fits(i)), giftChosen ? [] : connections, giftUsed);
+  const defaults = (() => {
+    if (!look || !connections || !giftReady || identities === EMPTY_IDENTITIES) return null;
+    const first = defaultsOf(i => !refusedBy(i) && !addsTo(i));
+    const ready = identities.some(i => !i.isStorage && i.systemID === systemId && !refusedBy(i) && !addsTo(i));
+    return first.user || ready ? first : defaultsOf(i => !refusedBy(i));
+  })();
   const usable = id => (id && !refusedBy(id) ? id : null);
   const identity = locked ? review?.selectedIdentity ?? null : usable(picked) ?? usable(defaults?.user) ?? null;
   const connected = !!identity && !!connectionOf(identity);
+  const lacksPrivate = look && addsTo(identity);
+  // The step is for this ID: it stays the chosen one while the lookups run again.
+  const pinned = lacksPrivate && !chosen ? identity.identityID : null;
+  useEffect(() => {
+    if (pinned) setChosen({identityID: pinned, systemID: systemId});
+  }, [pinned, systemId]);
   const giftedUser = !!identity && gifted.has(keyOf(identity.systemID, identity.identityID));
 
   // 4. What the chain says of that ID: who recovers it, the storage it shares with this app, and whether it
@@ -267,7 +301,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   const storageRequired = review?.requiresSharedStorage === true;
   const withStorage = storageRequired || (storageOffered && (storageOn || (review?.storageBindings || []).length > 0));
   const lookup = useLookup(
-    open && connections && identity && giftReady ? [jobId, refresh, identity.systemID, identity.identityID, withStorage, giftedUser, connected].join('|') : null,
+    open && connections && identity && !lacksPrivate && giftReady ? [jobId, refresh, identity.systemID, identity.identityID, withStorage, giftedUser, connected].join('|') : null,
     async () => {
       const found = await engine.plan().loadAuthorizationIdentitySelection(identity, review.appId, context, {
         appSystemID: review.appSystemId || systemId,
@@ -398,9 +432,9 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   // One look when the sheet opens and when the app comes to the front; the engine's own poller does the rest.
   useEffect(() => {
     if (!jobId) return undefined;
-    const look = () => engine.jobs().refreshAuthorizationJobs(context, {now: true, minGapMs: REFRESH_GAP_MS}).catch(() => {});
-    look();
-    const sub = AppState.addEventListener('change', state => state === 'active' && look());
+    const refreshJobs = () => engine.jobs().refreshAuthorizationJobs(context, {now: true, minGapMs: REFRESH_GAP_MS}).catch(() => {});
+    refreshJobs();
+    const sub = AppState.addEventListener('change', state => state === 'active' && refreshJobs());
     return () => sub?.remove?.();
   }, [jobId, context]);
 
@@ -644,7 +678,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
         if (sameId(item, identity) || !isFree(item.systemID, item.identityID)) return;
       } else if (item.systemID !== system || storageKeys.has(key) || (field === 'user' && !mayAnswer(item))) return;
       const c = field === 'user' ? connectionOf(item) : null;
-      list.set(key, {key, identityID: item.identityID, systemID: item.systemID, name: item.title ?? nameOf(item.identityID, item.systemID), refused: field === 'user' ? refusedBy(item) : null, detail: c ? (c.instance ? 'Already connected to this phone' : 'Already connected to this app') : detail});
+      list.set(key, {key, identityID: item.identityID, systemID: item.systemID, name: item.title ?? nameOf(item.identityID, item.systemID), refused: field === 'user' ? refusedBy(item) : null, detail: field === 'user' && addsTo(item) ? 'No private address yet. You can add one.' : c ? (c.instance ? 'Already connected to this phone' : 'Already connected to this app') : detail});
     };
     identities.forEach(i => add(i, networkName(i.systemID)));
     const roles = {user: [AUTHORITY], storageIdentity: [STORAGE], revocationIdentity: [AUTHORITY, REVOCATION], recoveryIdentity: [AUTHORITY, RECOVERY]}[field];
@@ -661,10 +695,16 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   // ---- The state for the sheet ---------------------------------------------------------------------
 
   const lost = [connectionsLookup.error, giftLookup.error, lookup.error, empty.error].find(isNetworkFailure);
-  const looking = open && (connectionsLookup.loading || refusals.loading || giftLookup.loading || identities === EMPTY_IDENTITIES);
-  const users = open && connections && giftReady && !looking ? choicesFor('user') : [];
-  // The ID whose reason the "No ID to connect" page gives: the only one, or one that the user can make ready.
-  const told = users.length === 1 ? users[0] : users.find(u => u.refused === NO_PRIVATE_ADDRESS);
+  const looking = look && (connectionsLookup.loading || refusals.loading || giftLookup.loading || identities === EMPTY_IDENTITIES);
+  const users = look && connections && giftReady && !looking ? choicesFor('user') : [];
+  // The ID whose reason the "No ID to connect" page gives: the only one.
+  const told = users.length === 1 ? users[0] : null;
+  // The private address step (privateAddress/usePrivateStep.js): what it is for, or null. A profile that still lacks its key
+  // gets only that first when a gift can bring the ID, or when the payment for storage went out before.
+  const ownPrivate = lastRefusals.current?.own ?? null;
+  const canAdd = !ownPrivate || ownPrivate.fromWords;
+  const onlyProfile = needsKeys && canAdd && !looking && (locked || review.hasGift === true);
+  const addPrivate = onlyProfile ? {systemID: systemId, identity: null} : lacksPrivate ? {systemID: systemId, identity: {iAddress: identity.identityID, name: nameOf(identity.identityID, identity.systemID)}} : null;
   // Only the first look hides the page. A later one (the gift is taken or left) keeps the open page.
   const settled = useRef(false);
   // A connected ID: the page says "Connect" or "Sign in" only once it is known if this very phone is connected.
@@ -672,7 +712,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   if (review && !undecided) settled.current = true;
   // The app asks for one ID, and this profile does not hold it.
   const elsewhere =
-    open && connections && giftReady && !looking && requested && !gifted.has(keyOf(systemId, requested.identityID)) && !identities.some(i => sameId(i, requested) && !i.isStorage) ? requested : null;
+    look && connections && giftReady && !looking && requested && !gifted.has(keyOf(systemId, requested.identityID)) && !identities.some(i => sameId(i, requested) && !i.isStorage) ? requested : null;
   const problem = !review
     ? null
     : status === STATUS.CANCELLED
@@ -681,25 +721,21 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
         ? review.selectionsLocked && review.storageBindings?.length
           ? {...PROBLEM.expired, text: 'The app is not connected. Shared storage that you paid for stays in Connected apps. Ask for a new request.'}
           : PROBLEM.expired
-        : needsKeys
-          ? account?.seeds?.dlight_private != null
+        : needsKeys && !canAdd
+          ? ownPrivate.saved
             ? PROBLEM.keyNotLoaded
-            : {
-              kind: 'keys',
-              title: 'No private (Z) seed',
-              text: 'A connection is saved encrypted, and this profile has no private (Z) seed yet. Open the old wallet UI from the Profile tab. There, in Settings, Profile, set up the Z seed. Then open this request again from Home.',
-            }
+            : {kind: 'keys', title: REFUSED.words.title, text: `A connection is saved encrypted. ${REFUSED.words.text}`}
           : lost
             ? PROBLEM.offline
-            : open && identities === UNREADABLE_IDENTITIES
+            : look && identities === UNREADABLE_IDENTITIES
               ? {kind: 'refused', retry: true, title: 'Could not check this request', text: 'Valu Wallet could not read the IDs of this profile. Try again.'}
             : connectionsLookup.error
               ? {kind: 'refused', retry: true, title: 'Could not check this request', text: wordsOf(connectionsLookup.error)}
-              : elsewhere
+              : elsewhere && !onlyProfile
                 ? {kind: 'otherId', title: 'Another ID needed', text: `This app asks for the ID ${nameOf(elsewhere.identityID, elsewhere.systemID)}, and this profile does not hold it. Open the profile that has it. The request stays on Home.`}
-                : open && connections && giftReady && !looking && requested && refusedBy(requested)
+                : look && !onlyProfile && connections && giftReady && !looking && requested && refusedBy(requested)
                   ? {kind: 'otherId', title: 'Another ID needed', text: `This app asks for the ID ${nameOf(requested.identityID, requested.systemID)}. ${refusedBy(requested)} The request stays on Home.`}
-                : open && connections && giftReady && !looking && !users.some(u => !u.refused)
+                : look && !onlyProfile && connections && giftReady && !looking && !users.some(u => !u.refused)
                   ? {kind: 'otherId', title: 'No ID to connect', text: `${told ? `${told.name}: ${told.refused}` : users.length ? 'None of the IDs of this profile can connect to this app.' : 'This profile has no VerusID that can connect to this app.'}${told ? '' : ' Get an ID first.'} The request stays on Home until it expires.`}
                   : null;
 
@@ -793,6 +829,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
     storage: {offered: storageOffered, required: storageRequired, used: withStorage, bindings, kept: keptStorage, complete: storageComplete, checking: empty.loading || (withStorage && open && (connectionsLookup.loading || lookup.loading)), error: wordsOf(empty.error), someUnavailable: (unavailable?.size ?? 0) > 0, locked},
     fee: {details: fee.data ?? null, loading: canPay && !fee.data && !fee.error, error: fee.error ? wordsOf(fee.error) : null, unaffordable: fee.error?.code === 'AUTHORIZATION_FEE_UNFUNDED', resuming, foreign: !!fee.data && fee.data.systemID !== systemId},
     canPay,
+    addPrivate,
     acting: act != null,
     storageNetworks,
     nameOf,

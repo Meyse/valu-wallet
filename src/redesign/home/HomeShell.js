@@ -37,6 +37,7 @@ import ManageAccounts from '../accounts/ManageAccounts';
 import SecurityScreen from '../accounts/SecurityScreen';
 import ChangePassword from '../accounts/ChangePassword';
 import ConnectedApps, {ConnectedApp} from '../accounts/ConnectedApps';
+import PrivateAddressScreen from '../privateAddress/PrivateAddressScreen';
 import {accountInitial} from '../accounts/accountList';
 import {useShownProfile} from '../accounts/AccountUi';
 import OnboardingNavigator from '../onboarding/OnboardingNavigator';
@@ -308,6 +309,7 @@ function MainStack() {
         {/* Profile, Connected apps: the apps, and above it one app with its phones and storage. */}
         <Stack.Screen name="RedesignConnectedApps" component={ConnectedApps} />
         <Stack.Screen name="RedesignConnectedApp" component={ConnectedApp} />
+        <Stack.Screen name="RedesignPrivateAddress" component={PrivateAddressScreen} />
         {NATIVE_SHEET ? null : <Stack.Screen name="RedesignEditProfile" component={EditProfile} />}
         <Stack.Screen name="RedesignAddAccount" component={AddAccount} options={{gestureEnabled: false}} />
         {NATIVE_SHEET ? null : <Stack.Screen name="RedesignScanRequest" component={ScanRequest} />}

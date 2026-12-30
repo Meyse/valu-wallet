@@ -20,6 +20,8 @@ import {SaplingExtendedViewingKey} from 'verus-typescript-primitives/dist/pbaas/
 
 const mockDerive = jest.fn();
 const mockEncrypt = jest.fn();
+const mockOwn = jest.fn();
+const mockAdd = jest.fn();
 const mockWalletKey = '03'.repeat(169);
 jest.mock('axios', () => require('../testKit').mockAxios);
 jest.mock('../../../store', () => ({__esModule: true, default: require('../testKit').mockStore}));
@@ -33,6 +35,8 @@ jest.mock('../../../actions/actions/attestations/dispatchers/attestations', () =
 jest.mock('../../../utils/crypto/spendingKeyHex', () => ({spendingKeyHex: key => key}));
 jest.mock('../../../utils/api/channels/dlight/requests/zGetEncryptionAddress', () => ({zGetEncryptionAddress: (...a) => mockDerive(...a)}));
 jest.mock('../../../utils/api/channels/dlight/requests/encrypt', () => ({encryptData: (...a) => mockEncrypt(...a)}));
+// The seed itself: privateAddress/__tests__/keys.unit.test.js.
+jest.mock('../../privateAddress/keys', () => ({...jest.requireActual('../../privateAddress/keys'), ownPrivateAddress: (...a) => mockOwn(...a), addPrivateSeed: (...a) => mockAdd(...a)}));
 jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null, SheetConfirmButton: () => null}));
 jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
@@ -148,14 +152,40 @@ it('does not share a spending key that was not approved, or a request that chang
   expect(mockDerive).not.toHaveBeenCalled();
 });
 
-it('has a page with what to do for a profile with no private seed, and keeps the request', async () => {
-  withSeed(false);
-  const {tree, leave} = await openRequest();
-  expect(problemIn(tree)).toMatchObject({title: 'No private address'});
-  expect(problemIn(tree).text).toContain('24 recovery words');
-  expect(find(tree, 'request-confirm')).toBeUndefined();
-  await leave();
-  expect(requests.openRequests()).toMatchObject([{kind: 'encryptionAddress', body: 'Asks for a private address'}]);
+describe('a profile with no private seed', () => {
+  const OWN = {address: KEYS.address, loaded: false, fromWords: true, saved: false};
+  it('adds it here, with no fee and no wait, and then shares', async () => {
+    withSeed(false);
+    mockOwn.mockResolvedValue(OWN);
+    mockAdd.mockImplementation(async () => {
+      withSeed();
+      mockOwn.mockResolvedValue({...OWN, loaded: true, saved: true});
+    });
+    const {tree} = await openRequest();
+    await until(() => find(tree, 'private-add') && !find(tree, 'private-add').props.disabled);
+    expect(problemIn(tree)).toMatchObject({title: 'No private address'});
+    await press(tree, 'private-add');
+    await until(() => find(tree, 'private-confirm'));
+    expect(find(tree, 'private-confirm').props.body).toBe('Valu Wallet adds it to your profile.');
+    expect(find(tree, 'private-confirm-facts').props.rows.filter(Boolean)).toEqual([{label: 'Made from', value: 'Your recovery phrase'}]);
+    await press(tree, 'private-confirm-add');
+    await until(() => find(tree, 'encrypt-rows'));
+    expect(textOf(tree)).toContain('Private address added.');
+    await finish(tree);
+    expect(isDone(tree)).toBe(true);
+    expect(world.rpc).not.toContain('sendrawtransaction');
+  });
+
+  it('says that it needs 24 words when the profile has none, offers nothing, and keeps the request', async () => {
+    withSeed(false);
+    mockOwn.mockResolvedValue({address: null, loaded: false, fromWords: false, saved: false});
+    const {tree, leave} = await openRequest();
+    await until(() => problemIn(tree)?.title === 'Needs a profile with 24 words');
+    expect(find(tree, 'private-add')).toBeUndefined();
+    expect(find(tree, 'request-confirm')).toBeUndefined();
+    await leave();
+    expect(requests.openRequests()).toMatchObject([{kind: 'encryptionAddress', body: 'Asks for a private address'}]);
+  });
 });
 
 it('shows the facts of a nested address one level down', async () => {

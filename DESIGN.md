@@ -101,6 +101,7 @@ same subject.
 | 2026-12-25 | Valu blue in dark mode too (Max: "make dark mode blue too"): the start and lock screens, the onboarding, the backup flow and the HumanPass sheet have the blue background, and the logo is the real one on a white tile, as the app icon. All other dark values stay. See [Valu blue](#valu-blue). |
 | 2026-12-29 | The Share Request form for every request type (Max: "use the share request form for every type"): sign in, pay, claim funds, change an ID, sign data, an address for encrypted data, connect an app, back up to a card, the older login link, and more than one request in one link. One page, one blue button that names the result, then the result sheet. A second confirm sheet only for payments and ID changes; Share a credential keeps the confirm it has. No slide to confirm, no "Decline". A refusal shows in the sheet in plain words, not in an alert. A request that arrives while the wallet is locked or in its first setup waits and opens after it; the lock screen says "Unlock to open the request.". See [Request sheets](#request-sheets). |
 | 2026-12-30 | Small sheets are solid on iOS (Max): every partial sheet has the Valu sheet colour (`#292929`; light `#FFFFFF`), also on iOS 26 and later, because the heading and the blue button of the page behind showed through the glass. Replaces the glass part of the decision of 2026-12-11; the rest of it (the system sheet, its shape, grabber and dim) stays. The large sheets, the tab bar and the round glass buttons do not change. See [Sheet and alert](#sheet-and-alert). |
+| 2026-12-30 | A private address is added in the new design, from the request that needs it or from Profile (Max, approved mock-ups 01 to 08 and 14 to 17). Only a profile whose recovery phrase has 24 words gets the step, and the address is made from those words, so a recovery brings it back. No new words, no import. An ID with another private address keeps it. The confirm sheet has no requester pill, because the change is the user's own. See [Private address](#private-address). |
 
 ### Artboards
 
@@ -1284,8 +1285,9 @@ is `src/utils/appAuthorization/`.
   network fee, "All details". A row shows only when it applies. A spending key
   for the app has the amber disc and "High risk".
 - The names are the ID names on the chain, never a name from the request.
-- An ID that cannot connect (revoked, no private address, or this profile does not hold all its keys)
-  is in the list with the reason, and cannot be picked (`Choice`, `disabled`).
+- An ID that cannot connect (revoked, another private address, or this profile does not hold all its keys)
+  is in the list with the reason, and cannot be picked (`Choice`, `disabled`). An ID that only lacks
+  the private address can be picked: see [Private address](#private-address).
 - What stops the connection (the fee, the storage, the gift) is a notice under the
   ID, above the rows, with Try again.
 - More detail is one level down: the IDs to choose, shared storage and its
@@ -1295,7 +1297,8 @@ is `src/utils/appAuthorization/`.
 | --- | --- |
 | Fee looked up | "Checking the fee" in the fee row, the button is off |
 | Fee not affordable | "Balance too low" in the fee row, a notice that says how much and where to send it, Try again |
-| Another ID or keys needed | the shared problem page: "Another ID needed", "No ID to connect", "No private (Z) seed"; the row stays on Home |
+| Another ID or keys needed | the shared problem page: "Another ID needed", "No ID to connect", "Needs a profile with 24 words"; the row stays on Home |
+| No private address | the page with a notice that says so, "Add private address" ([Private address](#private-address)) |
 | Connected phone | "Request: Sign in", the fee row says "None", "Sign in" |
 | On its way | the result sheet "Connection sent" (send mark): Done, Check now |
 | Approved, app not told | the result sheet "Connected": Send answer (Copy answer without an address), Later |
@@ -1376,8 +1379,9 @@ the app gets, one row each: "Address for this app only", "Viewing key" (amber),
 "Spending key" (amber, "High risk"), then where it goes. The spending key opens
 first: "Check the spending key", "Allow the spending key", then "Share address
 and spending key". "Details" has the app, the key numbers and who can open the
-answer. A profile with no private seed gets the page "No private address"; one
-whose private key is not loaded yet "Private address not ready".
+answer. A profile with no private seed gets the page "No private address" with
+"Add private address" ([Private address](#private-address)); one whose private key is not loaded yet
+"Private key not ready".
 
 Card backup (`types/backup.js`, title "Backup"): the profile, "Locked with your
 password", "Card data is replaced", "Stays with you", and "Write to card". The
@@ -1389,6 +1393,34 @@ checked"; it counts as a backup only when the card holds it. A card that cannot
 be written leaves its reason in words above the blue button. A profile with a second, private seed gets the page "The card cannot
 hold this profile". The result says "Backup written and checked" or "Backup
 written, not checked".
+
+##### Private address
+
+Decision of 2026-12-30. Code: `src/redesign/privateAddress/` (`step.js` the work, `keys.js` the seed,
+`store.js` the update on its way, `usePrivateStep.js` the state and the confirm sheet,
+`PrivateAddressScreen.js` the page).
+
+One step for two gaps: the profile has no private address (free, at once), and the ID has none on
+the network (one ID update with the network fee, about one minute). Connect App, Change ID with
+credentials, Share Address and Claim Funds offer it where they would stop; after it the same
+request goes on by itself.
+
+| State | What shows |
+| --- | --- |
+| Missing | a notice that names the ID and says why it needs one; the blue button "Add private address" |
+| Confirm | the sheet "Add a private address?" (send mark, no requester pill): "Made from: Your recovery phrase" only when the profile gets one, "Network fee" only when the ID does; "Add private address", "Cancel" |
+| On its way | "This takes about 1 minute. You can close this: the request waits on Home.", the transaction ID with "View in explorer", the button spins |
+| Added | the notice "Private address added." over the normal page |
+| Balance too low | the cost, "Try again", a card "Your address" with the copy button; the blue button is off |
+| 12 words, or a private key | "Needs a profile with 24 words"; no button that fails later |
+| Another private address on the ID | said in words, never replaced |
+
+- A request that holds a secret has no Home row. Its waiting text says "Keep this open" and not
+  "the request waits on Home".
+- Profile, "Private address" (after Connected apps): "Added", "Not added", "On its way", "Another on an
+  ID", and no value while it is not known. The page lists the IDs with their state. Only an ID that a
+  tap can help has a chevron.
+- Words: "private address" and "recovery phrase". Never "Z seed" or "zs1" in user text.
 
 ##### New ID and older login
 
