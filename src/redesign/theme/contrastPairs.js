@@ -124,7 +124,7 @@ export const PAIRS = [
   {fg: 'successSoft', bg: ROW, kind: 'text', where: 'Coin detail: incoming amount'},
   {fg: 'androidActive', bg: ANDROID_BAR, kind: 'text', where: 'Android tab bar: selected label'},
   // Round 2 (merge of main 9b7cea61): the transaction sheet (Money > a coin > a transaction row).
-  // Its fill is surface (Android, iOS before 26; iOS 26 Liquid Glass: a person checks).
+  // Its fill is the solid sheet colour.
   {fg: {color: 'textSecondary', opacity: 0.8}, bg: SHEET, kind: 'text', where: 'Transaction sheet: date, amount label, fiat value, row labels'},
   {fg: 'successSoft', bg: SHEET, kind: 'text', where: 'Transaction sheet: incoming amount'},
   {fg: 'highlight', bg: [...SHEET, 'fillPending'], kind: 'text', where: 'Transaction sheet: "Pending" badge'},

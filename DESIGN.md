@@ -100,6 +100,7 @@ same subject.
 | 2026-12-25 | Light mode (Max: "Grouped grey, but with the blue buttons ... that will be the light mode - dark mode we keep as is"): the app follows the phone's appearance setting, with no switch in the app. Light: a pale grey page, white cards and sheets, no outline and no shadow; every main button is blue (`#0A5FC6`) with a white label, the second button is neutral grey. Dark does not change, value for value. Replaces "Forced dark until light mode" (2026-12-16) and, for the light set only, the button colours of 2026-12-15. See [Light set](#light-set). |
 | 2026-12-25 | Valu blue in dark mode too (Max: "make dark mode blue too"): the start and lock screens, the onboarding, the backup flow and the HumanPass sheet have the blue background, and the logo is the real one on a white tile, as the app icon. All other dark values stay. See [Valu blue](#valu-blue). |
 | 2026-12-29 | The Share Request form for every request type (Max: "use the share request form for every type"): sign in, pay, claim funds, change an ID, sign data, an address for encrypted data, connect an app, back up to a card, the older login link, and more than one request in one link. One page, one blue button that names the result, then the result sheet. A second confirm sheet only for payments and ID changes; Share a credential keeps the confirm it has. No slide to confirm, no "Decline". A refusal shows in the sheet in plain words, not in an alert. A request that arrives while the wallet is locked or in its first setup waits and opens after it; the lock screen says "Unlock to open the request.". See [Request sheets](#request-sheets). |
+| 2026-12-30 | Small sheets are solid on iOS (Max): every partial sheet has the Valu sheet colour (`#292929`; light `#FFFFFF`), also on iOS 26 and later, because the heading and the blue button of the page behind showed through the glass. Replaces the glass part of the decision of 2026-12-11; the rest of it (the system sheet, its shape, grabber and dim) stays. The large sheets, the tab bar and the round glass buttons do not change. See [Sheet and alert](#sheet-and-alert). |
 
 ### Artboards
 
@@ -616,7 +617,7 @@ a full pill. Keep 24 so that the button matches the cards.
   - Hex overlay: SVG Gaussian blur (see [Onboarding background](#onboarding-background)).
 - The blobs are drawn stand-ins for "the real screen behind, blurred and
   darkened" (decision of 2026-11-25). Since 2026-12-11 the system sheet
-  draws the dim (and the Liquid Glass on iOS 26). Do not draw blobs.
+  draws the dim. Do not draw blobs.
 - The tab bar has an alpha fill but no backdrop blur in the designs.
 
 ## Icons
@@ -846,12 +847,11 @@ with `fitToContents`).
 Android 14 and older: both Android sheet paths set `sheetShouldOverflowTopInset`, only below API 35; without it react-native-screens never starts the enter transition there.
 Android 14 and older, keyboard: the window is not edge to edge, so no IME inset reaches a system sheet and it would stay under the keyboard. Below API 35 every in-app sheet is therefore the drawn sheet (`drawnSheet.js`, chosen by `sheetKind.js`), which rises by the Keyboard events; it has the same 28 dp corners, dim and Back. The tall credential sheets (detent 1.0) keep the system sheet and add the status bar height to their top padding below API 35.
 
-- iOS 26 and later: `UISheetPresentationController` with the system grabber
-  and a clear background, so the system Liquid Glass shows. The glass, the dim
-  and the keyboard are dark or light as the phone is set (see
-  [Character](#character)). No tint of our own.
-- iOS 15.1 to 18: the same system sheet with the Valu sheet colour (no
-  glass exists there). The version check is in app code (`HAS_GLASS`).
+- iOS, every version: `UISheetPresentationController` with the system grabber
+  and the solid Valu sheet colour (`sheet`: `#292929`, light `#FFFFFF`;
+  decision of 2026-12-30). No Liquid Glass: the page behind showed through.
+  The dim and the keyboard are dark or light as the phone is set (see
+  [Character](#character)).
 - Android: the Material 3 system bottom sheet, see
   [Platform: Android](#platform-android).
 - No half or full height detents: Max rejected them (content was cut). A
@@ -961,8 +961,8 @@ The 28 px sheet title has no style name in the export.
 
 Rules:
 
-- Do: let the system draw the dim behind the sheet. Do not add a blur, a tint
-  or a border of our own.
+- Do: let the system draw the dim behind the sheet. Do not add a blur or a
+  border of our own, and do not make the sheet see-through.
 - Do: put the positive action on top as the white primary button and the
   cancel action under it as a quiet second action: the text button, or the
   dark quiet button where the sheet needs a second full-width control

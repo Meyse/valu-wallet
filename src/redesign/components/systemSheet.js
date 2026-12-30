@@ -1,7 +1,6 @@
 // The in-app sheet as a system sheet (DESIGN.md, Sheet and alert; Platform: Android). Sheet.js uses it.
-// iOS: UISheetPresentationController that fits its content. iOS 26 and later: a clear background, so
-// the system Liquid Glass shows (dark or light, as the phone is set).
-// iOS 15.1 to 18: no glass exists, so the sheet gets the Valu sheet colour.
+// iOS: UISheetPresentationController that fits its content, in the solid Valu sheet colour on every
+// version (Max, 2026-12-30: no Liquid Glass, the page behind showed through).
 // Android: the Material 3 bottom sheet of react-native-screens (BottomSheetBehavior) that fits its
 // content: 28 top corners and the system scrim. Sheet.js draws the drag handle.
 // How: a react-native-screens ScreenStack with an empty root screen, and the sheet as a formSheet
@@ -20,8 +19,6 @@ import {themedStyles} from '../theme/theme';
 
 export const IOS = Platform.OS === 'ios';
 const IOS_MAJOR = IOS ? parseInt(String(Platform.Version), 10) : 0;
-// The version check is in app code: the same build runs on iOS 15.1 to 26.
-export const HAS_GLASS = IOS && IOS_MAJOR >= 26;
 // A sheet that fits its content needs iOS 16. iOS 15 gets the large detent: content is never cut.
 const DETENTS = IOS && IOS_MAJOR < 16 ? [1.0] : 'fitToContents';
 // A sheet that leaves reports that it is gone after this time at the latest, also when the system
@@ -319,5 +316,5 @@ export function ContextBridge({children}) {
 const useStyles = themedStyles(colors => ({
   fill: {flex: 1},
   clear: {backgroundColor: 'transparent'},
-  sheet: {backgroundColor: HAS_GLASS ? 'transparent' : colors.sheet},
+  sheet: {backgroundColor: colors.sheet},
 }));
