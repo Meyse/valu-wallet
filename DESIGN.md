@@ -1148,7 +1148,9 @@ The page, top to bottom:
   middle; a tap shows it in full. The payee of an invoice always shows in full.
 - Do: say that the ID goes along when a sign-in stands next to signed data, a
   shared credential or an address: "Your ID goes with it" in the row that says
-  where the answer goes. A share shows the ID in its row ("Share as").
+  where the answer goes. A share shows the ID in its row ("Share as"), and no
+  line on the page says it: the confirm sheet does, "… and your ID to:" (not
+  when the answer is only signed).
 - Do: show one request sheet at a time (`oneSheet.js`). A new link takes the
   place of the open sheet, which stays as a row on Home. A sheet that is checked,
   has a confirm sheet open, sends, shows its result, or can have no row (a link

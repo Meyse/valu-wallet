@@ -37,7 +37,6 @@ it('shows the app and the phone, offers only the ID that approved the phone, and
   await start({linked: [MAYA, PENNY]}, {who: PENNY});
   const request = await appSignIn();
   const {tree} = await openSheet(hexOf(request));
-  const page = textOf(tree);
   expect(find(tree, 'signin-app').props).toMatchObject({value: 'valuchat.VRSCTEST@', sub: 'Phone: cara.valuchat.VRSCTEST@'});
   expect(find(tree, 'request-id').props.accessibilityLabel).toContain(PENNY.fqn);
   expect(find(tree, 'request-id').props.onPress).toBeUndefined();

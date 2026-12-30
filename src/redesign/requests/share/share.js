@@ -5,7 +5,7 @@ import {useIdentityNamesOn} from '../../credentials/identityNames';
 import {assertRequestTimesValid, isNetworkFailure} from '../../credentials/credentialRequests';
 import {isExpired, leafValueKind} from '../../credentials/credentialFormat';
 import {listCredentials} from '../../credentials/credentialStore';
-import {firstPageFields, fieldsWord, groupSentFields, keyDataNote, nextStepLine, orderAskedFields, requestTopic} from '../../credentials/shareFields';
+import {firstPageFields, fieldsWord, groupSentFields, keyDataNote, nextStepLine, orderAskedFields, requestTopic, sendQuestion} from '../../credentials/shareFields';
 import {AlsoConfirms, CredentialRows, FieldGroups, FirstFields} from '../../credentials/shareParts';
 import {
   buildShareDetail,
@@ -21,7 +21,7 @@ import {
 } from '../../credentials/shareResponse';
 import {resolveIdentityName} from '../identity';
 import {PROBLEM, problemError} from '../problems';
-import {inSendTime} from '../requestFacts';
+import {hasSignIn, inSendTime} from '../requestFacts';
 
 const plain = message => Object.assign(new Error(message), {plain: true});
 const wordOf = item => (item?.card.kind === 'pass' ? 'pass' : 'credential');
@@ -143,9 +143,7 @@ export function confirm(a) {
     title: signOnly ? 'Sign answer?' : 'Send selected attributes?',
     body: signOnly
       ? 'Are you sure you want to sign your selected data for:'
-      : view.ask.partial
-        ? 'Are you sure you want to send your selected data to:'
-        : `Are you sure you want to send all ${fieldsWord(fieldsOf(a, item).length)} of your ${item.card.name} to:`,
+      : sendQuestion({name: view.ask.partial ? null : item.card.name, count: fieldsOf(a, item).length, withId: hasSignIn(a.request)}),
     facts: [],
     note: last ? nextStepLine(destination) : 'It goes out after the last step of this request.',
     button: !last ? 'Continue' : signOnly ? 'Sign' : 'Send',

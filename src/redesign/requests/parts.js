@@ -114,7 +114,7 @@ export function RequesterPage({name, signature = 'valid', signer, destination, e
         <View style={[styles.requesterTile, styles.requesterTileLarge]}>
           <Text style={[type.titleSmall, styles.text]}>{initialOf(name)}</Text>
         </View>
-        <Text style={[type.titleSmall, styles.text, styles.center]} accessibilityLabel={name}>
+        <Text style={[type.titleSmall, styles.text, styles.center]} accessibilityLabel={signature === 'valid' ? `${name}, signature valid` : name}>
           {breakAtDots(name)}
         </Text>
         {signature === 'valid' ? null : <Text style={[type.body, styles.muted]}>{SIGNATURE[signature]}</Text>}

@@ -26,7 +26,8 @@ import {idKey, parentOfIdentity, resolveIdentityName, systemOfChain} from '../re
 import {createSheetPages} from '../requests/pages';
 import {useHoldSheet} from '../requests/oneSheet';
 import {Choice, IdRow, RequesterPage, RequesterPill} from '../requests/parts';
-import {fieldsWord, firstPageFields, groupSentFields, keyDataNote, nextStepLine, orderAskedFields, requestTopic, sharedWithLine} from './shareFields';
+import {firstPageFields, groupSentFields, keyDataNote, nextStepLine, orderAskedFields, requestTopic, sendQuestion, sharedWithLine} from './shareFields';
+import {hasSignIn} from '../requests/requestFacts';
 import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, keptRequestsSettled, markAnswered, parseRequestHex, rememberRequest, rememberShare, requestAnswered, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {
   answeringIdentities,
@@ -593,9 +594,7 @@ export default function ShareRequest({navigation, route}) {
         body={
           signOnly
             ? 'Are you sure you want to sign your selected data for:'
-            : partial || !itemName
-              ? 'Are you sure you want to send your selected data to:'
-              : `Are you sure you want to send all ${fieldsWord(sentFields.length)} of your ${itemName} to:`
+            : sendQuestion({name: partial ? null : itemName, count: sentFields.length, withId: hasSignIn(request)})
         }
         testID="share-confirm"
         buttons={[

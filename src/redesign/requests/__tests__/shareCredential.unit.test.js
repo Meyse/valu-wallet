@@ -108,7 +108,7 @@ it('sign in, a private address and a credential: two pages, one confirm sheet, o
   expect(tree.root.findAllByType(require('../parts').InfoRow).map(r => [r.props.label, r.props.value, r.props.word])).toEqual([['First name', 'Alex', 'Required'], ['Last name', 'Sample', 'Required']]);
   expect(world.posts).toHaveLength(0);
   await press(tree, 'request-confirm');
-  expect(find(tree, 'request-confirm-sheet').props).toMatchObject({title: 'Send selected attributes?', body: 'Are you sure you want to send your selected data to:'});
+  expect(find(tree, 'request-confirm-sheet').props).toMatchObject({title: 'Send selected attributes?', body: 'Are you sure you want to send your selected data and your ID to:'});
   expect(textOf(tree)).toContain('Valu Wallet sends it to kaffee.example.');
   await press(tree, 'request-confirm-send');
   await until(() => find(tree, 'request-done'));
@@ -131,7 +131,7 @@ it('a whole credential as the first step: every field one level down, and the wo
   expect(find(tree, 'share-salt-note')).toBeTruthy();
   await act(async () => tree.root.findByType(require('../../credentials/SheetScreen').default).props.onBack());
   await press(tree, 'request-confirm');
-  expect(find(tree, 'request-confirm-sheet').props.body).toBe('Are you sure you want to send all 15 fields of your HumanPass (test) to:');
+  expect(find(tree, 'request-confirm-sheet').props.body).toBe('Are you sure you want to send all 15 fields of your HumanPass (test) and your ID to:');
   expect(find(tree, 'request-confirm-send').props.label).toBe('Continue');
   expect(textOf(tree)).toContain('It goes out after the last step of this request.');
   await press(tree, 'request-confirm-send');

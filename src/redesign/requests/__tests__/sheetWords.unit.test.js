@@ -2,11 +2,13 @@
 import React from 'react';
 import {Provider} from 'react-redux';
 import {act, create} from 'react-test-renderer';
-import {DataPacketRequestDetails, DataPacketRequestOrdinalVDXFObject} from 'verus-typescript-primitives';
+import {DataPacketRequestDetails, DataPacketRequestOrdinalVDXFObject, GenericRequest} from 'verus-typescript-primitives';
 
 jest.mock('axios', () => require('../testKit').mockAxios);
 jest.mock('../../../store', () => ({__esModule: true, default: require('../testKit').mockStore}));
-jest.mock('../../../utils/auth/authBox', () => require('../testKit').mockAuthBox);
+let mockStored = {};
+jest.mock('../../../utils/auth/authBox', () => ({...require('../testKit').mockAuthBox, requestAttestationData: async () => mockStored}));
+jest.mock('../../credentials/issuerSignature', () => ({...jest.requireActual('../../credentials/issuerSignature'), verifyIssuerSignature: async () => ({signed: true})}));
 jest.mock('../../../utils/nativeStore/attestationDataStorage', () => require('../testKit').mockFileStore);
 jest.mock('../../../utils/seedCrypt', () => ({decryptkey: (pw, text) => text}));
 jest.mock('../../../actions/actions/attestations/dispatchers/attestations', () => require('../testKit').mockAttestations);
@@ -16,12 +18,18 @@ jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
 import {Text} from '../../components/Text';
-import {closeSheets, find, hexOf, mockStore, openSheet, patchAuth, problemIn, press, resetWorld, signedRequest, signInDetail, textOf, until, world} from '../testKit';
+import {closeSheets, find, hexOf, idOf, KEYS, mockStore, openSheet, patchAuth, patchState, problemIn, press, resetWorld, signedRequest, signInDetail, textOf, until, world} from '../testKit';
+import {REPLY_TO} from '../chainKit';
 import * as requests from '../../credentials/credentialRequests';
 import {HomeRequests} from '../../credentials/HomeRequests';
 import {sheetIsHeld} from '../oneSheet';
 import {FactRow, IdRow, InfoRow, RequesterPill} from '../parts';
-import {answerRows, hasSignIn} from '../requestFacts';
+import {answerRows} from '../requestFacts';
+import ShareRequest from '../../credentials/ShareRequest';
+import {decodeHostedPacket, hostedBytes} from '../../credentials/credentialOffer';
+import {buildStoreEntry} from '../../credentials/credentialStore';
+import {describeCredential} from '../../credentials/credentialFormat';
+import {ATTESTATIONS_PROVISIONED} from '../../../utils/constants/attestations';
 
 const NAME = 'TestBob.antafri.VRSCTEST@';
 const HASH = 'ab'.repeat(32);
@@ -33,6 +41,7 @@ beforeEach(() => {
   unbind = requests.bindKeptRequests(resetWorld());
 });
 afterEach(async () => {
+  jest.useRealTimers();
   await closeSheets();
   if (tree) await act(async () => tree.unmount());
   tree = null;
@@ -49,6 +58,44 @@ const lineOf = words => {
   const node = tree.root.findAllByType(Text).find(n => [].concat(n.props.children).join('').replaceAll(ZWSP, '') === words);
   return {limit: node.props.numberOfLines, mode: node.props.ellipsizeMode, text: [].concat(node.props.children).join('')};
 };
+
+const packet = () => new DataPacketRequestOrdinalVDXFObject({data: new DataPacketRequestDetails({flags: DataPacketRequestDetails.FLAG_FOR_USERS_SIGNATURE, signableObjects: ['Hello']})});
+
+// First in the file: the clock goes back to before the pass expires, and a check does not end after a later time.
+describe('a sign-in next to a shared credential', () => {
+  it('a shared credential, alone and as a step: the confirm sheet says it', async () => {
+    const pass = require('../../credentials/__tests__/fixtures/humanpass-none.json');
+    const holder = {...idOf('holder', KEYS.user), iAddress: pass.recipient};
+    const share = GenericRequest.fromWalletDeeplinkUri(require('../../credentials/__tests__/fixtures/prove-18-none.json').deeplink).details[0];
+    const {mmrDescriptor, signatureData} = decodeHostedPacket(hostedBytes(pass.dataHex));
+    mockStored = buildStoreEntry({mmrDescriptor, signatureData, card: describeCredential(mmrDescriptor), recipientId: pass.recipient, now: 1});
+    // Before the pass of the fixture expires.
+    jest.useFakeTimers({advanceTimers: true, now: new Date('2026-12-10T12:00:00Z'), doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'hrtime', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'requestIdleCallback', 'cancelIdleCallback']});
+    world.linked = [holder];
+    world.chain = [holder];
+    patchState({attestation: {[ATTESTATIONS_PROVISIONED]: 'x'}});
+    const question = withId => `Are you sure you want to send all 15 fields of your HumanPass (test)${withId ? ' and your ID' : ''} to:`;
+    for (const withId of [true, false]) {
+      const signIn = withId ? [signInDetail()] : [];
+      const hex = hexOf(await signedRequest({details: [...signIn, share], encryptResponseToAddress: REPLY_TO}));
+      await act(async () => {
+        tree = create(<Provider store={mockStore}><ShareRequest navigation={{goBack: () => {}}} route={{params: {requestHex: hex}}} /></Provider>);
+      });
+      await until(() => find(tree, 'share-first-fields'));
+      await act(async () => tree.root.findAll(n => n.props.confirm?.testID === 'share-continue')[0].props.confirm.onPress());
+      expect(find(tree, 'share-confirm').props.body).toBe(question(withId));
+      await act(async () => tree.unmount());
+      tree = null;
+
+      const steps = await openSheet(hexOf(await signedRequest({details: [...signIn, share, packet()], encryptResponseToAddress: REPLY_TO})));
+      await press(steps.tree, 'request-confirm');
+      await until(() => find(steps.tree, 'share-first-fields'));
+      await press(steps.tree, 'request-confirm');
+      expect(find(steps.tree, 'request-confirm-sheet').props.body).toBe(question(withId));
+      await closeSheets();
+    }
+  }, 30000);
+});
 
 describe('long names and values', () => {
   it('a sentence with a long name wraps, and is no button that opens it', async () => {
@@ -86,7 +133,6 @@ describe('long names and values', () => {
 });
 
 describe('a sign-in next to something else: the page says that the ID goes along', () => {
-  const packet = () => new DataPacketRequestOrdinalVDXFObject({data: new DataPacketRequestDetails({flags: DataPacketRequestDetails.FLAG_FOR_USERS_SIGNATURE, signableObjects: ['Hello']})});
   it('sign data', async () => {
     const both = await openSheet(hexOf(await signedRequest({details: [signInDetail(), packet()]})));
     expect(rowIn(both.tree, 'sign-sent').accessibilityLabel).toBe('Sent to, kaffee.example, Your ID goes with it');
@@ -97,9 +143,6 @@ describe('a sign-in next to something else: the page says that the ID goes along
     const [sent] = answerRows({destination: {kind: 'post', host: 'a.b'}, encrypted: true, withId: true});
     expect(sent.sub).toBe('Your ID goes with it. The content is encrypted, your ID is not');
     expect(answerRows({destination: {kind: 'none'}, withId: true, what: 'Signatures'})[0].sub).toBeNull();
-  });
-  it('a sign-in next to a shared credential: the ID goes along', () => {
-    expect([hasSignIn({details: [signInDetail()]}), hasSignIn({details: []})]).toEqual([true, false]);
   });
 });
 
