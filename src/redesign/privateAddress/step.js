@@ -14,7 +14,7 @@ import {dropUpdate, noteUpdate, sameId, sentUpdates} from './store';
 export const REFUSED = {
   words: {title: 'Needs a profile with 24 words', text: 'A private address needs a profile whose recovery phrase has 24 words. Open such a profile, or add one, then try again.'},
   other: {title: 'Other private address', text: 'This ID has another private address, which is not from this profile. Valu Wallet does not replace it.'},
-  shared: {title: 'More signatures needed', text: 'This ID needs more signatures than this profile can give. Valu Wallet cannot collect signatures from other wallets, so it cannot add a private address to this ID.'},
+  shared: {title: 'More signatures needed', text: 'This ID needs more than one signature for each change. Valu Wallet can give only one, so it cannot add a private address to this ID.'},
   // A private seed of its own, from the old screens: the recovery phrase does not bring it back.
   ownSeed: {title: 'Not from your recovery phrase', text: 'The private address of this profile was set up apart from its recovery phrase, so the phrase does not bring it back. Valu Wallet does not add it to an ID.'},
 };
@@ -31,7 +31,7 @@ export function gapsOf(onChain, own) {
 
 const api = () => require('../../utils/api/channels/vrpc/callCreators');
 // The confirmed state of the ID: {address, revoked, shared}. address: its private address, or null. shared: it needs more
-// than one signature, and this profile does not have all of them.
+// than one signature, and the update signs with one key (sendUpdate in requests/changeId/update.js).
 export async function readIdentity({systemID, iAddress}) {
   const VrpcProvider = require('../../utils/vrpc/vrpcInterface').default;
   const {CoinDirectory} = require('../../utils/CoinData/CoinDirectory');
@@ -40,13 +40,8 @@ export async function readIdentity({systemID, iAddress}) {
   VrpcProvider.initEndpoint(coin.system_id, coin.vrpc_endpoints[0]);
   const found = await getIdentity(systemID, iAddress);
   if (found?.error || found?.result?.identity?.identityaddress !== iAddress) throw Object.assign(new Error('The ID could not be read.'), {rpc: found?.error});
-  const {privateaddress, primaryaddresses, minimumsignatures} = found.result.identity;
-  const mine = require('../requests/changeId/update').walletAddresses(coin);
-  return {
-    address: privateaddress || null,
-    revoked: found.result.status === 'revoked',
-    shared: minimumsignatures > 1 && primaryaddresses.filter(a => mine.includes(a)).length < minimumsignatures,
-  };
+  const {privateaddress, minimumsignatures} = found.result.identity;
+  return {address: privateaddress || null, revoked: found.result.status === 'revoked', shared: minimumsignatures > 1};
 }
 
 // An update that went out before: 'added' (the ID has it), 'waiting', or 'over' (it can never confirm any more).

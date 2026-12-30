@@ -261,6 +261,13 @@ describe('a link with a VerusID', () => {
     expect(find(tree, 'request-done').props.body).toContain('Send nothing to gift.VRSCTEST@ before that.');
   });
 
+  it('says that the private address goes away also when the server leaves it out of its answer', async () => {
+    give(KEY, {sats: 100000000});
+    delete giveIdentity(KEY, {z: Z1}).identity.privateaddress;
+    const {tree} = await open(await link());
+    expect(textOf(tree)).toContain('The claim removes the private address');
+  });
+
   it('does not say that a private address goes away when the ID has none', async () => {
     give(KEY, {sats: 100000000});
     giveIdentity(KEY);

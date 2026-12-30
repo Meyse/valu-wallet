@@ -6,7 +6,7 @@ import {gapsOf, readIdentity} from './step';
 import {sameId, sentUpdates} from './store';
 
 // state: 'added', 'missing' (a tap can add it), 'cannot' (it has none, and this profile cannot add one), 'waiting' (sent),
-// 'revoked' (it has none, and cannot get one while it is revoked), 'shared' (it has none, and other wallets must sign too),
+// 'revoked' (it has none, and cannot get one while it is revoked), 'shared' (it has none, and needs more than one signature),
 // 'other' (an address that is not this profile's) or 'unknown' (the network did not say).
 export const STATE_WORDS = {
   added: 'Added',
@@ -14,7 +14,7 @@ export const STATE_WORDS = {
   cannot: 'Not added',
   waiting: 'On its way',
   revoked: 'Revoked',
-  shared: 'Not added. This ID needs signatures from other wallets too.',
+  shared: 'Not added. This ID needs more than one signature.',
   other: 'Has another private address, not from this profile',
   unknown: 'Could not be checked',
 };

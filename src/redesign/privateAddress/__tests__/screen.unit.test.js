@@ -205,22 +205,14 @@ it('a revoked ID without an address says that it is revoked, and a tap does noth
   await until(() => rowValue() === 'Not added');
 });
 
-it.each([['one key of two', false], ['both keys', true]])('an ID that needs two signatures, and the profile has %s', async (name, can) => {
+it('an ID that needs two signatures: a tap does nothing, the row says why, and a request ends the same way', async () => {
   start({linked: [MAYA]});
-  // The profile has WALLET and, in the second case, one more address.
-  const other = rAddress(KEYS.stranger);
-  if (can) {
-    const {activeAccount} = mockStore.getState().authentication;
-    const at = activeAccount.keys.VRSCTEST;
-    patchAuth({activeAccount: {...activeAccount, keys: {...activeAccount.keys, VRSCTEST: {...at, vrpc: {...at.vrpc, addresses: [...at.vrpc.addresses, other]}}}}});
-  }
-  register(MAYA, KEYS.user, {primary: [WALLET, other], more: {minimumsignatures: 2}});
+  register(MAYA, KEYS.user, {primary: [WALLET, rAddress(KEYS.stranger)], more: {minimumsignatures: 2}});
   await show(PrivateAddressScreen);
   await until(() => rowOf(MAYA));
-  if (can) return expect(rowOf(MAYA)).toMatchObject({accessibilityRole: 'button', accessibilityLabel: `${MAYA.fqn}, Not added`});
-  expect(rowOf(MAYA)).toMatchObject({onPress: undefined, accessibilityRole: 'text', accessibilityHint: undefined, accessibilityLabel: `${MAYA.fqn}, Not added. This ID needs signatures from other wallets too.`});
+  expect(rowOf(MAYA)).toMatchObject({onPress: undefined, accessibilityRole: 'text', accessibilityHint: undefined, accessibilityLabel: `${MAYA.fqn}, Not added. This ID needs more than one signature.`});
   expect(find(tree, 'private-retry')).toBeUndefined();
-  // The step of a request ends the same way: refused, with nothing to try again.
+  // The step of a request: refused, with nothing to try again.
   const found = await checkStep({systemID: TESTNET, identity: MAYA});
   expect(found).toMatchObject({refused: REFUSED.shared});
   expect(found.id).toBeUndefined();

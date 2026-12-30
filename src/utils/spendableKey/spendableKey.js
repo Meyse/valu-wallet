@@ -1300,6 +1300,7 @@ const buildSweepTransaction = async ({
   };
 };
 
+// Returns whether the ID, as it is on the chain, loses a private address with this.
 const applyClaimedIdentityAddresses = ({
   identity,
   destinationAddress,
@@ -1307,6 +1308,7 @@ const applyClaimedIdentityAddresses = ({
   removePrivateAddress,
 }) => {
   assertGiftIdentitySupported(identity);
+  const removesPrivateAddress = !privateAddress && !!removePrivateAddress && !!identity.privateAddresses?.length;
   identity.setPrimaryAddresses([destinationAddress]);
 
   if (privateAddress) {
@@ -1314,6 +1316,7 @@ const applyClaimedIdentityAddresses = ({
   } else if (removePrivateAddress) {
     identity.privateAddresses = [];
   }
+  return removesPrivateAddress;
 };
 
 // Replacing the primary key gives the wallet the whole identity only if it controls its own recovery and
@@ -1348,7 +1351,7 @@ const buildCombinedIdentityAndSweepTransaction = async ({
     includesIdentityUpdate: true,
   });
 
-  applyClaimedIdentityAddresses({
+  const removesPrivateAddress = applyClaimedIdentityAddresses({
     identity: updatableIdentity.identity,
     destinationAddress,
     privateAddress,
@@ -1387,6 +1390,7 @@ const buildCombinedIdentityAndSweepTransaction = async ({
       identityAddress: identity.identityAddress,
       fullyQualifiedName: identity.fullyQualifiedName,
     },
+    removesPrivateAddress,
     outputs: [
       ...toOutputSummaries(outputs),
       ...getIdentityBalanceOutputSummaries(
@@ -1415,7 +1419,7 @@ const buildIdentityTransactionWithIdentityFee = async ({
     identity.result,
   );
 
-  applyClaimedIdentityAddresses({
+  const removesPrivateAddress = applyClaimedIdentityAddresses({
     identity: updatableIdentity.identity,
     destinationAddress,
     privateAddress,
@@ -1459,6 +1463,7 @@ const buildIdentityTransactionWithIdentityFee = async ({
       identityAddress: identity.identityAddress,
       fullyQualifiedName: identity.fullyQualifiedName,
     },
+    removesPrivateAddress,
     outputs: [
       ...changeOutputs,
       ...getIdentityBalanceOutputSummaries(system, identity, feeUtxos),
