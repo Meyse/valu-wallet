@@ -18,8 +18,10 @@ export default function StepNotices({step, why}) {
   }
   const again = {label: 'Try again', onPress: step.retry, testID: 'private-retry'};
   if (phase === 'failed') return <Notice testID="private-failed" text={step.text} action={again} />;
+  // The screen looked again and still says that something is missing.
+  if (phase === 'nothing') return <Notice testID="private-unclear" text="The private address could not be checked. Try again." action={again} />;
   if (phase === 'refused') return <Notice testID="private-refused" text={step.text} />;
-  if (phase !== 'offer') return null;
+  if (phase !== 'offer' || (!why && !error)) return null;
   return (
     <>
       <Notice testID={error ? 'private-error' : 'private-why'} text={error ? error.text : why} action={error ? again : null} />

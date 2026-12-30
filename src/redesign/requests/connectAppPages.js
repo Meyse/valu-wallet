@@ -83,7 +83,7 @@ export function ConnectPage({flow: f, requester, openDetail, step}) {
       {step ? (
         <StepNotices
           step={step}
-          why={f.addPrivate?.identity ? `${f.identityName} has no private address. The connection is saved encrypted on your ID, so your ID needs one.` : 'This profile has no private address. The connection is saved encrypted, so it needs one.'}
+          why={step.needsId ? `${f.identityName} has no private address. The connection is saved encrypted on your ID, so your ID needs one.` : 'This profile has no private address. The connection is saved encrypted, so it needs one.'}
         />
       ) : null}
       {f.lookupError ? <Notice testID="connect-lookup-error" text={f.lookupError} action={{label: 'Try again', onPress: f.retry, testID: 'connect-lookup-retry'}} /> : null}
@@ -150,7 +150,9 @@ export function ConnectPage({flow: f, requester, openDetail, step}) {
             tone={gift.used ? 'action' : 'quiet'}
             label="Gift from the app"
             value={
-              !gift.used
+              gift.waits
+                ? 'Checked after your profile has a private address.'
+                : !gift.used
                 ? 'You are already connected to this app. The gift stays with the app.'
                 : gift.locked
                   ? 'It needs a password.'
@@ -162,7 +164,7 @@ export function ConnectPage({flow: f, requester, openDetail, step}) {
                         ? 'It could not be checked.'
                         : 'It pays for this connection.'
             }
-            onPress={() => openDetail({page: 'gift'})}
+            onPress={gift.waits ? undefined : () => openDetail({page: 'gift'})}
             testID="connect-gift"
           />
         ) : null}

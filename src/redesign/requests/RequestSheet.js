@@ -453,6 +453,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
     // A request that holds a secret has no row on Home. (Connect app keeps its own.)
     closing: secret && !ownFlow ? 'link' : 'home',
     onAdded: () => (flow ? flow.retry() : lookAgain()),
+    onNothing: () => flow?.retry(),
   });
   const waitsForSteps = !problem && !asksNewId && ready && idReady && !run?.unfinished() && !check.late && steps.some((s, p) => !isLoaded(p));
   const loading = !problem && (!ready || !idReady || waitsForSteps || !!flow?.loading);

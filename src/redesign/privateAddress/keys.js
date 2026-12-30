@@ -4,8 +4,9 @@
 // address back (logic/recoverySecret.js). No other seed is ever made here.
 // Seeds and keys stay inside this file: nothing returns, logs or keeps one.
 import store from '../../store';
-import {updateAccountKeys} from '../../actions/actionCreators';
+import {setAccounts, updateAccountKeys} from '../../actions/actionCreators';
 import {captureSessionScope, scopeSessionAction, sessionScopeIsCurrent} from '../../actions/actions/updates/sessionRequests';
+import {updateUsers} from '../../utils/asyncStore/authDataStorage';
 import {requestPassword, requestSeeds} from '../../utils/auth/authBox';
 import {DLIGHT_PRIVATE, ELECTRUM, IS_PBAAS} from '../../utils/constants/intervalConstants';
 import {CoinDirectory} from '../../utils/CoinData/CoinDirectory';
@@ -75,6 +76,22 @@ export async function ownPrivateAddress(systemID) {
 // The coins that get a private key when a profile opens (UserData.js authenticateAccount).
 const takesKey = coin => coin.compatible_channels?.includes(DLIGHT_PRIVATE) || (coin.testnet && coin.tags?.includes(IS_PBAAS));
 
+// Writes the seed to the record of the profile, in one step under the lock of the profile list. A password change can have
+// ended while this one waited: the password must still open the main seed there, else the profile would hold two seeds that
+// no single password opens. A seed that is there already stays: only the same words count.
+const saveSeed = ({accountHash}, primary, password) =>
+  updateUsers(async users => {
+    const user = users.find(u => u.accountHash === accountHash);
+    if (!user || decryptkey(password, user.encryptedKeys[ELECTRUM]) !== primary) throw Object.assign(new Error('The profile changed.'), {code: 'SESSION_CHANGED'});
+    const there = user.encryptedKeys[DLIGHT_PRIVATE];
+    if (there != null) {
+      if (decryptkey(password, there) !== primary) throw new Error('This profile has another private seed.');
+      return users;
+    }
+    const added = await encryptkey(password, primary);
+    return users.map(u => (u === user ? {...u, encryptedKeys: {...u.encryptedKeys, [DLIGHT_PRIVATE]: added}} : u));
+  });
+
 // Saves the private seed (once) and loads its keys into the open profile, so requests can use them at once. Safe to run
 // again: what is saved stays, and only what is missing is done. The keys are made before anything is saved.
 export async function addPrivateSeed(systemID) {
@@ -96,14 +113,10 @@ export async function addPrivateSeed(systemID) {
     };
     assertSession(scope);
   }
-  const {accountHash} = accountNow();
-  if (!saved) {
-    const {addEncryptedKey} = require('../../actions/actions/UserData');
-    store.dispatch(await addEncryptedKey(accountHash, DLIGHT_PRIVATE, primary, password));
-  }
+  const users = await saveSeed(scope, primary, password);
+  store.dispatch(scopeSessionAction(setAccounts(users), scope));
   assertSession(scope);
-  const {encrypted} = await readSeeds(scope);
-  if (!encrypted) throw new Error('The private seed was not saved.');
+  const encrypted = users.find(u => u.accountHash === scope.accountHash).encryptedKeys[DLIGHT_PRIVATE];
   const {keys} = accountNow();
   const next = {...keys};
   for (const [id, key] of Object.entries(made)) next[id] = {...keys[id], [DLIGHT_PRIVATE]: key};

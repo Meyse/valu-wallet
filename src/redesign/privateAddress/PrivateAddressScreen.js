@@ -114,6 +114,10 @@ export default function PrivateAddressScreen({navigation}) {
       setTapped(null);
       again();
     },
+    onNothing: () => {
+      setTapped(null);
+      again();
+    },
   });
   // One tap leads to the confirm sheet: the step looks first, then asks.
   const asks = useRef(false);
@@ -125,9 +129,11 @@ export default function PrivateAddressScreen({navigation}) {
     asks.current = false;
     tapRef.current();
   }, [phase]);
-  // The step sent it: the list says so too.
+  // The step sent it, or it is over (it can end without the block too): the list says so.
+  const before = useRef(null);
   useEffect(() => {
-    if (phase === 'waiting') setRound(n => n + 1);
+    if (phase === 'waiting' || before.current === 'waiting') setRound(n => n + 1);
+    before.current = phase;
   }, [phase]);
   const start = next => {
     if (step.busy) return;

@@ -31,6 +31,8 @@ import {setAccounts, setCoinList, signIntoAuthenticatedAccount, signOut} from '.
 import {hashAccountId} from '../../../utils/crypto/hash';
 import {requestPrivKey, requestSeeds} from '../../../utils/auth/authBox';
 import {backupLosesPrivateKey, newBackupId, openCloudBackup, listCloudBackups, saveCloudBackup} from '../../../utils/cloudBackup/cloudBackup';
+import {SecureStorage} from '../../../utils/keychain/secureStore';
+import {decryptkey} from '../../../utils/seedCrypt';
 import {setKdfBackend} from '../../../utils/crypto/kdf';
 import {createProfileFromSeed} from '../../../utils/profile/createProfileFromSeed';
 import {buildWalletBackupOrdinal, walletBackupOrdinalToMnemonic} from '../../../utils/walletBackup/walletBackup';
@@ -106,6 +108,36 @@ it('goes on with a seed that was saved but not loaded', async () => {
   expect(await ownPrivateAddress(TESTNET)).toMatchObject({loaded: false, saved: true, fromWords: true});
   await addPrivateSeed(TESTNET);
   expect(await ownPrivateAddress(TESTNET)).toMatchObject({loaded: true});
+});
+
+it('saves nothing when the password changes at the same time: one password still opens the whole profile', async () => {
+  await profile(WORDS);
+  const {resetUserPwd} = require('../../../utils/asyncStore/authDataStorage');
+  const {accountHash} = account();
+  // Both start with the old password; the change is first in the queue of the storage.
+  const change = resetUserPwd(accountHash, 'a new password', PASSWORD);
+  await expect(addPrivateSeed(TESTNET)).rejects.toMatchObject({code: 'SESSION_CHANGED'});
+  await change;
+  const {encryptedKeys} = await userNamed('Profile 1');
+  expect(decryptkey('a new password', encryptedKeys.electrum)).toBe(WORDS);
+  expect(encryptedKeys.dlight_private ?? null).toBeNull();
+  // The next try, after an unlock with the new password.
+  await unlock(await userNamed('Profile 1'), 'a new password');
+  await addPrivateSeed(TESTNET);
+  expect(decryptkey('a new password', (await userNamed('Profile 1')).encryptedKeys.dlight_private)).toBe(WORDS);
+});
+
+it('goes on when the seed was written but the app was not told', async () => {
+  await profile(WORDS);
+  const write = SecureStorage.setItem;
+  const spy = jest.spyOn(SecureStorage, 'setItem').mockImplementationOnce(async (...a) => {
+    await write.apply(SecureStorage, a);
+    throw new Error('no answer');
+  });
+  await expect(addPrivateSeed(TESTNET)).rejects.toThrow('no answer');
+  spy.mockRestore();
+  await addPrivateSeed(TESTNET);
+  expect(await ownPrivateAddress(TESTNET)).toMatchObject({loaded: true, saved: true});
 });
 
 it('saves nothing when the key cannot be made', async () => {

@@ -275,13 +275,15 @@ export const WORDS = `${'abandon '.repeat(23)}art`;
 export const WORDS_12 = `${'abandon '.repeat(11)}about`;
 export const OTHER_Z = Z(8).toAddressString();
 export {WALLET_Z};
-// For the private address step (privateAddress/), in place of actions/actions/UserData: the saved record of the account.
-export const mockUserData = {
-  addEncryptedKey: async (accountHash, channel, seed) => {
+// For the private address step (privateAddress/), in place of utils/asyncStore/authDataStorage: the saved profile records.
+export const mockUserStorage = {
+  updateUsers: async updater => {
     if (chain.seedFails) throw new Error('disk full');
-    chain.savedSeeds.push(channel);
-    const {accounts} = mockStore.getState().authentication;
-    return {type: 'SET_ACCOUNTS', payload: {accounts: accounts.map(a => ({...a, encryptedKeys: {...a.encryptedKeys, [channel]: seed}}))}};
+    const {accounts, activeAccount} = mockStore.getState().authentication;
+    const before = accounts.map(a => ({...a, encryptedKeys: a.encryptedKeys ?? activeAccount.seeds}));
+    const after = await updater(before);
+    if (after !== before) chain.savedSeeds.push('dlight_private');
+    return after;
   },
 };
 export const putPrivate = (who, z) => register(who, KEYS.user, {z});

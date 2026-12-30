@@ -11,7 +11,7 @@ jest.mock('react-native-verus', () => require('../../requests/chainKit').mockSap
 jest.mock('../../../utils/nativeStore/attestationDataStorage', () => require('../../requests/testKit').mockFileStore);
 jest.mock('../../../utils/seedCrypt', () => ({decryptkey: (pw, text) => text, encryptkey: async (pw, text) => text}));
 jest.mock('../../../actions/actions/attestations/dispatchers/attestations', () => require('../../requests/testKit').mockAttestations);
-jest.mock('../../../actions/actions/UserData', () => require('../../requests/chainKit').mockUserData);
+jest.mock('../../../utils/asyncStore/authDataStorage', () => require('../../requests/chainKit').mockUserStorage);
 jest.mock('../../../actions/actions/coins/Coins', () => ({setUserCoins: () => ({type: 'SET_USER_COINS'})}));
 jest.mock('../../../actions/actions/channels/dlight/dispatchers/LightWalletReduxManager', () => ({initDlightWallet: jest.fn(async () => {})}));
 jest.mock('../../../actions/actions/intervals/dispatchers/lifecycleManager', () => ({refreshActiveChainLifecycles: jest.fn()}));
@@ -67,6 +67,26 @@ it('says of each ID what the chain says, and a tap on the one that has none adds
   await until(() => rowOf(MAYA));
   await until(() => states(MAYA)[0] === 'Added');
   expect(chain.sent).toHaveLength(1);
+});
+
+it('an update that the network never took: the ID can be tapped again after its last block', async () => {
+  start();
+  const look = jest.spyOn(require('react-native').AppState, 'addEventListener').mockImplementation(() => ({remove: () => {}}));
+  await show(PrivateAddressScreen);
+  await until(() => rowOf(MAYA));
+  await press(tree, `private-id-${MAYA.iAddress}`);
+  await until(() => find(tree, 'private-confirm'));
+  await press(tree, 'private-confirm-add');
+  await until(() => states(MAYA)[0] === 'On its way' && find(tree, 'private-waiting'));
+  chain.waiting.splice(0).forEach(txid => chain.txs.delete(txid));
+  mine(40);
+  // The app reuses a height for one second.
+  require('../../../utils/vrpc/vrpcInterface').default.lastNetworkResponseTimes.clear();
+  await act(async () => look.mock.calls.filter(([n]) => n === 'change').forEach(([, fn]) => fn('active')));
+  await until(() => states(MAYA)[0] === 'Not added' && rowOf(MAYA).onPress);
+  await press(tree, `private-id-${MAYA.iAddress}`);
+  await until(() => find(tree, 'private-confirm'));
+  look.mockRestore();
 });
 
 it('offers nothing to a profile with 12 words, and says why', async () => {

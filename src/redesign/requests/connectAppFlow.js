@@ -248,13 +248,18 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
       // The words are read only when an ID or the profile lacks its private address.
       const loaded = needsKeys ? null : loadedPrivateAddress(systemId);
       const own = loaded && found.every(r => !r || r.identity.privateaddress) ? {address: loaded, loaded: true, fromWords: true} : await ownPrivateAddress(systemId).catch(() => null);
-      return {own, ids: new Map(askable.map((identityID, i) => [identityID, found[i] && (refusalOf(found[i], held) ?? privateGap(found[i], own, needsKeys))]))};
+      return {
+        own,
+        // An ID that could not be read, in a profile without its key: the step reads it again, and can say so.
+        ids: new Map(askable.map((identityID, i) => [identityID, found[i] ? refusalOf(found[i], held) ?? privateGap(found[i], own, needsKeys) : needsKeys ? {adds: true, unread: true} : null])),
+      };
     });
   });
   // The last answer stays while a later look runs, so the chosen ID does not change under the user.
   const lastRefusals = useRef(null);
   if (refusals.data) lastRefusals.current = refusals.data;
   const foundOf = id => (id?.systemID === systemId && !gifted.has(keyOf(systemId, id.identityID)) ? lastRefusals.current?.ids.get(id.identityID) ?? null : null);
+  const giftWaits = needsKeys && review?.hasGift === true;
   const refusedBy = id => foundOf(id)?.refused ?? null;
   const addsTo = id => foundOf(id)?.adds === true;
   const picked = chosen ?? (review?.selectedIdentity || null) ?? null;
@@ -277,7 +282,8 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   // An ID that can connect as it is comes before one that only lacks the private address.
   const defaultsOf = fits => getAuthorizationSelectionDefaults({...review, offers: (review.offers || []).filter(o => o.role !== AUTHORITY || fits({identityID: o.identityID, systemID: o.systemID || systemId}))}, gift, identities.filter(i => i.isStorage || fits(i)), giftChosen ? [] : connections, giftUsed);
   const defaults = (() => {
-    if (!look || !connections || !giftReady || identities === EMPTY_IDENTITIES) return null;
+    // A gift can bring the ID, and it is opened only after the profile has its key.
+    if (!look || !connections || !giftReady || giftWaits || identities === EMPTY_IDENTITIES) return null;
     const first = defaultsOf(i => !refusedBy(i) && !addsTo(i));
     const ready = identities.some(i => !i.isStorage && i.systemID === systemId && !refusedBy(i) && !addsTo(i));
     return first.user || ready ? first : defaultsOf(i => !refusedBy(i));
@@ -678,7 +684,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
         if (sameId(item, identity) || !isFree(item.systemID, item.identityID)) return;
       } else if (item.systemID !== system || storageKeys.has(key) || (field === 'user' && !mayAnswer(item))) return;
       const c = field === 'user' ? connectionOf(item) : null;
-      list.set(key, {key, identityID: item.identityID, systemID: item.systemID, name: item.title ?? nameOf(item.identityID, item.systemID), refused: field === 'user' ? refusedBy(item) : null, detail: field === 'user' && addsTo(item) ? 'No private address yet. You can add one.' : c ? (c.instance ? 'Already connected to this phone' : 'Already connected to this app') : detail});
+      list.set(key, {key, identityID: item.identityID, systemID: item.systemID, name: item.title ?? nameOf(item.identityID, item.systemID), refused: field === 'user' ? refusedBy(item) : null, detail: field === 'user' && addsTo(item) && !foundOf(item).unread ? 'No private address yet. You can add one.' : c ? (c.instance ? 'Already connected to this phone' : 'Already connected to this app') : detail});
     };
     identities.forEach(i => add(i, networkName(i.systemID)));
     const roles = {user: [AUTHORITY], storageIdentity: [STORAGE], revocationIdentity: [AUTHORITY, REVOCATION], recoveryIdentity: [AUTHORITY, RECOVERY]}[field];
@@ -703,7 +709,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
   // gets only that first when a gift can bring the ID, or when the payment for storage went out before.
   const ownPrivate = lastRefusals.current?.own ?? null;
   const canAdd = !ownPrivate || ownPrivate.fromWords;
-  const onlyProfile = needsKeys && canAdd && !looking && (locked || review.hasGift === true);
+  const onlyProfile = needsKeys && canAdd && !looking && (locked || giftWaits);
   const addPrivate = onlyProfile ? {systemID: systemId, identity: null} : lacksPrivate ? {systemID: systemId, identity: {iAddress: identity.identityID, name: nameOf(identity.identityID, identity.systemID)}} : null;
   // Only the first look hides the page. A later one (the gift is taken or left) keeps the open page.
   const settled = useRef(false);
@@ -820,6 +826,7 @@ export function useConnectFlow({request, hex, opened, sessionScope, close}) {
     giftedUser,
     gift: review?.hasGift ? {
           used: giftUsed && !signingIn,
+          waits: giftWaits && !locked,
           plan: giftOpen ? gift : null,
           locked: giftLocked,
           loading: giftLookup.loading,

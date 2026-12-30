@@ -11,7 +11,7 @@ jest.mock('react-native-verus', () => require('../../requests/chainKit').mockSap
 jest.mock('../../../utils/nativeStore/attestationDataStorage', () => require('../../requests/testKit').mockFileStore);
 jest.mock('../../../utils/seedCrypt', () => ({decryptkey: (pw, text) => text, encryptkey: async (pw, text) => text}));
 jest.mock('../../../actions/actions/attestations/dispatchers/attestations', () => require('../../requests/testKit').mockAttestations);
-jest.mock('../../../actions/actions/UserData', () => require('../../requests/chainKit').mockUserData);
+jest.mock('../../../utils/asyncStore/authDataStorage', () => require('../../requests/chainKit').mockUserStorage);
 jest.mock('../../../actions/actions/coins/Coins', () => ({setUserCoins: () => ({type: 'SET_USER_COINS'})}));
 jest.mock('../../../actions/actions/channels/dlight/dispatchers/LightWalletReduxManager', () => ({initDlightWallet: jest.fn(async () => {})}));
 jest.mock('../../../actions/actions/intervals/dispatchers/lifecycleManager', () => ({refreshActiveChainLifecycles: jest.fn(), clearChainLifecycle: jest.fn()}));
@@ -20,8 +20,8 @@ jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => require('../../requests/testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
-import {chain, connectRequest, identityNow, MAYA, mine, OTHER_Z, pay, putPrivate, rAddress, register, KEYS, resetChain, WALLET, WALLET_Z, WORDS_12} from '../../requests/chainKit';
-import {closeSheets, find, hexOf, mockStore, openSheet, press, problemIn, textOf, until} from '../../requests/testKit';
+import {chain, connectRequest, GIFTED, identityNow, makeGift, MAYA, mine, OTHER_Z, pay, putPrivate, rAddress, register, KEYS, resetChain, WALLET, WALLET_Z, WORDS_12} from '../../requests/chainKit';
+import {closeSheets, find, hexOf, mockStore, openSheet, press, problemIn, textOf, until, world} from '../../requests/testKit';
 import * as requests from '../../credentials/credentialRequests';
 import {initDlightWallet} from '../../../actions/actions/channels/dlight/dispatchers/LightWalletReduxManager';
 
@@ -182,12 +182,57 @@ it('stops when the ID gets another private address between the review and the se
 it('is free and at once when the ID has the address of these words already', async () => {
   start({z: WALLET_Z});
   const tree = await openOffer();
+  // The ID has one: only the profile lacks it.
+  expect(props(tree, 'private-why').text).toContain('This profile has no private address.');
   await toConfirm(tree);
   expect(props(tree, 'private-confirm').body).toBe('Valu Wallet adds it to your profile.');
   expect(facts(tree)).toEqual([['Made from', 'Your recovery phrase']]);
   await press(tree, 'private-confirm-add');
   await until(() => button(tree)?.label === 'Connect app' && !button(tree).disabled);
   expect(chain.sent).toHaveLength(0);
+});
+
+it('with a gift: first the free part for the profile, then the ID of the gift connects', async () => {
+  start({funds: 0});
+  const {gift} = await makeGift({identity: GIFTED});
+  const tree = await openOffer(await connectRequest({gift}));
+  expect(props(tree, 'private-why').text).toBe('This profile has no private address. The connection is saved encrypted, so it needs one.');
+  expect(textOf(tree)).not.toContain('already connected');
+  await toConfirm(tree);
+  expect(props(tree, 'private-confirm').body).toBe('Valu Wallet adds it to your profile.');
+  await press(tree, 'private-confirm-add');
+  await until(() => button(tree)?.label === 'Connect app' && !button(tree).disabled);
+  expect(props(tree, 'request-id').accessibilityLabel).toContain(GIFTED.fqn);
+  expect(chain.sent).toHaveLength(0);
+});
+
+it('offers a retry when the ID cannot be read, and goes on after it', async () => {
+  start();
+  const read = world.node.getidentity;
+  world.node = {...world.node, getidentity: params => {
+    if (params[0] === MAYA.iAddress) throw Object.assign(new Error('Loading block index'), {code: -28});
+    return read(params);
+  }};
+  const {tree} = await openSheet(hexOf(await connectRequest()));
+  await until(() => find(tree, 'private-failed'));
+  world.node = {...world.node, getidentity: read};
+  await press(tree, 'private-retry');
+  await offered(tree);
+});
+
+it('confirms nothing when the server hides a private address that the ID has', async () => {
+  start({z: OTHER_Z});
+  const read = world.node.getidentity;
+  world.node = {...world.node, getidentity: params => {
+    const found = read(params);
+    const {privateaddress, ...identity} = found.identity;
+    return {...found, identity};
+  }};
+  const tree = await openOffer();
+  await press(tree, 'request-confirm');
+  await until(() => find(tree, 'private-error'));
+  expect(find(tree, 'private-confirm')).toBeUndefined();
+  expect([chain.savedSeeds, chain.sent]).toEqual([[], []]);
 });
 
 it.each([

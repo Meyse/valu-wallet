@@ -3,9 +3,11 @@
 //   target   {systemID, identity: {iAddress, name} or null}, or null: no step here.
 //   closing  what the user reads about leaving while the network confirms: 'home', 'link' or 'page' (WAIT).
 //   onAdded  runs once when all of it is there: the request goes on.
-// Returns {label, phase, title, text, tx, error, busy, working, tap, retry, sheet}:
+//   onNothing  runs when the first look finds nothing missing: what the screen knows is old.
+// Returns {label, needsId, phase, title, text, tx, error, busy, working, tap, retry, sheet}:
 //   phase    null, 'checking', 'offer' (tap() leads to the confirm sheet), 'refused' (title and text say why),
 //            'waiting' (tx: the update on its way), 'added', 'failed' (retry()), 'nothing' (nothing was missing).
+//   needsId  the ID lacks it on the chain; false: only the profile lacks it.
 //   working  the user confirmed: nothing closes the screen until it ends.
 //   sheet    the confirm sheet, to draw on the screen.
 import React, {useCallback, useEffect, useRef, useState} from 'react';
@@ -40,7 +42,7 @@ function confirmWords({profile, id, fee, payer}, identity) {
 }
 
 const NONE = {phase: null};
-export function usePrivateStep({target: wanted, closing = 'home', onAdded}) {
+export function usePrivateStep({target: wanted, closing = 'home', onAdded, onNothing}) {
   const styles = useStyles();
   const [busy, setBusy] = useState(null); // 'preparing' | 'sending'
   // The step changes what the screen knows of the profile while it runs: it stays about the same ID until it ends.
@@ -55,7 +57,7 @@ export function usePrivateStep({target: wanted, closing = 'home', onAdded}) {
   const [plan, setPlan] = useState(null); // the confirm sheet: what it shows is what goes out
   const lock = useRef(false);
   const latest = useRef({});
-  latest.current = {target, onAdded, key};
+  latest.current = {target, onAdded, onNothing, key};
   // The page and the session that the step began with.
   const [scope] = useState(sessionNow);
   const mounted = useRef(true);
@@ -74,7 +76,11 @@ export function usePrivateStep({target: wanted, closing = 'home', onAdded}) {
       latest.current.onAdded?.();
     } else if (found.waiting) setState({key: forKey, phase: 'waiting', record: found.waiting});
     else if (found.refused) setState({key: forKey, phase: 'refused', ...found.refused});
-    else setState({key: forKey, phase: found.profile || found.id ? 'offer' : 'nothing'});
+    else if (found.profile || found.id) setState({key: forKey, phase: 'offer', needsId: found.id});
+    else {
+      setState({key: forKey, phase: 'nothing'});
+      latest.current.onNothing?.();
+    }
   }, []);
   const fail = useCallback((forKey, e) => {
     if (mounted.current && latest.current.key === forKey) setState({key: forKey, phase: 'failed', text: wordsOf(e).text});
@@ -163,6 +169,7 @@ export function usePrivateStep({target: wanted, closing = 'home', onAdded}) {
   const cancel = () => !lock.current && setPlan(null);
   return {
     label: LABEL,
+    needsId: state.needsId === true,
     phase,
     title: state.title,
     text: waiting ? waitText(state.record, closing) : state.text,
@@ -173,7 +180,7 @@ export function usePrivateStep({target: wanted, closing = 'home', onAdded}) {
     isBusy: () => lock.current,
     asking: !!plan,
     tap,
-    retry: () => (phase === 'failed' ? setAttempt(n => n + 1) : tap()),
+    retry: () => (phase === 'failed' || phase === 'nothing' ? setAttempt(n => n + 1) : tap()),
     sheet: (
       <Sheet
         visible={!!plan}

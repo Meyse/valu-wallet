@@ -84,8 +84,11 @@ export async function prepareStep(target) {
     return {...found, update, fee: update.fee, payer: update.card};
   } catch (e) {
     // It got one meanwhile: this profile's, or another.
-    if (e?.code === 'HAS_PRIVATE') return checkStep(target);
-    throw e;
+    if (e?.code !== 'HAS_PRIVATE') throw e;
+    const now = await checkStep(target);
+    // The server says that it has none, and its own transaction says that it has one: nothing to confirm.
+    if (now.id) throw problemError(PROBLEM.moved);
+    return now;
   }
 }
 
