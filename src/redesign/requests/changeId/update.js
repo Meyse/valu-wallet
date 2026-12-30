@@ -58,11 +58,24 @@ const EXPIRED = new Set([
 ]);
 const OTHER_NETWORK = 'The identity update request is for a different network.';
 
-// For the log: the code of an error, and only the plain words of its text. An address, a name, a transaction or a number
-// never goes in it, nor what follows a colon (a server's own words).
-const plainWords = e => String(e?.message ?? '').split(':')[0].split(/\s+/).map(word => (/^[A-Za-z][A-Za-z'-]{0,14}[.,;]?$/.test(word) ? word : '…')).join(' ').slice(0, 120);
+// For the log: the code of an error, else a fixed word for it. Never its text: that can hold a name or an address.
+const LOG_WORDS = [
+  [/^Couldn't verify prevout/, 'PREVOUT_NOT_FOUND'],
+  [/^Couldn't fund|insufficient/i, 'NOT_FUNDED'],
+  [/no such mempool|no information available about transaction/i, 'TX_NOT_FOUND'],
+  [/network returned an invalid response|unable to verify the identity update network/i, 'NO_ANSWER'],
+  [/^The prepared /, 'PREPARED_DIFFERS'],
+  [/expir/i, 'EXPIRY'],
+  [/\bfees?\b/i, 'FEE'],
+  [/funding|currency/i, 'FUNDING_CHECK'],
+  [/signature|signing|authority/i, 'AUTHORITY_CHECK'],
+];
+const logCode = e => {
+  if (/^[A-Z][A-Z0-9_]*$|^-?\d+$/.test(String(e?.code))) return e.code;
+  return LOG_WORDS.find(([words]) => words.test(String(e?.message ?? '')))?.[1] ?? (e instanceof TypeError ? 'TYPE_ERROR' : 'UNKNOWN');
+};
 const logStop = e => {
-  if (!e?.problem) console.warn(`Change ID stopped: ${e?.code ?? 'no code'}, ${plainWords(e)}`);
+  if (!e?.problem) console.warn(`Change ID stopped: ${logCode(e)}`);
 };
 
 // Why the update code stopped, as a page of the sheet. `payer` in it: only this way to pay is the matter.

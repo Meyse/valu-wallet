@@ -4,11 +4,12 @@
 //   closing  what the user reads about leaving while the network confirms: 'home', 'link' or 'page' (WAIT).
 //   onAdded  runs once when all of it is there: the request goes on.
 //   onNothing  runs when the first look finds nothing missing: what the screen knows is old.
-// Returns {label, needsId, phase, title, text, tx, error, busy, working, tap, retry, sheet}:
+// Returns {label, needsId, phase, title, text, tx, error, found, busy, working, tap, retry, sheet}:
 //   phase    null, 'checking', 'offer' (tap() leads to the confirm sheet), 'refused' (title and text say why),
 //            'waiting' (tx: the update on its way), 'added', 'failed' (retry()), 'nothing' (nothing was missing).
 //   needsId  the ID lacks it on the chain; false: only the profile lacks it.
 //   working  the user confirmed: nothing closes the screen until it ends.
+//   found    another object for each thing that the step found (StepNotices.js).
 //   sheet    the confirm sheet, to draw on the screen.
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {AppState, useWindowDimensions} from 'react-native';
@@ -182,6 +183,7 @@ export function usePrivateStep({target: wanted, closing = 'home', onAdded, onNot
     text: waiting ? waitText(state.record, closing) : state.text,
     tx: waiting ? [{txid: state.record.txid, systemId: state.record.systemID}] : null,
     error: key ? error : null,
+    found: state,
     busy: busy != null || phase === 'checking' || waiting,
     working: sending,
     isBusy: () => lock.current,

@@ -179,7 +179,7 @@ export default function PrivateAddressScreen({navigation}) {
       ) : null}
       {data && !list.length ? <Text style={[type.body, styles.muted]}>{hasKey ? 'This profile has its private address. It has no VerusID yet.' : 'This profile has no VerusID yet.'}</Text> : null}
       {data && !list.length && !hasKey && canAdd ? <ValuButton label={step.label} variant="accent" loading={step.busy && !step.asking} onPress={() => start({systemID, identity: null})} testID="private-address-add" /> : null}
-      <StepNotices step={step} />
+      <StepNotices step={step} tapped={!!tapped} />
       {refusal ? <Text style={[type.body, styles.muted]} testID="private-address-refused">{refusal}</Text> : null}
       {canAdd && (missing || !list.length) ? <Text style={[type.body, styles.muted]}>{missing ? 'Tap an ID to add one. Your recovery phrase brings it back.' : 'Your recovery phrase brings it back.'}</Text> : null}
       {failed ? <Text style={[type.body, styles.error]} accessibilityLiveRegion="polite">Your IDs could not be checked. Try again.</Text> : null}

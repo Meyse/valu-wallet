@@ -462,7 +462,10 @@ export const initDlightWallet = async (coinObj, requestContext = null) => {
               cause,
             ))
           })
-          return makeDlightInitError(coinObj.id, new Error("Timed out while initializing dlight wallet"))
+          return Object.assign(
+            makeDlightInitError(coinObj.id),
+            {code: 'DLIGHT_INITIALIZATION_TIMEOUT'},
+          )
         }),
       );
       const initializedWallet =
@@ -793,6 +796,13 @@ export const closeDlightWallet = async (
               result => result.status === 'fulfilled',
             );
             if (teardownWalletIsOpen) capturedDlightSeed = null;
+            // That init still runs in native code and can open the wallet later: no erase now. Its
+            // own late stop is tracked, and a delete after it works.
+            if (clearDb && initializationResults.some(
+              result => result.reason?.code === 'DLIGHT_INITIALIZATION_TIMEOUT',
+            )) {
+              throw makeDlightCloseError('DLIGHT_TEARDOWN_PENDING', id, accountHash, clearDb);
+            }
           }
 
           const openWithCapturedSeed = async () => {

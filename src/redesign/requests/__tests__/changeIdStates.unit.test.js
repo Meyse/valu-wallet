@@ -161,6 +161,7 @@ describe('before anything is sent', () => {
     ['gettxout', 'Loading block index', 'The network did not answer'],
     ['gettxout', 'Request failed with status code 502', 'No connection'],
     ['getrawtransaction', 'No such mempool or blockchain transaction', 'The network did not answer'],
+    ['getrawtransaction', `Cannot read identity ${ALICE.fqn.split('.')[0]}`, 'This change is not ready'],
   ])('a failure of the server has its own words, and the log has no ID in it: %s, %s', async (method, words, title) => {
     const log = jest.spyOn(console, 'warn').mockImplementation(() => {});
     chain.broken = method;
@@ -170,7 +171,7 @@ describe('before anything is sent', () => {
     const logged = log.mock.calls.flat().join('\n');
     expect(logged).toContain('Change ID stopped:');
     log.mockRestore();
-    [ALICE.fqn, ALICE.iAddress, chain.ids.get(ALICE.iAddress).txid].forEach(secret => expect(logged).not.toContain(secret));
+    [ALICE.fqn, ALICE.fqn.split('.')[0], ALICE.iAddress, chain.ids.get(ALICE.iAddress).txid].forEach(secret => expect(logged).not.toContain(secret));
     chain.broken = null;
     await press(tree, 'request-retry');
     await until(() => find(tree, 'change-rows'));

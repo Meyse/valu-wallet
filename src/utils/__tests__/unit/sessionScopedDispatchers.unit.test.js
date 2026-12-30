@@ -662,6 +662,26 @@ describe('account-scoped wallet initialization', () => {
     warnSpy.mockRestore();
   });
 
+  it('a delete that waits for an init which times out is refused; after the late stop a delete erases', async () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const {nativeInit, initialization} = await timedOutInit('account-del', 25);
+    const erase = () => closeDlightWallet(coinObj, true, teardownContext('account-del', 25, {
+      dlightSockets: {}, dlightSeed: 'seed words del', teardownTimeoutMs: 60000,
+    }));
+    const refused = expect(erase()).rejects.toMatchObject({code: 'DLIGHT_TEARDOWN_FAILED', clearDb: true});
+    jest.advanceTimersByTime(30000);
+    await initialization;
+    await refused;
+    expect(mockOpenWallet).not.toHaveBeenCalled();
+    expect(mockEraseWallet).not.toHaveBeenCalled();
+
+    nativeInit.resolve({result: true});
+    await settle();
+    expect(mockOwnStop).toHaveBeenCalledTimes(1);
+    await expect(erase()).resolves.toMatchObject({status: 'erased'});
+    warnSpy.mockRestore();
+  });
+
   it.each(['resolves', 'rejects'])(
     'an init that %s after its timeout: stopped once when it opened, no stale publication, no unhandled rejection',
     async outcome => {
