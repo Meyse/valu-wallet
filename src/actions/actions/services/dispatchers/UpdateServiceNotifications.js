@@ -15,6 +15,8 @@ import {
           checkVerusIdNotificationsForUpdates(requestContext),
           refreshRegistrationJobs(requestContext),
         ]);
+        // The reducers read the channel of each result; the notices themselves are published above.
+        return {channel: VERUSID, body: null};
       },
     };
   };
