@@ -102,6 +102,7 @@ same subject.
 | 2026-12-29 | The Share Request form for every request type (Max: "use the share request form for every type"): sign in, pay, claim funds, change an ID, sign data, an address for encrypted data, connect an app, back up to a card, the older login link, and more than one request in one link. One page, one blue button that names the result, then the result sheet. A second confirm sheet only for payments and ID changes; Share a credential keeps the confirm it has. No slide to confirm, no "Decline". A refusal shows in the sheet in plain words, not in an alert. A request that arrives while the wallet is locked or in its first setup waits and opens after it; the lock screen says "Unlock to open the request.". See [Request sheets](#request-sheets). |
 | 2026-12-30 | Small sheets are solid on iOS (Max): every partial sheet has the Valu sheet colour (`#292929`; light `#FFFFFF`), also on iOS 26 and later, because the heading and the blue button of the page behind showed through the glass. Replaces the glass part of the decision of 2026-12-11; the rest of it (the system sheet, its shape, grabber and dim) stays. The large sheets, the tab bar and the round glass buttons do not change. See [Sheet and alert](#sheet-and-alert). |
 | 2026-12-30 | A private address is added in the new design, from the request that needs it or from Profile (Max, approved mock-ups 01 to 08 and 14 to 17). Only a profile whose recovery phrase has 24 words gets the step, and the address is made from those words, so a recovery brings it back. No new words, no import. An ID with another private address keeps it. The confirm sheet has no requester pill, because the change is the user's own. See [Private address](#private-address). |
+| 2026-12-30 | Say each thing once on a request page (Max, after a test on the iPhone, "with all of them"): the pill says who asks, the heading says what; no expiry; the fee is on the confirm sheet when there is one; a valid signature is only the lock. A line under the heading only when it says something new. Where no confirm sheet follows (Connect App, Claim Funds, private address, disconnect), the fee stays on the page. "All details" of Connect App is the one place with the expiry. The check of the expiry does not change. Changes the form of 2026-12-17 and 2026-12-29. See [Request sheets](#request-sheets). |
 
 ### Artboards
 
@@ -1045,13 +1046,12 @@ form since 2026-12-17. Code: `src/redesign/credentials/ShareRequest.js` and
 `shareFields.js`.
 
 First page, top to bottom: the requester pill (the [Sheet](#sheet-and-alert)
-item row: 40 tile with the initial, the name, "Signature valid", the lock and
+item row: 40 tile with the initial, the name, the lock and
 a chevron; 58 high, 1 px `#FFFFFF14` line, radius 20, no fill; the whole pill
 opens Requester), the heading "Request: <what>" ("Request: Proof of age" for
 an ask of only plain facts with an age among them, such as the HumanPass
 over-21 ask; else the name of the credential that answers, "Request: UK
-passport"), the line "<Requester> asks for the details below to continue.",
-the ID that answers (profile photo 40, the profile name, the ID that signs the
+passport"), with no line under it, the ID that answers (profile photo 40, the profile name, the ID that signs the
 answer under it, the profile icon 32; with more than one ID, the "Share as"
 choice rows), the credential as a small row (tile, name, "Issued by …"; one
 match is picked by itself, several are choice rows), and one card of rows:
@@ -1119,31 +1119,36 @@ type, and each type is one file in `types/`. `types/signIn.js` is the example.
 
 The page, top to bottom:
 
-1. The requester pill (`RequesterPill`). "Signature valid" only after every
-   check passed. "Not signed" for a link or an invoice with no signature (no
-   lock). A tap opens Requester, one level down. The name shows in full, on more
-   lines when it is long, with a break at a dot: who asks is safety information.
-2. "Request: <what>" and one line (`Heading`).
+1. The requester pill (`RequesterPill`). A valid signature (every check
+   passed) is the lock alone, with no words; a screen reader says "signature
+   valid". "Not signed" for a link or an invoice with no signature (no lock). A
+   tap opens Requester, one level down. The name shows in full, on more lines
+   when it is long, with a break at a dot: who asks is safety information.
+2. "Request: <what>" (`Heading`). A line under it only when it says something
+   new ("Read it before you sign.", "A password protects this link. ...").
 3. The ID that answers (`IdRow`). More than one ID fits: a chevron, and a tap
    opens "Choose an ID" one level down. No row when no ID signs.
 4. An amount when there is one (`Amount`), then cards. A card of rows
    (`RowsCard`, `InfoRow`) says what happens or what leaves the phone. A card
-   of facts (`FactsCard`) says cost, total and expiry.
+   of facts (`FactsCard`) says cost and total, where no confirm sheet follows.
+   A card with no rows does not draw.
 5. A sentence to read before the tap, when there is one (`Notice`).
 6. One blue button at the bottom. It names the result: "Sign in", "Pay 12.50
    VRSC". It says "Continue" when a confirm sheet or another page follows.
 
 - Do: say every fact that a person needs before the tap: who asks, which ID,
-  what leaves, where it goes, the cost, the expiry.
-- Do: write short plain sentences, and say each thing once. No category label
-  above a heading.
+  what leaves, where it goes, the cost.
+- Do: say each thing once. The pill says who asks, the heading says what. The
+  network fee is on the confirm sheet when there is one, else on the page.
+- Do: write short plain sentences. No category label above a heading.
+- Do not: show the expiry. Only "All details" of Connect App has it. An ended
+  request still stops with "Request expired".
 - Do: let a sentence wrap, and the name of an ID (at its dots). Only a value
   that is one long word (an address, a hash) is one line, shortened in the
   middle; a tap shows it in full. The payee of an invoice always shows in full.
-- Do: write an estimated time as "Tomorrow, about 22:52" (`whenText`, `about`).
 - Do: say that the ID goes along when a sign-in stands next to signed data, a
   shared credential or an address: "Your ID goes with it" in the row that says
-  where the answer goes, "the details below and your ID" in the line of a share.
+  where the answer goes. A share shows the ID in its row ("Share as").
 - Do: show one request sheet at a time (`oneSheet.js`). A new link takes the
   place of the open sheet, which stays as a row on Home. A sheet that is checked,
   has a confirm sheet open, sends, shows its result, or can have no row (a link
@@ -1157,7 +1162,7 @@ The page, top to bottom:
 - Do: use the row discs by meaning. Blue `actionReceive`: a thing that happens
   or leaves (`action`). Teal `actionSell`: a key or a lock (`key`). Amber
   `discWarning` `#B56A12`: a risk (`warning`), always with a word. Grey
-  `discQuiet` `#6D6B76`: a quiet fact such as an expiry (`quiet`). The icon in
+  `discQuiet` `#6D6B76`: a quiet fact (`quiet`). The icon in
   a disc is white and 20. Share Request keeps its `actionBuy` disc.
 - Do: use the second confirm sheet (`confirm` of a type) only for payments and
   ID changes (a shared credential keeps its own): the send mark (the yellow
@@ -1170,8 +1175,9 @@ The page, top to bottom:
   the keyboard (`fields` of `SheetScreen`): the title bar stays, the field and
   its status line show, and the button is above the keyboard. At a large text
   size the button ends the content then.
-- Large text (130 % and up): the lock and the chevron of the requester pill go
-  beside the second line, and the names of the ID row go under its pictures. A
+- Large text (130 % and up): the lock of the requester pill goes above the
+  chevron, so the name keeps the width (with "Not signed", the chevron goes
+  beside those words), and the names of the ID row go under its pictures. A
   name breaks at its dots; inside a part only when that part alone is wider
   than the line.
 - Do: show the transaction of a payment, a claim or an ID change (`TxList`,
@@ -1207,15 +1213,19 @@ a title 28, one or two sentences; the words are in `problems.js`):
 | The answer of an earlier sheet is still on its way | "Still sending" | Try again, Close |
 
 Pay an invoice (`types/pay.js`, `pay/`). The page: the amount (`Amount`), "Paid
-to" and "Pay with VRSC" in one card, then a card with the network fee and the
-expiry. "Pay with" has a chevron only when more than one thing can pay; the page
+to" and "Pay with VRSC" in one card. No fee on the page: the confirm sheet has
+it. A card of facts shows only for a conversion ("You pay", "They get") and for
+a payment tag. "Pay with" has a chevron only when more than one thing can pay; the page
 one level down lists only what can pay, the asked currency first.
 
-- Do: prepare the payment while the page shows, so the fee is the real one.
+- Do: prepare the payment while the page shows, so the fee on the confirm sheet
+  is the real one.
   "Continue" waits for it with a spinner.
-- Do: with another currency, say what leaves ("You pay"), what they get ("About
-  12.50 VRSC"), how much less the invoice accepts, and "Most it can cost" on the
-  confirm sheet.
+- Do: with another currency, say on the page what leaves ("You pay") and what
+  they get ("About 12.50 VRSC"). The confirm sheet says what they get, through
+  what, the conversion fee, how much less the invoice accepts, the network fee
+  and "Most it can cost". A payment to another network says there where it is
+  paid from and sent on to.
 - Do: an open amount or an open recipient is a text field (`fields.js`) in the
   place of the amount, with its label above it.
 - Do: say that everybody can see the tag of a tagged payment.
@@ -1235,7 +1245,7 @@ no confirm sheet: the money only moves to the user. A key with a password asks
 for it on the same page ("Open the link"), typed or scanned.
 
 More than one step in a request: the title "Request", "Request: 2 steps",
-"<Requester> asks you to sign in and then change your ID.", one numbered row
+one numbered row
 per step, and "Sign in and continue". A step that its row says in full
 (`inline`) has no page of its own. The others follow, one page each, in the
 order of the request. The reply goes out once, after the last step, signed by the
@@ -1255,9 +1265,10 @@ Change an ID (`types/changeId.js`, `requests/changeId/`; mock-ups `update`,
   is never kept: no Home row.
 - A change the app has no words for is "Other change", always high risk, with
   its raw value on its page. Nothing that changes is left out.
-- Under the changes: the network fee with what pays it (a chevron and "Pay the
-  fee from" when more than one address can), then Keys "Not changed", the
-  expiry and where the answer goes.
+- Under the changes: only when more than one address can pay, the row "Pay the
+  fee from" with a chevron ("<name>. Network fee <amount>"); then Keys "Not
+  changed" and where the answer goes. The confirm sheet says the network fee and
+  "Paid from <name>".
 - The confirm sheet. One high-risk change: its question, one or two sentences
   that say what can happen, now and new. Two or more: "Make 2 high-risk
   changes?", and a row for each with the new value, the old value and what can
@@ -1282,7 +1293,8 @@ is `src/utils/appAuthorization/`.
   above the button says so, and the person taps again.
 - The rows, in this order: who sends requests and for which app, "Stays
   connected", the encrypted channel, shared storage, recovery, the gift, the
-  network fee, "All details". A row shows only when it applies. A spending key
+  network fee, "All details" ("Phone, network and keys"; that page also has the
+  expiry). A row shows only when it applies. A spending key
   for the app has the amber disc and "High risk".
 - The names are the ID names on the chain, never a name from the request.
 - An ID that cannot connect (revoked, another private address, or this profile does not hold all its keys)
@@ -1312,8 +1324,8 @@ While it waits for a block it has no close mark. When the app was not told yet, 
 asks "Close this request?" and says that the app stays connected. A request that expired before a payment leaves by
 itself.
 
-A sign-in from a phone of a connected app names both: the app in the summary and
-in a row "Connected app", the phone in the pill.
+A sign-in from a phone of a connected app names both: the app in a row
+"Connected app", the phone in the pill.
 
 Connected apps is a page from Profile, under Security. One card of apps (tile 40,
 name, "2 phones"; "No connected apps" only after every read worked, else "Your apps
@@ -1331,7 +1343,7 @@ stored.
 
 Words, the same in every type: the user's "ID" ("VerusID" the first time on a
 page), the "requester" by name, the "answer" that goes out. "Sent to <host>".
-"The content is encrypted, your ID is not". "Expires". "Finish on <host>".
+"The content is encrypted, your ID is not". "Finish on <host>".
 "This request gives no address for the answer, so nothing was sent."
 "Valu Wallet", not "the wallet". A private address is "a private address".
 
@@ -1433,7 +1445,7 @@ Decision of 2026-12-29 (mock-up `newid`). Code: `requests/newId/`,
   VerusID. <Requester> can make one for you."), then "Choose a name" with the
   name field (`NameField`), one card (the clock "Ready in about 5 minutes" /
   "Home shows when you can sign in"; the pencil "The name, an address and a
-  signature" / "Sent to <host>", and when the sign-in expires) and the blue "Request this ID".
+  signature" / "Sent to <host>") and the blue "Request this ID".
 - `NameField`: a text field on the sheet (56 high, radius 20, the 3:1 edge,
   blue when focused, red with an error). The rest of the ID (".club@") stands
   behind the name in `textSecondary`; a long one, or large text, goes on its
@@ -1455,7 +1467,7 @@ Decision of 2026-12-29 (mock-up `newid`). Code: `requests/newId/`,
   A ready or failed row has a close mark; one on its way gets it after a day.
 - Do not: use the words "Valu ID" for these. That is Valu's own free ID, with
   its own row and its own record.
-- Older login (LoginConsentRequest): the sign-in page with no expiry row. Extra
+- Older login (LoginConsentRequest): the sign-in page. Extra
   parts, each only when the request has it: the credential it brings (a row
   with "Saved in this profile" and the issuer; a tap shows its fields), a text to
   agree to ("By signing in you agree to this: …"), the new ID page. A request
