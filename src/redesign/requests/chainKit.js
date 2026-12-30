@@ -418,7 +418,8 @@ export async function connectRequest({phone = PHONE, key = KEYS.phone, uri = 'ht
   return signAs(request, phone, key);
 }
 // A sign-in that a phone of the app signs, after the app is connected. storage: it asks for the storage list.
-export async function appSignIn({phone = PHONE, key = KEYS.phone, storage = false, expires = nowSeconds() + 600, details, uri = 'https://chat.example/answer'} = {}) {
+// signatureVersion: the version of the signature data; the library leaves 0 when a requester gives none.
+export async function appSignIn({phone = PHONE, key = KEYS.phone, storage = false, expires = nowSeconds() + 600, details, uri = 'https://chat.example/answer', signatureVersion = 1} = {}) {
   const {AuthenticationRequestDetails, AuthenticationRequestOrdinalVDXFObject, CompactIAddressObject, GenericRequest, VerifiableSignatureData} = require('verus-typescript-primitives');
   const requestID = CompactIAddressObject.fromAddress(toIAddress(`login${(chain.asked = (chain.asked ?? 0) + 1)}`, 'VRSCTEST'));
   const authentication = new AuthenticationRequestDetails({
@@ -434,7 +435,7 @@ export async function appSignIn({phone = PHONE, key = KEYS.phone, storage = fals
     responseURIs: [ResponseURI.fromUriString(uri, ResponseURI.TYPE_POST)],
     ...(storage ? {encryptResponseToAddress: REPLY_TO} : null),
     signature: new VerifiableSignatureData({
-      version: VerifiableSignatureData.DEFAULT_VERSION,
+      version: new BigNumber(signatureVersion),
       systemID: CompactIAddressObject.fromAddress(TESTNET),
       identityID: CompactIAddressObject.fromAddress(phone.iAddress),
       isTestnet: true,

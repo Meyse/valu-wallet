@@ -91,6 +91,13 @@ it('refuses a phone that is not connected, and one that another profile connecte
   expect(world.posts).toHaveLength(0);
 });
 
+// As the test link of 2026-12-30 (chattingapp@): a requester that gives the signature data no version signs version 0.
+it('refuses a sign-in with signature data version 0, and does not blame the type of the request', async () => {
+  await start(undefined, {who: PENNY});
+  const {tree} = await openSheet(hexOf(await appSignIn({signatureVersion: 0})));
+  expect(problemIn(tree)).toMatchObject({title: 'Request not valid', text: expect.stringContaining('Ask for a new request.')});
+});
+
 it('refuses a connected phone that asks for more than a sign-in', async () => {
   await start(undefined, {who: PENNY});
   // A sign-in with an encryption address next to it: a sheet of its own, which connected apps cannot use yet.

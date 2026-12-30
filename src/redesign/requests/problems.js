@@ -50,6 +50,8 @@ const RULES = [
   [/must fully control|cannot use the required identity/i, () => PROBLEM.otherProfile],
   [/no (linked identity has a )?current app approval|no longer authorized/i, () => PROBLEM.notConnected],
   [/cannot answer this request from a connected app/i, () => PROBLEM.unsupported],
+  // A connected app that signs in a form that its library does not take (signature data version 0): the type is fine.
+  [/unsupported authorization signature metadata/i, () => PROBLEM.invalid],
   [/response POST URLs must use HTTPS|invalid response URL/i, () => PROBLEM.insecure],
   [/unsupported|not (yet )?supported|no validator function|can only appear with|cannot appear together|can appear at most|must be the only type|(are|is) supported on mobile|user data requests must specify/i, () => PROBLEM.unsupported],
   [/authorization state changed during this operation|authorization read scope/i, () => PROBLEM.moved],
