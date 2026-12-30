@@ -25,6 +25,7 @@ import {DrawnSheet, SheetScrollsContext, SheetTightContext, isTight} from './dra
 import {holdNoWindowPan} from './windowPan';
 import {isDrawnSheet} from './sheetKind';
 import {isShortScreen} from './shortScreen';
+import {breakAtDots} from '../credentials/breakableId';
 
 // Kept for the screens that provide it; the system sheet needs no picture of the screen.
 export {BackdropSourceContext};
@@ -474,8 +475,8 @@ function Question({icon, art, title, body, children, buttons, dense}) {
         <View style={[styles.texts, dense && styles.topDense]}>
           <View style={dense && styles.titleRow}>
             {mark && dense ? React.cloneElement(icon, {size: DENSE_MARK}) : null}
-            <Text style={[dense ? type.titlePage : type.titleCard, styles.title, dense && styles.titleDense]} accessibilityRole="header">
-              {title}
+            <Text style={[dense ? type.titlePage : type.titleCard, styles.title, dense && styles.titleDense]} accessibilityRole="header" accessibilityLabel={title}>
+              {breakAtDots(title)}
             </Text>
           </View>
           {body && !tight ? <Text style={[type.body, styles.body]}>{body}</Text> : null}
