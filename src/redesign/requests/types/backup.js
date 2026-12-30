@@ -152,7 +152,7 @@ export default {
     return {nfc, done};
   },
 
-  topic: () => 'Back up to a card',
+  topic: () => 'Back up to an NFC card',
   step: () => ({icon: 'lockSmall', tone: 'key', label: 'Back up to a card', value: 'Your recovery words, locked with a password'}),
   Page,
   button: a => (a.loaded?.done || skips(a) ? 'Continue' : 'Write to card'),

@@ -14,7 +14,6 @@ import VrpcProvider from '../../../utils/vrpc/vrpcInterface';
 import {PROBLEM, problemError} from '../problems';
 import {amountText} from '../amounts';
 
-
 export const rootCoinOf = testnet => (testnet ? coinsList.VRSCTEST : coinsList.VRSC);
 
 export const resultOf = response => {
