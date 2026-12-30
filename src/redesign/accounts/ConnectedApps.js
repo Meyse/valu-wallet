@@ -12,6 +12,7 @@ import Sheet from '../components/Sheet';
 import {Text} from '../components/Text';
 import ValuButton from '../components/ValuButton';
 import {CredentialTile} from '../credentials/HomeRequests';
+import {useIdentityNamesOn} from '../credentials/identityNames';
 import {FieldRevealProvider, useSheetKeyboard} from '../credentials/sheetKeyboard';
 import {feeText, networkName} from '../requests/connectAppFlow';
 import {TxList} from '../money/TxRows';
@@ -245,6 +246,8 @@ function ActionSheet({state}) {
   const phase = action?.phase;
   const over = phase === 'done' || phase === 'part' || phase === 'failed';
   const fee = action?.fee;
+  // The engine names the payer by its address. A wallet address stays one.
+  const nameOf = useIdentityNamesOn(fee?.payer ? [{iAddress: fee.payer, systemId: fee.systemID}] : []);
   const close = {label: over ? 'Close' : 'Cancel', onPress: state.dismiss, disabled: phase === 'sending', testID: 'connected-action-close'};
   const doneWords = action?.already ? 'This was done before. Nothing was paid.' : action?.done;
   return (
@@ -273,7 +276,7 @@ function ActionSheet({state}) {
           testID="connected-action-fee"
           rows={[
             {label: 'Network fee', value: feeText(fee)},
-            {label: 'Paid from', value: fee.payer ?? 'Your wallet'},
+            {label: 'Paid from', value: fee.payer ? nameOf(fee.payer, fee.systemID) : 'Your wallet'},
             {label: 'Network', value: networkName(fee.systemID)},
           ]}
         />

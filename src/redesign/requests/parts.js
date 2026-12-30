@@ -172,9 +172,8 @@ export function IdRow({identity, verb = 'Answer as', onPress, testID = 'request-
     <View style={!stacked && styles.flex}>
       <Text style={[type.label, styles.text]}>{named ? profile.name : breakAtDots(identity.name)}</Text>
       {named ? (
-        <Text style={[type.bodySmall, styles.muted]} numberOfLines={1} ellipsizeMode="middle">
-          {breakAtDots(identity.name)}
-        </Text>
+        // The ID that signs shows whole, on more lines when it is long.
+        <Text style={[type.bodySmall, styles.muted]}>{breakAtDots(identity.name)}</Text>
       ) : null}
     </View>
   );

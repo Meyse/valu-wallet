@@ -278,7 +278,7 @@ it('names the address that the whole answer is encrypted for', async () => {
   const {SaplingPaymentAddress} = require('verus-typescript-primitives');
   const to = new SaplingPaymentAddress({d: Buffer.alloc(11, 4), pkD: Buffer.alloc(32, 4)});
   const {tree} = await openPacket({}, {encryptResponseToAddress: to});
-  expect(textOf(tree)).toContain('The content is encrypted, your ID is not');
+  expect(textOf(tree)).toContain('The content is encrypted. Your ID is not.');
   expect(textOf(tree)).toContain(to.toAddressString());
 });
 

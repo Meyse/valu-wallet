@@ -309,7 +309,8 @@ it('with an ID that fits, the sign-in page is first and "Request a new ID" is a 
   await press(tree, 'request-id');
   await press(tree, 'request-id-new');
   await until(() => find(tree, 'new-id-name'));
-  expect(textOf(tree)).toContain('can make a new VerusID for you.');
+  // The pill says who makes it: no line under the heading.
+  expect(find(tree, 'request-summary')).toBeUndefined();
   // Back to the ID that is there.
   await press(tree, 'request-id');
   await press(tree, `request-id-VRSCTEST-${ALICE.iAddress}`);

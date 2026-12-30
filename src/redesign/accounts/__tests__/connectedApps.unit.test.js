@@ -128,6 +128,20 @@ it('lists the app with its phones, and disconnects one phone after the user saw 
   expect(find(app.tree, `connected-phone-${PHONE2.iAddress}`)).toBeTruthy();
 });
 
+it('names the ID that pays the fee, not its address', async () => {
+  resetChain();
+  await quickConnect(await connectRequest());
+  const {app} = await openApp();
+  const engine = jest.spyOn(require('../../../utils/appAuthorization/storageManagement'), 'removeAccess').mockImplementation(async (user, what, {confirmFees}) => {
+    await confirmFees({systemID: user.systemID, payer: PENNY.iAddress, fees: [{currency: user.systemID, atomic: '10000', coins: '0.0001', ticker: 'VRSCTEST'}]});
+    throw Object.assign(new Error('No'), {code: 'AUTHORIZATION_FEES_DECLINED'});
+  });
+  await press(app.tree, `connected-disconnect-${PHONE.iAddress}`);
+  await until(() => find(app.tree, 'connected-action-fee')?.props.rows[1].value === PENNY.fqn);
+  await press(app.tree, 'connected-action-close');
+  engine.mockRestore();
+});
+
 it('sends nothing when the user cancels, before and after the fee is known', async () => {
   resetChain();
   await quickConnect(await connectRequest());

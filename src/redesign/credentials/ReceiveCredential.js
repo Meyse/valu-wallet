@@ -282,7 +282,7 @@ export default function ReceiveCredential({navigation, route}) {
       ) : null}
       {card?.issuer && !refused ? (
         <Text style={[type.body, styles.muted]} testID="receive-issuer">
-          Issued by {card.issuer.name}. The issuer signature is valid.
+          Issued by {card.issuer.name}.
         </Text>
       ) : null}
       {refused ? (

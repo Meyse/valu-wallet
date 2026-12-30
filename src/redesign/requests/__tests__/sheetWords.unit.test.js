@@ -120,6 +120,12 @@ describe('long names and values', () => {
     expect(lineOf(NAME)).toEqual({limit: undefined, mode: undefined, text: `TestBob.${ZWSP}antafri.${ZWSP}VRSCTEST@`});
     expect(rowIn(tree, 'request-requester').accessibilityLabel).toBe(`${NAME}, signature valid`);
   });
+  it('the ID that signs, under the name of the profile: whole, with a break only after a dot', async () => {
+    patchAuth({activeAccount: {...mockStore.getState().authentication.activeAccount, id: 'Bob'}});
+    await draw(<Provider store={mockStore}><IdRow identity={{name: NAME}} verb="Sign in as" /></Provider>);
+    expect(lineOf(NAME)).toEqual({limit: undefined, mode: undefined, text: `TestBob.${ZWSP}antafri.${ZWSP}VRSCTEST@`});
+    expect(rowIn(tree, 'request-id').accessibilityLabel).toBe(`Sign in as ${NAME}, profile Bob`);
+  });
   it('a Home row: the name is one line, cut at its end', async () => {
     requests.rememberRequest(hexOf(await signedRequest()), {kind: 'signIn', title: NAME, body: 'Asks you to sign in'});
     await draw(<Provider store={mockStore}><HomeRequests navigation={{navigate: () => {}}} /></Provider>);
@@ -141,7 +147,7 @@ describe('a sign-in next to something else: the page says that the ID goes along
   });
   it('an address: with what is encrypted; nothing is said when nothing is sent', () => {
     const [sent] = answerRows({destination: {kind: 'post', host: 'a.b'}, encrypted: true, withId: true});
-    expect(sent.sub).toBe('Your ID goes with it. The content is encrypted, your ID is not');
+    expect(sent.sub).toBe('Your ID goes with it. The content is encrypted. Your ID is not.');
     expect(answerRows({destination: {kind: 'none'}, withId: true, what: 'Signatures'})[0].sub).toBeNull();
   });
 });

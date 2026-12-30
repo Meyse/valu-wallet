@@ -115,7 +115,7 @@ export function useNewIdForm({active, offer, request, hex, link, requester, why,
     if (way) {
       return (
         <>
-          {heading(`${requester} makes an ID for you.`)}
+          {heading()}
           {row}
           <RowsCard testID="new-id-way">
             <InfoRow icon="rowPerson" label={way.fqn} value={way.reason ? `${requester} did not confirm it yet` : 'On its way'} testID="new-id-way-name" />
@@ -138,7 +138,7 @@ export function useNewIdForm({active, offer, request, hex, link, requester, why,
     const bad = !!wrong || shown.status === 'error';
     return (
       <>
-        {heading(why ? `${why} ${requester} can make one for you.` : `${requester} can make a new VerusID for you.`)}
+        {heading(why ? `${why} ${requester} can make one for you.` : null)}
         {row}
         {!ctx || ids == null ? (
           <LoadingState testID="new-id-loading" />

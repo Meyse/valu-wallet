@@ -1345,7 +1345,7 @@ stored.
 
 Words, the same in every type: the user's "ID" ("VerusID" the first time on a
 page), the "requester" by name, the "answer" that goes out. "Sent to <host>".
-"The content is encrypted, your ID is not". "Finish on <host>".
+"The content is encrypted. Your ID is not." "Finish on <host>".
 "This request gives no address for the answer, so nothing was sent."
 "Valu Wallet", not "the wallet". A private address is "a private address".
 
