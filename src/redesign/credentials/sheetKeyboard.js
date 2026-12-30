@@ -1,7 +1,7 @@
 // The keyboard on a tall sheet with a text field (SheetScreen `fields`), the way of Edit profile and DenseScreen: the
 // window does not pan, the page ends at the keyboard, and the field in use shows with its status line.
 import React, {createContext, useCallback, useContext, useEffect, useRef, useState} from 'react';
-import {Keyboard, Platform, View} from 'react-native';
+import {AccessibilityInfo, Keyboard, Platform, View} from 'react-native';
 import {holdNoWindowPan} from '../components/windowPan';
 import {revealDelta} from './sheetScroll';
 
@@ -35,20 +35,21 @@ export function useSheetKeyboard({active, scrollRef, covered}) {
       setHeight(0);
     };
   }, [active]);
+  const bring = useCallback(node => {
+    const scroll = scrollRef.current;
+    if (!scroll?.measureInWindow || !node?.measureInWindow) return;
+    node.measureInWindow((gx, gy, gw, gh) =>
+      scroll.measureInWindow((sx, sy, sw, sh) => {
+        const over = now.current.covered();
+        const by = revealDelta({top: gy, bottom: gy + gh, viewTop: sy + over.top, viewBottom: sy + sh - over.bottom});
+        if (by) scroll.scrollTo({y: Math.max(0, offset.current + by), animated: true});
+      }),
+    );
+  }, [scrollRef]);
   const reveal = useCallback(() => {
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      const scroll = scrollRef.current;
-      if (!scroll?.measureInWindow || !group.current?.measureInWindow || !(now.current.height > 0)) return;
-      group.current.measureInWindow((gx, gy, gw, gh) =>
-        scroll.measureInWindow((sx, sy, sw, sh) => {
-          const over = now.current.covered();
-          const by = revealDelta({top: gy, bottom: gy + gh, viewTop: sy + over.top, viewBottom: sy + sh - over.bottom});
-          if (by) scroll.scrollTo({y: Math.max(0, offset.current + by), animated: true});
-        }),
-      );
-    }, SETTLE_MS);
-  }, [scrollRef]);
+    timer.current = setTimeout(() => now.current.height > 0 && bring(group.current), SETTLE_MS);
+  }, [bring]);
   useEffect(() => {
     if (height > 0) reveal();
   }, [height, reveal]);
@@ -61,11 +62,29 @@ export function useSheetKeyboard({active, scrollRef, covered}) {
     leave: node => {
       if (group.current === node) group.current = null;
     },
+    show: bring,
   }));
   return {height, field, onOffset: y => (offset.current = y)};
 }
 
 export const FieldRevealProvider = RevealContext.Provider;
+
+// A problem that comes up on a page that is scrolled away from it (large text): the page brings it into view, and a screen
+// reader goes to its words. alert: another object for each new problem, or null. Returns the refs of its box and its words.
+export function useShownProblem(alert) {
+  const page = useContext(RevealContext);
+  const box = useRef(null);
+  const words = useRef(null);
+  useEffect(() => {
+    if (!alert) return undefined;
+    const settled = setTimeout(() => {
+      page?.show(box.current);
+      if (words.current) AccessibilityInfo.sendAccessibilityEvent?.(words.current, 'focus');
+    }, SETTLE_MS);
+    return () => clearTimeout(settled);
+  }, [alert, page]);
+  return [box, words];
+}
 
 // The label, the field and the status line under it: what shows above the keyboard while the field is in use.
 export function FieldGroup({style, children}) {

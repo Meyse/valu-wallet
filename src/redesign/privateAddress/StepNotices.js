@@ -24,7 +24,7 @@ export default function StepNotices({step, why}) {
   if (phase !== 'offer' || (!why && !error)) return null;
   return (
     <>
-      <Notice testID={error ? 'private-error' : 'private-why'} text={error ? error.text : why} action={error ? again : null} />
+      <Notice testID={error ? 'private-error' : 'private-why'} text={error ? error.text : why} action={error ? again : null} alert={error} />
       {error?.address ? <FactsCard copy testID="private-pay-to" rows={[{label: 'Your address', value: error.address}]} /> : null}
     </>
   );

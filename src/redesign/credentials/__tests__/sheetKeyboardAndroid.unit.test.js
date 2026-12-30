@@ -48,7 +48,7 @@ async function open(props) {
     tree = create(
       <NavigationContext.Provider value={navigation}>
         <SheetScreen title="Pay" onClose={() => {}} confirm={{label: 'Pay', onPress}} confirmAtBottom fields testID="sheet" {...props}>
-          <FieldGroup><TextInput /><Text>Not enough</Text></FieldGroup>
+          {props?.children ?? <FieldGroup><TextInput /><Text>Not enough</Text></FieldGroup>}
         </SheetScreen>
       </NavigationContext.Provider>,
       {createNodeMock: () => ({})},
@@ -101,6 +101,40 @@ it('scrolls the field in use and its status line above the button, also when tha
   await act(async () => group.props.onLayout({}));
   await settle();
   expect(scrollTo).not.toHaveBeenCalled();
+});
+
+it('brings a new problem into view and sends the screen reader to it, with no keyboard', async () => {
+  const {Notice} = require('../../requests/parts');
+  const {AccessibilityInfo} = require('react-native');
+  const focus = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation(() => {});
+  const page = alert => <Notice testID="problem" text="Balance too low." alert={alert} />;
+  let setAlert;
+  const Page = () => {
+    const [alert, set] = React.useState(null);
+    setAlert = set;
+    return page(alert);
+  };
+  const {tree, scroll} = await open({children: <Page />});
+  const box = tree.root.findAll(n => n.type === View && n.props.testID === 'problem')[0];
+  box.instance.measureInWindow = measure('group');
+  Object.assign(scroll().instance, {scrollTo, measureInWindow: measure('scroll')});
+  scrollTo.mockClear();
+  await act(async () => scroll().props.onScroll({nativeEvent: {contentOffset: {y: 500}}}));
+  boxes.group = [-150, 120]; // above the visible part, which starts at 100
+  const problem = () => act(async () => {
+    setAlert({text: 'low'});
+  });
+  await problem();
+  await act(async () => jest.advanceTimersByTime(200));
+  expect(scrollTo).toHaveBeenLastCalledWith({y: 250, animated: true});
+  expect(focus).toHaveBeenCalledTimes(1);
+  expect(focus.mock.calls[0][1]).toBe('focus');
+  // The same problem again after a retry; nothing moves when it is in view.
+  boxes.group = [110, 120];
+  await problem();
+  await act(async () => jest.advanceTimersByTime(200));
+  expect(scrollTo).toHaveBeenCalledTimes(1);
+  expect(focus).toHaveBeenCalledTimes(2);
 });
 
 it('at a large text size the button ends the content while the keyboard is open', async () => {

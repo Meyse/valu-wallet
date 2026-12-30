@@ -1,7 +1,7 @@
 // "Connected apps" (Profile; mock-up apps): the apps that this profile connected, their phones and the storage
 // they share, and the way to disconnect. The state is in connectedAppsState.js. Two pages of the main stack: the
 // list, and one app above it.
-import React from 'react';
+import React, {useRef} from 'react';
 import {ActivityIndicator, Platform, Pressable, RefreshControl, ScrollView, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {STORAGE_ACCESS_STATE} from '../../utils/appAuthorization/constants';
@@ -12,6 +12,7 @@ import Sheet from '../components/Sheet';
 import {Text} from '../components/Text';
 import ValuButton from '../components/ValuButton';
 import {CredentialTile} from '../credentials/HomeRequests';
+import {FieldRevealProvider, useSheetKeyboard} from '../credentials/sheetKeyboard';
 import {feeText, networkName} from '../requests/connectAppFlow';
 import {TxList} from '../money/TxRows';
 import {FactsCard} from '../requests/parts';
@@ -47,16 +48,22 @@ export function Page({navigation, title, state, children, testID}) {
   const top = useTopBarTop();
   const insets = useSafeAreaInsets();
   const start = pageStart({top, statusBar: insets.top});
+  // No field here: only a problem that the page brings into view (useShownProblem). iOS: the glass button lies over the top.
+  const scrollRef = useRef(null);
+  const {field, onOffset} = useSheetKeyboard({active: false, scrollRef, covered: () => ({top: top + BACK_SIZE - start, bottom: insets.bottom})});
   return (
     <View style={styles.root} testID={testID}>
       <ScrollView
+        ref={scrollRef}
+        onScroll={e => onOffset(e.nativeEvent.contentOffset.y)}
+        scrollEventThrottle={16}
         style={{marginTop: start}}
         contentContainerStyle={[styles.content, {paddingTop: top + BACK_SIZE + 40 - start, paddingBottom: insets.bottom + 32}]}
         refreshControl={state ? <RefreshControl refreshing={false} onRefresh={state.refresh} tintColor={colors.text} accessibilityLabel="Refresh" /> : undefined}>
         <Text style={[type.title, styles.text]} accessibilityRole="header">
           {title}
         </Text>
-        {children}
+        <FieldRevealProvider value={field}>{children}</FieldRevealProvider>
         {state?.error ? (
           <Text style={[type.body, styles.error]} accessibilityLiveRegion="polite" testID="connected-apps-error">
             {state.error}

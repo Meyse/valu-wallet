@@ -16,7 +16,7 @@ import {ProfileIcon, ProfilePhoto} from '../accounts/AccountUi';
 import {profileShown} from '../accounts/accountList';
 import {useProfileLook} from '../state/profileLook';
 import {breakAtDots} from '../credentials/breakableId';
-import {FieldGroup} from '../credentials/sheetKeyboard';
+import {FieldGroup, useShownProblem} from '../credentials/sheetKeyboard';
 import {signedAtText} from '../credentials/shareFields';
 import {exactParts, piecesOf} from './exactText';
 import {midSentence} from './words';
@@ -425,11 +425,12 @@ export function Amount({label = 'Amount', value, unit, note, testID = 'request-a
 }
 
 // A sentence the user must read before the tap, with an optional action ({label, onPress, testID}).
-export function Notice({text, action, testID = 'request-notice'}) {
+export function Notice({text, action, alert = null, testID = 'request-notice'}) {
   const styles = useStyles();
+  const [box, words] = useShownProblem(alert);
   return (
-    <View style={styles.notice} testID={testID} accessibilityLiveRegion="polite">
-      <Text style={[type.body, styles.text]} accessibilityLabel={text}>
+    <View ref={box} collapsable={false} style={styles.notice} testID={testID} accessibilityLiveRegion="polite">
+      <Text ref={words} style={[type.body, styles.text]} accessibilityLabel={text}>
         {breakAtDots(text)}
       </Text>
       {action ? <ValuButton label={action.label} variant="subtle" onPress={action.onPress} testID={action.testID} /> : null}
