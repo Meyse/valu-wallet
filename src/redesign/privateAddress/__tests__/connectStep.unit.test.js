@@ -59,6 +59,15 @@ const comeToFront = () => {
 };
 const listen = () => jest.spyOn(require('react-native').AppState, 'addEventListener').mockImplementation(() => ({remove: () => {}}));
 
+it.each([[320, 'Add address'], [360, 'Add private address']])('names the button to fit at %i dp with 200 %% text', async (width, label) => {
+  jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({width, height: 640, scale: 2, fontScale: 2});
+  start();
+  const {tree} = await openSheet(hexOf(await connectRequest()));
+  await until(() => button(tree)?.label === label && !button(tree).disabled && !button(tree).loading);
+  await toConfirm(tree);
+  expect(props(tree, 'private-confirm-add').label).toBe(label);
+});
+
 it('adds it to the profile and to the ID with one confirm, waits for the block, and the same request connects', async () => {
   start();
   listen();

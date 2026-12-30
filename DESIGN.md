@@ -1415,6 +1415,8 @@ request goes on by itself.
 | 12 words, or a private key | "Needs a profile with 24 words"; no button that fails later |
 | Another private address on the ID | said in words, never replaced |
 
+On a narrow screen with large text (320 dp at 200 %) both buttons say "Add address", because the long label is cut off.
+
 - A request that holds a secret has no Home row. Its waiting text says "Keep this open" and not
   "the request waits on Home".
 - Profile, "Private address" (after Connected apps): "Added", "Not added", "On its way", "Another on an

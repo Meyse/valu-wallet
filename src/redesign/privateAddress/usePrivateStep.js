@@ -11,7 +11,7 @@
 //   working  the user confirmed: nothing closes the screen until it ends.
 //   sheet    the confirm sheet, to draw on the screen.
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {AppState} from 'react-native';
+import {AppState, useWindowDimensions} from 'react-native';
 import Icon from '../components/Icon';
 import Sheet from '../components/Sheet';
 import {Text} from '../components/Text';
@@ -24,6 +24,10 @@ import {checkStep, prepareStep, runStep, wordsOf} from './step';
 export const POLL_MS = 10000;
 const LONG_MS = 5 * 60 * 1000;
 const LABEL = 'Add private address';
+// On a narrow screen with large text (320 dp at 200 %) the button cuts LABEL off; the title above still says what it adds.
+// SHORT_UNDER is the screen width per text scale: 360 dp at 200 % still shows LABEL.
+const SHORT_LABEL = 'Add address';
+const SHORT_UNDER = 180;
 const WAIT = {
   home: 'You can close this: the request waits on Home.',
   link: 'Keep this open. If you close it, open the request again later.',
@@ -44,6 +48,9 @@ function confirmWords({profile, id, fee, payer}, identity) {
 const NONE = {phase: null};
 export function usePrivateStep({target: wanted, closing = 'home', onAdded, onNothing}) {
   const styles = useStyles();
+  const {width, fontScale} = useWindowDimensions();
+  // The text grows to 200 % at most (components/Text.js).
+  const label = width / Math.min(fontScale, 2) < SHORT_UNDER ? SHORT_LABEL : LABEL;
   const [busy, setBusy] = useState(null); // 'preparing' | 'sending'
   // The step changes what the screen knows of the profile while it runs: it stays about the same ID until it ends.
   const held = useRef(null);
@@ -168,7 +175,7 @@ export function usePrivateStep({target: wanted, closing = 'home', onAdded, onNot
   const sending = busy === 'sending';
   const cancel = () => !lock.current && setPlan(null);
   return {
-    label: LABEL,
+    label,
     needsId: state.needsId === true,
     phase,
     title: state.title,
@@ -193,7 +200,7 @@ export function usePrivateStep({target: wanted, closing = 'home', onAdded, onNot
         body={words?.body}
         testID="private-confirm"
         buttons={[
-          {label: LABEL, variant: 'accent', onPress: agree, loading: sending, testID: 'private-confirm-add'},
+          {label, variant: 'accent', onPress: agree, loading: sending, testID: 'private-confirm-add'},
           {label: 'Cancel', onPress: cancel, disabled: sending, testID: 'private-confirm-cancel'},
         ]}>
         <FactsCard rows={words?.facts} testID="private-confirm-facts" />
