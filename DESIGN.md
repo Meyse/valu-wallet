@@ -2043,6 +2043,9 @@ Components: `GlassIconButton`, `BackButton` and `SharedBack` in
   80 ms (260 ms). Back to such a screen: the chevron fades out (90 ms), then
   the glass dematerializes in place (280 ms). These times are inside the ones
   measured in Settings on iOS 26.5 at 60 fps.
+- A system sheet over the page (a credential over Activity): the button stays
+  in place under the sheet, so it is there in every frame of the sheet's
+  close slide.
 - Never fade, scale or move the glass by an opacity or a transform: the glass
   stops (iOS 26.5). Only the icon inside the glass fades.
 - A press closes the keyboard while the finger is down. It runs the action
