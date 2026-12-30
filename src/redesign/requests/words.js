@@ -7,15 +7,14 @@ const two = n => String(n).padStart(2, '0');
 const dayOf = d => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
 // An expiry (Unix seconds) as the user reads it: "Today, 10:12", "Tomorrow, 09:00", else the full date.
-// about: the time is an estimate (a block height): "Tomorrow, about 22:52", "2 Jan 2027, about 10:12".
-export function whenText(seconds, {now = new Date(), about = false} = {}) {
+export function whenText(seconds, {now = new Date()} = {}) {
   const full = signedAtText(seconds);
   if (!full) return null;
   const d = new Date(seconds * 1000);
   const days = Math.round((dayOf(d) - dayOf(now)) / 86400000);
   const clock = `${two(d.getHours())}:${two(d.getMinutes())}`;
   const day = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : full.slice(0, full.lastIndexOf(','));
-  return `${day}, ${about ? 'about ' : ''}${clock}`;
+  return `${day}, ${clock}`;
 }
 
 // A label inside a sentence of a screen reader: "Signature valid" -> "signature valid". A name or an abbreviation keeps

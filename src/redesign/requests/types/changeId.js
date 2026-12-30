@@ -20,7 +20,7 @@ import {Choice, FactsCard, InfoRow, LoadingState, Notice, RowsCard} from '../par
 import {PROBLEM, problemError} from '../problems';
 import {sentToLine} from '../words';
 import {cloneIdentityUpdateRequest} from '../../../utils/identityUpdate/cloneRequest';
-import {removalIn, timeOf} from '../changeId/changes';
+import {removalIn} from '../changeId/changes';
 import {loadUpdate, sendUpdate, updateOf} from '../changeId/update';
 
 const styles = StyleSheet.create({choices: {gap: 12}});
@@ -83,7 +83,6 @@ function Page(a) {
   const has = id => changes.some(c => c.id === id);
   const removes = changes.some(c => c.id.startsWith('remove:'));
   const adds = changes.some(c => /^(add|upload):/.test(c.id));
-  const {expiresIn} = loaded;
   return (
     <>
       {changes.length ? (
@@ -106,23 +105,25 @@ function Page(a) {
         <Notice testID="change-none" text={NO_CHANGE} />
       )}
       {removes && adds ? <Notice testID="change-mixed" text="This request removes and adds content. A removal can also take away what it adds." /> : null}
-      <RowsCard testID="change-cost">
-        <InfoRow
-          icon="rowCoin"
-          tone="quiet"
-          label="Network fee"
-          value={`${fee} from ${card.name}`}
-          whole
-          onPress={loaded.cards.length > 1 ? () => openDetail({id: SOURCE, title: 'Pay the fee from'}) : undefined}
-          hint="Shows what else can pay"
-          testID="change-fee"
-        />
-      </RowsCard>
+      {/* The fee is on the confirm sheet. Here only when the person can choose what pays it. */}
+      {loaded.cards.length > 1 ? (
+        <RowsCard testID="change-cost">
+          <InfoRow
+            icon="rowCoin"
+            tone="quiet"
+            label="Pay the fee from"
+            value={`${card.name}. Network fee ${fee}`}
+            whole
+            onPress={() => openDetail({id: SOURCE, title: 'Pay the fee from'})}
+            hint="Shows what else can pay"
+            testID="change-fee"
+          />
+        </RowsCard>
+      ) : null}
       <FactsCard
         testID="change-facts"
         rows={[
           has('primary') || has('signatures') ? null : {label: 'Keys', value: 'Not changed'},
-          expiresIn ? {label: 'Expires', value: `In ${timeOf(expiresIn.blocks, expiresIn.blockSeconds)}`} : null,
           {label: 'Answer', value: destination.kind === 'none' ? 'No answer goes to the requester' : sentToLine(destination, view)},
         ]}
       />
@@ -187,11 +188,11 @@ function DetailPage(a) {
 
 function confirm(a) {
   const {requester, identity} = a;
-  const {changes, fee} = updateOf(a);
+  const {changes, fee, card} = updateOf(a);
   const risks = changes.filter(c => c.high);
   const rest = changes.filter(c => !c.high);
   const also = rest.length ? {label: risks.length ? 'Also changes' : 'Changes', value: rest.map(c => c.label).join(', ')} : null;
-  const cost = {label: 'Network fee', value: fee};
+  const cost = {label: 'Network fee', value: fee, sub: `Paid from ${card.name}`};
   if (!risks.length) {
     return {title: 'Change your ID?', body: changes.length ? `${howMany(changes.length)} to ${identity.name}.` : NO_CHANGE, facts: [also, cost], button: 'Change ID'};
   }
@@ -254,7 +255,6 @@ export default {
   load: loadUpdate,
 
   topic: () => 'Change your ID',
-  summary: a => `${a.requester.name} asks for ${howMany(changesOf(a).length)} to this ID.`,
   step: a => {
     const changes = changesOf(a);
     const risky = changes.some(c => c.high);

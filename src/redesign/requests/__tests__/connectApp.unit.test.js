@@ -53,7 +53,7 @@ it('goes from the link to a connected app: the fee is on the page, one tap pays 
   const hex = hexOf(request);
   const {tree} = await openReady(request);
   const page = textOf(tree);
-  for (const words of ['cara.valuchat.VRSCTEST@', 'Signature valid', 'Request: Connect valuchat.VRSCTEST@', 'Until you disconnect it', 'Connect only if you started this. Your app must show the name cara.valuchat.VRSCTEST@.']) expect(page).toContain(words);
+  for (const words of ['cara.valuchat.VRSCTEST@', 'Request: Connect valuchat.VRSCTEST@', 'Until you disconnect it', 'Connect only if you started this. Your app must show the name cara.valuchat.VRSCTEST@.']) expect(page).toContain(words);
   expect(props(tree, 'request-id').accessibilityLabel).toContain(PENNY.fqn);
   expect(props(tree, 'connect-fee')).toMatchObject({value: '0.0001 VRSCTEST', sub: `Paid from your wallet ${WALLET}`});
   expect(button(tree).label).toBe('Connect app');

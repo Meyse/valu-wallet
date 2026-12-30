@@ -3,27 +3,21 @@ import {AUTHENTICATION_REQUEST_VDXF_KEY} from 'verus-typescript-primitives';
 import {withTimeLimit} from '../credentials/credentialRequests';
 import {SEND_TIME_LIMIT_MS} from './delivery';
 import {idKey} from './identity';
-import {ENCRYPTED, sentToLine, WITH_ID, whenText} from './words';
+import {ENCRYPTED, sentToLine, WITH_ID} from './words';
 
 // A sign-in in the request. Next to signed data, a shared credential or an address it only limits the ID that answers
 // (`absorbs` of these types): the page says that the ID goes along.
 export const hasSignIn = request => (request?.details || []).some(d => d.getIAddressKey?.() === AUTHENTICATION_REQUEST_VDXF_KEY.vdxfid);
 
-// The end of a request (Unix seconds) when its sign-in detail names one, else null. The sheet checks it.
-export const expiryOf = request => {
-  const data = (request.details || []).find(d => d.getIAddressKey() === AUTHENTICATION_REQUEST_VDXF_KEY.vdxfid)?.data;
-  return data?.hasExpiryTime?.() ? data.expiryTime.toNumber() : null;
-};
-
 // The address that the content of the answer is encrypted for, or null.
 export const encryptedForOf = request => (request.hasEncryptResponseToAddress() ? request.encryptResponseToAddress.toAddressString() : null);
 
-// Where the answer goes and when the request ends, as rows (InfoRow). what: the answer in a word or
+// Where the answer goes, as rows (InfoRow). what: the answer in a word or
 // two, for a request that sends nothing ("Signatures").
 // encrypted: what the answer holds is encrypted; the ID that signs is not, so the row says so.
 // withId: the row also says that the ID goes along.
 // encryptedFor: the address of the requester that the content of the answer is encrypted for.
-export const answerRows = ({destination, expires, encryptedFor = null, encrypted = !!encryptedFor, withId = false, what}) => [
+export const answerRows = ({destination, encryptedFor = null, encrypted = !!encryptedFor, withId = false, what}) => [
   {
     key: 'sent',
     icon: 'rowGlobe',
@@ -32,7 +26,6 @@ export const answerRows = ({destination, expires, encryptedFor = null, encrypted
     sub: [withId && ['post', 'redirect'].includes(destination?.kind) ? WITH_ID : null, encrypted ? ENCRYPTED : null].filter(Boolean).join('. ') || null,
   },
   encryptedFor ? {key: 'recipient', icon: 'lockSmall', tone: 'key', label: 'Content encrypted for', value: encryptedFor} : null,
-  expires ? {key: 'expires', icon: 'rowClock', tone: 'quiet', label: 'Expires', value: whenText(expires)} : null,
 ].filter(Boolean);
 
 // An approval that a type asks for by itself (an item to check, a spending key) is for one ID: with another

@@ -39,7 +39,7 @@ it('changes the recovery ID: the page, the confirm sheet, one transaction and on
   const {tree} = await open(hex);
   expect(problemIn(tree)).toBeUndefined();
   const page = textOf(tree);
-  for (const words of ['Request: Change your ID', 'kaffee.VRSCTEST@ asks for 1 change to this ID.', '0.0001 VRSCTEST from Main wallet', 'Not changed', 'Sent to kaffee.example']) expect(page).toContain(words);
+  for (const words of ['Request: Change your ID', 'Not changed', 'Sent to kaffee.example']) expect(page).toContain(words);
   expect(rowsIn(tree)).toEqual({'Recovery ID': `Now: ${ALICE.fqn}\nNew: ${GUARD.fqn} [High risk]`});
   expect(await pageOf(tree, 'recovery')).toEqual({
     values: [['Recovery ID now', ALICE.fqn, ALICE.iAddress], ['New recovery ID', GUARD.fqn, GUARD.iAddress]],
@@ -51,7 +51,7 @@ it('changes the recovery ID: the page, the confirm sheet, one transaction and on
   expect(confirmIn(tree)).toEqual({
     title: 'Change who can recover your ID?',
     body: `${GUARD.fqn} can then take control of ${ALICE.fqn}. Continue only if you know and trust this ID.`,
-    facts: [{label: 'Recovery ID now', value: ALICE.fqn}, {label: 'New', value: GUARD.fqn}, {label: 'Network fee', value: '0.0001 VRSCTEST'}],
+    facts: [{label: 'Recovery ID now', value: ALICE.fqn}, {label: 'New', value: GUARD.fqn}, {label: 'Network fee', value: '0.0001 VRSCTEST', sub: 'Paid from Main wallet'}],
   });
   expect(chain.sends).toBe(0);
   await act(async () => {
@@ -123,7 +123,7 @@ it('two high-risk changes: each has its own words in the confirm sheet', async (
     facts: [
       {label: 'Primary addresses', value: '2 addresses (1 added)', sub: 'Now: 1 address', note: alone},
       {label: 'Signatures needed', value: '2 of 2', sub: 'Now: 1 of 1', note: `2 of 2 addresses must then sign for ${ALICE.fqn}. ${alone}`},
-      {label: 'Network fee', value: '0.0001 VRSCTEST'},
+      {label: 'Network fee', value: '0.0001 VRSCTEST', sub: 'Paid from Main wallet'},
     ],
   });
   // The words are on the screen, not only in the data.

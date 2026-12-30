@@ -77,7 +77,7 @@ afterEach(async () => {
 
 it('sign in and pay: both steps, one payment, and one sign-in reply after it', async () => {
   const {tree} = await openSheet(hexOf(await signedRequest({details: [signInDetail(), invoice()]})));
-  for (const words of ['Request: 2 steps', 'asks you to sign in and then pay.', '1. Sign in', '2. Pay']) expect(textOf(tree)).toContain(words);
+  for (const words of ['Request: 2 steps', '1. Sign in', '2. Pay']) expect(textOf(tree)).toContain(words);
   await press(tree, 'request-confirm');
   await until(() => find(tree, 'pay-page'));
   expect(world.posts).toHaveLength(0);

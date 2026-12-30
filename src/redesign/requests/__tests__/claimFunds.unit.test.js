@@ -119,7 +119,7 @@ it('claims what is on the link after the fee, with one tap, and keeps nothing of
   const hex = await link();
   const {tree} = await open(hex);
   const page = textOf(tree);
-  for (const words of ['Request: Claim funds', 'This link holds funds for you.', 'You receive', '149.9999', 'To your profile', USER_ADDRESS]) expect(page).toContain(words);
+  for (const words of ['Request: Claim funds', 'You receive', '149.9999', 'To your profile', USER_ADDRESS]) expect(page).toContain(words);
   expect(factsOf(tree)).toEqual({'Balance on the link': '150 VRSCTEST', 'Network fee': '0.0001 VRSCTEST'});
   expect(button(tree).label).toBe('Claim 149.9999 VRSCTEST');
   expect(requests.openRequests()).toEqual([]);

@@ -268,7 +268,7 @@ async function buildUpdate({card, base}) {
   };
 }
 
-// What the page needs. Returns {id, cards, built: {key: update}, first, expiresIn, prepare(key)}.
+// What the page needs. Returns {id, cards, built: {key: update}, first, prepare(key)}.
 // built grows when the user picks another way to pay; an update in it never changes.
 export async function loadUpdate(a) {
   try {
@@ -375,7 +375,7 @@ export async function loadPrivateAddressUpdate({systemID, identity, privateAddre
 
 // From an ID and the change of it to the ways to pay, the first with its finished transaction.
 async function waysToPay({base, updated, choice}) {
-  const {props, details, current, wallet, coin, coinObj, systemID} = base;
+  const {props, current, wallet, coin, systemID} = base;
   const {subjectIdentity, chainInfo, friendlyNames} = props;
   const view = {systemID};
   const {getSpendableUtxos} = require('../../../utils/api/channels/vrpc/callCreators');
@@ -461,7 +461,6 @@ async function waysToPay({base, updated, choice}) {
     built,
     first,
     prepare,
-    expiresIn: details.expires() ? {block: details.expiryHeight.toNumber(), blocks: details.expiryHeight.toNumber() - chainInfo.blocks, blockSeconds: coinObj.seconds_per_block} : null,
   };
 }
 

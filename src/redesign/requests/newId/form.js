@@ -7,7 +7,6 @@ import {createIdChecker, IDLE} from '../../credentials/freeIdCheck';
 import {isNetworkFailure, withTimeLimit} from '../../credentials/credentialRequests';
 import {FactsCard, Heading, InfoRow, LoadingState, NameField, Notice, RowsCard} from '../parts';
 import {PROBLEM, problemOf} from '../problems';
-import {whenText} from '../words';
 import {askForId, assertNameFree, nameProblem, prepareOffer, shownFqn} from './ask';
 import {ASKED_BEFORE, isOnItsWay, newIdOfRequest, useNewIds} from './store';
 
@@ -22,7 +21,7 @@ const CHECK_TEXT = {
 // active: the page shows. offer: newId/offer.js, or null. why: the first words of the line under the
 // heading. busy: the sheet's own lock (a ref): nothing closes the sheet while the order goes out.
 // Returns {way, page, button, error, working, done}: way: the ID of this request that is on its way.
-export function useNewIdForm({active, offer, request, hex, link, requester, why, expires, sessionScope, assertActive, assertInTime, busy, mounted}) {
+export function useNewIdForm({active, offer, request, hex, link, requester, why, sessionScope, assertActive, assertInTime, busy, mounted}) {
   const store = useContext(ReactReduxContext)?.store;
   const {ids, failed: unread} = useNewIds(!!offer);
   const [attempt, setAttempt] = useState(0);
@@ -170,7 +169,6 @@ export function useNewIdForm({active, offer, request, hex, link, requester, why,
             )}
             <RowsCard testID="new-id-rows">
               <InfoRow icon="rowClock" tone="quiet" label="Ready in about 5 minutes" value={ready} testID="new-id-time" />
-              {expires ? <InfoRow icon="rowClock" tone="quiet" label="The sign-in expires" value={whenText(expires)} testID="new-id-expires" /> : null}
               <InfoRow icon="rowPencil" label="The name, an address and a signature" value={`Sent to ${ctx.host}`} testID="new-id-sent" />
             </RowsCard>
           </>

@@ -1,5 +1,5 @@
-// The page of an invoice (mock-up pay): the amount, who is paid, what the user pays with, the cost. The
-// payment is prepared while the page shows, so the fee on it is the real one.
+// The page of an invoice (mock-up pay): the amount, who is paid, what the user pays with. The payment is
+// prepared while the page shows, so the confirm sheet has the real fee.
 import React, {useEffect, useState} from 'react';
 import {View} from 'react-native';
 import {Text} from '../../components/Text';
@@ -12,7 +12,7 @@ import {FieldGroup} from '../../credentials/sheetKeyboard';
 import {Field} from '../fields';
 import {PROBLEM} from '../problems';
 import {amountText} from '../amounts';
-import {amountProblem, costRows, expiryText, optionOf, paidBefore, payeeOf, prepare, quoteOf, shortfall, wanted} from './review';
+import {amountProblem, costRows, optionOf, paidBefore, payeeOf, prepare, quoteOf, shortfall, wanted} from './review';
 
 const TYPING_MS = 500;
 
@@ -123,13 +123,10 @@ export function PayPage(a) {
           testID="pay-with"
         />
       </RowsCard>
+      {/* The fees and the total are on the confirm sheet. Here: what a conversion pays and gets, and the tag. */}
       <FactsCard
         testID="pay-facts"
-        rows={[
-          ...(cost ? [...cost.conversion, ...cost.route, cost.fee] : quote?.error ? [] : wanted(a) ? [{label: 'Network fee', value: 'Checking the fee'}] : []),
-          loaded.expires ? {label: 'Expires', value: expiryText(loaded)} : null,
-          view.tag ? {label: 'Payment tag', value: view.tag.name ?? view.tag.address, sub: view.tag.name ? view.tag.address : null} : null,
-        ]}
+        rows={[...(cost ? cost.conversion.slice(0, 2) : []), view.tag ? {label: 'Payment tag', value: view.tag.name ?? view.tag.address, sub: view.tag.name ? view.tag.address : null} : null]}
       />
       {view.tag ? <Notice testID="pay-tag" text="Everybody can see the tag of this payment on the network. It makes the payment easy to recognise." /> : null}
       {less ? <Notice testID="pay-less" text={`At the price of now they get about ${amountText(less.gets)} ${loaded.ticker}. The invoice asks for ${amountText(less.asked)} ${loaded.ticker}. They may not take it as paid.`} /> : null}

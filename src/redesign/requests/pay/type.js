@@ -23,10 +23,6 @@ export default {
   load: loadPayment,
 
   topic: ({view}) => (view.burn ? 'Burn' : 'Payment'),
-  summary: ({view, requester}) => {
-    const who = requester.signature === 'valid' ? `${requester.name} asks you` : 'This link asks you';
-    return view.burn ? `${who} to burn an amount.` : `${who} to pay this invoice.`;
-  },
   step: ({view, loaded}) => ({
     icon: 'rowCoin',
     label: view.burn ? 'Burn' : 'Pay',
@@ -50,7 +46,8 @@ export default {
     return {
       title: `${verb} ${cost.paid}?`,
       body: again ? `You paid this request before, on ${again}. This pays it again.` : undefined,
-      facts: [payee ? {label: 'Paid to', value: payee, sub: quote.to.address !== payee ? quote.to.address : null} : null, ...cost.conversion.slice(1, 2), view.tag ? {label: 'Payment tag', value: view.tag.name ?? view.tag.address} : null, cost.fee, cost.total].filter(Boolean),
+      // 'You pay' is in the title and on the button.
+      facts: [payee ? {label: 'Paid to', value: payee, sub: quote.to.address !== payee ? quote.to.address : null} : null, ...cost.conversion.slice(1), ...cost.route, view.tag ? {label: 'Payment tag', value: view.tag.name ?? view.tag.address} : null, cost.fee, cost.total].filter(Boolean),
       note: view.burn ? 'The amount is gone for good. You cannot undo it.' : less ? 'They get less than the invoice asks for. You cannot undo a payment.' : 'You cannot undo a payment.',
       button: `${verb} ${cost.paid}`,
       warning: view.burn || !!less || !!again,

@@ -49,10 +49,11 @@
 //                on them), so `loaded` is null in `step` until then.
 //
 //   topic(a) -> 'Sign in'      the heading is "Request: <topic>".
-//   summary(a) -> string       the one line under it.
-//   verb         'sign in': "<Requester> asks you to sign in and then pay."
+//   summary(a) -> string or null   optional: one line under it, only when it says something new. Never who asks
+//                and what again: the pill says who asks, the heading says what.
+//   verb         'sign in': the Home row of a request with more steps says "Asks you to sign in and then pay".
 //   step(a) -> {icon, tone, label, value, sub}   its row in a request with more than one step.
-//   inline       true: that row says every fact (what leaves, where it goes, the expiry), so in such a
+//   inline       true: that row says every fact (what leaves, where it goes), so in such a
 //                request it has no page of its own.
 //   Page(a)      a React component: the cards between the ID and the button, from requests/parts.js only.
 //                It may read and set `choice` (setChoice(patch)), and open one page one level down with

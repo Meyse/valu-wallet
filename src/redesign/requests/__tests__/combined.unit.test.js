@@ -98,7 +98,7 @@ it('shows the steps, does them in order, and sends one reply with both answers',
   const hex = hexOf(await twoSteps());
   const {tree} = await open(hex);
   const list = textOf(tree);
-  for (const words of ['Request: 2 steps', 'asks you to sign in and then change your ID.', '1. Sign in', 'Your ID and a signature. Sent to kaffee.example', 'Expires: ', '2. Change your ID']) expect(list).toContain(words);
+  for (const words of ['Request: 2 steps', '1. Sign in', 'Your ID and a signature. Sent to kaffee.example', '2. Change your ID']) expect(list).toContain(words);
   expect(find(tree, 'request-confirm').props.label).toBe('Sign in and continue');
   expect(requests.openRequests()).toMatchObject([{kind: 'steps', body: 'Asks you to sign in and then change your ID'}]);
   await press(tree, 'request-confirm');

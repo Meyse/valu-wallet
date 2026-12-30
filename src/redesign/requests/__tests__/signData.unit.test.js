@@ -176,7 +176,7 @@ it('signs with the ID that a sign-in detail asks for, and stops at its expiry', 
   const signIn = signInDetail({expires: soon, constraints: [[RecipientConstraint.REQUIRED_ID, BOB.iAddress]]});
   const hex = hexOf(await signedRequest({details: [signIn, packet()]}));
   const {tree} = await open(hex);
-  expect(textOf(tree)).toContain('Expires');
+  expect(textOf(tree)).not.toContain('Expires');
   expect(find(tree, 'request-id').props.accessibilityLabel).toContain(`Sign as ${BOB.fqn}`);
   const clock = jest.spyOn(Date, 'now').mockReturnValue((soon + 1) * 1000);
   await press(tree, 'request-confirm');

@@ -383,7 +383,7 @@ describe('Share Request sheet', () => {
     mockDestination = {kind: 'post', host: 'age.example'};
     const {tree} = await open(hexOf(request));
     expect(find(tree, 'share-headline').props.children).toBe('Request: Proof of age');
-    expect(find(tree, 'share-summary').props.children).toBe('CredentialLab@ asks for the details below to continue.');
+    expect(find(tree, 'share-summary')).toBeFalsy();
     const asked = [...new Set(tree.root.findAll(n => n.props.testID === 'share-asked-row' && n.props.accessibilityLabel).map(n => n.props.accessibilityLabel))];
     expect(asked).toEqual(['Age, 21+, required', 'Real human, Yes, required']);
     const text = textOf(tree);

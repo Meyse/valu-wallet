@@ -106,7 +106,7 @@ it('adds content: not high risk, a short confirm sheet with the fee', async () =
   expect(JSON.stringify(page.values)).toContain('Hello from Alice');
   expect(page.notes).toEqual([PUBLIC]);
   await press(tree, 'request-confirm');
-  expect(confirmIn(tree)).toEqual({title: 'Change your ID?', body: `1 change to ${ALICE.fqn}.`, facts: [{label: 'Changes', value: 'Text'}, {label: 'Network fee', value: '0.0001 VRSCTEST'}]});
+  expect(confirmIn(tree)).toEqual({title: 'Change your ID?', body: `1 change to ${ALICE.fqn}.`, facts: [{label: 'Changes', value: 'Text'}, {label: 'Network fee', value: '0.0001 VRSCTEST', sub: 'Paid from Main wallet'}]});
   await approve(tree);
   expect(doneIn(tree)).toBeTruthy();
   expect(JSON.stringify(sentContent())).toContain(Buffer.from('Hello from Alice').toString('hex'));

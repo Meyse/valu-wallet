@@ -25,9 +25,8 @@ import SheetScreen, {SheetButton} from './SheetScreen';
 import {idKey, parentOfIdentity, resolveIdentityName, systemOfChain} from '../requests/identity';
 import {createSheetPages} from '../requests/pages';
 import {useHoldSheet} from '../requests/oneSheet';
-import {hasSignIn} from '../requests/requestFacts';
 import {Choice, IdRow, RequesterPage, RequesterPill} from '../requests/parts';
-import {askLine, fieldsWord, firstPageFields, groupSentFields, keyDataNote, nextStepLine, orderAskedFields, requestTopic, sharedWithLine} from './shareFields';
+import {fieldsWord, firstPageFields, groupSentFields, keyDataNote, nextStepLine, orderAskedFields, requestTopic, sharedWithLine} from './shareFields';
 import {assertRequestTimesValid, CHECK_TIME_LIMIT_MS, closeRequest, isNetworkFailure, keptRequestsSettled, markAnswered, parseRequestHex, rememberRequest, rememberShare, requestAnswered, validateIncomingRequest, withTimeLimit} from './credentialRequests';
 import {
   answeringIdentities,
@@ -441,11 +440,9 @@ export default function ShareRequest({navigation, route}) {
   ) : null;
 
   const itemName = chosen?.card.name ?? null;
-  // The heading says what is asked ("Request: Proof of age"), the line under it who asks (Figma
-  // "Share Request"; the request data has no title or reason of the requester, so the wallet writes
-  // it).
+  // The heading says what is asked ("Request: Proof of age"); the pill says who asks. The request data
+  // has no title or reason of the requester, so the wallet writes it.
   const headline = `Request: ${requestTopic(ask, itemName)}`;
-  const subline = askLine(check.requester, hasSignIn(request));
   const tryAgain = () => {
     if (linked.failed) linked.again();
     setCheckAttempt(a => a + 1);
@@ -485,9 +482,6 @@ export default function ShareRequest({navigation, route}) {
         <View style={styles.headline}>
           <Text style={[type.titleSmall, styles.text]} accessibilityRole="header" testID="share-headline">
             {headline}
-          </Text>
-          <Text style={[type.body, styles.muted]} testID="share-summary">
-            {subline}
           </Text>
         </View>
       ) : null}

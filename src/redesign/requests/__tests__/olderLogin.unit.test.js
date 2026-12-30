@@ -91,7 +91,7 @@ it('goes from the link to a signed answer at the webhook, with one tap', async (
   const request = await login();
   const {tree, hex} = await open(request);
   const page = textOf(tree);
-  for (const words of ['Signature valid', 'Request: Sign in', 'asks you to sign in with your VerusID.', 'Your ID and a signature', 'Sent to kaffee.example']) expect(page).toContain(words);
+  for (const words of ['Request: Sign in', 'Your ID and a signature', 'Sent to kaffee.example']) expect(page).toContain(words);
   expect(page).not.toContain('Expires');
   expect(requests.openRequests()).toMatchObject([{hex, kind: 'olderLogin', link: LINK, body: 'Asks you to sign in'}]);
   find(tree, 'request-confirm').props.onPress();

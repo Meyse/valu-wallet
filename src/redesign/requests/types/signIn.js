@@ -9,7 +9,7 @@ import {
   PROVISION_IDENTITY_DETAILS_VDXF_KEY,
 } from 'verus-typescript-primitives';
 import {InfoRow, Notice, RowsCard} from '../parts';
-import {NOTHING_SENT, sentToLine, whenText} from '../words';
+import {NOTHING_SENT, sentToLine} from '../words';
 
 const WHAT_LEAVES = 'Your ID and a signature';
 
@@ -19,7 +19,6 @@ function Page({view, requester, destination}) {
       <RowsCard testID="signin-rows">
         {requester.app ? <InfoRow icon="rowPerson" tone="quiet" label="Connected app" value={requester.app.name} sub={`Phone: ${requester.name}`} testID="signin-app" /> : null}
         <InfoRow icon="rowPencil" label={WHAT_LEAVES} value={sentToLine(destination, view)} testID="signin-sent" />
-        {view.expires ? <InfoRow icon="rowClock" tone="quiet" label="Expires" value={whenText(view.expires)} testID="signin-expires" /> : null}
       </RowsCard>
       {view.asksStorage ? (
         <Notice
@@ -56,21 +55,17 @@ export default {
   read: ({request, detail}) => ({
     // The old screen answers with the ID of the envelope, else the one of the detail.
     requestID: request.requestID ?? detail.data.requestID ?? null,
-    expires: detail.data.hasExpiryTime() ? detail.data.expiryTime.toNumber() : null,
     encrypted: request.hasEncryptResponseToAddress(),
     asksStorage: detail.data.returnStorageIdentities(),
   }),
 
   topic: () => 'Sign in',
-  // A phone of a connected app asks for that app: the page names both.
-  summary: ({requester}) =>
-    requester.app ? `${requester.app.name} asks you to sign in with your VerusID. Its phone ${requester.name} sent this.` : `${requester.name} asks you to sign in with your VerusID.`,
   // It has no page of its own in a request with more steps: this row says what the page says.
   step: ({view, destination, requester}) => ({
     icon: 'rowPerson',
     label: 'Sign in',
     value: `${WHAT_LEAVES}. ${sentToLine(destination, view)}`,
-    sub: [requester?.app ? `For ${requester.app.name}` : null, view.expires ? `Expires: ${whenText(view.expires)}` : null].filter(Boolean).join('. ') || null,
+    sub: requester?.app ? `For ${requester.app.name}` : null,
   }),
   Page,
   button: () => 'Sign in',

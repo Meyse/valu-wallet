@@ -121,8 +121,10 @@ it('pays a signed invoice once, for what the confirm sheet showed', async () => 
   const {tree} = await open(hex);
   await prepared(tree);
   const page = textOf(tree);
-  for (const words of ['Request: Payment', 'kaffee.VRSCTEST@ asks you to pay this invoice.', '12.50', 'Pay with VRSCTEST', 'Balance 248.10 VRSCTEST', SHOP, ', about ']) expect(page).toContain(words);
-  expect(factsOf(tree, 'pay-facts')['Network fee']).toBe('0.0001 VRSCTEST');
+  for (const words of ['Request: Payment', '12.50', 'Pay with VRSCTEST', 'Balance 248.10 VRSCTEST', SHOP]) expect(page).toContain(words);
+  // Said once: no line under the heading, no fee and no expiry. The fee is on the confirm sheet.
+  for (const words of ['asks you to pay', 'Signature valid', 'Network fee', 'Expires']) expect(page).not.toContain(words);
+  expect(find(tree, 'pay-facts').props.rows.filter(Boolean)).toEqual([]);
   expect(button(tree).label).toBe('Continue');
   expect(requests.openRequests()).toMatchObject([{kind: 'pay', body: 'Asks you to pay 12.50 VRSCTEST'}]);
   await press(tree, 'request-confirm');
@@ -195,7 +197,6 @@ describe('the older invoice link', () => {
     const {tree} = await open(target.hex, {link: target.link});
     await prepared(tree);
     expect(textOf(tree)).toContain('Not signed');
-    expect(textOf(tree)).toContain('This link asks you to pay this invoice.');
     expect(requests.openRequests()).toMatchObject([{kind: 'pay', link: target.link}]);
     await pay(tree);
     await until(() => done(tree));
@@ -213,7 +214,7 @@ describe('the older invoice link', () => {
     const link = VERUSPAY_INVOICE_VDXF_KEY.vdxfid;
     const {tree} = await open(hex, {link});
     await prepared(tree);
-    expect(textOf(tree)).toContain('Signature valid');
+    expect(find(tree, 'request-requester').props.accessibilityLabel).toBe(`${ALICE.fqn}, signature valid`);
     expect(textOf(tree)).toContain(ALICE.fqn);
     const bad = new VerusPayInvoice();
     bad.fromBuffer(Buffer.from(hex, 'hex'), 0, link);
@@ -322,14 +323,18 @@ describe('another currency', () => {
     expect(factsOf(tree, 'pay-facts')).toEqual({
       'You pay': '6.25 gold',
       'They get': 'About 12.50 VRSCTEST',
+    });
+    await press(tree, 'request-confirm');
+    expect(find(tree, 'request-confirm-sheet').props.title).toBe('Pay 6.25 gold?');
+    expect(factsOf(tree)).toEqual({
+      'Paid to': SHOP,
+      'They get': 'About 12.50 VRSCTEST',
       'Converted through': 'basket',
       'Conversion fee': '0.003125 gold, part of what you pay',
       'The invoice accepts': 'Up to 0.5 % less',
       'Network fee': '0.00035 VRSCTEST',
+      'Most it can cost': '6.25 gold + 0.00035 VRSCTEST',
     });
-    await press(tree, 'request-confirm');
-    expect(find(tree, 'request-confirm-sheet').props.title).toBe('Pay 6.25 gold?');
-    expect(factsOf(tree)).toEqual({'Paid to': SHOP, 'They get': 'About 12.50 VRSCTEST', 'Network fee': '0.00035 VRSCTEST', 'Most it can cost': '6.25 gold + 0.00035 VRSCTEST'});
     await press(tree, 'request-confirm-send');
     await until(() => done(tree));
     expect(sentCount()).toBe(1);
@@ -889,7 +894,7 @@ describe('sign in and pay in one link', () => {
   const {BOB, readAnswer, signInDetail} = require('../testKit');
   const both = async (invoiceOptions, signInOptions) => hexOf(await signedRequest({details: [signInDetail(signInOptions), detailOf(invoiceOptions)]}));
   const signInThenPay = async tree => {
-    for (const words of ['Request: 2 steps', 'asks you to sign in and then pay.', '1. Sign in', '2. Pay']) expect(textOf(tree)).toContain(words);
+    for (const words of ['Request: 2 steps', '1. Sign in', '2. Pay']) expect(textOf(tree)).toContain(words);
     expect(button(tree).label).toBe('Sign in and continue');
     await press(tree, 'request-confirm');
     await until(() => find(tree, 'pay-with'));

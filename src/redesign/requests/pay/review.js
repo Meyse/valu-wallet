@@ -12,7 +12,6 @@ import {rateFor} from '../../logic/balances';
 import {lastActivityOf, sentAt} from '../../credentials/credentialRequests';
 import {signedAtText} from '../../credentials/shareFields';
 import {amountText, coinsOf, satsOf, sumText} from '../amounts';
-import {whenText} from '../words';
 import {assertNotBlocked, invoiceFacts, knownTicker, recipientOf, resultOf} from './invoice';
 import {payOptions} from './sources';
 import {quotePayment} from './payment';
@@ -110,7 +109,7 @@ export function shortfall({view}, facts) {
 
 export const payeeOf = ({loaded, view}, quote) => (view.burn ? null : quote?.to.name ?? (view.to ? loaded.toName : quote?.to.address ?? null));
 
-// The rows of the page and of the confirm sheet about what leaves and what it costs.
+// The rows about what leaves and what it costs, for the confirm sheet and, of a conversion, the page.
 export function costRows(a, quote) {
   const {loaded, view} = a;
   const option = optionOf(a);
@@ -137,8 +136,6 @@ export function costRows(a, quote) {
     total: {label: option.converts ? 'Most it can cost' : 'Total', value: sumText(facts.total, name)},
   };
 }
-
-export const expiryText = loaded => (loaded.expires ? whenText(loaded.expires, {about: true}) : null);
 
 // Minutes until the payee has it (ConvertOrCrossChainSendConfirm.js).
 export const arrivalOf = option => (option.exportTo ? '20 to 90 minutes' : option.converts ? '2 to 10 minutes' : '1 to 5 minutes');

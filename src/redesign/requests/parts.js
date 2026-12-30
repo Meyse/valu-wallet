@@ -29,11 +29,12 @@ const initialOf = name => (name || '?').charAt(0).toUpperCase();
 
 // ---- Who asks ---------------------------------------------------------------------------------
 
-// The words under the name. Only a request that passed every check is 'valid'. 'unsigned': an invoice
-// or a link that carries no signature. 'invalid': the signature check failed; no name is shown then.
+// The result of the signature check, in words. Only a request that passed every check is 'valid': it shows
+// as the lock alone, and a screen reader says the words. 'unsigned': an invoice or a link that carries no
+// signature. 'invalid': the signature check failed; no name is shown then.
 export const SIGNATURE = {valid: 'Signature valid', unsigned: 'Not signed', invalid: 'Signature not valid'};
 
-// A pill with the tile, the name, the result of the signature check and a lock. With onPress a tap
+// A pill with the tile, the name, and the lock of a valid signature (else the words of the check). With onPress a tap
 // opens the Requester page (chevron); in the confirm and result sheets it is plain (no sheet on a
 // sheet).
 export function RequesterPill({name, onPress, signature = 'valid', testID = 'request-requester'}) {
@@ -41,15 +42,19 @@ export function RequesterPill({name, onPress, signature = 'valid', testID = 'req
   const styles = useStyles();
   const words = SIGNATURE[signature];
   const spoken = `${name}, ${midSentence(words)}`;
-  // Large system text: the marks stand beside the second line, so the name has the width ("VRSCTEST@" broke inside).
+  // A valid signature says nothing but the lock.
+  const valid = signature === 'valid';
+  // Large system text: the name needs the width ("VRSCTEST@" broke inside). The marks stand beside the second
+  // line, or, with none, one above the other.
   const stacked = useStacked();
+  const beside = stacked && !valid;
   const marks = (
     <>
-      {signature === 'valid' ? <Icon name="lockSmall" /> : null}
+      {valid ? <Icon name="lockSmall" /> : null}
       {onPress ? <Icon name="chevronRightSmall" /> : null}
     </>
   );
-  const state = <Text style={[type.caption, stacked && styles.flex, signature === 'invalid' ? styles.errorText : styles.muted]}>{words}</Text>;
+  const state = valid ? null : <Text style={[type.caption, stacked && styles.flex, signature === 'invalid' ? styles.errorText : styles.muted]}>{words}</Text>;
   const content = (
     <>
       <View style={styles.requesterTile}>
@@ -58,7 +63,7 @@ export function RequesterPill({name, onPress, signature = 'valid', testID = 'req
       <View style={styles.flex}>
         {/* Who asks is safety information: the whole name, on more lines when it is long. */}
         <Text style={[type.label, styles.text]}>{breakAtDots(name)}</Text>
-        {stacked ? (
+        {beside ? (
           <View style={styles.requesterState}>
             {state}
             {marks}
@@ -67,7 +72,7 @@ export function RequesterPill({name, onPress, signature = 'valid', testID = 'req
           state
         )}
       </View>
-      {stacked ? null : marks}
+      {beside ? null : stacked ? <View style={styles.requesterMarks}>{marks}</View> : marks}
     </>
   );
   if (!onPress) {
@@ -112,7 +117,7 @@ export function RequesterPage({name, signature = 'valid', signer, destination, e
         <Text style={[type.titleSmall, styles.text, styles.center]} accessibilityLabel={name}>
           {breakAtDots(name)}
         </Text>
-        <Text style={[type.body, styles.muted]}>{SIGNATURE[signature]}</Text>
+        {signature === 'valid' ? null : <Text style={[type.body, styles.muted]}>{SIGNATURE[signature]}</Text>}
       </View>
       {rows.length ? <FactsCard copy rows={rows} testID={testID} /> : null}
       <Text style={[type.body, styles.muted]}>
@@ -124,7 +129,7 @@ export function RequesterPage({name, signature = 'valid', signer, destination, e
 
 // ---- Heading ----------------------------------------------------------------------------------
 
-// "Request: <what>" and one line under it.
+// "Request: <what>", and one line under it when there is something to add.
 export function Heading({title, body, titleTestID = 'request-headline', bodyTestID = 'request-summary'}) {
   const styles = useStyles();
   return (
@@ -394,7 +399,7 @@ function WithCopy({label, value, children}) {
   );
 }
 
-// A card of facts: [{label, value, sub}]. Fee, total, expiry, network. copy: see FactRow.
+// A card of facts: [{label, value, sub}]. Fee, total, network. copy: see FactRow.
 export function FactsCard({rows, copy = false, testID = 'request-facts'}) {
   const list = (rows || []).filter(Boolean);
   if (!list.length) return null;
@@ -594,6 +599,7 @@ const useStyles = themedStyles(colors => ({
     borderColor: colors.borderSubtle,
   },
   requesterState: {flexDirection: 'row', alignItems: 'center', gap: 12},
+  requesterMarks: {alignItems: 'center', gap: 8},
   requesterTile: {width: 40, height: 40, borderRadius: 12, backgroundColor: colors.surfaceRaised, alignItems: 'center', justifyContent: 'center'},
   requesterTileLarge: {width: 56, height: 56, borderRadius: 14},
   requesterHead: {alignItems: 'center', gap: 8},

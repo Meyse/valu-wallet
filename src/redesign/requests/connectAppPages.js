@@ -97,7 +97,7 @@ export function ConnectPage({flow: f, requester, openDetail, step}) {
           label={f.signingIn ? 'Sign in' : f.addingPhone ? 'A new phone of this app' : 'Sends you requests'}
           value={
             f.signingIn
-              ? `${requester.name} is already connected.`
+              ? `${requester.name} is already connected to ${app}.`
               : `${requester.name} can send you requests as ${app}. You approve each one.`
           }
           sub={f.approvalProblem ? 'An earlier approval of this phone could not be checked, so it needs a new one.' : null}
@@ -169,7 +169,7 @@ export function ConnectPage({flow: f, requester, openDetail, step}) {
           />
         ) : null}
         {review.status === 'review' ? <InfoRow icon="rowCoin" tone={fee.unaffordable ? 'warning' : 'action'} label="Network fee" {...feeRow} wordTone="warning" testID="connect-fee" /> : null}
-        <InfoRow icon="rowGlobe" tone="quiet" label="All details" value={`Expires: ${whenText(review.expiryTime)}`} onPress={() => openDetail({page: 'details'})} testID="connect-details" />
+        <InfoRow icon="rowGlobe" tone="quiet" label="All details" value="Phone, network and keys" onPress={() => openDetail({page: 'details'})} testID="connect-details" />
       </RowsCard>
       <GiftFacts f={f} />
       {fee.foreign ? <Notice testID="connect-two-payments" text={`${f.storageNetworks === 1 ? 'The connection needs a second payment.' : 'The connection needs a payment for each network, and one of its own.'} After one block, Home shows the next one. The app is connected only after the last one.`} /> : null}

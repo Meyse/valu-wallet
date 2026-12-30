@@ -40,7 +40,6 @@ export default {
   },
 
   topic: ({flow, requester}) => (flow.signingIn ? 'Sign in' : `Connect ${requester.app.name}`),
-  summary: ({flow, requester}) => (flow.signingIn ? `${requester.app.name} asks you to sign in with this ID.` : flow.identity ? `${requester.app.name} asks to connect to this ID.` : `${requester.app.name} asks to connect to one of your IDs.`),
   Page,
   DetailPage,
   detailTitle: param => DETAIL_TITLES[param?.page] ?? 'All details',

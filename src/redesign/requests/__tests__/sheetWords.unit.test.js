@@ -19,11 +19,9 @@ import {Text} from '../../components/Text';
 import {closeSheets, find, hexOf, mockStore, openSheet, patchAuth, problemIn, press, resetWorld, signedRequest, signInDetail, textOf, until, world} from '../testKit';
 import * as requests from '../../credentials/credentialRequests';
 import {HomeRequests} from '../../credentials/HomeRequests';
-import {askLine} from '../../credentials/shareFields';
 import {sheetIsHeld} from '../oneSheet';
 import {FactRow, IdRow, InfoRow, RequesterPill} from '../parts';
 import {answerRows, hasSignIn} from '../requestFacts';
-import shareCredential from '../types/shareCredential';
 
 const NAME = 'TestBob.antafri.VRSCTEST@';
 const HASH = 'ab'.repeat(32);
@@ -100,11 +98,8 @@ describe('a sign-in next to something else: the page says that the ID goes along
     expect(sent.sub).toBe('Your ID goes with it. The content is encrypted, your ID is not');
     expect(answerRows({destination: {kind: 'none'}, withId: true, what: 'Signatures'})[0].sub).toBeNull();
   });
-  it('a shared credential, alone and as a step', () => {
-    const request = {details: [signInDetail()]};
-    expect([hasSignIn(request), hasSignIn({details: []})]).toEqual([true, false]);
-    expect(shareCredential.summary({requester: {name: 'kaffee@'}, request})).toBe('kaffee@ asks for the details below and your ID to continue.');
-    expect(askLine('kaffee@')).toBe('kaffee@ asks for the details below to continue.');
+  it('a sign-in next to a shared credential: the ID goes along', () => {
+    expect([hasSignIn({details: [signInDetail()]}), hasSignIn({details: []})]).toEqual([true, false]);
   });
 });
 

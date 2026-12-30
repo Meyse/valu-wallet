@@ -1,7 +1,7 @@
 // The older login link (LoginConsentRequest). The page of ./signIn.js, with what an old request can also
 // bring: a text to agree to, a credential to save, an offer to make an ID (../newId). A request with a part
 // that only the old screens take goes there as a whole (../olderLogin/read.js oldScreenParts says which and
-// why). The request has no expiry of its own. The contract is in ../registry.js ("Older links").
+// why). The contract is in ../registry.js ("Older links").
 import React from 'react';
 import {
   Attestation,
@@ -71,7 +71,7 @@ export default {
     const view = readLogin(request);
     // As on the old screen.
     if (view.credentials.length > 1) throw problemError(PROBLEM.unsupported);
-    return {...view, expires: null, encrypted: false, asksStorage: false, makesId: offerOf(request)?.only === true};
+    return {...view, encrypted: false, asksStorage: false, makesId: offerOf(request)?.only === true};
   },
   load: async ({request, view}) => {
     const credential = view.credentials.length ? await credentials().checkCredential(view.credentials[0], request.system_id) : null;
@@ -83,7 +83,6 @@ export default {
 
   signs: request => !onlySaves({request}),
   topic: a => (onlySaves(a) ? 'New credential' : 'Sign in'),
-  summary: a => (onlySaves(a) ? `${a.requester.name} has a credential for you.` : signIn.summary(a)),
   Page,
   DetailPage,
   detailTitle: () => 'Credential',

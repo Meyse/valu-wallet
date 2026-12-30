@@ -14,7 +14,6 @@ import VrpcProvider from '../../../utils/vrpc/vrpcInterface';
 import {PROBLEM, problemError} from '../problems';
 import {amountText} from '../amounts';
 
-const BLOCK_SECONDS = 60;
 
 export const rootCoinOf = testnet => (testnet ? coinsList.VRSCTEST : coinsList.VRSC);
 
@@ -124,8 +123,6 @@ export async function invoiceFacts(view) {
     definition,
     ticker: knownTicker(view.currencyId) ?? definition.fullyqualifiedname,
     toName: identity ? convertFqnToDisplayFormat(identity.fullyqualifiedname) : view.to,
-    // About one block a minute.
-    expires: view.expiryHeight == null ? null : Math.floor(Date.now() / 1000) + (view.expiryHeight - height) * BLOCK_SECONDS,
   };
 }
 

@@ -36,7 +36,7 @@ export default {
     isLocked(detail) ? {locked: true, key: {}} : {locked: false, key: await openKey({request, detail, keepPrivate: choice.privateAddress === 'keep'})},
 
   topic: ({loaded}) => (loaded.locked ? 'Claim funds' : `Claim ${kinds(loaded.key.model)}`),
-  summary: ({loaded}) => (loaded.locked ? 'A password protects this link. The person who sent it has the password.' : `This link holds ${kinds(loaded.key.model)} for you.`),
+  summary: ({loaded}) => (loaded.locked ? 'A password protects this link. The person who sent it has the password.' : null),
   step: ({loaded}) => ({icon: 'rowCoin', label: 'Claim funds', value: loaded?.key?.model ? wordsOfClaim(loaded.key.model).what : 'A password protects them'}),
   Page: ClaimPage,
   DetailPage: ClaimDetailPage,

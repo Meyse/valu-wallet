@@ -124,7 +124,7 @@ const SLOW = 60000;
 it('writes the backup, checks the card, and sends nothing to the requester', async () => {
   const {tree} = await openBackup({requestID: CompactIAddressObject.fromFQN('card@', 'VRSCTEST')});
   const page = textOf(tree);
-  for (const words of ['Request: Back up to a card', 'Save this profile on your NFC card.', 'Locked with your password', 'Card data is replaced']) expect(page).toContain(words);
+  for (const words of ['Request: Back up to a card', 'Locked with your password', 'Card data is replaced']) expect(page).toContain(words);
   expect(find(tree, 'backup-profile').props.identity.name).toBe('A');
   expect(button(tree).label).toBe('Write to card');
   await write(tree, 'wrong');

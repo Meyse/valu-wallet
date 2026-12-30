@@ -105,7 +105,7 @@ const sharedKeys = () => {
 it('says what the app gets, and shares the address and the viewing key, encrypted', async () => {
   const {tree} = await openRequest();
   const page = textOf(tree);
-  for (const words of ['Request: Private address', 'asks for a private address for encrypted data.', 'Address for this app only', 'Viewing key', 'can read what arrives there', 'The content is encrypted, your ID is not', 'kaffee.example']) expect(page).toContain(words);
+  for (const words of ['Request: Private address', 'Address for this app only', 'Viewing key', 'can read what arrives there', 'The content is encrypted, your ID is not', 'kaffee.example']) expect(page).toContain(words);
   expect(page).not.toContain('Spending key');
   expect(button(tree).label).toBe('Share address');
   expect(mockDerive).not.toHaveBeenCalled();

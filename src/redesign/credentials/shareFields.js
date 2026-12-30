@@ -151,6 +151,3 @@ export function signedAtText(sigtime) {
   const two = n => String(n).padStart(2, '0');
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
-
-// The line under the heading. withId: a sign-in next to the request: the ID goes along.
-export const askLine = (requester, withId = false) => `${requester} asks for the details below${withId ? ' and your ID' : ''} to continue.`;

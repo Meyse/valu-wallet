@@ -64,7 +64,7 @@ it('shows every item in full, and "Done" closes it with nothing signed, sent or 
   const hex = hexOf(await signedRequest({details: [packet({signableObjects: ['Your table is number 7', BINARY, 'a\u202eb']})]}));
   const {tree, navigation} = await openSheet(hex);
   const page = textOf(tree);
-  for (const words of ['Request: Read 3 items', 'shares this data with you.', 'Your table is number 7', 'Valu Wallet cannot show it', 'a[U+202E]b', 'This data asks for no signature and no answer']) expect(page).toContain(words);
+  for (const words of ['Request: Read 3 items', 'Your table is number 7', 'Valu Wallet cannot show it', 'a[U+202E]b', 'This data asks for no signature and no answer']) expect(page).toContain(words);
   // Nothing goes back, so the page of the requester names no address.
   await press(tree, 'request-requester');
   expect(textOf(tree)).not.toContain('The answer goes to');

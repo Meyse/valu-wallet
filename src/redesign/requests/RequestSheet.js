@@ -424,7 +424,6 @@ function OpenRequest({navigation, route, hex: openedHex}) {
     link,
     requester: requesterName,
     why: offer?.only ? '' : !linked.ids.length ? 'This profile has no VerusID.' : identity ? '' : 'No ID in this profile fits.',
-    expires: ready ? check.views.find(v => v?.expires)?.expires ?? null : null,
     sessionScope,
     assertActive: () => {
       if (!sessionIsOpen()) throw Object.assign(new Error('The profile changed.'), {code: 'SESSION_CHANGED'});
@@ -788,7 +787,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
       return (
         <>
           {pill(toRequester(nav))}
-          <Heading title={`Request: ${steps.length} steps`} body={`${requesterName} asks you to ${inOrder(steps.map(s => s.type.verb))}.`} />
+          <Heading title={`Request: ${steps.length} steps`} />
           {doneNotice}
           {idRow}
           {unchecked}
@@ -806,7 +805,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
     return (
       <>
         {pill(toRequester(nav))}
-        <Heading title={`Request: ${type.topic(args)}`} body={type.summary(args)} />
+        <Heading title={`Request: ${type.topic(args)}`} body={type.summary?.(args)} />
         {doneNotice}
         {idRow}
         {unchecked}

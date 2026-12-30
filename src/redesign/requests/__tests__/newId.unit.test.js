@@ -147,7 +147,7 @@ it('no ID: a name with a live check, one order that is signed right, and a row o
   const hex = hexOf(request);
   const {tree, navigation} = await openForm(hex);
   const page = textOf(tree);
-  for (const words of ['Signature valid', 'Request: Sign in', 'This profile has no VerusID. ', ' can make one for you.', 'Choose a name', '.club.VRSCTEST@', 'Everyone can see this name.', 'Ready in about 5 minutes', 'Home shows when you can sign in', 'Sent to kaffee.example']) expect(page).toContain(words);
+  for (const words of ['Request: Sign in', 'This profile has no VerusID. ', ' can make one for you.', 'Choose a name', '.club.VRSCTEST@', 'Everyone can see this name.', 'Ready in about 5 minutes', 'Home shows when you can sign in', 'Sent to kaffee.example']) expect(page).toContain(words);
   expect(page).not.toMatch(/pays|free of charge/i);
   expect(find(tree, 'new-id-request').props).toMatchObject({label: 'Request this ID', disabled: true});
   await type(tree, 'dora');
@@ -501,7 +501,7 @@ it('a network that never answers does not hold the sheet, and sends nothing', as
 it('sends nothing when the file cannot be written, the profile changed, or the request expired', async () => {
   const soon = Math.floor(Date.now() / 1000) + 600;
   const {tree} = await openForm(hexOf(await withOffer({expires: soon})));
-  expect(textOf(tree)).toContain('The sign-in expires');
+  expect(textOf(tree)).not.toContain('expires');
   await type(tree, 'dora');
   world.fileFails = true;
   await press(tree, 'new-id-request');

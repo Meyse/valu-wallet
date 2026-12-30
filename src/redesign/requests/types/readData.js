@@ -8,9 +8,9 @@ import {AUTHENTICATION_REQUEST_VDXF_KEY, DATA_PACKET_REQUEST_VDXF_KEY, DataPacke
 import {ItemPage} from '../itemPage';
 import {InfoRow, RowsCard} from '../parts';
 import {problemError, PROBLEM} from '../problems';
-import {encryptedForOf, expiryOf} from '../requestFacts';
+import {encryptedForOf} from '../requestFacts';
 import {countOf, itemsOf} from '../signItems';
-import {sentToLine, whenText} from '../words';
+import {sentToLine} from '../words';
 
 const signInOf = request => request.details.find(d => d.getIAddressKey() === AUTHENTICATION_REQUEST_VDXF_KEY.vdxfid);
 // Data that is only read: for the user, with no signature asked and no download address (a credential offer).
@@ -68,7 +68,6 @@ function Page(a) {
           />
         ) : null}
         {loaded.signer ? <InfoRow icon="rowPencil" tone="quiet" label="Data signed by" value={loaded.signer} testID="read-signer" /> : null}
-        {view.expires ? <InfoRow icon="rowClock" tone="quiet" label="Expires" value={whenText(view.expires)} testID="read-expires" /> : null}
       </RowsCard>
     </>
   );
@@ -96,7 +95,7 @@ export default {
   repeats: () => true,
   noResult: true,
 
-  read: ({request, detail}) => ({items: itemsOf(detail.data, {signed: false}), expires: expiryOf(request)}),
+  read: ({detail}) => ({items: itemsOf(detail.data, {signed: false})}),
   // The signature inside the packet must hold, as on the old screen: before the page, and before a new ID is
   // offered for it.
   check: async ({detail}) => {
@@ -107,7 +106,6 @@ export default {
   load: async ({detail}) => ({signer: detail.data.hasSignature() ? await signerOf(detail.data) : null}),
 
   topic: ({view}) => `Read ${countOf(view.items.length, 'item')}`,
-  summary: ({requester}) => `${requester.name} shares this data with you.`,
   step: ({view}) => ({icon: 'rowDocument', label: `Read ${countOf(view.items.length, 'item')}`, value: 'Only to read'}),
   Page,
   DetailPage,

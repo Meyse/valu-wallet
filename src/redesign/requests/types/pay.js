@@ -58,7 +58,6 @@ export default {
   read: late('read'),
   load: late('load'),
   topic: late('topic'),
-  summary: late('summary'),
   step: late('step'),
   Page,
   DetailPage,

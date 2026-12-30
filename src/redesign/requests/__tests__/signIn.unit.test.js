@@ -46,7 +46,8 @@ it('goes from the link to a signed answer at the requester, with one tap', async
   expect(routeForDeeplink({id: GENERIC_REQUEST_DEEPLINK_VDXF_KEY.vdxfid, data: hex})).toMatchObject({route: 'RedesignRequest', hex});
   const {tree, navigation} = await open(hex);
   const page = textOf(tree);
-  for (const words of ['Signature valid', 'Request: Sign in', 'asks you to sign in with your VerusID.', 'Your ID and a signature', 'Sent to kaffee.example', 'Expires']) expect(page).toContain(words);
+  for (const words of ['Request: Sign in', 'Your ID and a signature', 'Sent to kaffee.example']) expect(page).toContain(words);
+  expect(page).not.toContain('Expires');
   expect(find(tree, 'request-id').props.accessibilityLabel).toBe(`Sign in as ${ALICE.fqn}, profile A`);
   expect(find(tree, 'request-confirm').props.label).toBe('Sign in');
   expect(world.posts).toHaveLength(0);

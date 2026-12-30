@@ -5,8 +5,6 @@
 // The parts are in ../share, loaded when such a request opens: they use the store.
 import React from 'react';
 import {AUTHENTICATION_REQUEST_VDXF_KEY, USER_DATA_REQUEST_VDXF_KEY} from 'verus-typescript-primitives';
-import {askLine} from '../../credentials/shareFields';
-import {hasSignIn} from '../requestFacts';
 
 const share = () => require('../share/share');
 const late = name => (...args) => share()[name](...args);
@@ -36,7 +34,6 @@ export default {
   // A credential goes out only under the ID it was issued to.
   allowsId: late('allowsId'),
   topic: late('topic'),
-  summary: ({requester, request}) => askLine(requester.name, hasSignIn(request)),
   step: late('step'),
   Page,
   DetailPage,

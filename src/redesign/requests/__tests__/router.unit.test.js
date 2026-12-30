@@ -125,7 +125,7 @@ describe('what the app does with a request', () => {
     for (const t of TYPES.filter(x => x.status === 'ready' && x.id !== 'newId')) {
       // A type with a flow owns its approval and its reply, and is always the one step of its request.
       const own = t.flow ? ['flow', 'secret'] : ['read', 'step', 'answer', 'homeLine'];
-      expect([t.id, ['title', 'verb', 'topic', 'summary', 'Page', 'button', ...own].filter(k => t[k] == null)]).toEqual([t.id, []]);
+      expect([t.id, ['title', 'verb', 'topic', 'Page', 'button', ...own].filter(k => t[k] == null)]).toEqual([t.id, []]);
       if (t.flow) expect(Object.keys(t.flow).sort()).toEqual(['hexOf', 'open', 'use']);
     }
   });
