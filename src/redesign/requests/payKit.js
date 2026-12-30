@@ -62,9 +62,9 @@ export function give(to, {sats = 0, currency = null, amount = 0} = {}) {
   return utxo;
 }
 // A VerusID that `address` controls. recovery: another ID that can take it back.
-export function giveIdentity(to, {name = 'gift', recovery = null, minimum = 1, flags = 0} = {}) {
+export function giveIdentity(to, {name = 'gift', recovery = null, minimum = 1, flags = 0, z = null} = {}) {
   const id = toIAddress(`${name}.VRSCTEST`, 'VRSCTEST');
-  const json = {version: 3, flags, primaryaddresses: [to], minimumsignatures: minimum, name, identityaddress: id, parent: TESTNET, systemid: TESTNET, contentmap: {}, contentmultimap: {}, revocationauthority: id, recoveryauthority: recovery ?? id, timelock: 0};
+  const json = {version: 3, flags, primaryaddresses: [to], minimumsignatures: minimum, name, identityaddress: id, parent: TESTNET, systemid: TESTNET, contentmap: {}, contentmultimap: {}, revocationauthority: id, recoveryauthority: recovery ?? id, timelock: 0, ...(z ? {privateaddress: z} : null)};
   const script = IdentityScript.fromIdentity(Identity.fromJson(json)).toBuffer();
   const txid = parentOf(script, 0);
   const result = {fullyqualifiedname: `${name}.VRSCTEST@`, friendlyname: `${name}.VRSCTEST@`, status: 'active', blockheight: 100, txid, vout: 0, identity: json};

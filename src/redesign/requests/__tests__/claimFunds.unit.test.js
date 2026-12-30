@@ -43,6 +43,7 @@ jest.mock('../../components/safeCamera', () => ({
 
 import {BOB, closeSheets, find, hexOf, openSheet as open, patchAuth, press, problemIn, resetWorld, TESTNET, textOf, until as wait, USER_ADDRESS, world} from '../testKit';
 import {chain, give, giveIdentity, paidIn, resetChain, sentCount, sentTx, SHOP, TOKEN} from '../payKit';
+import {Z1} from '../changeId/testKit';
 import * as requests from '../../credentials/credentialRequests';
 import {LOOK_AGAIN_MS} from '../signedBatch';
 import {buildSeedDetails} from '../../../utils/seedDetails/seedDetails';
@@ -243,7 +244,7 @@ it('a backup and a claim on a phone without NFC: the result says what was claime
 describe('a link with a VerusID', () => {
   it('claims the ID and the funds, and says who else keeps a hand on it', async () => {
     give(KEY, {sats: 100000000});
-    const gift = giveIdentity(KEY, {recovery: BOB.iAddress});
+    const gift = giveIdentity(KEY, {recovery: BOB.iAddress, z: Z1});
     const {tree} = await open(await link());
     expect(problemIn(tree)).toBeUndefined();
     const page = textOf(tree);
@@ -258,6 +259,16 @@ describe('a link with a VerusID', () => {
     expect(paidIn(sentTx())[USER_ADDRESS]).toEqual({[TESTNET]: 99990000});
     expect(mockLink.mock.calls[0].slice(0, 3)).toEqual([gift.identity.identityaddress, 'gift.VRSCTEST@', 'VRSCTEST']);
     expect(find(tree, 'request-done').props.body).toContain('Send nothing to gift.VRSCTEST@ before that.');
+  });
+
+  it('does not say that a private address goes away when the ID has none', async () => {
+    give(KEY, {sats: 100000000});
+    giveIdentity(KEY);
+    const {tree} = await open(await link());
+    expect(problemIn(tree)).toBeUndefined();
+    expect(textOf(tree)).toContain('gift.VRSCTEST@');
+    expect(textOf(tree)).not.toContain('The claim removes the private address');
+    expect(find(tree, 'claim-private-removed')).toBeUndefined();
   });
 
   it.each(['mine', 'keep'])('gives the ID the private address of the profile, or lets it keep its own (%s)', async how => {
@@ -293,6 +304,7 @@ describe('a link with a VerusID', () => {
     });
     const {tree} = await open(await link());
     await until(() => find(tree, 'claim-private-add'));
+    expect(find(tree, 'claim-private-removed').props.text).toBe('This profile has no private address. Without one, the ID gets none.');
     await press(tree, 'claim-private-add');
     await until(() => find(tree, 'private-confirm'));
     await press(tree, 'private-confirm-add');

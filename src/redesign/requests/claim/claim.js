@@ -21,6 +21,7 @@ import {
   getSystemDestinationMap,
   getSystemPrivateAddressMap,
 } from '../../../utils/spendableKey/claimToWallet';
+import {getIdentityFromResult} from '../../../utils/spendableKey/claimHelpers';
 import {verifiedClaimFees} from '../../../utils/spendableKey/reviewFees';
 import {
   broadcastSpendableKeyClaim,
@@ -157,7 +158,9 @@ function modelOf(plan, transactions, privateBySystem) {
       address: i.identityAddress,
       name: idName(i),
       others: getIdentityAuthorityIssues(i).map(x => ({role: x.label, name: x.authorityDisplay})),
+      // hasPrivate: this profile has one for it. losesPrivate: the ID has one now, and the claim takes it away.
       hasPrivate: !!privateBySystem[s.systemId],
+      losesPrivate: !privateBySystem[s.systemId] && !!getIdentityFromResult(i.result)?.privateaddress,
     })),
   );
   return {

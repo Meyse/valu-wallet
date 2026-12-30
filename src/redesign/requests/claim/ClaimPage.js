@@ -45,7 +45,9 @@ function Open({loaded, choice, openDetail, step}) {
   const several = networks.length > 1;
   const others = ids.flatMap(i => i.others.map(o => ({...o, id: i.name})));
   const canChoose = ids.some(i => i.hasPrivate);
-  const losesPrivate = ids.some(i => !i.hasPrivate);
+  const losesPrivate = ids.some(i => i.losesPrivate);
+  // Only for a profile that can have one: it is free, and the ID then gets it with the claim.
+  const canAdd = step?.phase === 'offer';
   return (
     <>
       {first ? <Amount label="You receive" value={amountText(first.sats)} unit={first.name} note={first.on ? `On ${first.on}, which becomes yours` : null} testID="claim-amount" /> : null}
@@ -69,12 +71,11 @@ function Open({loaded, choice, openDetail, step}) {
         </RowsCard>
       ) : null}
       {others.length ? <Notice testID="claim-control" text="Somebody else can still take back or stop this ID after you claim it. Keep funds on it only if you trust them." /> : null}
-      {losesPrivate ? (
+      {losesPrivate || canAdd ? (
         <Notice
           testID="claim-private-removed"
-          text={`This profile has no private address. The claim removes the private address that the ID has now.${step?.error ? ` ${step.error.text}` : ''}`}
-          // Only for a profile that can have one: it is free, and the ID then gets it with the claim.
-          action={step?.phase === 'offer' ? {label: step.label, onPress: step.tap, testID: 'claim-private-add'} : null}
+          text={`This profile has no private address. ${losesPrivate ? 'The claim removes the private address that the ID has now.' : 'Without one, the ID gets none.'}${step?.error ? ` ${step.error.text}` : ''}`}
+          action={canAdd ? {label: step.label, onPress: step.tap, testID: 'claim-private-add'} : null}
         />
       ) : null}
       <FactsCard
