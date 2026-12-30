@@ -27,7 +27,7 @@ import {
   VdxfUniValue,
 } from 'verus-typescript-primitives';
 import {HASH_TYPE_BLAKE2B} from 'verus-typescript-primitives/dist/constants/pbaas';
-import {accountOf, mockStore, patchAuth, patchState, resetWorld, TESTNET, world} from './testKit';
+import {accountOf, contentNamed, mockStore, patchAuth, patchState, resetWorld, TESTNET, world} from './testKit';
 
 // Real signatures and many reads: more time than the 5 s of a test, for a slow machine.
 jest.setTimeout(30000);
@@ -217,7 +217,7 @@ const NODE = {
   getidentitycontent: ([name, from, to]) => {
     const iAddress = addressOf(name);
     const r = at(iAddress, to);
-    return {...view(iAddress, r, r.content), fromheight: from, toheight: to};
+    return {...contentNamed(view(iAddress, r, r.content)), fromheight: from, toheight: to};
   },
   getrawtransaction: ([txid, verbose]) => {
     const tx = confirmed(txid);

@@ -17,7 +17,7 @@ jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
-import {ALICE, BOB, closeSheets, find, hexOf, openSheet as open, press, problemIn, readAnswer, signedRequest, textOf, until, world} from '../testKit';
+import {ALICE, BOB, closeSheets, find, hexOf, openSheet as open, press, problemIn, readAnswer, signedRequest, SUB, textOf, until, world} from '../testKit';
 import {approve, chain, changeDetail, changeRequest, confirmIn, doneIn, GUARD, identityNow, mine, MINE, OTHER, OTHER2, pageOf, putIdentity, resetChain, rowsIn, sentId, sentIdentity, settled, Z1, Z2} from '../changeId/testKit';
 import * as requests from '../../credentials/credentialRequests';
 import {identityChanges} from '../changeId/changes';
@@ -71,6 +71,20 @@ it('changes the recovery ID: the page, the confirm sheet, one transaction and on
   expect(response.details[0].data.getTxidString()).toBe(sentId());
   expect(requests.sharedActivity()).toMatchObject([{line: `You changed ${ALICE.fqn}`}]);
   expect(problemIn((await open(hex)).tree).title).toBe('Already answered');
+});
+
+// iPhone, 2026-12-30: "This change is not ready" for each ID under a namespace. The server names it without the chain there.
+it('changes an ID under a namespace', async () => {
+  world.linked = [SUB];
+  putIdentity(SUB);
+  const {tree} = await open(hexOf(await changeRequest({name: SUB.name, parent: SUB.parent, recoveryauthority: GUARD.iAddress})));
+  expect(problemIn(tree)).toBeUndefined();
+  expect(rowsIn(tree)).toEqual({'Recovery ID': `Now: ${SUB.fqn}\nNew: ${GUARD.fqn} [High risk]`});
+  await approve(tree);
+  await until(() => doneIn(tree));
+  expect(chain.sent).toHaveLength(1);
+  expect(sentIdentity().getIdentityAddress()).toBe(SUB.iAddress);
+  expect(sentIdentity().recoveryAuthority.toAddress()).toBe(GUARD.iAddress);
 });
 
 it('changes the revocation ID', async () => {

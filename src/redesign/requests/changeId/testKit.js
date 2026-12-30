@@ -13,7 +13,7 @@ import {
   IdentityUpdateRequestOrdinalVDXFObject,
   TransferDestination,
 } from 'verus-typescript-primitives';
-import {ALICE, APP, BOB, find, mockAxios, mockStore, PARENT, press, problemIn, resetWorld, signedRequest, TESTNET, until, world} from '../testKit';
+import {ALICE, APP, BOB, contentNamed, find, mockAxios, mockStore, PARENT, press, problemIn, resetWorld, signedRequest, TESTNET, until, world} from '../testKit';
 
 export const FEE = 10000;
 const COINBASE_FREE = 200;
@@ -137,7 +137,7 @@ const answerOf = (at, content) => {
 const RPC = {
   getinfo: () => ({chainid: TESTNET, longestchain: chain.height, blocks: chain.height, name: 'VRSCTEST'}),
   getidentity: ([name]) => answerOf(found(name)),
-  getidentitycontent: ([name]) => answerOf(found(name), found(name).content),
+  getidentitycontent: ([name]) => contentNamed(answerOf(found(name), found(name).content)),
   getrawtransaction: ([txid]) => (chain.txs.get(txid) ?? fail('No such transaction')).toHex(),
   getaddressutxos: ([{addresses}]) =>
     (addresses.includes(chain.noUtxos) ? fail('Loading block index', -1) : chain.coins)

@@ -71,6 +71,9 @@ export const identityResult = id => ({
   },
 });
 
+// getidentitycontent, as the node: the name of an ID under a namespace comes without the chain, and there is no friendlyname.
+export const contentNamed = ({friendlyname, ...result}) => ({...result, fullyqualifiedname: result.fullyqualifiedname.replace(/(\..+)\.VRSCTEST@$/, '$1@')});
+
 const RPC = {
   getidentity: ([name]) => {
     const id = [...IDENTITIES, ...world.chain].find(i => i.iAddress === name || i.fqn === name);

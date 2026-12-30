@@ -1,5 +1,7 @@
 import {
   fromBase58Check,
+  nameAndParentAddrToIAddr,
+  NULL_I_ADDR,
   toIAddress,
 } from "verus-typescript-primitives";
 import { I_ADDRESS_VERSION } from "../../../../constants/constants";
@@ -89,6 +91,25 @@ const getResponseAddressCandidates = (systemId, fullyQualifiedName) => {
   }
 
   return candidates;
+};
+
+// The address of an identity is the hash of its name and the address of its parent. So the
+// definition must give its own address, and that address must be the one that was asked for.
+export const validateIdentityDefinition = (systemId, lookup, identity) => {
+  const { name, parent, identityaddress } = identity ?? {};
+  if (typeof name !== "string" || typeof parent !== "string") {
+    throw new Error("Response is missing the name or the parent of the identity.");
+  }
+
+  // A chain such as VRSC has no parent.
+  const derived = nameAndParentAddrToIAddr(name, parent === NULL_I_ADDR ? null : parent);
+  if (derived !== identityaddress) {
+    throw new Error("Unable to parse response identityaddress.");
+  }
+
+  if (getExpectedLookupAddress(systemId, lookup) !== identityaddress) {
+    throw new Error("RPC identity response does not match the requested identifier.");
+  }
 };
 
 export const validateLookupBinding = (
