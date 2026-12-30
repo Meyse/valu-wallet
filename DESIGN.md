@@ -1419,7 +1419,7 @@ request goes on by itself.
   "the request waits on Home".
 - Profile, "Private address" (after Connected apps): "Added", "Not added", "On its way", "Another on an
   ID", and no value while it is not known. The page lists the IDs with their state. Only an ID that a
-  tap can help has a chevron.
+  tap can help has a chevron. A revoked ID without an address says "Revoked".
 - Words: "private address" and "recovery phrase". Never "Z seed" or "zs1" in user text.
 
 ##### New ID and older login

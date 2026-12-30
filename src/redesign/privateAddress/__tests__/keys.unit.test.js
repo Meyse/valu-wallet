@@ -140,6 +140,27 @@ it('goes on when the seed was written but the app was not told', async () => {
   expect(await ownPrivateAddress(TESTNET)).toMatchObject({loaded: true, saved: true});
 });
 
+it('a lock during the write, then an unlock with the old profile list: the next try loads the saved seed', async () => {
+  await profile(WORDS);
+  const old = store.getState().authentication.accounts.find(a => a.accountHash === account().accountHash);
+  const write = SecureStorage.setItem;
+  const spy = jest.spyOn(SecureStorage, 'setItem').mockImplementationOnce(async (...a) => {
+    await write.apply(SecureStorage, a);
+    store.dispatch(signOut());
+  });
+  await expect(addPrivateSeed(TESTNET)).rejects.toMatchObject({code: 'SESSION_CHANGED'});
+  spy.mockRestore();
+  const {dlight_private: saved} = (await userNamed('Profile 1')).encryptedKeys;
+  expect(decryptkey(PASSWORD, saved)).toBe(WORDS);
+  // The worst case: the list in the app does not have it, so the step is offered again.
+  store.dispatch(setAccounts([old]));
+  await unlock(old, PASSWORD);
+  expect(await ownPrivateAddress(TESTNET)).toMatchObject({loaded: false, saved: false, fromWords: true});
+  await addPrivateSeed(TESTNET);
+  expect(await ownPrivateAddress(TESTNET)).toMatchObject({loaded: true, saved: true, fromWords: true});
+  expect((await userNamed('Profile 1')).encryptedKeys.dlight_private).toBe(saved);
+});
+
 it('saves nothing when the key cannot be made', async () => {
   await profile(WORDS);
   mockTools.deriveSaplingSpendingKey.mockRejectedValueOnce(new Error('native'));

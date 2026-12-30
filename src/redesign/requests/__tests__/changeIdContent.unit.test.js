@@ -388,6 +388,18 @@ describe('credentials', () => {
     look.mockRestore();
   });
 
+  it('an update that confirms between the two reads: the request is read again and goes on', async () => {
+    // The request found no address; the step then finds it on the chain.
+    mockOwn.mockImplementation(async () => {
+      putIdentity(ALICE, {privateaddress: Z1});
+      return {address: Z1, loaded: true, fromWords: true, saved: true};
+    });
+    const {tree} = await open(hexOf(await changeRequest(credential())));
+    await until(() => find(tree, 'change-rows'));
+    expect(problemIn(tree)).toBeUndefined();
+    expect(chain.sent).toHaveLength(0);
+  });
+
   it('no Z seed in the profile', async () => {
     require('../../../utils/crypto/getKeyMaterial').getKeyMaterial.mockRejectedValueOnce(new Error('No Z (shielded address) seed has been set up.'));
     putIdentity(ALICE, {privateaddress: Z1});

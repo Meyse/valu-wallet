@@ -127,6 +127,19 @@ describe('Share Request sheet', () => {
     mockVerifyIssuer.mockImplementation(() => Promise.resolve({signed: true}));
   });
 
+  it('does not say that the profile has no ID when its IDs cannot be read, and offers Try again', async () => {
+    Object.assign(mockLinked, {ids: [], failed: true, again: jest.fn()});
+    const {tree} = await open(hexOf(askRequest()));
+    expect(textOf(tree)).toContain('could not read the IDs of this profile');
+    expect(textOf(tree)).not.toContain('has no VerusID');
+    await press(tree, 'share-retry');
+    expect(mockLinked.again).toHaveBeenCalledTimes(1);
+    // The request can be answered later: it stays on Home.
+    await act(async () => tree.unmount());
+    expect(mockClose).not.toHaveBeenCalled();
+    Object.assign(mockLinked, {failed: false});
+  });
+
   it('lists every field that leaves the wallet, and the destination before Send', async () => {
     const {tree} = await open(hexOf(askRequest()));
     // The first page names the pass that answers and the count; every field is one level down (All fields).

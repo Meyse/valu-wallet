@@ -169,6 +169,17 @@ it('has a page for a profile with no ID that fits, and keeps the request on Home
   expect(problemIn((await open(hexOf(await signedRequest()))).tree).text).toBe('This profile has no VerusID to answer with.');
 });
 
+it('does not say that the profile has no ID when its IDs cannot be read, and Try again reads them', async () => {
+  const read = jest.spyOn(require('../../../utils/auth/authBox'), 'requestServiceStoredData').mockRejectedValueOnce(new Error('unreadable'));
+  const {tree} = await open(hexOf(await signedRequest()));
+  await until(() => problemIn(tree));
+  expect(problemIn(tree).text).toBe('Valu Wallet could not read the IDs of this profile. Try again.');
+  await press(tree, 'request-retry');
+  await until(() => find(tree, 'request-confirm'));
+  expect(find(tree, 'request-id').props.accessibilityLabel).toContain(ALICE.fqn);
+  read.mockRestore();
+});
+
 it('shows a reply that was not delivered, and sends it again on Try again', async () => {
   world.onPost = n => { if (n === 1) throw Object.assign(new Error('Request failed with status code 500'), {response: {status: 500}}); };
   const hex = hexOf(await signedRequest());

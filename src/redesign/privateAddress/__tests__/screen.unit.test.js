@@ -21,8 +21,8 @@ jest.mock('../../components/Sheet', () => require('../../requests/testKit').mock
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 jest.mock('@react-navigation/native', () => ({...jest.requireActual('@react-navigation/native'), useFocusEffect: fn => require('react').useEffect(fn, [fn])}));
 
-import {chain, KEEPER, KEYS, MAYA, mine, OTHER_Z, PENNY, register, resetChain, WORDS_12} from '../../requests/chainKit';
-import {find, mockStore, press, textOf, until, world} from '../../requests/testKit';
+import {chain, KEEPER, KEYS, MAYA, mine, OTHER_Z, PENNY, register, resetChain, setServiceData, WALLET_Z, WORDS, WORDS_12} from '../../requests/chainKit';
+import {accountOf, find, mockStore, patchAuth, press, textOf, until, world} from '../../requests/testKit';
 import PrivateAddressScreen, {usePrivateRowValue} from '../PrivateAddressScreen';
 
 let tree;
@@ -40,6 +40,8 @@ const Row = () => <row value={usePrivateRowValue()} />;
 const rowValue = () => tree.root.findByType('row').props.value;
 // PENNY has the address of the profile, MAYA has none, KEEPER has another one.
 const start = options => {
+  // The app reuses a height for one second: not the one of the test before.
+  require('../../../utils/vrpc/vrpcInterface').default.lastNetworkResponseTimes.clear();
   resetChain({linked: [PENNY, MAYA, KEEPER], coins: true, ...options});
   register(MAYA, KEYS.user);
   register(KEEPER, KEYS.user, {z: OTHER_Z});
@@ -114,4 +116,90 @@ it('the row says nothing while it is not known', async () => {
   await show(Row);
   await act(async () => { await new Promise(r => setTimeout(r, 50)); });
   expect(rowValue()).toBeNull();
+});
+
+it('the row says nothing of the profile before after a switch, then what is so for the new one', async () => {
+  start({linked: [PENNY]});
+  await show(Row);
+  await until(() => rowValue() === 'Added');
+  // The wallet stays signed in during a switch (accounts/accountActions.js).
+  let release;
+  const held = new Promise(r => { release = r; });
+  world.rpcHold = () => held;
+  const next = accountOf('B');
+  next.keys.VRSCTEST.dlight_private = {encryptedPrivKey: 'z', pubKey: '', addresses: [WALLET_Z]};
+  next.seeds = {electrum: WORDS, dlight_private: WORDS};
+  await act(async () => {
+    patchAuth({activeAccount: next, accounts: [next], sessionEpoch: 2});
+    setServiceData({linked_ids: {VRSCTEST: {[MAYA.iAddress]: MAYA.fqn}}}, 'B');
+  });
+  expect(rowValue()).toBeNull();
+  release();
+  await until(() => rowValue() === 'Not added');
+});
+
+it('an ID that is linked while the row shows counts at once', async () => {
+  start({linked: [PENNY]});
+  await show(Row);
+  await until(() => rowValue() === 'Added');
+  await act(async () => setServiceData({linked_ids: {VRSCTEST: {[PENNY.iAddress]: PENNY.fqn, [MAYA.iAddress]: MAYA.fqn}}}));
+  await until(() => rowValue() === 'Not added');
+});
+
+it('an update that ended while the app was closed: the page offers the step again', async () => {
+  start();
+  await show(PrivateAddressScreen);
+  await until(() => rowOf(MAYA));
+  await press(tree, `private-id-${MAYA.iAddress}`);
+  await until(() => find(tree, 'private-confirm'));
+  await press(tree, 'private-confirm-add');
+  await until(() => find(tree, 'private-waiting') && states(MAYA)[0] === 'On its way');
+  await act(async () => tree.unmount());
+  chain.waiting.splice(0).forEach(txid => chain.txs.delete(txid));
+  mine(40);
+  require('../../../utils/vrpc/vrpcInterface').default.lastNetworkResponseTimes.clear();
+  await show(PrivateAddressScreen);
+  await until(() => rowOf(MAYA)?.onPress);
+  expect(states(MAYA)).toEqual(['Not added']);
+  await press(tree, `private-id-${MAYA.iAddress}`);
+  await until(() => find(tree, 'private-confirm'));
+});
+
+describe('the linked IDs cannot be read', () => {
+  let read;
+  beforeEach(() => {
+    start({linked: [PENNY]});
+    read = jest.spyOn(require('../../../utils/auth/authBox'), 'requestServiceStoredData').mockRejectedValue(new Error('unreadable'));
+  });
+  afterEach(() => read.mockRestore());
+
+  it('the row shows no state', async () => {
+    await show(Row);
+    await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+    expect(rowValue()).toBeNull();
+  });
+
+  it('the page says so and not that there is no ID, and Try again reads them', async () => {
+    await show(PrivateAddressScreen);
+    await until(() => find(tree, 'private-address-retry'));
+    expect(textOf(tree)).toContain('Your IDs could not be checked.');
+    expect(textOf(tree)).not.toContain('no VerusID');
+    read.mockRestore();
+    await press(tree, 'private-address-retry');
+    await until(() => rowOf(PENNY));
+    expect(find(tree, 'private-address-retry')).toBeUndefined();
+  });
+});
+
+it('a revoked ID without an address says that it is revoked, and a tap does nothing', async () => {
+  start({linked: [PENNY, MAYA]});
+  register(MAYA, KEYS.user, {more: {flags: 0x8000}});
+  await show(PrivateAddressScreen);
+  await until(() => rowOf(MAYA));
+  expect(states(PENNY, MAYA)).toEqual(['Added', 'Revoked']);
+  expect(rowOf(MAYA)).toMatchObject({onPress: undefined, accessibilityRole: 'text'});
+  expect(textOf(tree)).not.toContain('Tap an ID');
+  await act(async () => tree.unmount());
+  await show(Row);
+  await until(() => rowValue() === 'Not added');
 });

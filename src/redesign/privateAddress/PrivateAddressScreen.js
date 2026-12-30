@@ -5,6 +5,7 @@ import {ActivityIndicator, Pressable, View} from 'react-native';
 import {useFocusEffect} from '@react-navigation/native';
 import {useSelector} from 'react-redux';
 import {DLIGHT_PRIVATE} from '../../utils/constants/intervalConstants';
+import {VERUSID_SERVICE_ID} from '../../utils/constants/services';
 import {CoinDirectory} from '../../utils/CoinData/CoinDirectory';
 import {Page} from '../accounts/ConnectedApps';
 import Icon from '../components/Icon';
@@ -22,33 +23,38 @@ import {REFUSED} from './step';
 import StepNotices from './StepNotices';
 import {usePrivateStep} from './usePrivateStep';
 
-// The network of the open profile, and whether its private key is loaded.
+// The network of the open profile, whether its private key is loaded, and its linked IDs: read again when the profile or
+// its (encrypted) list of IDs changes. A switch of the profile keeps these screens.
 function useProfileNetwork() {
   const testnet = useSelector(state => Object.keys(state.authentication.activeAccount?.testnetOverrides ?? {}).length > 0);
   const systemID = NETWORK_SYSTEM[testnet ? 'testnet' : 'mainnet'];
   const hasKey = useSelector(state => !!state.authentication.activeAccount?.keys?.[CoinDirectory.getBasicCoinObj(systemID).id]?.[DLIGHT_PRIVATE]);
-  return {systemID, hasKey};
+  const account = useSelector(state => state.authentication.activeAccount?.accountHash ?? null);
+  const stored = useSelector(state => state.services?.stored?.[VERUSID_SERVICE_ID] ?? null);
+  const linked = useLinkedIdentities(`${account}|${stored}`);
+  return {systemID, hasKey, account, linked};
 }
 
 // The value of the row on the Profile tab (accounts/AccountTab.js): read on each visit; the last one stays meanwhile.
 export function usePrivateRowValue() {
-  const {systemID, hasKey} = useProfileNetwork();
-  const {loaded, ids} = useLinkedIdentities();
-  const [list, setList] = useState(null);
+  const {systemID, hasKey, account, linked: {loaded, ids, failed}} = useProfileNetwork();
+  // {account, list}: of another profile it says nothing.
+  const [read, setRead] = useState(null);
   useFocusEffect(
     useCallback(() => {
       if (!hasKey || !loaded) return undefined;
+      if (failed) return setRead(null);
       let alive = true;
       privateStates(ids, systemID, {quick: true}).then(
-        found => alive && setList(found.list),
-        () => alive && setList(null),
+        found => alive && setRead({account, list: found.list}),
+        () => alive && setRead(null),
       );
       return () => {
         alive = false;
       };
-    }, [hasKey, loaded, ids, systemID]),
+    }, [hasKey, loaded, failed, ids, systemID, account]),
   );
-  return rowValue(hasKey, list);
+  return rowValue(hasKey, read?.account === account ? read.list : null);
 }
 
 const CARD_SIDE = 16;
@@ -83,25 +89,30 @@ function IdItem({item, onPress, busy}) {
 export default function PrivateAddressScreen({navigation}) {
   const colors = useColors();
   const styles = useStyles();
-  const {systemID, hasKey} = useProfileNetwork();
-  const {loaded, ids} = useLinkedIdentities();
-  // {own, list}, null until it was read.
-  const [data, setData] = useState(null);
-  const [failed, setFailed] = useState(false);
+  const {systemID, hasKey, account, linked} = useProfileNetwork();
+  const {loaded, ids} = linked;
+  // {account, own, list}, null until it was read for this profile.
+  const [read, setRead] = useState(null);
+  const data = read?.account === account ? read : null;
+  const [readFailed, setReadFailed] = useState(false);
+  const failed = linked.failed || readFailed;
   const [round, setRound] = useState(0);
-  const again = () => setRound(n => n + 1);
+  const again = () => {
+    if (linked.failed) linked.again();
+    setRound(n => n + 1);
+  };
   useEffect(() => {
-    if (!loaded) return undefined;
+    setReadFailed(false);
+    if (!loaded || linked.failed) return undefined;
     let alive = true;
-    setFailed(false);
     privateStates(ids, systemID).then(
-      found => alive && setData(found),
-      () => alive && setFailed(true),
+      found => alive && setRead({...found, account}),
+      () => alive && setReadFailed(true),
     );
     return () => {
       alive = false;
     };
-  }, [loaded, ids, systemID, round]);
+  }, [loaded, linked.failed, ids, systemID, account, round]);
 
   // The tapped one ({systemID, identity}), else an ID whose update is on its way: it is followed until it is there.
   const [tapped, setTapped] = useState(null);
@@ -129,12 +140,14 @@ export default function PrivateAddressScreen({navigation}) {
     asks.current = false;
     tapRef.current();
   }, [phase]);
-  // The step sent it, or it is over (it can end without the block too): the list says so.
+  // The step sent it, or it is over (it can end without the block too, also while the app was closed): the list says so.
   const before = useRef(null);
+  const followsOnly = !tapped;
   useEffect(() => {
-    if (phase === 'waiting' || before.current === 'waiting') setRound(n => n + 1);
+    const ended = before.current === 'waiting' || (followsOnly && (phase === 'offer' || phase === 'refused'));
+    if (phase === 'waiting' || ended) setRound(n => n + 1);
     before.current = phase;
-  }, [phase]);
+  }, [phase, followsOnly]);
   const start = next => {
     if (step.busy) return;
     if (target && target.systemID === next.systemID && target.identity?.iAddress === next.identity?.iAddress) return step.retry();

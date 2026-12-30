@@ -40,11 +40,12 @@ const PROBLEM_TEXT = {
   timeout: `The check did not finish within ${CHECK_TIME_LIMIT_MS / 1000} seconds. Check your connection and try again.`,
   request: 'This request is not valid.',
   held: 'This credential is already in your wallet. This request was answered.',
+  ids: 'Valu Wallet could not read the IDs of this profile. Try again.',
   store: 'Valu Wallet could not read your saved credentials, so it cannot tell whether you have this one. Try again.',
 };
 
 // Problems a new attempt can solve: the sheet shows Try again for these.
-const RETRYABLE = new Set([OFFER_PROBLEM.unverified, 'download', 'network', 'timeout', 'store']);
+const RETRYABLE = new Set([OFFER_PROBLEM.unverified, 'download', 'network', 'timeout', 'store', 'ids']);
 
 const PROBLEM_TITLE = {
   [OFFER_PROBLEM.expired]: 'Expired',
@@ -63,6 +64,7 @@ const PROBLEM_TITLE = {
   timeout: 'Taking too long',
   held: 'Already in your wallet',
   store: 'Not checked',
+  ids: 'Not checked',
 };
 
 // https only; plain http only when the request and the open account are both on testnet.
@@ -165,7 +167,8 @@ export default function ReceiveCredential({navigation, route}) {
           // fetches no second offer while it is open (humanPassOffer.js).
           rememberRequest(hex, {kind: c.kind, title: c.issuer?.name || c.name, body: c.name, ...(isHumanPassCard(c) && accountHash ? {humanPassOf: accountHash} : null)}, owner);
         }
-        setState(next);
+        // Not read is not "not in this profile".
+        setState(linked.failed && next.problem === OFFER_PROBLEM.notMine ? {...next, problem: 'ids'} : next);
       },
       e => alive && setState({phase: 'refused', problem: e?.code === 'TIMEOUT' ? 'timeout' : isNetworkFailure(e) ? 'download' : OFFER_PROBLEM.unverified}),
     );
@@ -245,6 +248,11 @@ export default function ReceiveCredential({navigation, route}) {
     }
   };
 
+  const tryAgain = () => {
+    if (state.problem === 'store') return stored.retry?.();
+    if (linked.failed) linked.again();
+    setAttempt(a => a + 1);
+  };
   const refused = state.phase === 'refused';
   const title = isPass ? 'Receive Pass' : 'Receive Credential';
   // No action before the check has finished.
@@ -255,7 +263,7 @@ export default function ReceiveCredential({navigation, route}) {
   const confirm = ready ? {label: acceptLabel, onPress: accept, loading: state.phase === 'saving', testID: 'receive-accept'} : null;
   const footer = state.phase === 'checking' ? null : refused ? (
     <>
-      {RETRYABLE.has(state.problem) ? <SheetButton label="Try again" onPress={() => (state.problem === 'store' ? stored.retry?.() : setAttempt(a => a + 1))} testID="receive-retry" /> : null}
+      {RETRYABLE.has(state.problem) ? <SheetButton label="Try again" onPress={tryAgain} testID="receive-retry" /> : null}
       <SheetButton second alone={!RETRYABLE.has(state.problem)} label="Close" onPress={decline} testID="receive-close-refused" />
     </>
   ) : (

@@ -29,8 +29,8 @@ export function gapsOf(onChain, own) {
 }
 
 const api = () => require('../../utils/api/channels/vrpc/callCreators');
-// The confirmed state of the ID: its private address, or null.
-export async function privateAddressOf({systemID, iAddress}) {
+// The confirmed state of the ID: {address, revoked}. address: its private address, or null.
+export async function readIdentity({systemID, iAddress}) {
   const VrpcProvider = require('../../utils/vrpc/vrpcInterface').default;
   const {CoinDirectory} = require('../../utils/CoinData/CoinDirectory');
   const {getIdentity} = require('../../utils/api/channels/verusid/callCreators');
@@ -38,8 +38,9 @@ export async function privateAddressOf({systemID, iAddress}) {
   VrpcProvider.initEndpoint(coin.system_id, coin.vrpc_endpoints[0]);
   const found = await getIdentity(systemID, iAddress);
   if (found?.error || found?.result?.identity?.identityaddress !== iAddress) throw Object.assign(new Error('The ID could not be read.'), {rpc: found?.error});
-  return found.result.identity.privateaddress || null;
+  return {address: found.result.identity.privateaddress || null, revoked: found.result.status === 'revoked'};
 }
+const privateAddressOf = async id => (await readIdentity(id)).address;
 
 // An update that went out before: 'added' (the ID has it), 'waiting', or 'over' (it can never confirm any more).
 export async function followUpdate(record) {

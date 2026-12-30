@@ -21,6 +21,7 @@ export const PROBLEM = {
   slow: {kind: 'offline', retry: true, title: 'This takes too long', text: 'The check did not finish within 20 seconds. Check your connection and try again.'},
   // The last read of a check did not match the ones before it: a new block, or a server that answered with an error.
   moved: {kind: 'offline', final: false, retry: true, title: 'Could not check this request', text: 'The network changed, or did not answer, during the check. Try again.'},
+  idsUnread: {kind: 'refused', final: false, retry: true, title: 'Could not check this request', text: 'Valu Wallet could not read the IDs of this profile. Try again.'},
   otherProfile: {kind: 'refused', final: false, title: 'Not for this profile', text: 'This request is for an app that this profile does not control. Open the profile that controls it.'},
   notConnected: {kind: 'notConnected', final: false, title: 'App not connected', text: 'This phone of the app is not connected to an ID in this profile. Connect the app first, or open the profile that it is connected to.'},
   // The seed is there, but its key is not loaded in this session (Verus Mobile: "Restart required").

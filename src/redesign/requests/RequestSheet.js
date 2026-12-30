@@ -409,7 +409,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const made = offer ? newIdOfRequest(newIds, offer) : null;
   const gotOne = made?.status === 'ready' || made?.reason === 'shared';
   const canOffer =
-    !!offer && !gotOne && ready && !check.late && !run?.unfinished() && idReady && needsId && !send.problem && send.phase === 'idle' && !keptKey && !answering.unchecked.length &&
+    !!offer && !gotOne && ready && !check.late && !run?.unfinished() && idReady && needsId && !linked.failed && !send.problem && send.phase === 'idle' && !keptKey && !answering.unchecked.length &&
     !linked.ids.some(i => offer.ownIDs.includes(i.iAddress)) && !steps.some((s, p) => run?.answered(p));
   const asksNewId = canOffer && (!identity || pickedKey === NEW_ID || (offer.only && !pickedKey));
   const sessionIsOpen = () => {
@@ -439,7 +439,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   // A transaction of an earlier look with no known result: Try again goes on with that same one. Before all else.
   if (!problem && ready && idReady && send.phase === 'idle') problem = run?.unfinished() ?? null;
   if (!problem && ready && idReady && needsId && !identity && !asksNewId) {
-    problem = answering.unchecked.length ? PROBLEM.offline : {
+    problem = linked.failed ? PROBLEM.idsUnread : answering.unchecked.length ? PROBLEM.offline : {
       kind: 'noId',
       title: 'No ID for this request',
       text: keptKey ? 'The ID you used for this request is not in this profile now.' : linked.ids.length ? 'No ID in this profile may answer this request.' : 'This profile has no VerusID to answer with.',
@@ -448,12 +448,19 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   // The private address step: for a problem page that says so (`needsPrivate`), for the page of a type that can use one
   // (`needsPrivate({loaded})`), or for a flow (`addPrivate`). 'id': on the chain for the ID that answers; 'profile': only in the profile.
   const wantsPrivate = problem?.needsPrivate ?? (!problem && ready && shownPos != null && loadedOf(shownPos) ? steps[shownPos].type.needsPrivate?.({loaded: loadedOf(shownPos)}) : null) ?? null;
+  const readAgain = useRef(false);
   const privateStep = usePrivateStep({
     target: flow ? flow.addPrivate ?? null : wantsPrivate === 'id' && identity ? {systemID: identity.systemID, identity} : wantsPrivate ? {systemID: request.signature?.systemID?.toIAddress?.() ?? NETWORK_SYSTEM[request.isTestnet() ? 'testnet' : 'mainnet'], identity: null} : null,
     // A request that holds a secret has no row on Home. (Connect app keeps its own.)
     closing: secret && !ownFlow ? 'link' : 'home',
     onAdded: () => (flow ? flow.retry() : lookAgain()),
-    onNothing: () => flow?.retry(),
+    // It was added after the request was read: the request is read again. Once, so two reads that never agree do not go round.
+    onNothing: () => {
+      if (flow) return flow.retry();
+      if (readAgain.current) return;
+      readAgain.current = true;
+      lookAgain();
+    },
   });
   const waitsForSteps = !problem && !asksNewId && ready && idReady && !run?.unfinished() && !check.late && steps.some((s, p) => !isLoaded(p));
   const loading = !problem && (!ready || !idReady || waitsForSteps || !!flow?.loading);
@@ -487,6 +494,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
 
   // Every check and lookup again. The old answers count no more from now on.
   const lookAgain = () => {
+    if (linked.failed) linked.again();
     setCheck({phase: 'checking'});
     setAttempt(a => a + 1);
   };

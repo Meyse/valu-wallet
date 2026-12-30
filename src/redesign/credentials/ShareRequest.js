@@ -74,6 +74,8 @@ export const plainRefusal = reason =>
 
 // A share request this wallet answered already (the words of the 409 reply, shareResponse.js).
 const ANSWERED = 'This request was already answered.';
+// An empty list of IDs says nothing when it could not be read.
+const IDS_UNREAD = 'Valu Wallet could not read the IDs of this profile. Try again.';
 
 export default function ShareRequest({navigation, route}) {
   const colors = useColors('sheet');
@@ -389,7 +391,7 @@ export default function ShareRequest({navigation, route}) {
       : !ask.supported ? 'Valu Wallet cannot answer this type of request.'
       : answering.error ? answering.error
       // A finished check that found no ID to answer with refuses, also when a name lookup failed.
-      : answering.loaded && ids.length === 0 && answering.unchecked.length === 0 ? (linked.ids.length ? 'No ID in this profile may answer this request.' : 'This profile has no VerusID to answer with.')
+      : answering.loaded && ids.length === 0 && answering.unchecked.length === 0 ? (linked.failed ? IDS_UNREAD : linked.ids.length ? 'No ID in this profile may answer this request.' : 'This profile has no VerusID to answer with.')
       : lookupFailed ? null
       : stored.loaded && names.loaded && !stored.error && !anyMatch
         ? partial && anyItemMatchesSearch({detail, storeData})
@@ -398,6 +400,7 @@ export default function ShareRequest({navigation, route}) {
           ? 'No credential in this profile matches this request.'
           : 'No credential or pass in this profile answers this request.'
       : null;
+  const idsUnread = blocked === IDS_UNREAD;
   // The lookups wait for the request check: a refused request does not wait for them.
   const loading = check.phase === 'checking' || !linked.loaded || !stored.loaded || (ready && (!answering.loaded || !names.loaded));
 
@@ -408,7 +411,7 @@ export default function ShareRequest({navigation, route}) {
   // nothing.
   // Kept only when every check and lookup has finished and either an item matches, or a lookup or
   // the store read could not be done (the user can try again later). Pending lookups: dropped.
-  const keepOnHome = send.phase !== 'done' && ready && !blocked && !loading && (anyMatch || lookupFailed || stored.error);
+  const keepOnHome = send.phase !== 'done' && ready && !loading && (idsUnread || (!blocked && (anyMatch || lookupFailed || stored.error)));
   const leave = () => {
     if (leavingRef.current) return;
     leavingRef.current = true;
@@ -422,7 +425,7 @@ export default function ShareRequest({navigation, route}) {
   // (shareResponse.js, SEND_TIME_LIMIT_MS): at the limit the lock ends and the error shows.
   const sending = send.phase === 'sending';
   // Another request takes the place of this sheet only when nothing is lost by it.
-  useHoldSheet(loading || (check.phase === 'refused' && !!check.retry) || confirm || send.phase !== 'idle' || !!send.error, {isBusy: () => sending, hex});
+  useHoldSheet(loading || (check.phase === 'refused' && !!check.retry) || idsUnread || confirm || send.phase !== 'idle' || !!send.error, {isBusy: () => sending, hex});
   const sendingRef = useRef(sending);
   sendingRef.current = sending;
   useEffect(() => navigation.addListener?.('beforeRemove', () => !sendingRef.current && leaveRef.current()), [navigation]);
@@ -443,12 +446,16 @@ export default function ShareRequest({navigation, route}) {
   // it).
   const headline = `Request: ${requestTopic(ask, itemName)}`;
   const subline = askLine(check.requester, hasSignIn(request));
+  const tryAgain = () => {
+    if (linked.failed) linked.again();
+    setCheckAttempt(a => a + 1);
+  };
   // No action before the check and the lookups have finished. The one action of the page is Continue
   // at the bottom (Figma); X, a swipe down and Back leave, and a refusal has its own buttons.
   const footer = loading || !blocked ? null : (
     <>
-      {check.retry ? <SheetButton label="Try again" onPress={() => setCheckAttempt(a => a + 1)} testID="share-retry" /> : null}
-      <SheetButton second alone={!check.retry} label="Close" onPress={decline} testID="share-close-blocked" />
+      {check.retry || idsUnread ? <SheetButton label="Try again" onPress={tryAgain} testID="share-retry" /> : null}
+      <SheetButton second alone={!check.retry && !idsUnread} label="Close" onPress={decline} testID="share-close-blocked" />
     </>
   );
   const confirmAction = loading || blocked ? null : {label: 'Continue', onPress: () => setConfirm(true), disabled: !chosen || !identity, testID: 'share-continue'};

@@ -2,16 +2,18 @@
 import {systemOfChain} from '../requests/identity';
 import {convertFqnToDisplayFormat} from '../../utils/fullyqualifiedname';
 import {assertSession, loadedPrivateAddress, ownPrivateAddress, sessionNow} from './keys';
-import {gapsOf, privateAddressOf} from './step';
+import {gapsOf, readIdentity} from './step';
 import {sameId, sentUpdates} from './store';
 
 // state: 'added', 'missing' (a tap can add it), 'cannot' (it has none, and this profile cannot add one), 'waiting' (sent),
-// 'other' (an address that is not this profile's) or 'unknown' (the network did not say).
+// 'revoked' (it has none, and cannot get one while it is revoked), 'other' (an address that is not this profile's) or
+// 'unknown' (the network did not say).
 export const STATE_WORDS = {
   added: 'Added',
   missing: 'Not added',
   cannot: 'Not added',
   waiting: 'On its way',
+  revoked: 'Revoked',
   other: 'Has another private address, not from this profile',
   unknown: 'Could not be checked',
 };
@@ -30,12 +32,13 @@ export async function privateStates(ids, systemID, {quick = false} = {}) {
     ids.map(async id => {
       const at = {iAddress: id.iAddress, systemID: systemOfChain(id.chainId), name: convertFqnToDisplayFormat(id.name)};
       try {
-        const [mine, onChain] = await Promise.all([at.systemID === systemID ? own : readOwn(at.systemID), privateAddressOf(at)]);
+        const [mine, {address: onChain, revoked}] = await Promise.all([at.systemID === systemID ? own : readOwn(at.systemID), readIdentity(at)]);
         if (onChain && mine.address && onChain !== mine.address) return {...at, state: 'other'};
         const {refused, profile, id: lacks} = gapsOf(onChain, mine);
         // An ID with an address, in a profile that can have none: it is not this profile's.
         if (refused) return {...at, state: onChain ? 'other' : 'cannot'};
         if (lacks && (!sent || sent.some(r => sameId(r, at)))) return {...at, state: sent ? 'waiting' : 'unknown'};
+        if (lacks && revoked) return {...at, state: 'revoked'};
         return {...at, state: lacks || profile ? 'missing' : 'added'};
       } catch (e) {
         return {...at, state: 'unknown'};
@@ -51,7 +54,7 @@ export function rowValue(hasKey, list) {
   if (!hasKey) return STATE_WORDS.missing;
   if (!list) return null;
   const some = state => list.some(i => i.state === state);
-  if (some('missing') || some('cannot')) return STATE_WORDS.missing;
+  if (some('missing') || some('cannot') || some('revoked')) return STATE_WORDS.missing;
   if (some('waiting')) return STATE_WORDS.waiting;
   if (some('unknown')) return null;
   return some('other') ? 'Another on an ID' : STATE_WORDS.added;
