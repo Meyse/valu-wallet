@@ -142,6 +142,9 @@ export function GlassIconButton({onPress, onPressIn, icon, label, testID, disabl
 // - Between two screens with a back button: nothing moves; a new icon (back to close) cross-fades.
 // - Swipe back: the button shows the icon of the screen under the finger until the stack pops
 //   (16 ms after the release); a cancelled swipe changes nothing.
+// - Under a system sheet over the whole stack (a credential over Activity): the button stays. The
+//   screen gets its focus back only after the close slide of the sheet, so a button that had gone
+//   would come in about a second late, on a page that is already in view.
 // A glass view on a card cannot do this: a faded card stops its glass, a removed glass fades out
 // slowly over the next screen, and a glass that moves with the card is a second button during
 // the move (iOS 26.5). Each press closes the keyboard while the finger is down: closing it costs
@@ -204,6 +207,7 @@ function NestedBack({outer, visible, children}) {
         outer.clear(id);
       },
       press: id => shown.current && outer.press(id),
+      covered: outer.covered,
     }),
     [outer],
   );
@@ -223,6 +227,8 @@ function NestedBack({outer, visible, children}) {
 
 function FixedBack({visible, children}) {
   const top = useTopBarTop();
+  // The screen that holds this whole stack (iOS Home: RedesignMain in the sheet stack).
+  const stackScreen = useContext(NavigationContext);
   const [entry, setEntry] = useState(null);
   const owner = useRef(null);
   const latest = useRef(null);
@@ -278,13 +284,23 @@ function FixedBack({visible, children}) {
       // `id`, or null (the drag does nothing).
       drag: id => (holds(id) && !locked(id) ? cardSwipe(latest.current.card) : null),
       holds,
+      // The whole stack lost the focus, not one of its screens to another.
+      covered: () => !!stackScreen && !stackScreen.isFocused(),
       // A completed swipe locks the screen it uncovers, as a press that moved does. If the stack
       // springs the card back instead, the lock holds nothing (its screen is `from`).
       swiped: id => {
         lock.current = {from: id, to: null, until: Date.now() + PRESS_LOCK_MS};
       },
     };
-  }, []);
+  }, [stackScreen]);
+  // The stack moved to another screen while it was covered: the kept button goes.
+  useEffect(
+    () =>
+      stackScreen?.addListener('focus', () => {
+        if (owner.current && !latest.current.focused()) api.clear(owner.current);
+      }),
+    [stackScreen, api],
+  );
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -566,7 +582,7 @@ export function BackButton({onPress, icon = 'back', label = 'Back', testID = 're
     const claim = () => shared.set(id, {icon, label, testID, focused, card, press: () => press.current?.()});
     if (!navigation || navigation.isFocused()) claim();
     const offs = navigation
-      ? [navigation.addListener('focus', claim), navigation.addListener('blur', () => shared.clear(id))]
+      ? [navigation.addListener('focus', claim), navigation.addListener('blur', () => shared.covered() || shared.clear(id))]
       : [];
     return () => {
       offs.forEach(off => off());
