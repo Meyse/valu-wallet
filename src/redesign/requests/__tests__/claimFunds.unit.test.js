@@ -261,10 +261,17 @@ describe('a link with a VerusID', () => {
     expect(find(tree, 'request-done').props.body).toContain('Send nothing to gift.VRSCTEST@ before that.');
   });
 
-  it('says that the private address goes away also when the server leaves it out of its answer', async () => {
-    give(KEY, {sats: 100000000});
-    delete giveIdentity(KEY, {z: Z1}).identity.privateaddress;
+  // Each of the three ways in which spendableKey.js builds the update of the ID.
+  it.each([
+    ['funds next to the ID', () => give(KEY, {sats: 100000000})],
+    ['only the fee next to the ID', () => give(KEY, {sats: 10000})],
+    ['the fee on the ID itself', id => give(id, {sats: 100000000})],
+  ])('says that the private address goes away also when the server leaves it out of its answer: %s', async (name, fund) => {
+    const gift = giveIdentity(KEY, {z: Z1});
+    delete gift.identity.privateaddress;
+    fund(gift.identity.identityaddress);
     const {tree} = await open(await link());
+    expect(problemIn(tree)).toBeUndefined();
     expect(textOf(tree)).toContain('The claim removes the private address');
   });
 

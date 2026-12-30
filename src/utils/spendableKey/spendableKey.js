@@ -1602,7 +1602,7 @@ export const preflightSpendableKeyClaim = async ({
         identity.result,
       );
 
-      applyClaimedIdentityAddresses({
+      const removesPrivateAddress = applyClaimedIdentityAddresses({
         identity: updatableIdentity.identity,
         destinationAddress,
         privateAddress,
@@ -1641,6 +1641,7 @@ export const preflightSpendableKeyClaim = async ({
           identityAddress: identity.identityAddress,
           fullyQualifiedName: identity.fullyQualifiedName,
         },
+        removesPrivateAddress,
         outputs: getIdentityBalanceOutputSummaries(system, identity),
       });
     }
