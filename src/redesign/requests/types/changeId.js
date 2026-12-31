@@ -79,7 +79,7 @@ const NO_CHANGE = 'This request changes nothing on this ID. It still costs the f
 
 function Page(a) {
   const {loaded, destination, view, openDetail} = a;
-  const {changes, fee, card} = updateOf(a);
+  const {changes, card} = updateOf(a);
   const has = id => changes.some(c => c.id === id);
   const removes = changes.some(c => c.id.startsWith('remove:'));
   const adds = changes.some(c => /^(add|upload):/.test(c.id));
@@ -112,7 +112,7 @@ function Page(a) {
             icon="rowCoin"
             tone="quiet"
             label="Pay the fee from"
-            value={`${card.name}. Network fee ${fee}`}
+            value={card.name}
             whole
             onPress={() => openDetail({id: SOURCE, title: 'Pay the fee from'})}
             hint="Shows what else can pay"

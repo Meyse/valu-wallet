@@ -252,12 +252,12 @@ describe('what pays the fee', () => {
     wallet.cards = [card(MINE), card(BOB.iAddress, BOB.fqn)];
     fund(BOB.iAddress, 200000000);
     const tree = await openChange();
-    expect(feeIn(tree).value).toBe('Main wallet. Network fee 0.0001 VRSCTEST');
+    expect(feeIn(tree).value).toBe('Main wallet');
     await press(tree, 'change-fee');
     expect(find(tree, `change-source-${MINE}`).props).toMatchObject({selected: true, detail: '1 VRSCTEST'});
     await press(tree, `change-source-${BOB.iAddress}`);
     await until(() => find(tree, 'change-rows'));
-    expect(feeIn(tree).value).toBe(`${BOB.fqn}. Network fee 0.0001 VRSCTEST`);
+    expect(feeIn(tree).value).toBe(BOB.fqn);
     await approve(tree);
     expect(doneIn(tree)).toBeTruthy();
     expect(payerOf()).toEqual([BOB.iAddress]);
@@ -284,7 +284,7 @@ describe('what pays the fee', () => {
     await approve(tree);
     await press(tree, 'request-retry');
     await until(() => find(tree, 'change-rows'));
-    expect(feeIn(tree).value).toBe('Main wallet. Network fee 0.0001 VRSCTEST');
+    expect(feeIn(tree).value).toBe('Main wallet');
     // It can again. The user picks it and goes back before it is ready.
     chain.coins.push(bobs);
     let go;
@@ -296,7 +296,7 @@ describe('what pays the fee', () => {
     world.rpcHold = null;
     await press(tree, 'request-confirm');
     await act(async () => { go(); await new Promise(r => setTimeout(r, 400)); });
-    expect(feeIn(tree).value).toBe('Main wallet. Network fee 0.0001 VRSCTEST');
+    expect(feeIn(tree).value).toBe('Main wallet');
     await press(tree, 'request-confirm-send');
     await settled(tree);
     expect(doneIn(tree)).toBeTruthy();
@@ -307,7 +307,7 @@ describe('what pays the fee', () => {
     wallet.cards = [card(BOB.iAddress, 'Almost empty'), card(MINE)];
     fund(BOB.iAddress, 500);
     const tree = await openChange();
-    expect(find(tree, 'change-fee').props.value).toBe('Main wallet. Network fee 0.0001 VRSCTEST');
+    expect(find(tree, 'change-fee').props.value).toBe('Main wallet');
     // A pick that cannot pay keeps the page as it was.
     await press(tree, 'change-fee');
     await press(tree, `change-source-${BOB.iAddress}`);
@@ -344,7 +344,7 @@ describe('the coin that pays holds another currency too', () => {
     expect(problemIn(await openChange())).toMatchObject({title: 'The fee could not be paid', text: expect.stringContaining('tap Try again')});
     wallet.cards = [card(MINE), card(BOB.iAddress, BOB.fqn)];
     fund(BOB.iAddress, 200000000);
-    expect(find(await openChange(), 'change-fee').props.value).toBe(`${BOB.fqn}. Network fee 0.0001 VRSCTEST`);
+    expect(find(await openChange(), 'change-fee').props.value).toBe(BOB.fqn);
     expect(chain.sends).toBe(0);
   });
 });
@@ -357,7 +357,7 @@ describe('one address cannot pay', () => {
 
   it('its money is spent already: the other address pays', async () => {
     chain.spent.add(`${chain.coins[0].txid}:0`);
-    expect(find(await openChange(), 'change-fee').props.value).toBe(`${BOB.fqn}. Network fee 0.0001 VRSCTEST`);
+    expect(find(await openChange(), 'change-fee').props.value).toBe(BOB.fqn);
   });
 
   it.each([
@@ -368,7 +368,7 @@ describe('one address cannot pay', () => {
   ])('it is %s: the other address pays', async (name, json) => {
     wallet.cards = [card(BOB.iAddress, BOB.fqn), card(MINE)];
     putIdentity(BOB, json);
-    expect(find(await openChange(), 'change-fee').props.value).toBe('Main wallet. Network fee 0.0001 VRSCTEST');
+    expect(find(await openChange(), 'change-fee').props.value).toBe('Main wallet');
   });
 
   it('one is almost empty and the server fails on the other: not "balance too low"', async () => {
@@ -382,7 +382,7 @@ describe('one address cannot pay', () => {
   it('its balance cannot be read: it stays in the list, and the other address pays', async () => {
     chain.noUtxos = MINE;
     const tree = await openChange();
-    expect(find(tree, 'change-fee').props.value).toBe(`${BOB.fqn}. Network fee 0.0001 VRSCTEST`);
+    expect(find(tree, 'change-fee').props.value).toBe(BOB.fqn);
     await press(tree, 'change-fee');
     expect(find(tree, `change-source-${MINE}`).props.detail).toBe('Balance not known');
   });

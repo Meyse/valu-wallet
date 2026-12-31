@@ -1268,9 +1268,8 @@ Change an ID (`types/changeId.js`, `requests/changeId/`; mock-ups `update`,
 - A change the app has no words for is "Other change", always high risk, with
   its raw value on its page. Nothing that changes is left out.
 - Under the changes: only when more than one address can pay, the row "Pay the
-  fee from" with a chevron ("<name>. Network fee <amount>"); then Keys "Not
-  changed" and where the answer goes. The confirm sheet says the network fee and
-  "Paid from <name>".
+  fee from" with a chevron and the name; then Keys "Not changed" and where the
+  answer goes. The confirm sheet says the network fee and "Paid from <name>".
 - The confirm sheet. One high-risk change: its question, one or two sentences
   that say what can happen, now and new. Two or more: "Make 2 high-risk
   changes?", and a row for each with the new value, the old value and what can
