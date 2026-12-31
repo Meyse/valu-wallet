@@ -93,7 +93,7 @@ function TxRow({tx, detail, first, last, onPress}) {
   // Large system text: the amount under the title, so neither column is too narrow for a word.
   // The default size keeps the three parts side by side in the row (as before).
   const stacked = useStacked();
-  // The row says what it is as soon as the chain does. A conversion has a second line for its coin and its receiver.
+  // The row says what it is as soon as the chain does. A conversion has a line for its coin and its receiver (conversionRows.js).
   const {onRow} = detail;
   useEffect(() => {
     if (tx.transfer) onRow?.(tx);
@@ -104,6 +104,7 @@ function TxRow({tx, detail, first, last, onPress}) {
       <Text style={[type.label, styles.white]} numberOfLines={tx.transfer ? 3 : 1}>
         {tx.title}
       </Text>
+      {tx.sub ? <Text style={[styles.small, styles.quiet]}>{tx.sub}</Text> : null}
       {time ? <Text style={[styles.small, styles.quiet]}>{time}</Text> : null}
     </View>
   );
@@ -123,7 +124,7 @@ function TxRow({tx, detail, first, last, onPress}) {
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={[tx.title, time, amount, waits].filter(Boolean).join(', ')}
+      accessibilityLabel={[tx.spoken ?? tx.title, time, amount, waits].filter(Boolean).join(', ')}
       accessibilityHint="Shows the details"
       testID="money-tx-row"
       android_ripple={RIPPLE}

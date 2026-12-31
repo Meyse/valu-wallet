@@ -114,12 +114,12 @@ it('a conversion lists the fees of Review by name, and hides them with the balan
   show({review: converted});
   act(() => jest.advanceTimersByTime(2000));
   const shown = texts();
-  expect(shown[shown.indexOf('Conversion fee') + 1]).toBe('0.0005 VRSCTEST');
+  expect(shown[shown.indexOf('Conversion fee, part of the amount') + 1]).toBe('0.0005 VRSCTEST');
   expect(shown[shown.indexOf('Network fee') + 1]).toBe('0.00035 VRSCTEST');
   act(() => tree.unmount());
   patchState({coins: {...getState().coins, showBalance: false}});
   show({review: converted});
   act(() => jest.advanceTimersByTime(2000));
-  expect(texts()).toContain('Conversion fee');
+  expect(texts()).toContain('Conversion fee, part of the amount');
   expect(texts().join(' ')).not.toMatch(/0\.0005|0\.00035/);
 });

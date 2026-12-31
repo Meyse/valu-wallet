@@ -109,22 +109,22 @@ it('before anything is loaded, no conversion says that it went to the user or th
 it('a conversion for somebody else names them, with what they got', async () => {
   await follow('toBob');
   const row = (await page())('toBob');
-  expect(row).toMatchObject({title: 'Conversion to Bridge.vETH for TestBob.antafri@', status: 'confirmed', label: 'You paid', amountText: '0.1', gets: '0.00757349 Bridge.vETH', to: [mockIds.bob], note: null});
+  expect(row).toMatchObject({title: 'Conversion', sub: 'To Bridge.vETH for TestBob.antafri@', status: 'confirmed', label: 'You paid', amountText: '0.1', gets: '0.00757349 Bridge.vETH', to: [mockIds.bob], note: null});
   expect(row.amount.toFixed()).toBe('0.10035');
   expect(fact(row, 'to-name')).toBe('TestBob.antafri@');
-  expect(row.fees.map(f => [f.label, f.value])).toEqual([['Conversion fee', '0.000025 VRSCTEST'], ['Network fee', '0.00035 VRSCTEST']]);
-  expect((await page(VRSCTEST, {book: 'Bob'}))('toBob').title).toBe('Conversion to Bridge.vETH for Bob');
+  expect(row.fees.map(f => [f.label, f.value])).toEqual([['Conversion fee, part of the amount', '0.000025 VRSCTEST'], ['Network fee', '0.00035 VRSCTEST']]);
+  expect((await page(VRSCTEST, {book: 'Bob'}))('toBob')).toMatchObject({sub: 'To Bridge.vETH for Bob', spoken: 'Conversion to Bridge.vETH for Bob'});
 });
 
 it('through a basket, next to another conversion in the same import; and back to the coin of the chain', async () => {
   await follow('toDai', 'toNative');
   const row = await page();
-  expect(row('toDai')).toMatchObject({title: 'Conversion to DAI', status: 'confirmed', gets: '+0.53691128 DAI via Bridge.vETH', to: [ME]});
+  expect(row('toDai')).toMatchObject({title: 'Conversion', sub: 'To DAI', status: 'confirmed', gets: '+0.53691128 DAI via Bridge.vETH', to: [ME]});
   expect(fact(row('toDai'), 'to-name')).toBe('You, Main address');
   // On the page of VRSCTEST this conversion of another coin is only a fee.
-  expect(row('toNative')).toMatchObject({title: 'Network fee', label: 'Network fee', gets: null, fees: [expect.objectContaining({label: 'Conversion fee'})]});
+  expect(row('toNative')).toMatchObject({title: 'Network fee', sub: 'Conversion of Bridge.vETH to VRSCTEST', label: 'Network fee', gets: null, fees: [expect.objectContaining({label: 'Conversion fee, part of the amount'})]});
   expect([fact(row('toNative'), 'paid'), fact(row('toNative'), 'receive')]).toEqual(['0.07574579 Bridge.vETH', '0.99963276 VRSCTEST']);
-  expect((await page(BRIDGE_COIN))('toNative')).toMatchObject({title: 'Conversion to VRSCTEST', amountText: '0.07574579', gets: '+0.99963276 VRSCTEST'});
+  expect((await page(BRIDGE_COIN))('toNative')).toMatchObject({title: 'Conversion', sub: 'To VRSCTEST', amountText: '0.07574579', gets: '+0.99963276 VRSCTEST'});
   // Hidden balances: no amount in a line that the sheet does not mask.
   expect(JSON.stringify((await page(VRSCTEST, {hidden: true}))('toNative').facts)).not.toMatch(/0\.0757|0\.9996/);
 });
@@ -135,7 +135,7 @@ it('is pending until the import has paid, and says no more than it knows when th
   const without = (tx, n) => ({...tx, vout: tx.vout.map(o => (o.n === n ? {...o, spentTxId: undefined} : o))});
   mockChain.transactions[toDai.txid] = without(toDai, 1);
   await follow('toDai');
-  expect((await page())('toDai')).toMatchObject({title: 'Conversion to DAI', status: 'pending', gets: 'DAI via Bridge.vETH', note: 'The coins are on their way.'});
+  expect((await page())('toDai')).toMatchObject({title: 'Conversion', sub: 'To DAI', status: 'pending', gets: 'DAI via Bridge.vETH', note: 'The coins are on their way.'});
 
   // In the export, and the import is in no block yet.
   Date.now.mockReturnValue((toDai.blocktime + 150) * 1000);
@@ -164,7 +164,7 @@ it('to another network: in a block is all that this chain knows', async () => {
   // Its wallet took the change to another address; this one never does.
   const tx = {...transactions.toEthereum, vout: transactions.toEthereum.vout.map(o => (o.n === 1 ? {...o, scriptPubKey: {...o.scriptPubKey, addresses: [payer.address]}} : o))};
   const row = (await page())(PLAIN);
-  const shown = async () => conversionRow({...row, txid: tx.txid, transfer: true, place: {...place, address: payer.address}}, getConversions(hash)[tx.txid], {coin: VRSCTEST, own: [], labelOf: () => null, hidden: false});
+  const shown = async (coin = VRSCTEST) => conversionRow({...row, txid: tx.txid, transfer: true, place: {...place, address: payer.address}}, getConversions(hash)[tx.txid], {coin, own: [], labelOf: () => null, hidden: false});
   await follow('toEthereum');
   expect(await shown()).toMatchObject({title: 'Conversion or transfer', status: 'block'});
   mockChain.transactions[tx.txid] = tx;
@@ -172,7 +172,8 @@ it('to another network: in a block is all that this chain knows', async () => {
   later(60000);
   await follow('toEthereum');
   expect(getConversions(hash)[tx.txid].chain).toMatchObject({arrival: 'unknown', paid: null, transfer: {kind: 'send', pay: {amount: '0.1'}, fees: [{kind: 'bridge', amount: '0.0079'}, {kind: 'network', amount: '0.0001'}]}});
-  expect(await shown()).toMatchObject({status: 'block', note: 'In a block. This wallet cannot see when the coins arrive on Ethereum (testnet).'});
+  expect(await shown()).toMatchObject({title: 'Network fee', sub: 'Transfer of vETH to Ethereum (testnet) for 0x9e5f…', status: 'block', note: 'In a block. This wallet cannot see when the coins arrive on Ethereum (testnet).'});
+  expect(await shown({...VRSCTEST, id: 'vETH', currency_id: 'iCtawpxUiCc2sEupt7Z4u8SDAncGZpgSKm'})).toMatchObject({title: 'Sent', sub: 'To Ethereum (testnet) for 0x9e5f…', spoken: 'Sent to Ethereum (testnet) for 0x9e5f…'});
 });
 
 it('one step to Ethereum: the transfer names only a gateway, and both its fees are of the bridge', async () => {
@@ -203,7 +204,7 @@ it('one step to Ethereum: the transfer names only a gateway, and both its fees a
   const row = {...(await page())(PLAIN), txid: toEthereum.txid, transfer: true, place: {...place, address: payer.address}};
   const shown = conversionRow(row, record, {coin: VRSCTEST, own: [], labelOf: () => null, hidden: false});
   expect(shown.note).toBe('In a block. This wallet cannot see when the coins arrive on Ethereum (testnet).');
-  expect(shown.fees.map(f => [f.label, f.value])).toEqual([['Conversion fee', '0.0015 VRSCTEST'], ['Bridge fee', '0.0005 VRSCTEST'], ['Network fee', '0.0001 VRSCTEST']]);
+  expect(shown.fees.map(f => [f.label, f.value])).toEqual([['Conversion fee, part of the amount', '0.0015 VRSCTEST'], ['Bridge fee', '0.0005 VRSCTEST'], ['Network fee', '0.0001 VRSCTEST']]);
 });
 
 it('a switch of profile: what waits for the profile before is not asked, and is not kept under the new one', async () => {
@@ -272,7 +273,7 @@ it('an answer without the inputs is asked again later, not at each refresh, also
   expect(mockAsked).toHaveLength(asked);
   now.mockReturnValue((toDai.blocktime + 7200) * 1000);
   await follow('toDai');
-  expect((await page())('toDai')).toMatchObject({title: 'Conversion to DAI', status: 'confirmed'});
+  expect((await page())('toDai')).toMatchObject({title: 'Conversion', sub: 'To DAI', status: 'confirmed'});
 });
 
 it('an answer about another transaction, or a name of another currency or VerusID, is not used', async () => {
@@ -312,9 +313,9 @@ it('offline: what the phone kept at Confirm shows, and what the chain said befor
   await keepConversion(receipt, idOf('toBob'), {sent: true, state: getState()});
   await openConversions(hash);
   const mempool = deltas.filter(d => d.txid === idOf('toBob'));
-  expect((await page(VRSCTEST, {mempool}))('toBob')).toMatchObject({title: 'Conversion to Bridge.vETH for TestBob.antafri@', status: 'pending', gets: '≈ 0.0075 Bridge.vETH', note: 'The final amount can change slightly until it confirms.'});
+  expect((await page(VRSCTEST, {mempool}))('toBob')).toMatchObject({title: 'Conversion', sub: 'To Bridge.vETH for TestBob.antafri@', status: 'pending', gets: '≈ 0.0075 Bridge.vETH', note: 'The final amount can change slightly until it confirms.'});
   await follow('toBob');
-  expect((await page())('toBob')).toMatchObject({title: 'Conversion to Bridge.vETH for TestBob.antafri@', status: 'block'});
+  expect((await page())('toBob')).toMatchObject({title: 'Conversion', sub: 'To Bridge.vETH for TestBob.antafri@', status: 'block'});
   mockChain.offline = false;
   later(60000);
   await follow('toBob');
@@ -361,7 +362,8 @@ it('the page of a coin with 20 conversions: the rows on the screen are read in s
   expect(rows()).toHaveLength(12);
   expect(mockAsked.map(batch => batch.length)).toEqual([5, 3, 1, 5, 1, 1, 2, 1, 1]);
   expect(said()).toMatch(/^Conversion to DAI, .*, −1\.00035 VRSCTEST$/);
-  expect(sheet()).toEqual(expect.arrayContaining(['Confirmed', 'You paid', '−1 VRSCTEST', '+0.53691128 DAI via Bridge.vETH', 'You, Main address', 'Conversion fee', 'Network fee', 'Arrived']));
+  expect(sheet()).toContain('To DAI');
+  expect(sheet()).toEqual(expect.arrayContaining(['Confirmed', 'You paid', '−1 VRSCTEST', '+0.53691128 DAI via Bridge.vETH', 'You, Main address', 'Conversion fee, part of the amount', 'Network fee', 'Arrived']));
   const before = mockAsked.length;
   await pass(15000);
   // Read a moment ago: a refresh of the page asks nothing about them.

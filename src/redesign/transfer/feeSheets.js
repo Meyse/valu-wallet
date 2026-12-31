@@ -10,6 +10,8 @@ import {feeText} from './words';
 const gap = {marginTop: 14};
 const TITLES = {conversion: 'Conversion fee', bridge: 'Bridge fee', network: 'Network fee'};
 export const feeTitle = fee => TITLES[fee.kind];
+// Where the fees stand under the amount: the one that is taken from it is no extra cost.
+export const feeLabel = fee => (fee.takenFromAmount ? `${feeTitle(fee)}, part of the amount` : feeTitle(fee));
 
 // fees: the ones of the review that this sheet explains.
 export function FeeSheet({visible, onClose, fees, title, lowered}) {
@@ -18,7 +20,7 @@ export function FeeSheet({visible, onClose, fees, title, lowered}) {
     <PartSheet visible={visible} onClose={onClose} title={title} buttons={[{label: 'Done', onPress: onClose}]} testID="transfer-fee-sheet">
       <Card>
         {fees.map((f, i) => (
-          <Line key={`${f.kind}-${f.currencyId}`} first={i === 0} label={fees.length === 1 && upTo ? 'Most it can cost' : f.takenFromAmount ? `${feeTitle(f)}, part of the amount` : feeTitle(f)} value={feeText({...f, amount: f.maximum, fiatText: f.maximumFiatText, upTo: false})} />
+          <Line key={`${f.kind}-${f.currencyId}`} first={i === 0} label={fees.length === 1 && upTo ? 'Most it can cost' : feeLabel(f)} value={feeText({...f, amount: f.maximum, fiatText: f.maximumFiatText, upTo: false})} />
         ))}
       </Card>
       {upTo ? (
