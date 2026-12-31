@@ -4,10 +4,12 @@ import React from 'react';
 import {Clipboard} from 'react-native';
 import {act, create} from 'react-test-renderer';
 
+jest.mock('../../transfer/scanPayment', () => ({readPayment: () => ({title: 'Can’t use this QR code', message: ''})}));
+jest.mock('../../transfer/openTransfer', () => ({openTransfer: jest.fn()}));
 jest.mock('react-native-vision-camera', () => {
   throw new TypeError("Cannot read property 'CameraDevices' of undefined");
 });
-jest.mock('react-redux', () => ({useDispatch: () => jest.fn()}));
+jest.mock('react-redux', () => ({useDispatch: () => jest.fn(), useStore: () => ({getState: () => ({})})}));
 jest.mock('@react-navigation/native', () => ({useIsFocused: () => true}));
 jest.mock('react-native-svg', () => ({__esModule: true, default: () => null, Path: () => null}));
 jest.mock('../Layout', () => {

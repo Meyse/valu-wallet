@@ -336,7 +336,7 @@ function Facts({review, advanced, fee, money, labelOf, hidden, locked, onSheet})
         ) : converts ? (
           <View style={styles.node}>
             <Logo of={receive} size={40} />
-            <Amount label="You receive" about amount={receive.amountText} ticker={receive.ticker} fiat={receive.fiatText} end={locked ? null : <IconButton icon="info" size={18} color="textSecondary" label="About the estimated amount" onPress={() => onSheet('estimate')} />} testID="transfer-review-receive" />
+            <Amount label="You receive" about amount={receive.amountText} ticker={receive.ticker} fiat={receive.fiatText} end={locked ? null : <IconButton inText icon="info" size={18} color="textSecondary" label="About the estimated amount" onPress={() => onSheet('estimate')} />} testID="transfer-review-receive" />
           </View>
         ) : review.kind === 'burn' ? null : (
           <View style={styles.node}>

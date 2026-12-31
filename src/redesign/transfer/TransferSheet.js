@@ -28,6 +28,9 @@ import TransferPage from './TransferPage';
 import {TransferProvider, useTransfer} from './TransferContext';
 import {Card, FactRow, RecipientPill, SectionTitle} from './ui';
 
+// Debug builds: the dev menu can choose how the next send ends, with no broadcast.
+if (__DEV__) require('./engine/devOutcome');
+
 const IS_IOS = Platform.OS === 'ios';
 const Stack = IS_IOS ? createNativeStackNavigator() : createStackNavigator();
 
@@ -70,7 +73,7 @@ function Unclear() {
     onClose();
   };
   return (
-    <TransferPage title="Review" onClose={onClose} footer={<ValuButton label="Open history" onPress={history} style={wide} testID="transfer-history" />} testID="transfer-unclear">
+    <TransferPage title="" onClose={onClose} footer={<ValuButton label="Open history" onPress={history} style={wide} testID="transfer-history" />} testID="transfer-unclear">
       <Failure icon="warn" tone="warningIcon" title="Status unknown" message={unclear?.message}>
         {unclear?.txid ? (
           <Card style={wide}>

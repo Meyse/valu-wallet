@@ -211,7 +211,7 @@ const run = async (review, {confirm, accepted, getState, dispatch}) => {
 
   if (ended()) return ended();
   if (await isOffline()) return refused(problem(PROBLEM.OFFLINE, COPY.offline));
-  const before = await recheck(review, entry, getState);
+  const before = (__DEV__ ? require('./devOutcome').takeDevOutcome({before: true, review}) : null) ?? (await recheck(review, entry, getState));
   if (before) return before;
 
   publish({step: STEP.CONFIRMING});
@@ -230,6 +230,9 @@ const run = async (review, {confirm, accepted, getState, dispatch}) => {
   // From here on this review is used up, whatever the network says.
   if (entry.used) return refused(problem(PROBLEM.CHANGED, COPY.changed), true);
   entry.used = true;
+  // Debug builds: a chosen ending in place of the broadcast (devOutcome.js). Never a second one next to it.
+  const pretended = __DEV__ ? require('./devOutcome').takeDevOutcome({review}) : null;
+  if (pretended) return pretended;
   const result = await broadcast(review, entry, getState);
   if (result.status === RESULT.UNCLEAR) rememberUnclear(review);
   afterwards({review, entry, result, getState, dispatch});

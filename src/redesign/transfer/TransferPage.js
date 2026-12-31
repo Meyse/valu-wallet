@@ -7,8 +7,7 @@ import {Keyboard, Platform, Pressable, ScrollView, View, useWindowDimensions} fr
 import {NavigationContext} from '@react-navigation/native';
 import {HeaderHeightContext} from '@react-navigation/elements';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {BACK_LEFT_ANDROID, BACK_SIZE, BackButton, useTopBarTop} from '../components/Layout';
-import GlassSurface from '../components/GlassSurface';
+import {BACK_LEFT_ANDROID, BACK_SIZE, BackButton, TopIconButton, useTopBarTop} from '../components/Layout';
 import {STACK_SCALE, Text} from '../components/Text';
 import {NATIVE_SHEET, NATIVE_SHEET_TOP, SYSTEM_BAR} from '../components/nativeSheet';
 import {SHORT_SCREEN_H} from '../components/shortScreen';
@@ -149,7 +148,11 @@ export default function TransferPage({title, mode, onMode, onClose, locked = fal
           {title}
         </Text>
       )}
-      {more && !locked ? <RoundButton icon={more.icon} label={more.label} onPress={pressMore} testID={`${testID}-more`} /> : <View style={styles.side} />}
+      {more && !locked ? (
+        <TopIconButton label={more.label} onPress={pressMore} testID={`${testID}-more`}>
+          <LineIcon name={more.icon} />
+        </TopIconButton>
+      ) : <View style={styles.side} />}
     </View>
   );
   const bottom = keyboard > 0 ? keyboard + (IS_ANDROID ? insets.bottom : 0) + 12 : Math.max(insets.bottom, 16) + (IS_ANDROID ? 8 : 0);
@@ -206,18 +209,6 @@ function MenuRow({item, onPress}) {
   );
 }
 
-// The round button at the right of the row: Liquid Glass (a plain circle before iOS 26), Material on Android.
-function RoundButton({icon, label, onPress, testID}) {
-  const {RIPPLE_ICON} = useRipples();
-  const styles = useStyles();
-  const glyph = <LineIcon name={icon} />;
-  return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={4} testID={testID} android_ripple={RIPPLE_ICON} style={IS_ANDROID ? styles.roundAndroid : styles.round}>
-      {IS_ANDROID ? glyph : <GlassSurface style={styles.round}>{glyph}</GlassSurface>}
-    </Pressable>
-  );
-}
-
 const useStyles = themedStyles(colors => ({
   text: {color: colors.text},
   quiet: {color: colors.textSecondary},
@@ -229,8 +220,8 @@ const useStyles = themedStyles(colors => ({
   titlePlace: {flex: 1, alignItems: 'center'},
   scroll: {flex: 1},
   content: {flexGrow: 1, paddingHorizontal: IS_ANDROID ? 20 : 16, paddingTop: 12, paddingBottom: 16},
-  footer: {paddingTop: 12, paddingHorizontal: IS_ANDROID ? 24 : 24, gap: 12, alignItems: 'center'},
-  tray: {backgroundColor: colors.surfaceCard, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 8, paddingTop: 16},
+  footer: {paddingTop: 12, paddingHorizontal: IS_ANDROID ? 24 : 40, gap: 12, alignItems: 'center'},
+  tray: {backgroundColor: colors.fillTile, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 8, paddingTop: 16},
   // iOS: a capsule with the chosen part raised, as the system's segmented control.
   switch: {flexDirection: 'row', width: 208, maxWidth: '100%', borderRadius: 20, padding: 3, backgroundColor: colors.fillTilePressed},
   switchPart: {flex: 1, minHeight: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6},
@@ -242,8 +233,6 @@ const useStyles = themedStyles(colors => ({
   segmentNext: {borderLeftWidth: 1, borderLeftColor: colors.borderField},
   segmentOnDark: {backgroundColor: colors.accentFill},
   segmentOnLight: {backgroundColor: colors.fillChosenAccent},
-  round: {width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center'},
-  roundAndroid: {width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.fillBackButton},
   menuBack: {position: 'absolute', top: 0, left: 0, right: 0, bottom: 0},
   menu: {position: 'absolute', right: 16, minWidth: 200, maxWidth: '90%', borderRadius: IS_ANDROID ? 12 : 24, paddingVertical: 6, backgroundColor: colors.surfaceRaised, boxShadow: '0px 8px 32px rgba(0, 0, 0, 0.4)'},
   menuRow: {flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingHorizontal: 18, paddingVertical: 8},

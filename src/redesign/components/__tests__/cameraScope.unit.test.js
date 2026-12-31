@@ -6,7 +6,7 @@ const FRAME = 'Hold the QR code inside the frame.';
 
 function load({lib, native = {CameraView: {}, CameraDevices: {getConstants: () => ({availableCameraDevices: []})}}} = {}) {
   jest.resetModules();
-  jest.doMock('react-redux', () => ({useDispatch: () => jest.fn()}));
+  jest.doMock('react-redux', () => ({useDispatch: () => jest.fn(), useStore: () => ({getState: () => ({})})}));
   jest.doMock('@react-navigation/native', () => ({useIsFocused: () => true}));
   jest.doMock('react-native-svg', () => ({__esModule: true, default: () => null, Path: () => null}));
   jest.doMock('../Layout', () => {

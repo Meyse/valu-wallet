@@ -187,5 +187,4 @@ export const PAIRS = [
   ...['text', 'textSecondary', 'link', 'highlight', 'error', 'successSoft'].map(fg => ({fg, bg: ['sheetTall', 'fillSubtle'], kind: 'text', where: `Transfer: a card (${fg})`})),
   ...['link', 'highlight', 'error', 'textPlaceholder'].map(fg => ({fg, bg: ['sheetTall'], kind: 'text', where: `Transfer: the page (${fg})`})),
   {fg: 'textPlaceholder', bg: ['sheetTall', 'fillSubtle'], kind: 'large', where: 'Transfer: an empty amount on a card'},
-  {fg: 'textOnAccent', bg: ['#121212'], kind: 'text', where: 'The "Sent" message'},
 ];

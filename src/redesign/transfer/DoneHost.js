@@ -125,6 +125,6 @@ function SentSheet({done, open, onClose}) {
 const useStyles = themedStyles(colors => ({
   layer: {alignItems: 'center', paddingHorizontal: 20},
   // The same in both sets: a dark capsule, as a system message.
-  message: {flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, borderRadius: 22, paddingVertical: 8, paddingLeft: 12, paddingRight: 18, backgroundColor: '#121212'},
+  message: {flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, borderRadius: 22, paddingVertical: 8, paddingLeft: 12, paddingRight: 18, backgroundColor: colors.cameraBackdrop},
   text: {color: colors.textOnAccent, flexShrink: 1},
 }));

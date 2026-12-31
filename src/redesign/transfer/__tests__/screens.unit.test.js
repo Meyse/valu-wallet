@@ -16,8 +16,16 @@ jest.mock('@react-navigation/native', () => ({
   },
 }));
 jest.mock('../../components/Layout', () => {
-  const {Pressable} = require('react-native');
-  return {BACK_LEFT_ANDROID: 20, BACK_SIZE: 44, useTopBarTop: () => 62, BackButton: ({onPress, testID, label}) => <Pressable onPress={onPress} testID={testID} accessibilityLabel={label} />};
+  const {Pressable, Text} = require('react-native');
+  return {
+    ErrorText: ({children}) => (children ? <Text>{children}</Text> : null),
+    useRevealOnFocus: () => () => {},
+    TopIconButton: ({onPress, testID, label, children}) => (
+      <Pressable onPress={onPress} testID={testID} accessibilityLabel={label}>
+        {children}
+      </Pressable>
+    ),
+    BACK_LEFT_ANDROID: 20, BACK_SIZE: 44, useTopBarTop: () => 62, BackButton: ({onPress, testID, label}) => <Pressable onPress={onPress} testID={testID} accessibilityLabel={label} />};
 });
 jest.mock('react-native-svg', () => {
   const {View} = require('react-native');
@@ -29,7 +37,7 @@ jest.mock('../../accounts/AccountUi', () => ({GradientOutline: () => null}));
 jest.mock('../../components/GlassSurface', () => ({__esModule: true, default: require('react-native').View, GLASS_SUPPORTED: false}));
 jest.mock('react-native-safe-area-context', () => ({...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({top: 54, bottom: 34, left: 0, right: 0})}));
 jest.mock('../../components/Sheet', () => {
-  const {View} = require('react-native');
+  const {Pressable, View} = require('react-native');
   const ReactLib = require('react');
   // A sheet that leaves reports it, as the system sheet does.
   const SheetFrame = ({visible, children, testID, onDismiss}) => {
@@ -41,19 +49,39 @@ jest.mock('../../components/Sheet', () => {
     return visible ? <View testID={testID}>{children}</View> : null;
   };
   const Pass = ({children}) => <View>{children}</View>;
-  return {__esModule: true, default: SheetFrame, SheetFrame, SheetDragArea: Pass, SheetScroll: Pass, BackdropSourceContext: ReactLib.createContext(null)};
+  // A question with its buttons (the password).
+  const Question = ({visible, children, testID, buttons = []}) =>
+    visible ? (
+      <View testID={testID}>
+        {children}
+        {buttons.map(b => (
+          <Pressable key={b.label} testID={b.testID} onPress={b.disabled ? undefined : b.onPress} />
+        ))}
+      </View>
+    ) : null;
+  return {__esModule: true, default: Question, SheetFrame, SheetDragArea: Pass, SheetScroll: Pass, BackdropSourceContext: ReactLib.createContext(null)};
 });
 const mockConfirm = jest.fn();
-jest.mock('../../components/useConfirmUser', () => ({useConfirmUser: () => ({confirm: mockConfirm, element: null, gone: async () => {}})}));
+let mockPassword = false;
+jest.mock('../../components/useConfirmUser', () => {
+  const {useConfirmUser} = jest.requireActual('../../components/useConfirmUser');
+  return {
+    useConfirmUser: options => {
+      const real = useConfirmUser(options);
+      return mockPassword ? real : {confirm: mockConfirm, element: null, gone: async () => {}};
+    },
+  };
+});
 jest.mock('../../../utils/CoinData/Graphics', () => ({getSimpleLogo: () => ({Logo: null})}));
 
-import * as RN from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import {ALICE, BASKET, chain, getState, MINE, paidBy, patchAuth, patchState, resetChain, SHOP, SYSTEM, TOKEN} from '../engine/testKit';
 import {clearSubmission, MODE} from '../engine';
 import {forgetUnclearForTests} from '../engine/review';
 import {getDone, publishDone} from '../done';
 import {nav, open, settle} from '../screenKit';
+
+const RN = require('react-native');
 
 let ui;
 beforeEach(() => {
@@ -127,6 +155,28 @@ describe('Send', () => {
     await ui.press('transfer-confirm');
     expect(ui.text('transfer-note')).toContain('passcode');
     expect(chain.offered).toHaveLength(0);
+  });
+
+  it('with no Face ID or fingerprint the Valu password signs, and a wrong one does not', async () => {
+    mockPassword = true;
+    try {
+      await toReview();
+      await ui.press('transfer-confirm');
+      expect(ui.has('confirm-user-sheet')).toBe(true);
+      expect(chain.offered).toHaveLength(0);
+      await ui.type('confirm-user-input', 'wrong');
+      await ui.press('confirm-user-submit');
+      await settle(5000);
+      expect(ui.text('confirm-user-sheet')).toContain('not right');
+      expect(chain.offered).toHaveLength(0);
+      await ui.type('confirm-user-input', 'pw');
+      await ui.press('confirm-user-submit');
+      await settle(500);
+      expect(chain.offered).toHaveLength(1);
+      expect(getDone().kind).toBe('sent');
+    } finally {
+      mockPassword = false;
+    }
   });
 
   it('a refused payment says that nothing was sent, and prepares a new one for the next press', async () => {
@@ -234,6 +284,18 @@ describe('Convert', () => {
 });
 
 describe('what stays outside', () => {
+  it('debug builds: a chosen ending is no broadcast, and it counts once', async () => {
+    const {setDevOutcome} = require('../engine/devOutcome');
+    await toReview();
+    setDevOutcome('refused');
+    await ui.press('transfer-confirm');
+    await settle(200);
+    expect(ui.text('transfer-note')).toContain('Nothing was sent');
+    expect(chain.offered).toHaveLength(0);
+    await ui.press('transfer-confirm');
+    expect(chain.offered).toHaveLength(1);
+  });
+
   it('a payment that runs shows again in a reopened sheet; another profile does not see it', async () => {
     await toReview();
     let answer;

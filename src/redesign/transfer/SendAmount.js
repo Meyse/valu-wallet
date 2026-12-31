@@ -1,7 +1,7 @@
 // Send, page 2: how much, from which address, and on which network it arrives.
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {useWindowDimensions, View} from 'react-native';
-import {Text, useStacked} from '../components/Text';
+import {Text} from '../components/Text';
 import ValuButton from '../components/ValuButton';
 import {type} from '../theme/tokens';
 import {themedStyles} from '../theme/theme';
@@ -29,7 +29,6 @@ export default function SendAmount({navigation}) {
   const {source, network, networks, route, recipient, check, money, hidden, fiat, maximum} = send;
   const styles = useStyles();
   const cramped = useCramped();
-  const stacked = useStacked();
   const {width} = useWindowDimensions();
   const field = useRef(null);
   const [sheet, setSheet] = useState(null);
@@ -85,6 +84,7 @@ export default function SendAmount({navigation}) {
     field.current?.toEnd();
   };
   const pad = <Keypad onKey={key} />;
+  const most = <Maximum row={cramped} maximum={maximum} balance={source ? coinText(source.balance, ticker, hidden) : ''} onPress={takeAll} />;
   const name = send.label ?? labelOf(send.recipientText, recipient.address) ?? recipient.name;
   const address = recipient.address ?? send.recipientText;
   const pill = (
@@ -97,7 +97,12 @@ export default function SendAmount({navigation}) {
       testID="transfer-amount-to"
     />
   );
-  const usable = width - 40 - (stacked ? 0 : 120);
+  const coin = (
+    <View style={styles.coinRow}>
+      <Chip leading={source ? <Logo of={asset ?? {logoId: source.coin.id}} size={28} /> : null} label={ticker || 'Choose coin'} trailing={<LineIcon name="cd" size={18} />} onPress={() => setSheet('coin')} accessibilityLabel={`Coin, ${ticker}`} testID="transfer-amount-coin" />
+    </View>
+  );
+  const usable = width - 56 - (cramped ? 0 : 128);
   return (
     <TransferPage
       title="Amount"
@@ -111,19 +116,26 @@ export default function SendAmount({navigation}) {
         </>
       }
       testID="transfer-amount">
-      {pill}
+      {cramped ? null : pill}
       <View style={styles.big}>
-        <View style={styles.coinRow}>
-          <Chip leading={source ? <Logo of={asset ?? {logoId: source.coin.id}} size={28} /> : null} label={ticker || 'Choose coin'} trailing={<LineIcon name="cd" size={18} />} onPress={() => setSheet('coin')} accessibilityLabel={`Coin, ${ticker}`} testID="transfer-amount-coin" />
+        {cramped ? null : coin}
+        <View style={styles.amountRow}>
+          <AmountField ref={field} value={send.text} onChange={send.setText} maxDecimals={fiat ? 2 : send.decimals} size={cramped ? 48 : 64} room={usable} prefix={fiat ? money.format(1)?.replace(/[\d.,\s]/g, '') ?? '' : ''} label={`Amount in ${fiat ? money.currency : ticker}`} testID="transfer-amount-field" />
+          {cramped ? null : most}
         </View>
-        <View style={[styles.amountRow, stacked && styles.stacked]}>
-          <AmountField ref={field} value={send.text} onChange={send.setText} maxDecimals={fiat ? 2 : send.decimals} size={64} room={usable} prefix={fiat ? money.format(1)?.replace(/[\d.,\s]/g, '') ?? '' : ''} label={`Amount in ${fiat ? money.currency : ticker}`} testID="transfer-amount-field" />
-          <Maximum maximum={maximum} balance={source ? coinText(source.balance, ticker, hidden) : ''} onPress={takeAll} />
-        </View>
-        <UnitSwitch form={send} field={field} />
+        {cramped ? null : <UnitSwitch form={send} field={field} />}
         <Message testID="transfer-amount-error">{check.problem?.message ?? (recipient.checking ? null : recipient.problem?.message) ?? (send.fee.problem ? send.fee.problem.message : null)}</Message>
+        {/* Short phone or large text: the keys right under the amount, so both show at once; the rest follows. */}
+        {cramped ? pad : null}
+        {cramped ? (
+          <View style={styles.under}>
+            <UnitSwitch form={send} field={field} />
+            {most}
+          </View>
+        ) : null}
+        {cramped ? coin : null}
       </View>
-      {cramped ? <View style={styles.inlinePad}>{pad}</View> : null}
+      {cramped ? <View style={styles.below}>{pill}</View> : null}
       <Card>
         <Line first label="From" value={source ? sourceTitle(source) : ''} icon={(asset?.sources.length ?? 0) > 1 ? 'cd' : undefined} onPress={(asset?.sources.length ?? 0) > 1 ? () => setSheet('address') : undefined} testID="transfer-from" />
         {canLeave ? (
@@ -181,10 +193,10 @@ const useStyles = themedStyles(colors => ({
   big: {flexGrow: 1, justifyContent: 'center', paddingVertical: 16, paddingHorizontal: 8, gap: 6},
   coinRow: {alignItems: 'flex-start'},
   amountRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
-  stacked: {flexDirection: 'column', alignItems: 'stretch'},
   maximum: {alignItems: 'flex-end', gap: 4, maxWidth: 160},
-  maximumRow: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 6},
+  maximumRow: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6},
   unit: {alignItems: 'flex-start'},
-  inlinePad: {marginBottom: 14},
-  button: {...wide, marginHorizontal: 16},
+  below: {marginBottom: 14},
+  under: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8},
+  button: {...wide, marginHorizontal: 32},
 }));

@@ -84,7 +84,7 @@ export default function ConvertPage({navigation}) {
   const toName = convert.to ? convert.to.label ?? labelOf(convert.to.text) ?? (recipient.name || shortAddress(convert.to.text)) : null;
   const toOwn = convert.to ? convert.own.find(o => o.address === convert.to.text) : convert.self;
   const to = toOwn ? `You, ${ownTitle(toOwn, convert.own)}` : toName ?? 'Choose';
-  const usable = width - (stacked ? 80 : 210);
+  const usable = width - (cramped ? 80 : 210);
   const problem = check.problem?.message ?? (quotes.status === 'failed' ? quotes.problem?.message : null) ?? (convert.to || toOwn ? (recipient.checking ? null : recipient.problem?.message) : null);
   const receiveText = isLaunch ? null : quotes.output == null ? null : estimateText(quotes.output);
 
@@ -108,8 +108,11 @@ export default function ConvertPage({navigation}) {
           <Text style={[type.bodySmall, styles.quiet]}>You pay</Text>
           {(asset?.sources.length ?? 0) > 1 ? <Chip small label={sourceTitle(source)} trailing={<LineIcon name="cd" size={16} color="textSecondary" />} onPress={() => setSheet('address')} accessibilityLabel={`Pay from ${sourceTitle(source)}`} testID="transfer-convert-from" /> : source ? <Text style={[type.bodySmall, styles.quiet]}>{sourceTitle(source)}</Text> : null}
         </View>
-        <View style={[styles.main, stacked && styles.stacked]}>
+        <View style={[styles.main, cramped && styles.stacked]}>
           <AmountField ref={field} value={convert.text} onChange={convert.setText} maxDecimals={fiat ? 2 : convert.decimals} size={34} room={usable} prefix={fiat ? money.format(1)?.replace(/[\d.,\s]/g, '') ?? '' : ''} label={`You pay, amount in ${fiat ? money.currency : ticker}`} testID="transfer-convert-field" />
+          {/* Short phone or large text: the keys right under the amount, so both show at once. */}
+          {cramped ? <Message testID="transfer-convert-error">{problem}</Message> : null}
+          {cramped ? pad : null}
           <Chip leading={asset ? <Logo of={asset} size={28} /> : null} label={ticker || 'Choose coin'} trailing={<LineIcon name="cd" size={18} />} onPress={() => setSheet('coin')} accessibilityLabel={`You pay with ${ticker || 'nothing yet'}. Choose a coin`} testID="transfer-pay-coin" />
         </View>
         <View style={[styles.foot, stacked && styles.stacked]}>
@@ -122,11 +125,10 @@ export default function ConvertPage({navigation}) {
           <LineIcon name="down" size={18} />
         </View>
       </View>
-      {cramped ? <View style={styles.inlinePad}>{pad}</View> : null}
       <Card style={styles.side}>
-        <View style={styles.head}>
+        <View style={[styles.head, styles.together]}>
           <Text style={[type.bodySmall, styles.quiet]}>You receive</Text>
-          {receiveText ? <IconButton icon="info" size={18} color="textSecondary" label="About the estimated amount" onPress={() => setSheet('estimate')} testID="transfer-estimate-info" /> : null}
+          {receiveText ? <IconButton inText icon="info" size={18} color="textSecondary" label="About the estimated amount" onPress={() => setSheet('estimate')} testID="transfer-estimate-info" /> : null}
         </View>
         <View style={[styles.main, stacked && styles.stacked]}>
           <View style={styles.receive}>
@@ -145,7 +147,7 @@ export default function ConvertPage({navigation}) {
         </View>
         {receiveText && money.textOf(quotes.output, network.coinId) ? <Text style={[type.bodySmall, styles.quiet]}>{money.textOf(quotes.output, network.coinId)}</Text> : null}
       </Card>
-      <Message testID="transfer-convert-error">{problem}</Message>
+      {cramped ? null : <Message testID="transfer-convert-error">{problem}</Message>}
       {quotes.status === 'failed' ? <TextButton label="Try again" center onPress={quotes.retry} testID="transfer-estimate-retry" /> : null}
       {quotes.level === 'danger' && quotes.suggestion?.amount ? (
         <View style={styles.suggestion}>
@@ -226,6 +228,7 @@ const useStyles = themedStyles(colors => ({
   zero: {color: colors.textPlaceholder},
   side: {paddingHorizontal: 16, paddingVertical: 12, gap: 4},
   head: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6, minHeight: 28},
+  together: {justifyContent: 'flex-start'},
   main: {flexDirection: 'row', alignItems: 'center', gap: 8},
   stacked: {flexDirection: 'column', alignItems: 'stretch', gap: 6},
   foot: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 28},
@@ -234,7 +237,6 @@ const useStyles = themedStyles(colors => ({
   join: {height: 8, zIndex: 2, alignItems: 'center'},
   joinDisc: {position: 'absolute', top: -12, width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.sheetTall, alignItems: 'center', justifyContent: 'center'},
   suggestion: {paddingTop: 8},
-  inlinePad: {marginVertical: 14},
   space: {flexGrow: 1, minHeight: 14},
-  button: {...wide, marginHorizontal: 16},
+  button: {...wide, marginHorizontal: 32},
 }));

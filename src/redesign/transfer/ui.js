@@ -293,11 +293,12 @@ export function SearchField({value, onChangeText, label, testID}) {
   );
 }
 
-export function IconButton({icon, label, onPress, color = 'text', size = 22, testID}) {
+// inText: next to a small text, whose line keeps its height.
+export function IconButton({icon, label, onPress, color = 'text', size = 22, inText = false, testID}) {
   const {RIPPLE_ICON} = useRipples();
   const styles = useStyles();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={4} testID={testID} android_ripple={RIPPLE_ICON} style={({pressed}) => [styles.iconButton, pressedStyle(pressed, styles.pressed)]}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={4} testID={testID} android_ripple={RIPPLE_ICON} style={({pressed}) => [styles.iconButton, inText && styles.iconInText, pressedStyle(pressed, styles.pressed)]}>
       <LineIcon name={icon} size={size} color={color} />
     </Pressable>
   );
@@ -418,6 +419,7 @@ const useStyles = themedStyles(colors => ({
   search: {flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, borderRadius: 24, paddingHorizontal: 14, backgroundColor: colors.fillIconButton, marginBottom: 12},
   input: {flex: 1, color: colors.text, padding: 0, minHeight: 44},
   iconButton: {width: 40, height: 40, alignItems: 'center', justifyContent: 'center'},
+  iconInText: {marginVertical: -11, marginLeft: -4},
   fieldGroup: {marginBottom: 8},
   field: {flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 58, borderWidth: 1, borderRadius: 20, paddingVertical: 8, paddingHorizontal: 14},
   fieldInput: {color: colors.text, padding: 0, minHeight: 22},
