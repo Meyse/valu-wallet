@@ -54,8 +54,8 @@ export default function SendAmount({navigation}) {
   }, [networks.loading, networks.loaded, networks.networks]);
   // Another coin that cannot go to this recipient: the page before asks for one again.
   useEffect(() => {
-    if (!send.recipient && !first && navigation.isFocused()) navigation.goBack();
-  }, [send.recipient, first, navigation]);
+    if (!send.recipientText && !first && navigation.isFocused()) navigation.goBack();
+  }, [send.recipientText, first, navigation]);
 
   const review = () => {
     setJob(send.job());
@@ -85,8 +85,8 @@ export default function SendAmount({navigation}) {
     field.current?.toEnd();
   };
   const pad = <Keypad onKey={key} />;
-  const name = send.label ?? labelOf(send.recipient, recipient.address) ?? recipient.name;
-  const address = recipient.address ?? send.recipient;
+  const name = send.label ?? labelOf(send.recipientText, recipient.address) ?? recipient.name;
+  const address = recipient.address ?? send.recipientText;
   const pill = (
     <RecipientPill
       title={name ?? shortAddress(address)}

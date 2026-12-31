@@ -18,7 +18,7 @@ const SHOWN = 4;
 export default function SendRecipient({navigation}) {
   const {send, mode, setMode, onClose, entry, scanFor, labelOf} = useTransfer();
   const {recipient} = send;
-  const text = send.recipient;
+  const text = send.recipientText;
   const [savedOpen, setSavedOpen] = useState(false);
   const [draft, setDraft] = useState(null);
   const next = useAfterDismiss();

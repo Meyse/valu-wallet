@@ -115,6 +115,8 @@ function useSend({entry, state, setSend}) {
   const hasMemo = Boolean(source) && memoApplies(source.channel, recipient.address ?? send.recipient);
   return {
     ...send,
+    // The text of the field; `recipient` is what the check says about it.
+    recipientText: send.recipient,
     fiat,
     assets,
     fitting,

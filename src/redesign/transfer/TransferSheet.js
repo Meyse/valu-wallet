@@ -41,7 +41,7 @@ function PickCoin({navigation}) {
   const {send, onClose} = useTransfer();
   return (
     <TransferPage title="Send" onClose={onClose} testID="transfer-pick-coin">
-      <RecipientPill icon="scan" title={shortAddress(send.recipient)} sub="Scanned address" />
+      <RecipientPill icon="scan" title={shortAddress(send.recipientText)} sub="Scanned address" />
       {send.assets.length ? <SectionTitle>Choose a coin</SectionTitle> : <Empty>This address is for coins you don’t hold.</Empty>}
       {send.assets.length ? (
         <AssetRows
