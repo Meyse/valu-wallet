@@ -1,0 +1,214 @@
+// The other kinds of transfer through the same review and send: Bitcoin, private, before a launch, a burn,
+// and the advanced form.
+jest.mock('@react-native-community/netinfo', () => ({__esModule: true, default: {fetch: async () => ({isConnected: true})}}));
+jest.mock('../../../../utils/vrpc/vrpcInterface', () => require('../testKit').mockVrpc);
+jest.mock('../../../../store', () => require('../testKit').mockStoreModule);
+jest.mock('../../../../utils/auth/authBox', () => require('../testKit').mockAuthBox);
+jest.mock('../convertedCoin', () => ({addConvertedCoin: jest.fn()}));
+const mockElectrum = {};
+jest.mock('../../../../utils/api/channels/electrum/callCreators', () => ({
+  // Read at the call: pushTx itself imports this module.
+  txPreflight: (...a) => require('../../../../utils/api/channels/electrum/requests/pushTx').txPreflight(...a),
+  sendRawTx: (...a) => require('../../../../utils/api/channels/electrum/requests/pushTx').sendRawTx(...a),
+  electrumRequest: (...a) => mockElectrum.request(...a),
+  postElectrum: (...a) => mockElectrum.post(...a),
+  getMerkleRoot: async (coin, txid, height) => ({result: {index: 1, height, root: 'root'}}),
+  getBlockInfo: async () => ({result: {merkle_root: 'root'}}),
+}));
+const mockPrivate = {};
+jest.mock('react-native-verus', () => ({getSynchronizerInstance: async () => ({sendToAddress: (...a) => mockPrivate.send(...a)}), Tools: {}}));
+jest.mock('../../../../utils/api/channels/dlight/requests/getPrivateBalance', () => ({getPrivateBalance: async () => ({result: mockPrivate.balance})}));
+jest.mock('../../../../utils/keys', () => ({...jest.requireActual('../../../../utils/keys'), isDlightSpendingKey: () => false}));
+import {address, ECPair, networks, Transaction} from 'bitgo-utxo-lib';
+import {coinsList} from '../../../../utils/CoinData/CoinsList';
+import {getParsedTransactionId} from '../../../../utils/api/channels/electrum/transactionId';
+import {resetUnresolvedElectrumBroadcasts} from '../../../../utils/api/channels/electrum/requests/pushTx';
+import {BASKET, CHANNEL, chain, definitionOf, getState, MINE, paidBy, patchAuth, resetChain, SHOP, SYSTEM, TOKEN, TOKEN_COIN, VRSCTEST, mockAuthBox} from '../testKit';
+import {prepareAdvanced, prepareBurn, checkAdvanced} from '../advanced';
+import {transferAssets} from '../assets';
+import {conversionTargets, ownNetworkSend} from '../routes';
+import {forgetUnclearForTests, prepareReview} from '../review';
+import {submitReview} from '../submit';
+
+const yes = async () => ({status: 'confirmed'});
+const verusSource = id => transferAssets(getState()).assets.find(a => a.id === id).ready[0];
+const prepare = async form => {
+  const {review, problem} = await prepareReview(form);
+  if (problem) throw new Error(`${problem.kind}: ${problem.message}`);
+  return review;
+};
+beforeEach(() => {
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  resetChain();
+  forgetUnclearForTests();
+});
+afterEach(() => jest.restoreAllMocks());
+
+describe('Bitcoin', () => {
+  const btc = networks.btc;
+  const key = ECPair.makeRandom({network: btc, rng: size => Buffer.alloc(size, 1)});
+  const shop = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+  const source = {coin: {...coinsList.BTC, electrum_endpoints: ['a:1:t']}, channel: 'electrum', address: key.getAddress(), balance: '0.001', title: 'Main', card: {id: 'MAIN_WALLET'}};
+  const quote = {kind: 'btc', tiers: [{feePerByte: 2}, {feePerByte: 4}, {feePerByte: 8}]};
+  const form = more => ({source, ...ownNetworkSend(source), amount: '0.0005', recipient: shop, feeQuote: quote, ...more});
+  let sent;
+  let realKey;
+  beforeEach(() => {
+    resetUnresolvedElectrumBroadcasts();
+    const parent = new Transaction(btc);
+    parent.addInput(Buffer.alloc(32), 0);
+    parent.addOutput(address.toOutputScript(key.getAddress(), btc), 100000);
+    const id = getParsedTransactionId(parent);
+    sent = [];
+    mockElectrum.request = async (coin, method) => {
+      if (method === 'listunspent') return {result: [{tx_hash: id, tx_pos: 0, value: 100000, height: 5}], blockHeight: 9, electrumUsed: null};
+      if (method === 'gettransaction') return {result: parent.toHex()};
+      throw new Error(method);
+    };
+    mockElectrum.post = async (servers, method, {rawtx}) => {
+      sent.push(Transaction.fromHex(rawtx, btc));
+      return {result: getParsedTransactionId(sent[0])};
+    };
+    patchAuth({activeAccount: {...getState().authentication.activeAccount, keys: {BTC: {electrum: {addresses: [key.getAddress()], encryptedPrivKey: 'x'}}}}});
+    realKey = mockAuthBox.requestPrivKey;
+    mockAuthBox.requestPrivKey = async () => key.toWIF();
+  });
+  afterEach(() => (mockAuthBox.requestPrivKey = realKey));
+
+  it('signs the amount, the address and the fee of the review', async () => {
+    const review = await prepare(form({feeChoice: {id: 'fast'}}));
+    expect(review).toMatchObject({pay: {amount: '0.0005', ticker: 'BTC'}, fee: {kind: 'btc', title: 'Fast'}, arrives: 'About 10 min'});
+    expect((await submitReview(review, {confirm: yes})).status).toBe('sent');
+    const [tx] = sent;
+    expect(tx.outs[0].value).toBe(50000);
+    expect(address.fromOutputScript(tx.outs[0].script, btc)).toBe(shop);
+    const fee = 100000 - tx.outs.reduce((sum, o) => sum + o.value, 0);
+    expect(fee).toBe(Math.round(Number(review.fees[0].amount) * 1e8));
+    // 8 sat for each byte, as chosen (the size of the signature can differ a little).
+    expect(fee / tx.byteLength()).toBeGreaterThan(7.5);
+  });
+
+  it('MAX leaves the fee', async () => {
+    const review = await prepare(form({amount: '0.001'}));
+    expect(review.pay.enteredText).toBe('0.001');
+    await submitReview(review, {confirm: yes});
+    expect(sent[0].outs).toHaveLength(1);
+    expect(sent[0].outs[0].value).toBe(Math.round(Number(review.pay.amount) * 1e8));
+  });
+
+  it('refused by the network, and too small an amount', async () => {
+    mockElectrum.post = async () => ({result: null, error: {code: 1, message: 'the transaction was rejected by network rules.\n\nmin relay fee not met'}});
+    expect(await submitReview(await prepare(form()), {confirm: yes})).toMatchObject({status: 'refused', problem: {kind: 'rejected'}});
+    expect((await prepareReview(form({amount: '0.00000545'}))).problem.kind).toBe('amount');
+  });
+});
+
+describe('from the private address', () => {
+  const zs = `zs1${'q'.repeat(75)}`;
+  const source = {coin: VRSCTEST, channel: 'dlight_private', address: 'zs1own', balance: '3', title: 'Private', card: {id: 'PRIVATE_WALLET', name: 'Private'}};
+  beforeEach(() => {
+    mockPrivate.balance = {confirmed: '3', pending: '0'};
+    mockPrivate.send = jest.fn(async () => ({txid: 'ef'.repeat(32)}));
+    global.Response = class {
+      constructor(body) {
+        this.body = body;
+      }
+      json() {
+        return Promise.resolve(JSON.parse(this.body));
+      }
+    };
+    patchAuth({activeAccount: {...getState().authentication.activeAccount, keys: {VRSCTEST: {dlight_private: {addresses: ['zs1own']}}}}});
+  });
+  const form = more => ({source, ...ownNetworkSend(source), amount: '1', recipient: zs, memo: 'Thanks', ...more});
+
+  it('the memo travels with it', async () => {
+    const review = await prepare(form());
+    expect(review).toMatchObject({memo: 'Thanks', from: {kind: 'private', title: 'Private'}, notices: []});
+    expect(await submitReview(review, {confirm: yes})).toEqual({status: 'sent', txid: 'ef'.repeat(32)});
+    expect(mockPrivate.send).toHaveBeenCalledWith(expect.objectContaining({zatoshi: '100000000', toAddress: zs, memo: 'Thanks'}));
+  });
+  it('to a public address: no memo, and the review says that it is public', async () => {
+    expect((await prepareReview(form({recipient: SHOP}))).problem.kind).toBe('recipient');
+    const review = await prepare(form({recipient: SHOP, memo: ''}));
+    expect(review.notices.map(n => n.kind)).toEqual(['public']);
+  });
+  it('an error after the hand-over is unclear', async () => {
+    mockPrivate.send = async () => {
+      throw new Error('Failed to spend');
+    };
+    expect((await submitReview(await prepare(form({amount: '1.1'})), {confirm: yes})).status).toBe('unclear');
+  });
+  it('a balance that changed does not change the amount', async () => {
+    const review = await prepare(form({amount: '3'}));
+    expect(review.pay.amount).toBe('2.9999');
+    mockPrivate.balance = {confirmed: '2.9999', pending: '0'};
+    expect(await submitReview(review, {confirm: yes})).toMatchObject({status: 'refused', problem: {kind: 'changed'}});
+    expect(mockPrivate.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('before a launch', () => {
+  const path = {destination: {...definitionOf(BASKET), startblock: 9320, minpreconversion: [50000, 0]}, prelaunch: true, price: 1};
+  const formOf = () => {
+    const source = verusSource('VRSCTEST');
+    const [target] = conversionTargets(source, {[BASKET]: [path]});
+    return {source, target: target.networks[0], route: target.networks[0].routes[0], amount: '5', recipient: SHOP};
+  };
+  it('goes to the address that pays, has no price, and says that it cannot be cancelled', async () => {
+    const review = await prepare(formOf());
+    expect(review).toMatchObject({
+      kind: 'preconvert',
+      to: {address: MINE, own: true, refunds: true},
+      receive: {amount: null, atLaunch: true},
+      launch: {countdown: 'in 3 days', minimums: [{amount: '50000'}]},
+      arrives: expect.stringMatching(/^At launch, /),
+    });
+    expect(review.notices.map(n => n.kind)).toEqual(['no-cancel']);
+    expect((await submitReview(review, {confirm: yes})).status).toBe('sent');
+  });
+  it('a coin that launched meanwhile is not converted at an unknown price', async () => {
+    const form = formOf();
+    form.route = {...form.route, launchDefinition: {...form.route.launchDefinition, startblock: 4000}};
+    expect((await prepareReview(form)).problem.kind).toBe('route');
+  });
+});
+
+describe('a burn', () => {
+  it('burns the token of the review, and only a token', async () => {
+    resetChain({native: 1e8, token: 5e8});
+    const review = (await prepareBurn({source: verusSource(TOKEN_COIN.id), amount: '2'})).review;
+    expect(review).toMatchObject({kind: 'burn', pay: {currencyId: TOKEN, amount: '2'}, to: {address: MINE}, arrives: null});
+    expect(review.notices[0]).toMatchObject({kind: 'burn', level: 'danger'});
+    expect((await submitReview(review, {confirm: yes})).status).toBe('sent');
+    expect(paidBy(chain.offered[0])[MINE]?.[TOKEN]).toBe(3e8);
+    expect((await prepareBurn({source: verusSource('VRSCTEST'), amount: '0.1'})).problem).toMatchObject({kind: 'route', message: 'Only token currencies can be burned.'});
+  });
+});
+
+describe('the advanced form', () => {
+  const form = more => ({address: SHOP, amount: '1', convertTo: '', via: '', exportTo: '', receiveAs: '', preconvert: false, ...more});
+  const source = () => verusSource('VRSCTEST');
+
+  it('shows every wrong field at once', () => {
+    expect(checkAdvanced({source: source(), form: form({address: '', amount: '99', via: 'basket'})})).toEqual({
+      address: 'Enter an address or VerusID.',
+      amount: 'Not enough VRSCTEST. 10 VRSCTEST available.',
+      convertTo: 'Choose what to convert to through this basket.',
+    });
+  });
+  it('currency names, a basket, and the same review as the pages', async () => {
+    const {review} = await prepareAdvanced({source: source(), form: form({convertTo: 'gold', via: 'Basket'})});
+    expect(review).toMatchObject({kind: 'convert', receive: {currencyId: TOKEN, amount: '2'}, route: {via: BASKET}, to: {address: SHOP}, from: {channel: CHANNEL}});
+    expect((await submitReview(review, {confirm: yes})).status).toBe('sent');
+  });
+  it('a plain send', async () => {
+    const {review} = await prepareAdvanced({source: source(), form: form({address: 'alice@'})});
+    expect(review).toMatchObject({kind: 'send', to: {name: 'alice@'}, network: {from: {id: SYSTEM}, crossChain: false}});
+  });
+  it('an unknown currency, and a VerusID that is not active, belong to their fields', async () => {
+    expect(await prepareAdvanced({source: source(), form: form({convertTo: 'vUSDX'})})).toMatchObject({problems: {convertTo: 'Currency “vUSDX” was not found.'}, problem: {kind: 'currency', field: 'convertTo'}});
+    expect((await prepareAdvanced({source: source(), form: form({address: 'old@'})})).problems.address).toMatch(/can’t receive funds/);
+    chain.offline = true;
+    expect((await prepareAdvanced({source: source(), form: form({convertTo: 'gold'})})).problem).toMatchObject({kind: 'connection', field: 'form'});
+  });
+});

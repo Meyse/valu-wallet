@@ -8,12 +8,13 @@ import {selectAddressBlocklist} from '../../../selectors/settings';
 import {preflightConvertOrCrossChain} from '../../../utils/api/routers/preflightConvertOrCrossChain';
 import {preflightSend} from '../../../utils/api/routers/preflightSend';
 import {I_ADDRESS_VERSION, MID_VERIFICATION, NO_VERIFICATION} from '../../../utils/constants/constants';
+import {DLIGHT_PRIVATE} from '../../../utils/constants/intervalConstants';
 import {ETH_CONTRACT_ADDRESS} from '../../../utils/constants/web3Constants';
 import {coinsToSats, satsToCoins} from '../../../utils/math';
 import {isIdWallet, isPrivateWallet} from '../../money/moneyLogic';
 import {ADDRESS_TYPE, isPrivateAddress} from './addressType';
 import {amountDecimals, estimateText} from './amounts';
-import {isOwnAddress} from './assets';
+import {isOwnAddress, privateSyncPercent} from './assets';
 import {channelSystem, currencyDisplay, currencyIdOf, deepFreeze, isEthereumChannel, isPrivateChannel, isVerusChannel, MODE, moneyOf, networkOf, sourceAddressOf, withLimit} from './core';
 import {chosenFeeKind, conversionFee, DEFAULT_CHOICE, FEE_KIND, FEE_TIERS, feeArrival, feeOfChoice, feeWarning, loadFeeQuote} from './fees';
 import {arrivesAtLaunch, chainHeight, launchFacts} from './launch';
@@ -405,6 +406,9 @@ export const prepareReview = async (form, {getState = store.getState} = {}) => {
     if (!source?.coin || !source.channel || !target || !route) fail(PROBLEM.PREPARE, COPY.prepare);
     // The source must be an address of the open profile.
     if (!source.address || sourceAddressOf(account, source.coin, source.channel) !== source.address) fail(PROBLEM.SESSION, COPY.session);
+    if (isPrivateChannel(source.channel) && privateSyncPercent(state.ledger?.info?.[DLIGHT_PRIVATE]?.[source.coin.id]) != null) {
+      fail(PROBLEM.PREPARE, 'Your private address still syncs. Try again when it is ready.');
+    }
     const amount = new BigNumber(request.amount || NaN);
     const decimals = amountDecimals({coin: source.coin, isConversion: target.isConversion, isCrossChain: route.crossChain});
     if (!amount.isFinite() || !amount.isGreaterThan(0) || amount.decimalPlaces() > decimals) fail(PROBLEM.AMOUNT, 'Enter a valid amount.');

@@ -197,6 +197,14 @@ describe('one broadcast for one confirm', () => {
 });
 
 describe('refused and unclear', () => {
+  it('a fault after the send never says that nothing was sent', async () => {
+    const review = await prepare(sendForm({amount: '2.8'}));
+    const dispatch = () => {
+      throw new Error('reducer');
+    };
+    expect((await submitReview(review, {confirm: yes, dispatch})).status).toBe('sent');
+  });
+
   it('a refusal says that nothing was sent, and wants a new review', async () => {
     const review = await prepare(sendForm({amount: '2.1'}));
     chain.onSend = () => ({result: null, error: {code: -26, message: '16: bad-txns-failed-precheck'}});
@@ -310,6 +318,13 @@ describe('a stale review', () => {
     expect(chain.offered).toHaveLength(0);
     // The new one can be confirmed.
     expect((await submitReview(result.review, {confirm: yes})).status).toBe('sent');
+  });
+
+  it('a clock that was set back does not make an old review fresh', async () => {
+    const review = await prepare(convertForm({amount: '3.4'}));
+    later(-3600000);
+    lower();
+    expect((await submitReview(review, {confirm: yes})).status).toBe('changed');
   });
 
   it('a change while the prompt was open is not signed', async () => {

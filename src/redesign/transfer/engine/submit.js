@@ -9,6 +9,7 @@ import {sendConvertOrCrossChain} from '../../../utils/api/routers/sendConvertOrC
 import {API_GET_BALANCES, API_GET_FIATPRICE, API_GET_TRANSACTIONS, DLIGHT_PRIVATE, ERC20} from '../../../utils/constants/intervalConstants';
 import {channelKind, isEthereumChannel, isVerusChannel} from './core';
 import {addConvertedCoin} from './convertedCoin';
+import {chosenFeeKind, feeFellBehind, loadFeeQuote} from './fees';
 import {COPY, problem, PROBLEM, sendProblem} from './problems';
 import {changesBetween, preparedOf, prepareReview, rememberUnclear} from './review';
 import {assertSession, sessionIsOpen} from './session';
@@ -66,12 +67,30 @@ const isOffline = async () => {
 
 const refused = (value, again = false) => ({status: RESULT.REFUSED, problem: value, again});
 
+// The rates of now, for a fee that the user picked by its speed. behind: the fee of the review is too low
+// for that speed now. No answer: the fee of the review stays, it is a right one.
+const feeOfNow = async (entry, getState) => {
+  const {request} = entry;
+  const kind = chosenFeeKind(request);
+  if (!kind || request.feeChoice?.id === 'custom' || !request.feeQuote) return {behind: false};
+  try {
+    const quote = await loadFeeQuote({kind, source: request.source, minGasPriceGwei: getState().settings.generalWalletSettings?.minGasPriceGwei});
+    return {quote, behind: feeFellBehind(request.feeQuote, request.feeChoice ?? undefined, quote)};
+  } catch (e) {
+    return {behind: false};
+  }
+};
+
 // null when the review still stands, else the result to give.
 const recheck = async (review, entry, getState) => {
-  if (Date.now() - entry.checkedAt < FRESH_MS) return null;
-  const next = await prepareReview(entry.request, {getState});
+  const age = Date.now() - entry.checkedAt;
+  // A clock that was set back says nothing about the age.
+  if (age >= 0 && age < FRESH_MS) return null;
+  const fee = await feeOfNow(entry, getState);
+  const next = await prepareReview(fee.behind ? {...entry.request, feeQuote: fee.quote} : entry.request, {getState});
   if (next.problem) return refused(next.problem);
   const changes = changesBetween(review, next.review);
+  if (fee.behind && !changes.includes('fee')) changes.push('fee');
   if (changes.length) return {status: RESULT.CHANGED, review: next.review, changes};
   entry.checkedAt = Date.now();
   return null;
@@ -98,10 +117,11 @@ const broadcast = async (review, entry, getState) => {
   const guard = {
     requestContext: {sessionScope: {...session, sessionScoped: true}},
     // The last check, right before the network gets it. No other code of this app runs in between.
-    beforeSend: async () => {
+    // It also runs before each approval of a token: those move no funds.
+    beforeSend: async ({step} = {}) => {
       if (stopped) throw Object.assign(new Error('Payment stopped before the broadcast.'), {ambiguousBroadcast: false});
       assertSession(getState(), session);
-      handedOver = true;
+      if (step === 'transfer') handedOver = true;
     },
   };
   const run = entry.simple
@@ -168,6 +188,18 @@ export const submitReview = async (review, {confirm, accepted = [], getState = s
   return result;
 };
 
+// Reads the balances and the history again. The network has answered: nothing here may change the result.
+const afterwards = ({review, entry, result, getState, dispatch}) => {
+  try {
+    if (!sessionIsOpen(getState(), {...entry.session, sessionScoped: true})) return;
+    const {coin} = entry.request.source;
+    [API_GET_BALANCES, API_GET_TRANSACTIONS, API_GET_FIATPRICE].forEach(update => dispatch(expireCoinData(coin.id, update)));
+    if (result.status === RESULT.SENT) addConvertedCoin({review, coin, session: entry.session, getState, dispatch});
+  } catch (e) {
+    // The next refresh of the wallet reads them.
+  }
+};
+
 const run = async (review, {confirm, accepted, getState, dispatch}) => {
   const entry = preparedOf(review);
   // Not made by prepareReview, or used already: nothing of it can be sent.
@@ -200,11 +232,6 @@ const run = async (review, {confirm, accepted, getState, dispatch}) => {
   entry.used = true;
   const result = await broadcast(review, entry, getState);
   if (result.status === RESULT.UNCLEAR) rememberUnclear(review);
-  if (sessionIsOpen(getState(), {...entry.session, sessionScoped: true})) {
-    const coinId = entry.request.source.coin.id;
-    [API_GET_BALANCES, API_GET_TRANSACTIONS, API_GET_FIATPRICE].forEach(update => dispatch(expireCoinData(coinId, update)));
-    // Not awaited: it never changes the result.
-    if (result.status === RESULT.SENT) addConvertedCoin({review, coin: entry.request.source.coin, session: entry.session, getState, dispatch});
-  }
+  afterwards({review, entry, result, getState, dispatch});
   return result;
 };

@@ -132,6 +132,16 @@ export const feeWarning = (quote, choice, kind = quote?.kind) => {
   return null;
 };
 
+// Is the fee of an older quote too low for the same speed now? Ethereum: its maximum no longer covers the
+// base fee of now and the tip. Bitcoin: the rate of that speed is higher now.
+export const feeFellBehind = (quote, choice = DEFAULT_CHOICE, now) => {
+  const old = feeOfChoice(quote, choice);
+  const next = feeOfChoice(now, choice);
+  if (!old || !next) return false;
+  if (now.kind === FEE_KIND.BTC) return next.feePerByte > old.feePerByte;
+  return now.baseFeePerGas != null && BigInt(old.maxFeePerGas) < BigInt(now.baseFeePerGas) + BigInt(old.maxPriorityFeePerGas);
+};
+
 // What a fee costs for a payment of a known size: {likely, maximum} in coins, or null. size: review.size
 // ({bytes} or {gas, gasLimit}) of a review of the same payment.
 export const feeCost = (kind, fee, size, quote = null) => {

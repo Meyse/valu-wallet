@@ -32,6 +32,7 @@ const definitions = {
   [BASKET2]: currency(BASKET2, 'second', {options: 33, currencies: [SYSTEM, TOKEN], startblock: 9}),
 };
 export const definitionOf = id => definitions[id];
+export const define = (id, name, more) => (definitions[id] = currency(id, name, more));
 
 const pkh = a => new TransferDestination({type: DEST_PKH, destinationBytes: fromBase58Check(a).hash});
 const destination = a => new TransferDestination({type: a.startsWith('i') ? DEST_ID : DEST_PKH, destinationBytes: fromBase58Check(a).hash});
