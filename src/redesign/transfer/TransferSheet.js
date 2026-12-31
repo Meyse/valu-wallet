@@ -10,6 +10,7 @@ import {useSelector} from 'react-redux';
 import CopyButton from '../components/CopyButton';
 import {SYSTEM_BAR} from '../components/nativeSheet';
 import {androidPageOptions, useReduceMotion} from '../components/stackMotion';
+import {useStacked} from '../components/Text';
 import ValuButton from '../components/ValuButton';
 import {type} from '../theme/tokens';
 import {useColors} from '../theme/theme';
@@ -97,10 +98,13 @@ const firstPage = (entry, accountHash) => {
   return entry.request.coinId || entry.request.oneCoin ? ROUTES.AMOUNT : ROUTES.COIN;
 };
 
-const iosOptions = colors => ({
+const iosOptions = (colors, largeText) => ({
   headerShown: SYSTEM_BAR,
   headerTransparent: true,
   headerShadowVisible: false,
+  // Large text: the hard edge of the system, because the soft one leaves the keys readable behind the switch. Only
+  // then: with the hard one the glass buttons stay grey when the phone changes between light and dark (iOS 26.5).
+  scrollEdgeEffects: {top: largeText ? 'hard' : 'automatic'},
   title: '',
   headerTitleStyle: {fontFamily: type.label.fontFamily, fontSize: type.label.fontSize, fontWeight: '600', color: colors.text},
   headerTintColor: colors.text,
@@ -111,8 +115,9 @@ const iosOptions = colors => ({
 function Pages({entry, onClose, accountHash}) {
   const colors = useColors('sheet');
   const still = useReduceMotion();
+  const largeText = useStacked();
   const [first] = useState(() => firstPage(entry, accountHash));
-  const options = useMemo(() => (IS_IOS ? iosOptions(colors) : {headerShown: false, cardStyle: {backgroundColor: colors.sheetTall}, ...androidPageOptions(still)}), [colors, still]);
+  const options = useMemo(() => (IS_IOS ? iosOptions(colors, largeText) : {headerShown: false, cardStyle: {backgroundColor: colors.sheetTall}, ...androidPageOptions(still)}), [colors, still, largeText]);
   return (
     <TransferProvider entry={entry} onClose={onClose}>
       <Stack.Navigator initialRouteName={first} screenOptions={options}>
