@@ -1,7 +1,9 @@
 // What a choice keeps and what it clears.
 import {emptyConvert, emptySend, pickConvertSource, pickSendNetwork, pickSendSource, pickTarget, sendNetwork, setRecipient, shownEntry, startState} from '../form';
+import {feeText} from '../words';
 
-jest.mock('../engine', () => ({...jest.requireActual('../engine/addressType'), ...jest.requireActual('../engine/core')}));
+jest.mock('../ui', () => ({HIDDEN: '***'}));
+jest.mock('../engine', () => ({...jest.requireActual('../engine/addressType'), ...jest.requireActual('../engine/core'), ...jest.requireActual('../engine/amounts')}));
 
 const VERUS = 'RFFU6jtJyMxetgNpXMAF3QrjYSv9qpb59y';
 const ETH = '0x52908400098527886E0F7030069857D2E4169EE7';
@@ -49,6 +51,11 @@ it('without a price money is no entry: the exact coins behind it show, else noth
   expect(shownEntry({text: '0.23', fiat: true, kept}, null)).toEqual({text: '1', fiat: false, kept: null});
   expect(shownEntry({text: '228.52', fiat: true, kept: null}, null)).toMatchObject({text: '', fiat: false});
   expect(shownEntry({text: '5', fiat: false, kept: null}, null)).toMatchObject({text: '5', fiat: false});
+});
+
+it('a fee never shows less than it can cost', () => {
+  expect(feeText({upTo: true, amount: '0.003456780000000001', ticker: 'ETH'})).toBe('up to 0.00345679 ETH');
+  expect(feeText({amount: '0.0001', ticker: 'VRSC', fiatText: 'less than $0.01'})).toBe('0.0001 VRSC, less than $0.01');
 });
 
 describe('Convert', () => {

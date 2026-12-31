@@ -26,7 +26,7 @@ import TransferPage from './TransferPage';
 import {useTransfer} from './TransferContext';
 import {Card, Disc, FactRow, IconButton, Logo, Message, Paragraph, Skeleton, TextButton} from './ui';
 import LineIcon from './icons';
-import {BUSY_TEXT, changedText, coinText, feeText, LOST_TEXT, NOT_CONFIRMED, sourceTitle, withoutNothingSent} from './words';
+import {BUSY_TEXT, changedText, coinText, feeAmount, feeText, LOST_TEXT, NOT_CONFIRMED, sourceTitle, withoutNothingSent} from './words';
 
 const VERB = {send: 'Send', convert: 'Convert', preconvert: 'Convert at launch', burn: 'Burn'};
 const WORKING = {send: 'Sending…', convert: 'Converting…', preconvert: 'Converting…', burn: 'Burning…'};
@@ -335,7 +335,7 @@ function Facts({review, advanced, fee, money, labelOf, hidden, locked, onSheet})
   } else if (fees.length) {
     add('fee', {icon: 'fee', label: 'Fees', value: totalFees(fees, money), onPress: open('fees')});
   } else add('fee', {icon: 'fee', label: 'Fees', value: 'Set by the wallet'});
-  if (network.crossChain || review.total.length > 1) add('total', {icon: 'wallet', label: 'Total', value: [review.total.map(t => `${amountText(t.amount)} ${t.ticker}`).join(' + '), review.totalFiatText].filter(Boolean).join(', ')});
+  if (network.crossChain || review.total.length > 1) add('total', {icon: 'wallet', label: 'Total', value: [review.total.map(t => `${fees.some(f => f.ticker === t.ticker) ? feeAmount(t.amount) : amountText(t.amount)} ${t.ticker}`).join(' + '), review.totalFiatText].filter(Boolean).join(', ')});
   if (review.arrives) add('arrives', {icon: 'clock', label: 'Arrives', value: review.arrives});
   if (advanced) add('after', {icon: 'wallet', label: 'Balance after', value: coinText(review.balanceAfter.amount, review.balanceAfter.ticker, hidden)});
   if (review.memo) add('memo', {icon: 'note', label: 'Memo', value: review.memo.length > 80 ? `${review.memo.slice(0, 80)}…` : review.memo, onPress: open('memo')});
@@ -406,7 +406,7 @@ const totalFees = (fees, money) => {
   fees.forEach(f => sums.set(f.ticker, new BigNumber(sums.get(f.ticker) ?? 0).plus(f.amount)));
   const values = fees.map(f => money.valueOf(f.amount, f.coinId));
   const fiat = fees.length === 1 ? fees[0].fiatText : values.every(Boolean) ? money.format(values.reduce((a, b) => a.plus(b))) : null;
-  return [[...sums].map(([ticker, amount]) => `${amountText(amount)} ${ticker}`).join(' + '), fiat].filter(Boolean).join(', ');
+  return [[...sums].map(([ticker, amount]) => `${feeAmount(amount)} ${ticker}`).join(' + '), fiat].filter(Boolean).join(', ');
 };
 
 // While the first review is prepared: what the form already knows, and lines for the rest.
