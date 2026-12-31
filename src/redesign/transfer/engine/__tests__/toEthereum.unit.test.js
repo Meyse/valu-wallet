@@ -15,6 +15,7 @@ import {hasExportFee, loadExportFee} from '../fees';
 import {conversionTargets} from '../routes';
 import {prepareReview} from '../review';
 import {submitReview} from '../submit';
+import {stopFollowing} from '../balances';
 
 const VETH = 'iCtawpxUiCc2sEupt7Z4u8SDAncGZpgSKm';
 const BRIDGE = 'iSojYsotVzXz4wh2eJriASGo6UidJDDhL2';
@@ -54,7 +55,10 @@ beforeEach(() => {
   mockNode.propose = propose(ETH_ADDRESS);
   chain.price[`${SYSTEM}>${VETH}>${BRIDGE}`] = 0.0001;
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  stopFollowing();
+  jest.restoreAllMocks();
+});
 
 it('shows the bridge fee and the network fee, and sends what was reviewed', async () => {
   const asked = form();

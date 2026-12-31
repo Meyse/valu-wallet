@@ -30,6 +30,7 @@ import {transferAssets} from '../assets';
 import {conversionTargets, ownNetworkSend} from '../routes';
 import {forgetUnclearForTests, prepareReview} from '../review';
 import {submitReview} from '../submit';
+import {stopFollowing} from '../balances';
 
 const PRIVATE = toBech32('zs', Buffer.alloc(43, 7));
 const yes = async () => ({status: 'confirmed'});
@@ -44,7 +45,10 @@ beforeEach(() => {
   resetChain();
   forgetUnclearForTests();
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  stopFollowing();
+  jest.restoreAllMocks();
+});
 
 describe('Bitcoin', () => {
   const btc = networks.btc;

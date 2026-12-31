@@ -10,6 +10,7 @@ import {transferAssets} from '../assets';
 import {conversionTargets, estimateSource, ownNetworkSend} from '../routes';
 import {forgetUnclearForTests, prepareReview} from '../review';
 import {clearSubmission, getSubmission, submitReview} from '../submit';
+import {stopFollowing} from '../balances';
 import {addConvertedCoin} from '../convertedCoin';
 
 const yes = jest.fn(async () => ({status: 'confirmed', reason: null}));
@@ -43,7 +44,10 @@ beforeEach(() => {
   resetChain();
   clearSubmission();
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  stopFollowing();
+  jest.restoreAllMocks();
+});
 
 describe('coins that an unconfirmed payment holds', () => {
   const WAITS = 'Your last transaction is not confirmed yet. Wait until it is, usually a few minutes, then try again.';

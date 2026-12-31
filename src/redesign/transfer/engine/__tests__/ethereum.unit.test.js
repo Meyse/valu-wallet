@@ -23,6 +23,7 @@ import {checkCustomFee, feeArrival, feeCost, feeOfChoice, feeWarning, loadFeeQuo
 import {conversionTargets, ownNetworkSend, sendTarget} from '../routes';
 import {forgetUnclearForTests, prepareReview} from '../review';
 import {submitReview} from '../submit';
+import {stopFollowing} from '../balances';
 import {cardOf, patchAuth, patchState, resetChain} from '../testKit';
 
 const WALLET = new ethers.Wallet(`0x${'11'.repeat(32)}`);
@@ -124,7 +125,10 @@ beforeEach(() => {
   patchAuth({activeAccount: {id: 'Main', accountHash: 'A', testnetOverrides: {}, keys: {ETH: {eth: {addresses: [WALLET.address], pubKey: '', encryptedPrivKey: 'x'}}, [TOKEN]: {erc20: {addresses: [WALLET.address], pubKey: '', encryptedPrivKey: 'x'}}}}});
   patchState({ledger: {rates: {general: {ETH: {USD: 3000}}}, balances: {}, info: {}}});
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  stopFollowing();
+  jest.restoreAllMocks();
+});
 
 describe('a plain send', () => {
   it('ETH: the amount, the recipient and the chosen fee are signed as shown', async () => {
