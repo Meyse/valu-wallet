@@ -62,6 +62,18 @@ export const withSpendable = (source, now) => {
   return {...source, balance: now.amount, held: waits ? held : now.amount, waits};
 };
 
+// The same while the wallet has another balance than at that read, and no newer answer is there. Only what unconfirmed
+// payments held still counts: funds that came in can be spent, and a payment that is in a block now has left the
+// balance already. before: the balance of the wallet at the read. null: nothing was held.
+export const carrySpendable = (now, before, balance) => {
+  if (!now || balance === before) return now;
+  const base = new BigNumber(now.confirmed ?? before);
+  const held = base.minus(now.amount);
+  if (!held.isGreaterThan(0)) return null;
+  const still = BigNumber.maximum(0, held.minus(BigNumber.maximum(0, base.minus(balance))));
+  return {confirmed: new BigNumber(balance).toFixed(), amount: BigNumber.maximum(0, new BigNumber(balance).minus(still)).toFixed()};
+};
+
 // Reads the balance of these coins now, also when the wallet read it a moment ago, and with `history` their
 // transactions. Never throws.
 export const refreshCoins = ({coinIds, history = false, getState, dispatch}) => {

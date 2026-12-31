@@ -7,7 +7,7 @@ import {useObjectSelector} from '../../../hooks/useObjectSelector';
 import {selectAddressBlocklist} from '../../../selectors/settings';
 import {MODE, moneyOf, withLimit} from './core';
 import {ownAddresses, transferAssets, transferAvailability} from './assets';
-import {loadSpendable, refreshCoins, withSpendable} from './balances';
+import {carrySpendable, loadSpendable, refreshCoins, withSpendable} from './balances';
 import {DEFAULT_CHOICE, chosenFeeKind, feeOfChoice, hasExportFee, loadExportFee, loadFeeQuote} from './fees';
 import {createQuotes} from './quotes';
 import {checkRecipient, isSaved, lookUpRecipient, RECIPIENT, savedRecipients} from './recipient';
@@ -68,38 +68,74 @@ const sourceKey = source => (source ? `${source.coin.id}|${source.channel}|${sou
 
 const SPENDABLE_TIMEOUT_MS = 15000;
 const SPENDABLE_AGAIN_MS = 30000;
-// What the source can spend now: {source, checking}. The source has a smaller `balance` while an unconfirmed transaction
+// What the source can spend now: {source, checking, known, read}. The source has a smaller `balance` while an unconfirmed transaction
 // holds a part of it (balances.js withSpendable), and is read again until that is in a block. checking: the first answer
-// is on its way. Without an answer the balance of the wallet counts. active false: nothing is read.
+// is on its way, or the one that read() asked for. known: there was an answer. Without one the balance of the wallet
+// counts, but it is no maximum (useMaximum). active false: nothing is read.
 export function useSpendable(source, active = true) {
   const store = useStore();
   const key = active ? sourceKey(source) : null;
-  const [found, setFound] = useState({key: null, now: null});
+  // before: the balance of the wallet at the read. now undefined: no answer yet.
+  const [found, setFound] = useState({key: null, now: undefined, before: null});
   const latest = useRef(source);
   latest.current = source;
+  const again = useRef(null);
   useEffect(() => {
     if (!key) return undefined;
     let alive = true;
     let timer = null;
     const read = async () => {
+      clearTimeout(timer);
       const asked = latest.current;
       const now = await withLimit(loadSpendable(asked, store.getState().authentication.activeAccount), SPENDABLE_TIMEOUT_MS).catch(() => undefined);
       if (!alive) return;
-      setFound(old => ({key, now: now === undefined && old.key === key ? old.now : now ?? null}));
+      setFound(old => (now !== undefined ? {key, now, before: asked.balance} : old.key === key ? {...old, asked: false} : {key, now, before: null}));
       // The balance of the wallet is an old one: the lists read it from there.
       if (now && !new BigNumber(now.confirmed ?? now.amount).isEqualTo(asked.balance)) refreshCoins({coinIds: [asked.coin.id], getState: store.getState, dispatch: store.dispatch});
       if (now === undefined || withSpendable(asked, now)?.waits) timer = setTimeout(read, SPENDABLE_AGAIN_MS);
     };
+    again.current = () => {
+      setFound(old => ({...old, asked: true}));
+      read();
+    };
     read();
     return () => {
       alive = false;
+      again.current = null;
       clearTimeout(timer);
     };
     // Another balance in the wallet: something came in or went out.
   }, [key, source?.balance, store]);
-  const now = found.key === key ? found.now : null;
-  return {source: useMemo(() => withSpendable(source, now), [source, now]), checking: key != null && found.key !== key};
+  const own = key != null && found.key === key;
+  return {
+    source: useMemo(() => withSpendable(source, own ? carrySpendable(found.now, found.before, source.balance) : null), [source, own, found.now, found.before]),
+    checking: key != null && (!own || found.asked === true),
+    known: own && found.now !== undefined,
+    read: useCallback(() => again.current?.(), []),
+  };
 }
+
+// The MAX button: {press, unknown}. While nobody knows what the source can spend, a press reads it again and then fills
+// the field, unless the entry changed. unknown: {message, short} when that read gave no answer either.
+//   spendable  of useSpendable; text: the entry; maximum: maximumAmount(); take: fills the field
+export function useMaximum({spendable, text, maximum, take}) {
+  const {source, checking, known, read} = spendable;
+  const key = sourceKey(source);
+  const [wanted, setWanted] = useState(null);
+  const own = wanted != null && wanted.key === key && wanted.text === text;
+  useEffect(() => {
+    if (!wanted || wanted.failed || checking) return;
+    setWanted(own && !known ? {...wanted, failed: true} : null);
+    if (own && known && !maximum.disabled) take();
+  }, [wanted, checking]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each press, when its read ends
+  const press = () => {
+    if (known) return take();
+    setWanted({key, text, failed: false});
+    return read();
+  };
+  return {press, unknown: own && wanted.failed && !known && !checking ? MAXIMUM_UNKNOWN : null};
+}
+const MAXIMUM_UNKNOWN = Object.freeze({message: 'The maximum is not known yet. Press MAX again in a moment, or enter an amount.', short: 'The maximum is not known yet.'});
 
 // The check of the recipient field while the user types; a VerusID is looked up after a short pause.
 // {state, address, name, problem, checking, retry} (recipient.js RECIPIENT), and the lists of the page:

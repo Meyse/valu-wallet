@@ -881,14 +881,68 @@ describe('what can be spent now', () => {
     expect(value('transfer-amount-field')).toBe('15');
   });
 
-  it('without an answer the balance of the wallet counts', async () => {
+  const arrive = async balance => {
+    patchState({ledger: {...getState().ledger, balances: {[CHANNEL]: {VRSCTEST: {confirmed: balance, total: balance}, [TOKEN]: {confirmed: '5'}}}}});
+    await RNact(tellStore);
+    await settle(500);
+  };
+  it('funds that arrive count, also when the network gives no answer after that; what a payment holds stays out', async () => {
     await toAmount();
+    chain.offline = true;
+    await arrive('15');
+    await ui.press('transfer-max');
+    expect(value('transfer-amount-field')).toBe('15');
+    expect(ui.has('transfer-amount-error')).toBe(false);
     ui.close();
+    resetChain({native: 10e8, token: 5e8});
+    waiting();
+    await toAmount();
+    chain.offline = true;
+    await arrive('18');
+    await ui.press('transfer-max');
+    expect(value('transfer-amount-field')).toBe('8');
+  });
+
+  it.each([[MODE.SEND, 'transfer-amount'], [MODE.CONVERT, 'transfer-convert']])('%s: without an answer an amount can be typed, and MAX reads again or says that it is not known', async (mode, page) => {
+    waiting();
+    chain.offline = true;
+    await toAmount(mode);
+    if (mode === MODE.SEND) {
+      await ui.keys('1');
+      expect(ui.off(`${page}-continue`)).toBe(false);
+      await ui.press('key-delete');
+    }
+    await ui.press('transfer-max');
+    expect(value(`${page}-field`)).toBe('');
+    expect(ui.text(`${page}-waiting`)).toContain('The maximum is not known yet.');
+    // With an entry that is too high too.
+    await ui.keys('99');
+    await ui.press('transfer-max');
+    expect(value(`${page}-field`)).toBe('99');
+    expect(ui.text(`${page}-waiting`)).toContain('The maximum is not known yet.');
+    chain.offline = false;
+    await ui.press('transfer-max');
+    expect(value(`${page}-field`)).toBe('3');
+    expect(ui.text(`${page}-waiting`)).not.toContain('The maximum is not known yet.');
+  });
+
+  it('a later answer fills nothing by itself; Advanced says the same', async () => {
     chain.offline = true;
     await toAmount();
-    await settle(16000);
     await ui.press('transfer-max');
-    expect(value('transfer-amount-field')).toBe('10');
+    chain.offline = false;
+    await settle(31000);
+    expect(value('transfer-amount-field')).toBe('');
+    expect(ui.has('transfer-amount-waiting')).toBe(false);
+    chain.offline = true;
+    await ui.press('transfer-amount-more');
+    await ui.press('transfer-menu-item');
+    await ui.press('transfer-advanced-max');
+    expect(value('transfer-advanced-amount')).toBe('');
+    expect(ui.text()).toContain('The maximum is not known yet.');
+    chain.offline = false;
+    await ui.press('transfer-advanced-max');
+    expect(value('transfer-advanced-amount')).toBe('10');
   });
 
   it('Review with hidden balances: no error says how much there is', async () => {

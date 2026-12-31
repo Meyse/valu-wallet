@@ -18,6 +18,7 @@ import {
   switchUnit,
   amountDecimals,
   useExportFee,
+  useMaximum,
   useMoney,
   useNetworks,
   useQuotes,
@@ -58,13 +59,11 @@ const amountTools = ({entry, source, checking, rate, isConversion, isCrossChain,
     // Every edit is a new entry, also when it gives the same text.
     setText: text => update({text, fiat: entry.fiat, kept: null}),
     setCoinAmount: text => update({text, fiat: false, kept: null}),
-    // Both give the new text, so the field can select it.
     takeMaximum: () => {
       const {text, fiat, kept = null} = maximumEntry({maximum, fiat: entry.fiat, rate});
       update({text, fiat, kept});
-      return text;
     },
-    // Without a price only the way back to the coin is open.
+    // Gives the new text, so the field can select it. Without a price only the way back to the coin is open.
     switchUnit: () => {
       const next = rate == null && entry.fiat ? withoutPrice(entry) : switchUnit({...entry, rate, decimals});
       if (!next) return null;
@@ -94,7 +93,8 @@ function useSend({entry, state, setSend}) {
     const asset = direct ?? fitting[0] ?? assets.find(a => a.ready.length) ?? null;
     return asset ? asset.ready.find(s => canReach(s, send.recipient)) ?? defaultSource(asset) : null;
   }, [assets, coinId, cardId, request, type, fitting, send.recipient]);
-  const {source, checking} = useSpendable(useSource(send.source, start, s => canReach(s, send.recipient)), state.mode === MODE.SEND);
+  const spendable = useSpendable(useSource(send.source, start, s => canReach(s, send.recipient)), state.mode === MODE.SEND);
+  const {source, checking} = spendable;
 
   // The networks load at a tap on "Arrives on", and at once for an address of another network.
   const [asked, setAsked] = useState(false);
@@ -125,6 +125,8 @@ function useSend({entry, state, setSend}) {
     [source, text, fiat, rate, kept, isCrossChain, fee.fee, fee.loading],
   );
   const update = useCallback(next => setSend(s => ({...s, ...next, asScanned: false})), [setSend]);
+  const tools = amountTools({entry: send, source, checking, rate, isConversion: false, isCrossChain, fee, update});
+  const {press: takeMaximum, unknown: maximumUnknown} = useMaximum({spendable, text, maximum: tools.maximum, take: tools.takeMaximum});
   const hasMemo = Boolean(source) && memoApplies(source.channel, recipient.address ?? send.recipient);
   return {
     ...send,
@@ -156,7 +158,9 @@ function useSend({entry, state, setSend}) {
     setRecipient: to => setSend(s => setRecipient(s, to, {assets, pageCoin: coinId})),
     takeRequest: asks => setSend(s => takeRequest(s, asks, {assets})),
     setMemo: memo => update({memo}),
-    ...amountTools({entry: send, source, checking, rate, isConversion: false, isCrossChain, fee, update}),
+    ...tools,
+    takeMaximum,
+    maximumUnknown,
     job: () => ({source, target: network, route, amount: check.amount, recipient: send.recipient, memo: hasMemo ? send.memo : '', note: send.note, scanNotice: notice}),
   };
 }
@@ -175,7 +179,8 @@ function useConvert({entry, state, setConvert}) {
     if (payWith) return defaultSource(accepted ?? null);
     return defaultSource(assets.find(a => a.ready.length) ?? null);
   }, [assets, coinId, cardId, payWith]);
-  const {source, checking} = useSpendable(useSource(convert.source, start), active);
+  const spendable = useSpendable(useSource(convert.source, start), active);
+  const {source, checking} = spendable;
   const targets = useTargets(active ? source : null);
 
   // The coin that a page of a coin before its launch asked for: chosen once.
@@ -216,6 +221,8 @@ function useConvert({entry, state, setConvert}) {
   const recipient = useRecipient({text: convert.to?.text ?? self?.address ?? '', source, route});
   const isLaunch = quotes.status === 'launch';
   const update = useCallback(next => setConvert(c => ({...c, ...next})), [setConvert]);
+  const tools = amountTools({entry: convert, source, checking, rate, isConversion: true, isCrossChain: crossing, fee, update});
+  const {press: takeMaximum, unknown: maximumUnknown} = useMaximum({spendable, text, maximum: tools.maximum, take: tools.takeMaximum});
   // Of the amount that the field shows now.
   const settled = isLaunch || (['ready', 'failed'].includes(quotes.status) && quotes.amount === typed.amount);
   return {
@@ -243,7 +250,9 @@ function useConvert({entry, state, setConvert}) {
     pickTarget: (id, key) => setConvert(c => pickTarget(c, id, key)),
     // to: {text}, or null for the user's own address.
     setTo: to => update({to}),
-    ...amountTools({entry: convert, source, checking, rate, isConversion: true, isCrossChain: crossing, fee, update}),
+    ...tools,
+    takeMaximum,
+    maximumUnknown,
     job: () => ({
       source,
       target: network,

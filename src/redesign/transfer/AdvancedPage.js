@@ -9,7 +9,7 @@ import {Text} from '../components/Text';
 import ValuButton from '../components/ValuButton';
 import {type} from '../theme/tokens';
 import {themedStyles, useColors} from '../theme/theme';
-import {advancedFields, advancedOwnAddresses, currentSource, emptyForm, FIELD, loadAdvancedOptions, maximumAmount, MODE, ownNetworkSend, prepareAdvanced, prepareBurn, useSpendable} from './engine';
+import {advancedFields, advancedOwnAddresses, currentSource, emptyForm, FIELD, loadAdvancedOptions, maximumAmount, MODE, ownNetworkSend, prepareAdvanced, prepareBurn, useMaximum, useSpendable} from './engine';
 import {OwnRows, SavedRows} from './addressSheets';
 import {isShown, moveAdvanced, visibleFields} from './form';
 import PartSheet from './PartSheet';
@@ -35,7 +35,8 @@ export default function AdvancedPage({navigation}) {
   const blocklist = useSelector(selectAddressBlocklist);
   const page = mode === MODE.CONVERT ? convert : send;
   const [chosen, setChosen] = useState(page.source);
-  const {source, checking} = useSpendable(useObjectSelector(state => (chosen ? currentSource(state, chosen) : null)) ?? chosen);
+  const spendable = useSpendable(useObjectSelector(state => (chosen ? currentSource(state, chosen) : null)) ?? chosen);
+  const {source, checking} = spendable;
   const [form, setForm] = useState(emptyForm);
   const [burn, setBurn] = useState(false);
   const [problems, setProblems] = useState({});
@@ -61,16 +62,18 @@ export default function AdvancedPage({navigation}) {
   }, [key]);
   const own = useObjectSelector(state => advancedOwnAddresses(state, {preconvert: form.preconvert}));
   const saved = useSelector(state => state.addressBook?.addresses) ?? [];
-  if (!source) return <TransferPage title="Advanced" testID="transfer-advanced"><Empty>Choose a coin first.</Empty></TransferPage>;
-
-  const fields = advancedFields(source);
-  const ticker = source.coin.display_ticker;
   const set = (name, value) => {
     run.current += 1;
     setBusy(false);
     setProblems(p => ({...p, [name]: undefined, form: undefined}));
     setForm(f => ({...f, [name]: value}));
   };
+  const maximum = source ? maximumAmount({coin: source.coin, balance: source.balance, isConversion: Boolean(form.convertTo), isCrossChain: Boolean(form.exportTo), exportFeeLoading: checking}) : {amount: '0', disabled: true};
+  const {press: takeMaximum, unknown: maximumUnknown} = useMaximum({spendable, text: form.amount, maximum, take: () => set('amount', maximum.amount)});
+  if (!source) return <TransferPage title="Advanced" testID="transfer-advanced"><Empty>Choose a coin first.</Empty></TransferPage>;
+
+  const fields = advancedFields(source);
+  const ticker = source.coin.display_ticker;
   // What runs for the old values must not open Review.
   const drop = () => {
     run.current += 1;
@@ -96,7 +99,6 @@ export default function AdvancedPage({navigation}) {
     openUrl(guide.guideUrl);
     setGuide(null);
   };
-  const maximum = maximumAmount({coin: source.coin, balance: source.balance, isConversion: Boolean(form.convertTo), isCrossChain: Boolean(form.exportTo), exportFeeLoading: checking});
   // Balances are hidden: no sentence says how much there is.
   const shown = (found, problem) => (hidden && problem?.masked ? {...found, [problem.field ?? 'amount']: problem.masked} : hidden && found.amount && /available|up to/.test(found.amount) ? {...found, amount: `Not enough ${ticker} on this address.`} : found);
   const go = async () => {
@@ -177,8 +179,8 @@ export default function AdvancedPage({navigation}) {
         // A comma is a decimal point here, and the field shows it so.
         onChangeText={value => set('amount', value.replace(/,/g, '.'))}
         inputProps={{editable: !busy, keyboardType: 'decimal-pad', maxLength: 30}}
-        end={<Chip small label="MAX" disabled={maximum.disabled || busy} onPress={() => set('amount', maximum.amount)} accessibilityLabel="Use the maximum" />}
-        error={problems.amount}
+        end={<Chip small label="MAX" disabled={maximum.disabled || busy} onPress={takeMaximum} accessibilityLabel="Use the maximum" testID="transfer-advanced-max" />}
+        error={problems.amount ?? maximumUnknown?.message}
         testID="transfer-advanced-amount"
       />
       {burn ? null : [FIELD.CONVERT_TO, FIELD.VIA, FIELD.EXPORT_TO, FIELD.RECEIVE_AS].filter(name => isShown(name, form, fields)).map(currency)}
