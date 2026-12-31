@@ -115,8 +115,10 @@ jest.mock('../../components/safeCamera', () => ({
 jest.mock('../../../utils/CoinData/Graphics', () => ({getSimpleLogo: () => ({Logo: null})}));
 
 import NetInfo from '@react-native-community/netinfo';
+import {writeRequest} from 'verus-pay-utils';
 import {toIAddress} from 'verus-typescript-primitives';
-import {ALICE, BASKET, chain, define, definitionOf, getState, giveCard, MINE, OTHER, paidBy, patchAuth, PATHS, patchState, PRIVATE, PRIVATE_SHOP, resetChain, SHOP, SYSTEM, tellStore, TOKEN} from '../engine/testKit';
+import {coinsList} from '../../../utils/CoinData/CoinsList';
+import {ALICE, BASKET, chain, CHANNEL, define, definitionOf, getState, giveCard, MINE, OTHER, paidBy, patchAuth, PATHS, patchState, PRIVATE, PRIVATE_SHOP, resetChain, SHOP, SYSTEM, tellStore, TOKEN} from '../engine/testKit';
 import {getConversionPaths} from '../../../utils/api/routers/getConversionPaths';
 import {clearSubmission, MODE} from '../engine';
 import {forgetUnclearForTests} from '../engine/review';
@@ -896,6 +898,67 @@ describe('a scanned request', () => {
     expect(nav.current).toBe('TransferCoin');
     expect(spoken('transfer-scanned')).toContain(SHOP);
     expect(ui.text('transfer-scanned')).not.toContain(SHOP);
+  });
+});
+
+describe('a request that is scanned in a field', () => {
+  const OTHER_CHAIN = toIAddress('Second.VRSCTEST', 'VRSCTEST');
+  const {id, system_id, display_name, display_ticker} = coinsList.VRSCTEST;
+  const pay = (system = system_id, amount = '3', address = SHOP) => writeRequest(id, system, display_name, display_ticker, address, amount, null, null, 'Table 4', true);
+  const scanTo = async (raw, entry = {mode: MODE.SEND, coinId: 'VRSCTEST'}) => {
+    ui = await open(entry);
+    await ui.press('transfer-to-scan');
+    await code(raw);
+  };
+
+  it('from a coin page, for another network: the user must choose the network, and Review names it', async () => {
+    define(OTHER_CHAIN, 'Second', {options: 264, systemid: OTHER_CHAIN});
+    getConversionPaths.mockImplementation(async () => ({...PATHS, [SYSTEM]: [{destination: definitionOf(SYSTEM), exportto: definitionOf(OTHER_CHAIN), price: 1}]}));
+    await scanTo(pay(OTHER_CHAIN));
+    await ui.press('transfer-continue');
+    await settle(1000);
+    expect(value('transfer-amount-field')).toBe('3');
+    expect(ui.text('transfer-network-sheet')).toContain('Second');
+    expect(ui.off('transfer-amount-continue')).toBe(true);
+    await ui.press('transfer-network-0');
+    await ui.press('transfer-amount-continue');
+    await settle(500);
+    expect(ui.text('transfer-notice-other-network')).toContain('Check the network before you send.');
+    expect(ui.text('transfer-fact-note')).toContain('Table 4');
+  });
+
+  it('its coin and its amount are the ones of the payment, also when another coin is worth more', async () => {
+    prices({VRSCTEST: 0.5, [TOKEN]: 100});
+    await scanTo(pay(), {mode: MODE.SEND});
+    await ui.press('transfer-continue');
+    expect([spoken('transfer-amount-coin'), value('transfer-amount-field')]).toEqual(['Coin, VRSCTEST', '3']);
+    // Another recipient is another payment: nothing of the request stays.
+    await ui.press('transfer-amount-back');
+    await ui.press('transfer-to-clear');
+    await ui.type('transfer-to', OTHER);
+    await ui.press('transfer-continue');
+    expect([spoken('transfer-amount-coin'), value('transfer-amount-field')]).toEqual(['Coin, gold', '']);
+  });
+
+  it('for a coin without funds it is refused, and says so', async () => {
+    patchState({ledger: {...getState().ledger, balances: {[CHANNEL]: {VRSCTEST: {confirmed: '0', total: '0'}, [TOKEN]: {confirmed: '5'}}}}});
+    await scanTo(pay(), {mode: MODE.SEND});
+    expect(nav.current).toBe('TransferScan');
+    expect(ui.text('transfer-scan-problem')).toBe('This request asks for VRSCTEST. You have none that you can send now.');
+  });
+
+  it('"To" of a conversion takes only what the conversion can give', async () => {
+    ui = await open({mode: MODE.CONVERT, coinId: 'VRSCTEST'});
+    await ui.press('transfer-receive-coin');
+    await ui.press(`transfer-target-${TOKEN}`);
+    await ui.press('transfer-convert-to');
+    await ui.press('transfer-to-someone');
+    await ui.press('transfer-to-else-scan');
+    await code(pay());
+    expect(ui.text('transfer-scan-problem')).toBe('This request is for VRSCTEST on Verus Testnet. This conversion gives gold on Verus Testnet.');
+    await code(SHOP);
+    expect(nav.current).toBe('TransferStart');
+    expect(ui.text('transfer-to-sheet')).toContain('RFFU6jtJ…');
   });
 });
 

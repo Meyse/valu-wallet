@@ -2,7 +2,7 @@
 import React, {useState} from 'react';
 import {Keyboard, StyleSheet, View} from 'react-native';
 import ValuButton from '../components/ValuButton';
-import {recipientFromCode} from './engine';
+import {currencyDisplay, recipientFromCode} from './engine';
 import {canReach} from './form';
 import LineIcon from './icons';
 import {AddressSheet, isName, OwnRows, SavedRows, SavedSheet} from './addressSheets';
@@ -31,11 +31,24 @@ export default function SendRecipient({navigation}) {
     scanFor({take, onText});
     navigation.navigate(ROUTES.SCAN);
   };
-  // Once the coin is chosen, a request for another coin does not fit.
-  const scanRecipient = () => scan((raw, state) => recipientFromCode(raw, {source: send.source ?? {coin: {id: null}}, isConversion: !send.bound || !send.source, state}), send.setRecipient);
+  // Once the coin is chosen, a request for another coin does not fit. A request gives more than its address: all of
+  // it becomes the payment.
+  const scanRecipient = () => {
+    let found;
+    const take = (raw, state) => {
+      found = recipientFromCode(raw, {source: send.bound ? send.source : null, state});
+      const {request} = found;
+      if (request && !send.assets.some(a => a.id === request.coinId && a.ready.some(s => canReach(s, request.address)))) {
+        const {ticker} = currencyDisplay(request.coinId);
+        found = {problem: {message: `This request asks for ${ticker}. You have none that you can send now.`}};
+      }
+      return found;
+    };
+    scan(take, value => (found.request ? send.takeRequest(found.request) : send.setRecipient(value)));
+  };
   const scanBook = kept => {
     setDraft(null);
-    next.after('draft', () => scan((raw, state) => recipientFromCode(raw, {source: send.source ?? {coin: {id: null}}, isConversion: true, state}), value => setDraft({...kept, address: value})));
+    next.after('draft', () => scan((raw, state) => recipientFromCode(raw, {state}), value => setDraft({...kept, address: value})));
   };
   const go = () => {
     Keyboard.dismiss();

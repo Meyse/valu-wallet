@@ -26,7 +26,7 @@ import {
   useTargets,
   useTransferAssets,
 } from './engine';
-import {canReach, holdSource, networkKeyOf, pickConvertSource, pickSendNetwork, pickSendSource, pickTarget, sendNetwork, setRecipient, startState, typeForNetwork, withoutPrice} from './form';
+import {canReach, holdSource, networkKeyOf, pickConvertSource, pickSendNetwork, pickSendSource, pickTarget, sendNetwork, setRecipient, startState, takeRequest, typeForNetwork, withoutPrice} from './form';
 
 const TransferContext = createContext(null);
 export const useTransfer = () => useContext(TransferContext);
@@ -150,6 +150,7 @@ function useSend({entry, state, setSend}) {
     pickSource: next => setSend(s => pickSendSource({...s, source: s.source ?? source}, next)),
     pickNetwork: id => setSend(s => pickSendNetwork(s, id)),
     setRecipient: to => setSend(s => setRecipient(s, to, {assets, oneCoin: Boolean(coinId)})),
+    takeRequest: request => setSend(s => takeRequest(s, request, {assets})),
     setMemo: memo => update({memo}),
     ...amountTools({entry: send, source, rate, isConversion: false, isCrossChain, fee, update}),
     job: () => ({source, target: network, route, amount: check.amount, recipient: send.recipient, memo: hasMemo ? send.memo : '', note: send.note, scanNotice: notice}),

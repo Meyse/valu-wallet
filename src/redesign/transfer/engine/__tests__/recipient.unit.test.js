@@ -134,9 +134,18 @@ describe('a scanned code', () => {
   it('a private address with a mistake is no address', () => {
     expect(read(`${PRIVATE.slice(0, -1)}${PRIVATE.endsWith('q') ? 'p' : 'q'}`)).toMatchObject({type: 'problem'});
   });
-  it('in the recipient field only the address counts, for the same coin', () => {
+  it('in a field: no part of a request is lost without a word', () => {
+    const {id, system_id, display_name, display_ticker} = VRSCTEST;
+    const code = (system, amount) => writeRequest(id, system, display_name, display_ticker, SHOP, amount, null, null, 'Lunch', true);
+    const own = {currencyId: system_id, ticker: 'VRSCTEST', networkId: system_id, networkName: 'Verus Testnet'};
+    const scan = (raw, more) => recipientFromCode(raw, {state: getState(), ...more});
+    expect(scan(code(TOKEN, '1.5'), {source: verus.source})).toMatchObject({text: SHOP, request: {coinId: 'VRSCTEST', amount: '1.5', networkId: TOKEN, note: 'Lunch'}});
+    expect(scan(code(system_id, null), {target: own})).toMatchObject({text: SHOP});
+    expect(scan(code(TOKEN, null), {target: own}).problem.message).toContain('This conversion gives VRSCTEST on Verus Testnet.');
+    expect(scan(code(system_id, '1.5'), {target: own}).problem.message).toContain('asks for exactly 1.5 VRSCTEST');
+  });
+  it('in the recipient field a bare address is only that, and another coin is refused', () => {
     expect(recipientFromCode(SHOP, {source: verus.source, state: getState()})).toEqual({text: SHOP});
     expect(recipientFromCode(`bitcoin:${BECH}?amount=1`, {source: verus.source, state: getState()}).problem.message).toBe('This request is for BTC, not VRSCTEST.');
-    expect(TOKEN).toBeTruthy();
   });
 });

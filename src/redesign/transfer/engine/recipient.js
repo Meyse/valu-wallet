@@ -9,7 +9,7 @@ import QrScanner, {ASSET_NOT_ACTIVE} from '../../../utils/QrScanner/QrScanner';
 import {CoinDirectory} from '../../../utils/CoinData/CoinDirectory';
 import {isHiddenAsset} from '../../../utils/CoinData/hiddenAssets';
 import {CALLBACK_HOST, INCOMPATIBLE_COIN} from '../../../utils/constants/constants';
-import {isPrivateChannel, withLimit} from './core';
+import {currencyDisplay, currencyIdOf, isPrivateChannel, lookupCoin, networkOf, withLimit} from './core';
 import {ADDRESS_TYPE, addressTypeOf, ethereumAddress, isIAddress, isIdentityName, isPrivateAddress, isPrivateIdentity, isPrivateRecipient, PRIVATE_SUFFIX, verusVersion} from './addressType';
 import {problem, PROBLEM, TransferError} from './problems';
 
@@ -212,19 +212,29 @@ const networkNotice = (coin, system) => {
   return `This request is for ${coin.display_ticker} on ${name}. Check the network before you send.`;
 };
 
-// A scan in the recipient field: only the address counts, and only for the same coin. An amount and a
-// note in the code are not used here. {text} or {problem}.
-export const recipientFromCode = (raw, {source, isConversion = false, state}) => {
+// A scan in a field for a recipient. {text}, with {request} when the code asks for more than an address (its
+// readCode), or {problem}.
+//   source   Send with a coin that is chosen: a request for another coin is refused
+//   target   a conversion: only a request for the coin and the network that it gives, and for no exact amount
+// Send takes over the whole request (form.js takeRequest), so that no part of it is lost without a word.
+export const recipientFromCode = (raw, {source = null, target = null, state}) => {
+  const refuse = message => ({problem: problem(PROBLEM.RECIPIENT, message)});
   const code = readCode(raw, state);
-  if (code.type === SCAN.PAYMENT) {
-    if (code.coinId && !isConversion && code.coinId !== source.coin.id) {
-      const other = CoinDirectory.findCoinObj(code.coinId);
-      return {problem: problem(PROBLEM.RECIPIENT, `This request is for ${other.display_ticker}, not ${source.coin.display_ticker}.`)};
-    }
-    return {text: code.address};
-  }
   if (code.type === SCAN.PROBLEM) return {problem: code.problem};
-  return {problem: problem(PROBLEM.RECIPIENT, code.type === SCAN.ADD_COIN ? code.message : 'This QR code is not a supported payment destination.')};
+  if (code.type !== SCAN.PAYMENT) return refuse(code.type === SCAN.ADD_COIN ? code.message : 'This QR code is not a supported payment destination.');
+  if (!code.coinId) return {text: code.address};
+  const asked = CoinDirectory.findCoinObj(code.coinId);
+  const ticker = asked.display_ticker;
+  if (source && asked.id !== source.coin.id) return refuse(`This request is for ${ticker}, not ${source.coin.display_ticker}.`);
+  if (target) {
+    const network = code.networkId ? {id: code.networkId, name: currencyDisplay(code.networkId, 'another network').name} : networkOf({coin: asked, channel: asked.proto});
+    // A coin of Ethereum is the one that a Verus currency becomes there.
+    const gives = target.networkId === '.eth' ? [target.currencyId, lookupCoin(target.currencyId)?.mapped_to] : [target.currencyId];
+    const sameCoin = gives.filter(Boolean).some(id => (lookupCoin(id)?.id ?? id) === asked.id || String(id).toLowerCase() === String(currencyIdOf(asked)).toLowerCase());
+    if (!sameCoin || network.id !== target.networkId) return refuse(`This request is for ${ticker} on ${network.name}. This conversion gives ${target.ticker} on ${target.networkName}.`);
+    if (code.amount) return refuse(`This request asks for exactly ${code.amount} ${ticker}. A conversion gives an estimated amount, so pay this request with Send.`);
+  }
+  return {text: code.address, request: code};
 };
 
 export const assertNotBlocked = (address, blocklist) => {

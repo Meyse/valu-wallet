@@ -74,13 +74,24 @@ export const pickSendSource = (send, source) => {
 // oneCoin: the page of one coin opened the sheet, so there is no other to go to.
 export const setRecipient = (send, recipient, {assets = [], oneCoin = false} = {}) => {
   if (recipient === send.recipient) return send;
-  const next = {...send, recipient, networkId: null, note: null, scanNotice: null, askedNetworkId: null, asScanned: false, memo: ''};
+  // The amount of a scanned request goes with it.
+  const next = {...send, ...(send.asScanned ? EMPTY_AMOUNT : null), recipient, networkId: null, note: null, scanNotice: null, askedNetworkId: null, asScanned: false, memo: ''};
   const {source} = send;
-  if (!source || (!send.picked && !send.text)) return {...next, source: null};
+  if (!source || (!send.picked && !next.text)) return {...next, source: null};
   if (canReach(source, recipient)) return next;
   const other = assets.find(a => a.id === source.coin.id)?.ready.find(s => canReach(s, recipient));
   if (other) return {...next, source: other, picked: false};
   return oneCoin ? next : {...next, source: null, picked: false, ...EMPTY_AMOUNT};
+};
+// A request that a scan in "To" read: the same payment as one from the Scan tab (startState), so its coin, amount and
+// network count too. assets has the coin of the request. An amount of before stays when the request names none.
+export const takeRequest = (send, request, {assets = []} = {}) => {
+  const {send: asked} = startState({request});
+  const same = send.source?.coin.id === request.coinId;
+  const stays = same && canReach(send.source, request.address);
+  const source = stays ? send.source : assets.find(a => a.id === request.coinId)?.ready.find(s => canReach(s, request.address)) ?? null;
+  const {text, fiat, kept} = send;
+  return {...asked, source, picked: stays && send.picked, asScanned: asked.text !== '', ...(asked.text || !same ? null : {text, fiat, kept})};
 };
 // Another network keeps the amount and the recipient.
 export const pickSendNetwork = (send, networkId) => ({...send, networkId});

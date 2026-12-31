@@ -59,7 +59,7 @@ export default function ConvertPage({navigation}) {
     setSheet(null);
     next.after('to', () => {
       scanFor({
-        take: (raw, state) => recipientFromCode(raw, {source, isConversion: true, state}),
+        take: (raw, state) => recipientFromCode(raw, {target: network, state}),
         onText: text => {
           setScanned(text);
           setSheet('to');
