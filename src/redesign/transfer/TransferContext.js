@@ -52,7 +52,7 @@ const amountTools = ({entry, source, checking, rate, isConversion, isCrossChain,
     decimals,
     maximum,
     // Shown while the entry itself has no problem.
-    waits: source?.waits ? `Your last transaction is not confirmed yet. Until then you can’t use all of your ${source.coin.display_ticker}.` : null,
+    waits: source?.waits ? {message: `Your last transaction is not confirmed yet. Until then you can’t use all of your ${source.coin.display_ticker}.`, short: 'Your last transaction is not confirmed yet.'} : null,
     text: entry.text,
     fiat: entry.fiat,
     // Every edit is a new entry, also when it gives the same text.

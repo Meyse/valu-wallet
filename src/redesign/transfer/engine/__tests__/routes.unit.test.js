@@ -60,9 +60,10 @@ describe('a conversion', () => {
     const daiVeth = {currencyid: 'iGBs4DWztRNvNEJBt4mqHszLxfKTNHTkhM', fullyqualifiedname: 'DAI.vETH'};
     const dai = {address: '0x6b175474e89094c44da98b954eedeac495271d0f', symbol: 'DAI', name: 'Dai', mapto: daiVeth};
     const eth = {coin: coinsList.ETH, channel: 'eth'};
+    // Verus first, whatever the order of the node.
     const [row] = conversionTargets(eth, {
-      [daiVeth.currencyid]: [{destination: daiVeth, via: definitionOf(BASKET), exportto: definitionOf(SYSTEM), price: 2}],
       [dai.address]: [{destination: dai, via: definitionOf(BASKET), ethdest: true, bounceback: true, price: 2}],
+      [daiVeth.currencyid]: [{destination: daiVeth, via: definitionOf(BASKET), exportto: definitionOf(SYSTEM), price: 2}],
     });
     expect(row.networks.map(n => [n.networkId, n.currencyId, n.routes[0].addressType])).toEqual([
       [SYSTEM, daiVeth.currencyid, 'verus'],

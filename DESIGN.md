@@ -1115,8 +1115,15 @@ money rules are in its `engine/`, and the pages never repeat them.
 - Keypad (`Keypad.js`): the app's own keys, 48 high, 6 apart, radius 10, with a
   decimal key, on a tray of radius 24. The system keyboard stays closed; a
   paste works. An amount is one line and its size follows its length.
-- Short phone (Android under 680, iPhone under 640) or large text (130 % and up): the keys are in the
-  content, right under the amount, and the button stays pinned.
+- Short Android phone (under 680, 360 x 640): the keys stay pinned, 40 high and 4 apart; the amount is 48 (Convert
+  28), the paddings are smaller and an error has its short text. The order stays. You pay and You receive show
+  together.
+- Large text (130 % and up) or a very short window (Android under 580, iPhone under 640): the keys are in the
+  content, right under the amount and its short error, and the button stays pinned. With the keyboard open Recipient
+  leaves out the switch, and Continue follows the field.
+- A sheet with fields stays above the keyboard. Without room for its title and buttons they scroll with the fields.
+- MAX and the checks count only what can be spent now. Coins that an unconfirmed transaction holds do not count, and a
+  line says why.
 - Review (`Review.js`): one card with what leaves and what arrives, joined by an
   arrow, then one row for each fact. It shows only the frozen review that is
   signed. When a value changes, the new one shows with a line that says so, and

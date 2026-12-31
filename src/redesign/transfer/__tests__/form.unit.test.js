@@ -1,6 +1,6 @@
 // What a choice keeps and what it clears.
 import {emptyConvert, emptySend, holdSource, moveAdvanced, pickConvertSource, pickSendNetwork, pickSendSource, pickTarget, sendNetwork, setRecipient, startState, visibleFields, withoutPrice} from '../form';
-import {feeText} from '../words';
+import {feeText, forKind, ownTitle} from '../words';
 import {toBech32} from 'verus-typescript-primitives/dist/utils/sapling';
 
 jest.mock('../ui', () => ({HIDDEN: '***'}));
@@ -78,6 +78,18 @@ it('the note of a scanned request is the memo of a private payment, and only a n
   const to = address => startState({request: {address, note: 'Table 4', networkId: 'i6'}}).send;
   expect(to(toBech32('zs', Buffer.alloc(43, 7)))).toMatchObject({memo: 'Table 4', note: null});
   expect(to(VERUS)).toMatchObject({memo: '', note: 'Table 4', askedNetworkId: 'i6', asScanned: true});
+});
+
+it('own addresses: a Verus and an Ethereum one are both the main address; two of one kind show themselves', () => {
+  const [verus, eth, id] = [{address: VERUS}, {address: ETH}, {address: 'iX', name: 'max@'}];
+  expect([verus, eth, id].map(o => ownTitle(o, [verus, eth, id]))).toEqual(['Main address', 'Main address', 'max@']);
+  expect(ownTitle(verus, [verus, {address: 'RTqQe58LSj2yr5CrwYFwcsAQ1edQwmrkUU'}, eth])).toBe('RFFU…b59y');
+});
+
+it('an unclear conversion speaks of a conversion', () => {
+  const {BROADCAST_STATUS_UNKNOWN_MESSAGE: text} = require('../../../utils/network/connectionErrors');
+  expect(forKind(text, true)).toContain('before starting another conversion.');
+  expect(forKind(text, false)).toBe(text);
 });
 
 it('money without a price becomes the exact coins behind it, else nothing', () => {

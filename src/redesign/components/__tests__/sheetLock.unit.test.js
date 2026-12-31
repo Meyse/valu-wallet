@@ -588,3 +588,19 @@ it.each(['ios', 'android'])('%s system sheet: a question that does not fit above
   }
   expect(bodyShown(tree)).toBe(true);
 });
+
+it.each([[true, 640 - 16 - 341], [false, 640 - 16]])('Android: a sheet with fields (aboveKeyboard %s) is at most %s high next to the keyboard', (aboveKeyboard, most) => {
+  const mods = load('android');
+  const {React, renderer} = mods;
+  const {SheetFrame} = require('../Sheet');
+  jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({width: 360, height: 640, scale: 2, fontScale: 1});
+  const listeners = keyboardListeners();
+  let tree;
+  renderer.act(() => {
+    tree = renderer.create(React.createElement(SheetFrame, {visible: true, fit: true, aboveKeyboard, onClose: () => {}, testID: 'fields'}));
+  });
+  settle(renderer);
+  renderer.act(() => listeners.keyboardDidShow({endCoordinates: {height: 341}}));
+  const content = tree.root.findAll(n => typeof n.type === 'string' && n.props.testID === 'fields')[0];
+  expect(Object.assign({}, ...[content.props.style].flat(3)).maxHeight).toBe(most);
+});
