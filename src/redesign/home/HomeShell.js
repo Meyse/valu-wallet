@@ -45,6 +45,7 @@ import ActivityScreen from './ActivityScreen';
 import ReceiveCredential from '../credentials/ReceiveCredential';
 import ShareRequest from '../credentials/ShareRequest';
 import ScanRequest from '../credentials/ScanRequest';
+import {refreshBiometry} from '../logic/biometryCache';
 import {clearRequests, useKeptRequests} from '../credentials/credentialRequests';
 import EditProfile from '../accounts/EditProfile';
 import DoneHost from '../transfer/DoneHost';
@@ -215,6 +216,11 @@ export default function HomeShell({navigation}) {
   // Open requests and shared Activity: kept per profile (encrypted), read again for each session of
   // the open profile; the memory of a session ends with a lock or a sign-out.
   useKeptRequests();
+  // The pay buttons show the phone's biometry in their first frame (logic/biometryCache.js). Unlock and onboarding
+  // read it; a switch from the old wallet UI comes here without either.
+  useEffect(() => {
+    refreshBiometry();
+  }, []);
   useEffect(() => clearRequests, []);
   const theme = useTheme();
   // The navigator theme of the new Home (the old wallet UI has a light one of its own).

@@ -32,12 +32,16 @@ const PATHS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   flash: '<path d="M13 4l-7 9.5h5L10.5 20 18 10.5h-5z"/>',
   finger: '<path d="M10.667 20.267v-4.948c0-.544.107-1.066.303-1.551M21.333 20.267V16.87M13.037 11.45A5.9 5.9 0 0 1 16 10.667c2.431 0 4.483 1.419 5.125 3.36M13.867 21.334v-2.322M18.133 21.334v-5.49c0-1.092-.955-1.977-2.133-1.977s-2.133.885-2.133 1.977v.847M9.6 6.4H6.4v3.2M22.4 6.4h3.2v3.2M9.6 25.6H6.4v-3.2M22.4 25.6h3.2v-3.2"/>',
+  // The face of Face ID, as on the unlock screen (faceIdSmall in components/Icon.js).
+  face: '<path d="M4 8V6C4 4.9 4.9 4 6 4H8M16 4H18C19.1 4 20 4.9 20 6V8M20 16V18C20 19.1 19.1 20 18 20H16M8 20H6C4.9 20 4 19.1 4 18V16M9 9.5V10.5M15 9.5V10.5M12 9.5V13H11M9.5 15.5C10.9 16.6 13.1 16.6 14.5 15.5"/>',
 };
-const BOX = {finger: '4 4 24 24'};
+const BOX = {finger: '4 4 24 24', face: '2 2 20 20'};
+// The line stays as thick on the screen in a smaller box.
+const STROKE = {face: 1.25};
 
 // color: a token name.
 export default function LineIcon({name, size = 24, color = 'text'}) {
   const colors = useColors();
-  const xml = `<svg width="24" height="24" viewBox="${BOX[name] ?? '0 0 24 24'}" fill="none" stroke="${colors[color]}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">${PATHS[name].replace(/currentColor/g, colors[color])}</svg>`;
+  const xml = `<svg width="24" height="24" viewBox="${BOX[name] ?? '0 0 24 24'}" fill="none" stroke="${colors[color]}" stroke-width="${STROKE[name] ?? 1.5}" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">${PATHS[name].replace(/currentColor/g, colors[color])}</svg>`;
   return <SvgXml xml={xml} width={size} height={size} />;
 }

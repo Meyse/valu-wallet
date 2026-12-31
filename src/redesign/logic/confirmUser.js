@@ -8,6 +8,7 @@
 // Resolves {status, reason}. It never throws, and never gives the password, a seed or a key to the
 // caller: what the user typed or the prompt gave is only compared with the password of the open
 // session. The signing code reads its key itself (utils/auth/authBox.js).
+import {useSelector} from 'react-redux';
 import store from '../../store';
 import {requestPassword} from '../../utils/auth/authBox';
 import {isBiometricCheckCancel} from '../../utils/keychain/biometricCheck';
@@ -16,6 +17,8 @@ import {getSupportedBiometryType} from '../../utils/keychain/keychain';
 import {INCORRECT_PASSWORD_DELAY_ERROR_MS} from '../../utils/constants/errors';
 import {captureSessionScope, sessionScopeIsCurrent} from '../../actions/actions/updates/sessionRequests';
 import {readSecret, selectOpenDeviceLock} from '../unlock/deviceLockUnlock';
+import {biometryIcon} from './biometry';
+import {useBiometry} from './biometryCache';
 
 export const CONFIRM = Object.freeze({CONFIRMED: 'confirmed', CANCELLED: 'cancelled', FAILED: 'failed'});
 
@@ -59,6 +62,20 @@ const defaultDeps = () => ({
   readSecret,
   wait,
 });
+
+// The picture on the button that calls confirmUser: 'face' or 'finger' (transfer/icons.js) exactly when it will
+// ask for the phone's biometrics, null when it asks the Valu password or only the phone code. It follows the
+// questions of ask() below: change them together. phone: getSupportedBiometryType(), null while not read.
+export const confirmIcon = (state, phone) => {
+  if (!phone?.biometry || !(selectOpenDeviceLock(state) || state.authentication.activeAccount?.biometry)) return null;
+  return biometryIcon(phone) === 'faceId' ? 'face' : 'finger';
+};
+
+// The same for a screen, in its first frame (biometryCache.js).
+export function useConfirmIcon(navigation) {
+  const phone = useBiometry(navigation);
+  return useSelector(state => confirmIcon(state, phone));
+}
 
 let running = false;
 

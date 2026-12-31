@@ -113,6 +113,9 @@ jest.mock('../../components/safeCamera', () => ({
   cameraPermissionStatus: () => 'granted',
 }));
 jest.mock('../../../utils/CoinData/Graphics', () => ({getSimpleLogo: () => ({Logo: null})}));
+// What the phone's biometry is now.
+let mockPhone;
+jest.mock('../../../utils/keychain/keychain', () => ({...jest.requireActual('../../../utils/keychain/keychain'), getSupportedBiometryType: async () => mockPhone}));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
@@ -139,6 +142,7 @@ beforeEach(async () => {
   mockBridge.send = null;
   mockRates.now = null;
   mockShown.patch = null;
+  mockPhone = {biometry: false};
   getConversionPaths.mockImplementation(async () => PATHS);
   mockConfirm.mockReset().mockResolvedValue({status: 'confirmed', reason: null});
   NetInfo.fetch.mockResolvedValue({isConnected: true});
@@ -175,6 +179,17 @@ describe('Send', () => {
     expect(paidBy(chain.offered[0])[SHOP]).toEqual({[SYSTEM]: 2e8});
     expect(getDone()).toMatchObject({kind: 'sent', review: {pay: {amount: '2'}, to: {address: SHOP}}});
     expect(nav.closed).toBe(1);
+  });
+
+  it('a profile that the phone lock opens shows the face on the last button when the phone has Face ID', async () => {
+    const account = {...getState().authentication.activeAccount, deviceLock: true, biometry: false};
+    patchAuth({activeAccount: account, accounts: [account]});
+    mockPhone = {display_name: 'Face ID', biometry: true};
+    await toReview();
+    const button = ui.tree.root.findAll(n => n.props.testID === 'transfer-confirm' && typeof n.type === 'string')[0];
+    const pictures = button.findAll(n => n.props.testID === 'svg' && typeof n.type === 'string');
+    expect(pictures.map(p => p.props.xml)).toEqual([expect.stringContaining('M9 9.5V10.5')]);
+    expect(ui.props('transfer-confirm').accessibilityLabel).toBe('Send');
   });
 
   it('two fast presses give one confirmation and one payment, and nothing leaves the page while it runs', async () => {

@@ -6,12 +6,12 @@ import {Platform, View} from 'react-native';
 import BigNumber from 'bignumber.js';
 import NetInfo from '@react-native-community/netinfo';
 import {usePreventRemove} from '@react-navigation/native';
-import {useSelector} from 'react-redux';
 import {openUrl} from '../../utils/linking';
 import CopyButton from '../components/CopyButton';
 import {Text} from '../components/Text';
 import ValuButton, {TextLink} from '../components/ValuButton';
 import {useConfirmUser} from '../components/useConfirmUser';
+import {useConfirmIcon} from '../logic/confirmUser';
 import {useReduceMotion} from '../components/stackMotion';
 import {fonts, type} from '../theme/tokens';
 import {themedStyles} from '../theme/theme';
@@ -43,7 +43,7 @@ export default function Review({navigation}) {
   const {job, onClose, labelOf, setUnclear, hidden} = useTransfer();
   const styles = useStyles();
   const money = useMoney();
-  const biometry = useSelector(state => state.authentication.activeAccount?.biometry === true);
+  const confirmWith = useConfirmIcon(navigation);
   const submission = useSubmission();
   const user = useConfirmUser({body: 'Enter your Valu password to confirm this payment.', action: 'Confirm'});
   const fee = useNetworkFee({source: job?.source, target: job?.target, route: job?.route});
@@ -233,7 +233,7 @@ export default function Review({navigation}) {
         <ValuButton
           label={verb}
           variant={isBurn ? 'danger' : 'accent'}
-          icon={biometry ? <LineIcon name="finger" size={22} color={isBurn ? 'textOnDanger' : 'textOnAccent'} /> : null}
+          icon={confirmWith ? <LineIcon name={confirmWith} size={22} color={isBurn ? 'textOnDanger' : 'textOnAccent'} /> : null}
           onPress={() => submit()}
           disabled={!current}
           loading={busy || prepared.loading || fee.loading}
