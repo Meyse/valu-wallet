@@ -7,6 +7,7 @@
 import BigNumber from 'bignumber.js';
 import {address as addresses, ECPair, networks, smarttxs, Transaction} from '@bitgo/utxo-lib';
 import {DEST_ID, DEST_PKH, fromBase58Check, toIAddress, TransferDestination} from 'verus-typescript-primitives';
+import {toBech32} from 'verus-typescript-primitives/dist/utils/sapling';
 import {coinsList} from '../../../utils/CoinData/CoinsList';
 import {WALLET_APP_SEND} from '../../../utils/constants/apps';
 import {API_GET_BALANCES, API_SEND, IS_PBAAS} from '../../../utils/constants/intervalConstants';
@@ -126,6 +127,9 @@ export const mockVrpc = {__esModule: true, default: {getEndpoint: () => endpoint
 // ---------- the wallet ----------
 
 let state;
+const listeners = new Set();
+// A change of the state shows at the next render; tellStore() (inside act) makes the open pages hear it now.
+export const tellStore = () => [...listeners].forEach(l => l());
 export const patchState = patch => (state = {...state, ...patch});
 export const patchAuth = patch => patchState({authentication: {...state.authentication, ...patch}});
 export const actions = [];
@@ -137,7 +141,10 @@ export const mockStoreModule = {
       actions.push(action);
       return action;
     },
-    subscribe: () => () => {},
+    subscribe: listener => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
   },
 };
 export const getState = () => state;
@@ -174,6 +181,22 @@ export const resetChain = ({native = 10e8, token = 0} = {}) => {
     errors: {},
     addressBook: {addresses: []},
   };
+};
+
+// A second place of VRSCTEST with funds: another address of the wallet, or the private address (as MINE cannot sign
+// for it here, only for the pages).
+export const PRIVATE = toBech32('zs', Buffer.alloc(43, 7));
+export const PRIVATE_SHOP = toBech32('zs', Buffer.alloc(43, 9));
+export const OTHER = keyOf(4).getAddress();
+export const giveCard = (channel, address, amount, name) => {
+  const account = state.authentication.activeAccount;
+  const key = channel.startsWith('vrpc') ? channel : channel.split('.')[0];
+  const keys = {...account.keys, VRSCTEST: {...account.keys.VRSCTEST, [key]: {addresses: [address], pubKey: '', encryptedPrivKey: 'x'}}};
+  patchAuth({activeAccount: {...account, keys}});
+  patchState({
+    coinMenus: {allSubWallets: {...state.coinMenus.allSubWallets, VRSCTEST: [...state.coinMenus.allSubWallets.VRSCTEST, cardOf(channel, name)]}},
+    ledger: {...state.ledger, balances: {...state.ledger.balances, [channel]: {VRSCTEST: {confirmed: String(amount), total: '0'}}}},
+  });
 };
 
 // What a signed or prepared transaction pays: {address: {currency: sats}}.

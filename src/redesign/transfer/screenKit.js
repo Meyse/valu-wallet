@@ -7,7 +7,8 @@ import {View} from 'react-native';
 import {act, create} from 'react-test-renderer';
 import {Provider} from 'react-redux';
 
-export const nav = {removeStopped: false, closed: 0, current: null};
+// scan: what the camera of the open scan page would report to.
+export const nav = {removeStopped: false, closed: 0, current: null, scan: null};
 
 // A stack that shows its top page.
 export const mockStack = () => {
@@ -90,31 +91,53 @@ export async function open(entry) {
   return screen(tree);
 }
 
+// What the user can do on the top page. A sheet that is closed, a control that is off and a page under the top one
+// do not count: a press on one of them fails the test.
 export const screen = tree => {
   const top = () => tree.root.findAll(n => n.props.testID === 'top-page' && typeof n.type === 'string')[0] ?? tree.root;
-  const find = id => top().findAll(n => n.props.testID === id && typeof n.type !== 'string')[0] ?? null;
-  const pressable = id => top().findAll(n => n.props.testID === id && typeof n.props.onPress === 'function')[0] ?? null;
+  const hidden = node => {
+    for (let n = node; n; n = n.parent) if (typeof n.type === 'string' && [].concat(n.props.style).flat(9).some(s => s?.display === 'none')) return true;
+    return false;
+  };
+  // The drawn (host) element: a component that draws nothing is not on the screen.
+  // "sheet part": the part inside that sheet, for a name that the page under it has too.
+  const find = path => String(path).split(' ').reduce((at, id) => at && (at.findAll(n => n.props.testID === id && typeof n.type === 'string' && !hidden(n))[0] ?? null), top());
   const textOf = node => (typeof node === 'string' ? node : node.children.map(textOf).join(''));
+  const page = () => `Page: ${nav.current}. ${api.text()}`;
+  const shown = id => {
+    const node = find(id);
+    if (!node) throw new Error(`Not on the screen: ${id}. ${page()}`);
+    return node;
+  };
+  // The nearest component around the element that takes this event, under the same name.
+  const handler = (path, event) => {
+    const id = path.split(' ').pop();
+    for (let n = shown(path); n && [undefined, id].includes(n.props.testID); n = n.parent) if (n.props.testID === id && typeof n.type !== 'string' && typeof n.props[event] === 'function') return n.props[event];
+    return null;
+  };
+  const isOff = id => shown(id).props.accessibilityState?.disabled === true || handler(id, 'onPress') == null;
   const api = {
     tree,
     has: id => find(id) != null,
     text: id => {
       const node = id ? find(id) : top();
-      return node ? node.findAll(n => n.type === 'Text').map(textOf).join(' | ') : null;
+      return node ? node.findAll(n => n.type === 'Text' && !hidden(n)).map(textOf).join(' | ') : null;
     },
-    off: id => find(id)?.props.disabled === true || pressable(id) == null,
+    props: id => shown(id).props,
+    off: isOff,
     press: async id => {
-      const node = pressable(id);
-      if (!node) throw new Error(`Nothing to press: ${id}. Page: ${nav.current}. ${api.text()}`);
+      if (isOff(id)) throw new Error(`Off, so it cannot be pressed: ${id}. ${page()}`);
+      const press = handler(id, 'onPress');
       await act(async () => {
-        node.props.onPress();
+        press();
       });
       await settle();
     },
     type: async (id, value) => {
-      const node = top().findAll(n => n.props.testID === id && typeof n.props.onChangeText === 'function')[0];
+      if (shown(id).props.editable === false) throw new Error(`Off, so it cannot be typed in: ${id}. ${page()}`);
+      const change = handler(id, 'onChangeText');
       await act(async () => {
-        node.props.onChangeText(value);
+        change(value);
       });
       await settle(1200);
     },
