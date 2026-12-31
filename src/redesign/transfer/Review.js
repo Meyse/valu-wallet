@@ -1,0 +1,447 @@
+// Review: exactly what is signed, and the one button that signs it. Every value on this page comes from the
+// frozen review of the engine (engine/review.js); the button sends that object and nothing else. The form
+// gives only the skeleton while the first review is prepared.
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {View} from 'react-native';
+import BigNumber from 'bignumber.js';
+import NetInfo from '@react-native-community/netinfo';
+import {usePreventRemove} from '@react-navigation/native';
+import {useSelector} from 'react-redux';
+import {openUrl} from '../../utils/linking';
+import CopyButton from '../components/CopyButton';
+import {Text} from '../components/Text';
+import ValuButton, {TextLink} from '../components/ValuButton';
+import {useConfirmUser} from '../components/useConfirmUser';
+import {fonts, type} from '../theme/tokens';
+import {themedStyles} from '../theme/theme';
+import {amountText, currencyDisplay, priceText, shortAddress, useMoney, useNetworkFee, useReview, useSubmission} from './engine';
+import {isName} from './addressSheets';
+import {publishDone} from './done';
+import {FeeSheet, feeTitle, SpeedSheet} from './feeSheets';
+import PartSheet from './PartSheet';
+import {ROUTES} from './routes';
+import {wide} from './SendRecipient';
+import {EstimateSheet, PriceSheet} from './sheets';
+import TransferPage from './TransferPage';
+import {useTransfer} from './TransferContext';
+import {Card, Disc, FactRow, IconButton, Logo, Message, Paragraph, Skeleton, TextButton} from './ui';
+import LineIcon from './icons';
+import {changedText, coinText, feeText, NOT_CONFIRMED, sourceTitle} from './words';
+
+const VERB = {send: 'Send', convert: 'Convert', preconvert: 'Convert at launch', burn: 'Burn'};
+const WORKING = {send: 'Sending…', convert: 'Converting…', preconvert: 'Converting…', burn: 'Burning…'};
+const KIND_OF_LEVEL = {info: 'info', warning: 'warning', danger: 'error'};
+const feeTone = {danger: 'danger', warning: 'warning'};
+// Problems that a new try can solve.
+const RETRY = new Set(['connection', 'offline', 'fee', 'prepare', 'changed', 'unconfirmed']);
+
+export default function Review({navigation}) {
+  const {job, onClose, labelOf, setUnclear, hidden} = useTransfer();
+  const styles = useStyles();
+  const money = useMoney();
+  const biometry = useSelector(state => state.authentication.activeAccount?.biometry === true);
+  const submission = useSubmission();
+  const user = useConfirmUser({body: 'Enter your Valu password to confirm this payment.', action: 'Confirm'});
+  const fee = useNetworkFee({source: job?.source, target: job?.target, route: job?.route});
+  // With a fee to choose the review waits for the rates of now; an own Bitcoin rate works without them.
+  const feeReady = !fee.kind || fee.quote != null || fee.choice.id === 'custom';
+  const form = useMemo(() => (job && feeReady ? {...job, feeChoice: fee.kind ? fee.choice : null, feeQuote: fee.kind ? fee.quote : null} : null), [job, feeReady, fee.kind, fee.choice, fee.quote]);
+  const prepared = useReview(form);
+  // What the last press gave: {kind, text}. It stays until the next press.
+  const [note, setNote] = useState(null);
+  const [asking, setAsking] = useState(null);
+  const [accepted, setAccepted] = useState([]);
+  const [sheet, setSheet] = useState(null);
+  const close = () => setSheet(null);
+
+  // A send that runs, also one that an earlier sheet started: its own review shows, never another one.
+  const busy = submission.step != null;
+  const running = useRef(null);
+  if (busy) running.current = submission.review;
+  const review = busy ? submission.review : prepared.review ?? prepared.last ?? (job ? null : running.current);
+  const current = !busy && prepared.review != null && prepared.review === review;
+  // Nothing leaves this page while a send runs: no Back, no drag, no X.
+  usePreventRemove(busy, () => {});
+
+  const {result, clear} = submission;
+  // Each result is taken once, by the page that is open.
+  const take = useRef(null);
+  take.current = () => {
+    const sent = submission.review;
+    clear();
+    if (result.status === 'sent') {
+      publishDone({kind: 'sent', review: sent, txid: result.txid, label: labelOf(sent.to.address, sent.to.name)});
+      onClose();
+    } else if (result.status === 'unclear') {
+      setUnclear({txid: result.txid, message: result.problem.message, coinId: sent.pay.coinId});
+      navigation.reset({index: 0, routes: [{name: ROUTES.UNCLEAR}]});
+    } else if (result.status === 'changed') {
+      prepared.show(result.review);
+      // An answer was about the values before.
+      setAccepted([]);
+      setNote({kind: 'warning', text: changedText(result.changes, (VERB[result.review.kind] ?? 'send').split(' ')[0].toLowerCase())});
+    } else if (result.status === 'refused') {
+      setNote({kind: 'error', text: result.problem.message, guideUrl: result.problem.guideUrl, offline: result.problem.kind === 'offline'});
+      // This review is used up: the next press needs a new one.
+      if (result.again) prepared.prepare();
+    } else if (result.status === 'not-confirmed') setNote({kind: 'error', text: NOT_CONFIRMED[result.reason] ?? NOT_CONFIRMED.error});
+    else if (result.status === 'needs-answer') setAsking(result.asks[0]);
+  };
+  useEffect(() => {
+    if (result) take.current();
+  }, [result]);
+
+  // "No internet connection" goes away when it is back.
+  const offline = note?.offline === true;
+  useEffect(() => {
+    if (!offline) return undefined;
+    return NetInfo.addEventListener(state => state.isConnected && setNote(null));
+  }, [offline]);
+
+  const submit = async (yes = accepted) => {
+    if (!current || busy) return;
+    setNote(null);
+    // After the sheet of a question has left: iOS drops a sheet that opens while another one leaves.
+    const {status} = await submission.submit(prepared.review, {confirm: () => user.confirm({reason: 'Confirm the payment'}), accepted: yes});
+    if (status === 'busy') setNote({kind: 'warning', text: 'Another payment is being sent. Wait until it is done.'});
+  };
+  const answered = useRef(null);
+  const answer = () => {
+    answered.current = [...accepted, asking.kind];
+    setAccepted(answered.current);
+    setAsking(null);
+  };
+  const askGone = () => {
+    const yes = answered.current;
+    answered.current = null;
+    if (yes) submit(yes);
+  };
+
+  const kind = review?.kind ?? (job?.target?.isConversion ? 'convert' : 'send');
+  const problem = busy ? null : fee.kind && !feeReady ? fee.problem : prepared.problem;
+  const title = 'Review';
+
+  // Nothing could be prepared: a page of its own. A payment with a fee to choose keeps this page, because another
+  // fee can help.
+  if (problem && !fee.kind) {
+    const again = RETRY.has(problem.kind) || problem.retry;
+    return (
+      <TransferPage title={title} testID="transfer-review">
+        <Failure
+          title={problem.kind === 'many-inputs' ? 'Send from Verus Desktop' : 'Couldn’t prepare transaction'}
+          message={note?.kind === 'error' && note.text !== problem.message ? `${note.text}\n${problem.message}` : problem.message}
+          actions={
+            <>
+              {problem.guideUrl ? <ValuButton label="Open guide" onPress={() => openUrl(problem.guideUrl)} style={wide} testID="transfer-guide" /> : again ? <ValuButton label="Try again" onPress={prepared.prepare} style={wide} testID="transfer-retry" /> : null}
+              {problem.guideUrl || again ? <TextLink label="Go back" onPress={() => navigation.goBack()} testID="transfer-failed-back" /> : <ValuButton label="Go back" onPress={() => navigation.goBack()} style={wide} testID="transfer-failed-back" />}
+            </>
+          }
+        />
+      </TransferPage>
+    );
+  }
+  // A send that an earlier sheet started was refused: there is no form to prepare again.
+  if (!job && !busy) {
+    return (
+      <TransferPage title={title} onClose={onClose} testID="transfer-review">
+        {note ? <Failure title="Nothing was sent" message={note.text} actions={<ValuButton label="Close" onPress={onClose} style={wide} testID="transfer-close" />} /> : null}
+      </TransferPage>
+    );
+  }
+
+  const isBurn = kind === 'burn';
+  const verb = isBurn && review ? `Burn ${review.pay.amountText} ${review.pay.ticker}` : VERB[kind];
+  const feeFailed = Boolean(fee.kind && !feeReady && fee.problem);
+  const footer = (
+    <>
+      {note ? (
+        <Message kind={note.kind} testID="transfer-note">
+          {note.text}
+        </Message>
+      ) : null}
+      {note?.guideUrl ? <TextButton center label="Open guide" onPress={() => openUrl(note.guideUrl)} /> : null}
+      {problem && problem.message !== note?.text ? <Message testID="transfer-problem">{problem.message}</Message> : null}
+      {feeFailed ? (
+        <ValuButton label="Try again" onPress={fee.retry} style={wide} testID="transfer-fee-retry" />
+      ) : (
+        <ValuButton
+          label={verb}
+          variant={isBurn ? 'danger' : 'accent'}
+          icon={biometry ? <LineIcon name="finger" size={22} color={isBurn ? 'textOnDanger' : 'textOnAccent'} /> : null}
+          onPress={() => submit()}
+          disabled={!current}
+          loading={busy || prepared.loading || fee.loading}
+          busyLabel={submission.step === 'sending' ? WORKING[kind] : 'Preparing…'}
+          style={wide}
+          testID="transfer-confirm"
+        />
+      )}
+      {isBurn && !busy ? <TextLink label="Cancel" onPress={() => navigation.goBack()} testID="transfer-burn-cancel" /> : null}
+    </>
+  );
+
+  return (
+    <TransferPage title={title} locked={busy} footer={footer} testID="transfer-review">
+      {review ? (
+        <Facts review={review} advanced={job?.advanced === true} fee={fee} money={money} labelOf={labelOf} hidden={hidden} locked={busy} onSheet={setSheet} />
+      ) : (
+        <Waiting job={job} labelOf={labelOf} fee={fee} onFee={() => setSheet('speed')} />
+      )}
+      {(review?.notices ?? []).map(n => (
+        <Message key={n.kind} kind={KIND_OF_LEVEL[n.level]} testID={`transfer-notice-${n.kind}`}>
+          {n.message}
+        </Message>
+      ))}
+      {review ? (
+        <>
+          <PartSheet visible={sheet === 'to'} onClose={close} title="To" buttons={[{label: 'Done', onPress: close}]} testID="transfer-to-details">
+            <View style={styles.toHead}>
+              <Disc icon="person" size={64} />
+              <Text style={[type.titlePage, styles.text, styles.center]}>{review.to.name ?? labelOf(review.to.address)}</Text>
+            </View>
+            <Card>
+              <FactRow first label={isName(review.to.name) ? 'VerusID address' : 'Address'} value={review.to.address} end={<CopyButton value={review.to.address} label="address" />} />
+            </Card>
+          </PartSheet>
+          <PriceSheet visible={sheet === 'price'} onClose={close} price={review.price} pay={review.pay.ticker} receive={review.receive?.ticker} routeName={review.route?.name} />
+          <EstimateSheet visible={sheet === 'estimate'} onClose={close} />
+          <FeeSheet visible={sheet === 'fees'} onClose={close} fees={review.fees} title="Fees" lowered={review.pay.enteredText != null} />
+          <FeeSheet visible={sheet === 'gas'} onClose={close} fees={review.fees.filter(f => f.kind === 'network')} title="Network fee" lowered={review.pay.enteredText != null} />
+          <PartSheet visible={sheet === 'memo'} onClose={close} title={review.memo ? 'Memo' : 'Note, not sent'} buttons={[{label: 'Done', onPress: close}]} testID="transfer-memo-details">
+            <Paragraph>{review.memo ?? review.note ?? ''}</Paragraph>
+          </PartSheet>
+        </>
+      ) : null}
+      {fee.kind ? <SpeedSheet visible={sheet === 'speed'} onClose={close} fee={fee} size={review?.size} coin={job.source.coin} feeCoin={feeCoinOf(fee.kind, job.source.coin)} money={money} /> : null}
+      <PartSheet
+        visible={asking != null}
+        onClose={() => setAsking(null)}
+        onDismiss={askGone}
+        title={asking?.kind === 'maybe-sent' ? 'Send again?' : 'Check this VerusID'}
+        buttons={[
+          {label: 'Go back', onPress: () => setAsking(null), testID: 'transfer-ask-back'},
+          {label: 'Continue', onPress: answer, testID: 'transfer-ask-continue'},
+        ]}
+        testID="transfer-ask">
+        <Paragraph>{asking?.message ?? ''}</Paragraph>
+      </PartSheet>
+      {user.element}
+    </TransferPage>
+  );
+}
+
+const feeCoinOf = (kind, coin) => {
+  const id = kind === 'eth' ? (coin.testnet ? 'GETH' : 'ETH') : coin.id;
+  return {id, ticker: currencyDisplay(id).ticker};
+};
+
+// "To": the address book name, the VerusID, or the whole address.
+const recipientOf = (review, labelOf) => {
+  const {to} = review;
+  const label = labelOf(to.address, to.name);
+  return {title: label ?? to.name ?? to.address, sub: label ? to.name ?? to.address : null, named: to.name != null};
+};
+const ownName = review => (review.to.name ? review.to.name : review.to.address === review.from.address ? sourceTitle(review.from) : shortAddress(review.to.address));
+
+function Amount({label, amount, ticker, fiat, about = false, end, struck, testID}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.amounts}>
+      <View style={styles.labelRow}>
+        <Text style={[type.bodySmall, styles.quiet]}>{label}</Text>
+        {end}
+      </View>
+      {/* a11y-reason: an amount is one number on one line: it shrinks to fit rather than wrap digits. */}
+      <Text style={[styles.amount, styles.text]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.4} accessibilityLabel={`${label} ${about ? 'about ' : ''}${amount} ${ticker}`} testID={testID}>
+        {about ? '≈ ' : ''}
+        {amount}
+        <Text style={[type.label, styles.text]}>{` ${ticker}`}</Text>
+      </Text>
+      {struck ? (
+        <Text style={[type.bodySmall, styles.quiet]} accessibilityLabel={`You entered ${struck}. Lowered for fees`}>
+          <Text style={styles.struck}>{struck}</Text>
+          {' Lowered for fees'}
+        </Text>
+      ) : null}
+      {fiat ? <Text style={[type.bodySmall, styles.quiet]}>{fiat}</Text> : null}
+    </View>
+  );
+}
+
+function Facts({review, advanced, fee, money, labelOf, hidden, locked, onSheet}) {
+  const styles = useStyles();
+  const {pay, receive, to, network, route, price, fees, launch} = review;
+  const converts = review.mode === 'convert';
+  const who = recipientOf(review, labelOf);
+  const open = name => (locked ? undefined : () => onSheet(name));
+  const rows = [];
+  const add = (key, props) => rows.push({key, ...props});
+
+  if (review.kind === 'burn' || advanced || review.from.kind !== 'address') add('from', {icon: 'wallet', label: 'From', value: sourceTitle(review.from)});
+  if (converts) {
+    const label = to.refunds ? 'To, and for refunds' : 'To';
+    if (to.own) add('to', {icon: 'person', label, value: `You, ${ownName(review)}`});
+    else if (who.named) add('to', {icon: 'person', label, value: who.title, onPress: open('to')});
+    else add('to', {icon: 'person', label, value: [who.title, who.sub].filter(Boolean).join('\n'), end: <CopyButton value={to.address} label="address" />});
+  }
+  if (network.crossChain) add('network', {icon: 'net', label: 'Arrives on', value: network.to.name});
+  if (converts && !receive?.atLaunch && (price?.percentText || route?.via)) {
+    const loss = price?.lossText ? (price.level === 'danger' ? `you lose ${price.lossText}` : price.lossText) : null;
+    add('price', {icon: 'swapv', label: 'Slippage', value: [[price?.percentText ?? 'Not known', loss].filter(Boolean).join(', '), route?.via ? `via ${route.name}` : null].filter(Boolean).join(' '), tone: feeTone[price?.level], onPress: open('price')});
+  }
+  if (launch?.minimums?.length) add('minimum', {icon: 'wallet', label: 'Needed to launch', value: launch.minimums.map(m => `${amountText(m.amount)} ${m.ticker}`).join(' + ')});
+  if (review.fee) {
+    add('fee', {icon: 'fee', label: 'Network fee', value: feeText(fees[0]), note: review.fee.title, onPress: review.fee.canChoose && fee.kind ? open('speed') : undefined});
+  } else if (network.crossChain && fees.length > 1) {
+    fees.forEach(f => add(`fee-${f.kind}`, {icon: 'fee', label: feeTitle(f), value: feeText(f), onPress: f.upTo ? open('gas') : undefined}));
+  } else if (fees.length) {
+    add('fee', {icon: 'fee', label: 'Fees', value: totalFees(fees, money), onPress: open('fees')});
+  } else add('fee', {icon: 'fee', label: 'Fees', value: 'Set by the wallet'});
+  if (network.crossChain || review.total.length > 1) add('total', {icon: 'wallet', label: 'Total', value: [review.total.map(t => `${amountText(t.amount)} ${t.ticker}`).join(' + '), review.totalFiatText].filter(Boolean).join(', ')});
+  if (review.arrives) add('arrives', {icon: 'clock', label: 'Arrives', value: review.arrives});
+  if (advanced) add('after', {icon: 'wallet', label: 'Balance after', value: coinText(review.balanceAfter.amount, review.balanceAfter.ticker, hidden)});
+  if (review.memo) add('memo', {icon: 'note', label: 'Memo', value: review.memo.length > 80 ? `${review.memo.slice(0, 80)}…` : review.memo, onPress: open('memo')});
+  if (review.note) add('note', {icon: 'note', label: 'Note, not sent', value: review.note.length > 80 ? `${review.note.slice(0, 80)}…` : review.note, onPress: open('memo')});
+
+  return (
+    <>
+      <Card style={styles.nodes}>
+        <View style={styles.node}>
+          <Logo of={pay} size={40} />
+          <Amount label={converts ? 'You pay' : review.kind === 'burn' ? 'You burn' : 'You send'} amount={pay.amountText} ticker={pay.ticker} fiat={pay.fiatText} struck={pay.enteredText} testID="transfer-review-amount" />
+        </View>
+        {review.kind === 'burn' ? null : (
+          <View style={styles.between}>
+            <LineIcon name="down" />
+            {price?.unit ? <Text style={[type.bodySmall, styles.quiet, styles.price]} accessibilityLabel={`1 ${pay.ticker} is about ${priceText(price.unit)} ${receive.ticker}`}>{`1 ${pay.ticker} ≈ ${priceText(price.unit)} ${receive.ticker}`}</Text> : null}
+          </View>
+        )}
+        {converts && receive?.atLaunch ? (
+          <View style={styles.node}>
+            <Logo of={receive} size={40} />
+            <View style={styles.amounts}>
+              <Text style={[type.bodySmall, styles.quiet]}>You receive</Text>
+              <Text style={[type.label, styles.text]}>{receive.name}</Text>
+              <Text style={[type.bodySmall, styles.quiet]}>Price set at launch</Text>
+            </View>
+          </View>
+        ) : converts && receive?.amountText == null ? (
+          <View style={styles.node}>
+            <Logo of={receive} size={40} />
+            <View style={styles.amounts}>
+              <Text style={[type.bodySmall, styles.quiet]}>You receive</Text>
+              <Text style={[type.label, styles.text]}>{receive?.ticker}</Text>
+            </View>
+          </View>
+        ) : converts ? (
+          <View style={styles.node}>
+            <Logo of={receive} size={40} />
+            <Amount label="You receive" about amount={receive.amountText} ticker={receive.ticker} fiat={receive.fiatText} end={locked ? null : <IconButton icon="info" size={18} color="textSecondary" label="About the estimated amount" onPress={() => onSheet('estimate')} />} testID="transfer-review-receive" />
+          </View>
+        ) : review.kind === 'burn' ? null : (
+          <View style={styles.node}>
+            <Disc icon={review.memo ? 'lock' : 'person'} size={40} />
+            <View style={styles.amounts}>
+              <Text style={[type.bodySmall, styles.quiet]}>To</Text>
+              <Text style={[type.label, styles.text]} testID="transfer-review-to">
+                {who.title}
+              </Text>
+              {who.sub ? <Text style={[type.bodySmall, styles.quiet]}>{who.sub}</Text> : null}
+              {who.named && !locked ? <TextButton label="Show address" onPress={() => onSheet('to')} testID="transfer-review-address" /> : null}
+            </View>
+            {who.named ? null : <CopyButton value={to.address} label="address" testID="transfer-review-copy" />}
+          </View>
+        )}
+      </Card>
+      <View style={styles.rows}>
+        {rows.map(({key, ...row}, i) => (
+          <FactRow key={key} first={i === 0} {...row} testID={`transfer-fact-${key}`} />
+        ))}
+      </View>
+    </>
+  );
+}
+
+// One line for all fees: amounts of one coin together, others joined with "+". Their value only when every price is known.
+const totalFees = (fees, money) => {
+  const sums = new Map();
+  fees.forEach(f => sums.set(f.ticker, new BigNumber(sums.get(f.ticker) ?? 0).plus(f.amount)));
+  const values = fees.map(f => money.valueOf(f.amount, f.coinId));
+  const fiat = fees.length === 1 ? fees[0].fiatText : values.every(Boolean) ? money.format(values.reduce((a, b) => a.plus(b))) : null;
+  return [[...sums].map(([ticker, amount]) => `${amountText(amount)} ${ticker}`).join(' + '), fiat].filter(Boolean).join(', ');
+};
+
+// While the first review is prepared: what the form already knows, and lines for the rest.
+function Waiting({job, labelOf, fee, onFee}) {
+  const styles = useStyles();
+  if (!job?.source || job.amount == null) return null;
+  const converts = job.target?.isConversion;
+  const own = {...currencyDisplay(job.source.coin.id, job.source.coin.display_name)};
+  return (
+    <>
+      <Card style={styles.nodes}>
+        <View style={styles.node}>
+          <Logo of={own} size={40} />
+          <Amount label={converts ? 'You pay' : 'You send'} amount={amountText(job.amount)} ticker={own.ticker} />
+        </View>
+        <View style={styles.between}>
+          <LineIcon name="down" />
+        </View>
+        <View style={styles.node}>
+          {converts ? <Logo of={job.target} size={40} /> : <Disc icon="person" size={40} />}
+          <View style={styles.amounts}>
+            <Text style={[type.bodySmall, styles.quiet]}>{converts ? 'You receive' : 'To'}</Text>
+            {converts ? <Skeleton width={150} height={28} /> : <Text style={[type.label, styles.text]}>{labelOf(job.recipient) ?? job.recipient}</Text>}
+          </View>
+        </View>
+      </Card>
+      <View style={styles.rows}>
+        {fee.kind && !fee.loading ? (
+          <FactRow first icon="fee" label="Network fee" value={fee.problem && !fee.quote ? 'Fee unavailable' : 'Choose a speed'} onPress={onFee} testID="transfer-fact-fee" />
+        ) : (
+          <FactRow first icon="fee" label="Fees" spoken="Fees, loading">
+            <Skeleton />
+          </FactRow>
+        )}
+        <FactRow icon="clock" label="Arrives" spoken="Arrives, loading">
+          <Skeleton />
+        </FactRow>
+      </View>
+    </>
+  );
+}
+
+export function Failure({icon = 'info', tone = 'error', title, message, actions, children}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.failure} testID="transfer-failure">
+      <LineIcon name={icon} size={48} color={tone} />
+      <Text style={[type.titlePage, styles.text, styles.center]} accessibilityRole="header">
+        {title}
+      </Text>
+      <Text style={[type.bodyLarge, styles.quiet, styles.center]} accessibilityLiveRegion="polite">
+        {message}
+      </Text>
+      {children}
+      <View style={styles.actions}>{actions}</View>
+    </View>
+  );
+}
+
+const useStyles = themedStyles(colors => ({
+  text: {color: colors.text},
+  quiet: {color: colors.textSecondary},
+  center: {textAlign: 'center'},
+  nodes: {paddingVertical: 20, paddingHorizontal: 16},
+  node: {flexDirection: 'row', alignItems: 'center', gap: 16},
+  between: {flexDirection: 'row', alignItems: 'center', gap: 24, paddingVertical: 10, paddingHorizontal: 8},
+  price: {flex: 1},
+  amounts: {flex: 1, minWidth: 0, gap: 2},
+  labelRow: {flexDirection: 'row', alignItems: 'center', gap: 2},
+  amount: {fontFamily: fonts.semibold, fontSize: 36, lineHeight: 44, letterSpacing: -0.8},
+  struck: {textDecorationLine: 'line-through'},
+  rows: {paddingTop: 8},
+  toHead: {alignItems: 'center', gap: 8, paddingBottom: 16},
+  failure: {flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 24},
+  actions: {alignSelf: 'stretch', alignItems: 'center', gap: 8, paddingTop: 16},
+}));

@@ -47,6 +47,9 @@ import ShareRequest from '../credentials/ShareRequest';
 import ScanRequest from '../credentials/ScanRequest';
 import {clearRequests, useKeptRequests} from '../credentials/credentialRequests';
 import EditProfile from '../accounts/EditProfile';
+import DoneHost from '../transfer/DoneHost';
+import {TRANSFER_ROUTE} from '../transfer/openTransfer';
+import TransferSheet from '../transfer/TransferSheet';
 import CreateValuId from '../onboarding/screens/CreateValuId';
 import MakingValuId from '../onboarding/screens/MakingValuId';
 import {MAKING_VALU_ID_ROUTE} from '../credentials/valuIdRow';
@@ -154,6 +157,9 @@ function credentialSheets(colors) {
       {/* Edit profile (Max 2026-12-17): iOS the full-height system sheet with Cancel and Done in the
           system bar; Android a full-screen page of the main stack (MainStack). */}
       {NATIVE_SHEET ? <SheetStack.Screen name="RedesignEditProfile" component={EditProfile} options={BAR_SHEET_OPTIONS} /> : null}
+      {/* Send and Convert (Max 2026-12-31): iOS the full-height system sheet, with a native stack of its own
+          inside it; Android a full-screen page of the main stack (MainStack). */}
+      {NATIVE_SHEET ? <SheetStack.Screen name={TRANSFER_ROUTE} component={TransferSheet} /> : null}
       {/* The tall Valu ID sheet (Max 2026-12-18): three slides and the state of the profile's Valu
           ID, opened by the Home Valu ID row (offer, registering, taking longer). */}
       <SheetStack.Screen name="RedesignValuIdSheet" component={ValuIdSheet} options={BAR_SHEET_OPTIONS} />
@@ -274,6 +280,7 @@ function MainStack() {
           <AccountsProvider navigation={stack}>
             {preview ? <PreviewStackState controller={preview} state={state} descriptors={descriptors} /> : null}
             {children}
+            <DoneHost navigation={stack} />
           </AccountsProvider>
         )}>
         <Stack.Screen name="RedesignTabs" component={Tabs} />
@@ -285,6 +292,7 @@ function MainStack() {
         <Stack.Screen name="RedesignSecurity" component={SecurityScreen} />
         <Stack.Screen name="RedesignChangePassword" component={ChangePassword} />
         {NATIVE_SHEET ? null : <Stack.Screen name="RedesignEditProfile" component={EditProfile} />}
+        {NATIVE_SHEET ? null : <Stack.Screen name={TRANSFER_ROUTE} component={TransferSheet} />}
         <Stack.Screen name="RedesignAddAccount" component={AddAccount} options={{gestureEnabled: false}} />
         {NATIVE_SHEET ? null : <Stack.Screen name="RedesignScanRequest" component={ScanRequest} />}
         <Stack.Screen name="RedesignActivity" component={ActivityScreen} />

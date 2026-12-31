@@ -1,0 +1,37 @@
+// Words and names that more than one page of Send and Convert shows.
+import {amountText, shortAddress} from './engine';
+import {HIDDEN} from './ui';
+
+// The plain address of a coin is "Main address"; a VerusID and the private one have their own names.
+export const sourceTitle = source => (source?.kind === 'address' ? 'Main address' : source?.title ?? '');
+export const sourceSub = (source, sources = []) =>
+  [
+    source.state === 'syncing' ? `Syncing ${Math.floor(source.syncPercent)}%` : source.kind === 'address' && source.address ? shortAddress(source.address) : null,
+    new Set(sources.map(s => s.chain?.id)).size > 1 ? `on ${source.chain.name}` : null,
+  ]
+    .filter(Boolean)
+    .join(' ');
+export const ownTitle = (own, all = []) => (!own ? null : own.name ?? (all.filter(o => !o.name).length > 1 ? shortAddress(own.address) : 'Main address'));
+
+export const coinText = (amount, ticker, hidden = false) => `${hidden ? HIDDEN : amountText(amount)} ${ticker}`;
+// "0.0001 VRSC, less than $0.01". Several coins: joined with " + ".
+export const feeText = fee => [`${fee.upTo ? 'up to ' : ''}${amountText(fee.amount)} ${fee.ticker}`, fee.fiatText].filter(Boolean).join(', ');
+export const networkTime = network => (network.sameNetwork ? (network.isConversion ? '2-10 min' : '1-5 min') : '1-3 hours');
+
+const CHANGED = {amount: 'amount', from: 'address that pays', to: 'recipient', network: 'network', route: 'route', fee: 'fee', receive: 'amount you receive'};
+// What changed while Review was open: nothing was sent, the new values show.
+export const changedText = (changes, verb) => {
+  const names = changes.map(c => CHANGED[c]).filter(Boolean);
+  if (!names.length) return `Read the notice below before you ${verb}.`;
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `The ${list} changed. Nothing was sent. Check the new ${names.length === 1 ? 'value' : 'values'} before you ${verb}.`;
+};
+
+export const NOT_CONFIRMED = {
+  session: 'The wallet was locked or another profile was opened. Nothing was sent.',
+  busy: 'Another confirmation is open. Nothing was sent.',
+  lockout: 'Too many wrong tries. Unlock your phone with its passcode, then try again. Nothing was sent.',
+  missing: 'This phone can no longer open this profile with its lock. Nothing was sent.',
+  'no-lock': 'This phone has no screen lock any more. Turn it on, then try again. Nothing was sent.',
+  error: 'Could not check that it is you. Nothing was sent. Try again.',
+};

@@ -164,6 +164,7 @@ export function useNetworkFee({source, target, route}) {
 // Prepares the review of a form (review.js prepareReview) and keeps the newest one.
 // {review, problem, loading, prepare, show}. form null: nothing to prepare. It prepares again when
 // `form` is another object, so the screen makes it with useMemo.
+// A form with its own `prepare` (the advanced form, a burn: advanced.js) is prepared by that.
 // show(review): the review of a CHANGED result takes the place of the old one.
 export function useReview(form) {
   const [found, setFound] = useState({form: null, review: null, problem: null});
@@ -173,7 +174,7 @@ export function useReview(form) {
     const mine = run.current;
     if (!form) return;
     setFound(old => ({form, review: null, problem: null, last: old.review ?? old.last ?? null}));
-    const result = await prepareReview(form);
+    const result = await (form.prepare ? form.prepare(form) : prepareReview(form));
     if (mine === run.current) setFound(old => ({form, review: result.review ?? null, problem: result.problem ?? null, last: result.review ?? old.last ?? null}));
   }, [form]);
   useEffect(() => {

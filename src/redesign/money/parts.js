@@ -145,10 +145,11 @@ const logoFor = id => {
   }
 };
 
-export function CoinAvatar({coin, size = 40, ringColor, badge = true}) {
+// look: {logoId, badgeTicker} of a currency that is no coin of the wallet (transfer/).
+export function CoinAvatar({coin, look = null, size = 40, ringColor, badge = true}) {
   const colors = useColors();
   const styles = useStyles();
-  const {logoId, badgeTicker} = assetPresentation(coin);
+  const {logoId, badgeTicker} = look ?? assetPresentation(coin);
   const Logo = logoFor(logoId);
   const Badge = badge && badgeTicker ? logoFor(badgeTicker) : null;
   const ring = size >= 32 ? 2 : 1;
@@ -180,12 +181,14 @@ export function CoinAvatar({coin, size = 40, ringColor, badge = true}) {
 }
 
 // ---------- action cards ----------
-// Only Receive responds (it opens the Receive sheet). The others stay plain views, with no press
-// state and no disabled look (Max).
+// Receive, Transfer, Send and Convert respond. Buy and Sell stay plain views, with no press state and
+// no disabled look (Max).
 // color: a token name.
 export const ACTIONS = {
   receive: {title: 'Receive', body: 'Get your personal QR code to receive Verus', color: 'actionReceive', icon: 'receive'},
-  transfer: {title: 'Transfer', body: 'Send Verus to another wallet user', color: 'actionTransfer', icon: 'transfer'},
+  transfer: {title: 'Transfer', body: 'Send or convert your coins', color: 'actionTransfer', icon: 'transfer'},
+  // The coin page has Send and Convert next to each other (Max, 2026-12-31).
+  send: {title: 'Send', body: null, color: 'actionTransfer', icon: 'transfer'},
   buy: {title: 'Buy', body: 'Purchase Verus from our trusted exchange', color: 'actionBuy', icon: 'buy'},
   sell: {title: 'Sell', body: 'Cash out in your preferred currency', color: 'actionSell', icon: 'sell'},
   // Convert has no Figma colour: it borrows the Buy violet (mockup).

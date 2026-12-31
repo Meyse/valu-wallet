@@ -1,12 +1,13 @@
 // Scan QR from Home (Figma "Scan QR" 2078:28871): the onboarding scanner (R03d) with the Home
 // task. A verus:// request goes to the deeplink parser (sagas/deeplink.js), the same path as an
 // opened deeplink; the parsed request then opens its sheet (state/useDeeplinkForward.js).
-// Paste takes a copied request the same way. Anything else gives one plain line.
+// Paste takes a copied request the same way. A payment request or a plain address opens Send (transfer/).
+// Anything else says why it cannot be used.
 import React, {useEffect, useRef, useState} from 'react';
 import {Clipboard, Platform, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {Text} from '../components/Text';
 import {useIsFocused} from '@react-navigation/native';
-import {useDispatch} from 'react-redux';
+import {useDispatch, useStore} from 'react-redux';
 import {CameraScope, SafeCamera} from '../components/safeCamera';
 import Svg, {Path} from 'react-native-svg';
 import {BackButton, BACK_SIZE, useTopBarTop} from '../components/Layout';
@@ -16,10 +17,13 @@ import {type} from '../theme/tokens';
 import {SheetColors, themedStyles, useColors} from '../theme/theme';
 import {setDeeplinkUrl} from '../../actions/actionCreators';
 import {classifyScan} from './credentialRequests';
+import Sheet from '../components/Sheet';
+import {useAfterDismiss} from '../components/useAfterDismiss';
+import {addScannedCoin, readPayment} from '../transfer/scanPayment';
+import {openTransfer} from '../transfer/openTransfer';
 
 const WINDOW = 218;
 const TITLE_LEFT = Platform.OS === 'android';
-const UNKNOWN = 'This QR code has no Verus request.';
 
 function Corner({style, rotate}) {
   const styles = useStyles();
@@ -47,6 +51,11 @@ export default function ScanRequest({navigation}) {
   const barTop = useTopBarTop();
   const top = NATIVE_SHEET ? NATIVE_SHEET_TOP : barTop;
   const dispatch = useDispatch();
+  const store = useStore();
+  // What a code cannot do: {title, message, addCoinId}. adding: 'busy' or 'failed'.
+  const [problem, setProblem] = useState(null);
+  const [adding, setAdding] = useState(null);
+  const next = useAfterDismiss();
   const {width, height} = useWindowDimensions();
   const [error, setError] = useState(null);
   const handled = useRef(false);
@@ -76,7 +85,7 @@ export default function ScanRequest({navigation}) {
         return;
       }
       const value = codes?.[0]?.value;
-      if (value) take(value, UNKNOWN);
+      if (value) take(value);
     },
   };
 
@@ -88,7 +97,7 @@ export default function ScanRequest({navigation}) {
   }, [focused]);
 
   // One request per visit: a paste that resolves after a scan closed the screen does nothing.
-  const take = (text, unknownMessage) => {
+  const take = text => {
     if (handled.current) return;
     const found = classifyScan(text);
     if (found.kind === 'tooLong') {
@@ -96,7 +105,11 @@ export default function ScanRequest({navigation}) {
       return;
     }
     if (found.kind !== 'deeplink') {
-      setError(unknownMessage);
+      handled.current = true;
+      const payment = readPayment(text, store.getState());
+      // The same place in the stack: closing Send goes back to where the scan started.
+      if (payment.entry) openTransfer(navigation, payment.entry, {replace: true});
+      else setProblem(payment);
       return;
     }
     handled.current = true;
@@ -113,7 +126,30 @@ export default function ScanRequest({navigation}) {
       text = '';
     }
     if (visit.current !== mine) return;
-    take(text, 'The copied text has no Verus request.');
+    if (text.trim()) take(text);
+    else setError('The clipboard is empty.');
+  };
+  const scanAgain = () => {
+    setProblem(null);
+    setAdding(null);
+    handled.current = false;
+  };
+  const add = async () => {
+    const mine = visit.current;
+    const {raw, addCoinId} = problem;
+    setAdding('busy');
+    const added = await addScannedCoin(addCoinId, store);
+    if (visit.current !== mine) return;
+    if (!added) {
+      setAdding('failed');
+      return;
+    }
+    setAdding(null);
+    setProblem(null);
+    next.after('problem', () => {
+      handled.current = false;
+      take(raw);
+    });
   };
   const leave = () => {
     visit.current += 1;
@@ -174,9 +210,41 @@ export default function ScanRequest({navigation}) {
           {hintOf(device, hasPermission)}
         </Text>
       </View>
+      <ProblemSheet problem={problem} adding={adding} onAdd={add} onClose={() => adding !== 'busy' && scanAgain()} onDismiss={() => next.dismissed('problem')} />
     </View>
       )}
     </CameraScope>
+  );
+}
+
+// The words stay while the sheet slides away.
+function ProblemSheet({problem, adding, onAdd, onClose, onDismiss}) {
+  const colors = useColors('sheet');
+  const kept = useRef(problem);
+  if (problem) kept.current = problem;
+  const {title = '', message = '', addCoinId, action} = kept.current ?? {};
+  return (
+    <Sheet
+      visible={problem != null}
+      onClose={onClose}
+      onDismiss={onDismiss}
+      title={title}
+      body={message}
+      buttons={
+        addCoinId
+          ? [
+              {label: action, variant: 'accent', onPress: onAdd, loading: adding === 'busy', testID: 'scan-add-coin'},
+              {label: 'Not now', onPress: onClose, disabled: adding === 'busy', testID: 'scan-not-now'},
+            ]
+          : [{label: 'Scan again', onPress: onClose, testID: 'scan-again'}]
+      }
+      testID="scan-problem">
+      {adding === 'failed' ? (
+        <Text style={[type.body, {color: colors.error}]} accessibilityRole="alert" accessibilityLiveRegion="polite">
+          The coin could not be added. Check your connection and try again.
+        </Text>
+      ) : null}
+    </Sheet>
   );
 }
 

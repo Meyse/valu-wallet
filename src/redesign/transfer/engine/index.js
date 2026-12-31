@@ -22,5 +22,7 @@ export * from './fees';
 export * from './launch';
 export {changesBetween, NOTICE, prepareReview, REVIEW_KIND} from './review';
 export {clearSubmission, getSubmission, RESULT, STEP, submitReview, subscribeSubmission} from './submit';
+export {addWalletCoin} from './convertedCoin';
+export {openSession} from './session';
 export * from './advanced';
 export * from './hooks';

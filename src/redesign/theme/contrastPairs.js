@@ -179,4 +179,13 @@ export const PAIRS = [
   {fg: 'textSecondary', bg: ['sheet', 'fillItemRow'], kind: 'text', set: 'light', where: 'Remove profile sheet: Valu ID on the account row'},
   // Profile tab ring (Option B): the selected label colour around the look.
   {fg: 'androidActive', bg: ['androidBar', 'androidActivePill'], kind: 'graphic', where: 'Android tab bar: ring of the selected Profile look'},
+  // Send and Convert (transfer/), a full-height sheet with cards on it.
+  {fg: 'text', bg: ['segmentOn'], kind: 'text', where: 'Transfer, iOS: the chosen part of the Send | Convert switch'},
+  {fg: 'textSecondary', bg: ['sheetTall', 'fillTilePressed'], kind: 'text', where: 'Transfer, iOS: the other part of the switch'},
+  {fg: 'text', bg: ['sheetTall', 'fillChosenAccent'], kind: 'text', where: 'Transfer: chosen row; Android segmented button, light'},
+  {fg: 'textSecondary', bg: ['sheetTall', 'fillChosenAccent'], kind: 'text', where: 'Transfer: second line of a chosen row'},
+  ...['text', 'textSecondary', 'link', 'highlight', 'error', 'successSoft'].map(fg => ({fg, bg: ['sheetTall', 'fillSubtle'], kind: 'text', where: `Transfer: a card (${fg})`})),
+  ...['link', 'highlight', 'error', 'textPlaceholder'].map(fg => ({fg, bg: ['sheetTall'], kind: 'text', where: `Transfer: the page (${fg})`})),
+  {fg: 'textPlaceholder', bg: ['sheetTall', 'fillSubtle'], kind: 'large', where: 'Transfer: an empty amount on a card'},
+  {fg: 'textOnAccent', bg: ['#121212'], kind: 'text', where: 'The "Sent" message'},
 ];

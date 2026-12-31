@@ -118,7 +118,7 @@ const LIGHT_ONLY = {fillDisabled: null, textDisabled: null, fillItemRow: '#00000
 const PER_PLATFORM = {sheetTall: '#1F1F1F'};
 
 // The white tile behind the real logo (Max, 2026-12-25: "make dark mode blue too").
-const DECIDED = {fillLogoTile: '#FFFFFF'};
+const DECIDED = {fillLogoTile: '#FFFFFF', segmentOn: '#5A5A5E'};
 
 it('the dark set has the values of main, and nothing else', () => {
   expect(palettes.dark.page).toEqual({...TOKENS, ...FROM_LITERALS, ...LIGHT_ONLY, ...PER_PLATFORM, ...DECIDED});

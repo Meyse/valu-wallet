@@ -50,6 +50,8 @@ function Row({label, value, copy, copyLabel, mono, testID}) {
 }
 
 // tx: a row of coinTransactions (moneyLogic.js). detail: the coin detail (useCoinDetail).
+// A payment that was sent just now (transfer/DoneHost.js) adds: tx.gets (what a conversion gives, in place of
+// the value), tx.facts (rows {id, label, value} after To) and tx.note (a line at the end).
 export default function TxSheet({visible, onClose, tx, detail}) {
   const colors = useColors('sheet');
   const {RIPPLE} = useRipples();
@@ -81,6 +83,7 @@ export default function TxSheet({visible, onClose, tx, detail}) {
   const rows = [
     ...side('From', from, own === 'from'),
     ...side('To', to, own === 'to'),
+    ...(tx.facts ?? []),
     tx.fee ? {id: 'fee', label: 'Network fee', value: hidden ? '***' : `${formatCrypto(tx.fee)} ${tx.feeTicker ?? detail.ticker}`} : null,
     tx.memo ? {id: 'message', label: 'Message', value: tx.memo, copy: tx.memo, copyLabel: 'message'} : null,
     tx.txid ? {id: 'txid', label: 'Transaction ID', value: shortAddress(tx.txid, 8, 8), copy: tx.txid, copyLabel: 'transaction ID', mono: true} : null,
@@ -105,12 +108,13 @@ export default function TxSheet({visible, onClose, tx, detail}) {
             <Text style={[type.titleSmall, {color: incoming ? colors.successSoft : colors.text}]} testID="money-tx-sheet-amount">
               {hidden ? '***' : `${tx.sign}${formatCrypto(tx.amount)} ${ticker}`}
             </Text>
-            {priced ? <Text style={[type.body, styles.quiet]}>{hidden ? '***' : fiatText(detail.symbol, fiat)}</Text> : null}
+            {tx.gets ? <Text style={[type.body, styles.quiet]}>{hidden ? '***' : tx.gets}</Text> : priced ? <Text style={[type.body, styles.quiet]}>{hidden ? '***' : fiatText(detail.symbol, fiat)}</Text> : null}
           </View>
         </View>
         {rows.map(({id, ...row}) => (
           <Row key={id} {...row} testID={`money-tx-sheet-${id}`} />
         ))}
+        {tx.note ? <Text style={[type.body, styles.quiet, styles.note]}>{tx.note}</Text> : null}
         {url ? (
           <Pressable
             onPress={() => openUrl(url)}
@@ -167,6 +171,7 @@ const useStyles = themedStyles(colors => ({
   label: {fontFamily: fonts.semibold, fontSize: 12, lineHeight: 16, color: colors.textSecondary, opacity: 0.8},
   value: {fontFamily: fonts.regular, fontSize: 15, lineHeight: 20, color: colors.text},
   mono: {fontFamily: MONO, fontSize: 12, lineHeight: 20, color: colors.text},
+  note: {paddingTop: 12},
   action: {flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, borderRadius: 12},
   actionLabel: {flex: 1, color: colors.link},
   pressed: {opacity: 0.8},

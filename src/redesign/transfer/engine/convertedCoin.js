@@ -15,10 +15,26 @@ export const shouldAddCoin = ({review, state}) => {
   return !(state.coins?.activeCoinsForUser ?? []).some(coin => coin.id === receive.coinId || coin.currency_id === receive.currencyId);
 };
 
-export const addConvertedCoin = async ({review, coin, session, getState, dispatch}) => {
+// Adds a coin to the open wallet, with its keys, as the add-coin action of the wallet does. True when it is in.
+export const addWalletCoin = async ({found, session, getState, dispatch}) => {
   const sessionScope = {...session, sessionScoped: true};
   const requestContext = {sessionScope};
   const open = () => sessionIsOpen(getState(), sessionScope);
+  if (!open() || Boolean(found.testnet) !== isTestnetUser(getState())) return false;
+  const account = getState().authentication.activeAccount;
+  dispatch(await addKeypairs(found, account.keys, account.keyDerivationVersion ?? 0, requestContext));
+  if (!open()) return false;
+  const added = await addCoin(found, getState().coins.activeCoinList, account.id, found.compatible_channels, requestContext);
+  if (!added || !open()) return false;
+  dispatch(added);
+  const own = setUserCoins(added.activeCoinList, account.id);
+  dispatch(scopeSessionAction(own, sessionScope));
+  refreshActiveChainLifecycles(own.payload.activeCoinsForUser);
+  return true;
+};
+
+export const addConvertedCoin = async ({review, coin, session, getState, dispatch}) => {
+  const open = () => sessionIsOpen(getState(), {...session, sessionScoped: true});
   try {
     if (!shouldAddCoin({review, state: getState()}) || !open()) return false;
     const id = review.receive.currencyId;
@@ -30,18 +46,7 @@ export const addConvertedCoin = async ({review, coin, session, getState, dispatc
       if (response.error || response.result.currencyid !== id || response.result.systemid !== systemId) return false;
       await CoinDirectory.addPbaasCurrency(response.result, testnet, true);
     }
-    const found = CoinDirectory.findCoinObj(id);
-    if (!open() || Boolean(found.testnet) !== testnet) return false;
-    const account = getState().authentication.activeAccount;
-    dispatch(await addKeypairs(found, account.keys, account.keyDerivationVersion ?? 0, requestContext));
-    if (!open()) return false;
-    const added = await addCoin(found, getState().coins.activeCoinList, account.id, found.compatible_channels, requestContext);
-    if (!added || !open()) return false;
-    dispatch(added);
-    const own = setUserCoins(added.activeCoinList, account.id);
-    dispatch(scopeSessionAction(own, sessionScope));
-    refreshActiveChainLifecycles(own.payload.activeCoinsForUser);
-    return true;
+    return await addWalletCoin({found: CoinDirectory.findCoinObj(id), session, getState, dispatch});
   } catch (e) {
     return false;
   }

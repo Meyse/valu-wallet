@@ -27,7 +27,7 @@ export const launchCountdown = seconds => {
 const dateText = date => `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
 
 // definition: route.launchDefinition. height: the block height of the chain that launches it, or null.
-// {name, startBlock, launched, countdown, date, dateText, minimums, maximums, initialSupply}
+// {name, startBlock, launched, countdown, date, dateText, minimums, maximums, accepted, initialSupply}
 // minimums, maximums: [{currencyId, amount, ticker}]. An unknown height leaves the time fields null.
 export const launchFacts = (definition, {height = null, secondsPerBlock = SECONDS_PER_BLOCK, now = Date.now()} = {}) => {
   if (!definition) return null;
@@ -53,6 +53,8 @@ export const launchFacts = (definition, {height = null, secondsPerBlock = SECOND
     dateText: date ? dateText(date) : null,
     minimums: amounts(definition.minpreconversion),
     maximums: amounts(definition.maxpreconversion),
+    // The currencies that it takes before the launch, the chain's own first.
+    accepted: [...currencies].sort((a, b) => (b === definition.systemid) - (a === definition.systemid)),
     initialSupply: supply.isFinite() && supply.isGreaterThan(0) ? supply.toFixed() : null,
   };
 };

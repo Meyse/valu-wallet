@@ -35,7 +35,7 @@ const VETH_IDS = new Set(
 
 // The chain whose block explorer shows the coin's transactions: the system of a PBaaS currency
 // that is not a chain itself (old Overview), else null (the coin's own).
-function explorerSystemId(coin) {
+export function explorerSystemId(coin) {
   try {
     if (coin.system_id && coin.tags?.includes(IS_PBAAS) && !coin.tags.includes(IS_PBAAS_ROOT)) {
       return CoinDirectory.findSystemCoinObj(coin.id).id;
@@ -49,7 +49,7 @@ const refresh = (store, dispatch, coinIds, updateIds) => {
   conditionallyUpdateWallets(store.getState(), dispatch, list).catch(() => {});
 };
 
-function useCurrency() {
+export function useCurrency() {
   const currency = useSelector(state => state.settings.generalWalletSettings.displayCurrency || USD);
   const [, , symbol] = formatCurrency({amount: '0.00', code: currency});
   return {currency, symbol: symbol || currency};

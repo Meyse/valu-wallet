@@ -1,0 +1,110 @@
+// Send, page 1: who gets it. An address or a VerusID, a saved one, or an own address.
+import React, {useState} from 'react';
+import {Keyboard, StyleSheet, View} from 'react-native';
+import ValuButton from '../components/ValuButton';
+import {recipientFromCode} from './engine';
+import {canReach} from './form';
+import LineIcon from './icons';
+import {AddressSheet, isName, OwnRows, SavedRows, SavedSheet} from './addressSheets';
+import RecipientField from './RecipientField';
+import {ROUTES} from './routes';
+import TransferPage from './TransferPage';
+import {useTransfer} from './TransferContext';
+import {useAfterDismiss} from '../components/useAfterDismiss';
+import {Chip, RadioMark, RecipientPill, SectionTitle} from './ui';
+
+const SHOWN = 4;
+
+export default function SendRecipient({navigation}) {
+  const {send, mode, setMode, onClose, entry, scanFor, labelOf} = useTransfer();
+  const {recipient} = send;
+  const text = send.recipient;
+  const [savedOpen, setSavedOpen] = useState(false);
+  const [draft, setDraft] = useState(null);
+  const next = useAfterDismiss();
+  // With an address of another network in the field the lists are of the first network.
+  const {saved, own} = recipient;
+  const listed = saved.some(e => e.address === text) || own.some(o => o.address === text);
+  const lists = !text || listed;
+  const scan = (take, onText) => {
+    Keyboard.dismiss();
+    scanFor({take, onText});
+    navigation.navigate(ROUTES.SCAN);
+  };
+  const scanRecipient = () => scan((raw, state) => (send.source ? recipientFromCode(raw, {source: send.source, isConversion: !entry.coinId, state}) : recipientFromCode(raw, {source: {coin: {id: null}}, isConversion: true, state})), value => send.setRecipient(value, labelOf(value)));
+  const scanBook = kept => {
+    setDraft(null);
+    next.after('draft', () => scan((raw, state) => recipientFromCode(raw, {source: send.source ?? {coin: {id: null}}, isConversion: true, state}), value => setDraft({...kept, address: value})));
+  };
+  const go = () => {
+    Keyboard.dismiss();
+    navigation.navigate(ROUTES.AMOUNT);
+  };
+  const more = advancedMenu(send.source, () => navigation.navigate(ROUTES.ADVANCED));
+  const nobody = text && !recipient.checking && send.source && !canReach(send.source, text) && !recipient.problem;
+  return (
+    <TransferPage
+      title="Transfer"
+      mode={mode}
+      onMode={setMode}
+      onClose={onClose}
+      more={more}
+      footer={<ValuButton label="Continue" onPress={go} disabled={!recipient.canContinue || !send.source || Boolean(nobody)} loading={recipient.checking} style={wide} testID="transfer-continue" />}
+      testID="transfer-recipient">
+      <RecipientField text={text} onChange={value => send.setRecipient(value, null)} recipient={send.source ? recipient : NO_COIN(text)} route={entry.coinId ? send.route : null} onScan={scanRecipient} />
+      {lists ? (
+        <>
+          {saved.length ? (
+            <SectionTitle action={saved.length > SHOWN ? `See all ${saved.length}` : 'Manage'} onAction={() => setSavedOpen(true)} testID="transfer-saved-open">
+              Saved
+            </SectionTitle>
+          ) : null}
+          {saved.length ? <SavedRows entries={saved.slice(0, SHOWN)} chosen={text} onPick={e => send.setRecipient(e.address, e.label)} /> : null}
+          {own.length ? <SectionTitle>Your addresses</SectionTitle> : null}
+          {own.length ? <OwnRows own={own} chosen={text} onPick={o => send.setRecipient(o.address, null)} /> : null}
+        </>
+      ) : recipient.state === 'valid' ? (
+        <View style={styles.found}>
+          <RadioMark on />
+          <View style={styles.fill}>
+            <RecipientPill title={labelOf(text, recipient.address) ?? recipient.name ?? recipient.address} sub={labelOf(text, recipient.address) ? recipient.name ?? recipient.address : null} verusId={isName(recipient.name)} testID="transfer-found" />
+          </View>
+        </View>
+      ) : null}
+      {!lists && recipient.canSave ? (
+        <View style={styles.save}>
+          <Chip leading={<LineIcon name="book" size={20} />} label="Save to address book" onPress={() => setDraft({label: '', address: text})} testID="transfer-save" />
+        </View>
+      ) : null}
+      <SavedSheet
+        visible={savedOpen}
+        onClose={() => setSavedOpen(false)}
+        onDismiss={() => next.dismissed('saved')}
+        entries={saved}
+        chosen={text}
+        onPick={e => {
+          send.setRecipient(e.address, e.label);
+          setSavedOpen(false);
+        }}
+        onEdit={value => {
+          setSavedOpen(false);
+          next.after('saved', () => setDraft(value));
+        }}
+      />
+      <AddressSheet draft={draft} onChange={setDraft} onClose={() => setDraft(null)} onScan={scanBook} onDismiss={() => next.dismissed('draft')} />
+    </TransferPage>
+  );
+}
+
+// No coin of the wallet can pay this address (or nothing holds funds).
+const NO_COIN = text => ({state: text ? 'invalid' : 'empty', problem: text ? {message: 'This address is for coins you don’t hold.'} : null, checking: false});
+
+export const wide = {alignSelf: 'stretch'};
+// "Advanced form" (V01): for a coin that can convert or leave its network.
+export const advancedMenu = (source, onPress) => (source && /^(vrpc|eth|erc20)/.test(source.channel) ? {icon: 'more', label: 'More options', items: [{label: 'Advanced form', icon: 'form', onPress}]} : undefined);
+
+const styles = StyleSheet.create({
+  found: {marginTop: 16, flexDirection: 'row', gap: 12, alignItems: 'center'},
+  fill: {flex: 1},
+  save: {marginTop: 16, marginLeft: 40, alignItems: 'flex-start'},
+});
