@@ -1,3 +1,4 @@
+import {confirmedPlainSendFee} from '../../../../web3/plainSendFees';
 import { ethers } from "ethers"
 import { getWeb3ProviderForNetwork } from '../../../../web3/provider'
 import { ETH } from "../../../../constants/intervalConstants"
@@ -8,6 +9,14 @@ import { requestPrivKey } from "../../../../auth/authBox"
 import { cleanEthersErrorMessage } from "../../../../errors"
 import { sendWithBalanceCheck } from "../../../../web3/sendWithBalanceCheck"
 
+// The key comes from the open profile. After a switch it is the key of another wallet, which must never
+// pay for this review.
+const assertSigner = (signer, fromAddress) => {
+  if (signer.address.toLowerCase() !== String(fromAddress).toLowerCase()) {
+    throw Object.assign(new Error('Account changed while the payment was being signed.'), {code: 'SESSION_CHANGED'});
+  }
+};
+
 export const send = async (coinObj, activeUser, address, amount, passthrough) => {
   try {
     /** @type {BigInt} */
@@ -15,23 +24,35 @@ export const send = async (coinObj, activeUser, address, amount, passthrough) =>
 
     /** @type {BigInt} */
     const gasLimit = passthrough.params.gasLimit;
+    const confirmedFee = passthrough.params.networkFeeChoice
+      ? confirmedPlainSendFee(passthrough.params) : null;
 
     const Web3Provider = getWeb3ProviderForNetwork(coinObj.network)
 
     const fromAddress = activeUser.keys[coinObj.id][ETH].addresses[0]
-    const privKey = await requestPrivKey(coinObj.id, ETH)
+    const privKey = await requestPrivKey(coinObj.id, ETH, passthrough.requestContext)
     const voidSigner = new ethers.VoidSigner(fromAddress, Web3Provider.InfuraProvider)
     const signer = new ethers.Wallet(
       privKey,
       Web3Provider.InfuraProvider
     );
+    assertSigner(signer, fromAddress);
+
+    if (confirmedFee) {
+      const estimate = BigInt(await Web3Provider.InfuraProvider.estimateGas({
+        from: fromAddress, to: address,
+        value: ethers.parseUnits(scientificToDecimal(amount.toString())),
+      }));
+      if (estimate > confirmedFee.gasLimit) throw new Error('Gas estimate exceeds the confirmed gas limit. Review this transaction again.');
+    }
 
     let transaction = await voidSigner.populateTransaction({
       to: address,
       value: ethers.parseUnits(scientificToDecimal(amount.toString())),
       chainId: ETH_NETWORK_IDS[coinObj.network ? coinObj.network : ETH_HOMESTEAD],
       gasLimit: gasLimit,
-      maxFeePerGas
+      maxFeePerGas,
+      ...(confirmedFee ? {maxPriorityFeePerGas: confirmedFee.maxPriorityFeePerGas} : {}),
     })
 
     const response = await sendWithBalanceCheck(
@@ -40,6 +61,7 @@ export const send = async (coinObj, activeUser, address, amount, passthrough) =>
       async () => BigInt(await Web3Provider.InfuraProvider.send(
         'eth_getBalance', [fromAddress, 'pending'],
       )),
+      passthrough.beforeSend,
     );
     
     return {
@@ -60,7 +82,8 @@ export const send = async (coinObj, activeUser, address, amount, passthrough) =>
       },
     };
   } catch(e) {
-    if (e.ambiguousBroadcast === true) throw e;
+    // The profile was locked, closed or switched: nothing was signed or sent.
+    if (e.ambiguousBroadcast === true || e.code === 'SESSION_CHANGED') throw e;
 
     return {
       err: true,

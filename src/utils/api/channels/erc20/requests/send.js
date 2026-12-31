@@ -1,3 +1,4 @@
+import {confirmedPlainSendFee} from '../../../../web3/plainSendFees';
 import { ethers } from "ethers"
 import { getWeb3ProviderForNetwork } from '../../../../web3/provider'
 import { ERC20, ETH } from "../../../../constants/intervalConstants"
@@ -7,6 +8,14 @@ import { BRIDGE_APPROVAL_ZERO_OUT_TOKENS, ETHERS, ETH_CONTRACT_ADDRESS } from ".
 import { cleanEthersErrorMessage } from "../../../../errors"
 import { sendWithBalanceCheck } from "../../../../web3/sendWithBalanceCheck"
 
+// The key comes from the open profile. After a switch it is the key of another wallet, which must never
+// pay for this review.
+const assertSigner = (signer, fromAddress) => {
+  if (signer.address.toLowerCase() !== String(fromAddress).toLowerCase()) {
+    throw Object.assign(new Error('Account changed while the payment was being signed.'), {code: 'SESSION_CHANGED'});
+  }
+};
+
 export const send = async (coinObj, activeUser, address, amount, passthrough) => {
   try {
     /** @type {BigInt} */
@@ -14,25 +23,30 @@ export const send = async (coinObj, activeUser, address, amount, passthrough) =>
 
     /** @type {BigInt} */
     const gasLimit = passthrough.params.gasLimit;
+    const confirmedFee = passthrough.params.networkFeeChoice
+      ? confirmedPlainSendFee(passthrough.params) : null;
 
     const maxFeeAllowed = maxFeePerGas * gasLimit;
 
     const Web3Provider = getWeb3ProviderForNetwork(coinObj.network)
     
-    const privKey = await requestPrivKey(coinObj.id, ERC20);
+    const privKey = await requestPrivKey(coinObj.id, ERC20, passthrough.requestContext);
     const contract = Web3Provider.getContract(coinObj.currency_id);
-    const currentMaxFeePerGas = (await Web3Provider.InfuraProvider.getFeeData()).maxFeePerGas;
+    const currentMaxFeePerGas = confirmedFee ? maxFeePerGas : (await Web3Provider.InfuraProvider.getFeeData()).maxFeePerGas;
 
     if (currentMaxFeePerGas == null) throw new Error("Couldn't get current gas price");
 
     const amountBn = ethers.parseUnits(scientificToDecimal(amount.toString()), coinObj.decimals)
-    const signableContract = contract.connect(
-      new ethers.Wallet(ethers.hexlify(privKey), Web3Provider.InfuraProvider)
-    );
+    const signer = new ethers.Wallet(ethers.hexlify(privKey), Web3Provider.InfuraProvider);
+    assertSigner(signer, activeUser.keys[coinObj.id][ERC20].addresses[0]);
+    const signableContract = contract.connect(signer);
     const gasEst = BigInt(await signableContract.transfer.estimateGas(address, amountBn))
     
     const estFee = gasEst * currentMaxFeePerGas;
 
+    if (confirmedFee && gasEst > confirmedFee.gasLimit) {
+      throw new Error('Gas estimate exceeds the confirmed gas limit. Review this transaction again.');
+    }
     if (estFee > maxFeeAllowed) {
       throw new Error("Estimated fee exceeds maximum fee calculated in confirm step. Try sending again to recalculate fee.")
     }
@@ -41,11 +55,12 @@ export const send = async (coinObj, activeUser, address, amount, passthrough) =>
       () => signableContract.transfer(
         address,
         amountBn,
-        { gasLimit: gasLimit, maxFeePerGas: maxFeePerGas }
+        { gasLimit: gasLimit, maxFeePerGas: maxFeePerGas, ...(confirmedFee ? {maxPriorityFeePerGas: confirmedFee.maxPriorityFeePerGas} : {}) }
       ),
       () => signableContract.balanceOf.staticCall(
         signableContract.runner.address, { blockTag: 'pending' },
       ),
+      passthrough.beforeSend,
     );
     
     return {
@@ -70,7 +85,8 @@ export const send = async (coinObj, activeUser, address, amount, passthrough) =>
       },
     };
   } catch(e) {
-    if (e.ambiguousBroadcast === true) throw e;
+    // The profile was locked, closed or switched: nothing was signed or sent.
+    if (e.ambiguousBroadcast === true || e.code === 'SESSION_CHANGED') throw e;
 
     return {
       err: true,
@@ -79,12 +95,13 @@ export const send = async (coinObj, activeUser, address, amount, passthrough) =>
   }
 }
 
-export const sendBridgeTransfer = async (coinObj, [reserveTransfer, transferOptions], approvalParams, maxGasPrice) => {
+export const sendBridgeTransfer = async (coinObj, [reserveTransfer, transferOptions], approvalParams, maxGasPrice, {beforeSend, requestContext, fromAddress} = {}) => {
   try {
     const Web3Provider = getWeb3ProviderForNetwork(coinObj.network);
 
-    const privKey = await requestPrivKey(coinObj.id, coinObj.proto);
+    const privKey = await requestPrivKey(coinObj.id, coinObj.proto, requestContext);
     const signer = new ethers.Wallet(ethers.hexlify(privKey), Web3Provider.InfuraProvider);
+    if (fromAddress) assertSigner(signer, fromAddress);
     const maxFeePerGas = (await Web3Provider.InfuraProvider.getFeeData()).maxFeePerGas;
 
     if (maxFeePerGas == null) throw new Error("Couldn't get current gas price");
@@ -112,6 +129,7 @@ export const sendBridgeTransfer = async (coinObj, [reserveTransfer, transferOpti
 
       // Some tokens require approval amount to be zero before approval is allowed
       if (BRIDGE_APPROVAL_ZERO_OUT_TOKENS.some(x => (x.toLowerCase() === coinObj.currency_id.toLowerCase()))) {
+        if (beforeSend) await beforeSend({step: 'clear-token-approval'});
         const zeroOutApproval = await contract.approve(delegatorContractAddress, "0", approvalOptions);
         const zeroOutReply = await zeroOutApproval.wait();
 
@@ -120,6 +138,7 @@ export const sendBridgeTransfer = async (coinObj, [reserveTransfer, transferOpti
         }
       }
 
+      if (beforeSend) await beforeSend({step: 'approve-token'});
       const approval = await contract.approve(delegatorContractAddress, approvalAmount, approvalOptions);
       const reply = await approval.wait();
 
@@ -131,6 +150,7 @@ export const sendBridgeTransfer = async (coinObj, [reserveTransfer, transferOpti
     const response = await sendWithBalanceCheck(
       () => delegatorContract.sendTransfer(reserveTransfer, transferOptions),
       getBalance,
+      beforeSend,
     );
     
     return {
@@ -140,7 +160,8 @@ export const sendBridgeTransfer = async (coinObj, [reserveTransfer, transferOpti
       },
     };
   } catch(e) {
-    if (e.ambiguousBroadcast === true) throw e;
+    // The profile was locked, closed or switched: nothing was signed or sent.
+    if (e.ambiguousBroadcast === true || e.code === 'SESSION_CHANGED') throw e;
 
     return {
       err: true,

@@ -1,6 +1,9 @@
-export const sendWithBalanceCheck = async (send, getBalance) => {
+// beforeSend (optional): the caller's last check. It runs right before the send; when it throws, nothing
+// was sent and its error goes to the caller as it is.
+export const sendWithBalanceCheck = async (send, getBalance, beforeSend) => {
   // Capture a fresh balance before submitting anything to the network.
   const balanceBefore = await getBalance();
+  if (beforeSend) await beforeSend({step: 'transfer'});
 
   try {
     return await send();
