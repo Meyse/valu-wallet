@@ -8,7 +8,7 @@ import LineIcon from './icons';
 import {AddressSheet, isName, OwnRows, SavedRows, SavedSheet} from './addressSheets';
 import RecipientField from './RecipientField';
 import {ROUTES} from './routes';
-import TransferPage from './TransferPage';
+import TransferPage, {useTypingRoom} from './TransferPage';
 import {useTransfer} from './TransferContext';
 import {useAfterDismiss} from '../components/useAfterDismiss';
 import {Chip, RadioMark, RecipientPill, SectionTitle} from './ui';
@@ -56,14 +56,16 @@ export default function SendRecipient({navigation}) {
   };
   const more = advancedMenu(send.source, () => navigation.navigate(ROUTES.ADVANCED));
   const nobody = text && !recipient.checking && send.source && !canReach(send.source, text) && !recipient.problem;
+  const typing = useTypingRoom();
+  const button = <ValuButton label="Continue" onPress={go} disabled={!recipient.canContinue || !send.source || Boolean(nobody)} loading={recipient.checking} style={wide} testID="transfer-continue" />;
   return (
     <TransferPage
       title="Transfer"
-      mode={mode}
+      mode={typing ? undefined : mode}
       onMode={setMode}
       onClose={onClose}
       more={more}
-      footer={<ValuButton label="Continue" onPress={go} disabled={!recipient.canContinue || !send.source || Boolean(nobody)} loading={recipient.checking} style={wide} testID="transfer-continue" />}
+      footer={typing ? undefined : button}
       testID="transfer-recipient">
       <RecipientField text={text} onChange={send.setRecipient} recipient={send.source ? recipient : NO_COIN(text)} route={entry.coinId ? send.route : null} onScan={scanRecipient} />
       {lists ? (
@@ -90,6 +92,7 @@ export default function SendRecipient({navigation}) {
           <Chip leading={<LineIcon name="book" size={20} />} label="Save to address book" onPress={() => setDraft({label: '', address: text})} testID="transfer-save" />
         </View>
       ) : null}
+      {typing ? <View style={styles.inline}>{button}</View> : null}
       <SavedSheet
         visible={savedOpen}
         onClose={() => setSavedOpen(false)}
@@ -120,5 +123,6 @@ export const advancedMenu = (source, onPress) => (source && /^(vrpc|eth|erc20)/.
 const styles = StyleSheet.create({
   found: {marginTop: 16, flexDirection: 'row', gap: 12, alignItems: 'center'},
   fill: {flex: 1},
+  inline: {marginTop: 16},
   save: {marginTop: 16, marginLeft: 40, alignItems: 'flex-start'},
 });

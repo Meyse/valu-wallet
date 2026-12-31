@@ -206,11 +206,13 @@ export function FactRow({icon, label, value, tone, note, end, loud = false, onPr
 export function Message({kind = 'error', children, busy = false, style, testID}) {
   const styles = useStyles();
   const colors = useColors();
+  // Large text needs the whole width: the colour and the words say enough without the picture.
+  const stacked = useStacked();
   if (!children) return null;
   const color = kind === 'error' ? 'error' : kind === 'warning' ? 'highlight' : 'textSecondary';
   return (
-    <View style={[styles.message, style]} accessible accessibilityRole={kind === 'info' ? undefined : 'alert'} accessibilityLabel={String(children)} accessibilityLiveRegion="polite" testID={testID}>
-      {busy ? <ActivityIndicator size="small" color={colors.textSecondary} /> : <LineIcon name={kind === 'warning' ? 'warn' : 'info'} size={18} color={color} />}
+    <View style={[styles.message, stacked && styles.messageWide, style]} accessible accessibilityRole={kind === 'info' ? undefined : 'alert'} accessibilityLabel={String(children)} accessibilityLiveRegion="polite" testID={testID}>
+      {busy ? <ActivityIndicator size="small" color={colors.textSecondary} /> : stacked ? null : <LineIcon name={kind === 'warning' ? 'warn' : 'info'} size={18} color={color} />}
       <Text style={[type.bodySmall, styles.messageText, kind === 'error' ? styles.bad : kind === 'warning' ? styles.warn : styles.quiet]}>{children}</Text>
     </View>
   );
@@ -223,7 +225,6 @@ export function RecipientPill({title, sub, icon = 'person', verusId = false, spo
   const styles = useStyles();
   const body = (
     <>
-      {verusId ? <GradientOutline radius={29} width={3} /> : null}
       <Disc icon={icon} size={32} />
       <View style={styles.rowTexts}>
         <Text style={[type.body, styles.text]} numberOfLines={1} ellipsizeMode="middle">
@@ -233,24 +234,30 @@ export function RecipientPill({title, sub, icon = 'person', verusId = false, spo
       </View>
     </>
   );
+  // Over the pill, not in it: the pill cuts its ripple at its edge, and would cut the ring too.
+  const ring = verusId ? <GradientOutline radius={29} width={3} /> : null;
   const box = [styles.pill, !verusId && styles.pillEdge];
   const name = ['To', ...(spoken ? [spoken, icon === 'scan' ? sub : null] : [title, sub])].filter(Boolean).join(', ');
   if (!onPress) {
     return (
       <View style={box} accessible accessibilityLabel={name} testID={testID}>
         {body}
+        {ring}
       </View>
     );
   }
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={name} accessibilityHint="Changes the recipient" testID={testID} android_ripple={RIPPLE} style={({pressed}) => [rippleClip, box, pressedStyle(pressed, styles.pressed)]}>
-      {body}
-    </Pressable>
+    <View>
+      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={name} accessibilityHint="Changes the recipient" testID={testID} android_ripple={RIPPLE} style={({pressed}) => [rippleClip, box, pressedStyle(pressed, styles.pressed)]}>
+        {body}
+      </Pressable>
+      {ring}
+    </View>
   );
 }
 
-// A round-ended button with a soft fill: a coin, "Save to address book", MAX.
-export function Chip({label, leading, trailing, onPress, small = false, disabled = false, accessibilityLabel, testID}) {
+// A round-ended button with a soft fill: a coin, "Save to address book", MAX. low: on a page with little height.
+export function Chip({label, leading, trailing, onPress, small = false, low = false, disabled = false, accessibilityLabel, testID}) {
   const {RIPPLE} = useRipples();
   const styles = useStyles();
   return (
@@ -262,7 +269,7 @@ export function Chip({label, leading, trailing, onPress, small = false, disabled
       hitSlop={small ? 12 : 4}
       testID={testID}
       android_ripple={disabled ? undefined : RIPPLE}
-      style={({pressed}) => [rippleClip, styles.chip, small && styles.chipSmall, disabled && styles.off, !disabled && pressedStyle(pressed, styles.pressed)]}>
+      style={({pressed}) => [rippleClip, styles.chip, small && styles.chipSmall, low && styles.chipLow, disabled && styles.off, !disabled && pressedStyle(pressed, styles.pressed)]}>
       {leading}
       <Text style={[small ? styles.chipSmallText : type.bodyStrong, styles.text, styles.shrink]}>{label}</Text>
       {trailing}
@@ -412,11 +419,13 @@ const useStyles = themedStyles(colors => ({
   fact: {flexDirection: 'row', alignItems: 'center', gap: 16, minHeight: 60, paddingVertical: 12, paddingHorizontal: 16},
   factRule: {position: 'absolute', top: 0, left: 16, right: 16, height: StyleSheet.hairlineWidth, backgroundColor: colors.border},
   message: {flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingHorizontal: 12, paddingTop: 10},
+  messageWide: {paddingHorizontal: 0},
   messageText: {flex: 1, lineHeight: 18},
   pill: {flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 58, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 29},
   pillEdge: {borderWidth: 1, borderColor: colors.border},
   chip: {flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, borderRadius: 20, paddingVertical: 4, paddingHorizontal: 10, backgroundColor: colors.fillIconButton, maxWidth: '100%'},
   chipSmall: {minHeight: 24, paddingVertical: 2, paddingHorizontal: 10, borderRadius: 12},
+  chipLow: {minHeight: 36},
   chipSmallText: {fontFamily: fonts.semibold, fontSize: 12, lineHeight: 16},
   search: {flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, borderRadius: 24, paddingHorizontal: 14, backgroundColor: colors.fillIconButton, marginBottom: 12},
   input: {flex: 1, color: colors.text, padding: 0, minHeight: 44},

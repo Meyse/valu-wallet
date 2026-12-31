@@ -804,7 +804,13 @@ describe('what stays, and what a change clears', () => {
     expect(ui.text('transfer-convert-to')).toBe('To | Robert');
     await ui.press('transfer-side-send');
     await manage();
+    // Nothing goes without a yes.
     await ui.press('transfer-address-remove');
+    expect(ui.text('transfer-address-sheet')).toContain('Remove Robert?');
+    expect(book.deleteAddressFromBook).not.toHaveBeenCalled();
+    await ui.press('transfer-address-keep');
+    await ui.press('transfer-address-remove');
+    await ui.press('transfer-address-remove-confirm');
     await settle(500);
     expect(value('transfer-to')).toBe('');
     expect(ui.off('transfer-continue')).toBe(true);

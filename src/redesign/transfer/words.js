@@ -12,7 +12,9 @@ export const sourceSub = (source, sources = []) =>
   ]
     .filter(Boolean)
     .join(' ');
-export const ownTitle = (own, all = []) => (!own ? null : own.name ?? (all.filter(o => !o.name).length > 1 ? shortAddress(own.address) : 'Main address'));
+const isEthereum = own => /^0x/i.test(own.address);
+// "Main address", or the address itself when more of that kind have no name.
+export const ownTitle = (own, all = []) => (!own ? null : own.name ?? (all.filter(o => !o.name && isEthereum(o) === isEthereum(own)).length > 1 ? shortAddress(own.address) : 'Main address'));
 
 export const coinText = (amount, ticker, hidden = false) => `${hidden ? HIDDEN : amountText(amount)} ${ticker}`;
 // A fee has up to 18 decimals. Eight show, rounded up: it never costs more than the text says.
@@ -38,8 +40,13 @@ export const changedText = (changes, verb) => {
 // A problem as the screen says it: with balances hidden, without how much there is.
 export const problemText = (problem, hidden = false) => (hidden && problem.masked) || problem.message;
 
+// The same where there is little room: large text, or a short phone.
+export const briefText = (problem, brief) => (brief && problem?.short) || problem?.message;
+
 // Another session of this app still ends its send. This page cannot see that one.
 export const BUSY_TEXT = 'An earlier payment is still being sent, so this one was not sent. Try again in a few minutes.';
+// The words of a payment, for a conversion.
+export const forKind = (text, converts) => (converts ? text.replace('another send', 'another conversion').replace('before you send again', 'before you convert again') : text);
 // The session ended while its payment was on the way to the network: its result shows nowhere.
 export const LOST_TEXT = 'The wallet was locked or another profile was opened while this payment was being sent. It may have been sent. Check your transaction history before you send again.';
 // Next to an approval that went out, "Nothing was sent" is not true.

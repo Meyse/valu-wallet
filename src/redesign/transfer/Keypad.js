@@ -15,7 +15,8 @@ const REPEAT_AFTER_MS = 400;
 const REPEAT_MS = 90;
 
 // onPage: the keys are on the page or the sheet itself, not on a grey tray or card.
-export default function Keypad({onKey, onPage = false}) {
+// compact: lower keys, closer together (TransferPage.js useCompact).
+export default function Keypad({onKey, onPage = false, compact = false}) {
   const styles = useStyles();
   const repeat = useRef(null);
   const latest = useRef(onKey);
@@ -26,14 +27,15 @@ export default function Keypad({onKey, onPage = false}) {
   };
   useEffect(() => stop, []);
   return (
-    <View style={styles.pad}>
+    <View style={[styles.pad, compact && styles.close]}>
       {ROWS.map(row => (
-        <View key={row[0]} style={styles.row}>
+        <View key={row[0]} style={[styles.row, compact && styles.close]}>
           {row.map(key => (
             <Key
               key={key}
               name={key}
               onPage={onPage}
+              compact={compact}
               onPress={() => latest.current(key)}
               // A long press on Delete goes on deleting.
               onLongPress={
@@ -53,13 +55,13 @@ export default function Keypad({onKey, onPage = false}) {
   );
 }
 
-function Key({name, onPage, onPress, onLongPress, onPressOut}) {
+function Key({name, onPage, compact, onPress, onLongPress, onPressOut}) {
   const {RIPPLE} = useRipples();
   const styles = useStyles();
   const light = useScheme() === 'light';
   const {height} = useWindowDimensions();
   const plain = name === 'delete';
-  const low = Platform.OS === 'ios' && height < 700;
+  const low = compact || (Platform.OS === 'ios' && height < 700);
   return (
     <Pressable
       onPress={onPress}
@@ -68,7 +70,7 @@ function Key({name, onPage, onPress, onLongPress, onPressOut}) {
       delayLongPress={REPEAT_AFTER_MS}
       accessibilityRole="button"
       accessibilityLabel={NAMES[name] ?? name}
-      hitSlop={3}
+      hitSlop={compact ? 2 : 3}
       testID={`key-${name}`}
       android_ripple={RIPPLE}
       style={({pressed}) => [rippleClip, styles.key, low && styles.keyLow, !plain && (!light ? styles.keyDark : onPage ? styles.keyOnPage : styles.keyLight), pressedStyle(pressed, styles.pressed)]}>
@@ -154,6 +156,7 @@ export const AmountField = forwardRef(function AmountField({value, onChange, max
 const useStyles = themedStyles(colors => ({
   pad: {alignSelf: 'stretch', gap: 6},
   row: {flexDirection: 'row', gap: 6},
+  close: {gap: 4},
   key: {flex: 1, minHeight: 48, borderRadius: 10, alignItems: 'center', justifyContent: 'center'},
   keyDark: {backgroundColor: colors.surfaceRaised},
   keyLight: {backgroundColor: colors.surface},

@@ -27,7 +27,7 @@ import TransferPage, {useCramped} from './TransferPage';
 import {useTransfer} from './TransferContext';
 import {Card, Disc, FactRow, IconButton, Logo, Message, Paragraph, Skeleton, TextButton} from './ui';
 import LineIcon from './icons';
-import {BUSY_TEXT, changedText, coinText, feeAmount, feeText, LOST_TEXT, NOT_CONFIRMED, problemText, sourceTitle, withoutNothingSent} from './words';
+import {BUSY_TEXT, changedText, coinText, feeAmount, feeText, forKind, LOST_TEXT, NOT_CONFIRMED, problemText, sourceTitle, withoutNothingSent} from './words';
 
 const VERB = {send: 'Send', convert: 'Convert', preconvert: 'Convert at launch', burn: 'Burn'};
 const WORKING = {send: 'Sending…', convert: 'Converting…', preconvert: 'Converting…', burn: 'Burning…'};
@@ -88,7 +88,7 @@ export default function Review({navigation}) {
       publishDone({kind: 'sent', review: sent, txid: result.txid, label: labelOf(sent.to.address, sent.to.name)});
       onClose();
     } else if (result.status === 'unclear') {
-      setUnclear({txid: result.txid, message: result.problem.message, coinId: sent.pay.coinId});
+      setUnclear({txid: result.txid, message: forKind(result.problem.message, sent.mode === 'convert'), coinId: sent.pay.coinId});
       navigation.reset({index: 0, routes: [{name: ROUTES.UNCLEAR}]});
     } else if (result.status === 'changed') {
       prepared.show(result.review);
@@ -113,7 +113,7 @@ export default function Review({navigation}) {
     const step = seen.current;
     seen.current = null;
     if (step === 'sending') {
-      setUnclear({txid: null, message: LOST_TEXT, coinId: running.current.pay.coinId});
+      setUnclear({txid: null, message: forKind(LOST_TEXT, running.current.mode === 'convert'), coinId: running.current.pay.coinId});
       navigation.reset({index: 0, routes: [{name: ROUTES.UNCLEAR}]});
       return;
     }
@@ -494,8 +494,8 @@ export function Failure({icon = 'info', tone = 'error', title, message, actions,
       <Text style={[type.bodyLarge, styles.quiet, styles.center]} accessibilityLiveRegion="polite">
         {message}
       </Text>
-      {children}
-      <View style={styles.actions}>{actions}</View>
+      {children ? <View style={styles.more}>{children}</View> : null}
+      {actions ? <View style={styles.actions}>{actions}</View> : null}
     </View>
   );
 }
@@ -519,5 +519,7 @@ const useStyles = themedStyles(colors => ({
   total: {alignSelf: 'stretch', marginHorizontal: Platform.OS === 'android' ? -4 : -24},
   toHead: {alignItems: 'center', gap: 8, paddingBottom: 16},
   failure: {flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 24},
+  // With the gap of the box: 16 under the text.
+  more: {alignSelf: 'stretch', paddingTop: 6},
   actions: {alignSelf: 'stretch', alignItems: 'center', gap: 8, paddingTop: 16},
 }));

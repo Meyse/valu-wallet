@@ -12,11 +12,11 @@ import Keypad, {AmountField} from './Keypad';
 import {ROUTES} from './routes';
 import {advancedMenu, wide} from './SendRecipient';
 import {CoinSheet, NetworkSheet} from './sheets';
-import TransferPage, {useCramped} from './TransferPage';
+import TransferPage, {useCompact, useCramped} from './TransferPage';
 import {useTransfer} from './TransferContext';
 import {Card, Chip, HIDDEN, Line, Logo, Message, RecipientPill} from './ui';
 import LineIcon from './icons';
-import {coinText, sourceTitle} from './words';
+import {briefText, coinText, sourceTitle} from './words';
 
 // The entry in the other unit, under the big amount: "$228.52", "1093.99 VRSC".
 export const otherUnit = ({check, fiat, source, money, hidden}) => {
@@ -30,6 +30,7 @@ export default function SendAmount({navigation}) {
   const {source, network, networks, route, recipient, check, money, hidden, fiat, maximum} = send;
   const styles = useStyles();
   const cramped = useCramped();
+  const compact = useCompact();
   const {width} = useWindowDimensions();
   const field = useRef(null);
   const [sheet, setSheet] = useState(null);
@@ -101,7 +102,7 @@ export default function SendAmount({navigation}) {
     send.takeMaximum();
     field.current?.toEnd();
   };
-  const pad = <Keypad onKey={key} onPage={cramped} />;
+  const pad = <Keypad onKey={key} onPage={cramped} compact={compact} />;
   const most = <Maximum row={cramped} maximum={maximum} balance={source ? coinText(source.balance, ticker, hidden) : ''} onPress={takeAll} />;
   const name = labelOf(send.recipientText, recipient.address) ?? recipient.name;
   const address = recipient.address ?? send.recipientText;
@@ -136,14 +137,14 @@ export default function SendAmount({navigation}) {
       }
       testID="transfer-amount">
       {cramped ? null : pill}
-      <View style={styles.big}>
+      <View style={[styles.big, cramped && styles.bigCramped, compact && styles.bigCompact]}>
         {cramped ? null : coin}
         <View style={styles.amountRow}>
-          <AmountField ref={field} value={send.text} onChange={send.setText} maxDecimals={fiat ? 2 : send.decimals} size={cramped ? 48 : 64} room={usable} prefix={fiat ? money.format(1)?.replace(/[\d.,\s]/g, '') ?? '' : ''} label={`Amount in ${fiat ? money.currency : ticker}`} testID="transfer-amount-field" />
+          <AmountField ref={field} value={send.text} onChange={send.setText} maxDecimals={fiat ? 2 : send.decimals} size={cramped || compact ? 48 : 64} room={usable} prefix={fiat ? money.format(1)?.replace(/[\d.,\s]/g, '') ?? '' : ''} label={`Amount in ${fiat ? money.currency : ticker}`} testID="transfer-amount-field" />
           {cramped ? null : most}
         </View>
         {cramped ? null : <UnitSwitch form={send} field={field} />}
-        <Message testID="transfer-amount-error">{check.problem?.message ?? (recipient.checking ? null : recipient.problem?.message) ?? (send.fee.problem ? send.fee.problem.message : null)}</Message>
+        <Message testID="transfer-amount-error">{briefText(check.problem, cramped || compact) ?? (recipient.checking ? null : recipient.problem?.message) ?? (send.fee.problem ? send.fee.problem.message : null)}</Message>
         <Message kind="info" testID="transfer-amount-waiting">{check.problem ? null : send.waits}</Message>
         <Message kind="warning" testID="transfer-amount-notice">{send.notice}</Message>
         {/* Short phone or large text: the keys right under the amount, so both show at once; the rest follows. */}
@@ -213,6 +214,9 @@ export function UnitSwitch({form, field}) {
 const useStyles = themedStyles(colors => ({
   quiet: {color: colors.textSecondary},
   big: {flexGrow: 1, justifyContent: 'center', paddingVertical: 16, paddingHorizontal: 8, gap: 6},
+  // Large text: the amount, what is wrong with it and the first keys show together.
+  bigCramped: {justifyContent: 'flex-start', paddingVertical: 0, paddingHorizontal: 0},
+  bigCompact: {paddingVertical: 8},
   coinRow: {alignItems: 'flex-start'},
   amountRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
   maximum: {alignItems: 'flex-end', gap: 4, maxWidth: 160},

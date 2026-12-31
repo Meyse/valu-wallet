@@ -108,11 +108,13 @@ const KEYBOARD_LEAVE_MS = 450;
 // onDismiss: once the sheet is gone (the next sheet may open then; components/useAfterDismiss.js).
 // onBack: Android Back, when it steps back inside the sheet instead of closing it (default onClose).
 // tightCardStyle: added to cardStyle while the content has its tight form (keyboard open, short phone).
+// aboveKeyboard: with `fit`, and the keyboard open, the content is at most as high as the room above it, also at the
+// default text size (a sheet with text fields and pinned buttons).
 // eslint-disable-next-line no-unused-vars
 // title: the name of a sheet that shows no title (Backup "Choose a way"): a header for screen
 // readers only, the first element of the sheet. Not with `fit` (iOS: see grabberSpace below).
 const SHEET_MIN_CONTENT = 72;
-export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe = true, holdsAction = false, fit = false, ownScroll = false, cardStyle, tightCardStyle, title, children, testID}) {
+export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe = true, holdsAction = false, fit = false, aboveKeyboard = false, ownScroll = false, cardStyle, tightCardStyle, title, children, testID}) {
   const styles = useStyles();
   // Android below API 35 (not edge to edge): every sheet is drawn, the system sheet would not rise
   // above the keyboard there (sheetKind.js).
@@ -133,7 +135,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   const open = !!visible && !gone;
   const screenId = `${id}-${round}`;
   const latest = useRef({});
-  latest.current = {onClose, onBack, onDismiss, dismissible, screenId, drawn, largeText: fontScale > 1};
+  latest.current = {onClose, onBack, onDismiss, dismissible, screenId, drawn, largeText: fontScale > 1 || aboveKeyboard};
   // Android system sheet: the presentation that the stack shows (it is on the screen or slides in).
   const shown = useRef(null);
   // Android drawn sheet: a touch ended on the sheet and its commit has not come yet. The touch can
@@ -317,7 +319,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
     // The floor (was 120) is less than the handle row and one line of content: a small phone at
     // maximum display size and 200 % text has less than 120 left above the keyboard, and a content
     // higher than that room went behind the keyboard. The content scrolls inside what is left.
-    return Math.max(SHEET_MIN_CONTENT, room - (tightForm || fontScale > 1 ? keyboardHeight : 0));
+    return Math.max(SHEET_MIN_CONTENT, room - (tightForm || fontScale > 1 || aboveKeyboard ? keyboardHeight : 0));
   };
   const renderContent = (tightForm, limit = limitFor(tightForm, keyboard), bottom = insets.bottom) => (
     // collapsable={false}: a list inside the sheet must not become a direct child of the system

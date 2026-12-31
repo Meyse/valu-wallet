@@ -188,6 +188,9 @@ const canonicalKey = option => {
   return ticker === 'VETH' ? 'ETH' : ticker || option.id;
 };
 
+// A Verus network is faster and cheaper than Ethereum, and the one of the coin itself comes first.
+const rankOf = network => (network.networkId === '.eth' ? 2 : network.sameNetwork ? 0 : 1);
+
 const allRoutes = target => [...(target?.routes ?? []), ...(target?.networks ?? []).flatMap(n => n.routes)];
 // Before its launch: every way to it is a pre-conversion.
 export const isPrelaunchTarget = target => {
@@ -239,7 +242,7 @@ export const conversionTargets = (source, paths) => {
         name: own ? own.name : CANONICAL[key] ?? face.name,
         ticker: own ? own.ticker : key === 'BRIDGE' ? 'Bridge.vETH' : key === 'TBTC' ? 'tBTC' : key,
         routes: own ? own.routes : [],
-        networks,
+        networks: [...networks].sort((a, b) => rankOf(a) - rankOf(b)),
       };
       return {...target, isPrelaunch: isPrelaunchTarget(target)};
     })

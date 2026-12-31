@@ -1,4 +1,4 @@
-// Every problem of a send or a conversion, as {kind, message, field?, masked?, ...}. The screen picks its place
+// Every problem of a send or a conversion, as {kind, message, field?, masked?, short?, ...}. The screen picks its place
 // and its button by `kind`; `message` is the sentence for the user. A raw text of a library or a node
 // never passes: it can hold an address, and nobody can act on it.
 import {isConnectionErrorMessage, CONNECTION_FAILED_MESSAGE, OFFLINE_NOTHING_SENT_MESSAGE, BROADCAST_STATUS_UNKNOWN_MESSAGE} from '../../../utils/network/connectionErrors';

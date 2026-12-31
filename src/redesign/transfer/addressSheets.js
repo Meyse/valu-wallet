@@ -1,6 +1,6 @@
 // The sheets about addresses: saved ones, "Add address", the own ones and "Someone else" of a conversion, the memo.
 import React, {useEffect, useState} from 'react';
-import {View} from 'react-native';
+import {Keyboard, View} from 'react-native';
 import {useSelector} from 'react-redux';
 import {deleteAddressFromBook, saveAddressToBook, updateAddressInBook} from '../../actions/actions/addressBook/dispatchers/addressBook';
 import {ADDRESS_TYPE as BOOK_TYPE, ADDRESS_TYPE_LABELS, detectAddressType} from '../../utils/constants/addressBook';
@@ -11,7 +11,7 @@ import {ADDRESS_TYPE, addressTypeOf, checkMemo, shortAddress, useRecipient} from
 import PartSheet from './PartSheet';
 import RecipientField from './RecipientField';
 import {Empty} from './sheets';
-import {Card, Disc, IconButton, LabelField, ListRow, Logo, Message, SearchField, TextButton} from './ui';
+import {Card, Disc, IconButton, LabelField, ListRow, Logo, Message, Paragraph, SearchField, TextButton} from './ui';
 import {ownTitle} from './words';
 
 const SEARCH_FROM = 7;
@@ -41,20 +41,25 @@ export function SavedRows({entries, chosen, onPick, chevron = false}) {
 export function OwnRows({own, chosen, onPick, label}) {
   return (
     <Card>
-      {own.map((o, i) => (
-        <ListRow
-          key={o.address}
-          first={i === 0}
-          leading={o.name ? <Disc icon="person" /> : <Logo of={{logoId: /^0x/.test(o.address) ? 'ETH' : 'VRSC'}} />}
-          title={ownTitle(o, own)}
-          sub={o.name ? null : shortAddress(o.address)}
-          label={[label, ownTitle(o, own), o.name ? null : shortAddress(o.address)].filter(Boolean).join(', ')}
-          radio
-          chosen={o.address === chosen}
-          onPress={() => onPick(o)}
-          testID={`transfer-own-${i}`}
-        />
-      ))}
+      {own.map((o, i) => {
+        const title = ownTitle(o, own);
+        // The address under its name, never under itself.
+        const sub = o.name || title === shortAddress(o.address) ? null : shortAddress(o.address);
+        return (
+          <ListRow
+            key={o.address}
+            first={i === 0}
+            leading={o.name ? <Disc icon="person" /> : <Logo of={{logoId: /^0x/.test(o.address) ? 'ETH' : 'VRSC'}} />}
+            title={title}
+            sub={sub}
+            label={[label, title, sub].filter(Boolean).join(', ')}
+            radio
+            chosen={o.address === chosen}
+            onPress={() => onPick(o)}
+            testID={`transfer-own-${i}`}
+          />
+        );
+      })}
     </Card>
   );
 }
@@ -85,14 +90,17 @@ export function AddressSheet({draft, onChange, onClose, onDismiss, onScan, onCha
   const [shown, setShown] = useState(draft);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [removes, setRemoves] = useState(false);
   useEffect(() => {
     if (draft) setShown(draft);
     else {
+      setRemoves(false);
       setBusy(false);
       setError(null);
     }
   }, [draft]);
   const {id, label = '', address = ''} = draft ?? shown ?? {};
+  const kept = id ? book?.find(e => e.id === id) : null;
   const text = address.trim();
   const problem = bookAddressProblem(text);
   const kind = text && !problem ? ADDRESS_TYPE_LABELS[bookType(text)] ?? null : null;
@@ -101,7 +109,7 @@ export function AddressSheet({draft, onChange, onClose, onDismiss, onScan, onCha
     onChange({...draft, ...next});
   };
   const changed = async (work, after) => {
-    const before = book?.find(e => e.id === id)?.address;
+    const before = kept?.address;
     await work;
     if (before != null && before !== after) onChanged?.(before, after);
   };
@@ -122,30 +130,54 @@ export function AddressSheet({draft, onChange, onClose, onDismiss, onScan, onCha
     run(() => (id ? changed(updateAddressInBook(id, entry, accountHash), text) : saveAddressToBook(entry, accountHash)), 'The address could not be saved. Try again.');
   };
   const remove = () => run(() => changed(deleteAddressFromBook(id, accountHash), ''), 'The address could not be removed. Try again.');
+  const askRemove = () => {
+    Keyboard.dismiss();
+    setError(null);
+    setRemoves(true);
+  };
+  // The question of the removal is a step of the same sheet (as "Remove profile" in accounts/).
   return (
     <PartSheet
       visible={draft != null}
       onClose={onClose}
       onDismiss={onDismiss}
-      title={id ? 'Edit address' : 'Add address'}
-      buttons={[
-        {label: 'Save', onPress: save, loading: busy, disabled: !label.trim() || !text || problem != null, testID: 'transfer-address-save'},
-        {label: 'Cancel', onPress: onClose, disabled: busy, testID: 'transfer-address-cancel'},
-      ]}
+      onBack={removes && !busy ? () => setRemoves(false) : undefined}
+      step={removes ? 'remove' : 'edit'}
+      title={removes ? `Remove ${kept?.label || shortAddress(kept?.address)}?` : id ? 'Edit address' : 'Add address'}
+      buttons={
+        removes
+          ? [
+              {label: 'Keep address', onPress: () => setRemoves(false), disabled: busy, testID: 'transfer-address-keep'},
+              {label: 'Remove', variant: 'danger', onPress: remove, loading: busy, testID: 'transfer-address-remove-confirm'},
+            ]
+          : [
+              {label: 'Save', onPress: save, loading: busy, disabled: !label.trim() || !text || problem != null, testID: 'transfer-address-save'},
+              {label: 'Cancel', onPress: onClose, disabled: busy, testID: 'transfer-address-cancel'},
+            ]
+      }
       testID="transfer-address-sheet">
-      <LabelField label="Label" value={label} onChangeText={value => change({label: value})} inputProps={{autoCapitalize: 'words', editable: !busy, maxLength: 60}} testID="transfer-address-label" />
-      <LabelField
-        label="Address"
-        value={address}
-        onChangeText={value => change({address: value})}
-        inputProps={{editable: !busy}}
-        end={onScan ? <IconButton icon="scan" label="Scan QR code" onPress={() => onScan(draft)} /> : null}
-        error={text.length > 9 || text.startsWith('@') ? problem : null}
-        testID="transfer-address-address"
-      />
-      {kind ? <Good>{kind}</Good> : null}
-      <Message>{error}</Message>
-      {id ? <TextButton label="Remove this address" center onPress={remove} testID="transfer-address-remove" /> : null}
+      {removes ? (
+        <>
+          <Paragraph>This removes the address from your address book.</Paragraph>
+          <Message>{error}</Message>
+        </>
+      ) : (
+        <>
+          <LabelField label="Label" value={label} onChangeText={value => change({label: value})} inputProps={{autoCapitalize: 'words', editable: !busy, maxLength: 60}} testID="transfer-address-label" />
+          <LabelField
+            label="Address"
+            value={address}
+            onChangeText={value => change({address: value})}
+            inputProps={{editable: !busy}}
+            end={onScan ? <IconButton icon="scan" label="Scan QR code" onPress={() => onScan(draft)} /> : null}
+            error={text.length > 9 || text.startsWith('@') ? problem : null}
+            testID="transfer-address-address"
+          />
+          {kind ? <Good>{kind}</Good> : null}
+          <Message>{error}</Message>
+          {id ? <TextButton label="Remove this address" center onPress={askRemove} testID="transfer-address-remove" /> : null}
+        </>
+      )}
     </PartSheet>
   );
 }

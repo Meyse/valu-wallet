@@ -3,7 +3,7 @@
 // bar with its Liquid Glass buttons; before it this file draws the row. Android: a Material 3
 // full-screen page, with the title at the left and the switch as segmented buttons under it.
 import React, {useContext, useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {Keyboard, Platform, Pressable, ScrollView, View, useWindowDimensions} from 'react-native';
+import {BackHandler, Keyboard, Platform, Pressable, ScrollView, View, useWindowDimensions} from 'react-native';
 import {NavigationContext} from '@react-navigation/native';
 import {HeaderHeightContext} from '@react-navigation/elements';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -26,12 +26,18 @@ const SIDES = [
   {mode: MODE.CONVERT, label: 'Convert'},
 ];
 
-// A short phone or large text: the keypad is part of the content that scrolls, under the amount, so it
-// hides neither the amount nor the button.
+// Large text, or a window with no room for pinned keys and an amount (320 x 569): the keypad is part of the content
+// that scrolls, under the amount, so it hides neither the amount nor the button.
+const NO_ROOM_H = 580;
 export function useCramped() {
   const {height, fontScale} = useWindowDimensions();
-  // An iPhone SE (667) keeps the pinned keys, lower ones (Keypad.js).
-  return height < (IS_ANDROID ? SHORT_SCREEN_H : 640) || fontScale >= STACK_SCALE;
+  return height < (IS_ANDROID ? NO_ROOM_H : 640) || fontScale >= STACK_SCALE;
+}
+// A short Android phone (360 x 640) at normal text size: the keys stay pinned, lower and closer together, and the page
+// above them has less space and a smaller amount. An iPhone SE (667) has lower keys only (Keypad.js).
+export function useCompact() {
+  const {height} = useWindowDimensions();
+  return !useCramped() && IS_ANDROID && height < SHORT_SCREEN_H;
 }
 
 export function ModeSwitch({mode, onChange}) {
@@ -67,6 +73,18 @@ export function ModeSwitch({mode, onChange}) {
   );
 }
 
+// Large text or a very short window with the keyboard open: what is left holds a field and its error, and no more. A page
+// with a field then leaves out the switch and puts its button after the content.
+export function useTypingRoom() {
+  const cramped = useCramped();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const subs = [Keyboard.addListener('keyboardDidShow', () => setOpen(true)), Keyboard.addListener('keyboardDidHide', () => setOpen(false))];
+    return () => subs.forEach(sub => sub.remove());
+  }, []);
+  return IS_ANDROID && cramped && open;
+}
+
 function useKeyboardRoom() {
   const [height, setHeight] = useState(0);
   useEffect(() => {
@@ -96,6 +114,7 @@ export default function TransferPage({title, mode, onMode, onClose, locked = fal
   const insets = useSafeAreaInsets();
   const pageTop = useTopBarTop();
   const keyboard = useKeyboardRoom();
+  const compact = useCompact();
   const systemBar = SYSTEM_BAR && !!navigation;
   const latest = useRef({});
   latest.current = {onClose, onMode, more};
@@ -132,6 +151,15 @@ export default function TransferPage({title, mode, onMode, onClose, locked = fal
 
   // Before iOS 26, and on Android: the menu of `more` is a list under the button.
   const [menu, setMenu] = useState(false);
+  // Android Back closes the list first.
+  useEffect(() => {
+    if (!menu || !IS_ANDROID) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setMenu(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [menu]);
   const pressMore = () => (more?.items ? setMenu(m => !m) : more?.onPress?.());
   const top = systemBar ? null : (
     <View style={[styles.top, {paddingTop: NATIVE_SHEET ? NATIVE_SHEET_TOP : pageTop}]}>
@@ -177,7 +205,7 @@ export default function TransferPage({title, mode, onMode, onClose, locked = fal
           nestedScrollEnabled>
           {children}
         </ScrollView>
-        {footer ? <View style={[styles.footer, tray && keyboard === 0 && styles.tray, {paddingBottom: bottom}]}>{footer}</View> : null}
+        {footer ? <View style={[styles.footer, tray && keyboard === 0 && styles.tray, tray && compact && styles.trayCompact, {paddingBottom: bottom}]}>{footer}</View> : null}
         {menu && more?.items ? (
           <>
             <Pressable style={styles.menuBack} onPress={() => setMenu(false)} accessibilityRole="button" accessibilityLabel="Close menu" />
@@ -224,6 +252,7 @@ const useStyles = themedStyles(colors => ({
   content: {flexGrow: 1, paddingHorizontal: IS_ANDROID ? 20 : 16, paddingTop: 12, paddingBottom: 16},
   footer: {paddingTop: 12, paddingHorizontal: IS_ANDROID ? 24 : 40, gap: 12, alignItems: 'center'},
   tray: {backgroundColor: colors.fillTile, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 8, paddingTop: 16},
+  trayCompact: {paddingTop: 8, gap: 8},
   // iOS: a capsule with the chosen part raised, as the system's segmented control.
   switch: {flexDirection: 'row', width: 208, maxWidth: '100%', borderRadius: 20, padding: 3, backgroundColor: colors.fillTilePressed},
   switchPart: {flex: 1, minHeight: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6},

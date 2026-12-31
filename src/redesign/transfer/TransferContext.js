@@ -154,7 +154,7 @@ function useSend({entry, state, setSend}) {
     pickSource: next => setSend(s => pickSendSource({...s, source: s.source ?? source}, next)),
     pickNetwork: id => setSend(s => pickSendNetwork(s, id)),
     setRecipient: to => setSend(s => setRecipient(s, to, {assets, pageCoin: coinId})),
-    takeRequest: request => setSend(s => takeRequest(s, request, {assets})),
+    takeRequest: asks => setSend(s => takeRequest(s, asks, {assets})),
     setMemo: memo => update({memo}),
     ...amountTools({entry: send, source, checking, rate, isConversion: false, isCrossChain, fee, update}),
     job: () => ({source, target: network, route, amount: check.amount, recipient: send.recipient, memo: hasMemo ? send.memo : '', note: send.note, scanNotice: notice}),

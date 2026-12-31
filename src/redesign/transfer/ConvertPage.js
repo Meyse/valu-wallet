@@ -13,11 +13,11 @@ import {ROUTES} from './routes';
 import {Maximum, UnitSwitch} from './SendAmount';
 import {advancedMenu, wide} from './SendRecipient';
 import {CoinSheet, EstimateSheet, priceOf, PriceSheet, TargetSheet} from './sheets';
-import TransferPage, {useCramped} from './TransferPage';
+import TransferPage, {useCompact, useCramped} from './TransferPage';
 import {useTransfer} from './TransferContext';
 import {Card, Chip, IconButton, Line, Logo, Message, Skeleton, TextButton} from './ui';
 import LineIcon from './icons';
-import {ownTitle, sourceTitle} from './words';
+import {briefText, ownTitle, sourceTitle} from './words';
 
 const toneOf = level => (level === 'danger' ? 'danger' : level === 'warning' ? 'warning' : undefined);
 
@@ -26,6 +26,7 @@ export default function ConvertPage({navigation}) {
   const {source, target, network, route, quotes, check, money, hidden, fiat, fee, recipient, isLaunch} = convert;
   const styles = useStyles();
   const cramped = useCramped();
+  const compact = useCompact();
   const stacked = useStacked();
   const {width} = useWindowDimensions();
   const field = useRef(null);
@@ -81,7 +82,8 @@ export default function ConvertPage({navigation}) {
     setScanned(null);
     setSheet('to');
   };
-  const pad = <Keypad onKey={key} />;
+  const from = (asset?.sources.length ?? 0) > 1 ? <Chip small label={sourceTitle(source)} trailing={<LineIcon name="cd" size={16} color="textSecondary" />} onPress={() => setSheet('address')} accessibilityLabel={`Pay from ${sourceTitle(source)}`} testID="transfer-convert-from" /> : source ? <Text style={[type.bodySmall, styles.quiet]}>{sourceTitle(source)}</Text> : null;
+  const pad = <Keypad onKey={key} compact={compact} />;
   const price = priceOf(convert);
   const crossing = Boolean(route?.crossChain);
   const loading = quotes.status === 'loading' || (network != null && check.amount !== '' && check.problem == null && quotes.status === 'idle');
@@ -94,7 +96,7 @@ export default function ConvertPage({navigation}) {
   const toOwn = convert.to ? convert.own.find(o => o.address === convert.to.text) : convert.self;
   const to = toOwn ? `You, ${ownTitle(toOwn, convert.own)}` : toName ?? 'Choose';
   const usable = width - (cramped ? 80 : 210);
-  const problem = check.problem?.message ?? (quotes.status === 'failed' ? quotes.problem?.message : null) ?? (convert.to || toOwn ? (recipient.checking ? null : recipient.problem?.message) : null);
+  const problem = briefText(check.problem, cramped || compact) ?? (quotes.status === 'failed' ? quotes.problem?.message : null) ?? (convert.to || toOwn ? (recipient.checking ? null : recipient.problem?.message) : null);
   const receiveText = isLaunch || !network || quotes.output == null ? null : estimateText(quotes.output);
   const receiveFiat = receiveText ? money.textOf(quotes.output, network.coinId) : null;
 
@@ -113,21 +115,22 @@ export default function ConvertPage({navigation}) {
         </>
       }
       testID="transfer-convert">
-      <Card style={styles.side}>
-        <View style={styles.head}>
+      <Card style={[styles.side, compact && styles.sideCompact]}>
+        <View style={[styles.head, compact && styles.headCompact]}>
           <Text style={[type.bodySmall, styles.quiet]}>You pay</Text>
-          {(asset?.sources.length ?? 0) > 1 ? <Chip small label={sourceTitle(source)} trailing={<LineIcon name="cd" size={16} color="textSecondary" />} onPress={() => setSheet('address')} accessibilityLabel={`Pay from ${sourceTitle(source)}`} testID="transfer-convert-from" /> : source ? <Text style={[type.bodySmall, styles.quiet]}>{sourceTitle(source)}</Text> : null}
+          {cramped ? null : from}
         </View>
         <View style={[styles.main, cramped && styles.stacked]}>
-          <AmountField ref={field} value={convert.text} onChange={convert.setText} maxDecimals={fiat ? 2 : convert.decimals} size={34} room={usable} prefix={fiat ? money.format(1)?.replace(/[\d.,\s]/g, '') ?? '' : ''} label={`You pay, amount in ${fiat ? money.currency : ticker}`} testID="transfer-convert-field" />
+          <AmountField ref={field} value={convert.text} onChange={convert.setText} maxDecimals={fiat ? 2 : convert.decimals} size={compact ? 28 : 34} room={usable} prefix={fiat ? money.format(1)?.replace(/[\d.,\s]/g, '') ?? '' : ''} label={`You pay, amount in ${fiat ? money.currency : ticker}`} testID="transfer-convert-field" />
           {/* Short phone or large text: the keys right under the amount, so both show at once. */}
           {cramped ? <Message testID="transfer-convert-error">{problem}</Message> : null}
           {cramped ? pad : null}
-          <Chip leading={asset ? <Logo of={asset} size={28} /> : null} label={ticker || 'Choose coin'} trailing={<LineIcon name="cd" size={18} />} onPress={() => setSheet('coin')} accessibilityLabel={`You pay with ${ticker || 'nothing yet'}. Choose a coin`} testID="transfer-pay-coin" />
+          <Chip leading={asset ? <Logo of={asset} size={28} /> : null} label={ticker || 'Choose coin'} trailing={<LineIcon name="cd" size={18} />} low={compact} onPress={() => setSheet('coin')} accessibilityLabel={`You pay with ${ticker || 'nothing yet'}. Choose a coin`} testID="transfer-pay-coin" />
         </View>
-        <View style={[styles.foot, stacked && styles.stacked]}>
+        <View style={[styles.foot, compact && styles.headCompact, stacked && styles.stacked]}>
           <UnitSwitch form={convert} field={field} />
           {source ? <Maximum row maximum={convert.maximum} balance={hidden ? '***' : amountText(source.balance)} onPress={takeAll} /> : null}
+          {cramped ? from : null}
         </View>
       </Card>
       <View style={styles.join} pointerEvents="none">
@@ -135,10 +138,11 @@ export default function ConvertPage({navigation}) {
           <LineIcon name="down" size={18} />
         </View>
       </View>
-      <Card style={styles.side}>
-        <View style={[styles.head, styles.together]}>
+      <Card style={[styles.side, compact && styles.sideCompact]}>
+        <View style={[styles.head, styles.together, compact && styles.headCompact]}>
           <Text style={[type.bodySmall, styles.quiet]}>You receive</Text>
           {receiveText ? <IconButton inText icon="info" size={18} color="textSecondary" label="About the estimated amount" onPress={() => setSheet('estimate')} testID="transfer-estimate-info" /> : null}
+          {compact && receiveFiat ? <Text style={[type.bodySmall, styles.quiet, styles.atEnd]}>{receiveFiat}</Text> : null}
         </View>
         <View style={[styles.main, stacked && styles.stacked]}>
           <View style={styles.receive}>
@@ -148,14 +152,14 @@ export default function ConvertPage({navigation}) {
               <Skeleton width={120} height={28} />
             ) : (
               // a11y-reason: an estimate is one number on one line: it shrinks to fit rather than wrap digits.
-              <Text style={[styles.amount, receiveText ? styles.text : styles.zero]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.4} accessibilityLabel={receiveText ? `about ${receiveText} ${network.ticker}` : 'No amount yet'} testID="transfer-receive-amount">
+              <Text style={[styles.amount, compact && styles.amountCompact, receiveText ? styles.text : styles.zero]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.4} accessibilityLabel={receiveText ? `about ${receiveText} ${network.ticker}` : 'No amount yet'} testID="transfer-receive-amount">
                 {receiveText ? `≈ ${receiveText}` : '—'}
               </Text>
             )}
           </View>
-          <Chip leading={network ? <Logo of={network} size={28} /> : null} label={network?.ticker ?? target?.ticker ?? 'Choose coin'} trailing={<LineIcon name="cd" size={18} />} onPress={() => setSheet('target')} accessibilityLabel={`You receive ${network?.ticker ?? 'nothing yet'}. Choose a coin`} testID="transfer-receive-coin" />
+          <Chip leading={network ? <Logo of={network} size={28} /> : null} label={network?.ticker ?? target?.ticker ?? 'Choose coin'} trailing={<LineIcon name="cd" size={18} />} low={compact} onPress={() => setSheet('target')} accessibilityLabel={`You receive ${network?.ticker ?? 'nothing yet'}. Choose a coin`} testID="transfer-receive-coin" />
         </View>
-        {receiveFiat ? <Text style={[type.bodySmall, styles.quiet]}>{receiveFiat}</Text> : null}
+        {receiveFiat && !compact ? <Text style={[type.bodySmall, styles.quiet]}>{receiveFiat}</Text> : null}
       </Card>
       {cramped ? null : <Message testID="transfer-convert-error">{problem}</Message>}
       <Message kind="info" testID="transfer-convert-waiting">{problem ? null : convert.waits}</Message>
@@ -238,6 +242,9 @@ const useStyles = themedStyles(colors => ({
   quiet: {color: colors.textSecondary},
   zero: {color: colors.textPlaceholder},
   side: {paddingHorizontal: 16, paddingVertical: 12, gap: 4},
+  sideCompact: {paddingVertical: 8, gap: 2},
+  headCompact: {minHeight: 24},
+  atEnd: {marginLeft: 'auto'},
   head: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6, minHeight: 28},
   together: {justifyContent: 'flex-start'},
   main: {flexDirection: 'row', alignItems: 'center', gap: 8},
@@ -245,6 +252,7 @@ const useStyles = themedStyles(colors => ({
   foot: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 28},
   receive: {flex: 1, minWidth: 0},
   amount: {fontFamily: fonts.semibold, fontSize: 34, lineHeight: 40, letterSpacing: -0.6},
+  amountCompact: {fontSize: 28, lineHeight: 34},
   join: {height: 8, zIndex: 2, alignItems: 'center'},
   joinDisc: {position: 'absolute', top: -12, width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.sheetTall, alignItems: 'center', justifyContent: 'center'},
   suggestion: {paddingTop: 8},
