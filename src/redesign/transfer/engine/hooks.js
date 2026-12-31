@@ -1,11 +1,13 @@
 // The engine for React screens. Each hook only connects a part of the engine to the redux state and to
 // the life of the screen; the rules are in the other files.
+import BigNumber from 'bignumber.js';
 import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {useSelector, useStore} from 'react-redux';
 import {useObjectSelector} from '../../../hooks/useObjectSelector';
 import {selectAddressBlocklist} from '../../../selectors/settings';
-import {MODE, moneyOf} from './core';
+import {MODE, moneyOf, withLimit} from './core';
 import {ownAddresses, transferAssets, transferAvailability} from './assets';
+import {loadSpendable, refreshCoins, withSpendable} from './balances';
 import {DEFAULT_CHOICE, chosenFeeKind, feeOfChoice, hasExportFee, loadExportFee, loadFeeQuote} from './fees';
 import {createQuotes} from './quotes';
 import {checkRecipient, isSaved, lookUpRecipient, RECIPIENT, savedRecipients} from './recipient';
@@ -63,6 +65,40 @@ function useLoaded(key, load) {
 }
 
 const sourceKey = source => (source ? `${source.coin.id}|${source.channel}|${source.address}` : null);
+
+const SPENDABLE_TIMEOUT_MS = 15000;
+const SPENDABLE_AGAIN_MS = 30000;
+// What the source can spend now: {source, checking}. The source has a smaller `balance` while an unconfirmed transaction
+// holds a part of it (balances.js withSpendable), and is read again until that is in a block. checking: the first answer
+// is on its way. Without an answer the balance of the wallet counts. active false: nothing is read.
+export function useSpendable(source, active = true) {
+  const store = useStore();
+  const key = active ? sourceKey(source) : null;
+  const [found, setFound] = useState({key: null, now: null});
+  const latest = useRef(source);
+  latest.current = source;
+  useEffect(() => {
+    if (!key) return undefined;
+    let alive = true;
+    let timer = null;
+    const read = async () => {
+      const asked = latest.current;
+      const now = await withLimit(loadSpendable(asked, store.getState().authentication.activeAccount), SPENDABLE_TIMEOUT_MS).catch(() => undefined);
+      if (!alive) return;
+      setFound(old => ({key, now: now === undefined && old.key === key ? old.now : now ?? null}));
+      // The balance of the wallet is an old one: the lists read it from there.
+      if (now && !new BigNumber(now.confirmed ?? now.amount).isEqualTo(asked.balance)) refreshCoins({coinIds: [asked.coin.id], getState: store.getState, dispatch: store.dispatch});
+      if (now === undefined || withSpendable(asked, now)?.waits) timer = setTimeout(read, SPENDABLE_AGAIN_MS);
+    };
+    read();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [key, store]);
+  const now = found.key === key ? found.now : null;
+  return {source: useMemo(() => withSpendable(source, now), [source, now]), checking: key != null && found.key !== key};
+}
 
 // The check of the recipient field while the user types; a VerusID is looked up after a short pause.
 // {state, address, name, problem, checking, retry} (recipient.js RECIPIENT), and the lists of the page:

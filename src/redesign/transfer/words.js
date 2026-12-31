@@ -35,6 +35,9 @@ export const changedText = (changes, verb) => {
   return `The ${list} changed. Nothing was sent. Check the new ${names.length === 1 ? 'value' : 'values'} before you ${verb}.`;
 };
 
+// A problem as the screen says it: with balances hidden, without how much there is.
+export const problemText = (problem, hidden = false) => (hidden && problem.masked) || problem.message;
+
 // Another session of this app still ends its send. This page cannot see that one.
 export const BUSY_TEXT = 'An earlier payment is still being sent, so this one was not sent. Try again in a few minutes.';
 // The session ended while its payment was on the way to the network: its result shows nowhere.

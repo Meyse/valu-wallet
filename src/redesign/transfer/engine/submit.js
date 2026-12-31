@@ -7,6 +7,7 @@ import {expireCoinData} from '../../../actions/actionCreators';
 import {send} from '../../../utils/api/routers/send';
 import {sendConvertOrCrossChain} from '../../../utils/api/routers/sendConvertOrCrossChain';
 import {API_GET_BALANCES, API_GET_FIATPRICE, API_GET_TRANSACTIONS, DLIGHT_PRIVATE, ERC20} from '../../../utils/constants/intervalConstants';
+import {followSend} from './balances';
 import {channelKind, isEthereumChannel, isVerusChannel} from './core';
 import {addConvertedCoin} from './convertedCoin';
 import {chosenFeeKind, feeFellBehind, loadFeeQuote} from './fees';
@@ -205,6 +206,7 @@ const afterwards = ({review, entry, result, getState, dispatch}) => {
     if (!sessionIsOpen(getState(), {...entry.session, sessionScoped: true})) return;
     const {coin} = entry.request.source;
     [API_GET_BALANCES, API_GET_TRANSACTIONS, API_GET_FIATPRICE].forEach(update => dispatch(expireCoinData(coin.id, update)));
+    if ([RESULT.SENT, RESULT.UNCLEAR].includes(result.status)) followSend({review, coin, session: entry.session, getState, dispatch});
     if (result.status === RESULT.SENT) addConvertedCoin({review, coin, session: entry.session, getState, dispatch});
   } catch (e) {
     // The next refresh of the wallet reads them.

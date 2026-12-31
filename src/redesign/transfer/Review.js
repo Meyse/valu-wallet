@@ -27,7 +27,7 @@ import TransferPage, {useCramped} from './TransferPage';
 import {useTransfer} from './TransferContext';
 import {Card, Disc, FactRow, IconButton, Logo, Message, Paragraph, Skeleton, TextButton} from './ui';
 import LineIcon from './icons';
-import {BUSY_TEXT, changedText, coinText, feeAmount, feeText, LOST_TEXT, NOT_CONFIRMED, sourceTitle, withoutNothingSent} from './words';
+import {BUSY_TEXT, changedText, coinText, feeAmount, feeText, LOST_TEXT, NOT_CONFIRMED, problemText, sourceTitle, withoutNothingSent} from './words';
 
 const VERB = {send: 'Send', convert: 'Convert', preconvert: 'Convert at launch', burn: 'Burn'};
 const WORKING = {send: 'Sending…', convert: 'Converting…', preconvert: 'Converting…', burn: 'Burning…'};
@@ -98,7 +98,7 @@ export default function Review({navigation}) {
       setUnclear({title: 'Earlier payment was sent', txid: null, message: result.problem.message, coinId: sent.pay.coinId});
       navigation.reset({index: 0, routes: [{name: ROUTES.UNCLEAR}]});
     } else if (result.status === 'refused') {
-      setNote({kind: 'error', text: result.problem.message, guideUrl: result.problem.guideUrl, offline: result.problem.kind === 'offline', approval: result.problem.kind === 'approval-sent'});
+      setNote({kind: 'error', text: result.problem.message, masked: result.problem.masked, guideUrl: result.problem.guideUrl, offline: result.problem.kind === 'offline', approval: result.problem.kind === 'approval-sent'});
       // This review is used up: the next press needs a new one.
       if (result.again) prepared.prepare();
     } else if (result.status === 'not-confirmed') setNote({kind: 'error', text: NOT_CONFIRMED[result.reason] ?? NOT_CONFIRMED.error});
@@ -163,7 +163,9 @@ export default function Review({navigation}) {
 
   const kind = review?.kind ?? (job?.target?.isConversion ? 'convert' : 'send');
   const problem = busy ? null : fee.kind && !feeReady ? fee.problem : prepared.problem;
-  const problemText = problem && (note?.approval ? withoutNothingSent(problem.message) : problem.message);
+  const said = problem && problemText(problem, hidden);
+  const problemSaid = said && (note?.approval ? withoutNothingSent(said) : said);
+  const noteSaid = note && problemText({message: note.text, masked: note.masked}, hidden);
   const title = 'Review';
 
   // Nothing could be prepared: a page of its own. A payment with a fee to choose keeps this page, because another
@@ -174,7 +176,7 @@ export default function Review({navigation}) {
       <TransferPage title={title} testID="transfer-review">
         <Failure
           title={problem.kind === 'many-inputs' ? 'Send from Verus Desktop' : 'Couldn’t prepare transaction'}
-          message={note?.kind === 'error' && note.text !== problem.message ? `${note.text}\n${problemText}` : problemText}
+          message={note?.kind === 'error' && note.text !== problem.message ? `${noteSaid}\n${problemSaid}` : problemSaid}
           actions={
             <>
               {problem.guideUrl ? <ValuButton label="Open guide" onPress={() => openUrl(problem.guideUrl)} style={wide} testID="transfer-guide" /> : again ? <ValuButton label="Try again" onPress={prepared.prepare} style={wide} testID="transfer-retry" /> : null}
@@ -189,7 +191,7 @@ export default function Review({navigation}) {
   if (!job && !busy) {
     return (
       <TransferPage title={title} onClose={onClose} testID="transfer-review">
-        {note ? <Failure title={note.approval ? `${running.current?.pay.ticker ?? 'Payment'} not sent` : 'Nothing was sent'} message={note.text} actions={<ValuButton label="Close" onPress={onClose} style={wide} testID="transfer-close" />} /> : null}
+        {note ? <Failure title={note.approval ? `${running.current?.pay.ticker ?? 'Payment'} not sent` : 'Nothing was sent'} message={noteSaid} actions={<ValuButton label="Close" onPress={onClose} style={wide} testID="transfer-close" />} /> : null}
       </TransferPage>
     );
   }
@@ -207,11 +209,11 @@ export default function Review({navigation}) {
       <View onLayout={() => scroll.current?.scrollToEnd({animated: !still})} style={styles.messages}>
         {note ? (
           <Message kind={note.kind} testID="transfer-note">
-            {note.text}
+            {noteSaid}
           </Message>
         ) : null}
         {note?.guideUrl ? <TextButton center label="Open guide" onPress={() => openUrl(note.guideUrl)} /> : null}
-        {problem && problem.message !== note?.text ? <Message testID="transfer-problem">{problemText}</Message> : null}
+        {problem && problem.message !== note?.text ? <Message testID="transfer-problem">{problemSaid}</Message> : null}
         {slow ? <Message kind="info" testID="transfer-slow">Still sending. This can take several minutes. Keep Valu Wallet open.</Message> : null}
       </View>
     ) : null;

@@ -4,7 +4,7 @@ import BigNumber from 'bignumber.js';
 import {coinsToSats} from '../../../utils/math';
 import {transparentDustError} from '../../../utils/transactions/transparentDust';
 import {currencyIdOf} from './core';
-import {problem, PROBLEM} from './problems';
+import {COPY, problem, PROBLEM} from './problems';
 
 export const FIAT_DECIMALS = 2;
 // Verus, the bridge and Bitcoin types count in units of 0.00000001.
@@ -113,6 +113,7 @@ export const switchUnit = ({text, fiat, rate, decimals, kept = null}) => {
 //   sats     the same in units of 0.00000001, for the coins that count so
 //   valid    the page can go on
 //   problem  {kind, message}, or null. An empty or zero entry is not finished, so it has no problem.
+// balance: what can be spent now. held: with what an unconfirmed transaction still holds (balances.js withSpendable).
 // kept: of switchUnit or maximumEntry. While the field shows its text, its amount is the entry.
 export const checkAmount = ({kept = null, ...entry}) => {
   if (entry.fiat && entry.rate == null && (kept?.text === entry.text || new BigNumber(plain(entry.text) || 0).isGreaterThan(0))) {
@@ -126,7 +127,7 @@ export const checkAmount = ({kept = null, ...entry}) => {
   return checkEntry({...entry, text: exact.decimalPlaces(decimals, BigNumber.ROUND_DOWN).toFixed(), fiat: false});
 };
 
-const checkEntry = ({coin, channel, text, fiat = false, rate = null, balance, isConversion = false, isCrossChain = false, exportFee = null, exportFeeLoading = false, ticker = coin?.display_ticker}) => {
+const checkEntry = ({coin, channel, text, fiat = false, rate = null, balance, held = null, isConversion = false, isCrossChain = false, exportFee = null, exportFeeLoading = false, ticker = coin?.display_ticker}) => {
   const decimals = amountDecimals({coin, isConversion, isCrossChain});
   const entered = new BigNumber(plain(text) || 0);
   const amount = coinAmount({text, fiat, rate, decimals});
@@ -150,6 +151,7 @@ const checkEntry = ({coin, channel, text, fiat = false, rate = null, balance, is
     const dust = transparentDustError(coin, channel, amount);
     if (dust) return issue(dust);
   }
+  if (amount.isGreaterThan(balance || 0) && held != null && amount.isLessThanOrEqualTo(held)) return result(problem(PROBLEM.UNCONFIRMED, COPY.waits));
   if (amount.isGreaterThan(balance || 0)) return result(problem(PROBLEM.FUNDS, 'The amount exceeds this address’s spendable balance.'));
   const fee = ownExportFee(coin, exportFee);
   if (fee && amount.plus(fee).isGreaterThan(balance || 0)) {

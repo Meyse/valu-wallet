@@ -158,6 +158,7 @@ export default function ConvertPage({navigation}) {
         {receiveFiat ? <Text style={[type.bodySmall, styles.quiet]}>{receiveFiat}</Text> : null}
       </Card>
       {cramped ? null : <Message testID="transfer-convert-error">{problem}</Message>}
+      <Message kind="info" testID="transfer-convert-waiting">{problem ? null : convert.waits}</Message>
       {quotes.status === 'failed' ? <TextButton label="Try again" center onPress={quotes.retry} testID="transfer-estimate-retry" /> : null}
       {quotes.level === 'danger' && quotes.suggestion?.amount ? (
         <View style={styles.suggestion}>

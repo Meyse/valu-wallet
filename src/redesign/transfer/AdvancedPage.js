@@ -9,7 +9,7 @@ import {Text} from '../components/Text';
 import ValuButton from '../components/ValuButton';
 import {type} from '../theme/tokens';
 import {themedStyles, useColors} from '../theme/theme';
-import {advancedFields, advancedOwnAddresses, currentSource, emptyForm, FIELD, loadAdvancedOptions, maximumAmount, MODE, ownNetworkSend, prepareAdvanced, prepareBurn} from './engine';
+import {advancedFields, advancedOwnAddresses, currentSource, emptyForm, FIELD, loadAdvancedOptions, maximumAmount, MODE, ownNetworkSend, prepareAdvanced, prepareBurn, useSpendable} from './engine';
 import {OwnRows, SavedRows} from './addressSheets';
 import {isShown, moveAdvanced, visibleFields} from './form';
 import PartSheet from './PartSheet';
@@ -35,7 +35,7 @@ export default function AdvancedPage({navigation}) {
   const blocklist = useSelector(selectAddressBlocklist);
   const page = mode === MODE.CONVERT ? convert : send;
   const [chosen, setChosen] = useState(page.source);
-  const source = useObjectSelector(state => (chosen ? currentSource(state, chosen) : null)) ?? chosen;
+  const {source, checking} = useSpendable(useObjectSelector(state => (chosen ? currentSource(state, chosen) : null)) ?? chosen);
   const [form, setForm] = useState(emptyForm);
   const [burn, setBurn] = useState(false);
   const [problems, setProblems] = useState({});
@@ -96,9 +96,9 @@ export default function AdvancedPage({navigation}) {
     openUrl(guide.guideUrl);
     setGuide(null);
   };
-  const maximum = maximumAmount({coin: source.coin, balance: source.balance, isConversion: Boolean(form.convertTo), isCrossChain: Boolean(form.exportTo)});
+  const maximum = maximumAmount({coin: source.coin, balance: source.balance, isConversion: Boolean(form.convertTo), isCrossChain: Boolean(form.exportTo), exportFeeLoading: checking});
   // Balances are hidden: no sentence says how much there is.
-  const shown = found => (hidden && found.amount && /available|up to/.test(found.amount) ? {...found, amount: `Not enough ${ticker} on this address.`} : found);
+  const shown = (found, problem) => (hidden && problem?.masked ? {...found, [problem.field ?? 'amount']: problem.masked} : hidden && found.amount && /available|up to/.test(found.amount) ? {...found, amount: `Not enough ${ticker} on this address.`} : found);
   const go = async () => {
     Keyboard.dismiss();
     run.current += 1;
@@ -113,7 +113,7 @@ export default function AdvancedPage({navigation}) {
     setBusy(false);
     if (!result.review) {
       if (result.problem?.guideUrl) setGuide(result.problem);
-      else setProblems(shown(result.problems ?? {[result.problem.kind === 'amount' || result.problem.kind === 'funds' ? 'amount' : 'form']: result.problem.message}));
+      else setProblems(shown(result.problems ?? {[result.problem.kind === 'amount' || result.problem.kind === 'funds' ? 'amount' : 'form']: result.problem.message}, result.problem));
       return;
     }
     // Review shows this one first; a new fee, or a second try, prepares it again.

@@ -25,6 +25,14 @@ export const OLD = toIAddress('old.VRSCTEST', 'VRSCTEST');
 export const CHANNEL = `vrpc.${MINE}.${SYSTEM}`;
 const HEIGHT = 5000;
 
+// A transaction of this wallet that is in no block yet: it spends output n of the chain and gives change.
+export const spendUnconfirmed = (n = 0) => {
+  const {txid, outputIndex, satoshis, currencyvalues = {}} = chain.utxos[n];
+  const negative = Object.fromEntries(Object.entries(currencyvalues).map(([id, v]) => [id, -v]));
+  const spent = {address: MINE, txid: 'cd'.repeat(32), timestamp: 1, prevtxid: txid, prevout: outputIndex, index: n, satoshis: -satoshis, currencyvalues: negative, spending: true};
+  chain.mempool.push(spent, {address: MINE, txid: spent.txid, timestamp: 1, index: 1, satoshis: satoshis - 1e8, currencyvalues, spending: false});
+};
+
 const currency = (id, name, more) => ({currencyid: id, fullyqualifiedname: name, name, parent: SYSTEM, options: 32, systemid: SYSTEM, launchsystemid: SYSTEM, startblock: 1, proofprotocol: 1, ...more});
 const definitions = {
   [SYSTEM]: currency(SYSTEM, 'VRSCTEST', {parent: null, options: 264}),
@@ -67,7 +75,8 @@ const fund = (hex, allowed, change, fee) => {
     add(SYSTEM, out.value);
     for (const map of [info.values, info.fees]) for (const [id, v] of Object.entries(map)) if (id !== SYSTEM) add(id, Number(v));
   }
-  for (const u of chain.utxos.filter(x => allowed.some(a => a.txid === x.txid && a.voutnum === x.outputIndex))) {
+  const taken = u => chain.mempool.some(m => m.prevtxid === u.txid && m.prevout === u.outputIndex);
+  for (const u of chain.utxos.filter(x => !taken(x) && allowed.some(a => a.txid === x.txid && a.voutnum === x.outputIndex))) {
     const has = {[SYSTEM]: u.satoshis, ...Object.fromEntries(Object.entries(u.currencyvalues ?? {}).map(([id, c]) => [id, Math.round(c * 1e8)]))};
     if (!Object.entries(has).some(([id, v]) => v > 0 && (need[id] ?? 0) > 0)) continue;
     tx.addInput(Buffer.from(u.txid, 'hex').reverse(), u.outputIndex);
@@ -107,7 +116,8 @@ const endpoint = {
     return found ? {result: found} : nodeError(-5, 'Identity not found');
   },
   getInfo: async () => ({result: {longestchain: HEIGHT}}),
-  getAddressBalance: async () => (chain.offline ? nodeError(-32603, 'timeout of 30000ms exceeded') : {result: {currencybalance: balances()}}),
+  getAddressBalance: async () => (chain.offline ? nodeError(-32603, 'timeout of 30000ms exceeded') : {result: {balance: chain.utxos.reduce((sum, u) => sum + u.satoshis, 0), currencybalance: balances()}}),
+  getAddressMempool: async () => (chain.offline ? nodeError(-32603, 'timeout of 30000ms exceeded') : {result: chain.mempool}),
   getAddressUtxos: async () => ({result: chain.utxos}),
   fundRawTransaction: async (hex, utxos, change, fee) => fund(hex, utxos, change, fee),
   estimateConversion: async ({currency: from, convertto, amount, via}) => {
@@ -165,7 +175,7 @@ export const cardOf = (channel, name = 'Main', id = `SUBWALLET_${channel}`) => (
 export const VRSCTEST = coinsList.VRSCTEST;
 
 export const resetChain = ({native = 10e8, token = 0} = {}) => {
-  Object.assign(chain, {utxos: [], offered: [], funded: 0, extraFee: 0, offline: false, onSend: null, onLookup: null, price: {[`${SYSTEM}>${TOKEN}>${BASKET}`]: 2, [`${SYSTEM}>${TOKEN}>${BASKET2}`]: 1.5, [`${SYSTEM}>${BASKET}>`]: 4}});
+  Object.assign(chain, {utxos: [], mempool: [], offered: [], funded: 0, extraFee: 0, offline: false, onSend: null, onLookup: null, price: {[`${SYSTEM}>${TOKEN}>${BASKET}`]: 2, [`${SYSTEM}>${TOKEN}>${BASKET2}`]: 1.5, [`${SYSTEM}>${BASKET}>`]: 4}});
   Object.assign(keys, {read: 0, error: null, context: null});
   actions.length = 0;
   if (native) give(native);

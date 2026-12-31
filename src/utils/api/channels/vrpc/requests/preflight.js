@@ -28,10 +28,25 @@ import {
   createUnfundedBurnChangePriceTransaction,
   validateBurnChangePriceTransferOutput,
 } from "./createBurnChangePriceTransaction";
+import { getAddressMempool } from "./getAddressMempool";
+import {
+  MAYBE_WAITS_FOR_CONFIRMATION_MESSAGE,
+  WAITS_FOR_CONFIRMATION_MESSAGE,
+} from "../../../../transactions/unconfirmedSpend";
 import {
   validateCurrencyTransferSpend,
 } from "./validateCurrencyTransferSpend";
 const { createUnfundedCurrencyTransfer, validateCurrencyTransferIntent, validateFundedCurrencyTransfer } = smarttxs
+
+// Why the node cannot fund a transfer that the confirmed balance covers: an unconfirmed transaction of this address
+// already spends the outputs.
+const explainUnfundable = async (systemId, source) => {
+  try {
+    const res = await getAddressMempool(systemId, [source], true, 1);
+    if (res.error == null && res.result.some(entry => entry.spending)) return WAITS_FOR_CONFIRMATION_MESSAGE;
+  } catch (_) {} // Without an answer the text says "may".
+  return MAYBE_WAITS_FOR_CONFIRMATION_MESSAGE;
+};
 
 //TODO: Calculate fee for each coin seperately
 export const preflight = async (coinObj, activeUser, address, amount, params, channelId) => {
@@ -430,6 +445,7 @@ export const preflightCurrencyTransfer = async (
     const balanceBn = balanceRes.result.currencybalance[systemId]
       ? coinsToSats(BigNumber(balanceRes.result.currencybalance[systemId]))
       : BigNumber(0);
+    confirmedFunds.native = balanceBn;
     const txSatsBn = BigNumber(output.satoshis);
 
     if (isNativeSend && (txSatsBn.plus(nativeFeesPaid)).isGreaterThan(balanceBn)) {
@@ -670,6 +686,15 @@ export const preflightCurrencyTransfer = async (
         message = `Insufficient funds. You can send up to ${
           satsToCoins(confirmedFunds.confirmed).toString()
         } ${currencyName} now. Funds that are not confirmed yet can be sent after the next block.`;
+      } else if (
+        confirmedFunds?.native != null &&
+        (output.feecurrency == null || output.feecurrency === systemId) &&
+        confirmedFunds.native.isGreaterThanOrEqualTo(nativeFeesPaid) &&
+        BigNumber(output.satoshis)
+          .plus(confirmedFunds.currency === systemId ? nativeFeesPaid : 0)
+          .isLessThanOrEqualTo(confirmedFunds.confirmed)
+      ) {
+        message = await explainUnfundable(systemId, source);
       } else {
         const systemName = friendlyNames.has(systemId)
           ? friendlyNames.get(systemId)

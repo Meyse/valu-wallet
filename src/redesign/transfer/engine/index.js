@@ -1,6 +1,7 @@
 // The send and convert engine. No UI. See the head of each file:
 //   assets     what can be sent or converted, own addresses
 //   recipient  the check of a recipient, scanned codes, memo
+//   balances   what an address can spend now, and the balances after a send
 //   amounts    the entry, MAX, the checks
 //   routes     networks, targets and baskets
 //   quotes     estimates, best price, slippage

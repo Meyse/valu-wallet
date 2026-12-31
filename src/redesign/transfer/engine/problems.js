@@ -1,9 +1,9 @@
-// Every problem of a send or a conversion, as {kind, message, field?, ...}. The screen picks its place
+// Every problem of a send or a conversion, as {kind, message, field?, masked?, ...}. The screen picks its place
 // and its button by `kind`; `message` is the sentence for the user. A raw text of a library or a node
 // never passes: it can hold an address, and nobody can act on it.
 import {isConnectionErrorMessage, CONNECTION_FAILED_MESSAGE, OFFLINE_NOTHING_SENT_MESSAGE, BROADCAST_STATUS_UNKNOWN_MESSAGE} from '../../../utils/network/connectionErrors';
 import {BLOCKED_ADDRESS_MESSAGE} from '../../../utils/addressBlocklist';
-import {isAlreadyKnownRefusal, isSpentInputsRefusal, SPENT_INPUTS_NOT_SENT_MESSAGE} from '../../../utils/transactions/unconfirmedSpend';
+import {isAlreadyKnownRefusal, isSpentInputsRefusal, MAYBE_WAITS_FOR_CONFIRMATION_MESSAGE, SPENT_INPUTS_NOT_SENT_MESSAGE, WAITS_FOR_CONFIRMATION_MESSAGE} from '../../../utils/transactions/unconfirmedSpend';
 import {isElectrumTransactionRejection} from '../../../utils/transactions/broadcastErrors';
 import {approvalSentMessage} from '../../../utils/web3/tokenApproval';
 import {FUND_RAW_TRANSACTION_GUIDE_URL, isManyUtxoFundRawTransactionError} from '../../../utils/vrpc/fundRawTransactionError';
@@ -42,6 +42,7 @@ export const COPY = Object.freeze({
   unclear: BROADCAST_STATUS_UNKNOWN_MESSAGE,
   unconfirmed: SPENT_INPUTS_NOT_SENT_MESSAGE,
   rejected: 'The network rejected this transaction. Nothing was sent.',
+  waits: 'Your last transaction is not confirmed yet, so this amount can’t be sent now. Try again in a few minutes.',
   session: 'The wallet was locked or another profile was opened. Nothing was sent.',
   prepare: 'Valu Wallet could not prepare this transaction. Check the details and try again.',
   send: 'The transaction was not sent. Review it again.',
@@ -79,6 +80,7 @@ const PLAIN = [
   [/^Tagged invoices cannot be paid from an Ethereum bridge wallet\./, PROBLEM.ROUTE],
   [/^Only token currencies can be burned\.$|^Gateway currencies cannot be burned\.$|^Currency burns must be created on /, PROBLEM.ROUTE],
 ];
+const TELLS_BALANCE = /You can send up to|You have a pending balance of/;
 const NEEDS_FEE = /^Insufficient funds\. Ensure you have at least (\S+) (.+) on the (.+) network to fund the fee/;
 const ETH_FEE = /^Wallet does not contain enough ETH to pay maximum fee of ([\d.]+)/;
 const NOT_CONFIRMED = /^No (valid|confirmed) UTXO/i;
@@ -97,6 +99,7 @@ export const prepareProblem = (error, {ticker = 'funds', ethTicker = 'ETH'} = {}
     return problem(PROBLEM.CURRENCY, `Currency “${name}” was not found.`, {name});
   }
   if (error?.connectionFailed === true || isConnectionErrorMessage(text)) return problem(PROBLEM.CONNECTION, COPY.connection);
+  if ([WAITS_FOR_CONFIRMATION_MESSAGE, MAYBE_WAITS_FOR_CONFIRMATION_MESSAGE].includes(text)) return problem(PROBLEM.UNCONFIRMED, text);
   if (text === COPY.blocked) return problem(PROBLEM.BLOCKED, text);
   if (isManyUtxoFundRawTransactionError(text)) return problem(PROBLEM.MANY_INPUTS, COPY.manyInputs, {guideUrl: FUND_RAW_TRANSACTION_GUIDE_URL});
   const needsFee = text.match(NEEDS_FEE);
@@ -107,6 +110,8 @@ export const prepareProblem = (error, {ticker = 'funds', ethTicker = 'ETH'} = {}
   const ethFee = text.match(ETH_FEE);
   if (ethFee) return problem(PROBLEM.FEE_FUNDS, `Not enough ${ethTicker} for the network fee. It can cost up to ${ethFee[1]} ${ethTicker}.`);
   const plain = PLAIN.find(([pattern]) => pattern.test(text));
+  // masked: the same without the balance, for a screen that hides it.
+  if (TELLS_BALANCE.test(text)) return problem(PROBLEM.FUNDS, text, {masked: `Not enough confirmed ${ticker} for this amount. Funds that are not confirmed yet can be sent later.`});
   if (plain) return problem(plain[1], text);
   if (NOT_CONFIRMED.test(text)) return problem(PROBLEM.FUNDS, `Your ${ticker} is not confirmed yet. Wait a few minutes, then try again.`);
   if (/insufficient funds|No spendable funds|Spend value is too large|best fit utxo|exceeds balance/i.test(text)) return problem(PROBLEM.FUNDS, `Not enough ${ticker} for this amount and the network fee.`);

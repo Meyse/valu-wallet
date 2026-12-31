@@ -294,7 +294,7 @@ const build = async ({request, state, session, account, to, memo, made}) => {
   const totalFiatText = values.every(Boolean) ? money.format(values.reduce((a, b) => a.plus(b), new BigNumber(0))) : null;
   const ownFees = items.filter(f => !f.takenFromAmount && f.currencyId === payCurrency.currencyId).reduce((sum, f) => sum.plus(f.maximum), new BigNumber(0));
   const feesHigher = (conversion || route.crossChain) && ownFees.isGreaterThan(amount);
-  const balanceAfter = new BigNumber(source.balance).minus(selfSend ? 0 : amount).minus(ownFees);
+  const balanceAfter = new BigNumber(source.held ?? source.balance).minus(selfSend ? 0 : amount).minus(ownFees);
 
   // Before a launch.
   let launch = null;

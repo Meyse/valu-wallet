@@ -10,10 +10,15 @@ const mockHistory = {};
 const mockAdd = {addCoin: jest.fn(), addKeypairs: jest.fn(), setUserCoins: jest.fn(), expireCoinData: jest.fn()};
 jest.mock('../../../../actions/actionCreators', () => new Proxy({}, {get: (_, name) => mockAdd[name]}));
 jest.mock('../../../../actions/actions/intervals/dispatchers/lifecycleManager', () => ({refreshActiveChainLifecycles: jest.fn()}));
+const mockRead = jest.fn(async () => []);
+jest.mock('../../../../actions/actions/wallet/dispatchers/WalletUpdates', () => ({conditionallyUpdateWallets: (...a) => mockRead(...a)}));
+const mockUtxos = jest.fn();
+jest.mock('../../../../utils/api/channels/electrum/requests/getUnspent', () => ({getUnspentFormatted: (...a) => mockUtxos(...a)}));
 import {CoinDirectory} from '../../../../utils/CoinData/CoinDirectory';
 import {RESERVE_TRANSFER_DESTINATION, toIAddress} from 'verus-typescript-primitives';
 import {CHANNEL, define, getState, MINE, patchAuth, patchState, resetChain, SHOP, SYSTEM, TOKEN, VRSCTEST} from '../testKit';
 import {addConvertedCoin, shouldAddCoin} from '../convertedCoin';
+import {followSend, loadSpendable, stopFollowing, withSpendable} from '../balances';
 import {loadLaunch, ownPreconversions} from '../launch';
 
 const review = more => ({kind: 'convert', receive: {currencyId: TOKEN, coinId: TOKEN}, to: {own: true}, network: {crossChain: false}, from: {channel: CHANNEL}, ...more});
@@ -53,6 +58,60 @@ describe('the converted coin', () => {
     patchAuth({sessionEpoch: 1});
     mockAdd.addKeypairs.mockRejectedValue(new Error('storage'));
     expect(await add()).toBe(false);
+  });
+});
+
+describe('the balances after a send', () => {
+  const dispatch = jest.fn();
+  const sent = {fees: [{coinId: 'VRSCTEST'}], to: {own: true}, receive: {coinId: TOKEN}};
+  const follow = more => followSend({review: {...sent, ...more}, coin: VRSCTEST, session, getState, dispatch});
+  const coinsRead = () => mockRead.mock.calls.map(([, , updates]) => [...new Set(updates.map(u => u.chainTicker))]);
+  beforeEach(() => {
+    jest.useFakeTimers();
+    resetChain();
+    mockRead.mockClear();
+    mockAdd.expireCoinData.mockReset().mockImplementation((id, update) => ({type: 'expire', id, update}));
+  });
+  afterEach(() => {
+    stopFollowing();
+    jest.useRealTimers();
+  });
+
+  it('are read at once and until the payment is in a block, with the history and with the coin that arrives', () => {
+    follow();
+    jest.advanceTimersByTime(61000);
+    expect(coinsRead()).toEqual([1, 2, 3, 4].map(() => ['VRSCTEST', TOKEN]));
+    expect(mockRead.mock.calls[0][2].map(u => u.updateId)).toEqual(['get_balances', 'get_transactions', 'get_balances', 'get_transactions']);
+    jest.advanceTimersByTime(3600000);
+    expect(mockRead).toHaveBeenCalledTimes(11);
+  });
+  it('a second send keeps the coins of the first in the round; a coin that the wallet does not have is not read', () => {
+    follow({receive: null});
+    follow({receive: {coinId: 'iUnknown'}});
+    jest.advanceTimersByTime(1000);
+    expect(coinsRead()).toEqual([['VRSCTEST']]);
+  });
+  it('another session reads nothing', () => {
+    follow();
+    patchAuth({sessionEpoch: 2});
+    jest.advanceTimersByTime(3600000);
+    expect(mockRead).not.toHaveBeenCalled();
+  });
+});
+
+describe('what an address can spend now', () => {
+  const bitcoin = {coin: {id: 'BTC'}, channel: 'electrum', address: '1A', balance: '0.5'};
+  it('Bitcoin: only outputs in a block, and nothing is not the same as no answer', async () => {
+    mockUtxos.mockResolvedValueOnce({utxoList: [{amountSats: 10000000}, {amountSats: 5000000}]});
+    expect(withSpendable(bitcoin, await loadSpendable(bitcoin, {}))).toMatchObject({balance: '0.15', held: '0.5', waits: true});
+    mockUtxos.mockRejectedValueOnce(new Error('No confirmed UTXO'));
+    expect((await loadSpendable(bitcoin, {})).amount).toBe('0');
+    mockUtxos.mockRejectedValueOnce(new Error('timeout'));
+    await expect(loadSpendable(bitcoin, {})).rejects.toThrow('timeout');
+  });
+  it('more than the wallet knows never raises the amount, and an old balance is not a payment that waits', () => {
+    expect(withSpendable(bitcoin, {confirmed: '0.9', amount: '0.9'})).toBe(bitcoin);
+    expect(withSpendable(bitcoin, {confirmed: '0.2', amount: '0.2'})).toMatchObject({balance: '0.2', waits: false});
   });
 });
 

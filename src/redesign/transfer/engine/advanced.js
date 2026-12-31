@@ -78,6 +78,7 @@ export const checkAdvanced = ({source, form, blocklist = []}) => {
   if (!entered.isFinite() || !entered.isGreaterThan(0)) problems.amount = 'Enter a valid amount.';
   else if (entered.decimalPlaces() > decimals) problems.amount = `Use no more than ${decimals} decimal places.`;
   else if (new BigNumber(source.balance).isZero()) problems.amount = `No ${coin.display_ticker} on this address.`;
+  else if (source.waits && amount.isGreaterThan(source.balance) && amount.isLessThanOrEqualTo(source.held)) problems.amount = COPY.waits;
   else if (amount.isGreaterThan(source.balance)) problems.amount = `Not enough ${coin.display_ticker}. ${new BigNumber(source.balance).toFormat()} ${coin.display_ticker} available.${isPrivateChannel(source.channel) ? ' Private funds need 10 confirmations before they can be spent.' : ''}`;
   if (form.preconvert && !isConversion) problems.convertTo = 'Choose the currency that has not launched yet.';
   if (text(form.via) && !isConversion) problems.convertTo = problems.convertTo ?? 'Choose what to convert to through this basket.';

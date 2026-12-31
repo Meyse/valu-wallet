@@ -144,6 +144,7 @@ export default function SendAmount({navigation}) {
         </View>
         {cramped ? null : <UnitSwitch form={send} field={field} />}
         <Message testID="transfer-amount-error">{check.problem?.message ?? (recipient.checking ? null : recipient.problem?.message) ?? (send.fee.problem ? send.fee.problem.message : null)}</Message>
+        <Message kind="info" testID="transfer-amount-waiting">{check.problem ? null : send.waits}</Message>
         <Message kind="warning" testID="transfer-amount-notice">{send.notice}</Message>
         {/* Short phone or large text: the keys right under the amount, so both show at once; the rest follows. */}
         {cramped ? pad : null}

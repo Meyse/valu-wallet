@@ -5,7 +5,7 @@ jest.mock('../../../../utils/auth/authBox', () => require('../testKit').mockAuth
 jest.mock('@react-native-community/netinfo', () => ({__esModule: true, default: {fetch: jest.fn(), addEventListener: () => () => {}}}));
 jest.mock('../convertedCoin', () => ({addConvertedCoin: jest.fn()}));
 import NetInfo from '@react-native-community/netinfo';
-import {ALICE, BASKET, CHANNEL, chain, getState, keys, MINE, OLD, PATHS, paidBy, patchAuth, patchState, resetChain, SHOP, SYSTEM, TOKEN, TOKEN_COIN, VRSCTEST, actions} from '../testKit';
+import {ALICE, BASKET, CHANNEL, chain, getState, keys, MINE, OLD, PATHS, paidBy, patchAuth, patchState, resetChain, SHOP, spendUnconfirmed, SYSTEM, TOKEN, TOKEN_COIN, actions} from '../testKit';
 import {transferAssets} from '../assets';
 import {conversionTargets, estimateSource, ownNetworkSend} from '../routes';
 import {forgetUnclearForTests, prepareReview} from '../review';
@@ -44,6 +44,26 @@ beforeEach(() => {
   clearSubmission();
 });
 afterEach(() => jest.restoreAllMocks());
+
+describe('coins that an unconfirmed payment holds', () => {
+  const WAITS = 'Your last transaction is not confirmed yet. Wait until it is, usually a few minutes, then try again.';
+  it.each([['a send', sendForm], ['a conversion', convertForm]])('%s says to wait, not that the fee is missing', async (_, form) => {
+    const asked = form();
+    spendUnconfirmed(0);
+    expect((await prepareReview(asked)).problem).toEqual({kind: 'unconfirmed', message: WAITS});
+  });
+  it('also when they only have to pay the fee of a token', async () => {
+    resetChain({native: 10e8, token: 5e8});
+    const source = sourceOf(TOKEN);
+    spendUnconfirmed(0);
+    expect((await prepareReview({source, ...ownNetworkSend(source), amount: '2', recipient: SHOP})).problem.kind).toBe('unconfirmed');
+  });
+  it('a fee that really is missing still says so', async () => {
+    resetChain({native: 1000, token: 5e8});
+    const source = sourceOf(TOKEN);
+    expect((await prepareReview({source, ...ownNetworkSend(source), amount: '2', recipient: SHOP})).problem).toMatchObject({kind: 'fee-funds', message: expect.stringMatching(/^You need at least /)});
+  });
+});
 
 describe('the review is what gets signed', () => {
   it('a send: amount, recipient and fee', async () => {

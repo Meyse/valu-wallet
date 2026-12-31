@@ -22,6 +22,7 @@ import {
   useNetworks,
   useQuotes,
   useRecipient,
+  useSpendable,
   useTargets,
   useTransferAssets,
   wholeAddressType,
@@ -42,13 +43,16 @@ function useSource(chosen, start, fits = () => true) {
   return useObjectSelector(useCallback(state => (base ? currentSource(state, base) : null), [base]));
 }
 
-const amountTools = ({entry, source, rate, isConversion, isCrossChain, fee, update}) => {
+// checking: what the address can spend now is not known yet, so MAX waits.
+const amountTools = ({entry, source, checking, rate, isConversion, isCrossChain, fee, update}) => {
   const decimals = source ? amountDecimals({coin: source.coin, isConversion, isCrossChain}) : 8;
-  const maximum = source ? maximumAmount({coin: source.coin, balance: source.balance, isConversion, isCrossChain, exportFee: fee.fee, exportFeeLoading: fee.loading}) : {amount: '0', disabled: true};
+  const maximum = source ? maximumAmount({coin: source.coin, balance: source.balance, isConversion, isCrossChain, exportFee: fee.fee, exportFeeLoading: fee.loading || checking}) : {amount: '0', disabled: true};
   return {
     rate,
     decimals,
     maximum,
+    // Shown while the entry itself has no problem.
+    waits: source?.waits ? `Your last transaction is not confirmed yet. Until then you can’t use all of your ${source.coin.display_ticker}.` : null,
     text: entry.text,
     fiat: entry.fiat,
     // Every edit is a new entry, also when it gives the same text.
@@ -90,7 +94,7 @@ function useSend({entry, state, setSend}) {
     const asset = direct ?? fitting[0] ?? assets.find(a => a.ready.length) ?? null;
     return asset ? asset.ready.find(s => canReach(s, send.recipient)) ?? defaultSource(asset) : null;
   }, [assets, coinId, cardId, request, type, fitting, send.recipient]);
-  const source = useSource(send.source, start, s => canReach(s, send.recipient));
+  const {source, checking} = useSpendable(useSource(send.source, start, s => canReach(s, send.recipient)), state.mode === MODE.SEND);
 
   // The networks load at a tap on "Arrives on", and at once for an address of another network.
   const [asked, setAsked] = useState(false);
@@ -116,7 +120,7 @@ function useSend({entry, state, setSend}) {
   const check = useMemo(
     () =>
       source
-        ? checkAmount({coin: source.coin, channel: source.channel, text, fiat, rate, kept, balance: source.balance, isCrossChain, exportFee: fee.fee, exportFeeLoading: fee.loading})
+        ? checkAmount({coin: source.coin, channel: source.channel, text, fiat, rate, kept, balance: source.balance, held: source.held, isCrossChain, exportFee: fee.fee, exportFeeLoading: fee.loading})
         : {amount: '', valid: false, problem: null},
     [source, text, fiat, rate, kept, isCrossChain, fee.fee, fee.loading],
   );
@@ -152,7 +156,7 @@ function useSend({entry, state, setSend}) {
     setRecipient: to => setSend(s => setRecipient(s, to, {assets, pageCoin: coinId})),
     takeRequest: request => setSend(s => takeRequest(s, request, {assets})),
     setMemo: memo => update({memo}),
-    ...amountTools({entry: send, source, rate, isConversion: false, isCrossChain, fee, update}),
+    ...amountTools({entry: send, source, checking, rate, isConversion: false, isCrossChain, fee, update}),
     job: () => ({source, target: network, route, amount: check.amount, recipient: send.recipient, memo: hasMemo ? send.memo : '', note: send.note, scanNotice: notice}),
   };
 }
@@ -171,7 +175,7 @@ function useConvert({entry, state, setConvert}) {
     if (payWith) return defaultSource(accepted ?? null);
     return defaultSource(assets.find(a => a.ready.length) ?? null);
   }, [assets, coinId, cardId, payWith]);
-  const source = useSource(convert.source, start);
+  const {source, checking} = useSpendable(useSource(convert.source, start), active);
   const targets = useTargets(active ? source : null);
 
   // The coin that a page of a coin before its launch asked for: chosen once.
@@ -193,7 +197,7 @@ function useConvert({entry, state, setConvert}) {
   const crossing = Boolean(network && firstRoute(network)?.crossChain);
   // The estimates do not wait for the bridge fee: their route decides which fee it is.
   const typed = useMemo(
-    () => (source ? checkAmount({coin: source.coin, channel: source.channel, text, fiat, rate, kept, balance: source.balance, isConversion: true, isCrossChain: crossing}) : {amount: '', valid: false, problem: null}),
+    () => (source ? checkAmount({coin: source.coin, channel: source.channel, text, fiat, rate, kept, balance: source.balance, held: source.held, isConversion: true, isCrossChain: crossing}) : {amount: '', valid: false, problem: null}),
     [source, text, fiat, rate, kept, crossing],
   );
   const quotes = useQuotes({source, target: network, estimateSource: targets.estimateSource, amount: typed.valid ? typed.amount : null, rate: rate?.toFixed() ?? null});
@@ -202,7 +206,7 @@ function useConvert({entry, state, setConvert}) {
   const check = useMemo(
     () =>
       source
-        ? checkAmount({coin: source.coin, channel: source.channel, text, fiat, rate, kept, balance: source.balance, isConversion: true, isCrossChain: crossing, exportFee: fee.fee, exportFeeLoading: fee.loading})
+        ? checkAmount({coin: source.coin, channel: source.channel, text, fiat, rate, kept, balance: source.balance, held: source.held, isConversion: true, isCrossChain: crossing, exportFee: fee.fee, exportFeeLoading: fee.loading})
         : {amount: '', valid: false, problem: null},
     [source, text, fiat, rate, kept, crossing, fee.fee, fee.loading],
   );
@@ -239,7 +243,7 @@ function useConvert({entry, state, setConvert}) {
     pickTarget: (id, key) => setConvert(c => pickTarget(c, id, key)),
     // to: {text}, or null for the user's own address.
     setTo: to => update({to}),
-    ...amountTools({entry: convert, source, rate, isConversion: true, isCrossChain: crossing, fee, update}),
+    ...amountTools({entry: convert, source, checking, rate, isConversion: true, isCrossChain: crossing, fee, update}),
     job: () => ({
       source,
       target: network,

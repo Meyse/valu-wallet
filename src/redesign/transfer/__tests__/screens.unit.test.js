@@ -118,7 +118,7 @@ import NetInfo from '@react-native-community/netinfo';
 import {writeRequest} from 'verus-pay-utils';
 import {toIAddress} from 'verus-typescript-primitives';
 import {coinsList} from '../../../utils/CoinData/CoinsList';
-import {ALICE, BASKET, chain, CHANNEL, define, definitionOf, getState, giveCard, MINE, OTHER, paidBy, patchAuth, PATHS, patchState, PRIVATE, PRIVATE_SHOP, resetChain, SHOP, SYSTEM, tellStore, TOKEN} from '../engine/testKit';
+import {ALICE, BASKET, chain, CHANNEL, define, definitionOf, getState, give, giveCard, MINE, OTHER, paidBy, patchAuth, PATHS, patchState, PRIVATE, PRIVATE_SHOP, resetChain, SHOP, spendUnconfirmed, SYSTEM, tellStore, TOKEN} from '../engine/testKit';
 import {getConversionPaths} from '../../../utils/api/routers/getConversionPaths';
 import {clearSubmission, MODE} from '../engine';
 import {forgetUnclearForTests} from '../engine/review';
@@ -810,6 +810,73 @@ describe('what stays, and what a change clears', () => {
     expect(ui.off('transfer-continue')).toBe(true);
     await ui.press('transfer-side-convert');
     expect(ui.text('transfer-convert-to')).toBe('To | You, Main address');
+  });
+});
+
+describe('what can be spent now', () => {
+  const toAmount = async (mode = MODE.SEND) => {
+    ui = await open({mode, coinId: 'VRSCTEST'});
+    if (mode === MODE.CONVERT) return;
+    await ui.type('transfer-to', SHOP);
+    await ui.press('transfer-continue');
+  };
+  // The wallet holds 13 in two outputs; a payment that is in no block yet spends the one of 10.
+  const waiting = () => {
+    give(3e8);
+    patchState({ledger: {...getState().ledger, balances: {[CHANNEL]: {VRSCTEST: {confirmed: '13', total: '13'}, [TOKEN]: {confirmed: '5'}}}}});
+    spendUnconfirmed(0);
+  };
+
+  it.each([[MODE.SEND, 'transfer-amount'], [MODE.CONVERT, 'transfer-convert']])('%s: coins of a payment that is not confirmed do not count, and the page says why', async (mode, page) => {
+    waiting();
+    await toAmount(mode);
+    expect(ui.text(`${page}-waiting`)).toContain('Your last transaction is not confirmed yet');
+    await ui.press('transfer-max');
+    expect(value(`${page}-field`)).toBe('3');
+    await ui.press('key-delete');
+    await ui.keys('5');
+    expect(ui.text(`${page}-error`)).toContain('Your last transaction is not confirmed yet');
+    expect(ui.off(`${page}-continue`)).toBe(true);
+    await ui.press('key-delete');
+    // In the block now: everything counts again.
+    chain.mempool = [];
+    await settle(31000);
+    await ui.keys('5');
+    expect(ui.has(`${page}-error`)).toBe(false);
+  });
+
+  it('a balance of before: MAX is what the network says now', async () => {
+    chain.utxos = [];
+    give(4e8);
+    await toAmount();
+    await ui.press('transfer-max');
+    expect(value('transfer-amount-field')).toBe('4');
+    expect(ui.has('transfer-amount-waiting')).toBe(false);
+  });
+
+  it('without an answer the balance of the wallet counts', async () => {
+    await toAmount();
+    ui.close();
+    chain.offline = true;
+    await toAmount();
+    await settle(16000);
+    await ui.press('transfer-max');
+    expect(value('transfer-amount-field')).toBe('10');
+  });
+
+  it('Review with hidden balances: no error says how much there is', async () => {
+    patchState({coins: {...getState().coins, showBalance: false}});
+    await toAmount();
+    await ui.keys('6');
+    chain.utxos = [];
+    give(4e8);
+    await ui.press('transfer-amount-continue');
+    await settle(500);
+    expect(ui.text('transfer-failure')).toContain('Not enough confirmed VRSCTEST');
+    expect(ui.text()).not.toMatch(/\b4\b/);
+    patchState({coins: {...getState().coins, showBalance: true}});
+    await RNact(tellStore);
+    expect(ui.text('transfer-failure')).toContain('You can send up to 4 VRSCTEST now.');
   });
 });
 
