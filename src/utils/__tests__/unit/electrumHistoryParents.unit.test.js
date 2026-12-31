@@ -3,11 +3,16 @@ import {address, ECPair, networks, Transaction} from 'bitgo-utxo-lib';
 import {getParsedTransactionId} from '../../api/channels/electrum/transactionId';
 import {clearParents, getParsedTransactionList} from '../../api/channels/electrum/requests/getTransactions';
 import {electrumRequest, getOneTransaction} from '../../api/channels/electrum/callCreators';
+import {coinTransactions} from '../../../redesign/money/moneyLogic';
 
 jest.mock('../../api/channels/electrum/callCreators', () => ({
   electrumRequest: jest.fn(),
   getOneTransaction: jest.fn(),
-  getBlockInfo: async () => ({result: {timestamp: 1700000000}}),
+  // A server has no block below 0, and says so with an error.
+  getBlockInfo: async (_, height) => {
+    if (height < 0) throw new Error('height should be a non-negative integer');
+    return {result: {timestamp: 1700000000}};
+  },
 }));
 
 const coin = {id: 'BTC', display_ticker: 'BTC'};
@@ -57,4 +62,14 @@ it('no answer, and the bytes of another transaction, are asked again', async () 
   getOneTransaction.mockClear();
   await read();
   expect(asked()).toEqual([first.id]);
+});
+
+it('only a transaction in a block is confirmed: height 0 waits, and so does -1, whose parent waits too', async () => {
+  history = [{...waiting, height: -1}, waiting, inBlock];
+  const {result} = await read();
+  expect(result.map(tx => tx.confirmed)).toEqual([false, false, true]);
+  const rows = coinTransactions([result]);
+  expect(rows.map(row => row.status)).toEqual(['pending', 'pending', 'confirmed']);
+  expect(rows[0].timestamp).toBeGreaterThan(1700000000);
+  expect(rows[1].timestamp).toBeGreaterThan(1700000000);
 });

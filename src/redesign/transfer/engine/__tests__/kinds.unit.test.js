@@ -22,10 +22,11 @@ jest.mock('../../../../utils/keys', () => ({...jest.requireActual('../../../../u
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {toBech32} from 'verus-typescript-primitives/dist/utils/sapling';
 import {address, ECPair, networks, Transaction} from 'bitgo-utxo-lib';
+import {loadUnclearPaymentsForUser} from '../../../../utils/asyncStore/unclearPaymentsStorage';
 import {coinsList} from '../../../../utils/CoinData/CoinsList';
 import {getParsedTransactionId} from '../../../../utils/api/channels/electrum/transactionId';
 import {resetUnresolvedElectrumBroadcasts} from '../../../../utils/api/channels/electrum/requests/pushTx';
-import {BASKET, CHANNEL, chain, definitionOf, getState, MINE, paidBy, patchAuth, patchState, resetChain, SHOP, SYSTEM, TOKEN, TOKEN_COIN, VRSCTEST, mockAuthBox} from '../testKit';
+import {BASKET, CHANNEL, chain, definitionOf, getState, MINE, paidBy, patchAuth, patchState, PRIVATE_SHOP, resetChain, SHOP, SYSTEM, TOKEN, TOKEN_COIN, VRSCTEST, mockAuthBox} from '../testKit';
 import {prepareAdvanced, prepareBurn, checkAdvanced} from '../advanced';
 import {transferAssets} from '../assets';
 import {conversionTargets, ownNetworkSend} from '../routes';
@@ -182,6 +183,68 @@ describe('from the private address', () => {
     };
     expect((await submitReview(await prepare(form({amount: '1.1'})), {confirm: yes})).status).toBe('unclear');
     expect((await prepare(form({amount: '1.1'}))).notices.map(n => n.kind)).toContain('maybe-sent');
+  });
+  describe('sent again after "Send again?"', () => {
+    const lost = async () => {
+      throw new Error('Failed to spend');
+    };
+    const asks = review => review.notices.some(n => n.kind === 'maybe-sent');
+    const again = review => submitReview(review, {confirm: yes, accepted: ['maybe-sent']});
+    const kept = async () => (await loadUnclearPaymentsForUser(getState().authentication.activeAccount.accountHash)).length;
+    let review;
+    beforeEach(async () => {
+      const works = mockPrivate.send;
+      mockPrivate.send = lost;
+      expect((await submitReview(await prepare(form()), {confirm: yes})).status).toBe('unclear');
+      mockPrivate.send = works;
+      review = await prepare(form());
+      expect(asks(review)).toBe(true);
+    });
+
+    it('sent: the question is answered, and the next review does not ask', async () => {
+      expect((await again(review)).status).toBe('sent');
+      expect(asks(await prepare(form()))).toBe(false);
+      expect(await kept()).toBe(0);
+    });
+    it('refused, cancelled or unclear: it still asks', async () => {
+      expect((await submitReview(review, {confirm: async () => ({status: 'cancelled'}), accepted: ['maybe-sent']})).status).toBe('cancelled');
+      expect(await kept()).toBe(1);
+      mockPrivate.send = async () => {
+        throw new Error('Insufficient balance');
+      };
+      expect((await again(review)).status).toBe('refused');
+      expect(await kept()).toBe(1);
+      review = await prepare(form());
+      expect(asks(review)).toBe(true);
+      mockPrivate.send = lost;
+      expect((await again(review)).status).toBe('unclear');
+      expect(await kept()).toBe(2);
+    });
+    it('an unclear payment from after the question, and one to another person, stay', async () => {
+      mockPrivate.send = lost;
+      expect((await again(await prepare(form()))).status).toBe('unclear');
+      expect((await submitReview(await prepare(form({recipient: PRIVATE_SHOP})), {confirm: yes})).status).toBe('unclear');
+      mockPrivate.send = async () => ({txid: 'ef'.repeat(32)});
+      expect((await again(review)).status).toBe('sent');
+      expect(await kept()).toBe(2);
+      expect(asks(await prepare(form()))).toBe(true);
+      expect(asks(await prepare(form({recipient: PRIVATE_SHOP})))).toBe(true);
+    });
+    it('the phone cannot take them out: it is still sent', async () => {
+      const realSet = AsyncStorage.setItem;
+      mockPrivate.send = async () => {
+        AsyncStorage.setItem = async () => {
+          throw new Error('disk full');
+        };
+        return {txid: 'ef'.repeat(32)};
+      };
+      try {
+        expect(await again(review)).toEqual({status: 'sent', txid: 'ef'.repeat(32)});
+      } finally {
+        AsyncStorage.setItem = realSet;
+      }
+      expect(asks(await prepare(form()))).toBe(true);
+    });
   });
   it('a balance that changed does not change the amount', async () => {
     const review = await prepare(form({amount: '3'}));

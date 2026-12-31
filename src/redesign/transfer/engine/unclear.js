@@ -13,7 +13,9 @@ const onTheirWay = new Set();
 
 // One payment on its way. write: before the broadcast; rejects when the phone cannot keep it, and then nothing may be
 // sent. end: its result is there; only an unclear one stays.
-export const unclearEntry = review => {
+// asked: the entries that the review asked about (maybeSentBefore). The user sent again on purpose, so a clear "sent" is
+// the answer to them. After any other result they stay.
+export const unclearEntry = (review, asked) => {
   const {accountHash} = review.session;
   let id = null;
   return {
@@ -24,9 +26,10 @@ export const unclearEntry = review => {
       return changeUnclearPaymentsForUser(accountHash, list => [...list, entry]);
     },
     // A failure leaves an entry that the history settles.
-    end: async ({unclear}) => {
+    end: async ({unclear, sent}) => {
       onTheirWay.delete(id);
-      if (id != null && !unclear) await changeUnclearPaymentsForUser(accountHash, list => list.filter(entry => entry.id !== id)).catch(() => {});
+      const done = new Set([...(unclear || id == null ? [] : [id]), ...(sent ? asked : [])]);
+      if (done.size) await changeUnclearPaymentsForUser(accountHash, list => list.filter(entry => !done.has(entry.id))).catch(() => {});
     },
   };
 };
@@ -42,14 +45,14 @@ const confirmedIds = state =>
       .map(tx => txidText(tx.txid)?.toLowerCase()),
   );
 
-// Whether the same payment had an unclear result before. An entry leaves here only when the history shows its transaction
-// in a block. Rejects when the list does not load: then nobody can say that it is safe.
+// The entries (their ids) of the same payment that had an unclear result before. An entry leaves here only when the
+// history shows its transaction in a block. Rejects when the list does not load: then nobody can say that it is safe.
 export const maybeSentBefore = async (review, state) => {
   const {accountHash} = review.session;
   const list = await loadUnclearPaymentsForUser(accountHash);
-  if (!list.length) return false;
+  if (!list.length) return [];
   const confirmed = confirmedIds(state);
   const settled = new Set(list.filter(entry => entry.txid && confirmed.has(entry.txid.toLowerCase())).map(entry => entry.id));
   if (settled.size) await changeUnclearPaymentsForUser(accountHash, now => now.filter(entry => !settled.has(entry.id))).catch(() => {});
-  return list.some(entry => !settled.has(entry.id) && !onTheirWay.has(entry.id) && entry.payment === paymentKey(review));
+  return list.filter(entry => !settled.has(entry.id) && !onTheirWay.has(entry.id) && entry.payment === paymentKey(review)).map(entry => entry.id);
 };

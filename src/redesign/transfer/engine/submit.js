@@ -90,7 +90,7 @@ const feeOfNow = async (entry, getState) => {
 const recheck = async (review, entry, getState) => {
   const age = Date.now() - entry.checkedAt;
   // The same payment got an unclear result after this review was made: the user must see the question first.
-  const unclearSince = !review.notices.some(n => n.kind === NOTICE.MAYBE_SENT) && (await maybeSentBefore(review, getState()));
+  const unclearSince = !review.notices.some(n => n.kind === NOTICE.MAYBE_SENT) && (await maybeSentBefore(review, getState())).length > 0;
   // A clock that was set back says nothing about the age.
   if (age >= 0 && age < FRESH_MS && !unclearSince) return null;
   const fee = await feeOfNow(entry, getState);
@@ -259,14 +259,14 @@ const run = async (review, {confirm, accepted, getState, dispatch}) => {
   entry.used = true;
   // Debug builds: a chosen ending in place of the broadcast (devOutcome.js). Never a second one next to it.
   const pretended = __DEV__ ? require('./devOutcome').takeDevOutcome({review}) : null;
-  const unclear = unclearEntry(review);
+  const unclear = unclearEntry(review, entry.maybeSent);
   if (pretended) {
     if (pretended.status === RESULT.UNCLEAR) await unclear.write(pretended.txid);
     await unclear.end({unclear: true});
     return pretended;
   }
   const result = await broadcast(review, entry, getState, unclear);
-  await unclear.end({unclear: result.status === RESULT.UNCLEAR});
+  await unclear.end({unclear: result.status === RESULT.UNCLEAR, sent: result.status === RESULT.SENT});
   afterwards({review, entry, result, getState, dispatch});
   return result;
 };
