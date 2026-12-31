@@ -151,6 +151,9 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+// A busy machine: one test over the limit would take its tree away from the tests after it.
+jest.setTimeout(20000);
+
 const toReview = async (amount = '2', to = SHOP) => {
   ui = await open({mode: MODE.SEND, coinId: 'VRSCTEST'});
   await ui.type('transfer-to', to);

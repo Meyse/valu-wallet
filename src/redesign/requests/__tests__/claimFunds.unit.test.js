@@ -7,6 +7,8 @@ import {GenericRequest, SaplingPaymentAddress, SpendableKeyDetails, SpendableKey
 jest.mock('axios', () => require('../testKit').mockAxios);
 jest.mock('../../../store', () => ({__esModule: true, default: require('../testKit').mockStore}));
 jest.mock('../../../utils/auth/authBox', () => require('../testKit').mockAuthBox);
+jest.mock('../../../utils/keychain/keychain', () => ({getSupportedBiometryType: async () => ({biometry: true})}));
+jest.mock('../../../utils/keychain/biometrics', () => require('../payKit').mockBiometrics);
 jest.mock('../../../utils/nativeStore/attestationDataStorage', () => require('../testKit').mockFileStore);
 jest.mock('../../../utils/seedCrypt', () => ({decryptkey: (pw, text) => text}));
 jest.mock('../../../actions/actions/attestations/dispatchers/attestations', () => require('../testKit').mockAttestations);
