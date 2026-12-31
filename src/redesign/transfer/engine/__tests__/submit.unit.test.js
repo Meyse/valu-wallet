@@ -392,6 +392,10 @@ describe('a stale review', () => {
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(chain.offered).toHaveLength(0);
     expect(changesBetween(review, {...review, receive: {...review.receive, amount: null, amountText: null}})).toEqual(['receive']);
+    // Review shows 1.0000 for 1.00009: 0.99505 is less than 0.5% under what the user saw.
+    const at = amount => ({...review, receive: {...review.receive, amount}});
+    expect(changesBetween(at('1.00009'), at('0.99505'))).toEqual([]);
+    expect(changesBetween(at('1.00009'), at('0.99499'))).toEqual(['receive']);
   });
 
   it('a clock that was set back does not make an old review fresh', async () => {

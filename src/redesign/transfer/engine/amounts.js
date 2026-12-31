@@ -165,9 +165,9 @@ const shortFee = fee => (fee.isLessThan(0.01) ? fee.decimalPlaces(8, BigNumber.R
 // "1,000.5": an exact amount for the screen, no trailing zeros.
 export const amountText = value => new BigNumber(value ?? 0).toFormat();
 
-// An estimated amount: four decimals from 1 up, eight below. More digits of an estimate say nothing.
-export const estimateText = value => {
+// An estimated amount as it shows: four decimals from 1 up, eight below. More digits of an estimate say nothing.
+export const shownEstimate = value => {
   const amount = new BigNumber(value ?? NaN);
-  if (!amount.isFinite()) return null;
-  return amount.decimalPlaces(amount.isGreaterThanOrEqualTo(1) ? 4 : 8, BigNumber.ROUND_DOWN).toFormat();
+  return amount.isFinite() ? amount.decimalPlaces(amount.isGreaterThanOrEqualTo(1) ? 4 : 8, BigNumber.ROUND_DOWN) : null;
 };
+export const estimateText = value => shownEstimate(value)?.toFormat() ?? null;
