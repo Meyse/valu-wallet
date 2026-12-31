@@ -19,7 +19,7 @@ import TransferPage, {useCompact, useCramped, useLowKeys} from './TransferPage';
 import {useTransfer} from './TransferContext';
 import {Card, Chip, IconButton, Line, Logo, Message, Skeleton, TextButton} from './ui';
 import LineIcon from './icons';
-import {briefText, ownTitle, sourceTitle} from './words';
+import {ABOUT, briefText, ownTitle, sourceTitle} from './words';
 
 // The space above the card (TransferPage.js: the content), so the scroll ends at the amount itself. iOS: less the space
 // between the label and the amount, so "You pay" is gone and the amount does not touch the bar.
@@ -171,7 +171,7 @@ export default function ConvertPage({navigation}) {
             ) : (
               // a11y-reason: an estimate is one number on one line: it shrinks to fit rather than wrap digits.
               <Text style={[styles.amount, compact && styles.amountCompact, receiveText ? styles.text : styles.zero]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.4} accessibilityLabel={receiveText ? `about ${receiveText} ${network.ticker}` : 'No amount yet'} testID="transfer-receive-amount">
-                {receiveText ? `≈ ${receiveText}` : '—'}
+                {receiveText ? `${ABOUT}${receiveText}` : '—'}
               </Text>
             )}
           </View>

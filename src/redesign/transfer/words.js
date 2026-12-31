@@ -9,6 +9,10 @@ import {HIDDEN} from './ui';
 // least its last letters with the "@".
 export const wrapName = name => (Platform.OS === 'ios' ? breakableId(name).replace(new RegExp(`([^.${ZWSP}]{9})([^.${ZWSP}]{3}@)$`), `$1${ZWSP}$2`) : name);
 
+// The sign in front of an estimate. Android: no line break after it. With one, Android now and then finds that a number
+// that is too long for its line fits on it, does not shrink it, and its last digits are cut.
+export const ABOUT = Platform.OS === 'android' ? '≈\u00A0' : '≈ ';
+
 // The plain address of a coin is "Main address"; a VerusID and the private one have their own names.
 export const sourceTitle = source => (source?.kind === 'address' ? 'Main address' : source?.title ?? '');
 export const sourceSub = (source, sources = []) =>
