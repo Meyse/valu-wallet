@@ -8,6 +8,7 @@
 //   fees       fees that the user can choose, the bridge fee
 //   launch     coins before their launch
 //   review     the frozen review of a prepared transaction
+//   unclear    payments that may have been sent, kept on the phone
 //   submit     the one send of a review, and its result
 //   advanced   the advanced form and the burn
 export * from './core';

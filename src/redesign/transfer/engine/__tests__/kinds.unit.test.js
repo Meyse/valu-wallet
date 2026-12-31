@@ -19,16 +19,18 @@ const mockPrivate = {};
 jest.mock('react-native-verus', () => ({getSynchronizerInstance: async () => ({sendToAddress: (...a) => mockPrivate.send(...a)}), Tools: {}}));
 jest.mock('../../../../utils/api/channels/dlight/requests/getPrivateBalance', () => ({getPrivateBalance: async () => ({result: mockPrivate.balance})}));
 jest.mock('../../../../utils/keys', () => ({...jest.requireActual('../../../../utils/keys'), isDlightSpendingKey: () => false}));
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {toBech32} from 'verus-typescript-primitives/dist/utils/sapling';
 import {address, ECPair, networks, Transaction} from 'bitgo-utxo-lib';
+import {loadUnclearPaymentsForUser} from '../../../../utils/asyncStore/unclearPaymentsStorage';
 import {coinsList} from '../../../../utils/CoinData/CoinsList';
 import {getParsedTransactionId} from '../../../../utils/api/channels/electrum/transactionId';
 import {resetUnresolvedElectrumBroadcasts} from '../../../../utils/api/channels/electrum/requests/pushTx';
-import {BASKET, CHANNEL, chain, definitionOf, getState, MINE, paidBy, patchAuth, resetChain, SHOP, SYSTEM, TOKEN, TOKEN_COIN, VRSCTEST, mockAuthBox} from '../testKit';
+import {BASKET, CHANNEL, chain, definitionOf, getState, MINE, paidBy, patchAuth, patchState, PRIVATE_SHOP, resetChain, SHOP, SYSTEM, TOKEN, TOKEN_COIN, VRSCTEST, mockAuthBox} from '../testKit';
 import {prepareAdvanced, prepareBurn, checkAdvanced} from '../advanced';
 import {transferAssets} from '../assets';
 import {conversionTargets, ownNetworkSend} from '../routes';
-import {forgetUnclearForTests, prepareReview} from '../review';
+import {prepareReview} from '../review';
 import {submitReview} from '../submit';
 import {stopFollowing} from '../balances';
 
@@ -40,10 +42,10 @@ const prepare = async form => {
   if (problem) throw new Error(`${problem.kind}: ${problem.message}`);
   return review;
 };
-beforeEach(() => {
+beforeEach(async () => {
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   resetChain();
-  forgetUnclearForTests();
+  await AsyncStorage.clear();
 });
 afterEach(() => {
   stopFollowing();
@@ -122,6 +124,23 @@ describe('Bitcoin', () => {
     expect(await submitReview(review, {confirm: yes})).toMatchObject({status: 'refused', problem: {kind: 'session'}});
   });
 
+  it('the warning after a lost answer ends when the history has the transaction in a block', async () => {
+    mockElectrum.post = async (servers, method, {rawtx}, toSkip, timeoutMs, beforeDispatch) => {
+      await beforeDispatch();
+      sent.push(Transaction.fromHex(rawtx, btc));
+      throw new Error('socket hang up');
+    };
+    jest.useFakeTimers({advanceTimers: 100});
+    expect((await submitReview(await prepare(form()), {confirm: yes})).status).toBe('unclear');
+    jest.useRealTimers();
+    const again = async () => (await prepare(form())).notices.some(n => n.kind === 'maybe-sent');
+    expect(await again()).toBe(true);
+    // As txDecoder.js gives it: two rows in one for a payment with change, and the ID as decimal bytes.
+    const row = {confirmed: true, txid: sent[0].getId()};
+    patchState({ledger: {...getState().ledger, transactions: {electrum: {BTC: [[{...row, type: 'sent'}, {...row, type: 'received'}]]}}}});
+    expect(await again()).toBe(false);
+  });
+
   it('refused by the network, and too small an amount', async () => {
     mockElectrum.post = async () => ({result: null, error: {code: 1, message: 'the transaction was rejected by network rules.\n\nmin relay fee not met'}});
     expect(await submitReview(await prepare(form()), {confirm: yes})).toMatchObject({status: 'refused', problem: {kind: 'rejected'}});
@@ -163,6 +182,69 @@ describe('from the private address', () => {
       throw new Error('Failed to spend');
     };
     expect((await submitReview(await prepare(form({amount: '1.1'})), {confirm: yes})).status).toBe('unclear');
+    expect((await prepare(form({amount: '1.1'}))).notices.map(n => n.kind)).toContain('maybe-sent');
+  });
+  describe('sent again after "Send again?"', () => {
+    const lost = async () => {
+      throw new Error('Failed to spend');
+    };
+    const asks = review => review.notices.some(n => n.kind === 'maybe-sent');
+    const again = review => submitReview(review, {confirm: yes, accepted: ['maybe-sent']});
+    const kept = async () => (await loadUnclearPaymentsForUser(getState().authentication.activeAccount.accountHash)).length;
+    let review;
+    beforeEach(async () => {
+      const works = mockPrivate.send;
+      mockPrivate.send = lost;
+      expect((await submitReview(await prepare(form()), {confirm: yes})).status).toBe('unclear');
+      mockPrivate.send = works;
+      review = await prepare(form());
+      expect(asks(review)).toBe(true);
+    });
+
+    it('sent: the question is answered, and the next review does not ask', async () => {
+      expect((await again(review)).status).toBe('sent');
+      expect(asks(await prepare(form()))).toBe(false);
+      expect(await kept()).toBe(0);
+    });
+    it('refused, cancelled or unclear: it still asks', async () => {
+      expect((await submitReview(review, {confirm: async () => ({status: 'cancelled'}), accepted: ['maybe-sent']})).status).toBe('cancelled');
+      expect(await kept()).toBe(1);
+      mockPrivate.send = async () => {
+        throw new Error('Insufficient balance');
+      };
+      expect((await again(review)).status).toBe('refused');
+      expect(await kept()).toBe(1);
+      review = await prepare(form());
+      expect(asks(review)).toBe(true);
+      mockPrivate.send = lost;
+      expect((await again(review)).status).toBe('unclear');
+      expect(await kept()).toBe(2);
+    });
+    it('an unclear payment from after the question, and one to another person, stay', async () => {
+      mockPrivate.send = lost;
+      expect((await again(await prepare(form()))).status).toBe('unclear');
+      expect((await submitReview(await prepare(form({recipient: PRIVATE_SHOP})), {confirm: yes})).status).toBe('unclear');
+      mockPrivate.send = async () => ({txid: 'ef'.repeat(32)});
+      expect((await again(review)).status).toBe('sent');
+      expect(await kept()).toBe(2);
+      expect(asks(await prepare(form()))).toBe(true);
+      expect(asks(await prepare(form({recipient: PRIVATE_SHOP})))).toBe(true);
+    });
+    it('the phone cannot take them out: it is still sent', async () => {
+      const realSet = AsyncStorage.setItem;
+      mockPrivate.send = async () => {
+        AsyncStorage.setItem = async () => {
+          throw new Error('disk full');
+        };
+        return {txid: 'ef'.repeat(32)};
+      };
+      try {
+        expect(await again(review)).toEqual({status: 'sent', txid: 'ef'.repeat(32)});
+      } finally {
+        AsyncStorage.setItem = realSet;
+      }
+      expect(asks(await prepare(form()))).toBe(true);
+    });
   });
   it('a balance that changed does not change the amount', async () => {
     const review = await prepare(form({amount: '3'}));

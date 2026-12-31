@@ -1515,6 +1515,8 @@ money rules are in its `engine/`, and the pages never repeat them.
 - While a send runs: no X, no Back, no drag; after 20 s a line says that it still
   runs. "Status unknown" has no second try, only "Open history". It also shows when
   a lock takes a payment away from its page on the way to the network.
+- The same payment after an unknown result asks "Send again?" first, also after the app was closed or killed, until the
+  history shows the first one in a block (`engine/unclear.js`).
 - "Nothing was sent" only when that is true. An approval of a token that went out
   without the coins has its own text: it cost a fee, the coins were not sent.
 - A switch to money keeps the exact coin amount until the user edits the field. When the price is gone the

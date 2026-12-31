@@ -28,8 +28,9 @@ import TransferPage, {useCramped} from './TransferPage';
 import {useTransfer} from './TransferContext';
 import {Card, Disc, FactRow, IconButton, Logo, Message, Paragraph, Skeleton, TextButton} from './ui';
 import LineIcon from './icons';
-import {BUSY_TEXT, changedText, coinText, feeAmount, feeText, forKind, LOST_TEXT, NOT_CONFIRMED, problemText, sourceTitle, withoutNothingSent} from './words';
+import {BUSY_TEXT, changedText, coinText, feeAmount, feeText, forKind, LOST_TEXT, NOT_CONFIRMED, problemText, sourceTitle, withoutNothingSent, wrapName} from './words';
 
+const IS_IOS = Platform.OS === 'ios';
 const VERB = {send: 'Send', convert: 'Convert', preconvert: 'Convert at launch', burn: 'Burn'};
 const WORKING = {send: 'Sending…', convert: 'Converting…', preconvert: 'Converting…', burn: 'Burning…'};
 const KIND_OF_LEVEL = {info: 'info', warning: 'warning', danger: 'error'};
@@ -241,7 +242,8 @@ export default function Review({navigation}) {
           disabled={!current}
           loading={busy || prepared.loading || fee.loading}
           busyLabel={sending ? WORKING[kind] : 'Preparing…'}
-          style={wide}
+          // The password sheet is glass (iOS): a filled button under it shows through as a blur.
+          style={[wide, IS_IOS && user.open && styles.notDrawn]}
           testID="transfer-confirm"
         />
       )}
@@ -414,10 +416,14 @@ function Facts({review, listsTotal, advanced, fee, money, labelOf, hidden, locke
             <Disc icon={review.memo ? 'lock' : 'person'} size={40} />
             <View style={styles.amounts}>
               <Text style={[type.bodySmall, styles.quiet]}>To</Text>
-              <Text style={[type.label, styles.text]} testID="transfer-review-to">
-                {who.title}
+              <Text style={[type.label, styles.text]} accessibilityLabel={who.title} testID="transfer-review-to">
+                {isName(who.title) ? wrapName(who.title) : who.title}
               </Text>
-              {who.sub ? <Text style={[type.bodySmall, styles.quiet]}>{who.sub}</Text> : null}
+              {who.sub ? (
+                <Text style={[type.bodySmall, styles.quiet]} accessibilityLabel={who.sub}>
+                  {isName(who.sub) ? wrapName(who.sub) : who.sub}
+                </Text>
+              ) : null}
               {who.named && !locked ? <TextButton label="Show address" onPress={() => onSheet('to')} testID="transfer-review-address" /> : null}
             </View>
             {who.named ? null : <CopyButton value={to.address} label="address" testID="transfer-review-copy" />}
@@ -521,6 +527,7 @@ const useStyles = themedStyles(colors => ({
   messages: {gap: 4},
   // The row has the same edges as the rows of the page (TransferPage.js: the footer is narrower).
   total: {alignSelf: 'stretch', marginHorizontal: Platform.OS === 'android' ? -4 : -24},
+  notDrawn: {opacity: 0},
   toHead: {alignItems: 'center', gap: 8, paddingBottom: 16},
   failure: {flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 24},
   // With the gap of the box: 16 under the text.

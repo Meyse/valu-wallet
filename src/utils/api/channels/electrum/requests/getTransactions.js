@@ -134,7 +134,8 @@ export const getParsedTransactionList = (coinObj, activeUser, maxlength) => {
         }
 
         consolidatedTxs.transactions.push(txObj)
-        blockInfoPromises.push(getBlockInfo(coinObj, txObj.height))
+        // -1 waits for its block, as 0 does. No server has a header for it, and an error here would end the whole list.
+        blockInfoPromises.push(getBlockInfo(coinObj, Math.max(0, txObj.height)))
       }
 
       

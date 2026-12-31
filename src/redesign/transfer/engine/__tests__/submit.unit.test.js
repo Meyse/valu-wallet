@@ -4,11 +4,12 @@ jest.mock('../../../../store', () => require('../testKit').mockStoreModule);
 jest.mock('../../../../utils/auth/authBox', () => require('../testKit').mockAuthBox);
 jest.mock('@react-native-community/netinfo', () => ({__esModule: true, default: {fetch: jest.fn(), addEventListener: () => () => {}}}));
 jest.mock('../convertedCoin', () => ({addConvertedCoin: jest.fn()}));
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import {ALICE, BASKET, CHANNEL, chain, getState, keys, MINE, OLD, PATHS, paidBy, patchAuth, patchState, resetChain, SHOP, spendUnconfirmed, SYSTEM, TOKEN, TOKEN_COIN, actions} from '../testKit';
 import {transferAssets} from '../assets';
 import {conversionTargets, estimateSource, ownNetworkSend} from '../routes';
-import {forgetUnclearForTests, prepareReview} from '../review';
+import {prepareReview} from '../review';
 import {clearSubmission, getSubmission, submitReview} from '../submit';
 import {stopFollowing} from '../balances';
 import {addConvertedCoin} from '../convertedCoin';
@@ -33,14 +34,14 @@ const prepare = async form => {
 let now;
 const later = ms => (now += ms);
 
-beforeEach(() => {
+beforeEach(async () => {
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   now = 1e12;
   jest.spyOn(Date, 'now').mockImplementation(() => now);
   NetInfo.fetch.mockResolvedValue({isConnected: true});
   yes.mockClear();
   addConvertedCoin.mockClear();
-  forgetUnclearForTests();
+  await AsyncStorage.clear();
   resetChain();
   clearSubmission();
 });

@@ -1,7 +1,13 @@
 // Words and names that more than one page of Send and Convert shows.
 import BigNumber from 'bignumber.js';
+import {Platform} from 'react-native';
+import {breakableId, ZWSP} from '../credentials/breakableId';
 import {amountText, shortAddress} from './engine';
 import {HIDDEN} from './ui';
+
+// A VerusID in large text (iOS): it wraps before its last part, and a last part that is too long for a line keeps at
+// least its last letters with the "@".
+export const wrapName = name => (Platform.OS === 'ios' ? breakableId(name).replace(new RegExp(`([^.${ZWSP}]{9})([^.${ZWSP}]{3}@)$`), `$1${ZWSP}$2`) : name);
 
 // The plain address of a coin is "Main address"; a VerusID and the private one have their own names.
 export const sourceTitle = source => (source?.kind === 'address' ? 'Main address' : source?.title ?? '');

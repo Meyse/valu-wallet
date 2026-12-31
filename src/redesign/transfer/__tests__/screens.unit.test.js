@@ -114,6 +114,7 @@ jest.mock('../../components/safeCamera', () => ({
 }));
 jest.mock('../../../utils/CoinData/Graphics', () => ({getSimpleLogo: () => ({Logo: null})}));
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import {writeRequest} from 'verus-pay-utils';
 import {toIAddress} from 'verus-typescript-primitives';
@@ -121,7 +122,6 @@ import {coinsList} from '../../../utils/CoinData/CoinsList';
 import {ALICE, BASKET, chain, CHANNEL, define, definitionOf, getState, give, giveCard, MINE, mockVrpc, OTHER, paidBy, patchAuth, PATHS, patchState, PRIVATE, PRIVATE_SHOP, resetChain, SHOP, spendUnconfirmed, SYSTEM, tellStore, TOKEN} from '../engine/testKit';
 import {getConversionPaths} from '../../../utils/api/routers/getConversionPaths';
 import {clearSubmission, MODE} from '../engine';
-import {forgetUnclearForTests} from '../engine/review';
 import {getDone, publishDone} from '../done';
 import {sheetIsHeld} from '../../requests/oneSheet';
 import {nav, open, settle} from '../screenKit';
@@ -129,7 +129,11 @@ import {nav, open, settle} from '../screenKit';
 const RN = require('react-native');
 
 let ui;
-beforeEach(() => {
+// The pages load here: on a busy machine that alone can take longer than one test may.
+beforeAll(() => {
+  require('../TransferSheet');
+}, 60000);
+beforeEach(async () => {
   jest.useFakeTimers();
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   jest.spyOn(RN, 'useWindowDimensions').mockReturnValue({width: 393, height: 852, scale: 3, fontScale: 1});
@@ -140,7 +144,7 @@ beforeEach(() => {
   mockConfirm.mockReset().mockResolvedValue({status: 'confirmed', reason: null});
   NetInfo.fetch.mockResolvedValue({isConnected: true});
   resetChain({native: 10e8, token: 5e8});
-  forgetUnclearForTests();
+  await AsyncStorage.clear();
   clearSubmission();
   publishDone(null);
 });
@@ -219,6 +223,12 @@ describe('Send', () => {
       await ui.press('transfer-confirm');
       expect(ui.has('confirm-user-sheet')).toBe(true);
       expect(chain.offered).toHaveLength(0);
+      // The sheet is glass: the button under it is not drawn, and takes no second press.
+      const drawn = () => RN.StyleSheet.flatten(ui.props('transfer-confirm').style).opacity ?? 1;
+      expect([drawn(), ui.off('transfer-confirm')]).toEqual([0, true]);
+      await ui.press('confirm-user-cancel');
+      expect([drawn(), ui.off('transfer-confirm')]).toEqual([1, false]);
+      await ui.press('transfer-confirm');
       await ui.type('confirm-user-input', 'wrong');
       await ui.press('confirm-user-submit');
       await settle(5000);
@@ -848,7 +858,7 @@ describe('what can be spent now', () => {
     expect(value(`${page}-field`)).toBe('3');
     await ui.press('key-delete');
     await ui.keys('5');
-    expect(ui.text(`${page}-error`)).toContain('Your last transaction is not confirmed yet');
+    expect(ui.text(`${page}-error`)).toContain(`Your last transaction is not confirmed yet, so this amount can’t be ${mode === MODE.CONVERT ? 'converted' : 'sent'} now.`);
     expect(ui.off(`${page}-continue`)).toBe(true);
     await ui.press('key-delete');
     // In the block now: everything counts again.

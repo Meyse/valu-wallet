@@ -2,8 +2,8 @@ import {ethers} from 'ethers';
 
 // Signs one transaction and gives it to the network. The nonce and every other answer of the network are
 // read before the signature, so the caller's checks are the last thing before the key is used and before
-// the broadcast. beforeSend (optional) runs twice: {step, stage: 'sign'}, then {step} right before the
-// broadcast. When it throws, this transaction was not sent and its error goes to the caller as it is.
+// the broadcast. beforeSend (optional) runs twice: {step, stage: 'sign'}, then {step, txid} right before
+// the broadcast. When it throws, this transaction was not sent and its error goes to the caller as it is.
 // onBroadcast (optional) runs with the transaction ID when nothing can stop the transaction any more.
 const prepareTransaction = async (signer, request) => {
   const {from, ...transaction} = await signer.populateTransaction(await request);
@@ -13,7 +13,7 @@ const prepareTransaction = async (signer, request) => {
 const signTransaction = async (signer, transaction, {beforeSend, step}) => {
   if (beforeSend) await beforeSend({step, stage: 'sign'});
   const signed = await signer.signTransaction(transaction);
-  if (beforeSend) await beforeSend({step});
+  if (beforeSend) await beforeSend({step, txid: ethers.keccak256(signed)});
   return signed;
 };
 

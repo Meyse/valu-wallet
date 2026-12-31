@@ -43,6 +43,7 @@ export const COPY = Object.freeze({
   unconfirmed: SPENT_INPUTS_NOT_SENT_MESSAGE,
   rejected: 'The network rejected this transaction. Nothing was sent.',
   waits: 'Your last transaction is not confirmed yet, so this amount can’t be sent now. Try again in a few minutes.',
+  waitsToConvert: 'Your last transaction is not confirmed yet, so this amount can’t be converted now. Try again in a few minutes.',
   session: 'The wallet was locked or another profile was opened. Nothing was sent.',
   prepare: 'Valu Wallet could not prepare this transaction. Check the details and try again.',
   send: 'The transaction was not sent. Review it again.',

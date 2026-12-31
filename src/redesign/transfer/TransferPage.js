@@ -261,7 +261,8 @@ const useStyles = themedStyles(colors => ({
   titlePlace: {flex: 1, alignItems: 'center'},
   scroll: {flex: 1},
   content: {flexGrow: 1, paddingHorizontal: IS_ANDROID ? 20 : 16, paddingTop: 12, paddingBottom: 16},
-  footer: {paddingTop: 12, paddingHorizontal: IS_ANDROID ? 24 : 40, gap: 12, alignItems: 'center'},
+  // iOS: with the keyboard open the list goes on under the footer, so the footer has the page's own background.
+  footer: {paddingTop: 12, paddingHorizontal: IS_ANDROID ? 24 : 40, gap: 12, alignItems: 'center', ...(IS_ANDROID ? null : {backgroundColor: colors.sheetTall})},
   tray: {backgroundColor: colors.fillTile, borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 8, paddingTop: 16},
   trayCompact: {paddingTop: 8, gap: 8},
   // iOS: a capsule with the chosen part raised, as the system's segmented control.

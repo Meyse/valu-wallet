@@ -12,8 +12,9 @@ import {channelKind, isEthereumChannel, isVerusChannel} from './core';
 import {addConvertedCoin} from './convertedCoin';
 import {chosenFeeKind, feeFellBehind, loadFeeQuote} from './fees';
 import {approvalProblem, COPY, problem, PROBLEM, sendProblem} from './problems';
-import {changesBetween, preparedOf, prepareReview, rememberUnclear} from './review';
+import {changesBetween, NOTICE, preparedOf, prepareReview} from './review';
 import {assertSession, sessionIsOpen} from './session';
+import {maybeSentBefore, unclearEntry} from './unclear';
 
 export const RESULT = Object.freeze({
   SENT: 'sent', // {txid}
@@ -88,8 +89,10 @@ const feeOfNow = async (entry, getState) => {
 // null when the review still stands, else the result to give.
 const recheck = async (review, entry, getState) => {
   const age = Date.now() - entry.checkedAt;
+  // The same payment got an unclear result after this review was made: the user must see the question first.
+  const unclearSince = !review.notices.some(n => n.kind === NOTICE.MAYBE_SENT) && (await maybeSentBefore(review, getState())).length > 0;
   // A clock that was set back says nothing about the age.
-  if (age >= 0 && age < FRESH_MS) return null;
+  if (age >= 0 && age < FRESH_MS && !unclearSince) return null;
   const fee = await feeOfNow(entry, getState);
   const next = await prepareReview(fee.behind ? {...entry.request, feeQuote: fee.quote} : entry.request, {getState});
   if (next.problem) return refused(next.problem);
@@ -112,7 +115,7 @@ const sentIds = new Set();
 // Before its broadcast the light wallet can still say no. Any other error of it leaves the result open.
 const PRIVATE_NOT_SENT = /insufficient|not enough|invalid (address|memo|amount)|amount is invalid|wallet does not exist|not synced/i;
 
-const broadcast = async (review, entry, getState) => {
+const broadcast = async (review, entry, getState, unclear) => {
   const {request, account, params, result, session} = entry;
   const {coin, channel} = request.source;
   const kind = channelKind(channel);
@@ -124,10 +127,17 @@ const broadcast = async (review, entry, getState) => {
     // The last check, right before the network gets it. No other code of this app runs in between.
     // Ethereum also asks before it signs (stage "sign"), and for each approval of a token: those move no
     // funds.
-    beforeSend: async ({step, stage} = {}) => {
-      if (stopped) throw Object.assign(new Error('Payment stopped before the broadcast.'), {ambiguousBroadcast: false});
-      assertSession(getState(), session);
-      if (step === 'transfer' && stage !== 'sign') handedOver = true;
+    // The payment is on the phone before the network can have it, and the check is after that wait.
+    beforeSend: async ({step, stage, txid, receipt} = {}) => {
+      const check = () => {
+        if (stopped) throw Object.assign(new Error('Payment stopped before the broadcast.'), {ambiguousBroadcast: false});
+        assertSession(getState(), session);
+      };
+      check();
+      if (step !== 'transfer' || stage === 'sign') return;
+      await unclear.write(txid ?? receipt?.txid);
+      check();
+      handedOver = true;
     },
     onTokenApproval: next => (approval = next),
   };
@@ -178,6 +188,8 @@ const broadcast = async (review, entry, getState) => {
     return {status: RESULT.UNCLEAR, txid: e?.txid ?? e?.localTxid ?? null, problem: problem('unclear', COPY.unclear)};
   } finally {
     clearTimeout(timer);
+    // It has its result: nothing of it goes out any more.
+    stopped = true;
   }
 };
 
@@ -247,9 +259,14 @@ const run = async (review, {confirm, accepted, getState, dispatch}) => {
   entry.used = true;
   // Debug builds: a chosen ending in place of the broadcast (devOutcome.js). Never a second one next to it.
   const pretended = __DEV__ ? require('./devOutcome').takeDevOutcome({review}) : null;
-  if (pretended) return pretended;
-  const result = await broadcast(review, entry, getState);
-  if (result.status === RESULT.UNCLEAR) rememberUnclear(review);
+  const unclear = unclearEntry(review, entry.maybeSent);
+  if (pretended) {
+    if (pretended.status === RESULT.UNCLEAR) await unclear.write(pretended.txid);
+    await unclear.end({unclear: true});
+    return pretended;
+  }
+  const result = await broadcast(review, entry, getState, unclear);
+  await unclear.end({unclear: result.status === RESULT.UNCLEAR, sent: result.status === RESULT.SENT});
   afterwards({review, entry, result, getState, dispatch});
   return result;
 };
