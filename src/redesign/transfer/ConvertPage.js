@@ -1,6 +1,6 @@
 // Convert: you pay, you receive, and to whom, on one page.
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {useWindowDimensions, View} from 'react-native';
+import {Platform, useWindowDimensions, View} from 'react-native';
 import {Text, useStacked} from '../components/Text';
 import ValuButton from '../components/ValuButton';
 import {useReduceMotion} from '../components/stackMotion';
@@ -14,12 +14,14 @@ import {ROUTES} from './routes';
 import {Maximum, UnitSwitch} from './SendAmount';
 import {advancedMenu, wide} from './SendRecipient';
 import {CoinSheet, EstimateSheet, priceOf, PriceSheet, TargetSheet} from './sheets';
-import TransferPage, {useCompact, useCramped} from './TransferPage';
+import TransferPage, {useCompact, useCramped, useLowKeys} from './TransferPage';
 import {useTransfer} from './TransferContext';
 import {Card, Chip, IconButton, Line, Logo, Message, Skeleton, TextButton} from './ui';
 import LineIcon from './icons';
 import {briefText, ownTitle, sourceTitle} from './words';
 
+// Android: the space above the card (TransferPage.js styles.content), so the scroll ends at the amount itself.
+const CONTENT_TOP = Platform.OS === 'android' ? 12 : 0;
 const toneOf = level => (level === 'danger' ? 'danger' : level === 'warning' ? 'warning' : undefined);
 
 export default function ConvertPage({navigation}) {
@@ -28,6 +30,7 @@ export default function ConvertPage({navigation}) {
   const styles = useStyles();
   const cramped = useCramped();
   const compact = useCompact();
+  const lowKeys = useLowKeys();
   const stacked = useStacked();
   const {width} = useWindowDimensions();
   const field = useRef(null);
@@ -84,7 +87,7 @@ export default function ConvertPage({navigation}) {
     setSheet('to');
   };
   const from = (asset?.sources.length ?? 0) > 1 ? <Chip small label={sourceTitle(source)} trailing={<LineIcon name="cd" size={16} color="textSecondary" />} onPress={() => setSheet('address')} accessibilityLabel={`Pay from ${sourceTitle(source)}`} testID="transfer-convert-from" /> : source ? <Text style={[type.bodySmall, styles.quiet]}>{sourceTitle(source)}</Text> : null;
-  const pad = <Keypad onKey={key} compact={compact} />;
+  const pad = <Keypad onKey={key} compact={lowKeys} />;
   const price = priceOf(convert);
   const crossing = Boolean(route?.crossChain);
   const loading = quotes.status === 'loading' || (network != null && check.amount !== '' && check.problem == null && quotes.status === 'idle');
@@ -105,7 +108,7 @@ export default function ConvertPage({navigation}) {
   const crowded = cramped && Boolean(problem);
   const wasCrowded = useRef(false);
   useEffect(() => {
-    if (crowded !== wasCrowded.current) scroll.current?.scrollTo({y: crowded ? amountTop.current : 0, animated: !still});
+    if (crowded !== wasCrowded.current) scroll.current?.scrollTo({y: crowded ? amountTop.current + CONTENT_TOP : 0, animated: !still});
     wasCrowded.current = crowded;
   }, [crowded, still]);
   const receiveText = isLaunch || !network || quotes.output == null ? null : estimateText(quotes.output);

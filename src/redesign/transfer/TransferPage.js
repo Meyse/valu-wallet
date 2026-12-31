@@ -40,6 +40,14 @@ export function useCompact() {
   return !useCramped() && IS_ANDROID && height < SHORT_SCREEN_H;
 }
 
+// Android: lower keys, closer together. Also where the keys scroll with the content (useCramped), so all of them show
+// together with the amount and its error.
+export function useLowKeys() {
+  const cramped = useCramped();
+  const compact = useCompact();
+  return compact || (IS_ANDROID && cramped);
+}
+
 export function ModeSwitch({mode, onChange}) {
   const {RIPPLE} = useRipples();
   const styles = useStyles();

@@ -7,7 +7,8 @@
 // onRequestClose), Reanimated (no animation), and the pan gesture (the test calls its onUpdate and
 // onEnd as the gesture handler would). What a real finger does can only be seen on a device.
 /* eslint-disable global-require */
-jest.mock('react-native-safe-area-context', () => ({SafeAreaProvider: ({children}) => children, useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
+let mockNavigationArea = 0;
+jest.mock('react-native-safe-area-context', () => ({SafeAreaProvider: ({children}) => children, useSafeAreaInsets: () => ({top: 0, bottom: mockNavigationArea, left: 0, right: 0})}));
 jest.mock('react-native-screens', () => {
   const React = require('react');
   const {View} = require('react-native');
@@ -603,4 +604,28 @@ it.each([[true, 640 - 16 - 341], [false, 640 - 16]])('Android: a sheet with fiel
   renderer.act(() => listeners.keyboardDidShow({endCoordinates: {height: 341}}));
   const content = tree.root.findAll(n => typeof n.type === 'string' && n.props.testID === 'fields')[0];
   expect(Object.assign({}, ...[content.props.style].flat(3)).maxHeight).toBe(most);
+});
+
+// react-native-screens lifts the sheet by the room left under the status bar less the navigation area: a sheet that
+// leaves less than that area free keeps its end (Save, Cancel) behind the keyboard.
+it.each([[24, 640 - 24 - 275], [48, 640 - 48 - 275]])('Android: a sheet with fields leaves the navigation area (%s) free above it with the keyboard open', (area, most) => {
+  const mods = load('android');
+  const {React, renderer} = mods;
+  const {SheetFrame} = require('../Sheet');
+  jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({width: 360, height: 640, scale: 2, fontScale: 1});
+  const listeners = keyboardListeners();
+  mockNavigationArea = area;
+  try {
+    let tree;
+    renderer.act(() => {
+      tree = renderer.create(React.createElement(SheetFrame, {visible: true, fit: true, aboveKeyboard: true, onClose: () => {}, testID: 'fields'}));
+    });
+    settle(renderer);
+    const limit = () => Object.assign({}, ...[tree.root.findAll(n => typeof n.type === 'string' && n.props.testID === 'fields')[0].props.style].flat(3)).maxHeight;
+    expect(limit()).toBe(640 - 16);
+    renderer.act(() => listeners.keyboardDidShow({endCoordinates: {height: 275}}));
+    expect(limit()).toBe(most);
+  } finally {
+    mockNavigationArea = 0;
+  }
 });

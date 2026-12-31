@@ -12,7 +12,7 @@ import Keypad, {AmountField} from './Keypad';
 import {ROUTES} from './routes';
 import {advancedMenu, wide} from './SendRecipient';
 import {CoinSheet, NetworkSheet} from './sheets';
-import TransferPage, {useCompact, useCramped} from './TransferPage';
+import TransferPage, {useCompact, useCramped, useLowKeys} from './TransferPage';
 import {useTransfer} from './TransferContext';
 import {Card, Chip, HIDDEN, Line, Logo, Message, RecipientPill} from './ui';
 import LineIcon from './icons';
@@ -31,6 +31,7 @@ export default function SendAmount({navigation}) {
   const styles = useStyles();
   const cramped = useCramped();
   const compact = useCompact();
+  const lowKeys = useLowKeys();
   const {width} = useWindowDimensions();
   const field = useRef(null);
   const [sheet, setSheet] = useState(null);
@@ -102,7 +103,7 @@ export default function SendAmount({navigation}) {
     send.takeMaximum();
     field.current?.toEnd();
   };
-  const pad = <Keypad onKey={key} onPage={cramped} compact={compact} />;
+  const pad = <Keypad onKey={key} onPage={cramped} compact={lowKeys} />;
   const most = <Maximum row={cramped} maximum={maximum} balance={source ? coinText(source.balance, ticker, hidden) : ''} onPress={takeAll} />;
   const name = labelOf(send.recipientText, recipient.address) ?? recipient.name;
   const address = recipient.address ?? send.recipientText;

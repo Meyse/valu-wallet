@@ -74,7 +74,7 @@ function Key({name, onPage, compact, onPress, onLongPress, onPressOut}) {
       testID={`key-${name}`}
       android_ripple={RIPPLE}
       style={({pressed}) => [rippleClip, styles.key, low && styles.keyLow, !plain && (!light ? styles.keyDark : onPage ? styles.keyOnPage : styles.keyLight), pressedStyle(pressed, styles.pressed)]}>
-      {plain ? <LineIcon name="del" size={26} /> : <Text style={styles.keyText}>{name === 'decimal' ? '.' : name}</Text>}
+      {plain ? <LineIcon name="del" size={26} /> : <Text style={[styles.keyText, compact && styles.keyTextLow]}>{name === 'decimal' ? '.' : name}</Text>}
     </Pressable>
   );
 }
@@ -164,6 +164,8 @@ const useStyles = themedStyles(colors => ({
   // iPhone SE: 40 high and 6 apart, so with the hitSlop each key still takes 46.
   keyLow: {minHeight: 40},
   keyText: {fontFamily: fonts.regular, fontSize: 22, lineHeight: 28, color: colors.text},
+  // Large text: the line stays inside a low key.
+  keyTextLow: {lineHeight: 26},
   pressed: {opacity: 0.6},
   fieldRow: {flexDirection: 'row', alignItems: 'center', flexShrink: 1, flexGrow: 1},
   amount: {fontFamily: fonts.semibold, color: colors.text, includeFontPadding: false},

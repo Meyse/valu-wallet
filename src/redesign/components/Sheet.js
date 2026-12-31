@@ -109,7 +109,8 @@ const KEYBOARD_LEAVE_MS = 450;
 // onBack: Android Back, when it steps back inside the sheet instead of closing it (default onClose).
 // tightCardStyle: added to cardStyle while the content has its tight form (keyboard open, short phone).
 // aboveKeyboard: with `fit`, and the keyboard open, the content is at most as high as the room above it, also at the
-// default text size (a sheet with text fields and pinned buttons).
+// default text size (a sheet with text fields and pinned buttons). Android: the system sheet rises by what is left under
+// the status bar less the navigation area, so that area is part of the limit, or the end stays behind the keyboard.
 // eslint-disable-next-line no-unused-vars
 // title: the name of a sheet that shows no title (Backup "Choose a way"): a header for screen
 // readers only, the first element of the sheet. Not with `fit` (iOS: see grabberSpace below).
@@ -315,7 +316,7 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   // text size also the room above the keyboard (the content scrolls there). A sheet at the default
   // text size outside the tight form is lower than this, so the limit changes nothing for it.
   const limitFor = (tightForm, keyboardHeight) => {
-    const room = tightForm ? screenH - insets.top - 8 : screenH - insets.top - 16;
+    const room = tightForm ? screenH - insets.top - 8 : screenH - insets.top - (!IOS && aboveKeyboard && keyboardHeight > 0 ? Math.max(16, insets.bottom) : 16);
     // The floor (was 120) is less than the handle row and one line of content: a small phone at
     // maximum display size and 200 % text has less than 120 left above the keyboard, and a content
     // higher than that room went behind the keyboard. The content scrolls inside what is left.

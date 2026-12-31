@@ -15,6 +15,7 @@ import {themedStyles} from '../theme/theme';
 // With the keyboard open on a short phone there is no room for a pinned title and pinned buttons next to a field:
 // then they scroll with the content.
 const PINS_FROM = 420;
+const IS_ANDROID = Platform.OS === 'android';
 function useScrollsWhole(visible) {
   const {height, fontScale} = useWindowDimensions();
   const {top} = useSafeAreaInsets();
@@ -40,7 +41,7 @@ export default function PartSheet({visible, onClose, onBack, onDismiss, title, s
   const Box = pair ? PairRow : View;
   const whole = useScrollsWhole(visible);
   const top = (
-    <SheetDragArea style={styles.top}>
+    <SheetDragArea style={[styles.top, whole && IS_ANDROID && styles.topLow]}>
       {onBack ? <IconButton icon="back" label="Back" onPress={onBack} testID={`${testID}-back`} /> : null}
       <Text style={[type.titleSmall, styles.title]} accessibilityRole="header">
         {title}
@@ -48,7 +49,7 @@ export default function PartSheet({visible, onClose, onBack, onDismiss, title, s
     </SheetDragArea>
   );
   const end = buttons.length ? (
-    <Box key={`${step}-buttons`} style={[styles.buttons, whole && styles.buttonsInside]}>
+    <Box key={`${step}-buttons`} style={[styles.buttons, whole && (IS_ANDROID ? styles.buttonsLow : styles.buttonsInside)]}>
       {buttons.map((b, i) => (
         <ValuButton key={b.label} style={pair ? pairButton : undefined} variant={i === 0 ? 'accent' : 'subtle'} {...b} />
       ))}
@@ -76,5 +77,8 @@ const useStyles = themedStyles(colors => ({
   content: {paddingBottom: 4},
   buttons: {gap: 8, marginTop: 20},
   buttonsInside: {marginTop: 12},
+  // 360 x 640 dp with the keyboard: two fields and the buttons fit without a scroll.
+  topLow: {minHeight: 36, marginTop: 0, marginBottom: 4},
+  buttonsLow: {marginTop: 4},
   sheetWhole: {paddingTop: 0, paddingBottom: 0},
 }));
