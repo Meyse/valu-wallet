@@ -28,7 +28,7 @@ import TransferPage, {useCramped} from './TransferPage';
 import {useTransfer} from './TransferContext';
 import {Card, Disc, FactRow, IconButton, Logo, Message, Paragraph, Skeleton, TextButton} from './ui';
 import LineIcon from './icons';
-import {BUSY_TEXT, changedText, coinText, feeAmount, feeText, forKind, LOST_TEXT, NOT_CONFIRMED, problemText, sourceTitle, withoutNothingSent, wrapName} from './words';
+import {ABOUT, BUSY_TEXT, changedText, coinText, feeAmount, feeText, forKind, LOST_TEXT, NOT_CONFIRMED, problemText, sourceTitle, withoutNothingSent, wrapName} from './words';
 
 const IS_IOS = Platform.OS === 'ios';
 const VERB = {send: 'Send', convert: 'Convert', preconvert: 'Convert at launch', burn: 'Burn'};
@@ -317,20 +317,34 @@ const recipientOf = (review, labelOf) => {
 const names = who => [who.title, who.sub].filter(Boolean);
 const ownName = review => (review.to.name ? review.to.name : review.to.address === review.from.address ? sourceTitle(review.from) : shortAddress(review.to.address));
 
-function Amount({label, amount, ticker, fiat, about = false, end, struck, testID}) {
+export function Amount({label, amount, ticker, fiat, about = false, end, struck, testID}) {
   const styles = useStyles();
+  const spoken = `${label} ${about ? 'about ' : ''}${amount} ${ticker}`;
   return (
     <View style={styles.amounts}>
       <View style={styles.labelRow}>
         <Text style={[type.bodySmall, styles.quiet]}>{label}</Text>
         {end}
       </View>
-      {/* a11y-reason: an amount is one number on one line: it shrinks to fit rather than wrap digits. */}
-      <Text selectable style={[styles.amount, styles.text]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.4} accessibilityLabel={`${label} ${about ? 'about ' : ''}${amount} ${ticker}`} testID={testID}>
-        {about ? '≈ ' : ''}
-        {amount}
-        <Text style={[type.label, styles.text]}>{` ${ticker}`}</Text>
-      </Text>
+      {IS_IOS ? (
+        // a11y-reason: an amount is one number on one line: it shrinks to fit rather than wrap digits.
+        <Text selectable style={[styles.amount, styles.text]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.4} accessibilityLabel={spoken} testID={testID}>
+          {about ? '≈ ' : ''}
+          {amount}
+          <Text style={[type.label, styles.text]}>{` ${ticker}`}</Text>
+        </Text>
+      ) : (
+        // Android: never selectable. A selectable text scrolls to its second line before it shrinks to one, and stays
+        // scrolled: the digits are cut or gone. A coin that does not fit next to the number goes under it.
+        <View style={styles.amountRow} accessible accessibilityLabel={spoken} testID={testID}>
+          {/* a11y-reason: an amount is one number on one line: it shrinks to fit rather than wrap digits. */}
+          <Text style={[styles.amount, styles.text]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.4}>
+            {about ? ABOUT : ''}
+            {amount}
+          </Text>
+          <Text style={[type.label, styles.text]}>{ticker}</Text>
+        </View>
+      )}
       {struck ? (
         <Text style={[type.bodySmall, styles.quiet]} accessibilityLabel={`You entered ${struck}. Lowered for fees`}>
           <Text style={styles.struck}>{struck}</Text>
@@ -524,6 +538,7 @@ const useStyles = themedStyles(colors => ({
   amounts: {flex: 1, minWidth: 0, gap: 2},
   labelRow: {flexDirection: 'row', alignItems: 'center', gap: 2},
   amount: {fontFamily: fonts.semibold, fontSize: 36, lineHeight: 44, letterSpacing: -0.8},
+  amountRow: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 4},
   struck: {textDecorationLine: 'line-through'},
   rows: {paddingTop: 8},
   space: {flexGrow: 1},

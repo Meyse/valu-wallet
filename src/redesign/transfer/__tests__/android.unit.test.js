@@ -7,6 +7,15 @@ const mockAndroid = () => {
 };
 jest.mock('../engine', () => ({MODE: {SEND: 'send', CONVERT: 'convert'}}));
 jest.mock('../icons', () => 'Icon');
+jest.mock('@react-native-community/netinfo', () => ({addEventListener: () => () => {}}));
+jest.mock('../../components/useConfirmUser', () => ({useConfirmUser: jest.fn()}));
+jest.mock('../TransferContext', () => ({useTransfer: jest.fn()}));
+jest.mock('../sheets', () => ({}));
+jest.mock('../feeSheets', () => ({}));
+jest.mock('../addressSheets', () => ({}));
+jest.mock('../PartSheet', () => 'PartSheet');
+jest.mock('../SendRecipient', () => ({wide: {}}));
+jest.mock('../done', () => ({}));
 jest.mock('../../components/nativeSheet', () => ({NATIVE_SHEET: false, NATIVE_SHEET_TOP: 0, SYSTEM_BAR: false}));
 jest.mock('../../components/windowPan', () => ({holdNoWindowPan: () => () => {}}));
 jest.mock('../../components/Layout', () => {
@@ -88,4 +97,19 @@ it('large text and a keyboard: the page gives its room to the field, and only th
   act(() => void create(<Probe />));
   keyboard(260);
   expect(typing).toBe(false);
+});
+
+it('an amount on Review is not selectable, and keeps the sign of an estimate on the line of the number', () => {
+  // Android scrolls a selectable text that shrinks (cut digits); a break after the sign can stop the shrinking.
+  window(412, 923);
+  const {Amount} = require('../Review');
+  let tree;
+  act(() => (tree = create(<Amount label="You receive" about amount="12345.12345678" ticker="Bridge.vETH" testID="amount" />)));
+  const box = tree.root.findAll(n => n.props.testID === 'amount' && typeof n.type === 'string')[0];
+  expect(box.props.accessibilityLabel).toBe('You receive about 12345.12345678 Bridge.vETH');
+  const texts = box.findAll(n => n.type === 'Text').map(n => ({text: [].concat(n.props.children).join(''), selectable: n.props.selectable === true, fits: n.props.adjustsFontSizeToFit === true}));
+  expect(texts).toEqual([
+    {text: '≈\u00A012345.12345678', selectable: false, fits: true},
+    {text: 'Bridge.vETH', selectable: false, fits: false},
+  ]);
 });
