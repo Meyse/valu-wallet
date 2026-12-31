@@ -252,7 +252,7 @@ function Amount({label, amount, ticker, fiat, about = false, end, struck, testID
         {end}
       </View>
       {/* a11y-reason: an amount is one number on one line: it shrinks to fit rather than wrap digits. */}
-      <Text style={[styles.amount, styles.text]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.4} accessibilityLabel={`${label} ${about ? 'about ' : ''}${amount} ${ticker}`} testID={testID}>
+      <Text selectable style={[styles.amount, styles.text]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.4} accessibilityLabel={`${label} ${about ? 'about ' : ''}${amount} ${ticker}`} testID={testID}>
         {about ? '≈ ' : ''}
         {amount}
         <Text style={[type.label, styles.text]}>{` ${ticker}`}</Text>

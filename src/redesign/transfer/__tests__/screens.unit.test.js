@@ -207,6 +207,24 @@ describe('Send', () => {
     expect(nav.closed).toBe(1);
   });
 
+  it('the same payment after an unclear one asks first', async () => {
+    await toReview();
+    chain.onSend = () => {
+      throw new Error('timeout of 30000ms exceeded');
+    };
+    await ui.press('transfer-confirm');
+    await settle(5000);
+    ui.close();
+    chain.onSend = null;
+    await toReview();
+    await ui.press('transfer-confirm');
+    expect(ui.text('transfer-ask')).toContain('may have been sent already');
+    expect(chain.offered).toHaveLength(1);
+    await ui.press('transfer-ask-continue');
+    await settle(500);
+    expect(chain.offered).toHaveLength(2);
+  });
+
   it('offline sends nothing and says so', async () => {
     await toReview();
     NetInfo.fetch.mockResolvedValue({isConnected: false});

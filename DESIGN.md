@@ -99,6 +99,7 @@ same subject.
 | 2026-12-25 | The app is called "Valu Wallet" again (Max, after word from the owner): the icon name, the system permission texts and all app text say "Valu Wallet" where they said "ValuMe" ("Lock Valu Wallet", "Valu Wallet is locked", "Welcome to Valu Wallet"). Replaces the name "ValuMe" in the rows of 2026-12-16 to 2026-12-21; their other rules stay. "Profile" for a wallet stays. The route and file name `WelcomeValuMe` stay. The start screen title is "Own your identity" (was "Take control of your identity"). |
 | 2026-12-25 | Light mode (Max: "Grouped grey, but with the blue buttons ... that will be the light mode - dark mode we keep as is"): the app follows the phone's appearance setting, with no switch in the app. Light: a pale grey page, white cards and sheets, no outline and no shadow; every main button is blue (`#0A5FC6`) with a white label, the second button is neutral grey. Dark does not change, value for value. Replaces "Forced dark until light mode" (2026-12-16) and, for the light set only, the button colours of 2026-12-15. See [Light set](#light-set). |
 | 2026-12-25 | Valu blue in dark mode too (Max: "make dark mode blue too"): the start and lock screens, the onboarding, the backup flow and the HumanPass sheet have the blue background, and the logo is the real one on a white tile, as the app icon. All other dark values stay. See [Valu blue](#valu-blue). |
+| 2026-12-31 | Send and Convert, idea B (Max): the Transfer card of the Money tab opens one full-height sheet with a Send / Convert switch; the coin page has Receive, Send and Convert. The last button asks for Face ID or fingerprint, else the Valu password, never both; no slide. No result page: the sheet closes, a short message shows, then the transaction sheet. See [Send and Convert](#send-and-convert). |
 
 ### Artboards
 
@@ -256,6 +257,7 @@ has no switch of its own. All values are in `src/redesign/theme/tokens.js`
 | `borderField` | `#FFFFFF55` | `#84848D` | same | Edge of a text field |
 | `actionReceive` | `#1F89FA` | `#1668D8` | same | Receive disc |
 | `actionTransfer` | `#F153AB` | `#D0348D` | same | Transfer disc |
+| `segmentOn` | `#5A5A5E` | `#FFFFFF` | same | Chosen part of the Send / Convert switch (iOS) |
 | `actionBuy` | `#899BFF` | `#5563E0` | same | Buy and Convert disc |
 | `actionSell` | `#5DB9BA` | `#1C7F86` | same | Sell disc |
 | `chartBar` | `#3D3D3D` | `#878791` | same | Chart bar |
@@ -1096,6 +1098,38 @@ while it can be answered (its row has a close mark).
 Android: Receive Credential, Share Request and the credential view are
 Material 3 modal bottom sheets, and Scan QR code is a full-screen page. See
 [Platform: Android](#platform-android).
+
+### Send and Convert
+
+Decision of 2026-12-31 (Max, idea B). Code: `src/redesign/transfer/`; the
+money rules are in its `engine/`, and the pages never repeat them.
+
+- Frame (`TransferPage.js`): iOS a full-height system sheet with a native
+  stack inside it (iOS 26: the system bar, its Liquid Glass buttons and the
+  switch in the place of the title). Android a full-screen page: the title
+  "Transfer" at the left, Material 3 segmented buttons under it.
+- Send: Recipient, Amount, Review. Convert: one page (You pay, You receive,
+  To), then Review. Continue is the primary button of a screen (white; blue
+  in the light set). Only the last button is blue in the dark set, with the
+  fingerprint mark when the profile uses biometrics. Burn is red.
+- Keypad (`Keypad.js`): the app's own keys, 48 high, 6 apart, radius 10, with a
+  decimal key, on a tray of radius 24. The system keyboard stays closed; a
+  paste works. An amount is one line and its size follows its length.
+- Short phone (under 680) or large text (130 % and up): the keys are in the
+  content, right under the amount, and the button stays pinned.
+- Review (`Review.js`): one card with what leaves and what arrives, joined by an
+  arrow, then one row for each fact. It shows only the frozen review that is
+  signed. When a value changes, the new one shows with a line that says so, and
+  the button must be pressed again.
+- An estimate has "≈" (screen readers hear "about") and is never called a
+  minimum. Slippage: yellow from 1 %, red from 5 %, always with its number.
+- While a send runs: no X, no Back, no drag. "Status unknown" has no second try,
+  only "Open history".
+- Choices are small sheets (`PartSheet.js`): a title, a card of rows, the chosen
+  row with the soft accent fill, the full outline and a check.
+- Do: say each thing once. Do not: put a label above a heading.
+- Do not: put an address or an amount in a route parameter or a log
+  (`openTransfer.js`).
 
 ### Card (welcome card)
 
