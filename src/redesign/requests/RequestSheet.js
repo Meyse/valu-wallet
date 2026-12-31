@@ -90,7 +90,7 @@ function notDelivered(error, after) {
   if (known.kind === 'notConnected') return known;
   const own = error?.plain || error?.code === 'SEND_TIMEOUT' || error?.code === 'SEND_RESULT_UNKNOWN' || /^(The answer was|No app on this phone|The signed answer)/.test(error?.message ?? '');
   // A step that was approved before can stop the answer in its own words.
-  const reason = error?.problem && known.kind !== 'expired' ? known.text : known.kind === 'expired' ? 'The request expired before the answer went out.' : isNetworkFailure(error) ? PROBLEM.offline.text : own ? error.message : 'Valu Wallet could not sign or send the answer. Try again.';
+  const reason = error?.problem && known.kind !== 'expired' ? known.text : known.kind === 'expired' ? 'The request expired before the answer went out.' : known === PROBLEM.moved ? known.text : isNetworkFailure(error) ? PROBLEM.offline.text : own ? error.message : 'Valu Wallet could not sign or send the answer. Try again.';
   return {
     kind: 'undelivered',
     title: 'Answer not delivered',

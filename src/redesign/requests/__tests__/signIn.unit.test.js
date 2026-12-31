@@ -59,6 +59,16 @@ describe('a request signed with a block that the server does not have yet', () =
     expect(textOf(tree)).toContain('Request: Sign in');
   });
 
+  it('stops the wait when the wallet locks', async () => {
+    late(7);
+    const request = await signedRequest();
+    const check = requests.validateIncomingRequest(request);
+    await until(() => world.rpc.includes('getblock'));
+    patchAuth({sessionEpoch: 99});
+    await expect(check).rejects.toMatchObject({code: 'SESSION_CHANGED'});
+    expect(world.rpc.filter(m => m === 'getblock').length).toBeLessThan(4);
+  });
+
   it('the block does not come: the request is kept, and Try again reads it', async () => {
     late(7);
     const hex = hexOf(await signedRequest());

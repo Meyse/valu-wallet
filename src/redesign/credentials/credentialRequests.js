@@ -579,17 +579,32 @@ export function classifyScan(text) {
 }
 
 // A signature names the newest block of the computer that made it. The server that this app asks can get that block some
-// seconds later (9 s seen on 2026-12-31); until then it says "Block height out of range". So: wait and ask again.
+// seconds later (9 s seen on 2026-12-31), and cannot check the signature until then. So: wait and check again.
+// lacksBlock: for a check that hides the reason in its own error. assertSame throws when the wait must end.
 const BLOCK_WAIT_MS = 2000;
 const BLOCK_WAITS = 6;
-export async function withNewestBlock(check) {
+const NO_BLOCK_YET = 'Block height out of range';
+const saysNoBlock = message => String(message ?? '').toLowerCase().includes(NO_BLOCK_YET.toLowerCase());
+export async function withNewestBlock(check, {lacksBlock, assertSame} = {}) {
   for (let left = BLOCK_WAITS; ; left--) {
     try {
       return await check();
     } catch (e) {
-      if (!left || !/block height out of range/i.test(e?.message ?? '')) throw e;
+      if (!saysNoBlock(e?.message) && !(await lacksBlock?.())) throw e;
+      if (!left) throw new Error(NO_BLOCK_YET);
       await new Promise(resolve => setTimeout(resolve, BLOCK_WAIT_MS));
+      assertSame?.();
     }
+  }
+}
+
+async function lacksBlockOf({signature}) {
+  try {
+    const client = require('../../utils/vrpc/vrpcInterface').default.getVerusIdInterface(signature.systemID.toIAddress());
+    const {height} = await client.getSignatureInfo(signature.identityID.toIAddress(), signature.signatureAsVch.toString('base64'), signature.systemID.toIAddress());
+    return saysNoBlock((await client.interface.getBlock(String(height))).error?.message);
+  } catch (e) {
+    return false;
   }
 }
 
@@ -602,7 +617,15 @@ export async function validateIncomingRequest(request) {
   const {assertRequestNetworkMatchesAccount} = require('../../utils/deeplink/requestAccounts');
   const {validateGenericRequest} = require('../../utils/deeplink/validator/envelopeValidator');
   assertRequestNetworkMatchesAccount(store.getState().authentication.activeAccount, request.isTestnet());
-  return withNewestBlock(() => validateGenericRequest(request));
+  const {captureSessionScope, sessionScopeIsCurrent} = require('../../actions/actions/updates/sessionRequests');
+  const scope = captureSessionScope(store.getState());
+  return withNewestBlock(() => validateGenericRequest(request), {
+    lacksBlock: () => request.isSigned() && lacksBlockOf(request),
+    // The wallet locked or the profile changed during the wait: this check was not for them.
+    assertSame: () => {
+      if (!sessionScopeIsCurrent(store.getState(), scope)) throw Object.assign(new Error('The profile changed.'), {code: 'SESSION_CHANGED'});
+    },
+  });
 }
 
 // The request's own time checks (the Authentication detail's expiry), the same ones the review

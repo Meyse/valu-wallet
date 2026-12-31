@@ -48,6 +48,24 @@ const openReady = async request => {
   return sheet;
 };
 
+// The client library turns "Block height out of range" into "this signature does not hold" for this type.
+it('a request signed with a block that the server does not have yet: waits for it, and does not say "Do not trust this request"', async () => {
+  const quick = global.setTimeout;
+  let waits = 0;
+  jest.spyOn(global, 'setTimeout').mockImplementation((fn, ms, ...args) => {
+    if (ms === 2000) waits += 1;
+    return quick(fn, ms === 2000 ? 0 : ms, ...args);
+  });
+  const {getblock} = world.node;
+  world.node = {...world.node, getblock: params => {
+    if (waits < 2) throw Object.assign(new Error('Block height out of range'), {code: -8});
+    return getblock(params);
+  }};
+  const {tree} = await openReady(await connectRequest());
+  expect(problemIn(tree)).toBeUndefined();
+  expect(waits).toBe(2);
+});
+
 it('goes from the link to a connected app: the fee is on the page, one tap pays once, then the app gets the answer', async () => {
   const request = await connectRequest();
   const hex = hexOf(request);
