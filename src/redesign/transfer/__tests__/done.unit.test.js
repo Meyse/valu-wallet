@@ -101,3 +101,25 @@ it('an amount below 8 decimals and its fee keep every digit of Review; a coin wi
   expect(texts()).toContain('about 0.0002 ETH\nat most 0.0004 ETH');
   expect(texts().join(' ')).not.toContain('$');
 });
+
+it('a conversion lists the fees of Review by name, and hides them with the balances', () => {
+  const vrsctest = {ticker: 'VRSCTEST', coinId: 'VRSCTEST', currencyId: SYSTEM};
+  const converted = review({
+    mode: 'convert',
+    fees: [
+      {...vrsctest, kind: 'conversion', amount: '0.0005', maximum: '0.0005', takenFromAmount: true},
+      {...vrsctest, kind: 'network', amount: '0.00035', maximum: '0.00035', takenFromAmount: false},
+    ],
+  });
+  show({review: converted});
+  act(() => jest.advanceTimersByTime(2000));
+  const shown = texts();
+  expect(shown[shown.indexOf('Conversion fee') + 1]).toBe('0.0005 VRSCTEST');
+  expect(shown[shown.indexOf('Network fee') + 1]).toBe('0.00035 VRSCTEST');
+  act(() => tree.unmount());
+  patchState({coins: {...getState().coins, showBalance: false}});
+  show({review: converted});
+  act(() => jest.advanceTimersByTime(2000));
+  expect(texts()).toContain('Conversion fee');
+  expect(texts().join(' ')).not.toMatch(/0\.0005|0\.00035/);
+});

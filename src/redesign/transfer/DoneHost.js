@@ -15,6 +15,7 @@ import {type} from '../theme/tokens';
 import {themedStyles} from '../theme/theme';
 import {getDone, publishDone, subscribeDone} from './done';
 import {useMoney} from './engine';
+import {feeTitle} from './feeSheets';
 import LineIcon from './icons';
 import {feeText, sourceTitle} from './words';
 
@@ -29,7 +30,6 @@ export const doneText = (review, hidden = false) =>
 export const sentTransaction = ({review, txid, label, hidden = false}) => {
   const {to, receive, network} = review;
   const converts = review.mode === 'convert';
-  const paid = review.fees.filter(f => !f.takenFromAmount);
   const burned = review.kind === 'burn';
   const launches = Boolean(receive?.atLaunch);
   const you = to.name ?? (to.address === review.from.address ? sourceTitle(review.from) : null);
@@ -53,9 +53,8 @@ export const sentTransaction = ({review, txid, label, hidden = false}) => {
       !burned && (label || you) ? {id: 'to-name', label: 'Recipient', value: to.own && you ? `You, ${you}` : label ?? you} : null,
       network.crossChain ? {id: 'network', label: 'Arrives on', value: `${network.to.name}, in ${review.arrives}`} : review.arrives ? {id: 'arrives', label: 'Arrives', value: review.arrives} : null,
     ].filter(Boolean),
-    fee: paid.length === 1 ? new BigNumber(paid[0].amount) : null,
-    feeText: paid.length === 1 ? feeText({...paid[0], fiatText: null, maximumFiatText: null}) : null,
-    feeTicker: paid[0]?.ticker ?? null,
+    // Every fee of Review, also the one that a conversion takes from the amount.
+    fees: review.fees.map(f => ({id: `fee-${f.kind}-${f.currencyId}`, label: feeTitle(f), value: feeText({...f, fiatText: null, maximumFiatText: null})})),
     memo: review.memo,
     txid,
     gets: converts && !launches && receive?.amountText ? `≈ +${receive.amountText} ${receive.ticker}${review.route?.via ? ` via ${review.route.name}` : ''}` : null,
