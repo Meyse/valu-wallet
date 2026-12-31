@@ -15,7 +15,7 @@ import {
   RESERVE_TRANSFER_REFUND,
 } from 'verus-typescript-primitives';
 import VrpcProvider from '../../../utils/vrpc/vrpcInterface';
-import {lookupCoin, withLimit} from './core';
+import {checkedName, lookupCoin, withLimit} from './core';
 
 export const ARRIVAL = Object.freeze({
   WAITS: 'waits', // on its way: in no block yet, or its import did not come yet
@@ -31,6 +31,8 @@ const ON_TIME_S = 60 * 60;
 
 const has = (transfer, flag) => (Number(transfer.flags) & flag.toNumber()) !== 0; // eslint-disable-line no-bitwise
 const number = value => new BigNumber(value ?? NaN);
+// The server gave the inputs with what they paid. Without them nobody can tell whose payment it is.
+const isComplete = tx => (tx.vin ?? []).length > 0 && tx.vin.every(i => (i.addresses ?? i.address) != null && number(i.value).isFinite());
 const addressesOf = output => [].concat(output.scriptPubKey?.addresses ?? []);
 
 const kindOf = transfer => {
@@ -59,7 +61,9 @@ export const transferOf = (tx, systemId) => {
   if (!others.every(o => addressesOf(o).length > 0 && addressesOf(o).every(a => payers.has(a)))) return null;
   const [[currencyId, value]] = values;
   const amount = number(value);
-  const exportTo = has(transfer, RESERVE_TRANSFER_CROSS_SYSTEM) ? transfer.exportto ?? transfer.destinationcurrencyid ?? null : null;
+  // A conversion here that goes on to Ethereum has no flag for it: its destination names the gateway, with a fee of its own.
+  const {gateway} = transfer.destination;
+  const exportTo = has(transfer, RESERVE_TRANSFER_CROSS_SYSTEM) ? transfer.exportto ?? transfer.destinationcurrencyid ?? null : gateway ?? null;
 
   // What left the wallet in the chain's own coin, next to the amount.
   const spent = tx.vin.reduce((sum, i) => sum.plus(number(i.value)), new BigNumber(0));
@@ -67,7 +71,7 @@ export const transferOf = (tx, systemId) => {
   let network = spent.minus(back).minus(currencyId === systemId ? amount : 0);
   const fees = [];
   const add = (feeKind, id, fee) => fee.isGreaterThan(0) && fees.push({kind: feeKind, currencyId: id, amount: fee.toFixed()});
-  const asked = number(transfer.fees);
+  const asked = number(transfer.fees).plus(gateway ? transfer.destination.fees ?? 0 : 0);
   if (asked.isFinite() && transfer.feecurrencyid && (exportTo || transfer.feecurrencyid !== systemId)) {
     add(exportTo ? 'bridge' : 'network', transfer.feecurrencyid, asked);
     if (transfer.feecurrencyid === systemId) network = network.minus(asked);
@@ -107,12 +111,12 @@ const ask = async (systemId, requests) => {
 const readAll = async (systemId, ids, more = []) => {
   const unique = [...new Set(ids.filter(Boolean))];
   const answers = await ask(systemId, [...unique.map(id => new GetRawTransactionRequest(systemId, id, 1)), ...more]);
-  return {found: new Map(unique.map((id, i) => [id, answers[i]])), rest: answers.slice(unique.length)};
+  return {found: new Map(unique.map((id, i) => [id, answers[i]?.txid === id ? answers[i] : null])), rest: answers.slice(unique.length)};
 };
 
 // {[txid]: {transfer, names, arrival, paid, settled, time}} for the transactions that the chain knows. transfer: transferOf.
 // names: of currencies that the wallet does not have, and of a VerusID that gets the coins. settled: nothing of it changes
-// any more, so nobody asks again. unread: a later part got no answer. Throws when the network gives no answer at all.
+// any more, so nobody asks again; an answer without the inputs never is. unread: a later part got no answer. Throws when the network gives no answer at all.
 // named: {[id]: name} known already. own: the addresses of the user.
 export const readConversions = async ({systemId, txids, named = {}, own = []}) => {
   const {found} = await readAll(systemId, txids);
@@ -124,10 +128,10 @@ export const readConversions = async ({systemId, txids, named = {}, own = []}) =
   const identities = [...new Set(parts.map(t => t.to))].filter(to => to.startsWith('i') && !own.includes(to) && !named[to]);
   const second = await readAll(systemId, read.map(follows), [...currencies.map(id => new GetCurrencyRequest(systemId, id)), ...identities.map(id => new GetIdentityRequest(systemId, id))]).catch(() => ({found: new Map(), rest: []}));
   const names = {...named};
-  currencies.forEach((id, i) => second.rest[i]?.currencyid === id && (names[id] = second.rest[i].fullyqualifiedname));
+  currencies.forEach((id, i) => second.rest[i]?.currencyid === id && (names[id] = checkedName(systemId, id, second.rest[i].fullyqualifiedname)));
   identities.forEach((id, i) => {
     const answer = second.rest[currencies.length + i];
-    if (answer?.identity?.identityaddress === id) names[id] = answer.friendlyname ?? null;
+    if (answer?.identity?.identityaddress === id) names[id] = checkedName(systemId, id, answer.friendlyname);
   });
 
   // The output that says that the export is done is spent by its import.
@@ -145,7 +149,8 @@ export const readConversions = async ({systemId, txids, named = {}, own = []}) =
         return [id, {...facts, unread: true}];
       };
       if (!confirmed(tx)) return result(ARRIVAL.WAITS);
-      const deep = Number(tx.confirmations) >= SETTLED;
+      const complete = isComplete(tx);
+      const deep = complete && Number(tx.confirmations) >= SETTLED;
       if (!transfer || transfer.exportTo) return result(ARRIVAL.UNKNOWN, null, deep);
       if (transfer.kind === 'burn') return result(ARRIVAL.PAID, null, deep);
       const waits = transfer.kind === 'preconvert' || Date.now() / 1000 - time < ON_TIME_S ? ARRIVAL.WAITS : ARRIVAL.UNKNOWN;
@@ -160,7 +165,7 @@ export const readConversions = async ({systemId, txids, named = {}, own = []}) =
       if (!confirmed(imported)) return result(waits);
       const fits = imported.vout.some(o => o.scriptPubKey?.crosschainimport?.exporttxid === exportId);
       const paid = fits ? paidBy(imported, transfer, systemId) : null;
-      return result(paid ? ARRIVAL.PAID : ARRIVAL.UNKNOWN, paid, Number(imported.confirmations) >= SETTLED);
+      return result(paid ? ARRIVAL.PAID : ARRIVAL.UNKNOWN, paid, complete && Number(imported.confirmations) >= SETTLED);
     }),
   );
 };

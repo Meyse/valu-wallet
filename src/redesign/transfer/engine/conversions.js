@@ -102,30 +102,35 @@ const isDue = (accountHash, txid, chain) => {
 };
 
 // The record with the news. A coin that came to an own address and that the wallet does not have joins it, once: also on
-// a phone that did not make the conversion.
+// a phone that did not make the conversion. The receipt of a conversion before a launch has no coin to add: that one
+// joins when the launch has paid.
 const withChain = (record, {unread, ...chain}, systemId, own, state) => {
-  if (unread && record?.chain) return record;
+  // An answer with less than what is known already.
+  if (record?.chain && (unread || (record.chain.transfer && !chain.transfer))) return record;
   const next = {at: chain.time ? chain.time * 1000 : Date.now(), receipt: null, ...record, chain};
-  if (record?.coin !== undefined || record?.receipt || chain.arrival !== ARRIVAL.PAID) return next;
+  if (chain.arrival !== ARRIVAL.PAID) return next;
   const {kind, target, to} = chain.transfer;
-  const missing = kind === 'convert' && own.includes(to) && !hasCoin(state, target);
-  return {...next, coin: missing ? {currencyId: target, systemId, address: to, sent: false} : null};
+  const launched = kind === 'preconvert' && record?.chain?.arrival !== ARRIVAL.PAID;
+  if (!launched && (record?.coin !== undefined || record?.receipt)) return next;
+  const missing = (kind === 'convert' || launched) && own.includes(to) && !hasCoin(state, target);
+  return {...next, coin: missing ? {currencyId: target, systemId, address: to, sent: Boolean(record?.receipt)} : null};
 };
 
 // Reads the rows that the user sees: [{txid, systemId}], some at a time: a server that takes no batch gets one request after
 // the other, so the first rows are ready first and the other reads of the wallet come in between. Without a connection the records stay
-// as they are. Never throws.
+// as they are. The rows belong to the session that asks: after a switch nothing of them is asked or kept. Never throws.
 let reading = Promise.resolve();
 export const followConversions = ({rows, getState}) => {
+  const session = openSession(getState());
+  const isOpen = () => sessionIsOpen(getState(), session);
   reading = reading
     .then(async () => {
-      const session = openSession(getState());
-      if (!session) return;
+      if (!isOpen()) return;
       const {accountHash} = session;
       await openConversions(accountHash);
       const chainOf = txid => getConversions(accountHash)[txid]?.chain;
       const due = rows.filter(({txid}) => isDue(accountHash, txid, chainOf(txid)));
-      while (due.length) {
+      while (due.length && isOpen()) {
         const [{systemId}] = due;
         const txids = due.filter(r => r.systemId === systemId).slice(0, TOGETHER).map(r => r.txid);
         txids.forEach(txid => due.splice(due.findIndex(r => r.txid === txid), 1));
@@ -134,8 +139,8 @@ export const followConversions = ({rows, getState}) => {
         const named = Object.assign({}, ...Object.values(getConversions(accountHash)).map(record => record.chain?.names));
         const found = await readConversions({systemId, txids, named, own}).catch(() => null);
         if (!found) return;
+        if (!isOpen()) return;
         const state = getState();
-        if (!sessionIsOpen(state, {...session, sessionScoped: true})) return;
         await changeConversions(accountHash, all => {
           const news = Object.entries(found)
             .map(([txid, chain]) => [txid, withChain(all[txid], chain, systemId, own, state)])

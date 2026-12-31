@@ -62,6 +62,9 @@ describe('a conversion', () => {
     const [target] = conversionTargets(source, {[bridge.currencyid]: [{destination: bridge, price: 1}]});
     expect(target.logoId).toBe(assetPresentation({id: bridge.currencyid, currency_id: bridge.currencyid, display_ticker: 'Bridge.vETH', proto: 'vrsc', testnet: true}).logoId);
     expect(target.logoId).not.toBe(bridge.currencyid);
+    // A name that is not of this currency gives no name, no logo and no place next to the real coin.
+    const [other] = conversionTargets(source, {[bridge.currencyid]: [{destination: {...bridge, fullyqualifiedname: 'DAI.vETH'}, price: 1}]});
+    expect(other).toMatchObject({name: bridge.currencyid, ticker: bridge.currencyid, logoId: bridge.currencyid});
   });
 
   it('the same coin on Verus and on Ethereum is one row with two networks', () => {

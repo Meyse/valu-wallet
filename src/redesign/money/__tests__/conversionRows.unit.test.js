@@ -1,7 +1,7 @@
 // The history of a coin with real conversions of VRSCTEST (fixtures): the rows as the network gives them, then what the
 // chain says about each. The server does not know getimports, as the public one.
 const mockAsked = [];
-const mockChain = {transactions: {}, offline: false};
+const mockChain = {transactions: {}, offline: false, wait: null};
 jest.mock('../../../utils/vrpc/vrpcInterface', () => {
   const answer = ({cmd, ...req}) => {
     const {definitions} = require('../../transfer/engine/__tests__/fixtures/conversions.json');
@@ -9,8 +9,8 @@ jest.mock('../../../utils/vrpc/vrpcInterface', () => {
       cmd === 'getrawtransaction'
         ? mockChain.transactions[req.txid]
         : cmd === 'getcurrency'
-          ? req.currencyname === mockIds.bridge ? {currencyid: mockIds.bridge, fullyqualifiedname: 'Bridge.vETH'} : Object.values(definitions).find(d => d.currencyid === req.currencyname)
-          : cmd === 'getidentity' && req.nameOrAddress === mockIds.bob ? {friendlyname: 'TestBob.antafri@', status: 'active', identity: {identityaddress: mockIds.bob}} : null;
+          ? req.currencyname === mockIds.bridge ? {currencyid: mockIds.bridge, fullyqualifiedname: mockNames.bridge} : Object.values(definitions).find(d => d.currencyid === req.currencyname)
+          : cmd === 'getidentity' && req.nameOrAddress === mockIds.bob ? {friendlyname: mockNames.bob, status: 'active', identity: {identityaddress: mockIds.bob}} : null;
     return found ? {result: found} : {result: null, error: {code: -5, message: 'Not found'}};
   };
   return {
@@ -19,6 +19,7 @@ jest.mock('../../../utils/vrpc/vrpcInterface', () => {
       getEndpoint: () => ({
         requestMany: async requests => {
           mockAsked.push(requests.map(r => r.cmd));
+          await mockChain.wait;
           if (mockChain.offline) throw new Error('Network Error');
           return requests.map(answer);
         },
@@ -28,6 +29,8 @@ jest.mock('../../../utils/vrpc/vrpcInterface', () => {
   };
 });
 const mockIds = {bridge: 'iSojYsotVzXz4wh2eJriASGo6UidJDDhL2', bob: 'iGHXn8mvh9kutBNotJ2LCNz3zDxvemEb2i'};
+const NAMES = {bridge: 'Bridge.vETH', bob: 'TestBob.antafri@'};
+const mockNames = {...NAMES};
 jest.mock('../../../store', () => require('../../transfer/engine/testKit').mockStoreModule);
 jest.mock('../../../utils/auth/authBox', () => require('../../transfer/engine/testKit').mockAuthBox);
 jest.mock('react-native-svg', () => ({__esModule: true, default: () => null, SvgXml: () => null, Path: () => null}));
@@ -50,7 +53,7 @@ import {act, create} from 'react-test-renderer';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {updateVrpcTransactions} from '../../../actions/actions/wallet/dispatchers/vrpc/updates';
 import {cardOf, getState, mockStoreModule, patchAuth, patchState, resetChain, SYSTEM, VRSCTEST} from '../../transfer/engine/testKit';
-import {changeConversions, followConversions, getConversions, keepConversion, openConversions} from '../../transfer/engine/conversions';
+import {changeConversions, coinCameIn, followConversions, getConversions, keepConversion, openConversions} from '../../transfer/engine/conversions';
 import {ownAddresses} from '../../transfer/engine';
 import {deltas, transactions} from '../../transfer/engine/__tests__/fixtures/conversions.json';
 import {coinTransactions} from '../moneyLogic';
@@ -87,6 +90,8 @@ beforeEach(async () => {
   patchState({coinMenus: {allSubWallets: {VRSCTEST: [cardOf(CHANNEL, 'RWj77...TpzbJ')]}}});
   mockAsked.length = 0;
   mockChain.offline = false;
+  mockChain.wait = null;
+  Object.assign(mockNames, NAMES);
   mockChain.transactions = Object.fromEntries(Object.values(transactions).map(tx => [tx.txid, tx]));
 });
 afterEach(() => jest.restoreAllMocks());
@@ -168,6 +173,117 @@ it('to another network: in a block is all that this chain knows', async () => {
   await follow('toEthereum');
   expect(getConversions(hash)[tx.txid].chain).toMatchObject({arrival: 'unknown', paid: null, transfer: {kind: 'send', pay: {amount: '0.1'}, fees: [{kind: 'bridge', amount: '0.0079'}, {kind: 'network', amount: '0.0001'}]}});
   expect(await shown()).toMatchObject({status: 'block', note: 'In a block. This wallet cannot see when the coins arrive on Ethereum (testnet).'});
+});
+
+it('one step to Ethereum: the transfer names only a gateway, and both its fees are of the bridge', async () => {
+  const veth = 'iCtawpxUiCc2sEupt7Z4u8SDAncGZpgSKm';
+  const {toEthereum} = transactions;
+  const [payer] = toEthereum.vin;
+  const reservetransfer = {
+    convert: true,
+    currencyvalues: {[SYSTEM]: 3},
+    destination: {address: '0x9e5fdc733eefcb6929a16dedf099bea26ae72057', type: 137, gateway: veth, fees: 0.0003},
+    destinationcurrencyid: veth,
+    feecurrencyid: SYSTEM,
+    fees: 0.0002,
+    flags: 1027,
+    via: mockIds.bridge,
+  };
+  const [transfer, change] = toEthereum.vout;
+  mockChain.transactions[toEthereum.txid] = {
+    ...toEthereum,
+    vout: [
+      {...transfer, value: 3.0005, scriptPubKey: {...transfer.scriptPubKey, reservetransfer}},
+      {...change, value: 6.00271507, scriptPubKey: {addresses: [payer.address]}},
+    ],
+  };
+  await follow('toEthereum');
+  const record = getConversions(hash)[toEthereum.txid];
+  expect(record.chain).toMatchObject({arrival: 'unknown', transfer: {kind: 'convert', exportTo: veth, fees: [{kind: 'bridge', currencyId: SYSTEM, amount: '0.0005'}, {kind: 'network', currencyId: SYSTEM, amount: '0.0001'}]}});
+  const row = {...(await page())(PLAIN), txid: toEthereum.txid, transfer: true, place: {...place, address: payer.address}};
+  const shown = conversionRow(row, record, {coin: VRSCTEST, own: [], labelOf: () => null, hidden: false});
+  expect(shown.note).toBe('In a block. This wallet cannot see when the coins arrive on Ethereum (testnet).');
+  expect(shown.fees.map(f => [f.label, f.value])).toEqual([['Conversion fee', '0.0015 VRSCTEST'], ['Bridge fee', '0.0005 VRSCTEST'], ['Network fee', '0.0001 VRSCTEST']]);
+});
+
+it('a switch of profile: what waits for the profile before is not asked, and is not kept under the new one', async () => {
+  let release;
+  mockChain.wait = new Promise(resolve => (release = resolve));
+  const first = follow('toBob');
+  while (!mockAsked.length) await new Promise(setImmediate);
+  const second = follow('toDai');
+  const asked = mockAsked.length;
+  hash = `${hash}-other`;
+  const {activeAccount, sessionEpoch} = getState().authentication;
+  patchAuth({sessionEpoch: sessionEpoch + 1, activeAccount: {...activeAccount, accountHash: hash}});
+  await openConversions(hash);
+  mockChain.transactions = {[idOf('toDai')]: transactions.toDai};
+  release();
+  await Promise.all([first, second]);
+  expect(mockAsked).toHaveLength(asked);
+  expect(getConversions(hash)).toEqual({});
+});
+
+it('bought before the launch: when the launch has paid, the coin that the wallet does not have waits to join it, once', async () => {
+  const {toDai, toDaiImport} = transactions;
+  const [, output] = toDai.vout;
+  const {reservetransfer} = output.scriptPubKey;
+  const dai = reservetransfer.destinationcurrencyid;
+  const pre = {...output, scriptPubKey: {...output.scriptPubKey, reservetransfer: {...reservetransfer, preconvert: true, flags: 7}}};
+  const at = tx => (mockChain.transactions[toDai.txid] = {...toDai, vout: toDai.vout.map(o => (o === output ? tx : o))});
+  mockChain.transactions[toDaiImport.txid] = {...toDaiImport, confirmations: 1};
+  const review = {
+    kind: 'preconvert',
+    mode: 'convert',
+    session: {accountHash: hash},
+    pay: {currencyId: SYSTEM},
+    receive: {currencyId: dai, coinId: dai, atLaunch: true},
+    from: {address: ME, channel: CHANNEL},
+    to: {address: ME, own: true},
+    network: {crossChain: false},
+    fees: [],
+  };
+  await keepConversion(review, toDai.txid, {sent: true, state: getState()});
+  at({...pre, spentTxId: undefined});
+  await follow('toDai');
+  expect(getConversions(hash)[toDai.txid]).toMatchObject({coin: null, chain: {arrival: 'waits'}});
+  at(pre);
+  jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 365 * 86400000);
+  await follow('toDai');
+  expect(getConversions(hash)[toDai.txid]).toMatchObject({coin: {currencyId: dai, systemId: SYSTEM, address: ME}, chain: {arrival: 'paid'}});
+  await coinCameIn(hash, [toDai.txid]);
+  Date.now.mockReturnValue(Date.now() + 365 * 86400000);
+  const before = mockAsked.length;
+  await follow('toDai');
+  expect(mockAsked.length).toBeGreaterThan(before);
+  expect(getConversions(hash)[toDai.txid].coin).toBeNull();
+});
+
+it('an answer without the inputs is asked again later, not at each refresh, also for an old transaction', async () => {
+  const {toDai} = transactions;
+  const now = jest.spyOn(Date, 'now').mockReturnValue((toDai.blocktime + 3600) * 1000);
+  mockChain.transactions[toDai.txid] = {...toDai, vin: toDai.vin.map(({txid, vout}) => ({txid, vout}))};
+  await follow('toDai');
+  expect((await page())('toDai')).toMatchObject({title: 'Conversion or transfer', status: 'block'});
+  mockChain.transactions[toDai.txid] = toDai;
+  const asked = mockAsked.length;
+  now.mockReturnValue((toDai.blocktime + 3660) * 1000);
+  await follow('toDai');
+  expect(mockAsked).toHaveLength(asked);
+  now.mockReturnValue((toDai.blocktime + 7200) * 1000);
+  await follow('toDai');
+  expect((await page())('toDai')).toMatchObject({title: 'Conversion to DAI', status: 'confirmed'});
+});
+
+it('an answer about another transaction, or a name of another currency or VerusID, is not used', async () => {
+  const {toBob, toDai} = transactions;
+  mockChain.transactions[toDai.txid] = toBob;
+  await follow('toDai');
+  expect(getConversions(hash)[toDai.txid]).toBeUndefined();
+  mockNames.bridge = 'USDC.vETH';
+  mockNames.bob = 'Alice@';
+  await follow('toBob');
+  expect(getConversions(hash)[toBob.txid].chain).toMatchObject({arrival: 'paid', names: {}});
 });
 
 it('three calls for some conversions together, and never again for what is complete', async () => {

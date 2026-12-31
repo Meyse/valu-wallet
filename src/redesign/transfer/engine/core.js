@@ -4,6 +4,7 @@ import BigNumber from 'bignumber.js';
 import {formatCurrency} from 'react-native-format-currency';
 import {CoinDirectory} from '../../../utils/CoinData/CoinDirectory';
 import {coinsList} from '../../../utils/CoinData/CoinsList';
+import {validateLookupBinding} from '../../../utils/api/channels/verusid/requests/lookupBinding';
 import {USD} from '../../../utils/constants/currencies';
 import {DLIGHT_PRIVATE, ELECTRUM, ERC20, ETH, VRPC} from '../../../utils/constants/intervalConstants';
 import {ETH_CONTRACT_ADDRESS} from '../../../utils/constants/web3Constants';
@@ -40,6 +41,17 @@ export const lookupCoin = id => {
     return /^0x/i.test(id)
       ? Object.values(CoinDirectory.coins || {}).find(coin => coin.currency_id?.toLowerCase() === id.toLowerCase()) ?? null
       : null;
+  }
+};
+
+// The name that a node gives for a currency or a VerusID, or null when it is the name of another one: the address is made
+// from the name.
+export const checkedName = (systemId, id, name) => {
+  try {
+    validateLookupBinding(systemId, id, id, name, 'name');
+    return name;
+  } catch (e) {
+    return null;
   }
 };
 
