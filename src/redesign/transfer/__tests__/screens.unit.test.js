@@ -118,7 +118,7 @@ import NetInfo from '@react-native-community/netinfo';
 import {writeRequest} from 'verus-pay-utils';
 import {toIAddress} from 'verus-typescript-primitives';
 import {coinsList} from '../../../utils/CoinData/CoinsList';
-import {ALICE, BASKET, chain, CHANNEL, define, definitionOf, getState, give, giveCard, MINE, OTHER, paidBy, patchAuth, PATHS, patchState, PRIVATE, PRIVATE_SHOP, resetChain, SHOP, spendUnconfirmed, SYSTEM, tellStore, TOKEN} from '../engine/testKit';
+import {ALICE, BASKET, chain, CHANNEL, define, definitionOf, getState, give, giveCard, MINE, mockVrpc, OTHER, paidBy, patchAuth, PATHS, patchState, PRIVATE, PRIVATE_SHOP, resetChain, SHOP, spendUnconfirmed, SYSTEM, tellStore, TOKEN} from '../engine/testKit';
 import {getConversionPaths} from '../../../utils/api/routers/getConversionPaths';
 import {clearSubmission, MODE} from '../engine';
 import {forgetUnclearForTests} from '../engine/review';
@@ -820,8 +820,8 @@ describe('what stays, and what a change clears', () => {
 });
 
 describe('what can be spent now', () => {
-  const toAmount = async (mode = MODE.SEND) => {
-    ui = await open({mode, coinId: 'VRSCTEST'});
+  const toAmount = async (mode = MODE.SEND, coinId = 'VRSCTEST') => {
+    ui = await open({mode, coinId});
     if (mode === MODE.CONVERT) return;
     await ui.type('transfer-to', SHOP);
     await ui.press('transfer-continue');
@@ -943,6 +943,39 @@ describe('what can be spent now', () => {
     chain.offline = false;
     await ui.press('transfer-advanced-max');
     expect(value('transfer-advanced-amount')).toBe('10');
+  });
+
+  it.each([
+    ['nothing changes', MODE.SEND, async () => {}, '10'],
+    ['the user types and clears', MODE.SEND, async () => [await ui.keys('1'), await ui.press('key-delete')], ''],
+    ['the unit changes', MODE.SEND, async () => ui.press('transfer-unit'), ''],
+    ['the user types and clears', MODE.CONVERT, async () => [await ui.keys('1'), await ui.press('key-delete')], ''],
+    ['the other side shows and this one again', MODE.CONVERT, async () => [await ui.press('transfer-side-send'), await ui.press('transfer-side-convert')], ''],
+    ['the user types and clears', 'advanced', async () => [await ui.type('transfer-advanced-amount', '1'), await ui.type('transfer-advanced-amount', '')], ''],
+    ['burn is switched', 'advanced', async () => {
+      const burn = ui.tree.root.findAll(n => n.props.testID === 'transfer-advanced-burn' && typeof n.props.onValueChange === 'function')[0];
+      await RNact(() => burn.props.onValueChange(true));
+    }, ''],
+  ])('MAX waits for its late answer and %s (%s)', async (_, page, change, after) => {
+    patchState({ledger: {...getState().ledger, rates: {general: {VRSCTEST: {USD: 0.22852}}}}});
+    chain.offline = true;
+    await toAmount(page === MODE.CONVERT ? MODE.CONVERT : MODE.SEND, page === 'advanced' ? TOKEN : 'VRSCTEST');
+    if (page === 'advanced') {
+      await ui.press('transfer-amount-more');
+      await ui.press('transfer-menu-item');
+    }
+    chain.offline = false;
+    const node = mockVrpc.default.getEndpoint();
+    const read = node.getAddressBalance;
+    let answer;
+    const held = new Promise(resolve => (answer = resolve));
+    const slow = jest.spyOn(node, 'getAddressBalance').mockImplementation(() => held.then(read));
+    await ui.press(page === 'advanced' ? 'transfer-advanced-max' : 'transfer-max');
+    await change();
+    answer();
+    await settle(500);
+    slow.mockRestore();
+    expect(value({[MODE.SEND]: 'transfer-amount-field', [MODE.CONVERT]: 'transfer-convert-field', advanced: 'transfer-advanced-amount'}[page])).toBe(after);
   });
 
   it('Review with hidden balances: no error says how much there is', async () => {

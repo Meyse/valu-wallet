@@ -36,6 +36,14 @@ const readUnits = (value, decimals) => {
   return units.shiftedBy(-decimals);
 };
 
+const JSON_STRINGS_AND_NUMBERS = /"(?:[^"\\]|\\.)*"|-?\d[\d.eE+-]*/g;
+// JSON.parse rounds a bare number without a word: 1.000000000000000001 becomes 1. It is compared with its own text.
+const refuseCutAmount = (raw, amount) => {
+  if (typeof amount !== 'number') return;
+  const texts = JSON.parse(raw.replace(JSON_STRINGS_AND_NUMBERS, part => (part.startsWith('"') ? part : `"${part}"`)));
+  if (!BigNumber(texts.amount).isEqualTo(BigNumber(String(amount)))) throw unreadableAmount();
+};
+
 const AMOUNT_NAME = /amount|value|uint/i;
 // A field that looks like an amount and is none of `known` is an amount that nobody reads here.
 const refuseOtherAmounts = (names, known) => {
@@ -72,6 +80,7 @@ class QrScanner {
       const { coinTicker, amount, address, note } = resultParsed;
 
       refuseOtherAmounts(Object.keys(resultParsed), ['amount']);
+      refuseCutAmount(raw, amount);
       if (resultParsed.verusQR) {
         return this.processVerusQr(
           {
@@ -203,9 +212,12 @@ class QrScanner {
         return {coinTicker: coinObj.id, address: target, amount: amountOfQuery(readQuery(query, ['amount', 'value']), 'value', coinObj.decimals)};
       }
 
-      coinObj = coins.find(coin => coin.currency_id && coin.currency_id.toLowerCase() === target.toLowerCase());
+      // Only a token of Ethereum has a contract: ETH and other coins are listed with the zero address.
+      coinObj = coins.find(coin => coin.proto === 'erc20' && coin.system_id === '.eth' && coin.currency_id?.toLowerCase() === target.toLowerCase());
       if (!coinObj) throw new Error(INCOMPATIBLE_COIN);
-      const params = readQuery(query, ['amount', 'uint256']);
+      const params = readQuery(query, ['amount', 'uint256', 'value']);
+      // "value" is ETH that goes along with the token: only none can be paid.
+      if (readAmount(params.value)) throw unreadableAmount();
       if (!params.address) throw new Error(PARSE_ERROR);
       return {coinTicker: coinObj.id, address: params.address, amount: amountOfQuery(params, 'uint256', coinObj.decimals)};
     } catch (e) {

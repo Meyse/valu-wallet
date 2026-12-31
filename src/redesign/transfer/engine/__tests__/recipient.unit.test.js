@@ -126,6 +126,10 @@ describe('a scanned code', () => {
       ['none', `ethereum:${ETH_ADDRESS}@1`, 'ETH', null],
       ['none in JSON', json(), 'VRSCTEST', null],
       ['zero is none', `ethereum:${ETH_ADDRESS}?value=0`, 'ETH', null],
+      ['a bare number in JSON', `{"address":"${SHOP}","coin":"VRSCTEST","amount":1.5}`, 'VRSCTEST', '1.5'],
+      ['a bare number with zeros at the end', `{"address":"${SHOP}","coin":"VRSCTEST","amount":1.50}`, 'VRSCTEST', '1.5'],
+      ['a long number that is not the amount', `{"id":12345678901234567890,"address":"${SHOP}","coin":"VRSCTEST","amount":1.5}`, 'VRSCTEST', '1.5'],
+      ['units of a token, and no ETH', `ethereum:${USDT}@1/transfer?address=${ETH_ADDRESS}&uint256=1500001&value=0`, 'USDT', '1.500001'],
     ])('%s', (_, raw, coinId, amount) => expect(read(raw)).toMatchObject({type: 'payment', coinId, amount}));
 
     it.each([
@@ -140,9 +144,15 @@ describe('a scanned code', () => {
       ['less than nothing', `bitcoin:${BECH}?amount=-1`],
       ['a word in JSON', json({amount: 'one'})],
       ['more digits than a number of JSON holds', `{"address":"${SHOP}","coin":"VRSCTEST","amount":1.23456789012345678}`],
+      ['a bare number in JSON that is cut to 1', `{"address":"${SHOP}","coin":"VRSCTEST","amount":1.000000000000000001}`],
+      ['the same after a text with a quote', `{"note":"\\"amount\\":1","address":"${SHOP}","coin":"VRSCTEST","amount":1.000000000000000001}`],
+      ['satoshi in JSON that are cut', `{"verusQR":"1.0","coinTicker":"VRSCTEST","address":"${SHOP}","amount":100000000.000000001}`],
       ['a word in a Verus payment code', verusPay('one')],
     ])('refused: %s', (_, raw) => expect(read(raw)).toMatchObject({type: 'problem', problem: {message: 'The amount in this QR code cannot be read. Ask for a new code.'}}));
 
+    it('the zero address is no token: such a transfer is not read as ETH', () => {
+      for (const units of ['uint256=1000000000000000000', 'amount=1']) expect(read(`ethereum:0x${'0'.repeat(40)}@1/transfer?address=${ETH_ADDRESS}&${units}`).type).toBe('problem');
+    });
     it('another chain, or another call of a contract, is no payment', () => {
       for (const raw of [`ethereum:${ETH_ADDRESS}@137?value=1`, `ethereum:${USDT}/transferFrom?address=${ETH_ADDRESS}&uint256=1`]) expect(read(raw).type).toBe('problem');
     });

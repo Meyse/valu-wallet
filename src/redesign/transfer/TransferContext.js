@@ -126,7 +126,7 @@ function useSend({entry, state, setSend}) {
   );
   const update = useCallback(next => setSend(s => ({...s, ...next, asScanned: false})), [setSend]);
   const tools = amountTools({entry: send, source, checking, rate, isConversion: false, isCrossChain, fee, update});
-  const {press: takeMaximum, unknown: maximumUnknown} = useMaximum({spendable, text, maximum: tools.maximum, take: tools.takeMaximum});
+  const {press: takeMaximum, unknown: maximumUnknown} = useMaximum({spendable, entry: state.mode === MODE.SEND ? send : null, maximum: tools.maximum, take: tools.takeMaximum});
   const hasMemo = Boolean(source) && memoApplies(source.channel, recipient.address ?? send.recipient);
   return {
     ...send,
@@ -222,7 +222,7 @@ function useConvert({entry, state, setConvert}) {
   const isLaunch = quotes.status === 'launch';
   const update = useCallback(next => setConvert(c => ({...c, ...next})), [setConvert]);
   const tools = amountTools({entry: convert, source, checking, rate, isConversion: true, isCrossChain: crossing, fee, update});
-  const {press: takeMaximum, unknown: maximumUnknown} = useMaximum({spendable, text, maximum: tools.maximum, take: tools.takeMaximum});
+  const {press: takeMaximum, unknown: maximumUnknown} = useMaximum({spendable, entry: active ? convert : null, maximum: tools.maximum, take: tools.takeMaximum});
   // Of the amount that the field shows now.
   const settled = isLaunch || (['ready', 'failed'].includes(quotes.status) && quotes.amount === typed.amount);
   return {

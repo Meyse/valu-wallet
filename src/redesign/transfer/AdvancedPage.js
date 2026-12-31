@@ -1,5 +1,5 @@
 // The advanced form: every part of a transfer by hand. It ends in the same Review and the same send as the pages.
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Keyboard, Switch, View} from 'react-native';
 import {useSelector} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
@@ -69,7 +69,8 @@ export default function AdvancedPage({navigation}) {
     setForm(f => ({...f, [name]: value}));
   };
   const maximum = source ? advancedMaximum({source, form: visibleFields(form, advancedFields(source)), loading: checking}) : {amount: '0', disabled: true};
-  const {press: takeMaximum, unknown: maximumUnknown} = useMaximum({spendable, text: form.amount, maximum, take: () => set('amount', maximum.amount)});
+  const entry = useMemo(() => ({form, burn}), [form, burn]);
+  const {press: takeMaximum, unknown: maximumUnknown} = useMaximum({spendable, entry, maximum, take: () => set('amount', maximum.amount)});
   if (!source) return <TransferPage title="Advanced" testID="transfer-advanced"><Empty>Choose a coin first.</Empty></TransferPage>;
 
   const fields = advancedFields(source);

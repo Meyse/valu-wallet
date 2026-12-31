@@ -116,21 +116,25 @@ export function useSpendable(source, active = true) {
 }
 
 // The MAX button: {press, unknown}. While nobody knows what the source can spend, a press reads it again and then fills
-// the field, unless the entry changed. unknown: {message, short} when that read gave no answer either.
-//   spendable  of useSpendable; text: the entry; maximum: maximumAmount(); take: fills the field
-export function useMaximum({spendable, text, maximum, take}) {
+// the field. Any edit and another source end that wait, also when the field shows the same text again.
+// unknown: {message, short} when that read gave no answer either.
+//   spendable  of useSpendable; maximum: maximumAmount(); take: fills the field
+//   entry      the object that holds what the user entered: a new one after each edit, null while its page is not shown
+export function useMaximum({spendable, entry, maximum, take}) {
   const {source, checking, known, read} = spendable;
   const key = sourceKey(source);
   const [wanted, setWanted] = useState(null);
-  const own = wanted != null && wanted.key === key && wanted.text === text;
+  const own = wanted != null && wanted.key === key && wanted.entry === entry;
   useEffect(() => {
-    if (!wanted || wanted.failed || checking) return;
-    setWanted(own && !known ? {...wanted, failed: true} : null);
-    if (own && known && !maximum.disabled) take();
-  }, [wanted, checking]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each press, when its read ends
+    if (!wanted) return;
+    if (!own) return setWanted(null);
+    if (wanted.failed || checking) return;
+    setWanted(known ? null : {...wanted, failed: true});
+    if (known && !maximum.disabled) take();
+  }, [wanted, own, checking]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each press, when its read ends
   const press = () => {
     if (known) return take();
-    setWanted({key, text, failed: false});
+    setWanted({key, entry, failed: false});
     return read();
   };
   return {press, unknown: own && wanted.failed && !known && !checking ? MAXIMUM_UNKNOWN : null};
