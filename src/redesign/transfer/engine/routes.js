@@ -5,7 +5,7 @@ import {DEST_ETH, FLAG_MASK} from 'verus-typescript-primitives';
 import {getConversionPaths} from '../../../utils/api/routers/getConversionPaths';
 import {CONVERSION_DISABLED} from '../../../../env/index';
 import {VERUS_BRIDGE_DELEGATOR_MAINNET_CONTRACT, VERUS_BRIDGE_DELEGATOR_SEPOLIA_CONTRACT} from '../../../utils/constants/web3Constants';
-import {channelSystem, currencyDisplay, currencyIdOf, isConversionChannel, isEthereumChannel, lookupCoin, networkOf, rootVerusCoin, withLimit} from './core';
+import {channelSystem, checkedName, currencyDisplay, currencyIdOf, isConversionChannel, isEthereumChannel, lookupCoin, networkOf, rootVerusCoin, withLimit} from './core';
 import {mainnetLogoId} from '../../logic/assetPresentation';
 import {ADDRESS_TYPE, ownAddressType} from './addressType';
 import {COPY, fail, PROBLEM} from './problems';
@@ -14,6 +14,11 @@ export const ROUTES_TIMEOUT_MS = 20000;
 
 export const definitionId = d => (d == null ? null : typeof d === 'string' ? d : d.currencyid || d.currency_id || d.address || null);
 export const definitionName = d => (d == null ? null : typeof d === 'string' ? d : d.fullyqualifiedname || d.name || d.symbol || definitionId(d));
+// The name of a Verus currency of a path, or its id when the node gives the name of another one.
+const ownName = (d, testnet) => {
+  const id = definitionId(d);
+  return /^i/.test(id ?? '') ? checkedName(rootVerusCoin(testnet).system_id, id, definitionName(d)) ?? id : definitionName(d);
+};
 
 // ---------- names on Ethereum ----------
 
@@ -80,9 +85,9 @@ export const buildRoute = (source, path) => {
   const mapTo = !path.mapping ? null : coin.proto === 'vrsc' ? mapsTo.symbol || definitionName(mapsTo) : definitionName(mapsTo);
   const route = {
     exportTo: definitionId(path.exportto),
-    exportToName: definitionName(path.exportto),
+    exportToName: ownName(path.exportto, coin.testnet),
     via: definitionId(path.via),
-    viaName: definitionName(path.via),
+    viaName: ownName(path.via, coin.testnet),
     mapTo,
     // An Ethereum coin that goes to Verus: the currency that it becomes there.
     mapToId: path.mapping && coin.proto !== 'vrsc' ? definitionId(path.destination) : null,
@@ -219,8 +224,8 @@ export const conversionTargets = (source, paths) => {
     const option = options.get(id) ?? {
       id,
       currencyId: (back && definitionId(path.destination.mapto)) || id,
-      currencyName: (back ? definitionName(path.destination.mapto) : definitionName(path.destination)) || id,
-      ...targetDisplay(id, definitionName(path.destination), source.coin.testnet),
+      currencyName: ownName(back ? path.destination.mapto : path.destination, source.coin.testnet) || id,
+      ...targetDisplay(id, ownName(path.destination, source.coin.testnet), source.coin.testnet),
       isConversion: true,
       routes: [],
     };

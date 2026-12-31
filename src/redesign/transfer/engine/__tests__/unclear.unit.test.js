@@ -165,4 +165,15 @@ describe('a conversion', () => {
     expect([...mockDisk.keys()].join()).toContain(STORE);
     for (const to of [app.TOKEN, app.BASKET]) expect(asks(await convert({to}))).toMatch(/conversion/);
   });
+
+  it('an entry of an earlier version is not answered by another conversion: it asks until its own transaction is in a block', async () => {
+    const {changeUnclearPaymentsForUser} = require('../../../../utils/asyncStore/unclearPaymentsStorage');
+    const txid = 'ab'.repeat(32);
+    await changeUnclearPaymentsForUser('A', () => [{id: 'old', payment: [app.CHANNEL, app.SYSTEM, app.MINE.toLowerCase()].join('|'), txid}]);
+    const made = await convert({to: app.BASKET});
+    expect((await app.submitReview(made, {confirm: yes, accepted: ['maybe-sent']})).status).toBe('sent');
+    expect(asks(await convert())).toMatch(/conversion/);
+    history(txid);
+    expect(asks(await convert())).toBeNull();
+  });
 });

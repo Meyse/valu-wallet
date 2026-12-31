@@ -22,7 +22,7 @@ jest.mock('verusd-rpc-ts-client', () => ({
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {CoinDirectory} from '../../../../utils/CoinData/CoinDirectory';
 import {explorerSystemId} from '../../../money/useMoneyData';
-import {cardOf, CHANNEL, chain, define, getState, give, MINE, patchAuth, patchState, resetChain, SHOP, SYSTEM, VRSCTEST} from '../testKit';
+import {BASKET, BASKET2, cardOf, CHANNEL, chain, define, getState, give, MINE, mockVrpc, patchAuth, patchState, resetChain, SHOP, SYSTEM, VRSCTEST} from '../testKit';
 import {transferAssets} from '../assets';
 import {addConvertedCoin, completeConvertedCoins} from '../convertedCoin';
 import {keepConversion} from '../conversions';
@@ -106,4 +106,25 @@ it('comes later when the first try failed, or when the app was closed right afte
   await completeConvertedCoins({getState, dispatch});
   expect(added()).toBeNull();
   expect(CoinDirectory.coinExistsInDirectory(DAI)).toBe(true);
+});
+
+it.each(['getAddressBalance', 'getCurrency'])('a switch to a mainnet profile during %s puts no testnet coin in the shared directory, and the coin comes later', async call => {
+  const id = {getAddressBalance: BASKET, getCurrency: BASKET2}[call];
+  await keepConversion({...review, receive: {...review.receive, currencyId: id, coinId: id}}, id === BASKET ? 'cd'.repeat(32) : 'ef'.repeat(32), {state: getState()});
+  give(0, id, 1e8);
+  const before = getState().authentication;
+  const endpoint = mockVrpc.default.getEndpoint();
+  const answer = endpoint[call];
+  const spy = jest.spyOn(endpoint, call).mockImplementation(async (...asked) => {
+    const found = await answer(...asked);
+    patchAuth({sessionEpoch: 2, activeAccount: {...before.activeAccount, accountHash: 'B', testnetOverrides: {}}});
+    return found;
+  });
+  await completeConvertedCoins({getState, dispatch});
+  spy.mockRestore();
+  expect(CoinDirectory.coinExistsInDirectory(id)).toBe(false);
+  patchAuth({...before, sessionEpoch: 3});
+  await completeConvertedCoins({getState, dispatch});
+  expect(CoinDirectory.findCoinObj(id).testnet).toBe(true);
+  expect(getState().coins.activeCoinsForUser.map(c => c.id)).toContain(id);
 });

@@ -34,11 +34,13 @@ export const addWalletCoin = async ({found, session, getState, dispatch}) => {
 
 // A coin that comes from Ethereum (DAI.vETH) has another system, vETH, and lives on this chain as a normal token: this
 // chain knows it, so its address and channel here are the right ones.
-const addCurrency = async ({currencyId, systemId, session, getState, dispatch}) => {
-  const testnet = isTestnetUser(getState());
+// testnet: the network of the session, taken together with it. The coin directory is one for all profiles.
+const addCurrency = async ({currencyId, systemId, session, testnet, getState, dispatch}) => {
+  const isOpen = () => sessionIsOpen(getState(), {...session, sessionScoped: true});
+  if (!isOpen()) return false;
   if (!CoinDirectory.coinExistsInDirectory(currencyId)) {
     const response = await getCurrency(systemId, currencyId);
-    if (response.error || response.result.currencyid !== currencyId) return false;
+    if (response.error || response.result.currencyid !== currencyId || !isOpen()) return false;
     await CoinDirectory.addPbaasCurrency(response.result, testnet, true);
   }
   return addWalletCoin({found: CoinDirectory.findCoinObj(currencyId), session, getState, dispatch});
@@ -56,7 +58,7 @@ export const addConvertedCoin = ({review, coin, session, getState, dispatch}) =>
   oneByOne(async () => {
     if (!shouldAddCoin({review, state: getState()}) || !sessionIsOpen(getState(), {...session, sessionScoped: true})) return false;
     if (Boolean(coin.testnet) !== isTestnetUser(getState())) return false;
-    return addCurrency({currencyId: review.receive.currencyId, systemId: channelSystem(review.from.channel), session, getState, dispatch});
+    return addCurrency({currencyId: review.receive.currencyId, systemId: channelSystem(review.from.channel), session, testnet: Boolean(coin.testnet), getState, dispatch});
   }).catch(() => false);
 
 // The coins that conversions brought and that are not in the wallet yet: the app was closed right after the broadcast,
@@ -68,6 +70,7 @@ export const completeConvertedCoins = ({getState, dispatch}) =>
   oneByOne(async () => {
     const session = openSession(getState());
     if (!session) return;
+    const testnet = isTestnetUser(getState());
     const {accountHash} = session;
     await openConversions(accountHash);
     const waiting = new Map();
@@ -75,12 +78,13 @@ export const completeConvertedCoins = ({getState, dispatch}) =>
       if (coin) waiting.set(coin.currencyId, {coin: {...coin, sent: coin.sent || waiting.get(coin.currencyId)?.coin.sent}, at, txids: [...(waiting.get(coin.currencyId)?.txids ?? []), txid]});
     }
     for (const {coin, at, txids} of waiting.values()) {
+      if (!sessionIsOpen(getState(), session)) return;
       const {currencyId, systemId, address} = coin;
       try {
         let done = hasCoin(getState(), currencyId);
         if (!done) {
           const arrived = coin.sent || new BigNumber(balanceOf(await getAddressBalances(systemId, [address]))[currencyId] ?? 0).isGreaterThan(0);
-          done = arrived ? await addCurrency({currencyId, systemId, session, getState, dispatch}) : Date.now() - at > GIVE_UP_MS;
+          done = arrived ? await addCurrency({currencyId, systemId, session, testnet, getState, dispatch}) : Date.now() - at > GIVE_UP_MS;
         }
         if (done) await coinCameIn(accountHash, txids);
       } catch (e) {

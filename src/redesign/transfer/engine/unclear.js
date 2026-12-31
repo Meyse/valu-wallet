@@ -7,10 +7,15 @@
 // whose light wallet names a transaction only after the send. No key, no amount, no signed transaction.
 import {changeUnclearPaymentsForUser, loadUnclearPaymentsForUser} from '../../../utils/asyncStore/unclearPaymentsStorage';
 import {txidText} from '../../money/moneyLogic';
+import {isConversionChannel} from './core';
 
 const paymentKey = r => [r.from.channel, r.pay.currencyId, String(r.to.address).toLowerCase()].join('|');
 const targetOf = r => (r.mode === 'convert' ? r.receive?.currencyId ?? null : null);
 const isSame = (entry, r) => entry.payment === paymentKey(r) && (entry.target === undefined || entry.target === targetOf(r));
+
+// Only a payment of the same kind answers an entry. One of an earlier version can be any conversion, or a payment, of a
+// channel that can convert: nothing answers that one, it leaves when its transaction is in a block.
+const answers = (r, entry) => entry.target !== undefined || !isConversionChannel(r.from.channel);
 
 // Payments that this run of the app is still sending: their result comes. After a restart none of them has one.
 const onTheirWay = new Set();
@@ -32,8 +37,10 @@ export const unclearEntry = (review, asked) => {
     // A failure leaves an entry that the history settles.
     end: async ({unclear, sent}) => {
       onTheirWay.delete(id);
-      const done = new Set([...(unclear || id == null ? [] : [id]), ...(sent ? asked : [])]);
-      if (done.size) await changeUnclearPaymentsForUser(accountHash, list => list.filter(entry => !done.has(entry.id))).catch(() => {});
+      const own = unclear ? null : id;
+      const answered = new Set(sent ? asked : []);
+      if (own == null && !answered.size) return;
+      await changeUnclearPaymentsForUser(accountHash, list => list.filter(entry => entry.id !== own && !(answered.has(entry.id) && answers(review, entry)))).catch(() => {});
     },
   };
 };

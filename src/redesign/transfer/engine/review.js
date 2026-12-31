@@ -13,7 +13,7 @@ import {ETH_CONTRACT_ADDRESS} from '../../../utils/constants/web3Constants';
 import {coinsToSats, satsToCoins} from '../../../utils/math';
 import {isIdWallet, isPrivateWallet} from '../../money/moneyLogic';
 import {ADDRESS_TYPE, isPrivateAddress} from './addressType';
-import {amountDecimals, estimateText} from './amounts';
+import {amountDecimals, estimateText, shownEstimate} from './amounts';
 import {isOwnAddress, privateSyncPercent} from './assets';
 import {channelSystem, currencyDisplay, currencyIdOf, deepFreeze, isEthereumChannel, isPrivateChannel, isVerusChannel, MODE, moneyOf, networkOf, sourceAddressOf, withLimit} from './core';
 import {chosenFeeKind, conversionFee, DEFAULT_CHOICE, FEE_KIND, FEE_TIERS, feeArrival, feeOfChoice, feeWarning, loadFeeQuote} from './fees';
@@ -453,7 +453,7 @@ export const prepareReview = async (form, {getState = store.getState} = {}) => {
 // What the user must look at again when the same payment is prepared once more: names of the parts.
 // An Ethereum fee is a maximum that goes with the signed transaction, so a newer market price does not
 // change it. The price of a basket moves with almost every block, so an estimate asks again only when it is more than
-// ESTIMATE_NOTICE under the one that the user sees (always that one, so small steps add up), or when it is gone.
+// ESTIMATE_NOTICE under the one that the user sees, with the digits of the page (always that one, so small steps add up), or when it is gone.
 const ESTIMATE_NOTICE = 0.005;
 export const changesBetween = (shown, now) => {
   const changes = [];
@@ -465,9 +465,9 @@ export const changesBetween = (shown, now) => {
   const fees = r => JSON.stringify(r.fees.map(f => [f.kind, f.currencyId, f.maximum]));
   if (!isEthereumChannel(shown.from.channel) && fees(shown) !== fees(now)) changes.push('fee');
   if (shown.receive && !shown.receive.atLaunch) {
-    const before = shown.receive.amount;
+    const before = shownEstimate(shown.receive.amount);
     const after = now.receive?.amount ?? null;
-    const fell = before != null && (after == null || new BigNumber(after).isLessThan(new BigNumber(before).multipliedBy(1 - ESTIMATE_NOTICE)));
+    const fell = before != null && (after == null || new BigNumber(after).isLessThan(before.multipliedBy(1 - ESTIMATE_NOTICE)));
     if (fell) changes.push('receive');
   }
   if (now.notices.some(n => n.ask && !shown.notices.some(s => s.kind === n.kind))) changes.push('notice');
