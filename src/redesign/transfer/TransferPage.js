@@ -30,7 +30,8 @@ const SIDES = [
 // hides neither the amount nor the button.
 export function useCramped() {
   const {height, fontScale} = useWindowDimensions();
-  return height < SHORT_SCREEN_H || fontScale >= STACK_SCALE;
+  // An iPhone SE (667) keeps the pinned keys, lower ones (Keypad.js).
+  return height < (IS_ANDROID ? SHORT_SCREEN_H : 640) || fontScale >= STACK_SCALE;
 }
 
 export function ModeSwitch({mode, onChange}) {

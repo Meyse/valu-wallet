@@ -1,7 +1,7 @@
 // The number keys of the app for an amount, and the big field that they fill. The field takes a paste and
 // a hardware keyboard; the system keyboard stays closed.
 import React, {forwardRef, useEffect, useImperativeHandle, useRef, useState} from 'react';
-import {Pressable, View, useWindowDimensions} from 'react-native';
+import {Platform, Pressable, View, useWindowDimensions} from 'react-native';
 import {DISPLAY_TEXT_SCALE, Text, TextInput} from '../components/Text';
 import {pressedStyle, rippleClip, useRipples} from '../components/press';
 import {fonts} from '../theme/tokens';
@@ -14,7 +14,8 @@ const NAMES = {decimal: 'Decimal point', delete: 'Delete'};
 const REPEAT_AFTER_MS = 400;
 const REPEAT_MS = 90;
 
-export default function Keypad({onKey}) {
+// onPage: the keys are on the page or the sheet itself, not on a grey tray or card.
+export default function Keypad({onKey, onPage = false}) {
   const styles = useStyles();
   const repeat = useRef(null);
   const latest = useRef(onKey);
@@ -32,6 +33,7 @@ export default function Keypad({onKey}) {
             <Key
               key={key}
               name={key}
+              onPage={onPage}
               onPress={() => latest.current(key)}
               // A long press on Delete goes on deleting.
               onLongPress={
@@ -51,11 +53,13 @@ export default function Keypad({onKey}) {
   );
 }
 
-function Key({name, onPress, onLongPress, onPressOut}) {
+function Key({name, onPage, onPress, onLongPress, onPressOut}) {
   const {RIPPLE} = useRipples();
   const styles = useStyles();
   const light = useScheme() === 'light';
+  const {height} = useWindowDimensions();
   const plain = name === 'delete';
+  const low = Platform.OS === 'ios' && height < 700;
   return (
     <Pressable
       onPress={onPress}
@@ -64,9 +68,10 @@ function Key({name, onPress, onLongPress, onPressOut}) {
       delayLongPress={REPEAT_AFTER_MS}
       accessibilityRole="button"
       accessibilityLabel={NAMES[name] ?? name}
+      hitSlop={3}
       testID={`key-${name}`}
       android_ripple={RIPPLE}
-      style={({pressed}) => [rippleClip, styles.key, !plain && (light ? styles.keyLight : styles.keyDark), pressedStyle(pressed, styles.pressed)]}>
+      style={({pressed}) => [rippleClip, styles.key, low && styles.keyLow, !plain && (!light ? styles.keyDark : onPage ? styles.keyOnPage : styles.keyLight), pressedStyle(pressed, styles.pressed)]}>
       {plain ? <LineIcon name="del" size={26} /> : <Text style={styles.keyText}>{name === 'decimal' ? '.' : name}</Text>}
     </Pressable>
   );
@@ -149,6 +154,9 @@ const useStyles = themedStyles(colors => ({
   key: {flex: 1, minHeight: 48, borderRadius: 10, alignItems: 'center', justifyContent: 'center'},
   keyDark: {backgroundColor: colors.surfaceRaised},
   keyLight: {backgroundColor: colors.surface},
+  keyOnPage: {backgroundColor: colors.surfaceCard},
+  // iPhone SE: 40 high and 6 apart, so with the hitSlop each key still takes 46.
+  keyLow: {minHeight: 40},
   keyText: {fontFamily: fonts.regular, fontSize: 22, lineHeight: 28, color: colors.text},
   pressed: {opacity: 0.6},
   fieldRow: {flexDirection: 'row', alignItems: 'center', flexShrink: 1, flexGrow: 1},

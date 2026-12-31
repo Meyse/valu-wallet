@@ -83,7 +83,7 @@ export default function SendAmount({navigation}) {
     send.takeMaximum();
     field.current?.toEnd();
   };
-  const pad = <Keypad onKey={key} />;
+  const pad = <Keypad onKey={key} onPage={cramped} />;
   const most = <Maximum row={cramped} maximum={maximum} balance={source ? coinText(source.balance, ticker, hidden) : ''} onPress={takeAll} />;
   const name = send.label ?? labelOf(send.recipientText, recipient.address) ?? recipient.name;
   const address = recipient.address ?? send.recipientText;

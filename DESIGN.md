@@ -1115,7 +1115,7 @@ money rules are in its `engine/`, and the pages never repeat them.
 - Keypad (`Keypad.js`): the app's own keys, 48 high, 6 apart, radius 10, with a
   decimal key, on a tray of radius 24. The system keyboard stays closed; a
   paste works. An amount is one line and its size follows its length.
-- Short phone (under 680) or large text (130 % and up): the keys are in the
+- Short phone (Android under 680, iPhone under 640) or large text (130 % and up): the keys are in the
   content, right under the amount, and the button stays pinned.
 - Review (`Review.js`): one card with what leaves and what arrives, joined by an
   arrow, then one row for each fact. It shows only the frozen review that is
