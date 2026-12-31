@@ -47,6 +47,7 @@ export const COPY = Object.freeze({
   session: 'The wallet was locked or another profile was opened. Nothing was sent.',
   prepare: 'Valu Wallet could not prepare this transaction. Check the details and try again.',
   send: 'The transaction was not sent. Review it again.',
+  notMade: 'Valu Wallet could not make this transaction. Nothing was sent.',
   changed: 'The transaction changed. Check it again.',
   manyInputs: 'This address has too many incoming transactions for the wallet to send from. Import its key into Verus Desktop and send from there.',
 });
@@ -121,6 +122,11 @@ export const prepareProblem = (error, {ticker = 'funds', ethTicker = 'ETH'} = {}
   return problem(PROBLEM.PREPARE, COPY.prepare);
 };
 
+// The light wallet of Android makes a proposal before it makes and sends the transaction. Only that step gives these texts
+// (RustBackend.proposeTransfer). iOS says "Failed to spend" for every error, also for one after the broadcast.
+const PROPOSAL_REFUSED = /^(Address is for the wrong network$|Error creating transaction (request|proposal): )/;
+export const isProposalRefusal = text => PROPOSAL_REFUSED.test(text);
+
 // The problem of a send that did not happen (an error result, or a throw before the broadcast).
 export const sendProblem = (error, context) => {
   const text = String(error?.message ?? error ?? '').trim();
@@ -128,6 +134,7 @@ export const sendProblem = (error, context) => {
   if (isAlreadyKnownRefusal(text) || isSpentInputsRefusal(text)) return problem(PROBLEM.UNCONFIRMED, COPY.unconfirmed);
   if (NODE_REJECTION.test(text) || isElectrumTransactionRejection(text)) return problem(PROBLEM.REJECTED, COPY.rejected);
   if (CHANGED_TEXT.test(text) || FEE_TEXT.test(text)) return problem(PROBLEM.CHANGED, COPY.changed);
+  if (isProposalRefusal(text)) return problem(PROBLEM.SEND, COPY.notMade);
   const found = prepareProblem(error, context);
   return found.kind === PROBLEM.PREPARE ? problem(PROBLEM.SEND, COPY.send) : found;
 };

@@ -34,6 +34,9 @@ const SELLS = new Set(['vUSDC.vETH']);
 // was not readable.
 const BAR_COVERS = Platform.OS === 'ios';
 
+// On a narrower window half a row is too little for "Conversion", or for an amount with 8 decimals and its coin.
+const SIDE_BY_SIDE_WIDTH = 390;
+
 const placesLabel = n => `In ${n} ${n === 1 ? 'address' : 'addresses'}`;
 
 function PlaceRow({place, detail}) {
@@ -90,9 +93,11 @@ function TxRow({tx, detail, first, last, onPress}) {
   const icon = incoming ? 'txIn' : tx.kind === 'self' || tx.label === 'Network fee' ? 'txFee' : 'txOut';
   const time = txTime(tx.timestamp);
   const amount = detail.showBalance ? `${tx.sign}${formatCrypto(tx.amount)} ${tx.ticker ?? detail.ticker}` : '***';
-  // Large system text: the amount under the title, so neither column is too narrow for a word.
-  // The default size keeps the three parts side by side in the row (as before).
-  const stacked = useStacked();
+  // Large system text or a narrow phone: the amount under the title, so neither column is too narrow for a word.
+  // Else the three parts are side by side in the row.
+  const {width} = useWindowDimensions();
+  const largeText = useStacked();
+  const stacked = largeText || width < SIDE_BY_SIDE_WIDTH;
   // The row says what it is as soon as the chain does. A conversion has a line for its coin and its receiver (conversionRows.js).
   const {onRow} = detail;
   useEffect(() => {
@@ -110,7 +115,7 @@ function TxRow({tx, detail, first, last, onPress}) {
   );
   const right = (
     <View style={[styles.txRight, stacked && [stackStyles.part, stackStyles.start]]}>
-      <Text style={[styles.smallStrong, {color: incoming ? colors.successSoft : colors.text}]} numberOfLines={1}>
+      <Text style={[styles.smallStrong, {color: incoming ? colors.successSoft : colors.text}]} numberOfLines={stacked ? undefined : 1}>
         {amount}
       </Text>
       {waits ? (
@@ -372,7 +377,7 @@ const useStyles = themedStyles(colors => ({
   tx: {flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 14},
   divider: {borderBottomWidth: 1, borderBottomColor: colors.borderSubtle},
   txIcon: {width: 40, height: 40, borderRadius: 20, backgroundColor: colors.fillIconButton, alignItems: 'center', justifyContent: 'center'},
-  // Large text: the title above the amount, next to the icon.
+  // Large text or a narrow phone: the title above the amount, next to the icon.
   txPair: {flex: 1, minWidth: 0},
   txPairStacked: {flexDirection: 'column', alignItems: 'flex-start', gap: 4},
   txMid: {flex: 1, minWidth: 0},
