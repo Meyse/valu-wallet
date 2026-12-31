@@ -44,7 +44,7 @@ function PickCoin({navigation}) {
   const {send, onClose} = useTransfer();
   return (
     <TransferPage title="Send" onClose={onClose} testID="transfer-pick-coin">
-      <RecipientPill icon="scan" title={shortAddress(send.recipientText)} sub="Scanned address" />
+      <RecipientPill icon="scan" title={shortAddress(send.recipientText)} spoken={send.recipientText} sub="Scanned address" testID="transfer-scanned" />
       {send.assets.length ? <SectionTitle>Choose a coin</SectionTitle> : <Empty>This address is for coins you don’t hold.</Empty>}
       {send.assets.length ? (
         <AssetRows
@@ -65,7 +65,7 @@ function Scan({navigation}) {
   return <ScanAddress navigation={navigation} take={(raw, state) => scan.current.take(raw, state)} onText={text => scan.current.onText(text)} />;
 }
 
-// S30: it may have been sent. No second try from here: only the history can tell.
+// S30: it may have been sent, or an earlier try turned out to be sent. No second try from here, only the history.
 function Unclear() {
   const {unclear, onClose} = useTransfer();
   const history = () => {
@@ -74,7 +74,7 @@ function Unclear() {
   };
   return (
     <TransferPage title="" onClose={onClose} footer={<ValuButton label="Open history" onPress={history} style={wide} testID="transfer-history" />} testID="transfer-unclear">
-      <Failure icon="warn" tone="warningIcon" title="Status unknown" message={unclear?.message}>
+      <Failure icon="warn" tone="warningIcon" title={unclear?.title ?? 'Status unknown'} message={unclear?.message}>
         {unclear?.txid ? (
           <Card style={wide}>
             <FactRow first label="Transaction ID" value={shortAddress(unclear.txid, 8)} end={<CopyButton value={unclear.txid} label="transaction ID" />} />

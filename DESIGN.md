@@ -1128,9 +1128,15 @@ money rules are in its `engine/`, and the pages never repeat them.
   a lock takes a payment away from its page on the way to the network.
 - "Nothing was sent" only when that is true. An approval of a token that went out
   without the coins has its own text: it cost a fee, the coins were not sent.
-- A switch to money keeps the exact coin amount until the user edits the field.
+- A switch to money keeps the exact coin amount until the user edits the field. When the price is gone the
+  money stays and Continue waits; the button under it goes back to the coin.
+- What a change keeps and clears is one rule, at the top of `form.js`. A page never changes the coin that it
+  shows by itself.
+- To another network the total is pinned above the last button, 20 / 24 (short screen or large text: the last
+  row). Messages of the last press are in the page, above the button, and scroll.
+- A fee that can become higher shows both: "about X", "at most Y". The higher one is signed.
 - Choices are small sheets (`PartSheet.js`): a title, a card of rows, the chosen
-  row with the soft accent fill, the full outline and a check.
+  row with the soft accent fill, the full outline and a check. A second step has a Back button before its title.
 - Do: say each thing once. Do not: put a label above a heading.
 - Do not: put an address or an amount in a route parameter or a log
   (`openTransfer.js`).

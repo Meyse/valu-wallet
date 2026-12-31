@@ -17,8 +17,13 @@ export const ownTitle = (own, all = []) => (!own ? null : own.name ?? (all.filte
 export const coinText = (amount, ticker, hidden = false) => `${hidden ? HIDDEN : amountText(amount)} ${ticker}`;
 // A fee has up to 18 decimals. Eight show, rounded up: it never costs more than the text says.
 export const feeAmount = amount => amountText(new BigNumber(amount).decimalPlaces(8, BigNumber.ROUND_UP));
-// "0.0001 VRSC, less than $0.01". Several coins: joined with " + ".
-export const feeText = fee => [`${fee.upTo ? 'up to ' : ''}${feeAmount(fee.amount)} ${fee.ticker}`, fee.fiatText].filter(Boolean).join(', ');
+// "0.0001 VRSC, less than $0.01". A fee that can cost more than it probably will (Ethereum) has both, each on a line:
+// "about 0.0002 ETH, $0.54", "at most 0.0004 ETH, $1.08". The higher one is signed.
+const priced = (words, amount, ticker, fiatText) => [`${words}${feeAmount(amount)} ${ticker}`, fiatText].filter(Boolean).join(', ');
+export const feeText = fee =>
+  fee.maximum != null && !new BigNumber(fee.maximum).isEqualTo(fee.amount)
+    ? `${priced('about ', fee.amount, fee.ticker, fee.fiatText)}\n${priced('at most ', fee.maximum, fee.ticker, fee.maximumFiatText)}`
+    : priced(fee.upTo ? 'up to ' : '', fee.amount, fee.ticker, fee.fiatText);
 export const networkTime = network => (network.sameNetwork ? (network.isConversion ? '2-10 min' : '1-5 min') : '1-3 hours');
 
 const CHANGED = {amount: 'amount', from: 'address that pays', to: 'recipient', network: 'network', route: 'route', fee: 'fee', receive: 'amount you receive'};

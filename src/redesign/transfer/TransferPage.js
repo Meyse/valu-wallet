@@ -168,6 +168,7 @@ export default function TransferPage({title, mode, onMode, onClose, locked = fal
         ) : null}
         <ScrollView
           ref={scrollRef}
+          testID={`${testID}-scroll`}
           style={styles.scroll}
           contentInsetAdjustmentBehavior="never"
           contentContainerStyle={[styles.content, systemBar && {paddingTop: headerHeight + 8}, !footer && {paddingBottom: bottom}]}

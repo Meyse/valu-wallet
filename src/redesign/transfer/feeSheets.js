@@ -99,6 +99,7 @@ export function SpeedSheet({visible, onClose, fee, size, coin, feeCoin, money}) 
                 key={tier.id}
                 first={i === 0}
                 leading={<RadioMark on={choice.id === tier.id} />}
+                checked={choice.id === tier.id}
                 title={tier.title}
                 sub={feeArrival({kind, tiers: quote?.tiers ?? []}, {id: tier.id}, kind)}
                 value={fee.loading ? 'Loading' : !ready ? 'Unavailable' : fiat ?? (own ? coinsOf(own.likely) : null)}
@@ -111,6 +112,7 @@ export function SpeedSheet({visible, onClose, fee, size, coin, feeCoin, money}) 
           })}
           <ListRow
             leading={<RadioMark on={choice.id === 'custom'} />}
+            checked={choice.id === 'custom'}
             title="Custom"
             sub={choice.id === 'custom' && size && choice.fee ? coinsOf(feeCost(kind, choice.fee, size, quote)?.likely ?? 0) : 'Set your own'}
             chevron

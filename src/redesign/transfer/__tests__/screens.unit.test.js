@@ -82,10 +82,42 @@ jest.mock('../../../utils/api/routers/sendConvertOrCrossChain', () => {
   const real = jest.requireActual('../../../utils/api/routers/sendConvertOrCrossChain');
   return {...real, sendConvertOrCrossChain: (...a) => (mockBridge.send ? mockBridge.send(a[a.length - 1]) : real.sendConvertOrCrossChain(...a))};
 });
+// A fee that the user chooses (Bitcoin), on the small chain, when a test sets its rates.
+const mockRates = {now: null};
+jest.mock('../engine/fees', () => {
+  const real = jest.requireActual('../engine/fees');
+  return {
+    ...real,
+    chosenFeeKind: a => (mockRates.now && a.source ? 'btc' : real.chosenFeeKind(a)),
+    loadFeeQuote: async a => (mockRates.now ? {kind: 'btc', tiers: mockRates.now.map(feePerByte => ({feePerByte})), automatic: null} : real.loadFeeQuote(a)),
+  };
+});
+// Other values on Review, when a test sets them (only to look at: such a review cannot be sent).
+const mockShown = {patch: null};
+jest.mock('../engine/review', () => {
+  const real = jest.requireActual('../engine/review');
+  return {
+    ...real,
+    prepareReview: async (...a) => {
+      const result = await real.prepareReview(...a);
+      return mockShown.patch && result.review ? {review: {...result.review, ...mockShown.patch}} : result;
+    },
+  };
+});
+jest.mock('../../components/safeCamera', () => ({
+  CameraScope: ({scan, children}) => {
+    require('../screenKit').nav.scan = value => scan.onCodeScanned([{value}]);
+    return children({device: {}, hasPermission: true, scanner: {}});
+  },
+  SafeCamera: () => null,
+  cameraPermissionStatus: () => 'granted',
+}));
 jest.mock('../../../utils/CoinData/Graphics', () => ({getSimpleLogo: () => ({Logo: null})}));
 
 import NetInfo from '@react-native-community/netinfo';
-import {ALICE, BASKET, chain, getState, MINE, paidBy, patchAuth, patchState, resetChain, SHOP, SYSTEM, TOKEN} from '../engine/testKit';
+import {toIAddress} from 'verus-typescript-primitives';
+import {ALICE, BASKET, chain, define, definitionOf, getState, giveCard, MINE, OTHER, paidBy, patchAuth, PATHS, patchState, PRIVATE, PRIVATE_SHOP, resetChain, SHOP, SYSTEM, tellStore, TOKEN} from '../engine/testKit';
+import {getConversionPaths} from '../../../utils/api/routers/getConversionPaths';
 import {clearSubmission, MODE} from '../engine';
 import {forgetUnclearForTests} from '../engine/review';
 import {getDone, publishDone} from '../done';
@@ -99,6 +131,9 @@ beforeEach(() => {
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   jest.spyOn(RN, 'useWindowDimensions').mockReturnValue({width: 393, height: 852, scale: 3, fontScale: 1});
   mockBridge.send = null;
+  mockRates.now = null;
+  mockShown.patch = null;
+  getConversionPaths.mockImplementation(async () => PATHS);
   mockConfirm.mockReset().mockResolvedValue({status: 'confirmed', reason: null});
   NetInfo.fetch.mockResolvedValue({isConnected: true});
   resetChain({native: 10e8, token: 5e8});
@@ -563,6 +598,422 @@ describe('what stays outside', () => {
     expect(ui.text()).toContain('Note, not sent');
     await ui.press('transfer-review-back');
     expect(nav.current).toBe('TransferAmount');
+  });
+});
+
+// Prices in dollars, as a refresh of the wallet brings them.
+const prices = rates => patchState({ledger: {...getState().ledger, rates: {general: Object.fromEntries(Object.entries(rates).map(([id, usd]) => [id, {USD: usd}]))}}});
+const refresh = async rates => {
+  prices(rates);
+  await RNact(tellStore);
+  await settle(50);
+};
+const value = id => ui.props(id).value;
+const spoken = id => ui.props(id).accessibilityLabel;
+const code = async text => {
+  await RNact(() => nav.scan(text));
+  await settle(50);
+};
+const saved = (...addresses) => patchState({addressBook: {addresses: addresses.map((e, i) => ({id: `book-${i}`, ...e}))}});
+
+describe('the test kit', () => {
+  it('cannot press what is off, nor find a sheet that is closed or a page under the top one', async () => {
+    ui = await open({mode: MODE.SEND});
+    await expect(ui.press('transfer-continue')).rejects.toThrow('Off');
+    expect(ui.has('transfer-address-sheet')).toBe(false);
+    await ui.type('transfer-to', SHOP);
+    await ui.press('transfer-continue');
+    expect(ui.has('transfer-to')).toBe(false);
+    await expect(ui.press('transfer-to-clear')).rejects.toThrow('Not on the screen');
+  });
+});
+
+describe('what stays, and what a change clears', () => {
+  const RICH_COIN = {VRSCTEST: 0.5, [TOKEN]: 0.1};
+  const RICH_TOKEN = {VRSCTEST: 0.5, [TOKEN]: 100};
+  const toAmount = async (entry = {mode: MODE.SEND}, to = SHOP) => {
+    ui = await open(entry);
+    await ui.type('transfer-to', to);
+    await ui.press('transfer-continue');
+  };
+  const pickCoin = async (id, chip = 'transfer-amount-coin') => {
+    await ui.press(chip);
+    await ui.press(`transfer-coin-${id}`);
+  };
+
+  it('Send: new prices reorder the coins, and the coin under the digits stays', async () => {
+    prices(RICH_COIN);
+    await toAmount();
+    await ui.keys('2');
+    await refresh(RICH_TOKEN);
+    expect(ui.text('transfer-amount-coin')).toMatch(/VRSCTEST$/);
+    await ui.press('transfer-amount-continue');
+    await settle(500);
+    expect(ui.text()).toContain('You send | 2 VRSCTEST');
+  });
+
+  it('Convert: new prices reorder the coins, and the coin under the digits stays', async () => {
+    prices(RICH_COIN);
+    ui = await open({mode: MODE.CONVERT});
+    await refresh(RICH_TOKEN);
+    expect(ui.text('transfer-pay-coin')).toMatch(/VRSCTEST$/);
+  });
+
+  it('a chosen coin and its amount do not take the scan of a request for another coin', async () => {
+    prices(RICH_COIN);
+    await toAmount();
+    await pickCoin(TOKEN);
+    await ui.keys('3');
+    await ui.press('transfer-amount-back');
+    await ui.press('transfer-to-clear');
+    await ui.press('transfer-to-scan');
+    await code(JSON.stringify({verusQR: '0.1.0', coinTicker: 'VRSCTEST', address: SHOP, amount: 1e8}));
+    expect(nav.current).toBe('TransferScan');
+    expect(ui.text('transfer-scan-problem')).toBe('This request is for VRSCTEST, not gold.');
+  });
+
+  it('an address that the coin cannot pay lets go of the coin and of its amount; one that it can pay keeps both', async () => {
+    prices(RICH_COIN);
+    const btc = {id: 'BTC', display_ticker: 'BTC', display_name: 'Bitcoin', proto: 'btc', tags: [], compatible_channels: ['electrum']};
+    const {cardOf} = require('../engine/testKit');
+    const account = getState().authentication.activeAccount;
+    patchAuth({activeAccount: {...account, keys: {...account.keys, BTC: {electrum: {addresses: ['1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa']}}}}});
+    patchState({
+      coins: {...getState().coins, activeCoinsForUser: [...getState().coins.activeCoinsForUser, btc]},
+      coinMenus: {allSubWallets: {...getState().coinMenus.allSubWallets, BTC: [cardOf('electrum')]}},
+      ledger: {...getState().ledger, balances: {...getState().ledger.balances, electrum: {BTC: {confirmed: '1', total: '0'}}}},
+    });
+    await toAmount();
+    await ui.keys('2');
+    await ui.press('transfer-amount-back');
+    await ui.press('transfer-to-clear');
+    await ui.type('transfer-to', MINE);
+    await ui.press('transfer-continue');
+    expect([spoken('transfer-amount-coin'), value('transfer-amount-field')]).toEqual(['Coin, VRSCTEST', '2']);
+    await ui.press('transfer-amount-back');
+    await ui.press('transfer-to-clear');
+    await ui.type('transfer-to', '1BoatSLRHtKNngkdXEeobR76b53LETtpyT');
+    await ui.press('transfer-continue');
+    expect([spoken('transfer-amount-coin'), value('transfer-amount-field')]).toEqual(['Coin, BTC', '']);
+  });
+
+  it('a coin page: a private recipient is paid from the private address, also when the public one holds more', async () => {
+    giveCard('dlight_private', PRIVATE, 3, 'Private');
+    await toAmount({mode: MODE.SEND, coinId: 'VRSCTEST'}, PRIVATE_SHOP);
+    expect(nav.current).toBe('TransferAmount');
+    expect(ui.text('transfer-from')).toContain('Private');
+  });
+
+  it('Convert: another coin to pay with drops the estimate of the one before', async () => {
+    ui = await open({mode: MODE.CONVERT, coinId: 'VRSCTEST'});
+    await ui.press('transfer-receive-coin');
+    await ui.press(`transfer-target-${BASKET}`);
+    await ui.keys('2');
+    await settle(1500);
+    expect(ui.text('transfer-receive-amount')).toBe('≈ 8');
+    await pickCoin(TOKEN, 'transfer-pay-coin');
+    expect(ui.text('transfer-receive-amount')).toBe('—');
+    expect(ui.off('transfer-convert-continue')).toBe(true);
+  });
+
+  it('Advanced: another coin without a burn ends the burn and clears the amount', async () => {
+    ui = await open({mode: MODE.SEND, coinId: TOKEN});
+    await ui.press('transfer-recipient-more');
+    await ui.press('transfer-menu-item');
+    const burn = ui.tree.root.findAll(n => n.props.testID === 'transfer-advanced-burn' && typeof n.props.onValueChange === 'function')[0];
+    await RNact(() => burn.props.onValueChange(true));
+    await ui.type('transfer-advanced-amount', '2');
+    expect(ui.has('transfer-advanced-address')).toBe(false);
+    await ui.press('transfer-advanced-source-choose');
+    await ui.press('transfer-coin-VRSCTEST');
+    expect(ui.has('transfer-advanced-burn')).toBe(false);
+    expect(ui.has('transfer-advanced-address')).toBe(true);
+    expect(value('transfer-advanced-amount')).toBe('');
+  });
+
+  it('a saved recipient that is changed or removed under Manage changes or leaves the payment too', async () => {
+    saved({label: 'Bob', address: SHOP}, {label: 'Carol', address: OTHER});
+    const book = require('../../../actions/actions/addressBook/dispatchers/addressBook');
+    jest.spyOn(book, 'updateAddressInBook').mockImplementation(async (id, entry) => {
+      patchState({addressBook: {addresses: getState().addressBook.addresses.map(e => (e.id === id ? {...e, ...entry} : e))}});
+      tellStore();
+    });
+    jest.spyOn(book, 'deleteAddressFromBook').mockImplementation(async id => {
+      patchState({addressBook: {addresses: getState().addressBook.addresses.filter(e => e.id !== id)}});
+      tellStore();
+    });
+    const manage = async () => {
+      await ui.press('transfer-saved-open');
+      await ui.press('transfer-saved-manage');
+      await ui.press('transfer-saved-sheet transfer-saved-0');
+      await settle(1000);
+    };
+    ui = await open({mode: MODE.SEND, coinId: 'VRSCTEST'});
+    await ui.press('transfer-saved-0');
+    await manage();
+    await ui.type('transfer-address-label', 'Robert');
+    await ui.type('transfer-address-address', MINE);
+    await ui.press('transfer-address-save');
+    await settle(500);
+    await ui.press('transfer-continue');
+    expect(ui.text('transfer-amount-to')).toContain('Robert');
+    await ui.keys('1');
+    await ui.press('transfer-amount-continue');
+    await settle(500);
+    expect(ui.text()).toContain(MINE);
+    await ui.press('transfer-review-back');
+    await ui.press('transfer-amount-back');
+    await manage();
+    await ui.press('transfer-address-remove');
+    await settle(500);
+    expect(value('transfer-to')).toBe('');
+    expect(ui.off('transfer-continue')).toBe(true);
+  });
+});
+
+describe('a price that is gone', () => {
+  it('Send: the money stays money and waits; the coins behind it are one press away', async () => {
+    prices({VRSCTEST: 0.5});
+    ui = await open({mode: MODE.SEND, coinId: 'VRSCTEST'});
+    await ui.type('transfer-to', SHOP);
+    await ui.press('transfer-continue');
+    await ui.keys('1');
+    await ui.press('transfer-unit');
+    await ui.keys('4');
+    expect(ui.off('transfer-amount-continue')).toBe(false);
+    await refresh({});
+    expect(value('transfer-amount-field')).toBe('4');
+    expect(spoken('transfer-amount-field')).toBe('Amount in USD');
+    expect(ui.text('transfer-amount-error')).toContain('price');
+    expect(ui.off('transfer-amount-continue')).toBe(true);
+    // A key now is still money.
+    await ui.keys('0');
+    await refresh({VRSCTEST: 5});
+    expect(ui.text('transfer-unit')).toBe('8 VRSCTEST');
+    expect(ui.off('transfer-amount-continue')).toBe(false);
+    await refresh({});
+    await ui.press('transfer-unit');
+    expect(spoken('transfer-amount-field')).toBe('Amount in VRSCTEST');
+    expect(value('transfer-amount-field')).toBe('');
+  });
+
+  it('Convert: the same', async () => {
+    prices({VRSCTEST: 0.5});
+    ui = await open({mode: MODE.CONVERT, coinId: 'VRSCTEST'});
+    await ui.press('transfer-receive-coin');
+    await ui.press(`transfer-target-${TOKEN}`);
+    await ui.keys('1');
+    await ui.press('transfer-unit');
+    await settle(1500);
+    await refresh({});
+    expect(value('transfer-convert-field')).toBe('0.5');
+    expect(ui.off('transfer-convert-continue')).toBe(true);
+    // Switched to money, not edited: the exact coins are known.
+    await ui.press('transfer-unit');
+    expect(value('transfer-convert-field')).toBe('1');
+    await settle(1500);
+    expect(ui.off('transfer-convert-continue')).toBe(false);
+  });
+});
+
+describe('a scanned request', () => {
+  const OTHER_CHAIN = toIAddress('Second.VRSCTEST', 'VRSCTEST');
+  const NOTICE = 'This request is for VRSCTEST on Second. Check the network before you send.';
+  const request = more => ({mode: MODE.SEND, request: {address: SHOP, coinId: 'VRSCTEST', amount: '3', note: null, notice: null, networkId: null, oneCoin: true, ...more}});
+
+  it('for another network: nothing goes on before the user chooses one, and Review names it', async () => {
+    define(OTHER_CHAIN, 'Second', {options: 264, systemid: OTHER_CHAIN});
+    getConversionPaths.mockImplementation(async () => ({...PATHS, [SYSTEM]: [{destination: definitionOf(SYSTEM), exportto: definitionOf(OTHER_CHAIN), price: 1}]}));
+    ui = await open(request({notice: NOTICE, networkId: OTHER_CHAIN}));
+    await settle(1000);
+    expect(nav.current).toBe('TransferAmount');
+    expect(ui.text('transfer-network-sheet')).toContain('Second');
+    expect(ui.text('transfer-amount-notice')).toBe(NOTICE);
+    expect(ui.off('transfer-amount-continue')).toBe(true);
+    // The coin's own network, against the request: Review says so.
+    await ui.press('transfer-network-0');
+    expect(nav.current).toBe('TransferAmount');
+    await ui.press('transfer-amount-continue');
+    await settle(500);
+    expect(ui.text('transfer-fact-network')).toBe('Arrives on | Verus Testnet');
+    expect(ui.text('transfer-notice-other-network')).toBe(NOTICE);
+    await ui.press('transfer-review-back');
+    await ui.press('transfer-arrives-on');
+    await ui.press('transfer-network-1');
+    expect(ui.has('transfer-amount-notice')).toBe(false);
+    expect(ui.text('transfer-arrives-on')).toBe('Arrives on | Second');
+    expect(ui.off('transfer-amount-continue')).toBe(false);
+  });
+
+  it('a token names its network on Review; the coin of the network itself does not', async () => {
+    ui = await open(request({coinId: TOKEN, amount: '1'}));
+    await settle(500);
+    expect(ui.text('transfer-fact-network')).toBe('Arrives on | Verus Testnet');
+    ui.close();
+    ui = await open(request());
+    await settle(500);
+    expect(nav.current).toBe('TransferReview');
+    expect(ui.has('transfer-fact-network')).toBe(false);
+  });
+
+  it('an amount that the user edits never opens Review by itself', async () => {
+    ui = await open(request({amount: '30'}));
+    expect(nav.current).toBe('TransferAmount');
+    expect(ui.off('transfer-amount-continue')).toBe(true);
+    await ui.press('key-delete');
+    await settle(500);
+    expect(value('transfer-amount-field')).toBe('3');
+    expect(ui.off('transfer-amount-continue')).toBe(false);
+    expect(nav.current).toBe('TransferAmount');
+  });
+
+  it('with several addresses that hold the coin, the chosen one opens Review', async () => {
+    giveCard(`vrpc.${OTHER}.${SYSTEM}`, OTHER, 4, 'Savings');
+    ui = await open(request());
+    expect(nav.current).toBe('TransferAmount');
+    await ui.press('transfer-source-0');
+    await settle(500);
+    expect(nav.current).toBe('TransferReview');
+  });
+
+  it('its note is the memo of a private payment: it shows, and a cleared one stays away', async () => {
+    giveCard('dlight_private', PRIVATE, 5, 'Private');
+    ui = await open(request({address: PRIVATE_SHOP, amount: null, note: 'Table 4'}));
+    expect(ui.text('transfer-memo-row')).toBe('Memo | Table 4');
+    await ui.press('transfer-memo-row');
+    await ui.type('transfer-memo', '');
+    await ui.press('transfer-memo-done');
+    expect(ui.text('transfer-memo-row')).toBe('Memo | Add');
+    await ui.keys('1');
+    await ui.press('transfer-amount-continue');
+    await settle(500);
+    expect(ui.has('transfer-fact-memo')).toBe(false);
+    expect(ui.has('transfer-fact-note')).toBe(false);
+  });
+
+  it('for one of several coins: the whole address is said, the short one shows', async () => {
+    ui = await open(request({coinId: null, amount: null, oneCoin: false}));
+    expect(nav.current).toBe('TransferCoin');
+    expect(spoken('transfer-scanned')).toContain(SHOP);
+    expect(ui.text('transfer-scanned')).not.toContain(SHOP);
+  });
+});
+
+describe('Review keeps its answers to one review', () => {
+  const unclear = async () => {
+    await toReview();
+    chain.onSend = () => {
+      throw new Error('timeout of 30000ms exceeded');
+    };
+    await ui.press('transfer-confirm');
+    await settle(5000);
+    ui.close();
+    chain.onSend = null;
+    await toReview();
+  };
+
+  it('the earlier payment turns out to be sent: that is the end, with no second payment', async () => {
+    await unclear();
+    let tries = 0;
+    mockBridge.send = async () => {
+      tries += 1;
+      throw Object.assign(new Error('An earlier transaction from this address was sent.\n\nNothing new was sent.'), {earlierBroadcastSent: true, earlierTxids: ['ab'], ambiguousBroadcast: false});
+    };
+    await ui.press('transfer-confirm');
+    await ui.press('transfer-ask-continue');
+    await settle(500);
+    expect(tries).toBe(1);
+    expect(nav.current).toBe('TransferUnclear');
+    expect(ui.text()).toContain('An earlier transaction from this address was sent.');
+    expect(ui.text()).not.toContain('Status unknown');
+    expect(ui.has('transfer-confirm')).toBe(false);
+    await ui.press('transfer-history');
+    expect(getDone()).toEqual({kind: 'history', coinId: 'VRSCTEST'});
+  });
+
+  it('a new review asks its question again', async () => {
+    await unclear();
+    chain.onSend = () => ({result: null, error: {code: -26, message: '16: bad-txns-failed-precheck'}});
+    await ui.press('transfer-confirm');
+    await ui.press('transfer-ask-continue');
+    await settle(500);
+    expect(ui.text('transfer-note')).toContain('rejected');
+    chain.onSend = null;
+    const before = chain.offered.length;
+    await ui.press('transfer-confirm');
+    expect(ui.has('transfer-ask')).toBe(true);
+    expect(chain.offered).toHaveLength(before);
+  });
+
+  it('a fee that rose: the picker has the rates of the review, and a choice from it is not old again', async () => {
+    mockRates.now = [1, 4, 8];
+    await toReview();
+    mockRates.now = [10, 40, 80];
+    await settle(25000);
+    await ui.press('transfer-confirm');
+    expect(ui.text('transfer-note')).toContain('fee');
+    await ui.press('transfer-fact-fee');
+    await ui.press('transfer-fee-custom');
+    expect(ui.text('transfer-speed-sheet')).toContain('Normal: 40 sat/vB');
+    await ui.press('transfer-speed-sheet-back');
+    expect(ui.props('transfer-fee-normal')).toMatchObject({accessibilityRole: 'radio', accessibilityState: {checked: true}});
+    expect(ui.props('transfer-fee-fast').accessibilityState.checked).toBe(false);
+    await ui.press('transfer-fee-fast');
+    await settle(25000);
+    await ui.press('transfer-confirm');
+    expect(chain.offered).toHaveLength(1);
+  });
+
+  it('a message scrolls with the page: only the button is pinned', async () => {
+    await toReview();
+    chain.onSend = () => ({result: null, error: {code: -26, message: '16: bad-txns-failed-precheck'}});
+    await ui.press('transfer-confirm');
+    expect(ui.has('transfer-review-scroll transfer-note')).toBe(true);
+    expect(ui.has('transfer-confirm')).toBe(true);
+    expect(ui.has('transfer-review-scroll transfer-confirm')).toBe(false);
+  });
+
+  it('to another network the total is next to the button; on a short screen it is the last row of the page', async () => {
+    mockShown.patch = {network: {from: {id: SYSTEM, name: 'Verus Testnet'}, to: {id: '.eth', name: 'Ethereum'}, crossChain: true}, total: [{amount: '16.2', ticker: 'VRSCTEST'}], totalFiatText: '$8.10'};
+    await toReview();
+    expect(ui.text('transfer-fact-total')).toBe('Total | 16.2 VRSCTEST, $8.10');
+    expect(ui.has('transfer-review-scroll transfer-fact-total')).toBe(false);
+    ui.close();
+    RN.useWindowDimensions.mockReturnValue({width: 320, height: 568, scale: 2, fontScale: 1});
+    await toReview();
+    expect(ui.text('transfer-review-scroll transfer-fact-total')).toBe('Total | 16.2 VRSCTEST, $8.10');
+  });
+
+  it('a fee that can become higher shows both amounts of the review, also for a screen reader', async () => {
+    mockShown.patch = {
+      fees: [{kind: 'network', amount: '0.0002', maximum: '0.0004', upTo: false, currencyId: SYSTEM, coinId: 'ETH', ticker: 'ETH', fiatText: '$0.54', maximumFiatText: '$1.08'}],
+      fee: {kind: 'eth', choice: {id: 'normal'}, title: 'Normal', canChoose: true, quote: null},
+    };
+    await toReview();
+    expect(ui.text('transfer-fact-fee')).toContain('about 0.0002 ETH, $0.54\nat most 0.0004 ETH, $1.08');
+    expect(spoken('transfer-fact-fee')).toContain('at most 0.0004 ETH');
+  });
+});
+
+describe('sheets', () => {
+  it('Convert, Someone else: opened again, Back leads to the own addresses', async () => {
+    ui = await open({mode: MODE.CONVERT, coinId: 'VRSCTEST'});
+    await ui.press('transfer-receive-coin');
+    await ui.press(`transfer-target-${TOKEN}`);
+    await ui.press('transfer-convert-to');
+    await ui.press('transfer-to-someone');
+    await ui.type('transfer-to-else', SHOP);
+    await ui.press('transfer-to-done');
+    await ui.press('transfer-convert-to');
+    expect(ui.text('transfer-to-sheet')).toContain('Someone else');
+    await ui.press('transfer-to-sheet-back');
+    await ui.press('transfer-own-0');
+    expect(ui.text('transfer-convert-to')).toContain('You, Main address');
+  });
+
+  it('Convert at launch without a coin that the launch takes opens the list of coins', async () => {
+    ui = await open({mode: MODE.CONVERT, targetCurrencyId: 'iLaunch', payWith: ['iNothingHere']});
+    expect(ui.text('transfer-coin-sheet')).toContain('You pay');
   });
 });
 

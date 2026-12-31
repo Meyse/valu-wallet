@@ -2,7 +2,7 @@
 // frozen review of the engine (engine/review.js); the button sends that object and nothing else. The form
 // gives only the skeleton while the first review is prepared.
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {View} from 'react-native';
+import {Platform, View} from 'react-native';
 import BigNumber from 'bignumber.js';
 import NetInfo from '@react-native-community/netinfo';
 import {usePreventRemove} from '@react-navigation/native';
@@ -12,6 +12,7 @@ import CopyButton from '../components/CopyButton';
 import {Text} from '../components/Text';
 import ValuButton, {TextLink} from '../components/ValuButton';
 import {useConfirmUser} from '../components/useConfirmUser';
+import {useReduceMotion} from '../components/stackMotion';
 import {fonts, type} from '../theme/tokens';
 import {themedStyles} from '../theme/theme';
 import {amountText, currencyDisplay, getSubmission, priceText, shortAddress, subscribeSubmission, useMoney, useNetworkFee, useReview, useSubmission} from './engine';
@@ -22,7 +23,7 @@ import PartSheet from './PartSheet';
 import {ROUTES} from './routes';
 import {wide} from './SendRecipient';
 import {EstimateSheet, PriceSheet} from './sheets';
-import TransferPage from './TransferPage';
+import TransferPage, {useCramped} from './TransferPage';
 import {useTransfer} from './TransferContext';
 import {Card, Disc, FactRow, IconButton, Logo, Message, Paragraph, Skeleton, TextButton} from './ui';
 import LineIcon from './icons';
@@ -53,9 +54,14 @@ export default function Review({navigation}) {
   // approval: the coins were not sent, but an approval of the token was.
   const [note, setNote] = useState(null);
   const [asking, setAsking] = useState(null);
-  const [accepted, setAccepted] = useState([]);
+  // The questions that the user said yes to, for one review only: another one asks again.
+  const [accepted, setAccepted] = useState({review: null, kinds: []});
+  const acceptedFor = shown => (accepted.review === shown ? accepted.kinds : []);
   const [sheet, setSheet] = useState(null);
   const close = () => setSheet(null);
+  const scroll = useRef(null);
+  const still = useReduceMotion();
+  const cramped = useCramped();
 
   // A send that runs, also one that an earlier sheet started: its own review shows, never another one.
   const busy = submission.step != null;
@@ -86,15 +92,17 @@ export default function Review({navigation}) {
       navigation.reset({index: 0, routes: [{name: ROUTES.UNCLEAR}]});
     } else if (result.status === 'changed') {
       prepared.show(result.review);
-      // An answer was about the values before.
-      setAccepted([]);
       setNote({kind: 'warning', text: changedText(result.changes, (VERB[result.review.kind] ?? 'send').split(' ')[0].toLowerCase())});
+    } else if (result.problem?.kind === 'earlier-sent') {
+      // The payment of before did go out: a second one is a new payment, never a retry from here.
+      setUnclear({title: 'Earlier payment was sent', txid: null, message: result.problem.message, coinId: sent.pay.coinId});
+      navigation.reset({index: 0, routes: [{name: ROUTES.UNCLEAR}]});
     } else if (result.status === 'refused') {
       setNote({kind: 'error', text: result.problem.message, guideUrl: result.problem.guideUrl, offline: result.problem.kind === 'offline', approval: result.problem.kind === 'approval-sent'});
       // This review is used up: the next press needs a new one.
       if (result.again) prepared.prepare();
     } else if (result.status === 'not-confirmed') setNote({kind: 'error', text: NOT_CONFIRMED[result.reason] ?? NOT_CONFIRMED.error});
-    else if (result.status === 'needs-answer') setAsking(result.asks[0]);
+    else if (result.status === 'needs-answer') setAsking({...result.asks[0], review: sent});
     // The page of an earlier sheet has no form to go back to.
     else if (result.status === 'cancelled' && !job) setNote({kind: 'error', text: 'You did not confirm this payment.'});
   };
@@ -133,7 +141,7 @@ export default function Review({navigation}) {
     return NetInfo.addEventListener(state => state.isConnected && setNote(null));
   }, [offline]);
 
-  const submit = async (yes = accepted) => {
+  const submit = async (yes = acceptedFor(prepared.review)) => {
     if (!current || busy) return;
     setNote(null);
     // After the sheet of a question has left: iOS drops a sheet that opens while another one leaves.
@@ -143,14 +151,14 @@ export default function Review({navigation}) {
   };
   const answered = useRef(null);
   const answer = () => {
-    answered.current = [...accepted, asking.kind];
+    answered.current = {review: asking.review, kinds: [...acceptedFor(asking.review), asking.kind]};
     setAccepted(answered.current);
     setAsking(null);
   };
   const askGone = () => {
     const yes = answered.current;
     answered.current = null;
-    if (yes) submit(yes);
+    if (yes && yes.review === prepared.review) submit(yes.kinds);
   };
 
   const kind = review?.kind ?? (job?.target?.isConversion ? 'convert' : 'send');
@@ -189,16 +197,33 @@ export default function Review({navigation}) {
   const isBurn = kind === 'burn';
   const verb = isBurn && review ? `Burn ${review.pay.amountText} ${review.pay.ticker}` : VERB[kind];
   const feeFailed = Boolean(fee.kind && !feeReady && fee.problem);
+  // The review can have newer rates than the page: a choice of a speed is from the ones that the review shows.
+  const rates = review?.fee?.quote;
+  const picker = rates && rates !== fee.quote ? {...fee, quote: rates, choose: next => fee.choose(next, rates)} : fee;
+  // What the last press gave, at the end of the page. A long one scrolls, so the button always stays on the screen; a
+  // new one comes into view.
+  const messages =
+    note || problem || slow ? (
+      <View onLayout={() => scroll.current?.scrollToEnd({animated: !still})} style={styles.messages}>
+        {note ? (
+          <Message kind={note.kind} testID="transfer-note">
+            {note.text}
+          </Message>
+        ) : null}
+        {note?.guideUrl ? <TextButton center label="Open guide" onPress={() => openUrl(note.guideUrl)} /> : null}
+        {problem && problem.message !== note?.text ? <Message testID="transfer-problem">{problemText}</Message> : null}
+        {slow ? <Message kind="info" testID="transfer-slow">Still sending. This can take several minutes. Keep Valu Wallet open.</Message> : null}
+      </View>
+    ) : null;
+  // To another network the total is in view next to the button. On a short screen it is the last row of the page.
+  const pinsTotal = Boolean(review?.network.crossChain) && !cramped;
   const footer = (
     <>
-      {note ? (
-        <Message kind={note.kind} testID="transfer-note">
-          {note.text}
-        </Message>
+      {pinsTotal ? (
+        <View style={styles.total}>
+          <FactRow first loud icon="wallet" label="Total" value={totalText(review)} testID="transfer-fact-total" />
+        </View>
       ) : null}
-      {note?.guideUrl ? <TextButton center label="Open guide" onPress={() => openUrl(note.guideUrl)} /> : null}
-      {problem && problem.message !== note?.text ? <Message testID="transfer-problem">{problemText}</Message> : null}
-      {slow ? <Message kind="info" testID="transfer-slow">Still sending. This can take several minutes. Keep Valu Wallet open.</Message> : null}
       {feeFailed ? (
         <ValuButton label="Try again" onPress={fee.retry} style={wide} testID="transfer-fee-retry" />
       ) : (
@@ -219,9 +244,9 @@ export default function Review({navigation}) {
   );
 
   return (
-    <TransferPage title={title} locked={busy} footer={footer} testID="transfer-review">
+    <TransferPage title={title} locked={busy} footer={footer} scrollRef={scroll} testID="transfer-review">
       {review ? (
-        <Facts review={review} advanced={job?.advanced === true} fee={fee} money={money} labelOf={labelOf} hidden={hidden} locked={busy} onSheet={setSheet} />
+        <Facts review={review} listsTotal={!pinsTotal} advanced={job?.advanced === true} fee={fee} money={money} labelOf={labelOf} hidden={hidden} locked={busy} onSheet={setSheet} />
       ) : (
         <Waiting job={job} labelOf={labelOf} fee={fee} onFee={() => setSheet('speed')} />
       )}
@@ -230,6 +255,8 @@ export default function Review({navigation}) {
           {n.message}
         </Message>
       ))}
+      <View style={styles.space} />
+      {messages}
       {review ? (
         <>
           <PartSheet visible={sheet === 'to'} onClose={close} title="To" buttons={[{label: 'Done', onPress: close}]} testID="transfer-to-details">
@@ -250,7 +277,7 @@ export default function Review({navigation}) {
           </PartSheet>
         </>
       ) : null}
-      {fee.kind ? <SpeedSheet visible={sheet === 'speed'} onClose={close} fee={fee} size={review?.size} coin={job.source.coin} feeCoin={feeCoinOf(fee.kind, job.source.coin)} money={money} /> : null}
+      {fee.kind ? <SpeedSheet visible={sheet === 'speed'} onClose={close} fee={picker} size={review?.size} coin={job.source.coin} feeCoin={feeCoinOf(fee.kind, job.source.coin)} money={money} /> : null}
       <PartSheet
         visible={asking != null}
         onClose={() => setAsking(null)}
@@ -306,7 +333,7 @@ function Amount({label, amount, ticker, fiat, about = false, end, struck, testID
   );
 }
 
-function Facts({review, advanced, fee, money, labelOf, hidden, locked, onSheet}) {
+function Facts({review, listsTotal, advanced, fee, money, labelOf, hidden, locked, onSheet}) {
   const styles = useStyles();
   const {pay, receive, to, network, route, price, fees, launch} = review;
   const converts = review.mode === 'convert';
@@ -322,7 +349,7 @@ function Facts({review, advanced, fee, money, labelOf, hidden, locked, onSheet})
     else if (who.named) add('to', {icon: 'person', label, value: who.title, onPress: open('to')});
     else add('to', {icon: 'person', label, value: [who.title, who.sub].filter(Boolean).join('\n'), end: <CopyButton value={to.address} label="address" />});
   }
-  if (network.crossChain) add('network', {icon: 'net', label: 'Arrives on', value: network.to.name});
+  if (network.crossChain || (review.kind === 'send' && !isHome(review))) add('network', {icon: 'net', label: 'Arrives on', value: network.to.name});
   if (converts && !receive?.atLaunch && (price?.percentText || route?.via)) {
     const loss = price?.lossText ? (price.level === 'danger' ? `you lose ${price.lossText}` : price.lossText) : null;
     add('price', {icon: 'swapv', label: 'Slippage', value: [[price?.percentText ?? 'Not known', loss].filter(Boolean).join(', '), route?.via ? `via ${route.name}` : null].filter(Boolean).join(' '), tone: feeTone[price?.level], onPress: open('price')});
@@ -335,8 +362,8 @@ function Facts({review, advanced, fee, money, labelOf, hidden, locked, onSheet})
   } else if (fees.length) {
     add('fee', {icon: 'fee', label: 'Fees', value: totalFees(fees, money), onPress: open('fees')});
   } else add('fee', {icon: 'fee', label: 'Fees', value: 'Set by the wallet'});
-  if (network.crossChain || review.total.length > 1) add('total', {icon: 'wallet', label: 'Total', value: [review.total.map(t => `${fees.some(f => f.ticker === t.ticker) ? feeAmount(t.amount) : amountText(t.amount)} ${t.ticker}`).join(' + '), review.totalFiatText].filter(Boolean).join(', ')});
   if (review.arrives) add('arrives', {icon: 'clock', label: 'Arrives', value: review.arrives});
+  if (listsTotal && (network.crossChain || review.total.length > 1)) add('total', {icon: 'wallet', label: 'Total', value: totalText(review)});
   if (advanced) add('after', {icon: 'wallet', label: 'Balance after', value: coinText(review.balanceAfter.amount, review.balanceAfter.ticker, hidden)});
   if (review.memo) add('memo', {icon: 'note', label: 'Memo', value: review.memo.length > 80 ? `${review.memo.slice(0, 80)}…` : review.memo, onPress: open('memo')});
   if (review.note) add('note', {icon: 'note', label: 'Note, not sent', value: review.note.length > 80 ? `${review.note.slice(0, 80)}…` : review.note, onPress: open('memo')});
@@ -399,6 +426,11 @@ function Facts({review, advanced, fee, money, labelOf, hidden, locked, onSheet})
     </>
   );
 }
+
+// The coin of the network itself (VRSC on Verus, ETH, BTC): nobody asks where it arrives. A token, or a request that
+// named another network, always says it.
+const isHome = ({network, pay, notices}) => network.to.name === pay.name && !notices.some(n => n.kind === 'other-network');
+const totalText = ({total, fees, totalFiatText}) => [total.map(t => `${fees.some(f => f.ticker === t.ticker) ? feeAmount(t.amount) : amountText(t.amount)} ${t.ticker}`).join(' + '), totalFiatText].filter(Boolean).join(', ');
 
 // One line for all fees: amounts of one coin together, others joined with "+". Their value only when every price is known.
 const totalFees = (fees, money) => {
@@ -479,6 +511,10 @@ const useStyles = themedStyles(colors => ({
   amount: {fontFamily: fonts.semibold, fontSize: 36, lineHeight: 44, letterSpacing: -0.8},
   struck: {textDecorationLine: 'line-through'},
   rows: {paddingTop: 8},
+  space: {flexGrow: 1},
+  messages: {gap: 4},
+  // The row has the same edges as the rows of the page (TransferPage.js: the footer is narrower).
+  total: {alignSelf: 'stretch', marginHorizontal: Platform.OS === 'android' ? -4 : -24},
   toHead: {alignItems: 'center', gap: 8, paddingBottom: 16},
   failure: {flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 24},
   actions: {alignSelf: 'stretch', alignItems: 'center', gap: 8, paddingTop: 16},
