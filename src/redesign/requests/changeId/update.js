@@ -13,7 +13,8 @@ import {coinsOf, identityChanges} from './changes';
 const SMALLEST_FEE = 10000;
 export const SEND_LIMIT_MS = 90000;
 
-const LOOK_AGAIN = 'Nothing was sent. Tap Try again to see the changes as they are now.';
+// "This change", not "Nothing": a private address or an earlier step can be sent and paid already.
+const LOOK_AGAIN = 'This change was not sent. Tap Try again to see the changes as they are now.';
 const stop = (title, text, more = {}) => problemError({kind: 'stopped', final: false, title, text, ...more});
 
 const STOP = {
@@ -39,12 +40,11 @@ const STOP = {
   manyInputs: () => stop('Too many small payments', 'This address received too many payments to pay a fee from. Pay from another address.', {retry: true, payer: true}),
   spent: () => stop('This money is not ready', 'The money that pays the fee waits for the network. Pay from another address, or wait a few minutes and tap Try again.', {retry: true, payer: true}),
   payerBlocked: () => stop('This address cannot pay', 'This profile cannot sign alone for the address that pays the fee. Pay from another address.', {retry: true, payer: true}),
-  payerUnfit: () => stop('This address cannot pay', 'Valu Wallet could not take only the network fee from this address. Nothing was sent. Pay from another address.', {retry: true, payer: true}),
   notPaid: () => stop('The fee could not be paid', 'Valu Wallet could not get the fee ready. Check the balance and your connection, then tap Try again.', {retry: true, payer: true}),
-  server: () => stop('The network did not answer', 'A server of the network answered with an error. Nothing was sent. Wait a minute, then tap Try again.', {retry: true}),
-  notBuilt: () => stop('This change is not ready', 'Valu Wallet could not prepare this change. Nothing was sent. Try again later.', {retry: true}),
+  server: () => stop('The network did not answer', 'A server of the network answered with an error. This change was not sent. Wait a minute, then tap Try again.', {retry: true}),
+  notBuilt: () => stop('This change is not ready', 'Valu Wallet could not prepare this change. Try again later.', {retry: true}),
   notSent: () => stop('Not sent', `Valu Wallet could not finish the last checks. ${LOOK_AGAIN}`, {retry: true}),
-  session: () => stop('The profile changed', 'Nothing was sent. Open the request again.', {retry: true}),
+  session: () => stop('The profile changed', 'This change was not sent. Open the request again.', {retry: true}),
   slow: () => stop('This takes too long', `The network did not answer in time. ${LOOK_AGAIN}`, {retry: true}),
   refused: () => stop('Change not accepted', `The network did not accept this change. ${LOOK_AGAIN}`, {retry: true}),
 };
@@ -438,7 +438,7 @@ async function waysToPay({base, updated, choice}) {
           const known = stopFor(e);
           if (known) throw known;
           if (/couldn't fund|insufficient/i.test(e?.message ?? '')) throw card.total != null && card.total < feeAbout ? low() : STOP.notPaid();
-          if (PAYER_UNFIT.test(e?.message ?? '')) throw STOP.payerUnfit();
+          if (PAYER_UNFIT.test(e?.message ?? '')) throw STOP.notPaid();
           throw STOP.notBuilt();
         },
       );

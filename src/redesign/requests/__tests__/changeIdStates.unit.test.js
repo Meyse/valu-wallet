@@ -341,7 +341,7 @@ describe('the coin that pays holds another currency too', () => {
     ['sends it to another address', () => { chain.changeTo = OTHER; }],
   ])('a server that %s: nothing goes out, and another address can pay', async (name, prepare) => {
     prepare();
-    expect(problemIn(await openChange())).toMatchObject({title: 'This address cannot pay', text: expect.stringContaining('Pay from another address')});
+    expect(problemIn(await openChange())).toMatchObject({title: 'The fee could not be paid', text: expect.stringContaining('tap Try again')});
     wallet.cards = [card(MINE), card(BOB.iAddress, BOB.fqn)];
     fund(BOB.iAddress, 200000000);
     expect(find(await openChange(), 'change-fee').props.value).toBe(`${BOB.fqn}. Network fee 0.0001 VRSCTEST`);
@@ -420,7 +420,7 @@ describe('the words after the change went out, and with no answer address', () =
     await approve(tree);
     require('../delivery').sendDeadlineFromNow.mockRestore();
     expect(titleIn(tree)).toBe('Answer not delivered');
-    expect(problemIn(tree).text).not.toContain('Nothing was sent');
+    expect(problemIn(tree).text).not.toMatch(/Nothing was sent|This change was not sent/);
     expect(problemIn(tree).text).toContain('What you approved before went through.');
   });
 });

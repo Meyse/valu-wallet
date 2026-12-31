@@ -94,8 +94,8 @@ function notDelivered(error, after) {
   return {
     kind: 'undelivered',
     title: 'Answer not delivered',
-    // "Nothing was sent" is about the answer only.
-    text: after ? `${reason.replace('Nothing was sent.', 'The answer was not sent.')} What you approved before went through. Valu Wallet does not do it again.` : reason,
+    // "Nothing was sent" and "This change was not sent" are about the answer only.
+    text: after ? `${reason.replace(/(Nothing was|This change was not) sent\./, 'The answer was not sent.')} What you approved before went through. Valu Wallet does not do it again.` : reason,
     retry: known.kind !== 'expired',
     final: known.kind === 'expired',
   };
@@ -721,7 +721,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const doneNotice = (
     <>
       {doneNotes.length ? <Notice testID="request-afterword" text={doneNotes.join(' ')} /> : null}
-      {privateStep.phase === 'added' && !flow && !problem ? <StepNotices step={privateStep} /> : null}
+      {privateStep.phase === 'added' && !flow && !problem?.needsPrivate ? <StepNotices step={privateStep} /> : null}
       {partly.length && !problem ? <TxList list={partly} testID="request-partly" /> : null}
     </>
   );

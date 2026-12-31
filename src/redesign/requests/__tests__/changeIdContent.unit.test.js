@@ -388,6 +388,23 @@ describe('credentials', () => {
     look.mockRestore();
   });
 
+  it('the money is gone after the private address: the page still says that it was added', async () => {
+    const look = jest.spyOn(require('react-native').AppState, 'addEventListener').mockImplementation(() => ({remove: () => {}}));
+    const {tree} = await open(hexOf(await changeRequest(credential())));
+    await until(() => find(tree, 'private-add') && !find(tree, 'private-add').props.disabled && !find(tree, 'private-add').props.loading);
+    await press(tree, 'private-add');
+    await until(() => find(tree, 'private-confirm'));
+    await press(tree, 'private-confirm-add');
+    await until(() => find(tree, 'private-waiting'));
+    mine();
+    chain.coins = [];
+    await act(async () => look.mock.calls.filter(([n]) => n === 'change').forEach(([, fn]) => fn('active')));
+    await until(() => problemIn(tree) && find(tree, 'private-added'));
+    expect(problemIn(tree).title).toBe('Balance too low');
+    expect(tree.root.findAll(n => n.props?.testID === 'private-added' && n.props.text).length).toBe(1);
+    look.mockRestore();
+  });
+
   it('an update that confirms between the two reads: the request is read again and goes on', async () => {
     // The request found no address; the step then finds it on the chain.
     mockOwn.mockImplementation(async () => {
