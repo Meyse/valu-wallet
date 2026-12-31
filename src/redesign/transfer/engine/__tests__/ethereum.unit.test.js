@@ -9,7 +9,7 @@ jest.mock('../../../../utils/vrpc/vrpcInterface', () => require('../testKit').mo
 jest.mock('../../../../utils/auth/authBox', () => ({requestPrivKey: async () => mockProviderHolder.key}));
 jest.mock('../../../../utils/api/channels/verusid/callCreators', () => ({
   ...jest.requireActual('../../../../utils/api/channels/verusid/callCreators'),
-  getCurrency: async (system, id) => ({result: {...mockProviderHolder.currencies[id], currencyid: id}}),
+  getCurrency: async (system, id) => ({result: {currencyid: id, ...mockProviderHolder.currencies[id]}}),
 }));
 jest.mock('../../../../utils/web3/provider', () => ({getWeb3ProviderForNetwork: () => mockProviderHolder.web3}));
 jest.mock('../convertedCoin', () => ({addConvertedCoin: jest.fn()}));
@@ -18,13 +18,13 @@ import {DEFAULT_ERC20_ABI} from '../../../../utils/constants/abi';
 import {VERUS_BRIDGE_DELEGATOR_ABI} from '../../../../utils/constants/abis/verusBridgeDelegatorAbi';
 import {VERUS_BRIDGE_DELEGATOR_MAINNET_CONTRACT} from '../../../../utils/constants/web3Constants';
 import {fromBase58Check, toIAddress} from 'verus-typescript-primitives';
-import {emptyForm, prepareAdvanced} from '../advanced';
+import {advancedMaximum, emptyForm, prepareAdvanced} from '../advanced';
 import {checkCustomFee, feeArrival, feeCost, feeOfChoice, feeWarning, loadFeeQuote} from '../fees';
 import {conversionTargets, ownNetworkSend, sendTarget} from '../routes';
 import {forgetUnclearForTests, prepareReview} from '../review';
 import {submitReview} from '../submit';
 import {stopFollowing} from '../balances';
-import {cardOf, patchAuth, patchState, resetChain} from '../testKit';
+import {actions, cardOf, getState, patchAuth, patchState, resetChain} from '../testKit';
 
 const WALLET = new ethers.Wallet(`0x${'11'.repeat(32)}`);
 const SHOP = '0x71C7656EC7ab88b098defB751B7401B5f6d8976F';
@@ -221,6 +221,26 @@ describe('the advanced form on Ethereum', () => {
     expect(plain.review).toMatchObject({kind: 'send', network: {crossChain: false}, fees: [{kind: 'network', ticker: 'ETH'}]});
   });
 
+  describe('"Receive as" goes over the bridge, also with "Export to" empty', () => {
+    const toVerus = more => form({address: 'RTqQe58LSj2yr5CrwYFwcsAQ1edQwmrkUU', receiveAs: 'vETH', ...more});
+    beforeEach(() => (mockProviderHolder.currencies.vETH = {currencyid: VETH, fullyqualifiedname: 'vETH'}));
+
+    it('more than eight decimals are refused, never cut', async () => {
+      expect((await prepareAdvanced({source: eth(), form: toVerus({amount: '0.123456789'})})).problems).toEqual({amount: 'Use no more than 8 decimal places.'});
+      const {review} = await prepareAdvanced({source: eth(), form: toVerus({amount: '0.12345678'})});
+      expect(review).toMatchObject({pay: {amount: '0.12345678', enteredText: null}, network: {crossChain: true}});
+      // On Ethereum itself every wei counts.
+      expect((await prepareAdvanced({source: eth(), form: form({amount: '0.123456789'})})).review.pay.amount).toBe('0.123456789');
+    });
+
+    it('MAX fits too', () => {
+      const source = eth('0.123456789012345678');
+      expect(advancedMaximum({source, form: toVerus()}).amount).toBe('0.12345678');
+      expect(advancedMaximum({source, form: form()}).amount).toBe('0.123456789012345678');
+      expect(advancedMaximum({source: eth('0.000000001'), form: toVerus()}).disabled).toBe(true);
+    });
+  });
+
   it('a plain transfer never shows as one to another network', async () => {
     const {target, route} = ownNetworkSend(usd);
     const {review, problem} = await prepareReview({source: usd, target, route: {...route, crossChain: true}, amount: '6', recipient: SHOP});
@@ -285,7 +305,8 @@ describe('a token over the bridge', () => {
       const review = await prepare(await overBridge(USD, '2'));
       world.tokens = 1999999n;
       expect(await submitReview(review, {confirm: yes})).toMatchObject({status: 'refused', problem: none});
-      const next = await prepare(await overBridge(USD, '3').then(form => ((world.tokens = 3000000n), form)));
+      world.tokens = 3000000n;
+      const next = await prepare(await overBridge(USD, '3'));
       const call = world.call;
       world.call = tx => {
         if (tx.data.startsWith(token.getFunction('balanceOf').selector)) throw new Error('timeout');
@@ -321,6 +342,20 @@ describe('a token over the bridge', () => {
       expect(named()).toEqual(['approve']);
       // Six decimals for the token.
       expect(approved(world.sent[0])).toBe(2000000n);
+    });
+
+    it('the balance and the history of ETH are read again: the approval cost a fee', async () => {
+      patchState({
+        coins: {...getState().coins, activeCoinsForUser: [ETH, USD]},
+        updates: {coinUpdateTracker: Object.fromEntries([['ETH', 'eth'], [TOKEN, 'erc20']].map(([id, channel]) => [id, {get_transactions: {needs_update: true, channels: [channel], busy: {}}}]))},
+      });
+      const review = await prepare(await overBridge(USD, '2'));
+      world.refuses = tx => tx.to === VERUS_BRIDGE_DELEGATOR_MAINNET_CONTRACT;
+      actions.length = 0;
+      expect(await submitReview(review, {confirm: yes})).toMatchObject(wentThrough);
+      await new Promise(resolve => setTimeout(resolve, 20));
+      const expired = actions.filter(a => a.type === 'EXPIRE_COIN_DATA').map(a => `${a.chainTicker} ${a.dataType}`);
+      expect(expired).toEqual(expect.arrayContaining(['ETH get_balances', 'ETH get_transactions']));
     });
 
     it('no connection after the approval: not unclear, because the transfer never went out', async () => {

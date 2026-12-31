@@ -207,6 +207,8 @@ const afterwards = ({review, entry, result, getState, dispatch}) => {
     const {coin} = entry.request.source;
     [API_GET_BALANCES, API_GET_TRANSACTIONS, API_GET_FIATPRICE].forEach(update => dispatch(expireCoinData(coin.id, update)));
     if ([RESULT.SENT, RESULT.UNCLEAR].includes(result.status)) followSend({review, coin, session: entry.session, getState, dispatch});
+    // An approval cost ETH, and it can still wait for its block. The coins did not go out, so none arrives.
+    if (result.problem?.kind === PROBLEM.APPROVAL_SENT) followSend({review: {...review, receive: null}, coin, session: entry.session, getState, dispatch});
     if (result.status === RESULT.SENT) addConvertedCoin({review, coin, session: entry.session, getState, dispatch});
   } catch (e) {
     // The next refresh of the wallet reads them.

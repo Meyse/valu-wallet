@@ -8,7 +8,7 @@ import {getCurrency} from '../../../utils/api/channels/verusid/callCreators';
 import {addressIsBlocked, BLOCKED_ADDRESS_MESSAGE} from '../../../utils/addressBlocklist';
 import {isCurrencyNotFoundError} from '../../../utils/api/errors/lookupErrors';
 import {ADDRESS_TYPE, addressTypeOf} from './addressType';
-import {amountDecimals, coinAmount} from './amounts';
+import {amountDecimals, coinAmount, maximumAmount} from './amounts';
 import {ownAddresses} from './assets';
 import {channelSystem, currencyDisplay, currencyIdOf, isConversionChannel, isEthereumChannel, isPrivateChannel, rootVerusCoin, withLimit} from './core';
 import {COPY, prepareProblem, problem, PROBLEM, TransferError} from './problems';
@@ -61,6 +61,19 @@ export const loadAdvancedOptions = async source => {
   };
 };
 
+// The places of the amount. The bridge counts in 8 at most, and an Ethereum coin with "Receive as" goes over it, also
+// without "Export to".
+const decimalsOf = (source, form) => {
+  const isCrossChain = Boolean(text(form.exportTo)) || (isEthereumChannel(source.channel) && Boolean(text(form.receiveAs)));
+  return amountDecimals({coin: source.coin, isConversion: Boolean(text(form.convertTo)), isCrossChain});
+};
+// MAX of the form: amounts.js maximumAmount. loading: what the source can spend is not known yet.
+export const advancedMaximum = ({source, form, loading = false}) => {
+  const {amount, disabled} = maximumAmount({coin: source.coin, balance: source.balance, exportFeeLoading: loading});
+  const cut = new BigNumber(amount).decimalPlaces(decimalsOf(source, form), BigNumber.ROUND_DOWN);
+  return {amount: cut.toFixed(), disabled: disabled || cut.isZero()};
+};
+
 // The problems that need no network, one for each field: {address: 'Enter…', amount: '…'}. {} is right.
 export const checkAdvanced = ({source, form, blocklist = []}) => {
   const {coin} = source;
@@ -72,7 +85,7 @@ export const checkAdvanced = ({source, form, blocklist = []}) => {
   else if (!type) problems.address = 'Enter a valid address or VerusID.';
   else if (type === ADDRESS_TYPE.PRIVATE && !isPrivateChannel(source.channel)) problems.address = 'This address type is not supported.';
   const isConversion = Boolean(text(form.convertTo));
-  const decimals = amountDecimals({coin, isConversion, isCrossChain: Boolean(text(form.exportTo))});
+  const decimals = decimalsOf(source, form);
   const amount = coinAmount({text: form.amount, decimals});
   const entered = new BigNumber(text(form.amount).replace(',', '.') || NaN);
   if (!entered.isFinite() || !entered.isGreaterThan(0)) problems.amount = 'Enter a valid amount.';
@@ -149,7 +162,8 @@ export const prepareAdvanced = async ({source, form, blocklist = [], feeChoice =
         : sendTarget(source);
     }
     const quoteSource = !isConversion ? null : ethereum ? estimateSource(source, await loadPaths(source).catch(() => null)) : estimateSource(source);
-    const amount = coinAmount({text: form.amount, decimals: amountDecimals({coin: source.coin, isConversion, isCrossChain: route.crossChain})});
+    // Never cut here: prepareReview refuses an amount with more places than the route can carry.
+    const amount = new BigNumber(text(form.amount).replace(',', '.'));
     const result = await prepareReview({source, target, route, amount: amount.toFixed(), recipient: form.address, estimateSource: quoteSource, feeChoice, feeQuote}, options);
     if (result.review) return result;
     return failure(result.problem, form);

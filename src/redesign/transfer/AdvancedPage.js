@@ -9,7 +9,7 @@ import {Text} from '../components/Text';
 import ValuButton from '../components/ValuButton';
 import {type} from '../theme/tokens';
 import {themedStyles, useColors} from '../theme/theme';
-import {advancedFields, advancedOwnAddresses, currentSource, emptyForm, FIELD, loadAdvancedOptions, maximumAmount, MODE, ownNetworkSend, prepareAdvanced, prepareBurn, useMaximum, useSpendable} from './engine';
+import {advancedFields, advancedMaximum, advancedOwnAddresses, currentSource, emptyForm, FIELD, loadAdvancedOptions, MODE, ownNetworkSend, prepareAdvanced, prepareBurn, useMaximum, useSpendable} from './engine';
 import {OwnRows, SavedRows} from './addressSheets';
 import {isShown, moveAdvanced, visibleFields} from './form';
 import PartSheet from './PartSheet';
@@ -68,7 +68,7 @@ export default function AdvancedPage({navigation}) {
     setProblems(p => ({...p, [name]: undefined, form: undefined}));
     setForm(f => ({...f, [name]: value}));
   };
-  const maximum = source ? maximumAmount({coin: source.coin, balance: source.balance, isConversion: Boolean(form.convertTo), isCrossChain: Boolean(form.exportTo), exportFeeLoading: checking}) : {amount: '0', disabled: true};
+  const maximum = source ? advancedMaximum({source, form: visibleFields(form, advancedFields(source)), loading: checking}) : {amount: '0', disabled: true};
   const {press: takeMaximum, unknown: maximumUnknown} = useMaximum({spendable, text: form.amount, maximum, take: () => set('amount', maximum.amount)});
   if (!source) return <TransferPage title="Advanced" testID="transfer-advanced"><Empty>Choose a coin first.</Empty></TransferPage>;
 
