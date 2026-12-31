@@ -72,8 +72,9 @@ export function TextButton({label, onPress, testID, accessibilityLabel, center =
 }
 
 // One row of a list. leading: a node. title, sub at the left; value, valueSub at the right. mark: undefined, or
-// whether the row is the chosen one (a ring at the end when `radio`). chevron: it opens more.
-export function ListRow({leading, title, tag, sub, value, valueSub, chosen = false, radio = false, chevron = false, disabled = false, first = false, onPress, label, testID}) {
+// whether the row is the chosen one (a ring at the end when `radio`). checked: whether it is the chosen one of a list
+// whose rows bring their own ring in `leading`. chevron: it opens more.
+export function ListRow({leading, title, tag, sub, value, valueSub, chosen = false, radio = false, checked, chevron = false, disabled = false, first = false, onPress, label, testID}) {
   const {RIPPLE} = useRipples();
   const styles = useStyles();
   const stacked = useStacked();
@@ -121,9 +122,9 @@ export function ListRow({leading, title, tag, sub, value, valueSub, chosen = fal
   return (
     <Pressable
       onPress={disabled ? undefined : onPress}
-      accessibilityRole={radio ? 'radio' : 'button'}
+      accessibilityRole={radio || checked != null ? 'radio' : 'button'}
       accessibilityLabel={name}
-      accessibilityState={radio ? {checked: chosen, disabled} : {selected: chosen, disabled}}
+      accessibilityState={radio || checked != null ? {checked: checked ?? chosen, disabled} : {selected: chosen, disabled}}
       testID={testID}
       android_ripple={disabled ? undefined : RIPPLE}
       style={({pressed}) => [rippleClip, styles.row, chosen && styles.rowChosen, disabled && styles.off, !disabled && pressedStyle(pressed, styles.pressed)]}>
@@ -169,8 +170,8 @@ export function Line({label, note, value, tone, icon, onPress, busy = false, act
 }
 const toneStyle = (styles, tone) => (tone === 'danger' ? styles.bad : tone === 'warning' ? styles.warn : styles.text);
 
-// A fact of Review: an icon, the label above the value, and what is at the end.
-export function FactRow({icon, label, value, tone, note, end, onPress, first = false, spoken, children, testID}) {
+// A fact of Review: an icon, the label above the value, and what is at the end. loud: a larger value (the total).
+export function FactRow({icon, label, value, tone, note, end, loud = false, onPress, first = false, spoken, children, testID}) {
   const {RIPPLE} = useRipples();
   const styles = useStyles();
   const body = (
@@ -179,7 +180,7 @@ export function FactRow({icon, label, value, tone, note, end, onPress, first = f
       {icon ? <LineIcon name={icon} color="textSecondary" /> : null}
       <View style={styles.rowTexts}>
         <Text style={[type.caption, styles.quiet]}>{label}</Text>
-        {value ? <Text style={[type.bodyStrong, toneStyle(styles, tone)]}>{value}</Text> : children}
+        {value ? <Text style={[loud ? type.titleSmall : type.bodyStrong, toneStyle(styles, tone)]}>{value}</Text> : children}
       </View>
       {note ? <Text style={[type.body, styles.quiet]}>{note}</Text> : null}
       {onPress ? <LineIcon name="chev" size={18} color="textSecondary" /> : end}
@@ -215,8 +216,9 @@ export function Message({kind = 'error', children, busy = false, style, testID})
   );
 }
 
-// Who gets it. verusId: a name of a VerusID has the coloured edge of the Valu ID.
-export function RecipientPill({title, sub, icon = 'person', verusId = false, onPress, testID}) {
+// Who gets it. verusId: a name of a VerusID has the coloured edge of the Valu ID. spoken: in place of a short
+// address, the whole one for a screen reader.
+export function RecipientPill({title, sub, icon = 'person', verusId = false, spoken, onPress, testID}) {
   const {RIPPLE} = useRipples();
   const styles = useStyles();
   const body = (
@@ -232,7 +234,7 @@ export function RecipientPill({title, sub, icon = 'person', verusId = false, onP
     </>
   );
   const box = [styles.pill, !verusId && styles.pillEdge];
-  const name = ['To', title, sub].filter(Boolean).join(', ');
+  const name = ['To', ...(spoken ? [spoken, icon === 'scan' ? sub : null] : [title, sub])].filter(Boolean).join(', ');
   if (!onPress) {
     return (
       <View style={box} accessible accessibilityLabel={name} testID={testID}>

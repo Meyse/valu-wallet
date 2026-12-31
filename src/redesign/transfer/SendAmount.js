@@ -1,6 +1,7 @@
 // Send, page 2: how much, from which address, and on which network it arrives.
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {useWindowDimensions, View} from 'react-native';
+import {useAfterDismiss} from '../components/useAfterDismiss';
 import {Text} from '../components/Text';
 import ValuButton from '../components/ValuButton';
 import {type} from '../theme/tokens';
@@ -20,7 +21,7 @@ import {coinText, sourceTitle} from './words';
 // The entry in the other unit, under the big amount: "$228.52", "1093.99 VRSC".
 export const otherUnit = ({check, fiat, source, money, hidden}) => {
   if (!source) return '';
-  if (fiat) return `${amountText(check.amount || 0)} ${source.coin.display_ticker}`;
+  if (fiat) return money.rate(source.coin.id) == null ? `Enter in ${source.coin.display_ticker}` : `${amountText(check.amount || 0)} ${source.coin.display_ticker}`;
   return money.textOf(check.amount || 0, source.coin.id) ?? (hidden ? '' : 'No price');
 };
 
@@ -36,6 +37,12 @@ export default function SendAmount({navigation}) {
   const first = send.fixed;
   const asset = send.assets.find(a => a.id === source?.coin.id) ?? null;
   const ticker = source?.coin.display_ticker ?? '';
+  const next = useAfterDismiss();
+
+  // This page shows the coin: from now on it is the one of this payment (form.js).
+  useEffect(() => {
+    send.hold();
+  }, [source?.channel, source?.coin.id]); // eslint-disable-line react-hooks/exhaustive-deps -- holds it once; a held one stays
 
   // The scanned coin is on several addresses: the sheet asks once.
   const asked = useRef(!first);
@@ -44,6 +51,16 @@ export default function SendAmount({navigation}) {
     asked.current = true;
     if (asset.ready.length > 1) setSheet('address');
   }, [asset]);
+  // The request names another network: the sheet asks once, after the one of the address.
+  const askedNetwork = useRef(false);
+  const {chooseNetwork} = send;
+  const several = (asset?.ready.length ?? 0) > 1;
+  useEffect(() => {
+    if (askedNetwork.current || !chooseNetwork || !networks.loaded || !asked.current || sheet) return;
+    askedNetwork.current = true;
+    if (several) next.after('coin', () => setSheet('network'));
+    else setSheet('network');
+  }, [chooseNetwork, networks.loaded, several, sheet, next]);
   // "Arrives on" was tapped before the networks were known: the sheet opens when they are.
   const waiting = useRef(false);
   useEffect(() => {
@@ -60,10 +77,11 @@ export default function SendAmount({navigation}) {
     setJob(send.job());
     navigation.navigate(ROUTES.REVIEW);
   };
-  // A scan that names the coin and the amount goes on to Review, with this page under it (once).
-  const jumped = useRef(!(entry.request?.coinId && entry.request.amount));
+  // A scan that names the coin and the amount goes on to Review, with this page under it (once). Not when something is
+  // left to choose (the address, the network), nor after the user changed the request.
+  const jumped = useRef(!(entry.request?.coinId && entry.request.amount && !entry.request.networkId));
   useEffect(() => {
-    if (jumped.current || !asset || asset.ready.length > 1 || !send.canReview || !navigation.isFocused()) return;
+    if (jumped.current || !send.asScanned || !asset || (asset.ready.length > 1 && !send.picked) || !send.canReview || !navigation.isFocused()) return;
     jumped.current = true;
     review();
   });
@@ -85,7 +103,7 @@ export default function SendAmount({navigation}) {
   };
   const pad = <Keypad onKey={key} onPage={cramped} />;
   const most = <Maximum row={cramped} maximum={maximum} balance={source ? coinText(source.balance, ticker, hidden) : ''} onPress={takeAll} />;
-  const name = send.label ?? labelOf(send.recipientText, recipient.address) ?? recipient.name;
+  const name = labelOf(send.recipientText, recipient.address) ?? recipient.name;
   const address = recipient.address ?? send.recipientText;
   const pill = (
     <RecipientPill
@@ -93,6 +111,7 @@ export default function SendAmount({navigation}) {
       sub={first ? 'Scanned address' : name && !isName(name) ? shortAddress(recipient.name ?? address) : null}
       icon={first ? 'scan' : 'person'}
       verusId={isName(recipient.name)}
+      spoken={name ? [name, address === name ? null : address].filter(Boolean).join(', ') : address}
       onPress={first ? undefined : () => navigation.goBack()}
       testID="transfer-amount-to"
     />
@@ -125,6 +144,7 @@ export default function SendAmount({navigation}) {
         </View>
         {cramped ? null : <UnitSwitch form={send} field={field} />}
         <Message testID="transfer-amount-error">{check.problem?.message ?? (recipient.checking ? null : recipient.problem?.message) ?? (send.fee.problem ? send.fee.problem.message : null)}</Message>
+        <Message kind="warning" testID="transfer-amount-notice">{send.notice}</Message>
         {/* Short phone or large text: the keys right under the amount, so both show at once; the rest follows. */}
         {cramped ? pad : null}
         {cramped ? (
@@ -141,9 +161,9 @@ export default function SendAmount({navigation}) {
         {canLeave ? (
           <Line
             label="Arrives on"
-            value={networks.problem ? 'Try again' : networks.loading ? '' : network?.networkName}
+            value={networks.problem ? 'Try again' : networks.loading ? '' : chooseNetwork ? 'Choose' : network?.networkName}
             busy={networks.loading}
-            action={Boolean(networks.problem)}
+            action={Boolean(networks.problem) || chooseNetwork}
             icon={single || networks.loading || networks.problem ? undefined : 'cd'}
             onPress={single || networks.loading ? undefined : openNetworks}
             testID="transfer-arrives-on"
@@ -154,8 +174,8 @@ export default function SendAmount({navigation}) {
         {route?.crossChain ? <Line label="Bridge fee" busy={send.fee.loading} value={send.fee.fee ? `about ${amountText(send.fee.fee.amount)} ${currencyDisplay(send.fee.fee.currencyId).ticker}` : send.fee.problem ? 'Fee unavailable' : null} action={Boolean(send.fee.problem)} onPress={send.fee.problem ? send.fee.retry : undefined} /> : null}
         {send.hasMemo ? <Line label="Memo" value={send.memo || 'Add'} action={!send.memo} onPress={() => setSheet('memo')} testID="transfer-memo-row" /> : null}
       </Card>
-      <CoinSheet visible={sheet === 'coin' || sheet === 'address'} first={sheet === 'address' ? 'address' : 'coin'} onClose={close} title="Send" assets={send.fitting.length ? send.fitting : send.assets} current={source} hidden={hidden} money={money} onPick={send.pickSource} />
-      <NetworkSheet visible={sheet === 'network'} onClose={close} networks={networks} current={network} onPick={n => send.pickNetwork(n.networkId)} />
+      <CoinSheet visible={sheet === 'coin' || sheet === 'address'} first={sheet === 'address' ? 'address' : 'coin'} onClose={close} onDismiss={() => next.dismissed('coin')} title="Send" assets={send.fitting.length ? send.fitting : send.assets} current={source} hidden={hidden} money={money} onPick={send.pickSource} />
+      <NetworkSheet visible={sheet === 'network'} onClose={close} networks={networks} current={chooseNetwork ? null : network} onPick={n => send.pickNetwork(n.networkId)} />
       <MemoSheet visible={sheet === 'memo'} onClose={close} memo={send.memo} onSave={send.setMemo} />
     </TransferPage>
   );
@@ -171,11 +191,12 @@ export function Maximum({maximum, balance, onPress, row = false}) {
   );
 }
 
-// The same amount in the other unit; a tap changes the unit of the entry. Without a price there is no switch.
+// The same amount in the other unit; a tap changes the unit of the entry. Without a price only from money to the coin.
 export function UnitSwitch({form, field}) {
   const styles = useStyles();
   const text = otherUnit(form);
-  if (form.rate == null) return text ? <Text style={[type.body, styles.quiet]}>{text}</Text> : null;
+  if (form.rate == null && !form.fiat) return text ? <Text style={[type.body, styles.quiet]}>{text}</Text> : null;
+  const name = form.source.coin.display_ticker;
   const change = () => {
     const next = form.switchUnit();
     // The converted value is selected, so the next key replaces it.
@@ -183,7 +204,7 @@ export function UnitSwitch({form, field}) {
   };
   return (
     <View style={styles.unit}>
-      <Chip small label={text} trailing={<LineIcon name="swapv" size={16} color="textSecondary" />} onPress={change} accessibilityLabel={`${text}. Enter the amount in ${form.fiat ? form.source.coin.display_ticker : form.money.currency}`} testID="transfer-unit" />
+      <Chip small label={text} trailing={<LineIcon name="swapv" size={16} color="textSecondary" />} onPress={change} accessibilityLabel={form.rate == null ? `Enter the amount in ${name}` : `${text}. Enter the amount in ${form.fiat ? name : form.money.currency}`} testID="transfer-unit" />
     </View>
   );
 }

@@ -26,13 +26,13 @@ import {
   useTargets,
   useTransferAssets,
 } from './engine';
-import {canReach, networkKeyOf, pickConvertSource, pickSendNetwork, pickSendSource, pickTarget, sendNetwork, setRecipient, shownEntry, startState, typeForNetwork} from './form';
+import {canReach, holdSource, networkKeyOf, pickConvertSource, pickSendNetwork, pickSendSource, pickTarget, sendNetwork, setRecipient, startState, typeForNetwork, withoutPrice} from './form';
 
 const TransferContext = createContext(null);
 export const useTransfer = () => useContext(TransferContext);
 
-// The chosen source with the balance of now, else the one to start with. The start does not move to another
-// address of the coin when that one gets the higher balance while the sheet is open, as long as `fits` holds.
+// The source that the form holds (form.js) with the balance of now, else the one to start with. The start does not move
+// to another address of the coin when that one gets the higher balance while the sheet is open, as long as `fits` holds.
 function useSource(chosen, start, fits = () => true) {
   const kept = useRef(null);
   const stays = kept.current && start && kept.current.coin.id === start.coin.id && fits(kept.current);
@@ -42,7 +42,6 @@ function useSource(chosen, start, fits = () => true) {
   return useObjectSelector(useCallback(state => (base ? currentSource(state, base) : null), [base]));
 }
 
-// entry: shownEntry() of the form.
 const amountTools = ({entry, source, rate, isConversion, isCrossChain, fee, update}) => {
   const decimals = source ? amountDecimals({coin: source.coin, isConversion, isCrossChain}) : 8;
   const maximum = source ? maximumAmount({coin: source.coin, balance: source.balance, isConversion, isCrossChain, exportFee: fee.fee, exportFeeLoading: fee.loading}) : {amount: '0', disabled: true};
@@ -61,8 +60,9 @@ const amountTools = ({entry, source, rate, isConversion, isCrossChain, fee, upda
       update({text, fiat, kept});
       return text;
     },
+    // Without a price only the way back to the coin is open.
     switchUnit: () => {
-      const next = switchUnit({...entry, rate, decimals});
+      const next = rate == null && entry.fiat ? withoutPrice(entry) : switchUnit({...entry, rate, decimals});
       if (!next) return null;
       const {text, fiat, kept = null} = next;
       update({text, fiat, kept});
@@ -81,7 +81,8 @@ function useSend({entry, state, setSend}) {
   const fitting = useMemo(() => assets.filter(a => a.ready.some(s => canReach(s, send.recipient))), [assets, send.recipient]);
   const start = useMemo(() => {
     const given = coinId ? assets.find(a => a.id === coinId) : null;
-    if (given?.ready.length) return defaultSource(given, cardId);
+    // The address with the most, of the ones that can pay the recipient: a private recipient needs the private one.
+    if (given?.ready.length) return defaultSource({ready: given.ready.filter(s => canReach(s, send.recipient))}, cardId) ?? defaultSource(given, cardId);
     if (coinId) return null;
     // A scan that names no coin, and more than one fits: the user chooses.
     if (request && !request.coinId && assets.length !== 1) return null;
@@ -95,9 +96,13 @@ function useSend({entry, state, setSend}) {
   const [asked, setAsked] = useState(false);
   const wanted = typeForNetwork(send.recipient);
   const elsewhere = Boolean(source && wanted) && !ownNetworkFits(source, wanted) && canReach(source, send.recipient);
-  const networks = useNetworks({source, open: asked || elsewhere || send.networkId != null});
+  const networks = useNetworks({source, open: asked || elsewhere || send.networkId != null || send.askedNetworkId != null});
   const network = useMemo(() => sendNetwork(networks.networks, send), [networks.networks, send]);
   const route = useMemo(() => (network ? firstRoute(network) : null), [network]);
+  // A request for another network: the same address can be right on both, so the user says where it arrives. With one
+  // network there is nothing to choose; the notice then stays, here and on Review.
+  const chooseNetwork = send.askedNetworkId != null && send.networkId == null && (!networks.loaded || networks.networks.length > 1);
+  const notice = send.askedNetworkId != null && network?.networkId === send.askedNetworkId ? null : send.scanNotice;
   const found = useRecipient({text: send.recipient, source, route});
   // Until the networks are known, an address of another network is neither right nor wrong.
   const waiting = elsewhere && !networks.loaded;
@@ -107,8 +112,7 @@ function useSend({entry, state, setSend}) {
   const fee = useExportFee({source, target: network, route});
   const isCrossChain = Boolean(route?.crossChain);
   const rate = source ? money.rate(source.coin.id) : null;
-  const shown = shownEntry(send, rate);
-  const {text, fiat, kept} = shown;
+  const {text, fiat, kept} = send;
   const check = useMemo(
     () =>
       source
@@ -116,7 +120,7 @@ function useSend({entry, state, setSend}) {
         : {amount: '', valid: false, problem: null},
     [source, text, fiat, rate, kept, isCrossChain, fee.fee, fee.loading],
   );
-  const update = useCallback(next => setSend(s => ({...s, ...next})), [setSend]);
+  const update = useCallback(next => setSend(s => ({...s, ...next, asScanned: false})), [setSend]);
   const hasMemo = Boolean(source) && memoApplies(source.channel, recipient.address ?? send.recipient);
   return {
     ...send,
@@ -136,14 +140,19 @@ function useSend({entry, state, setSend}) {
     hasMemo,
     // A scanned request gives the address: it is no field then.
     fixed: Boolean(request),
-    canReview: Boolean(source && route) && isReady(source) && check.valid && recipient.canContinue,
+    // The coin is chosen: a scan for another one does not fit any more.
+    bound: Boolean(coinId || send.source),
+    chooseNetwork,
+    notice,
+    canReview: Boolean(source && route) && isReady(source) && check.valid && recipient.canContinue && !chooseNetwork,
+    hold: () => setSend(s => holdSource(s, source)),
     askNetworks: () => setAsked(true),
     pickSource: next => setSend(s => pickSendSource({...s, source: s.source ?? source}, next)),
     pickNetwork: id => setSend(s => pickSendNetwork(s, id)),
-    setRecipient: (to, label) => setSend(s => setRecipient(s, to, label)),
+    setRecipient: to => setSend(s => setRecipient(s, to, {assets, oneCoin: Boolean(coinId)})),
     setMemo: memo => update({memo}),
-    ...amountTools({entry: shown, source, rate, isConversion: false, isCrossChain, fee, update}),
-    job: () => ({source, target: network, route, amount: check.amount, recipient: send.recipient, memo: hasMemo ? send.memo : '', note: send.note, scanNotice: send.scanNotice}),
+    ...amountTools({entry: send, source, rate, isConversion: false, isCrossChain, fee, update}),
+    job: () => ({source, target: network, route, amount: check.amount, recipient: send.recipient, memo: hasMemo ? send.memo : '', note: send.note, scanNotice: notice}),
   };
 }
 const ownNetworkFits = (source, type) => ownAddressType(source.coin) === (type === ADDRESS_TYPE.PRIVATE ? ADDRESS_TYPE.VERUS : type);
@@ -179,8 +188,7 @@ function useConvert({entry, state, setConvert}) {
   const target = useMemo(() => targets.targets.find(t => t.id === convert.targetId) ?? null, [targets.targets, convert.targetId]);
   const network = useMemo(() => (!target ? null : target.networks.length === 1 ? target.networks[0] : target.networks.find(n => networkKeyOf(n) === convert.networkKey) ?? null), [target, convert.networkKey]);
   const rate = source ? money.rate(source.coin.id) : null;
-  const shown = shownEntry(convert, rate);
-  const {text, fiat, kept} = shown;
+  const {text, fiat, kept} = convert;
   const crossing = Boolean(network && firstRoute(network)?.crossChain);
   // The estimates do not wait for the bridge fee: their route decides which fee it is.
   const typed = useMemo(
@@ -203,7 +211,8 @@ function useConvert({entry, state, setConvert}) {
   const recipient = useRecipient({text: convert.to?.text ?? self?.address ?? '', source, route});
   const isLaunch = quotes.status === 'launch';
   const update = useCallback(next => setConvert(c => ({...c, ...next})), [setConvert]);
-  const settled = isLaunch || quotes.status === 'ready' || quotes.status === 'failed';
+  // Of the amount that the field shows now.
+  const settled = isLaunch || (['ready', 'failed'].includes(quotes.status) && quotes.amount === typed.amount);
   return {
     ...convert,
     assets,
@@ -224,11 +233,12 @@ function useConvert({entry, state, setConvert}) {
     askNetwork,
     networkAsked: () => setAskNetwork(null),
     canReview: Boolean(source && network && route) && isReady(source) && check.valid && settled && !quotes.checkingMore && (isLaunch || recipient.canContinue),
+    hold: () => setConvert(c => holdSource(c, source)),
     pickSource: next => setConvert(c => pickConvertSource({...c, source: c.source ?? source}, next)),
     pickTarget: (id, key) => setConvert(c => pickTarget(c, id, key)),
-    // to: {text, label}, or null for the user's own address.
+    // to: {text}, or null for the user's own address.
     setTo: to => update({to}),
-    ...amountTools({entry: shown, source, rate, isConversion: true, isCrossChain: crossing, fee, update}),
+    ...amountTools({entry: convert, source, rate, isConversion: true, isCrossChain: crossing, fee, update}),
     job: () => ({
       source,
       target: network,
@@ -263,7 +273,8 @@ export function TransferProvider({entry, onClose, children}) {
   const scanFor = useCallback(next => {
     scan.current = next;
   }, []);
-  // A send whose result is not known: {txid, message, coinId} (Unclear in TransferSheet.js).
+  // An end with no second try: {txid, message, coinId, title}. Without a title: the result is not known (Unclear in
+  // TransferSheet.js).
   const [unclear, setUnclear] = useState(null);
   const value = {
     hidden: send.hidden,

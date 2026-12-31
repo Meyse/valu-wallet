@@ -11,6 +11,7 @@ import {type} from '../theme/tokens';
 import {themedStyles, useColors} from '../theme/theme';
 import {advancedFields, advancedOwnAddresses, currentSource, emptyForm, FIELD, loadAdvancedOptions, maximumAmount, MODE, ownNetworkSend, prepareAdvanced, prepareBurn} from './engine';
 import {OwnRows, SavedRows} from './addressSheets';
+import {isShown, moveAdvanced, visibleFields} from './form';
 import PartSheet from './PartSheet';
 import {ROUTES} from './routes';
 import {wide} from './SendRecipient';
@@ -82,6 +83,9 @@ export default function AdvancedPage({navigation}) {
   };
   const pickSource = next => {
     drop();
+    const moved = moveAdvanced({form, burn}, source, next);
+    setForm(moved.form);
+    setBurn(moved.burn);
     setChosen(next);
   };
   const pickAddress = found => {
@@ -101,7 +105,9 @@ export default function AdvancedPage({navigation}) {
     const mine = run.current;
     setBusy(true);
     setProblems({});
-    const ask = fee => (burn ? prepareBurn({source, amount: form.amount}) : prepareAdvanced({source, form, blocklist, ...fee}));
+    // Only what shows counts: "Receive as" can hold a text that "Convert to" hides.
+    const seen = visibleFields(form, fields);
+    const ask = fee => (burn ? prepareBurn({source, amount: form.amount}) : prepareAdvanced({source, form: seen, blocklist, ...fee}));
     const result = await ask({});
     if (mine !== run.current) return;
     setBusy(false);
@@ -112,7 +118,7 @@ export default function AdvancedPage({navigation}) {
     }
     // Review shows this one first; a new fee, or a second try, prepares it again.
     let first = result;
-    const plain = !burn && !form.convertTo && !form.exportTo && !form.receiveAs;
+    const plain = !burn && !seen.convertTo && !seen.exportTo && !seen.receiveAs;
     setJob({
       advanced: true,
       source,
@@ -146,7 +152,7 @@ export default function AdvancedPage({navigation}) {
       more={{icon: 'info', label: 'About this form', onPress: () => setSheet('info')}}
       footer={<ValuButton label="Continue" onPress={go} loading={busy} busyLabel="Preparing…" disabled={!form.amount || (!burn && !form.address)} style={wide} testID="transfer-advanced-continue" />}
       testID="transfer-advanced">
-      <LabelField label="Send from" value={`${sourceTitle(source)}, ${coinText(source.balance, ticker, hidden)}`} end={<IconButton icon="cd" label="Choose another address" onPress={() => setSheet('source')} />} testID="transfer-advanced-source" />
+      <LabelField label="Send from" value={`${sourceTitle(source)}, ${coinText(source.balance, ticker, hidden)}`} end={<IconButton icon="cd" label="Choose another address" onPress={() => setSheet('source')} testID="transfer-advanced-source-choose" />} testID="transfer-advanced-source" />
       {burn ? null : (
         <LabelField
           label="Address"
@@ -175,7 +181,7 @@ export default function AdvancedPage({navigation}) {
         error={problems.amount}
         testID="transfer-advanced-amount"
       />
-      {burn ? null : [FIELD.CONVERT_TO, FIELD.VIA, FIELD.EXPORT_TO, FIELD.RECEIVE_AS].filter(name => fields[name] && !(name === FIELD.RECEIVE_AS && form.convertTo)).map(currency)}
+      {burn ? null : [FIELD.CONVERT_TO, FIELD.VIA, FIELD.EXPORT_TO, FIELD.RECEIVE_AS].filter(name => isShown(name, form, fields)).map(currency)}
       {fields.preconvert && !burn ? (
         <Toggle label="Convert at launch" value={form.preconvert} onChange={value => set('preconvert', value)} colors={colors} styles={styles} testID="transfer-advanced-preconvert" />
       ) : null}

@@ -1,31 +1,49 @@
 // What Send and Convert hold while the sheet is open, and what each choice keeps or clears. Pure.
 // The page shows a coin, a network and a route that follow from these fields (TransferContext.js).
-import {ADDRESS_TYPE, addressTypeOf, isConversionChannel, isEthereumChannel, isPrivateChannel, isVerusChannel, MODE} from './engine';
+//
+// The rule: a value stays while it still means the same, and only the user changes what a page shows.
+//   the first page with the coin  the coin is held (holdSource): prices and balances do not change it any more
+//   another address of the coin   keeps the entry; the network is asked again; a memo needs a private address
+//   another coin                  clears amount, memo, network and the scanned request
+//   another recipient             clears network, memo and the scanned request; a coin that cannot pay it is let
+//                                 go, with its amount
+//   another target                clears amount and "To"
+//   another side                  nothing: Send and Convert each have their own form
+//   a new price, or none          nothing: an amount in money waits until there is a price (engine checkAmount)
+//   a new quote or fee            nothing here; Review shows it and asks again
+import {ADDRESS_TYPE, addressTypeOf, advancedFields, emptyForm, FIELD, isConversionChannel, isEthereumChannel, isPrivateChannel, isPrivateRecipient, isVerusChannel, MODE} from './engine';
 
 // kept: the exact coin amount behind a money entry (engine/amounts.js). It ends with the first edit.
 const EMPTY_AMOUNT = {text: '', fiat: false, kept: null};
-export const emptySend = () => ({source: null, networkId: null, recipient: '', label: null, memo: '', note: null, scanNotice: null, ...EMPTY_AMOUNT});
+// picked: the user chose this source. askedNetworkId: the network that a scanned request names, when it is not the
+// coin's own. asScanned: nobody changed the scanned request.
+export const emptySend = () => ({source: null, picked: false, networkId: null, recipient: '', memo: '', note: null, scanNotice: null, askedNetworkId: null, asScanned: false, ...EMPTY_AMOUNT});
 export const emptyConvert = () => ({source: null, targetId: null, networkKey: null, to: null, ...EMPTY_AMOUNT});
 
-// The entry as the field shows it. Without a price money has no meaning: the exact coin amount behind the entry
-// shows in its place, or nothing. The digits of the money never become coins.
-export const shownEntry = ({text, fiat, kept}, rate) => {
-  if (!fiat || rate != null) return {text, fiat, kept};
-  return {text: kept?.text === text ? kept.amount : '', fiat: false, kept: null};
-};
+// An entry in money as coins, without a price: the exact coin amount behind it, else nothing. The digits of the
+// money never become coins.
+export const withoutPrice = ({text, kept}) => ({text: kept?.text === text ? kept.amount : '', fiat: false, kept: null});
 
 // entry: what opened the sheet (openTransfer.js).
-export const startState = (entry = {}) => ({
-  mode: entry.mode ?? MODE.SEND,
-  send: {
-    ...emptySend(),
-    recipient: entry.request?.address ?? '',
-    text: entry.request?.amount ?? '',
-    note: entry.request?.note ?? null,
-    scanNotice: entry.request?.notice ?? null,
-  },
-  convert: emptyConvert(),
-});
+export const startState = (entry = {}) => {
+  const {address = '', amount, note, notice, networkId} = entry.request ?? {};
+  // The note of a request to a private address is its memo: the user sees it there, and can change or clear it.
+  const isMemo = isPrivateRecipient(address);
+  return {
+    mode: entry.mode ?? MODE.SEND,
+    send: {
+      ...emptySend(),
+      recipient: address,
+      text: amount ?? '',
+      memo: isMemo ? note ?? '' : '',
+      note: isMemo ? null : note ?? null,
+      scanNotice: notice ?? null,
+      askedNetworkId: networkId ?? null,
+      asScanned: entry.request != null,
+    },
+    convert: emptyConvert(),
+  };
+};
 
 const sameAddress = (a, b) => a != null && b != null && a.channel === b.channel && a.address === b.address;
 
@@ -41,17 +59,29 @@ export const canReach = (source, address) => {
   return isVerusChannel(source.channel) || isPrivateChannel(source.channel) || isEthereumChannel(source.channel);
 };
 
-// Send. The same coin from another address keeps the entry. Another coin clears the amount, the memo and
-// the network; the recipient stays when the new coin can reach it (it was chosen on the page before).
+// Send or Convert: a page shows this coin and address now.
+export const holdSource = (form, source) => (form.source || !source ? form : {...form, source});
+
+// Send. The recipient stays when the new coin can reach it (it was chosen on the page before).
 export const pickSendSource = (send, source) => {
-  if (send.source?.coin.id === source.coin.id) return {...send, source, ...(sameAddress(send.source, source) ? null : {networkId: null}), memo: isPrivateChannel(source.channel) ? send.memo : ''};
+  if (send.source?.coin.id === source.coin.id) return {...send, source, picked: true, ...(sameAddress(send.source, source) ? null : {networkId: null}), memo: isPrivateChannel(source.channel) ? send.memo : ''};
   const keep = canReach(source, send.recipient);
   // The first choice after a scan that named no coin: the request keeps its amount and note.
-  if (send.source == null) return {...send, source, networkId: null, ...(keep ? null : {recipient: '', label: null})};
-  return {...emptySend(), source, ...(keep ? {recipient: send.recipient, label: send.label} : null)};
+  if (send.source == null) return {...send, source, picked: true, networkId: null, ...(keep ? null : {recipient: ''})};
+  return {...emptySend(), source, picked: true, ...(keep ? {recipient: send.recipient} : null)};
 };
-// Another recipient belongs to no scanned request any more: its note and its notice go with it.
-export const setRecipient = (send, recipient, label = null) => (recipient === send.recipient && label === send.label ? send : {...send, recipient, label, networkId: null, note: null, scanNotice: null, memo: ''});
+// Before the user chose a coin or typed an amount, the coin follows the recipient. assets: the coins to choose from.
+// oneCoin: the page of one coin opened the sheet, so there is no other to go to.
+export const setRecipient = (send, recipient, {assets = [], oneCoin = false} = {}) => {
+  if (recipient === send.recipient) return send;
+  const next = {...send, recipient, networkId: null, note: null, scanNotice: null, askedNetworkId: null, asScanned: false, memo: ''};
+  const {source} = send;
+  if (!source || (!send.picked && !send.text)) return {...next, source: null};
+  if (canReach(source, recipient)) return next;
+  const other = assets.find(a => a.id === source.coin.id)?.ready.find(s => canReach(s, recipient));
+  if (other) return {...next, source: other, picked: false};
+  return oneCoin ? next : {...next, source: null, picked: false, ...EMPTY_AMOUNT};
+};
 // Another network keeps the amount and the recipient.
 export const pickSendNetwork = (send, networkId) => ({...send, networkId});
 
@@ -62,6 +92,22 @@ export const pickTarget = (convert, targetId, networkKey = null) => {
   if (convert.targetId === targetId) return {...convert, networkKey, to: convert.networkKey === networkKey ? convert.to : null};
   return {...convert, targetId, networkKey, to: null, ...(convert.targetId == null ? null : EMPTY_AMOUNT)};
 };
+
+// The advanced form, {form, burn}, for another source: the same rule. A field that the new source does not have is
+// empty, and a burn ends with a coin that cannot be burned.
+export const moveAdvanced = ({form, burn}, from, to) => {
+  const fields = advancedFields(to);
+  if (from.coin.id !== to.coin.id) return {form: {...emptyForm(), address: canReach(to, form.address) ? form.address : ''}, burn: false};
+  return {form: visibleFields(form, fields), burn: burn && fields.burn};
+};
+// Which optional fields show. "Receive as" is only for a transfer without a conversion.
+export const isShown = (name, form, fields) => Boolean(fields[name]) && !(name === FIELD.RECEIVE_AS && form.convertTo.trim());
+// What is prepared: only what the user can see.
+export const visibleFields = (form, fields) => ({
+  ...form,
+  ...Object.fromEntries([FIELD.CONVERT_TO, FIELD.VIA, FIELD.EXPORT_TO, FIELD.RECEIVE_AS].filter(name => !isShown(name, form, fields)).map(name => [name, ''])),
+  preconvert: form.preconvert && Boolean(fields.preconvert),
+});
 
 export const networkKeyOf = network => (network ? `${network.networkId}|${network.currencyId}` : null);
 // The network that a send arrives on: the chosen one; else the coin's own when it takes the address; else

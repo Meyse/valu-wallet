@@ -78,7 +78,9 @@ export const bookAddressProblem = address => {
 };
 
 // draft: null (closed), or {id, label, address}: an entry with an id is changed, without one it is new.
-export function AddressSheet({draft, onChange, onClose, onDismiss, onScan}) {
+// onChanged(before, after): a saved entry has another address now, or none ('': it was removed).
+export function AddressSheet({draft, onChange, onClose, onDismiss, onScan, onChanged}) {
+  const book = useSelector(state => state.addressBook?.addresses);
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
   const [shown, setShown] = useState(draft);
   const [busy, setBusy] = useState(false);
@@ -98,6 +100,11 @@ export function AddressSheet({draft, onChange, onClose, onDismiss, onScan}) {
     setError(null);
     onChange({...draft, ...next});
   };
+  const changed = async (work, after) => {
+    const before = book?.find(e => e.id === id)?.address;
+    await work;
+    if (before != null && before !== after) onChanged?.(before, after);
+  };
   const run = async (work, failed) => {
     if (busy) return;
     setBusy(true);
@@ -112,8 +119,9 @@ export function AddressSheet({draft, onChange, onClose, onDismiss, onScan}) {
   };
   const save = () => {
     const entry = {address: text, label: label.trim(), type: bookType(text)};
-    run(() => (id ? updateAddressInBook(id, entry, accountHash) : saveAddressToBook(entry, accountHash)), 'The address could not be saved. Try again.');
+    run(() => (id ? changed(updateAddressInBook(id, entry, accountHash), text) : saveAddressToBook(entry, accountHash)), 'The address could not be saved. Try again.');
   };
+  const remove = () => run(() => changed(deleteAddressFromBook(id, accountHash), ''), 'The address could not be removed. Try again.');
   return (
     <PartSheet
       visible={draft != null}
@@ -137,7 +145,7 @@ export function AddressSheet({draft, onChange, onClose, onDismiss, onScan}) {
       />
       {kind ? <Good>{kind}</Good> : null}
       <Message>{error}</Message>
-      {id ? <TextButton label="Remove this address" center onPress={() => run(() => deleteAddressFromBook(id, accountHash), 'The address could not be removed. Try again.')} testID="transfer-address-remove" /> : null}
+      {id ? <TextButton label="Remove this address" center onPress={remove} testID="transfer-address-remove" /> : null}
     </PartSheet>
   );
 }
@@ -180,8 +188,8 @@ export function SavedSheet({visible, onClose, onDismiss, entries, chosen, onPick
   );
 }
 
-// "To" of a conversion: an own address, or someone else. start: 'else' after a scan, with the text that it read.
-export function ToSheet({visible, onClose, onDismiss, convert, scanned, onScan, label}) {
+// "To" of a conversion: an own address, or someone else. scanned: the text that a scan read.
+export function ToSheet({visible, onClose, onDismiss, convert, scanned, onScan}) {
   const styles = useStyles();
   const [step, setStep] = useState('own');
   const [text, setText] = useState('');
@@ -205,7 +213,7 @@ export function ToSheet({visible, onClose, onDismiss, convert, scanned, onScan, 
       onBack={other && convert.own.length ? () => setStep('own') : undefined}
       title={other ? 'Someone else' : 'To'}
       step={step}
-      buttons={other ? [{label: 'Done', onPress: () => pick({text: text.trim(), label: label(text.trim())}), disabled: !recipient.canContinue, testID: 'transfer-to-done'}] : []}
+      buttons={other ? [{label: 'Done', onPress: () => pick({text: text.trim()}), disabled: !recipient.canContinue, testID: 'transfer-to-done'}] : []}
       testID="transfer-to-sheet">
       {other ? (
         <>
@@ -218,7 +226,7 @@ export function ToSheet({visible, onClose, onDismiss, convert, scanned, onScan, 
         </>
       ) : (
         <>
-          <OwnRows own={convert.own} chosen={convert.to?.text ?? convert.self?.address} label="You" onPick={o => pick(o.address === convert.self?.address ? null : {text: o.address, label: null})} />
+          <OwnRows own={convert.own} chosen={convert.to?.text ?? convert.self?.address} label="You" onPick={o => pick(o.address === convert.self?.address ? null : {text: o.address})} />
           <Card style={styles.saved}>
             <ListRow first leading={<Disc icon="person" />} title="Someone else" sub="Type, paste, scan or saved" chevron onPress={() => setStep('else')} testID="transfer-to-someone" />
           </Card>

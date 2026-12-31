@@ -12,14 +12,14 @@ export const readPayment = (raw, state) => {
     return problem(`Add ${name}?`, code.message, {addCoinId: code.coinId, action: `Add ${name}`, raw});
   }
   if (code.type !== SCAN.PAYMENT) return problem('Can’t use this QR code', code.problem?.message ?? 'It is not an address or a payment request.');
-  const {address, coinId, amount, note, notice} = code;
+  const {address, coinId, amount, note, notice, networkId} = code;
   const ready = transferAssets(state, {scan: {address, coinId}}).assets.filter(a => a.ready.length);
   if (!ready.length) {
     return coinId
       ? problem(`No ${CoinDirectory.findCoinObj(coinId).display_ticker} to send`, `This request asks for ${CoinDirectory.findCoinObj(coinId).display_ticker}. You have none that you can send now.`)
       : problem('No coin for this address', 'This address is for coins you don’t hold.');
   }
-  return {entry: {mode: MODE.SEND, request: {address, coinId, amount, note, notice, oneCoin: ready.length === 1}}};
+  return {entry: {mode: MODE.SEND, request: {address, coinId, amount, note, notice, networkId, oneCoin: ready.length === 1}}};
 };
 
 // Adds the coin that a request asks for. False when it failed.

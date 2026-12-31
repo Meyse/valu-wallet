@@ -107,13 +107,18 @@ export const switchUnit = ({text, fiat, rate, decimals, kept = null}) => {
   return fiatEntry(amount, amount.multipliedBy(rate).decimalPlaces(FIAT_DECIMALS, BigNumber.ROUND_HALF_UP).toFixed());
 };
 
-// The check of an entry. Returns:
+// The check of an entry. Money without a price waits: its digits are no coins, and an amount that was exact a moment ago
+// has no value to compare it with. Returns:
 //   amount   the exact coin amount as text ("" while there is none): this is what a review gets
 //   sats     the same in units of 0.00000001, for the coins that count so
 //   valid    the page can go on
 //   problem  {kind, message}, or null. An empty or zero entry is not finished, so it has no problem.
 // kept: of switchUnit or maximumEntry. While the field shows its text, its amount is the entry.
 export const checkAmount = ({kept = null, ...entry}) => {
+  if (entry.fiat && entry.rate == null && (kept?.text === entry.text || new BigNumber(plain(entry.text) || 0).isGreaterThan(0))) {
+    const ticker = entry.coin?.display_ticker;
+    return {amount: '', sats: null, valid: false, problem: problem(PROBLEM.AMOUNT, `The price of ${ticker} is not available now. Enter the amount in ${ticker}, or wait for the price.`)};
+  }
   const exact = keptAmount({text: entry.text, fiat: entry.fiat, kept});
   if (!exact) return checkEntry(entry);
   // Another route can count in fewer places: cut, never rounded up.

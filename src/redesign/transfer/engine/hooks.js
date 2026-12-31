@@ -122,16 +122,18 @@ export function useQuotes({source, target, estimateSource, amount, rate}) {
   const key = source && target?.isConversion && target.routes.length ? `${sourceKey(source)}|${target.id}|${target.currencyId}|${target.networkId}` : null;
   const input = useRef(null);
   input.current = {source, target, estimateSource, rate};
-  const [quotes, setQuotes] = useState(null);
+  const [made, setMade] = useState(null);
   useEffect(() => {
-    if (!key) {
-      setQuotes(null);
-      return undefined;
-    }
-    const made = createQuotes(input.current);
-    setQuotes(made);
-    return () => made.close();
+    if (!key) return undefined;
+    const value = createQuotes(input.current);
+    setMade({key, value});
+    return () => {
+      value.close();
+      setMade(now => (now?.value === value ? null : now));
+    };
   }, [key]);
+  // The estimates of another source or target are gone at once, not a render later.
+  const quotes = made?.key === key ? made.value : null;
   useEffect(() => {
     quotes?.setAmount(amount);
   }, [quotes, amount]);
@@ -155,10 +157,13 @@ export function useNetworkFee({source, target, route}) {
   const kind = chosenFeeKind({source, target, route});
   const key = kind ? `${kind}|${sourceKey(source)}|${minGasPriceGwei}` : null;
   const {value, loading, problem, retry} = useLoaded(key, () => loadFeeQuote({kind, source, minGasPriceGwei}));
-  const [picked, setPicked] = useState({key: null, choice: DEFAULT_CHOICE});
-  const choice = picked.key === key ? picked.choice : DEFAULT_CHOICE;
-  const choose = useCallback(next => setPicked({key, choice: next}), [key]);
-  return {kind, quote: value, choice, choose, fee: feeOfChoice(value, choice), loading, problem, retry};
+  const [picked, setPicked] = useState({key: null, choice: DEFAULT_CHOICE, quote: null});
+  const own = picked.key === key;
+  const choice = own ? picked.choice : DEFAULT_CHOICE;
+  const quote = (own ? picked.quote : null) ?? value;
+  // now: the rates that the user chose from, when they are newer than the ones of here (a review that was prepared again).
+  const choose = useCallback((next, now = null) => setPicked({key, choice: next, quote: now}), [key]);
+  return {kind, quote, choice, choose, fee: feeOfChoice(quote, choice), loading, problem, retry};
 }
 
 // Prepares the review of a form (review.js prepareReview) and keeps the newest one.

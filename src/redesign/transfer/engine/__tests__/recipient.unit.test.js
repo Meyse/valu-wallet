@@ -102,7 +102,7 @@ describe('a scanned code', () => {
   const read = raw => readCode(raw, getState());
 
   it('an address, and a payment with an amount', () => {
-    expect(read(SHOP)).toEqual({type: 'payment', address: SHOP, coinId: null, amount: null, note: null, notice: null});
+    expect(read(SHOP)).toEqual({type: 'payment', address: SHOP, coinId: null, amount: null, note: null, notice: null, networkId: null});
     expect(read(`bitcoin:${BECH}?amount=0.00015`)).toMatchObject({type: 'payment', coinId: 'BTC', address: BECH, amount: '0.00015'});
   });
   it('a link of an app goes to the request sheets', () => {
@@ -124,6 +124,12 @@ describe('a scanned code', () => {
     patchState({authentication: {...getState().authentication, activeAccount: {...activeAccount, testnetOverrides: {}}}});
     const code = writeRequest(id, system_id, display_name, display_ticker, 'LQTpS3VaYTjCr4s9Y1t5zbeY26zevf7Fb3', '1.5', null, null, 'Lunch', true);
     expect(read(code)).toMatchObject({type: 'add-coin', coinId: 'LTC', amount: '1.5'});
+  });
+  it('a payment code can name another network of the coin: the request then says which', () => {
+    const {id, system_id, display_name, display_ticker} = VRSCTEST;
+    const code = system => writeRequest(id, system, display_name, display_ticker, SHOP, '1.5', null, null, 'Lunch', true);
+    expect(read(code(system_id))).toMatchObject({type: 'payment', notice: null, networkId: null});
+    expect(read(code(TOKEN))).toMatchObject({type: 'payment', coinId: 'VRSCTEST', amount: '1.5', networkId: TOKEN, notice: expect.stringContaining('Check the network before you send.')});
   });
   it('a private address with a mistake is no address', () => {
     expect(read(`${PRIVATE.slice(0, -1)}${PRIVATE.endsWith('q') ? 'p' : 'q'}`)).toMatchObject({type: 'problem'});

@@ -53,6 +53,9 @@ describe('the coin amount', () => {
   it('a switch to money and back never changes the coin amount, until the user edits', () => {
     const rate = 0.22852;
     const check = entry => checkAmount({coin: VRSC, channel: 'vrpc.R.i', balance: '1', rate, ...entry});
+    // Without a price money waits, also with exact coins behind it: its digits never count as coins.
+    expect(check({text: '0.5', fiat: true, rate: null, kept: {amount: '1', text: '0.5'}})).toMatchObject({amount: '', valid: false, problem: {message: expect.stringContaining('price')}});
+    expect(check({text: '', fiat: true, rate: null}).problem).toBeNull();
     const money = switchUnit({text: '1', fiat: false, rate, decimals: 8});
     // $0.22852 shows as $0.23, which alone would be 1.0064 coins: more than the balance.
     expect(money.text).toBe('0.23');
@@ -64,6 +67,7 @@ describe('the coin amount', () => {
     const dust = switchUnit({text: '0.001', fiat: false, rate, decimals: 8});
     expect(dust.text).toBe('0');
     expect(check(dust)).toMatchObject({amount: '0.001', valid: true});
+    expect(check({...dust, rate: null}).valid).toBe(false);
     // A route with fewer decimals cuts it.
     expect(checkAmount({coin: ETH, channel: 'eth', balance: '1', rate, isConversion: true, ...switchUnit({text: '0.123456789', fiat: false, rate, decimals: 18})}).amount).toBe('0.12345678');
   });

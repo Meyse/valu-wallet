@@ -22,7 +22,7 @@ import {ownTitle, sourceTitle} from './words';
 const toneOf = level => (level === 'danger' ? 'danger' : level === 'warning' ? 'warning' : undefined);
 
 export default function ConvertPage({navigation}) {
-  const {convert, mode, setMode, onClose, setJob, labelOf, scanFor} = useTransfer();
+  const {convert, entry, mode, setMode, onClose, setJob, labelOf, scanFor} = useTransfer();
   const {source, target, network, route, quotes, check, money, hidden, fiat, fee, recipient, isLaunch} = convert;
   const styles = useStyles();
   const cramped = useCramped();
@@ -35,6 +35,15 @@ export default function ConvertPage({navigation}) {
   const close = useCallback(() => setSheet(null), []);
   const asset = convert.assets.find(a => a.id === source?.coin.id) ?? null;
   const ticker = source?.coin.display_ticker ?? '';
+
+  // This page shows the coin: from now on it is the one of this conversion (form.js).
+  useEffect(() => {
+    convert.hold();
+  }, [source?.channel, source?.coin.id]); // eslint-disable-line react-hooks/exhaustive-deps -- holds it once; a held one stays
+  // Before a launch, with none of the coins that the launch takes: the user chooses what to pay with.
+  useEffect(() => {
+    if (entry.payWith && !source) setSheet('coin');
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the page opens
 
   // A coin before its launch that is on several networks: the sheet asks which one, once.
   const {askNetwork, networkAsked} = convert;
@@ -81,12 +90,13 @@ export default function ConvertPage({navigation}) {
   const height = useLaunchHeight(isLaunch ? route?.launchDefinition : null);
   const launch = isLaunch ? launchFacts(route?.launchDefinition, {height}) : null;
 
-  const toName = convert.to ? convert.to.label ?? labelOf(convert.to.text) ?? (recipient.name || shortAddress(convert.to.text)) : null;
+  const toName = convert.to ? labelOf(convert.to.text, recipient.address) ?? (recipient.name || shortAddress(convert.to.text)) : null;
   const toOwn = convert.to ? convert.own.find(o => o.address === convert.to.text) : convert.self;
   const to = toOwn ? `You, ${ownTitle(toOwn, convert.own)}` : toName ?? 'Choose';
   const usable = width - (cramped ? 80 : 210);
   const problem = check.problem?.message ?? (quotes.status === 'failed' ? quotes.problem?.message : null) ?? (convert.to || toOwn ? (recipient.checking ? null : recipient.problem?.message) : null);
-  const receiveText = isLaunch ? null : quotes.output == null ? null : estimateText(quotes.output);
+  const receiveText = isLaunch || !network || quotes.output == null ? null : estimateText(quotes.output);
+  const receiveFiat = receiveText ? money.textOf(quotes.output, network.coinId) : null;
 
   return (
     <TransferPage
@@ -145,7 +155,7 @@ export default function ConvertPage({navigation}) {
           </View>
           <Chip leading={network ? <Logo of={network} size={28} /> : null} label={network?.ticker ?? target?.ticker ?? 'Choose coin'} trailing={<LineIcon name="cd" size={18} />} onPress={() => setSheet('target')} accessibilityLabel={`You receive ${network?.ticker ?? 'nothing yet'}. Choose a coin`} testID="transfer-receive-coin" />
         </View>
-        {receiveText && money.textOf(quotes.output, network.coinId) ? <Text style={[type.bodySmall, styles.quiet]}>{money.textOf(quotes.output, network.coinId)}</Text> : null}
+        {receiveFiat ? <Text style={[type.bodySmall, styles.quiet]}>{receiveFiat}</Text> : null}
       </Card>
       {cramped ? null : <Message testID="transfer-convert-error">{problem}</Message>}
       {quotes.status === 'failed' ? <TextButton label="Try again" center onPress={quotes.retry} testID="transfer-estimate-retry" /> : null}
@@ -201,7 +211,7 @@ export default function ConvertPage({navigation}) {
         onUse={takeAmount}
       />
       <EstimateSheet visible={sheet === 'estimate'} onClose={close} />
-      <ToSheet visible={sheet === 'to'} onClose={close} onDismiss={() => next.dismissed('to')} convert={convert} scanned={scanned} onScan={scan} label={labelOf} />
+      <ToSheet visible={sheet === 'to'} onClose={close} onDismiss={() => next.dismissed('to')} convert={convert} scanned={scanned} onScan={scan} />
     </TransferPage>
   );
 }

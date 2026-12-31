@@ -130,7 +130,9 @@ export const checkMemo = memo => {
 // ---------- scanned codes ----------
 
 export const SCAN = Object.freeze({
-  PAYMENT: 'payment', // {address, coinId, amount, note, notice}: a bare address has coinId null
+  // {address, coinId, amount, note, notice, networkId}: a bare address has coinId null. networkId: the request
+  // names a network that is not the coin's own (notice says so); the user chooses where it arrives.
+  PAYMENT: 'payment',
   LINK: 'link', // a request of an app or an invoice: the request sheets open it ({url})
   ADD_COIN: 'add-coin', // {coinId, amount, message}: the coin is not in this wallet yet
   PROBLEM: 'problem', // {problem}
@@ -166,17 +168,19 @@ export const readCode = (raw, state) => {
   }
   const address = String(request.address ?? '').trim();
   if (request.coinObj == null) {
-    return addressTypeOf(address) ? {type: SCAN.PAYMENT, address, coinId: null, amount: null, note: null, notice: null} : scanProblem(UNUSABLE);
+    return addressTypeOf(address) ? {type: SCAN.PAYMENT, address, coinId: null, amount: null, note: null, notice: null, networkId: null} : scanProblem(UNUSABLE);
   }
   if (!request.coinObj.apps?.wallet) return scanProblem(`This wallet can’t send ${request.coinObj.display_ticker}.`);
   const amount = request.amount?.isGreaterThan?.(0) ? request.amount.toFixed() : null;
+  const notice = networkNotice(request.coinObj, request.system);
   return {
     type: SCAN.PAYMENT,
     address,
     coinId: request.coinObj.id,
     amount,
     note: request.note || null,
-    notice: networkNotice(request.coinObj, request.system),
+    notice,
+    networkId: notice ? request.system : null,
   };
 };
 

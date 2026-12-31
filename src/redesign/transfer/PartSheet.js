@@ -3,10 +3,12 @@ import React from 'react';
 import {View} from 'react-native';
 import {Text} from '../components/Text';
 import {SheetDragArea, SheetFrame, SheetScroll} from '../components/Sheet';
+import {IconButton} from './ui';
 import ValuButton, {PairRow, pairButton} from '../components/ValuButton';
 import {type} from '../theme/tokens';
 import {themedStyles} from '../theme/theme';
 
+// onBack: the sheet shows a step of its own, with a Back button before the title (iOS has no system Back).
 // step: a sheet that changes its content gives each content a name, so it starts at its top. buttons: [{label, onPress,
 // variant, disabled, loading, testID}]; alone it is blue, in a pair the first one is.
 export default function PartSheet({visible, onClose, onBack, onDismiss, title, step, buttons = [], children, testID}) {
@@ -15,7 +17,8 @@ export default function PartSheet({visible, onClose, onBack, onDismiss, title, s
   const Box = pair ? PairRow : View;
   return (
     <SheetFrame visible={visible} onClose={onClose} onBack={onBack} onDismiss={onDismiss} grabber fit cardStyle={styles.sheet} testID={testID}>
-      <SheetDragArea>
+      <SheetDragArea style={styles.top}>
+        {onBack ? <IconButton icon="back" label="Back" onPress={onBack} testID={`${testID}-back`} /> : null}
         <Text style={[type.titleSmall, styles.title]} accessibilityRole="header">
           {title}
         </Text>
@@ -36,7 +39,8 @@ export default function PartSheet({visible, onClose, onBack, onDismiss, title, s
 
 const useStyles = themedStyles(colors => ({
   sheet: {paddingTop: 8, paddingHorizontal: 20, paddingBottom: 24},
-  title: {color: colors.text, marginTop: 12, marginBottom: 16},
+  top: {flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 40, marginTop: 4, marginBottom: 8},
+  title: {color: colors.text, flexShrink: 1},
   scroll: {flexShrink: 1},
   content: {paddingBottom: 4},
   buttons: {gap: 8, marginTop: 20},

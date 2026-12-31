@@ -31,7 +31,8 @@ export default function SendRecipient({navigation}) {
     scanFor({take, onText});
     navigation.navigate(ROUTES.SCAN);
   };
-  const scanRecipient = () => scan((raw, state) => (send.source ? recipientFromCode(raw, {source: send.source, isConversion: !entry.coinId, state}) : recipientFromCode(raw, {source: {coin: {id: null}}, isConversion: true, state})), value => send.setRecipient(value, labelOf(value)));
+  // Once the coin is chosen, a request for another coin does not fit.
+  const scanRecipient = () => scan((raw, state) => recipientFromCode(raw, {source: send.source ?? {coin: {id: null}}, isConversion: !send.bound || !send.source, state}), send.setRecipient);
   const scanBook = kept => {
     setDraft(null);
     next.after('draft', () => scan((raw, state) => recipientFromCode(raw, {source: send.source ?? {coin: {id: null}}, isConversion: true, state}), value => setDraft({...kept, address: value})));
@@ -51,7 +52,7 @@ export default function SendRecipient({navigation}) {
       more={more}
       footer={<ValuButton label="Continue" onPress={go} disabled={!recipient.canContinue || !send.source || Boolean(nobody)} loading={recipient.checking} style={wide} testID="transfer-continue" />}
       testID="transfer-recipient">
-      <RecipientField text={text} onChange={value => send.setRecipient(value, null)} recipient={send.source ? recipient : NO_COIN(text)} route={entry.coinId ? send.route : null} onScan={scanRecipient} />
+      <RecipientField text={text} onChange={send.setRecipient} recipient={send.source ? recipient : NO_COIN(text)} route={entry.coinId ? send.route : null} onScan={scanRecipient} />
       {lists ? (
         <>
           {saved.length ? (
@@ -59,9 +60,9 @@ export default function SendRecipient({navigation}) {
               Saved
             </SectionTitle>
           ) : null}
-          {saved.length ? <SavedRows entries={saved.slice(0, SHOWN)} chosen={text} onPick={e => send.setRecipient(e.address, e.label)} /> : null}
+          {saved.length ? <SavedRows entries={saved.slice(0, SHOWN)} chosen={text} onPick={e => send.setRecipient(e.address)} /> : null}
           {own.length ? <SectionTitle>Your addresses</SectionTitle> : null}
-          {own.length ? <OwnRows own={own} chosen={text} onPick={o => send.setRecipient(o.address, null)} /> : null}
+          {own.length ? <OwnRows own={own} chosen={text} onPick={o => send.setRecipient(o.address)} /> : null}
         </>
       ) : recipient.state === 'valid' ? (
         <View style={styles.found}>
@@ -83,7 +84,7 @@ export default function SendRecipient({navigation}) {
         entries={saved}
         chosen={text}
         onPick={e => {
-          send.setRecipient(e.address, e.label);
+          send.setRecipient(e.address);
           setSavedOpen(false);
         }}
         onEdit={value => {
@@ -91,7 +92,7 @@ export default function SendRecipient({navigation}) {
           next.after('saved', () => setDraft(value));
         }}
       />
-      <AddressSheet draft={draft} onChange={setDraft} onClose={() => setDraft(null)} onScan={scanBook} onDismiss={() => next.dismissed('draft')} />
+      <AddressSheet draft={draft} onChange={setDraft} onClose={() => setDraft(null)} onScan={scanBook} onDismiss={() => next.dismissed('draft')} onChanged={(before, after) => before === text && send.setRecipient(after)} />
     </TransferPage>
   );
 }

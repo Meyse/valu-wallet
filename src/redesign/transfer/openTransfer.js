@@ -9,7 +9,7 @@ export const TRANSFER_ROUTE = 'RedesignTransfer';
 //   mode           MODE.SEND | MODE.CONVERT
 //   coinId, cardId the coin (and its address) to start with
 //   identityAddress  only the addresses of this VerusID
-//   request        a scanned payment {address, coinId, amount, note, notice} (engine readCode)
+//   request        a scanned payment {address, coinId, amount, note, notice, networkId} (engine readCode)
 //   targetCurrencyId, payWith   convert: the coin to receive, and the ids it accepts, best first
 // }
 const entries = new Map();
