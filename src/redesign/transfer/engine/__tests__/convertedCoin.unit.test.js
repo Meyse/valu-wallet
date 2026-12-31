@@ -9,6 +9,10 @@ jest.mock('../../../../actions/actions/intervals/dispatchers/lifecycleManager', 
 jest.mock('../../../../utils/web3/provider', () => ({
   getWeb3ProviderForNetwork: () => ({getContractInfo: async () => ({name: 'DAI Testnet', symbol: 'DAI', decimals: 18})}),
 }));
+jest.mock('react-native-svg', () => ({__esModule: true, default: () => null, SvgXml: () => null, Path: () => null}));
+jest.mock('../../../money/parts', () => ({CoinAvatar: () => null, MoneyIcon: () => null}));
+jest.mock('../../../accounts/AccountUi', () => ({GradientOutline: () => null}));
+jest.mock('../../../components/Sheet', () => ({SheetFrame: () => null, SheetDragArea: () => null, SheetScroll: () => null}));
 // The coin directory makes a client of its own for a system that it does not know.
 jest.mock('verusd-rpc-ts-client', () => ({
   VerusdRpcInterface: function VerusdRpcInterface() {

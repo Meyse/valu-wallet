@@ -7,6 +7,7 @@ import {
 } from '../../../../../utils/api/channels/vrpc/callCreators';
 import {satsToCoins} from '../../../../../utils/math';
 import {standardizeVrpcTxObj} from '../../../../../utils/standardization/standardizeTxObj';
+import {paysReserveTransfer} from '../../../../../utils/transactions/reserveTransfer';
 
 export const updateVrpcBalances = async (coinObj, channelId, {vrpcRefresh} = {}) => {
   const [, iAddress, systemId] = channelId.split('.');
@@ -91,8 +92,12 @@ export const updateVrpcTransactions = async (coinObj, channelId, {vrpcRefresh} =
     const key = `${txid}:${Boolean(mempool)}`;
     const previous = groupedDeltas.get(key);
 
+    // Only the spending rows name the outputs. A conversion shows as one also when another row is the last.
+    const earlier = previous?.delta.sent;
+    const keepsOutputs = !delta.sent && paysReserveTransfer(earlier);
+
     groupedDeltas.set(key, {
-      delta,
+      delta: keepsOutputs ? {...delta, sent: earlier} : delta,
       amount: previous ? previous.amount.plus(deltaValue) : deltaValue,
     });
   }

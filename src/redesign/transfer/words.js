@@ -22,6 +22,12 @@ const isEthereum = own => /^0x/i.test(own.address);
 // "Main address", or the address itself when more of that kind have no name.
 export const ownTitle = (own, all = []) => (!own ? null : own.name ?? (all.filter(o => !o.name && isEthereum(o) === isEthereum(own)).length > 1 ? shortAddress(own.address) : 'Main address'));
 
+// The user's own name for an address or a VerusID, from the address book: labelOf(address, name), or null.
+export const bookLabel = book => (...values) => {
+  const wanted = values.filter(Boolean).map(v => String(v).toLowerCase());
+  return (book ?? []).find(e => wanted.includes(String(e.address ?? '').trim().toLowerCase()))?.label ?? null;
+};
+
 export const coinText = (amount, ticker, hidden = false) => `${hidden ? HIDDEN : amountText(amount)} ${ticker}`;
 // A fee has up to 18 decimals. Eight show, rounded up: it never costs more than the text says.
 export const feeAmount = amount => amountText(new BigNumber(amount).decimalPlaces(8, BigNumber.ROUND_UP));

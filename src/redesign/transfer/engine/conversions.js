@@ -1,13 +1,18 @@
 // The conversions, and the transfers to another network, of the open profile: what Review showed (kept before the network
 // gets the payment) and what the chain says later. One record per transaction:
-//   {at, receipt, coin}
+//   {at, receipt, chain, coin}
 //   at       when the phone made the record, in ms
 //   receipt  the parts of the review that the transaction sheet shows (DoneHost.js sentTransaction), or null
+//   chain    what the chain says (conversionChain.js readConversions), or absent. The chain is right where the two differ
 //   coin     {currencyId, systemId, address, sent}: a coin that arrives at an own address and is not in the wallet yet
 //            (convertedCoin.js). sent: the network has the payment
 // No key and no signed transaction. The records are a help, never a check: a failed read or write stops nothing.
 import {changeConversionsForUser, loadConversionsForUser} from '../../../utils/asyncStore/conversionsStorage';
+import {ADDRESS_TYPE} from './addressType';
+import {ownAddresses} from './assets';
+import {ARRIVAL, readConversions} from './conversionChain';
 import {channelSystem, isVerusChannel} from './core';
+import {openSession, sessionIsOpen} from './session';
 
 // More than this is read from the chain again when the user looks at it.
 const KEEP = 200;
@@ -83,3 +88,57 @@ export const coinCameIn = (accountHash, txids) =>
     const known = txids.filter(txid => all[txid]?.coin);
     return known.length ? {...all, ...Object.fromEntries(known.map(txid => [txid, {...all[txid], coin: null}]))} : all;
   });
+
+// ---------- what the chain says ----------
+
+const AGAIN_MS = 30000;
+const readAt = new Map();
+// A conversion on its way is read again while its page is open, an older one less and less often, a settled one never.
+const isDue = (accountHash, txid, chain) => {
+  if (chain?.settled) return false;
+  const pause = chain?.time ? Math.max(AGAIN_MS, (Date.now() - chain.time * 1000) / 10) : AGAIN_MS;
+  return !(Math.abs(Date.now() - (readAt.get(`${accountHash}|${txid}`) ?? 0)) < pause);
+};
+
+// The record with the news. A coin that came to an own address and that the wallet does not have joins it, once: also on
+// a phone that did not make the conversion.
+const withChain = (record, {unread, ...chain}, systemId, own, state) => {
+  if (unread && record?.chain) return record;
+  const next = {at: chain.time ? chain.time * 1000 : Date.now(), receipt: null, ...record, chain};
+  if (record?.coin !== undefined || record?.receipt || chain.arrival !== ARRIVAL.PAID) return next;
+  const {kind, target, to} = chain.transfer;
+  const missing = kind === 'convert' && own.includes(to) && !hasCoin(state, target);
+  return {...next, coin: missing ? {currencyId: target, systemId, address: to, sent: false} : null};
+};
+
+// Reads the rows that the user sees: [{txid, systemId}]. One call after the other; without a connection the records stay
+// as they are. Never throws.
+let reading = Promise.resolve();
+export const followConversions = ({rows, getState}) => {
+  reading = reading
+    .then(async () => {
+      const session = openSession(getState());
+      if (!session) return;
+      const {accountHash} = session;
+      await openConversions(accountHash);
+      const chainOf = txid => getConversions(accountHash)[txid]?.chain;
+      const due = rows.filter(({txid}) => isDue(accountHash, txid, chainOf(txid)));
+      for (const systemId of new Set(due.map(r => r.systemId))) {
+        const txids = due.filter(r => r.systemId === systemId).map(r => r.txid);
+        txids.forEach(txid => readAt.set(`${accountHash}|${txid}`, Date.now()));
+        const own = ownAddresses(getState(), {addressType: ADDRESS_TYPE.VERUS}).map(o => o.address);
+        const named = Object.assign({}, ...txids.map(txid => chainOf(txid)?.names));
+        const found = await readConversions({systemId, txids, named, own}).catch(() => ({}));
+        const state = getState();
+        if (!sessionIsOpen(state, {...session, sessionScoped: true})) return;
+        await changeConversions(accountHash, all => {
+          const news = Object.entries(found)
+            .map(([txid, chain]) => [txid, withChain(all[txid], chain, systemId, own, state)])
+            .filter(([txid, record]) => JSON.stringify(record) !== JSON.stringify(all[txid]));
+          return news.length ? {...all, ...Object.fromEntries(news)} : all;
+        });
+      }
+    })
+    .catch(() => {});
+  return reading;
+};

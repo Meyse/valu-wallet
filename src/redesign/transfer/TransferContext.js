@@ -29,6 +29,7 @@ import {
   wholeAddressType,
 } from './engine';
 import {canReach, holdSource, moveRecipient, networkKeyOf, pickConvertSource, pickSendNetwork, pickSendSource, pickTarget, sendNetwork, setRecipient, startState, takeRequest, typeForNetwork, withoutPrice} from './form';
+import {bookLabel} from './words';
 
 const TransferContext = createContext(null);
 export const useTransfer = () => useContext(TransferContext);
@@ -274,14 +275,7 @@ export function TransferProvider({entry, onClose, children}) {
   const convert = useConvert({entry, state, setConvert});
   const [job, setJob] = useState(null);
   const book = useSelector(s => s.addressBook?.addresses);
-  // The user's own name for an address, from the address book.
-  const labelOf = useCallback(
-    (...values) => {
-      const wanted = values.filter(Boolean).map(v => String(v).toLowerCase());
-      return (book ?? []).find(e => wanted.includes(String(e.address ?? '').trim().toLowerCase()))?.label ?? null;
-    },
-    [book],
-  );
+  const labelOf = useMemo(() => bookLabel(book), [book]);
   // What the scan page does with a code: {take, onText} (ScanAddress.js).
   const scan = useRef(null);
   const scanFor = useCallback(next => {

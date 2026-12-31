@@ -17,7 +17,7 @@ import {formatCrypto} from '../logic/balances';
 import {fonts, type} from '../theme/tokens';
 import {themedStyles, useColors} from '../theme/theme';
 import {CoinAvatar, MoneyIcon} from './parts';
-import {explorerUrl, fiatText, shortAddress, txDateTime, txSides} from './moneyLogic';
+import {explorerUrl, fiatText, shortAddress, STATUS_TEXT, txDateTime, txSides} from './moneyLogic';
 
 // Addresses and ids: the system's sans monospace, small enough for an R-address on one line.
 const MONO = Platform.select({ios: 'Menlo', default: 'monospace'});
@@ -25,11 +25,11 @@ const MONO = Platform.select({ios: 'Menlo', default: 'monospace'});
 function StatusBadge({status}) {
   const colors = useColors();
   const styles = useStyles();
-  const pending = status === 'pending';
+  const pending = status !== 'confirmed';
   return (
     <View style={[styles.badge, {backgroundColor: pending ? colors.fillPending : colors.fillConfirmed}]} testID="money-tx-sheet-status">
       <MoneyIcon name={pending ? 'statusPending' : 'statusOk'} />
-      <Text style={[type.labelSmall, {color: pending ? colors.highlight : colors.successSoft}]}>{pending ? 'Pending' : 'Confirmed'}</Text>
+      <Text style={[type.labelSmall, {color: pending ? colors.highlight : colors.successSoft}]}>{STATUS_TEXT[status]}</Text>
     </View>
   );
 }
@@ -50,7 +50,7 @@ function Row({label, value, copy, copyLabel, mono, testID}) {
 }
 
 // tx: a row of coinTransactions (moneyLogic.js). detail: the coin detail (useCoinDetail).
-// A payment that was sent just now (transfer/DoneHost.js) adds: tx.gets (what a conversion gives, in place of
+// A payment that was sent just now (transfer/DoneHost.js) and a conversion in the history (conversionRows.js) add: tx.gets (what a conversion gives, in place of
 // the value), tx.facts (rows {id, label, value} after To), tx.note (a line at the end), tx.fees (rows
 // {id, label, value}, in place of tx.fee) and tx.amountText: the amounts as its review showed them, to the last digit.
 export default function TxSheet({visible, onClose, tx, detail}) {

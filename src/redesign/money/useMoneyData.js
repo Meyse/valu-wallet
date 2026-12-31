@@ -1,6 +1,6 @@
 // Balances, prices and transactions of the Money screens. Same redux data and refresh calls as the
 // new Home (HomeScreen.js) and the old coin Overview: no new wallet logic.
-import {useCallback, useMemo} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useSyncExternalStore} from 'react';
 import {useFocusEffect} from '@react-navigation/native';
 import BigNumber from 'bignumber.js';
 import {useDispatch, useSelector, useStore} from 'react-redux';
@@ -22,11 +22,14 @@ import {extractLedgerData} from '../../utils/ledger/extractLedgerData';
 import {coinsList} from '../../utils/CoinData/CoinsList';
 import {rateFor, summarizeBalances} from '../logic/balances';
 import {assetPresentation, vrpcChain} from '../logic/assetPresentation';
-import {completeConvertedCoins} from '../transfer/engine/convertedCoin';
+import {ADDRESS_TYPE, completeConvertedCoins, followConversions, getConversions, openConversions, ownAddresses, subscribeConversions} from '../transfer/engine';
+import {conversionRow} from './conversionRows';
+import {bookLabel} from '../transfer/words';
 import {coinTransactions, historyState, isBridgedFromEthereum, moneyTotal, pendingOf, placesOf} from './moneyLogic';
 import {transactionChannels} from './transactionChannels';
 
 const POLL_MS = 15000;
+const ROWS_MS = 100;
 
 const VETH_IDS = new Set(
   Object.values(coinsList)
@@ -80,6 +83,41 @@ export function useMoneyOverview() {
   }, [coins, subWallets, balances, rates, currency, symbol, showBalance]);
 }
 
+// What is known of the conversions of the open profile, and the names for their receivers. onRow(tx): this row is on the
+// screen. follow(): reads the rows that were on the screen, only the ones that are not complete yet.
+function useConversions() {
+  const store = useStore();
+  const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash ?? null);
+  const records = useSyncExternalStore(subscribeConversions, () => getConversions(accountHash));
+  const own = useObjectSelector(state => ownAddresses(state, {addressType: ADDRESS_TYPE.VERUS}));
+  const book = useSelector(state => state.addressBook?.addresses);
+  const labelOf = useMemo(() => bookLabel(book), [book]);
+  const seen = useRef(new Map());
+  const timer = useRef(null);
+  useEffect(() => {
+    openConversions(accountHash);
+    const rows = seen.current;
+    return () => rows.clear();
+  }, [accountHash]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const follow = useCallback(() => {
+    if (!seen.current.size) return;
+    followConversions({rows: [...seen.current.values()], getState: store.getState}).then(() => completeConvertedCoins({getState: store.getState, dispatch: store.dispatch}));
+  }, [store]);
+  const onRow = useCallback(
+    tx => {
+      const systemId = tx.place?.channel?.split('.')[2];
+      if (!tx.txid || !systemId || seen.current.has(tx.txid)) return;
+      seen.current.set(tx.txid, {txid: tx.txid, systemId});
+      // The rows of one screen go together.
+      clearTimeout(timer.current);
+      timer.current = setTimeout(follow, ROWS_MS);
+    },
+    [follow],
+  );
+  return {records, own, labelOf, onRow, follow};
+}
+
 // Coin detail: header numbers, the places with funds and the transaction list of one coin.
 export function useCoinDetail(coinId) {
   const dispatch = useDispatch();
@@ -112,6 +150,9 @@ export function useCoinDetail(coinId) {
       .map(channel => state.errors?.[API_GET_TRANSACTIONS]?.[channel]?.[coinId] != null),
   );
 
+  const conversions = useConversions();
+  const {follow} = conversions;
+
   // On focus and every 15 s while the screen shows: the wallet's refresh skips this screen (it
   // follows the old UI's active coin). Each call still waits for expired data (needs_update), an
   // open channel and no request in flight, so data refreshes at the wallet's own pace and a failed
@@ -123,13 +164,15 @@ export function useCoinDetail(coinId) {
         const state = store.getState();
         const channels = transactionChannels(state, coinId);
         if (channels.length) updateWalletData(state, dispatch, channels, coinId, API_GET_TRANSACTIONS).catch(() => {});
+        follow();
       };
       tick();
       const timer = setInterval(tick, POLL_MS);
       return () => clearInterval(timer);
-    }, [coinId, dispatch, store]),
+    }, [coinId, dispatch, store, follow]),
   );
 
+  const {records, own, labelOf, onRow} = conversions;
   return useMemo(() => {
     if (!coin) return null;
     const look = assetPresentation(coin);
@@ -139,7 +182,8 @@ export function useCoinDetail(coinId) {
     const bridged = isBridgedFromEthereum(coin, VETH_IDS);
     const history = historyState(txLists, txErrors);
     // The place of each transaction list (same filter as txLists).
-    const txPlaces = places.filter((_, i) => subWallets[i].api_channels?.[API_GET_TRANSACTIONS] != null);
+    const txPlaces = places.map((p, i) => ({...p, channel: subWallets[i].api_channels?.[API_GET_TRANSACTIONS]})).filter(p => p.channel != null);
+    const rows = history === 'rows' ? coinTransactions(txLists, undefined, txPlaces) : [];
     return {
       coin,
       ...look,
@@ -155,8 +199,10 @@ export function useCoinDetail(coinId) {
       bridged,
       // 'rows' | 'empty' | 'loading' | 'error'
       history,
-      transactions: history === 'rows' ? coinTransactions(txLists, undefined, txPlaces) : [],
+      transactions: rows.map(row => conversionRow(row, records[row.txid], {coin, own, labelOf, hidden: !showBalance})),
+      // A row that is on the screen: its conversion is read from the chain.
+      onRow,
       explorerSystemId: explorerSystemId(coin),
     };
-  }, [coin, subWallets, balances, mainAddress, rate, symbol, showBalance, txLists, txErrors]);
+  }, [coin, subWallets, balances, mainAddress, rate, symbol, showBalance, txLists, txErrors, records, own, labelOf, onRow]);
 }
