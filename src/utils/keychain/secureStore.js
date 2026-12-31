@@ -1125,17 +1125,18 @@ class SecureStore {
 
   // preferredKey: an entry to return instead of `accountHash` when it exists (the one Face ID
   // entry of the redesign). One read, one prompt. Returns {password, key}.
-  async getPasswordEntryFromBiometricVault(accountHash, preferredKey = null) {
+  // promptTitle: the text of the prompt; undefined keeps the default of getBiometricCredential.
+  async getPasswordEntryFromBiometricVault(accountHash, preferredKey = null, promptTitle = undefined) {
     return this.withStoreMutationLock(() =>
-      this._getPasswordFromBiometricVaultUnlocked(accountHash, preferredKey),
+      this._getPasswordFromBiometricVaultUnlocked(accountHash, preferredKey, promptTitle),
     );
   }
 
-  async _getPasswordFromBiometricVaultUnlocked(accountHash, preferredKey = null) {
+  async _getPasswordFromBiometricVaultUnlocked(accountHash, preferredKey = null, promptTitle = undefined) {
     await this.recoverTransitionUnlocked();
     await this.loadStoredFlagsUnlocked();
 
-    const bioCred = await getBiometricCredential();
+    const bioCred = await getBiometricCredential(promptTitle);
 
     if (bioCred == null) throw new Error("No biometric credential found in keychain");
 

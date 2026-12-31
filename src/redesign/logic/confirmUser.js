@@ -104,7 +104,7 @@ async function ask({reason, askPassword, d}) {
   if (account.biometry && (await d.getSupportedBiometryType().catch(() => null))?.biometry) {
     let password = null;
     try {
-      password = (await d.getUnlockBiometricPassword(account.accountHash, reason))?.password ?? null;
+      password = (await d.getUnlockBiometricPassword(account.accountHash, reason, {androidPrompt: reason}))?.password ?? null;
     } catch (e) {
       const code = String(e?.code ?? '');
       // First: a store that is gone is no cancel, whatever its text says.

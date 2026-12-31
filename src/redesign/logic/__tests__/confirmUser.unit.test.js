@@ -60,7 +60,7 @@ describe('Face ID or fingerprint', () => {
   it('confirms, with the words of the caller, and gives no password back', async () => {
     const answer = await confirmUser({reason: 'Confirm the change', askPassword: askNever});
     expect(answer).toEqual({status: 'confirmed', reason: null});
-    expect(mockBio).toHaveBeenCalledWith('a', 'Confirm the change');
+    expect(mockBio).toHaveBeenCalledWith('a', 'Confirm the change', {androidPrompt: 'Confirm the change'});
     expect(JSON.stringify(answer)).not.toContain(PASSWORD);
   });
 
