@@ -359,7 +359,10 @@ const build = async ({request, state, session, account, to, memo, made}) => {
   };
   const maybeSent = await maybeSentBefore(review, state);
   if (maybeSent.length) {
-    notices.unshift(notice(NOTICE.MAYBE_SENT, 'A payment to this address may have been sent already. Check your transaction history before you send again.', 'danger', true));
+    const again = conversion
+      ? `A conversion of ${payCurrency.ticker} may have been sent already. Check your transaction history before you convert again.`
+      : 'A payment to this address may have been sent already. Check your transaction history before you send again.';
+    notices.unshift(notice(NOTICE.MAYBE_SENT, again, 'danger', true));
   }
   return {review: deepFreeze(review), maybeSent};
 };

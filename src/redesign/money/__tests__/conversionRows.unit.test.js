@@ -170,7 +170,7 @@ it('to another network: in a block is all that this chain knows', async () => {
   expect(await shown()).toMatchObject({status: 'block', note: 'In a block. This wallet cannot see when the coins arrive on Ethereum (testnet).'});
 });
 
-it('asks at most three times for a whole list, and never again for what is complete', async () => {
+it('three calls for some conversions together, and never again for what is complete', async () => {
   await follow('toBob', 'toDai', 'toNative');
   expect(mockAsked.map(batch => batch.filter(cmd => cmd === 'getrawtransaction').length)).toEqual([3, 3, 3]);
   later(3600000);
@@ -209,7 +209,7 @@ it('offline: what the phone kept at Confirm shows, and what the chain said befor
   expect((await page())('toBob').status).toBe('confirmed');
 });
 
-it('the page of a coin with 20 conversions: the rows on the screen are read in three calls, and the open sheet follows', async () => {
+it('the page of a coin with 20 conversions: the rows on the screen are read in small groups, and the open sheet follows', async () => {
   jest.useFakeTimers({doNotFake: ['setImmediate', 'nextTick', 'Date']});
   const {toDai, toDaiImport} = transactions;
   const ids = Array.from({length: 20}, (_, i) => (i + 1).toString(16).padStart(64, '0'));
@@ -241,8 +241,9 @@ it('the page of a coin with 20 conversions: the rows on the screen are read in t
   await act(async () => rows()[0].props.onPress());
   const sheet = () => tree.root.findAll(n => n.type === 'Text').map(n => n.children.filter(c => typeof c === 'string').join(''));
   await pass(200);
-  // The rows, then the export and the names of two coins, then the import. These rows share their export and import.
-  expect(mockAsked.map(batch => batch.length)).toEqual([rows().length, 3, 1]);
+  // Five rows at a time, then the export and the names of two coins, then the import (these rows share both).
+  expect(rows()).toHaveLength(12);
+  expect(mockAsked.map(batch => batch.length)).toEqual([5, 3, 1, 5, 1, 1, 2, 1, 1]);
   expect(said()).toMatch(/^Conversion to DAI, .*, −1\.00035 VRSCTEST$/);
   expect(sheet()).toEqual(expect.arrayContaining(['Confirmed', 'You paid', '−1 VRSCTEST', '+0.53691128 DAI via Bridge.vETH', 'You, Main address', 'Conversion fee', 'Network fee', 'Arrived']));
   const before = mockAsked.length;

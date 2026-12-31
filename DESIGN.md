@@ -1133,7 +1133,7 @@ money rules are in its `engine/`, and the pages never repeat them.
 - While a send runs: no X, no Back, no drag; after 20 s a line says that it still
   runs. "Status unknown" has no second try, only "Open history". It also shows when
   a lock takes a payment away from its page on the way to the network.
-- The same payment after an unknown result asks "Send again?" first, also after the app was closed or killed, until the
+- The same payment after an unknown result asks "Send again?" first (the same pair of coins: "Convert again?"), also after the app was closed or killed, until the
   history shows the first one in a block (`engine/unclear.js`).
 - History of a coin (`money/conversionRows.js`): a conversion says "Conversion to DAI", and "for Bob" when somebody else
   gets it; a transfer says "Sent to Bob on Ethereum". Never "Sent to" the user's own address. Its sheet is the one that

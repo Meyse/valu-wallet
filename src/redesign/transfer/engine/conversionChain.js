@@ -1,7 +1,7 @@
 // What the chain says about a conversion or a transfer to another network. The transaction holds a reserve transfer: what
 // is paid, for which coin, to whom. The network collects the transfers of some blocks in an export, and the import that
 // spends the export pays the coins. The public servers do not answer getimports, so this file follows the spent outputs:
-// transaction, export, import. Three transactions for one that is complete, in at most three calls for a whole list.
+// transaction, export, import. Three transactions for one that is complete, in three calls for all that are asked together.
 import BigNumber from 'bignumber.js';
 import {
   GetCurrencyRequest,

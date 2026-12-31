@@ -136,3 +136,33 @@ it('a removed profile leaves nothing for the next one with its name', async () =
   start();
   expect(await warns()).toBe(false);
 });
+
+describe('a conversion', () => {
+  const convert = async ({to = app.TOKEN, amount = '2'} = {}) => {
+    const [source] = app.transferAssets(app.getState()).assets.find(a => a.id === 'VRSCTEST').ready;
+    const [target] = app.conversionTargets(source, app.PATHS).find(t => t.currencyId === to).networks;
+    const made = await app.prepareReview({source, target, route: target.routes[0], amount, recipient: app.MINE, estimateSource: app.estimateSource(source)});
+    if (made.problem) throw new Error(made.problem.message);
+    return made.review;
+  };
+  const asks = made => made.notices.find(n => n.kind === 'maybe-sent')?.message ?? null;
+  const STORE = 'unclearPayments';
+
+  it('asks only for the same pair of coins, also with another amount, and speaks of a conversion', async () => {
+    app.chain.onSend = () => NO_ANSWER;
+    expect((await send(await convert())).status).toBe('unclear');
+    start();
+    expect(asks(await convert({to: app.BASKET}))).toBeNull();
+    expect(asks(await convert({amount: '1.5'}))).toBe('A conversion of VRSCTEST may have been sent already. Check your transaction history before you convert again.');
+    // A plain payment to the own address is another payment.
+    const [source] = app.transferAssets(app.getState()).assets.find(a => a.id === 'VRSCTEST').ready;
+    expect(asks((await app.prepareReview({source, ...app.ownNetworkSend(source), amount: '1', recipient: app.MINE})).review)).toBeNull();
+  });
+
+  it('an entry of an earlier version names no coin: every conversion from that coin still asks', async () => {
+    const {changeUnclearPaymentsForUser} = require('../../../../utils/asyncStore/unclearPaymentsStorage');
+    await changeUnclearPaymentsForUser('A', () => [{id: 'old', payment: [app.CHANNEL, app.SYSTEM, app.MINE.toLowerCase()].join('|'), txid: 'ab'.repeat(32)}]);
+    expect([...mockDisk.keys()].join()).toContain(STORE);
+    for (const to of [app.TOKEN, app.BASKET]) expect(asks(await convert({to}))).toMatch(/conversion/);
+  });
+});

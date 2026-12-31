@@ -92,6 +92,7 @@ export const coinCameIn = (accountHash, txids) =>
 // ---------- what the chain says ----------
 
 const AGAIN_MS = 30000;
+const TOGETHER = 5;
 const readAt = new Map();
 // A conversion on its way is read again while its page is open, an older one less and less often, a settled one never.
 const isDue = (accountHash, txid, chain) => {
@@ -111,7 +112,8 @@ const withChain = (record, {unread, ...chain}, systemId, own, state) => {
   return {...next, coin: missing ? {currencyId: target, systemId, address: to, sent: false} : null};
 };
 
-// Reads the rows that the user sees: [{txid, systemId}]. One call after the other; without a connection the records stay
+// Reads the rows that the user sees: [{txid, systemId}], some at a time: a server that takes no batch gets one request after
+// the other, so the first rows are ready first and the other reads of the wallet come in between. Without a connection the records stay
 // as they are. Never throws.
 let reading = Promise.resolve();
 export const followConversions = ({rows, getState}) => {
@@ -123,12 +125,15 @@ export const followConversions = ({rows, getState}) => {
       await openConversions(accountHash);
       const chainOf = txid => getConversions(accountHash)[txid]?.chain;
       const due = rows.filter(({txid}) => isDue(accountHash, txid, chainOf(txid)));
-      for (const systemId of new Set(due.map(r => r.systemId))) {
-        const txids = due.filter(r => r.systemId === systemId).map(r => r.txid);
+      while (due.length) {
+        const [{systemId}] = due;
+        const txids = due.filter(r => r.systemId === systemId).slice(0, TOGETHER).map(r => r.txid);
+        txids.forEach(txid => due.splice(due.findIndex(r => r.txid === txid), 1));
         txids.forEach(txid => readAt.set(`${accountHash}|${txid}`, Date.now()));
         const own = ownAddresses(getState(), {addressType: ADDRESS_TYPE.VERUS}).map(o => o.address);
-        const named = Object.assign({}, ...txids.map(txid => chainOf(txid)?.names));
-        const found = await readConversions({systemId, txids, named, own}).catch(() => ({}));
+        const named = Object.assign({}, ...Object.values(getConversions(accountHash)).map(record => record.chain?.names));
+        const found = await readConversions({systemId, txids, named, own}).catch(() => null);
+        if (!found) return;
         const state = getState();
         if (!sessionIsOpen(state, {...session, sessionScoped: true})) return;
         await changeConversions(accountHash, all => {

@@ -286,7 +286,7 @@ export default function Review({navigation}) {
         visible={asking != null}
         onClose={() => setAsking(null)}
         onDismiss={askGone}
-        title={asking?.kind === 'maybe-sent' ? 'Send again?' : 'Check this VerusID'}
+        title={asking?.kind === 'maybe-sent' ? (asking.review.mode === 'convert' ? 'Convert again?' : 'Send again?') : 'Check this VerusID'}
         buttons={[
           {label: 'Go back', onPress: () => setAsking(null), testID: 'transfer-ask-back'},
           {label: 'Continue', onPress: answer, testID: 'transfer-ask-continue'},
