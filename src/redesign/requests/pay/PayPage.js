@@ -56,7 +56,7 @@ export function PayPage(a) {
   const ready = quote && !quote.error ? quote : null;
   const cost = ready ? costRows(a, ready) : null;
   const less = ready ? shortfall(a, ready.facts) : null;
-  const before = paidBefore(request);
+  const before = paidBefore(request, loaded.lastPaid);
   const payee = payeeOf(a, ready);
   const ticker = option.coin.display_ticker;
   const tryAgain = () => {

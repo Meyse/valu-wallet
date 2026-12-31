@@ -841,18 +841,21 @@ function OpenRequest({navigation, route, hex: openedHex}) {
     // Under the result sheet of a flow the page has nothing left to press.
     if (!okay || flow?.done) return null;
     if (asksNewId) return newIdForm.button;
+    // The page shows for a moment while one small sheet makes room for the next: nothing to press from the tap on the
+    // confirm sheet to the result.
+    const covered = (working && !!confirm) || send.phase === 'done';
     if (shownPos == null) {
       const list = leadingInline();
       const last = list.length === steps.length;
       const first = list.length && !resume ? steps[0].type.button(argsOf(0)) : null;
       const word = typeof first === 'string' ? first : first?.label;
-      return {label: word ? (last ? word : `${word} and continue`) : 'Continue', disabled: first?.disabled, onPress: tapOverview, testID: 'request-confirm', loading: working && !confirm};
+      return {label: word ? (last ? word : `${word} and continue`) : 'Continue', disabled: first?.disabled || covered, onPress: tapOverview, testID: 'request-confirm', loading: working && !confirm};
     }
     const b = steps[shownPos].type.button(argsOf(shownPos));
     const words = typeof b === 'string' ? {label: b} : b;
     return {
       label: words.label,
-      disabled: words.disabled,
+      disabled: words.disabled || covered,
       onPress: words.onPress ?? (words.opens !== undefined ? () => openDetail(words.opens, nav) : () => tapStep(shownPos)),
       testID: 'request-confirm',
       loading: (working && !confirm) || !!words.loading,
