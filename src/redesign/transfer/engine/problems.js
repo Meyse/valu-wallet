@@ -25,7 +25,7 @@ export const PROBLEM = Object.freeze({
   EARLIER_SENT: 'earlier-sent', // an unclear payment of before turned out to be sent (txids)
   CHANGED: 'changed', // something changed since the review: prepare it again
   // The approval of a token went to Ethereum, the coins did not {approval, txids, cause}. approval:
-  // 'confirmed', 'sent', 'failed' or 'unclear' (web3/tokenApproval.js). cause: the kind of why.
+  // 'confirmed', 'sent', 'failed' or 'unclear' (web3/tokenApproval.js), of the last one that went out. cause: the kind of why.
   APPROVAL_SENT: 'approval-sent',
   REJECTED: 'rejected', // the network refused the transaction
   SESSION: 'session', // the wallet was locked or another profile opened
@@ -126,6 +126,6 @@ export const sendProblem = (error, context) => {
   return found.kind === PROBLEM.PREPARE ? problem(PROBLEM.SEND, COPY.send) : found;
 };
 
-// approval: {status, txids} of web3/tokenApproval.js. cause: the problem that stopped the transfer.
+// approval: {status, reset, txids} of web3/tokenApproval.js. cause: the problem that stopped the transfer.
 export const approvalProblem = (approval, cause, {ticker}) =>
-  problem(PROBLEM.APPROVAL_SENT, approvalSentMessage(approval.status, ticker), {approval: approval.status, txids: approval.txids, cause: cause.kind});
+  problem(PROBLEM.APPROVAL_SENT, approvalSentMessage(approval, ticker), {approval: approval.status ?? approval.reset, txids: approval.txids, cause: cause.kind});

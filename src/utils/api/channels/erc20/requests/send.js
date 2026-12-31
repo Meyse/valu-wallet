@@ -7,7 +7,7 @@ import { requestPrivKey } from "../../../../auth/authBox"
 import { BRIDGE_APPROVAL_ZERO_OUT_TOKENS, ETHERS, ETH_CONTRACT_ADDRESS } from "../../../../constants/web3Constants"
 import { cleanEthersErrorMessage } from "../../../../errors"
 import { sendWithBalanceCheck, signAndBroadcast } from "../../../../web3/sendWithBalanceCheck"
-import { createApprovalTracker, TOKEN_APPROVAL } from "../../../../web3/tokenApproval"
+import { APPROVAL_STEP, createApprovalTracker, TOKEN_APPROVAL } from "../../../../web3/tokenApproval"
 
 // The key comes from the open profile. After a switch it is the key of another wallet, which must never
 // pay for this review.
@@ -27,15 +27,15 @@ const approveToken = async (signer, contract, [spender, amount, options], {step,
       beforeSend,
       onBroadcast: id => {
         txid = id;
-        track(txid, TOKEN_APPROVAL.UNCLEAR);
+        track(step, txid, TOKEN_APPROVAL.UNCLEAR);
       },
     });
   } catch (e) {
     // The network refused it: it is not in a block and cost nothing.
-    if (txid && (e.code === 'INSUFFICIENT_FUNDS' || e.code === 'ACTION_REJECTED')) track(txid, null);
+    if (txid && (e.code === 'INSUFFICIENT_FUNDS' || e.code === 'ACTION_REJECTED')) track(step, txid, null);
     throw e;
   }
-  track(txid, TOKEN_APPROVAL.SENT);
+  track(step, txid, TOKEN_APPROVAL.SENT);
 
   let reply;
   try {
@@ -45,10 +45,10 @@ const approveToken = async (signer, contract, [spender, amount, options], {step,
     reply = {status: 0};
   }
   if (reply.status === 0) {
-    track(txid, TOKEN_APPROVAL.FAILED);
+    track(step, txid, TOKEN_APPROVAL.FAILED);
     throw new Error(failed);
   }
-  track(txid, TOKEN_APPROVAL.CONFIRMED);
+  track(step, txid, TOKEN_APPROVAL.CONFIRMED);
 };
 
 export const send = async (coinObj, activeUser, address, amount, passthrough) => {
@@ -169,13 +169,13 @@ export const sendBridgeTransfer = async (coinObj, [reserveTransfer, transferOpti
       // Some tokens require approval amount to be zero before approval is allowed
       if (BRIDGE_APPROVAL_ZERO_OUT_TOKENS.some(x => (x.toLowerCase() === coinObj.currency_id.toLowerCase()))) {
         await approveToken(signer, contract, [delegatorContractAddress, "0", approvalOptions], {
-          step: 'clear-token-approval', beforeSend, track,
+          step: APPROVAL_STEP.RESET, beforeSend, track,
           failed: "Zeroing out approval amount failed, please check your ETH balance.",
         });
       }
 
       await approveToken(signer, contract, [delegatorContractAddress, approvalAmount, approvalOptions], {
-        step: 'approve-token', beforeSend, track,
+        step: APPROVAL_STEP.APPROVE, beforeSend, track,
         failed: "Authorising ERC20 token spend failed, please check your balance.",
       });
     }

@@ -18,6 +18,7 @@ import {DEFAULT_ERC20_ABI} from '../../../../utils/constants/abi';
 import {VERUS_BRIDGE_DELEGATOR_ABI} from '../../../../utils/constants/abis/verusBridgeDelegatorAbi';
 import {VERUS_BRIDGE_DELEGATOR_MAINNET_CONTRACT} from '../../../../utils/constants/web3Constants';
 import {fromBase58Check, toIAddress} from 'verus-typescript-primitives';
+import {emptyForm, prepareAdvanced} from '../advanced';
 import {checkCustomFee, feeArrival, feeCost, feeOfChoice, feeWarning, loadFeeQuote} from '../fees';
 import {conversionTargets, ownNetworkSend, sendTarget} from '../routes';
 import {forgetUnclearForTests, prepareReview} from '../review';
@@ -204,6 +205,26 @@ describe('a fee from an older review', () => {
   });
 });
 
+describe('the advanced form on Ethereum', () => {
+  const form = more => ({...emptyForm(), address: SHOP, amount: '6', ...more});
+
+  it('"Receive as" with an Ethereum recipient and nothing else is no transfer: it is refused at that field', async () => {
+    const {review, problems} = await prepareAdvanced({source: usd, form: form({receiveAs: 'vETH'})});
+    expect(review).toBeUndefined();
+    expect(problems).toEqual({receiveAs: 'This payment stays on Ethereum. Clear this field, or enter a Verus address.'});
+    // Without it: a plain send, and ETH pays the fee.
+    const plain = await prepareAdvanced({source: usd, form: form()});
+    expect(plain.review).toMatchObject({kind: 'send', network: {crossChain: false}, fees: [{kind: 'network', ticker: 'ETH'}]});
+  });
+
+  it('a plain transfer never shows as one to another network', async () => {
+    const {target, route} = ownNetworkSend(usd);
+    const {review, problem} = await prepareReview({source: usd, target, route: {...route, crossChain: true}, amount: '6', recipient: SHOP});
+    expect(review).toBeUndefined();
+    expect(problem.kind).toBe('route');
+  });
+});
+
 describe('a token over the bridge', () => {
   // The bridge lists `coin` as the currency vETH, so that a send of it arrives on Verus.
   const overBridge = async (coin, amount) => {
@@ -294,6 +315,18 @@ describe('a token over the bridge', () => {
       world.onReceipt = () => 0;
       expect(await submitReview(review, {confirm: yes})).toMatchObject({status: 'refused', problem: {kind: 'approval-sent', approval: 'failed', message: 'The token approval failed and cost a network fee. The USDX was not sent.'}});
       expect(named()).toEqual(['approve']);
+    });
+
+    it.each([
+      ['the reset is in a block, the new approval fails', () => (world.onReceipt = n => (n === 1 ? 1 : 0)), 'failed', 'The old token approval was reset, but the new one failed. Both cost a network fee. The USDT was not sent.', ['approve', 'approve']],
+      ['the reset fails', () => (world.onReceipt = () => 0), 'failed', 'The reset of the old token approval failed and cost a network fee. The USDT was not sent.', ['approve']],
+      ['the reset is in a block, the network refuses the new approval', () => (world.refuses = () => world.sent.length === 1), 'confirmed', 'The old token approval was reset and cost a network fee. The new approval and the USDT were not sent.', ['approve']],
+      ['both are in a block, the network refuses the transfer', () => (world.refuses = () => world.sent.length === 2), 'confirmed', 'Two token approvals went through and cost network fees, but the USDT was not sent.', ['approve', 'approve']],
+    ])('USDT: %s', async (_, happens, approval, message, sent) => {
+      const review = await prepare(await overBridge(USDT, '2'));
+      happens();
+      expect(await submitReview(review, {confirm: yes})).toMatchObject({status: 'refused', problem: {kind: 'approval-sent', approval, message}});
+      expect(named()).toEqual(sent);
     });
 
     it('an approval that was refused cost nothing, and a lost transfer stays unclear', async () => {

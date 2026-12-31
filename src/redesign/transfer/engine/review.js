@@ -119,7 +119,8 @@ const prepareSimple = async ({request, state, account, to, memo}) => {
   mustMatch(sameAddress(result.resolvedToAddress ?? result.toAddress, to.address, ethereum));
   mustMatch(sameAddress(result.fromAddress, source.address, ethereum));
 
-  const feeCoinId = feeKind === FEE_KIND.ETH ? (coin.testnet ? 'GETH' : 'ETH') : isVerusChannel(channel) ? channelSystem(channel) : coin.id;
+  // The channel says which coin pays: on Ethereum always ETH, also for a token.
+  const feeCoinId = ethereum ? (coin.testnet ? 'GETH' : 'ETH') : isVerusChannel(channel) ? channelSystem(channel) : coin.id;
   const feeCurrency = currencyDisplay(feeCoinId);
   return {
     simple: true,
@@ -130,7 +131,7 @@ const prepareSimple = async ({request, state, account, to, memo}) => {
       kind: 'network',
       amount: result.likelyFee ?? result.fee,
       maximum: result.fee,
-      currencyId: feeKind === FEE_KIND.ETH ? ETH_CONTRACT_ADDRESS : isVerusChannel(channel) ? channelSystem(channel) : currencyIdOf(coin),
+      currencyId: ethereum ? ETH_CONTRACT_ADDRESS : isVerusChannel(channel) ? channelSystem(channel) : currencyIdOf(coin),
       coinId: feeCurrency.coinId,
       ticker: feeCurrency.ticker,
     }],
@@ -424,6 +425,8 @@ export const prepareReview = async (form, {getState = store.getState} = {}) => {
     if (request.memo && !memo) fail(PROBLEM.RECIPIENT, 'A memo goes only to a private address. Remove the memo or choose a private address.');
 
     const simple = !target.isConversion && !route.exportTo && !request.burn;
+    // A plain transfer stays on its network: a route that says something else is not what gets signed.
+    if (simple && route.crossChain) fail(PROBLEM.ROUTE, 'This transfer to another network is not possible. Check the fields and try again.');
     const made = await (simple ? prepareSimple : prepareTransfer)({request, state, account, to, memo});
     // The amount can only become smaller (the fee came out of it), and never zero.
     mustMatch(made.amount.isGreaterThan(0) && made.amount.isLessThanOrEqualTo(amount));

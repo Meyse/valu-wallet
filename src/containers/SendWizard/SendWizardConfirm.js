@@ -1021,7 +1021,7 @@ const SendWizardConfirm = () => {
           Alert.alert('Broadcast status unknown', e.ambiguousBroadcast === true ? e.message : BROADCAST_STATUS_UNKNOWN_MESSAGE);
         } else {
           const reason = e.message || 'Transaction failed';
-          Alert.alert('Error', approval ? `${approvalSentMessage(approval.status, sourceCoin.display_ticker)}\n\n${reason}` : reason);
+          Alert.alert('Error', approval ? `${approvalSentMessage(approval, sourceCoin.display_ticker)}\n\n${reason}` : reason);
         }
       }
     }

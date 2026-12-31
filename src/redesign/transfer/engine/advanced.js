@@ -82,6 +82,8 @@ export const checkAdvanced = ({source, form, blocklist = []}) => {
   if (form.preconvert && !isConversion) problems.convertTo = 'Choose the currency that has not launched yet.';
   if (text(form.via) && !isConversion) problems.convertTo = problems.convertTo ?? 'Choose what to convert to through this basket.';
   if (isEthereumChannel(source.channel) && !isConversion && text(form.exportTo) && !text(form.receiveAs)) problems.receiveAs = 'Choose what to receive it as.';
+  // The coin becomes another one only when it leaves Ethereum.
+  if (isEthereumChannel(source.channel) && !isConversion && text(form.receiveAs) && type === ADDRESS_TYPE.ETHEREUM) problems.receiveAs = 'This payment stays on Ethereum. Clear this field, or enter a Verus address.';
   return problems;
 };
 
