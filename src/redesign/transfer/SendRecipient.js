@@ -16,7 +16,7 @@ import {Chip, RadioMark, RecipientPill, SectionTitle} from './ui';
 const SHOWN = 4;
 
 export default function SendRecipient({navigation}) {
-  const {send, mode, setMode, onClose, entry, scanFor, labelOf} = useTransfer();
+  const {send, mode, setMode, onClose, entry, scanFor, labelOf, recipientMoved} = useTransfer();
   const {recipient} = send;
   const text = send.recipientText;
   const [savedOpen, setSavedOpen] = useState(false);
@@ -105,7 +105,7 @@ export default function SendRecipient({navigation}) {
           next.after('saved', () => setDraft(value));
         }}
       />
-      <AddressSheet draft={draft} onChange={setDraft} onClose={() => setDraft(null)} onScan={scanBook} onDismiss={() => next.dismissed('draft')} onChanged={(before, after) => before === text && send.setRecipient(after)} />
+      <AddressSheet draft={draft} onChange={setDraft} onClose={() => setDraft(null)} onScan={scanBook} onDismiss={() => next.dismissed('draft')} onChanged={recipientMoved} />
     </TransferPage>
   );
 }

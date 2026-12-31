@@ -699,6 +699,31 @@ describe('what stays, and what a change clears', () => {
     expect([spoken('transfer-amount-coin'), value('transfer-amount-field')]).toEqual(['Coin, BTC', '']);
   });
 
+  it('a chosen coin and its amount stay while another recipient is typed, letter by letter', async () => {
+    prices(RICH_COIN);
+    await toAmount();
+    await pickCoin(TOKEN);
+    await ui.keys('3');
+    await ui.press('transfer-amount-back');
+    await ui.press('transfer-to-clear');
+    for (let i = 1; i <= MINE.length; i += 1) await ui.type('transfer-to', MINE.slice(0, i));
+    await ui.press('transfer-continue');
+    expect([spoken('transfer-amount-coin'), value('transfer-amount-field')]).toEqual(['Coin, gold', '3']);
+  });
+
+  it('a coin page: after a switch to a token, a private recipient is paid with the coin of the page', async () => {
+    giveCard('dlight_private', PRIVATE, 3, 'Private');
+    await toAmount({mode: MODE.SEND, coinId: 'VRSCTEST'});
+    await pickCoin(TOKEN);
+    await ui.keys('1');
+    await ui.press('transfer-amount-back');
+    await ui.press('transfer-to-clear');
+    await ui.type('transfer-to', PRIVATE_SHOP);
+    await ui.press('transfer-continue');
+    expect(ui.text('transfer-from')).toContain('Private');
+    expect([spoken('transfer-amount-coin'), value('transfer-amount-field')]).toEqual(['Coin, VRSCTEST', '']);
+  });
+
   it('a coin page: a private recipient is paid from the private address, also when the public one holds more', async () => {
     giveCard('dlight_private', PRIVATE, 3, 'Private');
     await toAmount({mode: MODE.SEND, coinId: 'VRSCTEST'}, PRIVATE_SHOP);
@@ -734,6 +759,7 @@ describe('what stays, and what a change clears', () => {
   });
 
   it('a saved recipient that is changed or removed under Manage changes or leaves the payment too', async () => {
+    const MOVED = 'RTqQe58LSj2yr5CrwYFwcsAQ1edQwmrkUU';
     saved({label: 'Bob', address: SHOP}, {label: 'Carol', address: OTHER});
     const book = require('../../../actions/actions/addressBook/dispatchers/addressBook');
     jest.spyOn(book, 'updateAddressInBook').mockImplementation(async (id, entry) => {
@@ -750,11 +776,20 @@ describe('what stays, and what a change clears', () => {
       await ui.press('transfer-saved-sheet transfer-saved-0');
       await settle(1000);
     };
-    ui = await open({mode: MODE.SEND, coinId: 'VRSCTEST'});
+    ui = await open({mode: MODE.CONVERT, coinId: 'VRSCTEST'});
+    // The conversion goes to the same saved address.
+    await ui.press('transfer-receive-coin');
+    await ui.press(`transfer-target-${TOKEN}`);
+    await ui.press('transfer-convert-to');
+    await ui.press('transfer-to-someone');
+    await ui.press('transfer-to-sheet transfer-saved-0');
+    await ui.press('transfer-to-done');
+    expect(ui.text('transfer-convert-to')).toBe('To | Bob');
+    await ui.press('transfer-side-send');
     await ui.press('transfer-saved-0');
     await manage();
     await ui.type('transfer-address-label', 'Robert');
-    await ui.type('transfer-address-address', MINE);
+    await ui.type('transfer-address-address', MOVED);
     await ui.press('transfer-address-save');
     await settle(500);
     await ui.press('transfer-continue');
@@ -762,14 +797,19 @@ describe('what stays, and what a change clears', () => {
     await ui.keys('1');
     await ui.press('transfer-amount-continue');
     await settle(500);
-    expect(ui.text()).toContain(MINE);
+    expect(ui.text()).toContain(MOVED);
     await ui.press('transfer-review-back');
     await ui.press('transfer-amount-back');
+    await ui.press('transfer-side-convert');
+    expect(ui.text('transfer-convert-to')).toBe('To | Robert');
+    await ui.press('transfer-side-send');
     await manage();
     await ui.press('transfer-address-remove');
     await settle(500);
     expect(value('transfer-to')).toBe('');
     expect(ui.off('transfer-continue')).toBe(true);
+    await ui.press('transfer-side-convert');
+    expect(ui.text('transfer-convert-to')).toBe('To | You, Main address');
   });
 });
 

@@ -70,7 +70,7 @@ describe('the coin of a payment', () => {
     expect(setRecipient(filled, PRIVATE, {assets})).toMatchObject({source: hidden, text: '5'});
     expect(setRecipient(filled, BTC, {assets})).toEqual({...emptySend(), recipient: BTC});
     // The page of one coin has no other coin: the address is wrong, the amount stays.
-    expect(setRecipient(filled, BTC, {assets, oneCoin: true})).toMatchObject({source: vrsc, text: '5'});
+    expect(setRecipient(filled, BTC, {assets, pageCoin: 'VRSC'})).toMatchObject({source: vrsc, text: '5'});
   });
 });
 

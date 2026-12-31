@@ -6,12 +6,12 @@
 //   another address of the coin   keeps the entry; the network is asked again; a memo needs a private address
 //   another coin                  clears amount, memo, network and the scanned request
 //   another recipient             clears network, memo and the scanned request; a coin that cannot pay it is let
-//                                 go, with its amount
+//                                 go, with its amount. A text that is no whole address yet is no other recipient
 //   another target                clears amount and "To"
 //   another side                  nothing: Send and Convert each have their own form
 //   a new price, or none          nothing: an amount in money waits until there is a price (engine checkAmount)
 //   a new quote or fee            nothing here; Review shows it and asks again
-import {ADDRESS_TYPE, addressTypeOf, advancedFields, emptyForm, FIELD, isConversionChannel, isEthereumChannel, isPrivateChannel, isPrivateRecipient, isVerusChannel, MODE} from './engine';
+import {ADDRESS_TYPE, advancedFields, emptyForm, FIELD, isConversionChannel, isEthereumChannel, isPrivateChannel, isPrivateRecipient, isVerusChannel, MODE, wholeAddressType} from './engine';
 
 // kept: the exact coin amount behind a money entry (engine/amounts.js). It ends with the first edit.
 const EMPTY_AMOUNT = {text: '', fiat: false, kept: null};
@@ -50,7 +50,7 @@ const sameAddress = (a, b) => a != null && b != null && a.channel === b.channel 
 // Can this source pay that address at all, on its own network or over a bridge? An address that is not
 // complete says nothing yet: true.
 export const canReach = (source, address) => {
-  const type = addressTypeOf(address);
+  const type = wholeAddressType(address);
   if (!type) return true;
   if (type === ADDRESS_TYPE.PRIVATE) return isPrivateChannel(source.channel);
   if (type === ADDRESS_TYPE.GENERIC) return !isConversionChannel(source.channel) && !isPrivateChannel(source.channel);
@@ -71,8 +71,8 @@ export const pickSendSource = (send, source) => {
   return {...emptySend(), source, picked: true, ...(keep ? {recipient: send.recipient} : null)};
 };
 // Before the user chose a coin or typed an amount, the coin follows the recipient. assets: the coins to choose from.
-// oneCoin: the page of one coin opened the sheet, so there is no other to go to.
-export const setRecipient = (send, recipient, {assets = [], oneCoin = false} = {}) => {
+// pageCoin: the coin whose page opened the sheet. It is the one to go to, also when it cannot pay the recipient.
+export const setRecipient = (send, recipient, {assets = [], pageCoin = null} = {}) => {
   if (recipient === send.recipient) return send;
   // The amount of a scanned request goes with it.
   const next = {...send, ...(send.asScanned ? EMPTY_AMOUNT : null), recipient, networkId: null, note: null, scanNotice: null, askedNetworkId: null, asScanned: false, memo: ''};
@@ -81,7 +81,7 @@ export const setRecipient = (send, recipient, {assets = [], oneCoin = false} = {
   if (canReach(source, recipient)) return next;
   const other = assets.find(a => a.id === source.coin.id)?.ready.find(s => canReach(s, recipient));
   if (other) return {...next, source: other, picked: false};
-  return oneCoin ? next : {...next, source: null, picked: false, ...EMPTY_AMOUNT};
+  return pageCoin === source.coin.id ? next : {...next, source: null, picked: false, ...EMPTY_AMOUNT};
 };
 // A request that a scan in "To" read: the same payment as one from the Scan tab (startState), so its coin, amount and
 // network count too. assets has the coin of the request. An amount of before stays when the request names none.
@@ -132,6 +132,14 @@ export const sendNetwork = (networks, {networkId, recipient}) => {
   return networks.find(n => n.routes.some(r => r.addressType === type)) ?? own;
 };
 export const typeForNetwork = recipient => {
-  const type = addressTypeOf(recipient);
+  const type = wholeAddressType(recipient);
   return type === ADDRESS_TYPE.PRIVATE ? ADDRESS_TYPE.VERUS : type;
 };
+
+// A saved address was changed or removed ('') in the address book: both forms follow it. Without one a conversion goes
+// to the user.
+export const moveRecipient = (state, before, after, options) => ({
+  ...state,
+  send: state.send.recipient.trim() === before.trim() ? setRecipient(state.send, after, options) : state.send,
+  convert: state.convert.to?.text.trim() === before.trim() ? {...state.convert, to: after ? {text: after} : null} : state.convert,
+});

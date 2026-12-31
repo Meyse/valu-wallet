@@ -1,4 +1,5 @@
 // What kind of address a text is, and which kind a network takes.
+import {address as btcAddress} from 'bitgo-utxo-lib';
 import {ethers} from 'ethers';
 import {fromBase58Check} from 'verus-typescript-primitives';
 import {decodeSaplingAddress} from 'verus-typescript-primitives/dist/utils/sapling';
@@ -63,6 +64,20 @@ export const addressTypeOf = value => {
   // A private address with a mistake in it is no address of another kind.
   if (LOOKS_PRIVATE.test(text)) return null;
   return text.length >= 20 && text.length <= 256 && !/[\s@]/.test(text) ? ADDRESS_TYPE.GENERIC : null;
+};
+
+// The same, but null for a text that is no whole address yet: while an address is typed, its first letters look like
+// one of another kind. An address of a Bitcoin type proves itself with its checksum.
+const hasChecksum = text => [btcAddress.fromBase58Check, btcAddress.fromBech32].some(read => {
+  try {
+    return Boolean(read(text));
+  } catch (e) {
+    return false;
+  }
+});
+export const wholeAddressType = value => {
+  const type = addressTypeOf(value);
+  return type === ADDRESS_TYPE.GENERIC && !hasChecksum(clean(value)) ? null : type;
 };
 
 // What a coin sends to on its own network.

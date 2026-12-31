@@ -5,7 +5,6 @@ import {useSelector} from 'react-redux';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
 import {
   ADDRESS_TYPE,
-  addressTypeOf,
   checkAmount,
   currentSource,
   defaultSource,
@@ -25,8 +24,9 @@ import {
   useRecipient,
   useTargets,
   useTransferAssets,
+  wholeAddressType,
 } from './engine';
-import {canReach, holdSource, networkKeyOf, pickConvertSource, pickSendNetwork, pickSendSource, pickTarget, sendNetwork, setRecipient, startState, takeRequest, typeForNetwork, withoutPrice} from './form';
+import {canReach, holdSource, moveRecipient, networkKeyOf, pickConvertSource, pickSendNetwork, pickSendSource, pickTarget, sendNetwork, setRecipient, startState, takeRequest, typeForNetwork, withoutPrice} from './form';
 
 const TransferContext = createContext(null);
 export const useTransfer = () => useContext(TransferContext);
@@ -76,7 +76,7 @@ function useSend({entry, state, setSend}) {
   const {request, coinId, cardId, identityAddress} = entry;
   const {assets, hidden} = useTransferAssets({mode: MODE.SEND, identityAddress, scan: request});
   const money = useMoney();
-  const type = addressTypeOf(send.recipient);
+  const type = wholeAddressType(send.recipient);
   // The coins that can pay the recipient; a coin of the same network comes first.
   const fitting = useMemo(() => assets.filter(a => a.ready.some(s => canReach(s, send.recipient))), [assets, send.recipient]);
   const start = useMemo(() => {
@@ -149,7 +149,7 @@ function useSend({entry, state, setSend}) {
     askNetworks: () => setAsked(true),
     pickSource: next => setSend(s => pickSendSource({...s, source: s.source ?? source}, next)),
     pickNetwork: id => setSend(s => pickSendNetwork(s, id)),
-    setRecipient: to => setSend(s => setRecipient(s, to, {assets, oneCoin: Boolean(coinId)})),
+    setRecipient: to => setSend(s => setRecipient(s, to, {assets, pageCoin: coinId})),
     takeRequest: request => setSend(s => takeRequest(s, request, {assets})),
     setMemo: memo => update({memo}),
     ...amountTools({entry: send, source, rate, isConversion: false, isCrossChain, fee, update}),
@@ -291,6 +291,7 @@ export function TransferProvider({entry, onClose, children}) {
     job,
     setJob,
     labelOf,
+    recipientMoved: (before, after) => setState(s => moveRecipient(s, before, after, {assets: send.assets, pageCoin: entry.coinId})),
     onClose,
   };
   return <TransferContext.Provider value={value}>{children}</TransferContext.Provider>;
