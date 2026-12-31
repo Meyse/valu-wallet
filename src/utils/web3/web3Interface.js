@@ -1,6 +1,6 @@
 import { ethers } from 'ethers';
 import { DEFAULT_ERC20_ABI } from '../constants/abi';
-import { ETHERS, VERUS_BRIDGE_DELEGATOR_GOERLI_CONTRACT, VERUS_BRIDGE_DELEGATOR_MAINNET_CONTRACT } from '../constants/web3Constants';
+import { ETHERS, VERUS_BRIDGE_DELEGATOR_SEPOLIA_CONTRACT, VERUS_BRIDGE_DELEGATOR_MAINNET_CONTRACT } from '../constants/web3Constants';
 import { VERUS_BRIDGE_DELEGATOR_ABI } from '../constants/abis/verusBridgeDelegatorAbi';
 import { coinsList } from '../CoinData/CoinsList';
 import { ERC20 } from '../constants/intervalConstants';
@@ -21,11 +21,7 @@ class Web3Interface {
       this.InfuraProvider = this.DefaultProvider;
     } else {
       /** @type {import('ethers').Provider} */
-      this.DefaultProvider = new ethers.getDefaultProvider(this.network, {
-        etherscan: apiKeys.etherscan,
-        infura: apiKeys.infura,
-        exclusive: [ "etherscan", "infura" ]
-      })
+      this.DefaultProvider = this.createDefaultProvider()
 
       /** @type {HistorySupportingEtherscanProvider} */
       this.EtherscanProvider = new HistorySupportingEtherscanProvider(
@@ -39,6 +35,21 @@ class Web3Interface {
         apiKeys.infura
       )
     }
+  }
+
+  createDefaultProvider() {
+    return new ethers.getDefaultProvider(this.network, {
+      etherscan: this.keys.etherscan,
+      infura: this.keys.infura,
+      exclusive: [ "etherscan", "infura" ]
+    })
+  }
+
+  // The ethers 6 FallbackProvider keeps the result of its first network
+  // check. One made while offline fails every later call, so a failed call
+  // replaces it and the next call starts fresh. A custom RPC has no such check.
+  renewDefaultProvider = () => {
+    if (this.EtherscanProvider != null) this.DefaultProvider = this.createDefaultProvider()
   }
 
   initContract = async (contractAddress) => {
@@ -114,7 +125,7 @@ class Web3Interface {
     for (const key in coinsList) {
       if (
         coinsList[key].proto === ERC20 &&
-        ((!!coinsList[key].testnet && (this.network === 'goerli' || this.network === 'matic-amoy')) ||
+        ((!!coinsList[key].testnet && (this.network === 'sepolia' || this.network === 'matic-amoy')) ||
           (!coinsList[key].testnet && (this.network === 'homestead' || this.network === 'matic'))) &&
         coinsList[key].currency_id.toLowerCase() === contractAddress.toLowerCase()
       ) {
@@ -161,9 +172,9 @@ class Web3Interface {
 
   getVerusBridgeDelegatorContract = (provider = this.DefaultProvider) => {
     switch (this.network) {
-      case 'goerli':
+      case 'sepolia':
         return new ethers.Contract(
-          VERUS_BRIDGE_DELEGATOR_GOERLI_CONTRACT,
+          VERUS_BRIDGE_DELEGATOR_SEPOLIA_CONTRACT,
           VERUS_BRIDGE_DELEGATOR_ABI,
           provider
         );
@@ -181,7 +192,7 @@ class Web3Interface {
   isVerusBridgeDelegatorActive = () => {
     const delegatorContract = this.getVerusBridgeDelegatorContract();
     const signer = new ethers.VoidSigner(
-      this.network === 'homestead' ? VERUS_BRIDGE_DELEGATOR_MAINNET_CONTRACT : VERUS_BRIDGE_DELEGATOR_GOERLI_CONTRACT, 
+      this.network === 'homestead' ? VERUS_BRIDGE_DELEGATOR_MAINNET_CONTRACT : VERUS_BRIDGE_DELEGATOR_SEPOLIA_CONTRACT, 
       this.DefaultProvider
     );
 

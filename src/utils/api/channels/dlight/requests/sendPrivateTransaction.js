@@ -43,8 +43,14 @@ export const sendPrivateTransaction = async (coinObj, activeUser, address, amoun
     const preflight = await preflightPrivateTransaction(coinObj, activeUser, address, amount, params);
     const synchronizer = await getSynchronizerInstance(accountHash, coinId);
 
-    if (preflight.err) throw new Error(err.result)
-    else {
+    if (preflight.err) throw new Error(preflight.result)
+    // The preflight takes the fee from a full balance. A balance that changed since the review must not
+    // change the amount: `value` is the amount of that review.
+    else if (params.value != null && !BigNumber(preflight.result.value).isEqualTo(params.value)) {
+      throw new Error('The amount changed. Review the payment again.')
+    } else {
+      // The caller's last check. When it throws, nothing was sent.
+      if (params.beforeSend) await params.beforeSend({step: 'transfer'})
       const spendInfo: SpendInfo = {
         zatoshi: coinsToSats(BigNumber(preflight.result.value)).toString(),
         toAddress: preflight.result.toAddress,
@@ -64,6 +70,8 @@ export const sendPrivateTransaction = async (coinObj, activeUser, address, amoun
       });
     }
   } catch(e) {
+    if (e.code === 'SESSION_CHANGED') throw e
+
     return {
       err: true,
       result: e.message

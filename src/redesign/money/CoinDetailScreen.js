@@ -1,8 +1,9 @@
 // Coin detail (approved Money mockup, screen 3; Figma has no frame for it): header with the coin's
 // fiat total, amount, "In N addresses" (read-only sheet "Where your <coin> is"), pending line and the
 // "Bridged from Ethereum" pill, the coin chart, the actions on one row (Receive opens the Receive
-// sheet for this coin; the others are not tappable yet), and the coin's transactions. A row opens
-// the transaction's details (TxSheet.js).
+// sheet for this coin; Send and Convert open transfer/ with it), and the coin's transactions. A row opens
+// the transaction's details (TxSheet.js). Before its launch a coin has "Convert at launch" in place of the
+// chart and the actions (transfer/LaunchPanel.js).
 import React, {useRef, useState} from 'react';
 import {FlatList, Platform, Pressable, View, useWindowDimensions} from 'react-native';
 import {Text, stackStyles, useStacked} from '../components/Text';
@@ -18,6 +19,11 @@ import {useSampleChart} from './moneyPreview';
 import {useCoinDetail} from './useMoneyData';
 import ReceiveSheet from './ReceiveSheet';
 import TxSheet from './TxSheet';
+import {useAfterDismiss} from '../components/useAfterDismiss';
+import {MODE, useTransferAvailability} from '../transfer/engine';
+import LaunchPanel, {useLaunch} from '../transfer/LaunchPanel';
+import NothingSheet from '../transfer/NothingSheet';
+import {openTransfer, transferRuns} from '../transfer/openTransfer';
 import {pressedStyle, rippleClip, useRipples} from '../components/press';
 
 // Sell exists for USDC on Verus only (the Valu off-ramp sells vUSDC.vETH).
@@ -176,6 +182,11 @@ export default function CoinDetailScreen({navigation, route}) {
   const [txOpen, setTxOpen] = useState(false);
   const [txPicked, setTxPicked] = useState(null);
   const root = useRef(null);
+  const launch = useLaunch(detail?.coin);
+  const can = useTransferAvailability({coinId: route.params?.coinId});
+  // null, or the side that has nothing to use: MODE.SEND or MODE.CONVERT. It stays while its sheet slides away.
+  const [nothing, setNothing] = useState({open: false, mode: MODE.SEND});
+  const next = useAfterDismiss();
 
   if (!detail) {
     return (
@@ -193,7 +204,11 @@ export default function CoinDetailScreen({navigation, route}) {
   const series = sample && showBalance && hasValue ? sampleSeries(range, fiatTotal.toNumber()) : flatSeries();
   const scrub = point.shown >= 0 && series.values ? {label: scrubLabel(range, point.shown), value: series.values[point.shown]} : null;
   const amount = !showBalance ? '***' : scrub ? fiatText(detail.symbol, scrub.value) : fiatText(detail.symbol, fiatTotal);
-  const actions = ['receive', 'transfer', 'convert', ...(SELLS.has(detail.ticker) ? ['sell'] : [])];
+  const actions = ['receive', 'send', 'convert', ...(SELLS.has(detail.ticker) ? ['sell'] : [])];
+  const transfer = mode => {
+    if ((mode === MODE.SEND ? can.canSend : can.canConvert) || transferRuns()) openTransfer(navigation, {mode, coinId: detail.coin.id});
+    else setNothing({open: true, mode});
+  };
   const pending = showBalance && detail.pending?.isGreaterThan(0) ? detail.pending : null;
   // The newest data of the open transaction (a pending one confirms while the sheet shows).
   const txShown = txPicked ? (detail.transactions.find(tx => tx.key === txPicked.key) ?? txPicked) : null;
@@ -257,6 +272,15 @@ export default function CoinDetailScreen({navigation, route}) {
                   </View>
                 ) : null}
               </View>
+              {launch ? (
+                <LaunchPanel
+                  coin={detail.coin}
+                  launch={launch}
+                  hidden={!showBalance}
+                  onConvert={() => openTransfer(navigation, {mode: MODE.CONVERT, targetCurrencyId: launch.currencyId, payWith: launch.accepted})}
+                />
+              ) : (
+              <>
               <View style={styles.chart}>
                 <BarChart
                   series={series}
@@ -273,8 +297,10 @@ export default function CoinDetailScreen({navigation, route}) {
                 <RangeRow value={range} onChange={setRange} testID="money-coin-range" />
               </View>
               <View style={styles.actions}>
-                <ActionRow kinds={actions} handlers={{receive: () => setReceiveOpen(true)}} testID="money-coin-action" />
+                <ActionRow kinds={actions} handlers={{receive: () => setReceiveOpen(true), send: () => transfer(MODE.SEND), convert: () => transfer(MODE.CONVERT)}} testID="money-coin-action" />
               </View>
+              </>
+              )}
               <Text style={[type.label, styles.white, styles.h2]} accessibilityRole="header">
                 Transactions
               </Text>
@@ -295,6 +321,18 @@ export default function CoinDetailScreen({navigation, route}) {
         <PlacesSheet visible={placesOpen} onClose={() => setPlacesOpen(false)} detail={detail} places={places} />
         <TxSheet visible={txOpen} onClose={() => setTxOpen(false)} tx={txShown} detail={detail} />
         <ReceiveSheet visible={receiveOpen} onClose={() => setReceiveOpen(false)} coinId={detail.coin.id} />
+        <NothingSheet
+          visible={nothing.open}
+          convert={nothing.mode === MODE.CONVERT}
+          reason={can.reason ?? 'none'}
+          ticker={detail.ticker}
+          onClose={() => setNothing(n => ({...n, open: false}))}
+          onDismiss={() => next.dismissed('nothing')}
+          onReceive={() => {
+            setNothing(n => ({...n, open: false}));
+            next.after('nothing', () => setReceiveOpen(true));
+          }}
+        />
       </View>
     </BackdropSourceContext.Provider>
   );

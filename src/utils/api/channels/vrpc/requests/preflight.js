@@ -6,7 +6,7 @@ import { Transaction, networks, smarttxs } from "@bitgo/utxo-lib";
 import { calculateCurrencyTransferFee } from "./calculateCurrencyTransferFee";
 import { getInfo } from "./getInfo";
 import { fundRawTransaction } from "./fundRawTransaction";
-import { getAddressUtxos, getSpendableUtxos } from "./getAddressUtxos";
+import { getSpendableUtxos, getUsedUtxos, getSignedFundingUtxos } from "./getAddressUtxos";
 import { getCurrency, getIdentity } from "../../verusid/callCreators";
 import { getSystemNameFromSystemId } from "../../../../CoinData/CoinData";
 import { estimateConversion } from "./estimateConversion";
@@ -16,10 +16,11 @@ import {
   IS_TOKEN_FLAG,
 } from "../../../../constants/currencies";
 import { coinsList } from "../../../../CoinData/CoinsList";
-import { getSendCurrencyTransaction } from "./getSendCurrencyTransaction";
+import { getSendCurrencyTransaction, SEND_CURRENCY_PARENT_FEE } from "./getSendCurrencyTransaction";
 import { I_ADDRESS_VERSION, R_ADDRESS_VERSION } from "../../../../constants/constants";
 import VrpcProvider from "../../../../vrpc/vrpcInterface"
-import { Alert } from "react-native";
+import { createAlert } from "../../../../../actions/actions/alert/dispatchers/alert";
+import { lookupError, lookupErrorFields } from "../../../errors/lookupErrors";
 import { getCurrencyTransferIntentContext, validateCurrencyTransferTag } from "./currencyTransferIntent";
 import {
   BURN_CHANGE_PRICE_PARENT_TRANSACTION_FEE,
@@ -27,10 +28,39 @@ import {
   createUnfundedBurnChangePriceTransaction,
   validateBurnChangePriceTransferOutput,
 } from "./createBurnChangePriceTransaction";
+import { getAddressMempool } from "./getAddressMempool";
 import {
-  validateCurrencyTransferSpendDeltas,
+  MAYBE_WAITS_FOR_CONFIRMATION_MESSAGE,
+  WAITS_FOR_CONFIRMATION_MESSAGE,
+  spentByUnconfirmed,
+} from "../../../../transactions/unconfirmedSpend";
+import {
+  validateCurrencyTransferSpend,
 } from "./validateCurrencyTransferSpend";
 const { createUnfundedCurrencyTransfer, validateCurrencyTransferIntent, validateFundedCurrencyTransfer } = smarttxs
+
+// Why the node cannot fund a transfer that the confirmed balance covers: an unconfirmed transaction of this address
+// already spends the outputs.
+const explainUnfundable = async (systemId, source) => {
+  try {
+    const res = await getAddressMempool(systemId, [source], true, 1);
+    if (res.error == null && res.result.some(entry => entry.spending)) return WAITS_FOR_CONFIRMATION_MESSAGE;
+  } catch (_) {} // Without an answer the text says "may".
+  return MAYBE_WAITS_FOR_CONFIRMATION_MESSAGE;
+};
+
+// Native coins (in satoshis) of the confirmed balance that an unconfirmed transaction already spends. The node does not
+// fund with them, so the room for the fee does not count them. Without an answer: none, and the funding decides.
+const nativeSatsHeld = async (systemId, source) => {
+  try {
+    const res = await getAddressMempool(systemId, [source], true, 1);
+    if (res.error != null) return BigNumber(0);
+    const held = coinsToSats(spentByUnconfirmed(res.result, systemId, systemId));
+    return held.isFinite() ? held : BigNumber(0);
+  } catch (_) {
+    return BigNumber(0);
+  }
+};
 
 //TODO: Calculate fee for each coin seperately
 export const preflight = async (coinObj, activeUser, address, amount, params, channelId) => {
@@ -110,6 +140,9 @@ export const preflight = async (coinObj, activeUser, address, amount, params, ch
               : systemId,
         value: satsToCoins(valueBn).toString(),
         toAddress: address,
+        // Keep the typed name, and expose the exact destination encoded in
+        // this prepared transaction for review without another name lookup.
+        resolvedToAddress: preflightRes.result.output.address.getAddressString(),
         fromAddress: source,
         amountSubmitted: amount.toString(),
         names: preflightRes.result.names,
@@ -204,7 +237,22 @@ export const validateCurrencyTransferOutputParams = obj => {
 };
 
 
-export const preflightCurrencyTransfer = async (coinObj, channelId, activeUser, output) => {
+// Shown by the callers with no place of their own for this notice (the old screens).
+const alertUnverifiedDestination = ({name, network}) =>
+  createAlert(
+    'Destination VerusID not verified',
+    `The wallet cannot check that ${name}@ exists on ${network}. If it does not, the funds may not be spendable. Add ${network} to your assets so the wallet can check.`,
+  );
+
+// onUnverifiedDestination: the destination VerusID could not be looked up on its network
+// ({name, network}). A caller that shows a review passes its own, so that no alert opens on it.
+export const preflightCurrencyTransfer = async (
+  coinObj,
+  channelId,
+  activeUser,
+  output,
+  {onUnverifiedDestination = alertUnverifiedDestination} = {},
+) => {
   let source;
   const submittedAmount = output.satoshis;
 
@@ -232,6 +280,9 @@ export const preflightCurrencyTransfer = async (coinObj, channelId, activeUser, 
   const currencyDefs = new Map();
   let nativeFeesPaid = BigNumber(0);
   let _feeamount;
+  // The amount and the confirmed balance of the sent currency, kept for the
+  // error text. Funding spends confirmed outputs only.
+  let confirmedFunds = null;
   delete output.bridgeprelaunch
 
   try {
@@ -249,7 +300,12 @@ export const preflightCurrencyTransfer = async (coinObj, channelId, activeUser, 
       
       const currRes = await getCurrency(systemId, iaddrOrName);
 
-      if (currRes.error) throw new Error("Couldn't get currency " + iaddrOrName);
+      if (currRes.error) {
+        throw lookupError("Couldn't get currency " + iaddrOrName, currRes.error, {
+          currencyName: iaddrOrName,
+          appendReason: true,
+        });
+      }
       else {
         if (requestedCurrencyId && currRes.result.currencyid !== requestedCurrencyId) {
           throw new Error("Currency definition does not match the requested currency.");
@@ -265,7 +321,7 @@ export const preflightCurrencyTransfer = async (coinObj, channelId, activeUser, 
       
       const idRes = await getIdentity(systemId, iaddrOrName);
 
-      if (idRes.error) throw new Error("Couldn't get identity " + iaddrOrName);
+      if (idRes.error) throw lookupError("Couldn't get identity " + iaddrOrName, idRes.error, {appendReason: true});
       else {
         friendlyNames.set(
           idRes.result.identity.identityaddress,
@@ -318,7 +374,7 @@ export const preflightCurrencyTransfer = async (coinObj, channelId, activeUser, 
       output.burn === true
         ? BURN_CHANGE_PRICE_PARENT_TRANSACTION_FEE
         : isConversionOrExport || isBasicNativeSend
-          ? 0.0001
+          ? SEND_CURRENCY_PARENT_FEE
           : 0.0002;
 
     const useSendCurrencyOutput =
@@ -393,17 +449,26 @@ export const preflightCurrencyTransfer = async (coinObj, channelId, activeUser, 
     const balanceRes = await getAddressBalances(systemId, [source]);
     if (balanceRes.error) throw new Error(balanceRes.error.message);
 
+    const confirmedCurrency = balanceRes.result.currencybalance?.[currency];
+    confirmedFunds = {
+      currency,
+      requested: BigNumber(output.satoshis),
+      confirmed: confirmedCurrency ? coinsToSats(BigNumber(confirmedCurrency)) : BigNumber(0),
+    };
+
     const balanceBn = balanceRes.result.currencybalance[systemId]
       ? coinsToSats(BigNumber(balanceRes.result.currencybalance[systemId]))
       : BigNumber(0);
+    confirmedFunds.native = balanceBn;
+    const spendableBn = isNativeSend ? balanceBn.minus(await nativeSatsHeld(systemId, source)) : balanceBn;
     const txSatsBn = BigNumber(output.satoshis);
 
-    if (isNativeSend && (txSatsBn.plus(nativeFeesPaid)).isGreaterThan(balanceBn)) {
+    if (isNativeSend && (txSatsBn.plus(nativeFeesPaid)).isGreaterThan(spendableBn)) {
       output.satoshis = txSatsBn.minus(nativeFeesPaid).toString();
       const newTxSatsBn = BigNumber(output.satoshis);
 
       if (
-        newTxSatsBn.plus(nativeFeesPaid).isGreaterThan(balanceBn) ||
+        newTxSatsBn.plus(nativeFeesPaid).isGreaterThan(spendableBn) ||
         newTxSatsBn.isLessThanOrEqualTo(BigNumber(0))
       ) {
         throw new Error('Insufficient funds.');
@@ -427,12 +492,10 @@ export const preflightCurrencyTransfer = async (coinObj, channelId, activeUser, 
         if (VrpcProvider.isSystemIdActivated(exportto)) {
           const destIdRes = await getIdentity(exportto, iAddr);
 
-          if (destIdRes.error) throw new Error("Unable to verify presence of " + addrName + "@ on destination network. It may need to be exported to the " + exportDefinition.fullyqualifiedname + " chain.");
+          // A lookup without an answer asks to check the connection instead.
+          if (destIdRes.error) throw lookupError("Unable to verify presence of " + addrName + "@ on destination network. It may need to be exported to the " + exportDefinition.fullyqualifiedname + " chain.", destIdRes.error);
         } else {
-          Alert.alert(
-            'Warning',
-            `Cannot verify that destination VerusID exists on destination network. If you would like to continue, be aware that funds sent to ${addrName}@ on ${exportDefinition.fullyqualifiedname} may not be spendable if the VerusID is not yet exported. Adding ${exportDefinition.fullyqualifiedname} as a currency card to your wallet may allow Verus Mobile to automatically verify this and avoid this warning.`
-          )
+          onUnverifiedDestination({name: addrName, network: exportDefinition.fullyqualifiedname});
         }
       }
 
@@ -515,7 +578,10 @@ export const preflightCurrencyTransfer = async (coinObj, channelId, activeUser, 
       }
     }
 
-    const utxoList = await getSpendableUtxos(systemId, currency, [source]);
+    // Budget only fees present in the approved transfer. Plain payments have none.
+    const plannedOutput = Transaction.fromHex(unfundedTxHex, networks.verus).outs[0];
+    const transferFees = smarttxs.unpackOutput(plannedOutput, systemId, false, true).fees;
+    const utxoList = await getSpendableUtxos(systemId, [currency, _feecurrency], [source]);
 
     const fundRes = await fundRawTransaction(
       systemId,
@@ -532,62 +598,51 @@ export const preflightCurrencyTransfer = async (coinObj, channelId, activeUser, 
 
     if (fundRes.error) throw new Error(fundRes.error.message);
 
+    // Amounts are read from the same script and satoshis that are signed.
+    const inputs = getSignedFundingUtxos(
+      systemId,
+      getUsedUtxos(fundRes.result.hex, utxoList),
+      source,
+      // Ordinary sends accept every output the candidate filter accepts.
+      {anySpendableOutput: true},
+    );
     const validation = validateFundedCurrencyTransfer(
       systemId,
       fundRes.result.hex,
       unfundedTxHex,
       source,
       networks.verus,
-      utxoList,
+      inputs,
     );
-
-    const deltas = new Map();
-
     if (!validation.valid) throw new Error(validation.message);
-    else {
-      for (const key in validation.sent) {
-        if (deltas.has(key)) deltas.set(key, deltas.get(key).minus(BigNumber(validation.sent[key])))
-        else deltas.set(key, BigNumber(validation.sent[key]).multipliedBy(BigNumber(-1)))
-      }
 
-      for (const key in validation.fees) {
-        if (deltas.has(key)) deltas.set(key, deltas.get(key).minus(BigNumber(validation.fees[key])))
-        else deltas.set(key, BigNumber(validation.fees[key]).multipliedBy(BigNumber(-1)))
-      }
-    };
-
-    validateCurrencyTransferSpendDeltas({
+    const deltas = validateCurrencyTransferSpend({
+      validation,
       currency,
-      deltas,
-      feeCurrency: feecurrency,
+      satoshis: output.satoshis,
       systemId,
+      transferFees,
+      parentFee: coinsToSats(BigNumber(parentTransactionFee)),
     });
 
-    Object.keys(validation.fees).forEach((key) => {
-      const value = BigNumber(validation.fees[key]);
-
-      if (((feecurrency != null && key !== feecurrency) || (feecurrency == null && key !== systemId)) && value.isGreaterThan(0)) {
-        throw new Error("Can only spend fee in fee currency (if specified) or system currency.")
+    // The intent check binds both bridge fee legs to the candidate. Funding
+    // validation supplies the total actually paid, including the parent fee.
+    // Keep this split with the same hex that will be signed, never a new quote.
+    let feeDetails;
+    if (exportto) {
+      const bridgeCurrency = approvedTransfer?.context.fees.currency || _feecurrency || systemId;
+      const bridgeSatoshis = BigNumber(approvedTransfer?.totalFeeSatoshis ?? _feeamount ?? 0);
+      const network = {...validation.fees};
+      const networkRemainder = BigNumber(network[bridgeCurrency] || 0).minus(bridgeSatoshis);
+      if (!networkRemainder.isFinite() || networkRemainder.isNegative()) {
+        throw new Error('Bridge fee does not match the validated transaction fees.');
       }
-    })
-
-    const preflightTx = Transaction.fromHex(fundRes.result.hex, networks.verus);
-
-    const inputs = []
-
-    preflightTx.ins.forEach((input) => {
-      const inHash = input.hash.reverse().toString('hex')
-      const prevoutIndex = utxoList.findIndex(
-        x =>
-          x.txid === inHash &&
-          x.outputIndex === input.index,
-      );
-
-      if (prevoutIndex < 0) throw new Error("Cannot find input " + inHash)
-      else {
-        inputs.push(utxoList[prevoutIndex])
-      }
-    })
+      network[bridgeCurrency] = networkRemainder.toFixed(0);
+      feeDetails = {
+        bridge: {[bridgeCurrency]: bridgeSatoshis.toFixed(0)},
+        network,
+      };
+    }
 
     let conversionEstimate;
 
@@ -614,6 +669,7 @@ export const preflightCurrencyTransfer = async (coinObj, channelId, activeUser, 
       result: {
         output,
         validation,
+        feeDetails,
         hex: fundRes.result.hex,
         names: friendlyNames,
         deltas,
@@ -625,31 +681,58 @@ export const preflightCurrencyTransfer = async (coinObj, channelId, activeUser, 
       },
     }
   } catch (e) {
-    console.error(e)
+    // Not the error itself: its text can hold a name, an address or an amount.
+    console.warn('A currency transfer could not be prepared.')
 
     let message = e.message;
 
     if (message != null && typeof message === 'string' && message.includes('Insufficient funds')) {
-      const systemName = friendlyNames.has(systemId)
-        ? friendlyNames.get(systemId)
-        : systemId
-      const feeCurrencyName = output.feecurrency
-        ? friendlyNames.has(output.feecurrency)
-          ? friendlyNames.get(output.feecurrency)
-          : output.feecurrency
-        : systemName;
-      const nativeFeeAmount = satsToCoins(nativeFeesPaid).toString();
+      if (
+        confirmedFunds?.currency === systemId &&
+        confirmedFunds.requested.isGreaterThan(confirmedFunds.confirmed) &&
+        confirmedFunds.confirmed.isGreaterThan(nativeFeesPaid)
+      ) {
+        // A native amount above what confirmed outputs can fund, for example
+        // while an incoming payment still confirms. Up to the confirmed
+        // balance the fee is taken from the amount, so that amount works.
+        // Token sends keep the fee text: their fee needs native funds.
+        const currencyName = friendlyNames.get(confirmedFunds.currency) || confirmedFunds.currency;
 
-      message = `Insufficient funds. Ensure you have at least ${
-        (output.feecurrency == null || output.feecurrency === systemId)
-          ? nativeFeeAmount
-            : satsToCoins(BigNumber(_feeamount)).toString()
-            } ${feeCurrencyName} on the ${systemName} network to fund the fee for transaction.`;
+        message = `Insufficient funds. You can send up to ${
+          satsToCoins(confirmedFunds.confirmed).toString()
+        } ${currencyName} now. Funds that are not confirmed yet can be sent after the next block.`;
+      } else if (
+        confirmedFunds?.native != null &&
+        (output.feecurrency == null || output.feecurrency === systemId) &&
+        confirmedFunds.native.isGreaterThanOrEqualTo(nativeFeesPaid) &&
+        BigNumber(output.satoshis)
+          .plus(confirmedFunds.currency === systemId ? nativeFeesPaid : 0)
+          .isLessThanOrEqualTo(confirmedFunds.confirmed)
+      ) {
+        message = await explainUnfundable(systemId, source);
+      } else {
+        const systemName = friendlyNames.has(systemId)
+          ? friendlyNames.get(systemId)
+          : systemId
+        const feeCurrencyName = output.feecurrency
+          ? friendlyNames.has(output.feecurrency)
+            ? friendlyNames.get(output.feecurrency)
+            : output.feecurrency
+          : systemName;
+        const nativeFeeAmount = satsToCoins(nativeFeesPaid).toString();
+
+        message = `Insufficient funds. Ensure you have at least ${
+          (output.feecurrency == null || output.feecurrency === systemId)
+            ? nativeFeeAmount
+              : satsToCoins(BigNumber(_feeamount)).toString()
+              } ${feeCurrencyName} on the ${systemName} network to fund the fee for transaction.`;
+      }
     }
 
     return {
       err: true,
-      result: message
+      result: message,
+      ...lookupErrorFields(e),
     };
   }
 }

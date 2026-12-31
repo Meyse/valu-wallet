@@ -5,6 +5,8 @@ export const FIAT_DECIMALS = 2
 export const STABLECOIN_DECIMALS = 6
 
 export const VERUS_BRIDGE_DELEGATOR_GOERLI_CONTRACT = "0x85a7de2278e52327471e174aeeb280cdfdc6a68a"
+// The bridge of the public VRSCTEST on Sepolia (lowercase, as the daemon returns it). Goerli is gone.
+export const VERUS_BRIDGE_DELEGATOR_SEPOLIA_CONTRACT = "0xcaa98a4ec79dac8a06cb3bfdcf5351b6576d939f"
 export const VERUS_BRIDGE_DELEGATOR_MAINNET_CONTRACT = "0x71518580f36FeCEFfE0721F06bA4703218cD7F63"
 
 export const ETH_BRIDGE_NAME = "Bridge.vETH"

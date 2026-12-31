@@ -10,7 +10,22 @@
     system_id used by native ETH/ERC20 coins (maps to 'ETH' icon / 'Ethereum' name)
 */
 
+import BigNumber from 'bignumber.js';
 import { coinsList } from '../../utils/CoinData/CoinsList';
+import { satsToCoins } from '../../utils/math';
+
+/**
+ * The amount that the prepared transaction sends. It is lower than the entered one when the fee came out
+ * of it (MAX): a simple send has it as `value`, a conversion or bridge transfer in its output.
+ */
+export const preparedAmount = (preflightResult, amount) => {
+  const { value, output, submittedsats } = preflightResult || {};
+  const actual = output?.satoshis && submittedsats
+    ? satsToCoins(BigNumber(output.satoshis))
+    : BigNumber(value ?? NaN);
+
+  return actual.isFinite() && !actual.isEqualTo(amount) ? actual.toFixed() : amount;
+};
 
 // Address types for validation and input
 export const ADDRESS_TYPE = {

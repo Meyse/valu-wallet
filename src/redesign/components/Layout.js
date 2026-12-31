@@ -768,6 +768,28 @@ export function SheetConfirmButton({label, onPress, disabled = false, loading = 
   );
 }
 
+// A round icon button at the right of the top row of a full-height sheet or page ("More options"; transfer/): the
+// form of the close button at its left. iOS: interactive Liquid Glass, a plain circle before iOS 26 and while the
+// sheet moves. Android: the 40 dp circle of the back button in a 48 dp touch area. children: the icon, 24.
+export function TopIconButton({label, onPress, testID, children}) {
+  const {RIPPLE} = useRipples();
+  const styles = useStyles();
+  const navigation = useContext(NavigationContext);
+  const glass = useSheetGlass(navigation, true) && GLASS_SUPPORTED;
+  if (IS_ANDROID) {
+    return (
+      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} testID={testID} android_ripple={{...RIPPLE, borderless: true, radius: BACK_CIRCLE / 2}} style={styles.backTouchAndroid}>
+        <View style={styles.backAndroid}>{children}</View>
+      </Pressable>
+    );
+  }
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={4} testID={testID} style={({pressed}) => [styles.backHit, pressed && !glass && {opacity: 0.7}]}>
+      {glass ? <GlassSurface style={styles.back}>{children}</GlassSurface> : <View style={[styles.back, styles.backPlain]}>{children}</View>}
+    </Pressable>
+  );
+}
+
 // Back button + thin progress bar (+ an optional pill at the right).
 // Android: the circle of the back button is at BACK_LEFT_ANDROID on every screen. iOS: unchanged.
 // Screen reader order (TalkBack, 2026-12-14): the screens draw the top bar after their content, so it

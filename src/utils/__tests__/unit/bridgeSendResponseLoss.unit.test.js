@@ -90,6 +90,14 @@ class OfflineProvider extends ethers.JsonRpcProvider {
         result = tx.hash;
         break;
       }
+      case 'eth_getTransactionReceipt': {
+        const tx = this.accepted.find(({hash}) => hash === payload.params[0]);
+        this.events.push('approval confirmed');
+        result = {to: tx.to, from: tx.from, contractAddress: null, transactionHash: tx.hash, transactionIndex: '0x0',
+          blockHash: ethers.ZeroHash, blockNumber: '0x10', logsBloom: '0x', logs: [], gasUsed: '0x1',
+          cumulativeGasUsed: '0x1', effectiveGasPrice: '0x1', status: '0x1', type: '0x2'};
+        break;
+      }
       default: throw new Error(`Unexpected offline RPC: ${payload.method}`);
     }
     return [{id: payload.id, result}];
@@ -101,6 +109,8 @@ describe.each(['eth', 'erc20'])('%s bridge lost send response', proto => {
   let coin;
   let submit;
   let transferOptions;
+  // A token: its balance is read before the approval too.
+  const early = proto === 'erc20' ? 1 : 0;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -110,19 +120,7 @@ describe.each(['eth', 'erc20'])('%s bridge lost send response', proto => {
     getWeb3ProviderForNetwork.mockReturnValue({
       InfuraProvider: provider,
       getVerusBridgeDelegatorContract: () => new ethers.Contract(DELEGATOR, BRIDGE_ABI, provider),
-      getContract: address => ({connect: signer => {
-        const contract = new ethers.Contract(address, TOKEN_ABI, signer);
-        return {
-          balanceOf: contract.balanceOf,
-          approve: async (...args) => {
-            const tx = await contract.approve(...args);
-            return {hash: tx.hash, wait: async () => {
-              provider.events.push('approval confirmed');
-              return {status: 1};
-            }};
-          },
-        };
-      }}),
+      getContract: address => new ethers.Contract(address, TOKEN_ABI, provider),
     });
     coin = {id: proto.toUpperCase(), proto, network: 'homestead',
       currency_id: proto === 'eth' ? ETH_CONTRACT_ADDRESS : TOKEN};
@@ -149,11 +147,11 @@ describe.each(['eth', 'erc20'])('%s bridge lost send response', proto => {
     const [transfer] = BRIDGE_ABI.decodeFunctionData('sendTransfer', tx.data);
     expect(transfer.currencyvalue.amount).toBe(BigInt(RESERVE_TRANSFER.currencyvalue.amount));
     expect(transfer.destination.destinationaddress).toBe(RESERVE_TRANSFER.destination.destinationaddress);
-    expect(provider.balanceReads).toHaveLength(2);
+    expect(provider.balanceReads).toHaveLength(early + 2);
     expect(provider.balanceReads.every(read => read.params[1] === 'pending')).toBe(true);
     expect(provider.events).toEqual(proto === 'eth'
       ? ['balance', 'bridge', 'balance']
-      : ['approval', 'approval confirmed', 'balance', 'bridge', 'balance']);
+      : ['balance', 'approval', 'approval confirmed', 'balance', 'bridge', 'balance']);
   });
 
   it('keeps the transfer ambiguous when the balance has not changed yet', async () => {
@@ -163,11 +161,11 @@ describe.each(['eth', 'erc20'])('%s bridge lost send response', proto => {
       message: expect.stringContaining('payment may still be pending'),
     });
     expect(provider.bridgePayments).toHaveLength(1);
-    expect(provider.balanceReads).toHaveLength(2);
+    expect(provider.balanceReads).toHaveLength(early + 2);
   });
 
   it('keeps the transfer ambiguous when the follow-up balance lookup fails', async () => {
-    provider.failBalanceRead = 2;
+    provider.failBalanceRead = early + 2;
     await expect(submit()).rejects.toMatchObject({
       ambiguousBroadcast: true,
       message: expect.stringContaining('Your balance could not be checked.'),
@@ -176,10 +174,10 @@ describe.each(['eth', 'erc20'])('%s bridge lost send response', proto => {
   });
 
   it('does not broadcast the transfer if its initial balance lookup fails', async () => {
-    provider.failBalanceRead = 1;
+    provider.failBalanceRead = early + 1;
     await expect(submit()).resolves.toMatchObject({err: true});
     expect(provider.bridgePayments).toHaveLength(0);
-    expect(provider.balanceReads).toHaveLength(1);
+    expect(provider.balanceReads).toHaveLength(early + 1);
   });
 
   it('preserves definite insufficient-funds rejection as a normal retryable error', async () => {
@@ -188,7 +186,7 @@ describe.each(['eth', 'erc20'])('%s bridge lost send response', proto => {
     expect(result.err).toBe(true);
     expect(result.result).toMatch(/insufficient funds/i);
     expect(provider.bridgePayments).toHaveLength(0);
-    expect(provider.balanceReads).toHaveLength(1);
+    expect(provider.balanceReads).toHaveLength(early + 1);
   });
 
   it('returns the accepted hash on success without a second balance lookup', async () => {
@@ -196,7 +194,7 @@ describe.each(['eth', 'erc20'])('%s bridge lost send response', proto => {
     const result = await submit();
     expect(result).toEqual({err: false, result: {txid: provider.bridgePayments[0].hash}});
     expect(provider.bridgePayments).toHaveLength(1);
-    expect(provider.balanceReads).toHaveLength(1);
+    expect(provider.balanceReads).toHaveLength(early + 1);
   });
 
   if (proto === 'erc20') {
@@ -206,7 +204,7 @@ describe.each(['eth', 'erc20'])('%s bridge lost send response', proto => {
       provider.loseResponse = false;
       await expect(submit()).resolves.toMatchObject({err: false});
       expect(provider.events).toEqual([
-        'approval', 'approval confirmed', 'approval', 'approval confirmed', 'balance', 'bridge',
+        'balance', 'approval', 'approval confirmed', 'balance', 'approval', 'approval confirmed', 'balance', 'bridge',
       ]);
       const amounts = provider.accepted.slice(0, 2).map(tx => {
         const [spender, amount] = TOKEN_ABI.decodeFunctionData('approve', tx.data);

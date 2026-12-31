@@ -37,7 +37,9 @@ const hasEntry = (data, key) =>
 // `accountHash` (an account set up before the one entry existed). Without it (old wallet UI): the
 // entry of the account first, then the one entry (an account added in the redesign has no own
 // entry). Returns {password, shared}.
-export const getUnlockBiometricPassword = async (accountHash, title, {sharedFirst = true} = {}) => {
+// androidPrompt: the text of the Android vault prompt. Without it the prompt keeps its default text
+// (`title` is the text on iOS only).
+export const getUnlockBiometricPassword = async (accountHash, title, {sharedFirst = true, androidPrompt = undefined} = {}) => {
   const [firstKey, secondKey] = sharedFirst
     ? [SHARED_BIOMETRIC_KEY, accountHash]
     : [accountHash, SHARED_BIOMETRIC_KEY];
@@ -74,6 +76,7 @@ export const getUnlockBiometricPassword = async (accountHash, title, {sharedFirs
     const entry = await SecureStorage.getPasswordEntryFromBiometricVault(
       secondKey,
       firstKey,
+      androidPrompt,
     );
     return {password: entry.password, shared: entry.key === SHARED_BIOMETRIC_KEY};
   } catch (error) {

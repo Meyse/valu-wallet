@@ -236,7 +236,7 @@ export const electrumRequest = async (
 
     return !response ? false : {coin: coinObj.id, ...response}
   } catch(err) {
-    console.warn(err)
+    console.warn(`Electrum ${callType} request failed.`)
       
     const apiError = new ApiException(
       err.message || err.name,
@@ -251,12 +251,15 @@ export const electrumRequest = async (
   }
 }
 
+// beforeDispatch (optional): the caller's last check, after the servers are chosen and right before the POST.
+// When it throws, nothing left the device.
 export const postElectrum = async (
   serverList,
   callType,
   data,
   toSkip,
   timeoutMs = REQUEST_TIMEOUT_MS,
+  beforeDispatch = null,
 ) => {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     throw new Error("Electrum request timeout must be a positive number.");
@@ -335,6 +338,8 @@ export const postElectrum = async (
     if (abortController != null) {
       axiosOptions.signal = abortController.signal;
     }
+
+    if (beforeDispatch) await beforeDispatch();
 
     // Promise.race cannot cancel server discovery. On runtimes without
     // AbortController, a lookup that completes after the caller timed out must

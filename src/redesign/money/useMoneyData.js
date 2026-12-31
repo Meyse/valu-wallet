@@ -24,6 +24,7 @@ import {CoinDirectory} from '../../utils/CoinData/CoinDirectory';
 import {rateFor, summarizeBalances} from '../logic/balances';
 import {assetPresentation} from '../logic/assetPresentation';
 import {coinTransactions, historyState, isBridgedFromEthereum, moneyTotal, pendingOf, placesOf} from './moneyLogic';
+import {transactionChannels} from './transactionChannels';
 
 const POLL_MS = 15000;
 
@@ -35,7 +36,7 @@ const VETH_IDS = new Set(
 
 // The chain whose block explorer shows the coin's transactions: the system of a PBaaS currency
 // that is not a chain itself (old Overview), else null (the coin's own).
-function explorerSystemId(coin) {
+export function explorerSystemId(coin) {
   try {
     if (coin.system_id && coin.tags?.includes(IS_PBAAS) && !coin.tags.includes(IS_PBAAS_ROOT)) {
       return CoinDirectory.findSystemCoinObj(coin.id).id;
@@ -49,7 +50,7 @@ const refresh = (store, dispatch, coinIds, updateIds) => {
   conditionallyUpdateWallets(store.getState(), dispatch, list).catch(() => {});
 };
 
-function useCurrency() {
+export function useCurrency() {
   const currency = useSelector(state => state.settings.generalWalletSettings.displayCurrency || USD);
   const [, , symbol] = formatCurrency({amount: '0.00', code: currency});
   return {currency, symbol: symbol || currency};
@@ -80,18 +81,6 @@ export function useMoneyOverview() {
     if (!showBalance) rows.sort((a, b) => a.order - b.order);
     return {assets: rows, total: moneyTotal(assets), symbol, showBalance};
   }, [coins, subWallets, balances, rates, currency, symbol, showBalance]);
-}
-
-// The channels of the coin's transaction update that are open and not busy. Same checks as the
-// wallet's own refresh (WalletUpdates.js eligibleChannels) without the old coin-screen focus rule:
-// that rule follows the old UI's active coin, which the redesign does not set.
-function transactionChannels(state, coinId) {
-  const update = state.updates.coinUpdateTracker?.[coinId]?.[API_GET_TRANSACTIONS];
-  if (!update?.needs_update) return [];
-  return [...new Set(update.channels ?? [])].filter(channelId => {
-    const parent = channelId.split('.')[0];
-    return !update.busy?.[channelId] && state[`channelStore_${parent}`]?.openCoinChannels?.[coinId];
-  });
 }
 
 // Coin detail: header numbers, the places with funds and the transaction list of one coin.

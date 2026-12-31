@@ -477,12 +477,23 @@ describe('what stops a payment', () => {
     expect(sentCount()).toBe(0);
   });
 
+  it('coins that an unconfirmed transaction holds: the page says to wait', async () => {
+    rich();
+    const [utxo] = chain.utxos;
+    chain.spent.add(`${utxo.txid}:${utxo.outputIndex}`);
+    const {tree} = await open(await asked());
+    await until(() => find(tree, 'pay-problem'));
+    expect(textOf(tree)).toContain('Your last transaction is not confirmed yet. Wait until it is');
+    expect(button(tree).disabled).toBe(true);
+  });
+
   it('a network fee above the planned one', async () => {
     rich();
     chain.overpay = 5000000;
     const {tree} = await open(await asked());
     await until(() => find(tree, 'pay-problem'));
-    expect(textOf(tree)).toContain('The network asks a fee that is too high.');
+    // The preflight itself refuses such a fee (validateCurrencyTransferSpend), before the check of the page.
+    expect(textOf(tree)).toContain('Valu Wallet could not prepare a payment with VRSCTEST. Try again, or pay with something else.');
     expect(button(tree).disabled).toBe(true);
   });
 
@@ -617,11 +628,13 @@ describe('never twice', () => {
     const {tree} = await open(await asked());
     await review(tree);
     const [utxo] = chain.utxos;
-    chain.spent.add(`${utxo.txid}:${utxo.outputIndex}`);
+    // Spent by somebody else after the last look, on the way to the network.
+    chain.onSend = () => void chain.spent.add(`${utxo.txid}:${utxo.outputIndex}`);
     await press(tree, 'request-confirm-send');
     await until(() => find(tree, 'request-error'));
     expect(textOf(tree)).toContain('This payment did not go out. Nothing was paid.');
     expect(sentCount()).toBe(0);
+    chain.onSend = null;
     chain.spent.clear();
     await pay(tree);
     await until(() => done(tree));

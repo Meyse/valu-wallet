@@ -26,6 +26,12 @@ import VrpcRequestBatcher from './vrpcRequestBatcher';
 import {planVrpcRequests, vrpcErrorResponse} from './vrpcRequestMany';
 import {compatibleGetBlockRequest} from './getBlockRequest';
 
+// A request with no limit can wait for ever (a preflight, or a broadcast whose answer is lost).
+export const VRPC_REQUEST_TIMEOUT_MS = 30000;
+const VRPC_CLIENT_CONFIG = {timeout: VRPC_REQUEST_TIMEOUT_MS};
+// Cached answers that this wallet's own broadcast makes old.
+const ADDRESS_REQUESTS = new Set(['getaddressbalance', 'getaddressdeltas', 'getaddressmempool']);
+
 class CachedVerusdRpcInterface extends VerusdRpcInterface {
   static CACHED_REQUESTS = CACHED_VRPC_REQUESTS;
 
@@ -38,6 +44,13 @@ class CachedVerusdRpcInterface extends VerusdRpcInterface {
   
   callswaiting = {};
   pendingBatchRequests = new Map();
+  addressCacheIds = new Set();
+
+  // The next read of a balance or a history asks the network again.
+  expireAddressResponses() {
+    this.addressCacheIds.forEach(cacheId => this.setLastNetworkResponseTime(cacheId, 0));
+    this.addressCacheIds.clear();
+  }
 
   /**
    * @param {string} systemId 
@@ -54,9 +67,9 @@ class CachedVerusdRpcInterface extends VerusdRpcInterface {
     APIAuth,
   ) {
     if (APIAuth) {
-      super(systemId, endpoint, undefined, undefined, APIAuth)
+      super(systemId, endpoint, VRPC_CLIENT_CONFIG, undefined, APIAuth)
     } else {
-      super(systemId, endpoint)
+      super(systemId, endpoint, VRPC_CLIENT_CONFIG)
     }
     
     this.endpoint = endpoint;
@@ -109,6 +122,7 @@ class CachedVerusdRpcInterface extends VerusdRpcInterface {
     if (isVrpcResponseCacheable(req.cmd) && response.error == null) {
       try {
         await setCachedVrpcResponse(this.chain, this.endpoint, req, response);
+        if (ADDRESS_REQUESTS.has(req.cmd)) this.addressCacheIds.add(cacheId);
         this.setLastNetworkResponseTime(cacheId, Date.now());
       } catch (error) {
         console.log('Failed to save cached response:', error.message);
@@ -195,6 +209,16 @@ class CachedVerusdRpcInterface extends VerusdRpcInterface {
     if (Array.isArray(req)) return this.requestMany(req);
     req = compatibleGetBlockRequest(req);
 
+    // A broadcast passed its last checks (the user's confirmation, the open session): it goes to the
+    // network at once, with no delay and no cache read in between.
+    if (req.cmd === 'sendrawtransaction') {
+      try {
+        return await super.request(req);
+      } finally {
+        VerusMobileVrpcInterface.expireAddressResponses(this.chain);
+      }
+    }
+
     const cacheId = getVrpcResponseCacheKey(this.chain, this.endpoint, req);
 
     // Currency definitions share cache/in-flight reads with registration batches,
@@ -249,6 +273,12 @@ class VrpcInterface {
   cacheInterfaces = {};
 
   lastNetworkResponseTimes = new Map();
+
+  expireAddressResponses(systemId) {
+    for (const rpc of Object.values(this.cacheInterfaces)) {
+      if (rpc.chain === systemId) rpc.expireAddressResponses();
+    }
+  }
 
   static getEndpointId(systemId, endpoint) {
     return hashAccountId(`${systemId}:${endpoint}`).toString('hex');
@@ -453,12 +483,12 @@ class VrpcInterface {
     let verusIdInterface;
 
     if (VRPC_API_KEYS[urlKey]) {
-      verusIdInterface = new VerusIdInterface(systemId, endpoint, undefined, undefined, {
+      verusIdInterface = new VerusIdInterface(systemId, endpoint, VRPC_CLIENT_CONFIG, undefined, {
         id: VRPC_API_APP_ID,
         key: VRPC_API_KEYS[urlKey]
       });
     } else {
-      verusIdInterface = new VerusIdInterface(systemId, endpoint)
+      verusIdInterface = new VerusIdInterface(systemId, endpoint, VRPC_CLIENT_CONFIG)
     }
 
     // Preserve fundrawtransaction errors raised while the VerusID client builds

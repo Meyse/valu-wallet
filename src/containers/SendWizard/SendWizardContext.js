@@ -63,6 +63,8 @@ const initialState = {
 
   // Step 6: Result
   txResult: null,           // transaction result (txid, etc.)
+  submitted: null,          // the state of this wizard that was sent: the success screen shows only this
+  sendStatus: null,         // 'sending', or 'unknown': it may have been sent. Both block another send
 
   // General
   currentStep: 1,
@@ -79,6 +81,7 @@ const ACTIONS = {
   SET_RECIPIENT: 'SET_RECIPIENT',
   SET_PREFLIGHT: 'SET_PREFLIGHT',
   SET_TX_RESULT: 'SET_TX_RESULT',
+  SET_SEND_STATUS: 'SET_SEND_STATUS',
   SET_STEP: 'SET_STEP',
   SET_LOADING: 'SET_LOADING',
   SET_ERROR: 'SET_ERROR',
@@ -214,6 +217,13 @@ function wizardReducer(state, action) {
       return {
         ...state,
         txResult: action.payload.result,
+        submitted: action.payload.submitted,
+      };
+
+    case ACTIONS.SET_SEND_STATUS:
+      return {
+        ...state,
+        sendStatus: action.payload.status,
       };
 
     case ACTIONS.SET_STEP:
@@ -319,10 +329,17 @@ export const SendWizardProvider = ({ children, initialParams = {}, initialSource
     });
   }, []);
 
-  const setTxResult = useCallback((result) => {
+  const setTxResult = useCallback((result, submitted = null) => {
     dispatch({
       type: ACTIONS.SET_TX_RESULT,
-      payload: { result },
+      payload: { result, submitted },
+    });
+  }, []);
+
+  const setSendStatus = useCallback((status) => {
+    dispatch({
+      type: ACTIONS.SET_SEND_STATUS,
+      payload: { status },
     });
   }, []);
 
@@ -362,6 +379,7 @@ export const SendWizardProvider = ({ children, initialParams = {}, initialSource
     setRecipient,
     setPreflight,
     setTxResult,
+    setSendStatus,
     setStep,
     setLoading,
     setError,

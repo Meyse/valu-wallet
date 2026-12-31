@@ -156,6 +156,8 @@ const dark = {
   textDisabled: null,
   // The fill of the account row in a sheet (Remove profile, Already have): none, borderTile draws it.
   fillItemRow: '#00000000',
+  // The chosen part of the Send | Convert switch on iOS (transfer/TransferPage.js).
+  segmentOn: '#5A5A5E',
 };
 
 // The light set "Grouped grey" with blue main buttons (Max, 2026-12-25): white cards on a pale grey
@@ -270,6 +272,7 @@ const light = {
   fillDisabled: '#E4E4EA',
   textDisabled: '#5C5C64',
   fillItemRow: '#F2F2F7',
+  segmentOn: '#FFFFFF',
 };
 
 // Light only: a sheet is white, so a card, a row or a field inside it takes the page grey, and a
