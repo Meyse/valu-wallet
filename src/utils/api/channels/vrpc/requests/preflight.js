@@ -32,6 +32,7 @@ import { getAddressMempool } from "./getAddressMempool";
 import {
   MAYBE_WAITS_FOR_CONFIRMATION_MESSAGE,
   WAITS_FOR_CONFIRMATION_MESSAGE,
+  spentByUnconfirmed,
 } from "../../../../transactions/unconfirmedSpend";
 import {
   validateCurrencyTransferSpend,
@@ -46,6 +47,19 @@ const explainUnfundable = async (systemId, source) => {
     if (res.error == null && res.result.some(entry => entry.spending)) return WAITS_FOR_CONFIRMATION_MESSAGE;
   } catch (_) {} // Without an answer the text says "may".
   return MAYBE_WAITS_FOR_CONFIRMATION_MESSAGE;
+};
+
+// Native coins (in satoshis) of the confirmed balance that an unconfirmed transaction already spends. The node does not
+// fund with them, so the room for the fee does not count them. Without an answer: none, and the funding decides.
+const nativeSatsHeld = async (systemId, source) => {
+  try {
+    const res = await getAddressMempool(systemId, [source], true, 1);
+    if (res.error != null) return BigNumber(0);
+    const held = coinsToSats(spentByUnconfirmed(res.result, systemId, systemId));
+    return held.isFinite() ? held : BigNumber(0);
+  } catch (_) {
+    return BigNumber(0);
+  }
 };
 
 //TODO: Calculate fee for each coin seperately
@@ -446,14 +460,15 @@ export const preflightCurrencyTransfer = async (
       ? coinsToSats(BigNumber(balanceRes.result.currencybalance[systemId]))
       : BigNumber(0);
     confirmedFunds.native = balanceBn;
+    const spendableBn = isNativeSend ? balanceBn.minus(await nativeSatsHeld(systemId, source)) : balanceBn;
     const txSatsBn = BigNumber(output.satoshis);
 
-    if (isNativeSend && (txSatsBn.plus(nativeFeesPaid)).isGreaterThan(balanceBn)) {
+    if (isNativeSend && (txSatsBn.plus(nativeFeesPaid)).isGreaterThan(spendableBn)) {
       output.satoshis = txSatsBn.minus(nativeFeesPaid).toString();
       const newTxSatsBn = BigNumber(output.satoshis);
 
       if (
-        newTxSatsBn.plus(nativeFeesPaid).isGreaterThan(balanceBn) ||
+        newTxSatsBn.plus(nativeFeesPaid).isGreaterThan(spendableBn) ||
         newTxSatsBn.isLessThanOrEqualTo(BigNumber(0))
       ) {
         throw new Error('Insufficient funds.');

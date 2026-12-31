@@ -851,6 +851,17 @@ describe('what can be spent now', () => {
     expect(ui.has(`${page}-error`)).toBe(false);
   });
 
+  it('MAX next to an unconfirmed payment goes through: the fee comes out of what can be spent', async () => {
+    waiting();
+    await toAmount();
+    await ui.press('transfer-max');
+    await ui.press('transfer-amount-continue');
+    await settle(500);
+    expect(ui.text()).toContain('3 Lowered for fees');
+    await ui.press('transfer-confirm');
+    expect(paidBy(chain.offered[0])).toEqual({[SHOP]: {[SYSTEM]: 3e8 - 10000}});
+  });
+
   it('a balance of before: MAX is what the network says now', async () => {
     chain.utxos = [];
     give(4e8);
