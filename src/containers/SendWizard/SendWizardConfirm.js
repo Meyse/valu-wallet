@@ -924,7 +924,8 @@ const SendWizardConfirm = () => {
           sourceCoin,
           activeAccount,
           recipientAddress,
-          BigNumber(amount),
+          // The prepared amount: the fee can have come out of the one that was typed.
+          BigNumber(preflightResult.value ?? amount),
           channel,
           preflightResult
         );
