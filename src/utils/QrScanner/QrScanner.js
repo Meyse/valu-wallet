@@ -47,20 +47,18 @@ class QrScanner {
         throw new Error(FORMAT_UNKNOWN);
       }
     } else if (typeof raw === "string") {
+      let verusPay;
       try {
         const request = VerusPayParser.v0.readVerusPay(raw);
         const coinObj = findCurrencyByImportId(request);
 
-        return this.processVerusQr(
-          {
-            coinTicker: coinObj.id,
-            address: request.destination,
-            amount: BigNumber(request.amount),
-            note: request.note,
-            systemId: request.system_id
-          },
-          raw
-        );
+        verusPay = {
+          coinTicker: coinObj.id,
+          address: request.destination,
+          amount: BigNumber(request.amount),
+          note: request.note,
+          systemId: request.system_id
+        };
       } catch (e) {
         // Try parsing different types of coin URIs
         let parsedURI = this.processPaymentRequestURI(raw);
@@ -74,6 +72,8 @@ class QrScanner {
           throw new Error(e.message);
         }
       }
+      // It is a payment code: what is wrong with it (the coin is not active) goes to the caller.
+      return this.processVerusQr(verusPay, raw);
     } else {
       throw new Error(FORMAT_UNKNOWN);
     }

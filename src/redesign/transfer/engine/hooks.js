@@ -203,7 +203,16 @@ export function useReview(form) {
 
 // The one send of the app: {step, review, result, submit, clear}. step: submit.js STEP, or null. While
 // it is not null the sheet must not close. It also shows a send that started on a screen that is gone.
+// Another session sees nothing of it, so the redux state (which session is open) counts too.
 export function useSubmission() {
-  const state = useSyncExternalStore(subscribeSubmission, getSubmission);
+  const store = useStore();
+  const subscribe = useCallback(
+    listener => {
+      const stops = [subscribeSubmission(listener), store.subscribe(listener)];
+      return () => stops.forEach(stop => stop());
+    },
+    [store],
+  );
+  const state = useSyncExternalStore(subscribe, () => getSubmission(store.getState));
   return {...state, submit: submitReview, clear: clearSubmission};
 }

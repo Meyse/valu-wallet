@@ -196,6 +196,24 @@ describe('one broadcast for one confirm', () => {
   });
 });
 
+describe('another session', () => {
+  it('sees nothing of a send of the one before, also when it ends later', async () => {
+    const review = await prepare(sendForm({amount: '1.2'}));
+    let release;
+    chain.onSend = () => new Promise(resolve => (release = () => resolve(null)));
+    const sending = submitReview(review, {confirm: yes});
+    while (!release) await new Promise(setImmediate);
+    const {activeAccount} = getState().authentication;
+    patchAuth({sessionEpoch: 2, activeAccount: {...activeAccount, accountHash: 'B'}});
+    expect(getSubmission()).toEqual({step: null, review: null, result: null});
+    release();
+    await sending;
+    expect(getSubmission()).toEqual({step: null, review: null, result: null});
+    // The same object each time, or React would render for ever.
+    expect(getSubmission()).toBe(getSubmission());
+  });
+});
+
 describe('refused and unclear', () => {
   it('a fault after the send never says that nothing was sent', async () => {
     const review = await prepare(sendForm({amount: '2.8'}));

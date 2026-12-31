@@ -2,6 +2,8 @@
 jest.mock('../../../../utils/vrpc/vrpcInterface', () => require('../testKit').mockVrpc);
 jest.mock('../../../../store', () => require('../testKit').mockStoreModule);
 jest.mock('../../../../utils/auth/authBox', () => require('../testKit').mockAuthBox);
+import {toBech32} from 'verus-typescript-primitives/dist/utils/sapling';
+import {writeRequest} from 'verus-pay-utils';
 import {coinsList} from '../../../../utils/CoinData/CoinsList';
 import {ALICE, CHANNEL, chain, getState, OLD, patchState, resetChain, SHOP, TOKEN, VRSCTEST} from '../testKit';
 import {checkMemo, checkRecipient, lookUpRecipient, memoApplies, readCode, recipientFromCode, savedRecipients} from '../recipient';
@@ -12,7 +14,8 @@ const ethereum = {source: {coin: coinsList.ETH, channel: 'eth'}, route: {address
 const bitcoin = {source: {coin: coinsList.BTC, channel: 'electrum'}, route: {addressType: 'generic'}};
 const ETH_ADDRESS = '0x71C7656EC7ab88b098defB751B7401B5f6d8976F';
 const BECH = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
-const PRIVATE = `zs1${'q'.repeat(75)}`;
+const sapling = prefix => toBech32(prefix, Buffer.alloc(43, 7));
+const PRIVATE = sapling('zs');
 
 beforeEach(() => resetChain());
 
@@ -32,6 +35,10 @@ describe('without the network', () => {
     ['hello', verus, 'Enter a valid Verus address or VerusID.'],
     [`${SHOP.slice(0, -1)}1`, verus, 'Enter a valid Verus address or VerusID.'],
     [PRIVATE, verus, 'Only your private address can send to a private address.'],
+    // One letter, the length, and the test network of another chain.
+    [`${PRIVATE.slice(0, -1)}${PRIVATE.endsWith('q') ? 'p' : 'q'}`, secret, 'Enter a valid Verus address or VerusID.'],
+    [toBech32('zs', Buffer.alloc(42, 7)), secret, 'Enter a valid Verus address or VerusID.'],
+    [sapling('ztestsapling'), secret, 'Enter a valid Verus address or VerusID.'],
     ['alice@:private', verus, 'Only your private address can send to a private address.'],
     [SHOP, ethereum, 'Enter a valid Ethereum address.'],
     // One letter in the wrong case: the checksum is wrong.
@@ -110,6 +117,16 @@ describe('a scanned code', () => {
     const {activeAccount} = getState().authentication;
     patchState({authentication: {...getState().authentication, activeAccount: {...activeAccount, testnetOverrides: {}}}});
     expect(read(`litecoin:LQTpS3VaYTjCr4s9Y1t5zbeY26zevf7Fb3?amount=1`)).toMatchObject({type: 'add-coin', coinId: 'LTC', amount: '1'});
+  });
+  it('the same for a Verus payment code, which has no web form', () => {
+    const {id, system_id, display_name, display_ticker} = coinsList.LTC;
+    const {activeAccount} = getState().authentication;
+    patchState({authentication: {...getState().authentication, activeAccount: {...activeAccount, testnetOverrides: {}}}});
+    const code = writeRequest(id, system_id, display_name, display_ticker, 'LQTpS3VaYTjCr4s9Y1t5zbeY26zevf7Fb3', '1.5', null, null, 'Lunch', true);
+    expect(read(code)).toMatchObject({type: 'add-coin', coinId: 'LTC', amount: '1.5'});
+  });
+  it('a private address with a mistake is no address', () => {
+    expect(read(`${PRIVATE.slice(0, -1)}${PRIVATE.endsWith('q') ? 'p' : 'q'}`)).toMatchObject({type: 'problem'});
   });
   it('in the recipient field only the address counts, for the same coin', () => {
     expect(recipientFromCode(SHOP, {source: verus.source, state: getState()})).toEqual({text: SHOP});

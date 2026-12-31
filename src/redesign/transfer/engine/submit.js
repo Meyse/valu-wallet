@@ -50,7 +50,9 @@ const publish = next => {
   listeners.forEach(l => l());
 };
 // {step, review, result}. step: null when nothing runs. result: the last one, until clearSubmission().
-export const getSubmission = () => current;
+// It belongs to the session that sent it: after a lock, a logout or a switch nobody sees it.
+export const getSubmission = (getState = store.getState) =>
+  current.review == null || sessionIsOpen(getState(), {...current.review.session, sessionScoped: true}) ? current : IDLE;
 export const subscribeSubmission = listener => {
   listeners.add(listener);
   return () => listeners.delete(listener);
