@@ -15,7 +15,7 @@ jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
-import {appSignIn, chain, connectRequest, disconnect, KEYS, MAYA, openAnswer, PENNY, PHONE2, quickConnect, REPLY_TO, resetChain, STORE, VALUCHAT} from '../chainKit';
+import {appSignIn, chain, connectRequest, disconnect, KEYS, MAYA, openAnswer, OTHER_Z, PENNY, PHONE2, quickConnect, register, REPLY_TO, resetChain, STORE, VALUCHAT, WALLET_Z} from '../chainKit';
 import {closeSheets, find, hexOf, openSheet, press, problemIn, readAnswer, textOf, until, world} from '../testKit';
 import * as requests from '../../credentials/credentialRequests';
 
@@ -53,6 +53,30 @@ it('shows the app and the phone, offers only the ID that approved the phone, and
   // The answer names the app it is for.
   expect(response.appOrDelegatorID.toIAddress()).toBe(VALUCHAT.iAddress);
   expect(chain.sent).toHaveLength(sent);
+});
+
+// Found on Android, 2026-12-31: the notice came with each request, and "Try again" could not take it away.
+it.each([
+  ['has no private address', () => register(MAYA, KEYS.user)],
+  ['has a private address of another wallet', () => register(MAYA, KEYS.user, {z: OTHER_Z})],
+  ['needs keys that this profile does not have', () => register(MAYA, KEYS.otherPhone, {z: WALLET_Z})],
+])('another ID that %s cannot hold a connection: it is not offered, and nothing is said about it', async (name, prepare) => {
+  await start({linked: [MAYA, PENNY]}, {who: PENNY});
+  prepare();
+  const {tree} = await openSheet(hexOf(await appSignIn()));
+  expect(find(tree, 'request-id').props.accessibilityLabel).toContain(PENNY.fqn);
+  expect(find(tree, 'request-ids-unchecked')).toBeUndefined();
+});
+
+it('another ID that the network could not read now: the page says so', async () => {
+  await start({linked: [MAYA, PENNY]}, {who: PENNY});
+  const real = chain.ids.get(MAYA.iAddress);
+  chain.ids.delete(MAYA.iAddress);
+  const {tree} = await openSheet(hexOf(await appSignIn()));
+  expect(find(tree, 'request-ids-unchecked')).toBeTruthy();
+  chain.ids.set(MAYA.iAddress, real);
+  await press(tree, 'request-ids-retry');
+  await until(() => find(tree, 'request-confirm') && !find(tree, 'request-ids-unchecked'));
 });
 
 it('sends the same signed bytes again when the first try did not arrive', async () => {

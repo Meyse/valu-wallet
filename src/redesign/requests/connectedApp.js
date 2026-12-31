@@ -16,6 +16,10 @@ export async function appOf(request) {
   }
 }
 
+// An ID like this cannot hold an approval that this profile can answer with: a connection is saved encrypted for the
+// private address of the profile, and the profile signs alone. Another try gives the same, so it is no failed check.
+const CANNOT_HOLD = new Set(['CREDENTIAL_NO_PRIVATE_ADDRESS', 'CREDENTIAL_PRIVATE_ADDRESS_MISMATCH', 'IDENTITY_KEYS_UNAVAILABLE', 'IDENTITY_CONTROL_UNAVAILABLE']);
+
 // The IDs that approved this very phone: only these may answer it. An ID whose approval could not be read is
 // `unchecked`. The engine checks the chosen ID again before it signs and before the reply leaves.
 export async function approvedIdentities(request, {ids, unchecked}, sessionScope) {
@@ -30,7 +34,7 @@ export async function approvedIdentities(request, {ids, unchecked}, sessionScope
       if (await findCurrentAppApproval(request, {identityID: id.iAddress, systemID: id.systemID}, context)) approved.push(id);
     } catch (e) {
       if (e?.code === 'SESSION_CHANGED') throw e;
-      unread.push(id);
+      if (!CANNOT_HOLD.has(e?.code)) unread.push(id);
     }
   }
   return {ids: approved, unchecked: unread};
