@@ -2,7 +2,7 @@ import {preflightPlainSend} from '../../../../web3/preflightPlainSend';
 import { ethers } from "ethers"
 import { getWeb3ProviderForNetwork } from '../../../../web3/provider'
 import { ERC20, ETH } from "../../../../constants/intervalConstants"
-import { coinsToUnits, coinsToWei, satsToCoins, scientificToDecimal } from "../../../../math"
+import { coinsToUnits, satsToCoins, scientificToDecimal } from "../../../../math"
 import {
   DAI_VETH,
   ETHERS,
@@ -53,7 +53,7 @@ import {
 
 import BigNumber from "bignumber.js"
 import { BN } from "bn.js";
-import { getStandardEthBalance } from "../../eth/callCreator";
+import { assertBalance } from "../../../../web3/sendWithBalanceCheck";
 import { ECPair, networks } from "@bitgo/utxo-lib";
 import { cleanEthersErrorMessage } from "../../../../errors";
 import { lookupError, lookupErrorFields } from "../../../errors/lookupErrors";
@@ -471,6 +471,8 @@ export const preflightBridgeTransfer = async (coinObj, channelId, activeUser, ou
       // toString() of a large amount is "1e+21", which is no number for a contract.
       approvalAmount = units.toFixed(0);
       const contract = Web3Provider.getContract(coinObj.currency_id, null, Web3Provider.InfuraProvider).connect(signer);
+      // What a payment on its way leaves: the balance of the wallet can be an old one.
+      assertBalance(await contract.balanceOf.staticCall(fromAddress, { blockTag: 'pending' }), approvalAmount);
 
       if (!(BRIDGE_SKIP_APPROVAL_ESTIMATE_GAS_TOKENS.some(x => (x.toLowerCase() === coinObj.currency_id.toLowerCase())))) {
         approvalGasFee = (await contract.approve.estimateGas(
@@ -491,7 +493,8 @@ export const preflightBridgeTransfer = async (coinObj, channelId, activeUser, ou
       ? (gasLimit * maxFeePerGas) + importGasFeeWei + baseFee
       : (gasLimit * maxFeePerGas) + baseFee;
 
-    const ethBalance = BigInt(coinsToWei(await getStandardEthBalance(fromAddress, Web3Provider.network)).toFixed(0));
+    // Without the ETH that a payment on its way takes.
+    const ethBalance = BigInt(await Web3Provider.InfuraProvider.send('eth_getBalance', [fromAddress, 'pending']));
     const amountWei = coinObj.currency_id === ETH_CONTRACT_ADDRESS ? BigInt(satoshis) * WEI_PER_SAT : BigInt(0);
 
     if (maxTotalFee + amountWei > ethBalance) {

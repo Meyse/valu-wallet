@@ -1,4 +1,3 @@
-import BigNumber from 'bignumber.js';
 import {ECPair, networks} from '@bitgo/utxo-lib';
 import {
   DEST_ETH,
@@ -11,7 +10,6 @@ import {
 import {preflightBridgeTransfer} from '../../api/channels/erc20/requests/preflight';
 import {getWeb3ProviderForNetwork} from '../../web3/provider';
 import {getCurrency} from '../../api/channels/verusid/callCreators';
-import {getStandardEthBalance} from '../../api/channels/eth/callCreator';
 import {ERC20, ETH} from '../../constants/intervalConstants';
 import {
   DAI_CONTRACT_ADDRESS,
@@ -26,9 +24,6 @@ jest.mock('../../web3/provider', () => ({
 }));
 jest.mock('../../api/channels/verusid/callCreators', () => ({
   getCurrency: jest.fn(),
-}));
-jest.mock('../../api/channels/eth/callCreator', () => ({
-  getStandardEthBalance: jest.fn(),
 }));
 jest.mock('../../CoinData/CoinData', () => ({
   getSystemNameFromSystemId: systemId =>
@@ -64,12 +59,15 @@ function setup({source = VETH, erc20 = false, systemName = 'VRSC', pastPrelaunch
     },
   };
   delegatorContract.connect = jest.fn(() => delegatorContract);
-  const tokenContract = {approve: {estimateGas: jest.fn(async () => BigInt(50000))}};
+  const tokenContract = {
+    approve: {estimateGas: jest.fn(async () => BigInt(50000))},
+    balanceOf: {staticCall: jest.fn(async () => BigInt('10000000000000000000'))},
+  };
   tokenContract.connect = jest.fn(() => tokenContract);
   const getFeeData = jest.fn(async () => ({maxFeePerGas: BigInt(1000000000)}));
   getWeb3ProviderForNetwork.mockReturnValue({
     network: 'mainnet',
-    InfuraProvider: {getFeeData},
+    InfuraProvider: {getFeeData, send: jest.fn(async () => '0x8ac7230489e80000')}, // 10 ETH
     getVerusBridgeDelegatorContract: () => delegatorContract,
     getContract: () => tokenContract,
     getVrscSystem: () => systemId,
@@ -91,7 +89,6 @@ function setup({source = VETH, erc20 = false, systemName = 'VRSC', pastPrelaunch
       },
     };
   });
-  getStandardEthBalance.mockResolvedValue(BigNumber(10));
   const prepare = output => preflightBridgeTransfer(
     {id: 'SOURCE', proto: erc20 ? 'erc20' : 'eth', currency_id: tokenAddress, decimals: 18, network: 'mainnet', testnet: systemName === 'VRSCTEST'},
     channel,

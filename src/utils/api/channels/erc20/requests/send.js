@@ -6,7 +6,7 @@ import { scientificToDecimal } from "../../../../math"
 import { requestPrivKey } from "../../../../auth/authBox"
 import { BRIDGE_APPROVAL_ZERO_OUT_TOKENS, ETHERS, ETH_CONTRACT_ADDRESS } from "../../../../constants/web3Constants"
 import { cleanEthersErrorMessage } from "../../../../errors"
-import { sendWithBalanceCheck, signAndBroadcast } from "../../../../web3/sendWithBalanceCheck"
+import { assertBalance, sendWithBalanceCheck, signAndBroadcast } from "../../../../web3/sendWithBalanceCheck"
 import { APPROVAL_STEP, createApprovalTracker, TOKEN_APPROVAL } from "../../../../web3/tokenApproval"
 
 // The key comes from the open profile. After a switch it is the key of another wallet, which must never
@@ -158,6 +158,8 @@ export const sendBridgeTransfer = async (coinObj, [reserveTransfer, transferOpti
       'eth_getBalance', [signer.address, 'pending'],
     ));
 
+    let least = null;
+
     if (coinObj.currency_id !== ETH_CONTRACT_ADDRESS) {
       const [delegatorAddress, approvalAmount, approvalOptions] = approvalParams
       const contract = Web3Provider.getContract(coinObj.currency_id, null, Web3Provider.InfuraProvider).connect(signer);
@@ -165,13 +167,18 @@ export const sendBridgeTransfer = async (coinObj, [reserveTransfer, transferOpti
         signer.address, { blockTag: 'pending' },
       );
 
+      // Each approval costs a fee: without the tokens it does not go out. The balance can be another one than at the
+      // review, and again after the wait for the block of an approval.
+      least = approvalAmount;
       const track = createApprovalTracker(onTokenApproval);
+      assertBalance(await getBalance(), least);
       // Some tokens require approval amount to be zero before approval is allowed
       if (BRIDGE_APPROVAL_ZERO_OUT_TOKENS.some(x => (x.toLowerCase() === coinObj.currency_id.toLowerCase()))) {
         await approveToken(signer, contract, [delegatorContractAddress, "0", approvalOptions], {
           step: APPROVAL_STEP.RESET, beforeSend, track,
           failed: "Zeroing out approval amount failed, please check your ETH balance.",
         });
+        assertBalance(await getBalance(), least);
       }
 
       await approveToken(signer, contract, [delegatorContractAddress, approvalAmount, approvalOptions], {
@@ -185,6 +192,7 @@ export const sendBridgeTransfer = async (coinObj, [reserveTransfer, transferOpti
       delegatorContract.sendTransfer.populateTransaction(reserveTransfer, transferOptions),
       getBalance,
       beforeSend,
+      least,
     );
     
     return {

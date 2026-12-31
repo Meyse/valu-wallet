@@ -24,12 +24,18 @@ export const signAndBroadcast = async (signer, request, {beforeSend, step, onBro
   return signer.provider.broadcastTransaction(signed);
 };
 
+// A token contract takes the fee of a transfer that fails for want of tokens.
+export const assertBalance = (balance, least) => {
+  if (BigInt(balance) < BigInt(least)) throw new Error('Insufficient funds for this transfer.');
+};
+
 // A payment. request: the transaction, or a promise of it. An error with ambiguousBroadcast true: it may
-// have been sent. Any other error: it was not.
-export const sendWithBalanceCheck = async (signer, request, getBalance, beforeSend) => {
+// have been sent. Any other error: it was not. least (optional): with a lower balance nothing is signed.
+export const sendWithBalanceCheck = async (signer, request, getBalance, beforeSend, least = null) => {
   const transaction = await prepareTransaction(signer, request);
   // Capture a fresh balance before submitting anything to the network.
   const balanceBefore = await getBalance();
+  if (least != null) assertBalance(balanceBefore, least);
   const signed = await signTransaction(signer, transaction, {beforeSend, step: 'transfer'});
 
   try {
