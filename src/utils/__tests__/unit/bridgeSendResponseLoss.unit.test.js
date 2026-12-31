@@ -90,6 +90,14 @@ class OfflineProvider extends ethers.JsonRpcProvider {
         result = tx.hash;
         break;
       }
+      case 'eth_getTransactionReceipt': {
+        const tx = this.accepted.find(({hash}) => hash === payload.params[0]);
+        this.events.push('approval confirmed');
+        result = {to: tx.to, from: tx.from, contractAddress: null, transactionHash: tx.hash, transactionIndex: '0x0',
+          blockHash: ethers.ZeroHash, blockNumber: '0x10', logsBloom: '0x', logs: [], gasUsed: '0x1',
+          cumulativeGasUsed: '0x1', effectiveGasPrice: '0x1', status: '0x1', type: '0x2'};
+        break;
+      }
       default: throw new Error(`Unexpected offline RPC: ${payload.method}`);
     }
     return [{id: payload.id, result}];
@@ -110,19 +118,7 @@ describe.each(['eth', 'erc20'])('%s bridge lost send response', proto => {
     getWeb3ProviderForNetwork.mockReturnValue({
       InfuraProvider: provider,
       getVerusBridgeDelegatorContract: () => new ethers.Contract(DELEGATOR, BRIDGE_ABI, provider),
-      getContract: address => ({connect: signer => {
-        const contract = new ethers.Contract(address, TOKEN_ABI, signer);
-        return {
-          balanceOf: contract.balanceOf,
-          approve: async (...args) => {
-            const tx = await contract.approve(...args);
-            return {hash: tx.hash, wait: async () => {
-              provider.events.push('approval confirmed');
-              return {status: 1};
-            }};
-          },
-        };
-      }}),
+      getContract: address => new ethers.Contract(address, TOKEN_ABI, provider),
     });
     coin = {id: proto.toUpperCase(), proto, network: 'homestead',
       currency_id: proto === 'eth' ? ETH_CONTRACT_ADDRESS : TOKEN};

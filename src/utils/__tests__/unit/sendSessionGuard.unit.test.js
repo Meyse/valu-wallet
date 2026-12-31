@@ -46,9 +46,21 @@ it('the key of another wallet never pays: ETH, a token, and the bridge', async (
 
 it('a last check that fails is a send that did not happen, never an unclear one', async () => {
   const stop = new Error('locked');
-  const send = jest.fn();
-  await expect(sendWithBalanceCheck(send, async () => 1, async () => { throw stop; })).rejects.toBe(stop);
-  expect(send).not.toHaveBeenCalled();
+  const provider = {broadcastTransaction: jest.fn()};
+  const signer = {
+    provider,
+    populateTransaction: async tx => ({...tx, from: REVIEWED.address}),
+    signTransaction: jest.fn(tx => REVIEWED.signTransaction(tx)),
+  };
+  const request = {to: OTHER.address, value: 1, nonce: 7, chainId: 1, gasLimit: 21000, type: 2, maxFeePerGas: 2, maxPriorityFeePerGas: 1};
+  const sendUntil = stage => sendWithBalanceCheck(signer, request, async () => 1, async now => {
+    if (now.stage === stage) throw stop;
+  });
+  await expect(sendUntil('sign')).rejects.toBe(stop);
+  expect(signer.signTransaction).not.toHaveBeenCalled();
+  await expect(sendUntil(undefined)).rejects.toBe(stop);
+  expect(signer.signTransaction).toHaveBeenCalledTimes(1);
+  expect(provider.broadcastTransaction).not.toHaveBeenCalled();
 });
 
 it('a private send keeps the reviewed amount', async () => {

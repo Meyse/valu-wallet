@@ -5,6 +5,7 @@ import {isConnectionErrorMessage, CONNECTION_FAILED_MESSAGE, OFFLINE_NOTHING_SEN
 import {BLOCKED_ADDRESS_MESSAGE} from '../../../utils/addressBlocklist';
 import {isAlreadyKnownRefusal, isSpentInputsRefusal, SPENT_INPUTS_NOT_SENT_MESSAGE} from '../../../utils/transactions/unconfirmedSpend';
 import {isElectrumTransactionRejection} from '../../../utils/transactions/broadcastErrors';
+import {approvalSentMessage} from '../../../utils/web3/tokenApproval';
 import {FUND_RAW_TRANSACTION_GUIDE_URL, isManyUtxoFundRawTransactionError} from '../../../utils/vrpc/fundRawTransactionError';
 import {currencyDisplay} from './core';
 
@@ -23,6 +24,9 @@ export const PROBLEM = Object.freeze({
   UNCONFIRMED: 'unconfirmed', // the payment before this one is not confirmed yet
   EARLIER_SENT: 'earlier-sent', // an unclear payment of before turned out to be sent (txids)
   CHANGED: 'changed', // something changed since the review: prepare it again
+  // The approval of a token went to Ethereum, the coins did not {approval, txids, cause}. approval:
+  // 'confirmed', 'sent', 'failed' or 'unclear' (web3/tokenApproval.js). cause: the kind of why.
+  APPROVAL_SENT: 'approval-sent',
   REJECTED: 'rejected', // the network refused the transaction
   SESSION: 'session', // the wallet was locked or another profile opened
   PREPARE: 'prepare', // anything else before the send
@@ -121,3 +125,7 @@ export const sendProblem = (error, context) => {
   const found = prepareProblem(error, context);
   return found.kind === PROBLEM.PREPARE ? problem(PROBLEM.SEND, COPY.send) : found;
 };
+
+// approval: {status, txids} of web3/tokenApproval.js. cause: the problem that stopped the transfer.
+export const approvalProblem = (approval, cause, {ticker}) =>
+  problem(PROBLEM.APPROVAL_SENT, approvalSentMessage(approval.status, ticker), {approval: approval.status, txids: approval.txids, cause: cause.kind});

@@ -6,7 +6,8 @@ import { scientificToDecimal } from "../../../../math"
 import { requestPrivKey } from "../../../../auth/authBox"
 import { BRIDGE_APPROVAL_ZERO_OUT_TOKENS, ETHERS, ETH_CONTRACT_ADDRESS } from "../../../../constants/web3Constants"
 import { cleanEthersErrorMessage } from "../../../../errors"
-import { sendWithBalanceCheck } from "../../../../web3/sendWithBalanceCheck"
+import { sendWithBalanceCheck, signAndBroadcast } from "../../../../web3/sendWithBalanceCheck"
+import { createApprovalTracker, TOKEN_APPROVAL } from "../../../../web3/tokenApproval"
 
 // The key comes from the open profile. After a switch it is the key of another wallet, which must never
 // pay for this review.
@@ -14,6 +15,40 @@ const assertSigner = (signer, fromAddress) => {
   if (signer.address.toLowerCase() !== String(fromAddress).toLowerCase()) {
     throw Object.assign(new Error('Account changed while the payment was being signed.'), {code: 'SESSION_CHANGED'});
   }
+};
+
+// Approves the bridge contract for an amount of the token and waits until it is in a block.
+const approveToken = async (signer, contract, [spender, amount, options], {step, beforeSend, track, failed}) => {
+  let txid;
+  let approval;
+  try {
+    approval = await signAndBroadcast(signer, contract.approve.populateTransaction(spender, amount, options), {
+      step,
+      beforeSend,
+      onBroadcast: id => {
+        txid = id;
+        track(txid, TOKEN_APPROVAL.UNCLEAR);
+      },
+    });
+  } catch (e) {
+    // The network refused it: it is not in a block and cost nothing.
+    if (txid && (e.code === 'INSUFFICIENT_FUNDS' || e.code === 'ACTION_REJECTED')) track(txid, null);
+    throw e;
+  }
+  track(txid, TOKEN_APPROVAL.SENT);
+
+  let reply;
+  try {
+    reply = await approval.wait();
+  } catch (e) {
+    if (e.code !== 'CALL_EXCEPTION') throw e;
+    reply = {status: 0};
+  }
+  if (reply.status === 0) {
+    track(txid, TOKEN_APPROVAL.FAILED);
+    throw new Error(failed);
+  }
+  track(txid, TOKEN_APPROVAL.CONFIRMED);
 };
 
 export const send = async (coinObj, activeUser, address, amount, passthrough) => {
@@ -52,7 +87,8 @@ export const send = async (coinObj, activeUser, address, amount, passthrough) =>
     }
 
     const response = await sendWithBalanceCheck(
-      () => signableContract.transfer(
+      signer,
+      signableContract.transfer.populateTransaction(
         address,
         amountBn,
         { gasLimit: gasLimit, maxFeePerGas: maxFeePerGas, ...(confirmedFee ? {maxPriorityFeePerGas: confirmedFee.maxPriorityFeePerGas} : {}) }
@@ -95,7 +131,9 @@ export const send = async (coinObj, activeUser, address, amount, passthrough) =>
   }
 }
 
-export const sendBridgeTransfer = async (coinObj, [reserveTransfer, transferOptions], approvalParams, maxGasPrice, {beforeSend, requestContext, fromAddress} = {}) => {
+// onTokenApproval (optional): called when the approval of a token goes out or changes (web3/tokenApproval.js),
+// also when the transfer does not follow. An approval costs a network fee of its own.
+export const sendBridgeTransfer = async (coinObj, [reserveTransfer, transferOptions], approvalParams, maxGasPrice, {beforeSend, requestContext, fromAddress, onTokenApproval} = {}) => {
   try {
     const Web3Provider = getWeb3ProviderForNetwork(coinObj.network);
 
@@ -127,28 +165,24 @@ export const sendBridgeTransfer = async (coinObj, [reserveTransfer, transferOpti
         signer.address, { blockTag: 'pending' },
       );
 
+      const track = createApprovalTracker(onTokenApproval);
       // Some tokens require approval amount to be zero before approval is allowed
       if (BRIDGE_APPROVAL_ZERO_OUT_TOKENS.some(x => (x.toLowerCase() === coinObj.currency_id.toLowerCase()))) {
-        if (beforeSend) await beforeSend({step: 'clear-token-approval'});
-        const zeroOutApproval = await contract.approve(delegatorContractAddress, "0", approvalOptions);
-        const zeroOutReply = await zeroOutApproval.wait();
-
-        if (zeroOutReply.status === 0) {
-          throw new Error("Zeroing out approval amount failed, please check your ETH balance.");
-        }
+        await approveToken(signer, contract, [delegatorContractAddress, "0", approvalOptions], {
+          step: 'clear-token-approval', beforeSend, track,
+          failed: "Zeroing out approval amount failed, please check your ETH balance.",
+        });
       }
 
-      if (beforeSend) await beforeSend({step: 'approve-token'});
-      const approval = await contract.approve(delegatorContractAddress, approvalAmount, approvalOptions);
-      const reply = await approval.wait();
-
-      if (reply.status === 0) {
-        throw new Error("Authorising ERC20 token spend failed, please check your balance.");
-      }
+      await approveToken(signer, contract, [delegatorContractAddress, approvalAmount, approvalOptions], {
+        step: 'approve-token', beforeSend, track,
+        failed: "Authorising ERC20 token spend failed, please check your balance.",
+      });
     }
 
     const response = await sendWithBalanceCheck(
-      () => delegatorContract.sendTransfer(reserveTransfer, transferOptions),
+      signer,
+      delegatorContract.sendTransfer.populateTransaction(reserveTransfer, transferOptions),
       getBalance,
       beforeSend,
     );
