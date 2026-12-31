@@ -62,6 +62,11 @@ describe('coins that an unconfirmed payment holds', () => {
     spendUnconfirmed(0);
     expect((await prepareReview({source, ...ownNetworkSend(source), amount: '2', recipient: SHOP})).problem.kind).toBe('unconfirmed');
   });
+  it('are no part of the balance after the payment', async () => {
+    const asked = sendForm({amount: '1'});
+    const review = await prepare({...asked, source: {...asked.source, balance: '3', held: '10', waits: true}});
+    expect(review.balanceAfter.amount).toBe('1.9999');
+  });
   it('a fee that really is missing still says so', async () => {
     resetChain({native: 1000, token: 5e8});
     const source = sourceOf(TOKEN);
