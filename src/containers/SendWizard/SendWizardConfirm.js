@@ -84,7 +84,7 @@
     receive amount based on the original unadjusted send amount.
 */
 
-import React, { useCallback, useLayoutEffect, useMemo, useState, useEffect } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef, useState, useEffect } from 'react';
 import { View, StyleSheet, ScrollView, ActivityIndicator, Alert, Platform, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Text, Button, Portal } from 'react-native-paper';
@@ -115,7 +115,11 @@ import {
 } from 'verus-typescript-primitives';
 import { ethers } from 'ethers';
 import { getIdentity } from '../../utils/api/routers/getIdentity';
-import { getCurrencyDisplayName, getNetworkDisplayName, getCanonicalAssetKey } from './sendWizardDisplayInfo';
+import { getCurrencyDisplayName, getNetworkDisplayName, getCanonicalAssetKey, preparedAmount } from './sendWizardDisplayInfo';
+import store from '../../store';
+import { assertSession, openSession, sessionIsOpen } from '../../redesign/transfer/engine/session';
+import { BROADCAST_STATUS_UNKNOWN_MESSAGE } from '../../utils/network/connectionErrors';
+import { approvalSentMessage } from '../../utils/web3/tokenApproval';
 import GradientButton from '../../components/GradientButton';
 import BridgeEstimatedTimeInfoSheet from './components/BridgeEstimatedTimeInfoSheet';
 import BridgeFeeInfoSheet from './components/BridgeFeeInfoSheet';
@@ -126,7 +130,7 @@ import FeesInfoSheet from './components/FeesInfoSheet';
 const SendWizardConfirm = () => {
   const navigation = useNavigation();
   const dispatch = useDispatch();
-  const { state, setPreflight, setLoading, reset, setTxResult } = useSendWizard();
+  const { state, setPreflight, setLoading, reset, setTxResult, setSendStatus } = useSendWizard();
   const {
     sourceCoin,
     sourceSubWallet,
@@ -149,7 +153,13 @@ const SendWizardConfirm = () => {
     preflightResult,
     channel,
     estimate,
+    sendStatus,
   } = state;
+  // It may have been sent: this wizard sends nothing more. The user looks in the history first.
+  const statusUnknown = sendStatus === 'unknown';
+  // The session that the shown transaction was prepared in. Only that one can sign it.
+  const session = useRef(null);
+  const inFlight = useRef(false);
 
   const activeAccount = useObjectSelector((s) => s.authentication.activeAccount);
 
@@ -417,7 +427,13 @@ const SendWizardConfirm = () => {
 
   // Run preflight on mount
   useEffect(() => {
+    // Another recipient or amount, or this page is gone: a late answer must not replace the new one.
+    let current = true;
+
     const runPreflight = async () => {
+      setPreflight(null);
+      session.current = openSession(store.getState());
+
       if (!sourceCoin || !channel || !recipientAddress || !amountSats) {
         setError('Missing required transaction data');
         setLocalLoading(false);
@@ -483,6 +499,8 @@ const SendWizardConfirm = () => {
           );
         }
 
+        if (!current) return;
+
         if (result.err) {
           throw new Error(result.result);
         }
@@ -527,21 +545,18 @@ const SendWizardConfirm = () => {
         }
 
         // Check for amount adjustment (fee taken from amount)
-        if (result.result.submittedsats && result.result.output?.satoshis) {
-          const submitted = BigNumber(result.result.submittedsats);
-          const actual = BigNumber(result.result.output.satoshis);
-          
-          if (!submitted.isEqualTo(actual)) {
-            newWarnings.push({
-              type: 'amount_adjusted',
-              message: `Your amount was adjusted from ${satsToCoins(submitted).toString()} to ${satsToCoins(actual).toString()} to account for transaction fees.`,
-            });
-          }
+        const actual = preparedAmount(result.result, amount);
+        if (actual !== amount) {
+          newWarnings.push({
+            type: 'amount_adjusted',
+            message: `Your amount was adjusted from ${BigNumber(amount).toFixed()} to ${actual} to account for transaction fees.`,
+          });
         }
 
         setWarnings(newWarnings);
       } catch (e) {
-        console.error('Preflight error:', e);
+        if (!current) return;
+        console.error('A payment could not be prepared.');
         setError(e.message || 'Failed to prepare transaction');
       }
 
@@ -549,6 +564,10 @@ const SendWizardConfirm = () => {
     };
 
     runPreflight();
+
+    return () => {
+      current = false;
+    };
   }, [
     sourceCoin,
     channel,
@@ -612,18 +631,7 @@ const SendWizardConfirm = () => {
   }, [preflightResult, estimate, viaOptions, via]);
 
   // Use adjusted amount from preflight when fees are deducted from the send amount
-  const displayAmount = useMemo(() => {
-    if (preflightResult?.output?.satoshis && preflightResult?.submittedsats) {
-      const submitted = BigNumber(preflightResult.submittedsats);
-      const actual = BigNumber(preflightResult.output.satoshis);
-      
-      if (!submitted.isEqualTo(actual)) {
-        // Amount was adjusted - show the actual amount that will be sent
-        return satsToCoins(actual).toString();
-      }
-    }
-    return amount;
-  }, [preflightResult, amount]);
+  const displayAmount = useMemo(() => preparedAmount(preflightResult, amount), [preflightResult, amount]);
 
   // Get currency info for display
   const getCurrencyInfo = useCallback((currencyId, optionalViaOptions = null) => {
@@ -912,9 +920,28 @@ const SendWizardConfirm = () => {
 
   // Handle send
   const handleSend = useCallback(async () => {
-    if (!preflightResult) return;
+    if (!preflightResult || inFlight.current || sendStatus != null) return;
 
+    const scope = session.current;
+    const sessionOpen = () => sessionIsOpen(store.getState(), scope);
+    // With the network: from here on only a clear refusal means that nothing was sent.
+    let handedOver = false;
+    let approval = null;
+    // The last check, before each signature and each broadcast.
+    const guard = {
+      requestContext: { sessionScope: scope },
+      beforeSend: async ({ step, stage } = {}) => {
+        assertSession(store.getState(), scope);
+        if (step === 'transfer' && stage !== 'sign') handedOver = true;
+      },
+      onTokenApproval: (next) => {
+        approval = next;
+      },
+    };
+
+    inFlight.current = true;
     setSending(true);
+    setSendStatus('sending');
 
     try {
       let result;
@@ -927,34 +954,52 @@ const SendWizardConfirm = () => {
           // The prepared amount: the fee can have come out of the one that was typed.
           BigNumber(preflightResult.value ?? amount),
           channel,
-          preflightResult
+          { ...preflightResult, ...guard }
         );
       } else {
         result = await sendConvertOrCrossChain(
           sourceCoin,
           activeAccount,
           channel,
-          preflightResult
+          { ...preflightResult, ...guard }
         );
       }
 
       if (result.err) {
-        throw new Error(result.result);
+        throw Object.assign(new Error(result.result), { ambiguousBroadcast: result.ambiguousBroadcast === true });
       }
 
-      // Expire relevant data
-      dispatch(expireCoinData(sourceCoin.id, API_GET_BALANCES));
-      dispatch(expireCoinData(sourceCoin.id, API_GET_TRANSACTIONS));
-      dispatch(expireCoinData(sourceCoin.id, API_GET_FIATPRICE));
+      setSendStatus(null);
 
-      // Store result and navigate to success screen
-      setTxResult(result.result);
-      navigation.navigate('SendWizardSuccess');
+      // Expire relevant data
+      if (sessionOpen()) {
+        dispatch(expireCoinData(sourceCoin.id, API_GET_BALANCES));
+        dispatch(expireCoinData(sourceCoin.id, API_GET_TRANSACTIONS));
+        dispatch(expireCoinData(sourceCoin.id, API_GET_FIATPRICE));
+
+        // Store result and navigate to success screen
+        setTxResult(result.result);
+        navigation.navigate('SendWizardSuccess');
+      }
     } catch (e) {
-      console.error('Send error:', e);
-      Alert.alert('Error', e.message || 'Transaction failed');
+      console.error('A payment was not sent, or its result is not known.');
+      const unknown = e.ambiguousBroadcast === true || (handedOver && e.ambiguousBroadcast !== false && e.code !== 'SESSION_CHANGED');
+      setSendStatus(unknown ? 'unknown' : null);
+
+      // After a lock, a logout or a switch nobody of this payment looks at the screen.
+      if (sessionOpen()) {
+        if (unknown) {
+          dispatch(expireCoinData(sourceCoin.id, API_GET_BALANCES));
+          dispatch(expireCoinData(sourceCoin.id, API_GET_TRANSACTIONS));
+          Alert.alert('Broadcast status unknown', e.ambiguousBroadcast === true ? e.message : BROADCAST_STATUS_UNKNOWN_MESSAGE);
+        } else {
+          const reason = e.message || 'Transaction failed';
+          Alert.alert('Error', approval ? `${approvalSentMessage(approval.status, sourceCoin.display_ticker)}\n\n${reason}` : reason);
+        }
+      }
     }
 
+    inFlight.current = false;
     setSending(false);
   }, [
     preflightResult,
@@ -967,6 +1012,8 @@ const SendWizardConfirm = () => {
     dispatch,
     navigation,
     setTxResult,
+    sendStatus,
+    setSendStatus,
   ]);
 
   // Truncate address
@@ -1020,8 +1067,13 @@ const SendWizardConfirm = () => {
           <Text style={styles.subtitle}>Review your transaction</Text>
 
           {/* Warnings */}
-          {warnings.length > 0 && (
+          {(statusUnknown || warnings.length > 0) && (
             <View style={styles.warningsContainer}>
+              {statusUnknown && (
+                <View style={styles.warningItem}>
+                  <Text style={styles.warningText}>⚠️ {BROADCAST_STATUS_UNKNOWN_MESSAGE}</Text>
+                </View>
+              )}
               {warnings.map((w, i) => (
                 <View key={i} style={styles.warningItem}>
                   <Text style={styles.warningText}>⚠️ {w.message}</Text>
@@ -1190,12 +1242,12 @@ const SendWizardConfirm = () => {
       <View style={styles.buttonContainer}>
         <GradientButton
           onPress={handleSend}
-          disabled={sending || !preflightResult}
+          disabled={sending || sendStatus != null || !preflightResult}
           holdToConfirm={true}
           holdDuration={2500}
           holdingText="Hold to confirm..."
         >
-          {sending ? 'Sending...' : 'Hold to confirm & send'}
+          {statusUnknown ? 'Status unknown' : sending || sendStatus != null ? 'Sending...' : 'Hold to confirm & send'}
         </GradientButton>
       </View>
 
