@@ -5,6 +5,7 @@ jest.mock('../../../../utils/auth/authBox', () => require('../testKit').mockAuth
 const mockPaths = jest.fn();
 jest.mock('../../../../utils/api/routers/getConversionPaths', () => ({getConversionPaths: (...a) => mockPaths(...a)}));
 import {coinsList} from '../../../../utils/CoinData/CoinsList';
+import {assetPresentation} from '../../../logic/assetPresentation';
 import {BASKET, BASKET2, CHANNEL, definitionOf, PATHS, resetChain, SYSTEM, TOKEN, VRSCTEST} from '../testKit';
 import {conversionTargets, firstRoute, loadNetworks, loadTargets, matchesTarget, networksFor, ownNetworkSend, pickEstimateRoutes, sendTarget, targetSections} from '../routes';
 import {createQuotes} from '../quotes';
@@ -54,6 +55,13 @@ describe('a conversion', () => {
     expect(gold.networks[0].routes.map(r => r.via)).toEqual([BASKET2, BASKET, null]);
     expect(firstRoute(gold.networks[0]).via).toBeNull();
     expect(targetSections(targets).more).toHaveLength(2);
+  });
+
+  it('a testnet coin that is not in the wallet has the logo that Money shows for it', () => {
+    const bridge = {currencyid: 'iSojYsotVzXz4wh2eJriASGo6UidJDDhL2', fullyqualifiedname: 'Bridge.vETH'};
+    const [target] = conversionTargets(source, {[bridge.currencyid]: [{destination: bridge, price: 1}]});
+    expect(target.logoId).toBe(assetPresentation({id: bridge.currencyid, currency_id: bridge.currencyid, display_ticker: 'Bridge.vETH', proto: 'vrsc', testnet: true}).logoId);
+    expect(target.logoId).not.toBe(bridge.currencyid);
   });
 
   it('the same coin on Verus and on Ethereum is one row with two networks', () => {

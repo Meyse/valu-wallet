@@ -6,6 +6,7 @@ import {getConversionPaths} from '../../../utils/api/routers/getConversionPaths'
 import {CONVERSION_DISABLED} from '../../../../env/index';
 import {VERUS_BRIDGE_DELEGATOR_MAINNET_CONTRACT, VERUS_BRIDGE_DELEGATOR_SEPOLIA_CONTRACT} from '../../../utils/constants/web3Constants';
 import {channelSystem, currencyDisplay, currencyIdOf, isConversionChannel, isEthereumChannel, lookupCoin, networkOf, rootVerusCoin, withLimit} from './core';
+import {mainnetLogoId} from '../../logic/assetPresentation';
 import {ADDRESS_TYPE, ownAddressType} from './addressType';
 import {COPY, fail, PROBLEM} from './problems';
 
@@ -199,6 +200,12 @@ export const isPrelaunchTarget = target => {
 };
 export const launchDefinitionOf = target => allRoutes(target).find(r => r.launchDefinition)?.launchDefinition ?? null;
 
+// A testnet coin that is not in the wallet has the logo of its mainnet coin too, as it has in Money when it is.
+const targetDisplay = (id, name, testnet) => {
+  const display = currencyDisplay(id, name);
+  return lookupCoin(id) ? display : {...display, logoId: mainnetLogoId({id, display_ticker: name, proto: 'vrsc', testnet}) ?? display.logoId};
+};
+
 // Everything that the coin converts to, by name: [{id, currencyId, name, ticker, coinId, logoId,
 // networks: [{…, networkId, networkName, routes}], isPrelaunch}]. A target on one network has it chosen.
 export const conversionTargets = (source, paths) => {
@@ -213,7 +220,7 @@ export const conversionTargets = (source, paths) => {
       id,
       currencyId: (back && definitionId(path.destination.mapto)) || id,
       currencyName: (back ? definitionName(path.destination.mapto) : definitionName(path.destination)) || id,
-      ...currencyDisplay(id, definitionName(path.destination)),
+      ...targetDisplay(id, definitionName(path.destination), source.coin.testnet),
       isConversion: true,
       routes: [],
     };
