@@ -290,7 +290,7 @@ export default function Review({navigation}) {
         visible={asking != null}
         onClose={() => setAsking(null)}
         onDismiss={askGone}
-        title={asking?.kind === 'maybe-sent' ? 'Send again?' : 'Check this VerusID'}
+        title={asking?.kind === 'maybe-sent' ? (asking.review.mode === 'convert' ? 'Convert again?' : 'Send again?') : 'Check this VerusID'}
         buttons={[
           {label: 'Go back', onPress: () => setAsking(null), testID: 'transfer-ask-back'},
           {label: 'Continue', onPress: answer, testID: 'transfer-ask-continue'},
@@ -314,6 +314,7 @@ const recipientOf = (review, labelOf) => {
   const label = labelOf(to.address, to.name);
   return {title: label ?? to.name ?? to.address, sub: label ? to.name ?? to.address : null, named: to.name != null};
 };
+const names = who => [who.title, who.sub].filter(Boolean);
 const ownName = review => (review.to.name ? review.to.name : review.to.address === review.from.address ? sourceTitle(review.from) : shortAddress(review.to.address));
 
 function Amount({label, amount, ticker, fiat, about = false, end, struck, testID}) {
@@ -354,8 +355,8 @@ function Facts({review, listsTotal, advanced, fee, money, labelOf, hidden, locke
   if (converts) {
     const label = to.refunds ? 'To, and for refunds' : 'To';
     if (to.own) add('to', {icon: 'person', label, value: `You, ${ownName(review)}`});
-    else if (who.named) add('to', {icon: 'person', label, value: who.title, onPress: open('to')});
-    else add('to', {icon: 'person', label, value: [who.title, who.sub].filter(Boolean).join('\n'), end: <CopyButton value={to.address} label="address" />});
+    else if (who.named) add('to', {icon: 'person', label, value: names(who).map(n => (isName(n) ? wrapName(n) : n)).join('\n'), spoken: [label, ...names(who)].join(', '), onPress: open('to')});
+    else add('to', {icon: 'person', label, value: names(who).join('\n'), end: <CopyButton value={to.address} label="address" />});
   }
   if (network.crossChain || (review.kind === 'send' && !isHome(review))) add('network', {icon: 'net', label: 'Arrives on', value: network.to.name});
   if (converts && !receive?.atLaunch && (price?.percentText || route?.via)) {
@@ -371,7 +372,9 @@ function Facts({review, listsTotal, advanced, fee, money, labelOf, hidden, locke
     add('fee', {icon: 'fee', label: 'Fees', value: totalFees(fees, money), onPress: open('fees')});
   } else add('fee', {icon: 'fee', label: 'Fees', value: 'Set by the wallet'});
   if (review.arrives) add('arrives', {icon: 'clock', label: 'Arrives', value: review.arrives});
-  if (listsTotal && (network.crossChain || review.total.length > 1)) add('total', {icon: 'wallet', label: 'Total', value: totalText(review)});
+  // What leaves the wallet, when that is not the amount: the conversion fee is a part of the amount, the network fee is not.
+  const leavesMore = converts && review.total.some(t => t.ticker !== pay.ticker || t.amount !== pay.amount);
+  if (listsTotal && (network.crossChain || review.total.length > 1 || leavesMore)) add('total', {icon: 'wallet', label: 'Total', value: totalText(review)});
   if (advanced) add('after', {icon: 'wallet', label: 'Balance after', value: coinText(review.balanceAfter.amount, review.balanceAfter.ticker, hidden)});
   if (review.memo) add('memo', {icon: 'note', label: 'Memo', value: review.memo.length > 80 ? `${review.memo.slice(0, 80)}…` : review.memo, onPress: open('memo')});
   if (review.note) add('note', {icon: 'note', label: 'Note, not sent', value: review.note.length > 80 ? `${review.note.slice(0, 80)}…` : review.note, onPress: open('memo')});

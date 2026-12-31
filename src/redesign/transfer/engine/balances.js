@@ -12,6 +12,7 @@ import {satsToCoins} from '../../../utils/math';
 import {spentByUnconfirmed} from '../../../utils/transactions/unconfirmedSpend';
 import {getWeb3ProviderForNetwork} from '../../../utils/web3/provider';
 import {transactionChannels as historyChannels} from '../../money/transactionChannels';
+import {completeConvertedCoins} from './convertedCoin';
 import {channelKind, channelSystem, currencyIdOf} from './core';
 import {sessionIsOpen} from './session';
 
@@ -112,6 +113,7 @@ export const followSend = ({review, coin, session, getState, dispatch}) => {
     setTimeout(() => {
       if (!sessionIsOpen(getState(), {...session, sessionScoped: true})) return stopFollowing();
       refreshCoins({coinIds, history: true, getState, dispatch});
+      completeConvertedCoins({getState, dispatch});
       if (i === READ_AFTER_S.length - 1) followed = new Set();
       return undefined;
     }, seconds * 1000),

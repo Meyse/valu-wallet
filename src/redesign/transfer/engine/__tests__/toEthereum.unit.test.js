@@ -4,7 +4,7 @@ jest.mock('@react-native-community/netinfo', () => ({__esModule: true, default: 
 jest.mock('../../../../utils/vrpc/vrpcInterface', () => require('../testKit').mockVrpc);
 jest.mock('../../../../store', () => require('../testKit').mockStoreModule);
 jest.mock('../../../../utils/auth/authBox', () => require('../testKit').mockAuthBox);
-jest.mock('../convertedCoin', () => ({addConvertedCoin: jest.fn()}));
+jest.mock('../convertedCoin', () => ({addConvertedCoin: jest.fn(), completeConvertedCoins: jest.fn()}));
 const mockNode = {};
 jest.mock('../../../../utils/api/channels/vrpc/requests/getSendCurrencyTransaction', () => ({SEND_CURRENCY_PARENT_FEE: 0.0001, getSendCurrencyTransaction: (...a) => mockNode.propose(...a)}));
 import {networks, smarttxs, Transaction} from '@bitgo/utxo-lib';

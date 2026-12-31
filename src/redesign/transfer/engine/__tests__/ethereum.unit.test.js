@@ -13,7 +13,7 @@ jest.mock('../../../../utils/api/channels/verusid/callCreators', () => ({
   getCurrency: async (system, id) => ({result: {currencyid: id, ...mockProviderHolder.currencies[id]}}),
 }));
 jest.mock('../../../../utils/web3/provider', () => ({getWeb3ProviderForNetwork: () => mockProviderHolder.web3}));
-jest.mock('../convertedCoin', () => ({addConvertedCoin: jest.fn()}));
+jest.mock('../convertedCoin', () => ({addConvertedCoin: jest.fn(), completeConvertedCoins: jest.fn()}));
 import {coinsList} from '../../../../utils/CoinData/CoinsList';
 import {DEFAULT_ERC20_ABI} from '../../../../utils/constants/abi';
 import {VERUS_BRIDGE_DELEGATOR_ABI} from '../../../../utils/constants/abis/verusBridgeDelegatorAbi';

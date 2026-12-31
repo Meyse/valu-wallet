@@ -4,7 +4,7 @@
 // sheet for this coin; Send and Convert open transfer/ with it), and the coin's transactions. A row opens
 // the transaction's details (TxSheet.js). Before its launch a coin has "Convert at launch" in place of the
 // chart and the actions (transfer/LaunchPanel.js).
-import React, {useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {FlatList, Platform, Pressable, View, useWindowDimensions} from 'react-native';
 import {Text, stackStyles, useStacked} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -14,7 +14,7 @@ import {formatCrypto} from '../logic/balances';
 import {fonts, type} from '../theme/tokens';
 import {themedStyles, useColors} from '../theme/theme';
 import {ActionRow, BalanceBlock, BarChart, useChartPoint, CoinAvatar, MoneyIcon, RangeRow, chartWidth} from './parts';
-import {fiatText, flatSeries, fundedPlaces, sampleSeries, scrubLabel, txTime} from './moneyLogic';
+import {fiatText, flatSeries, fundedPlaces, sampleSeries, scrubLabel, STATUS_TEXT, txTime} from './moneyLogic';
 import {useSampleChart} from './moneyPreview';
 import {useCoinDetail} from './useMoneyData';
 import ReceiveSheet from './ReceiveSheet';
@@ -87,15 +87,21 @@ function TxRow({tx, detail, first, last, onPress}) {
   const otherCurrency = tx.ticker != null && tx.ticker !== detail.ticker;
   const fiat = detail.rate != null && !otherCurrency ? tx.amount.multipliedBy(detail.rate) : null;
   const incoming = tx.kind === 'received' || tx.kind === 'interest';
-  const icon = incoming ? 'txIn' : tx.kind === 'self' ? 'txFee' : 'txOut';
+  const icon = incoming ? 'txIn' : tx.kind === 'self' || tx.label === 'Network fee' ? 'txFee' : 'txOut';
   const time = txTime(tx.timestamp);
   const amount = detail.showBalance ? `${tx.sign}${formatCrypto(tx.amount)} ${tx.ticker ?? detail.ticker}` : '***';
   // Large system text: the amount under the title, so neither column is too narrow for a word.
   // The default size keeps the three parts side by side in the row (as before).
   const stacked = useStacked();
+  // The row says what it is as soon as the chain does. A conversion has a second line for its coin and its receiver.
+  const {onRow} = detail;
+  useEffect(() => {
+    if (tx.transfer) onRow?.(tx);
+  }, [tx, onRow]);
+  const waits = tx.pending ? STATUS_TEXT.pending : tx.status === 'block' ? STATUS_TEXT.block : null;
   const mid = (
     <View style={[styles.txMid, stacked && stackStyles.part]}>
-      <Text style={[type.label, styles.white]} numberOfLines={1}>
+      <Text style={[type.label, styles.white]} numberOfLines={tx.transfer ? 3 : 1}>
         {tx.title}
       </Text>
       {time ? <Text style={[styles.small, styles.quiet]}>{time}</Text> : null}
@@ -106,8 +112,8 @@ function TxRow({tx, detail, first, last, onPress}) {
       <Text style={[styles.smallStrong, {color: incoming ? colors.successSoft : colors.text}]} numberOfLines={1}>
         {amount}
       </Text>
-      {tx.pending ? (
-        <Text style={[styles.smallStrong, {color: colors.highlight}]}>Pending</Text>
+      {waits ? (
+        <Text style={[styles.smallStrong, {color: colors.highlight}]}>{waits}</Text>
       ) : otherCurrency ? null : (
         <Text style={[styles.small, styles.quiet]}>{detail.showBalance ? fiatText(detail.symbol, fiat) : '***'}</Text>
       )}
@@ -117,7 +123,7 @@ function TxRow({tx, detail, first, last, onPress}) {
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={[tx.title, time, amount, tx.pending ? 'Pending' : null].filter(Boolean).join(', ')}
+      accessibilityLabel={[tx.title, time, amount, waits].filter(Boolean).join(', ')}
       accessibilityHint="Shows the details"
       testID="money-tx-row"
       android_ripple={RIPPLE}

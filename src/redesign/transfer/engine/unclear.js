@@ -1,12 +1,16 @@
 // Payments that may have been sent: the same one asks first, also after the app was closed or killed. Each payment is on
 // the phone before the network gets it, and leaves with a clear result. The list is read from the phone each time, so
 // nothing can be asked before it is loaded.
-// An entry: {id, payment, txid}. payment: which payment is the same (paymentKey). txid: null from the private address,
+// An entry: {id, payment, target, txid}. payment: which payment is the same (paymentKey). target: the coin that a
+// conversion asks for, null for a payment; an entry of an earlier version has none and stands for all of them, because
+// conversions go to the own address. txid: null from the private address,
 // whose light wallet names a transaction only after the send. No key, no amount, no signed transaction.
 import {changeUnclearPaymentsForUser, loadUnclearPaymentsForUser} from '../../../utils/asyncStore/unclearPaymentsStorage';
 import {txidText} from '../../money/moneyLogic';
 
 const paymentKey = r => [r.from.channel, r.pay.currencyId, String(r.to.address).toLowerCase()].join('|');
+const targetOf = r => (r.mode === 'convert' ? r.receive?.currencyId ?? null : null);
+const isSame = (entry, r) => entry.payment === paymentKey(r) && (entry.target === undefined || entry.target === targetOf(r));
 
 // Payments that this run of the app is still sending: their result comes. After a restart none of them has one.
 const onTheirWay = new Set();
@@ -22,7 +26,7 @@ export const unclearEntry = (review, asked) => {
     write: txid => {
       id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       onTheirWay.add(id);
-      const entry = {id, payment: paymentKey(review), txid: txid ?? null};
+      const entry = {id, payment: paymentKey(review), target: targetOf(review), txid: txid ?? null};
       return changeUnclearPaymentsForUser(accountHash, list => [...list, entry]);
     },
     // A failure leaves an entry that the history settles.
@@ -54,5 +58,5 @@ export const maybeSentBefore = async (review, state) => {
   const confirmed = confirmedIds(state);
   const settled = new Set(list.filter(entry => entry.txid && confirmed.has(entry.txid.toLowerCase())).map(entry => entry.id));
   if (settled.size) await changeUnclearPaymentsForUser(accountHash, now => now.filter(entry => !settled.has(entry.id))).catch(() => {});
-  return list.filter(entry => !settled.has(entry.id) && !onTheirWay.has(entry.id) && entry.payment === paymentKey(review)).map(entry => entry.id);
+  return list.filter(entry => !settled.has(entry.id) && !onTheirWay.has(entry.id) && isSame(entry, review)).map(entry => entry.id);
 };

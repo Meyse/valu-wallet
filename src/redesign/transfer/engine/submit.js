@@ -9,6 +9,7 @@ import {sendConvertOrCrossChain} from '../../../utils/api/routers/sendConvertOrC
 import {API_GET_BALANCES, API_GET_FIATPRICE, API_GET_TRANSACTIONS, DLIGHT_PRIVATE, ERC20} from '../../../utils/constants/intervalConstants';
 import {followSend} from './balances';
 import {channelKind, isEthereumChannel, isVerusChannel} from './core';
+import {dropConversion, keepConversion} from './conversions';
 import {addConvertedCoin} from './convertedCoin';
 import {chosenFeeKind, feeFellBehind, loadFeeQuote} from './fees';
 import {approvalProblem, COPY, problem, PROBLEM, sendProblem} from './problems';
@@ -120,6 +121,7 @@ const broadcast = async (review, entry, getState, unclear) => {
   const {coin, channel} = request.source;
   const kind = channelKind(channel);
   let handedOver = false;
+  let kept = null;
   let stopped = false;
   let approval = null;
   const guard = {
@@ -135,7 +137,8 @@ const broadcast = async (review, entry, getState, unclear) => {
       };
       check();
       if (step !== 'transfer' || stage === 'sign') return;
-      await unclear.write(txid ?? receipt?.txid);
+      kept = txid ?? receipt?.txid;
+      await Promise.all([unclear.write(kept), keepConversion(review, kept, {state: getState()})]);
       check();
       handedOver = true;
     },
@@ -148,7 +151,8 @@ const broadcast = async (review, entry, getState, unclear) => {
   run.catch(() => {});
   const context = {ticker: review.pay.ticker};
   // The coins did not go out. An approval that did has cost a fee: "nothing was sent" would be wrong.
-  const notSentResult = error => {
+  const notSentResult = async error => {
+    if (kept) await dropConversion(review, kept);
     const cause = sendProblem(error, context);
     return refused(approval ? approvalProblem(approval, cause, context) : cause, true);
   };
@@ -179,6 +183,7 @@ const broadcast = async (review, entry, getState, unclear) => {
       if (sentIds.has(txid)) return refused(problem(PROBLEM.UNCONFIRMED, COPY.unconfirmed), true);
       sentIds.add(txid);
     }
+    await keepConversion(review, txid, {sent: true, state: getState()});
     return {status: RESULT.SENT, txid};
   } catch (e) {
     const notSent = e?.code === 'SESSION_CHANGED' || e?.ambiguousBroadcast === false || e?.earlierBroadcastSent === true || !handedOver;

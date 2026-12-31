@@ -41,6 +41,7 @@ import {setDeeplinkData} from '../../actions/actions/deeplink/creators/deeplink'
 import {endSession} from '../requests/oneSheet';
 import {deleteUserFromCoin} from '../../utils/asyncStore/coinStorage';
 import {deleteAddressBookForUser} from '../../utils/asyncStore/addressBookStorage';
+import {deleteConversionsForUser} from '../../utils/asyncStore/conversionsStorage';
 import {deleteUnclearPaymentsForUser} from '../../utils/asyncStore/unclearPaymentsStorage';
 import {deleteAttestationDataForUser} from '../../utils/nativeStore/attestationDataStorage';
 import {clearRequests} from '../credentials/credentialRequests';
@@ -105,6 +106,8 @@ export async function clearAccountLeftovers(accountHash, userName = null) {
   await step(() => deleteAddressBookForUser(accountHash));
   // Its payments with an unknown result.
   await step(() => deleteUnclearPaymentsForUser(accountHash));
+  // Its conversions.
+  await step(() => deleteConversionsForUser(accountHash));
   // One read and the delete under the file lock: a read between the steps of another write never
   // counts as "no entry". A damaged file with no complete copy reads as empty (no entry), and
   // nothing is written; a file that could not be read throws.

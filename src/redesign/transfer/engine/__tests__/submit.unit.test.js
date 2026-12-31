@@ -3,13 +3,13 @@ jest.mock('../../../../utils/vrpc/vrpcInterface', () => require('../testKit').mo
 jest.mock('../../../../store', () => require('../testKit').mockStoreModule);
 jest.mock('../../../../utils/auth/authBox', () => require('../testKit').mockAuthBox);
 jest.mock('@react-native-community/netinfo', () => ({__esModule: true, default: {fetch: jest.fn(), addEventListener: () => () => {}}}));
-jest.mock('../convertedCoin', () => ({addConvertedCoin: jest.fn()}));
+jest.mock('../convertedCoin', () => ({addConvertedCoin: jest.fn(), completeConvertedCoins: jest.fn()}));
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import {ALICE, BASKET, CHANNEL, chain, getState, keys, MINE, OLD, PATHS, paidBy, patchAuth, patchState, resetChain, SHOP, spendUnconfirmed, SYSTEM, TOKEN, TOKEN_COIN, actions} from '../testKit';
 import {transferAssets} from '../assets';
 import {conversionTargets, estimateSource, ownNetworkSend} from '../routes';
-import {prepareReview} from '../review';
+import {changesBetween, prepareReview} from '../review';
 import {clearSubmission, getSubmission, submitReview} from '../submit';
 import {stopFollowing} from '../balances';
 import {addConvertedCoin} from '../convertedCoin';
@@ -366,6 +366,32 @@ describe('a stale review', () => {
     expect(chain.offered).toHaveLength(0);
     // The new one can be confirmed.
     expect((await submitReview(result.review, {confirm: yes})).status).toBe('sent');
+  });
+
+  it.each([
+    ['0.4% lower goes on', 0.996, 'sent'],
+    ['0.6% lower asks again', 0.994, 'changed'],
+  ])('an estimate that moves with the blocks: %s', async (_, part, status) => {
+    const review = await prepare(convertForm({amount: '3.5'}));
+    later(60000);
+    chain.price[`${SYSTEM}>${TOKEN}>${BASKET}`] = 2 * part;
+    expect((await submitReview(review, {confirm: yes})).status).toBe(status);
+  });
+
+  it('small steps count from the amount that Review showed, and a missing estimate asks', async () => {
+    const review = await prepare(convertForm({amount: '3.6'}));
+    later(60000);
+    chain.price[`${SYSTEM}>${TOKEN}>${BASKET}`] = 1.992;
+    // The first step goes on to the prompt; the second one, while it is open, is 0.8% under the shown amount.
+    const confirm = jest.fn(async () => {
+      later(60000);
+      chain.price[`${SYSTEM}>${TOKEN}>${BASKET}`] = 1.984;
+      return {status: 'confirmed', reason: null};
+    });
+    expect(await submitReview(review, {confirm})).toMatchObject({status: 'changed', changes: ['receive']});
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(chain.offered).toHaveLength(0);
+    expect(changesBetween(review, {...review, receive: {...review.receive, amount: null, amountText: null}})).toEqual(['receive']);
   });
 
   it('a clock that was set back does not make an old review fresh', async () => {

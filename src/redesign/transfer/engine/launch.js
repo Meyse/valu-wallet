@@ -5,6 +5,7 @@ import {getInfo} from '../../../utils/api/channels/vrpc/requests/getInfo';
 import {getAddressDeltas, getAddressMempool, getTransaction} from '../../../utils/api/channels/vrpc/callCreators';
 import {getCurrency} from '../../../utils/api/channels/verusid/callCreators';
 import {RESERVE_TRANSFER_DESTINATION} from 'verus-typescript-primitives';
+import {vrpcChain} from '../../logic/assetPresentation';
 import {currencyDisplay} from './core';
 
 const MINUTE = 60;
@@ -79,11 +80,14 @@ export const chainHeight = async systemId => {
 // collected: [{currencyId, amount, ticker}].
 export const loadLaunch = async coin => {
   if (coin?.proto !== 'vrsc' || !coin.system_id || !coin.currency_id || coin.currency_id === coin.system_id) return null;
-  const [response, height] = await Promise.all([getCurrency(coin.system_id, coin.currency_id), chainHeight(coin.system_id)]);
+  // The system of a coin that comes from Ethereum is vETH, which is no chain: the chain that it runs on answers.
+  const systemId = vrpcChain(coin.system_id, coin.testnet)?.system_id ?? coin.system_id;
+  const [response, height] = await Promise.all([getCurrency(systemId, coin.currency_id), chainHeight(systemId)]);
   if (response.error || height == null) throw new Error('The launch could not be loaded.');
   const definition = response.result;
   const facts = launchFacts(definition, {height, secondsPerBlock: coin.seconds_per_block});
-  if (facts.startBlock == null || facts.launched) return null;
+  // A coin that came over a bridge (DAI.vETH) starts at block 0: it never had a launch.
+  if (!facts.startBlock || facts.launched) return null;
   const reserves = definition.bestcurrencystate?.reservecurrencies ?? [];
   return {
     ...facts,

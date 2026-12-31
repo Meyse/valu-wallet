@@ -116,7 +116,10 @@ const LABELS = {received: 'You received', sent: 'You sent', interest: 'Interest'
 
 // The start of an address, for the list title: the row has no room for both ends, and a title cut
 // after its own "…" showed two ("i6iBcp……"). The detail sheet shows the address in full.
-const addressStart = address => (typeof address === 'string' && address.length > 7 ? `${address.slice(0, 6)}…` : address);
+export const addressStart = address => (typeof address === 'string' && address.length > 7 ? `${address.slice(0, 6)}…` : address);
+
+// The words of a status. 'block': in a block, and nobody can say here whether the coins arrived.
+export const STATUS_TEXT = {pending: 'Pending', block: 'In a block', confirmed: 'Confirmed'};
 
 export function parseTransaction(item, {gasTicker = 'ETH'} = {}) {
   let amount;
@@ -192,7 +195,7 @@ export function parseTransaction(item, {gasTicker = 'ETH'} = {}) {
     timestamp: Number.isFinite(timestamp) ? timestamp : null,
     pending,
     label: LABELS[kind],
-    // 'pending' | 'confirmed' | null (the channel does not say)
+    // A key of STATUS_TEXT, or null (the channel does not say)
     status: pending ? 'pending' : tx.confirmed === true ? 'confirmed' : null,
     from,
     to: toList,
@@ -201,6 +204,8 @@ export function parseTransaction(item, {gasTicker = 'ETH'} = {}) {
     feeTicker: tx.feeCurr != null ? String(tx.feeCurr) : null,
     memo: typeof tx.memo === 'string' && tx.memo.trim().length > 0 ? tx.memo : null,
     txid: txidText(tx.txid),
+    // A conversion or a transfer to another network (conversionRows.js).
+    ...(tx.reserveTransfer && kind === 'sent' ? {transfer: true} : {}),
   };
 }
 

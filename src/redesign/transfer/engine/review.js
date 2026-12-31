@@ -359,7 +359,10 @@ const build = async ({request, state, session, account, to, memo, made}) => {
   };
   const maybeSent = await maybeSentBefore(review, state);
   if (maybeSent.length) {
-    notices.unshift(notice(NOTICE.MAYBE_SENT, 'A payment to this address may have been sent already. Check your transaction history before you send again.', 'danger', true));
+    const again = conversion
+      ? `A conversion of ${payCurrency.ticker} may have been sent already. Check your transaction history before you convert again.`
+      : 'A payment to this address may have been sent already. Check your transaction history before you send again.';
+    notices.unshift(notice(NOTICE.MAYBE_SENT, again, 'danger', true));
   }
   return {review: deepFreeze(review), maybeSent};
 };
@@ -449,7 +452,9 @@ export const prepareReview = async (form, {getState = store.getState} = {}) => {
 
 // What the user must look at again when the same payment is prepared once more: names of the parts.
 // An Ethereum fee is a maximum that goes with the signed transaction, so a newer market price does not
-// change it. An estimate that did not fall is no reason to ask again.
+// change it. The price of a basket moves with almost every block, so an estimate asks again only when it is more than
+// ESTIMATE_NOTICE under the one that the user sees (always that one, so small steps add up), or when it is gone.
+const ESTIMATE_NOTICE = 0.005;
 export const changesBetween = (shown, now) => {
   const changes = [];
   if (shown.pay.amount !== now.pay.amount || shown.pay.currencyId !== now.pay.currencyId) changes.push('amount');
@@ -462,7 +467,7 @@ export const changesBetween = (shown, now) => {
   if (shown.receive && !shown.receive.atLaunch) {
     const before = shown.receive.amount;
     const after = now.receive?.amount ?? null;
-    const fell = before != null && (after == null || (new BigNumber(after).isLessThan(before) && now.receive.amountText !== shown.receive.amountText));
+    const fell = before != null && (after == null || new BigNumber(after).isLessThan(new BigNumber(before).multipliedBy(1 - ESTIMATE_NOTICE)));
     if (fell) changes.push('receive');
   }
   if (now.notices.some(n => n.ask && !shown.notices.some(s => s.kind === n.kind))) changes.push('notice');

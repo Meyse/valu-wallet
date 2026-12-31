@@ -1,19 +1,18 @@
 // After a conversion to the user's own address on the same Verus chain, the coin that arrives is added to
 // the wallet, so that its balance shows (Verus Mobile: autoAddConversionAsset.js). Silent: the send is
 // done, and a failure here changes nothing of it.
+import BigNumber from 'bignumber.js';
 import {addCoin, addKeypairs, setUserCoins} from '../../../actions/actionCreators';
 import {refreshActiveChainLifecycles} from '../../../actions/actions/intervals/dispatchers/lifecycleManager';
 import {scopeSessionAction} from '../../../actions/actions/updates/sessionRequests';
 import {CoinDirectory} from '../../../utils/CoinData/CoinDirectory';
 import {getCurrency} from '../../../utils/api/channels/verusid/callCreators';
-import {channelSystem, isVerusChannel} from './core';
-import {isTestnetUser, sessionIsOpen} from './session';
+import {getAddressBalances} from '../../../utils/api/channels/vrpc/callCreators';
+import {coinCameIn, getConversions, hasCoin, openConversions, shouldAddCoin} from './conversions';
+import {channelSystem} from './core';
+import {isTestnetUser, openSession, sessionIsOpen} from './session';
 
-export const shouldAddCoin = ({review, state}) => {
-  const {receive, to, network, from} = review;
-  if (review.kind !== 'convert' || !receive || !to.own || network.crossChain || !isVerusChannel(from.channel)) return false;
-  return !(state.coins?.activeCoinsForUser ?? []).some(coin => coin.id === receive.coinId || coin.currency_id === receive.currencyId);
-};
+export {shouldAddCoin};
 
 // Adds a coin to the open wallet, with its keys, as the add-coin action of the wallet does. True when it is in.
 export const addWalletCoin = async ({found, session, getState, dispatch}) => {
@@ -33,21 +32,63 @@ export const addWalletCoin = async ({found, session, getState, dispatch}) => {
   return true;
 };
 
-export const addConvertedCoin = async ({review, coin, session, getState, dispatch}) => {
-  const open = () => sessionIsOpen(getState(), {...session, sessionScoped: true});
-  try {
-    if (!shouldAddCoin({review, state: getState()}) || !open()) return false;
-    const id = review.receive.currencyId;
-    const systemId = channelSystem(review.from.channel);
-    const testnet = isTestnetUser(getState());
-    if (Boolean(coin.testnet) !== testnet) return false;
-    if (!CoinDirectory.coinExistsInDirectory(id)) {
-      const response = await getCurrency(systemId, id);
-      if (response.error || response.result.currencyid !== id || response.result.systemid !== systemId) return false;
-      await CoinDirectory.addPbaasCurrency(response.result, testnet, true);
-    }
-    return await addWalletCoin({found: CoinDirectory.findCoinObj(id), session, getState, dispatch});
-  } catch (e) {
-    return false;
+// A coin that comes from Ethereum (DAI.vETH) has another system, vETH, and lives on this chain as a normal token: this
+// chain knows it, so its address and channel here are the right ones.
+const addCurrency = async ({currencyId, systemId, session, getState, dispatch}) => {
+  const testnet = isTestnetUser(getState());
+  if (!CoinDirectory.coinExistsInDirectory(currencyId)) {
+    const response = await getCurrency(systemId, currencyId);
+    if (response.error || response.result.currencyid !== currencyId) return false;
+    await CoinDirectory.addPbaasCurrency(response.result, testnet, true);
   }
+  return addWalletCoin({found: CoinDirectory.findCoinObj(currencyId), session, getState, dispatch});
+};
+
+// One at a time, so that no coin is added twice.
+let queue = Promise.resolve();
+const oneByOne = work => {
+  const result = queue.then(work);
+  queue = result.catch(() => {});
+  return result;
+};
+
+export const addConvertedCoin = ({review, coin, session, getState, dispatch}) =>
+  oneByOne(async () => {
+    if (!shouldAddCoin({review, state: getState()}) || !sessionIsOpen(getState(), {...session, sessionScoped: true})) return false;
+    if (Boolean(coin.testnet) !== isTestnetUser(getState())) return false;
+    return addCurrency({currencyId: review.receive.currencyId, systemId: channelSystem(review.from.channel), session, getState, dispatch});
+  }).catch(() => false);
+
+// The coins that conversions brought and that are not in the wallet yet: the app was closed right after the broadcast,
+// its result was not clear, or the coin could not be added then. One that the network has comes in at once, another one
+// when its coins are at the address. Never throws; without such a coin nothing is asked. What fails is tried again at
+// the next open or refresh.
+const GIVE_UP_MS = 7 * 24 * 60 * 60 * 1000;
+export const completeConvertedCoins = ({getState, dispatch}) =>
+  oneByOne(async () => {
+    const session = openSession(getState());
+    if (!session) return;
+    const {accountHash} = session;
+    await openConversions(accountHash);
+    const waiting = new Map();
+    for (const [txid, {coin, at}] of Object.entries(getConversions(accountHash))) {
+      if (coin) waiting.set(coin.currencyId, {coin: {...coin, sent: coin.sent || waiting.get(coin.currencyId)?.coin.sent}, at, txids: [...(waiting.get(coin.currencyId)?.txids ?? []), txid]});
+    }
+    for (const {coin, at, txids} of waiting.values()) {
+      const {currencyId, systemId, address} = coin;
+      try {
+        let done = hasCoin(getState(), currencyId);
+        if (!done) {
+          const arrived = coin.sent || new BigNumber(balanceOf(await getAddressBalances(systemId, [address]))[currencyId] ?? 0).isGreaterThan(0);
+          done = arrived ? await addCurrency({currencyId, systemId, session, getState, dispatch}) : Date.now() - at > GIVE_UP_MS;
+        }
+        if (done) await coinCameIn(accountHash, txids);
+      } catch (e) {
+        // The next time.
+      }
+    }
+  }).catch(() => {});
+const balanceOf = response => {
+  if (response?.error || !response?.result) throw new Error('No answer.');
+  return response.result.currencybalance ?? {};
 };

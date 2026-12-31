@@ -4,7 +4,7 @@ jest.mock('@react-native-community/netinfo', () => ({__esModule: true, default: 
 jest.mock('../../../../utils/vrpc/vrpcInterface', () => require('../testKit').mockVrpc);
 jest.mock('../../../../store', () => require('../testKit').mockStoreModule);
 jest.mock('../../../../utils/auth/authBox', () => require('../testKit').mockAuthBox);
-jest.mock('../convertedCoin', () => ({addConvertedCoin: jest.fn()}));
+jest.mock('../convertedCoin', () => ({addConvertedCoin: jest.fn(), completeConvertedCoins: jest.fn()}));
 const mockElectrum = {};
 jest.mock('../../../../utils/api/channels/electrum/callCreators', () => ({
   // Read at the call: pushTx itself imports this module.
