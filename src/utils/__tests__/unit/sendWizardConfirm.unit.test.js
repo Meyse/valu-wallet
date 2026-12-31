@@ -9,7 +9,14 @@ const mockAccount = {id: 'Main', accountHash: 'A', keys: {ETH: {eth: {addresses:
 let mockState;
 const mockDispatch = jest.fn();
 
-jest.mock('@react-navigation/native', () => ({useNavigation: () => mockNavigation}));
+// What the page asks the navigation to hold: no Back, no gesture, no leave of the whole wizard.
+const mockHeld = {now: false};
+jest.mock('@react-navigation/native', () => ({
+  useNavigation: () => mockNavigation,
+  usePreventRemove: stop => {
+    mockHeld.now = stop;
+  },
+}));
 jest.mock('react-redux', () => ({useDispatch: () => mockDispatch, useSelector: selector => selector(mockState)}));
 jest.mock('../../../store', () => ({__esModule: true, default: {getState: () => mockState, dispatch: mockDispatch, subscribe: () => () => {}}}));
 jest.mock('../../../hooks/useObjectSelector', () => ({useObjectSelector: selector => selector(mockState)}));
@@ -27,6 +34,7 @@ jest.mock('../../api/routers/getIdentity', () => ({getIdentity: jest.fn()}));
 // tests of the session reach the send anyway.
 jest.mock('verus-typescript-primitives', () => ({...jest.requireActual('verus-typescript-primitives'), TransferDestination: class {}}));
 jest.mock('../../../components/GradientButton', () => 'GradientButton');
+jest.mock('../../../components/AnimatedSuccessCheckmark', () => 'Checkmark');
 for (const sheet of ['BridgeEstimatedTimeInfoSheet', 'BridgeFeeInfoSheet', 'ConversionReceiveInfoSheet', 'PbaasEstimatedTimeInfoSheet', 'FeesInfoSheet']) {
   jest.doMock(`../../../containers/SendWizard/components/${sheet}`, () => sheet);
 }
@@ -36,6 +44,7 @@ const {Alert} = require('react-native');
 const {act, create} = require('react-test-renderer');
 const {SendWizardProvider, useSendWizard} = require('../../../containers/SendWizard/SendWizardContext');
 const Confirm = require('../../../containers/SendWizard/SendWizardConfirm').default;
+const Success = require('../../../containers/SendWizard/SendWizardSuccess').default;
 const {coinsList} = require('../../CoinData/CoinsList');
 
 const ALICE = '0x71C7656EC7ab88b098defB751B7401B5f6d8976F';
@@ -46,12 +55,12 @@ const settle = () => act(async () => {
 });
 
 let wizard;
-let open; // is the confirm page mounted?
+let open; // which page is mounted: true is the confirm page, or 'success'
 const Harness = () => {
   wizard = useSendWizard();
   const [shown, setShown] = React.useState(false);
   open = setShown;
-  return shown ? <Confirm /> : null;
+  return shown === 'success' ? <Success /> : shown ? <Confirm /> : null;
 };
 const mount = async (more = {}) => {
   let renderer;
@@ -75,6 +84,7 @@ const button = renderer => renderer.root.findByType('GradientButton');
 const page = renderer => JSON.stringify(renderer.toJSON());
 
 let renderer;
+const balanceAfter = () => renderer.root.findAllByType('Text').map(t => [].concat(t.props.children).join('')).find(t => t.startsWith('Balance after: '))?.slice(15);
 beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -110,6 +120,32 @@ it('another recipient: a slow preparation of the first one never replaces the se
   expect(mockSend.mock.calls[0][5].toAddress).toBe(BOB);
 });
 
+it('while it sends there is no way out, and Success names what was sent', async () => {
+  let finish;
+  mockSend.mockImplementation(() => new Promise(resolve => (finish = () => resolve({err: false, result: {txid: '0xabc'}}))));
+  renderer = await mount();
+  await act(async () => open(true));
+  await settle();
+  expect(mockHeld.now).toBe(false);
+  await act(async () => {
+    button(renderer).props.onPress();
+  });
+  expect(mockHeld.now).toBe(true);
+  // Even when something changes the form meanwhile.
+  await act(async () => {
+    wizard.setRecipient(BOB, null);
+    wizard.setAmount('7', '700000000');
+  });
+  await act(async () => finish());
+  expect(mockNavigation.navigate).toHaveBeenCalledWith('SendWizardSuccess');
+  expect(mockHeld.now).toBe(false);
+  await act(async () => open('success'));
+  const shown = renderer.root.findAllByType('Text').map(t => [].concat(t.props.children).join(''));
+  expect(shown).toContain('0x71C7656E...f6d8976F');
+  expect(shown).toContain('1 ETH');
+  expect(shown.join()).not.toContain('0x11111111');
+});
+
 it('MAX: the page shows the amount that is signed', async () => {
   mockPreflight.mockImplementation(async (coin, account, to) => prepared(to, '0.98740000'));
   renderer = await mount();
@@ -117,8 +153,21 @@ it('MAX: the page shows the amount that is signed', async () => {
   await settle();
   expect(renderer.root.findAllByType('Text').some(t => t.props.children === '0.9874')).toBe(true);
   expect(page(renderer)).toContain('adjusted from 1 to 0.9874');
+  // 1 less the amount and its fee of 0.001.
+  expect(balanceAfter()).toBe('0.0116 ETH');
   await act(async () => button(renderer).props.onPress());
   expect(mockSend.mock.calls[0][3].toFixed()).toBe('0.9874');
+});
+
+it.each([
+  ['the same coin', {'0x0000000000000000000000000000000000000000': '100000'}, '0.499 ETH'],
+  ['another coin', {iOther: '100000'}, '0.5 ETH'],
+])('the balance after a transfer counts a fee of %s', async (_, fees, left) => {
+  mockTransferPreflight.mockResolvedValue({err: false, result: {source: '0xme', output: {satoshis: '50000000'}, submittedsats: '50000000', validation: {fees}}});
+  renderer = await mount({target: ['iTarget', 'iSystem', false, true, 'vETH']});
+  await act(async () => open(true));
+  await settle();
+  expect(balanceAfter()).toBe(left);
 });
 
 describe('after an answer that was lost', () => {

@@ -43,6 +43,7 @@ import { GENERAL, WYRE_SERVICE, USD, ETH, ERC20 } from '../../utils/constants/in
 const SendWizardSuccess = () => {
   const navigation = useNavigation();
   const { state, reset } = useSendWizard();
+  const { txResult } = state;
   const {
     sourceCoin,
     targetCurrency,
@@ -57,9 +58,8 @@ const SendWizardSuccess = () => {
     estimate,
     preflightResult,
     recipientAddress,
-    txResult,
     channel,
-  } = state;
+  } = state.submitted ?? state;
 
   // Copy feedback state
   const [copied, setCopied] = useState(false);

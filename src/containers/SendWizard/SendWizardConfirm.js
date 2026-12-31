@@ -86,7 +86,7 @@
 
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState, useEffect } from 'react';
 import { View, StyleSheet, ScrollView, ActivityIndicator, Alert, Platform, TouchableOpacity } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, usePreventRemove } from '@react-navigation/native';
 import { Text, Button, Portal } from 'react-native-paper';
 import { useDispatch, useSelector } from 'react-redux';
 import { formatCurrency } from 'react-native-format-currency';
@@ -178,6 +178,9 @@ const SendWizardConfirm = () => {
   const [conversionReceiveInfoVisible, setConversionReceiveInfoVisible] = useState(false);
   const [pbaasTimeInfoVisible, setPbaasTimeInfoVisible] = useState(false);
   const [feesInfoVisible, setFeesInfoVisible] = useState(false);
+
+  // While it sends there is no way out: a changed form, or a second wizard, could show or send another payment.
+  usePreventRemove(sending || sendStatus === 'sending', () => {});
 
   const handleClose = useCallback(() => {
     if (sending) return;
@@ -791,6 +794,29 @@ const SendWizardConfirm = () => {
     return null;
   }, [preflightResult, sourceCoin, channelType]);
 
+  // What stays of the coin: the fee leaves the same balance when the coin pays it itself. The exact fee, not the
+  // rounded one that shows.
+  const balanceAfter = useMemo(() => {
+    if (!sourceCoin) return null;
+    let fee = BigNumber(0);
+    if (preflightResult?.fee) {
+      let feeCoinId = sourceCoin.id;
+      if (sourceCoin.proto !== 'eth' && preflightResult.feeCurr) {
+        try {
+          feeCoinId = CoinDirectory.findCoinObj(preflightResult.feeCurr).id;
+        } catch (e) {
+          feeCoinId = preflightResult.feeCurr;
+        }
+      }
+      if (feeCoinId === sourceCoin.id) fee = BigNumber(preflightResult.fee);
+    } else {
+      const ownId = String(sourceCoin.currency_id || sourceCoin.id).toLowerCase();
+      const own = Object.entries(preflightResult?.validation?.fees ?? {}).find(([id]) => id.toLowerCase() === ownId);
+      if (own) fee = satsToCoins(BigNumber(own[1]));
+    }
+    return BigNumber.max(0, BigNumber(sourceBalance || 0).minus(displayAmount || 0).minus(fee));
+  }, [sourceCoin, sourceBalance, displayAmount, preflightResult]);
+
   // Calculate fiat value for the amount being sent (uses adjusted amount if applicable)
   const amountFiatDisplay = useMemo(() => {
     if (!displayAmount || !sourceCoin?.id) return null;
@@ -978,7 +1004,8 @@ const SendWizardConfirm = () => {
         dispatch(expireCoinData(sourceCoin.id, API_GET_FIATPRICE));
 
         // Store result and navigate to success screen
-        setTxResult(result.result);
+        // With what was sent, so that no later change of the form shows there.
+        setTxResult(result.result, state);
         navigation.navigate('SendWizardSuccess');
       }
     } catch (e) {
@@ -1014,6 +1041,7 @@ const SendWizardConfirm = () => {
     setTxResult,
     sendStatus,
     setSendStatus,
+    state,
   ]);
 
   // Truncate address
@@ -1233,7 +1261,7 @@ const SendWizardConfirm = () => {
 
           {/* Balance info */}
           <Text style={styles.balanceNote}>
-            Balance after: {BigNumber(sourceBalance || 0).minus(BigNumber(displayAmount || 0)).decimalPlaces(4).toString()} {sourceCoin.display_ticker}
+            Balance after: {balanceAfter.decimalPlaces(4, BigNumber.ROUND_DOWN).toFixed()} {sourceCoin.display_ticker}
           </Text>
         </View>
       </ScrollView>
