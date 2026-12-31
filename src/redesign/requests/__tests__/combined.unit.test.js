@@ -18,6 +18,7 @@ jest.mock('axios', () => require('../testKit').mockAxios);
 jest.mock('../../../store', () => ({__esModule: true, default: require('../testKit').mockStore}));
 jest.mock('../../../utils/auth/authBox', () => require('../testKit').mockAuthBox);
 jest.mock('../../../utils/nativeStore/attestationDataStorage', () => require('../testKit').mockFileStore);
+jest.mock('../../../utils/keychain/keychain', () => ({getSupportedBiometryType: async () => ({display_name: 'Face ID', biometry: true})}));
 jest.mock('../../../utils/seedCrypt', () => ({decryptkey: (pw, text) => text}));
 jest.mock('../../../actions/actions/attestations/dispatchers/attestations', () => require('../testKit').mockAttestations);
 jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null, SheetConfirmButton: () => null}));
@@ -55,7 +56,7 @@ jest.mock('../types/changeId', () => {
   return {__esModule: true, default: type};
 });
 
-import {ALICE, BOB, closeSheets, find, hexOf, openSheet as open, press, problemIn, readAnswer, resetWorld, signedRequest, signInDetail, textOf, until, world} from '../testKit';
+import {ALICE, BOB, closeSheets, find, hexOf, mockStore, openSheet as open, patchAuth, press, problemIn, readAnswer, resetWorld, signedRequest, signInDetail, textOf, until, world} from '../testKit';
 import * as requests from '../../credentials/credentialRequests';
 
 const TXID = 'ab'.repeat(32);
@@ -93,6 +94,15 @@ const confirmChange = async tree => {
   await press(tree, 'request-confirm-send');
 };
 const fails = status => () => { throw Object.assign(new Error(`Request failed with status code ${status}`), {response: {status}}); };
+
+it('the button of a step that does not pay shows no face, also with the phone lock', async () => {
+  const account = {...mockStore.getState().authentication.activeAccount, deviceLock: true};
+  patchAuth({activeAccount: account, accounts: [account]});
+  const {tree} = await open(hexOf(await oneChange()));
+  await until(() => find(tree, 'change-page'));
+  await press(tree, 'request-confirm');
+  expect(find(tree, 'request-confirm-send').props.icon).toBeNull();
+});
 
 it('shows the steps, does them in order, and sends one reply with both answers', async () => {
   const hex = hexOf(await twoSteps());

@@ -11,6 +11,7 @@ import Sheet from '../components/Sheet';
 import Icon from '../components/Icon';
 import {NATIVE_SHEET} from '../components/nativeSheet';
 import {useConfirmUser} from '../components/useConfirmUser';
+import {useConfirmIcon} from '../logic/confirmUser';
 import {Text} from '../components/Text';
 import {type as textType} from '../theme/tokens';
 import {themedStyles} from '../theme/theme';
@@ -190,7 +191,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const [confirm, setConfirm] = useState(null);
   // Face ID, fingerprint or the Valu password, before a step that pays (`pays` in registry.js).
   const user = useConfirmUser({body: 'Enter your Valu password to confirm this payment.', action: 'Confirm', holdsAction: true});
-  const biometry = useSelector(state => state.authentication?.activeAccount?.biometry === true);
+  const confirmWith = useConfirmIcon(navigation);
   const [send, setSend] = useState({phase: 'idle'});
   const deadlineRef = useRef(0);
   const runRef = useRef(null);
@@ -911,7 +912,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         body={confirm?.body}
         testID="request-confirm-sheet"
         buttons={[
-          {label: confirm?.button ?? 'Continue', variant: 'accent', icon: biometry && steps[confirm?.pos]?.type.pays ? <LineIcon name="finger" size={22} color="textOnAccent" /> : null, onPress: () => go(withInline(confirm.pos), confirm), loading: working, testID: 'request-confirm-send'},
+          {label: confirm?.button ?? 'Continue', variant: 'accent', icon: confirmWith && steps[confirm?.pos]?.type.pays ? <LineIcon name={confirmWith} size={22} color="textOnAccent" /> : null, onPress: () => go(withInline(confirm.pos), confirm), loading: working, testID: 'request-confirm-send'},
           {label: 'Cancel', onPress: () => !busy.current && setConfirm(null), disabled: working, testID: 'request-confirm-cancel'},
         ]}>
         {pill(undefined, 'request-confirm-requester')}

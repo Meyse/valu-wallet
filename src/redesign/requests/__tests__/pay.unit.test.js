@@ -31,7 +31,7 @@ jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
-import {ALICE, closeSheets, find, hexOf, openSheet as open, patchAuth, patchState, press, problemIn, resetWorld, signedRequest, TESTNET, textOf, until as wait, USER_ADDRESS, world} from '../testKit';
+import {ALICE, closeSheets, find, hexOf, mockStore, openSheet as open, patchAuth, patchState, press, problemIn, resetWorld, signedRequest, TESTNET, textOf, until as wait, USER_ADDRESS, world} from '../testKit';
 import {BASKET, chain, CHAIN, give, HEIGHT, lostReply, paidIn, phone, resetChain, sentCount, sentTx, SHOP, TOKEN, TOKEN_COIN} from '../payKit';
 import * as requests from '../../credentials/credentialRequests';
 import {routeForDeeplink} from '../registry';
@@ -116,6 +116,16 @@ const pay = async tree => {
 const factsOf = (tree, id = 'request-confirm-facts') => Object.fromEntries(find(tree, id).props.rows.filter(Boolean).map(r => [r.label, r.value]));
 const type = (tree, id, text) => act(async () => find(tree, id).props.onChangeText(text));
 const rich = () => give(USER_ADDRESS, {sats: 24810000000});
+
+it('the button that pays shows the face for a profile that the phone lock opens', async () => {
+  const account = {...mockStore.getState().authentication.activeAccount, deviceLock: true, biometry: false};
+  patchAuth({activeAccount: account, accounts: [account]});
+  rich();
+  const {tree} = await open(await asked({}));
+  await review(tree);
+  await until(() => find(tree, 'request-confirm-send').props.icon != null);
+  expect(find(tree, 'request-confirm-send').props.icon.props.name).toBe('face');
+});
 
 it('pays a signed invoice once, for what the confirm sheet showed', async () => {
   rich();
