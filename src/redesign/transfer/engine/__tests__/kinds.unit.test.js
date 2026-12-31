@@ -19,16 +19,17 @@ const mockPrivate = {};
 jest.mock('react-native-verus', () => ({getSynchronizerInstance: async () => ({sendToAddress: (...a) => mockPrivate.send(...a)}), Tools: {}}));
 jest.mock('../../../../utils/api/channels/dlight/requests/getPrivateBalance', () => ({getPrivateBalance: async () => ({result: mockPrivate.balance})}));
 jest.mock('../../../../utils/keys', () => ({...jest.requireActual('../../../../utils/keys'), isDlightSpendingKey: () => false}));
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {toBech32} from 'verus-typescript-primitives/dist/utils/sapling';
 import {address, ECPair, networks, Transaction} from 'bitgo-utxo-lib';
 import {coinsList} from '../../../../utils/CoinData/CoinsList';
 import {getParsedTransactionId} from '../../../../utils/api/channels/electrum/transactionId';
 import {resetUnresolvedElectrumBroadcasts} from '../../../../utils/api/channels/electrum/requests/pushTx';
-import {BASKET, CHANNEL, chain, definitionOf, getState, MINE, paidBy, patchAuth, resetChain, SHOP, SYSTEM, TOKEN, TOKEN_COIN, VRSCTEST, mockAuthBox} from '../testKit';
+import {BASKET, CHANNEL, chain, definitionOf, getState, MINE, paidBy, patchAuth, patchState, resetChain, SHOP, SYSTEM, TOKEN, TOKEN_COIN, VRSCTEST, mockAuthBox} from '../testKit';
 import {prepareAdvanced, prepareBurn, checkAdvanced} from '../advanced';
 import {transferAssets} from '../assets';
 import {conversionTargets, ownNetworkSend} from '../routes';
-import {forgetUnclearForTests, prepareReview} from '../review';
+import {prepareReview} from '../review';
 import {submitReview} from '../submit';
 import {stopFollowing} from '../balances';
 
@@ -40,10 +41,10 @@ const prepare = async form => {
   if (problem) throw new Error(`${problem.kind}: ${problem.message}`);
   return review;
 };
-beforeEach(() => {
+beforeEach(async () => {
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   resetChain();
-  forgetUnclearForTests();
+  await AsyncStorage.clear();
 });
 afterEach(() => {
   stopFollowing();
@@ -122,6 +123,23 @@ describe('Bitcoin', () => {
     expect(await submitReview(review, {confirm: yes})).toMatchObject({status: 'refused', problem: {kind: 'session'}});
   });
 
+  it('the warning after a lost answer ends when the history has the transaction in a block', async () => {
+    mockElectrum.post = async (servers, method, {rawtx}, toSkip, timeoutMs, beforeDispatch) => {
+      await beforeDispatch();
+      sent.push(Transaction.fromHex(rawtx, btc));
+      throw new Error('socket hang up');
+    };
+    jest.useFakeTimers({advanceTimers: 100});
+    expect((await submitReview(await prepare(form()), {confirm: yes})).status).toBe('unclear');
+    jest.useRealTimers();
+    const again = async () => (await prepare(form())).notices.some(n => n.kind === 'maybe-sent');
+    expect(await again()).toBe(true);
+    // As txDecoder.js gives it: two rows in one for a payment with change, and the ID as decimal bytes.
+    const row = {confirmed: true, txid: sent[0].getId()};
+    patchState({ledger: {...getState().ledger, transactions: {electrum: {BTC: [[{...row, type: 'sent'}, {...row, type: 'received'}]]}}}});
+    expect(await again()).toBe(false);
+  });
+
   it('refused by the network, and too small an amount', async () => {
     mockElectrum.post = async () => ({result: null, error: {code: 1, message: 'the transaction was rejected by network rules.\n\nmin relay fee not met'}});
     expect(await submitReview(await prepare(form()), {confirm: yes})).toMatchObject({status: 'refused', problem: {kind: 'rejected'}});
@@ -163,6 +181,7 @@ describe('from the private address', () => {
       throw new Error('Failed to spend');
     };
     expect((await submitReview(await prepare(form({amount: '1.1'})), {confirm: yes})).status).toBe('unclear');
+    expect((await prepare(form({amount: '1.1'}))).notices.map(n => n.kind)).toContain('maybe-sent');
   });
   it('a balance that changed does not change the amount', async () => {
     const review = await prepare(form({amount: '3'}));

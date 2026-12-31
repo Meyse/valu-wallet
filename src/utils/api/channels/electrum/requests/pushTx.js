@@ -311,7 +311,7 @@ export const pushTx = async (
   };
 
   try {
-    const response = await postElectrum(serverList, callType, data, undefined, undefined, beforeDispatch);
+    const response = await postElectrum(serverList, callType, data, undefined, undefined, beforeDispatch && (() => beforeDispatch(localTxid)));
     const resultLooksLikeServerError =
       response?.result != null &&
       typeof response.result === "object" &&
@@ -805,7 +805,7 @@ export const sendRawTx = async (
     coinObj,
     reviewed.params.rawtx,
     reconciliationOptions,
-    params.beforeSend ? () => params.beforeSend({step: 'transfer'}) : null,
+    params.beforeSend ? txid => params.beforeSend({step: 'transfer', txid}) : null,
   );
 
   if (sent.err) {

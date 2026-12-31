@@ -22,6 +22,7 @@ import {
 import {deleteAttestationDataForUser} from '../../utils/nativeStore/attestationDataStorage';
 import {clearIdentityRecord} from '../../redesign/state/identityState';
 import {clearProfileLook} from '../../redesign/state/profileLook';
+import {deleteUnclearPaymentsForUser} from '../../utils/asyncStore/unclearPaymentsStorage';
 import {deriveKeyPair} from '../../utils/keys';
 import {decryptkey, encryptkey} from '../../utils/seedCrypt';
 import {hashAccountId} from '../../utils/crypto/hash';
@@ -105,6 +106,11 @@ const removeAttestationsOfDeletedAccount = async accountHash => {
   } catch (error) {
     console.warn('The profile look of the removed account could not be removed');
   }
+  try {
+    await deleteUnclearPaymentsForUser(accountHash);
+  } catch (error) {
+    console.warn('The unclear payments of the removed account could not be removed');
+  }
   // Its Valu login: addUser removes it too before an account with this name is made again.
   try {
     await forgetValuLogin(accountHash);
@@ -142,6 +148,8 @@ export const addUser = async (
   await clearIdentityRecord(hashAccountId(userName));
   // The look (shown name, icon, photo) of a removed account with this name.
   await clearProfileLook(hashAccountId(userName));
+  // The payments with an unknown result of a removed account with this name.
+  await deleteUnclearPaymentsForUser(hashAccountId(userName));
   // The Valu login of a removed account with this name (stored under the account hash).
   await forgetValuLogin(hashAccountId(userName));
   const res = await storeUser(

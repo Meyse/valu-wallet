@@ -24,6 +24,7 @@ import {estimateRoute} from './quotes';
 import {assertNotBlocked, checkMemo, lookUpRecipient, memoApplies, RECIPIENT} from './recipient';
 import {routeName} from './routes';
 import {assertSession, openSession} from './session';
+import {maybeSentBefore} from './unclear';
 
 const PREFLIGHT_TIMEOUT_MS = 90000;
 // A fall of the estimate, in percent, that the review points out.
@@ -52,12 +53,6 @@ const notice = (kind, message, level = 'warning', ask = false) => ({kind, messag
 
 const prepared = new WeakMap();
 export const preparedOf = review => prepared.get(review) ?? null;
-
-// Payments of this run of the app whose result is not known.
-const unclearPayments = [];
-const paymentKey = r => [r.session.accountHash, r.from.channel, r.pay.currencyId, String(r.to.address).toLowerCase()].join('|');
-export const rememberUnclear = review => unclearPayments.push(paymentKey(review));
-export const forgetUnclearForTests = () => unclearPayments.splice(0);
 
 // ---------- the parts ----------
 
@@ -362,7 +357,7 @@ const build = async ({request, state, session, account, to, memo, made}) => {
     note: request.note && !memo ? request.note : null,
     notices,
   };
-  if (unclearPayments.includes(paymentKey(review))) {
+  if (await maybeSentBefore(review, state)) {
     notices.unshift(notice(NOTICE.MAYBE_SENT, 'A payment to this address may have been sent already. Check your transaction history before you send again.', 'danger', true));
   }
   return deepFreeze(review);

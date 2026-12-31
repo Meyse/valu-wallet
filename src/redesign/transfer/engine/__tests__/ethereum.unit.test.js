@@ -1,6 +1,7 @@
 /* global BigInt */
 // ETH, tokens and the bridge: the signed transaction is read back and compared with the review. Real
 // ethers wallets and contracts; only the JSON-RPC answers are made here.
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {ethers} from 'ethers';
 const mockProviderHolder = {};
 jest.mock('@react-native-community/netinfo', () => ({__esModule: true, default: {fetch: async () => ({isConnected: true})}}));
@@ -21,8 +22,9 @@ import {fromBase58Check, toIAddress} from 'verus-typescript-primitives';
 import {advancedMaximum, emptyForm, prepareAdvanced} from '../advanced';
 import {checkCustomFee, feeArrival, feeCost, feeOfChoice, feeWarning, loadFeeQuote} from '../fees';
 import {conversionTargets, ownNetworkSend, sendTarget} from '../routes';
-import {forgetUnclearForTests, prepareReview} from '../review';
+import {prepareReview} from '../review';
 import {submitReview} from '../submit';
+import {standardizeEthTxObj} from '../../../../utils/standardization/standardizeTxObj';
 import {stopFollowing} from '../balances';
 import {actions, cardOf, getState, patchAuth, patchState, resetChain} from '../testKit';
 
@@ -95,10 +97,10 @@ const prepare = async form => {
   return review;
 };
 
-beforeEach(() => {
+beforeEach(async () => {
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   resetChain();
-  forgetUnclearForTests();
+  await AsyncStorage.clear();
   Object.assign(world, {balance: 10n ** 18n, gas: 21000n, maxFee: 20n * GWEI, base: 9n, pending: null, tokens: 10n ** 24n, sent: [], lost: false, onNonce: null, onReceipt: null, refuses: null});
   world.call = ({to, data}) => {
     if (to.toLowerCase() === TOKEN) return ethers.toBeHex(data.startsWith(token.getFunction('balanceOf').selector) ? world.tokens : 1n, 32);
@@ -174,6 +176,17 @@ describe('a plain send', () => {
     const review = await prepare({source, ...ownNetworkSend(source), amount: '0.02', recipient: SHOP});
     expect((await submitReview(review, {confirm: yes})).status).toBe('unclear');
     expect(world.sent).toHaveLength(1);
+  });
+
+  it.each([['ETH', () => eth(), 'eth', 'ETH'], ['a token', () => usd, 'erc20', TOKEN]])('%s: the warning after a lost answer ends when the history has the transaction in a block', async (_, from, channel, coinId) => {
+    world.lost = true;
+    const source = from();
+    const again = async () => (await prepare({source, ...ownNetworkSend(source), amount: '0.02', recipient: SHOP})).notices.some(n => n.kind === 'maybe-sent');
+    await submitReview(await prepare({source, ...ownNetworkSend(source), amount: '0.02', recipient: SHOP}), {confirm: yes});
+    expect(await again()).toBe(true);
+    const rows = standardizeEthTxObj([{hash: world.sent[0].hash, from: WALLET.address, to: SHOP, value: '1', confirmations: '1', blockNumber: '5', timeStamp: '1'}], WALLET.address);
+    patchState({ledger: {...getState().ledger, transactions: {[channel]: {[coinId]: rows}}}});
+    expect(await again()).toBe(false);
   });
 
   it('the key of another wallet signs nothing', async () => {

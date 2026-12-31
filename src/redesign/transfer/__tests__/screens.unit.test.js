@@ -114,6 +114,7 @@ jest.mock('../../components/safeCamera', () => ({
 }));
 jest.mock('../../../utils/CoinData/Graphics', () => ({getSimpleLogo: () => ({Logo: null})}));
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import {writeRequest} from 'verus-pay-utils';
 import {toIAddress} from 'verus-typescript-primitives';
@@ -121,14 +122,13 @@ import {coinsList} from '../../../utils/CoinData/CoinsList';
 import {ALICE, BASKET, chain, CHANNEL, define, definitionOf, getState, give, giveCard, MINE, mockVrpc, OTHER, paidBy, patchAuth, PATHS, patchState, PRIVATE, PRIVATE_SHOP, resetChain, SHOP, spendUnconfirmed, SYSTEM, tellStore, TOKEN} from '../engine/testKit';
 import {getConversionPaths} from '../../../utils/api/routers/getConversionPaths';
 import {clearSubmission, MODE} from '../engine';
-import {forgetUnclearForTests} from '../engine/review';
 import {getDone, publishDone} from '../done';
 import {nav, open, settle} from '../screenKit';
 
 const RN = require('react-native');
 
 let ui;
-beforeEach(() => {
+beforeEach(async () => {
   jest.useFakeTimers();
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   jest.spyOn(RN, 'useWindowDimensions').mockReturnValue({width: 393, height: 852, scale: 3, fontScale: 1});
@@ -139,7 +139,7 @@ beforeEach(() => {
   mockConfirm.mockReset().mockResolvedValue({status: 'confirmed', reason: null});
   NetInfo.fetch.mockResolvedValue({isConnected: true});
   resetChain({native: 10e8, token: 5e8});
-  forgetUnclearForTests();
+  await AsyncStorage.clear();
   clearSubmission();
   publishDone(null);
 });
