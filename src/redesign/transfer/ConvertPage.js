@@ -3,6 +3,7 @@ import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {useWindowDimensions, View} from 'react-native';
 import {Text, useStacked} from '../components/Text';
 import ValuButton from '../components/ValuButton';
+import {useReduceMotion} from '../components/stackMotion';
 import {useAfterDismiss} from '../components/useAfterDismiss';
 import {fonts, type} from '../theme/tokens';
 import {themedStyles} from '../theme/theme';
@@ -97,6 +98,16 @@ export default function ConvertPage({navigation}) {
   const to = toOwn ? `You, ${ownTitle(toOwn, convert.own)}` : toName ?? 'Choose';
   const usable = width - (cramped ? 80 : 210);
   const problem = briefText(check.problem, cramped || compact) ?? (quotes.status === 'failed' ? quotes.problem?.message : null) ?? (convert.to || toOwn ? (recipient.checking ? null : recipient.problem?.message) : null);
+  // Large text: with an error under the amount too few keys are left on the screen. The amount then goes to the top.
+  const scroll = useRef(null);
+  const amountTop = useRef(0);
+  const still = useReduceMotion();
+  const crowded = cramped && Boolean(problem);
+  const wasCrowded = useRef(false);
+  useEffect(() => {
+    if (crowded !== wasCrowded.current) scroll.current?.scrollTo({y: crowded ? amountTop.current : 0, animated: !still});
+    wasCrowded.current = crowded;
+  }, [crowded, still]);
   const receiveText = isLaunch || !network || quotes.output == null ? null : estimateText(quotes.output);
   const receiveFiat = receiveText ? money.textOf(quotes.output, network.coinId) : null;
 
@@ -108,6 +119,7 @@ export default function ConvertPage({navigation}) {
       onClose={onClose}
       more={advancedMenu(source, () => navigation.navigate(ROUTES.ADVANCED))}
       tray={!cramped}
+      scrollRef={scroll}
       footer={
         <>
           {cramped ? null : pad}
@@ -120,7 +132,7 @@ export default function ConvertPage({navigation}) {
           <Text style={[type.bodySmall, styles.quiet]}>You pay</Text>
           {cramped ? null : from}
         </View>
-        <View style={[styles.main, cramped && styles.stacked]}>
+        <View style={[styles.main, cramped && styles.stacked]} onLayout={e => (amountTop.current = e.nativeEvent.layout.y)}>
           <AmountField ref={field} value={convert.text} onChange={convert.setText} maxDecimals={fiat ? 2 : convert.decimals} size={compact ? 28 : 34} room={usable} prefix={fiat ? money.format(1)?.replace(/[\d.,\s]/g, '') ?? '' : ''} label={`You pay, amount in ${fiat ? money.currency : ticker}`} testID="transfer-convert-field" />
           {/* Short phone or large text: the keys right under the amount, so both show at once. */}
           {cramped ? <Message testID="transfer-convert-error">{problem}</Message> : null}
