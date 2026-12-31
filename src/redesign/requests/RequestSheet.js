@@ -5,15 +5,17 @@
 // Bound to the request it opened with: a later request never changes an open review (getId in
 // home/HomeShell.js gives each its own screen).
 import React, {useContext, useEffect, useMemo, useRef, useState} from 'react';
-import {ReactReduxContext} from 'react-redux';
+import {ReactReduxContext, useSelector} from 'react-redux';
 import {BackHandler, View} from 'react-native';
 import Sheet from '../components/Sheet';
 import Icon from '../components/Icon';
 import {NATIVE_SHEET} from '../components/nativeSheet';
+import {useConfirmUser} from '../components/useConfirmUser';
 import {Text} from '../components/Text';
 import {type as textType} from '../theme/tokens';
 import {themedStyles} from '../theme/theme';
 import {TxList} from '../money/TxRows';
+import LineIcon from '../transfer/icons';
 import SheetScreen, {SheetButton} from '../credentials/SheetScreen';
 import {
   assertRequestTimesValid,
@@ -186,6 +188,9 @@ function OpenRequest({navigation, route, hex: openedHex}) {
   const [detailParam, setDetailParam] = useState(null);
   // The confirm sheet: {pos, args, ...words}: what it shows is what the step gets.
   const [confirm, setConfirm] = useState(null);
+  // Face ID, fingerprint or the Valu password, before a step that pays (`pays` in registry.js).
+  const user = useConfirmUser({body: 'Enter your Valu password to confirm this payment.', action: 'Confirm', holdsAction: true});
+  const biometry = useSelector(state => state.authentication?.activeAccount?.biometry === true);
   const [send, setSend] = useState({phase: 'idle'});
   const deadlineRef = useRef(0);
   const runRef = useRef(null);
@@ -533,6 +538,18 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         // Only what the user approved: before (kept), with this tap, or on the list of steps that says all of it. Any
         // other step stops here and shows its page, whatever this list holds.
         if (!again && fixed?.pos !== p && !steps[p].type.inline) break;
+        // One question for each payment. Not for one of an earlier look: the user confirmed that transaction then. The
+        // step looks everything up after it, so a price that changed during the question is not paid.
+        if (!again && steps[p].type.pays) {
+          const {status, reason} = await user.confirm({reason: 'Confirm the payment'});
+          assertActive();
+          // The confirm sheet is still there.
+          if (status === 'cancelled') return setSend({phase: 'idle'});
+          if (status !== 'confirmed') {
+            const {NOT_CONFIRMED} = require('../transfer/words');
+            throw Object.assign(new Error(NOT_CONFIRMED[reason] ?? NOT_CONFIRMED.error), {plain: true});
+          }
+        }
         await run.answer(p, {
           args: fixed && fixed.pos === p ? fixed.args : argsOf(p),
           identityKey,
@@ -880,7 +897,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
     <React.Fragment key="sheets">
       {privateStep.sheet}
       <Sheet
-        visible={!!confirm}
+        visible={!!confirm && !user.asking}
         onClose={() => !busy.current && setConfirm(null)}
         swipe={!working}
         // Android: drawn by the app, so no drag hides it while the action runs.
@@ -891,13 +908,14 @@ function OpenRequest({navigation, route, hex: openedHex}) {
         body={confirm?.body}
         testID="request-confirm-sheet"
         buttons={[
-          {label: confirm?.button ?? 'Continue', variant: 'accent', onPress: () => go(withInline(confirm.pos), confirm), loading: working, testID: 'request-confirm-send'},
+          {label: confirm?.button ?? 'Continue', variant: 'accent', icon: biometry && steps[confirm?.pos]?.type.pays ? <LineIcon name="finger" size={22} color="textOnAccent" /> : null, onPress: () => go(withInline(confirm.pos), confirm), loading: working, testID: 'request-confirm-send'},
           {label: 'Cancel', onPress: () => !busy.current && setConfirm(null), disabled: working, testID: 'request-confirm-cancel'},
         ]}>
         {pill(undefined, 'request-confirm-requester')}
         <FactsCard rows={confirm?.facts} testID="request-confirm-facts" />
         {confirm?.note ? <Text style={[textType.body, styles.muted]}>{confirm.note}</Text> : null}
       </Sheet>
+      {user.element}
       <Sheet
         visible={!!done}
         onClose={done?.onClose ?? close}

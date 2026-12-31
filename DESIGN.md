@@ -1172,6 +1172,11 @@ The page, top to bottom:
   ID changes (a shared credential keeps its own): the send mark (the yellow
   shield for a risk), a question, the requester pill, the facts, one sentence,
   the blue button, the dark "Cancel".
+- Do (Max, 2026-12-31): the blue button of a payment asks for Face ID or
+  fingerprint, else the Valu password, never both, as the last button of [Send
+  and Convert](#send-and-convert), with the same fingerprint mark. The password
+  sheet takes the place of the confirm sheet; Cancel brings that one back. Other
+  requests, also an ID change, do not ask.
 - Do: close with the result sheet: the person with the check, what happened,
   the requester pill, "Done".
 - Do: put a text field, its label and its status line in a `FieldGroup`

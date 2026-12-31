@@ -21,6 +21,9 @@
 //                private data in readable form. It is never kept: no Home row, no
 //                storage, no log.
 //   noReply      optional. True: its answer never has details (a payment, a claim, a backup): nothing goes back.
+//   pays         optional. True: it pays from this wallet. The button of its confirm sheet asks for Face ID or fingerprint,
+//                else the Valu password (components/useConfirmUser.js), before `answer` runs: once for each payment, and
+//                not again for a transaction that a later look goes on with.
 //   repeats(request)  optional. True: the same request may be answered more than once (a standing QR code).
 //
 //   title        the title of the sheet: 'Sign In'.

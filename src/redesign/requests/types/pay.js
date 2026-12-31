@@ -1,5 +1,5 @@
 // Pay an invoice (mock-ups pay, pay-confirm): a VerusPay invoice in a GenericRequest, or as the older
-// invoice link. The page, then the confirm sheet, then one transaction. Nothing goes back to the
+// invoice link. The page, then the confirm sheet with Face ID, fingerprint or password, then one transaction. Nothing goes back to the
 // requester: the payment is the answer. The parts are in ../pay, loaded when an invoice opens (they use
 // the store and the network); the contract is in ../registry.js.
 import React from 'react';
@@ -48,6 +48,7 @@ export default {
   needsId: false,
   resumes: true,
   noReply: true,
+  pays: true,
   // What can pay depends on the steps before it (a gift that covers the invoice).
   loadsInTurn: true,
 

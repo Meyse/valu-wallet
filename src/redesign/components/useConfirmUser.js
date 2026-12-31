@@ -4,6 +4,8 @@
 // Put `element` in the screen. The sheet shows only when the profile has no usable Face ID or
 // fingerprint. gone(): resolves once the sheet has left the screen; open the next sheet only then
 // (iOS drops a sheet that opens while another one leaves).
+// asking: the password sheet is open. A caller that is a small sheet itself hides for that time (one sheet at a time),
+// and passes holdsAction, as its own sheet has it (components/Sheet.js).
 // The typed password stays in this sheet: it goes to the check only, and is cleared when it closes.
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {Platform, StyleSheet, View} from 'react-native';
@@ -16,7 +18,7 @@ import Sheet from './Sheet';
 
 const IS_IOS = Platform.OS === 'ios';
 
-export function useConfirmUser({title = 'Enter your password', body = 'Enter your Valu password to continue.', action = 'Confirm'} = {}) {
+export function useConfirmUser({title = 'Enter your password', body = 'Enter your Valu password to continue.', action = 'Confirm', holdsAction = false} = {}) {
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState(null);
@@ -101,6 +103,7 @@ export function useConfirmUser({title = 'Enter your password', body = 'Enter you
       visible={open}
       onClose={cancel}
       onDismiss={dismissed}
+      holdsAction={holdsAction}
       icon={<Icon name="shieldAlert" />}
       title={title}
       body={body}
@@ -127,7 +130,7 @@ export function useConfirmUser({title = 'Enter your password', body = 'Enter you
     </Sheet>
   );
 
-  return {confirm, element, gone};
+  return {confirm, element, gone, asking: open};
 }
 
 const styles = StyleSheet.create({field: {gap: 8}});

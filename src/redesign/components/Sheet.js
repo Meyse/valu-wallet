@@ -497,6 +497,7 @@ function Question({icon, art, title, body, children, buttons, dense}) {
             ) : (
               <ValuButton
                 key={b.label}
+                icon={b.icon}
                 label={b.label}
                 onPress={b.onPress}
                 variant={b.variant ?? (pair ? 'subtle' : 'accent')}
