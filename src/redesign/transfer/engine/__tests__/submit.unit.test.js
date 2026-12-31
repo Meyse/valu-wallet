@@ -3,7 +3,7 @@ jest.mock('../../../../utils/vrpc/vrpcInterface', () => require('../testKit').mo
 jest.mock('../../../../store', () => require('../testKit').mockStoreModule);
 jest.mock('../../../../utils/auth/authBox', () => require('../testKit').mockAuthBox);
 jest.mock('@react-native-community/netinfo', () => ({__esModule: true, default: {fetch: jest.fn(), addEventListener: () => () => {}}}));
-jest.mock('../convertedCoin', () => ({addConvertedCoin: jest.fn()}));
+jest.mock('../convertedCoin', () => ({addConvertedCoin: jest.fn(), completeConvertedCoins: jest.fn()}));
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import {ALICE, BASKET, CHANNEL, chain, getState, keys, MINE, OLD, PATHS, paidBy, patchAuth, patchState, resetChain, SHOP, spendUnconfirmed, SYSTEM, TOKEN, TOKEN_COIN, actions} from '../testKit';

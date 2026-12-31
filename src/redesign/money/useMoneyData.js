@@ -20,9 +20,9 @@ import {
 import {USD} from '../../utils/constants/currencies';
 import {extractLedgerData} from '../../utils/ledger/extractLedgerData';
 import {coinsList} from '../../utils/CoinData/CoinsList';
-import {CoinDirectory} from '../../utils/CoinData/CoinDirectory';
 import {rateFor, summarizeBalances} from '../logic/balances';
-import {assetPresentation} from '../logic/assetPresentation';
+import {assetPresentation, vrpcChain} from '../logic/assetPresentation';
+import {completeConvertedCoins} from '../transfer/engine/convertedCoin';
 import {coinTransactions, historyState, isBridgedFromEthereum, moneyTotal, pendingOf, placesOf} from './moneyLogic';
 import {transactionChannels} from './transactionChannels';
 
@@ -34,15 +34,11 @@ const VETH_IDS = new Set(
     .map(c => c.currency_id ?? c.id),
 );
 
-// The chain whose block explorer shows the coin's transactions: the system of a PBaaS currency
-// that is not a chain itself (old Overview), else null (the coin's own).
+// The chain whose block explorer shows the coin's transactions: the chain of a PBaaS currency that is not a chain itself
+// (of a coin that comes from Ethereum too, whose system is vETH), else null (the coin's own).
 export function explorerSystemId(coin) {
-  try {
-    if (coin.system_id && coin.tags?.includes(IS_PBAAS) && !coin.tags.includes(IS_PBAAS_ROOT)) {
-      return CoinDirectory.findSystemCoinObj(coin.id).id;
-    }
-  } catch (e) {}
-  return null;
+  if (!coin.system_id || !coin.tags?.includes(IS_PBAAS) || coin.tags.includes(IS_PBAAS_ROOT)) return null;
+  return vrpcChain(coin.system_id, coin.testnet)?.id ?? null;
 }
 
 const refresh = (store, dispatch, coinIds, updateIds) => {
@@ -71,6 +67,7 @@ export function useMoneyOverview() {
   useFocusEffect(
     useCallback(() => {
       refresh(store, dispatch, (coins ?? []).map(c => c.id), [API_GET_FIATPRICE, API_GET_BALANCES, API_GET_INFO]);
+      completeConvertedCoins({getState: store.getState, dispatch});
     }, [coins, dispatch, store]),
   );
 

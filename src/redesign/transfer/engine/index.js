@@ -9,6 +9,8 @@
 //   launch     coins before their launch
 //   review     the frozen review of a prepared transaction
 //   unclear    payments that may have been sent, kept on the phone
+//   conversions  what Review showed of a conversion, kept on the phone
+//   convertedCoin  the coin that a conversion brings joins the wallet
 //   submit     the one send of a review, and its result
 //   advanced   the advanced form and the burn
 export * from './core';
@@ -24,7 +26,7 @@ export * from './fees';
 export * from './launch';
 export {changesBetween, NOTICE, prepareReview, REVIEW_KIND} from './review';
 export {clearSubmission, getSubmission, RESULT, STEP, submitReview, subscribeSubmission} from './submit';
-export {addWalletCoin} from './convertedCoin';
+export {addWalletCoin, completeConvertedCoins} from './convertedCoin';
 export {openSession} from './session';
 export * from './advanced';
 export * from './hooks';

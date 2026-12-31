@@ -5,7 +5,7 @@ jest.mock('../../../store', () => require('../engine/testKit').mockStoreModule);
 jest.mock('../../../utils/auth/authBox', () => require('../engine/testKit').mockAuthBox);
 jest.mock('../../../utils/api/routers/getConversionPaths', () => ({getConversionPaths: jest.fn(async () => require('../engine/testKit').PATHS)}));
 jest.mock('@react-native-community/netinfo', () => ({__esModule: true, default: {fetch: jest.fn(async () => ({isConnected: true})), addEventListener: () => () => {}}}));
-jest.mock('../engine/convertedCoin', () => ({addConvertedCoin: jest.fn(), addWalletCoin: jest.fn()}));
+jest.mock('../engine/convertedCoin', () => ({addConvertedCoin: jest.fn(), completeConvertedCoins: jest.fn(), addWalletCoin: jest.fn()}));
 jest.mock('@react-navigation/native-stack', () => ({createNativeStackNavigator: () => require('../screenKit').mockStack()}));
 jest.mock('@react-navigation/stack', () => ({...jest.requireActual('@react-navigation/stack'), createStackNavigator: () => require('../screenKit').mockStack()}));
 jest.mock('@react-navigation/native', () => ({

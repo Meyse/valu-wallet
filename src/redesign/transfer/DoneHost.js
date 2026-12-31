@@ -4,7 +4,7 @@ import React, {useEffect, useMemo, useState, useSyncExternalStore} from 'react';
 import {AccessibilityInfo, StyleSheet, View} from 'react-native';
 import Animated, {FadeIn, FadeOut} from 'react-native-reanimated';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import {useSelector} from 'react-redux';
+import {useSelector, useStore} from 'react-redux';
 import BigNumber from 'bignumber.js';
 import {useObjectSelector} from '../../hooks/useObjectSelector';
 import {Text} from '../components/Text';
@@ -14,7 +14,7 @@ import {assetPresentation} from '../logic/assetPresentation';
 import {type} from '../theme/tokens';
 import {themedStyles} from '../theme/theme';
 import {getDone, publishDone, subscribeDone} from './done';
-import {useMoney} from './engine';
+import {completeConvertedCoins, useMoney} from './engine';
 import {feeTitle} from './feeSheets';
 import LineIcon from './icons';
 import {feeText, sourceTitle} from './words';
@@ -76,6 +76,11 @@ export default function DoneHost({navigation}) {
   const done = useSyncExternalStore(subscribeDone, getDone);
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
   const hidden = useSelector(state => state.coins?.showBalance === false);
+  const store = useStore();
+  // A coin of a conversion from before the app was closed.
+  useEffect(() => {
+    if (accountHash) completeConvertedCoins({getState: store.getState, dispatch: store.dispatch});
+  }, [accountHash, store]);
   const [message, setMessage] = useState(null);
   const [shown, setShown] = useState(null);
   const [open, setOpen] = useState(false);

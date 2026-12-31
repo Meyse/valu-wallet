@@ -14,7 +14,7 @@ jest.mock('../../../../utils/vrpc/vrpcInterface', () => require('../testKit').mo
 jest.mock('../../../../store', () => require('../testKit').mockStoreModule);
 jest.mock('../../../../utils/auth/authBox', () => require('../testKit').mockAuthBox);
 jest.mock('@react-native-community/netinfo', () => ({__esModule: true, default: {fetch: async () => ({isConnected: true}), addEventListener: () => () => {}}}));
-jest.mock('../convertedCoin', () => ({addConvertedCoin: jest.fn()}));
+jest.mock('../convertedCoin', () => ({addConvertedCoin: jest.fn(), completeConvertedCoins: jest.fn()}));
 
 const yes = async () => ({status: 'confirmed', reason: null});
 const NO_ANSWER = {result: null, error: {code: -32603, message: 'timeout of 30000ms exceeded'}};
