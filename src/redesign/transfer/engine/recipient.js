@@ -5,7 +5,7 @@ import {getIdentity} from '../../../utils/api/routers/getIdentity';
 import {getIdentity as identityOnChain} from '../../../utils/api/channels/verusid/callCreators';
 import {addressIsBlocked, BLOCKED_ADDRESS_MESSAGE} from '../../../utils/addressBlocklist';
 import {isTestnetUser} from './session';
-import QrScanner, {ASSET_NOT_ACTIVE} from '../../../utils/QrScanner/QrScanner';
+import QrScanner, {AMOUNT_UNREADABLE, ASSET_NOT_ACTIVE} from '../../../utils/QrScanner/QrScanner';
 import {CoinDirectory} from '../../../utils/CoinData/CoinDirectory';
 import {isHiddenAsset} from '../../../utils/CoinData/hiddenAssets';
 import {CALLBACK_HOST, INCOMPATIBLE_COIN} from '../../../utils/constants/constants';
@@ -164,6 +164,7 @@ export const readCode = (raw, state) => {
     request = QrScanner.processGenericPaymentRequest(raw);
   } catch (e) {
     if (e?.code === ASSET_NOT_ACTIVE) return addCoin(e, state);
+    if (e?.code === AMOUNT_UNREADABLE) return scanProblem(e.message);
     return scanProblem([INCOMPATIBLE_COIN, UNSUPPORTED].includes(e?.message) ? UNSUPPORTED : UNUSABLE);
   }
   const address = String(request.address ?? '').trim();

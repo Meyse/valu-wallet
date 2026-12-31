@@ -105,6 +105,48 @@ describe('a scanned code', () => {
     expect(read(SHOP)).toEqual({type: 'payment', address: SHOP, coinId: null, amount: null, note: null, notice: null, networkId: null});
     expect(read(`bitcoin:${BECH}?amount=0.00015`)).toMatchObject({type: 'payment', coinId: 'BTC', address: BECH, amount: '0.00015'});
   });
+  describe('the amount is read exactly, or the code is refused', () => {
+    const USDT = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
+    const {id, system_id, display_name, display_ticker} = VRSCTEST;
+    const verusPay = amount => writeRequest(id, system_id, display_name, display_ticker, SHOP, amount, null, null, 'Lunch', true);
+    const json = more => JSON.stringify({verusQR: '1.0', coinTicker: 'VRSCTEST', address: SHOP, ...more});
+    beforeEach(() => patchState({coins: {...getState().coins, activeCoinsForUser: [VRSCTEST, ...['BTC', 'ETH', 'USDT'].map(c => ({...coinsList[c], apps: {wallet: {}}}))]}}));
+
+    it.each([
+      ['wei', `ethereum:${ETH_ADDRESS}?value=1000000000000000000`, 'ETH', '1'],
+      ['wei, with the chain and as a power', `ethereum:pay-${ETH_ADDRESS}@1?value=2.014e18&gas=21000`, 'ETH', '2.014'],
+      ['every wei', `ethereum:${ETH_ADDRESS}@1?value=1000000000000000001`, 'ETH', '1.000000000000000001'],
+      ['units of a token', `ethereum:${USDT}@1/transfer?address=${ETH_ADDRESS}&uint256=1500001`, 'USDT', '1.500001'],
+      ['coins of a token', `ethereum:${USDT}/transfer?address=${ETH_ADDRESS}&amount=1.5`, 'USDT', '1.5'],
+      ['a label with a space', `bitcoin:${BECH}?label=My shop&amount=0.5`, 'BTC', '0.5'],
+      ['a label with the marks of a link', `bitcoin:${BECH}?label=a:b?c&amount=0.5`, 'BTC', '0.5'],
+      ['capitals', `BITCOIN:${BECH}?AMOUNT=0.5`, 'BTC', '0.5'],
+      ['the name of a VerusID', 'verustest:alice@?amount=0.5', 'VRSCTEST', '0.5'],
+      ['satoshi in JSON', json({amount: 150000001}), 'VRSCTEST', '1.50000001'],
+      ['none', `ethereum:${ETH_ADDRESS}@1`, 'ETH', null],
+      ['none in JSON', json(), 'VRSCTEST', null],
+      ['zero is none', `ethereum:${ETH_ADDRESS}?value=0`, 'ETH', null],
+    ])('%s', (_, raw, coinId, amount) => expect(read(raw)).toMatchObject({type: 'payment', coinId, amount}));
+
+    it.each([
+      ['a part of a wei', `ethereum:${ETH_ADDRESS}?value=1.5`],
+      ['a hexadecimal value', `ethereum:${ETH_ADDRESS}?value=0xde0b6b3a7640000`],
+      ['two amounts', `ethereum:${ETH_ADDRESS}?amount=2&value=1000000000000000000`],
+      ['the same field twice', `bitcoin:${BECH}?amount=1&amount=2`],
+      ['a decimal comma', `bitcoin:${BECH}?amount=1,5`],
+      ['a value for another coin', `bitcoin:${BECH}?value=150000`],
+      ['a required field that is unknown', `bitcoin:${BECH}?req-amount=1`],
+      ['ETH next to a token', `ethereum:${USDT}/transfer?address=${ETH_ADDRESS}&uint256=1&value=5`],
+      ['less than nothing', `bitcoin:${BECH}?amount=-1`],
+      ['a word in JSON', json({amount: 'one'})],
+      ['more digits than a number of JSON holds', `{"address":"${SHOP}","coin":"VRSCTEST","amount":1.23456789012345678}`],
+      ['a word in a Verus payment code', verusPay('one')],
+    ])('refused: %s', (_, raw) => expect(read(raw)).toMatchObject({type: 'problem', problem: {message: 'The amount in this QR code cannot be read. Ask for a new code.'}}));
+
+    it('another chain, or another call of a contract, is no payment', () => {
+      for (const raw of [`ethereum:${ETH_ADDRESS}@137?value=1`, `ethereum:${USDT}/transferFrom?address=${ETH_ADDRESS}&uint256=1`]) expect(read(raw).type).toBe('problem');
+    });
+  });
   it('a link of an app goes to the request sheets', () => {
     expect(read('verus://x-callback-url/iAbc/?iAbc=data').type).toBe('link');
   });

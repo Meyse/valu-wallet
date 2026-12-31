@@ -2,7 +2,6 @@ import BigNumber from "bignumber.js";
 import store from "../../store";
 import { coinExistsInWallet, findCurrencyByImportId, getCoinFromActiveCoins } from "../CoinData/CoinData";
 import { FORMAT_UNKNOWN, INCOMPATIBLE_COIN, INCOMPLETE_VERUS_QR, PARSE_ERROR } from "../constants/constants";
-import { satsToCoins } from "../math";
 import { isJson } from "../objectManip";
 import { ProcessedPaymentRequest } from "./ProcessedQr";
 import VerusPayParser from '../verusPay/index'
@@ -14,6 +13,55 @@ import { toLowerCaseCLocale } from "verus-typescript-primitives";
 
 // The requested coin is known but not in this wallet: the error has {code, coinId, amount}.
 export const ASSET_NOT_ACTIVE = 'ASSET_NOT_ACTIVE';
+// The code names an amount that cannot be read exactly. It is refused: never paid with another amount.
+export const AMOUNT_UNREADABLE = 'AMOUNT_UNREADABLE';
+const unreadableAmount = () => Object.assign(new Error('The amount in this QR code cannot be read. Ask for a new code.'), {code: AMOUNT_UNREADABLE});
+
+const PLAIN_NUMBER = /^(\d+\.?\d*|\.\d+)(e[+-]?\d{1,2})?$/i;
+// The exact amount, or null when the code asks for none (empty or 0).
+const readAmount = value => {
+  if (value == null || value === '') return null;
+  const text = String(value).trim();
+  // A number of JSON holds 15 digits for sure; more of them may be cut already.
+  const cut = typeof value === 'number' && !Number.isSafeInteger(value) && Number(value.toPrecision(15)) !== value;
+  if (cut || !PLAIN_NUMBER.test(text)) throw unreadableAmount();
+  const amount = BigNumber(text);
+  return amount.isZero() ? null : amount;
+};
+// The same for an amount in the smallest unit of the coin (satoshi, wei, token units).
+const readUnits = (value, decimals) => {
+  const units = readAmount(value);
+  if (units == null) return null;
+  if (!units.isInteger() || !Number.isInteger(decimals)) throw unreadableAmount();
+  return units.shiftedBy(-decimals);
+};
+
+const AMOUNT_NAME = /amount|value|uint/i;
+// A field that looks like an amount and is none of `known` is an amount that nobody reads here.
+const refuseOtherAmounts = (names, known) => {
+  if (names.some(name => AMOUNT_NAME.test(name) && !known.includes(name))) throw unreadableAmount();
+};
+
+// The fields of a payment link. The names are in lower case: a link in capitals gives a smaller QR code.
+const readQuery = (query, known) => {
+  const params = {};
+  for (const pair of query.split('&')) {
+    const at = pair.indexOf('=');
+    const name = decodeURIComponent(at < 0 ? pair : pair.slice(0, at)).toLowerCase();
+    if (!name) continue;
+    if (name in params && (known.includes(name) || name === 'address')) throw unreadableAmount();
+    params[name] = at < 0 ? '' : decodeURIComponent(pair.slice(at + 1));
+  }
+  refuseOtherAmounts(Object.keys(params), known);
+  return params;
+};
+// "amount" counts in coins, `unitName` (EIP-681: "value", "uint256") in the smallest unit.
+const amountOfQuery = (params, unitName, decimals) => {
+  const coins = readAmount(params.amount);
+  const units = unitName ? readUnits(params[unitName], decimals) : null;
+  if (coins && units && !coins.isEqualTo(units)) throw unreadableAmount();
+  return coins ?? units;
+};
 
 class QrScanner {
   constructor() {}
@@ -23,13 +71,14 @@ class QrScanner {
       let resultParsed = JSON.parse(raw);
       const { coinTicker, amount, address, note } = resultParsed;
 
+      refuseOtherAmounts(Object.keys(resultParsed), ['amount']);
       if (resultParsed.verusQR) {
         return this.processVerusQr(
           {
             coinTicker,
             address,
             note,
-            amount: amount ? satsToCoins(BigNumber(amount)) : BigNumber(amount),
+            amount: readUnits(amount, 8),
           },
           raw
         );
@@ -38,7 +87,7 @@ class QrScanner {
         return this.processVerusQr(
           {
             coinTicker: resultParsed.coin,
-            amount: BigNumber(resultParsed.amount),
+            amount: readAmount(resultParsed.amount),
             address: resultParsed.address,
           },
           raw
@@ -48,14 +97,14 @@ class QrScanner {
       }
     } else if (typeof raw === "string") {
       let verusPay;
+      let request;
       try {
-        const request = VerusPayParser.v0.readVerusPay(raw);
+        request = VerusPayParser.v0.readVerusPay(raw);
         const coinObj = findCurrencyByImportId(request);
 
         verusPay = {
           coinTicker: coinObj.id,
           address: request.destination,
-          amount: BigNumber(request.amount),
           note: request.note,
           systemId: request.system_id
         };
@@ -73,7 +122,7 @@ class QrScanner {
         }
       }
       // It is a payment code: what is wrong with it (the coin is not active) goes to the caller.
-      return this.processVerusQr(verusPay, raw);
+      return this.processVerusQr({...verusPay, amount: readAmount(request.amount)}, raw);
     } else {
       throw new Error(FORMAT_UNKNOWN);
     }
@@ -122,105 +171,46 @@ class QrScanner {
     }
   }
 
+  // "coin:address?amount=1", and EIP-681 for Ethereum: "ethereum:address@chain?value=wei" and
+  // "ethereum:token@chain/transfer?address=recipient&uint256=units". null: no payment link.
   processPaymentRequestURI = (uri) => {
-    const fullURL = /^\w{1,30}:\w{1,100}(\?[^ ]+)?$/;
-    const partialURL = /^\w{1,30}:\w{1,100}/;
-  
-    const parseQueryString = (queryString) => {
-      const params = {};
-      if (!queryString) return params;
-  
-      queryString.split("&").forEach((pair) => {
-        const [key, value] = pair.split("=");
-        if (key) params[decodeURIComponent(key)] = decodeURIComponent(value || "");
-      });
-  
-      return params;
-    };
-  
+    if (!/^\w{1,30}:\w{1,100}/.test(uri)) return null;
+    // A label can hold ":" and "?" too: only the first of each has a meaning.
+    const colon = uri.indexOf(':');
+    const question = uri.indexOf('?', colon);
+    const coinName = uri.slice(0, colon);
+    const path = question < 0 ? uri.slice(colon + 1) : uri.slice(colon + 1, question);
+    const query = question < 0 ? '' : uri.slice(question + 1);
+
     try {
-      const [schemePart, pathPartRaw] = uri.split(":");
-      if (!pathPartRaw) return null;
-  
-      const coinName = schemePart;
-      const [pathPart, queryStringRaw] = pathPartRaw.split("?");
-      const queryParams = parseQueryString(queryStringRaw);
-  
-      const amount = queryParams.amount;
-  
-      // Handle Ethereum ERC20 special case
-      if (coinName.toLowerCase() === "ethereum" && pathPart.includes("/transfer")) {
-        const [contractAddress] = pathPart.split("/");
-  
-        const destination = queryParams.address;
-        if (!destination) throw new Error(PARSE_ERROR);
-  
-        for (const key in coinsList) {
-          const coinObj = coinsList[key];
-          if (
-            coinObj.currency_id &&
-            coinObj.currency_id.toLowerCase() === contractAddress.toLowerCase()
-          ) {
-            return {
-              coinTicker: coinObj.id,
-              address: destination,
-              ...(amount ? { amount: BigNumber(amount) } : {}),
-            };
-          }
-        }
-  
-        throw new Error(INCOMPATIBLE_COIN);
+      const coins = Object.values(coinsList);
+      let coinObj = coins.find(
+        coin =>
+          toLowerCaseCLocale(removeSpaces(coin.display_name)) === toLowerCaseCLocale(coinName) ||
+          coin.alt_names.some(name => name === toLowerCaseCLocale(coinName)),
+      );
+      if (!coinObj) throw new Error(INCOMPATIBLE_COIN);
+
+      if (coinObj.id !== 'ETH') {
+        return {coinTicker: coinObj.id, address: path, amount: amountOfQuery(readQuery(query, ['amount']))};
       }
-  
-      // Handle normal full URL: coinName:address?amount=x
-      const fullMatch = uri.match(fullURL);
-      if (fullMatch) {
-        const address = pathPart;
-  
-        for (const key in coinsList) {
-          const coinObj = coinsList[key];
-          if (
-            toLowerCaseCLocale(removeSpaces(coinObj.display_name)) === toLowerCaseCLocale(coinName) ||
-            coinObj.alt_names.some((name) => name === toLowerCaseCLocale(coinName))
-          ) {
-            return {
-              coinTicker: coinObj.id,
-              address: address,
-              ...(amount ? { amount: BigNumber(amount) } : {}),
-            };
-          }
-        }
-  
-        throw new Error(INCOMPATIBLE_COIN);
+
+      const [, target, chain, call] = path.match(/^(?:pay-)?([^@/]+)(?:@(\d+))?(?:\/(.*))?$/) ?? [];
+      if (!target || (call && call !== 'transfer')) throw new Error(PARSE_ERROR);
+      // Another chain can have the same addresses.
+      if (chain && Number(chain) !== 1) throw new Error(INCOMPATIBLE_COIN);
+      if (!call) {
+        return {coinTicker: coinObj.id, address: target, amount: amountOfQuery(readQuery(query, ['amount', 'value']), 'value', coinObj.decimals)};
       }
-  
-      // Handle partial URI: coinName:address
-      const partialMatch = uri.match(partialURL);
-      if (partialMatch) {
-        const address = pathPart;
-  
-        for (const key in coinsList) {
-          const coinObj = coinsList[key];
-          if (
-            toLowerCaseCLocale(removeSpaces(coinObj.display_name)) === toLowerCaseCLocale(coinName) ||
-            coinObj.alt_names.some((name) => name === toLowerCaseCLocale(coinName))
-          ) {
-            return {
-              coinTicker: coinObj.id,
-              address: address,
-            };
-          }
-        }
-  
-        throw new Error(INCOMPATIBLE_COIN);
-      }
-  
-      return null;
+
+      coinObj = coins.find(coin => coin.currency_id && coin.currency_id.toLowerCase() === target.toLowerCase());
+      if (!coinObj) throw new Error(INCOMPATIBLE_COIN);
+      const params = readQuery(query, ['amount', 'uint256']);
+      if (!params.address) throw new Error(PARSE_ERROR);
+      return {coinTicker: coinObj.id, address: params.address, amount: amountOfQuery(params, 'uint256', coinObj.decimals)};
     } catch (e) {
-      if (e.message !== INCOMPATIBLE_COIN) {
-        console.warn(e);
-        throw new Error(PARSE_ERROR);
-      } else throw e;
+      if (e.message === INCOMPATIBLE_COIN || e.code === AMOUNT_UNREADABLE) throw e;
+      throw new Error(PARSE_ERROR);
     }
   };
 }
