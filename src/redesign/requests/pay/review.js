@@ -151,7 +151,5 @@ export function lastPaidAt(request) {
     return null;
   }
 }
-export const paidBefore = request => {
-  const at = lastPaidAt(request);
-  return at == null ? null : signedAtText(Math.floor(at / 1000));
-};
+// at: the page gives the time it looked up when it opened, so that its own payment never counts as an earlier one.
+export const paidBefore = (request, at = lastPaidAt(request)) => (at == null ? null : signedAtText(Math.floor(at / 1000)));
