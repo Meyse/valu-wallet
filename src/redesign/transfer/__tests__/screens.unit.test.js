@@ -871,6 +871,16 @@ describe('what can be spent now', () => {
     expect(ui.has('transfer-amount-waiting')).toBe(false);
   });
 
+  it('funds that arrive while the page is open count too', async () => {
+    await toAmount();
+    give(5e8);
+    patchState({ledger: {...getState().ledger, balances: {[CHANNEL]: {VRSCTEST: {confirmed: '15', total: '15'}, [TOKEN]: {confirmed: '5'}}}}});
+    await RNact(tellStore);
+    await settle(500);
+    await ui.press('transfer-max');
+    expect(value('transfer-amount-field')).toBe('15');
+  });
+
   it('without an answer the balance of the wallet counts', async () => {
     await toAmount();
     ui.close();

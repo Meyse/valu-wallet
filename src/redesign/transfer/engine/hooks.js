@@ -95,7 +95,8 @@ export function useSpendable(source, active = true) {
       alive = false;
       clearTimeout(timer);
     };
-  }, [key, store]);
+    // Another balance in the wallet: something came in or went out.
+  }, [key, source?.balance, store]);
   const now = found.key === key ? found.now : null;
   return {source: useMemo(() => withSpendable(source, now), [source, now]), checking: key != null && found.key !== key};
 }
