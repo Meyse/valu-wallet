@@ -4,13 +4,14 @@
 import BigNumber from 'bignumber.js';
 import {ethers} from 'ethers';
 import {expireCoinData} from '../../../actions/actionCreators';
-import {conditionallyUpdateWallets} from '../../../actions/actions/wallet/dispatchers/WalletUpdates';
+import {conditionallyUpdateWallets, updateWalletData} from '../../../actions/actions/wallet/dispatchers/WalletUpdates';
 import {getUnspentFormatted} from '../../../utils/api/channels/electrum/requests/getUnspent';
 import {getAddressBalances, getAddressMempool} from '../../../utils/api/channels/vrpc/callCreators';
 import {API_GET_BALANCES, API_GET_TRANSACTIONS, ELECTRUM, ERC20, ETH, VRPC} from '../../../utils/constants/intervalConstants';
 import {satsToCoins} from '../../../utils/math';
 import {spentByUnconfirmed} from '../../../utils/transactions/unconfirmedSpend';
 import {getWeb3ProviderForNetwork} from '../../../utils/web3/provider';
+import {transactionChannels as historyChannels} from '../../money/transactionChannels';
 import {channelKind, channelSystem, currencyIdOf} from './core';
 import {sessionIsOpen} from './session';
 
@@ -61,13 +62,21 @@ export const withSpendable = (source, now) => {
   return {...source, balance: now.amount, held: waits ? held : now.amount, waits};
 };
 
-// Reads balance and history of these coins now, also when the wallet read them a moment ago. Never throws.
-export const refreshCoins = ({coinIds, getState, dispatch}) => {
+// Reads the balance of these coins now, also when the wallet read it a moment ago, and with `history` their
+// transactions. Never throws.
+export const refreshCoins = ({coinIds, history = false, getState, dispatch}) => {
   try {
     const active = new Set((getState().coins?.activeCoinsForUser ?? []).map(c => c.id));
-    const updates = [...coinIds].filter(id => active.has(id)).flatMap(chainTicker => [API_GET_BALANCES, API_GET_TRANSACTIONS].map(updateId => ({chainTicker, updateId})));
-    updates.forEach(({chainTicker, updateId}) => dispatch(expireCoinData(chainTicker, updateId)));
-    conditionallyUpdateWallets(getState(), dispatch, updates).catch(() => {});
+    const ids = [...coinIds].filter(id => active.has(id));
+    ids.forEach(id => dispatch(expireCoinData(id, API_GET_BALANCES)));
+    conditionallyUpdateWallets(getState(), dispatch, ids.map(chainTicker => ({chainTicker, updateId: API_GET_BALANCES}))).catch(() => {});
+    if (!history) return;
+    for (const id of ids) {
+      dispatch(expireCoinData(id, API_GET_TRANSACTIONS));
+      // The wallet's own refresh reads a history only for the coin page of the old UI (money/useMoneyData.js).
+      const channels = historyChannels(getState(), id);
+      if (channels.length) updateWalletData(getState(), dispatch, channels, id, API_GET_TRANSACTIONS).catch(() => {});
+    }
   } catch (e) {
     // The next refresh of the wallet reads them.
   }
@@ -90,7 +99,7 @@ export const followSend = ({review, coin, session, getState, dispatch}) => {
   timers = READ_AFTER_S.map((seconds, i) =>
     setTimeout(() => {
       if (!sessionIsOpen(getState(), {...session, sessionScoped: true})) return stopFollowing();
-      refreshCoins({coinIds, getState, dispatch});
+      refreshCoins({coinIds, history: true, getState, dispatch});
       if (i === READ_AFTER_S.length - 1) followed = new Set();
       return undefined;
     }, seconds * 1000),

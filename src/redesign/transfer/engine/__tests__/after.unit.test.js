@@ -11,7 +11,8 @@ const mockAdd = {addCoin: jest.fn(), addKeypairs: jest.fn(), setUserCoins: jest.
 jest.mock('../../../../actions/actionCreators', () => new Proxy({}, {get: (_, name) => mockAdd[name]}));
 jest.mock('../../../../actions/actions/intervals/dispatchers/lifecycleManager', () => ({refreshActiveChainLifecycles: jest.fn()}));
 const mockRead = jest.fn(async () => []);
-jest.mock('../../../../actions/actions/wallet/dispatchers/WalletUpdates', () => ({conditionallyUpdateWallets: (...a) => mockRead(...a)}));
+jest.mock('../../../../actions/actions/wallet/dispatchers/WalletUpdates', () => ({conditionallyUpdateWallets: (...a) => mockRead(...a), updateWalletData: (...a) => mockHistoryRead(...a)}));
+const mockHistoryRead = jest.fn(async () => true);
 const mockUtxos = jest.fn();
 jest.mock('../../../../utils/api/channels/electrum/requests/getUnspent', () => ({getUnspentFormatted: (...a) => mockUtxos(...a)}));
 import {CoinDirectory} from '../../../../utils/CoinData/CoinDirectory';
@@ -70,6 +71,9 @@ describe('the balances after a send', () => {
     jest.useFakeTimers();
     resetChain();
     mockRead.mockClear();
+    mockHistoryRead.mockClear();
+    // The channels of the coin page of the redesign, which the wallet's own refresh does not read.
+    patchState({updates: {coinUpdateTracker: {VRSCTEST: {get_transactions: {needs_update: true, channels: [CHANNEL], busy: {}}}}}, channelStore_vrpc: {openCoinChannels: {VRSCTEST: true}}});
     mockAdd.expireCoinData.mockReset().mockImplementation((id, update) => ({type: 'expire', id, update}));
   });
   afterEach(() => {
@@ -81,7 +85,8 @@ describe('the balances after a send', () => {
     follow();
     jest.advanceTimersByTime(61000);
     expect(coinsRead()).toEqual([1, 2, 3, 4].map(() => ['VRSCTEST', TOKEN]));
-    expect(mockRead.mock.calls[0][2].map(u => u.updateId)).toEqual(['get_balances', 'get_transactions', 'get_balances', 'get_transactions']);
+    expect(mockHistoryRead).toHaveBeenCalledTimes(4);
+    expect(mockHistoryRead.mock.calls[0].slice(2)).toEqual([[CHANNEL], 'VRSCTEST', 'get_transactions']);
     jest.advanceTimersByTime(3600000);
     expect(mockRead).toHaveBeenCalledTimes(11);
   });
