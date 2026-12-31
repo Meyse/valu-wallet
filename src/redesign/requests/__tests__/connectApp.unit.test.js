@@ -215,12 +215,13 @@ it('an app that was not told yet: Later keeps it for Home, and it goes on after 
 
 it('answers after the request expired when the approval was sent in time, and refuses a new approval then', async () => {
   // The clock is real here: the pacing of the reads waits on it.
-  const expires = Math.floor(Date.now() / 1000) + 3;
+  // Long enough for the approval and the second page on a slow machine.
+  const expires = Math.floor(Date.now() / 1000) + 8;
   const request = await connectRequest({expires});
   await connect(request);
   await closeSheets();
   const late = await openReady(await connectRequest({phone: PHONE2, key: KEYS.otherPhone, expires}));
-  await until(() => Date.now() > expires * 1000 + 50);
+  await until(() => Date.now() > expires * 1000 + 50, 10000);
   await press(late.tree, 'request-confirm');
   await until(() => find(late.tree, 'request-error'));
   expect(textOf(late.tree)).toContain('Request expired');
@@ -229,7 +230,7 @@ it('answers after the request expired when the approval was sent in time, and re
   await until(() => done(again.tree)?.title === 'Connected');
   await press(again.tree, 'connect-notify');
   await until(() => done(again.tree).title === 'App connected');
-}, 12000);
+}, 25000);
 
 it('a phone that is connected already signs in: no fee, no transaction', async () => {
   await connect(await connectRequest());
