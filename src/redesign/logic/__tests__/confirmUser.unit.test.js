@@ -34,7 +34,7 @@ jest.mock('../../components/PasswordPill', () => props => {
 });
 jest.mock('../../components/Layout', () => ({ErrorText: ({children}) => children ?? null}));
 
-import {confirmUser} from '../confirmUser';
+import {confirmIcon, confirmUser} from '../confirmUser';
 import {useConfirmUser} from '../../components/useConfirmUser';
 
 const PASSWORD = 'the session password';
@@ -54,6 +54,24 @@ beforeEach(() => {
 
 const askNever = jest.fn(() => {
   throw new Error('the password must not be asked');
+});
+
+describe('the picture on the button that asks', () => {
+  const face = {display_name: 'Face ID', biometry: true};
+  const finger = {display_name: 'Fingerprint', biometry: true};
+  it.each([
+    ['phone lock profile, Face ID', {deviceLock: true}, face, 'face'],
+    ['phone lock profile, only the phone code', {deviceLock: true}, {display_name: 'Face ID', biometry: false}, null],
+    ['biometry on, Face ID', {biometry: true}, face, 'face'],
+    ['biometry on, Touch ID', {biometry: true}, {display_name: 'Touch ID', biometry: true}, 'finger'],
+    ['biometry on, the phone has none now', {biometry: true}, {biometry: false}, null],
+    ['biometry on, the phone not read yet', {biometry: true}, null, null],
+    ['biometry off', {biometry: false}, face, null],
+    ['Android fingerprint', {biometry: true}, finger, 'finger'],
+    ['Android fingerprint, phone lock profile', {deviceLock: true}, finger, 'finger'],
+  ])('%s', (_, account, phone, picture) => {
+    expect(confirmIcon(profile(account), phone)).toBe(picture);
+  });
 });
 
 describe('Face ID or fingerprint', () => {
