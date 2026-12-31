@@ -1,6 +1,6 @@
 // What a choice keeps and what it clears.
 import {emptyConvert, emptySend, holdSource, moveAdvanced, pickConvertSource, pickSendNetwork, pickSendSource, pickTarget, sendNetwork, setRecipient, startState, visibleFields, withoutPrice} from '../form';
-import {feeText, forKind, ownTitle} from '../words';
+import {feeText, forKind, ownTitle, wrapName} from '../words';
 import {toBech32} from 'verus-typescript-primitives/dist/utils/sapling';
 
 jest.mock('../ui', () => ({HIDDEN: '***'}));
@@ -84,6 +84,13 @@ it('own addresses: a Verus and an Ethereum one are both the main address; two of
   const [verus, eth, id] = [{address: VERUS}, {address: ETH}, {address: 'iX', name: 'max@'}];
   expect([verus, eth, id].map(o => ownTitle(o, [verus, eth, id]))).toEqual(['Main address', 'Main address', 'max@']);
   expect(ownTitle(verus, [verus, {address: 'RTqQe58LSj2yr5CrwYFwcsAQ1edQwmrkUU'}, eth])).toBe('RFFU…b59y');
+});
+
+it('the end of a VerusID stays together when it wraps', () => {
+  const lines = name => wrapName(name).split('\u200B');
+  expect(lines('TestBob.antafri@')).toEqual(['TestBob', '.antafri@']);
+  expect(lines('averyveryverylongname@')).toEqual(['averyveryverylongn', 'ame@']);
+  expect(lines('RFFU')).toEqual(['RFFU']);
 });
 
 it('an unclear conversion speaks of a conversion', () => {

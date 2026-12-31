@@ -234,7 +234,7 @@ function Toggle({label, value, onChange, colors, styles, testID}) {
   return (
     <View style={styles.toggle}>
       <Text style={[type.bodyStrong, styles.toggleLabel]}>{label}</Text>
-      <Switch value={value} onValueChange={onChange} accessibilityLabel={label} trackColor={{true: colors.accentFill, false: colors.surfaceRaised}} thumbColor={colors.textOnAccent} testID={testID} />
+      <Switch style={styles.toggleSwitch} value={value} onValueChange={onChange} accessibilityLabel={label} trackColor={{true: colors.accentFill, false: colors.surfaceRaised}} thumbColor={colors.textOnAccent} testID={testID} />
     </View>
   );
 }
@@ -273,4 +273,6 @@ const useStyles = themedStyles(colors => ({
   gap: {height: 14},
   toggle: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 56, borderWidth: 1, borderRadius: 20, borderColor: colors.borderField, paddingHorizontal: 14, paddingVertical: 8, marginBottom: 8},
   toggleLabel: {flex: 1, color: colors.text},
+  // The iOS switch puts itself at the top of its row.
+  toggleSwitch: {alignSelf: 'center'},
 }));

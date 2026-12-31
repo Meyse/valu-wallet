@@ -151,7 +151,7 @@ const checkEntry = ({coin, channel, text, fiat = false, rate = null, balance, he
     const dust = transparentDustError(coin, channel, amount);
     if (dust) return issue(dust);
   }
-  if (amount.isGreaterThan(balance || 0) && held != null && amount.isLessThanOrEqualTo(held)) return result(problem(PROBLEM.UNCONFIRMED, COPY.waits, {short: 'Your last transaction is not confirmed yet.'}));
+  if (amount.isGreaterThan(balance || 0) && held != null && amount.isLessThanOrEqualTo(held)) return result(problem(PROBLEM.UNCONFIRMED, isConversion ? COPY.waitsToConvert : COPY.waits, {short: 'Your last transaction is not confirmed yet.'}));
   if (amount.isGreaterThan(balance || 0)) return result(problem(PROBLEM.FUNDS, 'The amount exceeds this address’s spendable balance.', {short: `Not enough ${ticker}.`}));
   const fee = ownExportFee(coin, exportFee);
   if (fee && amount.plus(fee).isGreaterThan(balance || 0)) {

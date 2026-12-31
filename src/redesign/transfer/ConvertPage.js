@@ -3,6 +3,7 @@ import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {Platform, useWindowDimensions, View} from 'react-native';
 import {Text, useStacked} from '../components/Text';
 import ValuButton from '../components/ValuButton';
+import {SYSTEM_BAR} from '../components/nativeSheet';
 import {useReduceMotion} from '../components/stackMotion';
 import {useAfterDismiss} from '../components/useAfterDismiss';
 import {fonts, type} from '../theme/tokens';
@@ -20,8 +21,10 @@ import {Card, Chip, IconButton, Line, Logo, Message, Skeleton, TextButton} from 
 import LineIcon from './icons';
 import {briefText, ownTitle, sourceTitle} from './words';
 
-// Android: the space above the card (TransferPage.js styles.content), so the scroll ends at the amount itself.
-const CONTENT_TOP = Platform.OS === 'android' ? 12 : 0;
+// The space above the card (TransferPage.js: the content), so the scroll ends at the amount itself. iOS: less the space
+// between the label and the amount, so "You pay" is gone and the amount does not touch the bar.
+const CARD_GAP = 4;
+const CONTENT_TOP = Platform.OS === 'android' ? 12 : (SYSTEM_BAR ? 8 : 12) - CARD_GAP;
 const toneOf = level => (level === 'danger' ? 'danger' : level === 'warning' ? 'warning' : undefined);
 
 export default function ConvertPage({navigation}) {
@@ -256,7 +259,7 @@ const useStyles = themedStyles(colors => ({
   text: {color: colors.text},
   quiet: {color: colors.textSecondary},
   zero: {color: colors.textPlaceholder},
-  side: {paddingHorizontal: 16, paddingVertical: 12, gap: 4},
+  side: {paddingHorizontal: 16, paddingVertical: 12, gap: CARD_GAP},
   sideCompact: {paddingVertical: 8, gap: 2},
   headCompact: {minHeight: 24},
   atEnd: {marginLeft: 'auto'},

@@ -128,6 +128,10 @@ import {nav, open, settle} from '../screenKit';
 const RN = require('react-native');
 
 let ui;
+// The pages load here: on a busy machine that alone can take longer than one test may.
+beforeAll(() => {
+  require('../TransferSheet');
+}, 60000);
 beforeEach(async () => {
   jest.useFakeTimers();
   jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -212,6 +216,12 @@ describe('Send', () => {
       await ui.press('transfer-confirm');
       expect(ui.has('confirm-user-sheet')).toBe(true);
       expect(chain.offered).toHaveLength(0);
+      // The sheet is glass: the button under it is not drawn, and takes no second press.
+      const drawn = () => RN.StyleSheet.flatten(ui.props('transfer-confirm').style).opacity ?? 1;
+      expect([drawn(), ui.off('transfer-confirm')]).toEqual([0, true]);
+      await ui.press('confirm-user-cancel');
+      expect([drawn(), ui.off('transfer-confirm')]).toEqual([1, false]);
+      await ui.press('transfer-confirm');
       await ui.type('confirm-user-input', 'wrong');
       await ui.press('confirm-user-submit');
       await settle(5000);
@@ -841,7 +851,7 @@ describe('what can be spent now', () => {
     expect(value(`${page}-field`)).toBe('3');
     await ui.press('key-delete');
     await ui.keys('5');
-    expect(ui.text(`${page}-error`)).toContain('Your last transaction is not confirmed yet');
+    expect(ui.text(`${page}-error`)).toContain(`Your last transaction is not confirmed yet, so this amount can’t be ${mode === MODE.CONVERT ? 'converted' : 'sent'} now.`);
     expect(ui.off(`${page}-continue`)).toBe(true);
     await ui.press('key-delete');
     // In the block now: everything counts again.
