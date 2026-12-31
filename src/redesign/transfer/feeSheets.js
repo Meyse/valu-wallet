@@ -18,7 +18,7 @@ export function FeeSheet({visible, onClose, fees, title, lowered}) {
     <PartSheet visible={visible} onClose={onClose} title={title} buttons={[{label: 'Done', onPress: onClose}]} testID="transfer-fee-sheet">
       <Card>
         {fees.map((f, i) => (
-          <Line key={`${f.kind}-${f.currencyId}`} first={i === 0} label={fees.length === 1 && upTo ? 'Most it can cost' : feeTitle(f)} value={feeText({...f, amount: f.maximum, fiatText: f.maximumFiatText, upTo: false})} />
+          <Line key={`${f.kind}-${f.currencyId}`} first={i === 0} label={fees.length === 1 && upTo ? 'Most it can cost' : f.takenFromAmount ? `${feeTitle(f)}, part of the amount` : feeTitle(f)} value={feeText({...f, amount: f.maximum, fiatText: f.maximumFiatText, upTo: false})} />
         ))}
       </Card>
       {upTo ? (
