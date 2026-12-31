@@ -1,7 +1,7 @@
 // The transaction of a review, in the form of money/moneyLogic.js parseTransaction: for the sheet right after Confirm
 // (DoneHost.js) and for a conversion in the history (money/conversionRows.js).
 import BigNumber from 'bignumber.js';
-import {feeTitle} from './feeSheets';
+import {feeLabel} from './feeSheets';
 import {feeText, sourceTitle} from './words';
 
 export const sentTransaction = ({review, txid, label, hidden = false}) => {
@@ -31,7 +31,7 @@ export const sentTransaction = ({review, txid, label, hidden = false}) => {
       network.crossChain ? {id: 'network', label: 'Arrives on', value: [network.to.name, review.arrives ? `in ${review.arrives}` : null].filter(Boolean).join(', ')} : review.arrives ? {id: 'arrives', label: 'Arrives', value: review.arrives} : null,
     ].filter(Boolean),
     // Every fee of Review, also the one that a conversion takes from the amount.
-    fees: review.fees.map(f => ({id: `fee-${f.kind}-${f.currencyId}`, label: feeTitle(f), value: feeText({...f, fiatText: null, maximumFiatText: null})})),
+    fees: review.fees.map(f => ({id: `fee-${f.kind}-${f.currencyId}`, label: feeLabel(f), value: feeText({...f, fiatText: null, maximumFiatText: null})})),
     memo: review.memo,
     txid,
     gets: converts && !launches && receive?.amountText ? `≈ ${to.own ? '+' : ''}${receive.amountText} ${receive.ticker}${review.route?.via ? ` via ${review.route.name}` : ''}` : null,

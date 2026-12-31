@@ -7,6 +7,7 @@ import {sentTransaction} from '../transfer/sentTransaction';
 import {ownTitle} from '../transfer/words';
 import {addressStart, txDateTime} from './moneyLogic';
 
+const upperFirst = text => text[0].toUpperCase() + text.slice(1);
 const isEthereum = address => /^0x/i.test(address);
 
 // The facts of the chain in the shape of a review (engine/review.js), with what only the phone knows: the estimate, the
@@ -36,7 +37,7 @@ const reviewOf = ({transfer, names, arrival, paid}, receipt, {coin, place, own})
     network: {crossChain: exportTo != null, to: {id: networkId, name: networkName}},
     route: converts ? {via, name: via ? show(via).ticker : null} : null,
     fees: receipt?.fees ?? [
-      ...(kind === 'convert' ? [{kind: 'conversion', ...paying, amount: conversionFee(pay.amount, {via}).toFixed()}] : []),
+      ...(kind === 'convert' ? [{kind: 'conversion', ...paying, amount: conversionFee(pay.amount, {via}).toFixed(), takenFromAmount: true}] : []),
       ...fees.map(f => ({...show(f.currencyId), ...f})),
     ],
     arrives: arrival === ARRIVAL.WAITS && !exportTo ? receipt?.arrives ?? null : null,
@@ -53,6 +54,7 @@ const notes = {
 
 // row: of coinTransactions. record: of getConversions, or undefined. coin: of this page. own: ownAddresses. labelOf: the
 // name in the address book, or null. Any other row comes back as it is.
+// sub: the line of the list under the title ("To DAI for Bob"). spoken: both as one sentence, for a screen reader.
 export const conversionRow = (row, record, {coin, own, labelOf, hidden}) => {
   if (row.kind !== 'sent' || !(row.transfer || record)) return row;
   const chain = record?.chain ?? null;
@@ -71,12 +73,14 @@ export const conversionRow = (row, record, {coin, own, labelOf, hidden}) => {
   const sheet = sentTransaction({review, txid: row.txid, label, hidden});
   const via = route?.via ? ` via ${route.name}` : '';
   const gets = !converts || receive.atLaunch ? null : paid?.amount ? `${to.own ? '+' : ''}${receive.amountText} ${receive.ticker}${via}` : sheet.gets ?? `${receive.ticker}${via}`;
-  const title = kind === 'burn' ? 'Burned' : converts ? `Conversion to ${receive.ticker}${who ? ` for ${who}` : ''}` : `Sent to ${[who, network.to.name].filter(Boolean).join(' on ')}`;
+  const title = kind === 'burn' ? 'Burned' : converts ? 'Conversion' : 'Sent';
+  const goal = converts ? receive.ticker : network.to.name;
+  const goes = kind === 'burn' ? null : `to ${goal}${who ? ` for ${who}` : ''}`;
   const elsewhere = network.crossChain ? `In a block. This wallet cannot see when the coins arrive on ${network.to.name}.` : null;
   const note =
     status === 'confirmed' ? (paid && !paid.amount ? notes.several : null) : status === 'block' ? elsewhere ?? notes.unknown : converts && !receive.amountText && !receive.atLaunch ? notes.waits : sheet.note;
   const facts = [...sheet.facts, paid?.time ? {id: 'arrived', label: 'Arrived', value: txDateTime(paid.time)} : null].filter(Boolean);
-  const shown = {...sheet, ...base, title, label: sheet.label, amountText: sheet.amountText, amount: row.amount, place: {...row.place, title: sheet.place.title}, from: [], to: sheet.to, facts, fees: sheet.fees, gets, note};
+  const shown = {...sheet, ...base, title, sub: goes && upperFirst(goes), spoken: goes ? `${title} ${goes}` : title, label: sheet.label, amountText: sheet.amountText, amount: row.amount, place: {...row.place, title: sheet.place.title}, from: [], to: sheet.to, facts, fees: sheet.fees, gets, note};
   if (pay.currencyId === (coin.currency_id ?? coin.id)) return shown;
 
   // Another coin was converted or sent: this coin paid only the network fee.
@@ -85,5 +89,6 @@ export const conversionRow = (row, record, {coin, own, labelOf, hidden}) => {
     {id: 'paid', label: sheet.label, value: text(`${pay.amountText} ${pay.ticker}`)},
     gets ? {id: 'receive', label: to.own ? 'You receive' : 'Recipient gets', value: text(gets.replace(/\+/, ''))} : null,
   ].filter(Boolean);
-  return {...shown, title: 'Network fee', label: 'Network fee', amountText: null, gets: null, facts: [...first, ...facts], fees: sheet.fees.filter(f => !f.id.startsWith('fee-network'))};
+  const reason = [`${converts ? 'Conversion' : kind === 'burn' ? 'Burn' : 'Transfer'} of ${pay.ticker}`, goes].filter(Boolean).join(' ');
+  return {...shown, title: 'Network fee', sub: reason, spoken: `Network fee, ${reason}`, label: 'Network fee', amountText: null, gets: null, facts: [...first, ...facts], fees: sheet.fees.filter(f => !f.id.startsWith('fee-network'))};
 };

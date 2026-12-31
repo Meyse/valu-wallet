@@ -1135,9 +1135,11 @@ money rules are in its `engine/`, and the pages never repeat them.
   a lock takes a payment away from its page on the way to the network.
 - The same payment after an unknown result asks "Send again?" first (the same pair of coins: "Convert again?"), also after the app was closed or killed, until the
   history shows the first one in a block (`engine/unclear.js`).
-- History of a coin (`money/conversionRows.js`): a conversion says "Conversion to DAI", and "for Bob" when somebody else
-  gets it; a transfer says "Sent to Bob on Ethereum". Never "Sent to" the user's own address. Its sheet is the one that
-  shows after Confirm. Status: "Pending" until the chain has paid the coins, then "Confirmed". "In a block" (as Pending
+- History of a coin (`money/conversionRows.js`): the title is "Conversion", the line under it "To DAI", or
+  "To DAI for Bob" when somebody else gets it; a transfer is "Sent", "To Ethereum for Bob". The line has the style of
+  the time, wraps and is never cut; a screen reader says both as one sentence. Never "Sent to" the user's own address.
+  On the page of a coin that paid only the network fee: "Network fee", "Conversion of DAI to VRSC". Its sheet is the
+  one that shows after Confirm; there "Conversion fee, part of the amount" is no extra cost. Status: "Pending" until the chain has paid the coins, then "Confirmed". "In a block" (as Pending
   in colour) when nobody can say whether they arrived, always so on another network. Without the details: "Conversion or
   transfer".
 - "Nothing was sent" only when that is true. An approval of a token that went out
