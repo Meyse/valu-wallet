@@ -228,6 +228,9 @@ function ProblemSheet({problem, adding, onAdd, onClose, onDismiss}) {
       visible={problem != null}
       onClose={onClose}
       onDismiss={onDismiss}
+      // While a coin is added the sheet stays: a failure shows on it.
+      swipe={adding !== 'busy'}
+      holdsAction={Boolean(addCoinId)}
       title={title}
       body={message}
       buttons={

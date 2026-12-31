@@ -216,8 +216,8 @@ it('coin detail: a transaction row opens its details; an address copies; the exp
     'Confirmed',
     '?', // the coin mark (the logos are stubbed)
     'You sent',
+    // No price: no value, never a zero.
     '−20 VRSCTEST',
-    '$0.00',
     'From',
     'alice@',
     'To',

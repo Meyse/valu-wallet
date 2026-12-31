@@ -51,7 +51,8 @@ function Row({label, value, copy, copyLabel, mono, testID}) {
 
 // tx: a row of coinTransactions (moneyLogic.js). detail: the coin detail (useCoinDetail).
 // A payment that was sent just now (transfer/DoneHost.js) adds: tx.gets (what a conversion gives, in place of
-// the value), tx.facts (rows {id, label, value} after To) and tx.note (a line at the end).
+// the value), tx.facts (rows {id, label, value} after To), tx.note (a line at the end), and tx.amountText and
+// tx.feeText: the amounts as its review showed them, to the last digit.
 export default function TxSheet({visible, onClose, tx, detail}) {
   const colors = useColors('sheet');
   const {RIPPLE} = useRipples();
@@ -84,7 +85,7 @@ export default function TxSheet({visible, onClose, tx, detail}) {
     ...side('From', from, own === 'from'),
     ...side('To', to, own === 'to'),
     ...(tx.facts ?? []),
-    tx.fee ? {id: 'fee', label: 'Network fee', value: hidden ? '***' : `${formatCrypto(tx.fee)} ${tx.feeTicker ?? detail.ticker}`} : null,
+    tx.fee ? {id: 'fee', label: 'Network fee', value: hidden ? '***' : tx.feeText ?? `${formatCrypto(tx.fee)} ${tx.feeTicker ?? detail.ticker}`} : null,
     tx.memo ? {id: 'message', label: 'Message', value: tx.memo, copy: tx.memo, copyLabel: 'message'} : null,
     tx.txid ? {id: 'txid', label: 'Transaction ID', value: shortAddress(tx.txid, 8, 8), copy: tx.txid, copyLabel: 'transaction ID', mono: true} : null,
   ].filter(Boolean);
@@ -105,10 +106,10 @@ export default function TxSheet({visible, onClose, tx, detail}) {
           {priced ? <CoinAvatar coin={detail.coin} size={40} ringColor={colors.sheet} /> : null}
           <Text style={[type.body, styles.quiet, !stacked && styles.amountLabel]}>{tx.label}</Text>
           <View style={[styles.amountRight, stacked && styles.amountRightStacked]}>
-            <Text style={[type.titleSmall, {color: incoming ? colors.successSoft : colors.text}]} testID="money-tx-sheet-amount">
-              {hidden ? '***' : `${tx.sign}${formatCrypto(tx.amount)} ${ticker}`}
+            <Text selectable={!hidden} style={[type.titleSmall, {color: incoming ? colors.successSoft : colors.text}]} testID="money-tx-sheet-amount">
+              {hidden ? '***' : `${tx.sign}${tx.amountText ?? formatCrypto(tx.amount)} ${ticker}`}
             </Text>
-            {tx.gets ? <Text style={[type.body, styles.quiet]}>{hidden ? '***' : tx.gets}</Text> : priced ? <Text style={[type.body, styles.quiet]}>{hidden ? '***' : fiatText(detail.symbol, fiat)}</Text> : null}
+            {tx.gets ? <Text style={[type.body, styles.quiet]}>{hidden ? '***' : tx.gets}</Text> : priced && (hidden || fiat) ? <Text style={[type.body, styles.quiet]}>{hidden ? '***' : fiatText(detail.symbol, fiat)}</Text> : null}
           </View>
         </View>
         {rows.map(({id, ...row}) => (

@@ -16,26 +16,30 @@ import {themedStyles} from '../theme/theme';
 import {getDone, publishDone, subscribeDone} from './done';
 import {useMoney} from './engine';
 import LineIcon from './icons';
-import {sourceTitle} from './words';
+import {feeText, sourceTitle} from './words';
 
 // The message, then the sheet: the closing sheet of iOS is gone by then.
 const MESSAGE_MS = 1800;
 
-export const doneText = review =>
-  review.kind === 'burn' ? `Burned ${review.pay.amountText} ${review.pay.ticker}` : review.mode === 'convert' ? 'Conversion sent' : `Sent ${review.pay.amountText} ${review.pay.ticker}`;
+// hidden: balances are hidden. A payment of everything would tell the balance.
+export const doneText = (review, hidden = false) =>
+  hidden && review.mode !== 'convert' ? (review.kind === 'burn' ? 'Burn sent' : 'Payment sent') : review.kind === 'burn' ? `Burned ${review.pay.amountText} ${review.pay.ticker}` : review.mode === 'convert' ? 'Conversion sent' : `Sent ${review.pay.amountText} ${review.pay.ticker}`;
 
 // The transaction of a review, in the form of money/moneyLogic.js parseTransaction.
-export const sentTransaction = ({review, txid, label}) => {
+export const sentTransaction = ({review, txid, label, hidden = false}) => {
   const {to, receive, network} = review;
   const converts = review.mode === 'convert';
   const paid = review.fees.filter(f => !f.takenFromAmount);
   const burned = review.kind === 'burn';
+  const launches = Boolean(receive?.atLaunch);
   const you = to.name ?? (to.address === review.from.address ? sourceTitle(review.from) : null);
   return {
     key: `sent-${txid}`,
     kind: 'sent',
     label: burned ? 'You burned' : converts ? 'You paid' : 'You sent',
     amount: new BigNumber(review.pay.amount),
+    // As Review showed it: ETH and its tokens can have more than 8 decimals.
+    amountText: review.pay.amountText,
     sign: '−',
     ticker: null,
     timestamp: null,
@@ -44,21 +48,26 @@ export const sentTransaction = ({review, txid, label}) => {
     place: {title: sourceTitle(review.from)},
     to: burned ? [] : [to.address],
     facts: [
+      review.pay.enteredText && !hidden ? {id: 'entered', label: 'You entered', value: `${review.pay.enteredText} ${review.pay.ticker}. Lowered for fees`} : null,
+      launches ? {id: 'launch', label: 'You receive', value: `${receive.name}, price set at launch`} : null,
       !burned && (label || you) ? {id: 'to-name', label: 'Recipient', value: to.own && you ? `You, ${you}` : label ?? you} : null,
       network.crossChain ? {id: 'network', label: 'Arrives on', value: `${network.to.name}, in ${review.arrives}`} : review.arrives ? {id: 'arrives', label: 'Arrives', value: review.arrives} : null,
     ].filter(Boolean),
     fee: paid.length === 1 ? new BigNumber(paid[0].amount) : null,
+    feeText: paid.length === 1 ? feeText({...paid[0], fiatText: null, maximumFiatText: null}) : null,
     feeTicker: paid[0]?.ticker ?? null,
     memo: review.memo,
     txid,
-    gets: converts && !receive?.atLaunch && receive?.amountText ? `≈ +${receive.amountText} ${receive.ticker}${review.route?.via ? ` via ${review.route.name}` : ''}` : null,
-    note: receive?.atLaunch
+    gets: converts && !launches && receive?.amountText ? `≈ +${receive.amountText} ${receive.ticker}${review.route?.via ? ` via ${review.route.name}` : ''}` : null,
+    note: launches
       ? 'You get the new coin when it launches.'
       : converts
         ? 'The final amount can change slightly until it confirms.'
         : network.crossChain
           ? 'Cross-chain transfers need confirmations on both networks.'
-          : null,
+          : to.self && !burned
+            ? 'It stayed in your wallet. Only the network fee left it.'
+            : null,
   };
 };
 
@@ -67,6 +76,7 @@ export default function DoneHost({navigation}) {
   const insets = useSafeAreaInsets();
   const done = useSyncExternalStore(subscribeDone, getDone);
   const accountHash = useSelector(state => state.authentication.activeAccount?.accountHash);
+  const hidden = useSelector(state => state.coins?.showBalance === false);
   const [message, setMessage] = useState(null);
   const [shown, setShown] = useState(null);
   const [open, setOpen] = useState(false);
@@ -82,7 +92,7 @@ export default function DoneHost({navigation}) {
       publishDone(null);
       return undefined;
     }
-    const text = doneText(done.review);
+    const text = doneText(done.review, hidden);
     setMessage(text);
     setOpen(false);
     AccessibilityInfo.announceForAccessibility?.(text);
@@ -93,7 +103,7 @@ export default function DoneHost({navigation}) {
       publishDone(null);
     }, MESSAGE_MS);
     return () => clearTimeout(timer);
-  }, [done, accountHash, navigation]);
+  }, [done, accountHash, navigation]); // eslint-disable-line react-hooks/exhaustive-deps -- hidden: as it is when the message comes
   const mine = shown?.review.session.accountHash === accountHash ? shown : null;
   return (
     <>
@@ -116,7 +126,7 @@ function SentSheet({done, open, onClose}) {
   const showBalance = useSelector(state => state.coins.showBalance);
   const {symbol} = useCurrency();
   const money = useMoney();
-  const tx = useMemo(() => sentTransaction(done), [done]);
+  const tx = useMemo(() => sentTransaction({...done, hidden: !showBalance}), [done, showBalance]);
   if (!coin) return null;
   const detail = {coin, ...assetPresentation(coin), rate: money.rate(coin.id), symbol, showBalance, explorerSystemId: explorerSystemId(coin)};
   return <TxSheet visible={open} onClose={onClose} tx={tx} detail={detail} />;
