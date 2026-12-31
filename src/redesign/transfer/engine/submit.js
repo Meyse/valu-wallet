@@ -12,7 +12,7 @@ import {channelKind, isEthereumChannel, isVerusChannel} from './core';
 import {dropConversion, keepConversion} from './conversions';
 import {addConvertedCoin} from './convertedCoin';
 import {chosenFeeKind, feeFellBehind, loadFeeQuote} from './fees';
-import {approvalProblem, COPY, problem, PROBLEM, sendProblem} from './problems';
+import {approvalProblem, COPY, isProposalRefusal, problem, PROBLEM, sendProblem} from './problems';
 import {changesBetween, NOTICE, preparedOf, prepareReview} from './review';
 import {assertSession, sessionIsOpen} from './session';
 import {maybeSentBefore, unclearEntry} from './unclear';
@@ -115,6 +115,7 @@ const sentIds = new Set();
 
 // Before its broadcast the light wallet can still say no. Any other error of it leaves the result open.
 const PRIVATE_NOT_SENT = /insufficient|not enough|invalid (address|memo|amount)|amount is invalid|wallet does not exist|not synced/i;
+const privateNotSent = text => isProposalRefusal(text) || PRIVATE_NOT_SENT.test(text);
 
 const broadcast = async (review, entry, getState, unclear) => {
   const {request, account, params, result, session} = entry;
@@ -187,7 +188,7 @@ const broadcast = async (review, entry, getState, unclear) => {
     return {status: RESULT.SENT, txid};
   } catch (e) {
     const notSent = e?.code === 'SESSION_CHANGED' || e?.ambiguousBroadcast === false || e?.earlierBroadcastSent === true || !handedOver;
-    if (e?.ambiguousBroadcast !== true && (notSent || (kind === DLIGHT_PRIVATE && PRIVATE_NOT_SENT.test(String(e?.message))))) {
+    if (e?.ambiguousBroadcast !== true && (notSent || (kind === DLIGHT_PRIVATE && privateNotSent(String(e?.message))))) {
       return notSentResult(e);
     }
     return {status: RESULT.UNCLEAR, txid: e?.txid ?? e?.localTxid ?? null, problem: problem('unclear', COPY.unclear)};

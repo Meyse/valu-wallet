@@ -184,6 +184,26 @@ describe('from the private address', () => {
     expect((await submitReview(await prepare(form({amount: '1.1'})), {confirm: yes})).status).toBe('unclear');
     expect((await prepare(form({amount: '1.1'}))).notices.map(n => n.kind)).toContain('maybe-sent');
   });
+  // The texts of RustBackend.proposeTransfer (Android): the transaction does not exist yet.
+  it.each([
+    'Address is for the wrong network',
+    'Error creating transaction request: RecipientMissingMemo',
+    'Error creating transaction proposal: Insufficient balance (have 0, need 100010000 including fee)',
+    'Error creating transaction proposal: Must scan blocks first',
+  ])('refused while the proposal is made, nothing was sent: %s', async message => {
+    mockPrivate.send = async () => {
+      throw new Error(message);
+    };
+    const result = await submitReview(await prepare(form({amount: '1.2'})), {confirm: yes});
+    expect(result).toMatchObject({status: 'refused', again: true, problem: {message: expect.stringContaining('Nothing was sent.')}});
+    expect((await prepare(form({amount: '1.2'}))).notices).toEqual([]);
+  });
+  it.each(['Transaction submit failed', 'Failed to spend', 'io: Address is for the wrong network'])('any other text stays unclear: %s', async message => {
+    mockPrivate.send = async () => {
+      throw new Error(message);
+    };
+    expect((await submitReview(await prepare(form({amount: '1.3'})), {confirm: yes})).status).toBe('unclear');
+  });
   describe('sent again after "Send again?"', () => {
     const lost = async () => {
       throw new Error('Failed to spend');

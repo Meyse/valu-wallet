@@ -262,3 +262,42 @@ it('large system text: the Money cards take one column, the coin actions two', (
     mockStacked = false;
   }
 });
+
+describe('coin detail: the parts of a transaction row', () => {
+  const {Dimensions, StyleSheet} = require('react-native');
+  const window = Dimensions.get('window');
+  const screen = Dimensions.get('screen');
+  afterEach(() => Dimensions.set({window, screen}));
+  const plain = {key: 'plain', kind: 'received', title: 'alice@', amount: new BigNumber('0.28103028'), sign: '+', timestamp: 1700000000};
+  const conversion = {...plain, key: 'conversion', kind: 'sent', title: 'Conversion', sub: 'To DAI for bob@', transfer: true, sign: '−'};
+  // Per row: the title and the amount, and whether the amount is under the title.
+  const rowsAt = width => {
+    Dimensions.set({window: {width, height: 740, scale: 3, fontScale: 1}, screen});
+    useCoinDetail.mockReturnValue({
+      coin: {id: 'VRSCTEST', proto: 'vrsc'}, name: 'Verus Testnet', ticker: 'VRSCTEST', crypto: new BigNumber(1), known: true, fiat: null, rate: null,
+      symbol: '$', showBalance: true, places: [], pending: null, bridged: false, history: 'rows', transactions: [plain, conversion],
+    });
+    let tree;
+    act(() => {
+      tree = create(<CoinDetailScreen navigation={nav} route={{params: {coinId: 'VRSCTEST'}}} />);
+    });
+    const rows = tree.root.findAll(n => n.type === 'View' && n.props.testID === 'money-tx-row').map(row => {
+      const amount = row.findAll(n => n.type === 'Text' && /VRSCTEST$/.test(n.children.join('')))[0];
+      let box = amount.parent;
+      while (box.type !== 'View') box = box.parent;
+      const {maxWidth, alignItems} = StyleSheet.flatten(box.props.style);
+      return {maxWidth, alignItems, lines: amount.props.numberOfLines};
+    });
+    act(() => tree.unmount());
+    return rows;
+  };
+
+  it.each([320, 360, 375, 384])('%i wide: every amount is under its title, on the whole width, and never cut', width => {
+    const row = {maxWidth: '100%', alignItems: 'flex-start', lines: undefined};
+    expect(rowsAt(width)).toEqual([row, row]);
+  });
+  it.each([390, 402, 430])('%i wide: next to each other, as before', width => {
+    const row = {maxWidth: '50%', alignItems: 'flex-end', lines: 1};
+    expect(rowsAt(width)).toEqual([row, row]);
+  });
+});
