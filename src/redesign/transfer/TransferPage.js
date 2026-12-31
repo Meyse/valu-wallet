@@ -187,7 +187,10 @@ export default function TransferPage({title, mode, onMode, onClose, locked = fal
   const bottom = keyboard > 0 ? keyboard + (IS_ANDROID ? insets.bottom : 0) + 12 : Math.max(insets.bottom, 16) + (IS_ANDROID ? 8 : 0);
   return (
     <SheetColors>
-      <View style={styles.root} testID={testID}>
+      {/* collapsable false: without it Fabric takes this view out of the tree (its children become siblings of its
+          background), and react-native-screens, which sizes the scroll view of a sheet itself, takes the
+          background for a header: the scroll view gets no height and the page opens empty (iOS 26). */}
+      <View collapsable={false} style={styles.root} testID={testID}>
         {top}
         {mode && IS_ANDROID ? (
           <View style={styles.segmentsRow}>
