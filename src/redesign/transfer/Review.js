@@ -14,7 +14,7 @@ import ValuButton, {TextLink} from '../components/ValuButton';
 import {useConfirmUser} from '../components/useConfirmUser';
 import {fonts, type} from '../theme/tokens';
 import {themedStyles} from '../theme/theme';
-import {amountText, currencyDisplay, priceText, shortAddress, useMoney, useNetworkFee, useReview, useSubmission} from './engine';
+import {amountText, currencyDisplay, getSubmission, priceText, shortAddress, subscribeSubmission, useMoney, useNetworkFee, useReview, useSubmission} from './engine';
 import {isName} from './addressSheets';
 import {publishDone} from './done';
 import {FeeSheet, feeTitle, SpeedSheet} from './feeSheets';
@@ -26,12 +26,14 @@ import TransferPage from './TransferPage';
 import {useTransfer} from './TransferContext';
 import {Card, Disc, FactRow, IconButton, Logo, Message, Paragraph, Skeleton, TextButton} from './ui';
 import LineIcon from './icons';
-import {changedText, coinText, feeText, NOT_CONFIRMED, sourceTitle} from './words';
+import {BUSY_TEXT, changedText, coinText, feeText, LOST_TEXT, NOT_CONFIRMED, sourceTitle, withoutNothingSent} from './words';
 
 const VERB = {send: 'Send', convert: 'Convert', preconvert: 'Convert at launch', burn: 'Burn'};
 const WORKING = {send: 'Sending…', convert: 'Converting…', preconvert: 'Converting…', burn: 'Burning…'};
 const KIND_OF_LEVEL = {info: 'info', warning: 'warning', danger: 'error'};
 const feeTone = {danger: 'danger', warning: 'warning'};
+// A send takes seconds; a token over the bridge first waits for its approval in a block.
+const SLOW_AFTER_MS = 20000;
 // Problems that a new try can solve.
 const RETRY = new Set(['connection', 'offline', 'fee', 'prepare', 'changed', 'unconfirmed']);
 
@@ -47,7 +49,8 @@ export default function Review({navigation}) {
   const feeReady = !fee.kind || fee.quote != null || fee.choice.id === 'custom';
   const form = useMemo(() => (job && feeReady ? {...job, feeChoice: fee.kind ? fee.choice : null, feeQuote: fee.kind ? fee.quote : null} : null), [job, feeReady, fee.kind, fee.choice, fee.quote]);
   const prepared = useReview(form);
-  // What the last press gave: {kind, text}. It stays until the next press.
+  // What the last press gave: {kind, text, approval}. It stays until the next press.
+  // approval: the coins were not sent, but an approval of the token was.
   const [note, setNote] = useState(null);
   const [asking, setAsking] = useState(null);
   const [accepted, setAccepted] = useState([]);
@@ -58,6 +61,11 @@ export default function Review({navigation}) {
   const busy = submission.step != null;
   const running = useRef(null);
   if (busy) running.current = submission.review;
+  // The last step that this page saw, until its result came.
+  const seen = useRef(null);
+  if (busy) seen.current = submission.step;
+  // Heard at once, not at the next render: a payment on its way must never count as not sent.
+  useEffect(() => subscribeSubmission(() => (seen.current = getSubmission().step ?? seen.current)), []);
   const review = busy ? submission.review : prepared.review ?? prepared.last ?? (job ? null : running.current);
   const current = !busy && prepared.review != null && prepared.review === review;
   // Nothing leaves this page while a send runs: no Back, no drag, no X.
@@ -67,6 +75,7 @@ export default function Review({navigation}) {
   // Each result is taken once, by the page that is open.
   const take = useRef(null);
   take.current = () => {
+    seen.current = null;
     const sent = submission.review;
     clear();
     if (result.status === 'sent') {
@@ -81,15 +90,41 @@ export default function Review({navigation}) {
       setAccepted([]);
       setNote({kind: 'warning', text: changedText(result.changes, (VERB[result.review.kind] ?? 'send').split(' ')[0].toLowerCase())});
     } else if (result.status === 'refused') {
-      setNote({kind: 'error', text: result.problem.message, guideUrl: result.problem.guideUrl, offline: result.problem.kind === 'offline'});
+      setNote({kind: 'error', text: result.problem.message, guideUrl: result.problem.guideUrl, offline: result.problem.kind === 'offline', approval: result.problem.kind === 'approval-sent'});
       // This review is used up: the next press needs a new one.
       if (result.again) prepared.prepare();
     } else if (result.status === 'not-confirmed') setNote({kind: 'error', text: NOT_CONFIRMED[result.reason] ?? NOT_CONFIRMED.error});
     else if (result.status === 'needs-answer') setAsking(result.asks[0]);
+    // The page of an earlier sheet has no form to go back to.
+    else if (result.status === 'cancelled' && !job) setNote({kind: 'error', text: 'You did not confirm this payment.'});
+  };
+  // A lock or another profile took the send away from this page: it has no result here. Before the last step
+  // nothing was signed; after it only the history can tell.
+  const lose = useRef(null);
+  lose.current = () => {
+    const step = seen.current;
+    seen.current = null;
+    if (step === 'sending') {
+      setUnclear({txid: null, message: LOST_TEXT, coinId: running.current.pay.coinId});
+      navigation.reset({index: 0, routes: [{name: ROUTES.UNCLEAR}]});
+      return;
+    }
+    setNote({kind: 'error', text: NOT_CONFIRMED.session});
+    prepared.prepare();
   };
   useEffect(() => {
     if (result) take.current();
-  }, [result]);
+    else if (!busy && seen.current) lose.current();
+  }, [result, busy]);
+
+  const sending = submission.step === 'sending';
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!sending) return undefined;
+    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [sending]);
 
   // "No internet connection" goes away when it is back.
   const offline = note?.offline === true;
@@ -103,7 +138,8 @@ export default function Review({navigation}) {
     setNote(null);
     // After the sheet of a question has left: iOS drops a sheet that opens while another one leaves.
     const {status} = await submission.submit(prepared.review, {confirm: () => user.confirm({reason: 'Confirm the payment'}), accepted: yes});
-    if (status === 'busy') setNote({kind: 'warning', text: 'Another payment is being sent. Wait until it is done.'});
+    // A second tap on this page also gives `busy`: that payment shows here already.
+    if (status === 'busy' && getSubmission().step == null) setNote({kind: 'warning', text: BUSY_TEXT});
   };
   const answered = useRef(null);
   const answer = () => {
@@ -119,6 +155,7 @@ export default function Review({navigation}) {
 
   const kind = review?.kind ?? (job?.target?.isConversion ? 'convert' : 'send');
   const problem = busy ? null : fee.kind && !feeReady ? fee.problem : prepared.problem;
+  const problemText = problem && (note?.approval ? withoutNothingSent(problem.message) : problem.message);
   const title = 'Review';
 
   // Nothing could be prepared: a page of its own. A payment with a fee to choose keeps this page, because another
@@ -129,7 +166,7 @@ export default function Review({navigation}) {
       <TransferPage title={title} testID="transfer-review">
         <Failure
           title={problem.kind === 'many-inputs' ? 'Send from Verus Desktop' : 'Couldn’t prepare transaction'}
-          message={note?.kind === 'error' && note.text !== problem.message ? `${note.text}\n${problem.message}` : problem.message}
+          message={note?.kind === 'error' && note.text !== problem.message ? `${note.text}\n${problemText}` : problemText}
           actions={
             <>
               {problem.guideUrl ? <ValuButton label="Open guide" onPress={() => openUrl(problem.guideUrl)} style={wide} testID="transfer-guide" /> : again ? <ValuButton label="Try again" onPress={prepared.prepare} style={wide} testID="transfer-retry" /> : null}
@@ -144,7 +181,7 @@ export default function Review({navigation}) {
   if (!job && !busy) {
     return (
       <TransferPage title={title} onClose={onClose} testID="transfer-review">
-        {note ? <Failure title="Nothing was sent" message={note.text} actions={<ValuButton label="Close" onPress={onClose} style={wide} testID="transfer-close" />} /> : null}
+        {note ? <Failure title={note.approval ? `${running.current?.pay.ticker ?? 'Payment'} not sent` : 'Nothing was sent'} message={note.text} actions={<ValuButton label="Close" onPress={onClose} style={wide} testID="transfer-close" />} /> : null}
       </TransferPage>
     );
   }
@@ -160,7 +197,8 @@ export default function Review({navigation}) {
         </Message>
       ) : null}
       {note?.guideUrl ? <TextButton center label="Open guide" onPress={() => openUrl(note.guideUrl)} /> : null}
-      {problem && problem.message !== note?.text ? <Message testID="transfer-problem">{problem.message}</Message> : null}
+      {problem && problem.message !== note?.text ? <Message testID="transfer-problem">{problemText}</Message> : null}
+      {slow ? <Message kind="info" testID="transfer-slow">Still sending. This can take several minutes. Keep Valu Wallet open.</Message> : null}
       {feeFailed ? (
         <ValuButton label="Try again" onPress={fee.retry} style={wide} testID="transfer-fee-retry" />
       ) : (
@@ -171,7 +209,7 @@ export default function Review({navigation}) {
           onPress={() => submit()}
           disabled={!current}
           loading={busy || prepared.loading || fee.loading}
-          busyLabel={submission.step === 'sending' ? WORKING[kind] : 'Preparing…'}
+          busyLabel={sending ? WORKING[kind] : 'Preparing…'}
           style={wide}
           testID="transfer-confirm"
         />

@@ -1,5 +1,5 @@
 // What a choice keeps and what it clears.
-import {emptyConvert, emptySend, pickConvertSource, pickSendNetwork, pickSendSource, pickTarget, sendNetwork, setRecipient, startState} from '../form';
+import {emptyConvert, emptySend, pickConvertSource, pickSendNetwork, pickSendSource, pickTarget, sendNetwork, setRecipient, shownEntry, startState} from '../form';
 
 jest.mock('../engine', () => ({...jest.requireActual('../engine/addressType'), ...jest.requireActual('../engine/core')}));
 
@@ -41,6 +41,14 @@ describe('Send', () => {
     expect(sendNetwork([own], {networkId: null, recipient: ETH})).toBe(own);
     expect(sendNetwork([own, eth], {networkId: '.eth', recipient: VERUS})).toBe(eth);
   });
+});
+
+it('without a price money is no entry: the exact coins behind it show, else nothing', () => {
+  const kept = {amount: '1', text: '0.23'};
+  expect(shownEntry({text: '0.23', fiat: true, kept}, 0.22852)).toEqual({text: '0.23', fiat: true, kept});
+  expect(shownEntry({text: '0.23', fiat: true, kept}, null)).toEqual({text: '1', fiat: false, kept: null});
+  expect(shownEntry({text: '228.52', fiat: true, kept: null}, null)).toMatchObject({text: '', fiat: false});
+  expect(shownEntry({text: '5', fiat: false, kept: null}, null)).toMatchObject({text: '5', fiat: false});
 });
 
 describe('Convert', () => {

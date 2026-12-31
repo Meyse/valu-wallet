@@ -27,6 +27,13 @@ export const changedText = (changes, verb) => {
   return `The ${list} changed. Nothing was sent. Check the new ${names.length === 1 ? 'value' : 'values'} before you ${verb}.`;
 };
 
+// Another session of this app still ends its send. This page cannot see that one.
+export const BUSY_TEXT = 'An earlier payment is still being sent, so this one was not sent. Try again in a few minutes.';
+// The session ended while its payment was on the way to the network: its result shows nowhere.
+export const LOST_TEXT = 'The wallet was locked or another profile was opened while this payment was being sent. It may have been sent. Check your transaction history before you send again.';
+// Next to an approval that went out, "Nothing was sent" is not true.
+export const withoutNothingSent = text => text.replace(/\s*Nothing was sent\./g, '');
+
 export const NOT_CONFIRMED = {
   session: 'The wallet was locked or another profile was opened. Nothing was sent.',
   busy: 'Another confirmation is open. Nothing was sent.',

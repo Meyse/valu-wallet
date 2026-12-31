@@ -2,9 +2,17 @@
 // The page shows a coin, a network and a route that follow from these fields (TransferContext.js).
 import {ADDRESS_TYPE, addressTypeOf, isConversionChannel, isEthereumChannel, isPrivateChannel, isVerusChannel, MODE} from './engine';
 
-const EMPTY_AMOUNT = {text: '', fiat: false};
+// kept: the exact coin amount behind a money entry (engine/amounts.js). It ends with the first edit.
+const EMPTY_AMOUNT = {text: '', fiat: false, kept: null};
 export const emptySend = () => ({source: null, networkId: null, recipient: '', label: null, memo: '', note: null, scanNotice: null, ...EMPTY_AMOUNT});
 export const emptyConvert = () => ({source: null, targetId: null, networkKey: null, to: null, ...EMPTY_AMOUNT});
+
+// The entry as the field shows it. Without a price money has no meaning: the exact coin amount behind the entry
+// shows in its place, or nothing. The digits of the money never become coins.
+export const shownEntry = ({text, fiat, kept}, rate) => {
+  if (!fiat || rate != null) return {text, fiat, kept};
+  return {text: kept?.text === text ? kept.amount : '', fiat: false, kept: null};
+};
 
 // entry: what opened the sheet (openTransfer.js).
 export const startState = (entry = {}) => ({

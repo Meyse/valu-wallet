@@ -90,7 +90,10 @@ export const AmountField = forwardRef(function AmountField({value, onChange, max
     ref,
     () => ({
       press: key => {
-        const next = editAmount(now.current.value, key, {selection: now.current.selection, maxDecimals, maxLength: MAX_ENTRY_LENGTH});
+        const {value: text, selection: at} = now.current;
+        const next = editAmount(text, key, {selection: at, maxDecimals, maxLength: MAX_ENTRY_LENGTH});
+        // A key that the entry cannot take is no edit: the exact amount behind the text stays.
+        if (next.value === text && next.selection.start === (at?.start ?? text.length) && next.selection.end === (at?.end ?? text.length)) return;
         now.current.selection = next.selection;
         setSelection(next.selection);
         onChange(next.value);

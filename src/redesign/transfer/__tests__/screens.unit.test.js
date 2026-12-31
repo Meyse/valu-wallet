@@ -72,6 +72,16 @@ jest.mock('../../components/useConfirmUser', () => {
     },
   };
 });
+// The bridge send of a token, in place of the one of the small chain, when a test sets it.
+const mockBridge = {send: null};
+jest.mock('../../../utils/api/routers/send', () => {
+  const real = jest.requireActual('../../../utils/api/routers/send');
+  return {...real, send: (...a) => (mockBridge.send ? mockBridge.send(a[a.length - 1]) : real.send(...a))};
+});
+jest.mock('../../../utils/api/routers/sendConvertOrCrossChain', () => {
+  const real = jest.requireActual('../../../utils/api/routers/sendConvertOrCrossChain');
+  return {...real, sendConvertOrCrossChain: (...a) => (mockBridge.send ? mockBridge.send(a[a.length - 1]) : real.sendConvertOrCrossChain(...a))};
+});
 jest.mock('../../../utils/CoinData/Graphics', () => ({getSimpleLogo: () => ({Logo: null})}));
 
 import NetInfo from '@react-native-community/netinfo';
@@ -88,6 +98,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   jest.spyOn(RN, 'useWindowDimensions').mockReturnValue({width: 393, height: 852, scale: 3, fontScale: 1});
+  mockBridge.send = null;
   mockConfirm.mockReset().mockResolvedValue({status: 'confirmed', reason: null});
   NetInfo.fetch.mockResolvedValue({isConnected: true});
   resetChain({native: 10e8, token: 5e8});
@@ -298,6 +309,207 @@ describe('Convert', () => {
     expect(ui.text('transfer-note')).toContain('changed');
     await ui.press('transfer-confirm');
     expect(chain.offered).toHaveLength(1);
+  });
+});
+
+describe('an amount in money', () => {
+  // 1 coin is $0.22852: "$0.23" stands for it, and $0.23 alone would be 1.0064 coins.
+  const price = (rate = 0.22852) => patchState({ledger: {...getState().ledger, rates: {general: {VRSCTEST: rate == null ? {} : {USD: rate}}}}});
+  const toAmount = async () => {
+    price();
+    ui = await open({mode: MODE.SEND, coinId: 'VRSCTEST'});
+    await ui.type('transfer-to', SHOP);
+    await ui.press('transfer-continue');
+  };
+  const field = id => ui.tree.root.findAll(n => n.props.testID === id && typeof n.props.onChangeText === 'function')[0].props.value;
+  const signed = async () => {
+    await settle(500);
+    await ui.press('transfer-confirm');
+    expect(chain.offered).toHaveLength(1);
+    return getDone().review.pay.amount;
+  };
+
+  it('Send: a switch to money and back never changes the coins, and those are signed', async () => {
+    await toAmount();
+    await ui.keys('1');
+    await ui.press('transfer-unit');
+    expect(field('transfer-amount-field')).toBe('0.23');
+    expect(ui.text('transfer-unit')).toBe('1 VRSCTEST');
+    await ui.press('transfer-unit');
+    expect(field('transfer-amount-field')).toBe('1');
+    await ui.press('transfer-unit');
+    await ui.press('transfer-amount-continue');
+    await signed();
+    expect(paidBy(chain.offered[0])[SHOP]).toEqual({[SYSTEM]: 1e8});
+  });
+
+  it('an edit ends the exact amount, also one that gives the same text', async () => {
+    await toAmount();
+    await ui.keys('1');
+    await ui.press('transfer-unit');
+    // The switch selected the text, so the first key replaces it.
+    await ui.keys('0.23');
+    expect(field('transfer-amount-field')).toBe('0.23');
+    expect(ui.text('transfer-unit')).toMatch(/^1\.0064/);
+  });
+
+  it('MAX in money sends all of a token; a key that the field refuses is no edit', async () => {
+    patchState({ledger: {...getState().ledger, rates: {general: {[TOKEN]: {USD: 0.333}}}}});
+    ui = await open({mode: MODE.SEND, coinId: TOKEN});
+    await ui.type('transfer-to', SHOP);
+    await ui.press('transfer-continue');
+    await ui.keys('1');
+    await ui.press('transfer-unit');
+    await ui.press('transfer-max');
+    // 5 at $0.333 is $1.665.
+    expect(field('transfer-amount-field')).toBe('1.66');
+    await ui.keys('7');
+    expect(field('transfer-amount-field')).toBe('1.66');
+    expect(ui.text('transfer-unit')).toBe('5 gold');
+    await ui.press('transfer-amount-continue');
+    expect(await signed()).toBe('5');
+  });
+
+  it('Convert: the estimate and the payment are for the exact coins', async () => {
+    price();
+    ui = await open({mode: MODE.CONVERT, coinId: 'VRSCTEST'});
+    await ui.press('transfer-receive-coin');
+    await ui.press(`transfer-target-${TOKEN}`);
+    await ui.keys('1');
+    await ui.press('transfer-unit');
+    await settle(1500);
+    expect(field('transfer-convert-field')).toBe('0.23');
+    expect(ui.text('transfer-receive-amount')).toBe('≈ 2');
+    await ui.press('transfer-convert-continue');
+    expect(await signed()).toBe('1');
+  });
+});
+
+describe('an approval that went out without the coins', () => {
+  const TEXT = 'The token approval went through and cost a network fee, but the VRSCTEST was not sent.';
+  const approvalOnly = after => async ({onTokenApproval}) => {
+    onTokenApproval({status: 'confirmed', txids: ['0xaa']});
+    after?.();
+    throw Object.assign(new Error('Network Error'), {ambiguousBroadcast: false});
+  };
+
+  it('says so, never "Nothing was sent", and the next press can send', async () => {
+    await toReview();
+    mockBridge.send = approvalOnly();
+    await ui.press('transfer-confirm');
+    await settle(500);
+    expect(nav.current).toBe('TransferReview');
+    expect(ui.text('transfer-note')).toBe(TEXT);
+    expect(ui.text()).not.toMatch(/nothing was sent/i);
+    mockBridge.send = null;
+    await ui.press('transfer-confirm');
+    expect(chain.offered).toHaveLength(1);
+    expect(getDone().kind).toBe('sent');
+  });
+
+  it('stays in view when the next review cannot be prepared', async () => {
+    await toReview();
+    mockBridge.send = approvalOnly(() => (chain.offline = true));
+    await ui.press('transfer-confirm');
+    await settle(5000);
+    expect(ui.text('transfer-failure')).toContain(TEXT);
+    expect(ui.text()).not.toMatch(/nothing was sent/i);
+    chain.offline = false;
+    await ui.press('transfer-retry');
+    await settle(500);
+    expect(ui.off('transfer-confirm')).toBe(false);
+  });
+
+  it('a reopened sheet says it too, and closes', async () => {
+    await toReview();
+    let end;
+    mockBridge.send = async tools => {
+      await new Promise(resolve => (end = resolve));
+      return approvalOnly()(tools);
+    };
+    await ui.press('transfer-confirm');
+    ui.close();
+    ui = await open({mode: MODE.SEND});
+    await RNact(() => end());
+    await settle(500);
+    expect(ui.text('transfer-failure')).toContain(`VRSCTEST not sent | ${TEXT}`);
+    expect(ui.text()).not.toMatch(/nothing was sent/i);
+    await ui.press('transfer-close');
+    expect(nav.closed).toBe(1);
+  });
+});
+
+describe('a session that ends during a send', () => {
+  // The store of these tests tells nobody of a change; the page hears the next step of the engine.
+  const lock = () => patchAuth({sessionEpoch: getState().authentication.sessionEpoch + 1});
+  const held = () => {
+    const gate = {};
+    gate.wait = new Promise(resolve => (gate.open = resolve));
+    return gate;
+  };
+
+  it('on its way to the network: it may have been sent, and only the history can tell', async () => {
+    await toReview();
+    const gate = held();
+    chain.onSend = async () => {
+      lock();
+      await gate.wait;
+    };
+    await ui.press('transfer-confirm');
+    await RNact(() => gate.open());
+    await settle(500);
+    expect(nav.current).toBe('TransferUnclear');
+    expect(ui.text()).toContain('It may have been sent');
+    expect(ui.has('transfer-confirm')).toBe(false);
+    await ui.press('transfer-history');
+    expect(getDone()).toEqual({kind: 'history', coinId: 'VRSCTEST'});
+  });
+
+  it('before the confirmation: nothing was sent, and the page can go on', async () => {
+    await toReview();
+    mockConfirm.mockImplementationOnce(async () => {
+      lock();
+      return {status: 'confirmed', reason: null};
+    });
+    await ui.press('transfer-confirm');
+    await settle(500);
+    expect(ui.text('transfer-note')).toContain('Nothing was sent');
+    expect(chain.offered).toHaveLength(0);
+    await ui.press('transfer-confirm');
+    expect(chain.offered).toHaveLength(1);
+  });
+
+  it('the next session is told to wait while the old send still ends, and then it can send', async () => {
+    await toReview();
+    const gate = held();
+    chain.onSend = () => gate.wait;
+    await ui.press('transfer-confirm');
+    ui.close();
+    lock();
+    await toReview('1');
+    await ui.press('transfer-confirm');
+    expect(ui.text('transfer-note')).toContain('An earlier payment is still being sent, so this one was not sent.');
+    expect(chain.offered).toHaveLength(1);
+    expect(ui.off('transfer-confirm')).toBe(false);
+    chain.onSend = null;
+    await RNact(() => gate.open());
+    await settle(50);
+    await ui.press('transfer-confirm');
+    expect(chain.offered).toHaveLength(2);
+    expect(getDone().review.pay.amount).toBe('1');
+  });
+
+  it('a long send says that it still runs', async () => {
+    await toReview();
+    const gate = held();
+    chain.onSend = () => gate.wait;
+    await ui.press('transfer-confirm');
+    expect(ui.has('transfer-slow')).toBe(false);
+    await settle(21000);
+    expect(ui.text('transfer-slow')).toContain('Still sending');
+    await RNact(() => gate.open());
+    await settle(50);
+    expect(getDone().kind).toBe('sent');
   });
 });
 

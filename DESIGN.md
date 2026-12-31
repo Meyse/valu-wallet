@@ -1123,8 +1123,12 @@ money rules are in its `engine/`, and the pages never repeat them.
   the button must be pressed again.
 - An estimate has "≈" (screen readers hear "about") and is never called a
   minimum. Slippage: yellow from 1 %, red from 5 %, always with its number.
-- While a send runs: no X, no Back, no drag. "Status unknown" has no second try,
-  only "Open history".
+- While a send runs: no X, no Back, no drag; after 20 s a line says that it still
+  runs. "Status unknown" has no second try, only "Open history". It also shows when
+  a lock takes a payment away from its page on the way to the network.
+- "Nothing was sent" only when that is true. An approval of a token that went out
+  without the coins has its own text: it cost a fee, the coins were not sent.
+- A switch to money keeps the exact coin amount until the user edits the field.
 - Choices are small sheets (`PartSheet.js`): a title, a card of rows, the chosen
   row with the soft accent fill, the full outline and a check.
 - Do: say each thing once. Do not: put a label above a heading.
