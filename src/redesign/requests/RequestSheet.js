@@ -897,7 +897,7 @@ function OpenRequest({navigation, route, hex: openedHex}) {
     <React.Fragment key="sheets">
       {privateStep.sheet}
       <Sheet
-        visible={!!confirm && !user.asking}
+        visible={!!confirm && !user.open}
         onClose={() => !busy.current && setConfirm(null)}
         swipe={!working}
         // Android: drawn by the app, so no drag hides it while the action runs.

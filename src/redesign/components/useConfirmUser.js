@@ -1,12 +1,12 @@
 // The confirmation of logic/confirmUser.js with its password sheet, for a screen.
-//   const {confirm, element, gone} = useConfirmUser();
+//   const {confirm, element, gone, open} = useConfirmUser();
 //   const {status} = await confirm({reason: 'Confirm the change'});   // 'confirmed' | 'cancelled' | 'failed'
 // Put `element` in the screen. The sheet shows only when the profile has no usable Face ID or
 // fingerprint. gone(): resolves once the sheet has left the screen; open the next sheet only then
-// (iOS drops a sheet that opens while another one leaves).
-// asking: the password sheet is open. A caller that is a small sheet itself hides for that time (one sheet at a time),
-// and passes holdsAction, as its own sheet has it (components/Sheet.js).
+// (iOS drops a sheet that opens while another one leaves). open: the sheet shows.
 // The typed password stays in this sheet: it goes to the check only, and is cleared when it closes.
+// A caller that is a small sheet itself hides while `open` (one sheet at a time), and passes holdsAction as its own sheet
+// has it (components/Sheet.js).
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {Platform, StyleSheet, View} from 'react-native';
 import {DISMISS_FALLBACK_MS} from '../accounts/modalHandover';
@@ -130,7 +130,7 @@ export function useConfirmUser({title = 'Enter your password', body = 'Enter you
     </Sheet>
   );
 
-  return {confirm, element, gone, asking: open};
+  return {confirm, element, gone, open};
 }
 
 const styles = StyleSheet.create({field: {gap: 8}});
