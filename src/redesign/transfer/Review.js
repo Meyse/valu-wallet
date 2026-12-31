@@ -13,6 +13,7 @@ import {Text} from '../components/Text';
 import ValuButton, {TextLink} from '../components/ValuButton';
 import {useConfirmUser} from '../components/useConfirmUser';
 import {useReduceMotion} from '../components/stackMotion';
+import {useHoldSheet} from '../requests/oneSheet';
 import {fonts, type} from '../theme/tokens';
 import {themedStyles} from '../theme/theme';
 import {amountText, currencyDisplay, getSubmission, priceText, shortAddress, subscribeSubmission, useMoney, useNetworkFee, useReview, useSubmission} from './engine';
@@ -67,6 +68,9 @@ export default function Review({navigation}) {
   const busy = submission.step != null;
   const running = useRef(null);
   if (busy) running.current = submission.review;
+  // A request link that comes in while a send runs waits for its end: its sheet would open over this one, and iOS
+  // takes it away when this one closes.
+  useHoldSheet(busy);
   // The last step that this page saw, until its result came.
   const seen = useRef(null);
   if (busy) seen.current = submission.step;

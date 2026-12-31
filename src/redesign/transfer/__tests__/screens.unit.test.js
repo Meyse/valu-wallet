@@ -123,6 +123,7 @@ import {getConversionPaths} from '../../../utils/api/routers/getConversionPaths'
 import {clearSubmission, MODE} from '../engine';
 import {forgetUnclearForTests} from '../engine/review';
 import {getDone, publishDone} from '../done';
+import {sheetIsHeld} from '../../requests/oneSheet';
 import {nav, open, settle} from '../screenKit';
 
 const RN = require('react-native');
@@ -184,12 +185,15 @@ describe('Send', () => {
     });
     await settle(50);
     expect(nav.removeStopped).toBe(true);
+    // Also no request link over it.
+    expect(sheetIsHeld()).toBe(true);
     expect(ui.has('transfer-review-back')).toBe(false);
     expect(mockConfirm).toHaveBeenCalledTimes(1);
     await RNact(() => answer({status: 'confirmed', reason: null}));
     await settle(50);
     expect(chain.offered).toHaveLength(1);
     expect(nav.removeStopped).toBe(false);
+    expect(sheetIsHeld()).toBe(false);
   });
 
   it('a closed Face ID or password sends nothing and keeps the page', async () => {
