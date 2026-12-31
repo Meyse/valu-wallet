@@ -39,6 +39,37 @@ afterEach(async () => {
   unbind();
 });
 
+// Seen on Android, 2026-12-31: a request signed with a block that the server of the network got 9 seconds later.
+describe('a request signed with a block that the server does not have yet', () => {
+  const late = times => {
+    let left = times;
+    world.node = {getblock: () => {
+      if (left-- > 0) throw Object.assign(new Error('Block height out of range'), {code: -8});
+      return {time: Math.floor(Date.now() / 1000) - 60, height: 1000, hash: '0b'.repeat(32), confirmations: 1};
+    }};
+  };
+  const quick = global.setTimeout;
+  beforeEach(() => jest.spyOn(global, 'setTimeout').mockImplementation((fn, ms, ...args) => quick(fn, ms === 2000 ? 0 : ms, ...args)));
+  afterEach(() => global.setTimeout.mockRestore());
+
+  it('waits for the block and shows the request', async () => {
+    late(3);
+    const {tree} = await open(hexOf(await signedRequest()));
+    expect(problemIn(tree)).toBeUndefined();
+    expect(textOf(tree)).toContain('Request: Sign in');
+  });
+
+  it('the block does not come: the request is kept, and Try again reads it', async () => {
+    late(7);
+    const hex = hexOf(await signedRequest());
+    const {tree} = await open(hex);
+    expect(problemIn(tree)).toMatchObject({title: 'Could not check this request'});
+    await press(tree, 'request-retry');
+    await until(() => find(tree, 'request-confirm') && !problemIn(tree));
+    expect(textOf(tree)).toContain('Request: Sign in');
+  });
+});
+
 it('goes from the link to a signed answer at the requester, with one tap', async () => {
   const link = (await signedRequest()).toWalletDeeplinkUri();
   // The link as the deeplink saga parses it.

@@ -61,6 +61,8 @@ const RULES = [
 export function problemOf(error) {
   if (error?.problem) return error.problem;
   if (error?.code === 'TIMEOUT') return PROBLEM.slow;
+  // The server is behind the block of the signature (withNewestBlock waited for it).
+  if (/block height out of range/i.test(error?.message ?? '')) return PROBLEM.moved;
   // Before the words: a server's error text can hold any of them.
   if (isNetworkFailure(error)) return PROBLEM.offline;
   const message = String(error?.message ?? '');

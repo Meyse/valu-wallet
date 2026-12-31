@@ -578,6 +578,21 @@ export function classifyScan(text) {
   return {kind: 'unknown'};
 }
 
+// A signature names the newest block of the computer that made it. The server that this app asks can get that block some
+// seconds later (9 s seen on 2026-12-31); until then it says "Block height out of range". So: wait and ask again.
+const BLOCK_WAIT_MS = 2000;
+const BLOCK_WAITS = 6;
+export async function withNewestBlock(check) {
+  for (let left = BLOCK_WAITS; ; left--) {
+    try {
+      return await check();
+    } catch (e) {
+      if (!left || !/block height out of range/i.test(e?.message ?? '')) throw e;
+      await new Promise(resolve => setTimeout(resolve, BLOCK_WAIT_MS));
+    }
+  }
+}
+
 // The checks the old DeepLink screen makes before it shows a generic request: the request network
 // fits the open account, then validateGenericRequest (request signature, detail validators).
 // Throws with the reason. Resolves to {delegated}: a phone of a connected app signed it.
@@ -587,7 +602,7 @@ export async function validateIncomingRequest(request) {
   const {assertRequestNetworkMatchesAccount} = require('../../utils/deeplink/requestAccounts');
   const {validateGenericRequest} = require('../../utils/deeplink/validator/envelopeValidator');
   assertRequestNetworkMatchesAccount(store.getState().authentication.activeAccount, request.isTestnet());
-  return validateGenericRequest(request);
+  return withNewestBlock(() => validateGenericRequest(request));
 }
 
 // The request's own time checks (the Authentication detail's expiry), the same ones the review
@@ -623,5 +638,5 @@ export const isNetworkFailure = e => {
   if (transientStatus(Number(e.response?.status))) return true;
   // axios: a request sent that got no answer.
   if (e.isAxiosError === true && !e.response) return true;
-  return /network (error|request failed)|timeout|timed out|status code (5\d\d|408|429)\b/i.test(e.message || '');
+  return /network (error|request failed)|timeout|timed out|block height out of range|status code (5\d\d|408|429)\b/i.test(e.message || '');
 };

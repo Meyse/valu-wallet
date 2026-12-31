@@ -3,6 +3,7 @@
 // names in credentials/shareResponse.js). The steps are the ones of the old complete screen
 // (GenericRequestComplete.js).
 import {ResponseURI} from 'verus-typescript-primitives';
+import {withNewestBlock} from '../credentials/credentialRequests';
 
 // A delivery error as the sheet shows it: plain words, never the library's text. HTTP 409 from the
 // response address: the request has an answer already. A refused address keeps its own sentence.
@@ -204,7 +205,7 @@ async function signAndDeliver({request, response, sessionScope, assertActive, si
       return signGenericResponse(coinObj, response, connected?.context ?? {request, sessionScope, assertActive});
     }));
   assertActive();
-  if (!(await verifyGenericResponse(coinObj, signed))) {
+  if (!(await withNewestBlock(() => verifyGenericResponse(coinObj, signed)))) {
     throw new Error('The signed answer did not verify. Check that the chosen ID is still in this profile.');
   }
   assertActive();
