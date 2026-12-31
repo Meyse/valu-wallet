@@ -11,7 +11,6 @@ export const getOneTransaction = (coinObj, txid) => {
     })
     .catch((err) => {
       console.log("Caught error in getTransaction.js")
-      console.log(err)
       reject(err)
     })
   });

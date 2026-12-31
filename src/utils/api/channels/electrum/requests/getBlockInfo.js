@@ -49,7 +49,6 @@ export const getBlockInfo = (coinObj, blockheight) => {
     })
     .catch((err) => {
       console.log("Caught error in getBlockInfo.js")
-      console.error(err)
       reject(err)
     })
   });

@@ -23,9 +23,7 @@ export const getMerkleRoot = (coinObj, txid, height, toSkip) => {
     .then((response) => {
       if(!response || !response.result || !response.result.merkle) {
         if (__DEV__) {
-          console.log("Can't calculate merkle root because some information is incomplete:")
-          console.log("Response to getMerkleHashes: ") 
-          console.log(response)
+          console.log("Can't calculate merkle root because some information is incomplete.")
         }
 
         resolve(false)

@@ -180,6 +180,44 @@ describe('Electrum UTXO verification levels', () => {
     expect(sent.result).toMatchObject({value: '0.0005'});
   });
 
+  describe('which outputs can pay', () => {
+    // The tip is at height 6.
+    const listed = {confirmed: 5, newest: 6, mempool: 0};
+    const pays = async (heights, level) => {
+      unspent = heights.map((height, i) => {
+        const parent = parentOf(100000, i);
+        const id = getParsedTransactionId(parent);
+        parents[id] = parent.toHex();
+        return {tx_hash: id, tx_pos: 0, value: 100000, height};
+      });
+      const coin = coinWith([LIST, PROOF]);
+      const {result} = await txPreflight(coin, user, recipient, BigNumber('0.0015'), {network, defaultFee: coin.fee, ...level}, 'electrum');
+      return result.params.inputs.map(input => input.blockHeight).sort();
+    };
+
+    it.each([['low', LOW], ['mid', MID], ['high', HIGH]])('%s: an output in the newest block, never one that is in no block', async (_, level) => {
+      expect(await pays([listed.newest, listed.confirmed], level)).toEqual([5, 6]);
+      // Two confirmed ones pay; the unconfirmed one is not touched.
+      expect(await pays([listed.mempool, listed.confirmed, listed.newest], level)).toEqual([5, 6]);
+    });
+
+    it('only unconfirmed outputs: says so, and signs nothing', async () => {
+      await expect(pays([listed.mempool, -1], LOW)).rejects.toThrow('No confirmed UTXOs');
+      expect(requestPrivKey).not.toHaveBeenCalled();
+    });
+  });
+
+  it('writes no output, address or error in the log', async () => {
+    headerRoot = () => 'conflicting-root';
+    const coin = coinWith([LIST, PROOF]);
+    await txPreflight(coin, user, recipient, BigNumber('0.0005'), {network, defaultFee: coin.fee, ...HIGH}, 'electrum');
+    electrumRequest.mockRejectedValue(new Error(`no answer for ${source}`));
+    await txPreflight(coin, user, recipient, BigNumber('0.0005'), {network, defaultFee: coin.fee, ...HIGH}, 'electrum').catch(() => {});
+    const lines = [console.log, console.warn, console.error].flatMap(log => log.mock.calls.flat());
+    expect(lines.every(line => typeof line === 'string')).toBe(true);
+    expect(lines.join()).not.toMatch(new RegExp(`${source}|${PARENT_TXID}`));
+  });
+
   it('high: replaces a selected input whose proof does not match its header', async () => {
     const other = parentOf(100000, 1);
     const otherId = getParsedTransactionId(other);

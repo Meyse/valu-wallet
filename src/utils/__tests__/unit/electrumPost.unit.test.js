@@ -220,6 +220,24 @@ describe("Electrum POST transport", () => {
     );
   });
 
+  it("asks the caller right before the POST, after the servers are chosen", async () => {
+    selectProxyAndElectrumServer();
+    const locked = Object.assign(new Error("locked"), {code: "SESSION_CHANGED"});
+    const beforeDispatch = jest.fn(async () => {
+      expect(getGoodServer).toHaveBeenCalledTimes(2);
+      throw locked;
+    });
+
+    await expect(
+      postElectrum(SERVERS, "pushtx", {rawtx: "00"}, undefined, 5000, beforeDispatch),
+    ).rejects.toMatchObject({
+      ambiguousBroadcast: false,
+      code: "SESSION_CHANGED",
+      requestDispatched: false,
+    });
+    expect(axios.post).not.toHaveBeenCalled();
+  });
+
   it("settles when server selection fails before dispatch", async () => {
     getGoodServer.mockRejectedValue(new Error("No valid server"));
 
