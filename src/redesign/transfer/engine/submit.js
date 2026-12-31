@@ -1,0 +1,210 @@
+// The send: exactly the reviewed object, once. One review gives at most one broadcast, and only one send
+// runs in the app at a time, also when its screen is gone. The result is one of RESULT.
+import BigNumber from 'bignumber.js';
+import NetInfo from '@react-native-community/netinfo';
+import store from '../../../store';
+import {expireCoinData} from '../../../actions/actionCreators';
+import {send} from '../../../utils/api/routers/send';
+import {sendConvertOrCrossChain} from '../../../utils/api/routers/sendConvertOrCrossChain';
+import {API_GET_BALANCES, API_GET_FIATPRICE, API_GET_TRANSACTIONS, DLIGHT_PRIVATE, ERC20} from '../../../utils/constants/intervalConstants';
+import {channelKind, isEthereumChannel, isVerusChannel} from './core';
+import {addConvertedCoin} from './convertedCoin';
+import {COPY, problem, PROBLEM, sendProblem} from './problems';
+import {changesBetween, preparedOf, prepareReview, rememberUnclear} from './review';
+import {assertSession, sessionIsOpen} from './session';
+
+export const RESULT = Object.freeze({
+  SENT: 'sent', // {txid}
+  // Nothing was sent. {problem, again}. again: true when this review is used up, prepare a new one.
+  REFUSED: 'refused',
+  // It may have been sent. {txid, problem}. Never offer to send it again: point to the history.
+  UNCLEAR: 'unclear',
+  // Something is not what the review showed. Nothing was sent. {review, changes}: show it and ask again.
+  CHANGED: 'changed',
+  CANCELLED: 'cancelled', // the user closed Face ID or the password: keep the review
+  NOT_CONFIRMED: 'not-confirmed', // {reason} of logic/confirmUser.js: keep the review
+  NEEDS_ANSWER: 'needs-answer', // {asks}: notices that the user must accept first
+  BUSY: 'busy', // a send runs already: this tap did nothing
+});
+
+// What runs now, for the words of the button and to block Back.
+export const STEP = Object.freeze({CHECKING: 'checking', CONFIRMING: 'confirming', SENDING: 'sending'});
+
+// A review older than this is prepared again and compared, before the user confirms and before the send.
+const FRESH_MS = 20000;
+// A send with no answer at all. The parts below have limits of their own; this is the last one. A token
+// that goes over the bridge first waits for its approval in a block; a private send makes its proof.
+const SEND_LIMIT_MS = 3 * 60 * 1000;
+const SLOW_SEND_LIMIT_MS = 15 * 60 * 1000;
+
+// ---------- the state of the one send, for every screen ----------
+
+const IDLE = Object.freeze({step: null, review: null, result: null});
+let current = IDLE;
+let running = false;
+const listeners = new Set();
+const publish = next => {
+  current = Object.freeze({...current, ...next});
+  listeners.forEach(l => l());
+};
+// {step, review, result}. step: null when nothing runs. result: the last one, until clearSubmission().
+export const getSubmission = () => current;
+export const subscribeSubmission = listener => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+export const clearSubmission = () => {
+  if (!running) publish(IDLE);
+};
+
+// ---------- the parts ----------
+
+const isOffline = async () => {
+  const connection = await Promise.race([NetInfo.fetch().catch(() => null), new Promise(resolve => setTimeout(() => resolve(null), 1500))]);
+  return connection?.isConnected === false;
+};
+
+const refused = (value, again = false) => ({status: RESULT.REFUSED, problem: value, again});
+
+// null when the review still stands, else the result to give.
+const recheck = async (review, entry, getState) => {
+  if (Date.now() - entry.checkedAt < FRESH_MS) return null;
+  const next = await prepareReview(entry.request, {getState});
+  if (next.problem) return refused(next.problem);
+  const changes = changesBetween(review, next.review);
+  if (changes.length) return {status: RESULT.CHANGED, review: next.review, changes};
+  entry.checkedAt = Date.now();
+  return null;
+};
+
+const txidOf = result => {
+  const id = typeof result === 'string' ? result : result?.txid || result?.txId || result?.hash || result?.transactionHash || null;
+  return typeof id === 'string' && id.length > 0 ? id : null;
+};
+
+// Transactions that this run of the app sent. verusd answers with the id of a transaction that it has
+// already: the same payment built again before the next block. Then nothing new was sent.
+const sentIds = new Set();
+
+// Before its broadcast the light wallet can still say no. Any other error of it leaves the result open.
+const PRIVATE_NOT_SENT = /insufficient|not enough|invalid (address|memo|amount)|amount is invalid|wallet does not exist|not synced/i;
+
+const broadcast = async (review, entry, getState) => {
+  const {request, account, params, result, session} = entry;
+  const {coin, channel} = request.source;
+  const kind = channelKind(channel);
+  let handedOver = false;
+  let stopped = false;
+  const guard = {
+    requestContext: {sessionScope: {...session, sessionScoped: true}},
+    // The last check, right before the network gets it. No other code of this app runs in between.
+    beforeSend: async () => {
+      if (stopped) throw Object.assign(new Error('Payment stopped before the broadcast.'), {ambiguousBroadcast: false});
+      assertSession(getState(), session);
+      handedOver = true;
+    },
+  };
+  const run = entry.simple
+    ? send(coin, account, review.to.address, new BigNumber(result.value), channel, {...params, ...result, ...guard})
+    : sendConvertOrCrossChain(coin, account, channel, {...result, ...guard});
+  // After the time limit nobody waits for it: a late error must not be an unhandled one.
+  run.catch(() => {});
+  const context = {ticker: review.pay.ticker};
+  let timer;
+  const limit = kind === DLIGHT_PRIVATE || (kind === ERC20 && !entry.simple) ? SLOW_SEND_LIMIT_MS : SEND_LIMIT_MS;
+  try {
+    const answer = await Promise.race([
+      run,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          // Not with the network yet (an approval that waits for a block): it will not go out any more.
+          stopped = !handedOver;
+          reject(Object.assign(new Error('Network request timed out'), {ambiguousBroadcast: handedOver}));
+        }, limit);
+      }),
+    ]);
+    if (answer?.err || answer?.error) {
+      const error = Object.assign(new Error(String(answer.result?.message ?? answer.result ?? answer.error?.message ?? '')), {ambiguousBroadcast: answer.ambiguousBroadcast});
+      // Ethereum: after the handover only these two answers mean that nothing was sent.
+      const said = /insufficient funds|rejected/i.test(error.message);
+      if (answer.ambiguousBroadcast || (handedOver && isEthereumChannel(channel) && !said)) throw Object.assign(error, {ambiguousBroadcast: true});
+      return refused(sendProblem(error, context), true);
+    }
+    const txid = txidOf(answer?.result);
+    // Every channel names the transaction that it sent. Without a name nobody knows what happened.
+    if (!txid) throw Object.assign(new Error('No transaction ID.'), {ambiguousBroadcast: true});
+    if (isVerusChannel(channel)) {
+      if (sentIds.has(txid)) return refused(problem(PROBLEM.UNCONFIRMED, COPY.unconfirmed), true);
+      sentIds.add(txid);
+    }
+    return {status: RESULT.SENT, txid};
+  } catch (e) {
+    const notSent = e?.code === 'SESSION_CHANGED' || e?.ambiguousBroadcast === false || e?.earlierBroadcastSent === true || !handedOver;
+    if (e?.ambiguousBroadcast !== true && (notSent || (kind === DLIGHT_PRIVATE && PRIVATE_NOT_SENT.test(String(e?.message))))) {
+      return refused(sendProblem(e, context), true);
+    }
+    return {status: RESULT.UNCLEAR, txid: e?.txid ?? e?.localTxid ?? null, problem: problem('unclear', COPY.unclear)};
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+// Sends a review. confirm: () => Promise<{status, reason}>, from useConfirmUser() with the words of the
+// button. accepted: the kinds of the `ask` notices that the user said yes to.
+// Never throws. A second call while one runs gives BUSY and does nothing.
+export const submitReview = async (review, {confirm, accepted = [], getState = store.getState, dispatch = store.dispatch} = {}) => {
+  if (running) return {status: RESULT.BUSY};
+  running = true;
+  publish({step: STEP.CHECKING, review, result: null});
+  let result;
+  try {
+    result = await run(review, {confirm, accepted, getState, dispatch});
+  } catch (e) {
+    // Only code before the broadcast can end here: `broadcast` answers for itself.
+    result = refused(sendProblem(e));
+  }
+  running = false;
+  publish({step: null, result});
+  return result;
+};
+
+const run = async (review, {confirm, accepted, getState, dispatch}) => {
+  const entry = preparedOf(review);
+  // Not made by prepareReview, or used already: nothing of it can be sent.
+  if (!entry || entry.used) return refused(problem(PROBLEM.CHANGED, COPY.changed), true);
+  if (typeof confirm !== 'function') return refused(problem(PROBLEM.SEND, COPY.send));
+  const asks = review.notices.filter(n => n.ask && !accepted.includes(n.kind));
+  if (asks.length) return {status: RESULT.NEEDS_ANSWER, asks};
+  const ended = () => (sessionIsOpen(getState(), {...entry.session, sessionScoped: true}) ? null : refused(problem(PROBLEM.SESSION, COPY.session), true));
+
+  if (ended()) return ended();
+  if (await isOffline()) return refused(problem(PROBLEM.OFFLINE, COPY.offline));
+  const before = await recheck(review, entry, getState);
+  if (before) return before;
+
+  publish({step: STEP.CONFIRMING});
+  const answer = await confirm();
+  if (answer?.status === 'cancelled') return {status: RESULT.CANCELLED};
+  if (ended()) return ended();
+  if (answer?.status !== 'confirmed') return {status: RESULT.NOT_CONFIRMED, reason: answer?.reason ?? 'error'};
+
+  // The prompt can stay open for a long time.
+  publish({step: STEP.SENDING});
+  const after = await recheck(review, entry, getState);
+  if (after) return after;
+  if (ended()) return ended();
+  if (await isOffline()) return refused(problem(PROBLEM.OFFLINE, COPY.offline));
+
+  // From here on this review is used up, whatever the network says.
+  if (entry.used) return refused(problem(PROBLEM.CHANGED, COPY.changed), true);
+  entry.used = true;
+  const result = await broadcast(review, entry, getState);
+  if (result.status === RESULT.UNCLEAR) rememberUnclear(review);
+  if (sessionIsOpen(getState(), {...entry.session, sessionScoped: true})) {
+    const coinId = entry.request.source.coin.id;
+    [API_GET_BALANCES, API_GET_TRANSACTIONS, API_GET_FIATPRICE].forEach(update => dispatch(expireCoinData(coinId, update)));
+    // Not awaited: it never changes the result.
+    if (result.status === RESULT.SENT) addConvertedCoin({review, coin: entry.request.source.coin, session: entry.session, getState, dispatch});
+  }
+  return result;
+};

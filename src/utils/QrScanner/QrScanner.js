@@ -12,6 +12,9 @@ import { CoinDirectory } from "../CoinData/CoinDirectory";
 import { isHiddenAsset } from "../CoinData/hiddenAssets";
 import { toLowerCaseCLocale } from "verus-typescript-primitives";
 
+// The requested coin is known but not in this wallet: the error has {code, coinId, amount}.
+export const ASSET_NOT_ACTIVE = 'ASSET_NOT_ACTIVE';
+
 class QrScanner {
   constructor() {}
 
@@ -102,9 +105,13 @@ class QrScanner {
             systemId
           );
         } else {
-          throw new Error(
+          const notActive = new Error(
             `This invoice is requesting funds in ${coinTicker}. Activate ${coinTicker} and re-scan to continue.`
           );
+          notActive.code = ASSET_NOT_ACTIVE;
+          notActive.coinId = coinTicker;
+          notActive.amount = amount == null || !amount.isGreaterThan(0) ? null : amount.toFixed();
+          throw notActive;
         }
       } else {
         //TODO: Handle adding coin that doesn't exist yet in wallet here
