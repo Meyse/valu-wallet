@@ -31,7 +31,6 @@ export const send = async (coinObj, activeUser, address, amount, passthrough) =>
 
     const fromAddress = activeUser.keys[coinObj.id][ETH].addresses[0]
     const privKey = await requestPrivKey(coinObj.id, ETH, passthrough.requestContext)
-    const voidSigner = new ethers.VoidSigner(fromAddress, Web3Provider.InfuraProvider)
     const signer = new ethers.Wallet(
       privKey,
       Web3Provider.InfuraProvider
@@ -46,17 +45,16 @@ export const send = async (coinObj, activeUser, address, amount, passthrough) =>
       if (estimate > confirmedFee.gasLimit) throw new Error('Gas estimate exceeds the confirmed gas limit. Review this transaction again.');
     }
 
-    let transaction = await voidSigner.populateTransaction({
-      to: address,
-      value: ethers.parseUnits(scientificToDecimal(amount.toString())),
-      chainId: ETH_NETWORK_IDS[coinObj.network ? coinObj.network : ETH_HOMESTEAD],
-      gasLimit: gasLimit,
-      maxFeePerGas,
-      ...(confirmedFee ? {maxPriorityFeePerGas: confirmedFee.maxPriorityFeePerGas} : {}),
-    })
-
     const response = await sendWithBalanceCheck(
-      () => signer.sendTransaction(transaction),
+      signer,
+      {
+        to: address,
+        value: ethers.parseUnits(scientificToDecimal(amount.toString())),
+        chainId: ETH_NETWORK_IDS[coinObj.network ? coinObj.network : ETH_HOMESTEAD],
+        gasLimit: gasLimit,
+        maxFeePerGas,
+        ...(confirmedFee ? {maxPriorityFeePerGas: confirmedFee.maxPriorityFeePerGas} : {}),
+      },
       // Bypass ethers' short getBalance cache for the immediate follow-up read.
       async () => BigInt(await Web3Provider.InfuraProvider.send(
         'eth_getBalance', [fromAddress, 'pending'],
@@ -69,7 +67,7 @@ export const send = async (coinObj, activeUser, address, amount, passthrough) =>
       result: {
         fee: Number(
           ethers.formatUnits(
-            BigInt(transaction.gasLimit) * BigInt(transaction.maxFeePerGas)
+            BigInt(gasLimit) * BigInt(maxFeePerGas)
           )
         ),
         value: Number(ethers.formatUnits(response.value)),

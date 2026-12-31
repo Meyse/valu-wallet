@@ -8,6 +8,7 @@ jest.mock('react-redux', () => {
   return {useSelector: fn => fn(kit.getState()), useStore: () => kit.mockStoreModule.default};
 });
 import React from 'react';
+import {toBech32} from 'verus-typescript-primitives/dist/utils/sapling';
 import {act, create} from 'react-test-renderer';
 import {API_GET_BALANCES, API_SEND} from '../../../../utils/constants/intervalConstants';
 import {ALICE, cardOf, CHANNEL, getState, MINE, patchState, resetChain, SHOP, SYSTEM, TOKEN, VRSCTEST} from '../testKit';
@@ -15,6 +16,7 @@ import {ownAddresses, transferAssets, transferAvailability} from '../assets';
 import {ownNetworkSend} from '../routes';
 import {useRecipient, useReview} from '../hooks';
 
+const PRIVATE = toBech32('zs', Buffer.alloc(43, 7));
 const ID_CHANNEL = `vrpc.${ALICE}.${SYSTEM}`;
 const privateCard = {...cardOf('dlight_private', 'Private', 'PRIVATE_WALLET'), channel: 'dlight_private'};
 const withBalances = balances => patchState({ledger: {...getState().ledger, balances}});
@@ -61,7 +63,7 @@ describe('the coins', () => {
   it('a scanned address: only what can pay it', () => {
     const of = address => transferAssets(getState(), {scan: {address}}).assets.map(a => a.sources.map(s => s.kind));
     expect(of(SHOP)).toEqual([['verusid', 'address', 'private'], ['address']]);
-    expect(of(`zs1${'q'.repeat(75)}`)).toEqual([['private']]);
+    expect(of(PRIVATE)).toEqual([['private']]);
     expect(of('0x71C7656EC7ab88b098defB751B7401B5f6d8976F')).toEqual([]);
   });
   it('hidden balances: the order says nothing about the funds', () => {

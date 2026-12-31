@@ -1,6 +1,7 @@
 // What kind of address a text is, and which kind a network takes.
 import {ethers} from 'ethers';
 import {fromBase58Check} from 'verus-typescript-primitives';
+import {decodeSaplingAddress} from 'verus-typescript-primitives/dist/utils/sapling';
 import {I_ADDRESS_VERSION, R_ADDRESS_VERSION} from '../../../utils/constants/constants';
 
 export const ADDRESS_TYPE = Object.freeze({
@@ -12,8 +13,19 @@ export const ADDRESS_TYPE = Object.freeze({
 
 const clean = value => String(value ?? '').trim();
 
-// The same rule as the light wallet preflight, so both take one set.
-export const isPrivateAddress = value => /^zs[a-zA-Z0-9]{65,85}$/.test(clean(value));
+// "zs1…" with the right length and checksum. The prefix names the network: VRSC and VRSCTEST both use
+// "zs", the test networks of other chains have one of their own ("ztestsapling").
+const LOOKS_PRIVATE = /^zs1[a-z0-9]{60,}$/i;
+export const isPrivateAddress = value => {
+  const text = clean(value);
+  if (!/^zs1[a-z0-9]+$/.test(text)) return false;
+  try {
+    decodeSaplingAddress(text);
+    return true;
+  } catch (e) {
+    return false;
+  }
+};
 export const PRIVATE_SUFFIX = ':private';
 export const isPrivateIdentity = value => /^[^@\s]+@:private$/.test(clean(value));
 export const isPrivateRecipient = value => isPrivateAddress(value) || isPrivateIdentity(value);
@@ -48,6 +60,8 @@ export const addressTypeOf = value => {
   if (ethereumAddress(text)) return ADDRESS_TYPE.ETHEREUM;
   if (isPrivateRecipient(text)) return ADDRESS_TYPE.PRIVATE;
   if (isIdentityName(text) || verusVersion(text) != null) return ADDRESS_TYPE.VERUS;
+  // A private address with a mistake in it is no address of another kind.
+  if (LOOKS_PRIVATE.test(text)) return null;
   return text.length >= 20 && text.length <= 256 && !/[\s@]/.test(text) ? ADDRESS_TYPE.GENERIC : null;
 };
 

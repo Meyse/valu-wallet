@@ -53,15 +53,25 @@ class Provider extends ethers.AbstractProvider {
   }
   async _perform(req) {
     if (req.method === 'getBalance') return world.balance;
-    if (req.method === 'getTransactionCount') return 7;
+    if (req.method === 'getTransactionCount') {
+      await world.onNonce?.();
+      return 7 + world.sent.length;
+    }
     if (req.method === 'estimateGas') return world.gas;
     if (req.method === 'chainId') return 1;
     if (req.method === 'getBlockNumber') return 100;
     if (req.method === 'call') return world.call(req.transaction);
     if (req.method === 'broadcastTransaction') {
-      world.sent.push(ethers.Transaction.from(req.signedTransaction));
-      if (world.lost) throw new Error('socket hang up');
-      return ethers.Transaction.from(req.signedTransaction).hash;
+      const tx = ethers.Transaction.from(req.signedTransaction);
+      if (world.refuses?.(tx)) throw Object.assign(new Error('insufficient funds'), {code: 'INSUFFICIENT_FUNDS'});
+      world.sent.push(tx);
+      if (world.lost === true || world.lost === world.sent.length) throw new Error('socket hang up');
+      return tx.hash;
+    }
+    if (req.method === 'getTransactionReceipt') {
+      const status = (await world.onReceipt?.(world.sent.length)) ?? 1;
+      const tx = world.sent.find(t => t.hash === req.hash);
+      return {to: tx.to, from: tx.from, contractAddress: null, hash: tx.hash, index: 0, blockHash: ethers.ZeroHash, blockNumber: 100, logsBloom: '0x', gasUsed: 50000n, cumulativeGasUsed: 50000n, gasPrice: GWEI, type: 2, status, root: null, logs: []};
     }
     throw new Error(`no fake for ${req.method}`);
   }
@@ -87,7 +97,7 @@ beforeEach(() => {
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   resetChain();
   forgetUnclearForTests();
-  Object.assign(world, {balance: 10n ** 18n, gas: 21000n, maxFee: 20n * GWEI, base: 9n, sent: [], lost: false});
+  Object.assign(world, {balance: 10n ** 18n, gas: 21000n, maxFee: 20n * GWEI, base: 9n, sent: [], lost: false, onNonce: null, onReceipt: null, refuses: null});
   world.call = ({to, data}) => {
     if (to.toLowerCase() === TOKEN) return data.startsWith(token.getFunction('balanceOf').selector) ? ethers.zeroPadValue('0x01', 32) : ethers.zeroPadValue('0x01', 32);
     if (data.startsWith(bridge.getFunction('bridgeConverterActive').selector)) return ethers.zeroPadValue('0x01', 32);
@@ -195,24 +205,135 @@ describe('a fee from an older review', () => {
 });
 
 describe('a token over the bridge', () => {
-  it('a lock while the approval waits for its block: the transfer does not go out', async () => {
+  // The bridge lists `coin` as the currency vETH, so that a send of it arrives on Verus.
+  const overBridge = async (coin, amount) => {
     mockProviderHolder.currencies[VETH] = {fullyqualifiedname: 'USDX.vETH'};
     const call = world.call;
-    world.call = tx => (tx.data.startsWith(bridge.getFunction('getTokenList').selector) ? bridge.encodeFunctionResult('getTokenList(uint256,uint256)', [[tokenRow.map((v, i) => (i === 1 ? TOKEN : v))]]) : call(tx));
-    const target = sendTarget(usd, {[VETH]: [{destination: {currencyid: VETH, fullyqualifiedname: 'USDX.vETH'}, exportto: {currencyid: VERUS, fullyqualifiedname: 'VRSC'}, mapping: true, price: 1}]});
+    world.call = tx => {
+      if (tx.data.startsWith(bridge.getFunction('getTokenList').selector)) return bridge.encodeFunctionResult('getTokenList(uint256,uint256)', [[tokenRow.map((v, i) => (i === 1 ? coin.currency_id : v))]]);
+      return call({...tx, to: tx.to.toLowerCase() === coin.currency_id ? TOKEN : tx.to});
+    };
+    const key = {addresses: [WALLET.address], pubKey: '', encryptedPrivKey: 'x'};
+    patchAuth({activeAccount: {id: 'Main', accountHash: 'A', testnetOverrides: {}, keys: {[coin.id]: {erc20: key}}}});
+    const source = sourceOf(coin, 'erc20', '5000');
+    const target = sendTarget(source, {[VETH]: [{destination: {currencyid: VETH, fullyqualifiedname: 'USDX.vETH'}, exportto: {currencyid: VERUS, fullyqualifiedname: 'VRSC'}, mapping: true, price: 1}]});
     const network = target.networks.find(n => n.networkId === VERUS);
-    const review = await prepare({source: usd, target: network, route: network.routes[0], amount: '2', recipient: 'RTqQe58LSj2yr5CrwYFwcsAQ1edQwmrkUU'});
-    // The approval is in a block; the wallet was locked while it waited.
-    const wait = jest.spyOn(ethers.ContractTransactionResponse.prototype, 'wait').mockImplementation(async () => {
-      patchAuth({sessionEpoch: 2});
-      return {status: 1};
+    return {source, target: network, route: network.routes[0], amount, recipient: 'RTqQe58LSj2yr5CrwYFwcsAQ1edQwmrkUU'};
+  };
+  const withContract = address => ({...USD, id: address, currency_id: address});
+  const USDT = withContract('0xdac17f958d2ee523a2206206994597c13d831ec7');
+  const approved = tx => token.parseTransaction(tx).args[1];
+  const named = () => world.sent.map(tx => (tx.to === VERUS_BRIDGE_DELEGATOR_MAINNET_CONTRACT ? 'transfer' : token.parseTransaction(tx).name));
+
+  it('USDT: the review counts both approvals and the transfer', async () => {
+    const form = await overBridge(USDT, '2');
+    const review = await prepare(form);
+    expect((await submitReview(review, {confirm: yes})).status).toBe('sent');
+    expect(named()).toEqual(['approve', 'approve', 'transfer']);
+    expect(world.sent.slice(0, 2).map(approved)).toEqual([0n, 2000000n]);
+    const most = world.sent.reduce((sum, tx) => sum + tx.gasLimit * tx.maxFeePerGas, 0n);
+    expect(ethers.formatEther(most)).toBe(review.fees.find(f => f.kind === 'network').maximum);
+    // One wei less than all of it, with the bridge fee, is not enough.
+    world.balance = most + world.sent[2].value;
+    expect((await prepareReview(form)).problem).toBeUndefined();
+    world.balance -= 1n;
+    expect((await prepareReview(form)).problem).toMatchObject({kind: 'fee-funds'});
+  });
+
+  it('DAI: 1,000 with 18 decimals is approved in full', async () => {
+    const dai = {...withContract('0x6b175474e89094c44da98b954eedeac495271d0f'), decimals: 18};
+    const review = await prepare(await overBridge(dai, '1000'));
+    expect((await submitReview(review, {confirm: yes})).status).toBe('sent');
+    expect(named()).toEqual(['approve', 'transfer']);
+    expect(approved(world.sent[0])).toBe(1000n * 10n ** 18n);
+  });
+
+  describe('an approval that went out without the transfer is told as such', () => {
+    const wentThrough = {status: 'refused', again: true, problem: {kind: 'approval-sent', approval: 'confirmed', message: 'The token approval went through and cost a network fee, but the USDX was not sent.'}};
+
+    it('a lock while the approval waits for its block', async () => {
+      const review = await prepare(await overBridge(USD, '2'));
+      world.onReceipt = () => {
+        patchAuth({sessionEpoch: 2});
+        return 1;
+      };
+      const result = await submitReview(review, {confirm: yes});
+      expect(result).toMatchObject(wentThrough);
+      expect(result.problem).toMatchObject({cause: 'session', txids: [world.sent[0].hash]});
+      expect(named()).toEqual(['approve']);
+      // Six decimals for the token.
+      expect(approved(world.sent[0])).toBe(2000000n);
+    });
+
+    it('no connection after the approval: not unclear, because the transfer never went out', async () => {
+      const review = await prepare(await overBridge(USD, '2'));
+      let nonces = 0;
+      world.onNonce = () => {
+        nonces += 1;
+        if (nonces === 2) throw new Error('socket hang up');
+      };
+      expect(await submitReview(review, {confirm: yes})).toMatchObject(wentThrough);
+      expect(named()).toEqual(['approve']);
+    });
+
+    it('the network refuses the transfer', async () => {
+      const review = await prepare(await overBridge(USD, '2'));
+      world.refuses = tx => tx.to === VERUS_BRIDGE_DELEGATOR_MAINNET_CONTRACT;
+      expect(await submitReview(review, {confirm: yes})).toMatchObject({...wentThrough, problem: {...wentThrough.problem, cause: 'funds'}});
+    });
+
+    it('a lost answer to the approval itself', async () => {
+      const review = await prepare(await overBridge(USD, '2'));
+      world.lost = 1;
+      expect(await submitReview(review, {confirm: yes})).toMatchObject({status: 'refused', problem: {kind: 'approval-sent', approval: 'unclear', message: 'The token approval may have been sent and can cost a network fee. The USDX was not sent.'}});
+      expect(named()).toEqual(['approve']);
+    });
+
+    it('an approval that failed in its block', async () => {
+      const review = await prepare(await overBridge(USD, '2'));
+      world.onReceipt = () => 0;
+      expect(await submitReview(review, {confirm: yes})).toMatchObject({status: 'refused', problem: {kind: 'approval-sent', approval: 'failed', message: 'The token approval failed and cost a network fee. The USDX was not sent.'}});
+      expect(named()).toEqual(['approve']);
+    });
+
+    it('an approval that was refused cost nothing, and a lost transfer stays unclear', async () => {
+      world.refuses = () => true;
+      expect(await submitReview(await prepare(await overBridge(USD, '2')), {confirm: yes})).toMatchObject({status: 'refused', problem: {kind: 'funds'}});
+      world.refuses = null;
+      world.lost = 2;
+      expect(await submitReview(await prepare(await overBridge(USD, '3')), {confirm: yes})).toMatchObject({status: 'unclear'});
+      expect(named()).toEqual(['approve', 'transfer']);
+    });
+  });
+});
+
+describe('a lock while the nonce is looked up', () => {
+  const sign = () => jest.spyOn(ethers.Wallet.prototype, 'signTransaction');
+  const lock = () => patchAuth({sessionEpoch: 2});
+
+  it.each([
+    ['ETH', () => eth(), '0.06'],
+    ['a token', () => usd, '6'],
+  ])('%s: nothing is signed', async (_, sourceFor, amount) => {
+    const source = sourceFor();
+    const review = await prepare({source, ...ownNetworkSend(source), amount, recipient: SHOP});
+    const signed = sign();
+    world.onNonce = lock;
+    expect(await submitReview(review, {confirm: yes})).toMatchObject({status: 'refused', problem: {kind: 'session'}});
+    expect(signed).not.toHaveBeenCalled();
+    expect(world.sent).toHaveLength(0);
+  });
+
+  it('a lock during the signature: the signed payment is not sent', async () => {
+    const source = eth();
+    const review = await prepare({source, ...ownNetworkSend(source), amount: '0.07', recipient: SHOP});
+    const real = ethers.Wallet.prototype.signTransaction;
+    sign().mockImplementation(async function (tx) {
+      lock();
+      return real.call(this, tx);
     });
     expect(await submitReview(review, {confirm: yes})).toMatchObject({status: 'refused', problem: {kind: 'session'}});
-    wait.mockRestore();
-    expect(world.sent).toHaveLength(1);
-    expect(token.parseTransaction(world.sent[0])).toMatchObject({name: 'approve'});
-    // Six decimals for the token.
-    expect(token.parseTransaction(world.sent[0]).args[1]).toBe(2000000n);
+    expect(world.sent).toHaveLength(0);
   });
 });
 
@@ -236,12 +357,32 @@ describe('the bridge', () => {
     expect(tx.to).toBe(VERUS_BRIDGE_DELEGATOR_MAINNET_CONTRACT);
     // The amount and the bridge fee; the gas on top is the network fee of the review.
     expect(ethers.formatEther(tx.value)).toBe('0.103');
-    const gas = Number(ethers.formatEther(tx.gasLimit * tx.maxFeePerGas));
-    expect(Number(review.fees[1].amount)).toBeCloseTo(gas, 7);
+    expect(review.fees[1].maximum).toBe(ethers.formatEther(tx.gasLimit * tx.maxFeePerGas));
     const transfer = sentTransfer(tx);
     expect(transfer.currencyvalue.currency.toLowerCase()).toBe(hex(VETH));
     expect(transfer.currencyvalue.amount).toBe(10000000n);
     expect(transfer.destination.destinationaddress).toBe(`0x${fromBase58Check(RECIPIENT).hash.toString('hex')}`);
+  });
+
+  it('ETH MAX over the bridge: every wei of the fee stays in the wallet, and not more', async () => {
+    // A price that is no round number of 0.00000001 ETH.
+    world.maxFee = 20n * GWEI + 1n;
+    world.gas = 200003n;
+    const source = eth();
+    const network = sendTarget(source, {[VETH]: [vethPath]}).networks.find(n => n.networkId === VERUS);
+    const form = {source, target: network, route: network.routes[0], recipient: RECIPIENT};
+    const review = await prepare({...form, amount: '1'});
+    expect(review.pay.enteredText).toBe('1');
+    await submitReview(review, {confirm: yes});
+    const [tx] = world.sent;
+    const most = tx.value + tx.gasLimit * tx.maxFeePerGas;
+    expect(ethers.formatEther(tx.value - 3n * 10n ** 15n)).toBe(review.pay.amount);
+    expect(world.balance - most).toBeGreaterThanOrEqual(0n);
+    // The amount counts in 0.00000001: less than one of these stays behind.
+    expect(world.balance - most).toBeLessThan(10n ** 10n);
+    // One wei too little is not enough for this amount.
+    world.balance = most - 1n;
+    expect((await prepare({...form, amount: review.pay.amount})).pay.enteredText).toBe(review.pay.amount);
   });
 
   it('ETH to VRSC in one step: converts through the bridge basket', async () => {

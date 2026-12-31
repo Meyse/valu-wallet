@@ -19,6 +19,7 @@ const mockPrivate = {};
 jest.mock('react-native-verus', () => ({getSynchronizerInstance: async () => ({sendToAddress: (...a) => mockPrivate.send(...a)}), Tools: {}}));
 jest.mock('../../../../utils/api/channels/dlight/requests/getPrivateBalance', () => ({getPrivateBalance: async () => ({result: mockPrivate.balance})}));
 jest.mock('../../../../utils/keys', () => ({...jest.requireActual('../../../../utils/keys'), isDlightSpendingKey: () => false}));
+import {toBech32} from 'verus-typescript-primitives/dist/utils/sapling';
 import {address, ECPair, networks, Transaction} from 'bitgo-utxo-lib';
 import {coinsList} from '../../../../utils/CoinData/CoinsList';
 import {getParsedTransactionId} from '../../../../utils/api/channels/electrum/transactionId';
@@ -30,6 +31,7 @@ import {conversionTargets, ownNetworkSend} from '../routes';
 import {forgetUnclearForTests, prepareReview} from '../review';
 import {submitReview} from '../submit';
 
+const PRIVATE = toBech32('zs', Buffer.alloc(43, 7));
 const yes = async () => ({status: 'confirmed'});
 const verusSource = id => transferAssets(getState()).assets.find(a => a.id === id).ready[0];
 const prepare = async form => {
@@ -96,6 +98,26 @@ describe('Bitcoin', () => {
     expect(sent[0].outs[0].value).toBe(Math.round(Number(review.pay.amount) * 1e8));
   });
 
+  it('a change that is too small to exist is part of the fee that the review shows', async () => {
+    // 100,000 - 99,500 leaves 274 after 1 sat/vB: no node takes an output that small.
+    const review = await prepare(form({amount: '0.000995', feeChoice: {id: 'custom', fee: {feePerByte: 1}}}));
+    expect(review).toMatchObject({pay: {amount: '0.000995'}, fees: [{amount: '0.000005', maximum: '0.000005'}], total: [{amount: '0.001'}]});
+    expect((await submitReview(review, {confirm: yes})).status).toBe('sent');
+    expect(sent[0].outs.map(o => o.value)).toEqual([99500]);
+  });
+
+  it('a lock while a server is chosen for the broadcast: the signed payment stays here', async () => {
+    const review = await prepare(form());
+    mockElectrum.post = async (servers, method, data, toSkip, timeoutMs, beforeDispatch) => {
+      patchAuth({sessionEpoch: 2});
+      await beforeDispatch().catch(e => {
+        throw Object.assign(e, {requestDispatched: false});
+      });
+      throw new Error('it was sent');
+    };
+    expect(await submitReview(review, {confirm: yes})).toMatchObject({status: 'refused', problem: {kind: 'session'}});
+  });
+
   it('refused by the network, and too small an amount', async () => {
     mockElectrum.post = async () => ({result: null, error: {code: 1, message: 'the transaction was rejected by network rules.\n\nmin relay fee not met'}});
     expect(await submitReview(await prepare(form()), {confirm: yes})).toMatchObject({status: 'refused', problem: {kind: 'rejected'}});
@@ -104,7 +126,7 @@ describe('Bitcoin', () => {
 });
 
 describe('from the private address', () => {
-  const zs = `zs1${'q'.repeat(75)}`;
+  const zs = PRIVATE;
   const source = {coin: VRSCTEST, channel: 'dlight_private', address: 'zs1own', balance: '3', title: 'Private', card: {id: 'PRIVATE_WALLET', name: 'Private'}};
   beforeEach(() => {
     mockPrivate.balance = {confirmed: '3', pending: '0'};

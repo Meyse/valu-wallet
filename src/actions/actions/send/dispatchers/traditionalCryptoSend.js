@@ -214,7 +214,7 @@ export const traditionalCryptoSend = async (
       }
     }
   } catch (e) {
-    console.warn(e)
+    console.warn('A payment could not be prepared or sent.')
 
     if (e.message && e.message.includes("has no matching Script")) {
       throw new Error(`"${address}" is not a valid destination.`)

@@ -45,9 +45,27 @@ describe('the coin amount', () => {
   });
 
   it('switches the unit of the same entry', () => {
-    expect(switchUnit({text: '1000', fiat: false, rate: 0.22852, decimals: 8})).toEqual({text: '228.52', fiat: true});
+    expect(switchUnit({text: '1000', fiat: false, rate: 0.22852, decimals: 8})).toMatchObject({text: '228.52', fiat: true});
     expect(switchUnit({text: '', fiat: true, rate: 2, decimals: 8})).toEqual({text: '', fiat: false});
     expect(switchUnit({text: '1', fiat: false, rate: null, decimals: 8})).toBeNull();
+  });
+
+  it('a switch to money and back never changes the coin amount, until the user edits', () => {
+    const rate = 0.22852;
+    const check = entry => checkAmount({coin: VRSC, channel: 'vrpc.R.i', balance: '1', rate, ...entry});
+    const money = switchUnit({text: '1', fiat: false, rate, decimals: 8});
+    // $0.22852 shows as $0.23, which alone would be 1.0064 coins: more than the balance.
+    expect(money.text).toBe('0.23');
+    expect(check(money)).toMatchObject({amount: '1', valid: true, problem: null});
+    expect(check({...money, rate: 0.25})).toMatchObject({amount: '1', valid: true});
+    expect(switchUnit({...money, rate, decimals: 8})).toEqual({text: '1', fiat: false});
+    expect(check({...money, text: '0.2'})).toMatchObject({amount: '0.87519691', valid: true});
+    // So small that the money shows zero: still the same amount.
+    const dust = switchUnit({text: '0.001', fiat: false, rate, decimals: 8});
+    expect(dust.text).toBe('0');
+    expect(check(dust)).toMatchObject({amount: '0.001', valid: true});
+    // A route with fewer decimals cuts it.
+    expect(checkAmount({coin: ETH, channel: 'eth', balance: '1', rate, isConversion: true, ...switchUnit({text: '0.123456789', fiat: false, rate, decimals: 18})}).amount).toBe('0.12345678');
   });
 });
 
@@ -62,8 +80,13 @@ describe('MAX', () => {
   });
 
   it('writes fiat only when no fee depends on it, and never above the balance', () => {
-    expect(maximumEntry({maximum: {amount: '10.999', exact: false}, fiat: true, rate: '1'})).toEqual({text: '10.99', fiat: true});
+    expect(maximumEntry({maximum: {amount: '10.999', exact: false}, fiat: true, rate: '1'})).toMatchObject({text: '10.99', fiat: true});
     expect(maximumEntry({maximum: {amount: '4166.05', exact: true}, fiat: true, rate: '1'})).toEqual({text: '4166.05', fiat: false});
+  });
+
+  it('in money it is still the whole balance', () => {
+    const entry = maximumEntry({maximum: maximumAmount({coin: VRSC, balance: '10.999'}), fiat: true, rate: '1'});
+    expect(checkAmount({coin: VRSC, channel: 'vrpc.R.i', balance: '10.999', rate: '1', ...entry})).toMatchObject({amount: '10.999', valid: true});
   });
 });
 

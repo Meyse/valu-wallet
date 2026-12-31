@@ -98,7 +98,7 @@ export const lookUpRecipient = async (value, context) => {
   const shown = name ?? asked;
   if (response.result.status !== 'active') return invalid(text, `${shown} can’t receive funds right now.`);
   const address = wantsPrivate ? identity.privateaddress : identity.identityaddress;
-  if (!address) return invalid(text, `${shown} has no private address.`);
+  if (!address || (wantsPrivate && !isPrivateAddress(address))) return invalid(text, `${shown} has no private address.`);
   if (addressIsBlocked(address, blocklist)) return invalid(text, BLOCKED_ADDRESS_MESSAGE, PROBLEM.BLOCKED);
   return {state: RECIPIENT.VALID, text, address, name: wantsPrivate ? text : name, problem: null};
 };

@@ -85,22 +85,26 @@ export const maximumAmount = ({coin, balance, isConversion = false, isCrossChain
   return {amount: left.toFixed(), disabled: exportFeeLoading || !left.isGreaterThan(0), exact: fee != null};
 };
 
-// What MAX writes in the field: {text, fiat}. With a fee kept back the field goes to the coin, because a
-// rounded fiat amount could spend that fee.
+// A fiat text has two decimals, so it stands for many coin amounts. When it was made from a coin amount,
+// the entry has `kept`: {amount, text}, that exact amount and the text that stands for it. It counts for as
+// long as the field shows that text; the first edit ends it.
+const fiatEntry = (amount, text) => ({text, fiat: true, kept: {amount: new BigNumber(amount).toFixed(), text}});
+const keptAmount = ({text, fiat, kept}) => (fiat && kept && kept.text === text ? new BigNumber(kept.amount) : null);
+
+// What MAX writes in the field: {text, fiat, kept}. With a fee kept back the field goes to the coin,
+// because a rounded fiat amount could spend that fee.
 export const maximumEntry = ({maximum, fiat, rate}) =>
   fiat && rate != null && !maximum.exact
-    ? {text: new BigNumber(maximum.amount).multipliedBy(rate).decimalPlaces(FIAT_DECIMALS, BigNumber.ROUND_DOWN).toFixed(FIAT_DECIMALS), fiat: true}
+    ? fiatEntry(maximum.amount, new BigNumber(maximum.amount).multipliedBy(rate).decimalPlaces(FIAT_DECIMALS, BigNumber.ROUND_DOWN).toFixed(FIAT_DECIMALS))
     : {text: maximum.amount, fiat: false};
 
-// The other unit of the same entry: {text, fiat}. null without a price.
-export const switchUnit = ({text, fiat, rate, decimals}) => {
+// The other unit of the same entry: {text, fiat, kept}. null without a price. kept: of the entry before.
+export const switchUnit = ({text, fiat, rate, decimals, kept = null}) => {
   if (rate == null) return null;
-  const amount = coinAmount({text, fiat, rate, decimals});
+  const amount = keptAmount({text, fiat, kept}) ?? coinAmount({text, fiat, rate, decimals});
   if (!amount.isFinite() || amount.isZero()) return {text: '', fiat: !fiat};
-  return {
-    text: fiat ? amount.toFixed() : amount.multipliedBy(rate).decimalPlaces(FIAT_DECIMALS, BigNumber.ROUND_HALF_UP).toFixed(),
-    fiat: !fiat,
-  };
+  if (fiat) return {text: amount.toFixed(), fiat: false};
+  return fiatEntry(amount, amount.multipliedBy(rate).decimalPlaces(FIAT_DECIMALS, BigNumber.ROUND_HALF_UP).toFixed());
 };
 
 // The check of an entry. Returns:
@@ -108,7 +112,16 @@ export const switchUnit = ({text, fiat, rate, decimals}) => {
 //   sats     the same in units of 0.00000001, for the coins that count so
 //   valid    the page can go on
 //   problem  {kind, message}, or null. An empty or zero entry is not finished, so it has no problem.
-export const checkAmount = ({coin, channel, text, fiat = false, rate = null, balance, isConversion = false, isCrossChain = false, exportFee = null, exportFeeLoading = false, ticker = coin?.display_ticker}) => {
+// kept: of switchUnit or maximumEntry. While the field shows its text, its amount is the entry.
+export const checkAmount = ({kept = null, ...entry}) => {
+  const exact = keptAmount({text: entry.text, fiat: entry.fiat, kept});
+  if (!exact) return checkEntry(entry);
+  // Another route can count in fewer places: cut, never rounded up.
+  const decimals = amountDecimals(entry);
+  return checkEntry({...entry, text: exact.decimalPlaces(decimals, BigNumber.ROUND_DOWN).toFixed(), fiat: false});
+};
+
+const checkEntry = ({coin, channel, text, fiat = false, rate = null, balance, isConversion = false, isCrossChain = false, exportFee = null, exportFeeLoading = false, ticker = coin?.display_ticker}) => {
   const decimals = amountDecimals({coin, isConversion, isCrossChain});
   const entered = new BigNumber(plain(text) || 0);
   const amount = coinAmount({text, fiat, rate, decimals});

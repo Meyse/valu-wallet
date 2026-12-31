@@ -166,7 +166,8 @@ const verusFees = result => {
 // Ethereum to Verus: one amount of ETH in two parts. The fee of the bridge goes with the transfer, the gas
 // is a maximum. An ETH transfer carries the amount in the same value.
 const bridgeFees = (result, coin) => {
-  const total = satsToCoins(new BigNumber(result.validation.fees[ETH_CONTRACT_ADDRESS]));
+  // In wei: the most that the signed transactions can cost, to the last digit.
+  const total = new BigNumber(result.maxfeewei).shiftedBy(-18);
   const sent = result.approvalparams == null ? satsToCoins(new BigNumber(result.output.satoshis)) : new BigNumber(0);
   const bridge = new BigNumber(String(result.transferparams[1].value)).shiftedBy(-18).minus(sent);
   const gas = total.minus(bridge);

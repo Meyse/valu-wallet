@@ -3,7 +3,7 @@ import {
   ELECTRUM_AMBIGUOUS_BROADCAST_CODE,
   postElectrum,
 } from '../callCreators'
-import { getUnspentFormatted, verifyUtxos } from './getUnspent';
+import { getUnspentFormatted, NO_CONFIRMED_UTXOS_MESSAGE, verifyUtxos } from './getUnspent';
 import { getOneTransaction } from './getTransaction';
 import { maxSpendBalance, satsToCoins, coinsToSats, truncateDecimal } from '../../../../math'
 import coinSelect from 'coinselect';
@@ -267,6 +267,7 @@ export const pushTx = async (
   coinObj,
   _rawtx,
   reconciliationOptions = {},
+  beforeDispatch = null,
 ) => {
   const callType = 'pushtx'
   let serverList = coinObj.electrum_endpoints
@@ -310,7 +311,7 @@ export const pushTx = async (
   };
 
   try {
-    const response = await postElectrum(serverList, callType, data);
+    const response = await postElectrum(serverList, callType, data, undefined, undefined, beforeDispatch);
     const resultLooksLikeServerError =
       response?.result != null &&
       typeof response.result === "object" &&
@@ -420,7 +421,7 @@ export const txPreflight = (
     let firstServer;
 
     // Runs again without the inputs that "High" verification rejects.
-    const plan = async (utxoList, unshieldedFunds) => {
+    const plan = async (utxoList, unshieldedFunds, unproven = false) => {
         let value = submittedValue;
         let defaultFee = params.defaultFee ?? coinObj.fee;
 
@@ -532,6 +533,7 @@ export const txPreflight = (
                   rejected => rejected.txid === utxo.txid && rejected.vout === utxo.vout,
                 )),
                 unshieldedFunds.plus(checked.unshieldedFunds),
+                unproven || checked.unproven === true,
               );
             }
 
@@ -595,40 +597,12 @@ export const txPreflight = (
               // const _feeOverhead = outputs.length === 1 ? estimateTxSize(0, 1) * feeRate : 0;
               const _feeOverhead = 0;
 
-              if (__DEV__) {
-                console.log(
-                  `max interest to claim ${totalInterest} (${
-                    totalInterest * 0.00000001
-                  })`
-                );
-                console.log(`estimated fee overhead ${_feeOverhead}`);
-                console.log(
-                  `current change amount ${_change} (${
-                    _change * 0.00000001
-                  }), boosted change amount ${
-                    _change + (totalInterest - _feeOverhead)
-                  } (${
-                    (_change + (totalInterest - _feeOverhead)) * 0.00000001
-                  })`
-                );
-              }
-
               if (_maxSpendBalance.isEqualTo(value)) {
                 _change = Math.abs(totalInterest) - _change - _feeOverhead;
 
                 if (outputAddress === changeAddress) {
                   value = value.plus(BigNumber(_change));
                   _change = 0;
-                  if (__DEV__) {
-                    console.log(
-                      `send to self ${outputAddress} = ${changeAddress}`
-                    );
-                    console.log(
-                      `send to self old val ${value}, new val ${
-                        value + _change
-                      }`
-                    );
-                  }
                 }
               } else {
                 _change = _change + (Math.abs(totalInterest) - _feeOverhead);
@@ -643,7 +617,16 @@ export const txPreflight = (
 
               resolve(successObj);
             } else {
-              const plannedFee = btcFees ? fee : defaultFee;
+              // Nodes refuse a payment with an output below the dust limit. A change that small goes
+              // to the fee, which the review shows and the final send compares.
+              let dustChange = 0;
+              if (_change > 0 && transparentDustError(coinObj, 'electrum', satsToCoins(BigNumber(_change)))) {
+                dustChange = _change;
+                _change = 0;
+                outputs = outputs.slice(0, 1);
+              }
+
+              const plannedFee = BigNumber(btcFees ? fee : defaultFee).plus(dustChange);
               const claimedInterest =
                 network.coin === "komodo" || network.coin === "kmd"
                   ? totalInterest
@@ -660,7 +643,7 @@ export const txPreflight = (
                 coinObj.max_fee_rate_per_byte == null
                   ? DEFAULT_MAX_FEE_RATE_PER_BYTE
                   : coinObj.max_fee_rate_per_byte;
-              const maxAbsoluteFee = btcFees ? null : coinObj.fee;
+              const maxAbsoluteFee = btcFees || coinObj.fee == null ? null : BigNumber(coinObj.fee).plus(dustChange);
               const estimatedTransactionSize = estimateLegacyTransactionByteSize(
                 inputs.length,
                 _change > 0 ? 2 : 1,
@@ -730,6 +713,8 @@ export const txPreflight = (
               resolve(successObj);
             }
           }
+        } else if (unproven) {
+          throw new Error(NO_CONFIRMED_UTXOS_MESSAGE);
         } else {
           resolve({
             err: true,
@@ -800,6 +785,8 @@ export const sendRawTx = async (
     reconciliationOptions,
   );
 
+  if (params.beforeSend) await params.beforeSend({step: 'transfer', stage: 'sign'});
+
   // Rebuild from current inputs and sign. txPreflight refuses to sign unless
   // the rebuilt payment matches the reviewed address, value and fee.
   const preflight = await txPreflight(
@@ -812,9 +799,14 @@ export const sendRawTx = async (
   }
 
   const reviewed = preflight.result;
-  // The caller's last check, right before the broadcast. When it throws, nothing was sent.
-  if (params.beforeSend) await params.beforeSend({step: 'transfer'});
-  const sent = await pushTx(coinObj, reviewed.params.rawtx, reconciliationOptions);
+  // The caller's last check runs after the servers are chosen, right before the broadcast. When it throws,
+  // nothing was sent.
+  const sent = await pushTx(
+    coinObj,
+    reviewed.params.rawtx,
+    reconciliationOptions,
+    params.beforeSend ? () => params.beforeSend({step: 'transfer'}) : null,
+  );
 
   if (sent.err) {
     if (sent.ambiguousBroadcast === true && isTransactionId(sent.localTxid)) {

@@ -10,13 +10,14 @@ import {API_GET_BALANCES, API_GET_FIATPRICE, API_GET_TRANSACTIONS, DLIGHT_PRIVAT
 import {channelKind, isEthereumChannel, isVerusChannel} from './core';
 import {addConvertedCoin} from './convertedCoin';
 import {chosenFeeKind, feeFellBehind, loadFeeQuote} from './fees';
-import {COPY, problem, PROBLEM, sendProblem} from './problems';
+import {approvalProblem, COPY, problem, PROBLEM, sendProblem} from './problems';
 import {changesBetween, preparedOf, prepareReview, rememberUnclear} from './review';
 import {assertSession, sessionIsOpen} from './session';
 
 export const RESULT = Object.freeze({
   SENT: 'sent', // {txid}
-  // Nothing was sent. {problem, again}. again: true when this review is used up, prepare a new one.
+  // The payment was not sent. {problem, again}. again: true when this review is used up, prepare a new one.
+  // problem.kind PROBLEM.APPROVAL_SENT: an approval of the token did go out, and cost a fee.
   REFUSED: 'refused',
   // It may have been sent. {txid, problem}. Never offer to send it again: point to the history.
   UNCLEAR: 'unclear',
@@ -49,7 +50,9 @@ const publish = next => {
   listeners.forEach(l => l());
 };
 // {step, review, result}. step: null when nothing runs. result: the last one, until clearSubmission().
-export const getSubmission = () => current;
+// It belongs to the session that sent it: after a lock, a logout or a switch nobody sees it.
+export const getSubmission = (getState = store.getState) =>
+  current.review == null || sessionIsOpen(getState(), {...current.review.session, sessionScoped: true}) ? current : IDLE;
 export const subscribeSubmission = listener => {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -114,15 +117,18 @@ const broadcast = async (review, entry, getState) => {
   const kind = channelKind(channel);
   let handedOver = false;
   let stopped = false;
+  let approval = null;
   const guard = {
     requestContext: {sessionScope: {...session, sessionScoped: true}},
     // The last check, right before the network gets it. No other code of this app runs in between.
-    // It also runs before each approval of a token: those move no funds.
-    beforeSend: async ({step} = {}) => {
+    // Ethereum also asks before it signs (stage "sign"), and for each approval of a token: those move no
+    // funds.
+    beforeSend: async ({step, stage} = {}) => {
       if (stopped) throw Object.assign(new Error('Payment stopped before the broadcast.'), {ambiguousBroadcast: false});
       assertSession(getState(), session);
-      if (step === 'transfer') handedOver = true;
+      if (step === 'transfer' && stage !== 'sign') handedOver = true;
     },
+    onTokenApproval: next => (approval = next),
   };
   const run = entry.simple
     ? send(coin, account, review.to.address, new BigNumber(result.value), channel, {...params, ...result, ...guard})
@@ -130,6 +136,11 @@ const broadcast = async (review, entry, getState) => {
   // After the time limit nobody waits for it: a late error must not be an unhandled one.
   run.catch(() => {});
   const context = {ticker: review.pay.ticker};
+  // The coins did not go out. An approval that did has cost a fee: "nothing was sent" would be wrong.
+  const notSentResult = error => {
+    const cause = sendProblem(error, context);
+    return refused(approval ? approvalProblem(approval, cause, context) : cause, true);
+  };
   let timer;
   const limit = kind === DLIGHT_PRIVATE || (kind === ERC20 && !entry.simple) ? SLOW_SEND_LIMIT_MS : SEND_LIMIT_MS;
   try {
@@ -148,7 +159,7 @@ const broadcast = async (review, entry, getState) => {
       // Ethereum: after the handover only these two answers mean that nothing was sent.
       const said = /insufficient funds|rejected/i.test(error.message);
       if (answer.ambiguousBroadcast || (handedOver && isEthereumChannel(channel) && !said)) throw Object.assign(error, {ambiguousBroadcast: true});
-      return refused(sendProblem(error, context), true);
+      return notSentResult(error);
     }
     const txid = txidOf(answer?.result);
     // Every channel names the transaction that it sent. Without a name nobody knows what happened.
@@ -161,7 +172,7 @@ const broadcast = async (review, entry, getState) => {
   } catch (e) {
     const notSent = e?.code === 'SESSION_CHANGED' || e?.ambiguousBroadcast === false || e?.earlierBroadcastSent === true || !handedOver;
     if (e?.ambiguousBroadcast !== true && (notSent || (kind === DLIGHT_PRIVATE && PRIVATE_NOT_SENT.test(String(e?.message))))) {
-      return refused(sendProblem(e, context), true);
+      return notSentResult(e);
     }
     return {status: RESULT.UNCLEAR, txid: e?.txid ?? e?.localTxid ?? null, problem: problem('unclear', COPY.unclear)};
   } finally {

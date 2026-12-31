@@ -7,6 +7,9 @@ import BigNumber from 'bignumber.js'
 import { parseAndVerifyRawTransaction } from '../transactionId'
 import { getVerifiedParents } from '../../../../vrpc/verifiedParentTransaction'
 
+export const NO_CONFIRMED_UTXOS_MESSAGE =
+  "No confirmed UTXOs. If you just sent a transaction, try waiting a few minutes and sending again."
+
 export const getUnspent = (coinObj, activeUser) => {
   const callType = 'listunspent'
   let params = {}
@@ -36,7 +39,7 @@ export const getUnspent = (coinObj, activeUser) => {
       resolve(response)
     })
     .catch((err) => {
-      console.error(err)
+      console.warn('Could not read the unspent outputs of an address.')
       reject(err)
     })
   });
@@ -45,20 +48,23 @@ export const getUnspent = (coinObj, activeUser) => {
 /**
  * Lists the confirmed utxos of the active address with the values reported by the server. Nothing is verified
  * here: a transaction selects its inputs from this list and passes only those to verifyUtxos.
+ *
+ * Confirmed means: in a block, also the newest one. A server gives height 0 (or -1) for a transaction that is in
+ * no block. That one can still be replaced or dropped, and has no Merkle proof, so it never pays, at any level.
+ * The number of confirmations is not a rule here: the verification level decides how much proof an input needs.
  * @param {Object} coinObj The coin object for the coin being used for getUnspent. Includes coin servers and coin id.
  * @param {Object} activeUser The current active user object. Includes public address.
  */
 export const getUnspentFormatted = async (coinObj, activeUser) => {
   try {
     const getUnspentRes = await getUnspent(coinObj, activeUser)
-    const currentHeight = getUnspentRes.blockHeight
     const _utxoList = getUnspentRes.result
     let formattedUtxos = []
 
     if (!_utxoList.length) throw new Error("No valid UTXO")
 
     _utxoList.forEach((_utxoItem) => {
-      if(Number(currentHeight) - Number(_utxoItem.height) !== 0) {
+      if (Number(_utxoItem.height) > 0) {
         formattedUtxos.push({
           txid: _utxoItem["tx_hash"],
           vout: _utxoItem["tx_pos"],
@@ -68,7 +74,7 @@ export const getUnspentFormatted = async (coinObj, activeUser) => {
           reportedValueSats: _utxoItem.value,
           blockHeight: _utxoItem.height,
           interestSats: 0,
-          confirmed: Number(_utxoItem.height) === 0 ? false : true,
+          confirmed: true,
           verifiedMerkle: false,
           verifiedTxid: false,
           merkleRoot: null,
@@ -76,7 +82,7 @@ export const getUnspentFormatted = async (coinObj, activeUser) => {
       }
     })
 
-    if (formattedUtxos.length === 0) throw new Error("No confirmed UTXOs. If you just sent a transaction, try waiting a few minutes and sending again.")
+    if (formattedUtxos.length === 0) throw new Error(NO_CONFIRMED_UTXOS_MESSAGE)
 
     return {
       utxoList: formattedUtxos,
@@ -97,6 +103,7 @@ export const getUnspentFormatted = async (coinObj, activeUser) => {
  * session. (KMD interest is calculated from the locktime of the same transaction.) When true ("High"), a Merkle proof
  * for each utxo is also checked against its block header. The proof is requested from a different server than the one
  * that listed the utxos when the coin has one. Utxos without a matching proof are returned in `rejected`.
+ * `unproven` is true when no server had a proof for one of them: a server that is a block behind.
  * @param {Object} firstServer (Optional) The server that listed the utxos.
  */
 export const verifyUtxos = async (coinObj, utxos, verifyMerkle = false, firstServer) => {
@@ -152,7 +159,7 @@ export const verifyUtxos = async (coinObj, utxos, verifyMerkle = false, firstSer
     };
   })
 
-  if (!verifyMerkle) return { utxoList: verified, rejected: [], unshieldedFunds: BigNumber(0) }
+  if (!verifyMerkle) return { utxoList: verified, rejected: [], unproven: false, unshieldedFunds: BigNumber(0) }
 
   const toSkip =
     firstServer != null && coinObj.electrum_endpoints?.length > 1
@@ -174,7 +181,7 @@ export const verifyUtxos = async (coinObj, utxos, verifyMerkle = false, firstSer
     const merkle = await getProof(utxo)
 
     if (!merkle) {
-      throw new Error("Fatal mismatch error, no UTXO list found for verified merkle root. If you just sent a transaction, try waiting a few minutes and sending again.")
+      return { unproven: true }
     }
 
     if (!merkle.result || !merkle.result.root || !(Number(merkle.result.index) > 0)) {
@@ -203,13 +210,12 @@ export const verifyUtxos = async (coinObj, utxos, verifyMerkle = false, firstSer
 
     if (check.unshielded && coinObj.id === "VRSC") {
       unshieldedFunds = unshieldedFunds.plus(BigNumber(utxo.amountSats));
-    } else if (!check.unshielded && __DEV__) {
-      console.log("Couldnt verify UTXO merkle root, removing from inputs:")
-      console.log(utxo)
+    } else if (!check.unshielded) {
+      console.warn("An output without a matching Merkle proof is not used.")
     }
 
     rejected.push(utxo)
   })
 
-  return { utxoList, rejected, unshieldedFunds }
+  return { utxoList, rejected, unproven: checks.some(check => check.unproven), unshieldedFunds }
 }
