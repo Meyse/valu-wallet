@@ -120,7 +120,7 @@ const PER_PLATFORM = {sheetTall: '#1F1F1F'};
 // The white tile behind the real logo (Max, 2026-12-25: "make dark mode blue too").
 // The discs of the request sheets: new tokens of the approved mock-ups (Max, 2026-12-29); no dark value
 // of main changes.
-const DECIDED = {fillLogoTile: '#FFFFFF', discWarning: '#B56A12', discQuiet: '#6D6B76'};
+const DECIDED = {fillLogoTile: '#FFFFFF', discWarning: '#B56A12', discQuiet: '#6D6B76', segmentOn: '#5A5A5E'};
 
 it('the dark set has the values of main, and nothing else', () => {
   expect(palettes.dark.page).toEqual({...TOKENS, ...FROM_LITERALS, ...LIGHT_ONLY, ...PER_PLATFORM, ...DECIDED});

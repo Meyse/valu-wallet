@@ -5,6 +5,7 @@ import { decodeMemo } from "../memoUtils";
 import { RESERVE_TRANSFER_DESTINATION } from "verus-typescript-primitives";
 import { satsToCoins } from '../math'
 import { ETH } from "../constants/intervalConstants";
+import { paysReserveTransfer } from "../transactions/reserveTransfer";
 
 // Makes transaction objects from lightwalletd client resemble those from electrum,
 // for predictable, standard behaviour
@@ -175,5 +176,7 @@ export const standardizeVrpcTxObj = (transaction, coinObj, currHeight) => {
     height,
     timestamp: blocktime ? blocktime : timeEstimate,
     txid,
+    // A conversion or a transfer to another network: `address` has only the change.
+    ...(paysReserveTransfer(sent) ? {reserveTransfer: true} : {}),
   };
 };

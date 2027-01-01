@@ -33,6 +33,11 @@ const tokenOut = (currency, sats, to) =>
   Transaction.fromHex(smarttxs.createUnfundedCurrencyTransfer(TESTNET, [{currency, satoshis: String(sats), address: pkh(to)}], networks.verus, HEIGHT + 100), networks.verus).outs[0];
 
 export const chain = {};
+// The phone's biometry, for confirmUser.js. prompt: the system prompt; it gives the stored password, or throws. In a test file:
+//   jest.mock('../../../utils/keychain/keychain', () => ({getSupportedBiometryType: async () => ({biometry: true})}));
+//   jest.mock('../../../utils/keychain/biometrics', () => require('../payKit').mockBiometrics);
+export const phone = {prompt: jest.fn()};
+export const mockBiometrics = {getUnlockBiometricPassword: (...a) => phone.prompt(...a), isBiometricPasswordUnavailableError: () => false};
 const rpcError = (code, message) => Object.assign(new Error(message), {code});
 export const lostReply = () => Object.assign(new Error('timeout of 30000ms exceeded'), {isAxiosError: true, code: 'ECONNABORTED'});
 
@@ -194,12 +199,13 @@ const addressOf = d => (typeof d === 'string' ? d : d.getAddressString?.() ?? 'o
 // After resetWorld(): a chain at HEIGHT, and a profile with the coins VRSCTEST and gold on one address.
 export function resetChain({coins = [coinsList.VRSCTEST, TOKEN_COIN], extraWallets = {}} = {}) {
   Object.assign(chain, {parents: {}, definitions: [], utxos: [], spent: new Set(), spentBy: {}, txs: {}, offered: [], funded: 0, height: HEIGHT, blocks: null, overpay: 0, deltas: [], converters: [], convertersFail: false, price: 2, identities: [], onSend: null, lookupFails: false, asked: null});
+  phone.prompt.mockReset().mockResolvedValue({password: 'pw'});
   world.node = answers;
   // No answer from the cache of the app (balances: 5 seconds): the chain changes under the test.
   VrpcProvider.getLastNetworkResponseTime = () => 0;
   const account = accountOf('A');
   const keys = {addresses: [USER_ADDRESS], pubKey: '', encryptedPrivKey: 'x'};
-  patchAuth({activeAccount: {...account, keyDerivationVersion: 1, keys: Object.fromEntries(coins.map(c => [c.id, {vrpc: keys, [CHANNEL]: keys, ...extraWallets[c.id]?.keys}]))}});
+  patchAuth({activeAccount: {...account, biometry: true, keyDerivationVersion: 1, keys: Object.fromEntries(coins.map(c => [c.id, {vrpc: keys, [CHANNEL]: keys, ...extraWallets[c.id]?.keys}]))}});
   patchState({
     coins: {activeCoinsForUser: coins, activeCoinList: coins},
     coinMenus: {allSubWallets: Object.fromEntries(coins.map(c => [c.id, [wallet(c.id), ...(extraWallets[c.id]?.wallets ?? [])]]))},

@@ -2,6 +2,7 @@ import { electrumRequest, getBlockInfo, getOneTransaction } from '../callCreator
 import { TxDecoder, formatTx } from '../../../../crypto/txDecoder';
 import NULL_TX from '../../../../crypto/nullTx'
 import { networks } from 'bitgo-utxo-lib';
+import { parseAndVerifyRawTransaction } from '../transactionId';
 const Buffer = require('safe-buffer').Buffer;
 
 export const getOneTransactionList = (coinObj, activeUser, maxlength = 10) => {
@@ -34,6 +35,36 @@ export const getOneTransactionList = (coinObj, activeUser, maxlength = 10) => {
   });
 }
 
+// The history is read again and again after a send. The bytes behind a transaction id never change, so each parent
+// is read once in a session. An answer that failed, or that is another transaction, is not kept.
+const MAX_PARENTS = 500
+const parents = new Map()
+export const clearParents = () => parents.clear()
+
+const getParent = (coinObj, txid, network) => {
+  const key = `${coinObj.id}:${txid}`
+  if (parents.has(key)) return parents.get(key)
+
+  const forget = () => {
+    if (parents.get(key) === request) parents.delete(key)
+  }
+  const request = getOneTransaction(coinObj, txid).then(response => {
+    try {
+      parseAndVerifyRawTransaction(response?.result, txid, network)
+    } catch (e) {
+      forget()
+    }
+    return response
+  }, e => {
+    forget()
+    throw e
+  })
+
+  if (parents.size >= MAX_PARENTS) parents.delete(parents.keys().next().value)
+  parents.set(key, request)
+  return request
+}
+
 // TODO: Add getTransaction request headers to header
 export const getParsedTransactionList = (coinObj, activeUser, maxlength) => {
   let network = networks[coinObj.id.toLowerCase()] ? networks[coinObj.id.toLowerCase()] : networks['default']
@@ -61,7 +92,7 @@ export const getParsedTransactionList = (coinObj, activeUser, maxlength) => {
 
             if (_txid == NULL_TX.toString("hex")) {
               insPromises.push(null)
-            } else insPromises.push(getOneTransaction(coinObj, _txid.toString('hex')))
+            } else insPromises.push(getParent(coinObj, _txid, network))
           }
           
           getTransactionPromise = Promise.all(insPromises)
@@ -103,7 +134,8 @@ export const getParsedTransactionList = (coinObj, activeUser, maxlength) => {
         }
 
         consolidatedTxs.transactions.push(txObj)
-        blockInfoPromises.push(getBlockInfo(coinObj, txObj.height))
+        // -1 waits for its block, as 0 does. No server has a header for it, and an error here would end the whole list.
+        blockInfoPromises.push(getBlockInfo(coinObj, Math.max(0, txObj.height)))
       }
 
       
@@ -144,7 +176,9 @@ export const getParsedTransactionList = (coinObj, activeUser, maxlength) => {
         else error = true
       }
 
-      if (error) Alert.alert(`Error reading transaction list for ${coinObj.display_ticker}. This may indicate electrum server maintenence.`)
+      // This runs on every background refresh, so it only logs. Alert was
+      // never imported here, so the old alert threw and failed the whole list.
+      if (error) console.warn(`Could not read every ${coinObj.display_ticker} transaction. The electrum server may be in maintenance.`)
       
       resolve({...header, result: _parsedTxList})
     })

@@ -32,7 +32,7 @@ import BigNumber from 'bignumber.js';
 import { useSendWizard } from './SendWizardContext';
 import { CoinDirectory } from '../../utils/CoinData/CoinDirectory';
 import { RenderSquareCoinLogo } from '../../utils/CoinData/Graphics';
-import { getCurrencyDisplayName, getNetworkDisplayName } from './sendWizardDisplayInfo';
+import { getCurrencyDisplayName, getNetworkDisplayName, preparedAmount } from './sendWizardDisplayInfo';
 import GradientButton from '../../components/GradientButton';
 import AnimatedSuccessCheckmark from '../../components/AnimatedSuccessCheckmark';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
@@ -43,6 +43,7 @@ import { GENERAL, WYRE_SERVICE, USD, ETH, ERC20 } from '../../utils/constants/in
 const SendWizardSuccess = () => {
   const navigation = useNavigation();
   const { state, reset } = useSendWizard();
+  const { txResult } = state;
   const {
     sourceCoin,
     targetCurrency,
@@ -57,9 +58,8 @@ const SendWizardSuccess = () => {
     estimate,
     preflightResult,
     recipientAddress,
-    txResult,
     channel,
-  } = state;
+  } = state.submitted ?? state;
 
   // Copy feedback state
   const [copied, setCopied] = useState(false);
@@ -128,18 +128,7 @@ const SendWizardSuccess = () => {
   }, [preflightResult, estimate, viaOptions, via]);
 
   // Use adjusted amount from preflight when fees are deducted from the send amount
-  const displayAmount = useMemo(() => {
-    if (preflightResult?.output?.satoshis && preflightResult?.submittedsats) {
-      const submitted = BigNumber(preflightResult.submittedsats);
-      const actual = BigNumber(preflightResult.output.satoshis);
-      
-      if (!submitted.isEqualTo(actual)) {
-        // Amount was adjusted - show the actual amount that will be sent
-        return satsToCoins(actual).toString();
-      }
-    }
-    return amount;
-  }, [preflightResult, amount]);
+  const displayAmount = useMemo(() => preparedAmount(preflightResult, amount), [preflightResult, amount]);
 
   // Calculate fiat display for amount
   const amountFiatDisplay = useMemo(() => {

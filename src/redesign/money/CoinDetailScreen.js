@@ -1,9 +1,10 @@
 // Coin detail (approved Money mockup, screen 3; Figma has no frame for it): header with the coin's
 // fiat total, amount, "In N addresses" (read-only sheet "Where your <coin> is"), pending line and the
 // "Bridged from Ethereum" pill, the coin chart, the actions on one row (Receive opens the Receive
-// sheet for this coin; the others are not tappable yet), and the coin's transactions. A row opens
-// the transaction's details (TxSheet.js).
-import React, {useRef, useState} from 'react';
+// sheet for this coin; Send and Convert open transfer/ with it), and the coin's transactions. A row opens
+// the transaction's details (TxSheet.js). Before its launch a coin has "Convert at launch" in place of the
+// chart and the actions (transfer/LaunchPanel.js).
+import React, {useEffect, useRef, useState} from 'react';
 import {FlatList, Platform, Pressable, View, useWindowDimensions} from 'react-native';
 import {Text, stackStyles, useStacked} from '../components/Text';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -13,11 +14,16 @@ import {formatCrypto} from '../logic/balances';
 import {fonts, type} from '../theme/tokens';
 import {themedStyles, useColors} from '../theme/theme';
 import {ActionRow, BalanceBlock, BarChart, useChartPoint, CoinAvatar, MoneyIcon, RangeRow, chartWidth} from './parts';
-import {fiatText, flatSeries, fundedPlaces, sampleSeries, scrubLabel, txTime} from './moneyLogic';
+import {fiatText, flatSeries, fundedPlaces, sampleSeries, scrubLabel, STATUS_TEXT, txTime} from './moneyLogic';
 import {useSampleChart} from './moneyPreview';
 import {useCoinDetail} from './useMoneyData';
 import ReceiveSheet from './ReceiveSheet';
 import TxSheet from './TxSheet';
+import {useAfterDismiss} from '../components/useAfterDismiss';
+import {MODE, useTransferAvailability} from '../transfer/engine';
+import LaunchPanel, {useLaunch} from '../transfer/LaunchPanel';
+import NothingSheet from '../transfer/NothingSheet';
+import {openTransfer, transferRuns} from '../transfer/openTransfer';
 import {pressedStyle, rippleClip, useRipples} from '../components/press';
 
 // Sell exists for USDC on Verus only (the Valu off-ramp sells vUSDC.vETH).
@@ -27,6 +33,9 @@ const SELLS = new Set(['vUSDC.vETH']);
 // fill, so the list ends under the top bar; a row or the "Transactions" heading under the arrow
 // was not readable.
 const BAR_COVERS = Platform.OS === 'ios';
+
+// On a narrower window half a row is too little for "Conversion", or for an amount with 8 decimals and its coin.
+const SIDE_BY_SIDE_WIDTH = 390;
 
 const placesLabel = n => `In ${n} ${n === 1 ? 'address' : 'addresses'}`;
 
@@ -81,27 +90,36 @@ function TxRow({tx, detail, first, last, onPress}) {
   const otherCurrency = tx.ticker != null && tx.ticker !== detail.ticker;
   const fiat = detail.rate != null && !otherCurrency ? tx.amount.multipliedBy(detail.rate) : null;
   const incoming = tx.kind === 'received' || tx.kind === 'interest';
-  const icon = incoming ? 'txIn' : tx.kind === 'self' ? 'txFee' : 'txOut';
+  const icon = incoming ? 'txIn' : tx.kind === 'self' || tx.label === 'Network fee' ? 'txFee' : 'txOut';
   const time = txTime(tx.timestamp);
   const amount = detail.showBalance ? `${tx.sign}${formatCrypto(tx.amount)} ${tx.ticker ?? detail.ticker}` : '***';
-  // Large system text: the amount under the title, so neither column is too narrow for a word.
-  // The default size keeps the three parts side by side in the row (as before).
-  const stacked = useStacked();
+  // Large system text or a narrow phone: the amount under the title, so neither column is too narrow for a word.
+  // Else the three parts are side by side in the row.
+  const {width} = useWindowDimensions();
+  const largeText = useStacked();
+  const stacked = largeText || width < SIDE_BY_SIDE_WIDTH;
+  // The row says what it is as soon as the chain does. A conversion has a line for its coin and its receiver (conversionRows.js).
+  const {onRow} = detail;
+  useEffect(() => {
+    if (tx.transfer) onRow?.(tx);
+  }, [tx, onRow]);
+  const waits = tx.pending ? STATUS_TEXT.pending : tx.status === 'block' ? STATUS_TEXT.block : null;
   const mid = (
     <View style={[styles.txMid, stacked && stackStyles.part]}>
-      <Text style={[type.label, styles.white]} numberOfLines={1}>
+      <Text style={[type.label, styles.white]} numberOfLines={tx.transfer ? 3 : 1}>
         {tx.title}
       </Text>
+      {tx.sub ? <Text style={[styles.small, styles.quiet]}>{tx.sub}</Text> : null}
       {time ? <Text style={[styles.small, styles.quiet]}>{time}</Text> : null}
     </View>
   );
   const right = (
     <View style={[styles.txRight, stacked && [stackStyles.part, stackStyles.start]]}>
-      <Text style={[styles.smallStrong, {color: incoming ? colors.successSoft : colors.text}]} numberOfLines={1}>
+      <Text style={[styles.smallStrong, {color: incoming ? colors.successSoft : colors.text}]} numberOfLines={stacked ? undefined : 1}>
         {amount}
       </Text>
-      {tx.pending ? (
-        <Text style={[styles.smallStrong, {color: colors.highlight}]}>Pending</Text>
+      {waits ? (
+        <Text style={[styles.smallStrong, {color: colors.highlight}]}>{waits}</Text>
       ) : otherCurrency ? null : (
         <Text style={[styles.small, styles.quiet]}>{detail.showBalance ? fiatText(detail.symbol, fiat) : '***'}</Text>
       )}
@@ -111,7 +129,7 @@ function TxRow({tx, detail, first, last, onPress}) {
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={[tx.title, time, amount, tx.pending ? 'Pending' : null].filter(Boolean).join(', ')}
+      accessibilityLabel={[tx.spoken ?? tx.title, time, amount, waits].filter(Boolean).join(', ')}
       accessibilityHint="Shows the details"
       testID="money-tx-row"
       android_ripple={RIPPLE}
@@ -176,6 +194,11 @@ export default function CoinDetailScreen({navigation, route}) {
   const [txOpen, setTxOpen] = useState(false);
   const [txPicked, setTxPicked] = useState(null);
   const root = useRef(null);
+  const launch = useLaunch(detail?.coin);
+  const can = useTransferAvailability({coinId: route.params?.coinId});
+  // null, or the side that has nothing to use: MODE.SEND or MODE.CONVERT. It stays while its sheet slides away.
+  const [nothing, setNothing] = useState({open: false, mode: MODE.SEND});
+  const next = useAfterDismiss();
 
   if (!detail) {
     return (
@@ -193,7 +216,11 @@ export default function CoinDetailScreen({navigation, route}) {
   const series = sample && showBalance && hasValue ? sampleSeries(range, fiatTotal.toNumber()) : flatSeries();
   const scrub = point.shown >= 0 && series.values ? {label: scrubLabel(range, point.shown), value: series.values[point.shown]} : null;
   const amount = !showBalance ? '***' : scrub ? fiatText(detail.symbol, scrub.value) : fiatText(detail.symbol, fiatTotal);
-  const actions = ['receive', 'transfer', 'convert', ...(SELLS.has(detail.ticker) ? ['sell'] : [])];
+  const actions = ['receive', 'send', 'convert', ...(SELLS.has(detail.ticker) ? ['sell'] : [])];
+  const transfer = mode => {
+    if ((mode === MODE.SEND ? can.canSend : can.canConvert) || transferRuns()) openTransfer(navigation, {mode, coinId: detail.coin.id});
+    else setNothing({open: true, mode});
+  };
   const pending = showBalance && detail.pending?.isGreaterThan(0) ? detail.pending : null;
   // The newest data of the open transaction (a pending one confirms while the sheet shows).
   const txShown = txPicked ? (detail.transactions.find(tx => tx.key === txPicked.key) ?? txPicked) : null;
@@ -257,6 +284,15 @@ export default function CoinDetailScreen({navigation, route}) {
                   </View>
                 ) : null}
               </View>
+              {launch ? (
+                <LaunchPanel
+                  coin={detail.coin}
+                  launch={launch}
+                  hidden={!showBalance}
+                  onConvert={() => openTransfer(navigation, {mode: MODE.CONVERT, targetCurrencyId: launch.currencyId, payWith: launch.accepted})}
+                />
+              ) : (
+              <>
               <View style={styles.chart}>
                 <BarChart
                   series={series}
@@ -273,8 +309,10 @@ export default function CoinDetailScreen({navigation, route}) {
                 <RangeRow value={range} onChange={setRange} testID="money-coin-range" />
               </View>
               <View style={styles.actions}>
-                <ActionRow kinds={actions} handlers={{receive: () => setReceiveOpen(true)}} testID="money-coin-action" />
+                <ActionRow kinds={actions} handlers={{receive: () => setReceiveOpen(true), send: () => transfer(MODE.SEND), convert: () => transfer(MODE.CONVERT)}} testID="money-coin-action" />
               </View>
+              </>
+              )}
               <Text style={[type.label, styles.white, styles.h2]} accessibilityRole="header">
                 Transactions
               </Text>
@@ -295,6 +333,18 @@ export default function CoinDetailScreen({navigation, route}) {
         <PlacesSheet visible={placesOpen} onClose={() => setPlacesOpen(false)} detail={detail} places={places} />
         <TxSheet visible={txOpen} onClose={() => setTxOpen(false)} tx={txShown} detail={detail} />
         <ReceiveSheet visible={receiveOpen} onClose={() => setReceiveOpen(false)} coinId={detail.coin.id} />
+        <NothingSheet
+          visible={nothing.open}
+          convert={nothing.mode === MODE.CONVERT}
+          reason={can.reason ?? 'none'}
+          ticker={detail.ticker}
+          onClose={() => setNothing(n => ({...n, open: false}))}
+          onDismiss={() => next.dismissed('nothing')}
+          onReceive={() => {
+            setNothing(n => ({...n, open: false}));
+            next.after('nothing', () => setReceiveOpen(true));
+          }}
+        />
       </View>
     </BackdropSourceContext.Provider>
   );
@@ -327,7 +377,7 @@ const useStyles = themedStyles(colors => ({
   tx: {flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 14},
   divider: {borderBottomWidth: 1, borderBottomColor: colors.borderSubtle},
   txIcon: {width: 40, height: 40, borderRadius: 20, backgroundColor: colors.fillIconButton, alignItems: 'center', justifyContent: 'center'},
-  // Large text: the title above the amount, next to the icon.
+  // Large text or a narrow phone: the title above the amount, next to the icon.
   txPair: {flex: 1, minWidth: 0},
   txPairStacked: {flexDirection: 'column', alignItems: 'flex-start', gap: 4},
   txMid: {flex: 1, minWidth: 0},

@@ -14,22 +14,25 @@ import {formatCrypto} from '../logic/balances';
 import {type} from '../theme/tokens';
 import {themedStyles, useColors} from '../theme/theme';
 import {CoinAvatar, MoneyIcon} from './parts';
-import {explorerUrl, fiatText, txDateTime, txSides} from './moneyLogic';
+import {explorerUrl, fiatText, STATUS_TEXT, txDateTime, txSides} from './moneyLogic';
 import {ExplorerRow, TxRow, txidRow} from './TxRows';
 
 function StatusBadge({status}) {
   const colors = useColors();
   const styles = useStyles();
-  const pending = status === 'pending';
+  const pending = status !== 'confirmed';
   return (
     <View style={[styles.badge, {backgroundColor: pending ? colors.fillPending : colors.fillConfirmed}]} testID="money-tx-sheet-status">
       <MoneyIcon name={pending ? 'statusPending' : 'statusOk'} />
-      <Text style={[type.labelSmall, {color: pending ? colors.highlight : colors.successSoft}]}>{pending ? 'Pending' : 'Confirmed'}</Text>
+      <Text style={[type.labelSmall, {color: pending ? colors.highlight : colors.successSoft}]}>{STATUS_TEXT[status]}</Text>
     </View>
   );
 }
 
 // tx: a row of coinTransactions (moneyLogic.js). detail: the coin detail (useCoinDetail).
+// A payment that was sent just now (transfer/DoneHost.js) and a conversion in the history (conversionRows.js) add: tx.gets (what a conversion gives, in place of
+// the value), tx.facts (rows {id, label, value} after To), tx.note (a line at the end), tx.fees (rows
+// {id, label, value}, in place of tx.fee) and tx.amountText: the amounts as its review showed them, to the last digit.
 export default function TxSheet({visible, onClose, tx, detail}) {
   const colors = useColors('sheet');
   const styles = useStyles('sheet');
@@ -60,7 +63,8 @@ export default function TxSheet({visible, onClose, tx, detail}) {
   const rows = [
     ...side('From', from, own === 'from'),
     ...side('To', to, own === 'to'),
-    tx.fee ? {id: 'fee', label: 'Network fee', value: hidden ? '***' : `${formatCrypto(tx.fee)} ${tx.feeTicker ?? detail.ticker}`} : null,
+    ...(tx.facts ?? []),
+    ...(tx.fees ?? (tx.fee ? [{id: 'fee', label: 'Network fee', value: `${formatCrypto(tx.fee)} ${tx.feeTicker ?? detail.ticker}`}] : [])).map(f => (hidden ? {...f, value: '***'} : f)),
     tx.memo ? {id: 'message', label: 'Message', value: tx.memo, copy: tx.memo, copyLabel: 'message'} : null,
     tx.txid ? {id: 'txid', ...txidRow(tx.txid)} : null,
   ].filter(Boolean);
@@ -81,15 +85,16 @@ export default function TxSheet({visible, onClose, tx, detail}) {
           {priced ? <CoinAvatar coin={detail.coin} size={40} ringColor={colors.sheet} /> : null}
           <Text style={[type.body, styles.quiet, !stacked && styles.amountLabel]}>{tx.label}</Text>
           <View style={[styles.amountRight, stacked && styles.amountRightStacked]}>
-            <Text style={[type.titleSmall, {color: incoming ? colors.successSoft : colors.text}]} testID="money-tx-sheet-amount">
-              {hidden ? '***' : `${tx.sign}${formatCrypto(tx.amount)} ${ticker}`}
+            <Text selectable={!hidden} style={[type.titleSmall, {color: incoming ? colors.successSoft : colors.text}]} testID="money-tx-sheet-amount">
+              {hidden ? '***' : `${tx.sign}${tx.amountText ?? formatCrypto(tx.amount)} ${ticker}`}
             </Text>
-            {priced ? <Text style={[type.body, styles.quiet]}>{hidden ? '***' : fiatText(detail.symbol, fiat)}</Text> : null}
+            {tx.gets ? <Text style={[type.body, styles.quiet, !stacked && styles.gets]}>{hidden ? '***' : tx.gets}</Text> : priced && (hidden || fiat) ? <Text style={[type.body, styles.quiet]}>{hidden ? '***' : fiatText(detail.symbol, fiat)}</Text> : null}
           </View>
         </View>
         {rows.map(({id, ...row}) => (
           <TxRow key={id} {...row} testID={`money-tx-sheet-${id}`} />
         ))}
+        {tx.note ? <Text style={[type.body, styles.quiet, styles.note]}>{tx.note}</Text> : null}
         <ExplorerRow url={url} testID="money-tx-sheet-explorer" />
       </SheetScroll>
     </SheetFrame>
@@ -118,6 +123,9 @@ const useStyles = themedStyles(colors => ({
     borderBottomWidth: 1,
     borderColor: colors.borderSubtle,
   },
-  amountLabel: {flex: 1},
+  // The label keeps its line; a long amount next to it wraps.
+  amountLabel: {flexGrow: 1},
   amountRight: {alignItems: 'flex-end', gap: 2, flexShrink: 1},
+  gets: {textAlign: 'right'},
+  note: {paddingTop: 12},
 }));

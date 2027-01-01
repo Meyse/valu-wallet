@@ -63,6 +63,8 @@
   "CONTRACT_DEFINITION_STORAGE_INTERNAL_KEY": "ethereumContractDefinitions",
   "DEEPLINK_STORAGE_INTERNAL_KEY": "pendingDeeplinks",
   "ADDRESS_BOOK_STORAGE_INTERNAL_KEY": "addressBook",
+  "UNCLEAR_PAYMENTS_STORAGE_INTERNAL_KEY": "unclearPayments",
+  "CONVERSIONS_STORAGE_INTERNAL_KEY": "conversions",
 
   "WYRE_ACCESSIBLE": true,
 

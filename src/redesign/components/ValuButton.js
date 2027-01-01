@@ -14,6 +14,7 @@ import {useCountAsActionsLink} from './bottomActions';
 // 'subtle' (dark fill, thin light outline, white label: the second button of every pair, in a sheet
 // and on Welcome; DESIGN.md "Sheet and alert"),
 // 'danger' (red #FF6B6B fill, dark label: "Remove account", Paper R1)
+// busyLabel: words next to the spinner while `loading` ("Sending…").
 // Heights (minimum) of the filled button and of the text button's touch area. Sheet.js places its
 // buttons by them.
 export const BUTTON_HEIGHT = 50;
@@ -26,6 +27,7 @@ export default function ValuButton({
   variant = 'primary',
   disabled = false,
   loading = false,
+  busyLabel,
   style,
   testID,
   accessibilityHint,
@@ -51,7 +53,7 @@ export default function ValuButton({
       testID={testID}
       onPress={off ? undefined : onPress}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityLabel={(loading ? busyLabel : null) ?? accessibilityLabel ?? label}
       accessibilityState={{disabled: off, busy: loading}}
       accessibilityHint={accessibilityHint}
       hitSlop={hitSlop}
@@ -70,7 +72,10 @@ export default function ValuButton({
       ]}>
       <View style={styles.inner}>
         {loading ? (
-          <ActivityIndicator color={textColor} />
+          <>
+            <ActivityIndicator color={textColor} />
+            {busyLabel ? <Text style={[type.button, styles.label, {color: textColor}]}>{busyLabel}</Text> : null}
+          </>
         ) : (
           <>
             {icon}

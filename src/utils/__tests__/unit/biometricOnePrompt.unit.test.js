@@ -110,6 +110,10 @@ describe('Android onboarding: one biometric prompt', () => {
 
     // The vault opens with the key of the prompt (the next unlock).
     expect(await getUnlockBiometricPassword('profileHash', 'Unlock')).toEqual({password: 'pw', shared: true});
+    expect(native.getEnrollmentBoundCredential).toHaveBeenLastCalledWith('Authenticate to retrieve password');
+    // A payment says what the prompt is for.
+    await getUnlockBiometricPassword('profileHash', 'Unlock', {androidPrompt: 'Confirm the payment'});
+    expect(native.getEnrollmentBoundCredential).toHaveBeenLastCalledWith('Confirm the payment');
   });
 
   it('a phone with the vault of another profile: the key is kept and the earlier entry stays readable', async () => {

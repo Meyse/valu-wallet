@@ -389,14 +389,17 @@ export const formatTx = (transactionObj, targetAddress, network) => {
         }
       }
 
+      // Electrum: 0 waits for its block, -1 waits with a parent that also waits.
+      const confirmed = Number(transactionObj.height) > 0
+
       const _parsedTx = {
         network: txOutDecoded.network,
         format: txOutDecoded.format,
         inputs: txInputs,
         outputs: txOutDecoded.outputs,
         height: transactionObj.height,
-        timestamp: Number(transactionObj.height) === 0 ? Math.floor(Date.now() / 1000) : transactionObj.timestamp,
-        confirmed: Number(transactionObj.height) === 0 ? false : true,
+        timestamp: confirmed ? transactionObj.timestamp : Math.floor(Date.now() / 1000),
+        confirmed,
       }
 
       let formattedTx = parseTransactionAddresses(_parsedTx, targetAddress, network.coin, false)

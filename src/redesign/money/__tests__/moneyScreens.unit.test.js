@@ -1,4 +1,4 @@
-// Of the Money tab cards and the coin actions only Receive responds: it opens the Receive sheet. The
+// Receive opens the Receive sheet; Transfer, Send and Convert open the transfer sheet; Buy and Sell do not respond. The
 // coin actions sit on one row. The coin screen counts the places with funds, lists them in its
 // sheet, and shows the empty transaction state. Wallet data, logos, the sheet chrome, the Receive
 // sheet and the top bar are stubbed.
@@ -35,6 +35,15 @@ jest.mock('../ReceiveSheet', () => {
   const {View} = require('react-native');
   return ({visible, coinId}) => (visible ? <View testID="receive-sheet-stub" coinId={coinId ?? null} /> : null);
 });
+const mockCan = {canSend: true, canConvert: true, reason: null};
+jest.mock('../../transfer/engine', () => ({MODE: {SEND: 'send', CONVERT: 'convert'}, useTransferAvailability: () => mockCan}));
+const mockOpen = jest.fn();
+jest.mock('../../transfer/openTransfer', () => ({openTransfer: (...a) => mockOpen(...a), transferRuns: () => false}));
+jest.mock('../../transfer/LaunchPanel', () => ({__esModule: true, default: () => null, useLaunch: () => null}));
+jest.mock('../../transfer/NothingSheet', () => {
+  const {View} = require('react-native');
+  return ({visible}) => (visible ? <View testID="nothing-stub" /> : null);
+});
 jest.mock('../moneyPreview', () => ({useSampleChart: () => false}));
 jest.mock('../useMoneyData', () => ({
   useMoneyOverview: () => ({assets: [], total: new (require('bignumber.js'))(0), symbol: '$', showBalance: true}),
@@ -50,7 +59,7 @@ const texts = tree =>
   tree.root.findAllByType(Text).map(t => [].concat(t.props.children).filter(c => typeof c === 'string').join(''));
 const nav = {navigate: jest.fn(), goBack: jest.fn()};
 
-it('Money tab: Total Balance, See details, four Figma cards; only Receive responds and opens Receive', () => {
+it('Money tab: Total Balance, See details, four Figma cards; Receive and Transfer open their sheets', () => {
   let tree;
   act(() => {
     tree = create(<MoneyScreen navigation={nav} />);
@@ -63,14 +72,14 @@ it('Money tab: Total Balance, See details, four Figma cards; only Receive respon
       'Receive',
       'Get your personal QR code to receive Verus',
       'Transfer',
-      'Send Verus to another wallet user',
+      'Send or convert your coins',
       'Buy',
       'Purchase Verus from our trusted exchange',
       'Sell',
       'Cash out in your preferred currency',
     ]),
   );
-  for (const kind of ['transfer', 'buy', 'sell']) {
+  for (const kind of ['buy', 'sell']) {
     const card = tree.root.findByProps({testID: `money-action-${kind}`});
     expect(card.props.onPress).toBeUndefined();
     expect(card.findAll(n => typeof n.props.onPress === 'function')).toHaveLength(0);
@@ -79,6 +88,16 @@ it('Money tab: Total Balance, See details, four Figma cards; only Receive respon
   act(() => tree.root.findByProps({testID: 'money-action-receive'}).props.onPress());
   // No coin: the sheet starts with the asset choice.
   expect(tree.root.findByProps({testID: 'receive-sheet-stub'}).props.coinId).toBeNull();
+  act(() => tree.root.findByProps({testID: 'money-action-transfer'}).props.onPress());
+  expect(mockOpen).toHaveBeenCalledWith(nav);
+  // Nothing to send: the sheet that says so.
+  mockOpen.mockClear();
+  Object.assign(mockCan, {canSend: false, canConvert: false, reason: 'empty'});
+  act(() => tree.update(<MoneyScreen navigation={{...nav}} />));
+  act(() => tree.root.findByProps({testID: 'money-action-transfer'}).props.onPress());
+  expect(mockOpen).not.toHaveBeenCalled();
+  expect(tree.root.findAllByProps({testID: 'nothing-stub'}).length).toBeGreaterThan(0);
+  Object.assign(mockCan, {canSend: true, canConvert: true, reason: null});
   act(() => tree.root.findByProps({testID: 'money-see-details'}).props.onPress());
   expect(nav.navigate).toHaveBeenCalledWith('RedesignMoneyDetails');
   act(() => tree.unmount());
@@ -114,9 +133,9 @@ it('coin detail: "In 2 addresses" opens the places, actions on one row, Receive 
   const row = tree.root.findAllByProps({testID: 'money-coin-action'}).pop();
   expect(row.props.style).toEqual(expect.objectContaining({flexDirection: 'row'}));
   expect(row.children.map(cell => cell.props.style)).toEqual([{flex: 1}, {flex: 1}, {flex: 1}]);
-  for (const kind of ['transfer', 'convert']) {
-    const card = tree.root.findByProps({testID: `money-coin-action-${kind}`});
-    expect(card.findAll(n => typeof n.props.onPress === 'function')).toHaveLength(0);
+  for (const kind of ['send', 'convert']) {
+    act(() => tree.root.findByProps({testID: `money-coin-action-${kind}`}).props.onPress());
+    expect(mockOpen).toHaveBeenLastCalledWith(nav, {mode: kind, coinId: 'VRSCTEST'});
   }
   expect(tree.root.findAllByProps({testID: 'money-coin-action-sell'})).toHaveLength(0);
   act(() => tree.root.findByProps({testID: 'money-coin-action-receive'}).props.onPress());
@@ -152,7 +171,7 @@ it('coin detail of USDC on Verus: four actions, Sell included, in four equal col
   });
   const row = tree.root.findAllByProps({testID: 'money-coin-action'}).pop();
   expect(row.children.map(cell => cell.props.style)).toEqual([{flex: 1}, {flex: 1}, {flex: 1}, {flex: 1}]);
-  expect(texts(tree)).toEqual(expect.arrayContaining(['Receive', 'Transfer', 'Convert', 'Sell']));
+  expect(texts(tree)).toEqual(expect.arrayContaining(['Receive', 'Send', 'Convert', 'Sell']));
   act(() => tree.unmount());
 });
 
@@ -197,8 +216,8 @@ it('coin detail: a transaction row opens its details; an address copies; the exp
     'Confirmed',
     '?', // the coin mark (the logos are stubbed)
     'You sent',
+    // No price: no value, never a zero.
     '−20 VRSCTEST',
-    '$0.00',
     'From',
     'alice@',
     'To',
@@ -242,4 +261,43 @@ it('large system text: the Money cards take one column, the coin actions two', (
   } finally {
     mockStacked = false;
   }
+});
+
+describe('coin detail: the parts of a transaction row', () => {
+  const {Dimensions, StyleSheet} = require('react-native');
+  const window = Dimensions.get('window');
+  const screen = Dimensions.get('screen');
+  afterEach(() => Dimensions.set({window, screen}));
+  const plain = {key: 'plain', kind: 'received', title: 'alice@', amount: new BigNumber('0.28103028'), sign: '+', timestamp: 1700000000};
+  const conversion = {...plain, key: 'conversion', kind: 'sent', title: 'Conversion', sub: 'To DAI for bob@', transfer: true, sign: '−'};
+  // Per row: the title and the amount, and whether the amount is under the title.
+  const rowsAt = width => {
+    Dimensions.set({window: {width, height: 740, scale: 3, fontScale: 1}, screen});
+    useCoinDetail.mockReturnValue({
+      coin: {id: 'VRSCTEST', proto: 'vrsc'}, name: 'Verus Testnet', ticker: 'VRSCTEST', crypto: new BigNumber(1), known: true, fiat: null, rate: null,
+      symbol: '$', showBalance: true, places: [], pending: null, bridged: false, history: 'rows', transactions: [plain, conversion],
+    });
+    let tree;
+    act(() => {
+      tree = create(<CoinDetailScreen navigation={nav} route={{params: {coinId: 'VRSCTEST'}}} />);
+    });
+    const rows = tree.root.findAll(n => n.type === 'View' && n.props.testID === 'money-tx-row').map(row => {
+      const amount = row.findAll(n => n.type === 'Text' && /VRSCTEST$/.test(n.children.join('')))[0];
+      let box = amount.parent;
+      while (box.type !== 'View') box = box.parent;
+      const {maxWidth, alignItems} = StyleSheet.flatten(box.props.style);
+      return {maxWidth, alignItems, lines: amount.props.numberOfLines};
+    });
+    act(() => tree.unmount());
+    return rows;
+  };
+
+  it.each([320, 360, 375, 384])('%i wide: every amount is under its title, on the whole width, and never cut', width => {
+    const row = {maxWidth: '100%', alignItems: 'flex-start', lines: undefined};
+    expect(rowsAt(width)).toEqual([row, row]);
+  });
+  it.each([390, 402, 430])('%i wide: next to each other, as before', width => {
+    const row = {maxWidth: '50%', alignItems: 'flex-end', lines: 1};
+    expect(rowsAt(width)).toEqual([row, row]);
+  });
 });

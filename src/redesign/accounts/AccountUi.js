@@ -2,7 +2,7 @@
 // account", draft 2026-12-08): the letter tile, the gradient outline of the Profile tab pill, the
 // account row of the sheet and of Manage, the close button of a sheet.
 import React, {useRef, useState} from 'react';
-import {Image, Pressable, StyleSheet, View} from 'react-native';
+import {Image, Platform, Pressable, StyleSheet, View} from 'react-native';
 import {Text, useStacked} from '../components/Text';
 import {useSelector} from 'react-redux';
 import Svg, {Defs, LinearGradient, Rect, Stop, Text as SvgText} from 'react-native-svg';
@@ -12,6 +12,8 @@ import {themedStyles, useColors} from '../theme/theme';
 import {pressedStyle, rippleClip, useRipples} from '../components/press';
 import {useProfileLook} from '../state/profileLook';
 import {accountInitial, profileShown} from './accountList';
+
+const IS_ANDROID = Platform.OS === 'android';
 
 // The Figma stroke of the open account: blue on the left to green on the right (brand stops).
 
@@ -26,7 +28,8 @@ export function GradientOutline({radius, width = 1.5}) {
       style={StyleSheet.absoluteFill}
       onLayout={e => setSize(e.nativeEvent.layout)}>
       {size ? (
-        <Svg width={size.width} height={size.height}>
+        // Android: as large as the box. The library cuts a size in numbers to whole dp, and the ring lost its right and bottom edge.
+        <Svg width={IS_ANDROID ? '100%' : size.width} height={IS_ANDROID ? '100%' : size.height}>
           <Defs>
             <LinearGradient id="accountOutline" x1="0" y1="0" x2="1" y2="0">
               {outline.map((c, i) => (

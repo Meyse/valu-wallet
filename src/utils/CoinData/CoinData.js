@@ -114,7 +114,7 @@ export const explorers = {
   VRSC: 'https://insight.verus.io',
   VRSCTEST: 'https://testex.verus.io',
   ETH: 'https://etherscan.io',
-  GETH: 'https://goerli.etherscan.io',
+  GETH: 'https://sepolia.etherscan.io',
   MATIC: 'https://polygonscan.com',
   MATIC_AMOY: 'https://amoy.polygonscan.com',
   RFOX: 'https://etherscan.io',

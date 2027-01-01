@@ -21,16 +21,18 @@ import {
 jest.mock('axios', () => require('../testKit').mockAxios);
 jest.mock('../../../store', () => ({__esModule: true, default: require('../testKit').mockStore}));
 jest.mock('../../../utils/auth/authBox', () => require('../testKit').mockAuthBox);
+jest.mock('../../../utils/keychain/keychain', () => ({getSupportedBiometryType: async () => ({biometry: true})}));
+jest.mock('../../../utils/keychain/biometrics', () => require('../payKit').mockBiometrics);
 jest.mock('../../../utils/nativeStore/attestationDataStorage', () => require('../testKit').mockFileStore);
 jest.mock('../../../utils/seedCrypt', () => ({decryptkey: (pw, text) => text}));
 jest.mock('../../../actions/actions/attestations/dispatchers/attestations', () => require('../testKit').mockAttestations);
-jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null, SheetConfirmButton: () => null, ErrorText: ({children}) => children ?? null}));
+jest.mock('../../components/Layout', () => ({BACK_SIZE: 44, BackButton: () => null, SheetConfirmButton: () => null, ErrorText: ({children}) => children ?? null, useRevealOnFocus: () => () => {}}));
 jest.mock('../../components/Icon', () => () => null);
 jest.mock('../../components/Sheet', () => require('../testKit').mockSheet);
 jest.mock('react-native-safe-area-context', () => ({useSafeAreaInsets: () => ({top: 0, bottom: 0, left: 0, right: 0})}));
 
-import {ALICE, closeSheets, find, hexOf, openSheet as open, patchAuth, patchState, press, problemIn, resetWorld, signedRequest, TESTNET, textOf, until as wait, USER_ADDRESS, world} from '../testKit';
-import {BASKET, chain, CHAIN, give, HEIGHT, lostReply, paidIn, resetChain, sentCount, sentTx, SHOP, TOKEN, TOKEN_COIN} from '../payKit';
+import {ALICE, closeSheets, find, hexOf, mockStore, openSheet as open, patchAuth, patchState, press, problemIn, resetWorld, signedRequest, TESTNET, textOf, until as wait, USER_ADDRESS, world} from '../testKit';
+import {BASKET, chain, CHAIN, give, HEIGHT, lostReply, paidIn, phone, resetChain, sentCount, sentTx, SHOP, TOKEN, TOKEN_COIN} from '../payKit';
 import * as requests from '../../credentials/credentialRequests';
 import {routeForDeeplink} from '../registry';
 import {LOOK_AGAIN_MS} from '../signedBatch';
@@ -114,6 +116,16 @@ const pay = async tree => {
 const factsOf = (tree, id = 'request-confirm-facts') => Object.fromEntries(find(tree, id).props.rows.filter(Boolean).map(r => [r.label, r.value]));
 const type = (tree, id, text) => act(async () => find(tree, id).props.onChangeText(text));
 const rich = () => give(USER_ADDRESS, {sats: 24810000000});
+
+it('the button that pays shows the face for a profile that the phone lock opens', async () => {
+  const account = {...mockStore.getState().authentication.activeAccount, deviceLock: true, biometry: false};
+  patchAuth({activeAccount: account, accounts: [account]});
+  rich();
+  const {tree} = await open(await asked({}));
+  await review(tree);
+  await until(() => find(tree, 'request-confirm-send').props.icon != null);
+  expect(find(tree, 'request-confirm-send').props.icon.props.name).toBe('face');
+});
 
 it('pays a signed invoice once, for what the confirm sheet showed', async () => {
   rich();
@@ -477,12 +489,23 @@ describe('what stops a payment', () => {
     expect(sentCount()).toBe(0);
   });
 
+  it('coins that an unconfirmed transaction holds: the page says to wait', async () => {
+    rich();
+    const [utxo] = chain.utxos;
+    chain.spent.add(`${utxo.txid}:${utxo.outputIndex}`);
+    const {tree} = await open(await asked());
+    await until(() => find(tree, 'pay-problem'));
+    expect(textOf(tree)).toContain('Your last transaction is not confirmed yet. Wait until it is');
+    expect(button(tree).disabled).toBe(true);
+  });
+
   it('a network fee above the planned one', async () => {
     rich();
     chain.overpay = 5000000;
     const {tree} = await open(await asked());
     await until(() => find(tree, 'pay-problem'));
-    expect(textOf(tree)).toContain('The network asks a fee that is too high.');
+    // The preflight itself refuses such a fee (validateCurrencyTransferSpend), before the check of the page.
+    expect(textOf(tree)).toContain('Valu Wallet could not prepare a payment with VRSCTEST. Try again, or pay with something else.');
     expect(button(tree).disabled).toBe(true);
   });
 
@@ -495,6 +518,108 @@ describe('what stops a payment', () => {
     await until(() => find(tree, 'request-error'));
     expect(textOf(tree)).toContain('Nothing was sent.');
     expect(sentCount()).toBe(0);
+  });
+});
+
+describe('the owner confirms the payment', () => {
+  // Opens the confirm sheet, and presses its button while the system prompt stays open. close(answer) ends the prompt.
+  const asking = async options => {
+    let close;
+    phone.prompt.mockImplementation(() => new Promise((resolve, reject) => { close = {with: resolve, off: reject}; }));
+    const {tree} = await open(await asked(options));
+    await review(tree);
+    await press(tree, 'request-confirm-send');
+    await until(() => close);
+    return {tree, close: async (how, answer) => act(async () => close[how](answer))};
+  };
+  const cancelled = Object.assign(new Error('User canceled the operation.'), {code: '-128'});
+  const shows = tree => find(tree, 'request-confirm-sheet') != null;
+
+  it('Face ID: nothing is signed before it; a double tap gives one prompt and one payment', async () => {
+    rich();
+    const key = jest.spyOn(require('../testKit').mockAuthBox, 'requestPrivKey');
+    const {tree, close} = await asking();
+    await press(tree, 'request-confirm-send');
+    expect(phone.prompt).toHaveBeenCalledTimes(1);
+    expect(phone.prompt.mock.calls[0][1]).toBe('Confirm the payment');
+    expect([key.mock.calls.length, chain.offered.length]).toEqual([0, 0]);
+    // Not the password too.
+    expect(find(tree, 'confirm-user-sheet')).toBeUndefined();
+    await close('with', {password: 'pw'});
+    await until(() => done(tree));
+    expect([phone.prompt.mock.calls.length, chain.offered.length]).toEqual([1, 1]);
+  });
+
+  it('a closed prompt pays nothing and keeps the confirm sheet, also with an amount and a recipient that were typed', async () => {
+    rich();
+    phone.prompt.mockRejectedValueOnce(cancelled);
+    const {tree} = await open(await asked({amount: null, to: null}));
+    await type(tree, 'pay-amount-field', '3.5');
+    await type(tree, 'pay-to-field', ALICE.fqn);
+    await review(tree);
+    await press(tree, 'request-confirm-send');
+    await until(() => !find(tree, 'request-confirm-send').props.loading);
+    expect(chain.offered).toEqual([]);
+    expect(find(tree, 'request-confirm-sheet').props.title).toBe('Pay 3.50 VRSCTEST?');
+    await press(tree, 'request-confirm-send');
+    await until(() => done(tree));
+    expect(paidIn(sentTx())[ALICE.iAddress]).toEqual({[TESTNET]: 350000000});
+  });
+
+  it('a prompt that fails says so on the page, which can still pay', async () => {
+    rich();
+    phone.prompt.mockRejectedValueOnce(Object.assign(new Error('lockout'), {code: '-8'}));
+    const {tree} = await open(await asked());
+    await pay(tree);
+    await until(() => find(tree, 'request-error'));
+    expect(textOf(tree)).toContain('Too many wrong tries.');
+    expect(chain.offered).toEqual([]);
+    await pay(tree);
+    await until(() => done(tree));
+    expect(sentCount()).toBe(1);
+  });
+
+  it('without Face ID the Valu password, in the place of the confirm sheet: a cancel brings that back, a wrong one does not pay', async () => {
+    rich();
+    patchAuth({activeAccount: {...require('../testKit').mockStore.getState().authentication.activeAccount, biometry: false}});
+    const {tree} = await open(await asked());
+    await pay(tree);
+    await until(() => find(tree, 'confirm-user-sheet'));
+    expect([shows(tree), phone.prompt.mock.calls.length]).toEqual([false, 0]);
+    await press(tree, 'confirm-user-cancel');
+    await until(() => shows(tree) && !find(tree, 'request-confirm-send').props.loading);
+    await press(tree, 'request-confirm-send');
+    await until(() => find(tree, 'confirm-user-sheet'));
+    await type(tree, 'confirm-user-input', 'wrong');
+    await press(tree, 'confirm-user-submit');
+    await wait(() => textOf(tree).includes('This password is not right.')); // it answers after a delay
+    expect(chain.offered).toEqual([]);
+    await type(tree, 'confirm-user-input', 'pw');
+    await press(tree, 'confirm-user-submit');
+    await until(() => done(tree));
+    expect(sentCount()).toBe(1);
+  });
+
+  it('a lock or another profile while the prompt is open: the right face pays nothing', async () => {
+    rich();
+    const {tree, close} = await asking();
+    patchAuth({sessionEpoch: 2});
+    await close('with', {password: 'pw'});
+    await until(() => find(tree, 'request-error'));
+    expect(textOf(tree)).toContain('The profile changed. Nothing was sent.');
+    expect(chain.offered).toEqual([]);
+  });
+
+  it('a price that falls while the prompt is open is not paid: the page shows it again', async () => {
+    give(USER_ADDRESS, {currency: TOKEN, amount: 1000000000});
+    give(USER_ADDRESS, {sats: 1000000});
+    chain.converters = [{[BASKET]: {currencyid: BASKET, systemid: TESTNET}, fullyqualifiedname: 'basket', lastnotarization: {currencyid: BASKET}, sourceamounts: {[TOKEN]: 6.25}}];
+    const {tree, close} = await asking({slippage: 500000});
+    chain.price = 1.9;
+    await close('with', {password: 'pw'});
+    await until(() => find(tree, 'request-error'));
+    expect(textOf(tree)).toContain('The price changed. Check the payment again.');
+    expect(chain.offered).toEqual([]);
   });
 });
 
@@ -541,6 +666,8 @@ describe('never twice', () => {
     await press(tree, 'request-retry');
     await until(() => done(tree));
     expect(Object.keys(chain.txs)).toEqual([paid]);
+    // The user confirmed that payment before.
+    expect(phone.prompt).toHaveBeenCalledTimes(1);
     expect(find(tree, 'request-done').props.body).toContain('You paid 12.50 VRSCTEST');
     expect(requests.progressOf(hex)).toBeNull();
   });
@@ -617,11 +744,13 @@ describe('never twice', () => {
     const {tree} = await open(await asked());
     await review(tree);
     const [utxo] = chain.utxos;
-    chain.spent.add(`${utxo.txid}:${utxo.outputIndex}`);
+    // Spent by somebody else after the last look, on the way to the network.
+    chain.onSend = () => void chain.spent.add(`${utxo.txid}:${utxo.outputIndex}`);
     await press(tree, 'request-confirm-send');
     await until(() => find(tree, 'request-error'));
     expect(textOf(tree)).toContain('This payment did not go out. Nothing was paid.');
     expect(sentCount()).toBe(0);
+    chain.onSend = null;
     chain.spent.clear();
     await pay(tree);
     await until(() => done(tree));

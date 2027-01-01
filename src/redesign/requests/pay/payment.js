@@ -6,6 +6,7 @@ import {networks, smarttxs, Transaction} from '@bitgo/utxo-lib';
 import {preflightCurrencyTransfer, signCurrencyTransfer} from '../../../utils/api/channels/vrpc/callCreators';
 import {broadcastPendingTransactions, createPendingBroadcast, createPendingBroadcastTransaction} from '../../../utils/spendableKey/durableBroadcast';
 import {isManyUtxoFundRawTransactionError} from '../../../utils/vrpc/fundRawTransactionError';
+import {MAYBE_WAITS_FOR_CONFIRMATION_MESSAGE, WAITS_FOR_CONFIRMATION_MESSAGE} from '../../../utils/transactions/unconfirmedSpend';
 import {isNetworkFailure} from '../../credentials/credentialRequests';
 import {PROBLEM} from '../problems';
 import {addMaps, amountText, satsOf} from '../amounts';
@@ -18,6 +19,8 @@ const plain = (message, more) => Object.assign(new Error(message), {plain: true,
 const refusalOf = (message, option) => {
   if (isNetworkFailure({message})) return plain(PROBLEM.offline.text);
   if (isManyUtxoFundRawTransactionError(message)) return plain('This address got too many small payments to pay from it here. Choose another way to pay.');
+  // An unconfirmed transaction holds the coins: only waiting helps.
+  if ([WAITS_FOR_CONFIRMATION_MESSAGE, MAYBE_WAITS_FOR_CONFIRMATION_MESSAGE].includes(message)) return plain(message);
   if (/insufficient funds/i.test(message)) return plain(`There is not enough on this address for the amount and the network fee. Pay with something else, or add funds.`);
   if (/verify presence of/i.test(message)) return plain('The VerusID that gets the payment is not on the network of the invoice.');
   return plain(`Valu Wallet could not prepare a payment with ${option.coin.display_ticker}. Try again, or pay with something else.`);

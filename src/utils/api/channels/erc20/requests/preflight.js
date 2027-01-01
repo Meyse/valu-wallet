@@ -1,7 +1,8 @@
+import {preflightPlainSend} from '../../../../web3/preflightPlainSend';
 import { ethers } from "ethers"
 import { getWeb3ProviderForNetwork } from '../../../../web3/provider'
 import { ERC20, ETH } from "../../../../constants/intervalConstants"
-import { coinsToSats, coinsToUnits, satsToCoins, scientificToDecimal } from "../../../../math"
+import { coinsToUnits, satsToCoins, scientificToDecimal } from "../../../../math"
 import {
   DAI_VETH,
   ETHERS,
@@ -29,6 +30,7 @@ import {
   ERC20_SEND_GAS_PRICE_MODIFIER,
   GAS_PRICE_MODIFIER_DELEGATOR_CONTRACT,
   BRIDGE_SKIP_APPROVAL_ESTIMATE_GAS_TOKENS,
+  BRIDGE_APPROVAL_ZERO_OUT_TOKENS,
   FALLBACK_APPROVAL_GAS_COST
 } from '../../../../constants/web3Constants';
 import { getCurrency, getIdentity } from "../../verusid/callCreators"
@@ -51,17 +53,27 @@ import {
 
 import BigNumber from "bignumber.js"
 import { BN } from "bn.js";
-import { getStandardEthBalance } from "../../eth/callCreator";
+import { assertBalance } from "../../../../web3/sendWithBalanceCheck";
 import { ECPair, networks } from "@bitgo/utxo-lib";
 import { cleanEthersErrorMessage } from "../../../../errors";
+import { lookupError, lookupErrorFields } from "../../../errors/lookupErrors";
 import { I_ADDRESS_VERSION } from "../../../../constants/constants";
 import store from "../../../../../store";
+
+// The bridge counts amounts in units of 0.00000001, Ethereum in wei.
+const WEI_PER_SAT = BigInt('10000000000');
 
 // TODO: Add balance recalculation with eth gas
 export const txPreflight = async (coinObj, activeUser, address, amount, params) => {
   try {
     const Web3Provider = getWeb3ProviderForNetwork(coinObj.network);
     const { minGasPriceGwei } = store.getState().settings.generalWalletSettings;
+    if (params?.networkFee) {
+      return await preflightPlainSend({
+        coinObj, activeUser, address, amount, params, web3: Web3Provider,
+        minGasPriceGwei, isToken: true,
+      });
+    }
     
     const fromAddress = activeUser.keys[coinObj.id][ERC20].addresses[0]
     const signer = new ethers.VoidSigner(fromAddress, Web3Provider.InfuraProvider)
@@ -203,7 +215,9 @@ export const preflightBridgeTransfer = async (coinObj, channelId, activeUser, ou
       // i-address
       const mappedCurrencyRes = await getCurrency(systemId, mapto);
 
-      if (mappedCurrencyRes.error) throw new Error(mappedCurrencyRes.error.message);
+      if (mappedCurrencyRes.error) {
+        throw lookupError(mappedCurrencyRes.error.message, mappedCurrencyRes.error, {currencyName: mapto});
+      }
       else {
         if (mappedCurrencyRes.result.currencyid !== currencyId(mapto)) {
           throw new Error("Currency definition does not match the requested mapping.");
@@ -300,7 +314,9 @@ export const preflightBridgeTransfer = async (coinObj, channelId, activeUser, ou
       // secondreserveid
       const convertToRes = await getCurrency(systemId, convertto);
 
-      if (convertToRes.error) throw new Error(convertToRes.error.message);
+      if (convertToRes.error) {
+        throw lookupError(convertToRes.error.message, convertToRes.error, {currencyName: convertto});
+      }
       else {
         const converterDefinition = convertToRes.result;
         const targetCurrency = converterDefinition.currencyid;
@@ -355,16 +371,12 @@ export const preflightBridgeTransfer = async (coinObj, channelId, activeUser, ou
 
     const minimumImportFee = MINIMUM_IMPORT_FEE_WEI;
     const importGasMarketFee = maxFeePerGas * GAS_TRANSACTION_IMPORT_FEE;
-    const importGasFeeWei = importGasMarketFee < minimumImportFee
+    const importGasFee = importGasMarketFee < minimumImportFee
       ? minimumImportFee
       : importGasMarketFee;
-
-    const importGasFeeString = ethers.formatUnits(
-      importGasFeeWei,
-      ETHERS
-    );
-
-    const importGasFeeSatsString = coinsToSats(BigNumber(importGasFeeString)).toString();
+    // The destination names this fee in units of the bridge: the ETH that goes with it is the same amount.
+    const importGasFeeSats = (importGasFee + WEI_PER_SAT - BigInt(1)) / WEI_PER_SAT;
+    const importGasFeeWei = importGasFeeSats * WEI_PER_SAT;
 
     let approvalGasFee = BigInt(0);
 
@@ -382,7 +394,7 @@ export const preflightBridgeTransfer = async (coinObj, channelId, activeUser, ou
         destinationBytes: destAddrBytes,
         gatewayID: vEthIAddress,
         gatewayCode: toBase58Check(Buffer.from(NULL_ETH_ADDRESS.slice(2), 'hex'), 102),
-        fees: new BN(importGasFeeSatsString),
+        fees: new BN(importGasFeeSats.toString()),
         auxDests: [
           new TransferDestination({
             type: DEST_PKH,
@@ -422,7 +434,7 @@ export const preflightBridgeTransfer = async (coinObj, channelId, activeUser, ou
     }
 
     if (coinObj.currency_id === ETH_CONTRACT_ADDRESS) {
-      ethValueForContract = ethValueForContract + (BigInt(satoshis) * BigInt('10000000000'));
+      ethValueForContract = ethValueForContract + (BigInt(satoshis) * WEI_PER_SAT);
     }
 
     /** @type {BigInt} */
@@ -441,7 +453,7 @@ export const preflightBridgeTransfer = async (coinObj, channelId, activeUser, ou
       transferGas = FALLBACK_GAS_BRIDGE_TRANSFER;
     }
 
-    let gasEst =
+    const transferGasLimit =
       coinObj.currency_id !== ETH_CONTRACT_ADDRESS
         ? coinObj.currency_id.toLowerCase() === DAI_CONTRACT_ADDRESS.toLowerCase() ? 
             DAI_BRIDGE_TRANSFER_GAS_LIMIT 
@@ -449,13 +461,23 @@ export const preflightBridgeTransfer = async (coinObj, channelId, activeUser, ou
             ERC20_BRIDGE_TRANSFER_GAS_LIMIT
         : transferGas + (transferGas / gasFeeModifier);
 
+    // What the signed transactions can use in all: the transfer, and each approval that goes before it.
+    let gasLimit = transferGasLimit;
+    let approvalAmount;
+
     if (coinObj.currency_id !== ETH_CONTRACT_ADDRESS) {
+      const units = coinsToUnits(satsToCoins(BigNumber(satoshis)), coinObj.decimals);
+      if (!units.isInteger()) throw new Error(`Use no more than ${coinObj.decimals} decimal places.`);
+      // toString() of a large amount is "1e+21", which is no number for a contract.
+      approvalAmount = units.toFixed(0);
       const contract = Web3Provider.getContract(coinObj.currency_id, null, Web3Provider.InfuraProvider).connect(signer);
+      // What a payment on its way leaves: the balance of the wallet can be an old one.
+      assertBalance(await contract.balanceOf.staticCall(fromAddress, { blockTag: 'pending' }), approvalAmount);
 
       if (!(BRIDGE_SKIP_APPROVAL_ESTIMATE_GAS_TOKENS.some(x => (x.toLowerCase() === coinObj.currency_id.toLowerCase())))) {
         approvalGasFee = (await contract.approve.estimateGas(
           delegatorContractAddress,
-          coinsToUnits(satsToCoins(BigNumber(satoshis)), coinObj.decimals).toString(),
+          approvalAmount,
           { from: fromAddress, gasLimit: INITIAL_GAS_LIMIT, maxFeePerGas: maxFeePerGas },
         ));
       } else {
@@ -463,30 +485,30 @@ export const preflightBridgeTransfer = async (coinObj, channelId, activeUser, ou
       }
 
       approvalGasFee = approvalGasFee + (approvalGasFee / gasFeeModifier);
-      gasEst = gasEst + approvalGasFee
+      const approvals = BRIDGE_APPROVAL_ZERO_OUT_TOKENS.some(x => x.toLowerCase() === coinObj.currency_id.toLowerCase()) ? 2 : 1;
+      gasLimit = transferGasLimit + (approvalGasFee * BigInt(approvals));
     }
-
-    const gasLimit = gasEst;
 
     const maxTotalFee = isGateway
       ? (gasLimit * maxFeePerGas) + importGasFeeWei + baseFee
       : (gasLimit * maxFeePerGas) + baseFee;
 
-    const ethBalance = coinsToSats(await getStandardEthBalance(fromAddress, Web3Provider.network));
+    // Without the ETH that a payment on its way takes.
+    const ethBalance = BigInt(await Web3Provider.InfuraProvider.send('eth_getBalance', [fromAddress, 'pending']));
+    const amountWei = coinObj.currency_id === ETH_CONTRACT_ADDRESS ? BigInt(satoshis) * WEI_PER_SAT : BigInt(0);
 
-    const maxTotalFeeSatoshis = coinsToSats(BigNumber(ethers.formatEther(maxTotalFee)));
-    const satoshisBn = coinObj.currency_id === ETH_CONTRACT_ADDRESS ? BigNumber(satoshis) : BigNumber(0);
+    if (maxTotalFee + amountWei > ethBalance) {
+      // The whole balance, or nearly: what is left after the most that the fee can be, cut down to the
+      // units of the bridge.
+      if (amountWei > BigInt(0) && amountWei <= ethBalance && fallbackSubtractBalance) {
+        const spendable = (ethBalance - maxTotalFee) / WEI_PER_SAT;
 
-    if (maxTotalFeeSatoshis.plus(satoshisBn).isGreaterThan(ethBalance)) {
-      if (coinObj.currency_id === ETH_CONTRACT_ADDRESS && satoshisBn.isGreaterThan(0) && fallbackSubtractBalance) {
-        const newSatoshis = satoshisBn.minus(maxTotalFeeSatoshis);
-
-        if (newSatoshis.isGreaterThan(0)) {
+        if (spendable > BigInt(0)) {
           const modifiedOutput = {
             ...output,
-            satoshis: newSatoshis.toString()
+            satoshis: spendable.toString()
           }
-          return preflightBridgeTransfer(coinObj, channelId, activeUser, modifiedOutput, false, satoshisBn.toString());
+          return preflightBridgeTransfer(coinObj, channelId, activeUser, modifiedOutput, false, submittedAmount);
         }
       }
 
@@ -525,7 +547,8 @@ export const preflightBridgeTransfer = async (coinObj, channelId, activeUser, ou
 
     const validation = { 
       valid: true,
-      fees: { [ETH_CONTRACT_ADDRESS]: maxTotalFeeSatoshis.toString() },
+      // Rounded up: the fee is never above what is shown. maxfeewei is the exact one.
+      fees: { [ETH_CONTRACT_ADDRESS]: BigNumber(maxTotalFee.toString()).shiftedBy(-10).toFixed(0, BigNumber.ROUND_UP) },
       sent: { [coinObj.currency_id]: satoshis }
     }
 
@@ -554,20 +577,22 @@ export const preflightBridgeTransfer = async (coinObj, channelId, activeUser, ou
         estimate: null,
         approvalparams: coinObj.currency_id === ETH_CONTRACT_ADDRESS ? null : [
           delegatorContractAddress,
-          coinsToUnits(satsToCoins(BigNumber(satoshis)), coinObj.decimals).toString(),
+          approvalAmount,
           { from: fromAddress, gasLimit: approvalGasFee, maxFeePerGas: maxFeePerGas }
         ],
         transferparams: [
           reserveTransfer,
-          {from: fromAddress, gasLimit: gasLimit - approvalGasFee, value: ethValueForContract.toString(), maxFeePerGas: maxFeePerGas }
+          {from: fromAddress, gasLimit: transferGasLimit, value: ethValueForContract.toString(), maxFeePerGas: maxFeePerGas }
         ],
-        gasprice: maxFeePerGas.toString()
+        gasprice: maxFeePerGas.toString(),
+        maxfeewei: maxTotalFee.toString()
       },
     };
   } catch(e) {
     return {
       err: true,
-      result: cleanEthersErrorMessage(e.message)
+      result: cleanEthersErrorMessage(e.message),
+      ...lookupErrorFields(e),
     }
   }
 }

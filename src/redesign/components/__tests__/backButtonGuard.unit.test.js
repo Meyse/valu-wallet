@@ -16,7 +16,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const SOURCE = /\.(js|jsx|ts|tsx)$/;
 // The close button of these iOS system sheets keeps its own glass.
-const SYSTEM_SHEETS = ['credentials/SheetScreen.js', 'credentials/ScanRequest.js'];
+const SYSTEM_SHEETS = ['credentials/SheetScreen.js', 'credentials/ScanRequest.js', 'transfer/TransferPage.js'];
 // Glass that is not a back button: the Home scan button (a tab root, no back button there).
 const OWN_GLASS = ['components/Layout.js', 'components/GlassSurface.js', 'components/GlassSurface.ios.js', 'home/HomeScreen.js'];
 

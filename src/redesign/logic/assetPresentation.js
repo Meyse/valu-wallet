@@ -39,7 +39,7 @@ const catalogueCoin = coin =>
   );
 
 // Follow a currency's system (a gateway can sit between) to the PBaaS chain it runs on.
-const vrpcChain = (systemId, testnet) => {
+export const vrpcChain = (systemId, testnet) => {
   const seen = new Set();
   let id = systemId;
   while (id && !seen.has(id)) {

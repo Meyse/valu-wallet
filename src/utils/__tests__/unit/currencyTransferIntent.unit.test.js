@@ -16,6 +16,7 @@ import {
 import {preflightCurrencyTransfer} from '../../api/channels/vrpc/requests/preflight';
 import {getAddressBalances} from '../../api/channels/vrpc/requests/getAddressBalances';
 import {getSpendableUtxos} from '../../api/channels/vrpc/requests/getAddressUtxos';
+import VrpcProvider from '../../vrpc/vrpcInterface';
 import {getInfo} from '../../api/channels/vrpc/requests/getInfo';
 import {fundRawTransaction} from '../../api/channels/vrpc/requests/fundRawTransaction';
 import {getSendCurrencyTransaction} from '../../api/channels/vrpc/requests/getSendCurrencyTransaction';
@@ -23,16 +24,24 @@ import {estimateConversion} from '../../api/channels/vrpc/requests/estimateConve
 import {getCurrency} from '../../api/channels/verusid/callCreators';
 
 jest.mock('../../api/channels/vrpc/requests/getAddressBalances', () => ({getAddressBalances: jest.fn()}));
-jest.mock('../../api/channels/vrpc/requests/getAddressUtxos', () => ({getSpendableUtxos: jest.fn()}));
+jest.mock('../../api/channels/vrpc/requests/getAddressUtxos', () => ({
+  ...jest.requireActual('../../api/channels/vrpc/requests/getAddressUtxos'),
+  getAddressUtxos: jest.fn(),
+  getSpendableUtxos: jest.fn(),
+}));
 jest.mock('../../api/channels/vrpc/requests/getInfo', () => ({getInfo: jest.fn()}));
 jest.mock('../../api/channels/vrpc/requests/fundRawTransaction', () => ({fundRawTransaction: jest.fn()}));
-jest.mock('../../api/channels/vrpc/requests/getSendCurrencyTransaction', () => ({getSendCurrencyTransaction: jest.fn()}));
+jest.mock('../../api/channels/vrpc/requests/getSendCurrencyTransaction', () => ({
+  // Keep the real parent fee constant so balance checks see a real fee.
+  SEND_CURRENCY_PARENT_FEE: jest.requireActual('../../api/channels/vrpc/requests/getSendCurrencyTransaction').SEND_CURRENCY_PARENT_FEE,
+  getSendCurrencyTransaction: jest.fn(),
+}));
 jest.mock('../../api/channels/vrpc/requests/estimateConversion', () => ({estimateConversion: jest.fn()}));
 jest.mock('../../api/channels/verusid/callCreators', () => ({getCurrency: jest.fn(), getIdentity: jest.fn()}));
 jest.mock('../../CoinData/CoinData', () => ({getSystemNameFromSystemId: value => value}));
 jest.mock('../../vrpc/vrpcInterface', () => ({
   __esModule: true,
-  default: {isSystemIdActivated: () => false},
+  default: {isSystemIdActivated: () => false, getEndpoint: jest.fn()},
 }));
 jest.mock('../../../store', () => ({__esModule: true, default: {getState: jest.fn()}}));
 
@@ -49,8 +58,12 @@ const OTHER_TAG = toBase58Check(Buffer.alloc(20, 9), 137);
 const CHANNEL = `vrpc.${SOURCE}.${SYSTEM}`;
 const COIN = {id: 'VRSC', system_id: SYSTEM};
 const ACCOUNT = {id: 'test', keys: {VRSC: {[CHANNEL]: {addresses: [SOURCE]}}}};
+const parent = new Transaction(networks.verus);
+parent.addInput(Buffer.alloc(32, 1), 0);
+parent.addOutput(address.toOutputScript(SOURCE, networks.verus), 500000000);
+const getRawTransaction = jest.fn();
 const INPUT = {
-  txid: 'ab'.repeat(32), outputIndex: 0, satoshis: 500000000,
+  txid: parent.getId(), outputIndex: 0, satoshis: 500000000,
   script: address.toOutputScript(SOURCE, networks.verus).toString('hex'),
   isspendable: true,
 };
@@ -137,6 +150,10 @@ describe('RPC currency transfer intent validation', () => {
     }));
     getInfo.mockResolvedValue({result: {longestchain: 100}});
     getAddressBalances.mockResolvedValue({result: {currencybalance: {[SYSTEM]: 5}}});
+    getRawTransaction.mockResolvedValue({result: parent.toHex()});
+    VrpcProvider.getEndpoint.mockReturnValue({
+      requestMany: async requests => Promise.all(requests.map(request => getRawTransaction(...request.getParams()))),
+    });
     getSpendableUtxos.mockResolvedValue([INPUT]);
     estimateConversion.mockResolvedValue({result: {outputcurrencyid: GATEWAY, estimatedcurrencyout: 1}});
     fundRawTransaction.mockImplementation(async (_system, hex) => {
@@ -197,8 +214,12 @@ describe('RPC currency transfer intent validation', () => {
       const tokenTx = Transaction.fromHex(smarttxs.createUnfundedCurrencyTransfer(SYSTEM, [{
         currency: TOKEN, satoshis: output.satoshis, address: pkh(SOURCE),
       }], networks.verus, 200), networks.verus);
+      tokenTx.addInput(Buffer.alloc(32, 2), 0);
+      getRawTransaction.mockImplementation(async txid => ({
+        result: txid === tokenTx.getId() ? tokenTx.toHex() : parent.toHex(),
+      }));
       const tokenInput = {
-        ...INPUT, txid: 'cd'.repeat(32), satoshis: tokenTx.outs[0].value,
+        ...INPUT, txid: tokenTx.getId(), satoshis: tokenTx.outs[0].value,
         script: tokenTx.outs[0].script.toString('hex'),
       };
       getSpendableUtxos.mockResolvedValue([INPUT, tokenInput]);
@@ -317,6 +338,48 @@ describe('RPC currency transfer intent validation', () => {
     expect(fundRawTransaction).not.toHaveBeenCalled();
   });
 
+  it('reads amounts from the signed script and fetches no previous transaction', async () => {
+    // The index reports a reserve balance that the plain script does not carry.
+    getSpendableUtxos.mockResolvedValue([{...INPUT, currencyvalues: {[TOKEN]: '1'}}]);
+
+    const result = await preflightCurrencyTransfer(COIN, CHANNEL, ACCOUNT, prepareRpc('gateway'));
+
+    expect(result.err).toBe(false);
+    expect(result.result.inputs).toEqual([expect.objectContaining({satoshis: INPUT.satoshis, currencyvalues: {}})]);
+    expect(result.result.validation.in).toEqual({[SYSTEM]: String(INPUT.satoshis)});
+    expect(getRawTransaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects change short of the approved parent fee even when the recipient output matches', async () => {
+    const fund = fundRawTransaction.getMockImplementation();
+    fundRawTransaction.mockImplementation(async (...args) => {
+      const response = await fund(...args);
+      const tx = Transaction.fromHex(response.result.hex, networks.verus);
+      tx.outs[1].value -= 1;
+      return {result: {hex: tx.toHex()}};
+    });
+
+    const result = await preflightCurrencyTransfer(COIN, CHANNEL, ACCOUNT, prepareRpc('gateway'));
+    expect(result).toMatchObject({err: true, result: expect.stringMatching(/approved fee/)});
+  });
+
+  it('checks the signed script for the funding address even when index metadata names the payer', async () => {
+    const otherParent = new Transaction(networks.verus);
+    otherParent.addInput(Buffer.alloc(32, 2), 0);
+    otherParent.addOutput(address.toOutputScript(REFUND, networks.verus), INPUT.satoshis);
+    getSpendableUtxos.mockResolvedValue([{
+      ...INPUT, txid: otherParent.getId(), address: SOURCE, script: otherParent.outs[0].script.toString('hex'),
+    }]);
+    fundRawTransaction.mockImplementation(async (_system, hex) => {
+      const tx = Transaction.fromHex(hex, networks.verus);
+      tx.addInput(Buffer.from(otherParent.getId(), 'hex').reverse(), 0);
+      return {result: {hex: tx.toHex()}};
+    });
+
+    const result = await preflightCurrencyTransfer(COIN, CHANNEL, ACCOUNT, prepareRpc('gateway'));
+    expect(result).toMatchObject({err: true, result: expect.stringMatching(/destination/)});
+  });
+
   it('still rejects changes introduced during funding after intent validation passes', async () => {
     const output = prepareRpc('gateway');
     const fund = fundRawTransaction.getMockImplementation();
@@ -344,6 +407,82 @@ describe('RPC currency transfer intent validation', () => {
     for (const call of getSendCurrencyTransaction.mock.calls) {
       expect(call[10]).toEqual({preconvert: true, refundto: REFUND});
     }
+    expect(fundRawTransaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Upstream balance rules for a plain native VRPC send (review I5). Balance is
+// 5 VRSC and the parent fee is 0.0001 VRSC (10000 sats) in every case.
+describe('RPC native send balance rules', () => {
+  const plainSend = satoshis => ({currency: SYSTEM, satoshis, address: pkh(REFUND)});
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    getCurrency.mockImplementation(async (_system, id) => ({
+      result: {currencyid: id, fullyqualifiedname: id, ...definitions[id]},
+    }));
+    getInfo.mockResolvedValue({result: {longestchain: 100}});
+    getAddressBalances.mockResolvedValue({result: {currencybalance: {[SYSTEM]: 5}}});
+    getSpendableUtxos.mockResolvedValue([INPUT]);
+    fundRawTransaction.mockImplementation(async (_system, hex) => {
+      const tx = Transaction.fromHex(hex, networks.verus);
+      tx.addInput(Buffer.from(INPUT.txid, 'hex').reverse(), INPUT.outputIndex);
+      const change = INPUT.satoshis - tx.outs[0].value - 10000;
+      if (change > 0) tx.addOutput(address.toOutputScript(SOURCE, networks.verus), change);
+      return {result: {hex: tx.toHex()}};
+    });
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('rejects an amount above the balance and prepares nothing', async () => {
+    const result = await preflightCurrencyTransfer(COIN, CHANNEL, ACCOUNT, plainSend('600000000'));
+
+    expect(result.err).toBe(true);
+    expect(result.result).toMatch(/^Insufficient funds\./);
+    expect(fundRawTransaction).not.toHaveBeenCalled();
+  });
+
+  it('says how much confirmed funds can be sent when the amount is above them', async () => {
+    // 5 VRSC confirmed. The Amount screen may count an incoming payment that
+    // still confirms; funding spends confirmed outputs only.
+    const result = await preflightCurrencyTransfer(COIN, CHANNEL, ACCOUNT, plainSend('600000000'));
+
+    expect(result.result).toBe(
+      `Insufficient funds. You can send up to 5 ${SYSTEM} now. Funds that are not confirmed yet can be sent after the next block.`,
+    );
+  });
+
+  it('keeps the fee text when the confirmed balance cannot pay the fee', async () => {
+    getAddressBalances.mockResolvedValue({result: {currencybalance: {[SYSTEM]: 0.00005}}});
+    const result = await preflightCurrencyTransfer(COIN, CHANNEL, ACCOUNT, plainSend('600000000'));
+
+    expect(result.result).toMatch(/^Insufficient funds\. Ensure you have at least 0\.0001 /);
+  });
+
+  it('lowers a send of exactly the balance by the fee', async () => {
+    const result = await preflightCurrencyTransfer(COIN, CHANNEL, ACCOUNT, plainSend('500000000'));
+
+    expect(result).toMatchObject({err: false, result: {
+      submittedsats: '500000000', output: {satoshis: '499990000'},
+    }});
+  });
+
+  it('lowers an amount inside the fee band by the whole fee', async () => {
+    // 4.99995 VRSC: amount fits the balance, amount plus fee does not.
+    const result = await preflightCurrencyTransfer(COIN, CHANNEL, ACCOUNT, plainSend('499995000'));
+
+    expect(result).toMatchObject({err: false, result: {
+      submittedsats: '499995000', output: {satoshis: '499985000'},
+    }});
+  });
+
+  it('accepts a payment below 0.00000546', async () => {
+    // 0.000001 VRSC: the Verus network has no dust minimum.
+    const result = await preflightCurrencyTransfer(COIN, CHANNEL, ACCOUNT, plainSend('100'));
+
+    expect(result).toMatchObject({err: false, result: {output: {satoshis: '100'}}});
     expect(fundRawTransaction).toHaveBeenCalledTimes(1);
   });
 });

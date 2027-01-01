@@ -78,7 +78,8 @@ export const getCurrencyConversionPaths = async (systemId, src, ethNetwork) => {
                 gateway: true
               });
 
-              // Or bounce back to ETH through any currency mapped to your destination
+              // Or bounce back to ETH through any currency mapped to your destination. The bridge is the
+              // converter itself: there is no other basket on the way, so no `via`.
               for (const contractAddress of erc20sMappedToCurrency) {
                 paths[contractAddress] = []
 
@@ -87,7 +88,6 @@ export const getCurrencyConversionPaths = async (systemId, src, ethNetwork) => {
                     const { name, symbol, decimals } = await getWeb3ProviderForNetwork(ethNetwork).getContractInfo(contractAddress);
   
                     paths[contractAddress].push({
-                      via: convertableCurrencyDefinition,
                       destination: {
                         address: contractAddress,
                         symbol,
@@ -102,7 +102,6 @@ export const getCurrencyConversionPaths = async (systemId, src, ethNetwork) => {
                     });
                   } else {
                     paths[ETH_CONTRACT_ADDRESS].push({
-                      via: convertableCurrencyDefinition,
                       destination: {
                         address: ETH_CONTRACT_ADDRESS,
                         symbol: "ETH",

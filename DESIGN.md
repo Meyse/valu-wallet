@@ -103,6 +103,7 @@ same subject.
 | 2026-12-30 | Small sheets are solid on iOS (Max): every partial sheet has the Valu sheet colour (`#292929`; light `#FFFFFF`), also on iOS 26 and later, because the heading and the blue button of the page behind showed through the glass. Replaces the glass part of the decision of 2026-12-11; the rest of it (the system sheet, its shape, grabber and dim) stays. The large sheets, the tab bar and the round glass buttons do not change. See [Sheet and alert](#sheet-and-alert). |
 | 2026-12-30 | A private address is added in the new design, from the request that needs it or from Profile (Max, approved mock-ups 01 to 08 and 14 to 17). Only a profile whose recovery phrase has 24 words gets the step, and the address is made from those words, so a recovery brings it back. No new words, no import. An ID with another private address keeps it. The confirm sheet has no requester pill, because the change is the user's own. See [Private address](#private-address). |
 | 2026-12-30 | Say each thing once on a request page (Max, after a test on the iPhone, "with all of them"): the pill says who asks, the heading says what; no expiry; the fee is on the confirm sheet when there is one; a valid signature is only the lock. A line under the heading only when it says something new. Where no confirm sheet follows (Connect App, Claim Funds, private address, disconnect), the fee stays on the page. "All details" of Connect App is the one place with the expiry. The check of the expiry does not change. Changes the form of 2026-12-17 and 2026-12-29. See [Request sheets](#request-sheets). |
+| 2026-12-31 | Send and Convert, idea B (Max): the Transfer card of the Money tab opens one full-height sheet with a Send / Convert switch; the coin page has Receive, Send and Convert. The last button asks for Face ID or fingerprint, else the Valu password, never both; no slide. No result page: the sheet closes, a short message shows, then the transaction sheet. See [Send and Convert](#send-and-convert). |
 
 ### Artboards
 
@@ -260,6 +261,7 @@ has no switch of its own. All values are in `src/redesign/theme/tokens.js`
 | `borderField` | `#FFFFFF55` | `#84848D` | same | Edge of a text field |
 | `actionReceive` | `#1F89FA` | `#1668D8` | same | Receive disc |
 | `actionTransfer` | `#F153AB` | `#D0348D` | same | Transfer disc |
+| `segmentOn` | `#5A5A5E` | `#FFFFFF` | same | Chosen part of the Send / Convert switch (iOS) |
 | `actionBuy` | `#899BFF` | `#5563E0` | same | Buy and Convert disc |
 | `actionSell` | `#5DB9BA` | `#1C7F86` | same | Sell disc |
 | `chartBar` | `#3D3D3D` | `#878791` | same | Chart bar |
@@ -1170,6 +1172,11 @@ The page, top to bottom:
   ID changes (a shared credential keeps its own): the send mark (the yellow
   shield for a risk), a question, the requester pill, the facts, one sentence,
   the blue button, the dark "Cancel".
+- Do (Max, 2026-12-31): the blue button of a payment asks for Face ID or
+  fingerprint, else the Valu password, never both, as the last button of [Send
+  and Convert](#send-and-convert), with the same fingerprint mark. The password
+  sheet takes the place of the confirm sheet; Cancel brings that one back. Other
+  requests, also an ID change, do not ask.
 - Do: close with the result sheet: the person with the check, what happened,
   the requester pill, "Done".
 - Do: put a text field, its label and its status line in a `FieldGroup`
@@ -1474,6 +1481,63 @@ Decision of 2026-12-29 (mock-up `newid`). Code: `requests/newId/`,
   agree to ("By signing in you agree to this: …"), the new ID page. A request
   that only brings a credential is "Request: New credential" with "Save
   credential" and no ID row.
+### Send and Convert
+
+Decision of 2026-12-31 (Max, idea B). Code: `src/redesign/transfer/`; the
+money rules are in its `engine/`, and the pages never repeat them.
+
+- Frame (`TransferPage.js`): iOS a full-height system sheet with a native
+  stack inside it (iOS 26: the system bar, its Liquid Glass buttons and the
+  switch in the place of the title). Android a full-screen page: the title
+  "Transfer" at the left, Material 3 segmented buttons under it.
+- Send: Recipient, Amount, Review. Convert: one page (You pay, You receive,
+  To), then Review. Continue is the primary button of a screen (white; blue
+  in the light set). Only the last button is blue in the dark set, with the
+  fingerprint mark when the profile uses biometrics. Burn is red.
+- Keypad (`Keypad.js`): the app's own keys, 48 high, 6 apart, radius 10, with a
+  decimal key, on a tray of radius 24. The system keyboard stays closed; a
+  paste works. An amount is one line and its size follows its length.
+- Short Android phone (under 680, 360 x 640): the keys stay pinned, 40 high and 4 apart; the amount is 48 (Convert
+  28), the paddings are smaller and an error has its short text. The order stays. You pay and You receive show
+  together.
+- Large text (130 % and up) or a very short window (Android under 580, iPhone under 640): the keys are in the
+  content, right under the amount and its short error, and the button stays pinned. With the keyboard open Recipient
+  leaves out the switch, and Continue follows the field.
+- A sheet with fields stays above the keyboard. Without room for its title and buttons they scroll with the fields.
+- MAX and the checks count only what can be spent now. Coins that an unconfirmed transaction holds do not count, and a
+  line says why.
+- Review (`Review.js`): one card with what leaves and what arrives, joined by an
+  arrow, then one row for each fact. It shows only the frozen review that is
+  signed. When a value changes, the new one shows with a line that says so, and
+  the button must be pressed again.
+- An estimate has "≈" (screen readers hear "about") and is never called a
+  minimum. Slippage: yellow from 1 %, red from 5 %, always with its number.
+- While a send runs: no X, no Back, no drag; after 20 s a line says that it still
+  runs. "Status unknown" has no second try, only "Open history". It also shows when
+  a lock takes a payment away from its page on the way to the network.
+- The same payment after an unknown result asks "Send again?" first (the same pair of coins: "Convert again?"), also after the app was closed or killed, until the
+  history shows the first one in a block (`engine/unclear.js`).
+- History of a coin (`money/conversionRows.js`): the title is "Conversion", the line under it "To DAI", or
+  "To DAI for Bob" when somebody else gets it; a transfer is "Sent", "To Ethereum for Bob". The line has the style of
+  the time, wraps and is never cut; a screen reader says both as one sentence. Never "Sent to" the user's own address.
+  On the page of a coin that paid only the network fee: "Network fee", "Conversion of DAI to VRSC". Its sheet is the
+  one that shows after Confirm; there "Conversion fee, part of the amount" is no extra cost. Status: "Pending" until the chain has paid the coins, then "Confirmed". "In a block" (as Pending
+  in colour) when nobody can say whether they arrived, always so on another network. Without the details: "Conversion or
+  transfer".
+- "Nothing was sent" only when that is true. An approval of a token that went out
+  without the coins has its own text: it cost a fee, the coins were not sent.
+- A switch to money keeps the exact coin amount until the user edits the field. When the price is gone the
+  money stays and Continue waits; the button under it goes back to the coin.
+- What a change keeps and clears is one rule, at the top of `form.js`. A page never changes the coin that it
+  shows by itself.
+- To another network the total is pinned above the last button, 20 / 24 (short screen or large text: the last
+  row). Messages of the last press are in the page, above the button, and scroll.
+- A fee that can become higher shows both: "about X", "at most Y". The higher one is signed.
+- Choices are small sheets (`PartSheet.js`): a title, a card of rows, the chosen
+  row with the soft accent fill, the full outline and a check. A second step has a Back button before its title.
+- Do: say each thing once. Do not: put a label above a heading.
+- Do not: put an address or an amount in a route parameter or a log
+  (`openTransfer.js`).
 
 ### Card (welcome card)
 
