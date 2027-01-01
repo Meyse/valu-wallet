@@ -1,0 +1,149 @@
+// Sign data (DataPacketRequest; mock-up sign). One row per item, and a page with the whole item. An item
+// that the wallet cannot show, or a text that can mislead, is opened and approved by itself first. The
+// answer is the one of the old screen (DataPacketRequestInfo.js): one signature per item over its exact
+// bytes, by the chosen VerusID. A packet that only gives data to the user is not here: a credential offer
+// has its own sheet, the others are in ./readData.js.
+import React from 'react';
+import {AUTHENTICATION_REQUEST_VDXF_KEY, DATA_PACKET_REQUEST_VDXF_KEY, DataPacketRequestDetails} from 'verus-typescript-primitives';
+import {NETWORK_SYSTEM} from '../../credentials/credentialOffer';
+import {assertRequestTimesValid} from '../../credentials/credentialRequests';
+import {ItemPage} from '../itemPage';
+import {InfoRow, PageButton, RowsCard} from '../parts';
+import {problemError, PROBLEM} from '../problems';
+import {answerRows, approval, approvedBy, encryptedForOf, hasSignIn, inSendTime} from '../requestFacts';
+import {countOf, itemsOf, sameItems} from '../signItems';
+import {midSentence, NOTHING_SENT} from '../words';
+
+const okKey = item => `ok:${item.key}`;
+// Still to open: what the row does not say in full, and not approved for the ID that signs.
+const isOpen = (item, a) => !item.whole && !approvedBy(okKey(item), a);
+const paramOf = item => ({key: item.key, title: item.title});
+
+function Page(a) {
+  const {view, destination, openDetail} = a;
+  return (
+    <>
+      <RowsCard testID="sign-items">
+        {view.items.map(item => (
+          <InfoRow
+            key={item.key}
+            icon={item.checkFirst ? 'rowWarning' : 'rowDocument'}
+            tone={item.checkFirst ? 'warning' : 'action'}
+            label={item.title}
+            value={item.summary}
+            word={!isOpen(item, a) ? (item.whole ? undefined : 'Checked') : item.checkFirst ? 'Check first' : undefined}
+            wordTone={isOpen(item, a) ? 'warning' : undefined}
+            onPress={() => openDetail(paramOf(item))}
+            hint="Shows the whole item"
+            testID={`sign-${item.key}`}
+          />
+        ))}
+      </RowsCard>
+      <RowsCard testID="sign-facts">
+        {answerRows({destination, encryptedFor: view.encryptedFor, withId: hasSignIn(a.request), what: 'Signatures'}).map(({key, ...row}) => (
+          <InfoRow key={key} {...row} testID={`sign-${key}`} />
+        ))}
+      </RowsCard>
+    </>
+  );
+}
+
+function DetailPage(a) {
+  const {view, setChoice, param, back} = a;
+  const item = view.items.find(i => i.key === param?.key);
+  if (!item) return null;
+  const approve = () => {
+    setChoice(approval(okKey(item), a));
+    back();
+  };
+  return (
+    <>
+      <ItemPage item={item} bytesTitle="What you sign, in bytes" testID="sign" />
+      {isOpen(item, a) ? <PageButton label={item.checkFirst ? 'I checked this item' : 'I read this item'} onPress={approve} testID="sign-approve" /> : null}
+    </>
+  );
+}
+
+export default {
+  id: 'signData',
+  status: 'ready',
+  detailKeys: [DATA_PACKET_REQUEST_VDXF_KEY.vdxfid],
+  // The rule of the old handler (dataPacketRequestHandler.js): a packet for the user that asks for no
+  // signature is not signed here.
+  takes: detail => {
+    const flags = detail.data?.flags;
+    if (!flags) return true;
+    const has = flag => flags.and(flag).gtn(0);
+    return !has(DataPacketRequestDetails.FLAG_FOR_TRANSMITTAL_TO_USER) || has(DataPacketRequestDetails.FLAG_FOR_USERS_SIGNATURE);
+  },
+  // The sign-in detail next to it only limits the ID (the old handler skips its screen too).
+  absorbs: [AUTHENTICATION_REQUEST_VDXF_KEY.vdxfid],
+  title: 'Sign',
+  needsId: true,
+  // As the old screen: an ID of the main chain of the network.
+  allowsId: ({request, identity}) => identity.systemID === NETWORK_SYSTEM[request.isTestnet() ? 'testnet' : 'mainnet'],
+  idVerb: 'Sign as',
+  verb: 'sign data',
+
+  read: ({request, detail}) => ({
+    items: itemsOf(detail.data),
+    encryptedFor: encryptedForOf(request),
+  }),
+
+  topic: ({view}) => `Sign ${countOf(view.items.length, 'item')}`,
+  summary: ({view}) => (view.items.length === 1 ? 'Read it before you sign.' : 'Read each item before you sign.'),
+  step: ({view}) => ({icon: 'rowDocument', label: `Sign ${countOf(view.items.length, 'item')}`, value: 'You see them before you sign'}),
+  Page,
+  DetailPage,
+  detailTitle: param => param?.title,
+  // The items that can mislead come first, then the ones that the page does not show in full.
+  button: a => {
+    const {view} = a;
+    const open = view.items.filter(i => isOpen(i, a));
+    const first = open.find(i => i.checkFirst) ?? open[0];
+    if (first) return {label: `${first.checkFirst ? 'Check' : 'Read'} ${midSentence(first.title)}`, opens: paramOf(first)};
+    return `Sign ${countOf(view.items.length, 'item')}`;
+  },
+
+  answer: async a => {
+    const {request, detail, index, view, identity, sessionScope, assertActive} = a;
+    if (view.items.some(i => isOpen(i, a))) throw Object.assign(new Error('Open each item before you sign.'), {plain: true});
+    // Only the bytes that the pages showed.
+    if (!sameItems(detail.data, view.items)) throw problemError(PROBLEM.invalid);
+    const {CoinDirectory} = require('../../../utils/CoinData/CoinDirectory');
+    const {buildDataPacketResponse} = require('../../../utils/deeplink/dataPacket/signDataPacket');
+    const {scopedRequestContext} = require('../../../utils/deeplink/validator/appEncryptionAuthorization');
+    const user = {identityID: identity.iAddress, systemID: identity.systemID};
+    const responseDetail = await inSendTime(assertActive, async guard => {
+      const assertReviewCurrent = () => {
+        guard();
+        assertRequestTimesValid(request);
+      };
+      const out = await buildDataPacketResponse({
+        coinObj: CoinDirectory.findCoinObj(identity.chainId),
+        identityAddress: identity.iAddress,
+        dataPacketDetail: detail.data,
+        request,
+        // A request for an app of the user: signed with all keys of the ID, as Verus Mobile does.
+        context: request.hasAppOrDelegatorID() ? {...scopedRequestContext(request, user, {sessionScope, assertActive: assertReviewCurrent}), detailIndex: index} : undefined,
+        assertReviewCurrent,
+        sessionScope,
+      });
+      assertReviewCurrent();
+      return out;
+    });
+    if (!sameItems(detail.data, view.items)) throw problemError(PROBLEM.invalid);
+    return {details: [responseDetail]};
+  },
+
+  result: ({view, identity, delivered, destination}) => {
+    const what = countOf(view.items.length, 'item');
+    return delivered === 'post'
+      ? {title: `You signed ${what}`, body: `You signed as ${identity.name} for:`}
+      : delivered === 'redirect'
+        ? {title: 'Signatures opened', body: `Finish on ${destination.host}. You signed ${what} as ${identity.name} for:`}
+        : {title: `You signed ${what}`, body: `You signed as ${identity.name}. ${NOTHING_SENT}`};
+  },
+  homeLine: ({view}) => `Asks you to sign ${countOf(view.items.length, 'item')}`,
+  activityLine: ({view, identity}) => `You signed ${countOf(view.items.length, 'item')} as ${identity.name}`,
+};

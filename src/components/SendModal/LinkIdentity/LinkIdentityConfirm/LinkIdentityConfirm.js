@@ -15,6 +15,7 @@ import {
 import {LinkIdentityConfirmRender} from './LinkIdentityConfirm.render';
 import { useObjectSelector } from '../../../../hooks/useObjectSelector';
 import Store from '../../../../store';
+import {STORAGE_IDENTITY_NOT_LINKABLE} from '../../../../utils/constants/services';
 import {
   captureSessionScope,
   sessionScopeIsCurrent,
@@ -60,12 +61,14 @@ export const LinkIdentityConfirm = props => {
       const {identityaddress} = verusId.identity;
       const {coinObj} = sendModal;
 
-      await linkVerusId(
+      const linked = await linkVerusId(
         identityaddress,
         verusId.fullyqualifiedname,
         coinObj.id,
         requestContext,
       );
+      // False: a connected app uses this ID as its shared storage, so it is not in the wallet's list.
+      if (linked === false) throw new Error(STORAGE_IDENTITY_NOT_LINKABLE);
 
       assertSessionCurrent(requestContext);
       await updateVerusIdWallet(requestContext);

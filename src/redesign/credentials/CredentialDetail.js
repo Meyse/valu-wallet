@@ -6,6 +6,7 @@ import React from 'react';
 import {ActivityIndicator, StyleSheet, View} from 'react-native';
 import {Text} from '../components/Text';
 import SheetScreen from './SheetScreen';
+import {breakAtDots} from './breakableId';
 import {radius, type} from '../theme/tokens';
 import {themedStyles, useColors} from '../theme/theme';
 import CredentialCard from './CredentialCard';
@@ -16,10 +17,6 @@ import {useExpiryClock} from './useExpiryClock';
 
 const longDate = date =>
   date ? date.toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC'}) : null;
-
-// An identity name wraps at its dots, not inside a word ("verification.VRSCTEST@"): a zero-width
-// space after each dot is a break opportunity. Screen readers get the plain name.
-const breakAtDots = name => (typeof name === 'string' ? name.replace(/\./g, '.\u200B') : name);
 
 function Row({label, value, first, dots}) {
   const styles = useStyles();

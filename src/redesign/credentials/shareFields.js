@@ -121,6 +121,11 @@ export function nextStepLine(destination) {
 // "1 field", "20 fields".
 export const fieldsWord = n => `${n} ${n === 1 ? 'field' : 'fields'}`;
 
+// The question of the confirm sheet of a share that is sent. name: the whole credential with all its
+// `count` fields goes; null: selected data. withId: a sign-in stands next to the share.
+export const sendQuestion = ({name, count, withId}) =>
+  `Are you sure you want to send ${name ? `all ${fieldsWord(count)} of your ${name}` : 'your selected data'}${withId ? ' and your ID' : ''} to:`;
+
 // What a request asks, after "Request: " in the first page heading (Figma "Share Request", Max
 // 2026-12-17). An ask of only plain facts with an age among them (a HumanPass "over 21") is a "Proof
 // of age"; else the name of the credential that answers; else the size of the ask. The request data

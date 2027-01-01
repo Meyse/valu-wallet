@@ -6,19 +6,22 @@ import {Image, Pressable, View} from 'react-native';
 import {Text, useStacked} from '../components/Text';
 import {SvgXml} from 'react-native-svg';
 import Icon from '../components/Icon';
+import Sheet from '../components/Sheet';
 import {pressedStyle, rippleClip, useRipples} from '../components/press';
 import {radius, type} from '../theme/tokens';
 import {themedStyles, useColors} from '../theme/theme';
 import {timeAgo} from '../state/welcomeState';
+import {stopConnect, useConnectRows} from '../requests/connectRows';
 import {closeRequest, useOpenRequests, useSharedActivity} from './credentialRequests';
 import {useStoredCredentials} from './useStoredCredentials';
 import {isAutoStored} from './credentialStore';
 import {cardTextColour, NEUTRAL_CARD_COLOUR} from './credentialFormat';
+import {breakAtDots} from './breakableId';
 import {rowCloseLabel} from './rowClose';
 import {HOME_SVG} from '../home/homeArt';
 import {themedSvg} from '../theme/themedSvg';
 
-const KIND_TAG = {offer: 'Credential', pass: 'Pass', credential: 'Credential', share: 'Request'};
+const KIND_TAG = {offer: 'Credential', pass: 'Pass', credential: 'Credential'};
 
 // The trailing close mark: the mark of the Home rows (home/IdentityRow.js), 20, in the status line
 // colour with a 2 stroke.
@@ -26,11 +29,11 @@ const CLOSE_ICON = 20;
 
 // One open request as a Home row (Max, 2026-12-17: no buttons on the card). An offer (credential or
 // pass): the item's name ("HumanPass") as the title, the issuer and the time on the line under it. A
-// share request: the requester as the title, what it asks and the time under it. `label`: the one
+// request (a share, a sign-in, a payment): the requester as the title, what it asks and the time under it. `label`: the one
 // screen reader element of the row (name, kind, issuer or ask, time).
 export function requestRowFor(item, now = Date.now()) {
   const tag = KIND_TAG[item?.kind] ?? 'Request';
-  const share = item?.kind === 'share';
+  const share = item?.kind != null && !KIND_TAG[item.kind];
   const title = share ? item.title : item?.body || item?.title || '';
   const from = share ? item.body : item?.body && item.title !== item.body ? item.title : null;
   const when = item?.receivedAt != null ? timeAgo(item.receivedAt, now) : null;
@@ -79,12 +82,13 @@ export const requestTestId = hex => {
 // one status line, one trailing slot centred in the row, its centre 28 from the card edge). A tap on
 // the row opens the sheet; the close mark is a button of its own (48 touch area) that dismisses the
 // request, as "Dismiss" did.
-function RequestRow({item, onOpen, first}) {
+// onClose null: no close mark (an approval on its way cannot stop).
+function RequestRow({item, onOpen, onClose, closeLabel, first}) {
   const colors = useColors();
   const {RIPPLE, RIPPLE_ICON} = useRipples();
   const styles = useStyles();
   const row = requestRowFor(item);
-  const id = requestTestId(item.hex);
+  const id = item.hex ? requestTestId(item.hex) : `home-connect-${item.jobId.slice(0, 8)}`;
   // Large system text (130 % and up): the tag goes under the title, so the title keeps the width.
   const stacked = useStacked();
   const tag = <Text style={[type.caption, {color: row.share ? colors.androidActive : colors.highlight}]}>{row.tag}</Text>;
@@ -102,8 +106,11 @@ function RequestRow({item, onOpen, first}) {
         <CredentialTile logo={(item.title || '').charAt(0).toUpperCase()} />
         <View style={styles.rowText}>
           <View style={styles.titleRow}>
-            {/* The title and the line wrap (a 360 dp phone, larger text): never cut off. */}
-            <Text style={[type.label, styles.text, styles.flex]}>{row.title}</Text>
+            {/* The name of a requester: one line, cut at its end; the sheet shows it in full. With larger text it wraps, at
+                its dots. The name of an item and the line under it always wrap. */}
+            <Text style={[type.label, styles.text, styles.flex]} numberOfLines={row.share ? 1 : undefined} ellipsizeMode="tail">
+              {row.share ? breakAtDots(row.title) : row.title}
+            </Text>
             {stacked ? null : tag}
           </View>
           {stacked ? tag : null}
@@ -111,15 +118,17 @@ function RequestRow({item, onOpen, first}) {
         </View>
         <View style={styles.trail} />
       </Pressable>
-      <Pressable
-        onPress={() => closeRequest(item.hex)}
-        accessibilityRole="button"
-        accessibilityLabel={rowCloseLabel({title: row.title})}
-        android_ripple={RIPPLE_ICON}
-        testID="home-request-dismiss"
-        style={({pressed}) => [styles.close, pressedStyle(pressed, {opacity: 0.7})]}>
-        <Icon name="close" size={CLOSE_ICON} color={colors.trail} />
-      </Pressable>
+      {onClose ? (
+        <Pressable
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel={closeLabel ?? rowCloseLabel({title: row.title})}
+          android_ripple={RIPPLE_ICON}
+          testID="home-request-dismiss"
+          style={({pressed}) => [styles.close, pressedStyle(pressed, {opacity: 0.7})]}>
+          <Icon name="close" size={CLOSE_ICON} color={colors.trail} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -134,8 +143,20 @@ export function HomeRequests({navigation, showEmpty, below = false}) {
   // Only checked requests: the sheet names them (issuer or requester, and the item) once the check
   // has passed. A request still being checked or refused has no title and is not shown.
   const requests = useOpenRequests().filter(r => r.title);
-  const open = item => navigation.navigate(item.route, {requestHex: item.hex});
-  if (requests.length === 0) {
+  const connects = useConnectRows();
+  // A connect request, while Home asks before its close mark cancels it: {jobId, title, body, button, busy, failed}.
+  const [asking, setAsking] = useState(null);
+  const stop = async item => {
+    setAsking(a => (a ? {...a, busy: true, failed: false} : a));
+    try {
+      await stopConnect(item.jobId);
+      setAsking(null);
+    } catch (e) {
+      setAsking({...item, busy: false, failed: true});
+    }
+  };
+  const open = item => navigation.navigate(item.route, {requestHex: item.hex, ...(item.link ? {link: item.link} : null), ...(item.skipBackup ? {skipBackup: true} : null)});
+  if (requests.length === 0 && connects.length === 0) {
     return showEmpty ? (
       <View style={[styles.area, styles.empty]} testID="home-requests-empty">
         <SvgXml xml={themedSvg(HOME_SVG.requestsHero, colors)} />
@@ -148,17 +169,45 @@ export function HomeRequests({navigation, showEmpty, below = false}) {
       </View>
     ) : null;
   }
-  // Several open requests: rows of one card, a 1 px line between them.
+  // Several open requests: rows of one card, a 1 px line between them, the newest first, whatever their kind.
+  const rows = [...requests, ...connects].sort((a, b) => (b.receivedAt ?? 0) - (a.receivedAt ?? 0));
   return (
-    <View style={[styles.card, below && styles.cardBelow]} testID="home-requests">
-      {requests.map((item, index) => (
-        <RequestRow key={item.hex} item={item} onOpen={open} first={index === 0} />
-      ))}
-    </View>
+    <>
+      <View style={[styles.card, below && styles.cardBelow]} testID="home-requests">
+        {rows.map((item, index) =>
+          item.hex ? (
+            <RequestRow key={item.hex} item={item} onOpen={open} onClose={() => closeRequest(item.hex)} first={index === 0} />
+          ) : (
+            <RequestRow
+              key={item.key}
+              item={item}
+              onOpen={() => item.open(navigation)}
+              onClose={item.close ? () => setAsking({jobId: item.jobId, ...item.close}) : null}
+              closeLabel={`${item.close?.button}, ${item.title}`}
+              first={index === 0}
+            />
+          ),
+        )}
+      </View>
+      <Sheet
+        visible={!!asking}
+        onClose={() => !asking?.busy && setAsking(null)}
+        swipe={!asking?.busy}
+        holdsAction
+        icon={<Icon name="shieldAlertYellow" />}
+        title={asking?.failed ? 'This did not work' : asking?.title ?? ''}
+        body={asking?.failed ? 'Nothing changed: the request is still open. Try again.' : asking?.body}
+        testID="home-connect-close"
+        buttons={[
+          {label: asking?.failed ? 'Try again' : asking?.button ?? '', variant: 'accent', onPress: () => stop(asking), loading: asking?.busy, testID: 'home-connect-close-confirm'},
+          {label: 'Not now', onPress: () => setAsking(null), disabled: asking?.busy, testID: 'home-connect-close-cancel'},
+        ]}
+      />
+    </>
   );
 }
 
-// Activity rows for accepted credentials and passes, and for shares answered in this session. `loaded`: the stored items of the
+// Activity rows for accepted credentials and passes, and for requests answered (shares, sign-ins). `loaded`: the stored items of the
 // current store text were read and decrypted without an error (before that, an empty list does not
 // mean "none").
 export function useCredentialActivity() {
@@ -167,7 +216,7 @@ export function useCredentialActivity() {
     key: s.key,
     at: s.at,
     title: s.title,
-    body: s.signedOnly ? 'Signed' : s.itemName ? `You shared your ${s.itemName}` : 'Shared',
+    body: s.line ? s.line : s.signedOnly ? 'Signed' : s.itemName ? `You shared your ${s.itemName}` : 'Shared',
     tile: {logo: s.title.charAt(0).toUpperCase()},
   }));
   const rows = items

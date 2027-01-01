@@ -1,6 +1,6 @@
 // T1, T2, T3: the Account tab, the place of the open account (Paper page "Accounts - switcher and
 // Add profile", draft 2026-12-08). The pill opens "Select profile". The Settings rows live here
-// (Max, 2026-12-08): Edit profile (2026-12-17), Recovery, Security, Lock wallet, Old wallet UI. Remove account: the open
+// (Max, 2026-12-08): Edit profile (2026-12-17), Recovery, Security, Connected apps (2026-12-29), Private address (2026-12-30), Lock wallet, Old wallet UI. Remove account: the open
 // account only, never the last one ("Only account").
 import React, {useCallback, useState} from 'react';
 import {Pressable, ScrollView, View} from 'react-native';
@@ -27,6 +27,7 @@ import {useOneIdPerApp} from '../state/useOneIdPerApp';
 import {profileValuId, securityRowValue} from './accountList';
 import {lockWallet} from './accountActions';
 import {useAccounts} from './AccountsContext';
+import {usePrivateRowValue} from '../privateAddress/PrivateAddressScreen';
 import {pressedStyle, rippleClip, useRipples} from '../components/press';
 
 const DEV = typeof __DEV__ !== 'undefined' && __DEV__;
@@ -114,6 +115,7 @@ export default function AccountTab({navigation}) {
   const identityShown = identityOpens || (identityState != null && identityState !== IDENTITY.NOT_STARTED);
   const bioName = biometryName(biometry);
   const security = securityRowValue(record, biometry, bioName);
+  const privateAddress = usePrivateRowValue();
 
   const editProfile = () => navigation.navigate('RedesignEditProfile');
 
@@ -193,6 +195,12 @@ export default function AccountTab({navigation}) {
             onPress={() => navigation.navigate('RedesignSecurity')}
             testID="account-security"
           />
+          <Divider />
+          {/* What may act for an ID of this profile: next to Security (mock-up apps). */}
+          <Row title="Connected apps" onPress={() => navigation.navigate('RedesignConnectedApps')} testID="account-connected-apps" />
+          <Divider />
+          {/* The private address of the profile and of its IDs (Max, 2026-12-30). */}
+          <Row title="Private address" value={privateAddress} onPress={() => navigation.navigate('RedesignPrivateAddress')} testID="account-private-address" />
           {identityShown ? <Divider /> : null}
           {/* The identity check: its status stays here after the Home row went; opens Identity check. */}
           {identityShown ? (

@@ -85,6 +85,18 @@ describe('Receive Credential sheet', () => {
     expect(mockSave).not.toHaveBeenCalled();
   });
 
+  it('does not say that the ID is not in this profile when its IDs cannot be read, and offers Try again', async () => {
+    const linked = require('../useLinkedIdentities').useLinkedIdentities();
+    const {ids} = linked;
+    Object.assign(linked, {ids: [], failed: true, again: jest.fn()});
+    const tree = await open('gym-membership-none');
+    expect(JSON.stringify(tree.toJSON())).toContain('could not read the IDs of this profile');
+    expect(find(tree, 'receive-accept')).toBeUndefined();
+    await act(async () => find(tree, 'receive-retry').props.onPress());
+    expect(linked.again).toHaveBeenCalledTimes(1);
+    Object.assign(linked, {ids, failed: false});
+  });
+
   it('refuses a credential with a broken issuer signature and offers no Accept', async () => {
     const tree = await open('uk-driving-licence-broken-signature');
     expect(find(tree, 'receive-refusal')).toBeTruthy();

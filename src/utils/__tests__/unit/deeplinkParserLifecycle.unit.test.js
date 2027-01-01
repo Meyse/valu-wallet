@@ -17,6 +17,9 @@ jest.mock('../../deeplink/pendingDeeplinkStorage', () => ({
   savePendingDeeplinkRequest: (...args) => mockSave(...args),
   getPendingDeeplinkPassthrough: saved => saved ? {pendingDeeplinkId: saved.id} : null,
 }));
+// The library is a small fake here, so the types of the request sheets cannot load. These links hold no secret; what
+// happens to one that does: redesign/requests/__tests__/claimFunds.unit.test.js.
+jest.mock('../../../redesign/requests/registry', () => ({holdsSecret: () => false}));
 jest.mock('verusid-ts-client', () => ({primitives: {}}));
 jest.mock('verus-typescript-primitives', () => ({
   DEEPLINK_PROTOCOL_URL_STRING: 'verus', GENERIC_REQUEST_DEEPLINK_VDXF_KEY: {vdxfid: 'generic'},
@@ -130,6 +133,17 @@ it.each(['close', 'sign-out', 'replacement'])('ignores a late external-app confi
   await flush();
   expect(Linking.openURL).not.toHaveBeenCalled();
   expect(emitted).toHaveLength(previousEmissions);
+});
+
+it('opens the request here when another alert took the place of the question (Android)', async () => {
+  mockInstalled.mockResolvedValue(true);
+  mockPreferred.mockReturnValue(true);
+  dispatch(setDeeplinkUrl('verus://old'));
+  await flush();
+  Alert.alert.mock.calls[0][3].onDismiss();
+  await flush();
+  expect(Linking.openURL).not.toHaveBeenCalled();
+  expect(state.deeplink).toMatchObject({parsingUrl: false, data: Buffer.from('verus://old').toString('hex')});
 });
 
 it('opens the preferred external app while the request is still current', async () => {

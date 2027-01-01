@@ -2,6 +2,7 @@ import BigNumber from 'bignumber.js';
 import {
   DEST_ID,
   DEST_PKH,
+  IDENTITY_FLAG_TOKENIZED_CONTROL,
   TransferDestination,
   fromBase58Check,
 } from 'verus-typescript-primitives';
@@ -60,6 +61,13 @@ export const getIdentityPrimaryAddresses = identity => {
   return Array.isArray(primaryAddresses) ? primaryAddresses : [];
 };
 
+// Changing the primary key cannot transfer the separate control token. Both
+// RPC discovery records and decoded identity definitions expose the same flags.
+export const giftIdentityControlError = identity =>
+  Number(identity.flags) & IDENTITY_FLAG_TOKENIZED_CONTROL.toNumber()
+    ? 'An identity with a control token cannot be given or claimed as a gift.'
+    : null;
+
 export const toTransferDestination = address => {
   const {hash, version} = fromBase58Check(address);
   let type;
@@ -77,6 +85,11 @@ export const toTransferDestination = address => {
     type,
     addressVersion: version,
   });
+};
+
+export const assertGiftIdentitySupported = identity => {
+  const reason = giftIdentityControlError(identity);
+  if (reason) throw new Error(reason);
 };
 
 export const getCurrencyDisplay = async (systemId, currencyId) => {

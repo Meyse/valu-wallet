@@ -5,7 +5,8 @@
 */
 
 import Store from '../../../../../store/index'
-import { getSynchronizerInstance } from 'react-native-verus'
+/* global performance */
+import { getSynchronizerInstance, Synchronizer } from 'react-native-verus'
 import BigNumber from 'bignumber.js'
 import { satsToCoins } from '../../../../../utils/math'
 import {
@@ -130,6 +131,7 @@ const trackNativeInitialization = (walletKey, operation) => {
 const getPendingNativeInitializations = walletKey =>
   [...(pendingNativeInitializations.get(walletKey) || [])];
 
+// `makeError` returns the error (called once, at the timeout).
 const withTimeout = (operation, timeoutMs, makeError) =>
   new Promise((resolve, reject) => {
     let settled = false;
@@ -200,6 +202,46 @@ const makeDlightInitBlockedError = (code, coinId, accountHash) => {
   return error;
 };
 
+// The Android library (react-native-verus 0.6.10) rejects a stop of a wallet that it does not hold
+// ("Wallet not found"); iOS resolves it. Nothing runs under that name then, so it counts as stopped.
+// Every caller waits for the native init of the wallet first: one that still runs is not held yet.
+const stopWallet = async stop => {
+  try {
+    return await stop();
+  } catch (cause) {
+    if (cause?.message === 'Wallet not found') return undefined;
+    throw cause;
+  }
+};
+
+// A stop that timed out or failed (a dense scan batch) usually ends soon after: stop once more and
+// wait. A success clears the uncertain mark (trackNativeTeardown). True when no mark remains.
+const retryUncertainStop = async (
+  walletKey,
+  id,
+  accountHash,
+  proto,
+  timeoutMs = DLIGHT_TEARDOWN_TIMEOUT_MS,
+) => {
+  if (!uncertainWalletTeardowns.has(walletKey)) return true;
+  try {
+    await withTimeout(
+      trackNativeTeardown(walletKey, stopWallet(() => closeWallet(id, accountHash, proto))),
+      timeoutMs,
+      () => new Error('Timed out while stopping dlight wallet'),
+    );
+  } catch (cause) {
+    console.warn(makeDlightCloseError(
+      'DLIGHT_STALE_INITIALIZATION_CLEANUP_FAILED',
+      id,
+      accountHash,
+      false,
+      cause,
+    ));
+  }
+  return !uncertainWalletTeardowns.has(walletKey);
+};
+
 // Initializes dlight wallet by either creating a backend native wallet and opening it or just opening it
 export const initDlightWallet = async (coinObj, requestContext = null) => {
   const { dispatch, getState } = Store
@@ -217,6 +259,8 @@ export const initDlightWallet = async (coinObj, requestContext = null) => {
   )
   const walletKey = walletOperationKey(accountHash, id);
 
+  // Each blocked init below ends as a native init error does: ERROR_DLIGHT_INIT, and the login
+  // goes on without this wallet. The next login tries again.
   if (pendingNativeTeardowns.has(walletKey)) {
     const error = makeDlightInitBlockedError(
       'DLIGHT_TEARDOWN_PENDING',
@@ -227,7 +271,7 @@ export const initDlightWallet = async (coinObj, requestContext = null) => {
       type: ERROR_DLIGHT_INIT,
       payload: {chainTicker: id, error},
     }, sessionScope));
-    throw error;
+    return;
   }
 
   if (getPendingNativeInitializations(walletKey).length > 0) {
@@ -240,20 +284,25 @@ export const initDlightWallet = async (coinObj, requestContext = null) => {
       type: ERROR_DLIGHT_INIT,
       payload: {chainTicker: id, error},
     }, sessionScope));
-    throw error;
+    return;
   }
 
   if (uncertainWalletTeardowns.has(walletKey)) {
-    const error = makeDlightInitBlockedError(
-      'DLIGHT_TEARDOWN_RECOVERY_REQUIRED',
-      id,
-      accountHash,
-    );
-    dispatch(scopeSessionAction({
-      type: ERROR_DLIGHT_INIT,
-      payload: {chainTicker: id, error},
-    }, sessionScope));
-    throw error;
+    const generationBeforeRetry = walletOperationGenerations.get(walletKey)?.generation;
+    if (!(await retryUncertainStop(walletKey, id, accountHash, proto))) {
+      const error = makeDlightInitBlockedError(
+        'DLIGHT_TEARDOWN_RECOVERY_REQUIRED',
+        id,
+        accountHash,
+      );
+      dispatch(scopeSessionAction({
+        type: ERROR_DLIGHT_INIT,
+        payload: {chainTicker: id, error},
+      }, sessionScope));
+      return;
+    }
+    // A close (or another init) that started during the retry is newer: this init gives way.
+    if (walletOperationGenerations.get(walletKey)?.generation !== generationBeforeRetry) return;
   }
 
   const {operation: initializationOperation} =
@@ -316,7 +365,7 @@ export const initDlightWallet = async (coinObj, requestContext = null) => {
         if (previousTeardown != null) {
           await Promise.allSettled([previousTeardown]);
         }
-        return closeWallet(id, accountHash, proto);
+        return stopWallet(() => closeWallet(id, accountHash, proto));
       })(),
     );
 
@@ -382,19 +431,42 @@ export const initDlightWallet = async (coinObj, requestContext = null) => {
       }
 
       capturedWalletMayBeOpen = true
+      const nativeInitialization = Promise.resolve().then(() =>
+        initializeWallet(
+          id,
+          proto,
+          accountHash,
+          lightWalletEndpointArr[0],
+          Number(lightWalletEndpointArr[1]),
+          mnemonicSeed,
+          extsk,
+        ),
+      );
       nativeInitializationRecord = trackNativeInitialization(
         walletKey,
-        withTimeout(Promise.resolve().then(() =>
-          initializeWallet(
-            id,
-            proto,
-            accountHash,
-            lightWalletEndpointArr[0],
-            Number(lightWalletEndpointArr[1]),
-            mnemonicSeed,
-            extsk,
-          ),
-        ), DLIGHT_TEARDOWN_TIMEOUT_MS, makeDlightInitError(coinObj.id, new Error("Timed out while initializing dlight wallet"))),
+        withTimeout(nativeInitialization, DLIGHT_TEARDOWN_TIMEOUT_MS, () => {
+          // The native init can still finish after this timeout, and the native library has no queue
+          // that puts a stop after it. So this stop waits for the init, and the wallet counts as
+          // pending until then: no init and no delete of it runs. It stops through its own instance,
+          // because the shared wrapper can belong to the next profile by then.
+          capturedWalletMayBeOpen = false
+          trackNativeTeardown(walletKey, nativeInitialization.then(
+            () => stopWallet(() => new Synchronizer(accountHash, id).stop()),
+            () => undefined,
+          )).catch(cause => {
+            console.warn(makeDlightCloseError(
+              'DLIGHT_STALE_INITIALIZATION_CLEANUP_FAILED',
+              id,
+              accountHash,
+              false,
+              cause,
+            ))
+          })
+          return Object.assign(
+            makeDlightInitError(coinObj.id),
+            {code: 'DLIGHT_INITIALIZATION_TIMEOUT'},
+          )
+        }),
       );
       const initializedWallet =
         await nativeInitializationRecord.nativePromise;
@@ -494,7 +566,7 @@ export const initDlightWallet = async (coinObj, requestContext = null) => {
         onBalanceChanged (event) {
           const confirmed = satsToCoins(BigNumber(event.availableZatoshi || 0))
           const total = satsToCoins(BigNumber(event.totalZatoshi || 0))
-          dispatch({
+          dispatchScoped({
             type: SET_BALANCES,
             payload: {
               chainTicker: id,
@@ -590,7 +662,14 @@ export const closeDlightWallet = async (
     }
 
     const nativeTeardownKey = walletOperationKey(accountHash, id);
-    if (pendingNativeTeardowns.has(nativeTeardownKey)) {
+    // An account close (lock, switch, add profile) ends also when the native stop does not: the
+    // alias stays marked pending or uncertain, so no init and no delete of it runs until a stop works.
+    const accountClose = !clearDb && requestContext?.accountTeardown === true;
+    const closeUncertain = () => {
+      publishClosed();
+      return {status: 'close_uncertain', accountHash, coinId: id, clearDb};
+    };
+    if (pendingNativeTeardowns.has(nativeTeardownKey) && !accountClose) {
       throw makeDlightCloseError(
         'DLIGHT_TEARDOWN_PENDING',
         id,
@@ -640,6 +719,27 @@ export const closeDlightWallet = async (
       })
     };
 
+    if (accountClose && pendingNativeTeardowns.has(nativeTeardownKey)) return closeUncertain();
+
+    // A delete has one deadline for the retry stop, the open and the erase: after it, the account
+    // reports the failure, so no erase may start later. The deadline uses the monotonic clock:
+    // a wall clock set back must not extend it.
+    let deadline = performance.now() + timeoutMs;
+    let attempt = 0;
+    if (
+      clearDb &&
+      capturedSocketState !== true &&
+      uncertainWalletTeardowns.has(nativeTeardownKey) &&
+      !(await retryUncertainStop(nativeTeardownKey, id, accountHash, proto, timeoutMs))
+    ) {
+      throw makeDlightCloseError(
+        'DLIGHT_TEARDOWN_RECOVERY_REQUIRED',
+        id,
+        accountHash,
+        clearDb,
+      );
+    }
+
     if (
       !clearDb &&
       capturedSocketState !== true &&
@@ -678,6 +778,11 @@ export const closeDlightWallet = async (
     }
 
     while (true) {
+      // A retry the user asked for (the alert) gets its own deadline.
+      if (attempt++ > 0) deadline = performance.now() + timeoutMs;
+      let attemptTimedOut = false;
+      // Set when the deadline passed before the erase: the delete fails, also when the timer fires late.
+      let expired = false;
       try {
         const nativeClose = (async () => {
           // A native initialize/open may resolve after Redux still reports the
@@ -691,12 +796,16 @@ export const closeDlightWallet = async (
               result => result.status === 'fulfilled',
             );
             if (teardownWalletIsOpen) capturedDlightSeed = null;
+            // That init still runs in native code and can open the wallet later: no erase now. Its
+            // own late stop is tracked, and a delete after it works.
+            if (clearDb && initializationResults.some(
+              result => result.reason?.code === 'DLIGHT_INITIALIZATION_TIMEOUT',
+            )) {
+              throw makeDlightCloseError('DLIGHT_TEARDOWN_PENDING', id, accountHash, clearDb);
+            }
           }
 
-          if (
-            clearDb &&
-            !teardownWalletIsOpen
-          ) {
+          const openWithCapturedSeed = async () => {
             let seed = capturedDlightSeed;
             const endpoint = coinObj.dlight_endpoints?.[0];
             const endpointParts = endpoint?.split(':') || [];
@@ -737,11 +846,25 @@ export const closeDlightWallet = async (
             }
             await openingWallet;
             teardownWalletIsOpen = true;
+          };
+
+          if (clearDb && !teardownWalletIsOpen) await openWithCapturedSeed();
+
+          if (clearDb && (attemptTimedOut || performance.now() >= deadline)) {
+            // The delete already failed. No erase: stop the wallet instead (this stays tracked).
+            // Stop it through its own instance: the shared wrapper may already belong to the
+            // next profile, and a stop through it would remove that profile's listeners.
+            expired = true;
+            if (teardownWalletIsOpen) return stopWallet(() => new Synchronizer(accountHash, id).stop());
+            return undefined;
           }
 
+          // A rejected erase is not retried here: the profile and its coins stay, and the
+          // user's next delete takes the closed-wallet route above (open with the seed, owner
+          // check, erase).
           const closeResult = await (clearDb
             ? eraseWallet(id, accountHash, proto)
-            : closeWallet(id, accountHash, proto));
+            : stopWallet(() => closeWallet(id, accountHash, proto)));
 
           // A stale initializer can still be unwinding address loading and its
           // cleanup branch after the native open resolves. Keep teardown (and
@@ -755,14 +878,19 @@ export const closeDlightWallet = async (
           return closeResult;
         })();
         trackNativeTeardown(nativeTeardownKey, nativeClose);
-        await withTimeout(nativeClose, timeoutMs, () =>
-          makeDlightCloseError(
+        await withTimeout(nativeClose, Math.max(0, deadline - performance.now()), () => {
+          attemptTimedOut = true;
+          return makeDlightCloseError(
             'DLIGHT_TEARDOWN_TIMEOUT',
             id,
             accountHash,
             clearDb,
-          ),
-        );
+          );
+        });
+        // A delete returns "erased" only when the erase was issued and reported done.
+        if (expired) {
+          throw makeDlightCloseError('DLIGHT_TEARDOWN_TIMEOUT', id, accountHash, clearDb);
+        }
 
         publishClosed();
         return {
@@ -783,6 +911,10 @@ export const closeDlightWallet = async (
                 cause,
               );
 
+        if (accountClose) {
+          console.warn(error);
+          return closeUncertain();
+        }
         if (error.code === 'DLIGHT_TEARDOWN_TIMEOUT') throw error;
         if (!allowRetryPrompt) throw error;
 

@@ -8,6 +8,8 @@ import {
   SET_PENDING_VERUSIDS,
 } from "../../../../../utils/constants/storeType";
 import {publishRegistrationJobs, refreshRegistrationJobs} from '../../../services/dispatchers/verusid/registration';
+import {publishAuthorizationJobs, refreshAuthorizationJobs} from '../../../../../utils/appAuthorization/jobs';
+import {isAppAuthorizationEnabled} from '../../../../../utils/appAuthorization/enabled';
 import {
   captureSessionScope,
   getContextActionScope,
@@ -75,6 +77,9 @@ export const initVerusIdWallet = async (coinObj, requestedContext) => {
   }, sessionScope));
 
   await updateRegistrationSummaries(publishRegistrationJobs, requestContext);
+  if (isAppAuthorizationEnabled()) {
+    await updateRegistrationSummaries(publishAuthorizationJobs, requestContext);
+  }
   assertSessionCurrent(sessionScope, requestContext);
 
   return
@@ -97,6 +102,9 @@ export const updateVerusIdWallet = async requestContext => {
   }, sessionScope));
 
   await updateRegistrationSummaries(refreshRegistrationJobs, requestContext);
+  if (isAppAuthorizationEnabled()) {
+    await updateRegistrationSummaries(refreshAuthorizationJobs, requestContext);
+  }
   assertSessionCurrent(sessionScope, requestContext);
 
   return;

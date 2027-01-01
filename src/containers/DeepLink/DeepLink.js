@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import { useDispatch, useSelector } from 'react-redux';
 import AnimatedActivityIndicatorBox from '../../components/AnimatedActivityIndicatorBox';
 import Styles from '../../styles/index';
-import { primitives } from "verusid-ts-client"
+import { hasAppAuthorizationRequest, primitives } from "verusid-ts-client"
 import { createAlert } from '../../actions/actions/alert/dispatchers/alert';
 import VrpcProvider from '../../utils/vrpc/vrpcInterface';
 import {
@@ -39,6 +39,7 @@ import { blocksToTime, satsToCoins } from '../../utils/math';
 import InvoiceInfo from './InvoiceInfo/InvoiceInfo';
 import { useObjectSelector } from '../../hooks/useObjectSelector';
 import { assertSupportedGenericRequest, validateGenericRequest } from '../../utils/deeplink/validator/envelopeValidator';
+import { validateGenericRequestGroupings } from '../../utils/deeplink/validator/allowedGenericRequestGroupings';
 import GenericRequestHome from './GenericRequestHome/GenericRequestHome';
 import { openAuthenticateUserModal } from '../../actions/actions/sendModal/dispatchers/sendModal';
 import { AUTHENTICATE_USER_SEND_MODAL, SEND_MODAL_USER_ALLOWLIST } from '../../utils/constants/sendModal';
@@ -52,6 +53,9 @@ import {
   VERUSPAY_BURN_OWN_ADDRESS_DISPLAY,
 } from '../../utils/deeplink/verusPayBurnChangePrice';
 import {assertRequestNetworkMatchesAccount} from '../../utils/deeplink/requestAccounts';
+
+// Connecting an app, and every request of a connected app, have their screens in the new UI only.
+const NEW_SCREENS_ONLY = 'Open the new wallet UI (Settings, New wallet UI). Then open this request again.';
 
 const DeepLink = (props) => {
   const deeplinkId = useSelector((state) => state.deeplink.id)
@@ -125,6 +129,7 @@ const DeepLink = (props) => {
     const request = new primitives.GenericRequest();
     request.fromBuffer(Buffer.from(deeplinkData, 'hex'));
     assertSupportedGenericRequest(request);
+    if (hasAppAuthorizationRequest(request)) throw new Error(NEW_SCREENS_ONLY);
 
     if (signedIn) {
       assertRequestNetworkMatchesAccount(activeAccount, request.isTestnet());
@@ -168,7 +173,10 @@ const DeepLink = (props) => {
       return;
     }
 
-    await validateGenericRequest(request);
+    // Fewer combinations than the wallet admits: the old invoice screen, for one, sends no sign-in reply.
+    validateGenericRequestGroupings(request.details);
+    const admitted = await validateGenericRequest(request);
+    if (admitted?.delegated) throw new Error(NEW_SCREENS_ONLY);
 
     showScreen(operation, GENERIC_REQUEST, {
       deeplinkData

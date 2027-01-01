@@ -38,6 +38,7 @@ import {readSecret} from '../unlock/deviceLockUnlock';
 import {captureSessionScope, scopeSessionAction} from '../../actions/actions/updates/sessionRequests';
 import {setWidgets} from '../../actions/actionCreators';
 import {setDeeplinkData} from '../../actions/actions/deeplink/creators/deeplink';
+import {endSession} from '../requests/oneSheet';
 import {deleteUserFromCoin} from '../../utils/asyncStore/coinStorage';
 import {deleteAddressBookForUser} from '../../utils/asyncStore/addressBookStorage';
 import {deleteAttestationDataForUser} from '../../utils/nativeStore/attestationDataStorage';
@@ -239,6 +240,8 @@ export const clearClosedAccountState = deps => {
 // what they keep today.
 export const clearPendingDeeplink = deps => {
   withDeps(deps).store.dispatch(setDeeplinkData(null, {}));
+  // Also the links that wait for their turn or for a sheet.
+  endSession();
 };
 
 // A password change can commit while the account records in the store still hold the keys under

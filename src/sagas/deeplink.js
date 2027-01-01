@@ -1,11 +1,15 @@
-import {all, takeLatest, call, put, select} from 'redux-saga/effects';
+import {all, takeEvery, takeLatest, call, put, select} from 'redux-saga/effects';
 import {createAlert} from '../actions/actions/alert/dispatchers/alert';
 import {CALLBACK_HOST, SUPPORTED_DLS} from '../utils/constants/constants';
 import {
+  AUTHENTICATE_USER,
   SET_DEEPLINK_DATA,
   SET_DEEPLINK_URL,
+  SIGN_OUT,
 } from '../utils/constants/storeType';
 import base64url from 'base64url';
+import {resetDeeplinkData} from '../actions/actions/deeplink/creators/deeplink';
+import {endSession} from '../redesign/requests/oneSheet';
 import { Alert, Linking } from 'react-native';
 import { URL } from 'react-native-url-polyfill';
 import { primitives } from 'verusid-ts-client'
@@ -20,14 +24,42 @@ import {
   captureSessionScope,
   scopeSessionAction,
   sessionScopeIsCurrent,
+  signOutWasAccepted,
 } from '../actions/actions/updates/sessionRequests';
+
+// A link that holds a key is never stored here, whatever screen opens it (redesign/requests/types/
+// claimFunds.js). The old claim screen still stores its own for the recovery of a broadcast.
+export const isSecretLink = hex => {
+  try {
+    const {holdsSecret} = require('../redesign/requests/registry');
+    return holdsSecret({hex});
+  } catch (e) {
+    // Not known: then it is not stored.
+    return true;
+  }
+};
 
 const parserIsCurrent = (state, source) =>
   state.deeplink.requestId === source.requestId &&
   sessionScopeIsCurrent(state, source.sessionScope);
 
 export default function* deeplinkSaga() {
-  yield all([takeLatest(SET_DEEPLINK_URL, handleDeeplinkUrl)]);
+  yield all([
+    takeLatest(SET_DEEPLINK_URL, handleDeeplinkUrl),
+    takeEvery([SIGN_OUT, AUTHENTICATE_USER], handleSessionEnd),
+  ]);
+}
+
+// The links that wait for their turn or for a sheet can hold a key: they end with the session, by a lock or by another
+// profile with no lock between. Here, in the same moment: a screen can come or go too late for it. A link from before
+// an unlock goes on into the session that opens.
+function* handleSessionEnd(action) {
+  const state = yield select();
+  if (!(action.type === SIGN_OUT ? signOutWasAccepted(state, action) : state.authentication.signedIn === true)) return;
+  endSession();
+  // With no lock between (the reducer clears it at a lock): a link that no screen took over yet. A request that is open
+  // stays: the old screens can open another profile for it.
+  if (state.deeplink?.url != null) yield put(resetDeeplinkData());
 }
 
 function* handleDeeplinkUrl(action) {
@@ -41,7 +73,13 @@ function* handleDeeplinkUrl(action) {
 
     try {
      // if (urlstring.length >= MAX_DEEPLINK_STRING_LENGTH) throw new Error(`Deeplink URL max length exceeded. Length: ${urlstring.length}, Max: ${MAX_DEEPLINK_STRING_LENGTH}`);
-      const url = new URL(urlstring);
+      let url;
+      try {
+        url = new URL(urlstring);
+      } catch (_) {
+        // The error of the parser has the link in it.
+        throw new Error('This link cannot be read.');
+      }
 
       const isInternalProtocol = url.protocol === `${DEEPLINK_PROTOCOL_URL_STRING}${VERUS_MOBILE_GENERIC_REQUEST_HANDLER_ID}:`;
 
@@ -77,7 +115,9 @@ function* handleDeeplinkUrl(action) {
               [
                 { text: 'No', onPress: () => resolve(false), style: 'cancel' },
                 { text: 'Yes', onPress: () => resolve(true) },
-              ]
+              ],
+              // Android: another alert took its place. Then the request opens here.
+              { onDismiss: () => resolve(false) },
             );
           }));
           if (!(yield select(parserIsCurrent, source))) return;
@@ -87,7 +127,13 @@ function* handleDeeplinkUrl(action) {
               `${DEEPLINK_PROTOCOL_URL_STRING}://`,
               `${DEEPLINK_PROTOCOL_URL_STRING}${VALU_MOBILE_GENERIC_REQUEST_HANDLER_ID}://`
             );
-            yield call([Linking, Linking.openURL], redirectUrl);
+            try {
+              yield call([Linking, Linking.openURL], redirectUrl);
+            } catch (_) {
+              // The error of the system has the whole link in it, which can hold a key.
+              throw new Error('The request could not be opened in Valu Mobile. Try again, or open it here.');
+            }
+            yield put({type: SET_DEEPLINK_URL, payload: {url: null}});
             return;
           }
         }
@@ -96,7 +142,7 @@ function* handleDeeplinkUrl(action) {
         let savedPendingRequest = null;
 
         try {
-          savedPendingRequest = yield call(savePendingDeeplinkRequest, {
+          savedPendingRequest = isSecretLink(requestBufferString) ? null : yield call(savePendingDeeplinkRequest, {
             requestBufferString,
             uri: parseUri,
           });
@@ -165,6 +211,8 @@ function* handleDeeplinkUrl(action) {
       console.error(e)
       
       createAlert('Error', e.message);
+      // Nothing waits for this link any more.
+      yield put({type: SET_DEEPLINK_URL, payload: {url: null}});
     }
   }
 }

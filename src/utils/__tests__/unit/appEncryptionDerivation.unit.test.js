@@ -1,3 +1,10 @@
+// The path with the switch of the "Connect app" engine off (appAuthorization/enabled.js). The same checks
+// with the switch on: appAuthorizationEncryptionDerivation.unit.test.js.
+jest.mock('../../appAuthorization/enabled', () => ({
+  ...jest.requireActual('../../appAuthorization/enabled'),
+  isAppAuthorizationEnabled: () => false,
+}));
+
 import {BN} from 'bn.js';
 import {
   AppEncryptionRequestDetails,
@@ -255,4 +262,15 @@ test('display keeps raw app and nested IDs when name lookups fail', async () => 
     derivationIdentityID: nested.toIAddress(), derivationIdFqn: nested.toIAddress(),
     derivationNumber: 7, secondaryDerivationNumber: 13,
   });
+});
+
+test('a refresh of an unrelated key record does not cancel an approved channel', async () => {
+  zGetEncryptionAddress.mockImplementationOnce(async () => {
+    const {activeAccount} = mockState.authentication;
+    mockState = {authentication: {...mockState.authentication, activeAccount: {
+      ...activeAccount, keys: {BTC: {electrum: {addresses: ['refreshed']}}},
+    }}};
+    return finalKeys;
+  });
+  await expect(process(makeRequest())).resolves.toHaveProperty('responseDetail');
 });

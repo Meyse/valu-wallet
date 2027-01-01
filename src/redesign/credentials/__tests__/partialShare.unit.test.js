@@ -2,6 +2,8 @@
 // (test) issued by iLDXrg… to i9yEit…, and the lab's "first-last-name" ATTESTATION + PARTIAL_DATA
 // request. Expected values come from the lab's passport template (first name "Alex", last name
 // "Sample", passport number "000000001", date of birth "1990-04-12", place of birth "Testford").
+// Home draws its sheet with native parts.
+jest.mock('../../components/Sheet', () => () => null);
 import * as crypto from 'crypto';
 import {
   ATTESTATION_NAME,

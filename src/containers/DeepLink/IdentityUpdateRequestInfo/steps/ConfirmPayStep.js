@@ -44,6 +44,8 @@ import {
   IdentityUpdateResponseOrdinalVDXFObject,
 } from 'verus-typescript-primitives';
 import { processEncryptedKeys } from '../../../../utils/crypto/encryptCredentials';
+import {isAppAuthorizationEnabled} from '../../../../utils/appAuthorization/enabled';
+import {assertNoDirectAuthorizationBucketUpdates} from '../../../../utils/appAuthorization/requestPolicy';
 import { confirmPayStepStyles as localStyles } from '../../../../styles';
 import {ensureGenericResponseSigner} from '../../../../utils/deeplink/genericResponse/ensureGenericResponseSigner';
 import {showFundRawTransactionErrorAlert} from '../../../../utils/vrpc/fundRawTransactionError';
@@ -67,6 +69,7 @@ const ConfirmPayStep = ({
   highRiskCount,
   contentCount,
   hasEncryptedKeys,
+  cmmDataKeys,
   identityStateChange,
   chainHeight,
   styles: parentStyles,
@@ -243,6 +246,14 @@ const ConfirmPayStep = ({
       const activeHeight = await validateIdentityUpdateContext(context);
       assertActive();
 
+      // An ordinary identity update must not write or remove the approvals of connected apps.
+      if (isAppAuthorizationEnabled()) {
+        await assertNoDirectAuthorizationBucketUpdates(details, subjectIdentity, coinObj, {
+          ...context, assertActive, cmmDataKeys,
+        });
+        assertActive();
+      }
+
       // If request contains encrypted credential keys, encrypt them before
       // creating the tx so plaintext credentials are never sent to the server.
       let effectiveDetails = details;
@@ -312,7 +323,7 @@ const ConfirmPayStep = ({
     }
 
     if (sequence === preparationSequence.current) setCalculating(false);
-  }, [details, subjectIdTxHex, subjectIdentity, requestIsTestnet, hasEncryptedKeys, coinObj, requestedCurrency, signerIdentityAddress, reviewInputs]);
+  }, [details, subjectIdTxHex, subjectIdentity, requestIsTestnet, hasEncryptedKeys, cmmDataKeys, coinObj, requestedCurrency, signerIdentityAddress, reviewInputs]);
 
   const handleUpdate = useCallback(async () => {
     if (completedReview.current === reviewInputs || (sending.current && !sending.current.context.signal?.aborted) || !preparedUpdate || !hasFee) return;

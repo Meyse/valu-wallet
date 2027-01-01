@@ -1,7 +1,6 @@
 // One component for every in-app sheet (DESIGN.md, Sheet and alert; Platform: Android). Each sheet is a
 // system sheet that fits its content (components/systemSheet.js):
-// iOS: UISheetPresentationController with the system grabber, Liquid Glass on iOS 26 and later
-// (dark or light, as the phone is set), the Valu sheet colour on iOS 15.1 to 18.
+// iOS: UISheetPresentationController with the system grabber, in the solid Valu sheet colour.
 // Android: the Material 3 bottom sheet (BottomSheetBehavior): 28 top corners, the system scrim, the
 // drag handle drawn here.
 // The system draws the dim, the slide, the drag down and the tap outside that close the sheet.
@@ -21,10 +20,12 @@ import {type} from '../theme/tokens';
 import {SheetColors, themedStyles} from '../theme/theme';
 import ValuButton, {BUTTON_HEIGHT, PairRow, TEXT_LINK_HEIGHT, TextLink, pairButton} from './ValuButton';
 import {BackdropSourceContext} from './backdropSource';
-import {ContextBridge, IOS, SheetStackView, useSheetHost} from './systemSheet';
+import {ContextBridge, IOS, SheetStackView, useSheetHost, useSheetUp} from './systemSheet';
 import {DrawnSheet, SheetScrollsContext, SheetTightContext, isTight} from './drawnSheet';
 import {holdNoWindowPan} from './windowPan';
 import {isDrawnSheet} from './sheetKind';
+import {isShortScreen} from './shortScreen';
+import {breakAtDots} from '../credentials/breakableId';
 
 // Kept for the screens that provide it; the system sheet needs no picture of the screen.
 export {BackdropSourceContext};
@@ -41,13 +42,16 @@ export function SheetDragArea({children, style}) {
 // only while the content does not fit, so a sheet that fits (every sheet at the default text size)
 // drags and looks as before. Android: nestedScrollEnabled, inside the bottom sheet's drag.
 // scrollRef: the ScrollView ref (scrollTo). indicator: false hides the scroll bar even when it scrolls.
+// edge: while more of the content is below the edge, a line shows there (the content of a question, above its buttons).
 // plain: outside the drawn sheet (iOS, system sheet) the ScrollView has only the props the caller
 // passes in `rest` (the ScrollView it replaced on main); inside the drawn sheet it reports overflow.
-export function SheetScroll({children, style, contentContainerStyle, testID, scrollRef, indicator = true, plain = false, ...rest}) {
+export function SheetScroll({children, style, contentContainerStyle, testID, scrollRef, indicator = true, plain = false, edge = false, ...rest}) {
   const styles = useStyles();
   const [box, setBox] = useState(0);
   const [inner, setInner] = useState(0);
   const scrolls = inner > box + 1;
+  const [offset, setOffset] = useState(0);
+  const more = scrolls && offset + box < inner - 1;
   // Android drawn sheet: while the content scrolls, a drag on it scrolls instead of moving the sheet.
   const reportScrolls = useContext(SheetScrollsContext);
   useEffect(() => {
@@ -58,12 +62,13 @@ export function SheetScroll({children, style, contentContainerStyle, testID, scr
   return (
     <ScrollView
       ref={scrollRef}
-      style={[styles.scroll, style]}
+      style={[styles.scroll, edge && styles.edge, edge && more && styles.edgeMore, style]}
       contentContainerStyle={contentContainerStyle}
       // Android: a ScrollView with scrolling off drops the hover of TalkBack's explore by touch
       // (ReactScrollView.dispatchGenericMotionEvent), so its content says nothing on a touch.
       scrollEnabled={own ? undefined : scrolls || !IOS}
       showsVerticalScrollIndicator={own ? undefined : indicator && scrolls}
+      {...(edge ? {persistentScrollbar: scrolls, onScroll: e => setOffset(Math.round(e.nativeEvent.contentOffset.y)), scrollEventThrottle: 32} : null)}
       bounces={own ? undefined : false}
       nestedScrollEnabled
       keyboardShouldPersistTaps={own ? undefined : 'handled'}
@@ -132,6 +137,10 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
   const dismissible = swipe !== false && !!onClose;
   const open = !!visible && !gone;
   const screenId = `${id}-${round}`;
+  // A sheet that the app draws is on the screen until it is gone (a system sheet: SheetStackView).
+  const [drawnUp, setDrawnUp] = useState(false);
+  if (drawn && open && !drawnUp) setDrawnUp(true);
+  useSheetUp(drawn && (open || drawnUp));
   const latest = useRef({});
   latest.current = {onClose, onBack, onDismiss, dismissible, screenId, drawn, largeText: fontScale > 1};
   // Android system sheet: the presentation that the stack shows (it is on the screen or slides in).
@@ -379,7 +388,10 @@ export function SheetFrame({visible, onClose, onBack, onDismiss, grabber, swipe 
           latest.current.onClose?.();
           return true;
         }}
-        onGone={() => latest.current.onDismiss?.()}
+        onGone={() => {
+          setDrawnUp(false);
+          latest.current.onDismiss?.();
+        }}
       />
     );
   }
@@ -447,20 +459,26 @@ function HostedSheet({host, id, sheet}) {
 // the home bar / gesture bar). A sheet whose only button is a text button places it as a filled
 // button: the label's top where the filled button's top would be (48 under the content), and its
 // end as a filled button's label (it sat far below the body text: 48 plus the touch area's inset).
-function Question({icon, art, title, body, children, buttons}) {
+// dense (Sheet `facts`, on a short screen): the mark is small and beside the title, the title has the size of a page title,
+// and there is less space, so the facts of a payment or of a change show without a scroll.
+function Question({icon, art, title, body, children, buttons, dense}) {
   const styles = useStyles();
   const tight = useContext(SheetTightContext);
+  const mark = icon && !tight;
   const pair = buttons.length === 2;
   const ButtonsBox = pair ? PairRow : View;
   const textOnly = buttons.length > 0 && buttons.every(b => b.variant === 'text');
   return (
     <>
-      <SheetScroll contentContainerStyle={[styles.top, buttons.length === 0 && !tight && styles.topEnd]}>
-        {art && !tight ? art : icon && !tight ? <View style={styles.icon}>{icon}</View> : null}
-        <View style={styles.texts}>
-          <Text style={[type.titleCard, styles.title]} accessibilityRole="header">
-            {title}
-          </Text>
+      <SheetScroll edge contentContainerStyle={[styles.top, dense && styles.topDense, buttons.length === 0 && !tight && styles.topEnd]}>
+        {art && !tight ? art : mark && !dense ? <View style={styles.icon}>{icon}</View> : null}
+        <View style={[styles.texts, dense && styles.topDense]}>
+          <View style={dense && styles.titleRow}>
+            {mark && dense ? React.cloneElement(icon, {size: DENSE_MARK}) : null}
+            <Text style={[dense ? type.titlePage : type.titleCard, styles.title, dense && styles.titleDense]} accessibilityRole="header" accessibilityLabel={title}>
+              {breakAtDots(title)}
+            </Text>
+          </View>
           {body && !tight ? <Text style={[type.body, styles.body]}>{body}</Text> : null}
         </View>
         {children}
@@ -493,11 +511,16 @@ function Question({icon, art, title, body, children, buttons}) {
 }
 
 // swipe: false while the sheet is in the middle of an action; holdsAction: see SheetFrame.
-export default function Sheet({visible, onClose, onDismiss, icon, art, title, body, children, buttons = [], testID, grabber, swipe = true, holdsAction = false}) {
+// facts: the user decides on what the sheet shows (an amount, a fee, who controls an ID): on a short screen (360 x 640,
+// iPhone SE) it takes the dense form.
+const DENSE_MARK = 32;
+export default function Sheet({visible, onClose, onDismiss, icon, art, title, body, children, buttons = [], testID, grabber, swipe = true, holdsAction = false, facts = false}) {
   const styles = useStyles();
+  const {height} = useWindowDimensions();
+  const dense = facts && isShortScreen(height);
   return (
-    <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss} testID={testID} grabber={grabber} swipe={swipe} holdsAction={holdsAction} ownScroll cardStyle={styles.question} tightCardStyle={styles.questionTight}>
-      <Question icon={icon} art={art} title={title} body={body} buttons={buttons}>
+    <SheetFrame visible={visible} onClose={onClose} onDismiss={onDismiss} testID={testID} grabber={grabber} swipe={swipe} holdsAction={holdsAction} ownScroll cardStyle={dense ? styles.questionDense : styles.question} tightCardStyle={styles.questionTight}>
+      <Question icon={icon} art={art} title={title} body={body} buttons={buttons} dense={dense}>
         {children}
       </Question>
     </SheetFrame>
@@ -520,13 +543,20 @@ const useStyles = themedStyles(colors => ({
   // The content shrinks inside the sheet when it is higher than the room (then it scrolls).
   fitBody: {flexShrink: 1},
   scroll: {flexGrow: 0, flexShrink: 1},
+  // The place of the line is always there, so nothing moves when it shows.
+  edge: {borderBottomWidth: 1, borderBottomColor: 'transparent'},
+  edgeMore: {borderBottomColor: colors.borderField},
   question: {padding: 24, gap: 48},
+  questionDense: {paddingHorizontal: 24, paddingTop: 8, paddingBottom: 16, gap: 24},
   questionTight: {paddingTop: 16, paddingBottom: 16, gap: 16},
   buttonsTight: {flexDirection: 'row-reverse'},
   buttonTight: {flex: 1},
   top: {gap: 16},
   icon: {width: 48, height: 48, alignItems: 'center', justifyContent: 'center'},
   texts: {gap: 16},
+  topDense: {gap: 12},
+  titleRow: {flexDirection: 'row', alignItems: 'center', gap: 12},
+  titleDense: {flex: 1},
   title: {color: colors.text},
   body: {color: colors.text},
   buttons: {gap: 8},

@@ -971,6 +971,7 @@ const IdentityUpdateRequestInfo = props => {
           highRiskCount={highRiskChanges.length}
           contentCount={contentChangeCount}
           hasEncryptedKeys={hasEncryptedKeys}
+          cmmDataKeys={cmmDataKeys}
           onReviewContent={hasContent ? () => setStepIndex(STEP_REVIEW) : undefined}
           footerBottomPadding={footerBottomPadding}
           styles={styles}

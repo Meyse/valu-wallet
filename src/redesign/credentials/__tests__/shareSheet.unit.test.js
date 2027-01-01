@@ -127,6 +127,19 @@ describe('Share Request sheet', () => {
     mockVerifyIssuer.mockImplementation(() => Promise.resolve({signed: true}));
   });
 
+  it('does not say that the profile has no ID when its IDs cannot be read, and offers Try again', async () => {
+    Object.assign(mockLinked, {ids: [], failed: true, again: jest.fn()});
+    const {tree} = await open(hexOf(askRequest()));
+    expect(textOf(tree)).toContain('could not read the IDs of this profile');
+    expect(textOf(tree)).not.toContain('has no VerusID');
+    await press(tree, 'share-retry');
+    expect(mockLinked.again).toHaveBeenCalledTimes(1);
+    // The request can be answered later: it stays on Home.
+    await act(async () => tree.unmount());
+    expect(mockClose).not.toHaveBeenCalled();
+    Object.assign(mockLinked, {failed: false});
+  });
+
   it('lists every field that leaves the wallet, and the destination before Send', async () => {
     const {tree} = await open(hexOf(askRequest()));
     // The first page names the pass that answers and the count; every field is one level down (All fields).
@@ -370,7 +383,7 @@ describe('Share Request sheet', () => {
     mockDestination = {kind: 'post', host: 'age.example'};
     const {tree} = await open(hexOf(request));
     expect(find(tree, 'share-headline').props.children).toBe('Request: Proof of age');
-    expect(find(tree, 'share-summary').props.children).toBe('CredentialLab@ asks for the details below to continue.');
+    expect(find(tree, 'share-summary')).toBeFalsy();
     const asked = [...new Set(tree.root.findAll(n => n.props.testID === 'share-asked-row' && n.props.accessibilityLabel).map(n => n.props.accessibilityLabel))];
     expect(asked).toEqual(['Age, 21+, required', 'Real human, Yes, required']);
     const text = textOf(tree);
@@ -413,7 +426,8 @@ describe('Share Request sheet', () => {
       // Two leaves without a salt: no salt row.
       expect(find(tree, 'share-salt-note')).toBeUndefined();
       const sentTexts = list.findAll(n => n.type === 'Text').map(n => [].concat(n.props.children).filter(c => typeof c === 'string').join(''));
-      const text = JSON.stringify(sentTexts);
+      // Without the invisible places where the name of an ID may wrap (breakAtDots).
+      const text = JSON.stringify(sentTexts).replaceAll('\u200b', '');
       const typeField = fields.find(f => f.leafKey === ATTESTATION_TYPE.vdxfid);
       expect(typeField).toBeTruthy();
       expect(text).toContain(JSON.stringify(typeField.value));
@@ -615,7 +629,7 @@ describe('Share Request sheet', () => {
   });
 
   it('closes the confirm sheet and shows the error when the response app does not open', async () => {
-    mockDeliver.mockImplementation(() => Promise.reject(new Error('No app on this phone opens the response address. Nothing was sent.')));
+    mockDeliver.mockImplementation(() => Promise.reject(new Error('No app on this phone opens the address for the answer. Nothing was sent.')));
     const {tree} = await open(hexOf(askRequest()));
     await press(tree, 'share-continue');
     await press(tree, 'share-send');
@@ -778,6 +792,29 @@ describe('Share Request sheet', () => {
       expect(textOf(tree)).toBe(before);
       expect(mockClose).not.toHaveBeenCalled();
     });
+  });
+
+  it('sends nothing when the pass expires while the answer is signed', async () => {
+    jest.useFakeTimers({...ONLY_DATE, now: new Date('2026-12-10T12:00:00Z')});
+    try {
+      // The delivery asks this right before the send.
+      let sent = false;
+      mockDeliver.mockImplementationOnce(async ({assertActive}) => {
+        assertActive();
+        jest.setSystemTime(new Date('2060-01-01T00:00:00Z'));
+        assertActive();
+        sent = true;
+        return 'post';
+      });
+      const {tree} = await open(hexOf(askRequest()));
+      await press(tree, 'share-continue');
+      await press(tree, 'share-send');
+      expect(mockDeliver).toHaveBeenCalledTimes(1);
+      expect(sent).toBe(false);
+      expect(textOf(tree)).toContain('This pass has expired. Nothing was sent.');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('ends the lock when the account changes while the sheet stays open, and sends nothing', async () => {

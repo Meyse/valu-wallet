@@ -6,14 +6,14 @@
 // The credential sheets (Receive Credential, Share Request) are system sheets from a native stack
 // around the JS stack (components/nativeSheet.js). Scan QR: a system sheet on iOS, a full-screen
 // page of the JS stack on Android (DESIGN.md, Platform: Android).
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {Platform, StatusBar} from 'react-native';
 import {CardStyleInterpolators, TransitionPresets, createStackNavigator} from '@react-navigation/stack';
 import {ThemeProvider, useTheme} from '@react-navigation/native';
 import {createBottomTabNavigator} from '@react-navigation/bottom-tabs';
 import {createNativeBottomTabNavigator} from '@react-navigation/bottom-tabs/unstable';
 import {createNativeStackNavigator} from '@react-navigation/native-stack';
-import {useDeeplinkForward} from '../state/useDeeplinkForward';
+import {linkSheetListeners, useDeeplinkForward} from '../state/useDeeplinkForward';
 import {useBarStyle, useColors, useScheme} from '../theme/theme';
 import {NATIVE_SHEET, SYSTEM_BAR} from '../components/nativeSheet';
 import {SheetHost} from '../components/systemSheet';
@@ -36,6 +36,8 @@ import AccountTab from '../accounts/AccountTab';
 import ManageAccounts from '../accounts/ManageAccounts';
 import SecurityScreen from '../accounts/SecurityScreen';
 import ChangePassword from '../accounts/ChangePassword';
+import ConnectedApps, {ConnectedApp} from '../accounts/ConnectedApps';
+import PrivateAddressScreen from '../privateAddress/PrivateAddressScreen';
 import {accountInitial} from '../accounts/accountList';
 import {useShownProfile} from '../accounts/AccountUi';
 import OnboardingNavigator from '../onboarding/OnboardingNavigator';
@@ -44,6 +46,8 @@ import CredentialDetail from '../credentials/CredentialDetail';
 import ActivityScreen from './ActivityScreen';
 import ReceiveCredential from '../credentials/ReceiveCredential';
 import ShareRequest from '../credentials/ShareRequest';
+import RequestSheet from '../requests/RequestSheet';
+import {REQUEST_ROUTE} from '../requests/registry';
 import ScanRequest from '../credentials/ScanRequest';
 import {clearRequests, useKeptRequests} from '../credentials/credentialRequests';
 import EditProfile from '../accounts/EditProfile';
@@ -59,7 +63,7 @@ const IS_IOS = Platform.OS === 'ios';
 const Tab = IS_IOS ? createNativeBottomTabNavigator() : createBottomTabNavigator();
 const Stack = createStackNavigator();
 const SheetStack = createNativeStackNavigator();
-const requestIdOf = ({params}) => params?.requestHex;
+const requestIdOf = ({params}) => params?.requestHex ?? params?.jobId;
 
 const TAB_NAMES = ['Home', 'Credentials', 'Money', 'Agents', 'Account'];
 // The shown tab names. The route keeps the name "Account"; the user sees "Profile" (Max, 2026-12-14).
@@ -149,6 +153,8 @@ function credentialSheets(colors) {
       {/* Share Request: no bar of its own. On iOS 26 and later its pages are a native stack inside
           the sheet (All fields, Requester), and each page has the system bar (ShareRequest.js). */}
       <SheetStack.Screen name="RedesignShareRequest" component={ShareRequest} getId={requestIdOf} />
+      {/* Every other request type (requests/registry.js), with its pages as Share Request has them. */}
+      <SheetStack.Screen name={REQUEST_ROUTE} component={RequestSheet} getId={requestIdOf} />
       {/* The credential view: the user looks at one card and goes back. */}
       <SheetStack.Screen name="RedesignCredentialDetail" component={CredentialDetail} options={BAR_SHEET_OPTIONS} />
       {/* Edit profile (Max 2026-12-17): iOS the full-height system sheet with Cancel and Done in the
@@ -202,10 +208,19 @@ function Tabs() {
   );
 }
 
+// Gives the navigation of the sheet stack to the screen around it.
+function StackRef({target, stack, children}) {
+  useLayoutEffect(() => {
+    target.current = stack;
+  }, [target, stack]);
+  return children;
+}
+
 export default function HomeShell({navigation}) {
   const colors = useColors();
-  // Credential offers and share requests open the redesigned sheets (credentials/).
-  useDeeplinkForward(navigation, {redesignRequests: true});
+  // Requests open their sheets (requests/registry.js; credentials/ for an offer and a share).
+  const sheets = useRef(null);
+  useDeeplinkForward(navigation, {redesignRequests: true, sheets});
   // Open requests and shared Activity: kept per profile (encrypted), read again for each session of
   // the open profile; the memory of a session ends with a lock or a sign-out.
   useKeptRequests();
@@ -226,7 +241,14 @@ export default function HomeShell({navigation}) {
       <StatusBar barStyle={useBarStyle()} />
       {/* Android: the in-app sheets of every screen of the new Home (components/systemSheet.js). */}
       <SheetHost>
-        <SheetStack.Navigator screenOptions={{headerShown: false}}>
+        <SheetStack.Navigator
+          screenOptions={{headerShown: false}}
+          screenListeners={linkSheetListeners}
+          layout={({children, navigation: stack}) => (
+            <StackRef target={sheets} stack={stack}>
+              {children}
+            </StackRef>
+          )}>
           <SheetStack.Screen name="RedesignMain" component={MainStack} />
           {credentialSheets(colors)}
         </SheetStack.Navigator>
@@ -284,6 +306,10 @@ function MainStack() {
         <Stack.Screen name="RedesignManageAccounts" component={ManageAccounts} />
         <Stack.Screen name="RedesignSecurity" component={SecurityScreen} />
         <Stack.Screen name="RedesignChangePassword" component={ChangePassword} />
+        {/* Profile, Connected apps: the apps, and above it one app with its phones and storage. */}
+        <Stack.Screen name="RedesignConnectedApps" component={ConnectedApps} />
+        <Stack.Screen name="RedesignConnectedApp" component={ConnectedApp} />
+        <Stack.Screen name="RedesignPrivateAddress" component={PrivateAddressScreen} />
         {NATIVE_SHEET ? null : <Stack.Screen name="RedesignEditProfile" component={EditProfile} />}
         <Stack.Screen name="RedesignAddAccount" component={AddAccount} options={{gestureEnabled: false}} />
         {NATIVE_SHEET ? null : <Stack.Screen name="RedesignScanRequest" component={ScanRequest} />}

@@ -11,6 +11,13 @@ const IS_ANDROID = Platform.OS === 'android';
 // together. (A background ripple ignores `overflow`: its square corners show outside a pill.)
 export const rippleClip = IS_ANDROID ? {overflow: 'hidden'} : null;
 
+// A pressable row inside a rounded card that has padding at its sides: the row reaches the edges of the card, so its
+// ripple fills the card's whole width. `rippleClip` on the card cuts the ripple of the first and the last row at the
+// rounded corners. The content does not move. rowInCard.left: only its left side (a button follows at the right).
+const reach = side => ({left: {marginLeft: -side, paddingLeft: side}, both: {marginHorizontal: -side, paddingHorizontal: side}});
+const NO_REACH = {left: null, both: null};
+export const rowInCard = side => (IS_ANDROID ? reach(side) : NO_REACH);
+
 // RIPPLE: on the page, a card or a sheet. RIPPLE_ON_PRIMARY: on the primary fill.
 // RIPPLE_ICON: an icon with no fill (the eye in a password field): a round ripple around the icon.
 // It is drawn by the icon's own view, so it also shows inside a sheet.

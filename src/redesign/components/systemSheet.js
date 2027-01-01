@@ -1,7 +1,6 @@
 // The in-app sheet as a system sheet (DESIGN.md, Sheet and alert; Platform: Android). Sheet.js uses it.
-// iOS: UISheetPresentationController that fits its content. iOS 26 and later: a clear background, so
-// the system Liquid Glass shows (dark or light, as the phone is set).
-// iOS 15.1 to 18: no glass exists, so the sheet gets the Valu sheet colour.
+// iOS: UISheetPresentationController that fits its content, in the solid Valu sheet colour on every
+// version (Max, 2026-12-30: no Liquid Glass, the page behind showed through).
 // Android: the Material 3 bottom sheet of react-native-screens (BottomSheetBehavior) that fits its
 // content: 28 top corners and the system scrim. Sheet.js draws the drag handle.
 // How: a react-native-screens ScreenStack with an empty root screen, and the sheet as a formSheet
@@ -20,8 +19,6 @@ import {themedStyles} from '../theme/theme';
 
 export const IOS = Platform.OS === 'ios';
 const IOS_MAJOR = IOS ? parseInt(String(Platform.Version), 10) : 0;
-// The version check is in app code: the same build runs on iOS 15.1 to 26.
-export const HAS_GLASS = IOS && IOS_MAJOR >= 26;
 // A sheet that fits its content needs iOS 16. iOS 15 gets the large detent: content is never cut.
 const DETENTS = IOS && IOS_MAJOR < 16 ? [1.0] : 'fitToContents';
 // A sheet that leaves reports that it is gone after this time at the latest, also when the system
@@ -41,6 +38,37 @@ const subscribeGate = fn => {
   return () => gate.subs.delete(fn);
 };
 const readGate = () => gate.leaving;
+
+// The sheet stacks with a sheet that is open or slides out, over the whole app. iOS presents a new sheet on the top one
+// that is there, whatever screen it belongs to, and takes both away when that one closes (react-native-screens,
+// RNSScreenStack.mm, setModalViewControllers): the password sheet of the lock screen took the sheet of a request with it.
+const up = new Set();
+const upSubs = new Set();
+const setUp = (stack, on) => {
+  if (up.has(stack) === on) return;
+  if (on) up.add(stack);
+  else up.delete(stack);
+  upSubs.forEach(fn => fn());
+};
+const subscribeUp = fn => {
+  upSubs.add(fn);
+  return () => upSubs.delete(fn);
+};
+// For a stack, and for a sheet that the app draws (Sheet.js, Android). Unmounted with a sheet on the screen: it still
+// slides out.
+export function useSheetUp(isUp) {
+  const [stack] = useState(() => ({}));
+  useEffect(() => setUp(stack, isUp), [stack, isUp]);
+  useEffect(
+    () => () => {
+      if (up.has(stack)) setTimeout(() => setUp(stack, false), GONE_FALLBACK_MS);
+    },
+    [stack],
+  );
+}
+// True while an in-app sheet is on the screen, also while it slides out.
+export const anySheetUp = () => up.size > 0;
+export const useAnySheetUp = () => useSyncExternalStore(subscribeUp, anySheetUp);
 
 // sheets: the open sheets, bottom to top: [{screenId, dismissible, content, onNativeDismiss, onShown,
 // onGone}].
@@ -119,6 +147,7 @@ export function SheetStackView({sheets, style}) {
     }
     finishLeaving();
   };
+  useSheetUp(sheets.length > 0 || leaving.length > 0 || removing);
   // Unmounted while a sheet leaves (the screen closed): release the gate.
   useEffect(() => () => finishLeaving(), []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -287,5 +316,5 @@ export function ContextBridge({children}) {
 const useStyles = themedStyles(colors => ({
   fill: {flex: 1},
   clear: {backgroundColor: 'transparent'},
-  sheet: {backgroundColor: HAS_GLASS ? 'transparent' : colors.sheet},
+  sheet: {backgroundColor: colors.sheet},
 }));

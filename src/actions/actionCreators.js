@@ -320,10 +320,12 @@ export const setTransactions = (transactions) => {
 }
 
 //Reducer name: authentication
-export const updateAccountKeys = (keys) => {
+// seeds: encrypted seeds that the open account got after it was opened, or none.
+export const updateAccountKeys = (keys, seeds) => {
   return {
     type: UPDATE_ACCOUNT_KEYS,
-    keys: keys
+    keys: keys,
+    ...(seeds ? {seeds} : null),
   }
 }
 

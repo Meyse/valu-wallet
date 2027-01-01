@@ -99,6 +99,10 @@ same subject.
 | 2026-12-25 | The app is called "Valu Wallet" again (Max, after word from the owner): the icon name, the system permission texts and all app text say "Valu Wallet" where they said "ValuMe" ("Lock Valu Wallet", "Valu Wallet is locked", "Welcome to Valu Wallet"). Replaces the name "ValuMe" in the rows of 2026-12-16 to 2026-12-21; their other rules stay. "Profile" for a wallet stays. The route and file name `WelcomeValuMe` stay. The start screen title is "Own your identity" (was "Take control of your identity"). |
 | 2026-12-25 | Light mode (Max: "Grouped grey, but with the blue buttons ... that will be the light mode - dark mode we keep as is"): the app follows the phone's appearance setting, with no switch in the app. Light: a pale grey page, white cards and sheets, no outline and no shadow; every main button is blue (`#0A5FC6`) with a white label, the second button is neutral grey. Dark does not change, value for value. Replaces "Forced dark until light mode" (2026-12-16) and, for the light set only, the button colours of 2026-12-15. See [Light set](#light-set). |
 | 2026-12-25 | Valu blue in dark mode too (Max: "make dark mode blue too"): the start and lock screens, the onboarding, the backup flow and the HumanPass sheet have the blue background, and the logo is the real one on a white tile, as the app icon. All other dark values stay. See [Valu blue](#valu-blue). |
+| 2026-12-29 | The Share Request form for every request type (Max: "use the share request form for every type"): sign in, pay, claim funds, change an ID, sign data, an address for encrypted data, connect an app, back up to a card, the older login link, and more than one request in one link. One page, one blue button that names the result, then the result sheet. A second confirm sheet only for payments and ID changes; Share a credential keeps the confirm it has. No slide to confirm, no "Decline". A refusal shows in the sheet in plain words, not in an alert. A request that arrives while the wallet is locked or in its first setup waits and opens after it; the lock screen says "Unlock to open the request.". See [Request sheets](#request-sheets). |
+| 2026-12-30 | Small sheets are solid on iOS (Max): every partial sheet has the Valu sheet colour (`#292929`; light `#FFFFFF`), also on iOS 26 and later, because the heading and the blue button of the page behind showed through the glass. Replaces the glass part of the decision of 2026-12-11; the rest of it (the system sheet, its shape, grabber and dim) stays. The large sheets, the tab bar and the round glass buttons do not change. See [Sheet and alert](#sheet-and-alert). |
+| 2026-12-30 | A private address is added in the new design, from the request that needs it or from Profile (Max, approved mock-ups 01 to 08 and 14 to 17). Only a profile whose recovery phrase has 24 words gets the step, and the address is made from those words, so a recovery brings it back. No new words, no import. An ID with another private address keeps it. The confirm sheet has no requester pill, because the change is the user's own. See [Private address](#private-address). |
+| 2026-12-30 | Say each thing once on a request page (Max, after a test on the iPhone, "with all of them"): the pill says who asks, the heading says what; no expiry; the fee is on the confirm sheet when there is one; a valid signature is only the lock. A line under the heading only when it says something new. Where no confirm sheet follows (Connect App, Claim Funds, private address, disconnect), the fee stays on the page. "All details" of Connect App is the one place with the expiry. The check of the expiry does not change. Changes the form of 2026-12-17 and 2026-12-29. See [Request sheets](#request-sheets). |
 
 ### Artboards
 
@@ -489,6 +493,10 @@ opacity 0.5, Gaussian blur `stdDeviation="50"`, fill `#FAFAFA`, stroke
 
 ## Typography
 
+The two Inter files of the app come without the contextual feature (`calt`): it drew
+the x of "n4x1" as a multiplication sign and "->" as an arrow. A name, an address,
+a key and an amount show as they are (`src/redesign/__tests__/fonts.unit.test.js`).
+
 Family: Inter, with `system-ui, sans-serif` as fallback. The status bar uses
 `system-ui` (system chrome). No serif face appears anywhere.
 
@@ -611,7 +619,7 @@ a full pill. Keep 24 so that the button matches the cards.
   - Hex overlay: SVG Gaussian blur (see [Onboarding background](#onboarding-background)).
 - The blobs are drawn stand-ins for "the real screen behind, blurred and
   darkened" (decision of 2026-11-25). Since 2026-12-11 the system sheet
-  draws the dim (and the Liquid Glass on iOS 26). Do not draw blobs.
+  draws the dim. Do not draw blobs.
 - The tab bar has an alpha fill but no backdrop blur in the designs.
 
 ## Icons
@@ -841,12 +849,11 @@ with `fitToContents`).
 Android 14 and older: both Android sheet paths set `sheetShouldOverflowTopInset`, only below API 35; without it react-native-screens never starts the enter transition there.
 Android 14 and older, keyboard: the window is not edge to edge, so no IME inset reaches a system sheet and it would stay under the keyboard. Below API 35 every in-app sheet is therefore the drawn sheet (`drawnSheet.js`, chosen by `sheetKind.js`), which rises by the Keyboard events; it has the same 28 dp corners, dim and Back. The tall credential sheets (detent 1.0) keep the system sheet and add the status bar height to their top padding below API 35.
 
-- iOS 26 and later: `UISheetPresentationController` with the system grabber
-  and a clear background, so the system Liquid Glass shows. The glass, the dim
-  and the keyboard are dark or light as the phone is set (see
-  [Character](#character)). No tint of our own.
-- iOS 15.1 to 18: the same system sheet with the Valu sheet colour (no
-  glass exists there). The version check is in app code (`HAS_GLASS`).
+- iOS, every version: `UISheetPresentationController` with the system grabber
+  and the solid Valu sheet colour (`sheet`: `#292929`, light `#FFFFFF`;
+  decision of 2026-12-30). No Liquid Glass: the page behind showed through.
+  The dim and the keyboard are dark or light as the phone is set (see
+  [Character](#character)).
 - Android: the Material 3 system bottom sheet, see
   [Platform: Android](#platform-android).
 - No half or full height detents: Max rejected them (content was cut). A
@@ -877,6 +884,13 @@ Android 14 and older, keyboard: the window is not edge to edge, so no IME inset 
   both buttons stay above the keyboard, also with an error line. The body
   comes back when the keyboard closes. The sheet never goes under the
   status bar.
+- Short screen (under 680 high) and a question about money or about who
+  controls an ID (`facts` of `Sheet`): the dense form. The mark is 32 and
+  beside the title, the title is 22 / 28, the gaps are 12 and 24. So the
+  amount, the total and the warning show without a scroll at the normal text
+  size on 360 × 640.
+- More to read under the edge (large text): a line above the buttons and, on
+  Android, a scroll bar that stays. The line goes at the end of the content.
 - Android Back with the keyboard open closes the keyboard only. The next
   Back closes the sheet.
 
@@ -949,8 +963,8 @@ The 28 px sheet title has no style name in the export.
 
 Rules:
 
-- Do: let the system draw the dim behind the sheet. Do not add a blur, a tint
-  or a border of our own.
+- Do: let the system draw the dim behind the sheet. Do not add a blur or a
+  border of our own, and do not make the sheet see-through.
 - Do: put the positive action on top as the white primary button and the
   cancel action under it as a quiet second action: the text button, or the
   dark quiet button where the sheet needs a second full-width control
@@ -1032,13 +1046,12 @@ form since 2026-12-17. Code: `src/redesign/credentials/ShareRequest.js` and
 `shareFields.js`.
 
 First page, top to bottom: the requester pill (the [Sheet](#sheet-and-alert)
-item row: 40 tile with the initial, the name, "Signature valid", the lock and
+item row: 40 tile with the initial, the name, the lock and
 a chevron; 58 high, 1 px `#FFFFFF14` line, radius 20, no fill; the whole pill
 opens Requester), the heading "Request: <what>" ("Request: Proof of age" for
 an ask of only plain facts with an age among them, such as the HumanPass
 over-21 ask; else the name of the credential that answers, "Request: UK
-passport"), the line "<Requester> asks for the details below to continue.",
-the ID that answers (profile photo 40, the profile name, the ID that signs the
+passport"), with no line under it, the ID that answers (profile photo 40, the profile name, the ID that signs the
 answer under it, the profile icon 32; with more than one ID, the "Share as"
 choice rows), the credential as a small row (tile, name, "Issued by …"; one
 match is picked by itself, several are choice rows), and one card of rows:
@@ -1096,6 +1109,371 @@ while it can be answered (its row has a close mark).
 Android: Receive Credential, Share Request and the credential view are
 Material 3 modal bottom sheets, and Scan QR code is a full-screen page. See
 [Platform: Android](#platform-android).
+
+#### Request sheets
+
+Decision of 2026-12-29. Every request uses the form of [Share
+Request](#share-request). Code: `src/redesign/requests/`. `RequestSheet.js`
+draws the sheet, `parts.js` has the parts, `registry.js` has the contract of a
+type, and each type is one file in `types/`. `types/signIn.js` is the example.
+
+The page, top to bottom:
+
+1. The requester pill (`RequesterPill`). A valid signature (every check
+   passed) is the lock alone, with no words; a screen reader says "signature
+   valid". "Not signed" for a link or an invoice with no signature (no lock). A
+   tap opens Requester, one level down. The name shows in full, on more lines
+   when it is long, with a break at a dot: who asks is safety information.
+2. "Request: <what>" (`Heading`). A line under it only when it says something
+   new ("Read it before you sign.", "A password protects this link. ...").
+3. The ID that answers (`IdRow`). More than one ID fits: a chevron, and a tap
+   opens "Choose an ID" one level down. No row when no ID signs.
+4. An amount when there is one (`Amount`), then cards. A card of rows
+   (`RowsCard`, `InfoRow`) says what happens or what leaves the phone. A card
+   of facts (`FactsCard`) says cost and total, where no confirm sheet follows.
+   A card with no rows does not draw.
+5. A sentence to read before the tap, when there is one (`Notice`).
+6. One blue button at the bottom. It names the result: "Sign in", "Pay 12.50
+   VRSC". It says "Continue" when a confirm sheet or another page follows.
+
+- Do: say every fact that a person needs before the tap: who asks, which ID,
+  what leaves, where it goes, the cost.
+- Do: say each thing once. The pill says who asks, the heading says what. The
+  network fee is on the confirm sheet when there is one, else on the page.
+- Do: write short plain sentences. No category label above a heading.
+- Do not: show the expiry. Only "All details" of Connect App has it. An ended
+  request still stops with "Request expired".
+- Do: let a sentence wrap, and the name of an ID (at its dots). Only a value
+  that is one long word (an address, a hash) is one line, shortened in the
+  middle; a tap shows it in full. The payee of an invoice always shows in full.
+- Do: say that the ID goes along when a sign-in stands next to signed data, a
+  shared credential or an address: "Your ID goes with it" in the row that says
+  where the answer goes. A share shows the ID in its row ("Share as"), and no
+  line on the page says it: the confirm sheet does, "… and your ID to:" (not
+  when the answer is only signed).
+- Do: show one request sheet at a time (`oneSheet.js`). A new link takes the
+  place of the open sheet, which stays as a row on Home. A sheet that is checked,
+  has a confirm sheet open, sends, shows its result, or can have no row (a link
+  with a key) keeps its place; new links wait in order until it lets go. No
+  request sheet opens while a small sheet of the app is on the screen: iOS would
+  take both away together.
+- Do: keep the end of the page above the button area, whatever its height
+  (`SheetScreen.js`). iOS 26 and later: the area lies over the scroll view and is
+  filled with the sheet colour; the page has its measured height as inset.
+  An error line gets at most 30 % of the screen height and scrolls in it.
+- Do: use the row discs by meaning. Blue `actionReceive`: a thing that happens
+  or leaves (`action`). Teal `actionSell`: a key or a lock (`key`). Amber
+  `discWarning` `#B56A12`: a risk (`warning`), always with a word. Grey
+  `discQuiet` `#6D6B76`: a quiet fact (`quiet`). The icon in
+  a disc is white and 20. Share Request keeps its `actionBuy` disc.
+- Do: use the second confirm sheet (`confirm` of a type) only for payments and
+  ID changes (a shared credential keeps its own): the send mark (the yellow
+  shield for a risk), a question, the requester pill, the facts, one sentence,
+  the blue button, the dark "Cancel".
+- Do: close with the result sheet: the person with the check, what happened,
+  the requester pill, "Done".
+- Do: put a text field, its label and its status line in a `FieldGroup`
+  (`credentials/sheetKeyboard.js`). While the keyboard is open the page ends at
+  the keyboard (`fields` of `SheetScreen`): the title bar stays, the field and
+  its status line show, and the button is above the keyboard. At a large text
+  size the button ends the content then.
+- Large text (130 % and up): the lock of the requester pill goes above the
+  chevron, so the name keeps the width (with "Not signed", the chevron goes
+  beside those words), and the names of the ID row go under its pictures. A
+  name breaks at its dots; inside a part only when that part alone is wider
+  than the line.
+- Do: show the transaction of a payment, a claim or an ID change (`TxList`,
+  `money/TxRows.js`, the rows of the transaction sheet): "Transaction ID" with
+  the copy button, and "View in explorer". On the result sheet, and on every
+  page that says that a step went through or that its result is not known.
+- Do: give a long value (an address, an ID, a hash, a transaction ID) on a page
+  one level down the copy button (`copy` of `FactsCard` and `InfoRow`).
+- Do not: add a new part, colour or state in a type file. Add it to `parts.js`,
+  so every type has it.
+
+States. Each has one look for all types (`ProblemState`: the yellow shield 48,
+a title 28, one or two sentences; the words are in `problems.js`):
+
+| State | Title | Buttons |
+| --- | --- | --- |
+| Loading | spinner under the pill | none |
+| Signature not valid, or missing | "Do not trust this request", the pill says "Unknown requester", "Signature not valid" in the error colour | Close |
+| Expired | "Request expired" | Close |
+| Not supported | "Request not supported" | Close |
+| Other network | "Other network" | Close |
+| Offline | "No connection" | Try again, Close |
+| The check did not hold together | "Could not check this request": a new block, or a server with an error, during the check | Try again, Close |
+| No fitting ID | "No ID for this request", and a card with the ID it needs | Close |
+| No fitting ID, and the requester can make one | the page [New ID](#new-id-and-older-login) in the place of the problem | Request this ID |
+| Sending | the spinner in the blue button; nothing closes the sheet | |
+| Answer not delivered | "Answer not delivered"; it says so when a payment or an ID change went through | Try again, Close |
+| Result not known | "Result not known" after a transaction with no reply from the network | Close |
+| Not finished | "Payment not confirmed", "Claim not finished": the same, but the signed transaction is kept. Try again looks for it and sends that same one, never a second | Try again, Close |
+| Nothing can pay | "Balance too low", "No funds for this invoice", "No funds for the network fee": what the invoice asks and what you have | Try again, Close |
+| Nothing to claim | "Nothing on this link", "Not ready yet", "Too little to claim", "Claim not confirmed yet" (Try again); "Already claimed": by somebody, or by this profile, with its transaction | Close |
+| Answered before | "Already answered", with the transactions that went out for it | Close |
+| The answer of an earlier sheet is still on its way | "Still sending" | Try again, Close |
+
+Pay an invoice (`types/pay.js`, `pay/`). The page: the amount (`Amount`), "Paid
+to" and "Pay with VRSC" in one card. No fee on the page: the confirm sheet has
+it. A card of facts shows only for a conversion ("You pay", "They get") and for
+a payment tag. "Pay with" has a chevron only when more than one thing can pay; the page
+one level down lists only what can pay, the asked currency first.
+
+- Do: prepare the payment while the page shows, so the fee on the confirm sheet
+  is the real one.
+  "Continue" waits for it with a spinner.
+- Do: with another currency, say on the page what leaves ("You pay") and what
+  they get ("About 12.50 VRSC"). The confirm sheet says what they get, through
+  what, the conversion fee, how much less the invoice accepts, the network fee
+  and "Most it can cost". A payment to another network says there where it is
+  paid from and sent on to.
+- Do: an open amount or an open recipient is a text field (`fields.js`) in the
+  place of the amount, with its label above it.
+- Do: say that everybody can see the tag of a tagged payment.
+- Do: go back to this page when the fee or the price changed after the review,
+  with "The price changed. Check the payment again." above the button.
+- Do: say "You paid this request before" for an invoice that can be paid again
+  (no end and no number of its own).
+- A burn says "Burn", never "Pay", and "Nobody receives it". Its confirm sheet
+  has the yellow shield.
+
+Claim funds (`types/claimFunds.js`, `claim/`). The page: "You receive" with the
+amount after the fee, "To your profile", then the balance on the link and the
+fee. More currencies and a VerusID are rows of the same card. Funds that land on
+the claimed VerusID say so ("On gift@, which becomes yours"). Another person who
+can take the VerusID back is an amber row with "Not you" and a sentence. One tap,
+no confirm sheet: the money only moves to the user. A key with a password asks
+for it on the same page ("Open the link"), typed or scanned.
+
+More than one step in a request: the title "Request", "Request: 2 steps",
+one numbered row
+per step, and "Sign in and continue". A step that its row says in full
+(`inline`) has no page of its own. The others follow, one page each, in the
+order of the request. The reply goes out once, after the last step, signed by the
+ID of the first answer. The result says what each step did, in the words of its
+type ("You signed in as alice@. You paid 5 VRSC to shop@. It arrives in 1 to 5
+minutes."; `doneLine`), with the transactions. A step that was left out comes first
+and gives the title: "Done, without a backup" (`leftOut`). Never only "done".
+
+Change an ID (`types/changeId.js`, `requests/changeId/`; mock-ups `update`,
+`update-confirm`):
+
+- The page has one row per change: a label, "Now: ..." and "New: ...". A change
+  that can cost the user the ID or the money has the amber disc and the word
+  "High risk". Every row opens a page with the full values. Content rows say
+  what the request asks: "1 entry added", "remove all, add 1 entry", "remove
+  entries that match". A request with a readable credential or private upload
+  is never kept: no Home row.
+- A change the app has no words for is "Other change", always high risk, with
+  its raw value on its page. Nothing that changes is left out.
+- Under the changes: only when more than one address can pay, the row "Pay the
+  fee from" with a chevron and the name; then Keys "Not changed" and where the
+  answer goes. The confirm sheet says the network fee and "Paid from <name>".
+- The confirm sheet. One high-risk change: its question, one or two sentences
+  that say what can happen, now and new. Two or more: "Make 2 high-risk
+  changes?", and a row for each with the new value, the old value and what can
+  happen. None: "Change your ID?" with the list and the fee, and the send mark.
+- States of its own, in the shared look: "Balance too low", "Not controlled by
+  this profile", "More signatures needed", "Another ID must approve", "ID
+  locked", "ID revoked", "A change is on its way" (an earlier change waits for
+  its block), "The fee could not be paid", "Your ID changed" and "Look at this again" (Try again shows the
+  changes as they are now), "Change not accepted". Each says that nothing was
+  sent when that is so.
+- The result says "Change sent", not "changed": the network confirms it later.
+
+#### Connect App and Connected apps
+
+Decision of 2026-12-29 (mock-ups `connect`, `apps`). Code:
+`requests/types/connectApp.js`, `requests/connectAppPages.js`, `requests/connectAppFlow.js` (the
+state), `requests/connectRows.js` (Home), `accounts/ConnectedApps.js`. The engine
+is `src/utils/appAuthorization/`.
+
+- One page, one button, no second confirm. The fee is on the page before the
+  tap. A higher fee at the tap sends nothing: the row shows the new fee, a line
+  above the button says so, and the person taps again.
+- The rows, in this order: who sends requests and for which app, "Stays
+  connected", the encrypted channel, shared storage, recovery, the gift, the
+  network fee, "All details" ("Phone, network and keys"; that page also has the
+  expiry). A row shows only when it applies. A spending key
+  for the app has the amber disc and "High risk".
+- The names are the ID names on the chain, never a name from the request.
+- An ID that cannot connect (revoked, another private address, or this profile does not hold all its keys)
+  is in the list with the reason, and cannot be picked (`Choice`, `disabled`). An ID that only lacks
+  the private address can be picked: see [Private address](#private-address).
+- What stops the connection (the fee, the storage, the gift) is a notice under the
+  ID, above the rows, with Try again.
+- More detail is one level down: the IDs to choose, shared storage and its
+  roles, the channel, the gift, all details.
+
+| State | What shows |
+| --- | --- |
+| Fee looked up | "Checking the fee" in the fee row, the button is off |
+| Fee not affordable | "Balance too low" in the fee row, a notice that says how much and where to send it, Try again |
+| Another ID or keys needed | the shared problem page: "Another ID needed", "No ID to connect", "Needs a profile with 24 words"; the row stays on Home |
+| No private address | the page with a notice that says so, "Add private address" ([Private address](#private-address)) |
+| Connected phone | "Request: Sign in", the fee row says "None", "Sign in" |
+| On its way | the result sheet "Connection sent" (send mark): Done, Check now |
+| Approved, app not told | the result sheet "Connected": Send answer (Copy answer without an address), Later |
+| App told | the result sheet "App connected": Done, Send answer again |
+| Cancelled | the shared problem page "Request cancelled" |
+
+Home: an open connect request is a row like every request. Its close mark cancels
+it for good, so it asks first: "Cancel this connection request?", "Cancel
+request". A connection that is there already stays, and the sheet says so.
+While it waits for a block it has no close mark. When the app was not told yet, it
+asks "Close this request?" and says that the app stays connected. A request that expired before a payment leaves by
+itself.
+
+A sign-in from a phone of a connected app names both: the app in a row
+"Connected app", the phone in the pill.
+
+Connected apps is a page from Profile, under Security. One card of apps (tile 40,
+name, "2 phones"; "No connected apps" only after every read worked, else "Your apps
+could not be read"), then the page of one app: a card of facts per phone with
+"Disconnect" under it, then its shared storage. Each action opens one sheet: the
+question, the fee (a spinner until it is known), the blue button; then the result
+with the transaction ID and "View in explorer" (`TxList`), also in the list while it is on its way. A phone that is on its way out stays in the list with
+"Disconnect sent" until the chain shows it gone.
+
+Home and Activity: the open requests stand by their time, the newest first,
+whatever their type. An open request is a row with the tag "Request" until it is
+answered, dismissed or expired. An answered one is an Activity row ("You signed
+in as alice@"). A link that holds a key that spends has no row and is never
+stored.
+
+Words, the same in every type: the user's "ID" ("VerusID" the first time on a
+page), the "requester" by name, the "answer" that goes out. "Sent to <host>".
+"The content is encrypted. Your ID is not." "Finish on <host>".
+"This request gives no address for the answer, so nothing was sent."
+"Valu Wallet", not "the wallet". A private address is "a private address".
+
+Which steps go together: the rule of the Verus library decides what a request
+may hold. A combination that no sheet does as a whole is "Request not
+supported". A credential to receive next to another step goes to the old
+screens, never with a key that spends in the same link.
+
+Share a credential next to other steps (`types/shareCredential.js`, `share/`):
+the page of [Share Request](#share-request) with its credential, its fields, "All
+fields" and its confirm sheet, drawn from the same parts
+(`credentials/shareParts.js`). The sheet offers only the IDs that hold a
+credential for the request. Before the last step the confirm sheet says "It goes
+out after the last step of this request." and its button "Continue". A request
+that asks only for a credential keeps the built sheet.
+
+A sign-in from a connected app (with `APP_AUTHORIZATION_ENABLED`): the row
+"Connected app", and "The answer also names the storage IDs that you share with
+<app>" when the app asks for them. That answer is encrypted.
+
+Sign data (`types/signData.js`, title "Sign"): one row per item ("Statement",
+"Message", "Text", "JSON data", "File", "Unreadable data") with the start of
+its text. A tap opens the whole item (`ExactText`), its other signed parts, the
+size, the SHA-256 and the bytes. An item that can mislead is amber with "Check
+first": data the wallet cannot show, hidden characters, large empty places, more
+than 1,500 characters, an empty text. The blue button opens these one by one
+("Check unreadable data"), then each item that its row does not say in full
+("Read JSON data"). "I checked this item" or "I read this item" is at the end of
+the page. After the last one the button says "Sign 4 items". Another ID starts
+the approvals again. A hidden character (a direction mark, a zero-width space, a
+control character) shows as a mark in the warning colour, "[U+202E]", and is
+never drawn. The joiner, the style mark and the tag letters of a well-formed
+emoji are part of the picture: "I agree ❤️" is a plain text.
+
+Read data (`types/readData.js`, title "Read"): data for the user that asks for
+no signature and is no credential offer. The rows and the page of an item are
+those of sign data (`itemPage.js`), with no "Check first". A second card says
+"Only to read" / "This data asks for no signature and no answer", and who
+signed the data itself. "Done" closes the sheet: no result sheet, no Home row
+any more. Next to steps with an answer the card also says where that answer
+goes, and as the last step the button is "Send answer".
+
+Encryption address (`types/encryptionAddress.js`, title "Share Address"): what
+the app gets, one row each: "Address for this app only", "Viewing key" (amber),
+"Spending key" (amber, "High risk"), then where it goes. The spending key opens
+first: "Check the spending key", "Allow the spending key", then "Share address
+and spending key". "Details" has the app, the key numbers and who can open the
+answer. A profile with no private seed gets the page "No private address" with
+"Add private address" ([Private address](#private-address)); one whose private key is not loaded yet
+"Private key not ready".
+
+Card backup (`types/backup.js`, title "Backup"): the profile, "Locked with your
+password", "Card data is replaced", "Stays with you", and "Write to card". The
+tap opens one small sheet at a time (`CardBackupSheets.js`): "Lock the backup"
+(the wallet password, or one of its own), on Android "Hold the card" (iOS has
+the system sheet), then "Backup written" with "Check the card" and "Skip the
+check". A write that stopped half way goes to that check too, as "Card not
+checked"; it counts as a backup only when the card holds it. A card that cannot
+be written leaves its reason in words above the blue button. A profile with a second, private seed gets the page "The card cannot
+hold this profile". The result says "Backup written and checked" or "Backup
+written, not checked".
+
+##### Private address
+
+Decision of 2026-12-30. Code: `src/redesign/privateAddress/` (`step.js` the work, `keys.js` the seed,
+`store.js` the update on its way, `usePrivateStep.js` the state and the confirm sheet,
+`PrivateAddressScreen.js` the page).
+
+One step for two gaps: the profile has no private address (free, at once), and the ID has none on
+the network (one ID update with the network fee, about one minute). Connect App, Change ID with
+credentials, Share Address and Claim Funds offer it where they would stop; after it the same
+request goes on by itself.
+
+| State | What shows |
+| --- | --- |
+| Missing | a notice that names the ID and says why it needs one; the blue button "Add private address" |
+| Confirm | the sheet "Add a private address?" (send mark, no requester pill): "Made from: Your recovery phrase" only when the profile gets one, "Network fee" only when the ID does; "Add private address", "Cancel" |
+| On its way | "This takes about 1 minute. You can close this: the request waits on Home.", the transaction ID with "View in explorer", the button spins |
+| Added | the notice "Private address added." over the normal page |
+| Balance too low | the cost, "Try again", a card "Your address" with the copy button; the blue button is off |
+| 12 words, or a private key | "Needs a profile with 24 words"; no button that fails later |
+| Another private address on the ID | said in words, never replaced |
+
+On a narrow screen with large text (320 dp at 200 %) both buttons say "Add address", because the long label is cut off.
+
+- A request that holds a secret has no Home row. Its waiting text says "Keep this open" and not
+  "the request waits on Home".
+- Profile, "Private address" (after Connected apps): "Added", "Not added", "On its way", "Another on an
+  ID", and no value while it is not known. The page lists the IDs with their state. Only an ID that a
+  tap can help has a chevron. A revoked ID without an address says "Revoked".
+- Words: "private address" and "recovery phrase". Never "Z seed" or "zs1" in user text.
+
+##### New ID and older login
+
+Decision of 2026-12-29 (mock-up `newid`). Code: `requests/newId/`,
+`requests/olderLogin/`, `types/newId.js`, `types/olderLogin.js`.
+
+- New ID: the page of the sign-in ("Request: Sign in", "This profile has no
+  VerusID. <Requester> can make one for you."), then "Choose a name" with the
+  name field (`NameField`), one card (the clock "Ready in about 5 minutes" /
+  "Home shows when you can sign in"; the pencil "The name, an address and a
+  signature" / "Sent to <host>") and the blue "Request this ID".
+- `NameField`: a text field on the sheet (56 high, radius 20, the 3:1 edge,
+  blue when focused, red with an error). The rest of the ID (".club@") stands
+  behind the name in `textSecondary`; a long one, or large text, goes on its
+  own line. Under the field one line: "Everyone can see this name. You cannot
+  change it later.", "Checking…", "This name is free." in `success` with the
+  check mark, "This name is taken. Try another one." in `error` with the
+  warning mark. Never colour alone.
+- A fixed name of the request is a fact ("Your new ID"), not a field.
+- With an ID that fits, the sign-in page stays first. "Choose an ID" has the
+  extra choice "Request a new ID".
+- Do not: say who pays. The request format has no word on it.
+- After the order: the result sheet "Your ID is on its way", then a Home row in
+  the form of the [Valu ID row](#valu-id-row), under the card of the slot and
+  above the requests: "Making your ID", "Your ID is taking longer" (after 10
+  minutes), "Your ID is ready" / "Sign in to <requester> as <ID>" (a tap opens
+  the sign-in), "Your ID was not made" ("Try again" while the request is open).
+  With no clear answer after an hour: "Your ID is not there" (no second order). An ID
+  that somebody else can sign with too: "Your ID is not only yours" (not linked).
+  A ready or failed row has a close mark; one on its way gets it after a day.
+- Do not: use the words "Valu ID" for these. That is Valu's own free ID, with
+  its own row and its own record.
+- Older login (LoginConsentRequest): the sign-in page. Extra
+  parts, each only when the request has it: the credential it brings (a row
+  with "Saved in this profile" and the issuer; a tap shows its fields), a text to
+  agree to ("By signing in you agree to this: …"), the new ID page. A request
+  that only brings a credential is "Request: New credential" with "Save
+  credential" and no ID row.
 
 ### Card (welcome card)
 
@@ -1939,6 +2317,9 @@ Helper: `src/redesign/components/press.js`. Decision of 2026-12-11 (Max).
   style cuts it to the rounded shape. Use the two together. Colour:
   white at 16 % on a dark fill (`RIPPLE`), black at 16 % on a light fill
   such as the white primary button (`RIPPLE_ON_LIGHT`).
+- A row inside a rounded card with padding: the row reaches the edges of the
+  card (`rowInCard`) and the card has `rippleClip`, so the ripple fills the
+  card's width and follows its corners. The content does not move.
 - An icon with no fill (the eye in a password field, the Home scan button)
   has a round ripple, radius 20 (`RIPPLE_ICON`).
 - No opacity or fill change on a press on Android. Write the iOS pressed

@@ -20,7 +20,9 @@ jest.mock('../../../containers/DeepLink/GenericRequestHome/GenericRequestHome', 
   mockRenderGeneric(props);
   return require('react').createElement('GenericRequestHome', props);
 });
-jest.mock('verusid-ts-client', () => ({primitives: {
+jest.mock('verusid-ts-client', () => ({
+  hasAppAuthorizationRequest: request => request.marker === 'connect',
+  primitives: {
   IDENTITY_VIEW: {vdxfid: 'identity-view'},
   IDENTITY_AGREEMENT: {vdxfid: 'identity-agreement'},
   PROFILE_DATA_VIEW_REQUEST: {vdxfid: 'profile-data-view'},
@@ -206,6 +208,14 @@ it('does not resume an old delegated request when sign-in and replacement arrive
   expect(mockOpenAuth).not.toHaveBeenCalled();
   expect(view.root.findByType('GenericRequestHome').props.deeplinkData).toBe(hex('replacement'));
   expectNoOldEffects();
+});
+
+it.each([['connect', undefined], ['original', {delegated: true}]])('leaves a %s request of an app to the new screens', async (marker, admitted) => {
+  mockState = {...mockState, deeplink: {...mockState.deeplink, data: hex(marker)}};
+  mockValidate.mockReset().mockResolvedValue(admitted);
+  await mount();
+  expect(mockAlert).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('Open the new wallet UI'));
+  expect(mockRenderGeneric).not.toHaveBeenCalled();
 });
 
 it('rejects an unsupported standalone identity-update protocol without processing it', async () => {

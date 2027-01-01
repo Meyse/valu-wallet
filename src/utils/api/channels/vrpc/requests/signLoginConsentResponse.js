@@ -4,7 +4,7 @@ import VrpcProvider from "../../../../vrpc/vrpcInterface"
 import { requestPrivKey } from "../../../../auth/authBox";
 import { VRPC } from "../../../../constants/intervalConstants";
 
-export const signLoginConsentResponse = async (coinObj, response) => {
+export const signLoginConsentResponse = async (coinObj, response, requestContext = null) => {
   const loginResponse = new primitives.LoginConsentResponse(response);
 
   const verificatonCheck = await verifyLoginConsentRequest(
@@ -18,6 +18,6 @@ export const signLoginConsentResponse = async (coinObj, response) => {
 
   return VrpcProvider.getVerusIdInterface(coinObj.system_id).signLoginConsentResponse(
     loginResponse,
-    await requestPrivKey(coinObj.id, VRPC)
+    await requestPrivKey(coinObj.id, VRPC, requestContext)
   );
 };

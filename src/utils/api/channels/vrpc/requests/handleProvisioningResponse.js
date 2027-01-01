@@ -6,6 +6,9 @@ import {setRequestedVerusId} from '../../../../../actions/actions/services/dispa
 import store from '../../../../../store';
 import {sessionScopeIsCurrent} from '../../../../../actions/actions/updates/sessionRequests';
 
+// The code of the error for a verified answer of the provider that says FAILED.
+export const PROVISIONING_FAILED = 'PROVISIONING_FAILED';
+
 const getOriginatingContext = requestContext => {
   const sessionScope =
     requestContext?.sessionScope ||
@@ -77,7 +80,10 @@ export const handleProvisioningResponse = async (
   if (
     state === primitives.LOGIN_CONSENT_PROVISIONING_RESULT_STATE_FAILED.vdxfid
   ) {
-    throw new Error(error_desc);
+    throw Object.assign(new Error(error_desc), {
+      code: PROVISIONING_FAILED,
+      errorKey: result.error_key,
+    });
   } else if (
     state ===
       primitives.LOGIN_CONSENT_PROVISIONING_RESULT_STATE_PENDINGAPPROVAL

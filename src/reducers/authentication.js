@@ -113,7 +113,8 @@ export const authentication = (
         ...state,
         activeAccount: {
           ...state.activeAccount,
-          keys: action.keys
+          keys: action.keys,
+          ...(action.seeds ? {seeds: {...state.activeAccount.seeds, ...action.seeds}} : null)
         }
       };
     case SET_ADDRESSES:

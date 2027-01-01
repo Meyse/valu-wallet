@@ -1,3 +1,6 @@
+// Which request types the OLD request screens (containers/DeepLink) take together. The rule of the wallet
+// itself is the one of the Verus library (validateUnsignedGenericRequest, in envelopeValidator.js), and it
+// admits more. The new request sheet says by itself what it can do (redesign/requests/registry.js).
 import { 
   AUTHENTICATION_REQUEST_VDXF_KEY, 
   IDENTITY_UPDATE_REQUEST_VDXF_KEY, 
@@ -5,7 +8,8 @@ import {
   VERUSPAY_INVOICE_DETAILS_VDXF_KEY, 
   APP_ENCRYPTION_REQUEST_VDXF_KEY, 
   DATA_PACKET_REQUEST_VDXF_KEY, 
-  USER_DATA_REQUEST_VDXF_KEY 
+  USER_DATA_REQUEST_VDXF_KEY,
+  APP_AUTHORIZATION_REQUEST_VDXF_KEY,
 } from "verus-typescript-primitives";
 
 // ============================================================================
@@ -19,6 +23,7 @@ const VERUSPAY = VERUSPAY_INVOICE_DETAILS_VDXF_KEY.vdxfid;
 const APP_ENCRYPTION = APP_ENCRYPTION_REQUEST_VDXF_KEY.vdxfid;
 const DATA_PACKET = DATA_PACKET_REQUEST_VDXF_KEY.vdxfid;
 const USER_DATA = USER_DATA_REQUEST_VDXF_KEY.vdxfid;
+const APP_AUTHORIZATION = APP_AUTHORIZATION_REQUEST_VDXF_KEY.vdxfid;
 
 // ============================================================================
 // REQUEST TYPE CONSTRAINTS
@@ -29,13 +34,15 @@ const USER_DATA = USER_DATA_REQUEST_VDXF_KEY.vdxfid;
 //                        (overrides mustBeAlone when the companion is allowed)
 // ============================================================================
 const requestTypeConstraints = {
-  [AUTH]:            { maxCount: 1, mustBeAlone: false, allowedCompanions: [DATA_PACKET, IDENTITY_UPDATE, USER_DATA, APP_ENCRYPTION, PROVISION_IDENTITY] },
+  [AUTH]:            { maxCount: 1, mustBeAlone: false, allowedCompanions: [DATA_PACKET, IDENTITY_UPDATE, USER_DATA, APP_ENCRYPTION, PROVISION_IDENTITY, APP_AUTHORIZATION] },
   [IDENTITY_UPDATE]: { maxCount: 1, mustBeAlone: false },
   [PROVISION_IDENTITY]: { maxCount: 1, mustBeAlone: false },
   [VERUSPAY]:        { maxCount: 5, mustBeAlone: false },
   [APP_ENCRYPTION]:  { maxCount: 1, mustBeAlone: false },
   [DATA_PACKET]:     { maxCount: 1, mustBeAlone: false },
   [USER_DATA]:       { maxCount: 1, mustBeAlone: false },
+  // The handshake: a sign-in, the authorization, and an optional encryption channel.
+  [APP_AUTHORIZATION]: { maxCount: 1, mustBeAlone: false, allowedCompanions: [AUTH, APP_ENCRYPTION] },
 };
 
 // ============================================================================
@@ -132,4 +139,5 @@ export {
   APP_ENCRYPTION,
   DATA_PACKET,
   USER_DATA,
+  APP_AUTHORIZATION,
 };

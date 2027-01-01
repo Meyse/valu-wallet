@@ -191,7 +191,7 @@ describe('Share Request sheet, partial data', () => {
     // credential as one row, then each asked field once as a row with its value and "Required" (no
     // second list of asked fields, no full card). Not a HumanPass: the layout holds for other asks.
     expect(find(tree, 'share-headline').props.children).toBe('Request: UK passport (test)');
-    expect(find(tree, 'share-summary').props.children).toBe('CredentialLab@ asks for the details below to continue.');
+    expect(find(tree, 'share-summary')).toBeFalsy();
     expect(labelOf(tree, 'share-as')).toBe('Share as gamemaxnormal@');
     const asked = [...new Set(tree.root.findAll(n => n.props.testID === 'share-asked-row' && n.props.accessibilityLabel).map(n => n.props.accessibilityLabel))];
     expect(asked).toEqual(['First name, Alex, required', 'Last name, Sample, required']);

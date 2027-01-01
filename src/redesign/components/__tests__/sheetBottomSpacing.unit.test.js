@@ -51,7 +51,7 @@ jest.mock('react-native-gesture-handler', () => {
 
 const flat = style => Object.assign({}, ...[].concat(style || []).flat(Infinity).filter(Boolean));
 
-function render(os, buttons, api) {
+function render(os, buttons, api, title = 'Identity check in review') {
   jest.resetModules();
   const RN = require('react-native');
   RN.Platform.OS = os;
@@ -62,7 +62,7 @@ function render(os, buttons, api) {
   const {default: Sheet} = require('../Sheet');
   let tree;
   renderer.act(() => {
-    tree = renderer.create(<Sheet visible title="Identity check in review" body="We tell you here when it is done." buttons={buttons} onClose={() => {}} />);
+    tree = renderer.create(<Sheet visible title={title} body="We tell you here when it is done." buttons={buttons} onClose={() => {}} />);
   });
   renderer.act(() => jest.runOnlyPendingTimers());
   renderer.act(() => jest.runOnlyPendingTimers());
@@ -109,4 +109,12 @@ describe.each([
     expect(group.marginTop).toBe(-linkInset);
     expect(group.paddingBottom).toBe(labelInset - linkInset);
   });
+});
+
+// iPhone, 2026-12-30: "Disconnect ... VRSCTE / ST@?". The screen reader gets the plain name.
+it.each([['ios', 26], ['android', 36]])('%s: a long ID name in the title breaks after a dot', (os, api) => {
+  const {tree} = render(os, [], api, 'Disconnect chat.Champions.VRSCTEST@?');
+  const title = tree.root.findAll(n => n.type === 'Text' && n.props.accessibilityRole === 'header')[0];
+  expect(title.props.children).toBe('Disconnect chat.\u200bChampions.\u200bVRSCTEST@?');
+  expect(title.props.accessibilityLabel).toBe('Disconnect chat.Champions.VRSCTEST@?');
 });

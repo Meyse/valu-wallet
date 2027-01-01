@@ -580,7 +580,8 @@ export const broadcastPendingTransactions = async ({
       if (assertCurrent) assertCurrent();
 
       if (response?.error != null) {
-        broadcastError = new Error(getErrorMessage(response));
+        // rpcError: the caller can tell a refusal by the node from a lost reply.
+        broadcastError = Object.assign(new Error(getErrorMessage(response)), {rpcError: response.error});
       } else if (
         typeof response?.result !== 'string' ||
         response.result.length === 0
